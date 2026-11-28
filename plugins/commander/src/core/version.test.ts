@@ -103,3 +103,45 @@ describe("restart with a target that has no version and precision unknown", () =
     await expect(s.run()).rejects.toMatchObject({ code: "outcome_unknown" });
   });
 });
+
+describe("an expected version that has vanished is not proven (review 2)", () => {
+  it("expected has a version, actual has none: same size and mtime are not enough", () => {
+    expect(matches({ size: "3", mtimeNs: "5" }, { size: "3", mtimeNs: "5", version: "\"e1\"" })).toBe(false);
+  });
+  it("expected has a version, actual has another: not the same", () => {
+    expect(matches({ size: "3", mtimeNs: "5", version: "\"e2\"" }, { size: "3", mtimeNs: "5", version: "\"e1\"" })).toBe(false);
+  });
+  it("expected has none: size and mtime still decide, whatever the actual carries", () => {
+    expect(matches({ size: "3", mtimeNs: "5", version: "\"e1\"" }, { size: "3", mtimeNs: "5" })).toBe(true);
+  });
+  it("compareFiles refuses when the ETag it saw disappears during the comparison", async () => {
+    const { compareFiles } = await import("./compare.ts");
+    const left = new FakeProvider("host:l");
+    const right = new FakeProvider("host:r");
+    left.put(parsePosix("/a.bin"), bytes("abc"), "10", "\"v1\"");
+    right.put(parsePosix("/a.bin"), bytes("abc"), "20");
+    let swapped = false;
+    left.delay = async (op) => {
+      if (op === "read" && !swapped) { swapped = true; left.put(parsePosix("/a.bin"), bytes("abc"), "10"); }
+    };
+    await expect(compareFiles({ provider: left, path: parsePosix("/a.bin") }, { provider: right, path: parsePosix("/a.bin") }, "bytes", signal()))
+      .rejects.toMatchObject({ code: "changed_since_plan" });
+  });
+  it("the planner's revalidation uses the same rule: a vanished ETag at equal size and mtime is a changed source", async () => {
+    const { revalidate } = await import("./planner.ts");
+    const from = new FakeProvider("host:from");
+    const to = new FakeProvider("host:to");
+    await to.mkdir(parsePosix("/d"), signal());
+    from.put(parsePosix("/a.txt"), bytes("abc"), "1000", "\"src\"");
+    const deps: PlannerDeps = {
+      provider: (id) => (id === "host:from" ? from : to), now: () => new Date("2026-11-28T00:00:00Z"),
+      uuid: () => "00000000-0000-4000-8000-000000000030", limits: { maxItems: 10, maxDepth: 4 }, protectedPathsFor: () => [],
+    };
+    const plan = await buildPlan({
+      kind: "copy", initiator: { kind: "owner" }, sources: [{ endpoint: "host:from", path: parsePosix("/a.txt") }],
+      targetDir: { endpoint: "host:to", path: parsePosix("/d") }, newName: null, conflictPolicy: "ask", verify: "size",
+    }, deps, signal());
+    from.put(parsePosix("/a.txt"), bytes("abc"), "1000");
+    expect(await revalidate(plan, deps, signal())).toEqual({ ok: false, changed: [{ index: 0, reason: "source_changed" }] });
+  });
+});

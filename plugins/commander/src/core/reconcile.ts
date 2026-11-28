@@ -493,8 +493,9 @@ export async function reconcileItem(
     // A pack's intent is judged by the target alone, before any source is touched: an unavailable source endpoint
     // must not keep a published archive from being confirmed.
     const packIntent = checkpoint.commitIntent;
-    if (plan.kind === "pack" && packIntent && target) {
-      if (packIntent.kind === "direct") return reconcileDirectIntent(checkpoint, packIntent, target, item, plan, context, save);
+    // A direct write is judged by the target and its upload alone, before any source is observed (S25).
+    if (packIntent && packIntent.kind === "direct" && target) return reconcileDirectIntent(checkpoint, packIntent, target, item, plan, context, save);
+    if (plan.kind === "pack" && packIntent && packIntent.kind !== "direct" && target) {
       return reconcileCommitIntent({ ...checkpoint, commitIntent: packIntent }, null, target, item, plan, context, save);
     }
     const expectTarget = checkpoint.expectTarget;

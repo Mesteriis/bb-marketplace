@@ -23,10 +23,12 @@ import {
   planDigest,
   type EndpointId,
   type Entry,
+  type Fingerprint,
   type ExpectedTarget as ExpectedTargetValue,
   type PlanItem,
   type Route,
 } from "./model.ts";
+import { matches } from "./proof.ts";
 import { NameSegment, join, parent, samePath, type ResourcePath } from "./path.ts";
 import type { FileProvider } from "./provider.ts";
 import { LIST_PAGE_MAX, requireCapability } from "./provider.ts";
@@ -647,9 +649,9 @@ async function assertPlanStillAllowed(plan: OperationPlan, deps: PlannerDeps, si
   }
 }
 
-function sameFingerprint(current: Entry, expected: { size: string; mtimeNs: string | null; version?: string }): boolean {
-  if (current.version !== undefined && expected.version !== undefined) return current.version === expected.version;
-  return current.size === expected.size && current.mtimeNs === expected.mtimeNs;
+/** The one comparison rule lives in proof.ts. */
+function sameFingerprint(current: Entry, expected: Fingerprint): boolean {
+  return matches(entryFingerprint(current), expected);
 }
 
 /**

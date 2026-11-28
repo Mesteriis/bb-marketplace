@@ -9,13 +9,15 @@ import type { Entry, Fingerprint } from "./model.ts";
 export type Observation = Entry & { sha256?: string };
 
 /**
- * Same version. Two versions (ETags) decide on their own: equal is the same entry, different is another.
+ * Same version. When `expected` has a version it decides on its own: equal is the same entry, different or missing is not.
  * Otherwise size and mtime decide, and a sha256 in `expected` must be present and equal.
  * This is the plain comparison; `identityProven` adds the doubt rule.
  */
 export function matches(actual: Fingerprint | null, expected: Fingerprint | null): boolean {
   if (actual === null || expected === null) return actual === expected;
-  if (actual.version !== undefined && expected.version !== undefined) return actual.version === expected.version;
+  // An expected version must be confirmed: a missing or different current one is not proven (an ETag that
+  // vanished says nothing, and equal size and mtime are not enough).
+  if (expected.version !== undefined) return actual.version === expected.version;
   return actual.size === expected.size && actual.mtimeNs === expected.mtimeNs
     && (!expected.sha256 || actual.sha256 === expected.sha256);
 }

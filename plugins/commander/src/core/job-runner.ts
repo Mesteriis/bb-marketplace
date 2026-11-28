@@ -675,14 +675,19 @@ export class JobRunner {
     job: OperationJob, index: number, checkpoint: Checkpoint, cancelling: boolean, signal: AbortSignal,
   ): Promise<void> {
     const item = job.plan.items[index];
-    // A pack's sources are never consulted on recovery: its proof is the intent and the target (S14b).
-    const source = job.plan.kind === "pack" ? null : item.source && this.location(item.source);
+    // A pack's sources are never consulted on recovery: its proof is the intent and the target (S14b). Nor are a
+    // direct write's: the target proves the publication and the upload is aborted before the source (or its provider) is touched (S25).
+    const sourceFree = job.plan.kind === "pack" || checkpoint.commitIntent?.kind === "direct";
+    const source = sourceFree ? null : item.source && this.location(item.source);
     const target = this.recoveredTarget(item, checkpoint);
 
     const context = this.context(job.id, index, signal);
     context.load(checkpoint);
-    const outcome = await reconcileItem(checkpoint, source, target, item, job.plan, context,
-      (point) => this.store.checkpoint(point));
+    // What recovery saves becomes the runner's own checkpoint: a later write must not bring back what it removed.
+    const outcome = await reconcileItem(checkpoint, source, target, item, job.plan, context, (point) => {
+      context.load(point);
+      return this.store.checkpoint(point);
+    });
     if (outcome === "pending") {
       if (!cancelling) this.restored.set(job.id, checkpoint);
       return;
@@ -699,12 +704,29 @@ export class JobRunner {
 
     let warning: string | undefined;
     if (typeof outcome === "object") {
-      if (!source || !target || !item.fingerprint) throw new CommanderError("internal", "Move recovery lacks an endpoint");
+      if (!target || !item.fingerprint) throw new CommanderError("internal", "Move recovery lacks an endpoint");
+      // A direct publication is proven by the target alone, so its source is resolved only now. If that fails the
+      // source is left alone: the copy stands and the item carries the note that the source stays.
+      let moveSource = source;
+      if (!moveSource && item.source) {
+        try {
+          moveSource = this.location(item.source);
+        } catch {
+          moveSource = null;
+        }
+      }
       if (cancelling) {
         warning = moveCancelled;
+      } else if (!moveSource) {
+        await context.mark("verified", { verified: outcome.verified, sourceHash: undefined });
+        warning = sourceRetained;
       } else {
         await context.mark("verified", { verified: outcome.verified, sourceHash: undefined });
-        const result = await this.finishMove(source, target, item.fingerprint, context);
+        const result = await this.finishMove(moveSource, target, item.fingerprint, context).catch((error) => {
+          // The source cannot be read or removed now: it is kept, the copy stands.
+          if (sourceFree && !signal.aborted && !this.stopping.signal.aborted) return "source_retained" as const;
+          throw error;
+        });
         if (result !== "removed") warning = result === "move_cancelled" ? moveCancelled : sourceRetained;
       }
     }
