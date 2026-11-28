@@ -38,13 +38,32 @@ const cold = (): UiState => ({
 });
 const refusal = Object.assign(new Error(JSON.stringify({ code: "consent_required", message: "The archive must be estimated again", retryable: false })), { code: "forbidden" });
 
+// The text the tests look for appears only after a chain of RPC replies, and under a loaded machine that chain alone
+// outlasted findBy's 1 s. A test first waits, with no time limit of its own, for the reply that starts the render it
+// checks; findBy then covers only that render. A waiter resolves on the next macrotask, after the app's own
+// continuation of the reply (promise callbacks) has run.
+type Match = (method: string, input: any) => boolean;
+let waiters: { match: Match; resolve: () => void }[] = [];
+function replied(match: Match): Promise<void> {
+  return new Promise((resolve) => waiters.push({ match, resolve }));
+}
+function answering(impl: (method: string, input: any) => Promise<unknown>) {
+  host.call.mockImplementation(async (method: string, input: any) => {
+    const reply = await impl(method, input);
+    waiters = waiters.filter((waiter) => !(waiter.match(method, input) && (setTimeout(waiter.resolve, 0), true)));
+    return reply;
+  });
+}
+const estimated = (archiveId: string): Match => (method, input) => method === "archive_resume" && input.archiveId === archiveId && input.estimateOnly === true;
+
 let open = false;
 let saved: UiState;
 beforeEach(() => {
+  waiters = [];
   open = false;
   saved = cold();
   host.sdk.environments.get.mockResolvedValue({ hostId: "fixture", path: "/x" });
-  host.call.mockImplementation(async (method, input) => {
+  answering(async (method, input) => {
     switch (method) {
       case "ui_state_get": return { state: saved };
       case "ui_state_set": saved = structuredClone(input.state); return {};
@@ -75,14 +94,18 @@ function mount() {
 }
 
 test("a saved archive panel survives the start, asks for a new estimate, and reads nothing before the owner agrees", async () => {
+  const estimate = replied(estimated(ID));
   mount();
+  await estimate;
   expect(await screen.findByText(/2 ГБ/)).toBeTruthy();
   // The panel was not swapped for a home directory, and the copy was not asked for with an estimate yet.
   expect(saved.left.tabs[0]!.endpoint).toBe(ARCHIVE);
   expect(host.call).not.toHaveBeenCalledWith("endpoint_home", expect.objectContaining({ endpoint: ARCHIVE }));
   expect(host.call.mock.calls.filter(([method]) => method === "archive_resume")).toEqual([["archive_resume", { archiveId: ID, estimateOnly: true }]]);
+  const listed = replied((method, input) => method === "dir_list" && input.ref.endpoint === ARCHIVE && open);
   fireEvent.click(screen.getByRole("button", { name: "Копировать и открыть" }));
-  await waitFor(() => expect(host.call).toHaveBeenCalledWith("archive_resume", { archiveId: ID, estimateId: ESTIMATE }));
+  await listed;
+  expect(host.call).toHaveBeenCalledWith("archive_resume", { archiveId: ID, estimateId: ESTIMATE });
   const grid = await screen.findByRole("grid", { name: "Левая панель" });
   expect(await within(grid).findByRole("row", { name: /внутри\.txt/ })).toBeTruthy();
   expect(saved.left.tabs[0]!.endpoint).toBe(ARCHIVE);
@@ -98,7 +121,7 @@ test("two cold panels: confirming one does not make the other ask a second time"
   const views = { [ARCHIVE]: archiveView, [B]: { ...archiveView, id: B, label: "other.zip" } };
   const opened = new Set<string>();
   const where = (id: string) => ({ endpoint: "host:fixture", path: { segments: [{ t: id === ID ? "site.zip" : "other.zip" }] } });
-  host.call.mockImplementation(async (method, input) => {
+  answering(async (method, input) => {
     switch (method) {
       case "ui_state_get": return { state: saved };
       case "ui_state_set": saved = structuredClone(input.state); return {};
@@ -115,10 +138,15 @@ test("two cold panels: confirming one does not make the other ask a second time"
       default: throw new Error("Unexpected RPC " + method);
     }
   });
+  const estimateA = replied(estimated(ID));
   mount();
+  await estimateA;
   expect(await screen.findByText("site.zip")).toBeTruthy();
+  // B was estimated at the start as well; its question shows once A is copied and listed.
+  const listedA = replied((method, input) => method === "dir_list" && input.ref.endpoint === ARCHIVE && opened.has(ID));
   fireEvent.click(screen.getByRole("button", { name: "Копировать и открыть" }));
-  await waitFor(() => expect(host.call).toHaveBeenCalledWith("archive_resume", { archiveId: ID, estimateId: ESTIMATE }));
+  await listedA;
+  expect(host.call).toHaveBeenCalledWith("archive_resume", { archiveId: ID, estimateId: ESTIMATE });
   expect(await screen.findByText("other.zip")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Отмена" }));
   await waitFor(() => expect(screen.queryByText("other.zip")).toBeNull());
