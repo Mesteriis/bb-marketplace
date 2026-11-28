@@ -12,11 +12,12 @@ WebDAV, SMB и FTP/FTPS — каждый со своей матрицей воз
 вживую на Docker-стенде и один раз на реальном хранилище владельца.
 
 **Архитектура:** каждый протокол — `FileProvider` (`src/core/provider.ts`) за
-адаптером в `src/adapters/bb/<proto>-provider.ts`; планы, очередь, сверка,
-права и UI этапов 1–2a не меняются. Профили подключений живут в Commander
-(SQLite), секреты — ссылкой в `makosh-credential-vault`. Чего протокол не
-умеет атомарно, провайдер не объявляет в `capabilities`; планировщик уже
-отказывает по отсутствующей возможности.
+адаптером `src/adapters/bb/<proto>-provider.ts`. Планы, очередь, сверка, права
+и UI этапов 1–2a остаются, но ядро сначала учится трём вещам, которых у него
+нет (задача 6): проверять `capabilities` при плане и в раннере, записывать
+без temp+rename (multipart S3) со сверкой после рестарта и сравнивать версии
+по ETag и при грубом времени. Профили подключений живут в Commander (SQLite),
+секреты — ссылкой в `makosh-credential-vault`.
 
 **Стек:** TypeScript, zod 4, React, BB Plugin SDK 0.6.132 / BB 0.50.1,
 better-sqlite3 (тесты), Rust-helper ADR 0002; библиотеки протоколов — по ADR
@@ -42,39 +43,57 @@ better-sqlite3 (тесты), Rust-helper ADR 0002; библиотеки прот
 дальше. Добавляются:
 
 - Порядок провайдеров: BB-хосты → S3 → WebDAV → SMB → FTP/FTPS.
-- Профили S3/WebDAV/SMB/FTP — в Commander; секрет только ссылкой
-  `vault:<id>` в `makosh-credential-vault`; значение секрета не попадает в
-  RPC-ответы, логи, задания, SQLite Commander и ответы агенту.
+- Профили S3/WebDAV/SMB/FTP — в Commander; секрет — ссылкой в
+  `makosh-credential-vault`. Значение секрета не попадает в RPC-ответы,
+  ошибки, логи, задания, SQLite Commander и ответы агенту. Где значение
+  впервые открыто (сервер Commander или helper) — решает ADR 0003; если сервер,
+  `docs/security.md` переписывается в той же задаче. SFTP по-прежнему: секрет
+  только внутри helper Remote Hub.
+- Смена адресата профиля (host, port, бакет, share, корень) — новый адресат:
+  прежний секрет не отправляется, пока владелец не введёт его заново; гранты
+  агентов на профиль отзываются; подтверждённые планы на него не запускаются.
 - TLS проверяется всегда; самоподписанный сертификат — только закреплённым
-  отпечатком SHA-256, который владелец подтвердил в UI. Отключить проверку
-  нельзя.
-- FTP без шифрования — предупреждение и явный opt-in владельца в профиле;
-  агент такой профиль не включает.
+  отпечатком SHA-256, подтверждённым владельцем. Проверка отпечатка — до
+  отправки любых учётных данных. Отключить проверку нельзя. Отпечаток меняет
+  только владелец.
+- Перенаправления не переносят учётные данные: HTTP-редирект на другой
+  host — отказ; DFS-referral SMB на чужой сервер — отказ; адрес из ответа
+  FTP `PASV` игнорируется, данные идут на host управляющего соединения.
+- FTP без шифрования — только с `plaintextConsent: true`, который ставит
+  владелец в профиле; RPC от имени агента это поле не меняют (тест в задаче 5).
 - Возможность объявляется, только если протокол даёт её атомарно или с
-  документированным окном проверки; иначе её нет в `capabilities`.
-- Каждый провайдер проходит общий набор проверок провайдера (задача 6) на
-  своём Docker-стенде; «готов по моку» не считается.
+  документированным окном проверки; раннер и планировщик отказывают по
+  отсутствующей возможности (задача 6).
+- Каждый провайдер проходит общий набор проверок (задача 6) на своём
+  Docker-стенде; «готов по моку» не считается.
 - Стенды — Docker на этой машине, `127.0.0.1`, без монтирования каталогов
   хоста; удаляются после прогона.
-- Helper собирается воспроизводимо (задача 2) до любого его расширения.
+- Правки вне `plugins/commander` (CI в `.github/workflows`) — отдельные пункты
+  треда `repo:`; Remote Hub и Credential Vault — их треды; релиз чужого
+  плагина — push и `bb plugin update` только с «да» владельца.
 
 ## Что проверить на ревью
 
 Случаи, которых дизайн прямо не называет; тесты закреплены за задачами:
 
-1. S3 без настоящих каталогов: ключи `a/`, `a//b`, ключ и «каталог» с одним
-   именем (`x` и `x/y`) — листинг показывает обе записи, удаление каталога не
-   трогает соседний ключ (задача 9).
-2. Сервер без точного времени (FTP без `MDTM`, LIST с точностью до минуты,
-   S3 — время загрузки) — `mtimePrecision` честный, синхронизация по
-   размеру+времени не объявляет «новее» при грубой точности (задачи 9, 12).
-3. Сертификат сменился после закрепления — `tls_rejected`, данные не
-   читаются, текст владельцу без деталей цепочки (задачи 6, 9–12).
-4. Имена не в UTF-8 на FTP и SMB — показываются как байтовые, операции над
-   ними не теряют байты (задачи 11, 12).
-5. Обрыв посреди загрузки: S3 multipart и FTP STOR — `outcome_unknown`,
-   повтор не создаёт второй копии, незавершённый multipart убирается
-   (задачи 9, 12).
+1. Запись без temp+rename (multipart S3): рестарт после потери ответа на
+   `CompleteMultipartUpload` — сверка по SHA-256 содержимого; без
+   доказательства `unknown`, повторной публикации нет (задачи 6, 9).
+2. Версию цели доказать нельзя (нет ETag, нет точного времени) — ни
+   `expect`, ни перезапись не проходят без явного выбора владельца; после
+   рестарта `unknown` (задачи 6, 10, 12).
+3. Время цели после копии: сохраняется (`x-amz-meta-*`, `MFMT`, WebDAV
+   `PROPPATCH`) или честно отсутствует — «копия → sync» даёт «равны», а не
+   «цель новее» (задачи 6, 9–12).
+4. S3 без каталогов: `x` и `x/y`; ключи `a//b`, `.`, `..`, не представимые
+   путём; листинг > 1000 ключей с курсором при параллельной записи (задача 9).
+5. Смена адресата профиля с прежним секретом и грантами (задача 5).
+6. Неверный TLS-отпечаток — отказ до учётных данных; FTPS — защищён и канал
+   данных (`PROT P`) (задачи 6, 12).
+7. Редиректы, DFS-referral, `PASV` с чужим адресом (задачи 9–12).
+8. Имена не в UTF-8 на FTP и SMB — байты не теряются (задачи 11, 12).
+9. Обрыв записи на каждом протоколе — `outcome_unknown`, повтор даёт одну
+   копию, temp и незавершённые загрузки убраны (задачи 9–12).
 
 ---
 
@@ -83,31 +102,28 @@ better-sqlite3 (тесты), Rust-helper ADR 0002; библиотеки прот
 ### Задача 1 (S20): Тестовый драйвер SQLite
 
 На свежем `npm ci` готовая сборка `better-sqlite3@12.11.1` падает на Node
-24.20 (`Statement::~Statement`, SIGABRT при сборке мусора) — 3 тестовых файла.
+24.20 (`Statement::~Statement`, SIGABRT при сборке мусора) в 3 тестовых файлах.
 
-**Files:** Modify `package.json`, `package-lock.json`, `.github/workflows/ci.yml`
-(шаг Commander), `docs/plans/stage-2b.md` (отметка).
+**Files:** Modify `package.json`, `package-lock.json`. CI — пункт `repo:`.
 
-- [ ] Воспроизвести на чистой копии (`git archive` + `npm ci --cache $TMPDIR/…`): `npm run check` → SIGABRT в `job-store-sqlite.test.ts`
-- [ ] Исправить одним из: версия `better-sqlite3`, где дефект исправлен; `npm rebuild better-sqlite3 --build-from-source` в `postinstall`/CI; `engines.node` — выбор записать с причиной
-- [ ] Чистая копия: `npm run check` ×3 зелёный; CI-шаг Commander зелёный на ветке
-- [ ] commit
+- [ ] Воспроизвести на чистой копии (`git archive` + `npm ci --cache $TMPDIR/…`): SIGABRT в `job-store-sqlite.test.ts`
+- [ ] Исправить одним из: версия `better-sqlite3` с исправлением; сборка из исходника в `postinstall`; `engines.node` — выбор и причина в коммите
+- [ ] Чистая копия: `npm run check` ×3 зелёный
+- [ ] commit; пункт `repo:` — CI-шаг Commander на чистой установке
 
 ### Задача 2 (S21): Воспроизводимая сборка helper
 
 **Files:** Create `helper/rust-toolchain.toml`, `scripts/build-helper.sh`;
-Modify `helper/.cargo/config.toml`, `bin/SHA256SUMS`, `.github/workflows/ci.yml`,
-`THIRD_PARTY_NOTICES.md` (если меняются крейты).
+Modify `helper/.cargo/config.toml`, `bin/SHA256SUMS`. CI — пункт `repo:`.
 
 **Produces:** `scripts/build-helper.sh` — единственный способ собрать
 `bin/commander-archive-helper`: точная версия rustc и target
 `aarch64-apple-darwin`, `--remap-path-prefix` для исходников, registry и
 target-dir, `SOURCE_DATE_EPOCH`, фиксированный `target-dir`, `--locked`.
 
-- [ ] Тест-скрипт: две сборки в разных каталогах и под разными `$HOME` дают одинаковый SHA-256
+- [ ] Скрипт-тест: две сборки в разных каталогах и под разными `$HOME` → одинаковый SHA-256
 - [ ] Пересобранный бинарь → новый `bin/SHA256SUMS`; `check-build-output --release` зелёный
-- [ ] CI: пересборка из исходника равна `bin/SHA256SUMS`, иначе красный
-- [ ] commit
+- [ ] commit; пункт `repo:` — CI: пересборка равна `bin/SHA256SUMS`
 
 ### Задача 3 (S22): Скорость чтения SFTP
 
@@ -116,20 +132,22 @@ target-dir, `SOURCE_DATE_EPOCH`, фиксированный `target-dir`, `--loc
 
 **Files:** Modify `src/adapters/bb/sftp-provider.ts`, `src/core/job-runner.ts`
 (только окно чтения), `docs/stage-2a-acceptance.md`.
-Если узкое место в Remote Hub (`hub_sftp_op read`) — задача делится: правка
-Remote Hub идёт в треде `remote-hub` (`thr_8uce6fi5qg`), Commander ждёт его
-релиза.
 
-- [ ] Профиль чтения 1 ГиБ: где время (запросы RPC, base64, запись на диск); вывод в acceptance-документ
-- [ ] Test `job runner keeps at most N=4 reads in flight per item and writes in offset order`
-- [ ] Test `cancel with 4 reads in flight → no write after cancel, temp removed`
-- [ ] Живой замер 1 ГиБ в обе стороны (Docker sshd, `known_hosts` — после «открой секреты» владельца); строка в таблицу
+Шлюз: если узкое место в Remote Hub (`hub_sftp_op read`), правка идёт в треде
+`remote-hub` (`thr_8uce6fi5qg`); Commander ждёт её релиза — push и
+`bb plugin update makosh-remote-hub` только с «да» владельца.
+
+- [ ] Профиль 1 ГиБ: доли RPC, base64, записи на диск — в acceptance-документ
+- [ ] Test `runner keeps at most 4 reads in flight per item and writes in offset order`
+- [ ] Test `after cancel: 0 new reads and 0 writes; late read responses are dropped; temp removed`
+- [ ] Живой замер 1 ГиБ в обе стороны (Docker sshd; `known_hosts` — после «открой секреты» владельца), SHA-256 совпадает; строка в таблицу
 - [ ] commit
 
 ### Задача 3b (S14b): Создание архивов и доступ к ним
 
 Продолжение S14 (`docs/slices/S14-archives.md`, часть «pack»), исполнитель
-S14 `thr_c6npqvkrkw`.
+S14 `thr_c6npqvkrkw`. Начинается после задачи 2; правки `job-runner.ts`
+сливаются после задачи 3.
 
 **Files:** Modify `src/core/planner.ts`, `src/core/job-runner.ts`,
 `src/adapters/bb/archive-writer.ts`, `src/adapters/bb/agent-tools.ts`,
@@ -140,12 +158,12 @@ S14 `thr_c6npqvkrkw`.
 `expectTarget`); агентский вид заданий отдаёт элементам только `code/reason`
 без имён; CLI `bb makosh-commander pack|extract`.
 
-- [ ] Test `pack of 3 files then list shows the same 3 names and sizes`
+- [ ] Test `CLI pack a.txt "abc", b.bin 1 MiB of 0x00, c/ä.txt "" → extract → same 3 names, sizes and SHA-256 ba7816bf…, 30e14955…, e3b0c442…`
 - [ ] Test `pack target appeared between plan and commit → conflict target_changed, nothing replaced`
-- [ ] Test `agent with read on source and write on target can plan pack; without write → forbidden`
+- [ ] Test `agent with read on source and write on target can plan pack; without write → forbidden; extract without write on target → forbidden; refusal text has no path`
 - [ ] Test `queue card with 5000 refused items shows 50 lines and «ещё 4950»`
 - [ ] Test `special_file entry in archive → unsupported/special_file`
-- [ ] Обновить `bb.description`, `PLUGIN_OVERVIEW.md`, `marketplace.json` (создание архивов); `check-manifests`
+- [ ] Обновить `bb.description`, `PLUGIN_OVERVIEW.md`, `marketplace.json`; `check-manifests`
 - [ ] commit
 
 ## Волна 0 — основа провайдеров
@@ -155,29 +173,30 @@ S14 `thr_c6npqvkrkw`.
 **Files:** Create `docs/adr/0003-stage-2b-providers.md`,
 `research/providers.md`; Modify `docs/security.md`.
 
-Решает, с доказательствами (код, лицензия, версия, сопровождение, запущено
-на стенде или нет):
+Решает, с доказательствами (код, лицензия, версия, сопровождение, запущено на
+стенде или нет):
 
-- контракт `makosh-credential-vault` для Commander: какие RPC доступны
-  плагину, где живёт значение секрета (процесс сервера Commander или helper),
-  отзыв, что видит владелец; если контракта для чтения чужим плагином нет —
-  минимальная правка Vault отдельной задачей в его треде;
-- библиотека для S3 (SigV4, multipart, условная запись `If-None-Match`/`If-Match`),
-  WebDAV (MOVE с `Overwrite: F`, `If` с ETag), FTP/FTPS (явный и неявный TLS,
-  `MLSD`/`MDTM`, пассивный режим), SMB2/3 (подпись, шифрование SMB3) — три
-  пути из решения владельца;
-- матрица возможностей каждого протокола: `list stat read write mkdir rename
-  remove atomicReplace serverSideCopy seek checksum`, окна проверки для
-  `expectTarget` и `expect`;
-- закрепление TLS-отпечатка и где оно хранится;
-- работает ли уже `host:<id>` на втором BB-хосте (а не только на этом), что
-  для этого нужно от SDK.
+- Credential Vault: сервер плагина читает свою запись (`get` → `{secret:
+  string|null}`, `ref` задаёт вызывающий) — кто создаёт `ref`, где значение
+  впервые открыто (сервер Commander или helper), путь ввода секрета владельцем
+  (RPC без логов), отказ при недоступном Vault; правка `security.md`;
+- библиотеки: S3 (SigV4, multipart, условная запись `If-None-Match`/`If-Match`,
+  `x-amz-meta-*`), WebDAV (MOVE `Overwrite: F`, `If` с ETag, `PROPPATCH`
+  времени), FTP/FTPS (явный/неявный TLS, `PROT P`, `MLSD`/`MDTM`/`MFMT`),
+  SMB2/3 (подпись, шифрование SMB3, DFS) — три пути SMB из решения владельца;
+- матрица возможностей каждого протокола и окна проверки `expect`/`expectTarget`;
+- контракт записи S3 без temp (`uploadId` в чекпоинте, abort при сверке);
+- как S3-ключи `x` и `x/`, `a//b`, `.`, `..` отображаются в `ResourcePath`;
+- где хранится TLS-отпечаток;
+- работает ли `host:<id>` на втором BB-хосте и что для этого нужно от SDK.
 
 - [ ] Каждый кандидат запущен на Docker-стенде (минимальный list/read/write) или помечен «не запускался»
 - [ ] ADR 0003 «принят» с матрицей; правки `security.md`; ревью astra + opus до кода задач 5–12
 - [ ] commit
 
 ### Задача 5 (S24): Профили подключений
+
+После задачи 4; UI — после макетов задачи 7.
 
 **Files:** Create `src/core/connection-profile.ts`,
 `src/adapters/bb/profile-store-sqlite.ts`, `src/adapters/bb/vault-client.ts`,
@@ -186,90 +205,128 @@ S14 `thr_c6npqvkrkw`.
 `connection_profiles`), `src/adapters/bb/endpoints.ts`,
 `src/adapters/bb/agent-grants.ts`, `src/core/wire/rpc.ts`.
 
-**Consumes:** ADR 0003 (задача 4), макеты `/pd`.
 **Produces:**
-- `ConnectionProfile = { id: uuid; protocol: "s3" | "webdav" | "smb" | "ftp"; name: string; host: string; port: number; tls: "required" | "implicit" | "none"; tlsPin: string | null; secretRef: string | null; options: ProtocolOptions; createdAt: string }` (strict zod; `tls: "none"` только для `ftp` и только с `plaintextConsent: true`).
-- `VaultClient { put(value): Promise<string>; get(ref): Promise<Uint8Array>; remove(ref): Promise<void> }` — по ADR 0003.
-- RPC владельца `profile_list|create|update|remove|test`; агентам — только
-  гранты по профилю, как у SFTP.
+- `ConnectionProfile` — strict zod, дискриминированный по `protocol`:
+  общие `{ id: uuid; name; host; port; secretRef: string | null; target: string; createdAt }`
+  (`target` — дайджест адресата: host, port, бакет/share/корень);
+  `s3: { bucket; region; tls: "required"; tlsPin }`,
+  `webdav: { root; tls: "required"; tlsPin }`,
+  `smb: { share; signing: "required"; encryption: "required" | "preferred" }`,
+  `ftp: { tls: "explicit" | "implicit" | "none"; tlsPin; plaintextConsent: boolean }`.
+- `VaultClient` — интерфейс по ADR 0003, не раньше.
+- RPC владельца `profile_list|create|update|remove|test`; агенту — только
+  гранты по профилю.
 
-- [ ] Test `profile json and SQLite row never contain the secret bytes "s3cr3t-fixture"`
-- [ ] Test `ftp profile with tls "none" and no plaintextConsent → invalid`
+- [ ] Test `profile json, SQLite row, errors and public RPC never contain "s3cr3t-fixture"`
+- [ ] Test `ftp tls "none" without plaintextConsent → invalid; agent RPC cannot set plaintextConsent`
+- [ ] Test `smb profile without signing "required" → invalid`
+- [ ] Test `update host or port → secretRef cleared, agent grants revoked, confirmed plans on it refuse to run with changed_since_plan`
 - [ ] Test `stage-1 and stage-2a job rows load after migration 11 (fixture DBs)`
-- [ ] Test `removed profile → its endpoint disappears, queued jobs on it fail with not_found, not crash`
-- [ ] Test `agent without grant does not see the profile endpoint in commander_endpoints`
+- [ ] Test `removed profile → its endpoint disappears; queued jobs fail with not_found; grants revoked`
+- [ ] Test `agent: cannot create or update profiles; commander_endpoints without grant does not list it; direct tool call with known endpoint UUID → forbidden and 0 network requests; replies carry no host, secretRef or tlsPin`
 - [ ] UI по макету; снимки 1440/768
 - [ ] commit
 
-### Задача 6 (S25): Общий набор проверок провайдера
+### Задача 6 (S25): Ядро под сетевые провайдеры и общий набор проверок
 
-**Files:** Create `src/adapters/bb/testing/provider-conformance.ts`,
-`tests/stands/README.md`, `tests/stands/<proto>/compose.yml` (по задаче
-провайдера); Modify `vitest.config.ts` (проект `stand`, запускается только с
+После задачи 4.
+
+**Files:** Modify `src/core/model.ts` (`Fingerprint.version?: string` — ETag
+или версия; `TimePrecision` += `"min"`), `src/core/provider.ts`
+(`WriteSession.kind: "temp" | "direct"`; `direct` — `{ uploadId }` без
+`tempPath`), `src/core/planner.ts`, `src/core/job-runner.ts`,
+`src/core/reconcile.ts`, `src/core/sync.ts`, `src/core/compare.ts`;
+Create `src/adapters/bb/testing/provider-conformance.ts`,
+`tests/stands/README.md`; Modify `vitest.config.ts` (проект `stand`, только с
 `COMMANDER_STAND=<proto>`).
 
-**Produces:** `runProviderConformance(name, make: () => Promise<FileProvider>, opts: { caps: Capability[]; caseSensitive: boolean })` —
-одни и те же проверки для каждого провайдера: листинг постранично (≤ 1000,
-курсор), `stat` несуществующего → `null`, `read` с `expect` → `changed_since_plan`,
-`openWrite` эксклюзивен, `rename` с `expectTarget` и `"absent"`, `remove`
-непустого каталога → отказ, имена Unicode/NFD и 255 байт, отмена в пределах
-одного запроса, отсутствующая возможность → `unsupported`.
+**Produces:**
+- `requireCapability(provider, cap)` в планировщике и раннере: отсутствие →
+  `unsupported` с `reason: "capability_<cap>"` при плане, не в середине задания.
+- Перемещение без `rename` = copy, затем удаление источника только после
+  подтверждённой публикации цели и неизменного источника.
+- Сравнение и синхронизация при точности `"s"`, `"min"`, `"unknown"` или
+  `mtimeNs: null`: пара «сомнительна» → `unknown`, не перезапись.
+- `runProviderConformance(name, make, opts: { caps; caseSensitive })` —
+  листинг постранично (≤ 1000, курсор), `stat` несуществующего → `null`,
+  `read` с `expect` → `changed_since_plan`, эксклюзивный `openWrite`,
+  `rename` с `expectTarget` и `"absent"`, удаление непустого каталога → отказ,
+  Unicode/NFD и 255 байт, отмена: 0 новых запросов после отмены,
+  отсутствующая возможность → `unsupported`, неверный TLS-отпечаток →
+  `tls_rejected` до учётных данных (подменный сервер считает их получение).
 
-- [ ] Test: набор зелёный на `LocalProvider` и `SftpProvider` (Docker sshd) без правок этих провайдеров — или найденные расхождения заведены отдельными пунктами
+- [ ] Test `plan rename on provider without "rename" → unsupported/capability_rename at plan time`
+- [ ] Test `replace on provider without "atomicReplace" → unsupported/capability_atomicReplace`
+- [ ] Test `move without rename: target publish unconfirmed → source kept; source changed after copy → source kept, conflict source_changed`
+- [ ] Test `direct write: restart after lost commit response → done only if target SHA-256 equals intent, else unknown, no second upload`
+- [ ] Test `target without version and with precision "unknown": restart → unknown, no rewrite, no source removal (same size and time, other bytes)`
+- [ ] Test `sync with precision "min": files 30 s apart → unknown, not newer`
+- [ ] Test `stage-1/2a fingerprints without version load and compare as before`
+- [ ] Test: набор зелёный на `LocalProvider` и `SftpProvider` (Docker sshd); расхождения — отдельными пунктами
 - [ ] commit
 
 ### Задача 7: Дизайн экранов 2b (`/pd`)
 
 Один проход по направлению v2, параллельно с задачами 1–6: список профилей,
-форма профиля по протоколам, закрепление TLS-отпечатка, предупреждение FTP без
-шифрования, матрица возможностей endpoint, отказ `tls_rejected`. Артборды в
+формы профиля по протоколам, ввод секрета, закрепление TLS-отпечатка,
+предупреждение FTP без шифрования, смена адресата профиля, матрица
+возможностей endpoint, отказы `tls_rejected` и `capability_*`. Артборды в
 `docs/design/stage-2b/`; утверждает владелец до UI задачи 5.
 
 ## Волна 1 — BB-хосты
 
 ### Задача 8 (S26): BB-хосты
 
-**Files:** по ADR 0003; вероятно `src/adapters/bb/endpoints.ts`,
-`src/adapters/bb/host-fs/*`.
+После задач 4 и 6. Файлы — по ADR 0003 (вероятно `endpoints.ts`, `host-fs/*`).
 
-- [ ] Набор задачи 6 на втором BB-хосте (если ADR 0003 нашёл его недоступным — задача сводится к честному `readOnly`/скрытию и записи в ограничения)
-- [ ] Test `host goes offline during copy → item outcome_unknown, retry after reconnect gives one copy`
-- [ ] Живая проверка на втором хосте владельца (какой — спросить при старте задачи)
+- [ ] Набор задачи 6 на втором BB-хосте (если ADR 0003 нашёл это недоступным — честный `readOnly` или скрытие и запись в ограничения)
+- [ ] Test `host goes offline during copy → outcome_unknown; retry after reconnect gives one copy`
+- [ ] Живая проверка на втором хосте владельца (какой — спросить при старте): файл 64 МиБ из генератора fixtures туда и обратно, SHA-256 совпадает с литералом генератора, temp нет
 - [ ] commit
 
 ## Волна 2 — сетевые провайдеры (после 4, 5, 6)
 
-Каждая задача: `src/adapters/bb/<proto>-provider.ts` + тест, Docker-стенд
-`tests/stands/<proto>/`, набор задачи 6 зелёный, матрица возможностей из ADR
+Каждая задача: `src/adapters/bb/<proto>-provider.ts` + тест, стенд
+`tests/stands/<proto>/compose.yml`, набор задачи 6 зелёный, матрица из ADR
 0003 в `PLUGIN_OVERVIEW.md`, отказы через `CommanderErrorShape` с `reason`.
 
 ### Задача 9 (S27): S3-совместимые
 
-Стенд MinIO. Каталоги — префиксы; `rename` нет (копия+удаление не
-атомарны — возможность не объявляется, перемещение = план copy + delete);
-`atomicReplace` через условную запись; большой файл — multipart.
+Стенд MinIO. Каталоги — префиксы; `rename` не объявляется (перемещение — по
+правилу задачи 6, пакетное переименование S12 → `unsupported`); замена —
+условной записью; большой файл — multipart (`WriteSession.kind: "direct"`).
 
-- [ ] Test `keys "x" and "x/y" both listed; deleting dir "x/" leaves key "x"`
-- [ ] Test `mtimePrecision is "s"; sync by size+mtime with 1 s precision does not mark equal-second files newer`
+- [ ] Test `keys "x" and "x/y": both listed; read "x" reads the object; delete dir "x/" leaves key "x"`
+- [ ] Test `keys "a//b", "./c", "../d" listed as read-only "other", never removed by directory delete, bytes of key unchanged`
+- [ ] Test `1500 keys, 3 written during paging → each pre-existing key listed exactly once`
+- [ ] Test `copy then sync by size+mtime → equal (mtime in x-amz-meta-mtime)`
 - [ ] Test `upload interrupted after part 2 of 3 → outcome_unknown; retry → one object; no incomplete multipart left`
-- [ ] Test `pinned TLS fingerprint differs → tls_rejected before any request body`
+- [ ] Test `lost CompleteMultipartUpload response + restart → done only by SHA-256, else unknown`
+- [ ] Test `batch rename plan on S3 → unsupported/capability_rename`
+- [ ] Test `redirect to other host → refused, no Authorization sent there`
 - [ ] commit
 
 ### Задача 10 (S28): WebDAV
 
-Стенд — WebDAV-сервер в Docker (выбор в ADR 0003). `rename` = MOVE с
-`Overwrite: F`; `expectTarget` через ETag, если сервер его даёт, иначе окно
-проверки документируется.
+Стенд по ADR 0003. `rename` = MOVE с `Overwrite: F`; `expectTarget` по ETag;
+без ETag `atomicReplace` не объявляется.
 
 - [ ] Test `MOVE onto existing target with replace false → already_exists, target untouched`
-- [ ] Test `server without ETag → atomicReplace not in capabilities`
+- [ ] Test `server without ETag → no atomicReplace; restart after lost PUT response with same size/time other bytes → unknown`
+- [ ] Test `PUT interrupted → outcome_unknown; retry → one file`
+- [ ] Test `copy then sync → equal (mtime via PROPPATCH) or precision "unknown" → unknown`
+- [ ] Test `redirect to other host → refused, no credentials sent there`
+- [ ] Test `pinned TLS fingerprint differs → tls_rejected before credentials`
 - [ ] commit
 
 ### Задача 11 (S29): SMB
 
-Путь по ADR 0003. Подпись SMB обязательна; SMB1 — отказ.
+Путь по ADR 0003. Подпись обязательна; SMB1 — отказ.
 
 - [ ] Test `server offering only SMB1 → unsupported/smb1, no auth sent`
+- [ ] Test `server refusing signing → refused before any file operation`
+- [ ] Test `DFS referral to other server → refused, no credentials sent there`
+- [ ] Test `write interrupted → outcome_unknown; retry → one file`
 - [ ] Test `non-UTF-8 name round-trips through list and rename byte-exact`
 - [ ] commit
 
@@ -277,8 +334,12 @@ S14 `thr_c6npqvkrkw`.
 
 Стенд vsftpd (явный TLS; отдельный контейнер без TLS для opt-in).
 
-- [ ] Test `no MDTM → mtimePrecision "min"; sync marks such pairs "unknown", not newer`
+- [ ] Test `no MDTM, minute LIST → mtimePrecision "min"; sync marks such pairs unknown`
+- [ ] Test `copy then sync → equal via MFMT, or unknown if MFMT absent`
 - [ ] Test `plaintext profile without consent → refused before connect`
+- [ ] Test `FTPS data channel without PROT P → refused`
+- [ ] Test `PASV reply with foreign address → data connection goes to control host`
+- [ ] Test `pinned TLS fingerprint differs → tls_rejected before USER/PASS`
 - [ ] Test `STOR interrupted → outcome_unknown; retry → one file`
 - [ ] Test `non-UTF-8 LIST name shown as bytes, download keeps bytes`
 - [ ] commit
@@ -290,9 +351,9 @@ S14 `thr_c6npqvkrkw`.
 **Files:** `docs/stage-2b-acceptance.md`.
 
 - [ ] Таблица на протокол: возможность → `проверено вживую | на моке | не проверено`
-- [ ] 1 ГиБ в обе стороны на каждом протоколе (стенд), SHA-256 и отсутствие temp
-- [ ] Production-сборка панели на 100 000 записей (не проверялось в 2a)
-- [ ] Одна живая проверка на реальном хранилище владельца (S3 или NAS), тестовые данные, по его «да»; уборка
+- [ ] 1 ГиБ в обе стороны на каждом протоколе (стенд): SHA-256 совпадает, temp и незавершённых загрузок нет; время в таблицу
+- [ ] Production-сборка панели на 100 000 записей, 3 прогона с load average: первая строка ≤ 1 с; полная загрузка — базовый замер (цель на этап 5)
+- [ ] Реальное хранилище владельца (S3 или NAS), по его «да»: отдельный префикс или каталог; листинг, загрузка 16 МиБ из генератора, скачивание, SHA-256 совпадает, удаление; других объектов не тронуто (листинг до и после равен)
 - [ ] Стенды удалены (контейнеры, образы, тома, временные ключи, строки `known_hosts`)
 
 ### Задача 14: Релиз 2b
@@ -303,8 +364,12 @@ S14 `thr_c6npqvkrkw`.
 
 ## Порядок
 
-Волна 0: 1, 2, 3, 3b и 4 параллельно; 7 (дизайн) параллельно; 5 и 6 после 4.
-Задача 2 закончена до любой правки helper (3b, 11). Волна 1: 8 после 4–6.
-Волна 2: 9 → 10 → 11 → 12 в порядке владельца; соседние могут идти
-параллельно, если не правят одни файлы, — сливаются последовательно.
-Волна 3: 13, затем 14.
+- Волна 0, параллельно: 1, 2, 3, 4, 7.
+- 3b — после 2 (helper); его правки `job-runner.ts` сливаются после 3.
+- 5 и 6 — после 4; UI задачи 5 — после утверждения макетов 7; 6 и 3/3b
+  правят `job-runner.ts` — слияния последовательные: 3 → 3b → 6.
+- Волна 1: 8 после 4 и 6.
+- Волна 2: 9 → 10 → 11 → 12 в порядке владельца; соседние идут параллельно,
+  если не правят одни файлы, и сливаются последовательно. 11 правит helper
+  только после 2.
+- Волна 3: 13, затем 14.
