@@ -79,7 +79,7 @@ export function ProfilesPage(props: ProfilesPageProps) {
   const close = () => setDialog(null);
 
   return <div className="pf-page" ref={page} tabIndex={-1} onKeyDown={onKeyDown} data-detail={detail || undefined}>
-    <header className="pf-head">
+    <header className="pf-head" inert={dialog !== null}>
       {props.onBack && <button type="button" className="pf-back" aria-label="Назад к панелям" onClick={props.onBack}><Icon name="ArrowLeft" /></button>}
       <h1><span className="pf-crumb">Commander</span><span className="pf-sep">/</span>Подключения</h1>
       <button type="button" className="pf-chip" onClick={() => setDialog({ kind: "help" })}><Icon name="Keyboard" />Ctrl+F — подключения · ? — клавиши</button>
@@ -87,11 +87,11 @@ export function ProfilesPage(props: ProfilesPageProps) {
       <Btn variant="primary" kbd="⌘N" onClick={() => setDialog({ kind: "form", mode: "create" })}>Новое подключение</Btn>
     </header>
 
-    {props.vault === "unavailable" && <div className="pf-banner"><Notice tone="warn" icon="Key" title="Credential Vault недоступен">
+    {props.vault === "unavailable" && <div className="pf-banner" inert={dialog !== null}><Notice tone="warn" icon="Key" title="Credential Vault недоступен">
       Список виден, но секреты проверить нельзя: подключения не откроются, новые секреты не сохранятся. Ничего не отправлено и не записано.</Notice>
       <Btn kbd="R" onClick={() => props.onVault("unknown")}>Повторить</Btn></div>}
 
-    <div className="pf-body">
+    <div className="pf-body" inert={dialog !== null}>
       <div className="pf-main">
         <div className="pf-tools">
           <label className="pf-search"><Icon name="Search" /><span className="pf-sr">Найти подключение</span>

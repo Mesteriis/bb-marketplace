@@ -1,30 +1,50 @@
-import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useId, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
 import type { Problem } from "./model.ts";
 import type { Tone } from "./profile-model.ts";
 
-/** A dialog drawn by this page's own stylesheet, so it looks the same in any host. Escape closes it unless `busy`. */
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * A dialog drawn by this page's own stylesheet, inside the page's container (the page is a layout container, so it is
+ * the containing block of the overlay), so it looks the same in any host and needs no portal. Escape closes it unless
+ * `busy`; Tab stays inside; focus goes to the field marked `autoFocus`, else to the dialog.
+ */
 export function PfModal({ title, subtitle, icon, children, footer, close, busy = false, wide = false, tone }: {
   title: string; subtitle?: ReactNode; icon?: string; children: ReactNode; footer?: ReactNode; close: () => void; busy?: boolean; wide?: boolean; tone?: "bad";
 }) {
-  return <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) close(); }}>
-    <Dialog.Portal>
-      <Dialog.Overlay className="pf-overlay" />
-      <Dialog.Content className="pf-modal" data-wide={wide || undefined} data-tone={tone} aria-describedby={undefined}
-        onPointerDownOutside={(event) => event.preventDefault()} onCloseAutoFocus={(event) => event.preventDefault()}>
-        <header className="pf-modal-head">
-          {icon && <Icon name={icon} />}
-          <div>
-            <Dialog.Title className="pf-modal-title">{title}</Dialog.Title>
-            {subtitle && <div className="pf-modal-sub">{subtitle}</div>}
-          </div>
-        </header>
-        <div className="pf-modal-body">{children}</div>
-        {footer && <footer className="pf-modal-foot">{footer}</footer>}
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+  const titleId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!box.current?.contains(document.activeElement)) box.current?.focus({ preventScroll: true });
+  }, []);
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!busy) close();
+    } else if (event.key === "Tab" && box.current) {
+      const items = Array.from(box.current.querySelectorAll<HTMLElement>(FOCUSABLE));
+      if (!items.length) return;
+      const first = items[0], last = items[items.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === box.current)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+  }
+  return <>
+    <div className="pf-overlay" aria-hidden="true" />
+    <div className="pf-modal" ref={box} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} data-wide={wide || undefined} data-tone={tone} onKeyDown={onKeyDown}>
+      <header className="pf-modal-head">
+        {icon && <Icon name={icon} />}
+        <div>
+          <h2 id={titleId} className="pf-modal-title">{title}</h2>
+          {subtitle && <div className="pf-modal-sub">{subtitle}</div>}
+        </div>
+      </header>
+      <div className="pf-modal-body">{children}</div>
+      {footer && <footer className="pf-modal-foot">{footer}</footer>}
+    </div>
+  </>;
 }
 
 export function Btn({ variant = "outline", kbd, icon, children, ...rest }: ComponentProps<"button"> & { variant?: "primary" | "outline" | "danger" | "ghost"; kbd?: string; icon?: string }) {

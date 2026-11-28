@@ -293,7 +293,7 @@ test("removal asks first; \"Не удалять\" has the focus; Delete removes"
   fireEvent.keyDown(screen.getByRole("grid", { name: "Подключения" }), { key: "Backspace", metaKey: true });
   await screen.findByText("Удалить подключение assets-prod?");
   expect(document.activeElement?.textContent).toContain("Не удалять");
-  fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Удалить" }));
   await waitFor(() => expect(acts.remove).toHaveBeenCalledWith(assets.id));
   await waitFor(() => expect(onReload).toHaveBeenCalled());
 });

@@ -107,11 +107,11 @@
 .pf-notice[data-tone="ok"] > svg { color: var(--pf-ok); } .pf-notice[data-tone="info"] > svg { color: var(--pf-info); }
 
 /* Dialogs */
-.pf-overlay { position: fixed; inset: 0; background: color-mix(in oklch, black 55%, transparent); z-index: 50; }
+.pf-overlay { position: absolute; inset: 0; background: color-mix(in oklch, black 55%, transparent); z-index: 50; }
 .pf-modal { --pf-ok: var(--success, oklch(74% .15 155)); --pf-warn: var(--warning, oklch(75% .16 50)); --pf-bad: var(--destructive, oklch(65% .16 22)); --pf-info: var(--info, oklch(72% .11 245)); --pf-field: color-mix(in oklch, var(--foreground) 3.5%, var(--background));
-  position: fixed; z-index: 51; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(540px, calc(100vw - 24px)); max-height: calc(100vh - 32px); display: flex; flex-direction: column;
+  position: absolute; z-index: 51; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(540px, calc(100% - 24px)); max-height: calc(100% - 32px); display: flex; flex-direction: column;
   background: var(--background); color: var(--foreground); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 24px 64px color-mix(in oklch, black 60%, transparent); font-size: 13px; line-height: 1.4; outline: none; }
-.pf-modal[data-wide] { width: min(720px, calc(100vw - 24px)); }
+.pf-modal[data-wide] { width: min(720px, calc(100% - 24px)); }
 .pf-modal-head { display: flex; gap: 10px; padding: 18px 20px 10px; } .pf-modal-head > svg { margin-top: 3px; flex: none; }
 .pf-modal-title { font-size: 15px; font-weight: 600; } .pf-modal-sub { color: var(--muted-foreground); margin-top: 2px; }
 .pf-modal-body { padding: 4px 20px 16px; overflow: auto; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
@@ -162,4 +162,4 @@
   .pf-table th:nth-child(1) { width: 34%; } .pf-table th:nth-child(3) { width: 28%; } .pf-table th:nth-child(4) { width: 38%; }
   .pf-chip { display: none; }
 }
-@media (max-width: 899px) { .pf-modal { width: calc(100vw - 24px); } .pf-compare { grid-template-columns: 1fr; } }
+@container pf (max-width: 899px) { .pf-modal, .pf-modal[data-wide] { width: calc(100% - 24px); } .pf-compare { grid-template-columns: 1fr; } }
