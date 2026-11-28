@@ -131,6 +131,20 @@ target-dir, `SOURCE_DATE_EPOCH`, фиксированный `target-dir`, `--loc
 - [ ] Пересобранный бинарь → новый `bin/SHA256SUMS`; `check-build-output --release` зелёный
 - [ ] commit; пункт `repo:` — CI: пересборка равна `bin/SHA256SUMS`
 
+Отдельной спецификации S21 в базовой ветке нет. Тред Commander согласовал
+создание `helper/.cargo/config.toml`, обновление поставляемого бинарника,
+добавление `scripts/test-build-helper.sh` и перевод существующей команды
+`npm run build:helper` на `scripts/build-helper.sh`.
+
+Сборка выполняется на macOS arm64 через rustup и Node.js с установленными
+Apple Command Line Tools. Линкер LLD берётся из закреплённого toolchain.
+Для побайтовой сверки нужен SDK macOS 26.5, использованный для релизного
+бинарника. SDK можно выбрать через `SDKROOT`.
+Команда обновляет бинарник и сумму. Для проверки запускайте
+`bash scripts/test-build-helper.sh` из каталога плагина. Скрипт собирает
+две чистые копии с разными путями исходников, HOME и Cargo registry и
+сверяет обе суммы с версией в Git.
+
 ### Задача 3 (S22): Скорость чтения SFTP
 
 Живой прогон 2a: 1 ГиБ local → SFTP 49,2 с, SFTP → local 134,7 с (2,7×).
