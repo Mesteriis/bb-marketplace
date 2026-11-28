@@ -141,16 +141,26 @@ fn third_wrong_password_ends_the_process() {
 
 #[test]
 fn ratio_grace_applies_to_one_small_entry_only() {
-    // 65 535 bytes of zeros: ratio far above 100, still inside the per-entry grace.
-    let small = zip(&[ZEntry::deflated(b"z", &vec![0u8; 65_535])]);
+    // 16 MiB - 1 bytes of zeros: ratio far above 100, still inside the per-entry grace.
+    let small = zip(&[ZEntry::deflated(b"z", &vec![0u8; (16 << 20) - 1])]);
     let dir = tmpdir();
     let mut h = Helper::spawn();
     h.open(&write(&dir, "s.zip", &small.bytes)).ok();
-    assert_eq!(h.read_entry(0, None).unwrap().len(), 65_535);
-    // 65 536 bytes: the check applies
-    let big = zip(&[ZEntry::deflated(b"z", &vec![0u8; 65_536])]);
+    assert_eq!(h.read_entry(0, None).unwrap().len(), (16 << 20) - 1);
+    // 16 MiB: the check applies
+    let big = zip(&[ZEntry::deflated(b"z", &vec![0u8; 16 << 20])]);
     let mut h = Helper::spawn();
     assert_eq!(h.open(&write(&dir, "b.zip", &big.bytes)).err(), pair("limit_exceeded", "ratio"));
+}
+
+#[test]
+fn one_mebibyte_of_zeros_opens_and_reads_with_the_default_ratio() {
+    // About 1000:1 once deflated: far above the default 100, below the grace.
+    let z = zip(&[ZEntry::deflated(b"zeros", &vec![0u8; 1 << 20])]);
+    let dir = tmpdir();
+    let mut h = Helper::spawn();
+    h.open(&write(&dir, "one.zip", &z.bytes)).ok();
+    assert_eq!(h.read_entry(0, None).unwrap().len(), 1 << 20);
 }
 
 #[test]

@@ -74,7 +74,7 @@ function refusalError(reason: string): CommanderError {
   if (reason === "link_not_supported" || reason === "link_escapes") {
     return new CommanderError("unsupported", "Links in archives are not extracted", false, reason);
   }
-  if (reason === "special_file") return new CommanderError("unsupported", "Special files in archives are not extracted");
+  if (reason === "special_file") return new CommanderError("unsupported", "Special files in archives are not extracted", false, "special_file");
   if (reason === "backslash" || reason === "name_encoding") return new CommanderError("invalid_name", "The archive entry name cannot be used");
   return new CommanderError("invalid_path", "The archive entry path is not safe");
 }
@@ -100,6 +100,7 @@ function toEntry(entry: ArchiveEntry): Entry {
     mtimePrecision: entry.mtime === null ? "unknown" : "s",
     mode: entry.mode, linkTarget,
     hidden: "t" in name && name.t.startsWith("."),
+    ...(entry.encrypted ? { encrypted: true } : {}),
   };
 }
 
@@ -151,6 +152,11 @@ export class ArchiveProvider implements FileProvider {
     await this.options.verifySource(signal);
     const { json } = await this.options.rpc.request({ t: "stat", nameB64: pathB64(path) }, { signal });
     return (json.entry as ArchiveEntry | null) ?? null;
+  }
+
+  /** Whether reading this entry needs a password. A missing entry does not. */
+  async needsPassword(path: ResourcePath, signal: AbortSignal): Promise<boolean> {
+    return (await this.find(path, signal))?.encrypted === true;
   }
 
   private async entryForRead(path: ResourcePath, expect: Fingerprint | null, signal: AbortSignal): Promise<ArchiveEntry> {

@@ -1,4 +1,5 @@
 export const ru = {
+  moreItems: (count: number) => "ещё " + count,
   // S16
   editFlow: {
     save: "Сохранить копию", writeBack: "Записать обратно", close: "Завершить правку",
@@ -48,6 +49,11 @@ export const ru = {
   addTab: "Новая вкладка", closeTab: "Закрыть вкладку", shortcut: "Tab — другая панель",
   fullPage: "Открыть страницу Commander", threadEnvironment: "Окружение треда",
   preview: "Просмотр", edit: "Правка", copy: "Копировать", compactCopy: "Копировать в…",
+  pack: "Упаковать",
+  pack_: {
+    defaultName: "Архив", name: "Имя архива", format: "Формат", saveIn: "Сохранить в",
+    invalidName: "Имя архива должно заканчиваться на .zip или .tar",
+  },
   move: "Переместить", mkdir: "Каталог", remove: "Удалить", rename: "Переименовать",
   terminal: "Терминал здесь", compactTerminal: "Терминал", close: "Закрыть",
   compareLimit: "Сравнение доступно для двух текстовых файлов до 128 КБ", allItems: "Список объектов",

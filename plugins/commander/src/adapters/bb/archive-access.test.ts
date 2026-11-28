@@ -34,7 +34,7 @@ function rig() {
   const open = vi.fn(async () => ({ archiveId: "123e4567-e89b-42d3-a456-426614174000", endpoint: ARCHIVE, entries: 1, encrypted: false }));
   const resume = vi.fn(async () => ({ archiveId: "123e4567-e89b-42d3-a456-426614174000", endpoint: ARCHIVE, entries: 1, encrypted: false }));
   const sourceOf = vi.fn((id: string) => id === "123e4567-e89b-42d3-a456-426614174000" ? ref(SFTP) : null);
-  const archives = { manager: { open, resume, sourceOf, close: vi.fn() }, gate: { provide: vi.fn(), cancel: vi.fn() } } as unknown as ArchiveRuntime;
+  const archives = { manager: { open, resume, sourceOf, close: vi.fn(), views: () => [archiveProvider.endpoint], agentProvider: () => archiveProvider, sourceEncrypted: () => false }, gate: { provide: vi.fn(), cancel: vi.fn() } } as unknown as ArchiveRuntime;
   const kv = new Map<string, unknown>();
   const pluginKv = { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => { kv.set(k, v); } } as unknown as PluginKvStorage;
   const store = Object.assign(new MemoryJobStore(), {
@@ -60,11 +60,13 @@ function rig() {
   return { ops, runner, open, resume, sourceOf, sftp, host, kv, archives };
 }
 
-// --- the agent never reaches an archive in this stage ---
+// --- an agent reaches an archive only through its read grant on the archive file ---
 
-test("an agent, even with a grant on every endpoint, is refused on archive: with the usual refusal text", async () => {
+const grantFor = (endpoint: string, permissions: string[], scope = "/") => ({ threadId: "thread-a", endpoint, scope: parsePosix(scope), permissions });
+
+test("an agent without a read grant on the archive file is refused on archive: with the usual refusal text, even with a grant on every other endpoint", async () => {
   const { ops, kv } = rig();
-  kv.set("agent-grants", [{ threadId: "thread-a", endpoint: "*", scope: parsePosix("/"), permissions: ["observe", "read", "write", "delete"] }]);
+  kv.set("agent-grants", [grantFor("host:abc", ["observe", "read", "write", "delete"])]);
   const at = ref(ARCHIVE, "/f.txt");
   await expect(ops.list({ ref: ref(ARCHIVE, "/"), cursor: null, limit: 10 }, agent, signal)).rejects.toMatchObject({ message: grantRefusal });
   await expect(ops.stat(at, agent, signal)).rejects.toMatchObject({ message: grantRefusal });
@@ -72,6 +74,64 @@ test("an agent, even with a grant on every endpoint, is refused on archive: with
   await expect(ops.createPlan({
     kind: "copy", sources: [at], targetDir: ref("host:abc" as EndpointId, "/"), newName: null, conflictPolicy: "ask", verify: "size",
   } as never, agent, signal)).rejects.toMatchObject({ message: planningRefusal });
+});
+
+test("an agent with a read grant on the archive file lists, stats and reads inside the archive; the grant is read-only", async () => {
+  const { ops, kv } = rig();
+  kv.set("agent-grants", [grantFor(SFTP, ["observe", "read"])]);
+  const at = ref(ARCHIVE, "/f.txt");
+  await expect(ops.list({ ref: ref(ARCHIVE, "/"), cursor: null, limit: 10 }, agent, signal)).resolves.toBeTruthy();
+  await expect(ops.stat(at, agent, signal)).resolves.toBeTruthy();
+  await expect(ops.read({ ref: at, offset: "0", length: 3, mode: "auto" } as never, agent, signal)).resolves.toBeTruthy();
+  // Not even a "*" row with write reaches the archive itself for writing: the archive is read-only.
+  kv.set("agent-grants", [grantFor("*", ["observe", "read", "write"])]);
+  const plan = await ops.createPlan({
+    kind: "copy", sources: [at], targetDir: ref("host:abc" as EndpointId, "/"), newName: null, conflictPolicy: "ask", verify: "size",
+  } as never, agent, signal);
+  expect(plan.sourceEndpoint).toBe(ARCHIVE);
+});
+
+test("extracting needs write on the target: an agent with read on the archive file but no write on the target is forbidden, and the refusal has no path", async () => {
+  const { ops, kv } = rig();
+  kv.set("agent-grants", [grantFor(SFTP, ["observe", "read"]), grantFor("host:abc", ["observe", "read"])]);
+  const request = {
+    kind: "copy", sources: [ref(ARCHIVE, "/f.txt")], targetDir: ref("host:abc" as EndpointId, "/"), newName: null, conflictPolicy: "ask", verify: "size",
+  } as never;
+  const error = await ops.createPlan(request, agent, signal).catch((caught: unknown) => caught);
+  expect(error).toMatchObject({ code: "forbidden", message: grantRefusal });
+  expect(JSON.stringify(error)).not.toMatch(/f\.txt|a\.zip|secret/);
+  kv.set("agent-grants", [grantFor(SFTP, ["observe", "read"]), grantFor("host:abc", ["observe", "read", "write"])]);
+  await expect(ops.createPlan(request, agent, signal)).resolves.toMatchObject({ sourceEndpoint: ARCHIVE });
+});
+
+test("an agent opens an archive through its own estimate: read on the file, bound to the thread, and the password is never asked", async () => {
+  const { ops, open, kv } = rig();
+  kv.set("agent-grants", [grantFor(SFTP, ["observe", "read"])]);
+  await expect(ops.archiveOpen({ source: ref(SFTP) }, agent, signal)).rejects.toMatchObject({ message: "A remote archive requires a confirmed estimate" });
+  const { estimateId } = await ops.archiveOpen({ source: ref(SFTP), estimateOnly: true }, agent, signal) as { estimateId: string };
+  // The id belongs to the thread that asked for it.
+  await expect(ops.archiveOpen({ source: ref(SFTP), estimateId }, { kind: "agent", threadId: "thread-b" }, signal)).rejects.toBeDefined();
+  await expect(ops.archiveOpen({ source: ref(SFTP), estimateId }, owner, signal)).rejects.toBeDefined();
+  expect(open).not.toHaveBeenCalled();
+  await expect(ops.archiveOpen({ source: ref(SFTP), estimateId }, agent, signal)).resolves.toMatchObject({ endpoint: ARCHIVE });
+  expect(open).toHaveBeenCalledWith(ref(SFTP), expect.anything(), { owner: false, expect: { size: "1234", mtimeNs: "5" } });
+  kv.set("agent-grants", [grantFor("host:abc", ["observe", "read"])]);
+  await expect(ops.archiveOpen({ source: ref(SFTP), estimateOnly: true }, agent, signal)).rejects.toMatchObject({ message: grantRefusal });
+});
+
+test("an agent can plan a pack with read on the sources and write on the target; without write it is forbidden", async () => {
+  const { ops, kv, host } = rig();
+  await host.mkdir(parsePosix("/out"), signal);
+  const request = {
+    kind: "pack", sources: [ref("host:abc" as EndpointId, "/a.zip")], targetDir: ref("host:abc" as EndpointId, "/out"),
+    newName: { t: "x.zip" }, conflictPolicy: "ask", verify: "size",
+  } as never;
+  kv.set("agent-grants", [grantFor("host:abc", ["observe", "read", "write"])]);
+  await expect(ops.createPlan(request, agent, signal)).resolves.toMatchObject({ kind: "pack" });
+  kv.set("agent-grants", [grantFor("host:abc", ["observe", "read"])]);
+  const error = await ops.createPlan(request, agent, signal).catch((caught: unknown) => caught);
+  expect(error).toMatchObject({ code: "forbidden", message: grantRefusal });
+  expect(JSON.stringify(error)).not.toMatch(/a\.zip|x\.zip|out/);
 });
 
 test("the owner is not restricted and an agent still reaches ordinary endpoints with the same grant", async () => {
@@ -198,4 +258,34 @@ test("a confirmed resume lets the jobs that waited for the archive recover; a pl
   expect(recover).not.toHaveBeenCalled();
   await ops.archiveResume({ archiveId: id, estimateId: second.estimateId }, owner, signal);
   expect(recover).toHaveBeenCalledTimes(1);
+});
+
+test("an agent's view of a failed archive job counts refusals by code and reason and carries no entry name", async () => {
+  const { ops, runner, kv } = rig();
+  kv.set("agent-grants", [grantFor(SFTP, ["observe", "read"]), grantFor("host:abc", ["observe", "read", "write"])]);
+  const store = (runner as unknown as { deps: { store: MemoryJobStore } }).deps.store;
+  const item = (name: string) => ({
+    source: ref(ARCHIVE, "/" + name), target: ref("host:abc" as EndpointId, "/" + name), kind: "file" as const,
+    fingerprint: { size: "1", mtimeNs: "1" }, expectTarget: "absent" as const,
+  });
+  await store.create({
+    id: "723e4567-e89b-42d3-a456-426614174000", state: "failed", awaitsOwner: false, currentItem: null, pendingConflict: null,
+    createdAt: "2026-11-28T00:00:00.000Z", updatedAt: "2026-11-28T00:00:00.000Z",
+    error: { code: "unsupported", reason: "link_escapes", message: "x", retryable: false },
+    progress: { itemsDone: 3, itemsTotal: 3, bytesDone: "0", bytesTotal: "3" },
+    items: [
+      { outcome: "failed", error: "e", code: "unsupported", reason: "link_escapes" },
+      { outcome: "failed", error: "e", code: "unsupported", reason: "link_escapes" },
+      { outcome: "failed", error: "e", code: "unsupported", reason: "special_file" },
+    ],
+    plan: {
+      id: "823e4567-e89b-42d3-a456-426614174000", kind: "copy", createdAt: "2026-11-28T00:00:00.000Z", initiator: agent,
+      sourceEndpoint: ARCHIVE, targetEndpoint: "host:abc", targetDir: ref("host:abc" as EndpointId, "/"),
+      items: [item("secret-1"), item("secret-2"), item("secret-3")], conflictPolicy: "ask", route: "relay-server", verify: "size",
+      totalBytes: "3", digest: "a".repeat(64),
+    },
+  } as never);
+  const { jobs } = await ops.agentJobs({ limit: 10 } as never, "thread-a");
+  expect(jobs[0]).toMatchObject({ refusals: [{ code: "unsupported", reason: "link_escapes", count: 2 }, { code: "unsupported", reason: "special_file", count: 1 }] });
+  expect(JSON.stringify(jobs)).not.toMatch(/secret-/);
 });

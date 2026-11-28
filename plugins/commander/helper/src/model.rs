@@ -11,10 +11,11 @@ pub struct Limits {
 }
 
 pub const DEFAULT_LIMITS: Limits = Limits { max_total_bytes: 10 * (1 << 30), max_entries: 100_000, max_ratio: 100 };
-/// A single entry may exceed the ratio freely while smaller than this (tiny compressible files).
-pub const RATIO_ENTRY_GRACE: u64 = 65_536;
+/// A single entry may exceed the ratio freely while smaller than this: a deflated file of zeros reaches about
+/// 1000:1, so smaller entries (a 1 MiB test file, a sparse block) are never taken for a bomb.
+pub const RATIO_ENTRY_GRACE: u64 = 16 << 20;
 /// The archive-wide ratio is only checked from this many output bytes.
-pub const RATIO_TOTAL_GRACE: u64 = 1 << 20;
+pub const RATIO_TOTAL_GRACE: u64 = 16 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {

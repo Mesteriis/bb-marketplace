@@ -151,4 +151,19 @@ describe.skipIf(!runnable)("extracting from an archive", () => {
   it("a ZIP symlink target of 4096 bytes inside the root is link_not_supported", () => failsWith(zip("a".repeat(4096)), "/ln", "link_not_supported"));
   it("a ZIP symlink target of 4097 bytes cannot be classified: link_escapes", () => failsWith(zip("a".repeat(4097)), "/ln", "link_escapes"));
   it("a ZIP symlink target over 4096 bytes starting with a slash is link_escapes", () => failsWith(zip("/" + "a".repeat(4096)), "/ln", "link_escapes"));
+  it("a special file entry (a character device) fails its item with unsupported/special_file and writes nothing", async () => {
+    const special = { name: "a.tar", bytes: ustar([{ name: "ok.txt", data: "fine" }, { name: "dev", type: "3" }]) };
+    const { manager, target, runner, deps, store } = await rig([], special);
+    const plan = await buildPlan({
+      kind: "copy", initiator: { kind: "owner" }, sources: [{ endpoint: ARCHIVE, path: parsePosix("/dev") }],
+      targetDir: { endpoint: "host:dst", path: parsePosix("/out") }, newName: null, conflictPolicy: "ask", verify: "size",
+    }, { ...deps, protectedPathsFor: () => [], limits: { maxItems: 1000, maxDepth: 16 } } as never, signal);
+    const { id } = await runner.submit(plan);
+    await vi.waitFor(async () => expect(["failed", "completed"]).toContain((await store.get(id))?.state), { timeout: 15_000 });
+    const job = (await store.get(id))!;
+    expect(job.items[0]).toEqual({ outcome: "failed", error: "Special files in archives are not extracted", code: "unsupported", reason: "special_file" });
+    expect(job.error).toMatchObject({ code: "unsupported", reason: "special_file" });
+    expect((await target.list(parsePosix("/out"), { cursor: null, limit: 100 }, signal)).entries).toEqual([]);
+    await manager.close(ID);
+  });
 });

@@ -1,5 +1,7 @@
 // S16: an editor snapshot is an immutable read-only source.
 import { EDIT_SNAPSHOT_ENDPOINT, type WriteBackRequest } from "./edit-session.ts";
+import { packEntryNames, packFormatOf } from "./pack-names.ts";
+import { PACK_STAGING_ENDPOINT, type PackPort, type StagedArchive } from "./pack-port.ts";
 import { CommanderError, isCommanderError } from "./errors.ts";
 import { transition, type JobEvent } from "./job-machine.ts";
 import type { Checkpoint, JobStore } from "./job-store.ts";
@@ -28,6 +30,8 @@ export interface RunnerDeps {
   /** Lowers the source reads in flight per item below what the source provider declares (1 to READ_WINDOW_MAX). */
   readWindow?: number;
   retryDelay?(milliseconds: number, signal: AbortSignal): Promise<void>;
+  /** S14b: builds the archive of a pack plan; without it a pack job fails as unsupported. */
+  packer?: PackPort;
   revalidate?(plan: OperationPlan, signal: AbortSignal): Promise<{ ok: true } | {
     ok: false; changed: ChangedItem[];
   }>;
@@ -139,6 +143,8 @@ export class JobRunner {
   private stopped?: Promise<void>;
   private readonly decisions = new Map<string, Map<number, Decision>>();
   private readonly rules = new Map<string, Map<Conflict["reason"], ConflictAction>>();
+  /** Archives of running pack jobs, by job id (S14b). */
+  private readonly staging = new Map<string, StagedArchive>();
   private readonly restored = new Map<string, Checkpoint>();
   private readonly directories = new Map<string, Map<number, PreparedDirectory>>();
   /** Committed batch renames (second phase begun, or a restart found its intent): cancel is refused until the terminal state is written (S12). */
@@ -181,8 +187,6 @@ export class JobRunner {
   }
 
   submit(plan: OperationPlan, opts?: SubmitOptions): Promise<OperationJob> {
-    // S14a: pack plans wait for S14b; a hand-built one never becomes a job.
-    if (plan.kind === "pack") return Promise.reject(new CommanderError("unsupported", "Creating archives is not available yet"));
     return this.accept(() => this.submitPlan(plan, opts));
   }
 
@@ -578,8 +582,11 @@ export class JobRunner {
       const cancelling = job.error?.code === "cancelled" && job.error.message === cancelledError.message;
       // S14a: a job over an archive whose copy is gone waits, still interrupted and with its checkpoint, until the
       // owner confirms a new copy; a later recovery pass goes on from the checkpoint. It is not an unknown outcome.
+      // A pack that saved its publication intent is judged by the target alone (S14b): no wait for a source copy.
+      const intentSaved = job.plan.kind === "pack" && job.currentItem !== null
+        && (await this.store.lastCheckpoint(job.id, job.currentItem))?.commitIntent !== undefined;
       if (!cancelling) {
-        if (await this.holdForArchive(job)) return;
+        if (!intentSaved && await this.holdForArchive(job)) return;
         if (job.error?.reason === "archive_copy") {
           // The copy is back: the wait's error does not stay on the job.
           await this.patch(job, { error: null }, "progress");
@@ -667,7 +674,8 @@ export class JobRunner {
     job: OperationJob, index: number, checkpoint: Checkpoint, cancelling: boolean, signal: AbortSignal,
   ): Promise<void> {
     const item = job.plan.items[index];
-    const source = item.source && this.location(item.source);
+    // A pack's sources are never consulted on recovery: its proof is the intent and the target (S14b).
+    const source = job.plan.kind === "pack" ? null : item.source && this.location(item.source);
     const target = this.recoveredTarget(item, checkpoint);
 
     const context = this.context(job.id, index, signal);
@@ -755,6 +763,7 @@ export class JobRunner {
   private async execute(id: string, signal: AbortSignal, snapshot?: OperationPlan): Promise<void> {
     const stored = await this.requireJob(id);
     if (isBatchRename(snapshot ?? stored.plan)) return this.executeBatchRename(id, signal, snapshot);
+    if ((snapshot ?? stored.plan).kind === "pack") return this.executePack(id, signal, snapshot);
     let next = 0;
     const prepared = this.directories.get(id) ?? new Map<number, PreparedDirectory>();
     this.directories.set(id, prepared);
@@ -839,6 +848,115 @@ export class JobRunner {
         }
       }
     }
+  }
+
+  // ---- S14b pack ----------------------------------------------------------------------
+  //
+  // A pack plan lists the entries of the archive; every item targets the archive file. The run builds the archive
+  // into a private staging file (the helper reads each source with the plan's fingerprint as expectation), then
+  // publishes that file as a one-file copy: temp name, commitIntent with the size and SHA-256, one guarded commit.
+  // The conflict rules, the checkpoints and the recovery are those of a copy. The outcome of item 0 is the outcome
+  // of the whole archive; the other items follow it.
+
+  private async executePack(id: string, signal: AbortSignal, snapshot?: OperationPlan): Promise<void> {
+    let job = await this.requireJob(id);
+    if (job.state !== "running") return;
+    if (snapshot) job = { ...job, plan: snapshot };
+    const plan = job.plan;
+    const first = job.items[0].outcome;
+    if (first !== "pending") return this.finishPack(job, first === "done" ? "done" : "skipped");
+    const target = plan.items[0].target;
+    const packer = this.deps.packer;
+    if (!target || !packer) {
+      await this.failPack(job, new CommanderError("unsupported", "Creating archives is not available", false, "archives_unavailable"));
+      return;
+    }
+    let staged: StagedArchive | null = null;
+    try {
+      if (!await this.patch(job, { currentItem: 0 }, "progress")) return;
+      const names = packEntryNames(plan.items);
+      const archiveName = target.path.segments.at(-1)!;
+      try {
+        staged = await packer.stage({
+          jobId: id, format: packFormatOf(archiveName),
+          entries: plan.items.map((item, index) => ({
+            name: names[index], kind: item.kind as "file" | "dir", source: item.source!, fingerprint: item.fingerprint!,
+          })),
+        }, signal);
+      } catch (error) {
+        // A source that no longer matches the plan is a conflict the owner can skip or cancel, as for a copy.
+        if (safeError(error).code === "changed_since_plan") throw new ItemConflict("source_changed", null, null);
+        throw error;
+      }
+      this.staging.set(id, staged);
+      const stagedItem: PlanItem = {
+        source: { endpoint: PACK_STAGING_ENDPOINT as EndpointId, path: staged.path }, target, kind: "file",
+        fingerprint: staged.fingerprint, expectTarget: plan.items[0].expectTarget,
+      };
+      const derived: OperationJob = {
+        ...job, plan: { ...plan, kind: "copy", sourceEndpoint: PACK_STAGING_ENDPOINT as EndpointId, items: [stagedItem], route: "relay-server" },
+      };
+      const decision = this.decisions.get(id)?.get(0);
+      this.decisions.get(id)?.delete(0);
+      // The staged file is built anew for every run, so a decision applies to the target it was made about.
+      const applied = decision ? { ...decision, conflict: { ...decision.conflict, source: staged.fingerprint } } : undefined;
+      const context = this.context(id, 0, signal, (bytes) => this.reportBytes(job, bytes));
+      const outcome = await this.perform(derived, 0, context, applied);
+      await this.finishPack(await this.requireJob(id), outcome === "skipped" ? "skipped" : "done");
+    } catch (caught) {
+      if (this.stopping.signal.aborted) return;
+      const current = await this.requireJob(id);
+      if (caught instanceof ItemConflict && current.state === "running") {
+        await this.requestConflict(current, 0, caught, this.progress(current, toBig(job.progress.bytesDone)));
+        return;
+      }
+      const cancelled = signal.aborted || current.state === "cancel_requested";
+      if (!cancelled && caught instanceof CopyInterrupted) {
+        await this.change(current, "process_lost");
+        return;
+      }
+      const error = safeError(caught);
+      if (error.code === "outcome_unknown") {
+        const checkpoint = await this.store.lastCheckpoint(id, 0);
+        await this.recordUnknown(current, 0, error, toBig(job.progress.bytesDone), checkpoint);
+        return;
+      }
+      if (cancelled) {
+        await this.patch(current, { progress: this.progress(current, toBig(job.progress.bytesDone)) }, "progress");
+      } else {
+        await this.failPack(current, error);
+      }
+    } finally {
+      this.staging.delete(id);
+      await staged?.dispose().catch(() => undefined);
+      if (!this.stopping.signal.aborted) {
+        const latest = await this.requireJob(id);
+        if (latest.state === "cancel_requested") await this.finishCancel(id);
+        if (latest.state !== "awaiting_decision" && latest.state !== "running") {
+          this.rules.delete(id);
+          this.decisions.delete(id);
+          this.restored.delete(id);
+        }
+      }
+    }
+  }
+
+  /** Every item of the archive gets the outcome of the archive, and the job ends. */
+  private async finishPack(job: OperationJob, outcome: "done" | "skipped"): Promise<void> {
+    if (job.state !== "running") return;
+    const items = job.items.map(() => ({ outcome, error: null as string | null }));
+    const progress = {
+      ...job.progress, itemsDone: items.length,
+      bytesDone: outcome === "done" ? job.progress.bytesTotal : job.progress.bytesDone,
+    };
+    if (!await this.patch(job, { items, progress, currentItem: null }, "progress")) return;
+    await this.change(await this.requireJob(job.id), "all_done", { currentItem: null });
+  }
+
+  private async failPack(job: OperationJob, error: CommanderError): Promise<void> {
+    const items = job.items.map(() => ({ outcome: "failed" as const, error: error.toShape().message, ...pairOf(error) }));
+    await this.patch(job, { items, progress: { ...job.progress, itemsDone: items.length }, currentItem: null, error: error.toShape() }, "progress");
+    await this.change(await this.requireJob(job.id), "fail", { currentItem: null });
   }
 
   // ---- S12 batch rename ---------------------------------------------------------------
@@ -1623,7 +1741,7 @@ export class JobRunner {
       try {
         await recordTemp("0");
         // Archive sources and pack always hash the transferred bytes: commitIntent needs them as proof (S14).
-        const proofNeeded = source.provider.endpoint.id.startsWith("archive:") || plan.kind === "pack";
+        const proofNeeded = source.provider.endpoint.id.startsWith("archive:") || source.provider.endpoint.id === PACK_STAGING_ENDPOINT || plan.kind === "pack";
         const hash = verify === "sha256" || proofNeeded ? createTransferHash() : null;
         try {
           await readWindowed(source, expected, this.chunkBytes, this.windowFor(source.provider), signal, call, async (bytes, offset, ensureLive) => {
@@ -1785,6 +1903,12 @@ export class JobRunner {
   }
 
   private location(ref: ResourceRef): Location {
+    if (ref.endpoint === PACK_STAGING_ENDPOINT) {
+      const first = ref.path.segments[0];
+      const staged = first && "t" in first ? this.staging.get(first.t) : undefined;
+      if (!staged) throw new CommanderError("internal", "The staged archive is not available");
+      return { provider: staged.provider, path: ref.path };
+    }
     const provider = this.deps.provider(ref.endpoint);
     if (provider.endpoint.id !== ref.endpoint) throw new CommanderError("internal", "Provider endpoint mismatch");
     return { provider, path: ref.path };

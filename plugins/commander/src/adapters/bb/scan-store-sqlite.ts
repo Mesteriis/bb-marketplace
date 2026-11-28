@@ -45,7 +45,7 @@ export function createSqliteScanStore(db: Database): ScanStore & { interruptRunn
           partial: job.partial || job.state === "interrupted",
           progress: { ...job.progress, bytes: BigInt(job.progress.bytes),
             bytesPlanned: job.progress.bytesPlanned === null ? null : BigInt(job.progress.bytesPlanned) },
-          error: job.error && new CommanderError(job.error.code, job.error.message, job.error.retryable),
+          error: job.error && new CommanderError(job.error.code, job.error.message, job.error.retryable, job.error.reason),
         };
       } catch {
         throw new CommanderError("internal", "Stored scan is damaged");
