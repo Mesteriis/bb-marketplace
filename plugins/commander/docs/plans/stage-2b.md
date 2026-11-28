@@ -271,7 +271,7 @@ S14 `thr_c6npqvkrkw`. Начинается после задачи 2; правк
 - [ ] Test `profile_test from an agent or from endpoint preparation → 0 writes; owner profile_test records the probe key and owner before the first request`
 - [ ] Test `restart between profile row deletion and Vault remove → remove repeated from credential_deletions; the new generation's secret is intact`
 - [ ] Test `new secret generation gets a new ref; delayed removal of the old ref never touches the new one`
-- [ ] Test `probe result stored with target digest, Server/ETag and date; changed digest or Server → write capabilities dropped until a new profile_test`
+- [ ] Test `probe result stored with target digest, Server/ETag and date; stale probe (changed Server, ETag or target) always drops atomicReplace until a new owner profile_test; window write is a separate capability: it needs a fresh probe or the explicit checkWindowConsent, and is not granted by a stale probe alone`
 - [ ] Test `profile_set_secret value never appears in profile json, SQLite, errors, public RPC replies, Commander logs (synthetic "s3cr3t-fixture")`
 
 - [ ] UI по макету; снимки 1440/768
@@ -367,7 +367,7 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test `keys "x" and "x/y": both listed; read "x" reads the object; delete dir "x/" leaves key "x"`
 - [ ] Test (стенд Garage) `keys "a//b", "./c", "../d" → one read-only "other" per unrepresentable prefix, never removed by directory delete, alias has no NUL byte, key bytes on the server unchanged`
 - [ ] Test `plan built when only object "x" existed; "x/y" appears; executing the plan does not touch the directory x → changed_since_plan; the old object is reachable only as alias("x")`
-- [ ] Test `profile without a passed probe and without checkWindowConsent → unsupported/capability_write; PutObject and CompleteMultipartUpload conditions probed separately`
+- [ ] Test `stale probe → atomicReplace dropped until a new owner profile_test; write with a check window (separate capability) only with a fresh probe or the explicit checkWindowConsent; neither → unsupported/capability_write; PutObject and CompleteMultipartUpload conditions probed separately`
 - [ ] Test `1500 keys, 3 written during paging → each pre-existing key listed exactly once`
 - [ ] Test `copy then sync by size+mtime → equal (mtime in x-amz-meta-mtime)`
 - [ ] Test `upload interrupted after part 2 of 3 → outcome_unknown; retry → one object; no incomplete multipart left`
@@ -409,7 +409,8 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 Стенд vsftpd 3.0.3 (явный и неявный TLS; отдельный контейнер без TLS для opt-in). У vsftpd нет `MLSD` и `MFMT`: точность `min` даёт `LIST`, секунды и запись времени — `MDTM` (`MDTM <время> <файл>` с контрольным чтением). Запись — только с `checkWindowConsent` (`STOR` и `RNTO` заменяют молча).
 
 - [ ] Test `no MDTM, minute LIST → mtimePrecision "min"; sync marks such pairs unknown`
-- [ ] Test `copy then sync → equal via MFMT, or unknown if MFMT absent`
+- [ ] Test `copy, then the target time confirmed by MDTM (MFMT or MDTM-set followed by a control read) → sync gives equal`
+- [ ] Test `no way confirmed the target time (no MFMT, MDTM-set failed or read back differently) → sync gives unknown, never newer, never overwrite`
 - [ ] Test `plaintext profile without consent → refused before connect`
 - [ ] Test `FTPS data channel without PROT P → refused`
 - [ ] Test `PASV/EPSV reply with foreign address → refused, 0 connections to the foreign address (fake server; the provider never forces enterPassiveModeIPv4, never overrides prepareTransfer, never sets allowSeparateTransferHost)`
