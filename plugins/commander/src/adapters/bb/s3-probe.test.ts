@@ -1,0 +1,94 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { startFakeS3, type FakeS3 } from "./testing/fake-s3-server.ts";
+import { s3Profile } from "./testing/s3-kit.ts";
+import { createS3Checker } from "./s3-probe.ts";
+import type { ConnectionProfile } from "../../core/connection-profile.ts";
+
+const KEY = ".commander-probe-7f1c2b34-0a5d-4e6f-9b8c-1d2e3f4a5b6c";
+const signal = () => new AbortController().signal;
+let servers: FakeS3[] = [];
+afterEach(async () => { await Promise.all(servers.splice(0).map((server) => server.close())); });
+
+async function run(options: Parameters<typeof startFakeS3>[0] = {}, pin?: string | "wrong", hooks?: Parameters<typeof createS3Checker>[0], bind?: (fake: FakeS3) => void) {
+  const fake = await startFakeS3(options);
+  servers.push(fake);
+  bind?.(fake);
+  const base = await s3Profile(fake.port);
+  const profile = { ...base, tlsPin: { sha256: pin === "wrong" ? "0".repeat(64) : fake.pin, certPem: fake.certPem } } as ConnectionProfile;
+  const checker = createS3Checker(hooks);
+  const outcome = await checker.probe({ profile, secret: { secretAccessKey: "s3cr3t-fixture" }, probeKey: KEY, signal: signal() });
+  return { fake, outcome };
+}
+
+describe("owner profile_test of an S3 profile", () => {
+  it("a server that honours conditions: atomic create and replace on PutObject and CompleteMultipartUpload, trial object removed", async () => {
+    const { fake, outcome } = await run();
+    expect(outcome.observed).toMatchObject({ server: "FakeS3/1", atomicCreate: true, atomicReplace: true, versioning: false });
+    expect(outcome.steps).toEqual([
+      { id: "versioning", ok: true }, { id: "put_create", ok: true }, { id: "put_replace", ok: true },
+      { id: "complete_create", ok: true }, { id: "complete_replace", ok: true }, { id: "cleanup", ok: true },
+    ]);
+    expect(outcome.cleanup).toBe("removed");
+    expect(fake.objects.size).toBe(0);
+    expect(fake.uploads.size).toBe(0);
+    expect(outcome.tls).toMatchObject({ sha256: fake.pin, selfSigned: true });
+  });
+
+  it("a server that ignores conditions (Garage-like): each publishing operation reported on its own, nothing atomic", async () => {
+    const { fake, outcome } = await run({ conditions: "ignored" });
+    expect(outcome.observed).toMatchObject({ atomicCreate: false, atomicReplace: false });
+    expect(outcome.steps.filter((step) => step.id !== "versioning" && step.id !== "cleanup")).toEqual([
+      { id: "put_create", ok: false }, { id: "put_replace", ok: false }, { id: "complete_create", ok: false }, { id: "complete_replace", ok: false },
+    ]);
+    expect(outcome.cleanup).toBe("removed");
+    expect(fake.objects.size).toBe(0);
+    expect(fake.uploads.size).toBe(0);
+  });
+
+  it("writes only the confirmed probe key, and none of its requests names another key", async () => {
+    const { fake } = await run();
+    const writes = fake.requests.filter((request) => ["PUT", "POST", "DELETE"].includes(request.method));
+    expect(writes.length).toBeGreaterThan(8);
+    expect(new Set(writes.map((request) => request.path))).toEqual(new Set([`/bucket/${KEY}`]));
+  });
+
+  it("reports an enabled versioning for the owner's warning", async () => {
+    const { outcome } = await run({ versioning: "Enabled" });
+    expect(outcome.observed?.versioning).toBe(true);
+  });
+
+  it("a wrong pin fails before any request: tls_rejected, the server saw no credentials", async () => {
+    const fake = await startFakeS3();
+    servers.push(fake);
+    const base = await s3Profile(fake.port);
+    const profile = { ...base, tlsPin: { sha256: "0".repeat(64), certPem: fake.certPem } } as ConnectionProfile;
+    await expect(createS3Checker().probe({ profile, secret: { secretAccessKey: "s3cr3t-fixture" }, probeKey: KEY, signal: signal() }))
+      .rejects.toMatchObject({ code: "connection_failed", reason: "tls_rejected" });
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it("an object that is not the probe's own at the end is left, not removed, and the owner is told", async () => {
+    let completes = 0;
+    let fakeRef: FakeS3 | null = null;
+    const { fake, outcome } = await run({}, undefined, {
+      hooks: {
+        afterResponse: ({ method, query }) => {
+          // After the last CompleteMultipartUpload someone else writes the same key.
+          if (method === "POST" && query["uploadId"] !== undefined && ++completes === 3) fakeRef?.put(KEY, "foreign");
+        },
+      },
+    }, (made) => { fakeRef = made; });
+    expect(outcome.cleanup).toBe("left");
+    expect(fake.body(KEY)).toBe("foreign");
+    expect(outcome.steps.at(-1)).toEqual({ id: "cleanup", ok: false });
+  });
+
+  it("read-only keys: the first write is refused, nothing was created, and the answer is permission_denied", async () => {
+    const fake = await startFakeS3({ intercept: (request) => (request.method === "PUT" ? { status: 403, body: "<Error><Code>AccessDenied</Code></Error>" } : undefined) });
+    servers.push(fake);
+    const base = await s3Profile(fake.port);
+    const profile = { ...base, tlsPin: { sha256: fake.pin, certPem: fake.certPem } } as ConnectionProfile;
+    await expect(createS3Checker().probe({ profile, secret: { secretAccessKey: "x" }, probeKey: KEY, signal: signal() })).rejects.toMatchObject({ code: "permission_denied" });
+    expect(fake.objects.size).toBe(0);
+  });
+});

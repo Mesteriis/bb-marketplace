@@ -275,6 +275,11 @@ export function createProfileOperations(deps: {
       }
     },
 
+    /** The stored profile (internal: it carries the secret reference and the target digest, so it never reaches an RPC reply). */
+    profile(id: string): ConnectionProfile | null {
+      return store.get(id);
+    },
+
     /** The secret a provider sends: of the current target only. Never reaches an RPC reply. */
     async secretFor(id: string, signal: AbortSignal) {
       return secretOf(existing(id), signal);

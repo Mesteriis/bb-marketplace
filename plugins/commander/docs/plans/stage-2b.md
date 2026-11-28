@@ -414,20 +414,46 @@ SFTP — в контракте Remote Hub нет setstat/utimes, Remote Hub не
 правилу задачи 6, пакетное переименование S12 → `unsupported`); замена —
 условной записью; большой файл — multipart (`WriteSession.kind: "direct"`).
 
-- [ ] Test `keys "x" and "x/y": both listed; read "x" reads the object; delete dir "x/" leaves key "x"`
-- [ ] Test (стенд Garage) `keys "a//b", "./c", "../d" → one read-only "other" per unrepresentable prefix, never removed by directory delete, alias has no NUL byte, key bytes on the server unchanged`
-- [ ] Test `plan built when only object "x" existed; "x/y" appears; executing the plan does not touch the directory x → changed_since_plan; the old object is reachable only as alias("x")`
-- [ ] Test `stale probe → atomicReplace dropped until a new owner profile_test; write with a check window (separate capability) only with a fresh probe that confirmed atomicity or the explicit checkWindowConsent; neither → unsupported/capability_write; PutObject and CompleteMultipartUpload conditions probed separately`
-- [ ] Test `fresh probe did NOT confirm atomicity and checkWindowConsent=false → unsupported/capability_write, 0 bytes written`
-- [ ] Test `1500 keys, 3 written during paging → each pre-existing key listed exactly once`
-- [ ] Test `copy then sync by size+mtime → equal (mtime in x-amz-meta-mtime)`
-- [ ] Test `upload interrupted after part 2 of 3 → outcome_unknown; retry → one object; no incomplete multipart left`
-- [ ] Test `lost CompleteMultipartUpload response + restart → done only by SHA-256, else unknown`
-- [ ] Test `batch rename plan on S3 → unsupported/capability_rename`
-- [ ] Test `redirect to other host, other port or https→http → refused, no Authorization sent there`
-- [ ] UI: матрица возможностей endpoint по артборду `capabilities` (дизайн 2b, утверждён владельцем) — после первого сетевого провайдера; в S24 отложена, потому что возможностей провайдеров тогда ещё не было
-- [ ] commit
+- [x] Test `keys "x" and "x/y": both listed; read "x" reads the object; delete dir "x/" leaves key "x"`
+- [x] Test (стенд Garage) `keys "a//b", "./c", "../d" → one read-only "other" per unrepresentable prefix, never removed by directory delete, alias has no NUL byte, key bytes on the server unchanged`
+- [x] Test `plan built when only object "x" existed; "x/y" appears; executing the plan does not touch the directory x → changed_since_plan; the old object is reachable only as alias("x")`
+- [x] Test `stale probe → atomicReplace dropped until a new owner profile_test; write with a check window (separate capability) only with a fresh probe that confirmed atomicity or the explicit checkWindowConsent; neither → unsupported/capability_write; PutObject and CompleteMultipartUpload conditions probed separately`
+- [x] Test `fresh probe did NOT confirm atomicity and checkWindowConsent=false → unsupported/capability_write, 0 bytes written`
+- [x] Test `1500 keys, 3 written during paging → each pre-existing key listed exactly once`
+- [x] Test `copy then sync by size+mtime → equal (mtime in x-amz-meta-mtime)`
+- [x] Test `upload interrupted after part 2 of 3 → outcome_unknown; retry → one object; no incomplete multipart left`
+- [x] Test `lost CompleteMultipartUpload response + restart → done only by SHA-256, else unknown`
+- [x] Test `batch rename plan on S3 → unsupported/capability_rename`
+- [x] Test `redirect to other host, other port or https→http → refused, no Authorization sent there`
+- [x] UI: матрица возможностей endpoint по артборду `capabilities` (дизайн 2b, утверждён владельцем) — после первого сетевого провайдера; в S24 отложена, потому что возможностей провайдеров тогда ещё не было
+- [x] commit
 - [ ] Если F4 (S16) расширят на этот протокол — пересмотреть места «допустимо без version» из отчёта S25 (коммит 47341c07: edit-files.ts, edit-host-client.ts, edit-operations.ts и связанные). Сейчас F4 работает только на local и sftp, подтверждение по SHA-256; у этого протокола есть ETag, поэтому сравнение должно идти через proof.ts
+
+**Сделано и отклонения при выполнении (S27).**
+
+- Файлы: `src/core/s3-keys.ts` (ключи ↔ путь, алиасы), `src/core/capability-matrix.ts`, `src/adapters/bb/{s3-client,s3-provider,s3-probe,s3-endpoint,pinned-tls}.ts`,
+  `testing/{fake-s3-server,s3-kit,self-signed}.ts`, `src/ui/capability-matrix.tsx`, `tests/stands/s3/{compose.yml,stand.ts,s3.stand.test.ts}`.
+  `ProviderKind` в `model.ts` += `"s3"` (иначе у `Endpoint` S3-провайдера нет вида); `EndpointView.provider` — объединение видов и протоколов.
+- Отдельным коммитом ядра (`99dd8162`, решение координатора): `openWrite(..., { mtimeNs })` — время источника до публикации; local ставит его
+  (`futimes`, до ~0,5 мкс), S3 пишет `x-amz-meta-mtime`; SFTP нет (нет setstat в Remote Hub) — открытый пункт. Общий набор: `preservesMtime`.
+- Объявляются `list, stat, read, seek` всегда; `write, mkdir, remove` — при `writeAccess().write` (свежая проба с атомарным «создать» или `checkWindowConsent`);
+  `atomicReplace` — только по свежей пробе. `remove` у S3 всегда с окном (сервер игнорирует `If-Match` у `DELETE`), в матрице «условно». `serverSideCopy` и
+  `checksum` **не** объявляются (`CopyObject` с окном и `sha256` не реализованы; сверка идёт потоковым хешем через `read`). `rename` бросает
+  `unsupported/capability_rename`.
+- `abortDirect(…, uploadId: null, owner)`: S3 не отдаёт метаданные незавершённой загрузки (`ListMultipartUploads` без них), поэтому метка владельца
+  хранится в памяти провайдера: после рестарта Commander находит загрузку только по `uploadId` из чекпоинта; брошенная при потерянном ответе на
+  `CreateMultipartUpload` остаётся (совет — правило жизненного цикла `AbortIncompleteMultipartUpload`, ADR 0003 §5.7). Чужие загрузки того же ключа не
+  трогаются.
+- Листинг: у `ListObjectsV2` нет пользовательских метаданных, поэтому у каждого файла времени берётся `HEAD` (8 параллельно, кэш по ключу+ETag+LastModified).
+  Объект `x` у границы страницы проверяется на префикс `x/` отдельным запросом, чтобы не получить `x` как каталог на одной странице и как объект на другой.
+- Соединение после ответа ≥ 400 не переиспользуется: MinIO закрывает его сразу после 412, и следующий запрос получал `socket hang up`
+  (воспроизведено без прокси на plain-порту).
+- MinIO (RELEASE.2025-09-07) при существующем объекте `x` скрывает префикс `x/` в листинге: пара `x` + `x/y` проверяется на Garage и на фейковом сервере,
+  на MinIO тест пропущен (`skipIf`).
+- Образ MinIO — локальный, по digest из аудита (реестры недоступны) и после прогона **не удаляется**; образ Garage (digest из аудита) скачан и удалён.
+- Стенд поднимает MinIO и Garage на свободных портах 127.0.0.1 за TLS-прокси процесса теста (самоподписанный сертификат, отпечаток закреплён): так
+  набор идёт по HTTPS с пином. Garage: `profile_test` не подтвердил атомарность → набор идёт с `checkWindowConsent`, без `atomicReplace`.
+- F4 (S16): не расширялся; пункт про `version` остаётся условным.
 
 ### Задача 10 (S28): WebDAV
 

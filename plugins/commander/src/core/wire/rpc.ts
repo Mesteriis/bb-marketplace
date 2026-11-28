@@ -34,7 +34,7 @@ export type AgentGrant = z.infer<typeof AgentGrant>;
 // A network profile (S3, WebDAV, SMB, FTP) is an endpoint whose provider is its protocol. `ProviderKind` in the
 // model stays as it is (S25 owns it); only the owner's view widens it.
 export const EndpointView = Endpoint.extend({
-  provider: z.enum([...ProviderKind.options, ...NetworkProtocol.options]),
+  provider: z.union([ProviderKind, NetworkProtocol]),
   consent: z.enum(["none", "pending", "granted", "revoked"]).optional(),
 });
 export type EndpointView = z.infer<typeof EndpointView>;

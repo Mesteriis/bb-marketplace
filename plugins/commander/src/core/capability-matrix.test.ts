@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { capabilityMatrix } from "./capability-matrix.ts";
+import type { WriteAccess } from "./connection-profile.ts";
+
+const atomic: WriteAccess = { state: "atomic", write: true, window: false, atomicReplace: true };
+const cell = (access: WriteAccess, capability: string) => capabilityMatrix({ protocol: "s3", write: access })!.rows.find((row) => row.capability === capability)!.cell;
+
+describe("the S3 capability matrix of a profile", () => {
+  it("fresh atomic probe: write, mkdir and atomicReplace are there; remove has its window; rename is not there", () => {
+    expect(cell(atomic, "list")).toEqual({ state: "yes", note: null });
+    expect(cell(atomic, "write")).toEqual({ state: "yes", note: "direct_upload" });
+    expect(cell(atomic, "mkdir")).toEqual({ state: "yes", note: "prefix_marker" });
+    expect(cell(atomic, "atomicReplace")).toEqual({ state: "yes", note: "conditional_write" });
+    expect(cell(atomic, "remove")).toEqual({ state: "conditional", note: "delete_window" });
+    expect(cell(atomic, "rename")).toEqual({ state: "no", note: "move_is_copy" });
+    expect(cell(atomic, "seek")).toEqual({ state: "yes", note: null });
+  });
+
+  it("owner's consent without an atomic probe: write and mkdir are conditional (the window), atomicReplace is not there", () => {
+    const window: WriteAccess = { state: "window", write: true, window: true, atomicReplace: false };
+    expect(cell(window, "write")).toEqual({ state: "conditional", note: "check_window" });
+    expect(cell(window, "mkdir")).toEqual({ state: "conditional", note: "check_window" });
+    expect(cell(window, "atomicReplace")).toEqual({ state: "no", note: "needs_probe" });
+  });
+
+  it.each(["unverified", "stale"] as const)("%s without consent: no write, no mkdir, no remove; the note says a check is needed", (state) => {
+    const access: WriteAccess = { state, write: false, window: false, atomicReplace: false };
+    for (const capability of ["write", "mkdir", "remove", "atomicReplace"]) expect(cell(access, capability)).toEqual({ state: "no", note: "needs_probe" });
+  });
+
+  it("a probe that did not confirm atomicity, without consent: the note says the server is not atomic", () => {
+    const access: WriteAccess = { state: "unconfirmed", write: false, window: false, atomicReplace: false };
+    expect(cell(access, "write")).toEqual({ state: "no", note: "server_not_atomic" });
+  });
+
+  it("never claims what the provider does not implement: serverSideCopy, checksum, watch, trash, permissions", () => {
+    for (const capability of ["serverSideCopy", "checksum", "watch", "trash", "permissions"]) expect(cell(atomic, capability).state).toBe("no");
+  });
+
+  it("the comparison rows: ETag version, one-second time precision, the time kept after a copy", () => {
+    expect(capabilityMatrix({ protocol: "s3", write: atomic })!.time).toEqual([
+      { id: "version", value: "etag" }, { id: "precision", value: "s_or_ns" }, { id: "copy_time", value: "kept_in_metadata" },
+    ]);
+  });
+
+  it("a protocol without a provider has no matrix yet", () => {
+    expect(capabilityMatrix({ protocol: "webdav", write: atomic })).toBeNull();
+  });
+});

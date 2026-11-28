@@ -1,0 +1,185 @@
+import {
+  AbortMultipartUploadCommand, CompleteMultipartUploadCommand, CreateMultipartUploadCommand, DeleteObjectCommand,
+  GetBucketVersioningCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, UploadPartCommand,
+} from "@aws-sdk/client-s3";
+import { X509Certificate } from "node:crypto";
+import tls from "node:tls";
+import { CommanderError } from "../../core/errors.ts";
+import type { ConnectionProfile, NetworkProtocol } from "../../core/connection-profile.ts";
+import type { TlsCandidate } from "../../core/wire/rpc.ts";
+import type { ProbeOutcome, ProfileChecker } from "./profile-ops.ts";
+import { createS3Transport, translateS3Error, type TransportHooks } from "./s3-client.ts";
+
+/**
+ * The owner's probe of an S3 profile (`profile_test`, ADR 0003 §3.1): the one place that writes a trial object, and only
+ * when the owner asked. Every publishing operation is probed on its own — PutObject and CompleteMultipartUpload, each
+ * with "create if absent" on an existing key, and with a stale and a fresh `If-Match` — and after every refusal the
+ * object is read back, because a server may answer 412 and write anyway. The stored result says only what held on all
+ * of them. The trial object is the exact key the owner confirmed, carries the probe's own label, and is removed only
+ * if it still carries it.
+ */
+const LABEL = "commander-probe";
+const V = (n: number) => `probe-${n}`;
+
+async function certificateOf(host: string, port: number, signal: AbortSignal): Promise<TlsCandidate> {
+  return new Promise<TlsCandidate>((resolve, reject) => {
+    // No application data: the handshake only, so nothing but the hello leaves this machine.
+    const socket = tls.connect({ host, port, servername: /^[\d.:]+$/.test(host) ? undefined : host, rejectUnauthorized: false });
+    const stop = () => { socket.destroy(); reject(new CommanderError("cancelled", "Cancelled")); };
+    if (signal.aborted) { stop(); return; }
+    signal.addEventListener("abort", stop, { once: true });
+    socket.once("error", () => { signal.removeEventListener("abort", stop); reject(new CommanderError("connection_failed", "The connection to the server failed", true)); });
+    socket.once("secureConnect", () => {
+      signal.removeEventListener("abort", stop);
+      const leaf = socket.getPeerCertificate(true);
+      socket.destroy();
+      try {
+        const certificate = new X509Certificate(leaf.raw);
+        const selfSigned = certificate.subject === certificate.issuer && certificate.verify(certificate.publicKey);
+        resolve({
+          sha256: certificate.fingerprint256.replaceAll(":", "").toLowerCase(), subject: certificate.subject.replaceAll("\n", ", ").slice(0, 300),
+          notAfter: certificate.validTo.slice(0, 40), selfSigned, certPem: certificate.toString(),
+        });
+      } catch {
+        reject(new CommanderError("connection_failed", "The server's certificate could not be read", false));
+      }
+    });
+  });
+}
+
+export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileChecker {
+  return {
+    supports: (protocol: NetworkProtocol) => protocol === "s3",
+    async probe({ profile, secret, probeKey, signal }): Promise<ProbeOutcome> {
+      if (profile.protocol !== "s3") throw new CommanderError("unsupported", "The server cannot do this operation");
+      if (secret === null || !("secretAccessKey" in secret)) {
+        throw new CommanderError("auth_failed", "The saved secret is missing", false, "credential_missing");
+      }
+      const s3 = profile as Extract<ConnectionProfile, { protocol: "s3" }>;
+      let candidate: TlsCandidate | null = null;
+      try {
+        candidate = await certificateOf(s3.host, s3.port, signal);
+      } catch (error) {
+        if (error instanceof CommanderError && error.code === "cancelled") throw error;
+        candidate = null;
+      }
+      const transport = createS3Transport({
+        host: s3.host, port: s3.port, bucket: s3.bucket, region: s3.region, accessKeyId: s3.username, tlsPin: s3.tlsPin,
+      }, secret, deps.hooks);
+      const { client } = transport;
+      const bucket = s3.bucket;
+      const steps: ProbeOutcome["steps"] = [];
+      const uploads: string[] = [];
+      let created = false;
+      const options = { abortSignal: signal };
+      const send = async <T>(run: () => Promise<T>): Promise<T> => {
+        try {
+          return await run();
+        } catch (error) {
+          throw translateS3Error(error, signal).error;
+        }
+      };
+      /** Did the server refuse (a 4xx answer) rather than apply the request? Anything else is not an answer we can use. */
+      const refused = async (run: () => Promise<unknown>): Promise<boolean> => {
+        try {
+          await run();
+          return false;
+        } catch (error) {
+          const { error: failure, definite } = translateS3Error(error, signal);
+          if (!definite) throw failure;
+          if (failure.code === "changed_since_plan") return true;
+          throw failure;
+        }
+      };
+      const body = async () => Buffer.from(await (await send(() => client.send(new GetObjectCommand({ Bucket: bucket, Key: probeKey }), options))).Body!.transformToByteArray()).toString();
+      const etag = async () => (await send(() => client.send(new HeadObjectCommand({ Bucket: bucket, Key: probeKey }), options))).ETag ?? null;
+      const metadata = { [LABEL]: probeKey, commander: "1" };
+      const complete = async (content: string, condition: { IfNoneMatch?: string; IfMatch?: string }) => {
+        const started = await send(() => client.send(new CreateMultipartUploadCommand({ Bucket: bucket, Key: probeKey, Metadata: metadata }), options));
+        const uploadId = started.UploadId!;
+        uploads.push(uploadId);
+        // One part, the last one: it may be any size.
+        const part = await send(() => client.send(new UploadPartCommand({ Bucket: bucket, Key: probeKey, UploadId: uploadId, PartNumber: 1, Body: content, ContentLength: content.length }), options));
+        return () => client.send(new CompleteMultipartUploadCommand({
+          Bucket: bucket, Key: probeKey, UploadId: uploadId, MultipartUpload: { Parts: [{ PartNumber: 1, ETag: part.ETag }] }, ...condition,
+        }), options);
+      };
+      const step = (id: string, ok: boolean) => { steps.push({ id, ok }); return ok; };
+      try {
+        const versioning = await client.send(new GetBucketVersioningCommand({ Bucket: bucket }), options).then((out) => out.Status === "Enabled", () => null);
+        step("versioning", versioning !== null);
+        // The first write: if it fails nothing was established, and the error is the owner's answer (read-only keys, no bucket).
+        await send(() => client.send(new PutObjectCommand({ Bucket: bucket, Key: probeKey, Body: V(1), Metadata: metadata }), options));
+        created = true;
+        const first = await etag();
+        // PutObject: create if absent on an existing key; then a stale and a fresh If-Match.
+        const putCreate = await refused(() => client.send(new PutObjectCommand({ Bucket: bucket, Key: probeKey, Body: V(2), IfNoneMatch: "*", Metadata: metadata }), options)) && await body() === V(1);
+        step("put_create", putCreate);
+        const putStale = await refused(() => client.send(new PutObjectCommand({ Bucket: bucket, Key: probeKey, Body: V(3), IfMatch: '"stale"', Metadata: metadata }), options)) && await body() === V(1);
+        let putFresh = false;
+        if (first !== null) {
+          try {
+            await send(() => client.send(new PutObjectCommand({ Bucket: bucket, Key: probeKey, Body: V(4), IfMatch: first, Metadata: metadata }), options));
+            putFresh = await body() === V(4);
+          } catch (error) {
+            if (!(error instanceof CommanderError) || error.code !== "changed_since_plan") throw error;
+          }
+        }
+        step("put_replace", putStale && putFresh);
+        // CompleteMultipartUpload: the same three, on its own.
+        const current = await body();
+        const completeCreate = await refused(await complete(V(5), { IfNoneMatch: "*" })) && await body() === current;
+        step("complete_create", completeCreate);
+        const completeStale = await refused(await complete(V(6), { IfMatch: '"stale"' })) && await body() === current;
+        const now = await etag();
+        let completeFresh = false;
+        if (now !== null) {
+          try {
+            await (await complete(V(7), { IfMatch: now }))();
+            completeFresh = await body() === V(7);
+          } catch (error) {
+            const { error: failure, definite } = translateS3Error(error, signal);
+            if (!definite || failure.code !== "changed_since_plan") throw failure;
+          }
+        }
+        step("complete_replace", completeStale && completeFresh);
+        const final = await etag();
+        const server = transport.server() ?? null;
+        const observed: ProbeOutcome["observed"] = {
+          server, etag: final, atomicCreate: putCreate && completeCreate, atomicReplace: putStale && putFresh && completeStale && completeFresh, versioning,
+        };
+        // Cleanup: the uploads this probe opened, then the trial object, only if it still carries this probe's label.
+        for (const uploadId of uploads) {
+          await client.send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: probeKey, UploadId: uploadId }), { abortSignal: AbortSignal.timeout(15_000) }).catch(() => undefined);
+        }
+        const cleanup = await removeOwn(client, bucket, probeKey);
+        step("cleanup", cleanup === "removed");
+        return { tls: candidate, steps, cleanup, observed };
+      } catch (error) {
+        // Whatever failed, the trial object and the uploads are cleaned if they are provably ours.
+        let cleanup: ProbeOutcome["cleanup"] = created ? "left" : "none";
+        if (created) {
+          for (const uploadId of uploads) {
+            await client.send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: probeKey, UploadId: uploadId }), { abortSignal: AbortSignal.timeout(15_000) }).catch(() => undefined);
+          }
+          cleanup = await removeOwn(client, bucket, probeKey).catch(() => "left" as const);
+        }
+        if (cleanup === "left") steps.push({ id: "cleanup", ok: false });
+        throw error;
+      } finally {
+        transport.close();
+      }
+
+      async function removeOwn(client: ReturnType<typeof createS3Transport>["client"], bucket: string, key: string): Promise<"removed" | "left" | "none"> {
+        try {
+          const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: AbortSignal.timeout(15_000) });
+          if (head.Metadata?.[LABEL] !== key) return "left";
+          await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: AbortSignal.timeout(15_000) });
+          return "removed";
+        } catch (error) {
+          return translateS3Error(error).error.code === "not_found" ? "removed" : "left";
+        }
+      }
+    },
+  };
+}
