@@ -102,6 +102,8 @@ export function createPacker(deps: PackerDeps): PackPort {
             mtime: item.fingerprint.mtimeNs === null ? null : Number(BigInt(item.fingerprint.mtimeNs) / 1_000_000_000n),
             mode: null,
             read: (offset, length, readSignal) => provider.read(item.source.path, offset, length, item.fingerprint, readSignal),
+            // An archive source confirms the whole entry (size, CRC) before its bytes may be published.
+            ...(provider.finishRead ? { finish: (finishSignal: AbortSignal) => provider.finishRead!(item.source.path, item.fingerprint, finishSignal) } : {}),
           };
         });
         // The staging file is checked for room before the helper creates it: archive size plus a spare.

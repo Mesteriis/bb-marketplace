@@ -389,7 +389,9 @@ async function reconcileCommitIntent(
       || samePath(path, tempPath, sensitive)) throw unknown();
   const expectTarget = checkpoint.expectTarget ?? "absent";
   const expected = item.fingerprint;
-  if (source) {
+  // A pack's archive was built from many sources into a staging file that does not survive a restart: the intent's
+  // SHA-256 is the proof, and a source that has meanwhile changed or vanished says nothing about what was published.
+  if (source && plan.kind !== "pack") {
     const before = await observe(source, context);
     if (!expected || !before || !matches(before, expected)) throw unknown();
   }
