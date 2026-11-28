@@ -600,6 +600,8 @@ export function createSftpProvider(options: SftpProviderOptions): SftpProvider {
     endpoint,
     capabilities,
     capabilitiesPending,
+    // S22: a read at any offset costs one Remote Hub round trip, so the runner may keep four in flight.
+    readWindow: 4,
 
     async list(path, opts, signal) {
       return guard(async () => {
