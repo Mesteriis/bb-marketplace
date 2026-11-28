@@ -27,3 +27,21 @@ COMMANDER_STAND=s3 npx vitest run --project stand
 | BB hosts (`local`) | real files through the host harness | green, `src/adapters/bb/provider-conformance.test.ts` |
 | SFTP | **Remote Hub mock, not Docker sshd**: the helper that checks host keys belongs to the Remote Hub plugin and cannot be started by a plain test run | green on the mock; the live Docker run is for task 13 |
 | S3, WebDAV, SMB, FTP/FTPS | tasks 9–12 add `tests/stands/<proto>/` | not yet |
+
+## SFTP on a live stand (prepared, not run)
+
+`tests/stands/sftp/conformance.stand.test.ts` runs the shared suite against a real sshd through the Remote Hub of a live
+BB instance (`bb plugin rpc call makosh-remote-hub ...`). It connects only when started by hand, after the owner's
+go-ahead. It needs a profile with write access and an empty directory on the server; every case works in its own
+subdirectory that it removes afterwards.
+
+```sh
+COMMANDER_STAND=sftp \
+COMMANDER_STAND_PROFILE_ID=<profile uuid> \
+COMMANDER_STAND_ROOT=<empty directory on the server> \
+COMMANDER_STAND_BB='bb'   # or the command that reaches the stand's BB, for example `env <selector>=<value> bb` \
+npx vitest run --project stand
+```
+
+Without `COMMANDER_STAND_PROFILE_ID` and `COMMANDER_STAND_ROOT` the file fails at once with a message and opens no
+connection.

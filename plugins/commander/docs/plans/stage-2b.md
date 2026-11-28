@@ -348,7 +348,7 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test `plan rename on provider without "rename" → unsupported/capability_rename at plan time; the pair reaches the owner RPC and UI`
 - [ ] Test `direct commitIntent {target, uploadId, size, sha256} is persisted before CompleteMultipartUpload: write → close SQLite → reopen → fields present; stage-2a checkpoint with tempFingerprint still loads`
 - [ ] Test `replace on provider without "atomicReplace" → unsupported/capability_atomicReplace`
-- [ ] Test `move without rename: target publish unconfirmed → source kept; source changed after copy → source kept, conflict source_changed`
+- [ ] Test `move without rename: target publish unconfirmed → source kept; source changed after copy → copy stays (target = the copy before the change), source intact byte for byte, item done with the note «Source changed; source retained» (contract 2a, the runner is not changed)`
 - [ ] Test `direct write: restart after lost commit response → done only if target SHA-256 equals intent, else unknown, no second upload`
 - [ ] Test `target without version and with precision "unknown": restart → unknown, no rewrite, no source removal (same size and time, other bytes)`
 - [ ] Test `sync with precision "min": files 30 s apart → unknown, not newer; 90 s apart → newer`
@@ -358,6 +358,10 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test `core never calls a write probe; provider without a confirmed capability or checkWindowConsent → unsupported/capability_write at plan time`
 - [ ] Test (подменный TLS-сервер для S3, WebDAV и FTPS) `pinned fingerprint differs → tls_rejected; the fake server's counters of received credentials and of received file content bytes are both 0 (separate counters)`
 - [ ] Test: набор зелёный на `LocalProvider` и `SftpProvider` (Docker sshd); расхождения — отдельными пунктами
+  - Сделано: зелёный на `LocalProvider` (реальные файлы) и на `SftpProvider` против мока Remote Hub.
+  - **Открыто:** прогон против Docker sshd через Remote Hub живого BB — в ближайший живой сеанс SFTP (решение
+    координатора, не задача 13). Команда подготовлена: `tests/stands/sftp/conformance.stand.test.ts`, запуск и
+    переменные — в `tests/stands/README.md`. Запускается только по слову владельца.
 - [ ] commit
 
 ### Задача 7: Дизайн экранов 2b (`/pd`)

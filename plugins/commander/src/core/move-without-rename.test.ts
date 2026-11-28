@@ -82,8 +82,9 @@ test("move without rename: source changed after copy → source kept, item noted
     }
   };
   const job = await run();
-  expect(provider.contents(from)).toEqual(bytes("abcd"));
-  expect(provider.contents(to)).toEqual(bytes("abc"));
+  // The source is intact byte for byte (the new "abcd"); the target is the copy as it was before the change ("abc").
+  expect(provider.contents(from)).toEqual(new Uint8Array([97, 98, 99, 100]));
+  expect(provider.contents(to)).toEqual(new Uint8Array([97, 98, 99]));
   expect(job.state).toBe("completed");
   expect(job.items[0]).toEqual({ outcome: "done", error: "Source changed; source retained" });
 });
