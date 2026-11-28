@@ -389,7 +389,9 @@ async function reconcileCommitIntent(
       || samePath(path, tempPath, sensitive)) throw unknown();
   const expectTarget = checkpoint.expectTarget ?? "absent";
   const expected = item.fingerprint;
-  if (source) {
+  // A pack's archive was built from many sources into a staging file that does not survive a restart: the intent's
+  // SHA-256 is the proof, and a source that has meanwhile changed or vanished says nothing about what was published.
+  if (source && plan.kind !== "pack") {
     const before = await observe(source, context);
     if (!expected || !before || !matches(before, expected)) throw unknown();
   }
@@ -431,6 +433,11 @@ export async function reconcileItem(
     return reconcileCaseOnly(checkpoint, source, target, expected, item, context, save);
   }
   if (checkpoint.phase === "prepared" || checkpoint.phase === "copying") {
+    // A pack's intent is judged by the target alone, before any source is touched: an unavailable source endpoint
+    // must not keep a published archive from being confirmed.
+    if (plan.kind === "pack" && checkpoint.commitIntent && target) {
+      return reconcileCommitIntent({ ...checkpoint, commitIntent: checkpoint.commitIntent }, null, target, item, plan, context, save);
+    }
     const expectTarget = checkpoint.expectTarget;
     const before = source && await observe(source, context, Boolean(expected?.sha256));
     const after = target && await observe(target, context,

@@ -17,6 +17,7 @@ import { chord, findShortcut, shortcuts, shortcutText, type KeyBindings, type Sh
 import { activeTab, bytes, currentRef, keyOf, nameOf, nativePath, otherSide, problemOf, selectionInfo, shortPath, sides, mergeVisible, visibleEntries,
   type Directory, type EndpointView, type PlanCheck, type PlanRequest, type Problem, type Side, type Tab } from "./model.ts";
 import { Pane, ProblemLine, rowHeight, upKey } from "./pane.tsx";
+import { PackDialog } from "./pack-dialog.tsx";
 import { Queue, type QueueProps, type RetryNote } from "./queue.tsx";
 import { ru } from "./strings.ts";
 import { SyncDialog, type SyncActions } from "./sync-dialog.tsx";
@@ -30,6 +31,7 @@ type Cursor = { key: string; index: number; explicit: boolean };
 type DialogState = { kind: "plan"; plan: OperationPlan; job?: OperationJob }
   | ConflictView
   | { kind: "cancel"; job: OperationJob; returnTo?: ConflictView }
+  | { kind: "pack"; sources: string[] }
   | { kind: "text"; title: string; label: string; initial?: string; submit: (value: string) => void }
   | { kind: "scan"; subject: ScanSubject }
   | { kind: "content"; source: string; target: string; returnTo: ConflictView }
@@ -105,7 +107,7 @@ function isArchiveName(name: Entry["name"]): boolean {
 
 const actions = [
   { key: "preview", icon: "Eye" }, { key: "edit", icon: "Edit" }, { key: "copy", icon: "Copy" },
-  { key: "move", icon: "MoveTo" }, { key: "mkdir", icon: "FolderPlus" }, { key: "remove", icon: "Trash2" },
+  { key: "move", icon: "MoveTo" }, { key: "pack", icon: "Archive" }, { key: "mkdir", icon: "FolderPlus" }, { key: "remove", icon: "Trash2" },
 ] as const;
 const noEntries: Entry[] = [];
 
@@ -281,7 +283,7 @@ export function Workspace(props: WorkspaceProps) {
   const selected = cursor[side]?.key !== upKey && (selectedNames.length > 0 || !!current);
   const can: Record<string, boolean> = {
     preview: ready && current?.kind !== "dir" && !!current && "t" in current.name && !!tab,
-    copy: ready && targetReady && selected, move: ready && targetReady && selected && !endpoint?.readOnly,
+    copy: ready && targetReady && selected, pack: ready && targetReady && selected, move: ready && targetReady && selected && !endpoint?.readOnly,
     mkdir: ready && !endpoint?.readOnly, remove: ready && selected && !endpoint?.readOnly,
     rename: ready && !!current && !endpoint?.readOnly,
     terminal: !!ready && endpoint?.provider === "local" && !!endpoint.hostId && !!tab && nativePath(tab.path) !== null,
@@ -526,6 +528,20 @@ export function Workspace(props: WorkspaceProps) {
       open({ kind: "plan", plan });
     });
   }
+  // «Упаковать»: the selection of the active panel becomes one archive in the other panel's directory.
+  function createPack(archiveName: string) {
+    if (!tab || !destination) return;
+    const named = NameSegment.safeParse({ t: archiveName });
+    if (!named.success) { setProblem({ code: "invalid_name", message: ru.invalidName }); return; }
+    const chosen = selectedNames.length ? selectedNames : current ? [current.name] : [];
+    void perform(async () => {
+      const plan = await props.onCreate({
+        kind: "pack", sources: chosen.map((segment) => ({ endpoint: tab.endpoint, path: join(tab.path, segment) })),
+        targetDir: currentRef(destination), newName: named.data, conflictPolicy: "ask", verify: "size",
+      });
+      open({ kind: "plan", plan });
+    });
+  }
   function create(kind: PlanRequest["kind"], name: string | null = null) {
     if (!tab) return;
     const result = name === null ? null : NameSegment.safeParse({ t: name });
@@ -591,6 +607,11 @@ export function Workspace(props: WorkspaceProps) {
     else if (can[action] && tab) {
       if (action === "preview") { if (current) view(tab, current); }
       else if (action === "edit") { if (current) edit(tab, current); }
+      else if (action === "pack") {
+        const chosen = selectedNames.length ? selectedNames : current ? [current.name] : [];
+        if (chosen.every((name) => "t" in name)) open({ kind: "pack", sources: chosen.map((name) => ("t" in name ? name.t : "")) });
+        else setProblem({ code: "invalid_name", message: ru.invalidName });
+      }
       else if (action === "rename" && selectedNames.length > 1) openBatchRename(tab);
       else if (action === "mkdir" || action === "rename") open({
         kind: "text", title: shortcutText[action], label: ru.fileName,
@@ -810,6 +831,9 @@ export function Workspace(props: WorkspaceProps) {
         <Icon name="Terminal" /><span>{compact ? ru.compactTerminal : ru.terminal}</span></Button>}
     </footer>
     {dialog?.kind === "text" && <TextDialog {...dialog} close={close} busy={busy} error={problem} />}
+    {dialog?.kind === "pack" && destination && <PackDialog sources={dialog.sources} target={displayPath(destination.path)}
+      targetCaption={target ? (target.machine === target.label ? target.machine : target.machine + " · " + target.label) : destination.endpoint}
+      submit={createPack} close={close} busy={busy} error={problem} />}
     {props.passwordFor && props.onPassword && <TextDialog key={props.passwordFor} title={ru.archive.passwordTitle} label={ru.archive.password} secret
       submit={(password) => void props.onPassword!(props.passwordFor!, password)}
       close={() => props.onPasswordCancel?.(props.passwordFor!)} busy={false} error={null} />}

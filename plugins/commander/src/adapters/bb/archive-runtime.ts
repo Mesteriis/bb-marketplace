@@ -14,6 +14,7 @@ import { checkHelperIntegrity } from "./archive-helper-integrity.ts";
 import { createArchiveDirs } from "./archive-dirs.ts";
 import { createArchiveManager } from "./archive-manager.ts";
 import { createPasswordGate } from "./archive-password.ts";
+import { createPacker } from "./pack-stage.ts";
 import { createArchiveRegistry } from "./archive-registry.ts";
 
 export const HELPER_VERSION = "0.1.0";
@@ -45,14 +46,7 @@ export function createArchiveRuntime(deps: {
   let dirs: ReturnType<typeof createArchiveDirs> | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
 
-  const manager = createArchiveManager({
-    registry,
-    get dirs() {
-      if (!dirs) throw new Error("Archive directories are not ready");
-      return dirs;
-    },
-    sourceProvider: deps.sourceProvider,
-    createHelper: () => new ArchiveHelperClient({
+  const createHelper = () => new ArchiveHelperClient({
       binPath: binPath ?? "",
       helperVersion: HELPER_VERSION,
       platform: process.platform,
@@ -61,16 +55,42 @@ export function createArchiveRuntime(deps: {
       integrity: checkHelperIntegrity,
       rssLimitBytes: RSS_LIMIT,
       readRss: psRss,
-    }),
-    freeBytes: async (dir) => {
-      const stat = await statfs(dir);
-      return BigInt(stat.bavail) * BigInt(stat.bsize);
+  });
+  const freeBytes = async (dir: string) => {
+    const stat = await statfs(dir);
+    return BigInt(stat.bavail) * BigInt(stat.bsize);
+  };
+  const readyDirs = () => {
+    if (!dirs) throw new Error("Archive directories are not ready");
+    return dirs;
+  };
+
+  const manager = createArchiveManager({
+    registry,
+    get dirs() {
+      return readyDirs();
     },
+    sourceProvider: deps.sourceProvider,
+    createHelper,
+    freeBytes,
     askPassword: (id) => gate.ask(id),
   });
 
+  // S14b: archives are built by their own helper process, one per job, into a private staging file.
+  const packer = createPacker({
+    newDir: (id) => readyDirs().newCopyDir(id),
+    helper: async () => {
+      const client = createHelper();
+      await client.start();
+      return client;
+    },
+    provider: deps.sourceProvider,
+    freeBytes,
+    uuid: randomUUID,
+  });
+
   return {
-    manager, registry, gate,
+    manager, registry, gate, packer,
     /** Finds the plugin's directory (for the helper binary), prepares the private work directories and cleans up. */
     async init(signal: AbortSignal) {
       const installed = await bb.sdk.plugins.list();

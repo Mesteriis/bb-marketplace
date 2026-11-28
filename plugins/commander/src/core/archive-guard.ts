@@ -16,7 +16,8 @@ export interface ExtractLimits {
 export const EXTRACT_LIMITS: ExtractLimits = { maxTotalBytes: 10 * 2 ** 30, maxEntries: 100_000, maxRatio: 100 };
 
 const SEGMENT_BYTES_MAX = 255;
-const RATIO_FLOOR = 1024n * 1024n;
+/** The archive-wide ratio is checked from this many output bytes; the helper's RATIO_TOTAL_GRACE is the same 16 MiB. */
+const RATIO_FLOOR = 16n * 1024n * 1024n;
 
 type NameInput = string | Uint8Array;
 

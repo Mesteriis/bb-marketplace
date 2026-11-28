@@ -191,3 +191,29 @@ test("a failed item of an archive job shows the line of its code and reason with
   render(<Queue {...queueProps} jobs={[jobView]} />);
   expect(screen.getByText("ln: Ссылка выходит за каталог назначения")).toBeTruthy();
 });
+
+test("a card with 5000 refused items shows 50 lines and «ещё 4950»", () => {
+  const base = archiveJob("failed") as unknown as OperationJob;
+  const source = (index: number) => ({ endpoint: "archive:123e4567-e89b-42d3-a456-426614174000", path: { segments: [{ t: "link" + index }] } });
+  const jobView = {
+    ...base, error: { code: "unsupported", reason: "link_not_supported", message: "x", retryable: false },
+    plan: { ...base.plan, items: Array.from({ length: 5000 }, (_, index) => ({ ...base.plan.items[0], source: source(index) })) },
+    items: Array.from({ length: 5000 }, () => ({ outcome: "failed", error: "Links in archives are not extracted", code: "unsupported", reason: "link_not_supported" })),
+  } as unknown as JobView;
+  render(<Queue {...queueProps} jobs={[jobView]} />);
+  expect(screen.getAllByText(/^link\d+: Ссылки при распаковке не поддерживаются$/)).toHaveLength(50);
+  expect(screen.getByText("ещё 4950")).toBeTruthy();
+  expect(screen.getByText("link0: Ссылки при распаковке не поддерживаются")).toBeTruthy();
+  expect(screen.queryByText("link50: Ссылки при распаковке не поддерживаются")).toBeNull();
+});
+
+test("exactly 50 refused items show no «ещё» line", () => {
+  const base = archiveJob("failed") as unknown as OperationJob;
+  const jobView = {
+    ...base,
+    plan: { ...base.plan, items: Array.from({ length: 50 }, () => ({})) },
+    items: Array.from({ length: 50 }, () => ({ outcome: "failed", error: "x", code: "unsupported", reason: "link_escapes" })),
+  } as unknown as JobView;
+  render(<Queue {...queueProps} jobs={[jobView]} />);
+  expect(screen.queryByText(/^ещё /)).toBeNull();
+});
