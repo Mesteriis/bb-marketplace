@@ -73,6 +73,12 @@ describe("contract and capabilities", () => {
     expect(provider.capabilities.has("atomicReplace")).toBe(false);
     expect(provider.capabilities.has("checksum")).toBe(false);
   });
+
+  // S22: the live measurement showed no gain from four reads in flight (read 76.1 s against 69.3 s, 1 GiB); a return to 4 must be a decision.
+  it("asks the runner for one read at a time: readWindow is 1", () => {
+    const { provider } = setup();
+    expect(provider.readWindow).toBe(1);
+  });
 });
 
 describe("consent, host key, access", () => {
