@@ -10,9 +10,10 @@ import {
 } from "./model.ts";
 import { isAncestorOrSelf, join, parent, samePath, type ResourcePath } from "./path.ts";
 import type { ChangedItem } from "./planner.ts";
+import { READ_WINDOW_MAX, readWindowed } from "./read-window.ts";
 import { READ_CHUNK_MAX, type FileProvider, type WriteSession } from "./provider.ts";
 import {
-  confirmVerified, fingerprint, isCaseOnlyPair, matches, nameSpelling, matchesTarget, observe, readChunks, reconcileItem, removeStagedTemp, tempNameFor, createTransferHash, verifyCopy,
+  confirmVerified, fingerprint, isCaseOnlyPair, matches, nameSpelling, matchesTarget, observe, reconcileItem, removeStagedTemp, tempNameFor, createTransferHash, verifyCopy,
   type Location, type VerifyContext,
 } from "./reconcile.ts";
 import { parentSkipNote } from "./retry-note.ts";
@@ -24,6 +25,8 @@ export interface RunnerDeps {
   now(): Date;
   uuid(): string;
   chunkBytes?: number;
+  /** Lowers the source reads in flight per item below what the source provider declares (1 to READ_WINDOW_MAX). */
+  readWindow?: number;
   retryDelay?(milliseconds: number, signal: AbortSignal): Promise<void>;
   revalidate?(plan: OperationPlan, signal: AbortSignal): Promise<{ ok: true } | {
     ok: false; changed: ChangedItem[];
@@ -128,6 +131,7 @@ function totalBytesOf(items: PlanItem[]): OperationPlan["totalBytes"] {
 export class JobRunner {
   private readonly store: JobStore;
   private readonly chunkBytes: number;
+  private readonly readWindow: number;
   private readonly active = new Map<string, Run>();
   private readonly recovering = new Map<string, AbortController>();
   private readonly stopping = new AbortController();
@@ -147,6 +151,10 @@ export class JobRunner {
     this.chunkBytes = deps.chunkBytes ?? READ_CHUNK_MAX;
     if (!Number.isInteger(this.chunkBytes) || this.chunkBytes < 1 || this.chunkBytes > READ_CHUNK_MAX) {
       throw new CommanderError("limit_exceeded", "Invalid transfer chunk size");
+    }
+    this.readWindow = deps.readWindow ?? READ_WINDOW_MAX;
+    if (!Number.isInteger(this.readWindow) || this.readWindow < 1 || this.readWindow > READ_WINDOW_MAX) {
+      throw new CommanderError("limit_exceeded", "Invalid read window");
     }
   }
 
@@ -1618,9 +1626,11 @@ export class JobRunner {
         const proofNeeded = source.provider.endpoint.id.startsWith("archive:") || plan.kind === "pack";
         const hash = verify === "sha256" || proofNeeded ? createTransferHash() : null;
         try {
-          await readChunks(source, expected, this.chunkBytes, signal, call, async (bytes, offset) => {
+          await readWindowed(source, expected, this.chunkBytes, this.windowFor(source.provider), signal, call, async (bytes, offset, ensureLive) => {
             await mark("copying", { writing: { offset: fromBig(offset), length: bytes.length } });
             await call(async () => {
+              // A read of the window may have failed while the checkpoint was written: no write after that.
+              ensureLive();
               try {
                 await session.write(offset, bytes, signal);
               } catch (error) {
@@ -1675,6 +1685,12 @@ export class JobRunner {
       }
       throw error;
     }
+  }
+
+  /** S22: the provider declares what it can take (default one: sequential sources must not be read out of order); the runner can only lower it. */
+  private windowFor(provider: FileProvider): number {
+    const declared = provider.readWindow ?? 1;
+    return Math.max(1, Math.min(READ_WINDOW_MAX, Math.floor(declared), this.readWindow));
   }
 
   private async removeSource(
