@@ -9,7 +9,8 @@
 
 **Цель:** закрыть хвосты 2a и подключить провайдеры BB-хосты, S3-совместимые,
 WebDAV, SMB и FTP/FTPS — каждый со своей матрицей возможностей, принятой
-вживую на Docker-стенде и один раз на реальном хранилище владельца.
+вживую на Docker-стенде; плюс одна проверка на реальном хранилище владельца
+(S3 или NAS).
 
 **Архитектура:** каждый протокол — `FileProvider` (`src/core/provider.ts`) за
 адаптером `src/adapters/bb/<proto>-provider.ts`. Планы, очередь, сверка, права
@@ -44,20 +45,24 @@ better-sqlite3 (тесты), Rust-helper ADR 0002; библиотеки прот
 
 - Порядок провайдеров: BB-хосты → S3 → WebDAV → SMB → FTP/FTPS.
 - Профили S3/WebDAV/SMB/FTP — в Commander; секрет — ссылкой в
-  `makosh-credential-vault`. Значение секрета не попадает в RPC-ответы,
-  ошибки, логи, задания, SQLite Commander и ответы агенту. Где значение
+  `makosh-credential-vault`. Значение секрета не попадает в публичные
+  RPC-ответы Commander, ошибки, логи, задания, SQLite Commander и ответы
+  агенту; единственный канал значения — приватный ответ Vault `get` его
+  потребителю (сервер Commander или helper — по ADR 0003). Где значение
   впервые открыто (сервер Commander или helper) — решает ADR 0003; если сервер,
   `docs/security.md` переписывается в той же задаче. SFTP по-прежнему: секрет
   только внутри helper Remote Hub.
 - Смена адресата профиля (host, port, бакет, share, корень) — новый адресат:
   прежний секрет не отправляется, пока владелец не введёт его заново; гранты
-  агентов на профиль отзываются; подтверждённые планы на него не запускаются.
+  агентов на профиль отзываются, включая действие старого гранта `endpoint: "*"`
+  на этот профиль (до нового разрешения владельца); подтверждённые планы на
+  него не запускаются.
 - TLS проверяется всегда; самоподписанный сертификат — только закреплённым
   отпечатком SHA-256, подтверждённым владельцем. Проверка отпечатка — до
   отправки любых учётных данных. Отключить проверку нельзя. Отпечаток меняет
   только владелец.
 - Перенаправления не переносят учётные данные: HTTP-редирект на другой
-  host — отказ; DFS-referral SMB на чужой сервер — отказ; адрес из ответа
+  host, другой порт или с HTTPS на HTTP — отказ до передачи учётных данных; DFS-referral SMB на чужой сервер — отказ; адрес из ответа
   FTP `PASV` игнорируется, данные идут на host управляющего соединения.
 - FTP без шифрования — только с `plaintextConsent: true`, который ставит
   владелец в профиле; RPC от имени агента это поле не меняют (тест в задаче 5).
@@ -83,8 +88,9 @@ better-sqlite3 (тесты), Rust-helper ADR 0002; библиотеки прот
    `expect`, ни перезапись не проходят без явного выбора владельца; после
    рестарта `unknown` (задачи 6, 10, 12).
 3. Время цели после копии: сохраняется (`x-amz-meta-*`, `MFMT`, WebDAV
-   `PROPPATCH`) или честно отсутствует — «копия → sync» даёт «равны», а не
-   «цель новее» (задачи 6, 9–12).
+   `PROPPATCH`) или честно отсутствует — «копия → sync» даёт `equal` при
+   доказанном равенстве, иначе `unknown`; «цель новее» и перезаписей — ноль
+   (задачи 6, 9–12).
 4. S3 без каталогов: `x` и `x/y`; ключи `a//b`, `.`, `..`, не представимые
    путём; листинг > 1000 ключей с курсором при параллельной записи (задача 9).
 5. Смена адресата профиля с прежним секретом и грантами (задача 5).
@@ -223,6 +229,7 @@ S14 `thr_c6npqvkrkw`. Начинается после задачи 2; правк
 - [ ] Test (test.each по host, port, bucket, share, root) `update of the target → secretRef cleared, agent grants revoked, confirmed plans on it refuse to run with changed_since_plan`
 - [ ] Test `stage-1 and stage-2a job rows load after migration 11 (fixture DBs)`
 - [ ] Test `removed profile → its endpoint disappears; queued jobs fail with not_found; grants revoked`
+- [ ] Test `old grant endpoint "*" + bucket changed with same host/port → direct agent call forbidden, 0 network requests until owner grants again`
 - [ ] Test `agent: cannot create or update profiles; commander_endpoints without grant does not list it; direct tool call with known endpoint UUID → forbidden and 0 network requests; replies carry no host, secretRef or tlsPin`
 - [ ] UI по макету; снимки 1440/768
 - [ ] commit
@@ -234,7 +241,11 @@ S14 `thr_c6npqvkrkw`. Начинается после задачи 2; правк
 **Files:** Modify `src/core/model.ts` (`Fingerprint.version?: string` — ETag
 или версия; `TimePrecision` += `"min"`), `src/core/provider.ts`
 (`WriteSession.kind: "temp" | "direct"`; `direct` — `{ uploadId }` без
-`tempPath`), `src/core/planner.ts`, `src/core/job-runner.ts`,
+`tempPath`), `src/core/job-store.ts` (`commitIntent` для `direct`:
+`{ kind: "direct"; target; uploadId; size; sha256 }` — без `tempFingerprint`;
+старые чекпоинты с `tempFingerprint` читаются), `src/core/errors.ts`
+(`ErrorReason` += `capability_<cap>` по `Capability`, пары с `unsupported`),
+`src/core/planner.ts`, `src/core/job-runner.ts`,
 `src/core/reconcile.ts`, `src/core/sync.ts`, `src/core/compare.ts`;
 Create `src/adapters/bb/testing/provider-conformance.ts`,
 `tests/stands/README.md`; Modify `vitest.config.ts` (проект `stand`, только с
@@ -256,10 +267,13 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
   `read` с `expect` → `changed_since_plan`, эксклюзивный `openWrite`,
   `rename` с `expectTarget` и `"absent"`, удаление непустого каталога → отказ,
   Unicode/NFD и 255 байт, отмена: 0 новых запросов после отмены,
-  отсутствующая возможность → `unsupported`, неверный TLS-отпечаток →
-  `tls_rejected` до учётных данных (подменный сервер считает их получение).
+  отсутствующая возможность → `unsupported`; для провайдеров с TLS
+  (`opts.tls: true`) — неверный отпечаток → `tls_rejected` до учётных данных
+  (подменный сервер считает их получение). SFTP проверяет ключ хоста своими
+  тестами этапа 1.
 
-- [ ] Test `plan rename on provider without "rename" → unsupported/capability_rename at plan time`
+- [ ] Test `plan rename on provider without "rename" → unsupported/capability_rename at plan time; the pair reaches the owner RPC and UI`
+- [ ] Test `direct commitIntent {target, uploadId, size, sha256} is persisted before CompleteMultipartUpload: write → close SQLite → reopen → fields present; stage-2a checkpoint with tempFingerprint still loads`
 - [ ] Test `replace on provider without "atomicReplace" → unsupported/capability_atomicReplace`
 - [ ] Test `move without rename: target publish unconfirmed → source kept; source changed after copy → source kept, conflict source_changed`
 - [ ] Test `direct write: restart after lost commit response → done only if target SHA-256 equals intent, else unknown, no second upload`
@@ -308,7 +322,7 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test `upload interrupted after part 2 of 3 → outcome_unknown; retry → one object; no incomplete multipart left`
 - [ ] Test `lost CompleteMultipartUpload response + restart → done only by SHA-256, else unknown`
 - [ ] Test `batch rename plan on S3 → unsupported/capability_rename`
-- [ ] Test `redirect to other host → refused, no Authorization sent there`
+- [ ] Test `redirect to other host, other port or https→http → refused, no Authorization sent there`
 - [ ] commit
 
 ### Задача 10 (S28): WebDAV
@@ -320,7 +334,7 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test `server without ETag → no atomicReplace; restart after lost PUT response with same size/time other bytes → unknown`
 - [ ] Test `PUT interrupted → outcome_unknown; retry → one file`
 - [ ] Test `copy then sync → equal (mtime via PROPPATCH) or precision "unknown" → unknown`
-- [ ] Test `redirect to other host → refused, no credentials sent there`
+- [ ] Test `redirect to other host, other port or https→http → refused, no credentials sent there`
 - [ ] Test `pinned TLS fingerprint differs → tls_rejected before credentials`
 - [ ] commit
 
