@@ -30,7 +30,7 @@ async function plan(kind: "copy" | "move", fromEndpoint: string, toEndpoint: str
 
 async function recover(opts: {
   kind: "copy" | "move"; sourceFails: "none" | "get" | "stat"; intent: NonNullable<Checkpoint["commitIntent"]>; target: string | null;
-  tamperAfterProof?: boolean;
+  tamperAfterProof?: boolean; targetStatFailsAfterProof?: boolean;
 }) {
   const from = new FakeProvider("host:from");
   const to = new FakeProvider("host:to");
@@ -60,6 +60,20 @@ async function recover(opts: {
       // The target is replaced right after the publication was proven, before the move confirms it again.
       if (checkpoint.phase === "verified" && checkpoint.committed && to.contents(targetPath)?.[0] === 97) {
         to.put(targetPath, bytes("XYZ"), "2000");
+      }
+    });
+  }
+  if (opts.targetStatFailsAfterProof) {
+    const original = store.checkpoint.bind(store);
+    vi.spyOn(store, "checkpoint").mockImplementation(async (checkpoint) => {
+      await original(checkpoint);
+      if (checkpoint.phase === "verified" && checkpoint.committed) {
+        const stat = to.stat.bind(to);
+        let failed = false;
+        to.stat = async (path, signal) => {
+          if (!failed && path.segments.length === 2) { failed = true; throw new CommanderError("connection_failed", "target offline"); }
+          return stat(path, signal);
+        };
       }
     });
   }
@@ -273,5 +287,87 @@ describe("a manual retry judges a direct write by the target first, like a resta
     expect((await store.get(JOB))!.items[0]).toMatchObject({ outcome: "done" });
     expect(abort).toHaveBeenCalledWith(targetPath, "up-1", expect.anything(), tempNameFor(JOB, 0));
     expect([...to.openUploads]).toEqual([]);
+  });
+});
+
+describe("a target that cannot be re-confirmed is never a mere note (review 5, 1)", () => {
+  it("the second stat of the target fails with connection_failed: the item is unknown and the source stays", async () => {
+    const { done, from } = await recover({ kind: "move", sourceFails: "none", intent: full, target: "abc", targetStatFailsAfterProof: true });
+    expect(done.state).toBe("unknown");
+    expect(done.items[0]?.outcome).toBe("unknown");
+    expect(from.contents(parsePosix("/a.txt"))).toEqual(new Uint8Array([97, 98, 99]));
+  });
+});
+
+// --- review 5, 2 and 3: a size is not a proof when the time is doubtful ---
+
+import { confirmVerified } from "./reconcile.ts";
+
+function verifiedProbe(precision: "ns" | "unknown", checkpoint: Partial<Checkpoint> & Pick<Checkpoint, "verified">, targetBytes = "XYZ") {
+  const to = new FakeProvider("host:to");
+  to.precision = precision;
+  to.put(targetPath, bytes(targetBytes), "2000");
+  const full: Checkpoint = { jobId: JOB, itemIndex: 0, phase: "verified", bytesDone: "3", tempPath: null, targetPath, expectTarget: "absent", ...checkpoint };
+  return confirmVerified({ provider: to, path: targetPath }, full, "file", { signal: new AbortController().signal, chunkBytes: 1024, call: (c) => c() });
+}
+
+describe("confirmVerified without a recorded SHA-256 or committed version", () => {
+  it("a checkpoint with only verified.size at precision unknown does not confirm other bytes of the same size", async () => {
+    await expect(verifiedProbe("unknown", { verified: { size: "3" } })).resolves.toBe(false);
+  });
+  it("the same checkpoint at a precise time is still confirmed by size (as before)", async () => {
+    await expect(verifiedProbe("ns", { verified: { size: "3" } })).resolves.toBe(true);
+  });
+  it("a recorded SHA-256 confirms the target at precision unknown, and another one refuses it", async () => {
+    await expect(verifiedProbe("unknown", { verified: { size: "3", sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" } }, "abc")).resolves.toBe(true);
+    await expect(verifiedProbe("unknown", { verified: { size: "3", sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" } })).resolves.toBe(false);
+  });
+  it("a committed fingerprint with a version confirms it at precision unknown when the version is the same", async () => {
+    const to = new FakeProvider("host:to");
+    to.precision = "unknown";
+    to.put(targetPath, bytes("XYZ"), "2000", "\"v1\"");
+    const checkpoint: Checkpoint = {
+      jobId: JOB, itemIndex: 0, phase: "verified", bytesDone: "3", tempPath: null, targetPath, expectTarget: "absent",
+      verified: { size: "3" }, committed: { size: "3", mtimeNs: "2000", version: "\"v1\"" },
+    };
+    const ctx = { signal: new AbortController().signal, chunkBytes: 1024, call: <T,>(c: () => Promise<T>) => c() };
+    await expect(confirmVerified({ provider: to, path: targetPath }, checkpoint, "file", ctx)).resolves.toBe(true);
+    to.put(targetPath, bytes("XYZ"), "2000", "\"v2\"");
+    await expect(confirmVerified({ provider: to, path: targetPath }, checkpoint, "file", ctx)).resolves.toBe(false);
+  });
+});
+
+describe("a move in phase committed whose source has vanished confirms the destination by proof, not by size and time (review 5, 3)", () => {
+  function committedMove(precision: "ns" | "unknown", destination: string, sourceHash?: string) {
+    const from = new FakeProvider("host:from");
+    const to = new FakeProvider("host:to");
+    to.precision = precision;
+    to.put(targetPath, bytes(destination), "2000");
+    const item: PlanItem = {
+      source: { endpoint: "host:from", path: parsePosix("/a.txt") }, target: { endpoint: "host:to", path: targetPath },
+      kind: "file", fingerprint: { size: "3", mtimeNs: "1000" }, expectTarget: "absent",
+    };
+    const checkpoint: Checkpoint = {
+      jobId: JOB, itemIndex: 0, phase: "committed", bytesDone: "3", tempPath: null, targetPath, expectTarget: "absent", verified: null,
+      committed: { size: "3", mtimeNs: "2000" }, ...(sourceHash ? { sourceHash } : {}),
+    };
+    const saved: Checkpoint[] = [];
+    const run = () => reconcileItem(checkpoint, { provider: from, path: parsePosix("/a.txt") }, { provider: to, path: targetPath }, item,
+      { kind: "move", conflictPolicy: "ask", verify: "size" } as unknown as OperationPlan,
+      { signal: new AbortController().signal, chunkBytes: 1024, call: (c) => c() }, async (c) => { saved.push(c); });
+    return { run, saved };
+  }
+  it("precision unknown, same size and time, other bytes, no hash → unknown", async () => {
+    await expect(committedMove("unknown", "XYZ").run()).rejects.toMatchObject({ code: "outcome_unknown" });
+  });
+  it("a precise time is still a proof as before → done", async () => {
+    const s = committedMove("ns", "abc");
+    await expect(s.run()).resolves.toBe("done");
+    expect(s.saved.at(-1)).toMatchObject({ phase: "verified", verified: { size: "3" } });
+  });
+  it("precision unknown but the transfer hash equals the destination's → done", async () => {
+    const sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    await expect(committedMove("unknown", "abc", sha).run()).resolves.toBe("done");
+    await expect(committedMove("unknown", "XYZ", sha).run()).rejects.toMatchObject({ code: "outcome_unknown" });
   });
 });

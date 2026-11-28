@@ -6,7 +6,7 @@ import { editTextValidator, readEditSource } from "../../core/edit-source.ts";
 import { CommanderError } from "../../core/errors.ts";
 import { assertWritable, segmentKey } from "../../core/guards.ts";
 import type { JobStore } from "../../core/job-store.ts";
-import { OperationPlan, planDigest, type Entry, type Fingerprint, type OperationJob, type ResourceRef } from "../../core/model.ts";
+import { OperationPlan, planDigest, type Endpoint, type Entry, type Fingerprint, type OperationJob, type ResourceRef } from "../../core/model.ts";
 import { nextFreeName } from "../../core/naming.ts";
 import { join, parent, samePath } from "../../core/path.ts";
 import { buildPlan, type PlannerDeps } from "../../core/planner.ts";
@@ -65,9 +65,7 @@ export function createEditOperations(deps: {
       const writesOriginal = destination?.endpoint === session.ref.endpoint && samePath(destination.path, session.ref.path, true);
       const checkpoint = writesOriginal ? await jobs.lastCheckpoint(job.id, 0) : null;
       if (checkpoint?.committed) {
-        const { size, mtimeNs } = checkpoint.committed;
-        const sha256 = session.base.sha256 ? checkpoint.verified?.sha256 : undefined;
-        session.base = { size, mtimeNs, ...(sha256 ? { sha256 } : {}) };
+        session.base = baseAfterWrite(checkpoint.committed, checkpoint.verified?.sha256, Boolean(session.base.sha256));
       }
     }
     delete session.state.pendingJob;
@@ -183,6 +181,7 @@ export function createEditOperations(deps: {
         await deps.prepare([ref.endpoint], signal);
         const provider = planner.provider(ref.endpoint);
         assertWritable(provider.endpoint);
+        assertEditableEndpoint(provider.endpoint);
         const caseSensitive = provider.endpoint.provider === "local" || provider.endpoint.caseSensitive;
         const existing = await existingSession(ref, provider, signal);
         if (existing && !expired(existing)) return present(await refreshBase(existing), signal);
@@ -304,8 +303,8 @@ export function createEditOperations(deps: {
         }
         if (current === null) return { kind: "text", text: "Оригинал удалён" };
         const provider = planner.provider(ref.endpoint);
-        const { size, mtimeNs, sha256 } = current.fingerprint;
-        const expect = { size, mtimeNs };
+        const { sha256 } = current.fingerprint;
+        const expect = expectOf(current.fingerprint);
         try {
           if (sha256) {
             const verified = await verifiedPrefix(provider, ref, expect, signal);
@@ -404,3 +403,23 @@ export function createEditOperations(deps: {
   };
 }
 export type EditOperations = ReturnType<typeof createEditOperations>;
+
+
+/** F4 is built for local files and SFTP, whose entries have no ETag. Any other endpoint is refused up front, not by accident. */
+export function assertEditableEndpoint(endpoint: Endpoint): void {
+  if (endpoint.provider !== "local" && endpoint.provider !== "sftp") {
+    throw new CommanderError("unsupported", "Редактор F4 доступен только для локальных файлов и SFTP");
+  }
+}
+
+/** The base of an edit session after its writeback: the committed version, ETag included; the hash only if the old base had one. */
+export function baseAfterWrite(committed: Fingerprint, verifiedSha256: string | undefined, hadHash: boolean): Fingerprint {
+  const { size, mtimeNs, version } = committed;
+  return { size, mtimeNs, ...(version === undefined ? {} : { version }), ...(hadHash && verifiedSha256 ? { sha256: verifiedSha256 } : {}) };
+}
+
+/** What a read is checked against: the fingerprint without its hash, the version kept. */
+export function expectOf(fingerprint: Fingerprint): Fingerprint {
+  const { sha256: _hash, ...rest } = fingerprint;
+  return rest;
+}

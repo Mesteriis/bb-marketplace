@@ -216,7 +216,8 @@ export async function confirmVerified(
   if (!proof) return false;
   const entry = await observe(target, context, Boolean(proof.sha256 || checkpoint.committed?.sha256));
   if (entry?.kind !== kind || entry.size !== proof.size || (proof.sha256 && entry.sha256 !== proof.sha256)) return false;
-  if (!checkpoint.committed) return true;
+  // Only a size was recorded: it proves nothing when the time is doubtful (no version, no hash).
+  if (!checkpoint.committed) return proof.sha256 !== undefined || !isDoubtful(entry);
   if (!matches(entry, checkpoint.committed)) return false;
   // A doubtful time is no proof: without a recorded SHA-256 (or equal versions) the destination is not confirmed.
   return !isDoubtful(entry) || proof.sha256 !== undefined || identityProven(entry, checkpoint.committed);
@@ -550,8 +551,11 @@ export async function reconcileItem(
       const hashed = plan.verify === "sha256" || Boolean(hash);
       if (hashed && !hash) throw unknown();
       const destination = await observe(target, context, hashed || Boolean(checkpoint.committed.sha256));
-      if (destination?.kind === item.kind && matches(destination, checkpoint.committed)
-          && (!hashed || destination.sha256 === hash)) {
+      // Proof, not size and time: the transfer hash when there is one, otherwise a version or a precise time.
+      const proven = destination !== null && (hashed
+        ? matches(destination, checkpoint.committed) && destination.sha256 === hash
+        : identityProven(destination, checkpoint.committed));
+      if (destination?.kind === item.kind && proven) {
         await save({
           ...checkpoint, phase: "verified", sourceHash: undefined,
           verified: hashed ? { size: destination.size, sha256: hash } : { size: destination.size },

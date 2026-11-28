@@ -1941,7 +1941,9 @@ export class JobRunner {
       verified = await confirm(context);
     } catch (error) {
       if (context.signal.aborted) return confirmCancellation();
-      throw error;
+      // A re-check of the target that fails is not an error of the source: the copy cannot be confirmed, so the item is unknown.
+      if (safeError(error).code === "outcome_unknown") throw error;
+      throw new CommanderError("outcome_unknown", "Verified destination could not be re-confirmed; source retained");
     }
     if (!verified) throw missing();
     if (context.signal.aborted) return confirmCancellation();
