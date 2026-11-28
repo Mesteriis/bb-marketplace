@@ -155,7 +155,7 @@ export function Queue({ compact, open, selection, id, collapse, ...props }: Queu
 const ITEM_LINES = 50;
 
 /** The pair of a failed item as a line with the entry name; the first 50, then how many more there are. */
-function ItemProblems({ job }: { job: JobView }) {
+function ItemProblems({ job }: { job: OperationJob }) {
   const lines: { index: number; text: string }[] = [];
   let more = 0;
   job.items.forEach((item, index) => {

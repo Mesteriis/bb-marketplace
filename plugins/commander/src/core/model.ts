@@ -121,13 +121,13 @@ export const OperationPlan = OperationPlanBase.superRefine((plan, ctx) => {
     });
   }
   // targetDir is the destination of copy, move and mkdir; delete and rename have none.
-  const needsTargetDir = plan.kind === "mkdir" || plan.kind === "copy" || plan.kind === "move";
+  const needsTargetDir = plan.kind === "mkdir" || plan.kind === "copy" || plan.kind === "move" || plan.kind === "pack";
   if (needsTargetDir !== (plan.targetDir !== null)) {
     ctx.addIssue({
       code: "custom",
       path: ["targetDir"],
       message: needsTargetDir
-        ? "targetDir is required for mkdir, copy and move"
+        ? "targetDir is required for mkdir, copy, move and pack"
         : "targetDir must be null for delete and rename",
     });
     return;
