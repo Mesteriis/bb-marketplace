@@ -216,8 +216,9 @@ export async function confirmVerified(
   if (!proof) return false;
   const entry = await observe(target, context, Boolean(proof.sha256 || checkpoint.committed?.sha256));
   if (entry?.kind !== kind || entry.size !== proof.size || (proof.sha256 && entry.sha256 !== proof.sha256)) return false;
-  // Only a size was recorded: it proves nothing when the time is doubtful (no version, no hash).
-  if (!checkpoint.committed) return proof.sha256 !== undefined || !isDoubtful(entry);
+  // Only a size was recorded, no time: a size proves nothing, at any precision. A file is confirmed by the recorded
+  // SHA-256 alone (already compared above); a directory has no content to hash.
+  if (!checkpoint.committed) return kind !== "file" || proof.sha256 !== undefined;
   if (!matches(entry, checkpoint.committed)) return false;
   // A doubtful time is no proof: without a recorded SHA-256 (or equal versions) the destination is not confirmed.
   return !isDoubtful(entry) || proof.sha256 !== undefined || identityProven(entry, checkpoint.committed);

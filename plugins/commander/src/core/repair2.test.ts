@@ -315,8 +315,8 @@ describe("confirmVerified without a recorded SHA-256 or committed version", () =
   it("a checkpoint with only verified.size at precision unknown does not confirm other bytes of the same size", async () => {
     await expect(verifiedProbe("unknown", { verified: { size: "3" } })).resolves.toBe(false);
   });
-  it("the same checkpoint at a precise time is still confirmed by size (as before)", async () => {
-    await expect(verifiedProbe("ns", { verified: { size: "3" } })).resolves.toBe(true);
+  it("a precise time proves nothing without a recorded time: a size alone does not confirm the target either", async () => {
+    await expect(verifiedProbe("ns", { verified: { size: "3" } })).resolves.toBe(false);
   });
   it("a recorded SHA-256 confirms the target at precision unknown, and another one refuses it", async () => {
     await expect(verifiedProbe("unknown", { verified: { size: "3", sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" } }, "abc")).resolves.toBe(true);
@@ -369,5 +369,35 @@ describe("a move in phase committed whose source has vanished confirms the desti
     const sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     await expect(committedMove("unknown", "abc", sha).run()).resolves.toBe("done");
     await expect(committedMove("unknown", "XYZ", sha).run()).rejects.toMatchObject({ code: "outcome_unknown" });
+  });
+});
+
+describe("a move whose source is gone and whose checkpoint has only verified.size (end to end, review 5 repeat)", () => {
+  function gone(destination: string, verified: { size: string; sha256?: string }, phase: "verified" | "source_removed" = "source_removed") {
+    const from = new FakeProvider("host:from");
+    const to = new FakeProvider("host:to");
+    to.put(targetPath, bytes(destination), "2000");
+    const item: PlanItem = {
+      source: { endpoint: "host:from", path: parsePosix("/a.txt") }, target: { endpoint: "host:to", path: targetPath },
+      kind: "file", fingerprint: { size: "3", mtimeNs: "1000" }, expectTarget: "absent",
+    };
+    const checkpoint: Checkpoint = {
+      jobId: JOB, itemIndex: 0, phase, bytesDone: "3", tempPath: null, targetPath, expectTarget: "absent", verified,
+    };
+    return reconcileItem(checkpoint, { provider: from, path: parsePosix("/a.txt") }, { provider: to, path: targetPath }, item,
+      { kind: "move", conflictPolicy: "ask", verify: "size" } as unknown as OperationPlan,
+      { signal: new AbortController().signal, chunkBytes: 1024, call: (c) => c() }, async () => {});
+  }
+  it("precise time, verified.size = 3, the target was replaced by XYZ → outcome_unknown", async () => {
+    await expect(gone("XYZ", { size: "3" })).rejects.toMatchObject({ code: "outcome_unknown" });
+    await expect(gone("XYZ", { size: "3" }, "verified")).rejects.toMatchObject({ code: "outcome_unknown" });
+  });
+  it("even the intended bytes are not confirmed by a size alone → outcome_unknown", async () => {
+    await expect(gone("abc", { size: "3" })).rejects.toMatchObject({ code: "outcome_unknown" });
+  });
+  it("the matching SHA-256 of the target confirms it → done; the SHA-256 of other bytes does not", async () => {
+    const sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    await expect(gone("abc", { size: "3", sha256: sha })).resolves.toBe("done");
+    await expect(gone("XYZ", { size: "3", sha256: sha })).rejects.toMatchObject({ code: "outcome_unknown" });
   });
 });
