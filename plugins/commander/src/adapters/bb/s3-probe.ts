@@ -195,16 +195,20 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
           if (head.Metadata?.[LABEL] !== key) return { result: "left", conditional: false };
           let conditional = false;
           if (etag !== null) {
-            // A stale If-Match on DELETE: honoured means refused with the object kept; ignored means it is gone.
+            // A stale If-Match on DELETE: honoured means refused with the object kept; ignored means it is gone. Nothing is
+            // deleted a second time: after an ignored condition the key may already hold somebody else's object.
             const stale = await refused(() => client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key, IfMatch: '"stale"' }), short));
             const still = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), short).then(() => true, () => false);
             if (stale && still) {
               await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key, IfMatch: head.ETag ?? etag }), short);
-              conditional = !(await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), short).then(() => true, () => false));
+              conditional = true;
             }
+          } else {
+            await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }), short);
           }
-          if (!conditional) await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }), short);
-          return { result: "removed", conditional };
+          // Gone is what a 404 on HEAD says, nothing else: another object under the name is not ours to remove.
+          const gone = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), short).then(() => false, (error: unknown) => translateS3Error(error).error.code === "not_found");
+          return { result: gone ? "removed" : "left", conditional: conditional && gone };
         } catch (error) {
           return { result: translateS3Error(error).error.code === "not_found" ? "removed" : "left", conditional: false };
         }

@@ -388,10 +388,37 @@ describe("repair: multipart upload without an id", () => {
     }
   });
 
-  it("no upload of the key at all is a proof that there is nothing to clean: success (a single PutObject has no id by design)", async () => {
+  const longAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+
+  it("no upload of the key, and the opening phase is older than a request can live: the empty list is a proof, success", async () => {
     const provider = makeS3Provider(fake);
-    await provider.abortDirect!(target, null, signal(), owner);
+    await provider.abortDirect!(target, null, signal(), owner, { openedAt: longAgo, completeIntent: false });
     expect(fake.uploads.size).toBe(0);
+  });
+
+  it("an empty list too soon after the opening (or with no time recorded) is not a proof: outcome_unknown, possible abandoned upload", async () => {
+    const provider = makeS3Provider(fake);
+    const fresh = new Date(Date.now() - 5_000).toISOString();
+    await expect(provider.abortDirect!(target, null, signal(), owner, { openedAt: fresh, completeIntent: false })).rejects.toMatchObject({ code: "outcome_unknown" });
+    await expect(provider.abortDirect!(target, null, signal(), owner)).rejects.toMatchObject({ code: "outcome_unknown" });
+    await expect(provider.abortDirect!(target, null, signal(), owner, { openedAt: "not a date", completeIntent: false })).rejects.toMatchObject({ code: "outcome_unknown" });
+  });
+
+  it("the full intent of a single request (no evidence of parts) opened no upload: nothing to find, success without a request", async () => {
+    const provider = makeS3Provider(fake);
+    await provider.abortDirect!(target, null, signal(), owner, { completeIntent: true });
+    expect(fake.requests).toHaveLength(0);
+    // The same full intent but of an upload in parts (evidence set) is not exempt.
+    await expect(provider.abortDirect!(target, null, signal(), owner, { completeIntent: true, evidence: "v1:1:" + "0".repeat(64) })).rejects.toMatchObject({ code: "outcome_unknown" });
+  });
+
+  it("an upload that appears in the list only after the answer was lost is found by a later look, not missed by an early empty one", async () => {
+    const provider = makeS3Provider(fake);
+    const early = new Date(Date.now() - 1_000).toISOString();
+    await expect(provider.abortDirect!(target, null, signal(), owner, { openedAt: early, completeIntent: false })).rejects.toMatchObject({ code: "outcome_unknown" });
+    fake.uploads.set("late-1", { key: "big.bin", meta: {}, parts: new Map(), initiated: new Date() });
+    await expect(provider.abortDirect!(target, null, signal(), owner, { openedAt: longAgo, completeIntent: false })).rejects.toMatchObject({ code: "outcome_unknown" });
+    expect(fake.uploads.has("late-1")).toBe(true);
   });
 
   it("another client's upload of the same key is not ours and not aborted, and it is not a proof of cleanliness either", async () => {
@@ -407,7 +434,7 @@ describe("repair: multipart upload without an id", () => {
     const provider = makeS3Provider(fake);
     const session = await provider.openWrite(target, { tempName: owner, size: String(17 * 1024 * 1024) }, signal());
     expect(fake.uploads.size).toBe(1);
-    await provider.abortDirect!(target, null, signal(), owner);
+    await provider.abortDirect!(target, null, signal(), owner, { completeIntent: false });
     expect(fake.uploads.size).toBe(0);
     await session.abort();
   });
@@ -421,4 +448,61 @@ describe("repair: multipart upload without an id", () => {
     await session.commit({ replace: false, expectTarget: null }, signal());
     expect((session as { evidence?: () => string }).evidence!()).toBe(before);
   }, 30_000);
+});
+
+describe("repair 2: closing while Vault answers, ranges, markers, listing versions", () => {
+  it("closed while the secret was still being fetched: the secret that arrives is not used, 0 requests", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const provider = makeS3Provider(fake, { secret: async () => { await gate; return { secretAccessKey: "late" }; } });
+    const pending = provider.stat(at("a"), signal()).then(() => null, (error: unknown) => error as CommanderError);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    provider.close();
+    release();
+    expect((await pending)?.code).toBe("not_found");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it("a 206 whose Content-Range starts elsewhere than the offset asked for is refused, not served", async () => {
+    const liar = await startFakeS3({ lieRange: true });
+    try {
+      liar.put("two.bin", "AB");
+      const provider = makeS3Provider(liar);
+      const etag = liar.objects.get("two.bin")!.etag;
+      await expect(provider.read(at("two.bin"), 1n, 1, { size: "2", mtimeNs: null, version: etag }, signal())).rejects.toMatchObject({ code: "internal" });
+      // The honest part: offset 0, length 1 is what it answers.
+      expect(await provider.read(at("two.bin"), 0n, 1, { size: "2", mtimeNs: null, version: etag }, signal())).toEqual(bytes("A"));
+    } finally {
+      await liar.close();
+    }
+  });
+
+  it("removing the empty directory marker sends If-Match with the marker's ETag when DELETE conditions are proven: a replacement in between survives", async () => {
+    const strict = await startFakeS3({ deleteConditions: "honored" });
+    try {
+      strict.put("d/", "");
+      const provider = makeS3Provider(strict, {
+        access: { state: "atomic", write: true, window: false, atomicReplace: true, conditionalDelete: true },
+        hooks: { beforeRequest: ({ method }) => { if (method === "DELETE") strict.put("d/", "somebody put content here"); } },
+      });
+      await expect(provider.remove(at("d"), { kind: "dir" }, signal())).rejects.toMatchObject({ code: "changed_since_plan" });
+      expect(strict.body("d/")).toBe("somebody put content here");
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it("a listed file whose HEAD answers with another ETag keeps its listed time and nothing is cached", async () => {
+    fake.put("f.txt", "abc", { mtime: "1732665600123456789" });
+    const provider = makeS3Provider(fake);
+    const first = await provider.list(at(), { cursor: null, limit: 10 }, signal());
+    expect(first.entries[0].mtimeNs).toBe("1732665600123456789");
+    const racing = makeS3Provider(fake, {
+      hooks: { beforeRequest: ({ method, query }) => { if (method === "HEAD") fake.put("f.txt", "abcd", { mtime: "1999999999000000000" }); void query; } },
+    });
+    const page = await racing.list(at(), { cursor: null, limit: 10 }, signal());
+    expect(page.entries[0].mtimePrecision).toBe("s");
+    expect(page.entries[0].mtimeNs).not.toBe("1999999999000000000");
+  });
 });

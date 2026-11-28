@@ -28,6 +28,8 @@ export const PART_SIZE = 16 * 1024 * 1024;
 export const MAX_PARTS = 9000;
 const HEAD_CONCURRENCY = 8;
 const MTIME_CACHE_MAX = 20_000;
+/** The longest a request lives (the transport's request timeout) plus a margin for the listing to catch up. */
+const UNCERTAIN_AFTER_MS = 120_000 + 30_000;
 const MARKER_TYPE = "application/x-directory";
 
 export interface S3ProviderDeps {
@@ -103,7 +105,11 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
   function transport(signal: AbortSignal): Promise<S3Transport> {
     if (shutDown) return Promise.reject(unavailable());
     if (signal.aborted) return Promise.reject(cancelled());
-    opened ??= deps.secret(signal).then((secret) => (transportNow = createS3Transport(config, secret, deps.hooks)), (error: unknown) => {
+    opened ??= deps.secret(signal).then((secret) => {
+      // Closed while Vault was answering: the secret that arrives now is not used for a connection.
+      if (shutDown) throw unavailable();
+      return (transportNow = createS3Transport(config, secret, deps.hooks));
+    }, (error: unknown) => {
       opened = null;
       throw error;
     });
@@ -114,6 +120,7 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
   async function call<T>(signal: AbortSignal, mutation: boolean, run: (client: S3Transport["client"], options: { abortSignal: AbortSignal }) => Promise<T>): Promise<T> {
     const live = await transport(signal);
     if (signal.aborted) throw cancelled();
+    if (shutDown) throw unavailable();
     try {
       return await run(live.client, { abortSignal: signal });
     } catch (error) {
@@ -189,14 +196,21 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
       const cacheKey = `${key}\0${etag}\0${modified}`;
       let kept = mtimes.get(cacheKey);
       if (kept === undefined) {
-        let found: HeadObjectCommandOutput | null;
-        try {
-          found = await head(key, signal);
-        } catch (error) {
-          if (error instanceof CommanderError && error.code === "changed_since_plan") found = null;
-          else throw error;
+        // The HEAD must describe the version that was listed: another ETag is another object, its time is not this entry's
+        // and is not cached. One more look; if it still differs, the entry keeps its listed time.
+        let found: HeadObjectCommandOutput | null = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            found = await head(key, signal);
+          } catch (error) {
+            if (error instanceof CommanderError && error.code === "changed_since_plan") found = null;
+            else throw error;
+          }
+          if (found?.ETag === etag) break;
+          found = null;
         }
-        const value = found?.Metadata?.["mtime"];
+        if (found === null) return;
+        const value = found.Metadata?.["mtime"];
         kept = typeof value === "string" && /^(0|[1-9]\d{0,21})$/.test(value) ? value : null;
         if (mtimes.size >= MTIME_CACHE_MAX) mtimes.delete(mtimes.keys().next().value!);
         mtimes.set(cacheKey, kept);
@@ -438,6 +452,7 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
   const provider: S3Provider = {
     endpoint,
     writeKind: "direct",
+    keepsCopyTime: true,
     get capabilities(): ReadonlySet<Capability> {
       const granted = access();
       const set = new Set<Capability>(["list", "stat", "read", "seek"]);
@@ -477,11 +492,24 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
         }), options));
         // The body is read as a stream with the asked length as the limit: a server that ignores Range sends the whole object,
         // and it must not be held in memory. A whole-object answer is not a ranged one: only offset 0 can use its start.
-        if (offset > 0n && out.ContentRange === undefined) {
+        const refuseBody = (message: string): never => {
           (out.Body as { destroy?: () => void }).destroy?.();
-          throw new CommanderError("internal", "The server ignored the requested range");
+          throw new CommanderError("internal", message);
+        };
+        if (out.ContentRange === undefined) {
+          if (offset > 0n) refuseBody("The server ignored the requested range");
+        } else {
+          // The answer must be the part that was asked for: where it starts and how far it goes.
+          const range = /^bytes (\d+)-(\d+)\/(?:\d+|\*)$/.exec(out.ContentRange);
+          if (!range) refuseBody("The server answered with an unreadable range");
+          const first = BigInt(range![1]);
+          if (first !== offset || BigInt(range![2]) - first + 1n > BigInt(length)) refuseBody("The server answered with another part than requested");
         }
         const bytes = await readLimited(out.Body as AsyncIterable<Uint8Array> & { destroy?: () => void }, length);
+        if (out.ContentRange !== undefined) {
+          const end = BigInt(/-(\d+)\//.exec(out.ContentRange)![1]);
+          if (BigInt(bytes.length) !== end - offset + 1n) throw new CommanderError("internal", "The server answered with another length than its range");
+        }
         if (etag && out.ETag !== undefined && out.ETag !== etag) throw new CommanderError("changed_since_plan", "The file changed");
         return bytes;
       } catch (error) {
@@ -493,29 +521,40 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
 
     openWrite,
 
-    async abortDirect(target, uploadId, signal, owner) {
+    async abortDirect(target, uploadId, signal, owner, saved) {
       const key = writeKey(target);
       if (uploadId !== null) {
         await abortUpload(key, uploadId, signal);
         return;
       }
-      // No id. Success only when no upload of the key is left that is not ours: S3 shows no label on an unfinished upload,
-      // so the key and the start time prove nothing about who opened one. This process's own (by owner) are aborted; any
-      // other upload of the key stays and the cleanup is not proven.
+      // The full intent of a single request (no evidence of parts) opened no upload: nothing to find.
+      if (saved?.completeIntent === true && saved.evidence === undefined) return;
+      // No id, and an upload may have been started whose answer was lost. Success only when it is proven that none is left:
+      // S3 shows no label on an unfinished upload, so the key and the start time prove nothing about who opened one.
+      // This process's own (by owner) are aborted; any other upload of the key stays and the cleanup is not proven.
       const label = "t" in owner ? owner.t : owner.b;
       const mine = owned.get(label) ?? new Set<string>();
       const listed = await call(signal, false, (client, options) =>
         client.send(new ListMultipartUploadsCommand({ Bucket: bucket, Prefix: key }), options));
       let unattributed = 0;
+      let aborted = 0;
       for (const upload of listed.Uploads ?? []) {
         if (upload.Key !== key || !upload.UploadId) continue;
         if (mine.has(upload.UploadId)) {
           await abortUpload(key, upload.UploadId, signal);
           mine.delete(upload.UploadId);
+          aborted++;
         } else unattributed++;
       }
       if (unattributed > 0) {
         throw new CommanderError("outcome_unknown", "An upload of this key may have been abandoned: it cannot be told from another client's");
+      }
+      if (aborted > 0) return;
+      // An empty list is a proof only after the request that could have started the upload has certainly ended (its timeout
+      // plus a margin) and the listing has had time to show it; sooner, an upload of a lost answer may still appear.
+      const opened = saved?.openedAt === undefined ? Number.NaN : Date.parse(saved.openedAt);
+      if (!(Date.now() - opened > UNCERTAIN_AFTER_MS)) {
+        throw new CommanderError("outcome_unknown", "An upload may have been started and abandoned: the list is empty too early to tell");
       }
     },
 
@@ -554,8 +593,11 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
         // A marker that carries content is an object somebody stored, shown as a read-only other: never removed as a directory.
         if ((listed.Contents ?? []).some((item) => item.Key === prefix && (item.Size ?? 0) > 0)) throw new CommanderError("unsupported", "This entry is read-only");
         if (keys.some((key) => key !== prefix)) throw new CommanderError("is_a_directory", "Directory is not empty");
-        // Only the marker goes; an object of the same name beside it stays.
-        await call(signal, true, (client, options) => client.send(new DeleteObjectCommand({ Bucket: bucket, Key: prefix }), options));
+        // Only the marker goes; an object of the same name beside it stays. Conditional on the very marker that was just seen
+        // empty where the probe proved DELETE conditions: a replacement of it in between is not lost.
+        const marker = (listed.Contents ?? []).find((item) => item.Key === prefix);
+        const guard = access().conditionalDelete === true && marker?.ETag ? { IfMatch: marker.ETag } : {};
+        await call(signal, true, (client, options) => client.send(new DeleteObjectCommand({ Bucket: bucket, Key: prefix, ...guard }), options));
         return;
       }
       if (place.leaf.kind === "prefix") throw new CommanderError("unsupported", "This entry is read-only");

@@ -46,6 +46,13 @@ const WINDOW_NS: Record<Exclude<Entry["mtimePrecision"], "unknown">, bigint> = {
   ns: 1n, us: 1_000n, ms: 1_000_000n, s: 1_000_000_000n, min: 60_000_000_000n,
 };
 
+/**
+ * The error of a time we set ourselves: Node sets a file's time as seconds in a double (about 0.25 µs short of a
+ * nanosecond literal), so a copy's time differs from its source's by less than this and rounding to a window cannot
+ * tell it from a different time at the edge of the window. One microsecond covers it with room to spare.
+ */
+export const SET_TIME_TOLERANCE_NS = 1_000n;
+
 function floorTo(value: bigint, window: bigint): bigint {
   const rest = value % window;
   return value - (rest < 0n ? rest + window : rest);
@@ -65,6 +72,12 @@ export function timeVerdict(a: Timed, b: Timed): TimeVerdict {
   const window = WINDOW_NS[a.mtimePrecision] > WINDOW_NS[b.mtimePrecision] ? WINDOW_NS[a.mtimePrecision] : WINDOW_NS[b.mtimePrecision];
   const left = BigInt(a.mtimeNs);
   const right = BigInt(b.mtimeNs);
+  // A side that claims the microsecond (a local file whose time we set) may hold our own setting: within its error the
+  // two are the same time. Pairs of nanosecond precision stay exact.
+  if (window === 1_000n) {
+    const gap = left > right ? left - right : right - left;
+    if (gap <= SET_TIME_TOLERANCE_NS) return "equal";
+  }
   if (floorTo(left, window) === floorTo(right, window)) return "equal";
   const delta = left - right;
   const distance = delta < 0n ? -delta : delta;

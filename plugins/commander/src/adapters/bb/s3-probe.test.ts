@@ -74,6 +74,34 @@ describe("owner profile_test of an S3 profile", () => {
     expect(fake.body(KEY)).toBe("somebody-elses-bytes");
   });
 
+  it("a server that ignores conditional DELETE: after the probe's own object is gone, a replacement under the same key is NOT deleted", async () => {
+    let fakeRef: FakeS3 | null = null;
+    let replaced = false;
+    const { fake, outcome } = await run({}, undefined, {
+      // Right after the first DELETE of the object (the stale-condition one, which this server ignores) somebody else writes the key.
+      hooks: { afterResponse: ({ method, query }) => { if (method === "DELETE" && query["uploadId"] === undefined && !replaced) { replaced = true; fakeRef?.put(KEY, "foreign-replacement"); } } },
+    }, (made) => { fakeRef = made; });
+    expect(fake.body(KEY)).toBe("foreign-replacement");
+    expect(outcome.cleanup).toBe("left");
+  });
+
+  it("the first write loses a race: an object created between the HEAD and the PUT is not overwritten and not removed", async () => {
+    let fakeRef: FakeS3 | null = null;
+    const raced = await startFakeS3({
+      intercept: (request) => {
+        // The moment the probe's first PutObject arrives, somebody's object is already there.
+        if (request.method === "PUT" && !request.query.has("uploadId") && !fakeRef!.objects.has(KEY)) fakeRef!.put(KEY, "created-in-between");
+        return undefined;
+      },
+    });
+    fakeRef = raced;
+    servers.push(raced);
+    const base = await s3Profile(raced.port);
+    const profile = { ...base, tlsPin: { sha256: raced.pin, certPem: raced.certPem } } as ConnectionProfile;
+    await expect(createS3Checker().probe({ profile, secret: { secretAccessKey: "x" }, probeKey: KEY, signal: signal() })).rejects.toMatchObject({ code: "already_exists" });
+    expect(raced.body(KEY)).toBe("created-in-between");
+  });
+
   it("a versioned bucket: the owner is told the versions of the trial object stay", async () => {
     const { outcome } = await run({ versioning: "Enabled" });
     expect(outcome.steps).toContainEqual({ id: "versions_left", ok: false });

@@ -104,6 +104,7 @@ export function createLocalProvider(
   return {
     endpoint,
     capabilities,
+    keepsCopyTime: true,
     list: (path, opts, signal) => call("list", { path, ...opts }, signal),
     stat: (path, signal) => call("stat", { path }, signal),
     async read(path, offset, length, expect, signal) {

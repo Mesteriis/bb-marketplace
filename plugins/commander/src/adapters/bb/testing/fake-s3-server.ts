@@ -19,6 +19,8 @@ export interface FakeS3Options {
   versioning?: "Enabled" | "Suspended" | null;
   /** A server that ignores `Range` answers 200 with the whole object. */
   ignoreRange?: boolean;
+  /** A server that answers every range with 206 and the first byte, claiming `bytes 0-0/<size>`. */
+  lieRange?: boolean;
   /** "honored": DELETE with If-Match that does not match answers 412 and keeps the object (AWS); default "ignored" (MinIO, Garage). */
   deleteConditions?: "honored" | "ignored";
   /** "http" serves plain HTTP (a downgrade target for redirect tests). */
@@ -249,6 +251,11 @@ export async function startFakeS3(options: FakeS3Options = {}): Promise<FakeS3> 
       const range = options.ignoreRange ? null : /^bytes=(\d+)-(\d*)$/.exec(String(raw.headers.range ?? ""));
       if (method === "HEAD") {
         end(200, "", { ...objectHeaders(object), "content-length": String(object.body.length) });
+        return;
+      }
+      if (range && options.lieRange) {
+        response.writeHead(206, { ...objectHeaders(object), "content-length": "1", "content-range": `bytes 0-0/${object.body.length}` });
+        response.end(object.body.subarray(0, 1));
         return;
       }
       if (range) {

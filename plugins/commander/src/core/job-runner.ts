@@ -1776,8 +1776,9 @@ export class JobRunner {
       // A direct provider says so up front: the way of publishing is saved before openWrite creates anything, and no
       // temp path is invented (a temp-like name may belong to someone else and must never be recovered as ours).
       const declaredDirect = provider.writeKind === "direct";
+      const openedAt = this.deps.now().toISOString();
       await mark("prepared", declaredDirect
-        ? { tempPath: null, commitIntent: { kind: "direct", target: path, uploadId: null } }
+        ? { tempPath: null, commitIntent: { kind: "direct", target: path, uploadId: null, openedAt } }
         : { tempPath });
       let session: WriteSession;
       signal.throwIfAborted();
@@ -1823,7 +1824,7 @@ export class JobRunner {
       try {
         if (directSession) {
           // Opening phase, before the first part: a lost upload can be found by this id and aborted (ADR 0003 §5).
-          await mark("prepared", { tempPath: null, commitIntent: { kind: "direct", target: path, uploadId: directSession.uploadId } });
+          await mark("prepared", { tempPath: null, commitIntent: { kind: "direct", target: path, uploadId: directSession.uploadId, openedAt } });
         }
         await recordTemp("0");
         // Archive sources, pack and direct writes always hash the transferred bytes: commitIntent needs them as proof (S14, S25).
@@ -1863,7 +1864,7 @@ export class JobRunner {
           if (!sourceHash) throw new CommanderError("outcome_unknown", "Write proof is missing before commit");
           const evidence = directSession.evidence?.();
           await mark("copying", { commitIntent: {
-            kind: "direct", target: path, uploadId: directSession.uploadId, size: expected.size, sha256: sourceHash,
+            kind: "direct", target: path, uploadId: directSession.uploadId, size: expected.size, sha256: sourceHash, openedAt,
             ...(evidence === undefined ? {} : { evidence }),
           } });
         } else if (proofNeeded) {
