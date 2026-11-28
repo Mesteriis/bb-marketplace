@@ -117,7 +117,7 @@ test("a failing Vault returns auth_failed (credential unavailable) and the reply
     const error = await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET }, generation: 0 }).then(() => null, (reason: unknown) => reason) as { code: string; message: string };
     bb.vault.set = original;
     expect(error.code).toBe("conflict");
-    expect(JSON.parse(error.message)).toEqual({ code: "auth_failed", message: "Credential Vault is unavailable", retryable: true });
+    expect(JSON.parse(error.message)).toEqual({ code: "auth_failed", message: "Credential Vault is unavailable", retryable: true, reason: "credential_unavailable" });
     expect(JSON.stringify([error, bb.logs])).not.toContain(SECRET);
   } finally { await bb.dispose(); }
 });
