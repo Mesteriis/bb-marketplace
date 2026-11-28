@@ -98,8 +98,8 @@ export default function activate(bb: BbPluginApi) {
     ...queuePlanner,
     store: runnerStore,
     // S24: a plan on a profile whose target changed (or that is gone) never runs.
-    revalidate: async (plan, signal) => {
-      profiles.gate(plan);
+    revalidate: async (plan, signal, context) => {
+      profiles.gate(plan, context?.stamps);
       return revalidate(plan, queuePlanner, signal);
     },
     // S14b: archives are built by the helper of the archive runtime, which exists once the service has started.

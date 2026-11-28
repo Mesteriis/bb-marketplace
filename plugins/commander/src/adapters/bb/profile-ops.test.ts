@@ -707,7 +707,8 @@ describe("second repair", () => {
     expect(() => h.ops.gate(original)).not.toThrow();
     const snapshot = h.ops.snapshot(original);
     const next = planOn(endpoint);
-    await h.ops.withRetry(snapshot, async () => { expect(() => h.ops.gate(next)).not.toThrow(); });
+    expect(() => h.ops.gate(next, snapshot)).not.toThrow();
+    // The snapshot is an explicit argument: a gate call without it (a parallel request) never sees it.
     expect(() => h.ops.gate(next)).toThrowError(expect.objectContaining({ code: "changed_since_plan" }));
   });
 
@@ -719,7 +720,7 @@ describe("second repair", () => {
     const snapshot = h.ops.snapshot(original);
     await upd(owner, view.id, { ...s3Draft, bucket: "other-bucket" });
     expect(() => h.ops.gate(original)).toThrowError(expect.objectContaining({ code: "changed_since_plan" }));
-    await h.ops.withRetry(snapshot, async () => { expect(() => h.ops.gate(planOn(endpoint))).toThrowError(expect.objectContaining({ code: "changed_since_plan" })); });
+    expect(() => h.ops.gate(planOn(endpoint), snapshot)).toThrowError(expect.objectContaining({ code: "changed_since_plan" }));
   });
 
   test("without a provider no probe starts and no mark is made: nine tries leave no marks; the owner closes a real mark by word", async () => {
@@ -735,6 +736,24 @@ describe("second repair", () => {
     expect((await h.ops.list(owner)).profiles[0].probeMarks).toEqual([key]);
     await expect(h.ops.resolveProbe(agent, view.id, key)).rejects.toMatchObject({ code: "forbidden" });
     await expect(h.ops.resolveProbe(owner, view.id, ".commander-probe-00000000-0000-4000-8000-0000000000aa")).rejects.toMatchObject({ code: "not_found" });
+    await h.ops.resolveProbe(owner, view.id, key);
+    expect(h.store.probeMarks(view.id)).toEqual([]);
+  });
+
+  test("a running probe's mark cannot be closed by hand; after it ends with a left object the mark is still there", async () => {
+    const view = await withSecret(s3Draft, { secretAccessKey: SECRET });
+    const key = await probePath(view.id);
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const original = h.checker.probe;
+    h.checker.probe = async (input) => { await hold; return original(input); };
+    h.outcome.value = { tls: null, steps: [{ id: "cleanup", ok: false }], cleanup: "left", observed: null };
+    const running = tst(owner, view.id, confirm(key), signal);
+    await vi.waitFor(() => expect(h.store.probeMarks(view.id)).toHaveLength(1));
+    await expect(h.ops.resolveProbe(owner, view.id, key)).rejects.toMatchObject({ code: "conflict" });
+    release();
+    await running;
+    expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([key]);
     await h.ops.resolveProbe(owner, view.id, key);
     expect(h.store.probeMarks(view.id)).toEqual([]);
   });

@@ -833,7 +833,7 @@ export function createOperations(deps: {
       // S24: the original job's stamp decides first: a profile whose target changed since the job was planned gets no retry, and no read.
       deps.profiles?.gate(job.plan);
       const generations = deps.profiles?.snapshot(job.plan);
-      const retry = await (deps.profiles && generations ? deps.profiles.withRetry(generations, () => runner.retryJob(id, initiator, signal)) : runner.retryJob(id, initiator, signal));
+      const retry = await runner.retryJob(id, initiator, signal, generations ? { stamps: generations } : {});
       signal.throwIfAborted();
       if (generations) deps.profiles?.verify(generations);
       if (retry.plan) remember(retry.plan);

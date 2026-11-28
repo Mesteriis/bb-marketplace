@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { X509Certificate } from "node:crypto";
 import { experimental_PluginRpcRefusal } from "@get-bb/plugin-sdk";
 import {
@@ -114,10 +113,8 @@ export function createProfileOperations(deps: {
     return toProfileView(profile, { probePath: store.probeMarks(profile.id).at(-1)?.key ?? null, probeMarks: store.probeMarks(profile.id).map((mark) => mark.key), targetGeneration: meta?.generation ?? 0, revision: meta?.revision ?? 0, secretAt: meta?.secretAt ?? null });
   };
   // One-time confirmations of a probe: bound to the profile, its target generation and the exact path, short-lived.
-  // The generations a retry was planned against: the new plan of a retry is checked against them, since it has no stamp yet.
-  const retryScope = new AsyncLocalStorage<Map<string, number>>();
   const confirmations = new Map<string, { profileId: string; generation: number; probePath: string; expires: number }>();
-  const probing = new Set<string>();
+  const probing = new Map<string, string>();
   const CONFIRMATION_MS = 5 * 60_000;
   function generationOf(id: string): number {
     const meta = store.meta(id);
@@ -248,7 +245,7 @@ export function createProfileOperations(deps: {
         throw refuse("conflict", "The probe confirmation is not valid; start the check again");
       }
       if (probing.has(id)) throw refuse("conflict", "Another check of this profile is running");
-      probing.add(id);
+      probing.set(id, key.data);
       try {
         const started = await serial(async () => {
           const profile = existing(id);
@@ -305,11 +302,6 @@ export function createProfileOperations(deps: {
       }
     },
 
-    /** Runs the planning of a retry: its new plan (not stamped yet) is checked against the generations read before. */
-    withRetry<T>(snapshot: Map<string, number>, run: () => Promise<T>): Promise<T> {
-      return retryScope.run(snapshot, run);
-    },
-
     /** The owner says a leftover probe object was removed by hand; only then its mark is closed. */
     resolveProbe(initiator: Initiator, id: string, probePath: string) {
       return serial(async () => {
@@ -317,6 +309,8 @@ export function createProfileOperations(deps: {
         existing(id);
         const key = ProbeKey.safeParse(probePath);
         if (!key.success || !store.probeMarks(id).some((mark) => mark.key === key.data)) throw refuse("not_found", "No such unresolved probe object");
+        // A probe that is still running owns its mark: it may yet report that the object was left.
+        if (probing.get(id) === key.data) throw refuse("conflict", "This probe is still running");
         store.removeProbeMark(id, key.data);
         deps.onChange();
         return {};
@@ -341,13 +335,13 @@ export function createProfileOperations(deps: {
      * A plan on a profile endpoint may run only if the profile exists and its target generation is the one the plan was
      * stamped with (a counter, not a clock). A plan with no stamp is refused. The runner calls this before it revalidates.
      */
-    gate(plan: PlanRefs) {
+    gate(plan: PlanRefs, stamps?: ReadonlyMap<string, number>) {
       for (const id of endpointsOf(plan)) {
         const parsed = parseProfileEndpoint(id);
         if (!parsed) continue;
         const meta = store.meta(parsed.profileId);
         if (!meta) throw new CommanderError("not_found", "Endpoint is unavailable");
-        const stamped = store.stampOf(plan.id, id) ?? retryScope.getStore()?.get(id) ?? null;
+        const stamped = store.stampOf(plan.id, id) ?? stamps?.get(id) ?? null;
         if (stamped !== meta.generation) {
           throw new CommanderError("changed_since_plan", "The connection target changed since the plan was made");
         }
