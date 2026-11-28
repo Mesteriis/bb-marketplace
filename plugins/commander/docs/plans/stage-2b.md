@@ -390,6 +390,7 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test `copy then sync → equal (mtime via PROPPATCH) or precision "unknown" → unknown`
 - [ ] Test `redirect to other host, other port or https→http → refused, no credentials sent there`
 - [ ] Test `pinned TLS fingerprint differs → tls_rejected before credentials`
+- [ ] UI: матрица возможностей endpoint по артборду `capabilities` (дизайн 2b, утверждён владельцем) — после первого сетевого провайдера; в S24 отложена, потому что возможностей провайдеров тогда ещё не было
 - [ ] commit
 
 ### Задача 11 (S29): SMB
