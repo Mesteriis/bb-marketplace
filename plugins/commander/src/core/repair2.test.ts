@@ -102,3 +102,68 @@ describe("restart of a move with a direct publication keeps the checkpoint it sa
     expect(last.phase).toBe("source_removed");
   });
 });
+
+// --- review 4: "is this .part ours" honours versions and the one proof rule ---
+
+import { reconcileItem, tempNameFor } from "./reconcile.ts";
+import type { PlanItem } from "./model.ts";
+
+function tempRecovery(opts: {
+  stagedVersion?: string; recordedVersion?: string; writing?: boolean; stagedMtime?: string; recordedMtime?: string;
+  precision?: "ns" | "unknown";
+}) {
+  const from = new FakeProvider("host:from");
+  const to = new FakeProvider("host:to");
+  to.precision = opts.precision ?? "ns";
+  from.put(parsePosix("/a.txt"), bytes("abc"), "1000");
+  const tempPath = parsePosix("/d/" + (tempNameFor(JOB, 0) as { t: string }).t);
+  to.put(tempPath, bytes("abc"), opts.stagedMtime ?? "100", opts.stagedVersion);
+  const item: PlanItem = {
+    source: { endpoint: "host:from", path: parsePosix("/a.txt") }, target: { endpoint: "host:to", path: targetPath },
+    kind: "file", fingerprint: { size: "3", mtimeNs: "1000" }, expectTarget: "absent",
+  };
+  const checkpoint: Checkpoint = {
+    jobId: JOB, itemIndex: 0, phase: "copying", bytesDone: "3", tempPath, targetPath, expectTarget: "absent", verified: null,
+    tempFingerprint: { size: "3", mtimeNs: opts.recordedMtime ?? "100", ...(opts.recordedVersion === undefined ? {} : { version: opts.recordedVersion }) },
+    ...(opts.writing ? { writing: { offset: "0", length: 3 } } : {}),
+  };
+  const removed = vi.spyOn(to, "remove");
+  const run = () => reconcileItem(checkpoint, { provider: from, path: parsePosix("/a.txt") }, { provider: to, path: targetPath }, item,
+    { kind: "copy", conflictPolicy: "ask", verify: "size" } as unknown as OperationPlan,
+    { signal: new AbortController().signal, chunkBytes: 1024, call: (call) => call() }, async () => {});
+  return { run, removed, to, tempPath };
+}
+
+describe("recovering a temp file removes it only when it is provably ours", () => {
+  it("a contradicting version (the file carries another ETag than the one recorded, no write in flight) is not ours: unknown, not removed", async () => {
+    const s = tempRecovery({ recordedVersion: "\"w1\"", stagedVersion: "\"w2\"" });
+    await expect(s.run()).rejects.toMatchObject({ code: "outcome_unknown" });
+    expect(s.removed).not.toHaveBeenCalled();
+    expect(s.to.contents(s.tempPath)).toEqual(new Uint8Array([97, 98, 99]));
+  });
+  it("a recorded version that is gone from the file is not ours either", async () => {
+    const s = tempRecovery({ recordedVersion: "\"w1\"" });
+    await expect(s.run()).rejects.toMatchObject({ code: "outcome_unknown" });
+    expect(s.removed).not.toHaveBeenCalled();
+  });
+  it("the same version is ours: the temp is removed and the item starts again", async () => {
+    const s = tempRecovery({ recordedVersion: "\"w1\"", stagedVersion: "\"w1\"" });
+    await expect(s.run()).resolves.toBe("pending");
+    expect(s.removed).toHaveBeenCalledTimes(1);
+  });
+  it("a write was in flight: the ETag may have advanced, size and the write bounds decide", async () => {
+    const s = tempRecovery({ recordedVersion: "\"w1\"", stagedVersion: "\"w2\"", writing: true });
+    await expect(s.run()).resolves.toBe("pending");
+    expect(s.removed).toHaveBeenCalledTimes(1);
+  });
+  it("without versions an older mtime than recorded is not ours (the one order rule)", async () => {
+    const s = tempRecovery({ recordedMtime: "200", stagedMtime: "100" });
+    await expect(s.run()).rejects.toMatchObject({ code: "outcome_unknown" });
+    expect(s.removed).not.toHaveBeenCalled();
+  });
+  it("without versions a doubtful time (precision unknown) proves nothing: not ours", async () => {
+    const s = tempRecovery({ precision: "unknown" });
+    await expect(s.run()).rejects.toMatchObject({ code: "outcome_unknown" });
+    expect(s.removed).not.toHaveBeenCalled();
+  });
+});

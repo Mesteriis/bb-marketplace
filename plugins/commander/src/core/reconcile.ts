@@ -1,6 +1,6 @@
 import { CommanderError } from "./errors.ts";
 import { type Checkpoint, type DirectCommitIntent, type TempCommitIntent } from "./job-store.ts";
-import { identityProven, isDoubtful, matches, orderVerdict, type Observation } from "./proof.ts";
+import { identityProven, isDoubtful, matches, notOlderThanRecorded, orderVerdict, type Observation } from "./proof.ts";
 import { entryFingerprint, type Entry, type Fingerprint, type OperationPlan, type PlanItem, type ResourceRef } from "./model.ts";
 import { join, NameSegment, parent, samePath } from "./path.ts";
 import { LIST_PAGE_MAX, type FileProvider } from "./provider.ts";
@@ -272,7 +272,7 @@ async function recoverTemp(
       // Trust the stat lag window: a buffered handle may have grown the file after it was recorded.
       // Without a write intent the file must also not be older than the recorded version.
       ours = size >= toBig(recorded!.size) && size <= upper
-        && (checkpoint.writing !== undefined || (staged.mtimeNs !== null && recorded!.mtimeNs !== null && BigInt(staged.mtimeNs) >= BigInt(recorded!.mtimeNs)));
+        && (checkpoint.writing !== undefined || notOlderThanRecorded(staged, recorded!));
     }
     if (!ours) throw unknown("Temporary file does not match the recorded evidence");
     cleanup = { tempPath: temp.path, tempFingerprint: fingerprint(staged)! };

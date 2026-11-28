@@ -78,3 +78,14 @@ export function orderVerdict(a: Timed, b: Timed): TimeVerdict {
   return verdict === "equal" && a.mtimeNs !== b.mtimeNs ? "unknown" : verdict;
 }
 
+
+/**
+ * A temp file with no write in flight is the one recorded when it carries the recorded version (an ETag that is gone or
+ * other contradicts the record) or, without versions, when its time is provably not older than the recorded one.
+ * A doubtful time proves nothing.
+ */
+export function notOlderThanRecorded(staged: Observation, recorded: Fingerprint): boolean {
+  if (recorded.version !== undefined) return staged.version === recorded.version;
+  const verdict = timeVerdict(staged, { mtimeNs: recorded.mtimeNs, mtimePrecision: staged.mtimePrecision });
+  return verdict === "equal" || verdict === "newer";
+}
