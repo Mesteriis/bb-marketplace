@@ -494,7 +494,7 @@ test("the SDK creates tables in a clean database and the second migrate preserve
     expect(tables.all()).toStrictEqual([]);
 
     bb.storage.migrate(cleanDb, MIGRATIONS);
-    expect(tables.all()).toStrictEqual(["_bb_migrations", "archives", "checkpoints", "commander_owner_approvals", "connection_profiles", "credential_deletions", "edit_sessions", "edit_writebacks", "jobs", "scan_jobs"]);
+    expect(tables.all()).toStrictEqual(["_bb_migrations", "archives", "checkpoints", "commander_owner_approvals", "connection_profiles", "credential_deletions", "edit_sessions", "edit_writebacks", "jobs", "plan_stamps", "scan_jobs"]);
     await createSqliteJobStore(cleanDb).create(job);
     const journal = cleanDb.prepare("SELECT * FROM _bb_migrations ORDER BY id");
     const entries = journal.all();
