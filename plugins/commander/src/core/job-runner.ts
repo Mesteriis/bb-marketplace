@@ -582,8 +582,11 @@ export class JobRunner {
       const cancelling = job.error?.code === "cancelled" && job.error.message === cancelledError.message;
       // S14a: a job over an archive whose copy is gone waits, still interrupted and with its checkpoint, until the
       // owner confirms a new copy; a later recovery pass goes on from the checkpoint. It is not an unknown outcome.
+      // A pack that saved its publication intent is judged by the target alone (S14b): no wait for a source copy.
+      const intentSaved = job.plan.kind === "pack" && job.currentItem !== null
+        && (await this.store.lastCheckpoint(job.id, job.currentItem))?.commitIntent !== undefined;
       if (!cancelling) {
-        if (await this.holdForArchive(job)) return;
+        if (!intentSaved && await this.holdForArchive(job)) return;
         if (job.error?.reason === "archive_copy") {
           // The copy is back: the wait's error does not stay on the job.
           await this.patch(job, { error: null }, "progress");

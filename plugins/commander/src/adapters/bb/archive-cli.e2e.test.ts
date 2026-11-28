@@ -273,3 +273,23 @@ test.skipIf(!runnable)("an archive inside a plain archive opens for an agent by 
   const listed = await ops.list({ ref: { endpoint: inner.endpoint, path: parsePosix("/") }, cursor: null, limit: 10 }, agent, signal);
   expect(listed.entries.map((e) => e.name)).toEqual([{ t: "a.txt" }]);
 });
+
+test.skipIf(!runnable)("an archive the owner opened out of an encrypted entry is the owner's alone: the agent gets no row for it and its provider is never called", async () => {
+  const { ops, source, manager } = await nested(true);
+  // The owner opens outer.zip (done by nested) and then inner.zip out of its encrypted entry, with the password.
+  const { estimateId } = await ops.archiveOpen({ source, estimateOnly: true }, owner, signal) as { estimateId: string };
+  const opened = await ops.archiveOpen({ source, estimateId }, owner, signal) as { endpoint: EndpointId };
+  const innerProvider = manager.provider(opened.endpoint.slice("archive:".length));
+  const calls = [vi.spyOn(innerProvider, "list"), vi.spyOn(innerProvider, "stat"), vi.spyOn(innerProvider, "read")];
+  expect(manager.sourceEncrypted(opened.endpoint.slice("archive:".length))).toBe(true);
+  // The owner reads it (the password of outer.zip opened the entry); the agent has read on outer.zip only.
+  const mine = await ops.read({ ref: { endpoint: opened.endpoint, path: parsePosix("/a.txt") }, offset: "0", length: 5, mode: "auto" } as never, owner, signal);
+  expect(JSON.stringify(mine)).toContain("hello");
+  calls.forEach((call) => call.mockClear());
+  const forbidden = { code: "forbidden", message: "Path is outside the agent's grant" };
+  await expect(ops.list({ ref: { endpoint: opened.endpoint, path: parsePosix("/") }, cursor: null, limit: 10 }, agent, signal)).rejects.toMatchObject(forbidden);
+  const reply = await ops.read({ ref: { endpoint: opened.endpoint, path: parsePosix("/a.txt") }, offset: "0", length: 5, mode: "auto" } as never, agent, signal).catch((e: unknown) => e);
+  expect(reply).toMatchObject(forbidden);
+  expect(JSON.stringify(reply)).not.toContain("hello");
+  calls.forEach((call) => expect(call).not.toHaveBeenCalled());
+});

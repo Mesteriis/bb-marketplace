@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { CommanderError } from "../../core/errors.ts";
 import { JobRunner } from "../../core/job-runner.ts";
 import type { JobState } from "../../core/model.ts";
 import { PACK_STAGING_ENDPOINT, type PackPort } from "../../core/pack-port.ts";
@@ -49,8 +50,8 @@ function open(migrate: boolean) {
   return { db, store: createSqliteJobStore(db, createEditStore(db)) };
 }
 
-async function lostAnswer(replaceTarget: boolean, sourceDown = false) {
-  const from = new FakeProvider("host:from");
+async function lostAnswer(replaceTarget: boolean, sourceDown: false | "unavailable" | "cold" = false, sourceEndpoint = "host:from") {
+  const from = new FakeProvider(sourceEndpoint);
   const to = new LossyTarget("host:to");
   await from.mkdir(parsePosix("/in"), signal);
   await to.mkdir(parsePosix("/out"), signal);
@@ -63,13 +64,13 @@ async function lostAnswer(replaceTarget: boolean, sourceDown = false) {
     staging.put(path, abc, "7");
     return { provider: staging, path, fingerprint: { size: "3", mtimeNs: "7", sha256: ABC_SHA }, dispose: async () => {} };
   });
-  const provider = (id: string) => (id === "host:from" ? from : to);
+  const provider = (id: string) => (id === sourceEndpoint ? from : to);
   let n = 0;
   const uuid = () => "a23e4567-e89b-42d3-a456-" + String(++n).padStart(12, "0");
   const now = () => new Date("2026-11-28T00:00:00.000Z");
   const first = open(true);
   const plan = await buildPlan({
-    kind: "pack", initiator: { kind: "owner" }, sources: [{ endpoint: "host:from", path: parsePosix("/in/a.txt") }],
+    kind: "pack", initiator: { kind: "owner" }, sources: [{ endpoint: sourceEndpoint as never, path: parsePosix("/in/a.txt") }],
     targetDir: { endpoint: "host:to", path: parsePosix("/out") }, newName: { t: "x.zip" }, conflictPolicy: "ask", verify: "size",
   }, { provider, now, uuid, limits: { maxItems: 100, maxDepth: 8 }, protectedPathsFor: () => [] }, signal);
   const runner = new JobRunner({ store: first.store, provider, now, uuid, onEvent: () => {}, retryDelay: async () => {}, packer: { stage } as PackPort });
@@ -85,7 +86,9 @@ async function lostAnswer(replaceTarget: boolean, sourceDown = false) {
   const stageAgain = vi.fn(async () => { throw new Error("the archive must not be built again"); });
   // The endpoint of the first source may be unreachable after the restart: asking it for anything throws.
   const providerAfter = (id: string): FileProvider => {
-    if (sourceDown && id === "host:from") throw new Error("the source endpoint is unavailable");
+    if (sourceDown === "unavailable" && id === sourceEndpoint) throw new Error("the source endpoint is unavailable");
+    // A cold archive: its copy is gone after the restart and needs the owner's new estimate.
+    if (sourceDown === "cold" && id === sourceEndpoint) throw new CommanderError("consent_required", "The archive must be estimated again", false, "archive_copy");
     return provider(id);
   };
   const restarted = new JobRunner({ store: second.store, provider: providerAfter, now, uuid, onEvent: () => {}, retryDelay: async () => {}, packer: { stage: stageAgain } as PackPort });
@@ -118,7 +121,7 @@ test("the same restart with a target of the same size but other bytes is unknown
 });
 
 test("the source endpoint is unreachable after the restart and the target matches the intent: done, the source is never asked", async () => {
-  const { at, to, stageAgain, second } = await lostAnswer(false, true);
+  const { at, to, stageAgain, second } = await lostAnswer(false, "unavailable");
   const job = await at("completed");
   expect(job.items.map((item) => item.outcome)).toEqual(["done"]);
   expect(to.contents(parsePosix("/out/x.zip"))).toEqual(abc);
@@ -127,9 +130,28 @@ test("the source endpoint is unreachable after the restart and the target matche
 });
 
 test("the source endpoint is unreachable and the target does not match the intent: unknown", async () => {
-  const { at, to, second } = await lostAnswer(true, true);
+  const { at, to, second } = await lostAnswer(true, "unavailable");
   const job = await at("unknown");
   expect(job.items.map((item) => item.outcome)).toEqual(["unknown"]);
   expect(to.contents(parsePosix("/out/x.zip"))).toEqual(new TextEncoder().encode("xyz"));
+  second.db.close();
+});
+
+const COLD = "archive:123e4567-e89b-42d3-a456-426614174000";
+
+test("a pack from an archive whose copy is gone after the restart still confirms its intent: the target matches, so done, not held for a copy", async () => {
+  const { at, to, stageAgain, second } = await lostAnswer(false, "cold", COLD);
+  const job = await at("completed");
+  expect(job.items.map((item) => item.outcome)).toEqual(["done"]);
+  expect(job.error).toBeNull();
+  expect(to.contents(parsePosix("/out/x.zip"))).toEqual(abc);
+  expect(stageAgain).not.toHaveBeenCalled();
+  second.db.close();
+});
+
+test("the same cold archive with a target that does not match is unknown, not a wait for a copy", async () => {
+  const { at, second } = await lostAnswer(true, "cold", COLD);
+  const job = await at("unknown");
+  expect(job.items.map((item) => item.outcome)).toEqual(["unknown"]);
   second.db.close();
 });

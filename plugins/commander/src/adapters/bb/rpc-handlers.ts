@@ -245,6 +245,8 @@ export function createOperations(deps: {
       changed = false;
       for (const view of manager.views()) {
         if (extra.some((row) => row.endpoint === view.id)) continue;
+        // An archive the owner opened from an encrypted entry (at any link of the chain) is the owner's alone.
+        if (manager.sourceEncrypted(view.id.slice("archive:".length))) continue;
         const source = manager.sourceOf(view.id.slice("archive:".length));
         if (source && covers(effectiveGrants([...rows, ...extra], source.endpoint), source, "read")) {
           extra.push({ threadId, endpoint: view.id, scope: { segments: [] }, permissions: ["observe", "read"] });

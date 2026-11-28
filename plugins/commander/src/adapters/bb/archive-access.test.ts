@@ -34,7 +34,7 @@ function rig() {
   const open = vi.fn(async () => ({ archiveId: "123e4567-e89b-42d3-a456-426614174000", endpoint: ARCHIVE, entries: 1, encrypted: false }));
   const resume = vi.fn(async () => ({ archiveId: "123e4567-e89b-42d3-a456-426614174000", endpoint: ARCHIVE, entries: 1, encrypted: false }));
   const sourceOf = vi.fn((id: string) => id === "123e4567-e89b-42d3-a456-426614174000" ? ref(SFTP) : null);
-  const archives = { manager: { open, resume, sourceOf, close: vi.fn(), views: () => [archiveProvider.endpoint], agentProvider: () => archiveProvider }, gate: { provide: vi.fn(), cancel: vi.fn() } } as unknown as ArchiveRuntime;
+  const archives = { manager: { open, resume, sourceOf, close: vi.fn(), views: () => [archiveProvider.endpoint], agentProvider: () => archiveProvider, sourceEncrypted: () => false }, gate: { provide: vi.fn(), cancel: vi.fn() } } as unknown as ArchiveRuntime;
   const kv = new Map<string, unknown>();
   const pluginKv = { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => { kv.set(k, v); } } as unknown as PluginKvStorage;
   const store = Object.assign(new MemoryJobStore(), {

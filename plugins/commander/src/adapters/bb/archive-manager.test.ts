@@ -222,3 +222,17 @@ test("the archive's endpoint carries the archive's file name and the machine of 
   expect(manager.provider(ID).endpoint).toMatchObject({ label: "a.zip", machine: "host:abc", readOnly: true, provider: "archive" });
   expect(JSON.stringify(manager.views())).not.toContain("server");
 });
+
+test("the integrity barrier of the source runs before a copy reaches the helper; a failed barrier leaves no copy and no session", async () => {
+  const { manager, helpers, dirs } = await make();
+  source.finishRead = vi.fn(async () => { throw new CommanderError("invalid_archive", "CRC mismatch", false, "crc_mismatch"); });
+  await expect(manager.open(ref, signal, { owner: true })).rejects.toMatchObject({ code: "invalid_archive", reason: "crc_mismatch" });
+  expect(source.finishRead).toHaveBeenCalledTimes(1);
+  expect(helpers).toHaveLength(0);
+  expect(manager.views()).toEqual([]);
+  expect(readdirSync(dirs.runDir).filter((name) => name !== "lock")).toEqual([]);
+  // A source that passes its barrier is copied and opened as before.
+  source.finishRead = vi.fn(async () => {});
+  await expect(manager.open(ref, signal, { owner: true })).resolves.toMatchObject({ archiveId: ID });
+  expect(source.finishRead).toHaveBeenCalledTimes(1);
+});
