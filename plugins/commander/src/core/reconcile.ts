@@ -147,13 +147,19 @@ export async function readChunks(
   await call(() => location.provider.finishRead?.(location.path, version, signal) ?? Promise.resolve());
 }
 
+/** The version of an entry without the hash: what a read or a final stat is checked against. */
+function withoutHash(expected: Fingerprint): Fingerprint {
+  return expected.version === undefined ? { size: expected.size, mtimeNs: expected.mtimeNs }
+    : { size: expected.size, mtimeNs: expected.mtimeNs, version: expected.version };
+}
+
 async function digest(location: Location, expected: Fingerprint, context: VerifyContext): Promise<string> {
   const { call, signal, chunkBytes } = context;
   const { provider, path } = location;
   if (provider.sha256) {
     signal.throwIfAborted();
     const hash = await provider.sha256(path, signal);
-    if (!matches(fingerprint(await call(() => provider.stat(path, signal))), { size: expected.size, mtimeNs: expected.mtimeNs })) {
+    if (!matches(fingerprint(await call(() => provider.stat(path, signal))), withoutHash(expected))) {
       throw new CommanderError("changed_since_plan", "File changed during checksum");
     }
     return hash;
@@ -161,7 +167,7 @@ async function digest(location: Location, expected: Fingerprint, context: Verify
   const hash = createTransferHash();
   await readChunks(location, expected, chunkBytes, signal, call, async (bytes) => { hash.update(bytes); });
   const actual = await call(() => provider.stat(path, signal));
-  if (!matches(actual, { size: expected.size, mtimeNs: expected.mtimeNs })) {
+  if (!matches(actual, withoutHash(expected))) {
     throw new CommanderError("changed_since_plan", "File changed during checksum");
   }
   return hash.finish();

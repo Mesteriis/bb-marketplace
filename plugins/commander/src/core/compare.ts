@@ -1,5 +1,5 @@
 import { CommanderError } from "./errors.ts";
-import type { Entry } from "./model.ts";
+import { entryFingerprint, type Entry } from "./model.ts";
 import { join, type NameSegment, type ResourcePath } from "./path.ts";
 import { LIST_PAGE_MAX, READ_CHUNK_MAX, type FileProvider } from "./provider.ts";
 import { createTransferHash, matches, readChunks, type Sha256Stream, type Location } from "./reconcile.ts";
@@ -86,8 +86,7 @@ export async function compareFiles(a: Location, b: Location, mode: FileCompareMo
 
   async function read(location: Location, entry: Entry, offset: bigint, length: number) {
     signal.throwIfAborted();
-    const { size, mtimeNs } = entry;
-    const bytes = await location.provider.read(location.path, offset, length, { size, mtimeNs }, signal);
+    const bytes = await location.provider.read(location.path, offset, length, entryFingerprint(entry), signal);
     signal.throwIfAborted();
     if (!bytes.length || bytes.length > length) throw new CommanderError("changed_since_plan", "Unexpected source length");
     opts.onBytes?.(BigInt(bytes.length));

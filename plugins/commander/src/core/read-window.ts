@@ -36,7 +36,7 @@ export async function readWindowed(
     throw new CommanderError("internal", "Invalid read window");
   }
   const size = toBig(expected.size);
-  const version = { size: expected.size, mtimeNs: expected.mtimeNs };
+  const version = { size: expected.size, mtimeNs: expected.mtimeNs, ...(expected.version === undefined ? {} : { version: expected.version }) };
   const queue: Pending[] = [];
   let issueAt = 0n;
   let unfinished = 0;

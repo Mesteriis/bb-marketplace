@@ -111,3 +111,33 @@ describe("sync classifies a doubtful pair as unknown and never overwrites it", (
     expect(sync.conflicts).toMatchObject([{ reason: "target_newer" }]);
   });
 });
+
+describe("sync re-checks the full fingerprint between the comparison and the plan (review 6)", () => {
+  async function planAfterEtagChange(side: "source" | "target") {
+    const left = new FakeProvider("host:left");
+    const right = new FakeProvider("host:right");
+    left.put(parsePosix("/a.txt"), Uint8Array.of(1, 2), String(2000n * SEC), "\"l1\"");
+    right.put(parsePosix("/a.txt"), Uint8Array.of(9), String(1000n * SEC), "\"r1\"");
+    const req: SyncRequest = {
+      left: { endpoint: "host:left", path: parsePosix("/") }, right: { endpoint: "host:right", path: parsePosix("/") },
+      direction: "left-to-right", by: "size+mtime", includeDeletes: false,
+    };
+    const deps = {
+      provider: (id: string) => (id === "host:left" ? left : right), now: () => new Date("2026-11-28T00:00:00Z"),
+      uuid: () => crypto.randomUUID(), protectedPathsFor: () => [], limits: { maxItems: 100, maxDepth: 5 },
+      initiator: { kind: "owner" } as const,
+    };
+    // The comparison saw these versions; the entry then changed its version only (same size, same mtime).
+    const compared = await compareDirs({ provider: left, path: parsePosix("/") }, { provider: right, path: parsePosix("/") },
+      { by: "size+mtime", mtimeToleranceMs: 0, limit: 100 }, signal);
+    if (side === "source") left.put(parsePosix("/a.txt"), Uint8Array.of(1, 2), String(2000n * SEC), "\"l2\"");
+    else right.put(parsePosix("/a.txt"), Uint8Array.of(9), String(1000n * SEC), "\"r2\"");
+    return buildSyncPlan(req, { ...deps, compared }, signal);
+  }
+  test("a target whose ETag changed at the same metadata → changed_since_plan", async () => {
+    await expect(planAfterEtagChange("target")).rejects.toMatchObject({ code: "changed_since_plan" });
+  });
+  test("a source whose ETag changed at the same metadata → changed_since_plan", async () => {
+    await expect(planAfterEtagChange("source")).rejects.toMatchObject({ code: "changed_since_plan" });
+  });
+});
