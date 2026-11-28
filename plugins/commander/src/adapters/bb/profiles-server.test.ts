@@ -102,7 +102,7 @@ test("an owner creates a profile, enters the secret and lists it; the secret rea
   } finally { await bb.dispose(); }
 });
 
-test("a failing Vault returns auth_failed/credential_unavailable and the reply carries no secret", async () => {
+test("a failing Vault returns auth_failed (credential unavailable) and the reply carries no secret", async () => {
   const bb = await backend();
   try {
     const { id } = await endpointOf(bb);
@@ -111,7 +111,7 @@ test("a failing Vault returns auth_failed/credential_unavailable and the reply c
     const error = await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } }).then(() => null, (reason: unknown) => reason) as { code: string; message: string };
     bb.vault.set = original;
     expect(error.code).toBe("conflict");
-    expect(JSON.parse(error.message)).toEqual({ code: "auth_failed", message: "Credential Vault is unavailable", retryable: true, reason: "credential_unavailable" });
+    expect(JSON.parse(error.message)).toEqual({ code: "auth_failed", message: "Credential Vault is unavailable", retryable: true });
     expect(JSON.stringify([error, bb.logs])).not.toContain(SECRET);
   } finally { await bb.dispose(); }
 });

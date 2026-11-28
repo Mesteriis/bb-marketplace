@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import { runPluginStorageMigrations } from "@get-bb/plugin-sdk/internal/host-policy";
 import { beforeAll, beforeEach, describe, expect, test } from "vitest";
 import type { SecretEnvelope, SecretInput } from "../../core/connection-profile.ts";
+import { CommanderErrorShape } from "../../core/errors.ts";
 import type { Initiator } from "../../core/model.ts";
 import { parsePosix } from "../../core/path.ts";
 import { createAgentGrants } from "./agent-grants.ts";
@@ -361,12 +362,18 @@ describe("the secret value never leaves its channel", () => {
     expect(JSON.stringify(dump)).not.toContain(SECRET);
   });
 
-  test("a Vault failure reaches the owner as auth_failed with a reason, retryable, and a fixed message", async () => {
+  test("a Vault failure reaches the owner as auth_failed, retryable when Vault is down, with a fixed message", async () => {
     const refusal = publicError(new VaultError("credential_unavailable"));
     expect(refusal.code).toBe("conflict");
-    expect(JSON.parse(refusal.message)).toEqual({ code: "auth_failed", message: "Credential Vault is unavailable", retryable: true, reason: "credential_unavailable" });
+    expect(JSON.parse(refusal.message)).toEqual({ code: "auth_failed", message: "Credential Vault is unavailable", retryable: true });
     const missing = publicError(new VaultError("credential_missing"));
-    expect(JSON.parse(missing.message)).toEqual({ code: "auth_failed", message: "The saved secret is missing", retryable: false, reason: "credential_missing" });
+    expect(JSON.parse(missing.message)).toEqual({ code: "auth_failed", message: "The saved secret is missing", retryable: false });
+  });
+
+  // Needs the pairs auth_failed/credential_unavailable and auth_failed/credential_missing in errors.ts (S25).
+  test.skip("a Vault failure is a CommanderError auth_failed with the reasons credential_unavailable and credential_missing (after S25)", () => {
+    expect(CommanderErrorShape.safeParse({ code: "auth_failed", message: "x", retryable: true, reason: "credential_unavailable" }).success).toBe(true);
+    expect(CommanderErrorShape.safeParse({ code: "auth_failed", message: "x", retryable: false, reason: "credential_missing" }).success).toBe(true);
   });
 });
 

@@ -41,7 +41,7 @@ export default function activate(bb: BbPluginApi) {
   // S24: connection profiles. Until a protocol has a provider, the checker answers `unsupported`.
   let invalidateEndpoint: (id: string) => Promise<void> = async () => {};
   const profiles = createProfileOperations({
-    store: createProfileStore(db), vault: createVaultClient(bb.sdk.plugins), grants, checker: unsupportedChecker,
+    store: createProfileStore(db), vault: createVaultClient({ callRpc: (call) => bb.sdk.plugins.callRpc(call) }), grants, checker: unsupportedChecker,
     now: () => new Date(), uuid: randomUUID, generation: () => randomUUID().replaceAll("-", ""),
     onInvalidate: (id) => invalidateEndpoint(id),
     onChange: () => { if (!disposed) bb.realtime.publish("commander", { kind: "endpoints", id: "profiles" }); },

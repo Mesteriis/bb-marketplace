@@ -9,7 +9,7 @@ import { parsePosix } from "./src/core/path.ts";
 import { assembleImage, type ViewKind, type WireView } from "./src/core/preview.ts";
 import { CommanderError } from "./src/core/errors.ts";
 import { JobState, type ConflictAction, type Entry, type OperationJob, type OperationPlan, type ResourceRef } from "./src/core/model.ts";
-import { rpcSchemas, type UiState } from "./src/core/wire/rpc.ts";
+import { rpcSchemas, type AgentGrant, type UiState } from "./src/core/wire/rpc.ts";
 import { Workspace } from "./src/ui/index.ts";
 import type { RetryNote } from "./src/ui/queue.tsx";
 import { activeTab, currentRef, emptyState, nativePath, newTab, problemOf, unloaded,
@@ -18,6 +18,10 @@ import { shortcuts, type KeyBindings, type Shortcut } from "./src/ui/keyboard.ts
 import type { ScanActions } from "./src/ui/compare-view.tsx";
 import { ru } from "./src/ui/strings.ts";
 import "./src/ui/workspace.css";
+import type { ProfileView } from "./src/core/connection-profile.ts";
+import { ProfilesPage } from "./src/ui/profiles.tsx";
+import type { ProfilesActions, VaultState } from "./src/ui/profile-actions.ts";
+import { endpointIdOf } from "./src/ui/profile-model.ts";
 
 type Rpc = ReturnType<typeof useRpc<typeof rpcSchemas>>;
 type Sdk = ReturnType<typeof useSdk>;
@@ -261,6 +265,19 @@ function useJobs(rpc: Rpc, revision: number) {
   return { jobs, loading, error };
 }
 
+// S24: the owner's connection profiles. The list is read once, and again after a change or an "endpoints" event.
+function useProfiles(rpc: Rpc, revision: number) {
+  const [profiles, setProfiles] = useState<ProfileView[] | null>(null);
+  const [error, setError] = useState<Problem | null>(null);
+  useEffect(() => {
+    let live = true;
+    rpc.call("profile_list", {}).then((reply) => { if (live) { setProfiles(reply.profiles); setError(null); } },
+      (failure) => { if (live) setError(problemOf(failure)); });
+    return () => { live = false; };
+  }, [rpc, revision]);
+  return { profiles, error };
+}
+
 function CommanderPage({ compact = false, environment, threadId }: { compact?: boolean; environment?: string; threadId?: string }) {
   const rpc = useRpc<typeof rpcSchemas>();
   const pluginId = experimental_usePluginId();
@@ -313,11 +330,39 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
   const leftDir = useDirectory(rpc, left && currentRef(left), revisions.left);
   const rightDir = useDirectory(rpc, right && currentRef(right), revisions.right);
   const queue = useJobs(rpc, revisions.job);
+  // S24: the connections page replaces the two panels until the owner goes back.
+  const [page, setPage] = useState<{ kind: "files" } | { kind: "profiles"; startNew: boolean }>({ kind: "files" });
+  const [profileRevision, setProfileRevision] = useState(0);
+  const [vault, setVault] = useState<VaultState>("unknown");
+  const [grants, setGrants] = useState<AgentGrant[]>([]);
+  const { profiles, error: profilesError } = useProfiles(rpc, profileRevision);
+  useEffect(() => {
+    if (page.kind !== "profiles") return;
+    let live = true;
+    void rpc.call("agent_grants_list", {}).then((reply) => { if (live) setGrants(reply.grants); }, () => undefined);
+    return () => { live = false; };
+  }, [rpc, page.kind, profileRevision]);
+  const profileActions = useMemo<ProfilesActions>(() => ({
+    create: (draft) => rpc.call("profile_create", draft),
+    update: (id, profile) => rpc.call("profile_update", { id, profile }),
+    remove: async (id) => { await rpc.call("profile_remove", { id }); },
+    setSecret: async (id, secret) => { await rpc.call("profile_set_secret", { id, secret }); },
+    test: (id, confirm) => rpc.call("profile_test", confirm ? { id, confirm } : { id }),
+    async impact(id) {
+      const target = profiles?.find((item) => item.id === id);
+      const endpoint = target ? endpointIdOf(target) : "";
+      const [{ grants: rows }, { jobs }] = await Promise.all([
+        rpc.call("agent_grants_list", {}), rpc.call("job_list", { states: ["pending", "running", "awaiting_decision"], limit: 200 }),
+      ]);
+      const plans = jobs.filter((job) => "plan" in job && [job.plan.sourceEndpoint, job.plan.targetEndpoint].includes(endpoint)).length;
+      return { grants: rows.filter((row) => row.endpoint === endpoint || row.endpoint === "*").length, plans };
+    },
+  }), [rpc, profiles]);
   const refresh = (side: Side | "job") => setRevisions((previous) => ({ ...previous, [side]: previous[side] + 1 }));
   useRealtime("commander", (payload) => {
     if (typeof payload !== "object" || payload === null || !("kind" in payload)) return;
     if (payload.kind === "job") changes.current.add("job");
-    if (payload.kind === "endpoints") changes.current.add("endpoints");
+    if (payload.kind === "endpoints") { changes.current.add("endpoints"); setProfileRevision((value) => value + 1); }
     // S14: an encrypted archive asks the owner for its password; the id is all this event carries.
     if (payload.kind === "archive-password" && "id" in payload && typeof payload.id === "string") setPasswordFor(payload.id);
     if (payload.kind === "dir" && "id" in payload) {
@@ -438,7 +483,12 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
     create: (request, estimateId) => rpc.call("sync_create", { ...request, estimateId }),
     run: (plan) => mutate(rpc.call("plan_run", { planId: plan.id, digest: plan.digest })),
   };
-  return <Workspace search={search} sync={sync} scans={scans} startingScans={startingScans} state={state} update={update} endpoints={endpoints} compact={compact} queue={queue} problem={problem}
+  if (page.kind === "profiles") {
+    return <ProfilesPage profiles={profiles} error={profilesError} vault={vault} grants={grants} actions={profileActions} startNew={page.startNew}
+      onReload={() => { setProfileRevision((value) => value + 1); void refreshEndpoints(); }} onVault={setVault}
+      onBack={() => { setPage({ kind: "files" }); void refreshEndpoints(); }} />;
+  }
+  return <Workspace profiles={profiles ?? undefined} onProfiles={compact ? undefined : (intent) => setPage({ kind: "profiles", startNew: intent === "add" })} search={search} sync={sync} scans={scans} startingScans={startingScans} state={state} update={update} endpoints={endpoints} compact={compact} queue={queue} problem={problem}
     directories={{ left: leftDir, right: rightDir }} bindings={bindings}
     onBindings={(value) => {
       setBindings(value);

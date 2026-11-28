@@ -6,9 +6,9 @@ export const VAULT_PLUGIN_ID = "makosh-credential-vault";
 
 /**
  * Credential Vault failed. The message is fixed text: nothing from the underlying error, which could carry the
- * secret, is kept (ADR 0003 §1). `credential_unavailable` is `auth_failed/credential_unavailable` and retryable;
- * `credential_missing` is `auth_failed/credential_missing`. The reasons are not yet in `ErrorReason` (errors.ts
- * belongs to S25), so the RPC layer maps this class to that shape until they are.
+ * secret, is kept (ADR 0003 §1). `credential_unavailable` and `credential_missing` become the reasons of
+ * `auth_failed` once S25 adds those pairs to errors.ts; until then the RPC layer answers `auth_failed` without a
+ * reason (a strict shape refuses an unknown reason) and this class carries the difference.
  */
 export class VaultError extends Error {
   readonly code: "credential_unavailable" | "credential_missing";

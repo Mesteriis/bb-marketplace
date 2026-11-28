@@ -49,9 +49,10 @@ export function publicError(error: unknown) {
   }));
   if (error instanceof experimental_PluginRpcRefusal) return error;
   if (error instanceof SftpRefusal) return refusal(SFTP_REFUSALS[error.code], error.code);
-  // S24: auth_failed with a reason that errors.ts does not list yet (S25 owns it); the text is fixed, no cause is kept.
+  // S24: auth_failed without a reason until S25 adds the pairs auth_failed/credential_unavailable and
+  // auth_failed/credential_missing to errors.ts (a strict shape refuses an unknown reason). The text is fixed.
   if (error instanceof VaultError) return refusal(error.code === "credential_unavailable" ? "conflict" : "invalid", JSON.stringify({
-    code: "auth_failed", message: error.message, retryable: error.retryable, reason: error.code,
+    code: "auth_failed", message: error.message, retryable: error.retryable,
   }));
   if (!isCommanderError(error)) return refusal("invalid", "Commander operation failed");
   // S16
