@@ -103,6 +103,9 @@ export interface FileProvider {
   /**
    * Exclusively create the caller's unique, job-owned temporary name beside the
    * target. Report already_exists on collision and return that exact tempPath.
+   * `size` is the total size the caller is going to write, a hint: a direct provider needs it at open time to choose
+   * between one single-request write (S3 PutObject, up to 8 MiB) and a multipart upload (16 MiB parts, at most 9000),
+   * and the choice fixes the uploadId that is saved before the first part. A temp provider ignores it.
    */
   openWrite(target: ResourcePath, opts: { tempName: NameSegment; size?: Size }, signal: AbortSignal): Promise<WriteSession>;
 

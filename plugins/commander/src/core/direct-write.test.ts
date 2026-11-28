@@ -161,3 +161,20 @@ test("a lost commit response in the runner leaves the item unknown with the inte
   const cp = await store.lastCheckpoint(job.id, 0);
   expect(cp?.commitIntent).toMatchObject({ kind: "direct", size: "10", sha256: SHA_10 });
 });
+
+test("the runner tells openWrite the total size it will write (a direct provider chooses single request or multipart by it)", async () => {
+  const to = new FakeProvider("host:to");
+  const from = new FakeProvider("host:from");
+  await to.mkdir(parsePosix("/d"), new AbortController().signal);
+  from.put(parsePosix("/a.bin"), bytes("abcdefghij"), "1");
+  to.enableDirectWrites();
+  const open = vi.spyOn(to, "openWrite");
+  const store = new MemoryJobStore();
+  const runner = new JobRunner({
+    store, provider: (id) => (id === "host:from" ? from : to), now: () => new Date(date),
+    uuid: () => "223e4567-e89b-42d3-a456-000000000009", chunkBytes: 4, retryDelay: vi.fn(async () => {}), onEvent: () => {},
+  });
+  const { id } = await runner.submit(await planFor("abcdefghij"));
+  await vi.waitFor(async () => expect((await store.get(id))!.state).toBe("completed"));
+  expect(open.mock.calls[0]?.[1]).toMatchObject({ size: "10" });
+});

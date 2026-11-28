@@ -363,6 +363,9 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
     через owner RPC Commander стенда, а не через `hub_sftp_*` (он отвечает только backend другого плагина):
     `tests/stands/sftp/live-conformance.mjs`, запуск — в `tests/stands/README.md`. Что не видно снаружи, помечено
     «на моке» (`provider-conformance.test.ts`). Запускается только по слову владельца.
+  - **Открыто (до задач 9, 10, 12):** ветка набора с `opts.tls` проверена только на эталонных клиентах и
+    подменных серверах (HTTPS и FTPS: учётные данные до `AUTH TLS`, канал данных с чужим листом, счётчики
+    раздельные). Настоящие провайдеры S3, WebDAV и FTPS подключаются к ней в своих задачах.
 - [ ] commit
 
 ### Задача 7: Дизайн экранов 2b (`/pd`)

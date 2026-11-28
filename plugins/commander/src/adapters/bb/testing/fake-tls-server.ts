@@ -50,7 +50,12 @@ export function fingerprintOf(certPem: string): string {
 
 const CREDENTIAL_HEADER = /^(authorization|x-amz-security-token):/im;
 
-export async function startFakeTlsServer(kind: "https" | "ftps"): Promise<FakeTlsServer> {
+export interface FakeTlsOptions {
+  /** ftps: which certificate the DATA channel presents. "other" is the leaf a verifying client must reject (task 12). */
+  dataCertificate?: "same" | "other";
+}
+
+export async function startFakeTlsServer(kind: "https" | "ftps", options: FakeTlsOptions = {}): Promise<FakeTlsServer> {
   const directory = mkdtempSync(join(tmpdir(), "commander-fake-tls-"));
   let identity: Identity;
   let other: Identity;
@@ -64,6 +69,7 @@ export async function startFakeTlsServer(kind: "https" | "ftps"): Promise<FakeTl
   let content = 0;
   let connections = 0;
   const sockets = new Set<net.Socket>();
+  const dataServers: net.Server[] = [];
 
   function serveHttp(socket: tls.TLSSocket): void {
     let buffer = Buffer.alloc(0);
@@ -93,18 +99,54 @@ export async function startFakeTlsServer(kind: "https" | "ftps"): Promise<FakeTl
     });
   }
 
-  function serveFtps(plain: net.Socket): void {
-    plain.write("220 fixture ready\r\n");
-    plain.once("data", () => {
-      plain.write("234 AUTH TLS ok\r\n");
-      const secure = new tls.TLSSocket(plain, { isServer: true, key: identity.key, cert: identity.cert });
-      secure.on("error", () => undefined);
-      secure.on("data", (chunk) => {
-        const text = chunk.toString("latin1");
-        for (const line of text.split("\r\n")) if (/^(USER|PASS) /i.test(line)) credentials++;
-        secure.write("230 fixture\r\n");
+  // FTPS, explicit. Anything a client sends before AUTH TLS travels in clear text: USER and PASS there count as
+  // credentials. After TLS the control channel answers USER, PASS, PBSZ, PROT and PASV; a PASV opens a TLS data channel
+  // (this identity, or the other one) whose received bytes count as file content.
+  function openDataChannel(secureControl: tls.TLSSocket): Promise<number> {
+    const identityForData = options.dataCertificate === "other" ? other : identity;
+    return new Promise((resolve) => {
+      const data = tls.createServer({ key: identityForData.key, cert: identityForData.cert }, (socket) => {
+        sockets.add(socket);
+        socket.on("data", (chunk) => { content += chunk.length; });
+        socket.on("end", () => { socket.end(); secureControl.write("226 transfer complete\r\n"); });
+        socket.on("error", () => undefined);
+      });
+      data.on("tlsClientError", () => undefined);
+      data.listen(0, "127.0.0.1", () => {
+        dataServers.push(data);
+        resolve((data.address() as net.AddressInfo).port);
       });
     });
+  }
+
+  function serveFtps(plain: net.Socket): void {
+    plain.write("220 fixture ready\r\n");
+    const onPlain = (chunk: Buffer) => {
+      for (const line of chunk.toString("latin1").split("\r\n").filter(Boolean)) {
+        if (/^AUTH TLS/i.test(line)) {
+          plain.write("234 AUTH TLS ok\r\n");
+          plain.off("data", onPlain);
+          const secure = new tls.TLSSocket(plain, { isServer: true, key: identity.key, cert: identity.cert });
+          secure.on("error", () => undefined);
+          secure.on("data", async (data) => {
+            for (const command of data.toString("latin1").split("\r\n").filter(Boolean)) {
+              if (/^(USER|PASS) /i.test(command)) { credentials++; secure.write(/^USER/i.test(command) ? "331 need password\r\n" : "230 logged in\r\n"); }
+              else if (/^(PBSZ|PROT)/i.test(command)) secure.write("200 ok\r\n");
+              else if (/^(PASV|EPSV)/i.test(command)) {
+                const port = await openDataChannel(secure);
+                secure.write(/^EPSV/i.test(command) ? `229 Entering Extended Passive Mode (|||${port}|)\r\n`
+                  : `227 Entering Passive Mode (127,0,0,1,${port >> 8},${port & 255})\r\n`);
+              } else if (/^(STOR|RETR|LIST)/i.test(command)) secure.write("150 opening data connection\r\n");
+              else secure.write("502 not implemented\r\n");
+            }
+          });
+          return;
+        }
+        if (/^(USER|PASS) /i.test(line)) credentials++;
+        plain.write("530 use AUTH TLS first\r\n");
+      }
+    };
+    plain.on("data", onPlain);
   }
 
   const server: net.Server = kind === "https"
@@ -120,6 +162,7 @@ export async function startFakeTlsServer(kind: "https" | "ftps"): Promise<FakeTl
     credentials: () => credentials, contentBytes: () => content, connections: () => connections,
     close: () => new Promise((resolve) => {
       for (const socket of sockets) socket.destroy();
+      for (const data of dataServers) data.close();
       server.close(() => resolve());
     }),
   };

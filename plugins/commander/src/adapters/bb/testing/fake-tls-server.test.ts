@@ -98,3 +98,68 @@ describe("fake TLS server for FTPS (explicit, control channel)", () => {
     expect(server.contentBytes()).toBe(0);
   });
 });
+
+// --- FTPS: clear-text commands before AUTH TLS, and the data channel (for task 12) ---
+
+function ftpsSession(target: FakeTlsServer, pin: string, steps: string[]): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const replies: string[] = [];
+    const plain = net.connect(target.port, "127.0.0.1");
+    plain.on("error", reject);
+    plain.once("data", () => {
+      plain.write("AUTH TLS\r\n");
+      plain.once("data", () => {
+        const secure = tls.connect({ socket: plain, host: "127.0.0.1", rejectUnauthorized: false });
+        secure.on("error", reject);
+        secure.once("secureConnect", () => {
+          if (secure.getPeerCertificate().fingerprint256.replaceAll(":", "").toLowerCase() !== pin) { secure.destroy(); reject(new Error("tls_rejected")); return; }
+          let index = 0;
+          const next = () => { if (index < steps.length) secure.write(steps[index++] + "\r\n"); else { secure.end(); resolve(replies); } };
+          secure.on("data", (chunk) => { replies.push(chunk.toString().trim()); next(); });
+          next();
+        });
+      });
+    });
+  });
+}
+
+function ftpsData(target: FakeTlsServer, controlPin: string, payload: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    ftpsSession(target, controlPin, ["PBSZ 0", "PROT P", "PASV"]).then((replies) => {
+      const match = /\(127,0,0,1,(\d+),(\d+)\)/.exec(replies.at(-1) ?? "");
+      if (!match) { reject(new Error("no PASV reply")); return; }
+      const port = Number(match[1]) * 256 + Number(match[2]);
+      const data = tls.connect({ host: "127.0.0.1", port, rejectUnauthorized: false });
+      data.on("error", reject);
+      data.once("secureConnect", () => {
+        if (data.getPeerCertificate().fingerprint256.replaceAll(":", "").toLowerCase() !== controlPin) { data.destroy(); reject(new Error("tls_rejected")); return; }
+        data.end(payload, () => setTimeout(resolve, 30));
+      });
+    }, reject);
+  });
+}
+
+describe("fake FTPS server: pre-TLS credentials and the data channel", () => {
+  it("USER and PASS sent in clear text before AUTH TLS are counted as credentials", async () => {
+    server = await startFakeTlsServer("ftps");
+    await new Promise<void>((resolve, reject) => {
+      const plain = net.connect(server!.port, "127.0.0.1");
+      plain.on("error", reject);
+      plain.once("data", () => { plain.write("USER fixture\r\nPASS s3cr3t-fixture\r\n"); setTimeout(() => { plain.destroy(); resolve(); }, 50); });
+    });
+    expect(server.credentials()).toBe(2);
+    expect(server.contentBytes()).toBe(0);
+  });
+  it("a data channel with the control certificate carries file bytes that are counted as content", async () => {
+    server = await startFakeTlsServer("ftps");
+    await ftpsData(server, server.pin, "hello");
+    expect(server.contentBytes()).toBe(5);
+    expect(server.credentials()).toBe(0);
+  });
+  it("a data channel with another leaf is rejected by a client that checks it: 0 content bytes", async () => {
+    server = await startFakeTlsServer("ftps", { dataCertificate: "other" });
+    await expect(ftpsData(server, server.pin, "hello")).rejects.toThrow("tls_rejected");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(server.contentBytes()).toBe(0);
+  });
+});

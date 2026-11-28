@@ -4,7 +4,6 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CommanderError } from "../../core/errors.ts";
 import type { Endpoint } from "../../core/model.ts";
 import { parsePosix } from "../../core/path.ts";
 import { FakeProvider } from "../../core/testing/fake-provider.ts";
@@ -87,13 +86,27 @@ describe("the suite can fail: it refuses providers that break a rule", () => {
     await expect(find("declares exactly").run(env(provider), { ...opts, caps: [...opts.caps] })).rejects.toBeDefined();
   });
 
-  it("a provider whose commit silently replaces a changed target fails the replacement case", async () => {
+  it("a provider whose commit ignores expectTarget and overwrites a changed target fails the stale-target case", async () => {
     const provider = new FakeProvider("host:bad");
     const real = provider.openWrite.bind(provider);
     provider.openWrite = async (path, o, signal) => {
       const session = await real(path, o, signal);
-      return { ...session, commit: async (_opts: unknown, s: AbortSignal) => { await session.write(0n, new TextEncoder().encode("garbage"), s).catch(() => undefined); throw new CommanderError("internal", "boom"); } } as typeof session;
+      return { ...session, commit: (opts, s) => session.commit({ ...opts, expectTarget: null }, s) } as typeof session;
     };
-    await expect(find("a replacement is atomic").run(env(provider), { ...opts, caps: [...opts.caps] })).rejects.toBeDefined();
+    await expect(find("a changed target is never overwritten").run(env(provider), { ...opts, caps: [...opts.caps] })).rejects.toBeDefined();
+  });
+
+  it("a provider without atomicReplace whose commit replaces anyway fails the replacement case", async () => {
+    const provider = new FakeProvider("host:bad");
+    provider.dropCapability("atomicReplace");
+    await expect(find("a replacement is atomic").run(env(provider), { ...opts, caps: opts.caps.filter((c) => c !== "atomicReplace") }))
+      .rejects.toBeDefined();
+  });
+
+  it("a provider whose list ignores the cancelled signal fails the cancel case", async () => {
+    const provider = new FakeProvider("host:bad");
+    const real = provider.list.bind(provider);
+    provider.list = (path, o) => real(path, o, new AbortController().signal);
+    await expect(find("after a cancel every further call").run(env(provider), { ...opts, caps: [...opts.caps] })).rejects.toBeDefined();
   });
 });

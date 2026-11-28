@@ -198,31 +198,52 @@ export const conformanceCases: ConformanceCase[] = [
     },
   },
   {
-    name: "a call that is already cancelled is refused as cancelled and sends no new request",
-    applies: (options) => has(options, "list"),
+    name: "after a cancel every further call is refused as cancelled and no request is sent",
+    applies: (options) => has(options, "list") && has(options, "stat") && has(options, "read") && has(options, "write"),
     async run(env) {
+      const path = at(env.root, "c.bin");
+      await put(env, path, "abc");
       const stop = new AbortController();
+      // The signal is live: the call goes through.
+      expect((await env.provider.list(env.root, { cursor: null, limit: 10 }, stop.signal)).entries).toHaveLength(1);
       stop.abort();
-      const before = env.requests?.();
-      expect((await failure(env.provider.list(env.root, { cursor: null, limit: 10 }, stop.signal))).code).toBe("cancelled");
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      if (before !== undefined) expect(env.requests!()).toBe(before);
+      const frozen = env.requests?.();
+      for (const call of [
+        () => env.provider.list(env.root, { cursor: null, limit: 10 }, stop.signal),
+        () => env.provider.stat(path, stop.signal),
+        () => env.provider.read(path, 0n, 3, null, stop.signal),
+      ]) {
+        expect((await failure(call())).code).toBe("cancelled");
+      }
+      if (frozen !== undefined) expect(env.requests!()).toBe(frozen);
     },
   },
   {
-    name: "a read cancelled in flight sends no further request",
+    name: "a read cancelled in flight ends as cancelled or with the right bytes, and sends nothing after it settles",
     applies: (options) => has(options, "read") && has(options, "write"),
     async run(env) {
       const path = at(env.root, "slow.bin");
       await put(env, path, "abcdef");
       const stop = new AbortController();
       const pending = env.provider.read(path, 0n, 6, null, stop.signal);
+      const atCancel = env.requests?.();
       stop.abort();
-      await failure(pending).catch(() => undefined);
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      // Exactly one of two outcomes is acceptable, and neither is swallowed: the read had already finished
+      // (the right bytes) or it was cancelled (cancelled). Any other error fails the case.
+      const outcome = await pending.then((value) => ({ value }), (error: unknown) => ({ error }));
+      if ("error" in outcome) {
+        expect(outcome.error).toBeInstanceOf(CommanderError);
+        expect((outcome.error as CommanderError).code).toBe("cancelled");
+      } else {
+        expect(outcome.value).toEqual(bytes("abcdef"));
+      }
       const settled = env.requests?.();
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      if (settled !== undefined) expect(env.requests!()).toBe(settled);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      if (settled !== undefined) {
+        expect(env.requests!()).toBe(settled);
+        // A request already on its way at the moment of the cancel is one; none starts after it.
+        expect(settled - (atCancel ?? settled)).toBeLessThanOrEqual(1);
+      }
     },
   },
   ...(["write", "mkdir", "rename", "remove"] as const).map((capability): ConformanceCase => ({
@@ -244,26 +265,37 @@ export const conformanceCases: ConformanceCase[] = [
       const target = at(env.root, "replace.txt");
       await put(env, target, "old");
       const before = await env.provider.stat(target, signal());
-      const tempName = seg(".conformance-replace.part");
-      const session = await env.provider.openWrite(target, { tempName, size: "3" }, signal());
+      const session = await env.provider.openWrite(target, { tempName: seg(".conformance-replace.part"), size: "3" }, signal());
       await session.write(0n, bytes("new"), signal());
-      const learned = env.provider.capabilitiesPending?.has("atomicReplace") ?? false;
-      if (!has(options, "atomicReplace") && !learned) {
-        // Certainly absent: the core refuses before any write. A provider still must not replace silently.
-        await session.abort();
-        expect(await read(env, target)).toEqual(bytes("old"));
-        return;
-      }
+      const mayReplace = has(options, "atomicReplace") || (env.provider.capabilitiesPending?.has("atomicReplace") ?? false);
       try {
         await session.commit({ replace: true, expectTarget: fingerprint(before) }, signal());
+        // A provider that certainly lacks atomicReplace must not replace at all.
+        expect(mayReplace).toBe(true);
         expect(await read(env, target)).toEqual(bytes("new"));
       } catch (error) {
-        expect(error).toBeInstanceOf(CommanderError);
-        expect((error as CommanderError).code).toBe("unsupported");
-        expect((error as CommanderError).reason).toBe("capability_atomicReplace");
+        if (!(error instanceof CommanderError)) throw error;
+        expect(error.code).toBe("unsupported");
+        expect(error.reason).toBe("capability_atomicReplace");
         expect(await read(env, target)).toEqual(bytes("old"));
         await session.abort();
       }
+      if (session.kind === "temp") expect(await env.provider.stat(session.tempPath, signal())).toBeNull();
+    },
+  },
+  {
+    name: "a changed target is never overwritten silently: commit with a stale expectTarget is refused and the target stays",
+    applies: (options) => has(options, "write") && has(options, "atomicReplace"),
+    async run(env) {
+      const target = at(env.root, "stale.txt");
+      await put(env, target, "old");
+      const stale = { size: "99", mtimeNs: "1" };
+      const session = await env.provider.openWrite(target, { tempName: seg(".conformance-stale.part"), size: "3" }, signal());
+      await session.write(0n, bytes("new"), signal());
+      const refused = await failure(session.commit({ replace: true, expectTarget: stale }, signal()));
+      expect(["changed_since_plan", "unsupported"]).toContain(refused.code);
+      expect(await read(env, target)).toEqual(bytes("old"));
+      await session.abort();
       if (session.kind === "temp") expect(await env.provider.stat(session.tempPath, signal())).toBeNull();
     },
   },
@@ -291,11 +323,25 @@ export function runProviderConformance(name: string, make: MakeProvider, options
         {
           const server = await startFakeTlsServer(options.tlsKind ?? "https");
           try {
-            env = await make({ server, wrongPin: server.otherPin });
-            const refused = await failure(env.provider.stat(env.root, signal()));
-            expect(refused.code).toBe("connection_failed");
-            expect(refused.reason).toBe("tls_rejected");
-            expect(refused.retryable).toBe(false);
+            const tlsEnv = await make({ server, wrongPin: server.otherPin });
+            env = tlsEnv;
+            const refusals = [
+              () => tlsEnv.provider.stat(tlsEnv.root, signal()),
+              () => tlsEnv.provider.list(tlsEnv.root, { cursor: null, limit: 10 }, signal()),
+              () => tlsEnv.provider.mkdir(at(tlsEnv.root, "tls-dir"), signal()),
+              async () => {
+                // The write path: nothing is opened, written or committed before the pin is verified.
+                const session = await tlsEnv.provider.openWrite(at(tlsEnv.root, "tls.bin"), { tempName: seg(".tls.part"), size: "3" }, signal());
+                await session.write(0n, bytes("abc"), signal());
+                return session.commit({ replace: false, expectTarget: null }, signal());
+              },
+            ];
+            for (const call of refusals) {
+              const refused = await failure(call());
+              expect(refused.code).toBe("connection_failed");
+              expect(refused.reason).toBe("tls_rejected");
+              expect(refused.retryable).toBe(false);
+            }
             await new Promise((resolve) => setTimeout(resolve, 20));
             expect(server.credentials()).toBe(0);
             expect(server.contentBytes()).toBe(0);
