@@ -1626,9 +1626,11 @@ export class JobRunner {
         const proofNeeded = source.provider.endpoint.id.startsWith("archive:") || plan.kind === "pack";
         const hash = verify === "sha256" || proofNeeded ? createTransferHash() : null;
         try {
-          await readWindowed(source, expected, this.chunkBytes, this.windowFor(source.provider), signal, call, async (bytes, offset) => {
+          await readWindowed(source, expected, this.chunkBytes, this.windowFor(source.provider), signal, call, async (bytes, offset, ensureLive) => {
             await mark("copying", { writing: { offset: fromBig(offset), length: bytes.length } });
             await call(async () => {
+              // A read of the window may have failed while the checkpoint was written: no write after that.
+              ensureLive();
               try {
                 await session.write(offset, bytes, signal);
               } catch (error) {

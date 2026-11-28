@@ -14,12 +14,15 @@ interface Pending {
   length: number;
   result: Promise<Uint8Array>;
   dropped: boolean;
+  settled: boolean;
   cancel: () => void;
 }
 
 /**
- * Reads `expected.size` bytes of `location` and passes them to `consume` in offset order. At most `window` reads are
- * unfinished at any time, and a read dropped after a short answer counts until it really finishes. A short answer
+ * Reads `expected.size` bytes of `location` and passes them to `consume` in offset order. At most `window` chunks are
+ * held at any time, in flight or answered and waiting for their turn (the chunk being consumed is one more), and a read
+ * dropped after a short answer counts until it really finishes. `ensureLive` throws the window's failure (a failed read,
+ * the abort): `consume` calls it right before every write. A short answer
  * (fewer bytes than asked, before the end) drops the reads already issued past it and continues from the next unread
  * offset. The first failed read, or `signal`, stops everything at once: no new read starts, no byte is consumed,
  * the unfinished reads are cancelled and their late answers are dropped (the caller does not wait for a provider
@@ -27,7 +30,7 @@ interface Pending {
  */
 export async function readWindowed(
   location: Location, expected: Fingerprint, chunkBytes: number, window: number, signal: AbortSignal,
-  call: ProviderCall, consume: (bytes: Uint8Array, offset: bigint) => Promise<void>,
+  call: ProviderCall, consume: (bytes: Uint8Array, offset: bigint, ensureLive: () => void) => Promise<void>,
 ): Promise<void> {
   if (!Number.isInteger(window) || window < 1 || window > READ_WINDOW_MAX) {
     throw new CommanderError("internal", "Invalid read window");
@@ -37,6 +40,8 @@ export async function readWindowed(
   const queue: Pending[] = [];
   let issueAt = 0n;
   let unfinished = 0;
+  let droppedOpen = 0;
+  const cleanups = new Set<() => void>();
   let waiters: Array<() => void> = [];
   let failure: { error: unknown } | null = null;
   let rejectStop!: (error: unknown) => void;
@@ -50,24 +55,37 @@ export async function readWindowed(
   const onAbort = () => fail(signal.reason);
   if (signal.aborted) onAbort();
   signal.addEventListener("abort", onAbort, { once: true });
+  const ensureLive = (): void => {
+    if (failure) throw (failure as { error: unknown }).error;
+  };
   const slotFreed = () => new Promise<void>((resolve) => { waiters.push(resolve); });
 
   const issue = (): void => {
-    while (!failure && unfinished < window && issueAt < size) {
+    while (!failure && queue.length + droppedOpen < window && issueAt < size) {
       const offset = issueAt;
       const length = Math.min(chunkBytes, Number(size - offset));
       const own = new AbortController();
       const pending: Pending = {
-        offset, length, dropped: false, result: undefined as unknown as Promise<Uint8Array>,
-        cancel: () => { pending.dropped = true; own.abort(new CommanderError("cancelled", "Read dropped")); },
+        offset, length, dropped: false, settled: false, result: undefined as unknown as Promise<Uint8Array>,
+        cancel: () => {
+          if (pending.dropped) return;
+          pending.dropped = true;
+          if (!pending.settled) droppedOpen++;
+          own.abort(new CommanderError("cancelled", "Read dropped"));
+        },
       };
       // The item's signal reaches the provider through `own`; a drop cancels only this read.
       const stopOwn = () => own.abort(signal.reason);
       signal.addEventListener("abort", stopOwn, { once: true });
+      const release = () => signal.removeEventListener("abort", stopOwn);
+      cleanups.add(release);
       unfinished++;
       pending.result = call(() => location.provider.read(location.path, offset, length, version, own.signal));
       pending.result.then(() => {}, (error) => { if (!pending.dropped) fail(error); }).finally(() => {
-        signal.removeEventListener("abort", stopOwn);
+        release();
+        cleanups.delete(release);
+        pending.settled = true;
+        if (pending.dropped) droppedOpen--;
         unfinished--;
         const ready = waiters;
         waiters = [];
@@ -110,7 +128,7 @@ export async function readWindowed(
       }
       // Window 1 is the plain loop: the next read starts only after this chunk is written.
       if (window > 1) issue();
-      await consume(bytes, head.offset);
+      await consume(bytes, head.offset, ensureLive);
       if (failure) throw (failure as { error: unknown }).error;
       done = head.offset + BigInt(bytes.length);
       issue();
@@ -122,6 +140,9 @@ export async function readWindowed(
     throw error;
   } finally {
     signal.removeEventListener("abort", onAbort);
+    // A provider that never answered must not keep a listener on the item's signal.
+    for (const release of cleanups) release();
+    cleanups.clear();
   }
   // Providers with an integrity barrier (archives) confirm the whole entry before the caller commits.
   await call(() => location.provider.finishRead?.(location.path, version, signal) ?? Promise.resolve());

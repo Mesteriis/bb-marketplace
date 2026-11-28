@@ -63,7 +63,7 @@ async function setup(chunks: number, readWindow?: number) {
       expect(job.state).toBe(state);
       return job;
     });
-  return { runner, plan, from, to, content, at };
+  return { runner, plan, from, to, content, at, store };
 }
 
 /** Replaces `read` with one that counts calls in flight and lets the test order the answers. */
@@ -230,4 +230,29 @@ test("cancel before the first answer: the runner does not wait for the held repl
   expect(reads.started).toBe(4);
   expect(to.calls.filter(({ op }) => op === "write")).toHaveLength(0);
   expect(to.contents(target)).toBeNull();
+});
+
+test("answered chunks waiting for their write count in the window: at most five chunks held with the write slow", async () => {
+  const { runner, plan, from, to, at } = await setup(10, 4);
+  from.trackRelayReads = true;
+  to.delay = async (op) => { if (op === "write") await sleep(30); };
+  const { id } = await runner.submit(plan);
+  await at(id, "completed");
+  expect(from.peakReadBytes).toBeLessThanOrEqual(5242880);
+});
+
+test("a read that fails while the checkpoint is written: no write starts after it", async () => {
+  const { runner, plan, from, to, at, store } = await setup(10, 4);
+  instrument(from, async (call) => {
+    if (call === 1) { await sleep(10); throw new CommanderError("not_found", "gone"); }
+  });
+  const checkpoint = store.checkpoint.bind(store);
+  store.checkpoint = async (saved) => {
+    if (saved.writing) await sleep(60);
+    return checkpoint(saved);
+  };
+  const { id } = await runner.submit(plan);
+  await at(id, "failed");
+  expect(to.calls.filter(({ op }) => op === "write")).toHaveLength(0);
+  expect(to.temporaryCount).toBe(0);
 });
