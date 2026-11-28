@@ -133,6 +133,14 @@
       "group": "stage-2b"
     },
     {
+      "id": "probe-result-768",
+      "title": "Проверка: итог · 768",
+      "file": "probe-result-768.html",
+      "width": 768,
+      "height": 1024,
+      "group": "stage-2b-768"
+    },
+    {
       "id": "keyboard",
       "title": "Клавиатура и фокус",
       "file": "keyboard.html",
