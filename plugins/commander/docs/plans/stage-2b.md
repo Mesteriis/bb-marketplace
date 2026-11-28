@@ -377,6 +377,7 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test `batch rename plan on S3 → unsupported/capability_rename`
 - [ ] Test `redirect to other host, other port or https→http → refused, no Authorization sent there`
 - [ ] commit
+- [ ] Если F4 (S16) расширят на этот протокол — пересмотреть места «допустимо без version» из отчёта S25 (коммит 47341c07: edit-files.ts, edit-host-client.ts, edit-operations.ts и связанные). Сейчас F4 работает только на local и sftp, подтверждение по SHA-256; у этого протокола есть ETag, поэтому сравнение должно идти через proof.ts
 
 ### Задача 10 (S28): WebDAV
 
@@ -392,6 +393,7 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test `pinned TLS fingerprint differs → tls_rejected before credentials`
 - [ ] UI: матрица возможностей endpoint по артборду `capabilities` (дизайн 2b, утверждён владельцем) — после первого сетевого провайдера; в S24 отложена, потому что возможностей провайдеров тогда ещё не было
 - [ ] commit
+- [ ] Если F4 (S16) расширят на этот протокол — пересмотреть места «допустимо без version» из отчёта S25 (коммит 47341c07: edit-files.ts, edit-host-client.ts, edit-operations.ts и связанные). Сейчас F4 работает только на local и sftp, подтверждение по SHA-256; у этого протокола есть ETag, поэтому сравнение должно идти через proof.ts
 
 ### Задача 11 (S29): SMB
 
