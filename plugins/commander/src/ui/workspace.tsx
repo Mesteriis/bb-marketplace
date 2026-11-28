@@ -2,6 +2,7 @@
 import { editProblem } from "./edit-bar.tsx";
 import { SearchPanel, type SearchActions } from "./search-panel.tsx";
 import type { SearchHit } from "../core/search.ts";
+import type { ProfileView } from "../core/connection-profile.ts";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -55,6 +56,9 @@ export interface WorkspaceProps {
   bindings: KeyBindings;
   onBindings: (bindings: KeyBindings) => void;
   onEndpoint: (side: Side, endpoint: string) => Promise<void>;
+  // S24: connection profiles in the endpoint choice (add, manage); omitted in the compact thread tab.
+  profiles?: ProfileView[];
+  onProfiles?: (intent: "add" | "manage") => void;
   onRefresh: (side: Side) => void;
   onAccess: (endpoint: EndpointView) => Promise<void>;
   onCreate: (input: PlanRequest) => Promise<OperationPlan>;
@@ -794,7 +798,7 @@ export function Workspace(props: WorkspaceProps) {
             onCopy={canCopy ? (refs) => copySearchHits(refs, currentRef(targetTab)) : undefined} />;
         }
         return <Pane key={pane} side={pane} active={pane === side} tab={value} tabs={state[pane].tabs} activeIndex={state[pane].activeTab}
-          endpoints={endpoints} endpoint={source} directory={directories[pane]} entries={all[pane]}
+          endpoints={endpoints} endpoint={source} profiles={props.profiles} onProfiles={props.onProfiles} directory={directories[pane]} entries={all[pane]}
           cursor={cursor[pane]?.key ?? null}
           grid={grids[pane]} onFocus={() => setPane(pane)} onTab={(index) => tabAction(pane, "select", index)}
           onAddTab={() => tabAction(pane, "add")} onCloseTab={() => tabAction(pane, "close")}
@@ -922,7 +926,7 @@ export function Workspace(props: WorkspaceProps) {
 }
 
 // The dialog names the archive file and where it is read from, so two archives of one size cannot be mixed up.
-function ArchiveSource({ source, endpoints }: { source: ResourceRef; endpoints: Endpoint[] }) {
+function ArchiveSource({ source, endpoints }: { source: ResourceRef; endpoints: Pick<Endpoint, "id" | "label">[] }) {
   const last = source.path.segments[source.path.segments.length - 1];
   const name = last ? displayPath({ segments: [last] }).replace(/^\//, "") : "";
   const label = endpoints.find((item) => item.id === source.endpoint)?.label ?? source.endpoint;

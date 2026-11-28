@@ -4,6 +4,9 @@ import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import type { Entry } from "../core/model.ts";
 import { displayPath, parent, type ResourcePath } from "../core/path.ts";
+import { protocolName } from "./profile-model.ts";
+import { EndpointPicker } from "./endpoint-picker.tsx";
+import type { ProfileView } from "../core/connection-profile.ts";
 import { bytes, date, shortDate, keyOf, nameOf, nativePath, selectionInfo, type Directory, type EndpointView, type Problem, type Side, type Tab } from "./model.ts";
 import { ru } from "./strings.ts";
 
@@ -103,6 +106,9 @@ export interface PaneProps {
   onRefresh: () => void;
   onAccess: () => void;
   onSearch?: () => void;
+  // S24: network connections in the endpoint choice; absent where they are not offered.
+  profiles?: ProfileView[];
+  onProfiles?: (intent: "add" | "manage") => void;
 }
 
 export function Pane(props: PaneProps) {
@@ -165,8 +171,8 @@ export function Pane(props: PaneProps) {
   const cursorIndex = cursor === upKey && above ? 0 : (cursor === null ? -1 : indexByKey.get(cursor) ?? -1) + offset;
   const renderedCursor = cursor !== null && cursorIndex >= first && cursorIndex < end
     && (cursor === upKey || cursorIndex >= offset);
-  const sources = props.endpoints.map((source) => <option key={source.id} value={source.id}>{source.label}</option>);
-  const provider = endpoint?.provider === "sftp" ? ru.sftp : endpoint?.provider === "archive" ? ru.archive.kind : ru.local;
+  const network = endpoint?.provider === "s3" || endpoint?.provider === "webdav" || endpoint?.provider === "smb" || endpoint?.provider === "ftp";
+  const provider = endpoint?.provider === "sftp" ? ru.sftp : endpoint?.provider === "archive" ? ru.archive.kind : network ? protocolName[endpoint.provider as keyof typeof protocolName] : ru.local;
   const access = endpoint?.readOnly ? ru.readOnly : ru.writable;
   const sortCells = [
     { by: "name", label: ru.nameSort }, { by: "size", label: ru.sizeSort }, { by: "mtime", label: ru.dateSort },
@@ -174,12 +180,9 @@ export function Pane(props: PaneProps) {
 
   return <section className="cm-pane" data-side={props.side} data-active={props.active} onFocus={props.onFocus}>
     <div className="cm-source">
-      <Icon name={endpoint?.provider === "sftp" ? "ComputerCloud" : "Laptop"} />
-      <select aria-label={ru[props.side]} title={endpoint?.machine} value={endpoint?.id ?? ""}
-        onChange={(event) => props.onEndpoint(event.currentTarget.value)}>
-        {!endpoint && <option value="" disabled>{ru.noEndpoint}</option>}
-        {sources}
-      </select>
+      <Icon name={endpoint?.provider === "sftp" || network ? "ComputerCloud" : "Laptop"} />
+      <EndpointPicker label={ru[props.side]} endpoints={props.endpoints} current={endpoint} profiles={props.profiles}
+        onSelect={props.onEndpoint} onProfiles={props.onProfiles} />
       {endpoint && <>
         {endpoint.machine !== endpoint.label && <span className="cm-machine" title={endpoint.machine}>{endpoint.machine}</span>}
         <span className="cm-provider">{provider}</span>

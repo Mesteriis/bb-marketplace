@@ -33,7 +33,8 @@ export interface RunnerDeps {
   retryDelay?(milliseconds: number, signal: AbortSignal): Promise<void>;
   /** S14b: builds the archive of a pack plan; without it a pack job fails as unsupported. */
   packer?: PackPort;
-  revalidate?(plan: OperationPlan, signal: AbortSignal): Promise<{ ok: true } | {
+  /** `context.stamps`: for the new plan of a retry, the target generations read before it was planned (S24). */
+  revalidate?(plan: OperationPlan, signal: AbortSignal, context?: { stamps?: ReadonlyMap<string, number> }): Promise<{ ok: true } | {
     ok: false; changed: ChangedItem[];
   }>;
   onEvent(e: { jobId: string; kind: "progress" | "state" | "conflict" }): void;
@@ -364,11 +365,11 @@ export class JobRunner {
    * proves done is recorded as done. The plan is checked with revalidate and runs
    * through the usual plan path. With nothing to plan, the result has no plan.
    */
-  retryJob(id: string, initiator: Initiator, signal: AbortSignal = this.stopping.signal): Promise<RetryPlan> {
-    return this.accept(() => this.planRetry(id, initiator, signal));
+  retryJob(id: string, initiator: Initiator, signal: AbortSignal = this.stopping.signal, options: { stamps?: ReadonlyMap<string, number> } = {}): Promise<RetryPlan> {
+    return this.accept(() => this.planRetry(id, initiator, signal, options));
   }
 
-  private async planRetry(id: string, initiator: Initiator, requestSignal: AbortSignal): Promise<RetryPlan> {
+  private async planRetry(id: string, initiator: Initiator, requestSignal: AbortSignal, options: { stamps?: ReadonlyMap<string, number> }): Promise<RetryPlan> {
     // One signal for the whole pass: the request, or shutdown of the runner, stops every step, including the final revalidate.
     const signal = AbortSignal.any([requestSignal, this.stopping.signal]);
     const job = await this.requireJob(id);
@@ -474,7 +475,7 @@ export class JobRunner {
       totalBytes: totalBytesOf(items),
     };
     const plan = OperationPlan.parse({ ...unsigned, digest: await planDigest(unsigned) });
-    const checked = await this.deps.revalidate?.(plan, signal);
+    const checked = await this.deps.revalidate?.(plan, signal, options);
     if (checked && !checked.ok) {
       throw new CommanderError("changed_since_plan", "Retry plan no longer matches the sources or targets; create a new plan");
     }
