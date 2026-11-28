@@ -156,7 +156,7 @@ test("the ninth unresolved probe mark is refused and all eight paths stay", () =
   expect(store.probeMarks(ID).map((m) => m.key)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((n) => mark(n).key));
 });
 
-test("sweepStamps keeps plans in memory and plans of unfinished jobs, drops the rest", async () => {
+test("sweepStamps keeps plans in memory and plans of stored jobs of any state, drops the rest", async () => {
   const store = createProfileStore(db);
   const jobs = createSqliteJobStore(db);
   const plan = (id: string, state: "pending" | "completed") => OperationJob.parse({
@@ -173,5 +173,5 @@ test("sweepStamps keeps plans in memory and plans of unfinished jobs, drops the 
   // A damaged stored plan must not stop the sweep.
   db.prepare("INSERT INTO jobs (id, plan_json, state, progress_json, items_json, created_at, updated_at, initiator_kind) VALUES (?, '{', 'pending', '{}', '[]', ?, ?, 'owner')").run("50000000-0000-4000-8000-000000000001", AT, AT);
   store.sweepStamps(["40000000-0000-4000-8000-000000000003"]);
-  expect(db.prepare("SELECT plan_id FROM plan_stamps ORDER BY plan_id").pluck().all()).toEqual(["40000000-0000-4000-8000-000000000001", "40000000-0000-4000-8000-000000000003"]);
+  expect(db.prepare("SELECT plan_id FROM plan_stamps ORDER BY plan_id").pluck().all()).toEqual(["40000000-0000-4000-8000-000000000001", "40000000-0000-4000-8000-000000000002", "40000000-0000-4000-8000-000000000003"]);
 });

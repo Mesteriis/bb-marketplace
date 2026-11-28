@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { X509Certificate } from "node:crypto";
 import { experimental_PluginRpcRefusal } from "@get-bb/plugin-sdk";
 import {
@@ -25,11 +26,14 @@ export interface ProbeOutcome {
 
 /** The port the protocol providers implement (tasks 9–12); the core never writes a probe on its own. */
 export interface ProfileChecker {
+  /** Is there a provider for this protocol? Without one no probe is started and no mark is made. */
+  supports(protocol: NetworkProtocol): boolean;
   probe(input: { profile: ConnectionProfile; secret: SecretEnvelope["secret"] | null; probeKey: string; signal: AbortSignal }): Promise<ProbeOutcome>;
 }
 
 /** Until a protocol has a provider, a probe is an honest `unsupported`. */
 export const unsupportedChecker: ProfileChecker = {
+  supports: () => false,
   async probe() {
     throw new CommanderError("unsupported", "The server cannot do this operation");
   },
@@ -107,9 +111,11 @@ export function createProfileOperations(deps: {
   }
   const view = (profile: ConnectionProfile) => {
     const meta = store.meta(profile.id);
-    return toProfileView(profile, { probePath: store.probeMarks(profile.id).at(-1)?.key ?? null, targetGeneration: meta?.generation ?? 0, revision: meta?.revision ?? 0, secretAt: meta?.secretAt ?? null });
+    return toProfileView(profile, { probePath: store.probeMarks(profile.id).at(-1)?.key ?? null, probeMarks: store.probeMarks(profile.id).map((mark) => mark.key), targetGeneration: meta?.generation ?? 0, revision: meta?.revision ?? 0, secretAt: meta?.secretAt ?? null });
   };
   // One-time confirmations of a probe: bound to the profile, its target generation and the exact path, short-lived.
+  // The generations a retry was planned against: the new plan of a retry is checked against them, since it has no stamp yet.
+  const retryScope = new AsyncLocalStorage<Map<string, number>>();
   const confirmations = new Map<string, { profileId: string; generation: number; probePath: string; expires: number }>();
   const probing = new Set<string>();
   const CONFIRMATION_MS = 5 * 60_000;
@@ -222,6 +228,8 @@ export function createProfileOperations(deps: {
      */
     async test(initiator: Initiator, id: string, generation: number, confirm: { probePath: string; token: string } | undefined, signal: AbortSignal) {
       owner(initiator);
+      const known = existing(id);
+      if (!checker.supports(known.protocol)) throw new CommanderError("unsupported", "The server cannot do this operation");
       if (!confirm) {
         // The dialog shows the profile it was opened for; a token is issued only for that target.
         if (generationOf(id) !== generation) throw new CommanderError("changed_since_plan", "The connection target changed since this dialog was opened");
@@ -297,6 +305,24 @@ export function createProfileOperations(deps: {
       }
     },
 
+    /** Runs the planning of a retry: its new plan (not stamped yet) is checked against the generations read before. */
+    withRetry<T>(snapshot: Map<string, number>, run: () => Promise<T>): Promise<T> {
+      return retryScope.run(snapshot, run);
+    },
+
+    /** The owner says a leftover probe object was removed by hand; only then its mark is closed. */
+    resolveProbe(initiator: Initiator, id: string, probePath: string) {
+      return serial(async () => {
+        owner(initiator);
+        existing(id);
+        const key = ProbeKey.safeParse(probePath);
+        if (!key.success || !store.probeMarks(id).some((mark) => mark.key === key.data)) throw refuse("not_found", "No such unresolved probe object");
+        store.removeProbeMark(id, key.data);
+        deps.onChange();
+        return {};
+      });
+    },
+
     /** Drops the stamps of plans nobody can run any more. */
     sweepStamps(live: readonly string[]) {
       store.sweepStamps(live);
@@ -321,7 +347,8 @@ export function createProfileOperations(deps: {
         if (!parsed) continue;
         const meta = store.meta(parsed.profileId);
         if (!meta) throw new CommanderError("not_found", "Endpoint is unavailable");
-        if (store.stampOf(plan.id, id) !== meta.generation) {
+        const stamped = store.stampOf(plan.id, id) ?? retryScope.getStore()?.get(id) ?? null;
+        if (stamped !== meta.generation) {
           throw new CommanderError("changed_since_plan", "The connection target changed since the plan was made");
         }
       }

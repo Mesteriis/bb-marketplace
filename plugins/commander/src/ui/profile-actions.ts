@@ -7,6 +7,8 @@ export interface ProfilesActions {
   create(draft: ProfileDraft): Promise<ProfileView>;
   update(id: string, draft: ProfileDraft, revision: number): Promise<{ profile: ProfileView; retargeted: boolean }>;
   remove(id: string): Promise<void>;
+  /** The owner confirms a leftover probe object was removed by hand. */
+  resolveProbe(id: string, probePath: string): Promise<void>;
   /** The only call that carries the secret; the reply is empty. */
   setSecret(id: string, secret: SecretInput, generation: number): Promise<void>;
   /** Without `confirm` nothing is sent and the reply names the probe object; with it the probe runs. */

@@ -176,19 +176,15 @@ test("an endpoint of a profile without a provider is unsupported for the owner, 
   } finally { await bb.dispose(); }
 });
 
-test("profile_test without the owner's confirmation or from preparation writes nothing; a confirmed one needs a provider and says unsupported", async () => {
+test("profile_test for a profile without a provider is unsupported before any token, mark or request; endpoint preparation writes nothing", async () => {
   const bb = await backend();
   try {
     const { id, endpoint } = await endpointOf(bb);
-    const first = await bb.rpc("profile_test", { id, generation: 0 }) as { kind: string; probePath: string; token: string };
-    expect(first).toMatchObject({ kind: "confirm", probePath: expect.stringMatching(/^\.commander-probe-[0-9a-f-]{36}$/) });
+    for (let n = 0; n < 9; n++) await expect(bb.rpc("profile_test", { id, generation: 0 })).rejects.toMatchObject({ message: expect.stringContaining("unsupported") });
     expect(bb.db.prepare("SELECT probe_marks_json FROM connection_profiles").pluck().get()).toBeNull();
     await expect(bb.rpc("endpoint_home", { endpoint })).rejects.toBeDefined();
-    expect(bb.total()).toBe(bb.calls.other.length);
-    // The confirmed probe is recorded before the checker is asked; the checker is the honest "unsupported".
-    await expect(bb.rpc("profile_test", { id, generation: 0, confirm: { probePath: first.probePath, token: first.token } })).rejects.toMatchObject({ code: "invalid" });
-    expect(JSON.parse(bb.db.prepare("SELECT probe_marks_json FROM connection_profiles").pluck().get() as string)).toMatchObject([{ key: first.probePath, owner: "owner", profileId: id }]);
     expect(bb.calls.host).toEqual([]);
+    expect(bb.calls.vault).toEqual([]);
   } finally { await bb.dispose(); }
 });
 
@@ -312,12 +308,25 @@ test("a stale form changes nothing: an old address, plaintextConsent or an old p
   } finally { await bb.dispose(); }
 });
 
-test("a probe token is issued only for the target the dialog showed", async () => {
+
+function failedJob(endpoint: string) {
+  const job = queuedJob(endpoint, "2020-01-01T00:00:00.000Z");
+  return OperationJob.parse({ ...job, state: "failed", awaitsOwner: false, items: [{ outcome: "failed", error: null }] });
+}
+
+test("job_retry on an unchanged profile is not refused as changed; after a retarget it is changed_since_plan with no provider call", async () => {
   const bb = await backend();
   try {
-    const { id } = await endpointOf(bb);
-    await bb.rpc("profile_update", { id, profile: { ...s3, host: "b.example.test" }, revision: 0 });
-    await expect(bb.rpc("profile_test", { id, generation: 0 })).rejects.toMatchObject({ message: expect.stringContaining("changed_since_plan") });
-    await expect(bb.rpc("profile_test", { id, generation: 1 })).resolves.toMatchObject({ kind: "confirm" });
+    const { id, endpoint } = await endpointOf(bb);
+    const job = failedJob(endpoint);
+    await createSqliteJobStore(bb.db).create(job);
+    bb.db.prepare("INSERT INTO plan_stamps VALUES (?, ?, 0)").run(job.plan.id, endpoint);
+    const unchanged = await bb.rpc("job_retry", { jobId: job.id }).then(() => "", (error: Error) => error.message);
+    expect(unchanged).not.toContain("changed_since_plan");
+    await bb.rpc("profile_update", { id, profile: { ...s3, bucket: "other-bucket" }, revision: 0 });
+    const hostBefore = bb.calls.host.length, otherBefore = bb.calls.other.length;
+    await expect(bb.rpc("job_retry", { jobId: job.id })).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("changed_since_plan") });
+    expect(bb.calls.host.length).toBe(hostBefore);
+    expect(bb.calls.other.length).toBe(otherBefore);
   } finally { await bb.dispose(); }
 });

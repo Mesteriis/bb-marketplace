@@ -830,8 +830,10 @@ export function createOperations(deps: {
       if (job.plan.sourceEndpoint === EDIT_SNAPSHOT_ENDPOINT) {
         throw refusal("conflict", "Откройте сеанс правки, чтобы записать актуальную редакцию");
       }
+      // S24: the original job's stamp decides first: a profile whose target changed since the job was planned gets no retry, and no read.
+      deps.profiles?.gate(job.plan);
       const generations = deps.profiles?.snapshot(job.plan);
-      const retry = await runner.retryJob(id, initiator, signal);
+      const retry = await (deps.profiles && generations ? deps.profiles.withRetry(generations, () => runner.retryJob(id, initiator, signal)) : runner.retryJob(id, initiator, signal));
       signal.throwIfAborted();
       if (generations) deps.profiles?.verify(generations);
       if (retry.plan) remember(retry.plan);
@@ -1161,6 +1163,7 @@ export function createRpcHandlers(ops: Operations): ExperimentalPluginRpcHandler
     profile_list: async () => (await ops.profiles()).list(owner),
     profile_create: async (input) => ops.afterProfile((await ops.profiles()).create(owner, input)),
     profile_update: async ({ id, profile, revision }) => ops.afterProfile((await ops.profiles()).update(owner, id, profile, revision)),
+    profile_probe_resolve: async ({ id, probePath }) => ops.afterProfile((await ops.profiles()).resolveProbe(owner, id, probePath)),
     profile_remove: async ({ id }) => ops.afterProfile((await ops.profiles()).remove(owner, id)),
     profile_set_secret: async ({ id, secret, generation }, ctx) => ops.afterProfile((await ops.profiles()).setSecret(owner, id, secret, generation, ctx.experimental_signal)),
     profile_test: async ({ id, generation, confirm }, ctx) => ops.afterProfile((await ops.profiles()).test(owner, id, generation, confirm, ctx.experimental_signal)),

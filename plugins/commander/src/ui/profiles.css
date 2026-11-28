@@ -162,3 +162,4 @@
   .pf-chip { display: none; }
 }
 @container pf (max-width: 899px) { .pf-modal, .pf-modal[data-wide] { width: calc(100% - 24px); } .pf-compare { grid-template-columns: 1fr; } }
+.pf-leftover { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; } .pf-leftover-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .pf-leftover-row code { overflow-wrap: anywhere; font-size: 11px; }

@@ -77,6 +77,7 @@ function attach(db: Database.Database, options: { clock?: { value: number } } = 
     },
   };
   const checker: ProfileChecker = {
+    supports: () => true,
     async probe(input) {
       checks.push({ profileId: input.profile.id, secret: input.secret, probeKey: input.probeKey, markAtCall: store.probeMarks(input.profile.id) });
       if (outcome.value instanceof Error) throw outcome.value;
@@ -695,5 +696,46 @@ describe("second repair", () => {
     h.ops.sweepStamps([kept.id]);
     expect(() => h.ops.gate(kept)).not.toThrow();
     expect(() => h.ops.gate(gone)).toThrowError(expect.objectContaining({ code: "changed_since_plan" }));
+  });
+
+  test("a retry plan of an unchanged profile passes the gate before it has a stamp; after a retarget the original job and the retry are refused", async () => {
+    const view = await h.ops.create(owner, s3Draft);
+    const endpoint = ENDPOINT(view.id);
+    const original = planOn(endpoint);
+    h.ops.stamp(original);
+    // Unchanged: the original job is current, and the new plan (no stamp yet) is checked against the snapshot.
+    expect(() => h.ops.gate(original)).not.toThrow();
+    const snapshot = h.ops.snapshot(original);
+    const next = planOn(endpoint);
+    await h.ops.withRetry(snapshot, async () => { expect(() => h.ops.gate(next)).not.toThrow(); });
+    expect(() => h.ops.gate(next)).toThrowError(expect.objectContaining({ code: "changed_since_plan" }));
+  });
+
+  test("after a retarget the original job's stamp is stale (retry refused first) and a retry snapshot from before is refused too", async () => {
+    const view = await h.ops.create(owner, s3Draft);
+    const endpoint = ENDPOINT(view.id);
+    const original = planOn(endpoint);
+    h.ops.stamp(original);
+    const snapshot = h.ops.snapshot(original);
+    await upd(owner, view.id, { ...s3Draft, bucket: "other-bucket" });
+    expect(() => h.ops.gate(original)).toThrowError(expect.objectContaining({ code: "changed_since_plan" }));
+    await h.ops.withRetry(snapshot, async () => { expect(() => h.ops.gate(planOn(endpoint))).toThrowError(expect.objectContaining({ code: "changed_since_plan" })); });
+  });
+
+  test("without a provider no probe starts and no mark is made: nine tries leave no marks; the owner closes a real mark by word", async () => {
+    const view = await withSecret(s3Draft, { secretAccessKey: SECRET });
+    h.checker.supports = () => false;
+    for (let n = 0; n < 9; n++) await expect(tst(owner, view.id, undefined, signal)).rejects.toMatchObject({ code: "unsupported" });
+    expect(h.store.probeMarks(view.id)).toEqual([]);
+    expect(h.checks).toHaveLength(0);
+    h.checker.supports = () => true;
+    h.outcome.value = { tls: null, steps: [{ id: "cleanup", ok: false }], cleanup: "left", observed: null };
+    const key = await probePath(view.id);
+    await tst(owner, view.id, confirm(key), signal);
+    expect((await h.ops.list(owner)).profiles[0].probeMarks).toEqual([key]);
+    await expect(h.ops.resolveProbe(agent, view.id, key)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(h.ops.resolveProbe(owner, view.id, ".commander-probe-00000000-0000-4000-8000-0000000000aa")).rejects.toMatchObject({ code: "not_found" });
+    await h.ops.resolveProbe(owner, view.id, key);
+    expect(h.store.probeMarks(view.id)).toEqual([]);
   });
 });

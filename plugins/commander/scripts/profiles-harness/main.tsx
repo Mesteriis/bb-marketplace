@@ -8,7 +8,7 @@ import { ProfilesPage } from "../../src/ui/profiles.tsx";
 import "../../src/ui/workspace.css";
 
 const at = "2026-11-28T14:20:00.000Z";
-const base = { createdAt: at, hasSecret: true, probePath: null, probeStale: false, targetGeneration: 0, revision: 0, secretAt: "2026-11-27T18:05:00.000Z" as string | null, warnings: [] as ProfileView["warnings"] };
+const base = { createdAt: at, hasSecret: true, probePath: null, probeMarks: [] as string[], probeStale: false, targetGeneration: 0, revision: 0, secretAt: "2026-11-27T18:05:00.000Z" as string | null, warnings: [] as ProfileView["warnings"] };
 const probe = { at, target: "a".repeat(64), server: "MinIO", etag: null, atomicCreate: true, atomicReplace: true, versioning: false };
 const atomic = { state: "atomic", write: true, window: false, atomicReplace: true } as const;
 const unverified = { state: "unverified", write: false, window: false, atomicReplace: false } as const;
@@ -47,6 +47,7 @@ const actions = (overrides: Partial<ProfilesActions> = {}): ProfilesActions => (
   create: async (draft) => ({ ...profiles[0], ...draft } as ProfileView),
   update: async (_id, draft) => ({ profile: { ...profiles[0], ...draft } as ProfileView, retargeted: false }),
   remove: async () => undefined,
+  resolveProbe: async () => undefined,
   setSecret: async () => undefined,
   test: async (_id, _generation, confirm) => confirm
     ? { kind: "result", tls: null, cleanup: "removed", steps: [{ id: "create", ok: true }, { id: "replace", ok: true }, { id: "cleanup", ok: true }, { id: "put_if_absent", ok: false }], probe: { ...probe, atomicCreate: false },

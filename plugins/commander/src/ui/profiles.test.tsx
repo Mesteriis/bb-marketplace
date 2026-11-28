@@ -18,7 +18,7 @@ beforeEach(() => { document.title = "Commander"; });
 
 const SECRET = "s3cr3t-fixture";
 const base = {
-  createdAt: "2026-11-28T10:00:00.000Z", hasSecret: true, probe: null, probeStale: false, probePath: null, targetGeneration: 0, revision: 0, secretAt: "2026-11-27T18:05:00.000Z" as string | null,
+  createdAt: "2026-11-28T10:00:00.000Z", hasSecret: true, probe: null, probeStale: false, probePath: null, probeMarks: [] as string[], targetGeneration: 0, revision: 0, secretAt: "2026-11-27T18:05:00.000Z" as string | null,
   warnings: [] as ProfileView["warnings"], write: { state: "unverified", write: false, window: false, atomicReplace: false } as ProfileView["write"],
 };
 const assets: ProfileView = { ...base, id: "00000000-0000-4000-8000-000000000001", protocol: "s3", name: "assets-prod", host: "s3.example.test", port: 443, username: "commander-sync", bucket: "site-assets", region: "eu-central-1", tls: "required", tlsPin: null, checkWindowConsent: false };
@@ -31,6 +31,7 @@ function actions(overrides: Partial<ProfilesActions> = {}): ProfilesActions & { 
     create: vi.fn(async (draft) => ({ ...assets, ...draft, id: "00000000-0000-4000-8000-0000000000aa", hasSecret: false } as ProfileView)),
     update: vi.fn(async (_id, draft) => ({ profile: { ...assets, ...draft } as ProfileView, retargeted: false })),
     remove: vi.fn(async () => undefined),
+    resolveProbe: vi.fn(async () => undefined),
     setSecret: vi.fn(async () => undefined),
     test: vi.fn(async () => ({ kind: "confirm" as const, probePath: ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11", token: "00000000-0000-4000-8000-0000000000ee" })),
     impact: vi.fn(async () => ({ grants: 2, plans: 1 })),
@@ -331,4 +332,16 @@ test("without onProfiles the picker offers no add or manage entry", () => {
   render(<EndpointPicker label="Левая панель" endpoints={endpoints} profiles={[]} onSelect={() => undefined} />);
   fireEvent.click(screen.getByRole("button", { name: "Левая панель" }));
   expect(screen.queryByText("Добавить подключение…")).toBeNull();
+});
+
+test("leftover probe objects are listed; closing a mark asks first and sends the owner's word", async () => {
+  const left: ProfileView = { ...assets, probeMarks: [".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11"] };
+  const { acts } = page({ profiles: [left] });
+  expect(screen.getByText(".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Убрано вручную…" }));
+  await screen.findByText("Пробный объект убран вручную?");
+  expect(document.activeElement?.textContent).toContain("Не отмечать");
+  expect(acts.resolveProbe).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Убрано вручную" }));
+  await waitFor(() => expect(acts.resolveProbe).toHaveBeenCalledWith(assets.id, ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11"));
 });

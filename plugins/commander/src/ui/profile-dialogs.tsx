@@ -224,6 +224,23 @@ export function SecretDialog({ profile, actions, close, onChanged, onVault }: {
   </PfModal>;
 }
 
+/** Closing a probe mark is the owner's word that the object was removed by hand; Commander cannot check it. */
+export function ResolveProbeDialog({ profile, path, actions, close, onResolved }: { profile: ProfileView; path: string; actions: ProfilesActions; close: () => void; onResolved: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  return <PfModal title="Пробный объект убран вручную?" icon="Trash2" busy={busy} close={close} subtitle={`${profile.name} · ${path}`}
+    footer={<>
+      <Btn variant="primary" autoFocus kbd="Esc" disabled={busy} onClick={close}>Не отмечать</Btn>
+      <Btn variant="danger" disabled={busy} onClick={() => {
+        setBusy(true);
+        actions.resolveProbe(profile.id, path).then(() => { onResolved(); close(); }, (failure) => { setProblem(problemOf(failure)); setBusy(false); });
+      }}>Убрано вручную</Btn>
+    </>}>
+    <Notice tone="warn" icon="AlertTriangle" title="Commander не проверяет это сам">Отметьте объект только после того, как удалили его на сервере. Пока метки не закрыты, новые проверки профиля могут быть отклонены.</Notice>
+    {problem && <ProblemNotice problem={problem} />}
+  </PfModal>;
+}
+
 export function RemoveDialog({ profile, actions, close, onRemoved }: { profile: ProfileView; actions: ProfilesActions; close: () => void; onRemoved: () => void }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);

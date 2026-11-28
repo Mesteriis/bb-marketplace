@@ -145,6 +145,8 @@ export const ProfileView = z.discriminatedUnion("protocol", variants({
   probe: ProbeResult.nullable(),
   probeStale: z.boolean(),
   probePath: z.string().max(200).nullable(),
+  /** Every probe object not yet confirmed as removed, so the owner can clean up by hand. */
+  probeMarks: z.array(z.string().max(200)).max(8),
   /** Grows by one at every change of the target; a dialog sends the one it was opened with. */
   targetGeneration: z.int().min(0),
   /** Grows at every change of the profile; an edit form sends the one it was opened with. */
@@ -155,11 +157,11 @@ export const ProfileView = z.discriminatedUnion("protocol", variants({
 }));
 export type ProfileView = z.infer<typeof ProfileView>;
 
-export function toProfileView(profile: ConnectionProfile, extra: { probePath?: string | null; targetGeneration?: number; revision?: number; secretAt?: string | null } = {}): ProfileView {
+export function toProfileView(profile: ConnectionProfile, extra: { probePath?: string | null; probeMarks?: string[]; targetGeneration?: number; revision?: number; secretAt?: string | null } = {}): ProfileView {
   const { secretRef, target: _target, ...rest } = profile;
   return ProfileView.parse({
     ...rest, hasSecret: secretRef !== null, probeStale: profile.probe !== null && !probeFresh(profile),
-    probePath: extra.probePath ?? null, targetGeneration: extra.targetGeneration ?? 0, revision: extra.revision ?? 0, secretAt: extra.secretAt ?? null, warnings: profileWarnings(profile), write: writeAccess(profile),
+    probePath: extra.probePath ?? null, probeMarks: extra.probeMarks ?? [], targetGeneration: extra.targetGeneration ?? 0, revision: extra.revision ?? 0, secretAt: extra.secretAt ?? null, warnings: profileWarnings(profile), write: writeAccess(profile),
   });
 }
 

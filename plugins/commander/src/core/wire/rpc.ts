@@ -337,6 +337,8 @@ export const rpcSchemas = {
     input: z.strictObject({ id: z.uuid(), profile: ProfileDraft, revision: z.int().min(0) }),
     output: z.strictObject({ profile: ProfileView, retargeted: z.boolean() }),
   },
+  // The owner confirms a leftover probe object was removed by hand; Commander cannot prove it, so only the owner closes the mark.
+  profile_probe_resolve: { input: z.strictObject({ id: z.uuid(), probePath: ProbeKey }), output: empty },
   profile_remove: { input: z.strictObject({ id: z.uuid() }), output: empty },
   // The secret travels in this one call and is never echoed; it is not a field of create or update.
   profile_set_secret: { input: z.strictObject({ id: z.uuid(), secret: SecretInput, generation: z.int().min(0) }), output: empty },
