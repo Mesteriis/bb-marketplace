@@ -356,3 +356,38 @@ fn a_refused_name_cannot_be_opened_for_reading_and_ordinary_names_still_can() {
     let listed: Vec<Option<String>> = h.list_root().iter().map(|e| e["refused"].as_str().map(str::to_string)).collect();
     assert!(listed.iter().filter(|r| r.is_some()).count() == 1, "{listed:?}");
 }
+
+#[test]
+fn many_entries_just_under_the_entry_grace_are_stopped_by_the_archive_wide_ratio_near_16_mib() {
+    // Four entries of 16 MiB - 1 zeros each: none reaches the per-entry grace, the directory claims 50:1 for every
+    // one, so the open check passes. The archive-wide counters, over the bytes actually decoded, stop the stream
+    // right after the first 16 MiB: a bomb of any number of such entries writes about 16 MiB, not 64.
+    let size = (16usize << 20) - 1;
+    let entries: Vec<ZEntry> = (0..4).map(|i| {
+        let mut e = ZEntry::deflated(format!("z{i}").as_bytes(), &vec![0u8; size]);
+        e.data.resize(size / 50, 0); // deflate ignores trailing bytes after the final block
+        e
+    }).collect();
+    let z = zip(&entries);
+    let dir = tmpdir();
+    let mut h = Helper::spawn();
+    h.open(&write(&dir, "many.zip", &z.bytes)).ok();
+    assert_eq!(h.read_entry(0, None).unwrap().len(), size);
+    let stream = match h.request("read_open", json!({"id": 1})) {
+        Out::Ok(v, _) => v["stream"].as_u64().unwrap(),
+        e => panic!("{:?}", e.err()),
+    };
+    let mut second = 0u64;
+    let err = loop {
+        match h.request("read", json!({"stream": stream, "length": 65536})) {
+            Out::Ok(_, d) => {
+                let n: usize = d.iter().map(Vec::len).sum();
+                assert!(n > 0, "the stream ended without a refusal");
+                second += n as u64;
+            }
+            e => break e.err(),
+        }
+    };
+    assert_eq!(err, ("limit_exceeded".to_string(), Some("ratio".to_string())));
+    assert!(size as u64 + second <= (16 << 20) + 2 * 65_536, "wrote {} bytes in total", size as u64 + second);
+}
