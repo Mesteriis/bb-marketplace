@@ -49,6 +49,10 @@ export function translateHostFsError(method: HostFsMethod, error: unknown, signa
   }
   if (mutations.has(method)) return new CommanderError("outcome_unknown", "Host did not confirm the filesystem operation");
   if (signal?.aborted) return new CommanderError("cancelled", "Host filesystem call cancelled");
+  // S26: a host that drops while a chunk is written or a temp file is created may or may not have applied the call.
+  if (method === "writeChunk" || method === "writeOpen") {
+    return new CommanderError("outcome_unknown", "Host did not confirm the filesystem operation");
+  }
   if (method === "home") return new CommanderError("connection_failed", "Host filesystem is unavailable", true);
   return new CommanderError("connection_failed", "Host filesystem call failed");
 }

@@ -39,4 +39,10 @@ Remote Hub, where your SSH profiles and secrets stay.
 
 - Experimental. The archive helper ships for macOS on Apple silicon only.
 - Symbolic links are listed, never followed when writing.
+- A BB host is offered only while it is connected and active; a suspended, disconnected or starting machine is not listed
+  (a call to it would only fail). A copy interrupted when its host goes away ends as "outcome unknown": the job keeps
+  its progress, a retry after the host returns removes the abandoned temporary file and leaves one copy. If the host's
+  reply to the final rename was lost, the file may already be in place; the item stays "unknown" for you to confirm and
+  nothing is written twice. Checked live on a Linux host (64 MiB there and back, SHA-256 equal, no temporary files). Only
+  Unix-style paths and Windows drive paths are supported (no UNC).
 - An archive that expands more than 100 times is refused once it passes 16 MiB (a deflated 1 MiB of zeros opens fine).

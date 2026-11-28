@@ -67,6 +67,8 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
   };
 
   const hosts = new Map<string, { home: ResourcePath; provider: FileProvider }>();
+  // S26: what each host said about its own file names, so the endpoint list does not guess (the default was `false`).
+  const hostCase = new Map<string, boolean>();
   const sftp = new Map<string, { provider: SftpProvider; home: ResourcePath; closing?: Promise<void> }>();
   const loadingSftp = new Map<string, Promise<void>>();
   const closing = new AbortController();
@@ -79,13 +81,30 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
     ]);
     signal.throwIfAborted();
     const endpoints: z.infer<typeof EndpointView>[] = [];
-    for (const host of machines) {
+    // S26 (ADR 0003 section 7): a machine that is disconnected, or not in the active lifecycle phase (suspended, creating,
+    // removing), is not offered: a call to it only fails. When it returns it is listed again.
+    const wanted = machines.filter((host) => {
       const id = "host:" + host.id;
-      if (id === EDIT_SNAPSHOT_ENDPOINT || !EndpointId.safeParse(id).success) continue;
+      return id !== EDIT_SNAPSHOT_ENDPOINT && EndpointId.safeParse(id).success
+        && host.status !== "disconnected" && (host.lifecycle?.phase ?? "active") === "active";
+    });
+    // A host that has not said yet is asked once; a silent or failing one is listed as case-insensitive
+    // (the safe assumption for conflicts) and asked again the next time.
+    await Promise.all(wanted.filter((host) => !hostCase.has(host.id)).map(async (host) => {
+      try {
+        const home = await hostFs.call("home", {}, { hostId: host.id, signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) });
+        hostCase.set(host.id, home.caseSensitive);
+      } catch {
+        // Unreachable now: the view below falls back to the safe default.
+      }
+    }));
+    signal.throwIfAborted();
+    for (const host of wanted) {
+      const id = "host:" + host.id;
       const name = bounded(host.name);
       endpoints.push({
         id, provider: "local", hostId: host.id, label: name, machine: name, readOnly: false,
-        caseSensitive: hosts.get(id)?.provider.endpoint.caseSensitive ?? false,
+        caseSensitive: hosts.get(id)?.provider.endpoint.caseSensitive ?? hostCase.get(host.id) ?? false,
       });
     }
     for (const profile of result.profiles) {
@@ -134,6 +153,7 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
       } catch (error) {
         throw translateHostFsError("home", error, signal);
       }
+      hostCase.set(endpoint.hostId!, home.caseSensitive);
       hosts.set(id, { home: home.path, provider: createLocalProvider({ ...endpoint, caseSensitive: home.caseSensitive }, hostFs) });
     }));
   }
