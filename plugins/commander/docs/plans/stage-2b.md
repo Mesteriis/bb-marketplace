@@ -116,6 +116,10 @@ better-sqlite3 (тесты), Rust-helper ADR 0002; библиотеки прот
 - [ ] Исправить одним из: версия `better-sqlite3` с исправлением; сборка из исходника в `postinstall`; `engines.node` — выбор и причина в коммите
 - [ ] Чистая копия: `npm run check` ×3 зелёный
 - [ ] commit; пункт `repo:` — CI-шаг Commander на чистой установке
+  - Для этого пункта `repo:`: в `better-sqlite3` 13 есть `binding.gyp`, и `npm ci`
+    неявно запускает `node-gyp rebuild`. Сам модуль при этом не собирается, но
+    для шага нужны python и node-gyp. На CI нужно либо поставить их, либо
+    запускать `npm ci --ignore-scripts`: готовые бинарники уже лежат в пакете.
 
 ### Задача 2 (S21): Воспроизводимая сборка helper
 
@@ -130,6 +134,20 @@ target-dir, `SOURCE_DATE_EPOCH`, фиксированный `target-dir`, `--loc
 - [ ] Скрипт-тест: две сборки в разных каталогах и под разными `$HOME` → одинаковый SHA-256
 - [ ] Пересобранный бинарь → новый `bin/SHA256SUMS`; `check-build-output --release` зелёный
 - [ ] commit; пункт `repo:` — CI: пересборка равна `bin/SHA256SUMS`
+
+Отдельной спецификации S21 в базовой ветке нет. Тред Commander согласовал
+создание `helper/.cargo/config.toml`, обновление поставляемого бинарника,
+добавление `scripts/test-build-helper.sh` и перевод существующей команды
+`npm run build:helper` на `scripts/build-helper.sh`.
+
+Сборка выполняется на macOS arm64 через rustup и Node.js с установленными
+Apple Command Line Tools. Линкер LLD берётся из закреплённого toolchain.
+Для побайтовой сверки нужен SDK macOS 26.5, использованный для релизного
+бинарника. SDK можно выбрать через `SDKROOT`.
+Команда обновляет бинарник и сумму. Для проверки запускайте
+`bash scripts/test-build-helper.sh` из каталога плагина. Скрипт собирает
+две чистые копии с разными путями исходников, HOME и Cargo registry и
+сверяет обе суммы с версией в Git.
 
 ### Задача 3 (S22): Скорость чтения SFTP
 
