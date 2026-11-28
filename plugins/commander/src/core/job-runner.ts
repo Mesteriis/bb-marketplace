@@ -25,7 +25,7 @@ export interface RunnerDeps {
   now(): Date;
   uuid(): string;
   chunkBytes?: number;
-  /** Source reads in flight per copied item (1 to READ_WINDOW_MAX, default READ_WINDOW_MAX). */
+  /** Lowers the source reads in flight per item below what the source provider declares (1 to READ_WINDOW_MAX). */
   readWindow?: number;
   retryDelay?(milliseconds: number, signal: AbortSignal): Promise<void>;
   revalidate?(plan: OperationPlan, signal: AbortSignal): Promise<{ ok: true } | {
@@ -1626,7 +1626,7 @@ export class JobRunner {
         const proofNeeded = source.provider.endpoint.id.startsWith("archive:") || plan.kind === "pack";
         const hash = verify === "sha256" || proofNeeded ? createTransferHash() : null;
         try {
-          await readWindowed(source, expected, this.chunkBytes, this.readWindow, signal, call, async (bytes, offset) => {
+          await readWindowed(source, expected, this.chunkBytes, this.windowFor(source.provider), signal, call, async (bytes, offset) => {
             await mark("copying", { writing: { offset: fromBig(offset), length: bytes.length } });
             await call(async () => {
               try {
@@ -1683,6 +1683,12 @@ export class JobRunner {
       }
       throw error;
     }
+  }
+
+  /** S22: the provider declares what it can take (default one: sequential sources must not be read out of order); the runner can only lower it. */
+  private windowFor(provider: FileProvider): number {
+    const declared = provider.readWindow ?? 1;
+    return Math.max(1, Math.min(READ_WINDOW_MAX, Math.floor(declared), this.readWindow));
   }
 
   private async removeSource(

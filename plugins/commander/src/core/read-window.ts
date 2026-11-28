@@ -6,21 +6,24 @@ import type { Fingerprint } from "./model.ts";
 import { type Location, type ProviderCall } from "./reconcile.ts";
 import { toBig } from "./size.ts";
 
-/** Reads in flight per item: the memory bound is `READ_WINDOW_MAX` chunks. */
+/** Reads in flight per item: the memory bound is `READ_WINDOW_MAX + 1` chunks (one more is being consumed). */
 export const READ_WINDOW_MAX = 4;
 
 interface Pending {
   offset: bigint;
   length: number;
   result: Promise<Uint8Array>;
+  dropped: boolean;
   cancel: () => void;
 }
 
 /**
  * Reads `expected.size` bytes of `location` and passes them to `consume` in offset order. At most `window` reads are
- * outstanding. A short answer (fewer bytes than asked, before the end) drops the reads already issued past it and
- * continues from the next unread offset. On any failure, including `signal`, no new read starts, the outstanding
- * ones are cancelled, and their late answers are dropped without being consumed.
+ * unfinished at any time, and a read dropped after a short answer counts until it really finishes. A short answer
+ * (fewer bytes than asked, before the end) drops the reads already issued past it and continues from the next unread
+ * offset. The first failed read, or `signal`, stops everything at once: no new read starts, no byte is consumed,
+ * the unfinished reads are cancelled and their late answers are dropped (the caller does not wait for a provider
+ * that ignores the cancel). On success no read is unfinished when the integrity barrier runs.
  */
 export async function readWindowed(
   location: Location, expected: Fingerprint, chunkBytes: number, window: number, signal: AbortSignal,
@@ -33,19 +36,44 @@ export async function readWindowed(
   const version = { size: expected.size, mtimeNs: expected.mtimeNs };
   const queue: Pending[] = [];
   let issueAt = 0n;
+  let unfinished = 0;
+  let waiters: Array<() => void> = [];
+  let failure: { error: unknown } | null = null;
+  let rejectStop!: (error: unknown) => void;
+  const stop = new Promise<never>((_, reject) => { rejectStop = reject; });
+  stop.catch(() => {});
+  const fail = (error: unknown): void => {
+    if (failure) return;
+    failure = { error };
+    rejectStop(error);
+  };
+  const onAbort = () => fail(signal.reason);
+  if (signal.aborted) onAbort();
+  signal.addEventListener("abort", onAbort, { once: true });
+  const slotFreed = () => new Promise<void>((resolve) => { waiters.push(resolve); });
 
   const issue = (): void => {
-    while (queue.length < window && issueAt < size) {
-      signal.throwIfAborted();
+    while (!failure && unfinished < window && issueAt < size) {
       const offset = issueAt;
       const length = Math.min(chunkBytes, Number(size - offset));
       const own = new AbortController();
-      const stop = () => own.abort(signal.reason);
-      signal.addEventListener("abort", stop, { once: true });
-      const result = call(() => location.provider.read(location.path, offset, length, version, own.signal));
-      // A reply nobody waits for must not surface as an unhandled rejection.
-      result.catch(() => {}).finally(() => signal.removeEventListener("abort", stop));
-      queue.push({ offset, length, result, cancel: () => own.abort(new CommanderError("cancelled", "Read dropped")) });
+      const pending: Pending = {
+        offset, length, dropped: false, result: undefined as unknown as Promise<Uint8Array>,
+        cancel: () => { pending.dropped = true; own.abort(new CommanderError("cancelled", "Read dropped")); },
+      };
+      // The item's signal reaches the provider through `own`; a drop cancels only this read.
+      const stopOwn = () => own.abort(signal.reason);
+      signal.addEventListener("abort", stopOwn, { once: true });
+      unfinished++;
+      pending.result = call(() => location.provider.read(location.path, offset, length, version, own.signal));
+      pending.result.then(() => {}, (error) => { if (!pending.dropped) fail(error); }).finally(() => {
+        signal.removeEventListener("abort", stopOwn);
+        unfinished--;
+        const ready = waiters;
+        waiters = [];
+        for (const resolve of ready) resolve();
+      });
+      queue.push(pending);
       issueAt += BigInt(length);
     }
   };
@@ -57,9 +85,21 @@ export async function readWindowed(
     let done = 0n;
     issue();
     while (done < size) {
+      if (queue.length === 0) {
+        // Every slot is held by a dropped read that has not finished: wait for one, then continue.
+        await Promise.race([slotFreed(), stop]);
+        issue();
+        continue;
+      }
       const head = queue.shift()!;
-      const bytes = await head.result;
-      signal.throwIfAborted();
+      let bytes: Uint8Array;
+      try {
+        bytes = await Promise.race([head.result, stop]);
+      } catch (error) {
+        head.cancel();
+        throw error;
+      }
+      if (failure) throw (failure as { error: unknown }).error;
       if (!bytes.length || bytes.length > head.length) {
         throw new CommanderError("changed_since_plan", "Unexpected source length");
       }
@@ -68,13 +108,20 @@ export async function readWindowed(
         dropAll();
         issueAt = head.offset + BigInt(bytes.length);
       }
-      issue();
+      // Window 1 is the plain loop: the next read starts only after this chunk is written.
+      if (window > 1) issue();
       await consume(bytes, head.offset);
+      if (failure) throw (failure as { error: unknown }).error;
       done = head.offset + BigInt(bytes.length);
+      issue();
     }
+    // Dropped reads still on their way: none may run into the integrity barrier.
+    while (unfinished > 0) await Promise.race([slotFreed(), stop]);
   } catch (error) {
     dropAll();
     throw error;
+  } finally {
+    signal.removeEventListener("abort", onAbort);
   }
   // Providers with an integrity barrier (archives) confirm the whole entry before the caller commits.
   await call(() => location.provider.finishRead?.(location.path, version, signal) ?? Promise.resolve());

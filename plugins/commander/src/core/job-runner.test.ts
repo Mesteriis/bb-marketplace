@@ -87,13 +87,13 @@ async function planningExisting(plan: OperationPlan, provider: FakeProvider): Pr
   return { ...unsigned, digest: await planDigest(unsigned) };
 }
 
-test("relays 10 MiB in ten 1 MiB chunks with at most five chunks buffered (S22 window)", async () => {
+test("relays 10 MiB in ten sequential 1 MiB chunks", async () => {
   const { runner, plan, at, from, to } = await setup({ size: 10 * mib });
   from.trackRelayReads = true;
   const { id } = await runner.submit(plan);
   const job = await at(id, "completed");
   expect(from.calls.filter(({ op }) => op === "read")).toHaveLength(10);
-  expect(from.peakReadBytes).toBe(5242880);
+  expect(from.peakReadBytes).toBe(1048576);
   expect(to.contents(target)?.byteLength).toBe(10485760);
   expect(job.progress.bytesDone).toBe("10485760");
 });
