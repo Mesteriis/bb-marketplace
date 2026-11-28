@@ -1,3 +1,4 @@
+import { projectInput } from "./src/adapters/bb/project-input";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   definePluginApp,
@@ -30,7 +31,7 @@ function Overlay() {
         projectId={context.projectId}
         close={() => setContext(null)}
         save={async (text, projectId) => {
-          await rpc.call("add", { text, projectId });
+          await rpc.call("add", { text, ...projectInput(projectId) });
         }}
       />
     )
@@ -50,7 +51,7 @@ function Page() {
   const refresh = useCallback(async () => {
     const n = ++seq.current;
     try {
-      const rows = await rpc.call("list", { query, projectId, offset });
+      const rows = await rpc.call("list", { query, offset, ...projectInput(projectId) });
       if (n === seq.current) {
         setNotes(rows);
         setError("");
