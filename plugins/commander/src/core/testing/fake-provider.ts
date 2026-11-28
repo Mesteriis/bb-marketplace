@@ -24,6 +24,8 @@ export class FakeProvider implements FileProvider {
   readonly calls: { op: Op; path: ResourcePath }[] = [];
   delay?: (op: Op, path: ResourcePath, signal: AbortSignal) => Promise<void>;
   trackRelayReads = false;
+  /** S22: source reads the runner may keep in flight; absent means one. */
+  readWindow?: number;
   /** Hide the last N written bytes from stat of an open temp, like a buffered SFTP handle. */
   tempStatLag = 0;
   peakReadBytes = 0;
