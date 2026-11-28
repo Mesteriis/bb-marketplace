@@ -60,3 +60,10 @@ it("only connected hosts in the active phase are listed (ADR 0003 section 7): a 
   expect(listed.map(({ id }) => id)).toEqual(["host:host_mac"]);
   expect(calls).toEqual(["home:host_mac"]);
 });
+
+it("preparing a network profile endpoint asks no host anything", async () => {
+  const { bb, calls } = fakeBb({ host_mac: { caseSensitive: false }, host_linux: { caseSensitive: true } });
+  const endpoints = createEndpoints(bb, () => null, { views: () => [], has: () => true });
+  await expect(endpoints.prepare(["s3:6f9619ff-8b86-4011-b42d-00c04fc964ff"], new AbortController().signal)).rejects.toBeDefined();
+  expect(calls).toEqual([]);
+});

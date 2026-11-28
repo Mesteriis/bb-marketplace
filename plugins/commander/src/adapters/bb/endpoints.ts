@@ -74,7 +74,8 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
   const closing = new AbortController();
   let closed = false;
 
-  async function list(signal: AbortSignal) {
+  /** `probe: false` (endpoint preparation) lists without asking any host anything: preparing a profile endpoint makes no host call. */
+  async function list(signal: AbortSignal, probe = true) {
     const [machines, result] = await Promise.all([
       bb.sdk.hosts.list(),
       remote.call("hub_sftp_profiles", {}, signal).catch(() => ({ profiles: [] })),
@@ -90,7 +91,7 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
     });
     // A host that has not said yet is asked once; a silent or failing one is listed as case-insensitive
     // (the safe assumption for conflicts) and asked again the next time.
-    await Promise.all(wanted.filter((host) => !hostCase.has(host.id)).map(async (host) => {
+    await Promise.all(wanted.filter((host) => probe && !hostCase.has(host.id)).map(async (host) => {
       try {
         const home = await hostFs.call("home", {}, { hostId: host.id, signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) });
         hostCase.set(host.id, home.caseSensitive);
@@ -131,7 +132,7 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
       manager.provider(id.slice("archive:".length));
     }
     if (!wanted.size) return;
-    const endpoints = await list(signal);
+    const endpoints = await list(signal, false);
     await Promise.all([...wanted].map(async (id) => {
       if (closed) throw new CommanderError("cancelled", "Commander is stopping");
       const view = endpoints.find((candidate) => candidate.id === id);
