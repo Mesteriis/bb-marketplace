@@ -8,6 +8,7 @@ import type { FileProvider } from "../../core/provider.ts";
 import { EXTRACT_LIMITS, type ExtractLimits } from "../../core/archive-guard.ts";
 import type { HelperResult, RequestOptions } from "./archive-helper.ts";
 import type { ArchiveDirs } from "./archive-dirs.ts";
+import { agentArchiveView } from "./archive-agent-view.ts";
 import { ArchiveProvider, type ArchiveRpc } from "./archive-provider.ts";
 import type { ArchiveRegistry } from "./archive-registry.ts";
 
@@ -53,6 +54,8 @@ interface Session {
   helper: HelperLike | null;
   restarts: number[];
   refused: boolean;
+  /** The helper's answer at open: some entry needs a password. */
+  encrypted: boolean;
   provider: ArchiveProvider;
 }
 
@@ -178,7 +181,7 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
   }
 
   function build(id: string, source: ResourceRef, fingerprint: Session["fingerprint"], copyDir: string, openBody: Session["openBody"], owner: boolean) {
-    const session = { id, source, fingerprint, copyDir, openBody, helper: null, restarts: [], refused: false } as unknown as Session;
+    const session = { id, source, fingerprint, copyDir, openBody, helper: null, restarts: [], refused: false, encrypted: false } as unknown as Session;
     const name = source.path.segments.at(-1);
     const label = name && "t" in name ? name.t : "archive";
     session.provider = new ArchiveProvider({
@@ -198,6 +201,7 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
         const openBody = await openBodyFor(copyDir);
         session = build(id, ref, fingerprint, copyDir, openBody, opts.owner === true);
         const result = await startHelper(session, signal);
+        session.encrypted = result.json.encrypted === true;
         deps.registry.register(ref, fingerprint, id);
         return {
           archiveId: id, endpoint: ("archive:" + id) as EndpointId,
@@ -226,6 +230,7 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
         const openBody = await openBodyFor(copyDir);
         session = build(id, known.source, known.fingerprint, copyDir, openBody, opts.owner === true);
         const result = await startHelper(session, signal);
+        session.encrypted = result.json.encrypted === true;
         return { archiveId: id, endpoint: ("archive:" + id) as EndpointId, entries: Number(result.json.entries ?? 0), encrypted: result.json.encrypted === true };
       } catch (error) {
         sessions.delete(id);
@@ -252,6 +257,16 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
     },
 
     has: (id: string) => sessions.has(id),
+
+    /** The open archive has an entry that needs a password. */
+    encrypted: (id: string) => sessions.get(id)?.encrypted === true,
+
+    /** What an agent may see of an open archive: nothing that needs a password. */
+    agentProvider(id: string): FileProvider {
+      const session = sessions.get(id);
+      if (!session) return this.provider(id);
+      return agentArchiveView(session.provider, () => session.encrypted);
+    },
 
     /** Endpoint views of the open archives, for the endpoint list. */
     views: () => [...sessions.values()].map((session) => session.provider.endpoint),

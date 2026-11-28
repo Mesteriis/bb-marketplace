@@ -153,6 +153,11 @@ export class ArchiveProvider implements FileProvider {
     return (json.entry as ArchiveEntry | null) ?? null;
   }
 
+  /** Whether reading this entry needs a password. A missing entry does not. */
+  async needsPassword(path: ResourcePath, signal: AbortSignal): Promise<boolean> {
+    return (await this.find(path, signal))?.encrypted === true;
+  }
+
   private async entryForRead(path: ResourcePath, expect: Fingerprint | null, signal: AbortSignal): Promise<ArchiveEntry> {
     const entry = await this.find(path, signal);
     if (!entry) throw new CommanderError("not_found", "Archive entry not found");

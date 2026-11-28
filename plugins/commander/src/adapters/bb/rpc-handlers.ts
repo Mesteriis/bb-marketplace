@@ -10,7 +10,7 @@ import { checksum, compareDirs, compareFiles, estimateRead, scanDir, scanFile } 
 import { CommanderError, isCommanderError, type ErrorCode, type ErrorReason } from "../../core/errors.ts";
 import type { JobRunner } from "../../core/job-runner.ts";
 import type { AgentJobStore } from "../../core/job-store.ts";
-import type { Entry, Initiator, JobState, OperationJob, OperationPlan, ResourceRef } from "../../core/model.ts";
+import type { EndpointId, Entry, Initiator, JobState, OperationJob, OperationPlan, ResourceRef } from "../../core/model.ts";
 import type { ScanContext, ScanRunner } from "../../core/scan-job.ts";
 import { entryName, readForView, replyFor } from "../../core/preview.ts";
 import { parent } from "../../core/path.ts";
@@ -224,6 +224,14 @@ export function createOperations(deps: {
    * The grant rows of an agent thread plus one read-only row for every open archive whose file the thread may read
    * (S14b): the archive shows the thread what the file's read grant already shows it.
    */
+  /** The provider an initiator reads through: an agent never sees what needs a password inside an archive. */
+  function readProvider(initiator: Initiator, endpoint: string) {
+    if (initiator.kind === "agent" && endpoint.startsWith("archive:") && deps.archives) {
+      return deps.archives.manager.agentProvider(endpoint.slice("archive:".length));
+    }
+    return endpoints.provider(endpoint);
+  }
+
   async function threadRows(threadId: string): Promise<AgentGrant[]> {
     const rows = await grants.forThread(threadId);
     const manager = deps.archives?.manager;
@@ -641,18 +649,18 @@ export function createOperations(deps: {
       await checkMetadata(initiator, ref);
       await endpoints.prepare([ref.endpoint], signal);
       if (initiator.kind === "owner" && cursor === null) await recoverLocalCopies(ref.endpoint, signal);
-      return endpoints.provider(ref.endpoint).list(ref.path, { cursor, limit }, signal);
+      return readProvider(initiator, ref.endpoint).list(ref.path, { cursor, limit }, signal);
     },
     async stat(ref: ResourceRef, initiator: Initiator, signal: AbortSignal) {
       await checkMetadata(initiator, ref);
       await endpoints.prepare([ref.endpoint], signal);
-      return endpoints.provider(ref.endpoint).stat(ref.path, signal);
+      return readProvider(initiator, ref.endpoint).stat(ref.path, signal);
     },
     async read(input: RpcInput<"file_read">, initiator: Initiator, signal: AbortSignal) {
       const { ref, offset, length, mode, expect } = input;
       await checkRead(initiator, ref);
       await endpoints.prepare([ref.endpoint], signal);
-      const window = await readForView(endpoints.provider(ref.endpoint), ref.path,
+      const window = await readForView(readProvider(initiator, ref.endpoint), ref.path,
         { offset: toBig(offset), length, ...(expect ? { expect } : {}) }, signal);
       return replyFor(window, mode, initiator.kind === "agent" ? "agent" : "owner");
     },
@@ -680,7 +688,9 @@ export function createOperations(deps: {
       try {
         if (input.sources.length > limits.maxItems) throw refusal("invalid", "Selection exceeds the plan item limit");
         await endpoints.prepare(paths.map(({ endpoint }) => endpoint), signal);
-        const plan = await buildPlan({ ...input, initiator }, { ...planner, limits }, signal);
+        const plan = await buildPlan({ ...input, initiator }, {
+          ...planner, limits, provider: (id: EndpointId) => id.startsWith("archive:") ? readProvider(initiator, id) : planner.provider(id),
+        }, signal);
         remember(plan);
         return plan;
       } catch (error) {

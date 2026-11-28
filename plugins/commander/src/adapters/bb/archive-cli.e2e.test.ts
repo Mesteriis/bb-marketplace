@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -16,7 +16,6 @@ import type { FileProvider } from "../../core/provider.ts";
 import type { ScanRunner } from "../../core/scan-job.ts";
 import { FakeProvider } from "../../core/testing/fake-provider.ts";
 import { MemoryJobStore } from "../../core/testing/memory-job-store.ts";
-import { EXTRACT_LIMITS } from "../../core/archive-guard.ts";
 import { createAgentGrants } from "./agent-grants.ts";
 import { ArchiveHelperClient, type HelperProcess } from "./archive-helper.ts";
 import { checkHelperIntegrity } from "./archive-helper-integrity.ts";
@@ -27,6 +26,7 @@ import type { ArchiveRuntime } from "./archive-runtime.ts";
 import { registerCli } from "./cli.ts";
 import type { Endpoints } from "./endpoints.ts";
 import { MIGRATIONS } from "./migrations.ts";
+import { packToStaging } from "./archive-writer.ts";
 import { createPacker } from "./pack-stage.ts";
 import { createOperations } from "./rpc-handlers.ts";
 import Database from "better-sqlite3";
@@ -49,7 +49,7 @@ afterEach(() => {
 
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-async function rig() {
+async function rig(opts: { askPassword?: (id: string) => Promise<Uint8Array | null>; ratio?: number } = {}) {
   const src = new FakeProvider("host:src");
   const dst = new FakeProvider("host:dst");
   for (const dir of ["/in", "/in/c"]) await src.mkdir(parsePosix(dir), signal);
@@ -70,8 +70,7 @@ async function rig() {
   const uuid = () => "923e4567-e89b-42d3-a456-" + String(++ids).padStart(12, "0");
   const manager = createArchiveManager({
     registry: createArchiveRegistry({ db, jobs: new MemoryJobStore(), uuid }), dirs, sourceProvider: provider, createHelper, freeBytes, uuid,
-    // The default ratio limit (100:1) refuses a deflated 1 MiB of zeros (about 1000:1): this roundtrip raises it.
-    limits: () => ({ ...EXTRACT_LIMITS, maxRatio: 1100 }),
+    ...(opts.askPassword ? { askPassword: opts.askPassword } : {}),
   });
   const packer = createPacker({
     newDir: (id) => dirs.newCopyDir(id), helper: async () => { const c = createHelper(); await c.start(); return c; },
@@ -108,7 +107,7 @@ async function rig() {
     expect(["completed", "failed"]).toContain(job.state);
     return job;
   }, { timeout: 30_000 });
-  return { src, dst, cli, finished, manager, store };
+  return { src, dst, cli, finished, manager, store, ops, planner, uuid, createHelper, kv };
 }
 
 test.skipIf(!runnable)("CLI pack, then extract: the same three names, sizes and SHA-256", async () => {
@@ -137,4 +136,48 @@ test.skipIf(!runnable)("CLI pack, then extract: the same three names, sizes and 
   const listed = await dst.list(parsePosix("/out"), { cursor: null, limit: 100 }, signal);
   expect(listed.entries.map((entry) => ("t" in entry.name ? entry.name.t : "?") + ":" + entry.kind).sort()).toEqual(["a.txt:file", "b.bin:file", "c:dir"]);
   await manager.close("923e4567-e89b-42d3-a456-000000000001").catch(() => undefined);
+});
+
+const agent = { kind: "agent", threadId: "thread-a" } as const;
+const owner = { kind: "owner" } as const;
+
+test.skipIf(!runnable)("an archive the owner opened with a password gives an agent nothing: list, read and extract are password_required", async () => {
+  // A fresh array per ask: the adapter wipes the secret frame it sends.
+  const password = async () => new TextEncoder().encode("s3cret-пароль");
+  const { src, dst, ops, kv, createHelper, manager } = await rig({ askPassword: password });
+  // An AES-256 ZIP of one file, built with the helper, and put on the source.
+  const staging = join(tmp, "enc.zip");
+  const client = createHelper();
+  await client.start();
+  const bytes = new TextEncoder().encode("hello");
+  await packToStaging(client, {
+    format: "zip", stagingPath: staging, encryption: "aes256", password, signal,
+    entries: [{ name: "a.txt", kind: "file", size: 5n, mtime: 1732665600, mode: 0o644, read: async () => bytes }],
+  });
+  await client.close();
+  src.put(parsePosix("/in/enc.zip"), new Uint8Array(readFileSync(staging)), "7");
+  const at = { endpoint: "host:src" as EndpointId, path: parsePosix("/in/enc.zip") };
+  const { estimateId } = await ops.archiveOpen({ source: at, estimateOnly: true }, owner, signal) as { estimateId: string };
+  const opened = await ops.archiveOpen({ source: at, estimateId }, owner, signal) as { endpoint: EndpointId };
+  const inside = { endpoint: opened.endpoint, path: parsePosix("/a.txt") };
+  // The owner, with the password, reads it.
+  const mine = await ops.read({ ref: inside, offset: "0", length: 5, mode: "auto" } as never, owner, signal) as { text?: string };
+  expect(JSON.stringify(mine)).toContain("hello");
+
+  kv.set("agent-grants", [
+    { threadId: "thread-a", endpoint: "host:src", scope: parsePosix("/"), permissions: ["observe", "read"] },
+    { threadId: "thread-a", endpoint: "host:dst", scope: parsePosix("/"), permissions: ["observe", "read", "write"] },
+  ]);
+  const refused = { code: "auth_failed", reason: "password_required" };
+  await expect(ops.list({ ref: { endpoint: opened.endpoint, path: parsePosix("/") }, cursor: null, limit: 10 }, agent, signal)).rejects.toMatchObject(refused);
+  await expect(ops.stat(inside, agent, signal)).rejects.toMatchObject(refused);
+  const reply = await ops.read({ ref: inside, offset: "0", length: 5, mode: "auto" } as never, agent, signal).catch((e: unknown) => e);
+  expect(reply).toMatchObject(refused);
+  expect(JSON.stringify(reply)).not.toContain("hello");
+  await expect(ops.createPlan({
+    kind: "copy", sources: [inside], targetDir: { endpoint: "host:dst" as EndpointId, path: parsePosix("/out") },
+    newName: null, conflictPolicy: "ask", verify: "size",
+  } as never, agent, signal)).rejects.toMatchObject(refused);
+  expect((await dst.list(parsePosix("/out"), { cursor: null, limit: 10 }, signal)).entries).toEqual([]);
+  await manager.close(opened.endpoint.slice("archive:".length)).catch(() => undefined);
 });
