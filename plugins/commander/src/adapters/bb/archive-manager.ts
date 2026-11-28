@@ -75,11 +75,22 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
   const limits = deps.limits ?? (() => EXTRACT_LIMITS);
   const maxFile = deps.maxArchiveFileBytes ?? 10 * 2 ** 30;
 
-  async function copySource(ref: ResourceRef, id: string, signal: AbortSignal, expect: Array<{ size: string; mtimeNs: string | null }> = []) {
-    const provider = deps.sourceProvider(ref.endpoint);
+  /** An agent reads a source inside an open archive only as an agent does: nothing that needs a password. */
+  function sourceFor(ref: ResourceRef, owner: boolean): FileProvider {
+    const inner = ref.endpoint.startsWith("archive:") ? sessions.get(ref.endpoint.slice("archive:".length)) : undefined;
+    return !owner && inner ? agentArchiveView(inner.provider) : deps.sourceProvider(ref.endpoint);
+  }
+
+  async function copySource(
+    ref: ResourceRef, id: string, signal: AbortSignal, expect: Array<{ size: string; mtimeNs: string | null }> = [], owner = true,
+  ) {
+    const provider = sourceFor(ref, owner);
     const entry = await provider.stat(ref.path, signal);
     if (!entry) throw new CommanderError("not_found", "The archive file does not exist");
     if (entry.kind !== "file") throw new CommanderError("invalid_path", "The archive must be a regular file");
+    if (!owner && entry.encrypted === true) {
+      throw new CommanderError("auth_failed", "The archive is encrypted: an agent cannot enter a password", false, "password_required");
+    }
     // The version the owner confirmed (and, on a resume, the one stored) must still be the file's: nothing is read otherwise.
     for (const version of expect) {
       if (version.size !== entry.size || version.mtimeNs !== entry.mtimeNs) {
@@ -195,7 +206,7 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
   return {
     async open(ref: ResourceRef, signal: AbortSignal, opts: { owner?: boolean; expect?: { size: string; mtimeNs: string | null } } = {}): Promise<OpenedArchive> {
       const id = newId();
-      const { copyDir, fingerprint } = await copySource(ref, id, signal, opts.expect ? [opts.expect] : []);
+      const { copyDir, fingerprint } = await copySource(ref, id, signal, opts.expect ? [opts.expect] : [], opts.owner === true);
       let session: Session | null = null;
       try {
         const openBody = await openBodyFor(copyDir);
@@ -224,7 +235,7 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
       if (sessions.has(id)) return { archiveId: id, endpoint: ("archive:" + id) as EndpointId, entries: 0, encrypted: false };
       const known = deps.registry.get(id);
       if (!known) throw new CommanderError("not_found", "Archive is no longer available");
-      const { copyDir } = await copySource(known.source, id, signal, [known.fingerprint, ...(opts.expect ? [opts.expect] : [])]);
+      const { copyDir } = await copySource(known.source, id, signal, [known.fingerprint, ...(opts.expect ? [opts.expect] : [])], opts.owner === true);
       let session: Session | null = null;
       try {
         const openBody = await openBodyFor(copyDir);

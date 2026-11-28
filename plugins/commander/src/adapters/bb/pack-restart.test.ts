@@ -49,7 +49,7 @@ function open(migrate: boolean) {
   return { db, store: createSqliteJobStore(db, createEditStore(db)) };
 }
 
-async function lostAnswer(replaceTarget: boolean) {
+async function lostAnswer(replaceTarget: boolean, sourceDown = false) {
   const from = new FakeProvider("host:from");
   const to = new LossyTarget("host:to");
   await from.mkdir(parsePosix("/in"), signal);
@@ -83,7 +83,12 @@ async function lostAnswer(replaceTarget: boolean) {
   if (replaceTarget) to.put(parsePosix("/out/x.zip"), new TextEncoder().encode("xyz"), "9");
   const second = open(false);
   const stageAgain = vi.fn(async () => { throw new Error("the archive must not be built again"); });
-  const restarted = new JobRunner({ store: second.store, provider, now, uuid, onEvent: () => {}, retryDelay: async () => {}, packer: { stage: stageAgain } as PackPort });
+  // The endpoint of the first source may be unreachable after the restart: asking it for anything throws.
+  const providerAfter = (id: string): FileProvider => {
+    if (sourceDown && id === "host:from") throw new Error("the source endpoint is unavailable");
+    return provider(id);
+  };
+  const restarted = new JobRunner({ store: second.store, provider: providerAfter, now, uuid, onEvent: () => {}, retryDelay: async () => {}, packer: { stage: stageAgain } as PackPort });
   await restarted.recover();
   const at = (state: JobState) => vi.waitFor(async () => {
     const job = (await second.store.get(id))!;
@@ -109,5 +114,22 @@ test("the same restart with a target of the same size but other bytes is unknown
   expect(job.items.map((item) => item.outcome)).toEqual(["unknown"]);
   expect(to.contents(parsePosix("/out/x.zip"))).toEqual(new TextEncoder().encode("xyz"));
   expect(stageAgain).not.toHaveBeenCalled();
+  second.db.close();
+});
+
+test("the source endpoint is unreachable after the restart and the target matches the intent: done, the source is never asked", async () => {
+  const { at, to, stageAgain, second } = await lostAnswer(false, true);
+  const job = await at("completed");
+  expect(job.items.map((item) => item.outcome)).toEqual(["done"]);
+  expect(to.contents(parsePosix("/out/x.zip"))).toEqual(abc);
+  expect(stageAgain).not.toHaveBeenCalled();
+  second.db.close();
+});
+
+test("the source endpoint is unreachable and the target does not match the intent: unknown", async () => {
+  const { at, to, second } = await lostAnswer(true, true);
+  const job = await at("unknown");
+  expect(job.items.map((item) => item.outcome)).toEqual(["unknown"]);
+  expect(to.contents(parsePosix("/out/x.zip"))).toEqual(new TextEncoder().encode("xyz"));
   second.db.close();
 });

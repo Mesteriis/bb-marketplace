@@ -663,7 +663,8 @@ export class JobRunner {
     job: OperationJob, index: number, checkpoint: Checkpoint, cancelling: boolean, signal: AbortSignal,
   ): Promise<void> {
     const item = job.plan.items[index];
-    const source = item.source && this.location(item.source);
+    // A pack's sources are never consulted on recovery: its proof is the intent and the target (S14b).
+    const source = job.plan.kind === "pack" ? null : item.source && this.location(item.source);
     const target = this.recoveredTarget(item, checkpoint);
 
     const context = this.context(job.id, index, signal);

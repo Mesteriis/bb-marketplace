@@ -240,10 +240,16 @@ export function createOperations(deps: {
     const manager = deps.archives?.manager;
     if (!manager) return rows;
     const extra: AgentGrant[] = [];
-    for (const view of manager.views()) {
-      const source = manager.sourceOf(view.id.slice("archive:".length));
-      if (source && covers(effectiveGrants(rows, source.endpoint), source, "read")) {
-        extra.push({ threadId, endpoint: view.id, scope: { segments: [] }, permissions: ["observe", "read"] });
+    // An archive inside an archive is reached through the row of the one it lies in, so the rows grow until none is new.
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const view of manager.views()) {
+        if (extra.some((row) => row.endpoint === view.id)) continue;
+        const source = manager.sourceOf(view.id.slice("archive:".length));
+        if (source && covers(effectiveGrants([...rows, ...extra], source.endpoint), source, "read")) {
+          extra.push({ threadId, endpoint: view.id, scope: { segments: [] }, permissions: ["observe", "read"] });
+          changed = true;
+        }
       }
     }
     return [...rows, ...extra];
@@ -496,14 +502,18 @@ export function createOperations(deps: {
     const { estimateOnly, estimateId } = input;
     if (!deps.archives) throw new CommanderError("unsupported", "Archives are unavailable: no helper for this platform", false, "archives_unavailable");
     // An agent opens an archive only with read on the archive file; the owner's password dialog is never offered to it.
-    if (initiator.kind === "agent" && !covers(effectiveGrants(await grants.forThread(initiator.threadId), source.endpoint), source, "read")) {
+    if (initiator.kind === "agent" && !covers(effectiveGrants(await threadRows(initiator.threadId), source.endpoint), source, "read")) {
       throw refusal("forbidden", "Path is outside the agent's grant");
     }
     // The source's own endpoint is prepared first, so a resumed archive reads through a ready provider.
     await endpoints.prepare([source.endpoint], signal);
-    const entry = await endpoints.provider(source.endpoint).stat(source.path, signal);
+    const entry = await readProvider(initiator, source.endpoint).stat(source.path, signal);
     if (!entry) throw new CommanderError("not_found", "The archive file does not exist");
     if (entry.kind !== "file") throw new CommanderError("invalid_path", "The archive must be a regular file");
+    // An archive inside an encrypted entry needs the owner's password: an agent is refused before any estimate.
+    if (initiator.kind === "agent" && entry.encrypted === true) {
+      throw new CommanderError("auth_failed", "The archive is encrypted: an agent cannot enter a password", false, "password_required");
+    }
     const request = JSON.stringify({ source, resumeId, by: initiator });
     if (estimateOnly) {
       const now = Date.now();

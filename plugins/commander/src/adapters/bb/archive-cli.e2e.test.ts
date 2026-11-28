@@ -28,6 +28,7 @@ import { registerCli } from "./cli.ts";
 import type { Endpoints } from "./endpoints.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { packToStaging } from "./archive-writer.ts";
+import { storedZip } from "./testing/zip-fixture.ts";
 import { createPacker } from "./pack-stage.ts";
 import { createOperations } from "./rpc-handlers.ts";
 import Database from "better-sqlite3";
@@ -173,6 +174,8 @@ test.skipIf(!runnable)("an archive the owner opened with a password gives an age
     { threadId: "thread-a", endpoint: "host:dst", scope: parsePosix("/"), permissions: ["observe", "read", "write"] },
   ]);
   const refused = { code: "auth_failed", reason: "password_required" };
+  // From here on, every byte the helper decrypts for the open archive goes through the provider's read: none may.
+  const decrypted = vi.spyOn(manager.provider(opened.endpoint.slice("archive:".length)), "read");
   const root = { endpoint: opened.endpoint, path: parsePosix("/") };
   // Names and sizes of a ZIP are not encrypted: the listing and the stat work and mark the entry.
   const listed = await ops.list({ ref: root, cursor: null, limit: 10 }, agent, signal);
@@ -199,6 +202,7 @@ test.skipIf(!runnable)("an archive the owner opened with a password gives an age
   await expect(ops.scanTool({
     kind: "search", root: { endpoint: opened.endpoint, path: parsePosix("/d") }, content: { text: "hello", caseSensitive: true }, limits: { maxDepth: 32, maxEntries: 100000 },
   } as never, agent, signal)).rejects.toMatchObject(refused);
+  expect(decrypted).not.toHaveBeenCalled();
   expect(dst.contents(parsePosix("/out/a.txt"))).toEqual(new Uint8Array(5));
   expect((await dst.list(parsePosix("/out"), { cursor: null, limit: 10 }, signal)).entries.map((e) => e.name)).toEqual([{ t: "a.txt" }]);
   await manager.close(opened.endpoint.slice("archive:".length)).catch(() => undefined);
@@ -219,4 +223,53 @@ test.skipIf(!runnable)("100 MiB of zeros (about 1000:1) is refused with limit_ex
   const at = { endpoint: "host:src" as EndpointId, path: parsePosix("/in/zeros.zip") };
   const { estimateId } = await ops.archiveOpen({ source: at, estimateOnly: true }, owner, signal) as { estimateId: string };
   await expect(ops.archiveOpen({ source: at, estimateId }, owner, signal)).rejects.toMatchObject({ code: "limit_exceeded", reason: "ratio" });
+});
+
+// An archive inside an archive: the agent's copy of it goes through the agent's provider too.
+async function nested(encrypted: boolean) {
+  const password = async () => new TextEncoder().encode("s3cret-пароль");
+  const r = await rig({ askPassword: password });
+  const inner = storedZip([{ name: "a.txt", data: "hello" }]);
+  let outer: Uint8Array;
+  if (encrypted) {
+    const staging = join(tmp, "outer.zip");
+    const client = r.createHelper();
+    await client.start();
+    await packToStaging(client, {
+      format: "zip", stagingPath: staging, encryption: "aes256", password, signal,
+      entries: [{ name: "inner.zip", kind: "file", size: BigInt(inner.length), mtime: 1732665600, mode: 0o644, read: async (o, l) => inner.slice(Number(o), Number(o) + l) }],
+    });
+    await client.close();
+    outer = new Uint8Array(readFileSync(staging));
+  } else {
+    outer = storedZip([{ name: "inner.zip", data: inner }]);
+  }
+  r.src.put(parsePosix("/in/outer.zip"), outer, "7");
+  const at = { endpoint: "host:src" as EndpointId, path: parsePosix("/in/outer.zip") };
+  const { estimateId } = await r.ops.archiveOpen({ source: at, estimateOnly: true }, owner, signal) as { estimateId: string };
+  const opened = await r.ops.archiveOpen({ source: at, estimateId }, owner, signal) as { endpoint: EndpointId };
+  r.kv.set("agent-grants", [{ threadId: "thread-a", endpoint: "host:src", scope: parsePosix("/"), permissions: ["observe", "read"] }]);
+  const outerProvider = r.manager.provider(opened.endpoint.slice("archive:".length));
+  const reads = vi.spyOn(outerProvider, "read");
+  const source = { endpoint: opened.endpoint, path: parsePosix("/inner.zip") };
+  return { ...r, source, reads, opened };
+}
+
+test.skipIf(!runnable)("an agent cannot open an archive that lies inside an encrypted entry: password_required and not a byte read", async () => {
+  const { ops, source, reads, manager } = await nested(true);
+  await expect(ops.archiveOpen({ source, estimateOnly: true }, agent, signal)).rejects.toMatchObject({ code: "auth_failed", reason: "password_required" });
+  // The manager itself copies for an agent through the agent's provider: refused before the first byte.
+  await expect(manager.open(source, signal, { owner: false })).rejects.toMatchObject({ code: "auth_failed", reason: "password_required" });
+  expect(reads).not.toHaveBeenCalled();
+  expect(manager.views()).toHaveLength(1);
+});
+
+test.skipIf(!runnable)("an archive inside a plain archive opens for an agent by the usual rules", async () => {
+  const { ops, source, manager } = await nested(false);
+  const { estimateId } = await ops.archiveOpen({ source, estimateOnly: true }, agent, signal) as { estimateId: string };
+  const inner = await ops.archiveOpen({ source, estimateId }, agent, signal) as { endpoint: EndpointId };
+  expect(inner.endpoint).toMatch(/^archive:/);
+  expect(manager.views()).toHaveLength(2);
+  const listed = await ops.list({ ref: { endpoint: inner.endpoint, path: parsePosix("/") }, cursor: null, limit: 10 }, agent, signal);
+  expect(listed.entries.map((e) => e.name)).toEqual([{ t: "a.txt" }]);
 });

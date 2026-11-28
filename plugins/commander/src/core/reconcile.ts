@@ -433,6 +433,11 @@ export async function reconcileItem(
     return reconcileCaseOnly(checkpoint, source, target, expected, item, context, save);
   }
   if (checkpoint.phase === "prepared" || checkpoint.phase === "copying") {
+    // A pack's intent is judged by the target alone, before any source is touched: an unavailable source endpoint
+    // must not keep a published archive from being confirmed.
+    if (plan.kind === "pack" && checkpoint.commitIntent && target) {
+      return reconcileCommitIntent({ ...checkpoint, commitIntent: checkpoint.commitIntent }, null, target, item, plan, context, save);
+    }
     const expectTarget = checkpoint.expectTarget;
     const before = source && await observe(source, context, Boolean(expected?.sha256));
     const after = target && await observe(target, context,
