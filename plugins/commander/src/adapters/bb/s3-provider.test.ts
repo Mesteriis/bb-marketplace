@@ -271,3 +271,19 @@ describe("the secret", () => {
     expect(fake.requests.every((request) => request.authorization)).toBe(true);
   });
 });
+
+describe("Vault is unavailable", () => {
+  it("the secret cannot be read → auth_failed/credential_unavailable, no request sent, no secret in the text", async () => {
+    const { createVaultClient } = await import("./vault-client.ts");
+    const vault = createVaultClient({ callRpc: async () => { throw new Error("down s3cr3t-fixture"); } } as never);
+    const provider = makeS3Provider(fake, { secret: async () => {
+      const envelope = await vault.get("cmdr:v1:s3:5b568675-f842-4a96-83e0-78ae53d96024:" + "a".repeat(32), signal());
+      return envelope.secret as { secretAccessKey: string };
+    } });
+    const failure = await provider.stat(at("a"), signal()).then(() => null, (error: unknown) => error as CommanderError);
+    expect(failure).toBeInstanceOf(CommanderError);
+    expect([failure?.code, failure?.reason, failure?.retryable]).toEqual(["auth_failed", "credential_unavailable", true]);
+    expect(JSON.stringify(failure?.toShape())).not.toContain("s3cr3t-fixture");
+    expect(fake.requests).toHaveLength(0);
+  });
+});
