@@ -102,12 +102,13 @@ describe("checkExtractLimits", () => {
     const refusal = checkExtractLimits({ entries: 1, totalBytes: BigInt(10 * 2 ** 30) + 1n, compressedBytes: 2n ** 40n }, EXTRACT_LIMITS);
     expect(refusal?.reason).toBe("total_bytes");
   });
-  it("applies the archive ratio only from 1 MiB of output", () => {
-    expect(checkExtractLimits({ entries: 1, totalBytes: 1048575n, compressedBytes: 1n }, EXTRACT_LIMITS)).toBeNull();
-    expect(checkExtractLimits({ entries: 1, totalBytes: 1048576n, compressedBytes: 10485n }, EXTRACT_LIMITS)?.reason).toBe("ratio");
-    expect(checkExtractLimits({ entries: 1, totalBytes: 1048576n, compressedBytes: 10486n }, EXTRACT_LIMITS)).toBeNull();
+  it("applies the archive ratio only from 16 MiB of output, like the helper", () => {
+    // 16 MiB - 1: no check, whatever the ratio. 16 MiB: the check starts (100:1 of 16 MiB is 167 772 compressed bytes).
+    expect(checkExtractLimits({ entries: 1, totalBytes: 16777215n, compressedBytes: 1n }, EXTRACT_LIMITS)).toBeNull();
+    expect(checkExtractLimits({ entries: 1, totalBytes: 16777216n, compressedBytes: 167772n }, EXTRACT_LIMITS)?.reason).toBe("ratio");
+    expect(checkExtractLimits({ entries: 1, totalBytes: 16777216n, compressedBytes: 167773n }, EXTRACT_LIMITS)).toBeNull();
   });
   it("honours a raised ratio", () => {
-    expect(checkExtractLimits({ entries: 1, totalBytes: 1048576n, compressedBytes: 1n }, { ...EXTRACT_LIMITS, maxRatio: 2 ** 21 })).toBeNull();
+    expect(checkExtractLimits({ entries: 1, totalBytes: 16777216n, compressedBytes: 1n }, { ...EXTRACT_LIMITS, maxRatio: 2 ** 25 })).toBeNull();
   });
 });

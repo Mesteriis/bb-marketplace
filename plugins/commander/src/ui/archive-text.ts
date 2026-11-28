@@ -25,6 +25,7 @@ const lines: Record<string, string> = {
   "unsupported/encryption_unsupported": "Этот вариант шифрования не поддерживается",
   "unsupported/v7_tar": format, "unsupported/pax_size": format, "unsupported/unsupported_format": format,
   "unsupported/unsupported_compression": format,
+  "unsupported/special_file": "Специальные файлы (устройства, каналы) при распаковке не поддерживаются",
   "unsupported/archives_unavailable": "Архивы недоступны: нет helper для платформы",
   "internal/helper_checksum_failed": "Модуль архивов повреждён: контрольная сумма не совпала. Переустановите плагин",
   "internal/helper_version_mismatch": "Модуль архивов несовместим с версией плагина",

@@ -21,17 +21,22 @@ Remote Hub, where your SSH profiles and secrets stay.
 - View text, hex and images (F3). Edit a file (F4) and write it back; a
   file changed meanwhile is a conflict you can resolve by saving beside it.
 - Open ZIP and TAR archives as a panel and extract them, including
-  encrypted ZIP with a password you enter. Creating archives is not
-  available yet.
+  encrypted ZIP with a password you enter. Create a ZIP or TAR from files
+  and directories; it is built privately on the server and published under
+  its name in one step, so a half-written archive never appears.
 - SFTP through Remote Hub: you grant Commander read or write access per
   profile in Remote Hub. Remote reads that cost a lot ask you to confirm
   the size first.
-- A thread tab, a `bb makosh-commander` CLI (endpoints, ls, plan, run,
-  jobs, cancel) and agent tools. An agent works only within the paths and
-  rights you grant to its thread, sees text or hex rather than images, and
-  has no access to archives.
+- A thread tab, a `bb makosh-commander` CLI (endpoints, ls, plan, pack,
+  extract, run, jobs, cancel) and agent tools. An agent works only within
+  the paths and rights you grant to its thread and sees text or hex rather
+  than images. It opens an archive only with read access to the archive
+  file (never an encrypted one that needs a password), extracts only into a
+  directory it may write, and sees refused archive entries as a code and a
+  count, never as names.
 
 ## Limits
 
 - Experimental. The archive helper ships for macOS on Apple silicon only.
 - Symbolic links are listed, never followed when writing.
+- An archive that expands more than 100 times is refused once it passes 16 MiB (a deflated 1 MiB of zeros opens fine).

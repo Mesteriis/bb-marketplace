@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CommanderError } from "./errors.ts";
 import { assertArchiveTargetNames } from "./archive-guard.ts";
+import { packEntryNames, packFormatOf } from "./pack-names.ts";
 import {
   assertNoSourceOverlap,
   assertNoTargetOverlap,
@@ -155,6 +156,7 @@ interface Budget {
 }
 
 interface Walk {
+  initiator: Initiator;
   provider: FileProvider;
   kind: OperationKind;
   items: PlanItem[];
@@ -164,6 +166,13 @@ interface Walk {
   maxDepth: number;
   budget: Budget;
   signal: AbortSignal;
+}
+
+/** An agent never plans over an archive entry that needs a password (S14b). */
+function refuseEncrypted(initiator: Initiator, entry: Entry): void {
+  if (initiator.kind === "agent" && entry.encrypted === true) {
+    throw new CommanderError("auth_failed", "The archive is encrypted: an agent cannot enter a password", false, "password_required");
+  }
 }
 
 function pushItem(walk: Walk, item: PlanItem): void {
@@ -191,6 +200,7 @@ async function walk(
   if (depth > w.maxDepth) {
     throw new CommanderError("limit_exceeded", "The tree is nested too deeply");
   }
+  refuseEncrypted(w.initiator, entry);
   const expectTarget = tgtPath === null || w.targetProvider === null
     ? null
     : await expectationAt(w.targetProvider, tgtPath, w.signal);
@@ -284,8 +294,6 @@ export async function buildPlan(
   if (Array.isArray(rawRequest.sources) && rawRequest.sources.length > SCHEMA_MAX_ITEMS) {
     throw new CommanderError("limit_exceeded", "The selection has too many sources");
   }
-  // S14a: the pack kind is modelled and permitted, but planning and running it belong to S14b.
-  if (rawRequest.kind === "pack") throw new CommanderError("unsupported", "Creating archives is not available yet");
   const req = snapshotRequest(rawRequest);
   signal.throwIfAborted();
   const caseOf = (id: EndpointId) => deps.provider(id).endpoint.caseSensitive;
@@ -310,6 +318,19 @@ export async function buildPlan(
           assertRemovable(source, deps.protectedPathsFor(source.endpoint));
         }
       }
+      break;
+    }
+    case "pack": {
+      // S14b: the archive is one file named newName in targetDir; every source entry is an item that targets it.
+      if (req.sources.length === 0 || req.targetDir === null || req.newName === null) {
+        throw invalidRequest("pack needs sources, a target directory and an archive name");
+      }
+      packFormatOf(req.newName);
+      targetEndpoint = req.targetDir.endpoint;
+      const targetEp = deps.provider(targetEndpoint).endpoint;
+      assertNotIntoSelf(req.sources, req.targetDir, targetEp.caseSensitive);
+      assertWritable(targetEp);
+      if (targetEndpoint.startsWith("archive:")) throw new CommanderError("unsupported", "Archives cannot be written into an archive");
       break;
     }
     case "mkdir": {
@@ -368,7 +389,7 @@ export async function buildPlan(
 
   requirePlanCapabilities(req, sourceEndpoint, targetEndpoint, deps);
   assertNoSourceOverlap(req.sources, caseOf);
-  const recordsTargetDir = req.kind === "copy" || req.kind === "move" || req.kind === "mkdir";
+  const recordsTargetDir = req.kind === "copy" || req.kind === "move" || req.kind === "mkdir" || req.kind === "pack";
   if (recordsTargetDir && req.targetDir !== null) {
     await assertDirectoryTarget(deps.provider(req.targetDir.endpoint), req.targetDir.path, signal);
   }
@@ -406,6 +427,24 @@ export async function buildPlan(
       fingerprint: entryFingerprint(entry),
       expectTarget: targetIsSource ? "absent" : await expectationAt(provider, target.path, signal),
     });
+  } else if (req.kind === "pack") {
+    const archive: ResourceRef = { endpoint: targetEndpoint!, path: join(req.targetDir!.path, req.newName!) };
+    const expectTarget = await expectationAt(deps.provider(targetEndpoint!), archive.path, signal);
+    for (const source of req.sources) {
+      const provider = deps.provider(source.endpoint);
+      const entry = await statExisting(provider, source.path, signal, "not_found");
+      await walk({
+        initiator: req.initiator, provider, kind: "copy", items, targetProvider: null, targetEndpoint: null,
+        maxItems, maxDepth: deps.limits.maxDepth, budget, signal,
+      }, source.path, entry, null, 0);
+    }
+    for (const item of items) {
+      if (item.kind !== "file" && item.kind !== "dir") {
+        throw new CommanderError("unsupported", "Only files and directories can be put into an archive");
+      }
+      item.target = archive;
+      item.expectTarget = expectTarget;
+    }
   } else {
     const targetProvider = targetEndpoint === null ? null : deps.provider(targetEndpoint);
     for (const source of req.sources) {
@@ -414,6 +453,7 @@ export async function buildPlan(
       const target = req.kind === "delete" ? null : join(req.targetDir!.path, lastSegment(source.path));
       await walk(
         {
+          initiator: req.initiator,
           provider,
           kind: req.kind,
           items,
@@ -572,6 +612,11 @@ async function renameBatchItems(
  * duplicate targets are refused. Every other kind keeps the overlap guard.
  */
 function checkTargets(items: PlanItem[], caseOf: (id: EndpointId) => boolean, kind: OperationKind): void {
+  // Every item of a pack plan targets the archive file; what must differ are the names inside it.
+  if (kind === "pack") {
+    packEntryNames(items, true);
+    return;
+  }
   assertArchiveTargetNames(items, caseOf);
   if (kind !== "rename" || items.length < 2) {
     assertNoTargetOverlap(items, caseOf, kind);

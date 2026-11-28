@@ -34,7 +34,7 @@ export const ERROR_REASONS = {
   unsupported: [
     ...CAPABILITY_REASONS,
     "link_not_supported", "link_escapes", "encryption_unsupported", "v7_tar", "pax_size", "unsupported_format",
-    "unsupported_compression", "archives_unavailable",
+    "unsupported_compression", "archives_unavailable", "special_file",
   ],
   connection_failed: ["tls_rejected"],
   internal: ["helper_checksum_failed", "helper_version_mismatch", "helper_crashed", "protocol_error"],

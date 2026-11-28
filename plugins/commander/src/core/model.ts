@@ -43,6 +43,8 @@ export const Entry = z.object({
   hidden: z.boolean(),
   /** Provider version of the entry (an ETag): the proof of identity when the time is too coarse. */
   version: z.string().min(1).max(1024).optional(),
+  // S14b: an archive entry whose content needs a password. Absent everywhere else.
+  encrypted: z.boolean().optional(),
 }).strict();
 export type Entry = z.infer<typeof Entry>;
 
@@ -135,13 +137,13 @@ export const OperationPlan = OperationPlanBase.superRefine((plan, ctx) => {
     });
   }
   // targetDir is the destination of copy, move and mkdir; delete and rename have none.
-  const needsTargetDir = plan.kind === "mkdir" || plan.kind === "copy" || plan.kind === "move";
+  const needsTargetDir = plan.kind === "mkdir" || plan.kind === "copy" || plan.kind === "move" || plan.kind === "pack";
   if (needsTargetDir !== (plan.targetDir !== null)) {
     ctx.addIssue({
       code: "custom",
       path: ["targetDir"],
       message: needsTargetDir
-        ? "targetDir is required for mkdir, copy and move"
+        ? "targetDir is required for mkdir, copy, move and pack"
         : "targetDir must be null for delete and rename",
     });
     return;
