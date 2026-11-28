@@ -1,0 +1,175 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  definePluginApp,
+  useBbContext,
+  useRpc,
+  useRealtime,
+} from "@get-bb/plugin-sdk/app";
+import type { rpcContract } from "./server";
+import type { Note } from "./src/core/contracts";
+import { batchSize } from "./src/core/contracts";
+import { Editor } from "./src/ui/Editor";
+const openEvent = "makosh-notes:add";
+function open(projectId: string | null) {
+  window.dispatchEvent(new CustomEvent(openEvent, { detail: projectId }));
+}
+function Overlay() {
+  const rpc = useRpc<typeof rpcContract>();
+  const [context, setContext] = useState<{ projectId: string | null } | null>(
+    null,
+  );
+  useEffect(() => {
+    const show = (e: Event) =>
+      setContext({ projectId: (e as CustomEvent<string | null>).detail });
+    window.addEventListener(openEvent, show);
+    return () => window.removeEventListener(openEvent, show);
+  }, []);
+  return (
+    context && (
+      <Editor
+        projectId={context.projectId}
+        close={() => setContext(null)}
+        save={async (text, projectId) => {
+          await rpc.call("add", { text, projectId });
+        }}
+      />
+    )
+  );
+}
+function Page() {
+  const rpc = useRpc<typeof rpcContract>();
+  const context = useBbContext();
+  const [query, setQuery] = useState("");
+  const [scoped, setScoped] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [edit, setEdit] = useState<Note | null>(null);
+  const [error, setError] = useState("");
+  const seq = useRef(0);
+  const projectId = scoped ? (context.projectId ?? undefined) : undefined;
+  const refresh = useCallback(async () => {
+    const n = ++seq.current;
+    try {
+      const rows = await rpc.call("list", { query, projectId, offset });
+      if (n === seq.current) {
+        setNotes(rows);
+        setError("");
+      }
+    } catch (e) {
+      if (n === seq.current) setError(String(e));
+    }
+  }, [rpc, query, projectId, offset]);
+  useEffect(() => {
+    void refresh();
+    return () => {
+      seq.current++;
+    };
+  }, [refresh]);
+  useRealtime("notes-changed", refresh);
+  return (
+    <section className="h-full overflow-auto">
+      <main className="mx-auto grid max-w-2xl gap-4 p-4">
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-semibold">Заметки</h1>
+          <button onClick={() => open(context.projectId ?? null)}>
+            Добавить заметку
+          </button>
+        </header>
+        <div className="flex flex-wrap gap-3">
+          <label>
+            Список{" "}
+            <select
+              value={projectId ? "project" : "all"}
+              onChange={(e) => {
+                setScoped(e.target.value === "project");
+                setOffset(0);
+              }}
+            >
+              <option value="all">Все записи</option>
+              {context.projectId && (
+                <option value="project">Этот проект</option>
+              )}
+            </select>
+          </label>
+          <input
+            aria-label="Поиск заметок"
+            placeholder="Поиск заметок"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setOffset(0);
+            }}
+          />
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {!notes.length && !error && <p>Записей нет</p>}
+        <ul>
+          {notes.map((n) => (
+            <li
+              key={n.id}
+              className="flex items-start gap-3 border-b border-border py-3"
+            >
+              <input
+                type="checkbox"
+                aria-label={"Завершено: " + n.text}
+                checked={n.done}
+                onChange={async (e) => {
+                  try {
+                    await rpc.call("update", {
+                      id: n.id,
+                      done: e.target.checked,
+                    });
+                  } catch (err) {
+                    setError(String(err));
+                  }
+                }}
+              />
+              <button
+                className={
+                  "min-w-0 break-words text-left " +
+                  (n.done ? "line-through" : "")
+                }
+                onClick={() => setEdit(n)}
+              >
+                {n.text}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="flex gap-4">
+          {offset > 0 && (
+            <button onClick={() => setOffset(offset - batchSize)}>Назад</button>
+          )}
+          {notes.length === batchSize && (
+            <button onClick={() => setOffset(offset + batchSize)}>Далее</button>
+          )}
+        </div>
+        {edit && (
+          <Editor
+            editing
+            initial={edit.text}
+            close={() => setEdit(null)}
+            save={async (text) => {
+              await rpc.call("update", { id: edit.id, text });
+            }}
+          />
+        )}
+      </main>
+    </section>
+  );
+}
+export default definePluginApp((app) => {
+  app.slots.navPanel({
+    id: "notes",
+    path: "notes",
+    title: "Заметки",
+    icon: "ListTodo",
+    component: Page,
+  });
+  app.slots.experimental_appOverlay({ id: "capture", component: Overlay });
+  app.slots.commandPaletteAction({
+    id: "add-note",
+    title: "Добавить заметку",
+    run: (ctx) => open(ctx.projectId),
+  });
+});

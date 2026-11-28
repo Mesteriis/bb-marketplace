@@ -374,6 +374,10 @@
     {
       "name": "secrets-guard",
       "source": "./plugins/secrets-guard"
+    },
+    {
+      "name": "notes",
+      "source": "./plugins/notes"
     }
   ]
 }
