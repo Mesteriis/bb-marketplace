@@ -90,9 +90,16 @@ export const MIGRATIONS: string[] = [
       id TEXT PRIMARY KEY NOT NULL,
       protocol TEXT NOT NULL CHECK (protocol IN ('s3', 'webdav', 'smb', 'ftp')),
       json TEXT NOT NULL,
-      retargeted_at TEXT,
-      probe_mark_json TEXT,
+      target_generation INTEGER NOT NULL DEFAULT 0,
+      secret_at TEXT,
+      probe_marks_json TEXT,
       created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS plan_stamps (
+      plan_id TEXT NOT NULL,
+      endpoint TEXT NOT NULL,
+      generation INTEGER NOT NULL,
+      PRIMARY KEY (plan_id, endpoint)
     );
     CREATE TABLE IF NOT EXISTS credential_deletions (
       ref TEXT PRIMARY KEY NOT NULL,

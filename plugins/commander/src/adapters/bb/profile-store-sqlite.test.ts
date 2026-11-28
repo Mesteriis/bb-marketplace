@@ -43,13 +43,17 @@ test("insert, get and list return the stored profile", () => {
   expect(store.get(OTHER)).toBeNull();
 });
 
-test("save rewrites the profile, records the retarget time and queues the old refs in one step", () => {
+test("save rewrites the profile, bumps the target generation, clears the secret date and queues the old refs in one step", () => {
   const store = createProfileStore(db);
   store.insert(profile({ secretRef: REF }));
-  expect(store.meta(ID)).toEqual({ retargetedAt: null });
-  store.save(profile({ secretRef: null, host: "127.0.0.2" }), { retargetedAt: AT, deleteRefs: [REF], at: AT });
+  expect(store.meta(ID)).toEqual({ generation: 0, secretAt: null });
+  store.save(profile({ secretRef: REF }), { secretAt: AT });
+  expect(store.meta(ID)).toEqual({ generation: 0, secretAt: AT });
+  store.save(profile({ secretRef: null, host: "127.0.0.2" }), { bumpGeneration: true, secretAt: null, deleteRefs: [REF], at: AT });
   expect(store.get(ID)).toMatchObject({ host: "127.0.0.2", secretRef: null });
-  expect(store.meta(ID)).toEqual({ retargetedAt: AT });
+  expect(store.meta(ID)).toEqual({ generation: 1, secretAt: null });
+  store.save(profile({ secretRef: null }), {});
+  expect(store.meta(ID)).toEqual({ generation: 1, secretAt: null });
   expect(store.intents()).toEqual([{ ref: REF, createdAt: AT }]);
 });
 
@@ -81,15 +85,30 @@ test("remove deletes the row and queues its ref; the profile is gone for get and
   expect(store.intents()).toEqual([{ ref: REF, createdAt: AT }]);
 });
 
-test("a probe mark is stored before any request and read back", () => {
+test("probe marks are kept by key: a second one never overwrites the first; removing one leaves the other", () => {
   const store = createProfileStore(db);
   store.insert(profile());
-  expect(store.probeMark(ID)).toBeNull();
-  const mark = { key: ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11", owner: "owner", profileId: ID, at: AT } as const;
-  store.setProbeMark(ID, mark);
-  expect(store.probeMark(ID)).toEqual(mark);
-  store.setProbeMark(ID, null);
-  expect(store.probeMark(ID)).toBeNull();
+  expect(store.probeMarks(ID)).toEqual([]);
+  const first = { key: ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11", owner: "owner", profileId: ID, at: AT } as const;
+  const second = { key: ".commander-probe-1b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11", owner: "owner", profileId: ID, at: AT } as const;
+  store.addProbeMark(ID, first);
+  store.addProbeMark(ID, second);
+  expect(store.probeMarks(ID)).toEqual([first, second]);
+  store.removeProbeMark(ID, first.key);
+  expect(store.probeMarks(ID)).toEqual([second]);
+  store.removeProbeMark(ID, second.key);
+  expect(store.probeMarks(ID)).toEqual([]);
+});
+
+test("plan stamps hold the target generation of a plan per endpoint and go with the profile", () => {
+  const store = createProfileStore(db);
+  store.insert(profile());
+  store.stamp("p1", "s3:" + ID, 0);
+  store.stamp("p1", "s3:" + ID, 2);
+  expect(store.stampOf("p1", "s3:" + ID)).toBe(2);
+  expect(store.stampOf("p2", "s3:" + ID)).toBeNull();
+  store.remove(ID, [], AT);
+  expect(store.stampOf("p1", "s3:" + ID)).toBeNull();
 });
 
 test("a damaged row is not listed and is not a profile", () => {

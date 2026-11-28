@@ -26,10 +26,15 @@ export function createProfileStore(db: Database.Database) {
   }
 
   const save = db.transaction((profile: ConnectionProfile, change: {
-    retargetedAt?: string; deleteRefs?: readonly string[]; dropIntents?: readonly string[]; at?: string;
+    /** The target changed: the generation grows by one (a counter, never a clock). */
+    bumpGeneration?: boolean;
+    /** When the current secret was entered; null clears it; undefined keeps it. */
+    secretAt?: string | null;
+    deleteRefs?: readonly string[]; dropIntents?: readonly string[]; at?: string;
   }) => {
-    const result = db.prepare("UPDATE connection_profiles SET json = ?, retargeted_at = COALESCE(?, retargeted_at) WHERE id = ?")
-      .run(JSON.stringify(profile), change.retargetedAt ?? null, profile.id);
+    const result = db.prepare(`UPDATE connection_profiles SET json = ?, target_generation = target_generation + ?,
+      secret_at = CASE WHEN ? THEN ? ELSE secret_at END WHERE id = ?`)
+      .run(JSON.stringify(profile), change.bumpGeneration ? 1 : 0, change.secretAt === undefined ? 0 : 1, change.secretAt ?? null, profile.id);
     if (result.changes !== 1) throw new Error("Profile does not exist");
     for (const ref of change.dropIntents ?? []) dropIntent.run(ref);
     for (const ref of change.deleteRefs ?? []) insertIntent.run(ref, change.at ?? new Date().toISOString());
@@ -37,6 +42,7 @@ export function createProfileStore(db: Database.Database) {
 
   const remove = db.transaction((id: string, deleteRefs: readonly string[], at: string) => {
     db.prepare("DELETE FROM connection_profiles WHERE id = ?").run(id);
+    db.prepare("DELETE FROM plan_stamps WHERE endpoint LIKE ?").run("%:" + id);
     for (const ref of deleteRefs) insertIntent.run(ref, at);
   });
 
@@ -58,22 +64,36 @@ export function createProfileStore(db: Database.Database) {
     /** Deletes the row and queues its refs in one transaction. */
     remove,
     /** null: no such profile. */
-    meta(id: string): { retargetedAt: string | null } | null {
-      const row = db.prepare("SELECT retargeted_at AS retargetedAt FROM connection_profiles WHERE id = ?").get(id) as { retargetedAt: string | null } | undefined;
+    meta(id: string): { generation: number; secretAt: string | null } | null {
+      const row = db.prepare("SELECT target_generation AS generation, secret_at AS secretAt FROM connection_profiles WHERE id = ?").get(id) as { generation: number; secretAt: string | null } | undefined;
       return row ?? null;
     },
-    setProbeMark(id: string, mark: ProbeMark | null): void {
-      db.prepare("UPDATE connection_profiles SET probe_mark_json = ? WHERE id = ?").run(mark ? JSON.stringify(mark) : null, id);
+    /** Probe marks by key: one per probe that has not been resolved; a new probe never overwrites an older one. */
+    addProbeMark(id: string, mark: ProbeMark): void {
+      const marks = this.probeMarks(id).filter((item) => item.key !== mark.key).concat(mark).slice(-8);
+      db.prepare("UPDATE connection_profiles SET probe_marks_json = ? WHERE id = ?").run(JSON.stringify(marks), id);
     },
-    probeMark(id: string): ProbeMark | null {
-      const row = db.prepare("SELECT probe_mark_json AS json FROM connection_profiles WHERE id = ?").get(id) as { json: string | null } | undefined;
-      if (!row?.json) return null;
+    removeProbeMark(id: string, key: string): void {
+      const marks = this.probeMarks(id).filter((item) => item.key !== key);
+      db.prepare("UPDATE connection_profiles SET probe_marks_json = ? WHERE id = ?").run(marks.length ? JSON.stringify(marks) : null, id);
+    },
+    probeMarks(id: string): ProbeMark[] {
+      const row = db.prepare("SELECT probe_marks_json AS json FROM connection_profiles WHERE id = ?").get(id) as { json: string | null } | undefined;
+      if (!row?.json) return [];
       try {
-        const result = ProbeMark.safeParse(JSON.parse(row.json));
-        return result.success ? result.data : null;
+        const result = z.array(ProbeMark).safeParse(JSON.parse(row.json));
+        return result.success ? result.data : [];
       } catch {
-        return null;
+        return [];
       }
+    },
+    /** The target generation a plan was made against, per profile endpoint. */
+    stamp(planId: string, endpoint: string, generation: number): void {
+      db.prepare("INSERT OR REPLACE INTO plan_stamps (plan_id, endpoint, generation) VALUES (?, ?, ?)").run(planId, endpoint, generation);
+    },
+    stampOf(planId: string, endpoint: string): number | null {
+      const row = db.prepare("SELECT generation FROM plan_stamps WHERE plan_id = ? AND endpoint = ?").get(planId, endpoint) as { generation: number } | undefined;
+      return row?.generation ?? null;
     },
     addIntent(ref: string, at: string): void {
       insertIntent.run(ref, at);

@@ -8,9 +8,9 @@ export interface ProfilesActions {
   update(id: string, draft: ProfileDraft): Promise<{ profile: ProfileView; retargeted: boolean }>;
   remove(id: string): Promise<void>;
   /** The only call that carries the secret; the reply is empty. */
-  setSecret(id: string, secret: SecretInput): Promise<void>;
+  setSecret(id: string, secret: SecretInput, generation: number): Promise<void>;
   /** Without `confirm` nothing is sent and the reply names the probe object; with it the probe runs. */
-  test(id: string, confirm?: { probePath: string }): Promise<ProfileTestOutput>;
+  test(id: string, confirm?: { probePath: string; token: string }): Promise<ProfileTestOutput>;
   /** How many agent grants and queued plans a new target of this profile would stop. */
   impact(id: string): Promise<{ grants: number; plans: number }>;
 }

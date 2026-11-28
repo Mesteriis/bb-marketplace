@@ -18,7 +18,7 @@ beforeEach(() => { document.title = "Commander"; });
 
 const SECRET = "s3cr3t-fixture";
 const base = {
-  createdAt: "2026-11-28T10:00:00.000Z", hasSecret: true, probe: null, probeStale: false, probePath: null,
+  createdAt: "2026-11-28T10:00:00.000Z", hasSecret: true, probe: null, probeStale: false, probePath: null, targetGeneration: 0, secretAt: "2026-11-27T18:05:00.000Z" as string | null,
   warnings: [] as ProfileView["warnings"], write: { state: "unverified", write: false, window: false, atomicReplace: false } as ProfileView["write"],
 };
 const assets: ProfileView = { ...base, id: "00000000-0000-4000-8000-000000000001", protocol: "s3", name: "assets-prod", host: "s3.example.test", port: 443, username: "commander-sync", bucket: "site-assets", region: "eu-central-1", tls: "required", tlsPin: null, checkWindowConsent: false };
@@ -32,7 +32,7 @@ function actions(overrides: Partial<ProfilesActions> = {}): ProfilesActions & { 
     update: vi.fn(async (_id, draft) => ({ profile: { ...assets, ...draft } as ProfileView, retargeted: false })),
     remove: vi.fn(async () => undefined),
     setSecret: vi.fn(async () => undefined),
-    test: vi.fn(async () => ({ kind: "confirm" as const, probePath: ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11" })),
+    test: vi.fn(async () => ({ kind: "confirm" as const, probePath: ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11", token: "00000000-0000-4000-8000-0000000000ee" })),
     impact: vi.fn(async () => ({ grants: 2, plans: 1 })),
     ...overrides,
   } as never;
@@ -129,7 +129,7 @@ test("a new S3 profile is created without the secret, then the secret goes in it
     region: "garage", tls: "required", tlsPin: null, checkWindowConsent: false,
   });
   expect(JSON.stringify(acts.create.mock.calls)).not.toContain(SECRET);
-  expect(acts.setSecret).toHaveBeenCalledWith("00000000-0000-4000-8000-0000000000aa", { secretAccessKey: SECRET });
+  expect(acts.setSecret).toHaveBeenCalledWith("00000000-0000-4000-8000-0000000000aa", { secretAccessKey: SECRET }, 0);
   await waitFor(() => expect(onVault).toHaveBeenCalledWith("ok"));
   expect(document.body.innerHTML).not.toContain(SECRET);
   expect(Array.from(document.querySelectorAll("input")).some((input) => input.value === SECRET)).toBe(false);
@@ -207,7 +207,7 @@ test("the check: T shows the exact probe object and the S3 warning, then runs it
     profile: { ...assets, probe: { at: "2026-11-28T09:05:00.000Z", target: "a".repeat(64), server: "MinIO", etag: null, atomicCreate: true, atomicReplace: true, versioning: false }, write: { state: "atomic", write: true, window: false, atomicReplace: true } } as ProfileView,
   };
   const acts = actions();
-  acts.test.mockImplementation(async (_id: string, confirm?: unknown) => confirm ? result : { kind: "confirm", probePath: ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11" });
+  acts.test.mockImplementation(async (_id: string, confirm?: unknown) => confirm ? result : { kind: "confirm", probePath: ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11", token: "00000000-0000-4000-8000-0000000000ee" });
   page({}, acts);
   fireEvent.keyDown(screen.getByRole("grid", { name: "Подключения" }), { key: "t" });
   await screen.findByText("Проверить подключение assets-prod?");
@@ -217,7 +217,7 @@ test("the check: T shows the exact probe object and the S3 warning, then runs it
   expect(screen.getByText("Бакет с версионированием оставит следы")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /Проверить и записать пробу/ }));
   await screen.findByText("Проверка завершена · assets-prod");
-  expect(acts.test).toHaveBeenLastCalledWith(assets.id, { probePath: ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11" });
+  expect(acts.test).toHaveBeenLastCalledWith(assets.id, { probePath: ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11", token: "00000000-0000-4000-8000-0000000000ee" });
   expect(screen.getByText("Файл создан и прочитан")).toBeTruthy();
   expect(screen.getByText("Пробный файл удалён")).toBeTruthy();
   expect(screen.getByText("28.11.2026 09:05 · записано в профиль")).toBeTruthy();
@@ -229,7 +229,7 @@ async function openPin(profile: ProfileView, candidate = CERT) {
   const acts = actions();
   acts.test.mockImplementation(async (_id: string, confirm?: unknown) => confirm
     ? { kind: "result", tls: candidate, cleanup: "none", steps: [{ id: "tls", ok: true }], probe: null, profile }
-    : { kind: "confirm", probePath: ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11" });
+    : { kind: "confirm", probePath: ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11", token: "00000000-0000-4000-8000-0000000000ee" });
   const view = page({ profiles: [profile] }, acts);
   fireEvent.keyDown(screen.getByRole("grid", { name: "Подключения" }), { key: "t" });
   fireEvent.click(await screen.findByRole("button", { name: /Проверить и записать пробу/ }));

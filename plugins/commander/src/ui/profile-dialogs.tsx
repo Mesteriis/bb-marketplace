@@ -24,20 +24,20 @@ export function ProbeDialog(props: {
   onVault: (state: VaultState) => void; onPin: (profile: ProfileView, candidate: TlsCandidate) => void; onOpenProfile: (profile: ProfileView) => void;
 }) {
   const { profile, actions } = props;
-  const [phase, setPhase] = useState<{ kind: "loading" } | { kind: "confirm"; path: string } | { kind: "running" } | { kind: "result"; result: Result } | { kind: "failed"; problem: Problem }>({ kind: "loading" });
+  const [phase, setPhase] = useState<{ kind: "loading" } | { kind: "confirm"; path: string; token: string } | { kind: "running" } | { kind: "result"; result: Result } | { kind: "failed"; problem: Problem }>({ kind: "loading" });
   useEffect(() => {
     let live = true;
     actions.test(profile.id).then((reply) => {
-      if (live && reply.kind === "confirm") setPhase({ kind: "confirm", path: reply.probePath });
+      if (live && reply.kind === "confirm") setPhase({ kind: "confirm", path: reply.probePath, token: reply.token });
     }, (failure) => { if (live) setPhase({ kind: "failed", problem: problemOf(failure) }); });
     return () => { live = false; };
   }, [actions, profile.id]);
   const root = profile.protocol === "s3" ? profile.bucket : profile.protocol === "smb" ? profile.share : profile.root;
 
-  async function run(path: string) {
+  async function run(path: string, token: string) {
     setPhase({ kind: "running" });
     try {
-      const reply = await actions.test(profile.id, { probePath: path });
+      const reply = await actions.test(profile.id, { probePath: path, token });
       if (reply.kind !== "result") throw new Error("Unexpected reply");
       props.onVault("ok");
       props.onChanged(reply.profile);
@@ -56,7 +56,7 @@ export function ProbeDialog(props: {
     footer={<>
       <span className="pf-foot-note">Результат и дату проверки сохраним в профиле.</span>
       <Btn kbd="Esc" disabled={phase.kind === "running"} onClick={props.close}>Отмена</Btn>
-      <Btn variant="primary" kbd="↵" disabled={!confirm} onClick={() => confirm && void run(confirm.path)}>{phase.kind === "running" ? "Проверяю…" : "Проверить и записать пробу"}</Btn>
+      <Btn variant="primary" kbd="↵" disabled={!confirm} onClick={() => confirm && void run(confirm.path, confirm.token)}>{phase.kind === "running" ? "Проверяю…" : "Проверить и записать пробу"}</Btn>
     </>}>
     {phase.kind === "failed" && <ProblemNotice problem={phase.problem} />}
     {phase.kind === "loading" && <p className="pf-hint">Готовлю путь пробы…</p>}
@@ -195,7 +195,7 @@ export function SecretDialog({ profile, actions, close, onChanged, onVault }: {
     setBusy(true);
     setProblem(null);
     try {
-      await actions.setSecret(profile.id, secretInputOf(profile.protocol, value));
+      await actions.setSecret(profile.id, secretInputOf(profile.protocol, value), profile.targetGeneration);
       setValue("");
       onVault("ok");
       onChanged();

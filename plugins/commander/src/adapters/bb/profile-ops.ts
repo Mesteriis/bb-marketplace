@@ -46,9 +46,16 @@ const MAX_PROFILES = 256;
 const refuse = (code: experimental_PluginRpcRefusal["code"], message: string) => new experimental_PluginRpcRefusal({ code, message });
 
 type PlanRefs = {
-  createdAt: string; sourceEndpoint: string | null; targetEndpoint: string | null;
+  id: string; sourceEndpoint: string | null; targetEndpoint: string | null;
   items: readonly { source: { endpoint: string } | null; target: { endpoint: string } | null; requireAbsent?: { endpoint: string } }[];
 };
+
+function endpointsOf(plan: PlanRefs): Set<string> {
+  const ids = new Set<string>();
+  for (const id of [plan.sourceEndpoint, plan.targetEndpoint]) if (id) ids.add(id);
+  for (const item of plan.items) for (const ref of [item.source, item.target, item.requireAbsent]) if (ref) ids.add(ref.endpoint);
+  return ids;
+}
 
 export interface ProfileEndpoint {
   id: string; provider: NetworkProtocol; hostId: null; label: string; machine: string; readOnly: boolean; caseSensitive: boolean;
@@ -98,8 +105,19 @@ export function createProfileOperations(deps: {
     }
     throw refuse("invalid", "Only a self-signed certificate can be pinned, with its own SHA-256 fingerprint");
   }
-  const probeMarkOf = (id: string) => store.probeMark(id)?.key ?? null;
-  const view = (profile: ConnectionProfile) => toProfileView(profile, probeMarkOf(profile.id));
+  const view = (profile: ConnectionProfile) => {
+    const meta = store.meta(profile.id);
+    return toProfileView(profile, { probePath: store.probeMarks(profile.id).at(-1)?.key ?? null, targetGeneration: meta?.generation ?? 0, secretAt: meta?.secretAt ?? null });
+  };
+  // One-time confirmations of a probe: bound to the profile, its target generation and the exact path, short-lived.
+  const confirmations = new Map<string, { profileId: string; generation: number; probePath: string; expires: number }>();
+  const probing = new Set<string>();
+  const CONFIRMATION_MS = 5 * 60_000;
+  function generationOf(id: string): number {
+    const meta = store.meta(id);
+    if (!meta) throw refuse("not_found", "Connection profile not found");
+    return meta.generation;
+  }
   function existing(id: string): ConnectionProfile {
     const profile = store.get(id);
     if (!profile) throw refuse("not_found", "Connection profile not found");
@@ -152,7 +170,7 @@ export function createProfileOperations(deps: {
         const at = deps.now().toISOString();
         // Grants go first: if anything below fails, the old grants are gone, never the other way round.
         if (retargeted) await grants.revokeEndpoint(endpoint);
-        store.save(next, { ...(retargeted ? { retargetedAt: at } : {}), deleteRefs: retargeted && old.secretRef ? [old.secretRef] : [], at });
+        store.save(next, { ...(retargeted ? { bumpGeneration: true, secretAt: null } : {}), deleteRefs: retargeted && old.secretRef ? [old.secretRef] : [], at });
         if (retargeted) await deps.onInvalidate(endpoint);
         deps.onChange();
         return { profile: view(next), retargeted };
@@ -178,17 +196,19 @@ export function createProfileOperations(deps: {
      * remove it exists before the write, so a crash cannot leave a record nobody will remove; the old record's removal
      * is queued in the same transaction that points the profile at the new one.
      */
-    setSecret(initiator: Initiator, id: string, input: unknown, signal: AbortSignal) {
+    setSecret(initiator: Initiator, id: string, input: unknown, generation: number, signal: AbortSignal) {
       return serial(async () => {
         owner(initiator);
         const profile = existing(id);
+        // The dialog was opened for one target; if another tab changed it, the secret is not written for the new one.
+        if (generationOf(id) !== generation) throw new CommanderError("changed_since_plan", "The connection target changed since this dialog was opened");
         const secret = SecretInput.safeParse(input);
         if (!secret.success || !secretMatches(profile.protocol, secret.data)) throw refuse("invalid", "Invalid secret");
         const ref = secretRefFor(profile.protocol, profile.id, deps.generation());
         const at = deps.now().toISOString();
         store.addIntent(ref, at);
         await vault.put(ref, { v: 1, target: profile.target, secret: secret.data }, signal);
-        store.save({ ...profile, secretRef: ref }, { deleteRefs: profile.secretRef ? [profile.secretRef] : [], dropIntents: [ref], at });
+        store.save({ ...profile, secretRef: ref }, { secretAt: at, deleteRefs: profile.secretRef ? [profile.secretRef] : [], dropIntents: [ref], at });
         deps.onChange();
         return {};
       });
@@ -198,34 +218,52 @@ export function createProfileOperations(deps: {
      * The only path of a probe write, and only the owner's. Without `confirm` nothing is sent: the answer names the
      * object the probe will write. With it, the key and owner are recorded before the first request.
      */
-    async test(initiator: Initiator, id: string, confirm: { probePath: string } | undefined, signal: AbortSignal) {
+    async test(initiator: Initiator, id: string, confirm: { probePath: string; token: string } | undefined, signal: AbortSignal) {
       owner(initiator);
       if (!confirm) {
-        existing(id);
-        return { kind: "confirm" as const, probePath: `.commander-probe-${deps.uuid()}` };
+        const generation = generationOf(id);
+        const token = deps.uuid();
+        const probePath = `.commander-probe-${deps.uuid()}`;
+        for (const [key, value] of confirmations) if (value.expires <= deps.now().getTime()) confirmations.delete(key);
+        confirmations.set(token, { profileId: id, generation, probePath, expires: deps.now().getTime() + CONFIRMATION_MS });
+        return { kind: "confirm" as const, probePath, token };
       }
       const key = ProbeKey.safeParse(confirm.probePath);
       if (!key.success) throw refuse("invalid", "Invalid probe path");
-      const started = await serial(async () => {
-        const profile = existing(id);
-        const secret = profile.secretRef === null ? null : await secretOf(profile, signal);
-        store.setProbeMark(id, { key: key.data, owner: "owner", profileId: id, at: deps.now().toISOString() });
-        return { profile, secret };
-      });
-      const outcome = await checker.probe({ profile: started.profile, secret: started.secret, probeKey: key.data, signal });
-      return serial(async () => {
-        let profile = existing(id);
-        if (profile.target !== started.profile.target) throw refuse("conflict", "The profile changed during the check");
-        let probe: ProbeResult | null = null;
-        if (outcome.observed) {
-          probe = { at: deps.now().toISOString(), target: profile.target, ...outcome.observed };
-          profile = ConnectionProfile.parse({ ...profile, probe });
-          store.save(profile, {});
-        }
-        if (outcome.cleanup !== "left") store.setProbeMark(id, null);
-        deps.onChange();
-        return { kind: "result" as const, profile: view(profile), tls: outcome.tls, steps: outcome.steps, cleanup: outcome.cleanup, probe };
-      });
+      // The confirmation is used once, and only for the profile, target generation and path it was shown for.
+      const shown = confirmations.get(confirm.token);
+      confirmations.delete(confirm.token);
+      if (!shown || shown.expires <= deps.now().getTime() || shown.profileId !== id || shown.probePath !== key.data) {
+        throw refuse("conflict", "The probe confirmation is not valid; start the check again");
+      }
+      if (probing.has(id)) throw refuse("conflict", "Another check of this profile is running");
+      probing.add(id);
+      try {
+        const started = await serial(async () => {
+          const profile = existing(id);
+          if (generationOf(id) !== shown.generation) throw new CommanderError("changed_since_plan", "The connection target changed since the check was confirmed");
+          const secret = profile.secretRef === null ? null : await secretOf(profile, signal);
+          store.addProbeMark(id, { key: key.data, owner: "owner", profileId: id, at: deps.now().toISOString() });
+          return { profile, secret };
+        });
+        const outcome = await checker.probe({ profile: started.profile, secret: started.secret, probeKey: key.data, signal });
+        return await serial(async () => {
+          let profile = existing(id);
+          if (profile.target !== started.profile.target || generationOf(id) !== shown.generation) throw refuse("conflict", "The profile changed during the check");
+          let probe: ProbeResult | null = null;
+          if (outcome.observed) {
+            probe = { at: deps.now().toISOString(), target: profile.target, ...outcome.observed };
+            profile = ConnectionProfile.parse({ ...profile, probe });
+            store.save(profile, {});
+          }
+          // Only this probe's own mark is cleared; an older unresolved probe keeps its mark.
+          if (outcome.cleanup !== "left") store.removeProbeMark(id, key.data);
+          deps.onChange();
+          return { kind: "result" as const, profile: view(profile), tls: outcome.tls, steps: outcome.steps, cleanup: outcome.cleanup, probe };
+        });
+      } finally {
+        probing.delete(id);
+      }
     },
 
     /** The secret a provider sends: of the current target only. Never reaches an RPC reply. */
@@ -233,20 +271,26 @@ export function createProfileOperations(deps: {
       return secretOf(existing(id), signal);
     },
 
+    /** Records, per profile endpoint of a new plan, the target generation the plan is made against. */
+    stamp(plan: PlanRefs) {
+      for (const id of endpointsOf(plan)) {
+        const parsed = parseProfileEndpoint(id);
+        const meta = parsed && store.meta(parsed.profileId);
+        if (parsed && meta) store.stamp(plan.id, id, meta.generation);
+      }
+    },
+
     /**
-     * A plan on a profile endpoint may run only if the profile exists and its target has not changed since the plan
-     * was made. The runner calls this before it revalidates a stored plan.
+     * A plan on a profile endpoint may run only if the profile exists and its target generation is the one the plan was
+     * stamped with (a counter, not a clock). A plan with no stamp is refused. The runner calls this before it revalidates.
      */
     gate(plan: PlanRefs) {
-      const ids = new Set<string>();
-      for (const id of [plan.sourceEndpoint, plan.targetEndpoint]) if (id) ids.add(id);
-      for (const item of plan.items) for (const ref of [item.source, item.target, item.requireAbsent]) if (ref) ids.add(ref.endpoint);
-      for (const id of ids) {
+      for (const id of endpointsOf(plan)) {
         const parsed = parseProfileEndpoint(id);
         if (!parsed) continue;
         const meta = store.meta(parsed.profileId);
         if (!meta) throw new CommanderError("not_found", "Endpoint is unavailable");
-        if (meta.retargetedAt !== null && Date.parse(plan.createdAt) <= Date.parse(meta.retargetedAt)) {
+        if (store.stampOf(plan.id, id) !== meta.generation) {
           throw new CommanderError("changed_since_plan", "The connection target changed since the plan was made");
         }
       }

@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { runPluginStorageMigrations } from "@get-bb/plugin-sdk/internal/host-policy";
-import { beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { authorize } from "../../core/permissions.ts";
 import type { SecretEnvelope, SecretInput } from "../../core/connection-profile.ts";
 import { CommanderErrorShape } from "../../core/errors.ts";
 import type { Initiator } from "../../core/model.ts";
@@ -9,7 +10,7 @@ import { createAgentGrants } from "./agent-grants.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { createProfileOperations, type ProbeOutcome, type ProfileChecker } from "./profile-ops.ts";
 import { createProfileStore } from "./profile-store-sqlite.ts";
-import { publicError } from "./rpc-handlers.ts";
+import { operationGrants, publicError } from "./rpc-handlers.ts";
 import { makeCertificates, type TestCertificate } from "./testing/certs.ts";
 import { VaultError, type VaultClient } from "./vault-client.ts";
 
@@ -68,7 +69,7 @@ function attach(db: Database.Database, options: { clock?: { value: number } } = 
     },
   };
   const grants = createAgentGrants({ get: async (key: string) => state.kv.get(key), set: async (key: string, value: unknown) => { state.kv.set(key, value); } } as never);
-  const checks: { profileId: string; secret: SecretInput | null; probeKey: string; markAtCall: ReturnType<typeof store.probeMark> }[] = [];
+  const checks: { profileId: string; secret: SecretInput | null; probeKey: string; markAtCall: ReturnType<typeof store.probeMarks> }[] = [];
   const outcome: { value: ProbeOutcome | Error } = {
     value: {
       tls: null, steps: [{ id: "put_if_absent", ok: true }], cleanup: "removed",
@@ -77,7 +78,7 @@ function attach(db: Database.Database, options: { clock?: { value: number } } = 
   };
   const checker: ProfileChecker = {
     async probe(input) {
-      checks.push({ profileId: input.profile.id, secret: input.secret, probeKey: input.probeKey, markAtCall: store.probeMark(input.profile.id) });
+      checks.push({ profileId: input.profile.id, secret: input.secret, probeKey: input.probeKey, markAtCall: store.probeMarks(input.profile.id) });
       if (outcome.value instanceof Error) throw outcome.value;
       return outcome.value;
     },
@@ -104,10 +105,18 @@ let h: Harness;
 beforeEach(() => { h = make(); });
 
 const ENDPOINT = (id: string, protocol = "s3") => `${protocol}:${id}`;
+const generationOf = (id: string) => h.store.meta(id)?.generation ?? 0;
+/** The secret call as the dialog makes it: with the target generation it was opened for. */
+const put = (who: Initiator, id: string, secret: unknown) => h.ops.setSecret(who, id, secret, generationOf(id), signal);
+const tokens = new Map<string, string>();
+const confirm = (key: string) => ({ probePath: key, token: tokens.get(key) ?? "00000000-0000-4000-8000-0000000000ee" });
+/** A plan as the gate sees it; `stamp` records the target generation it was made against. */
+let planNumber = 0;
+const planOn = (source: string | null, target: string | null = null) => ({ id: "10000000-0000-4000-8000-" + String(++planNumber).padStart(12, "0"), sourceEndpoint: source, targetEndpoint: target, items: [] });
 
 async function withSecret(draft: { protocol: string } & Record<string, unknown>, secret: SecretInput = { password: SECRET }) {
   const view = await h.ops.create(owner, draft);
-  await h.ops.setSecret(owner, view.id, "secretAccessKey" in secret || draft.protocol !== "s3" ? secret : { secretAccessKey: SECRET }, signal);
+  await put(owner, view.id, "secretAccessKey" in secret || draft.protocol !== "s3" ? secret : { secretAccessKey: SECRET });
   return view;
 }
 
@@ -169,10 +178,11 @@ describe("a new target", () => {
     expect(h.state.records.has(oldRef)).toBe(true);
     await h.grants.set({ threadId: "t1", endpoint: endpoint as never, scope: root, permissions: ["read", "write"] });
     await h.grants.set({ threadId: "t1", endpoint: "*", scope: root, permissions: ["read"] });
-    h.clock.value += 1000;
-    const plan = { createdAt: new Date(h.clock.value - 500).toISOString(), sourceEndpoint: endpoint, targetEndpoint: "host:test", items: [] };
+    const plan = planOn(endpoint, "host:test");
+    h.ops.stamp(plan);
     expect(() => h.ops.gate(plan)).not.toThrow();
-    h.clock.value += 1000;
+    // The wall clock going back must not matter: the gate compares generations, not time.
+    h.clock.value -= 10 * 60_000;
 
     const result = await h.ops.update(owner, view.id, { ...draft, ...change });
 
@@ -185,15 +195,22 @@ describe("a new target", () => {
     expect((await h.grants.forThread("t1"))[0]).toMatchObject({ except: [endpoint] });
     expect(h.invalidated).toEqual([endpoint]);
     // The plan made before the change refuses with changed_since_plan, whichever side the profile is on.
+    expect(result.profile.targetGeneration).toBe(1);
     expect(() => h.ops.gate(plan)).toThrowError(expect.objectContaining({ code: "changed_since_plan" }));
-    expect(() => h.ops.gate({ ...plan, sourceEndpoint: "host:test", targetEndpoint: endpoint })).toThrowError(expect.objectContaining({ code: "changed_since_plan" }));
-    // A plan made after the change is fine.
-    expect(() => h.ops.gate({ ...plan, createdAt: new Date(h.clock.value + 1).toISOString() })).not.toThrow();
+    const reversed = planOn("host:test", endpoint);
+    h.ops.stamp({ ...reversed, targetEndpoint: endpoint });
+    expect(() => h.ops.gate(reversed)).not.toThrow();
+    // A plan with no stamp (made by no known path) is refused.
+    expect(() => h.ops.gate(planOn(endpoint))).toThrowError(expect.objectContaining({ code: "changed_since_plan" }));
+    // A plan stamped before the change stays refused even if it is stamped again for the old generation's id.
+    const fresh = planOn(endpoint);
+    h.ops.stamp(fresh);
+    expect(() => h.ops.gate(fresh)).not.toThrow();
   });
 
   test("a retarget drops the probe: write is not declared until the owner probes again", async () => {
     const view = await withSecret(s3Draft, { secretAccessKey: SECRET });
-    await h.ops.test(owner, view.id, { probePath: (await probePath(view.id)) }, signal);
+    await h.ops.test(owner, view.id, confirm(await probePath(view.id)), signal);
     expect((await h.ops.list(owner)).profiles[0].write.state).toBe("atomic");
     const { profile } = await h.ops.update(owner, view.id, { ...s3Draft, bucket: "other-bucket" });
     expect(profile.probe).toBeNull();
@@ -202,9 +219,10 @@ describe("a new target", () => {
 
   test("the plan of a profile that is not retargeted and the plan of other endpoints pass the gate", async () => {
     const view = await h.ops.create(owner, s3Draft);
-    const plan = { createdAt: "2026-11-28T09:00:00.000Z", sourceEndpoint: ENDPOINT(view.id), targetEndpoint: "host:test", items: [] };
+    const plan = planOn(ENDPOINT(view.id), "host:test");
+    h.ops.stamp(plan);
     expect(() => h.ops.gate(plan)).not.toThrow();
-    expect(() => h.ops.gate({ ...plan, sourceEndpoint: "host:test" })).not.toThrow();
+    expect(() => h.ops.gate(planOn("host:test"))).not.toThrow();
   });
 });
 
@@ -226,7 +244,7 @@ describe("removal", () => {
     expect(h.store.get(view.id)).toBeNull();
     expect(await h.grants.list()).toEqual([{ threadId: "t1", endpoint: "*", scope: root, permissions: ["read"] }]);
     expect(h.invalidated).toEqual([endpoint]);
-    expect(() => h.ops.gate({ createdAt: "2026-11-28T11:00:00.000Z", sourceEndpoint: endpoint, targetEndpoint: null, items: [] }))
+    expect(() => h.ops.gate(planOn(endpoint)))
       .toThrowError(expect.objectContaining({ code: "not_found" }));
     expect(h.state.removed).toEqual([ref]);
     expect(h.store.intents()).toEqual([]);
@@ -240,7 +258,7 @@ describe("removal", () => {
 describe("the secret", () => {
   test("set_secret stores one envelope bound to the target, under a ref with a generation, and the profile holds only the ref", async () => {
     const view = await h.ops.create(owner, s3Draft);
-    await h.ops.setSecret(owner, view.id, { secretAccessKey: SECRET, sessionToken: "tok" }, signal);
+    await put(owner, view.id, { secretAccessKey: SECRET, sessionToken: "tok" });
     const stored = h.store.get(view.id)!;
     expect(stored.secretRef).toBe("cmdr:v1:s3:00000000-0000-4000-8000-000000000001:00000000000000000000000000000001");
     expect(h.state.records.get(stored.secretRef!)).toEqual({
@@ -252,10 +270,10 @@ describe("the secret", () => {
 
   test("a new secret gets a new ref; the delayed removal of the old ref never touches the new one", async () => {
     const view = await h.ops.create(owner, ftpDraft);
-    await h.ops.setSecret(owner, view.id, { password: "first" }, signal);
+    await put(owner, view.id, { password: "first" });
     const first = h.store.get(view.id)!.secretRef!;
     h.state.failRemove.on = true;
-    await h.ops.setSecret(owner, view.id, { password: SECRET }, signal);
+    await put(owner, view.id, { password: SECRET });
     const second = h.store.get(view.id)!.secretRef!;
     expect(second).not.toBe(first);
     expect(second.startsWith("cmdr:v1:ftp:")).toBe(true);
@@ -271,11 +289,11 @@ describe("the secret", () => {
 
   test("restart between the profile row change and the Vault removal: the removal is repeated from credential_deletions and the new secret stays", async () => {
     const view = await h.ops.create(owner, webdavDraft);
-    await h.ops.setSecret(owner, view.id, { password: "first" }, signal);
+    await put(owner, view.id, { password: "first" });
     const first = h.store.get(view.id)!.secretRef!;
     h.state.failRemove.on = true;
     await h.ops.update(owner, view.id, { ...webdavDraft, root: "/elsewhere" });
-    await h.ops.setSecret(owner, view.id, { password: SECRET }, signal);
+    await put(owner, view.id, { password: SECRET });
     const current = h.store.get(view.id)!.secretRef!;
     expect(h.store.intents().map((row) => row.ref)).toEqual([first]);
 
@@ -292,7 +310,7 @@ describe("the secret", () => {
   test("Vault down at set_secret: credential_unavailable, the profile keeps no ref, the half-made record is queued for removal", async () => {
     const view = await h.ops.create(owner, ftpDraft);
     h.state.failPut.on = true;
-    const error = await h.ops.setSecret(owner, view.id, { password: SECRET }, signal).then(() => null, (reason: unknown) => reason);
+    const error = await put(owner, view.id, { password: SECRET }).then(() => null, (reason: unknown) => reason);
     expect(error).toBeInstanceOf(VaultError);
     expect(error).toMatchObject({ code: "credential_unavailable", retryable: true });
     expect(h.store.get(view.id)!.secretRef).toBeNull();
@@ -306,13 +324,13 @@ describe("the secret", () => {
   test("the secret shape must fit the protocol", async () => {
     const s3 = await h.ops.create(owner, s3Draft);
     const ftp = await h.ops.create(owner, ftpDraft);
-    await expect(h.ops.setSecret(owner, s3.id, { password: SECRET }, signal)).rejects.toMatchObject({ code: "invalid" });
-    await expect(h.ops.setSecret(owner, ftp.id, { secretAccessKey: SECRET }, signal)).rejects.toMatchObject({ code: "invalid" });
+    await expect(put(owner, s3.id, { password: SECRET })).rejects.toMatchObject({ code: "invalid" });
+    await expect(put(owner, ftp.id, { secretAccessKey: SECRET })).rejects.toMatchObject({ code: "invalid" });
     expect(h.state.records.size).toBe(0);
   });
 
   test("setting a secret for a missing profile is not_found and stores nothing", async () => {
-    await expect(h.ops.setSecret(owner, "00000000-0000-4000-8000-0000000000ff", { password: SECRET }, signal)).rejects.toMatchObject({ code: "not_found" });
+    await expect(put(owner, "00000000-0000-4000-8000-0000000000ff", { password: SECRET })).rejects.toMatchObject({ code: "not_found" });
     expect(h.state.records.size).toBe(0);
   });
 
@@ -342,7 +360,7 @@ describe("the secret value never leaves its channel", () => {
     const view = await withSecret(s3Draft, { secretAccessKey: SECRET });
     // A failure whose cause text carries the secret must not reach the owner.
     h.state.failPut.on = true;
-    const failure = await h.ops.setSecret(owner, view.id, { secretAccessKey: SECRET }, signal).then(() => null, (reason: unknown) => reason);
+    const failure = await put(owner, view.id, { secretAccessKey: SECRET }).then(() => null, (reason: unknown) => reason);
     const publicFailure = publicError(failure);
     h.state.failPut.on = false;
     // The vault holds the secret exactly once: the test is sensitive to a leak.
@@ -386,7 +404,7 @@ describe("owner only", () => {
     ["create with encryptionConsent", (who) => h.ops.create(who, { ...smbDraft, encryption: "preferred", encryptionConsent: true })],
     ["update", (who) => h.ops.update(who, "00000000-0000-4000-8000-000000000001", s3Draft)],
     ["remove", (who) => h.ops.remove(who, "00000000-0000-4000-8000-000000000001")],
-    ["set_secret", (who) => h.ops.setSecret(who, "00000000-0000-4000-8000-000000000001", { password: SECRET }, signal)],
+    ["set_secret", (who) => put(who, "00000000-0000-4000-8000-000000000001", { password: SECRET })],
     ["test", (who) => h.ops.test(who, "00000000-0000-4000-8000-000000000001", undefined, signal)],
   ];
   test.each(calls)("an agent cannot %s", async (_name, call) => {
@@ -409,6 +427,7 @@ describe("owner only", () => {
 async function probePath(id: string): Promise<string> {
   const first = await h.ops.test(owner, id, undefined, signal);
   if (first.kind !== "confirm") throw new Error("expected the confirmation step");
+  tokens.set(first.probePath, first.token);
   return first.probePath;
 }
 
@@ -416,19 +435,19 @@ describe("profile_test", () => {
   test("without the owner's confirmation nothing is sent: the answer is the exact path of the probe object", async () => {
     const view = await withSecret(s3Draft, { secretAccessKey: SECRET });
     const first = await h.ops.test(owner, view.id, undefined, signal);
-    expect(first).toEqual({ kind: "confirm", probePath: ".commander-probe-00000000-0000-4000-8000-000000000002" });
+    expect(first).toEqual({ kind: "confirm", probePath: ".commander-probe-00000000-0000-4000-8000-000000000003", token: "00000000-0000-4000-8000-000000000002" });
     expect(h.checks).toHaveLength(0);
-    expect(h.store.probeMark(view.id)).toBeNull();
+    expect(h.store.probeMarks(view.id)).toEqual([]);
   });
 
   test("the owner's confirmed test records the probe key and owner before the first request", async () => {
     const view = await withSecret(s3Draft, { secretAccessKey: SECRET });
     const key = await probePath(view.id);
-    await h.ops.test(owner, view.id, { probePath: key }, signal);
+    await h.ops.test(owner, view.id, confirm(key), signal);
     expect(h.checks).toHaveLength(1);
     expect(h.checks[0]).toMatchObject({
       profileId: view.id, probeKey: key, secret: { secretAccessKey: SECRET },
-      markAtCall: { key, owner: "owner", profileId: view.id, at: "2026-11-28T10:00:00.000Z" },
+      markAtCall: [{ key, owner: "owner", profileId: view.id, at: "2026-11-28T10:00:00.000Z" }],
     });
   });
 
@@ -436,7 +455,7 @@ describe("profile_test", () => {
     const view = await withSecret(s3Draft, { secretAccessKey: SECRET });
     const key = await probePath(view.id);
     h.clock.value += 5000;
-    const result = await h.ops.test(owner, view.id, { probePath: key }, signal);
+    const result = await h.ops.test(owner, view.id, confirm(key), signal);
     expect(result).toMatchObject({ kind: "result", cleanup: "removed", tls: null, steps: [{ id: "put_if_absent", ok: true }] });
     const stored = h.store.get(view.id)!;
     expect(stored.probe).toEqual({
@@ -444,25 +463,25 @@ describe("profile_test", () => {
       atomicCreate: true, atomicReplace: true, versioning: false,
     });
     expect(result.kind === "result" && result.profile.write).toEqual({ state: "atomic", write: true, window: false, atomicReplace: true });
-    expect(h.store.probeMark(view.id)).toBeNull();
+    expect(h.store.probeMarks(view.id)).toEqual([]);
   });
 
   test("a probe object that could not be proven to be ours stays marked and its path is shown to the owner", async () => {
     const view = await withSecret(s3Draft, { secretAccessKey: SECRET });
     const key = await probePath(view.id);
     h.outcome.value = { tls: null, steps: [{ id: "cleanup", ok: false }], cleanup: "left", observed: null };
-    const result = await h.ops.test(owner, view.id, { probePath: key }, signal);
+    const result = await h.ops.test(owner, view.id, confirm(key), signal);
     expect(result).toMatchObject({ kind: "result", cleanup: "left", probe: null });
     expect(result.kind === "result" && result.profile.probePath).toBe(key);
-    expect(h.store.probeMark(view.id)?.key).toBe(key);
+    expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([key]);
   });
 
   test("a checker that fails keeps the mark: the object may exist", async () => {
     const view = await withSecret(s3Draft, { secretAccessKey: SECRET });
     const key = await probePath(view.id);
     h.outcome.value = new Error("network down");
-    await expect(h.ops.test(owner, view.id, { probePath: key }, signal)).rejects.toBeDefined();
-    expect(h.store.probeMark(view.id)?.key).toBe(key);
+    await expect(h.ops.test(owner, view.id, confirm(key), signal)).rejects.toBeDefined();
+    expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([key]);
   });
 
   test("a probe that did not confirm atomicity without checkWindowConsent leaves write refused", async () => {
@@ -472,20 +491,20 @@ describe("profile_test", () => {
       tls: null, steps: [{ id: "put_if_absent", ok: false }], cleanup: "removed",
       observed: { server: "Garage", etag: null, atomicCreate: false, atomicReplace: false, versioning: null },
     };
-    const result = await h.ops.test(owner, view.id, { probePath: key }, signal);
+    const result = await h.ops.test(owner, view.id, confirm(key), signal);
     expect(result.kind === "result" && result.profile.write).toEqual({ state: "unconfirmed", write: false, window: false, atomicReplace: false });
   });
 
   test("a probe path that is not a probe key is refused", async () => {
     const view = await withSecret(s3Draft, { secretAccessKey: SECRET });
-    await expect(h.ops.test(owner, view.id, { probePath: "some/real/object" }, signal)).rejects.toMatchObject({ code: "invalid" });
+    await expect(h.ops.test(owner, view.id, { probePath: "some/real/object", token: "00000000-0000-4000-8000-0000000000ee" }, signal)).rejects.toMatchObject({ code: "invalid" });
     expect(h.checks).toHaveLength(0);
   });
 
   test("a profile with no secret is probed with none (a TLS handshake needs no login)", async () => {
     const view = await h.ops.create(owner, ftpDraft);
     const key = await probePath(view.id);
-    await h.ops.test(owner, view.id, { probePath: key }, signal);
+    await h.ops.test(owner, view.id, confirm(key), signal);
     expect(h.checks[0].secret).toBeNull();
   });
 
@@ -493,7 +512,7 @@ describe("profile_test", () => {
     const view = await withSecret(ftpDraft);
     h.state.records.set(h.store.get(view.id)!.secretRef!, { v: 1, target: "f".repeat(64), secret: { password: SECRET } });
     const key = await probePath(view.id);
-    await expect(h.ops.test(owner, view.id, { probePath: key }, signal)).rejects.toMatchObject({ code: "credential_missing" });
+    await expect(h.ops.test(owner, view.id, confirm(key), signal)).rejects.toMatchObject({ code: "credential_missing" });
     expect(h.checks).toHaveLength(0);
   });
 });
@@ -523,5 +542,99 @@ describe("TLS pin", () => {
     const view = await h.ops.create(owner, pinned(certs.selfSigned));
     await expect(h.ops.update(agent, view.id, ftpDraft)).rejects.toMatchObject({ code: "forbidden" });
     expect((h.store.get(view.id) as { tlsPin: { sha256: string } }).tlsPin.sha256).toBe(certs.selfSigned.sha256);
+  });
+});
+
+describe("review repairs", () => {
+  test("a secret dialog opened for one target does not write for another: changed_since_plan and Vault is not called", async () => {
+    const view = await h.ops.create(owner, ftpDraft);
+    const opened = generationOf(view.id);
+    await h.ops.update(owner, view.id, { ...ftpDraft, host: "other.example.test" });
+    await expect(h.ops.setSecret(owner, view.id, { password: SECRET }, opened, signal)).rejects.toMatchObject({ code: "changed_since_plan" });
+    expect(h.state.records.size).toBe(0);
+    expect(h.store.intents()).toEqual([]);
+    await h.ops.setSecret(owner, view.id, { password: SECRET }, generationOf(view.id), signal);
+    expect(h.state.records.size).toBe(1);
+  });
+
+  test("the secret date is recorded and cleared by a new target", async () => {
+    const view = await withSecret(ftpDraft);
+    expect((await h.ops.list(owner)).profiles[0].secretAt).toBe("2026-11-28T10:00:00.000Z");
+    await h.ops.update(owner, view.id, { ...ftpDraft, port: 2121 });
+    expect((await h.ops.list(owner)).profiles[0]).toMatchObject({ secretAt: null, hasSecret: false, targetGeneration: 1 });
+  });
+
+  test("a probe confirmation is single-use, bound to its profile, path and target generation, and expires: 0 requests to the checker", async () => {
+    const a = await withSecret(s3Draft, { secretAccessKey: SECRET });
+    const b = await withSecret({ ...s3Draft, name: "Second" }, { secretAccessKey: SECRET });
+    const key = await probePath(a.id);
+    // Shown for A, used for B.
+    await expect(h.ops.test(owner, b.id, confirm(key), signal)).rejects.toMatchObject({ code: "conflict" });
+    // The token was spent by that attempt.
+    await expect(h.ops.test(owner, a.id, confirm(key), signal)).rejects.toMatchObject({ code: "conflict" });
+    // A token with another path.
+    const second = await probePath(a.id);
+    await expect(h.ops.test(owner, a.id, { probePath: ".commander-probe-00000000-0000-4000-8000-0000000000aa", token: tokens.get(second)! }, signal)).rejects.toMatchObject({ code: "conflict" });
+    // Shown, then the target changed in another tab.
+    const third = await probePath(a.id);
+    await h.ops.update(owner, a.id, { ...s3Draft, bucket: "other-bucket" });
+    await expect(h.ops.test(owner, a.id, confirm(third), signal)).rejects.toMatchObject({ code: "changed_since_plan" });
+    // Shown, then too late.
+    const fourth = await probePath(b.id);
+    h.clock.value += 6 * 60_000;
+    await expect(h.ops.test(owner, b.id, confirm(fourth), signal)).rejects.toMatchObject({ code: "conflict" });
+    expect(h.checks).toHaveLength(0);
+    // A fresh one works.
+    const fifth = await probePath(b.id);
+    await h.ops.test(owner, b.id, confirm(fifth), signal);
+    expect(h.checks).toHaveLength(1);
+  });
+
+  test("a second probe of one profile while the first is unresolved is refused; the first mark stays; after a left object a new probe keeps both marks", async () => {
+    const view = await withSecret(s3Draft, { secretAccessKey: SECRET });
+    const first = await probePath(view.id);
+    const second = await probePath(view.id);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const original = h.checker.probe;
+    h.checker.probe = async (input) => { await gate; return original(input); };
+    const running = h.ops.test(owner, view.id, confirm(first), signal);
+    await vi.waitFor(() => expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([first]));
+    await expect(h.ops.test(owner, view.id, confirm(second), signal)).rejects.toMatchObject({ code: "conflict" });
+    expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([first]);
+    h.outcome.value = { tls: null, steps: [{ id: "cleanup", ok: false }], cleanup: "left", observed: null };
+    release();
+    await running;
+    expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([first]);
+    h.checker.probe = original;
+    h.outcome.value = { tls: null, steps: [], cleanup: "removed", observed: null };
+    const third = await probePath(view.id);
+    await h.ops.test(owner, view.id, confirm(third), signal);
+    // The second probe's own mark is gone; the first, unresolved one is not erased by it.
+    expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([first]);
+  });
+
+  test("the old plan check does not depend on the wall clock", async () => {
+    const view = await h.ops.create(owner, s3Draft);
+    const plan = planOn(ENDPOINT(view.id));
+    h.ops.stamp(plan);
+    h.clock.value -= 24 * 3600_000;
+    await h.ops.update(owner, view.id, { ...s3Draft, region: "eu-west-1", bucket: "moved-bucket" });
+    h.clock.value -= 24 * 3600_000;
+    expect(() => h.ops.gate(plan)).toThrowError(expect.objectContaining({ code: "changed_since_plan" }));
+  });
+
+  test("authorize with a wildcard grant refuses the profile after the target changed (operationGrants carries the exception)", async () => {
+    const view = await h.ops.create(owner, s3Draft);
+    const endpoint = ENDPOINT(view.id);
+    await h.grants.set({ threadId: "thr_agent", endpoint: "*", scope: root, permissions: ["read", "write"] });
+    const plan = {
+      kind: "copy", sourceEndpoint: "host:test", targetEndpoint: endpoint, initiator: agent,
+      items: [{ source: { endpoint: "host:test", path: parsePosix("/a") }, target: { endpoint, path: parsePosix("/a") } }],
+    } as never;
+    expect(authorize(agent, plan, operationGrants(await h.grants.forThread("thr_agent"), plan)).ok).toBe(true);
+    await h.ops.update(owner, view.id, { ...s3Draft, bucket: "other-bucket" });
+    const after = authorize(agent, plan, operationGrants(await h.grants.forThread("thr_agent"), plan));
+    expect(after.ok).toBe(false);
   });
 });

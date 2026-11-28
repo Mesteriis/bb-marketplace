@@ -155,8 +155,7 @@
 /* A narrow panel (768 and below): the list alone; the inspector is a second screen. */
 @container pf (max-width: 899px) {
   .pf-inspector { display: none; }
-  .pf-page[data-detail] .pf-inspector { display: flex; position: absolute; inset: 44px 0 0 0; width: auto; background: var(--background); z-index: 5; }
-  .pf-page[data-detail] .pf-detail-back { display: inline-flex; }
+  .pf-page[data-detail] .pf-inspector { display: flex; position: absolute; inset: 44px 0 0 auto; width: min(400px, calc(100% - 140px)); background: var(--background); z-index: 5; box-shadow: -12px 0 32px color-mix(in oklch, black 40%, transparent); }
   .pf-col-type, .pf-col-secret, .pf-col-agents { display: none; }
   .pf-type.pf-narrow-type { display: inline-block; }
   .pf-table th:nth-child(1) { width: 34%; } .pf-table th:nth-child(3) { width: 28%; } .pf-table th:nth-child(4) { width: 38%; }

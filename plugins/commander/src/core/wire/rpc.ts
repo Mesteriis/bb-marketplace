@@ -51,7 +51,7 @@ export type TlsCandidate = z.infer<typeof TlsCandidate>;
 export const ProbeStep = z.strictObject({ id: z.string().min(1).max(40), ok: z.boolean() });
 export const ProfileTestOutput = z.discriminatedUnion("kind", [
   // Step one: nothing is sent. The owner sees the exact object that the probe will write.
-  z.strictObject({ kind: z.literal("confirm"), probePath: ProbeKey }),
+  z.strictObject({ kind: z.literal("confirm"), probePath: ProbeKey, token: z.uuid() }),
   z.strictObject({
     kind: z.literal("result"), profile: ProfileView, tls: TlsCandidate.nullable(), steps: z.array(ProbeStep).max(20),
     cleanup: z.enum(["removed", "left", "none"]), probe: ProbeResult.nullable(),
@@ -339,10 +339,10 @@ export const rpcSchemas = {
   },
   profile_remove: { input: z.strictObject({ id: z.uuid() }), output: empty },
   // The secret travels in this one call and is never echoed; it is not a field of create or update.
-  profile_set_secret: { input: z.strictObject({ id: z.uuid(), secret: SecretInput }), output: empty },
+  profile_set_secret: { input: z.strictObject({ id: z.uuid(), secret: SecretInput, generation: z.int().min(0) }), output: empty },
   // The only way to write for a probe. Without `confirm` nothing is sent; with it, the owner has seen `probePath`.
   profile_test: {
-    input: z.strictObject({ id: z.uuid(), confirm: z.strictObject({ probePath: ProbeKey }).optional() }),
+    input: z.strictObject({ id: z.uuid(), confirm: z.strictObject({ probePath: ProbeKey, token: z.uuid() }).optional() }),
     output: ProfileTestOutput,
   },
 };

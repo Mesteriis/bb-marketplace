@@ -6,7 +6,7 @@ import {
 
 const base = {
   id: "5b568675-f842-4a96-83e0-78ae53d96024", createdAt: "2026-11-28T10:00:00.000Z", hasSecret: true, probe: null, probeStale: false,
-  probePath: null, warnings: [] as ProfileView["warnings"], write: { state: "unverified", write: false, window: false, atomicReplace: false } as ProfileView["write"],
+  probePath: null, targetGeneration: 0, secretAt: "2026-11-27T18:05:00.000Z", warnings: [] as ProfileView["warnings"], write: { state: "unverified", write: false, window: false, atomicReplace: false } as ProfileView["write"],
   name: "assets-prod", host: "s3.example.test", port: 443, username: "AKIDEXAMPLE",
 };
 const s3: ProfileView = { ...base, protocol: "s3", bucket: "site-assets", region: "eu-central-1", tls: "required", tlsPin: null, checkWindowConsent: false };

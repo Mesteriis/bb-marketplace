@@ -346,7 +346,7 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
     create: (draft) => rpc.call("profile_create", draft),
     update: (id, profile) => rpc.call("profile_update", { id, profile }),
     remove: async (id) => { await rpc.call("profile_remove", { id }); },
-    setSecret: async (id, secret) => { await rpc.call("profile_set_secret", { id, secret }); },
+    setSecret: async (id, secret, generation) => { await rpc.call("profile_set_secret", { id, secret, generation }); },
     test: (id, confirm) => rpc.call("profile_test", confirm ? { id, confirm } : { id }),
     async impact(id) {
       const target = profiles?.find((item) => item.id === id);

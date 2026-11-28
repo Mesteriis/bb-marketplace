@@ -49,7 +49,7 @@ export function ProfileForm(props: FormProps) {
   async function writeSecret(profile: ProfileView): Promise<boolean> {
     if (!form.secret) return true;
     try {
-      await actions.setSecret(profile.id, secretOf(form));
+      await actions.setSecret(profile.id, secretOf(form), profile.targetGeneration);
       props.onVault("ok");
       setSecretError(null);
       setForm((previous) => ({ ...previous, secret: "" }));

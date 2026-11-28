@@ -134,7 +134,7 @@ export function ProfilesPage(props: ProfilesPageProps) {
 
       <aside className="pf-inspector" aria-label="Профиль">
         {current && <Inspector profile={current} grants={agentsOf(props.grants, current)} wildcard={props.grants.some((grant) => grant.endpoint === "*")} vault={props.vault}
-          onBack={() => setDetail(false)} onEdit={() => setDialog({ kind: "form", mode: "edit", profile: current })}
+          onEdit={() => setDialog({ kind: "form", mode: "edit", profile: current })}
           onTest={() => setDialog({ kind: "probe", profile: current })} onRemove={() => setDialog({ kind: "remove", profile: current })}
           onSecret={() => setDialog({ kind: "secret", profile: current })} />}
       </aside>
@@ -173,17 +173,16 @@ function Section({ icon, title, children }: { icon: string; title: string; child
 }
 const Row = ({ label, children }: { label: string; children: ReactNode }) => <div className="pf-irow"><span>{label}</span><span>{children}</span></div>;
 
-function Inspector({ profile, grants, wildcard, vault, onBack, onEdit, onTest, onRemove, onSecret }: {
+function Inspector({ profile, grants, wildcard, vault, onEdit, onTest, onRemove, onSecret }: {
   profile: ProfileView; grants: number; wildcard: boolean; vault: VaultState;
-  onBack(): void; onEdit(): void; onTest(): void; onRemove(): void; onSecret(): void;
+  onEdit(): void; onTest(): void; onRemove(): void; onSecret(): void;
 }) {
   const probe = profile.probe;
   const write = profile.write;
   const protection = protectionOf(profile);
   return <div className="pf-inspect">
     <div className="pf-ibody">
-      <button type="button" className="pf-detail-back" onClick={onBack}><Icon name="ArrowLeft" />К списку</button>
-      <h2><span className="pf-type">{protocolBadge[profile.protocol]}</span>{profile.name}</h2>
+            <h2><span className="pf-type">{protocolBadge[profile.protocol]}</span>{profile.name}</h2>
       <p className="pf-hint pf-mono">{profile.host}:{profile.port} · {resourceOf(profile)}</p>
       <Section icon="Folder" title="Адресат">
         <Row label="Сервер">{profile.host}:{profile.port}</Row>
@@ -207,7 +206,7 @@ function Inspector({ profile, grants, wildcard, vault, onBack, onEdit, onTest, o
             : probe ? `не подтверждено (проба ${day(probe.at)}) — запись отказана` : "не проверено — запись отказана"}</Row>
       </Section>
       <Section icon="Key" title="Секрет">
-        {profile.hasSecret ? <div className="pf-secret-set"><Icon name="Key" /><div><strong>Секрет задан</strong><small>Хранится в Credential Vault. Значение не показывается.</small></div></div>
+        {profile.hasSecret ? <div className="pf-secret-set"><Icon name="Key" /><div><strong>Секрет задан</strong><small>Хранится в Credential Vault{profile.secretAt ? ` · введён ${when(profile.secretAt)}` : ""}. Значение не показывается.</small></div></div>
           : <div className="pf-secret-set" data-missing><Icon name="Key" /><div><strong>Секрет не задан</strong><small>Без секрета подключиться нельзя.</small></div></div>}
         <Btn onClick={onSecret}>{profile.hasSecret ? "Заменить…" : "Ввести секрет…"}</Btn>
         {vault === "unavailable" && <p className="pf-hint">Credential Vault недоступен — секрет сейчас не сохранится.</p>}
@@ -218,6 +217,9 @@ function Inspector({ profile, grants, wildcard, vault, onBack, onEdit, onTest, o
       <Section icon="ArrowReloadHorizontal" title="Проверка">
         {probe ? <p className="pf-probe">{profile.probeStale ? <Tag tone="warn">устарела</Tag> : write.state === "unconfirmed" ? <Tag tone="warn">с оговоркой</Tag> : <Tag tone="ok" icon="Check">успешно</Tag>} <span className="pf-hint">{when(probe.at)} · пробная запись удалена</span></p>
           : <p className="pf-hint">Проверка не выполнялась.{profile.probePath ? ` Пробный объект ${profile.probePath} может остаться на сервере.` : ""}</p>}
+      </Section>
+      <Section icon="ListTodo" title="Возможности">
+        <p className="pf-hint">Список возможностей и матрица появятся вместе с провайдером протокола (задача 9 плана 2b).</p>
       </Section>
     </div>
     <div className="pf-iactions">

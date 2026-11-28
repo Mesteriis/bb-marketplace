@@ -119,7 +119,7 @@ function unknownTargetsWritable(rows: AgentGrant[], job: OperationJob) {
   });
 }
 
-function operationGrants(rows: EffectiveGrant[], plan: OperationPlan): AgentGrant[] {
+export function operationGrants(rows: EffectiveGrant[], plan: OperationPlan): AgentGrant[] {
   return [...new Set(refs(plan))].flatMap((endpoint) => effectiveGrants(rows, endpoint)
     .filter((row) => coversEndpoint(row, endpoint))
     .map(({ except: _except, ...row }) => ({ ...row, endpoint })));
@@ -225,6 +225,8 @@ export function createOperations(deps: {
       ownBytes -= size;
     }
     for (const { plan, bytes } of additions) {
+      // S24: the plan is stamped with the target generation of each profile it touches.
+      deps.profiles?.stamp(plan);
       plans.set(plan.id, { plan: structuredClone(plan), bytes, created: now });
     }
   }
@@ -1151,7 +1153,7 @@ export function createRpcHandlers(ops: Operations): ExperimentalPluginRpcHandler
     profile_create: async (input) => ops.afterProfile((await ops.profiles()).create(owner, input)),
     profile_update: async ({ id, profile }) => ops.afterProfile((await ops.profiles()).update(owner, id, profile)),
     profile_remove: async ({ id }) => ops.afterProfile((await ops.profiles()).remove(owner, id)),
-    profile_set_secret: async ({ id, secret }, ctx) => ops.afterProfile((await ops.profiles()).setSecret(owner, id, secret, ctx.experimental_signal)),
+    profile_set_secret: async ({ id, secret, generation }, ctx) => ops.afterProfile((await ops.profiles()).setSecret(owner, id, secret, generation, ctx.experimental_signal)),
     profile_test: async ({ id, confirm }, ctx) => ops.afterProfile((await ops.profiles()).test(owner, id, confirm, ctx.experimental_signal)),
   };
   const wrap = <M extends keyof typeof handlers>(method: M) => {

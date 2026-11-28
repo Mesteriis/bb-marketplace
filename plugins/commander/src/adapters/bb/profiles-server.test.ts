@@ -88,7 +88,7 @@ test("an owner creates a profile, enters the secret and lists it; the secret rea
   const bb = await backend();
   try {
     const { id, endpoint } = await endpointOf(bb);
-    await expect(bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } })).resolves.toEqual({});
+    await expect(bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET }, generation: 0 })).resolves.toEqual({});
     const listed = await bb.rpc("profile_list", {});
     expect(listed).toMatchObject({ profiles: [{ id, protocol: "s3", hasSecret: true, host: "nas.example.test" }] });
     await expect(bb.rpc("endpoints_list", {})).resolves.toMatchObject({
@@ -108,7 +108,7 @@ test("a failing Vault returns auth_failed (credential unavailable) and the reply
     const { id } = await endpointOf(bb);
     const original = bb.vault.set.bind(bb.vault);
     bb.vault.set = () => { throw new Error("locked " + SECRET); };
-    const error = await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } }).then(() => null, (reason: unknown) => reason) as { code: string; message: string };
+    const error = await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET }, generation: 0 }).then(() => null, (reason: unknown) => reason) as { code: string; message: string };
     bb.vault.set = original;
     expect(error.code).toBe("conflict");
     expect(JSON.parse(error.message)).toEqual({ code: "auth_failed", message: "Credential Vault is unavailable", retryable: true });
@@ -126,7 +126,7 @@ test("another plugin cannot call any profile method, and nothing is stored", asy
       ["profile_create", { protocol: "ftp", name: "x", host: "h", port: 21, username: "u", tls: "none", tlsPin: null, plaintextConsent: true, checkWindowConsent: true }],
       ["profile_update", { id: owner.id, profile: { ...s3, checkWindowConsent: true } }],
       ["profile_remove", { id: owner.id }],
-      ["profile_set_secret", { id: owner.id, secret: { secretAccessKey: SECRET } }],
+      ["profile_set_secret", { id: owner.id, secret: { secretAccessKey: SECRET }, generation: 0 }],
       ["profile_test", { id: owner.id }],
     ] as [string, unknown][]) {
       await expect(bb.rpc(name, input, plugin)).rejects.toMatchObject({ code: "forbidden" });
@@ -141,7 +141,7 @@ test("an agent has no profile tool, and its tools reveal no host, secretRef or t
   try {
     expect([...bb.tools.keys()].filter((name) => /profile|secret|probe|test/.test(name))).toEqual([]);
     const { id, endpoint } = await endpointOf(bb);
-    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } });
+    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET }, generation: 0 });
     await bb.rpc("agent_grants_set", metadataGrant(endpoint));
     const listed = await bb.tool("commander_endpoints", {}) as { endpoints: { id: string }[] };
     expect(listed.endpoints.map((item) => item.id)).toContain(endpoint);
@@ -154,7 +154,7 @@ test("an agent without a grant neither lists the profile nor reaches it by its U
   const bb = await backend();
   try {
     const { id, endpoint } = await endpointOf(bb);
-    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } });
+    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET }, generation: 0 });
     const listed = await bb.tool("commander_endpoints", {}) as { endpoints: { id: string }[] };
     expect(listed.endpoints.map((item) => item.id)).not.toContain(endpoint);
     const before = bb.total();
@@ -168,7 +168,7 @@ test("an endpoint of a profile without a provider is unsupported for the owner, 
   const bb = await backend();
   try {
     const { id, endpoint } = await endpointOf(bb);
-    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } });
+    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET }, generation: 0 });
     const before = { vault: bb.calls.vault.length, host: bb.calls.host.length };
     await expect(bb.rpc("endpoint_home", { endpoint })).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("unsupported") });
     await expect(bb.rpc("dir_list", dirRef(endpoint))).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("unsupported") });
@@ -180,14 +180,14 @@ test("profile_test without the owner's confirmation or from preparation writes n
   const bb = await backend();
   try {
     const { id, endpoint } = await endpointOf(bb);
-    const first = await bb.rpc("profile_test", { id }) as { kind: string; probePath: string };
+    const first = await bb.rpc("profile_test", { id }) as { kind: string; probePath: string; token: string };
     expect(first).toMatchObject({ kind: "confirm", probePath: expect.stringMatching(/^\.commander-probe-[0-9a-f-]{36}$/) });
-    expect(bb.db.prepare("SELECT probe_mark_json FROM connection_profiles").pluck().get()).toBeNull();
+    expect(bb.db.prepare("SELECT probe_marks_json FROM connection_profiles").pluck().get()).toBeNull();
     await expect(bb.rpc("endpoint_home", { endpoint })).rejects.toBeDefined();
     expect(bb.total()).toBe(bb.calls.other.length);
     // The confirmed probe is recorded before the checker is asked; the checker is the honest "unsupported".
-    await expect(bb.rpc("profile_test", { id, confirm: { probePath: first.probePath } })).rejects.toMatchObject({ code: "invalid" });
-    expect(JSON.parse(bb.db.prepare("SELECT probe_mark_json FROM connection_profiles").pluck().get() as string)).toMatchObject({ key: first.probePath, owner: "owner", profileId: id });
+    await expect(bb.rpc("profile_test", { id, confirm: { probePath: first.probePath, token: first.token } })).rejects.toMatchObject({ code: "invalid" });
+    expect(JSON.parse(bb.db.prepare("SELECT probe_marks_json FROM connection_profiles").pluck().get() as string)).toMatchObject([{ key: first.probePath, owner: "owner", profileId: id }]);
     expect(bb.calls.host).toEqual([]);
   } finally { await bb.dispose(); }
 });
@@ -196,7 +196,7 @@ test("old grant endpoint \"*\" and a changed bucket with the same host and port:
   const bb = await backend();
   try {
     const { id, endpoint } = await endpointOf(bb);
-    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } });
+    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET }, generation: 0 });
     await bb.rpc("agent_grants_set", metadataGrant("*"));
     // Before: the wildcard grant reaches the profile, and the profile has no provider yet.
     await expect(bb.tool("commander_list", dirRef(endpoint))).resolves.toMatchObject({ code: expect.any(String) });
@@ -224,7 +224,7 @@ test("a removed profile: its endpoint disappears, its grants are gone, the endpo
   const bb = await backend();
   try {
     const { id, endpoint } = await endpointOf(bb);
-    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } });
+    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET }, generation: 0 });
     await bb.rpc("agent_grants_set", metadataGrant(endpoint));
     await bb.rpc("profile_remove", { id });
     const endpoints = await bb.rpc("endpoints_list", {}) as { endpoints: { id: string }[] };
@@ -259,6 +259,9 @@ test("a plan made before the target changed is not approved: changed_since_plan,
     const { id, endpoint } = await endpointOf(bb);
     const job = queuedJob(endpoint, "2020-01-01T00:00:00.000Z");
     await createSqliteJobStore(bb.db).create(job);
+    bb.db.prepare("INSERT INTO plan_stamps (plan_id, endpoint, generation) VALUES (?, ?, 0)").run(job.plan.id, endpoint);
+    // Stamped for generation 0 and the target unchanged: the gate lets it through (the provider is what refuses).
+    await expect(bb.rpc("plan_approve", { jobId: job.id, digest: "a".repeat(64) })).rejects.toMatchObject({ message: expect.stringContaining("unsupported") });
     await bb.rpc("profile_update", { id, profile: { ...s3, host: "other.example.test" } });
     await expect(bb.rpc("plan_approve", { jobId: job.id, digest: "a".repeat(64) })).rejects.toMatchObject({
       code: "conflict", message: expect.stringContaining("changed_since_plan"),
