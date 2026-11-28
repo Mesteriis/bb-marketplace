@@ -271,7 +271,8 @@ S14 `thr_c6npqvkrkw`. Начинается после задачи 2; правк
 - [ ] Test `profile_test from an agent or from endpoint preparation → 0 writes; owner profile_test records the probe key and owner before the first request`
 - [ ] Test `restart between profile row deletion and Vault remove → remove repeated from credential_deletions; the new generation's secret is intact`
 - [ ] Test `new secret generation gets a new ref; delayed removal of the old ref never touches the new one`
-- [ ] Test `probe result stored with target digest, Server/ETag and date; stale probe (changed Server, ETag or target) always drops atomicReplace until a new owner profile_test; window write is a separate capability: it needs a fresh probe or the explicit checkWindowConsent, and is not granted by a stale probe alone`
+- [ ] Test `probe result stored with target digest, Server/ETag and date; stale probe (changed Server, ETag or target) always drops atomicReplace until a new owner profile_test; window write is a separate capability: it needs a fresh probe that confirmed atomicity or the explicit checkWindowConsent, and is not granted by a stale probe alone`
+- [ ] Test `fresh probe did NOT confirm atomicity and checkWindowConsent=false → unsupported/capability_write, 0 bytes written`
 - [ ] Test `profile_set_secret value never appears in profile json, SQLite, errors, public RPC replies, Commander logs (synthetic "s3cr3t-fixture")`
 
 - [ ] UI по макету; снимки 1440/768
@@ -367,7 +368,8 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test `keys "x" and "x/y": both listed; read "x" reads the object; delete dir "x/" leaves key "x"`
 - [ ] Test (стенд Garage) `keys "a//b", "./c", "../d" → one read-only "other" per unrepresentable prefix, never removed by directory delete, alias has no NUL byte, key bytes on the server unchanged`
 - [ ] Test `plan built when only object "x" existed; "x/y" appears; executing the plan does not touch the directory x → changed_since_plan; the old object is reachable only as alias("x")`
-- [ ] Test `stale probe → atomicReplace dropped until a new owner profile_test; write with a check window (separate capability) only with a fresh probe or the explicit checkWindowConsent; neither → unsupported/capability_write; PutObject and CompleteMultipartUpload conditions probed separately`
+- [ ] Test `stale probe → atomicReplace dropped until a new owner profile_test; write with a check window (separate capability) only with a fresh probe that confirmed atomicity or the explicit checkWindowConsent; neither → unsupported/capability_write; PutObject and CompleteMultipartUpload conditions probed separately`
+- [ ] Test `fresh probe did NOT confirm atomicity and checkWindowConsent=false → unsupported/capability_write, 0 bytes written`
 - [ ] Test `1500 keys, 3 written during paging → each pre-existing key listed exactly once`
 - [ ] Test `copy then sync by size+mtime → equal (mtime in x-amz-meta-mtime)`
 - [ ] Test `upload interrupted after part 2 of 3 → outcome_unknown; retry → one object; no incomplete multipart left`
