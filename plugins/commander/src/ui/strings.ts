@@ -107,7 +107,7 @@ export const ru = {
     files: (count: number) => "Показать список (" + count + ")",
     update: "Обновить изменённые", copy: "Копировать новые", queued: "В очереди",
     unchanged: (count: number) => "Оставить без изменений (" + count + ")",
-    reasons: { target_newer: "Файл в назначении новее", differs: "Версии различаются" },
+    reasons: { target_newer: "Файл в назначении новее", differs: "Версии различаются", unknown: "Время файлов нельзя сравнить надёжно: версия не определена" },
     deletes: "Удаления — отдельный набор", deletesQueued: "Удаления в очереди.",
     selectDeletes: (count: number) => "Выбрать удаления (" + count + ")",
     deletePermission: "Требуется право на удаление.", confirmDeletes: "Подтвердить удаления",

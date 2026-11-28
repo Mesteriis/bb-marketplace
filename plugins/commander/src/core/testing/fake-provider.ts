@@ -14,6 +14,7 @@ interface StoredEntry {
   mtimeNs: string;
   temporary?: boolean;
   size?: number;
+  version?: string;
 }
 
 export class FakeProvider implements FileProvider {
@@ -45,6 +46,8 @@ export class FakeProvider implements FileProvider {
    * appears only at commit. A size over `smallLimit` gets an upload id ("up-1", ...), a smaller one null.
    */
   direct: { smallLimit: number; loseCommitResponse: boolean } | null = null;
+  /** The precision the provider reports for every mtime ("ns" by default). */
+  precision: Entry["mtimePrecision"] = "ns";
   /** Upload ids opened and neither committed nor aborted. */
   readonly openUploads = new Set<string>();
   private uploadCounter = 0;
@@ -131,8 +134,8 @@ export class FakeProvider implements FileProvider {
     return [...this.entries].filter((entry) => entry.temporary).length;
   }
 
-  put(path: ResourcePath, bytes: Uint8Array, mtimeNs = String(++this.clock)): void {
-    this.set({ path, bytes: bytes.slice(), mtimeNs, kind: "file" });
+  put(path: ResourcePath, bytes: Uint8Array, mtimeNs = String(++this.clock), version?: string): void {
+    this.set({ path, bytes: bytes.slice(), mtimeNs, kind: "file", ...(version === undefined ? {} : { version }) });
   }
 
   contents(path: ResourcePath): Uint8Array | null {
@@ -324,10 +327,14 @@ export class FakeProvider implements FileProvider {
   }
 
   private fingerprint(entry: StoredEntry): Fingerprint {
-    return { size: String(entry.size ?? entry.bytes.byteLength), mtimeNs: entry.mtimeNs };
+    return {
+      size: String(entry.size ?? entry.bytes.byteLength), mtimeNs: entry.mtimeNs,
+      ...(entry.version === undefined ? {} : { version: entry.version }),
+    };
   }
 
   private matches(entry: StoredEntry, fingerprint: Fingerprint): boolean {
+    if (entry.version !== undefined && fingerprint.version !== undefined) return entry.version === fingerprint.version;
     if (String(entry.size ?? entry.bytes.byteLength) !== fingerprint.size || entry.mtimeNs !== fingerprint.mtimeNs) return false;
     if (!fingerprint.sha256) return true;
     const hash = new TransferHash();
@@ -340,10 +347,11 @@ export class FakeProvider implements FileProvider {
       name: entry.path.segments.at(-1) ?? { t: "root" },
       kind: entry.kind,
       ...this.fingerprint(entry),
-      mtimePrecision: "ns",
+      mtimePrecision: this.precision,
       mode: null,
       linkTarget: null,
       hidden: entry.temporary ?? false,
+      ...(entry.version === undefined ? {} : { version: entry.version }),
     };
   }
 }

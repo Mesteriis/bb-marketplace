@@ -17,6 +17,7 @@ import {
   OperationKind,
   OperationPlan,
   ResourceRef,
+  entryFingerprint,
   Verify,
   planDigest,
   type EndpointId,
@@ -145,7 +146,7 @@ async function expectationAt(
   signal: AbortSignal,
 ): Promise<ExpectedTargetValue> {
   const entry = await provider.stat(path, signal);
-  return entry === null ? "absent" : { size: entry.size, mtimeNs: entry.mtimeNs };
+  return entry === null ? "absent" : entryFingerprint(entry);
 }
 
 /** Shared by all sources of one plan: every listed page counts, not only one tree's. */
@@ -199,7 +200,7 @@ async function walk(
       ? null
       : { endpoint: w.targetEndpoint, path: tgtPath },
     kind: entry.kind,
-    fingerprint: { size: entry.size, mtimeNs: entry.mtimeNs },
+    fingerprint: entryFingerprint(entry),
     expectTarget,
   };
   const postOrder = w.kind === "delete";
@@ -402,7 +403,7 @@ export async function buildPlan(
       source: { endpoint: source.endpoint, path: source.path },
       target,
       kind: entry.kind,
-      fingerprint: { size: entry.size, mtimeNs: entry.mtimeNs },
+      fingerprint: entryFingerprint(entry),
       expectTarget: targetIsSource ? "absent" : await expectationAt(provider, target.path, signal),
     });
   } else {
@@ -556,7 +557,7 @@ async function renameBatchItems(
       source,
       target,
       kind: entry.kind,
-      fingerprint: { size: entry.size, mtimeNs: entry.mtimeNs },
+      fingerprint: entryFingerprint(entry),
       // A target that is another batch source records that source's current state; execution
       // checks it is absent once the batch has moved that source away.
       expectTarget: sameEntryRef(source, target, caseOf) ? "absent" : await expectationAt(provider, target.path, signal),
@@ -601,7 +602,8 @@ async function assertPlanStillAllowed(plan: OperationPlan, deps: PlannerDeps, si
   }
 }
 
-function sameFingerprint(current: Entry, expected: { size: string; mtimeNs: string | null }): boolean {
+function sameFingerprint(current: Entry, expected: { size: string; mtimeNs: string | null; version?: string }): boolean {
+  if (current.version !== undefined && expected.version !== undefined) return current.version === expected.version;
   return current.size === expected.size && current.mtimeNs === expected.mtimeNs;
 }
 

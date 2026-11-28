@@ -1,4 +1,4 @@
-import { compareDirs, type DirDiff } from "./compare.ts";
+import { compareDirs, orderVerdict, type DirDiff } from "./compare.ts";
 import { CommanderError } from "./errors.ts";
 import { OperationPlan, planDigest, type Entry, type Initiator, type ResourceRef } from "./model.ts";
 import { displayPath, isAncestorOrSelf, join, samePath } from "./path.ts";
@@ -19,7 +19,7 @@ export interface SyncPlan {
   id: string;
   copies: OperationPlan[];
   deletes: OperationPlan | null;
-  conflicts: { left: Entry; right: Entry; reason: "target_newer" | "differs" }[];
+  conflicts: { left: Entry; right: Entry; reason: "target_newer" | "differs" | "unknown" }[];
 }
 
 export async function buildSyncPlan(
@@ -60,11 +60,13 @@ export async function buildSyncPlan(
   for (const [a, b] of diff.differ) {
     if (!wanted(a) || !wanted(b)) continue;
     const [source, target] = direction === "right-to-left" ? [b, a] : [a, b];
-    const order = direction !== "both" && source.kind === "file" && target.kind === "file"
-      && source.mtimeNs !== null && target.mtimeNs !== null
-      ? BigInt(source.mtimeNs) - BigInt(target.mtimeNs) : 0n;
-    if (order > 0n) updates.push([source, target]);
-    else conflicts.push({ left: a, right: b, reason: order < 0n ? "target_newer" : "differs" });
+    const comparable = direction !== "both" && source.kind === "file" && target.kind === "file";
+    // A doubtful pair (null or unknown time, or closer than the precision window) is never a newer source.
+    const verdict = comparable ? orderVerdict(source, target) : "equal";
+    if (verdict === "newer") updates.push([source, target]);
+    else conflicts.push({
+      left: a, right: b, reason: verdict === "unknown" ? "unknown" : verdict === "older" ? "target_newer" : "differs",
+    });
   }
 
   async function make(

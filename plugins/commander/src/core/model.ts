@@ -57,6 +57,13 @@ export const Fingerprint = z.object({
 }).strict();
 export type Fingerprint = z.infer<typeof Fingerprint>;
 
+/** The version of a listed entry: size, mtime and, when the provider has one, its version (ETag). */
+export function entryFingerprint(entry: Pick<Entry, "size" | "mtimeNs" | "version">): Fingerprint {
+  return entry.version === undefined
+    ? { size: entry.size, mtimeNs: entry.mtimeNs }
+    : { size: entry.size, mtimeNs: entry.mtimeNs, version: entry.version };
+}
+
 export const Permission = z.enum(["observe", "read", "write", "delete", "exec", "admin"]);
 export type Permission = z.infer<typeof Permission>;
 

@@ -1,6 +1,6 @@
 import { CommanderError } from "./errors.ts";
 import { type Checkpoint, type DirectCommitIntent, type TempCommitIntent } from "./job-store.ts";
-import type { Entry, Fingerprint, OperationPlan, PlanItem, ResourceRef } from "./model.ts";
+import { entryFingerprint, type Entry, type Fingerprint, type OperationPlan, type PlanItem, type ResourceRef } from "./model.ts";
 import { join, NameSegment, parent, samePath } from "./path.ts";
 import { LIST_PAGE_MAX, type FileProvider } from "./provider.ts";
 import { fromBig, toBig } from "./size.ts";
@@ -18,14 +18,31 @@ type Observation = Entry & { sha256?: string };
 
 export function fingerprint(entry: Observation | null): Fingerprint | null {
   if (!entry) return null;
-  return entry.sha256 ? { size: entry.size, mtimeNs: entry.mtimeNs, sha256: entry.sha256 }
-    : { size: entry.size, mtimeNs: entry.mtimeNs };
+  const base = entryFingerprint(entry);
+  return entry.sha256 ? { ...base, sha256: entry.sha256 } : base;
 }
 
+/**
+ * Same version. Two versions (ETags) decide on their own: equal is the same entry, different is another.
+ * Otherwise size and mtime decide, and a sha256 in `expected` must be present and equal.
+ */
 export function matches(actual: Fingerprint | null, expected: Fingerprint | null): boolean {
-  return actual === null || expected === null ? actual === expected
-    : actual.size === expected.size && actual.mtimeNs === expected.mtimeNs
-      && (!expected.sha256 || actual.sha256 === expected.sha256);
+  if (actual === null || expected === null) return actual === expected;
+  if (actual.version !== undefined && expected.version !== undefined) return actual.version === expected.version;
+  return actual.size === expected.size && actual.mtimeNs === expected.mtimeNs
+    && (!expected.sha256 || actual.sha256 === expected.sha256);
+}
+
+/**
+ * Size and mtime prove nothing when the provider cannot say how exact its time is. A file whose time precision is
+ * "unknown" is the planned version only when a version (ETag) or a sha256 says so: otherwise another write at the
+ * same size and time cannot be told apart, and neither `expect` nor an overwrite may rely on it.
+ */
+function provenSame(actual: Observation, expected: Fingerprint): boolean {
+  if (!matches(actual, expected)) return false;
+  if (actual.kind !== "file" || actual.mtimePrecision !== "unknown") return true;
+  return (actual.version !== undefined && expected.version !== undefined)
+    || (expected.sha256 !== undefined && actual.sha256 === expected.sha256);
 }
 
 // SHA-256, FIPS 180-4. Keep only one 64-byte block and its message schedule.
@@ -137,7 +154,7 @@ export async function readChunks(
   call: ProviderCall, consume: (bytes: Uint8Array, offset: bigint) => Promise<void>,
 ): Promise<void> {
   const size = toBig(expected.size);
-  const version = { size: expected.size, mtimeNs: expected.mtimeNs };
+  const version = { size: expected.size, mtimeNs: expected.mtimeNs, ...(expected.version === undefined ? {} : { version: expected.version }) };
   for (let offset = 0n; offset < size;) {
     const length = Math.min(chunkBytes, Number(size - offset));
     const bytes = await call(() => location.provider.read(location.path, offset, length, version, signal));
@@ -185,7 +202,8 @@ export async function observe(location: Location, context: VerifyContext, withHa
 }
 
 export function matchesTarget(entry: Observation | null, expected: Checkpoint["expectTarget"]): boolean {
-  return expected === "absent" || expected === null ? entry === null : matches(entry, expected);
+  if (expected === "absent" || expected === null) return entry === null;
+  return entry === null ? false : provenSame(entry, expected);
 }
 
 export async function verifyCopy(

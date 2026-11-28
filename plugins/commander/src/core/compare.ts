@@ -137,8 +137,50 @@ function nameKey(name: NameSegment, caseSensitive: boolean) {
   return "b" in name ? "b:" + atob(name.b) : "t:" + (caseSensitive ? name.t : name.t.normalize("NFC").toLowerCase());
 }
 
-function withinTolerance(a: Entry, b: Entry, toleranceMs: number) {
-  if (a.mtimeNs === null || b.mtimeNs === null) return false;
+type Timed = Pick<Entry, "mtimeNs" | "mtimePrecision">;
+export type TimeVerdict = "equal" | "newer" | "older" | "unknown";
+
+const WINDOW_NS: Record<Exclude<Entry["mtimePrecision"], "unknown">, bigint> = {
+  ns: 1n, us: 1_000n, ms: 1_000_000n, s: 1_000_000_000n, min: 60_000_000_000n,
+};
+
+function floorTo(value: bigint, window: bigint): bigint {
+  const rest = value % window;
+  return value - (rest < 0n ? rest + window : rest);
+}
+
+/**
+ * The doubtful-pair rule. A pair is doubtful, and gets "unknown", when the time of either side is null or its
+ * precision unknown, or when 0 < |dt| < the precision window of the worse side ("s": 1 s, "min": 60 s).
+ * "equal" only when both times are equal after rounding down to that window: that is how a copy with a kept
+ * mtime looks on a coarser target. Pairs at least one window apart are "newer" or "older" as before.
+ * "equal" says nothing about the content: callers also compare sizes or hashes.
+ */
+export function timeVerdict(a: Timed, b: Timed): TimeVerdict {
+  if (a.mtimeNs === null || b.mtimeNs === null || a.mtimePrecision === "unknown" || b.mtimePrecision === "unknown") {
+    return "unknown";
+  }
+  const window = WINDOW_NS[a.mtimePrecision] > WINDOW_NS[b.mtimePrecision] ? WINDOW_NS[a.mtimePrecision] : WINDOW_NS[b.mtimePrecision];
+  const left = BigInt(a.mtimeNs);
+  const right = BigInt(b.mtimeNs);
+  if (floorTo(left, window) === floorTo(right, window)) return "equal";
+  const delta = left - right;
+  const distance = delta < 0n ? -delta : delta;
+  if (distance < window) return "unknown";
+  return delta > 0n ? "newer" : "older";
+}
+
+/** For a pair known to differ (size or content): rounding to the same window is not "the same time". */
+export function orderVerdict(a: Timed, b: Timed): TimeVerdict {
+  const verdict = timeVerdict(a, b);
+  return verdict === "equal" && a.mtimeNs !== b.mtimeNs ? "unknown" : verdict;
+}
+
+function sameTime(a: Entry, b: Entry, toleranceMs: number) {
+  if (timeVerdict(a, b) === "equal") return true;
+  if (a.mtimeNs === null || b.mtimeNs === null || toleranceMs === 0) return false;
+  // An explicit tolerance chosen by the user still applies to times with a known precision.
+  if (a.mtimePrecision === "unknown" || b.mtimePrecision === "unknown") return false;
   const delta = BigInt(a.mtimeNs) - BigInt(b.mtimeNs);
   const max = BigInt(toleranceMs) * 1_000_000n;
   return delta >= -max && delta <= max;
@@ -163,7 +205,7 @@ export async function compareDirs(a: Location, b: Location, opts: DirCompareOpti
       if (entry.kind === other.kind) {
         if (entry.kind === "dir") same = true;
         else if (entry.kind === "file" && entry.size === other.size) {
-          if (opts.by === "size+mtime") same = withinTolerance(entry, other, opts.mtimeToleranceMs);
+          if (opts.by === "size+mtime") same = sameTime(entry, other, opts.mtimeToleranceMs);
           else {
             same = await compareFiles({ provider: a.provider, path: join(a.path, entry.name) },
               { provider: b.provider, path: join(b.path, other.name) }, "sha256", signal,
