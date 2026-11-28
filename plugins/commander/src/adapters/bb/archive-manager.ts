@@ -200,8 +200,9 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
     }
   }
 
-  function build(id: string, source: ResourceRef, fingerprint: Session["fingerprint"], copyDir: string, openBody: Session["openBody"], owner: boolean) {
-    const session = { id, source, fingerprint, copyDir, openBody, helper: null, restarts: [], refused: false, encrypted: false, sourceEncrypted: false } as unknown as Session;
+  function build(id: string, source: ResourceRef, fingerprint: Session["fingerprint"], copyDir: string, openBody: Session["openBody"], owner: boolean, sourceEncrypted: boolean) {
+    // sourceEncrypted is known before the session is visible: no window in which an agent could be given a row for it.
+    const session = { id, source, fingerprint, copyDir, openBody, helper: null, restarts: [], refused: false, encrypted: false, sourceEncrypted } as unknown as Session;
     const name = source.path.segments.at(-1);
     const label = name && "t" in name ? name.t : "archive";
     session.provider = new ArchiveProvider({
@@ -219,10 +220,9 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
       let session: Session | null = null;
       try {
         const openBody = await openBodyFor(copyDir);
-        session = build(id, ref, fingerprint, copyDir, openBody, opts.owner === true);
+        session = build(id, ref, fingerprint, copyDir, openBody, opts.owner === true, encryptedSource);
         const result = await startHelper(session, signal);
         session.encrypted = result.json.encrypted === true;
-        session.sourceEncrypted = encryptedSource;
         deps.registry.register(ref, fingerprint, id);
         return {
           archiveId: id, endpoint: ("archive:" + id) as EndpointId,
@@ -249,10 +249,9 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
       let session: Session | null = null;
       try {
         const openBody = await openBodyFor(copyDir);
-        session = build(id, known.source, known.fingerprint, copyDir, openBody, opts.owner === true);
+        session = build(id, known.source, known.fingerprint, copyDir, openBody, opts.owner === true, encryptedSource);
         const result = await startHelper(session, signal);
         session.encrypted = result.json.encrypted === true;
-        session.sourceEncrypted = encryptedSource;
         return { archiveId: id, endpoint: ("archive:" + id) as EndpointId, entries: Number(result.json.entries ?? 0), encrypted: result.json.encrypted === true };
       } catch (error) {
         sessions.delete(id);
@@ -290,6 +289,8 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
     agentProvider(id: string): FileProvider {
       const session = sessions.get(id);
       if (!session) return this.provider(id);
+      // Second layer: an archive opened out of an encrypted entry is never handed to an agent.
+      if (session.sourceEncrypted) throw new CommanderError("permission_denied", "Path is outside the agent's grant");
       return agentArchiveView(session.provider);
     },
 

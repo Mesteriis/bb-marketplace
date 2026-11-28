@@ -227,7 +227,13 @@ export function createOperations(deps: {
   /** The provider an initiator reads through: an agent never sees what needs a password inside an archive. */
   function readProvider(initiator: Initiator, endpoint: string) {
     if (initiator.kind === "agent" && endpoint.startsWith("archive:") && deps.archives) {
-      return deps.archives.manager.agentProvider(endpoint.slice("archive:".length));
+      try {
+        return deps.archives.manager.agentProvider(endpoint.slice("archive:".length));
+      } catch (error) {
+        // An archive opened out of an encrypted entry is the owner's alone, whatever grant row the agent holds.
+        if (isCommanderError(error) && error.code === "permission_denied") throw refusal("forbidden", "Path is outside the agent's grant");
+        throw error;
+      }
     }
     return endpoints.provider(endpoint);
   }
