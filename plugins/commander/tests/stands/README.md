@@ -30,18 +30,17 @@ COMMANDER_STAND=s3 npx vitest run --project stand
 
 ## SFTP on a live stand (prepared, not run)
 
-`tests/stands/sftp/conformance.stand.test.ts` runs the shared suite against a real sshd through the Remote Hub of a live
-BB instance (`bb plugin rpc call makosh-remote-hub ...`). It connects only when started by hand, after the owner's
-go-ahead. It needs a profile with write access and an empty directory on the server; every case works in its own
-subdirectory that it removes afterwards.
+`tests/stands/sftp/live-conformance.mjs` checks the shared invariants that are visible from outside against a real
+sshd, through the **Commander** of a live BB stand (its owner RPC over the stand's HTTP API: `plan_create`, `plan_run`,
+`job_get`, `dir_list`, `entry_stat`, `file_read`). It does not call Remote Hub: `hub_sftp_*` answers only another
+plugin's backend (`caller_not_plugin`). It starts only when the stand directory holds `host-confirmed` with the owner's
+go-ahead, creates `/home/fixture/in/conformance-<uuid>` on the server and `source/conformance-<uuid>` locally, and
+removes both at the end.
 
 ```sh
-COMMANDER_STAND=sftp \
-COMMANDER_STAND_PROFILE_ID=<profile uuid> \
-COMMANDER_STAND_ROOT=<empty directory on the server> \
-COMMANDER_STAND_BB='bb'   # or the command that reaches the stand's BB, for example `env <selector>=<value> bb` \
-npx vitest run --project stand
+node tests/stands/sftp/live-conformance.mjs /private/tmp/commander-2a-v.<id>
 ```
 
-Without `COMMANDER_STAND_PROFILE_ID` and `COMMANDER_STAND_ROOT` the file fails at once with a message and opens no
-connection.
+It prints one JSON line per check: `PASS`, `FAIL` or `MOCK-ONLY`. The provider-level invariants it cannot reach from
+outside are listed as `MOCK-ONLY`; they are covered by `src/adapters/bb/provider-conformance.test.ts` (SftpProvider on
+the Remote Hub mock).

@@ -359,9 +359,10 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test (подменный TLS-сервер для S3, WebDAV и FTPS) `pinned fingerprint differs → tls_rejected; the fake server's counters of received credentials and of received file content bytes are both 0 (separate counters)`
 - [ ] Test: набор зелёный на `LocalProvider` и `SftpProvider` (Docker sshd); расхождения — отдельными пунктами
   - Сделано: зелёный на `LocalProvider` (реальные файлы) и на `SftpProvider` против мока Remote Hub.
-  - **Открыто:** прогон против Docker sshd через Remote Hub живого BB — в ближайший живой сеанс SFTP (решение
-    координатора, не задача 13). Команда подготовлена: `tests/stands/sftp/conformance.stand.test.ts`, запуск и
-    переменные — в `tests/stands/README.md`. Запускается только по слову владельца.
+  - **Открыто:** прогон на Docker sshd — в ближайший живой сеанс SFTP (решение координатора, не задача 13). Идёт
+    через owner RPC Commander стенда, а не через `hub_sftp_*` (он отвечает только backend другого плагина):
+    `tests/stands/sftp/live-conformance.mjs`, запуск — в `tests/stands/README.md`. Что не видно снаружи, помечено
+    «на моке» (`provider-conformance.test.ts`). Запускается только по слову владельца.
 - [ ] commit
 
 ### Задача 7: Дизайн экранов 2b (`/pd`)
