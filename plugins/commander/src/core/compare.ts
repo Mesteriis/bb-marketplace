@@ -142,7 +142,8 @@ export { orderVerdict, timeVerdict, type TimeVerdict } from "./proof.ts";
 function sameTime(a: Entry, b: Entry, toleranceMs: number) {
   if (timeVerdict(a, b) === "equal") return true;
   if (a.mtimeNs === null || b.mtimeNs === null || toleranceMs === 0) return false;
-  // An explicit tolerance chosen by the user still applies to times with a known precision.
+  // The user's own tolerance (a setting of the comparison, not a proof of identity) is the one place that does not go
+  // through proof.ts: it widens "same time" on purpose, and only for times with a known precision.
   if (a.mtimePrecision === "unknown" || b.mtimePrecision === "unknown") return false;
   const delta = BigInt(a.mtimeNs) - BigInt(b.mtimeNs);
   const max = BigInt(toleranceMs) * 1_000_000n;

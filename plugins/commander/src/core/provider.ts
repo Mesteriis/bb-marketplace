@@ -111,10 +111,15 @@ export interface FileProvider {
 
   /**
    * Direct writes only: find and abort the upload of an interrupted write. The core calls it after a restart with
-   * the saved {target, uploadId} (uploadId null: look for uploads on the target's key). An already missing upload
-   * is a success. Never publishes anything.
+   * the saved {target, uploadId} and `owner`, the temp name the caller passed to openWrite (it carries the job id and
+   * the item index: tempNameFor).
+   * - With an uploadId: abort that upload.
+   * - With uploadId null (the answer of the open was lost): abort ONLY the unfinished uploads of the target's key that
+   *   carry this owner's label, which the provider put on the upload when it created it (a name or metadata made from
+   *   `tempName`). Never every upload of the key: another client's parallel upload of the same key is not ours.
+   * An already missing upload is a success. Never publishes anything.
    */
-  abortDirect?(target: ResourcePath, uploadId: string | null, signal: AbortSignal): Promise<void>;
+  abortDirect?(target: ResourcePath, uploadId: string | null, signal: AbortSignal, owner: NameSegment): Promise<void>;
 
   mkdir(path: ResourcePath, signal: AbortSignal): Promise<void>;
 

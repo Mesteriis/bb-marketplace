@@ -26,14 +26,19 @@ runProviderConformance("LocalProvider (real files through the host harness)", as
     contract: HostFsContract, handlers: host.rpcHandlers, dispose: host.dispose,
   }));
   let requests = 0;
+  let held: Promise<void> | null = null;
   const provider = createLocalProvider(localEndpoint, {
-    call: (method, input, options) => {
+    call: async (method, input, options) => {
       requests++;
+      const waiting = held;
+      held = null;
+      await waiting;
       return harness.experimental_call(method, input, { signal: options.signal });
     },
   });
   return {
     provider, root: fixturePath(directory), requests: () => requests,
+    gate: { hold: () => { let release!: () => void; held = new Promise<void>((resolve) => { release = resolve; }); return release; } },
     close: async () => { await rm(directory, { recursive: true, force: true }); },
   };
 }, {
@@ -51,9 +56,21 @@ const sftpEndpoint: Endpoint = {
 // sshd with its own known_hosts. The live run against Docker sshd remains for the acceptance of task 13.
 runProviderConformance("SftpProvider (Remote Hub mock, not Docker sshd)", async () => {
   const mock = new RemoteHubMock({ consent: "granted", level: "write", hostKey: "trusted", posixRename: true });
-  const calls = vi.spyOn(mock, "call");
+  const inner = mock.call.bind(mock);
+  let requests = 0;
+  let held: Promise<void> | null = null;
+  mock.call = (async (...args: Parameters<typeof inner>) => {
+    requests++;
+    const waiting = held;
+    held = null;
+    await waiting;
+    return inner(...args);
+  }) as typeof mock.call;
   const provider = createSftpProvider({ port: mock, profileId: "5b568675-f842-4a96-83e0-78ae53d96024", endpoint: sftpEndpoint });
-  return { provider, root: parsePosix("/"), requests: () => calls.mock.calls.length, close: () => provider.close() };
+  return {
+    provider, root: parsePosix("/"), requests: () => requests, close: () => provider.close(),
+    gate: { hold: () => { let release!: () => void; held = new Promise<void>((resolve) => { release = resolve; }); return release; } },
+  };
 }, {
   // atomicReplace is learned on the channel: it is not declared up front.
   caps: ["list", "stat", "read", "write", "mkdir", "rename", "remove", "seek"], caseSensitive: true, tls: false,
@@ -61,7 +78,16 @@ runProviderConformance("SftpProvider (Remote Hub mock, not Docker sshd)", async 
 
 runProviderConformance("FakeProvider (the reference the suite itself is checked against)", async () => {
   const provider = new FakeProvider("host:fake");
-  return { provider, root: parsePosix("/") };
+  let held: Promise<void> | null = null;
+  provider.delay = async () => {
+    const waiting = held;
+    held = null;
+    await waiting;
+  };
+  return {
+    provider, root: parsePosix("/"), requests: () => provider.calls.length,
+    gate: { hold: () => { let release!: () => void; held = new Promise<void>((resolve) => { release = resolve; }); return release; } },
+  };
 }, {
   caps: ["list", "stat", "read", "write", "mkdir", "rename", "remove", "atomicReplace", "seek"], caseSensitive: true, tls: false,
 });
@@ -69,7 +95,14 @@ runProviderConformance("FakeProvider (the reference the suite itself is checked 
 describe("the suite can fail: it refuses providers that break a rule", () => {
   const find = (name: string) => conformanceCases.find((c) => c.name.startsWith(name))!;
   const opts = { caps: ["list", "stat", "read", "write", "mkdir", "rename", "remove", "atomicReplace", "seek"] as const, caseSensitive: true, tls: false };
-  const env = (provider: FakeProvider): ConformanceEnv => ({ provider, root: parsePosix("/") });
+  const env = (provider: FakeProvider): ConformanceEnv => {
+    let held: Promise<void> | null = null;
+    provider.delay = async () => { const waiting = held; held = null; await waiting; };
+    return {
+      provider, root: parsePosix("/"), requests: () => provider.calls.length,
+      gate: { hold: () => { let release!: () => void; held = new Promise<void>((resolve) => { release = resolve; }); return release; } },
+    };
+  };
 
   it("a stat that invents an entry for a missing path fails the stat case", async () => {
     const provider = new FakeProvider("host:bad");
@@ -108,5 +141,16 @@ describe("the suite can fail: it refuses providers that break a rule", () => {
     const real = provider.list.bind(provider);
     provider.list = (path, o) => real(path, o, new AbortController().signal);
     await expect(find("after a cancel every further call").run(env(provider), { ...opts, caps: [...opts.caps] })).rejects.toBeDefined();
+  });
+
+  it("a provider that sends one more request after the cancel fails the held-request case (the count must be exact)", async () => {
+    const provider = new FakeProvider("host:bad");
+    const real = provider.read.bind(provider);
+    provider.read = async (path, offset, length, expect, signal) => {
+      const bytes = await real(path, offset, length, expect, new AbortController().signal);
+      await provider.stat(path, new AbortController().signal);
+      return bytes;
+    };
+    await expect(find("a read cancelled while its request is held").run(env(provider), { ...opts, caps: [...opts.caps] })).rejects.toBeDefined();
   });
 });

@@ -78,7 +78,7 @@ describe("direct recovery touches neither the source nor its provider before the
       const { done, abort, to } = await recover({ kind: "copy", sourceFails, intent: full, target: "abc" });
       expect(done.state).toBe("completed");
       expect(done.items[0]).toMatchObject({ outcome: "done" });
-      expect(abort).toHaveBeenCalledWith(targetPath, "up-1", expect.anything());
+      expect(abort).toHaveBeenCalledWith(targetPath, "up-1", expect.anything(), tempNameFor(JOB, 0));
       expect([...to.openUploads]).toEqual([]);
     });
   }
@@ -165,5 +165,51 @@ describe("recovering a temp file removes it only when it is provably ours", () =
     const s = tempRecovery({ precision: "unknown" });
     await expect(s.run()).rejects.toMatchObject({ code: "outcome_unknown" });
     expect(s.removed).not.toHaveBeenCalled();
+  });
+});
+
+// --- review 6: with uploadId null only the upload that carries our own label is aborted ---
+
+describe("abortDirect with uploadId null aborts only the caller's own uploads", () => {
+  it("two uploads of one key, ours (by the label made at open) and a foreign parallel one: only ours is aborted", async () => {
+    const to = new FakeProvider("host:to");
+    to.enableDirectWrites(0);
+    const own = tempNameFor(JOB, 0);
+    const foreign = tempNameFor("423e4567-e89b-42d3-a456-426614174022", 3);
+    const ours = await to.openWrite(targetPath, { tempName: own, size: "3" }, new AbortController().signal);
+    const theirs = await to.openWrite(targetPath, { tempName: foreign, size: "3" }, new AbortController().signal);
+    expect(ours.kind === "direct" && theirs.kind === "direct" ? [ours.uploadId, theirs.uploadId] : []).toEqual(["up-1", "up-2"]);
+    await to.abortDirect(targetPath, null, new AbortController().signal, own);
+    expect([...to.openUploads]).toEqual(["up-2"]);
+  });
+  it("a given uploadId is aborted by id (the label was recorded with it)", async () => {
+    const to = new FakeProvider("host:to");
+    to.enableDirectWrites(0);
+    const own = tempNameFor(JOB, 0);
+    await to.openWrite(targetPath, { tempName: own, size: "3" }, new AbortController().signal);
+    await to.openWrite(targetPath, { tempName: tempNameFor("423e4567-e89b-42d3-a456-426614174022", 3), size: "3" }, new AbortController().signal);
+    await to.abortDirect(targetPath, "up-1", new AbortController().signal, own);
+    expect([...to.openUploads]).toEqual(["up-2"]);
+  });
+  it("recovery passes the item's own label, so a foreign upload of the same key survives the cleanup", async () => {
+    const from = new FakeProvider("host:from");
+    const to = new FakeProvider("host:to");
+    to.enableDirectWrites(0);
+    from.put(parsePosix("/a.txt"), bytes("abc"), "1000");
+    await to.mkdir(parsePosix("/d"), new AbortController().signal);
+    await to.openWrite(targetPath, { tempName: tempNameFor(JOB, 0), size: "3" }, new AbortController().signal);
+    await to.openWrite(targetPath, { tempName: tempNameFor("423e4567-e89b-42d3-a456-426614174022", 3), size: "3" }, new AbortController().signal);
+    const item: PlanItem = {
+      source: { endpoint: "host:from", path: parsePosix("/a.txt") }, target: { endpoint: "host:to", path: targetPath },
+      kind: "file", fingerprint: { size: "3", mtimeNs: "1000" }, expectTarget: "absent",
+    };
+    const checkpoint: Checkpoint = {
+      jobId: JOB, itemIndex: 0, phase: "prepared", bytesDone: "0", tempPath: null, targetPath, expectTarget: "absent", verified: null,
+      commitIntent: { kind: "direct", target: targetPath, uploadId: null },
+    };
+    await expect(reconcileItem(checkpoint, null, { provider: to, path: targetPath }, item,
+      { kind: "copy", conflictPolicy: "ask", verify: "size" } as unknown as OperationPlan,
+      { signal: new AbortController().signal, chunkBytes: 1024, call: (call) => call() }, async () => {})).resolves.toBe("pending");
+    expect([...to.openUploads]).toEqual(["up-2"]);
   });
 });

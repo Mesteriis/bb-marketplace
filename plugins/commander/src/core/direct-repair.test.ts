@@ -5,7 +5,7 @@ import type { Checkpoint } from "./job-store.ts";
 import { planDigest, type OperationJob, type OperationPlan, type PlanItem } from "./model.ts";
 import { buildPlan, type PlannerDeps } from "./planner.ts";
 import { parsePosix } from "./path.ts";
-import { reconcileItem, type Location } from "./reconcile.ts";
+import { reconcileItem, tempNameFor, type Location } from "./reconcile.ts";
 import { FakeProvider } from "./testing/fake-provider.ts";
 import { MemoryJobStore } from "./testing/memory-job-store.ts";
 
@@ -121,7 +121,7 @@ describe("direct recovery: the proof by the target comes first and does not depe
   it("a changed target in the opening phase still gets the upload cleaned before the unknown exit", async () => {
     const s = restart({ intent: opening, target: "zzz", uploads: ["up-1"] });
     await expect(s.run()).rejects.toMatchObject({ code: "outcome_unknown" });
-    expect(s.abort).toHaveBeenCalledWith(targetPath, "up-1", expect.anything());
+    expect(s.abort).toHaveBeenCalledWith(targetPath, "up-1", expect.anything(), tempNameFor(JOB, 0));
     expect([...s.to.openUploads]).toEqual([]);
   });
   it("cleanup does not depend on the proof: an unproven full intent is cleaned too", async () => {
@@ -244,7 +244,7 @@ describe("direct write: the opening window", () => {
     (source.provider as FakeProvider).put(parsePosix("/a.txt"), bytes("abc"), "1");
     await expect(reconcileItem(lastCheckpoint!, source, { provider: to, path: targetPath }, item, job.plan,
       { signal: signal(), chunkBytes: 1024, call: (call) => call() }, async () => {})).resolves.toBe("pending");
-    expect(abort).toHaveBeenCalledWith(targetPath, null, expect.anything());
+    expect(abort).toHaveBeenCalledWith(targetPath, null, expect.anything(), tempNameFor((lastCheckpoint as unknown as Checkpoint).jobId, 0));
     expect(to.contents(parsePosix("/d/.commander-123e4567-e89b-42d3-a456-426614174078-0.part"))).toEqual(new Uint8Array());
     void store;
   });

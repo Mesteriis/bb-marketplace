@@ -26,8 +26,13 @@ export interface ConformanceEnv {
   provider: FileProvider;
   /** An empty directory the case may fill. */
   root: ResourcePath;
-  /** Requests the provider has sent so far, when it can count them (checks "0 new requests after cancel"). */
-  requests?(): number;
+  /** Requests the provider has started so far, counted when a call begins (before any gate). */
+  requests(): number;
+  /**
+   * Holds the next request at the transport until the returned function releases it, so a case can cancel while a
+   * request is really in flight. The held request counts as started.
+   */
+  gate: { hold(): () => void };
   close?(): Promise<void>;
 }
 
@@ -207,7 +212,7 @@ export const conformanceCases: ConformanceCase[] = [
       // The signal is live: the call goes through.
       expect((await env.provider.list(env.root, { cursor: null, limit: 10 }, stop.signal)).entries).toHaveLength(1);
       stop.abort();
-      const frozen = env.requests?.();
+      const frozen = env.requests();
       for (const call of [
         () => env.provider.list(env.root, { cursor: null, limit: 10 }, stop.signal),
         () => env.provider.stat(path, stop.signal),
@@ -215,21 +220,25 @@ export const conformanceCases: ConformanceCase[] = [
       ]) {
         expect((await failure(call())).code).toBe("cancelled");
       }
-      if (frozen !== undefined) expect(env.requests!()).toBe(frozen);
+      expect(env.requests()).toBe(frozen);
     },
   },
   {
-    name: "a read cancelled in flight ends as cancelled or with the right bytes, and sends nothing after it settles",
+    name: "a read cancelled while its request is held in flight sends no further request: the count is exactly the same after it settles",
     applies: (options) => has(options, "read") && has(options, "write"),
     async run(env) {
       const path = at(env.root, "slow.bin");
       await put(env, path, "abcdef");
       const stop = new AbortController();
+      const release = env.gate.hold();
       const pending = env.provider.read(path, 0n, 6, null, stop.signal);
-      const atCancel = env.requests?.();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const atCancel = env.requests();
+      expect(atCancel).toBeGreaterThan(0);
       stop.abort();
-      // Exactly one of two outcomes is acceptable, and neither is swallowed: the read had already finished
-      // (the right bytes) or it was cancelled (cancelled). Any other error fails the case.
+      release();
+      // Exactly one of two outcomes is acceptable, and neither is swallowed: the read had finished anyway (the right
+      // bytes) or it was cancelled (cancelled). Any other error fails the case.
       const outcome = await pending.then((value) => ({ value }), (error: unknown) => ({ error }));
       if ("error" in outcome) {
         expect(outcome.error).toBeInstanceOf(CommanderError);
@@ -237,13 +246,8 @@ export const conformanceCases: ConformanceCase[] = [
       } else {
         expect(outcome.value).toEqual(bytes("abcdef"));
       }
-      const settled = env.requests?.();
       await new Promise((resolve) => setTimeout(resolve, 30));
-      if (settled !== undefined) {
-        expect(env.requests!()).toBe(settled);
-        // A request already on its way at the moment of the cancel is one; none starts after it.
-        expect(settled - (atCancel ?? settled)).toBeLessThanOrEqual(1);
-      }
+      expect(env.requests()).toBe(atCancel);
     },
   },
   ...(["write", "mkdir", "rename", "remove"] as const).map((capability): ConformanceCase => ({

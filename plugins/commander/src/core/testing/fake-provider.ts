@@ -1,6 +1,6 @@
 import { CommanderError } from "../errors.ts";
 import type { Capability, Endpoint, Entry, Fingerprint } from "../model.ts";
-import { isAncestorOrSelf, join, parent, samePath, type ResourcePath } from "../path.ts";
+import { isAncestorOrSelf, join, parent, samePath, type NameSegment, type ResourcePath } from "../path.ts";
 import { READ_CHUNK_MAX, type DirectWriteSession, type FileProvider, type TempWriteSession, type WriteSession } from "../provider.ts";
 import { TransferHash } from "../reconcile.ts";
 
@@ -62,16 +62,31 @@ export class FakeProvider implements FileProvider {
     this.writeKind = "direct";
   }
 
-  async abortDirect(target: ResourcePath, uploadId: string | null, signal: AbortSignal): Promise<void> {
+  /** The label each upload got at open: its target key and the owner (the temp name the caller passed). */
+  readonly uploadLabels = new Map<string, { target: ResourcePath; owner: string }>();
+
+  async abortDirect(target: ResourcePath, uploadId: string | null, signal: AbortSignal, owner: NameSegment): Promise<void> {
     await this.before("abortDirect", target, signal);
-    if (uploadId !== null) this.openUploads.delete(uploadId);
+    if (uploadId !== null) {
+      this.openUploads.delete(uploadId);
+      return;
+    }
+    // Only this owner's unfinished uploads of this key: a parallel upload of someone else stays.
+    const label = "t" in owner ? owner.t : owner.b;
+    for (const id of [...this.openUploads]) {
+      const found = this.uploadLabels.get(id);
+      if (found && found.owner === label && this.same(found.target, target)) this.openUploads.delete(id);
+    }
   }
 
-  private async openDirect(path: ResourcePath, size: number, signal: AbortSignal): Promise<DirectWriteSession> {
+  private async openDirect(path: ResourcePath, size: number, owner: NameSegment, signal: AbortSignal): Promise<DirectWriteSession> {
     await this.before("openWrite", path, signal);
     this.forbidRoot(path);
     const uploadId = size > this.direct!.smallLimit ? `up-${++this.uploadCounter}` : null;
-    if (uploadId !== null) this.openUploads.add(uploadId);
+    if (uploadId !== null) {
+      this.openUploads.add(uploadId);
+      this.uploadLabels.set(uploadId, { target: path, owner: "t" in owner ? owner.t : owner.b });
+    }
     const chunks: Uint8Array[] = [];
     let length = 0;
     return {
@@ -184,7 +199,7 @@ export class FakeProvider implements FileProvider {
   }
 
   async openWrite(path: ResourcePath, opts: Parameters<FileProvider["openWrite"]>[1], signal: AbortSignal): Promise<WriteSession> {
-    if (this.direct) return this.openDirect(path, Number(opts.size ?? "0"), signal);
+    if (this.direct) return this.openDirect(path, Number(opts.size ?? "0"), opts.tempName, signal);
     return this.openTempWrite(path, opts, signal);
   }
 

@@ -453,7 +453,7 @@ async function reconcileDirectIntent(
   let cleanupFailed = false;
   const cleanup = async () => {
     try {
-      await provider.abortDirect!(path, intent.uploadId, context.signal);
+      await provider.abortDirect!(path, intent.uploadId, context.signal, tempNameFor(checkpoint.jobId, checkpoint.itemIndex));
     } catch {
       cleanupFailed = true;
     }
