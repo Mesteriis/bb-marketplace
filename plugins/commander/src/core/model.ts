@@ -46,6 +46,13 @@ export const Entry = z.object({
 }).strict();
 export type Entry = z.infer<typeof Entry>;
 
+/**
+ * What an endpoint can do. A provider declares a capability only if it gives it atomically or with a documented
+ * check window. `atomicReplace` may also be "learned while working" (FileProvider.capabilitiesPending): such a
+ * provider guarantees that a replacement is either atomic or refused with unsupported/capability_atomicReplace
+ * before the target is touched, with no fallback to a non-atomic replacement. A network profile starts as "no"
+ * until the owner's profile_test (ADR 0003), never as "learned".
+ */
 export const Capability = z.enum(CAPABILITY_NAMES);
 export type Capability = z.infer<typeof Capability>;
 

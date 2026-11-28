@@ -23,6 +23,10 @@ const heavy = [
 // research/upstream holds donor sources (git-ignored); their tests are not ours.
 const exclude = [...configDefaults.exclude, "research/**"];
 
+// Stage 2b: provider checks against a real Docker stand run only with COMMANDER_STAND=<proto> (s3, webdav, smb, ftp,
+// sftp); an ordinary `npm run check` never starts a container. Files: tests/stands/<proto>/*.stand.test.ts.
+const stand = process.env.COMMANDER_STAND;
+
 export default defineConfig({
   resolve: {
     alias: [{ find: /^@\//, replacement: pluginRoot }],
@@ -31,12 +35,22 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: "unit", exclude: [...exclude, ...heavy] },
+        test: { name: "unit", exclude: [...exclude, ...heavy, "tests/stands/**"] },
       },
       {
         extends: true,
         test: { name: "heavy", include: heavy, exclude, testTimeout: 30_000, fileParallelism: false },
       },
+      ...(stand ? [{
+        extends: true as const,
+        test: {
+          name: "stand",
+          include: [`tests/stands/${stand}/**/*.stand.test.ts`],
+          exclude,
+          testTimeout: 120_000,
+          fileParallelism: false,
+        },
+      }] : []),
     ],
   },
 });

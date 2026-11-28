@@ -319,6 +319,32 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
   (подменный сервер считает их получение). SFTP проверяет ключ хоста своими
   тестами этапа 1.
 
+**Решения исполнителя S25 (согласованы с тредом Commander).**
+
+- Возможность имеет три состояния: есть (`capabilities`), нет (ни там, ни там), выясняется при работе
+  (`FileProvider.capabilitiesPending`). `requireCapability` и `capabilityState` — в `src/core/provider.ts`; ядро не
+  ветвится по типу провайдера. План и раннер отказывают `unsupported/capability_*` до записи только при «нет»;
+  «выясняется» пропускают, а провайдер сам отвечает `unsupported/capability_<cap>` на commit.
+- Контракт «выясняется»: провайдер объявляет его, только если гарантирует атомарную замену либо отказ на commit без
+  частичной записи; отката к неатомарной замене нет. Записан в комментарии к `Capability` (`model.ts`) и к
+  `WriteSession.commit` (`provider.ts`); общий набор проверяет его случаем «замена атомарна или отказ».
+- `SftpProvider`: `atomicReplace` «выясняется», пока канал не подтвердил posix-rename; затем «есть» (после удачной
+  замены) или «нет» (отказ сервера, причина `capability_atomicReplace`); смена канала возвращает «выясняется».
+- S3, WebDAV, FTP, SMB: состояние берётся из пробы профиля; до `profile_test` владельца — «нет», не «выясняется».
+  «Выясняется» в 2b остаётся только у SFTP.
+- Планировщик требует: copy/move — `read` источника и `write` цели (`mkdir` при каталогах, `remove` источника у move),
+  mkdir — `mkdir`, rename — `rename`, delete — `remove`; замена существующей цели по политике `overwrite*` —
+  `atomicReplace`. Перемещение без `rename` — копия, затем удаление источника.
+- `openWrite(target, { tempName, size? })`: `size` — подсказка выбора PutObject/multipart. Необязательные методы
+  `DirectWriteSession.evidence()` и `FileProvider.abortDirect(target, uploadId)` (сверка прямой записи после рестарта
+  отменяет брошенную загрузку; публикации она не делает).
+- `Entry.version?` добавлено рядом с `Fingerprint.version?`: без версии в листинге отпечаток цели не построить.
+- Сравнение: `timeVerdict` (equal только после округления вниз до окна худшей точности) и `orderVerdict` (для пары,
+  про которую уже известно, что она различается: округление не значит «то же время»); конфликт синхронизации
+  `unknown` — новая причина в `SyncResult`.
+- Цель с точностью времени `unknown` и без версии не доказана: `matchesTarget` отказывает (`target_changed` в
+  раннере, `outcome_unknown` при рестарте).
+
 - [ ] Test `plan rename on provider without "rename" → unsupported/capability_rename at plan time; the pair reaches the owner RPC and UI`
 - [ ] Test `direct commitIntent {target, uploadId, size, sha256} is persisted before CompleteMultipartUpload: write → close SQLite → reopen → fields present; stage-2a checkpoint with tempFingerprint still loads`
 - [ ] Test `replace on provider without "atomicReplace" → unsupported/capability_atomicReplace`
