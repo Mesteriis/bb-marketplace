@@ -1,0 +1,16 @@
+# Swift CI from a Makosh Git template. Add deployment and secrets yourself.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ci:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check
+        run: make check

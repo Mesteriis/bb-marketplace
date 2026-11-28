@@ -1,4 +1,4 @@
-import { builtinTemplates } from "../ci-templates/builtin.ts";
+import { builtinTemplates, noTemplateReason } from "../ci-templates/builtin.ts";
 import { templateDefaults } from "../ci-templates/catalog.ts";
 import { renderTemplate, resolveValues, type CiForge } from "../ci-templates/render.ts";
 import { appFile, detectStacks, makeCheck, manifestPaths } from "../ci-templates/stack.ts";
@@ -13,7 +13,7 @@ export type ScaffoldCiFile = {path: string; text: string; template: string};
  * files suggest. A web UI (web/, or src/frontend/ beside another application in src/) is checked by `make web-check`
  * rather than taken for the stack; src/frontend/ alone is the project's stack. Null without a forge or when no template
  * fits the stack; a reason, and no file, when src/ holds more than one application besides the frontend, as no one CI
- * template checks them all.
+ * template checks them all, and when the forge has no template for the stack (Swift, or Android, on GitLab).
  */
 export function scaffoldCi(files: ScaffoldOutput[], scaffold: Scaffold, forge: CiForge | null, repo: {name: string; branch: string}):
   ScaffoldCiFile | {reason: string} | null {
@@ -35,6 +35,8 @@ export function scaffoldCi(files: ScaffoldOutput[], scaffold: Scaffold, forge: C
     if (dirs.length === 1 && others.length < stacks.length) { stacks = others; web = true; }
   }
   const first = stacks[0];
+  const reason = first && noTemplateReason(first.id, first.defaults, forge);
+  if (reason) return {reason};
   const template = first && builtinTemplates.find(item => item.forge === forge && item.stacks.includes(first.id));
   if (!template) return null;
   const own = Object.fromEntries(Object.entries(scaffold.ci ?? {}).filter(([key]) => template.params.some(param => param.name === key)));

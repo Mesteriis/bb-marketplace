@@ -1,7 +1,7 @@
 import { CI_NODE, ciNode } from "./node-version.ts";
 
 /** The stacks a CI template is written for. */
-export const stackIds = ["node", "python", "go", "rust", "docker"] as const;
+export const stackIds = ["node", "python", "go", "rust", "gradle", "swift", "docker"] as const;
 export type StackId = typeof stackIds[number];
 export type StackValues = Record<string, string | boolean>;
 /**
@@ -12,7 +12,8 @@ export type Stack = {id: StackId; dir?: string; evidence: string[]; defaults: St
 /** The project's tracked paths and the text of the root manifests among them (see `manifestPaths`). */
 export type StackInput = {paths: string[]; manifests: Record<string, string>};
 
-const manifests = new Set(["package.json", ".nvmrc", ".node-version", "pyproject.toml", "requirements.txt", ".python-version", "go.mod", "Cargo.toml", "Makefile"]);
+const manifests = new Set(["package.json", ".nvmrc", ".node-version", "pyproject.toml", "requirements.txt", ".python-version", "go.mod", "Cargo.toml", "Makefile",
+  "settings.gradle.kts", "settings.gradle", "build.gradle.kts", "build.gradle", "Package.swift"]);
 /** An application folder: `src/<role>`, one level under src/. */
 export const appFile = /^(src\/[A-Za-z0-9_][A-Za-z0-9._-]*)\/([^/]+)$/;
 /** The manifests worth reading — at the root and in the application folders src/<role>/ — in the order the project lists them. */
@@ -78,12 +79,28 @@ export function detectStacks({paths, manifests: files}: StackInput): Stack[] {
 
 function stacksIn(root: Set<string>, files: Record<string, string>): Stack[] {
   const found: Stack[] = [];
+  // A Gradle or Swift project first: a package.json beside it is usually its tooling (hooks, formatters), not the app.
+  const settings = ["settings.gradle.kts", "settings.gradle"].find(file => root.has(file));
+  if (settings) found.push(gradle(root, files, settings));
+  if (root.has("Package.swift")) found.push({id: "swift", evidence: ["Package.swift"], defaults: {}});
   if (root.has("package.json")) found.push(node(root, files));
   if (root.has("pyproject.toml") || root.has("requirements.txt")) found.push(python(root, files));
   if (root.has("go.mod")) found.push({id: "go", evidence: ["go.mod"], defaults: {goVersion: minor(/^go\s+(\S+)/m.exec(files["go.mod"] ?? "")?.[1]) ?? "1.23"}});
   if (root.has("Cargo.toml")) found.push({id: "rust", evidence: ["Cargo.toml"], defaults: {}});
   if (root.has("Dockerfile")) found.push({id: "docker", evidence: ["Dockerfile"], defaults: {}});
   return found;
+}
+
+/**
+ * A Gradle build by its settings file. It is an Android one when its settings or root build file names the Android
+ * Gradle Plugin (com.android, also as the settings' google() filter writes it, or the catalog's plugins.android or
+ * plugins.androidApplication alias):
+ * CI then sets up the Android SDK. JDK 17 is what the Android Gradle Plugin 8 and 9 need.
+ */
+function gradle(root: Set<string>, files: Record<string, string>, settings: string): Stack {
+  const text = [settings, "build.gradle.kts", "build.gradle"].map(file => files[file] ?? "").join("\n");
+  const android = /com\\*\.android|plugins\.android(?:\b|[A-Z])|^\s*android\s*\{/m.test(text);
+  return {id: "gradle", evidence: [settings, ...(root.has("gradlew") ? ["gradlew"] : [])], defaults: {javaVersion: "17", android}};
 }
 
 /** Whether the project's root Makefile has a `check` target, which CI then runs instead of its own steps (ADR-011). */

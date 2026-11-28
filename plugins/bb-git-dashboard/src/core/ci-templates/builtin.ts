@@ -1,5 +1,5 @@
 import type { CiForge, CiParam, CiTemplate } from "./render.ts";
-import type { StackId } from "./stack.ts";
+import type { StackId, StackValues } from "./stack.ts";
 import { CI_NODE } from "./node-version.ts";
 import { versions } from "./versions.ts";
 
@@ -17,6 +17,8 @@ const app: CiParam[] = [
   {name: "appDir", label: "Application folder (src/<role>)", kind: "text", default: "src/app", pattern: "^src/[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$"},
   {name: "inApp", label: "Install and check in the application folder", kind: "flag", default: false},
 ];
+// Actions only: Azure's ubuntu image has the Android SDK, and GitLab gets no file for an Android project.
+const androidSdk: CiParam = {name: "android", label: "Set up the Android SDK (an Android project)", kind: "flag", default: false};
 const params: Record<StackId, CiParam[]> = {
   node: [
     {name: "packageManager", label: "Package manager", kind: "choice", default: "npm", choices: ["npm", "pnpm", "yarn", "bun"]},
@@ -42,9 +44,11 @@ const params: Record<StackId, CiParam[]> = {
     {name: "web", label: "Also check web/ with Node.js (make web-check)", kind: "flag", default: false},
     {name: "webNode", label: "Node.js version for web/", kind: "text", default: CI_NODE}, ...app],
   rust: [make, {name: "clippy", label: "Run clippy", kind: "flag", default: true}, ...app],
+  gradle: [{name: "javaVersion", label: "JDK version", kind: "text", default: "17"}, androidSdk, make, ...app],
+  swift: [make, ...app],
   docker: [{name: "image", label: "Image name (local, not pushed)", kind: "text", default: "app"}],
 };
-const titles: Record<StackId, string> = {node: "Node.js", python: "Python", go: "Go", rust: "Rust", docker: "Docker image build"};
+const titles: Record<StackId, string> = {node: "Node.js", python: "Python", go: "Go", rust: "Rust", gradle: "Gradle", swift: "Swift", docker: "Docker image build"};
 const forges: Record<CiForge, string> = {github: "GitHub Actions", gitea: "Gitea Actions", gitlab: "GitLab CI", azure: "Azure Pipelines"};
 
 /** The commands of a stack, one per line, each wrapped by the forge's step syntax; `root` ones run at the repository's root. */
@@ -74,6 +78,9 @@ const install: Record<Exclude<StackId, "docker">, Step[]> = {
   ],
   go: [],
   rust: [{name: "Toolchain", run: "rustup toolchain install stable --profile minimal --component clippy && rustup default stable"}],
+  // The Gradle wrapper fetches the project's Gradle; Swift comes with the macOS image's Xcode.
+  gradle: [],
+  swift: [],
 };
 const checks: Record<Exclude<StackId, "docker">, Step[]> = {
   node: [
@@ -94,6 +101,8 @@ const checks: Record<Exclude<StackId, "docker">, Step[]> = {
     {section: "#clippy"}, {name: "Clippy", run: "cargo clippy -- -D warnings"}, {end: "clippy"},
     {name: "Test", run: "cargo test"},
   ],
+  gradle: [{name: "Check", run: "./gradlew check"}],
+  swift: [{name: "Build", run: "swift build"}, {name: "Test", run: "swift test"}],
 };
 /**
  * Installation, then the stack's checks, or `make check` when the project's Makefile has that target (ADR-011). A Go or
@@ -127,9 +136,33 @@ function actionsSetup(stack: StackId) {
     "      {{#web}}\n" + step("actions/setup-node@v4", ["node-version", "{{webNode}}"]) + "      {{/web}}\n";
   if (stack === "go") return step("actions/setup-go@v5", ["go-version", "{{goVersion}}"]) +
     "      {{#web}}\n" + step("actions/setup-node@v4", ["node-version", "{{webNode}}"]) + "      {{/web}}\n";
+  // The ubuntu image has an Android SDK, a Gitea runner's image may not: setup-android brings one where it is missing.
+  if (stack === "gradle") return "      - uses: actions/setup-java@v6\n        with:\n          distribution: temurin\n          java-version: \"{{javaVersion}}\"\n" +
+    step("gradle/actions/setup-gradle@v6") + "      {{#android}}\n" + step("android-actions/setup-android@v4") + "      {{/android}}\n";
   return "";
 }
-const images: Record<StackId, string> = {node: "node:{{nodeVersion}}", python: "python:{{pythonVersion}}", go: "golang:{{goVersion}}", rust: "rust:latest", docker: "docker:latest"};
+// Swift has no GitLab template (noTemplateReason): GitLab's hosted macOS runners are a paid plan's.
+const images: Record<Exclude<StackId, "swift">, string> = {node: "node:{{nodeVersion}}", python: "python:{{pythonVersion}}", go: "golang:{{goVersion}}", rust: "rust:latest",
+  gradle: "eclipse-temurin:{{javaVersion}}-jdk", docker: "docker:latest"};
+/**
+ * The runner images, pinned rather than -latest: a new image's toolchain is a change the project makes. Swift needs
+ * macOS (SwiftUI and AppKit exist only there): macos-26 on Actions (actions/runner-images, 2026-11-28: arm64, Xcode
+ * 26.6 by default), macOS-26 on Azure (learn.microsoft.com, Microsoft-hosted agents, 2026-11-28). A Gitea runner
+ * answers to the label its owner gave it.
+ */
+const runner = (stack: StackId) => stack === "swift" ? "macos-26" : "ubuntu-latest";
+const vmImage = (stack: StackId) => stack === "swift" ? "macOS-26" : "ubuntu-latest";
+
+/**
+ * Why a stack gets no CI file on a forge, or null: Swift on GitLab (its hosted macOS runners come with its paid plans
+ * only), and an Android project on GitLab (no image there has the Android SDK).
+ */
+export function noTemplateReason(stack: StackId, defaults: StackValues, forge: CiForge): string | null {
+  if (forge !== "gitlab") return null;
+  if (stack === "swift") return "GitLab's hosted macOS runners come with its paid plans only: no CI file for a Swift project on GitLab; write one for your own macOS runner";
+  if (stack === "gradle" && defaults.android === true) return "GitLab's images have no Android SDK: no CI file for an Android project on GitLab; write one with an image that has the SDK";
+  return null;
+}
 
 function actions(stack: StackId, forge: "github" | "gitea"): CiTemplate {
   const list = stack === "docker" ? dockerSteps : steps(stack);
@@ -137,24 +170,26 @@ function actions(stack: StackId, forge: "github" | "gitea"): CiTemplate {
     "name: CI\non:\n  push:\n    branches: [{{branch}}]\n  pull_request:\n  workflow_dispatch:\n" +
     // The job's token reads the repository and nothing more: GitHub's key, which Gitea Actions takes too.
     "permissions:\n  contents: read\n" +
-    "jobs:\n  ci:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n" + actionsSetup(stack) +
+    "jobs:\n  ci:\n    runs-on: " + runner(stack) + "\n    steps:\n      - uses: actions/checkout@v4\n" + actionsSetup(stack) +
     render(list, "      ", step => "      - name: " + step.name + "\n        run: " + step.run + "\n" + inApp("        ", "working-directory", step));
   return {id: stack + "-" + forge, title: titles[stack] + " · " + forges[forge], stacks: [stack], forge,
     path: (forge === "github" ? ".github" : ".gitea") + "/workflows/{{workflow}}.yml", params: [branch, workflow, ...params[stack]], body};
 }
 
-function gitlab(stack: StackId): CiTemplate {
+function gitlab(stack: Exclude<StackId, "swift">): CiTemplate {
   const list = stack === "docker" ? dockerSteps : steps(stack, true);
   const body = "# " + titles[stack] + " CI from a Makosh Git template. Add deployment and secrets yourself.\n" +
     "workflow:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n    - if: $CI_COMMIT_BRANCH == \"{{branch}}\"\n" +
     "ci:\n  image: " + images[stack] + "\n" + (stack === "docker" ? "  services:\n    - docker:dind\n  variables:\n    DOCKER_TLS_CERTDIR: \"/certs\"\n" : "") +
     "  script:\n" + (stack === "node" ? "    {{#packageManager=bun}}\n    - npm install -g bun\n    {{/packageManager}}\n" : "") +
+    // The temurin image has no make, unlike the buildpack-based ones of the other stacks.
+    (stack === "gradle" ? "    {{#make}}\n    - apt-get update && apt-get install -y --no-install-recommends make\n    {{/make}}\n" : "") +
     // One shell runs a job's lines: a step in the application folder goes in a subshell, so make check stays at the root.
     render(list, "    ", step => step.root ? "    - " + step.run + "\n"
       : "    {{#inApp}}\n    - (cd {{appDir}} && " + step.run + ")\n    {{/inApp}}\n    {{^inApp}}\n    - " + step.run + "\n    {{/inApp}}\n") +
     (withWeb(stack) ? "{{#web}}\nweb:\n  image: node:{{webNode}}\n  script:\n    - make web-check\n{{/web}}\n" : "");
   return {id: stack + "-gitlab", title: titles[stack] + " · " + forges.gitlab, stacks: [stack], forge: "gitlab", path: ".gitlab-ci.yml",
-    params: [branch, ...params[stack]], body};
+    params: [branch, ...params[stack].filter(param => param !== androidSdk)], body};
 }
 
 function azureSetup(stack: StackId) {
@@ -162,18 +197,21 @@ function azureSetup(stack: StackId) {
   if (stack === "node") return task("NodeTool@0", "versionSpec", "{{nodeVersion}}.x") + "  {{#packageManager=bun}}\n  - script: npm install -g bun\n    displayName: Install bun\n  {{/packageManager}}\n";
   if (stack === "python") return task("UsePythonVersion@0", "versionSpec", "{{pythonVersion}}") + "  {{#web}}\n" + task("NodeTool@0", "versionSpec", "{{webNode}}.x") + "  {{/web}}\n";
   if (stack === "go") return task("GoTool@0", "version", "{{goVersion}}") + "  {{#web}}\n" + task("NodeTool@0", "versionSpec", "{{webNode}}.x") + "  {{/web}}\n";
+  // The ubuntu image has JDK 17 and the Android SDK installed: the task picks the JDK.
+  if (stack === "gradle") return "  - task: JavaToolInstaller@0\n    inputs:\n      versionSpec: \"{{javaVersion}}\"\n      jdkArchitectureOption: x64\n      jdkSourceOption: PreInstalled\n";
   return "";
 }
 
 function azure(stack: StackId): CiTemplate {
   const list = stack === "docker" ? dockerSteps : steps(stack);
   const body = "# " + titles[stack] + " CI from a Makosh Git template. Add deployment and secrets yourself.\n" +
-    "trigger:\n  branches:\n    include: [{{branch}}]\npool:\n  vmImage: ubuntu-latest\nsteps:\n" + azureSetup(stack) +
+    "trigger:\n  branches:\n    include: [{{branch}}]\npool:\n  vmImage: " + vmImage(stack) + "\nsteps:\n" + azureSetup(stack) +
     render(list, "  ", step => "  - script: " + step.run + "\n    displayName: " + step.name + "\n" + inApp("    ", "workingDirectory", step));
   return {id: stack + "-azure", title: titles[stack] + " · " + forges.azure, stacks: [stack], forge: "azure", path: "azure-pipelines.yml",
-    params: [branch, ...params[stack]], body};
+    params: [branch, ...params[stack].filter(param => param !== androidSdk)], body};
 }
 
-const stacks: StackId[] = ["node", "python", "go", "rust", "docker"];
-/** Every built-in template, by stack then forge. */
-export const builtinTemplates: CiTemplate[] = stacks.flatMap(stack => [actions(stack, "github"), actions(stack, "gitea"), gitlab(stack), azure(stack)]);
+const stacks: StackId[] = ["node", "python", "go", "rust", "gradle", "swift", "docker"];
+/** Every built-in template, by stack then forge; none for Swift on GitLab (noTemplateReason). */
+export const builtinTemplates: CiTemplate[] = stacks.flatMap(stack => [actions(stack, "github"), actions(stack, "gitea"),
+  ...(stack === "swift" ? [] : [gitlab(stack)]), azure(stack)]);

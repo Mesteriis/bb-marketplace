@@ -11,7 +11,7 @@ import { ParamField } from "../templating/param-field.tsx";
 
 type Offered = CiTemplatesView["offered"][number];
 const sourceKeys = {builtin: "ci.tpl.builtin", settings: "ci.tpl.src-settings", folder: "ci.tpl.src-folder"} as const;
-const stackNames: Record<string, string> = {node: "Node.js", python: "Python", go: "Go", rust: "Rust", docker: "Docker"};
+const stackNames: Record<string, string> = {node: "Node.js", python: "Python", go: "Go", rust: "Rust", gradle: "Gradle", swift: "Swift", docker: "Docker"};
 const forgeNames = {github: "GitHub Actions", gitea: "Gitea Actions", gitlab: "GitLab CI", azure: "Azure Pipelines"} as const;
 
 /**
@@ -103,7 +103,8 @@ export function TemplatePage({api, copyId, onClose}: {api: CiApi; copyId: string
       if (!live) return;
       setView(result);
       setKey(previous => result.offered.some(item => item.key === previous) ? previous
-        : (result.offered.find(item => item.matches) ?? result.offered[0])?.key ?? "");
+        // A stack with no template here (missing) picks none: another stack's template would not build it.
+        : (result.offered.find(item => item.matches) ?? (result.missing.length ? undefined : result.offered[0]))?.key ?? "");
     }, cause => { if (live) setError(message(cause)); });
     return () => { live = false; };
   }, [api, copyId, revision]);
@@ -121,6 +122,7 @@ export function TemplatePage({api, copyId, onClose}: {api: CiApi; copyId: string
     <div className="git-ci-tpl-head">
       <h2>{t("ci.tpl.page")}{view ? " · " + forgeNames[view.forge] : ""}</h2>
       {view && <span className="g-muted">{found}{view.ref === "HEAD" && view.head !== null ? " " + t("ci.tpl.head-read", {branch: view.repo.branch ?? "—"}) : ""}</span>}
+      {view?.missing.map(reason => <div key={reason} className="g-banner warn" role="status">{t("ci.tpl.missing", {reason})}</div>)}
       <button type="button" className="g-btn git-ci-end" onClick={onClose}><Icon name="ArrowLeft" small/>{t("ci.tpl.back")}</button>
     </div>
     {!view && !error && <p className="g-state-page" role="status">{t("ci.tpl.reading")}</p>}

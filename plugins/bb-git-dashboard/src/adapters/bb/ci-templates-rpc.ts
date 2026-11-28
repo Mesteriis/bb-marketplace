@@ -52,8 +52,8 @@ export function ciTemplateHandlers(bb: BbPluginApi, deps: Deps, registry?: Setti
     const read = await host.call("ciStack", {root: copy.root, identity: copy.identity, branch: repo.branch}, {hostId: copy.hostId}).catch(() => failureFor(undefined, "HOST_UNAVAILABLE"));
     if (!read.ok) throw new Error(read.code);
     const stacks = detectStacks(read);
-    const {offered, rejected} = offerTemplates(account.kind, stacks, await own(copy));
-    return {forge: account.kind, repo: {path: repo.path, name: repo.name, branch: repo.branch, make: makeCheck(read)}, ref: read.ref, head: read.head, stacks, offered, rejected,
+    const {offered, rejected, missing} = offerTemplates(account.kind, stacks, await own(copy));
+    return {forge: account.kind, repo: {path: repo.path, name: repo.name, branch: repo.branch, make: makeCheck(read)}, ref: read.ref, head: read.head, stacks, offered, rejected, missing,
       existing: read.paths.filter(path => ciPaths.test(path)), account, repoRef: repo};
   }
 

@@ -43,3 +43,16 @@ test("Python CI with a web UI sets up Node.js and checks it as Go does: in the s
   assert.match(render("python-azure", {web: true, make: true}), /- task: UsePythonVersion@0\n {4}inputs:\n {6}versionSpec: "3\.12"\n {2}- task: NodeTool@0\n {4}inputs:\n {6}versionSpec: "24\.x"\n/);
   assert.equal(render("python-github", {web: false, make: true}).includes("setup-node"), false);
 });
+
+test("Gradle and Swift CI (0.16.4) render byte for byte as the reviewed fixtures: Gradle on four forges, Swift on three", () => {
+  const dir = new URL("./fixtures/ci-golden-0164/", import.meta.url);
+  const names = readdirSync(dir).filter(name => name.endsWith(".yml")).sort();
+  assert.equal(names.length, 10);
+  assert.deepEqual([...new Set(names.map(name => name.split(".")[0]))].sort(),
+    ["gradle-azure", "gradle-gitea", "gradle-github", "gradle-gitlab", "swift-azure", "swift-gitea", "swift-github"]);
+  for (const name of names) {
+    const {id, values} = valuesOf(name);
+    const template = builtinTemplates.find(item => item.id === id)!;
+    assert.equal(renderTemplate(template, resolveValues(template, {}, values)).text, readFileSync(new URL(name, dir), "utf8"), name);
+  }
+});

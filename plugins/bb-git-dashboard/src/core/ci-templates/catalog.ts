@@ -1,4 +1,4 @@
-import { builtinTemplates } from "./builtin.ts";
+import { builtinTemplates, noTemplateReason } from "./builtin.ts";
 import { ciTemplate, templateIssues, type CiForge, type CiTemplate } from "./render.ts";
 import type { Stack, StackValues } from "./stack.ts";
 
@@ -24,7 +24,7 @@ export function ownTemplates(source: OwnEntry["source"], text: string, file?: st
  * The templates offered for a forge: the ones of the found stacks first, stack by stack and own before built-in, then
  * the rest by title. An own template that fails the checks is listed with its reasons and not offered.
  */
-export function offerTemplates(forge: CiForge, stacks: Stack[], own: OwnEntry[]): {offered: Offered[]; rejected: Rejected[]} {
+export function offerTemplates(forge: CiForge, stacks: Stack[], own: OwnEntry[]): {offered: Offered[]; rejected: Rejected[]; missing: string[]} {
   const rejected: Rejected[] = [];
   const candidates: Offered[] = [];
   const keys = new Set<string>();
@@ -38,14 +38,16 @@ export function offerTemplates(forge: CiForge, stacks: Stack[], own: OwnEntry[])
     candidates.push({key, source: entry.source, template, matches: false});
   }
   for (const template of builtinTemplates) candidates.push({key: "builtin:" + template.id, source: "builtin", template, matches: false});
-  const order = stacks.map(stack => stack.id);
+  // A stack the forge has no working template for (Swift, or Android, on GitLab) matches none: its reason is shown.
+  const missing = stacks.flatMap(stack => { const reason = noTemplateReason(stack.id, stack.defaults, forge); return reason ? [reason] : []; });
+  const order = stacks.filter(stack => !noTemplateReason(stack.id, stack.defaults, forge)).map(stack => stack.id);
   const rank = (entry: Offered) => {
     const at = entry.template.stacks.map(id => order.indexOf(id)).filter(index => index >= 0);
     return at.length ? Math.min(...at) : order.length;
   };
   const offered = candidates.filter(entry => entry.template.forge === forge).map(entry => ({...entry, matches: rank(entry) < order.length}));
   offered.sort((a, b) => rank(a) - rank(b) || Number(a.source === "builtin") - Number(b.source === "builtin") || a.template.title.localeCompare(b.template.title));
-  return {offered, rejected};
+  return {offered, rejected, missing};
 }
 
 /**

@@ -18,6 +18,8 @@ export const ciTemplatesView = z.object({
   stacks: z.array(z.object({id: z.enum(stackIds), evidence: z.array(z.string()), defaults: z.record(z.string(), value)})),
   offered: z.array(z.object({key: z.string(), source, matches: z.boolean(), template: ciTemplate})),
   rejected: z.array(z.object({source, name: z.string(), issues: z.array(z.string())})),
+  /** Why a found stack has no template on this forge (Swift, or Android, on GitLab). */
+  missing: z.array(z.string()),
   /** CI files already at that ref. */
   existing: z.array(z.string()),
 });

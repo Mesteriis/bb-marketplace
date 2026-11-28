@@ -8,9 +8,11 @@ import { renderTemplate, resolveValues, templateIssues, type CiTemplate, type Ci
 
 const byId = (id: string) => builtinTemplates.find(template => template.id === id)!;
 
-test("there is one built-in template per stack and forge, and every one passes the template checks", () => {
+test("there is one built-in template per stack and forge, none for Swift on GitLab, and every one passes the template checks", () => {
   const ids = builtinTemplates.map(template => template.id).sort();
-  const expected = ["node", "python", "go", "rust", "docker"].flatMap(stack => ["github", "gitea", "gitlab", "azure"].map(forge => stack + "-" + forge)).sort();
+  const expected = ["node", "python", "go", "rust", "gradle", "swift", "docker"].flatMap(stack => ["github", "gitea", "gitlab", "azure"].map(forge => stack + "-" + forge))
+    .filter(id => id !== "swift-gitlab").sort();
+  assert.equal(expected.length, 27);
   assert.deepEqual(ids, expected);
   for (const template of builtinTemplates) assert.deepEqual(templateIssues(template), [], template.id);
 });
@@ -123,7 +125,8 @@ test("offered templates are the forge's: those of the found stacks first, in the
   ]);
   assert.deepEqual(offered.map(entry => [entry.key, entry.matches]), [
     ["builtin:go-gitea", true], ["settings:mine", true], ["builtin:docker-gitea", true],
-    ["builtin:node-gitea", false], ["builtin:python-gitea", false], ["builtin:rust-gitea", false],
+    ["builtin:gradle-gitea", false], ["builtin:node-gitea", false], ["builtin:python-gitea", false], ["builtin:rust-gitea", false],
+    ["builtin:swift-gitea", false],
   ]);
   assert.deepEqual(rejected, [
     {source: "folder", name: "bad.json", issues: ["The template does not render: unknown name nope."]},

@@ -79,7 +79,7 @@ function ScaffoldForm({api, hostId, root, categories, entry, suggested, accounts
       const made = scaffoldCi(files, entry.scaffold, forge || null, {name: String(values.name), branch: "main"});
       const ci = made && "text" in made ? made : null;
       const all = ci ? [...files.filter(file => file.path !== ci.path), {path: ci.path, text: ci.text, executable: false}].sort((a, b) => a.path < b.path ? -1 : 1) : files;
-      return {ok: true as const, files: all, ci};
+      return {ok: true as const, files: all, ci, noCi: made && "reason" in made ? made.reason : null};
     } catch (cause) { return {ok: false as const, problem: cause instanceof CodedError ? t("np.check-values", {detail: cause.detail ?? ""}) : message(cause)}; }
   }, [entry, values, suggested, forge, t]);
   const destination = clonePath(root, category, String(values.name));
@@ -153,6 +153,7 @@ function ScaffoldForm({api, hostId, root, categories, entry, suggested, accounts
           return <li key={item.path}><button type="button" aria-pressed={file?.path === item.path} onClick={() => setShown(item.path)}>
             <Icon name="File" small/><span className="git-np-path"><span className="g-muted">{item.path.slice(0, slash + 1)}</span>{item.path.slice(slash + 1)}</span></button></li>;
         })}</ul>}
+      {built.ok && built.noCi && <div className="g-banner warn git-np-note" role="status">{t("np.no-ci-reason", {reason: built.noCi})}</div>}
     </section>
     <section className="git-np-content" aria-labelledby="git-np-content-title">
       <div className="git-np-content-head"><h3 id="git-np-content-title" className="git-np-group">{t("np.content")} <span className="g-mono">{file?.path ?? ""}</span></h3>

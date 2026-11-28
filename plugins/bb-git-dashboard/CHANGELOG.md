@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.16.4 — 2026-11-28
+
+CI for Gradle and Swift projects, the stacks of the Android and macOS templates.
+
+- Two new stacks. **Gradle** by `settings.gradle(.kts)`; it is an Android build when its settings or root build file names the Android Gradle Plugin. **Swift** by `Package.swift`.
+- Their built-in CI templates:
+  - **Gradle:** JDK 17 (`setup-java`, temurin), `gradle/actions/setup-gradle`, and for an Android build `android-actions/setup-android`, then `./gradlew check` or `make check`, on GitHub and Gitea Actions. Azure Pipelines picks the preinstalled JDK. GitLab CI uses the `eclipse-temurin:17-jdk` image.
+  - **Swift:** `swift build` and `swift test`, or `make check`, on a pinned macOS image, not -latest: `macos-26` on GitHub and Gitea Actions (actions/runner-images, 2026-11-28: arm64, Xcode 26.6 by default), `macOS-26` on Azure Pipelines (learn.microsoft.com, Microsoft-hosted agents, 2026-11-28).
+- A project gets no CI file, with the reason, when it is Swift on GitLab (GitLab's hosted macOS runners come with its paid plans only), or an Android build on GitLab (no GitLab image has the Android SDK): New project shows it under the files and in its preview, the CLI prints it, and CI/CD → Templates says it, matches no template for that stack and preselects none. A plain Gradle build gets GitLab CI, with `make` installed first when it runs `make check` (the temurin image has none).
+- On Gitea Actions a Swift job asks for a runner labelled `macos-26`: Gitea has no hosted macOS runners, so it waits until one with that label is registered.
+- A Gradle or Swift project is found before a `package.json` beside it (hooks, formatters): its CI is Gradle's or Swift's.
+- The CI files of the stacks before render as in 0.16.3: the 32 golden fixtures are unchanged. Ten new ones hold the Gradle files (GitHub with and without Android, Gitea, GitLab with and without make, Azure) and the Swift ones (GitHub with and without make, Gitea, Azure).
+
 ## 0.16.3 — 2026-11-28
 
 The CI a new project gets: one Node.js line, and a read-only token.

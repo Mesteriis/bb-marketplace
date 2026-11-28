@@ -129,3 +129,26 @@ test("two applications besides the frontend in src/ get no CI file, and the reas
   assert.deepEqual(scaffoldCi(two, scaffold({make: true}), "github", repo),
     {reason: "src/ holds more than one application (src/api: python, src/worker: go): choose their CI template in CI/CD → Templates"});
 });
+
+// 0.16.4: the Android and macOS templates of the templates repository, as their root files are.
+const android = [file("settings.gradle.kts", "pluginManagement {\n    repositories {\n        google {\n            content {\n                includeGroupByRegex(\"com\\\\.android.*\")\n            }\n        }\n    }\n}\nrootProject.name = \"demo\"\ninclude(\":app\", \":domain\")\n"),
+  file("build.gradle.kts", "plugins {\n    alias(libs.plugins.android.application) apply false\n}\n"), {path: "gradlew", text: "#!/bin/sh\n", executable: true},
+  file("Makefile", "check: layout\n\t./gradlew check assembleDebug\n"), file("app/build.gradle.kts", "")];
+const swift = [file("Package.swift", "// swift-tools-version: 6.0\n"), file("Makefile", "check: layout lint build test\n"), file("src/DemoCore/Tally.swift", "")];
+
+test("an Android project gets Gradle CI with the Android SDK and make check; on GitLab no file, with the reason", () => {
+  const made = ciOf(android, scaffold({make: true}), "github", repo);
+  assert.equal(made.template, "gradle-github");
+  assert.match(made.text, /- uses: android-actions\/setup-android@v4\n {6}- name: Check\n {8}run: make check\n$/);
+  assert.deepEqual(scaffoldCi(android, scaffold({make: true}), "gitlab", repo),
+    {reason: "GitLab's images have no Android SDK: no CI file for an Android project on GitLab; write one with an image that has the SDK"});
+});
+
+test("a Swift package gets CI on the pinned macOS runner; on GitLab no file, with the reason", () => {
+  const made = ciOf(swift, scaffold({make: true}), "github", repo);
+  assert.equal(made.template, "swift-github");
+  assert.match(made.text, /\n {4}runs-on: macos-26\n/);
+  assert.equal(ciOf(swift, scaffold({make: true}), "azure", repo).template, "swift-azure");
+  assert.deepEqual(scaffoldCi(swift, scaffold({make: true}), "gitlab", repo),
+    {reason: "GitLab's hosted macOS runners come with its paid plans only: no CI file for a Swift project on GitLab; write one for your own macOS runner"});
+});
