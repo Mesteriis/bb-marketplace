@@ -12,8 +12,9 @@ import {
 } from "./model.ts";
 import { isAncestorOrSelf, join, parent, samePath, type ResourcePath } from "./path.ts";
 import type { ChangedItem } from "./planner.ts";
+import { orderVerdict, type Observation } from "./proof.ts";
 import { READ_WINDOW_MAX, readWindowed } from "./read-window.ts";
-import { READ_CHUNK_MAX, type FileProvider, type WriteSession } from "./provider.ts";
+import { READ_CHUNK_MAX, assertProviderContract, capabilityState, requireCapability, type FileProvider, type WriteSession } from "./provider.ts";
 import {
   confirmVerified, fingerprint, isCaseOnlyPair, matches, nameSpelling, matchesTarget, observe, reconcileItem, removeStagedTemp, tempNameFor, createTransferHash, verifyCopy,
   type Location, type VerifyContext,
@@ -498,8 +499,13 @@ export class JobRunner {
     try {
       const context = this.context(job.id, index, combined);
       context.load(checkpoint);
-      const outcome = await reconcileItem(checkpoint, item.source && this.location(item.source),
-        this.recoveredTarget(item, checkpoint), item, job.plan, context, (point) => this.store.checkpoint(point));
+      // The same order as a restart: a direct write (and a pack) is judged by the target before any source or its provider is touched.
+      const sourceFree = job.plan.kind === "pack" || checkpoint.commitIntent?.kind === "direct";
+      const outcome = await reconcileItem(checkpoint, sourceFree ? null : item.source && this.location(item.source),
+        this.recoveredTarget(item, checkpoint), item, job.plan, context, (point) => {
+          context.load(point);
+          return this.store.checkpoint(point);
+        });
       if (outcome === "done") return "done";
       return outcome === "pending" ? "retry" : "unresolved";
     } catch {
@@ -675,14 +681,19 @@ export class JobRunner {
     job: OperationJob, index: number, checkpoint: Checkpoint, cancelling: boolean, signal: AbortSignal,
   ): Promise<void> {
     const item = job.plan.items[index];
-    // A pack's sources are never consulted on recovery: its proof is the intent and the target (S14b).
-    const source = job.plan.kind === "pack" ? null : item.source && this.location(item.source);
+    // A pack's sources are never consulted on recovery: its proof is the intent and the target (S14b). Nor are a
+    // direct write's: the target proves the publication and the upload is aborted before the source (or its provider) is touched (S25).
+    const sourceFree = job.plan.kind === "pack" || checkpoint.commitIntent?.kind === "direct";
+    const source = sourceFree ? null : item.source && this.location(item.source);
     const target = this.recoveredTarget(item, checkpoint);
 
     const context = this.context(job.id, index, signal);
     context.load(checkpoint);
-    const outcome = await reconcileItem(checkpoint, source, target, item, job.plan, context,
-      (point) => this.store.checkpoint(point));
+    // What recovery saves becomes the runner's own checkpoint: a later write must not bring back what it removed.
+    const outcome = await reconcileItem(checkpoint, source, target, item, job.plan, context, (point) => {
+      context.load(point);
+      return this.store.checkpoint(point);
+    });
     if (outcome === "pending") {
       if (!cancelling) this.restored.set(job.id, checkpoint);
       return;
@@ -699,12 +710,32 @@ export class JobRunner {
 
     let warning: string | undefined;
     if (typeof outcome === "object") {
-      if (!source || !target || !item.fingerprint) throw new CommanderError("internal", "Move recovery lacks an endpoint");
+      if (!target || !item.fingerprint) throw new CommanderError("internal", "Move recovery lacks an endpoint");
+      // A direct publication is proven by the target alone, so its source is resolved only now. If that fails the
+      // source is left alone: the copy stands and the item carries the note that the source stays.
+      let moveSource = source;
+      if (!moveSource && item.source) {
+        try {
+          moveSource = this.location(item.source);
+        } catch {
+          moveSource = null;
+        }
+      }
       if (cancelling) {
         warning = moveCancelled;
+      } else if (!moveSource) {
+        await context.mark("verified", { verified: outcome.verified, sourceHash: undefined });
+        warning = sourceRetained;
       } else {
         await context.mark("verified", { verified: outcome.verified, sourceHash: undefined });
-        const result = await this.finishMove(source, target, item.fingerprint, context);
+        const result = await this.finishMove(moveSource, target, item.fingerprint, context).catch((error) => {
+          // An unconfirmed target (outcome_unknown: replaced or lost after the proof) is never softened: the item is
+          // unknown and the source stays. Only a source that cannot be read or removed is noted and kept, the copy stands.
+          if (sourceFree && safeError(error).code !== "outcome_unknown" && !signal.aborted && !this.stopping.signal.aborted) {
+            return "source_retained" as const;
+          }
+          throw error;
+        });
         if (result !== "removed") warning = result === "move_cancelled" ? moveCancelled : sourceRetained;
       }
     }
@@ -1001,6 +1032,15 @@ export class JobRunner {
     const finished = new Set<number>();
     let current: number | null = null;
     try {
+      // The plan was made against the capabilities of its time: check them before the first move.
+      for (const [index, item] of plan.items.entries()) {
+        if (!item.source) continue;
+        try {
+          requireCapability(this.location(item.source).provider, "rename");
+        } catch (error) {
+          throw new BatchStop(index, safeError(error), new Map());
+        }
+      }
       const pending = stored.items.flatMap((item, index) => (item.outcome === "pending" ? [index] : []));
       const states = new Map<number, BatchState>();
       const preset = new Map<number, { outcome: ItemOutcome; error: CommanderError }>();
@@ -1392,6 +1432,7 @@ export class JobRunner {
   private async perform(job: OperationJob, index: number, context: ItemContext, decision?: Decision): Promise<ItemResult> {
     const item = job.plan.items[index];
     const source = item.source && this.location(item.source);
+    this.requireItemCapabilities(job.plan.kind, item);
     // S13: skipping a conflict must also skip its removal if the counterpart still exists.
     if (item.requireAbsent) {
       if (decision?.action === "skip") return "skipped";
@@ -1456,7 +1497,7 @@ export class JobRunner {
     } else if (saved && !sourceChanged && !targetChanged) {
       replace = targetFingerprint !== null;
     } else if (reason) {
-      const action = this.rules.get(job.id)?.get(reason) ?? this.policy(job.plan, reason, sourceFingerprint, targetFingerprint);
+      const action = this.rules.get(job.id)?.get(reason) ?? this.policy(job.plan, reason, oldSource, oldTarget);
       if (action === "ask" || (action === "rename" && expandedDirectory)) {
         throw new ItemConflict(reason, sourceFingerprint, targetFingerprint);
       }
@@ -1476,6 +1517,8 @@ export class JobRunner {
       replace = true;
       expectTarget = sourceFingerprint;
     }
+    // A replacement needs atomicReplace; a capability learned at runtime passes and the provider refuses on commit.
+    if (replace && target && item.kind === "file" && job.plan.kind !== "delete") requireCapability(target.provider, "atomicReplace");
     if (source && !oldSource) throw new CommanderError("not_found", "Source is missing");
     if (oldSource && oldSource.kind !== item.kind) throw new CommanderError("changed_since_plan", "Source type changed");
     const destination = target;
@@ -1503,7 +1546,7 @@ export class JobRunner {
       case "rename":
       case "move":
         if (!source || !destination || !sourceFingerprint) break;
-        if (sameEndpoint && !expandedDirectory) {
+        if (sameEndpoint && !expandedDirectory && (job.plan.kind === "rename" || capabilityState(source.provider, "rename") !== "no")) {
           await context.mark("prepared", { via: "rename" });
           let renamed = false;
           try {
@@ -1564,6 +1607,26 @@ export class JobRunner {
     throw new CommanderError("invalid_path", "Plan item is missing an endpoint");
   }
 
+  /**
+   * The plan was made against the capabilities of its time; the provider or profile may have changed since.
+   * A capability that is certainly gone fails the item before any write (S25). Move without "rename" copies instead.
+   */
+  private requireItemCapabilities(kind: OperationPlan["kind"], item: PlanItem): void {
+    const source = item.source && this.location(item.source).provider;
+    const target = item.target && this.location(item.target).provider;
+    switch (kind) {
+      case "copy":
+      case "move":
+        if (source) requireCapability(source, "read");
+        if (kind === "move" && source) requireCapability(source, "remove");
+        if (target) requireCapability(target, item.kind === "dir" ? "mkdir" : "write");
+        break;
+      case "mkdir": if (target) requireCapability(target, "mkdir"); break;
+      case "rename": if (source) requireCapability(source, "rename"); break;
+      case "delete": if (source) requireCapability(source, "remove"); break;
+    }
+  }
+
   private async unchanged(
     source: Location | null, sourceVersion: Fingerprint | null, target: Location | null,
     targetVersion: Fingerprint | "absent", context: VerifyContext,
@@ -1609,12 +1672,14 @@ export class JobRunner {
   }
 
   private policy(
-    plan: OperationPlan, reason: Conflict["reason"], source: Fingerprint | null, target: Fingerprint | null,
+    plan: OperationPlan, reason: Conflict["reason"], source: Observation | null, target: Observation | null,
   ): ConflictAction | "ask" {
     if (reason !== "exists") return "ask";
     if (plan.conflictPolicy !== "overwriteIfNewer") return plan.conflictPolicy;
-    if (source?.mtimeNs == null || target?.mtimeNs == null) return "ask";
-    return BigInt(source.mtimeNs) > BigInt(target.mtimeNs) ? "overwrite" : "skip";
+    if (source === null || target === null) return "ask";
+    // The one order rule: a doubtful pair (unknown or missing time, a gap inside the precision window) is not "newer".
+    const verdict = orderVerdict(source, target);
+    return verdict === "unknown" ? "ask" : verdict === "newer" ? "overwrite" : "skip";
   }
 
   private async freeTarget(target: Location, { signal, call }: VerifyContext): Promise<Location> {
@@ -1708,13 +1773,19 @@ export class JobRunner {
         throw new CommanderError("invalid_path", "Temporary path overlaps an operation endpoint");
       }
       const temp = { provider, path: tempPath };
-      await mark("prepared", { tempPath });
+      // A direct provider says so up front: the way of publishing is saved before openWrite creates anything, and no
+      // temp path is invented (a temp-like name may belong to someone else and must never be recovered as ours).
+      const declaredDirect = provider.writeKind === "direct";
+      await mark("prepared", declaredDirect
+        ? { tempPath: null, commitIntent: { kind: "direct", target: path, uploadId: null } }
+        : { tempPath });
       let session: WriteSession;
       signal.throwIfAborted();
       try {
-        session = await provider.openWrite(path, { tempName }, signal);
+        session = await provider.openWrite(path, { tempName, size: expected.size }, signal);
       } catch (error) {
         const failure = safeError(error);
+        if (declaredDirect) throw error;
         if (failure.code === "already_exists") {
           await mark("prepared", { tempPath: null });
           throw new CommanderError("outcome_unknown", "Temporary path already belongs to another entry");
@@ -1728,10 +1799,20 @@ export class JobRunner {
         }
         throw error;
       }
-      if (!samePath(session.tempPath, tempPath, sensitive)) {
+      if (session.kind === "temp" && !samePath(session.tempPath, tempPath, sensitive)) {
         throw new CommanderError("outcome_unknown", "Provider returned an unexpected temporary path");
       }
+      const directSession = session.kind === "direct" ? session : null;
+      if (declaredDirect !== (directSession !== null)) {
+        await session.abort().catch(() => undefined);
+        throw new CommanderError("outcome_unknown", "Provider opened a different kind of write than it declared");
+      }
       const recordTemp = async (bytesDone: string) => {
+        if (directSession) {
+          // No temp file to observe: the acknowledged write is all there is.
+          await mark("copying", { bytesDone, writing: undefined });
+          return;
+        }
         // Buffered providers may show less than was acknowledged, never more.
         const entry = await observe(temp, context);
         if (entry?.kind !== "file" || toBig(entry.size) > toBig(bytesDone)) {
@@ -1740,9 +1821,14 @@ export class JobRunner {
         await mark("copying", { bytesDone, tempFingerprint: fingerprint(entry)!, writing: undefined });
       };
       try {
+        if (directSession) {
+          // Opening phase, before the first part: a lost upload can be found by this id and aborted (ADR 0003 §5).
+          await mark("prepared", { tempPath: null, commitIntent: { kind: "direct", target: path, uploadId: directSession.uploadId } });
+        }
         await recordTemp("0");
-        // Archive sources and pack always hash the transferred bytes: commitIntent needs them as proof (S14).
-        const proofNeeded = source.provider.endpoint.id.startsWith("archive:") || source.provider.endpoint.id === PACK_STAGING_ENDPOINT || plan.kind === "pack";
+        // Archive sources, pack and direct writes always hash the transferred bytes: commitIntent needs them as proof (S14, S25).
+        const proofNeeded = source.provider.endpoint.id.startsWith("archive:") || source.provider.endpoint.id === PACK_STAGING_ENDPOINT
+          || plan.kind === "pack" || directSession !== null;
         const hash = verify === "sha256" || proofNeeded ? createTransferHash() : null;
         try {
           await readWindowed(source, expected, this.chunkBytes, this.windowFor(source.provider), signal, call, async (bytes, offset, ensureLive) => {
@@ -1773,10 +1859,17 @@ export class JobRunner {
           throw new ItemConflict("source_changed", { ...expected, sha256: sourceHash }, expectTarget === "absent" ? null : expectTarget);
         }
         await confirmSource();
-        if (proofNeeded) {
+        if (directSession) {
+          if (!sourceHash) throw new CommanderError("outcome_unknown", "Write proof is missing before commit");
+          const evidence = directSession.evidence?.();
+          await mark("copying", { commitIntent: {
+            kind: "direct", target: path, uploadId: directSession.uploadId, size: expected.size, sha256: sourceHash,
+            ...(evidence === undefined ? {} : { evidence }),
+          } });
+        } else if (proofNeeded) {
           const tempFingerprint = context.saved().tempFingerprint;
           if (!tempFingerprint || !sourceHash) throw new CommanderError("outcome_unknown", "Temporary file proof is missing before commit");
-          await mark("copying", { commitIntent: { size: expected.size, sha256: sourceHash, tempFingerprint } });
+          await mark("copying", { commitIntent: { kind: "temp", size: expected.size, sha256: sourceHash, tempFingerprint } });
         }
         committed = await commitTarget(() => session.commit({ replace, expectTarget: expectTarget === "absent" ? null : expectTarget }, signal));
       } catch (error) {
@@ -1849,7 +1942,9 @@ export class JobRunner {
       verified = await confirm(context);
     } catch (error) {
       if (context.signal.aborted) return confirmCancellation();
-      throw error;
+      // A re-check of the target that fails is not an error of the source: the copy cannot be confirmed, so the item is unknown.
+      if (safeError(error).code === "outcome_unknown") throw error;
+      throw new CommanderError("outcome_unknown", "Verified destination could not be re-confirmed; source retained");
     }
     if (!verified) throw missing();
     if (context.signal.aborted) return confirmCancellation();
@@ -1912,6 +2007,7 @@ export class JobRunner {
     }
     const provider = this.deps.provider(ref.endpoint);
     if (provider.endpoint.id !== ref.endpoint) throw new CommanderError("internal", "Provider endpoint mismatch");
+    assertProviderContract(provider);
     return { provider, path: ref.path };
   }
 

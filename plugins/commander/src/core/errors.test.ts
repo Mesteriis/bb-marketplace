@@ -89,3 +89,30 @@ it("accepts every documented reason under its own code", () => {
   }
   expect(total).toBe(41);
 });
+
+it("accepts capability_* under unsupported for every capability, and tls_rejected under connection_failed", () => {
+  for (const capability of [
+    "list", "stat", "read", "write", "mkdir", "rename", "remove",
+    "atomicReplace", "serverSideCopy", "seek", "checksum", "watch", "trash", "permissions",
+  ]) {
+    const reason = `capability_${capability}`;
+    expect(CommanderErrorShape.parse(shape("unsupported", reason))).toEqual(shape("unsupported", reason));
+    expect(CommanderErrorShape.safeParse(shape("internal", reason)).success).toBe(false);
+  }
+  expect(CommanderErrorShape.parse(shape("connection_failed", "tls_rejected"))).toEqual(shape("connection_failed", "tls_rejected"));
+  expect(new CommanderError("connection_failed", "m", false, "tls_rejected").toShape()).toEqual(shape("connection_failed", "tls_rejected"));
+  expect(CommanderErrorShape.safeParse(shape("unsupported", "tls_rejected")).success).toBe(false);
+  expect(CommanderErrorShape.safeParse(shape("connection_failed", "capability_write")).success).toBe(false);
+});
+
+it("accepts credential_unavailable and credential_missing under auth_failed only", () => {
+  for (const reason of ["credential_unavailable", "credential_missing"]) {
+    expect(CommanderErrorShape.parse(shape("auth_failed", reason))).toEqual(shape("auth_failed", reason));
+    expect(new CommanderError("auth_failed", "m", reason === "credential_unavailable", reason as never).toShape())
+      .toEqual({ ...shape("auth_failed", reason), retryable: reason === "credential_unavailable" });
+    expect(CommanderErrorShape.safeParse(shape("connection_failed", reason)).success).toBe(false);
+    expect(CommanderErrorShape.safeParse(shape("unsupported", reason)).success).toBe(false);
+  }
+  // The archive pairs of auth_failed are untouched.
+  expect(CommanderErrorShape.parse(shape("auth_failed", "bad_password"))).toEqual(shape("auth_failed", "bad_password"));
+});

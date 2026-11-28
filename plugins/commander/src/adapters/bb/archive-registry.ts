@@ -13,7 +13,7 @@ const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const JOB_SCAN_LIMIT = 1000;
 /** A job in one of these states keeps its archive row alive. */
 const UNFINISHED: JobState[] = ["pending", "running", "awaiting_decision", "interrupted", "cancel_requested", "unknown"];
-const SourceVersion = Fingerprint.pick({ size: true, mtimeNs: true }).strict();
+const SourceVersion = Fingerprint.pick({ size: true, mtimeNs: true, version: true }).strict();
 
 interface Row {
   id: string;
@@ -75,7 +75,7 @@ export function createArchiveRegistry(deps: {
       insert.run({
         id,
         source: JSON.stringify(ResourceRef.parse(source)),
-        fingerprint: JSON.stringify(SourceVersion.parse({ size: fingerprint.size, mtimeNs: fingerprint.mtimeNs })),
+        fingerprint: JSON.stringify(SourceVersion.parse({ size: fingerprint.size, mtimeNs: fingerprint.mtimeNs, ...(fingerprint.version === undefined ? {} : { version: fingerprint.version }) })),
         at: now().toISOString(),
       });
       return id;

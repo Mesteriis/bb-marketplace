@@ -3,7 +3,8 @@ import { lstat, open, realpath, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { CommanderError, isCommanderError } from "../../core/errors.ts";
-import type { Endpoint, EndpointId, ResourceRef } from "../../core/model.ts";
+import { entryFingerprint, type Endpoint, type EndpointId, type Fingerprint, type ResourceRef } from "../../core/model.ts";
+import { matches } from "../../core/proof.ts";
 import type { FileProvider } from "../../core/provider.ts";
 import { EXTRACT_LIMITS, type ExtractLimits } from "../../core/archive-guard.ts";
 import type { HelperResult, RequestOptions } from "./archive-helper.ts";
@@ -48,7 +49,7 @@ export interface OpenedArchive {
 interface Session {
   id: string;
   source: ResourceRef;
-  fingerprint: { size: string; mtimeNs: string | null };
+  fingerprint: Fingerprint;
   copyDir: string;
   openBody: Record<string, unknown> & { t: "open" };
   helper: HelperLike | null;
@@ -89,7 +90,7 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
   }
 
   async function copySource(
-    ref: ResourceRef, id: string, signal: AbortSignal, expect: Array<{ size: string; mtimeNs: string | null }> = [], owner = true,
+    ref: ResourceRef, id: string, signal: AbortSignal, expect: Fingerprint[] = [], owner = true,
   ) {
     const provider = sourceFor(ref, owner);
     const entry = await provider.stat(ref.path, signal);
@@ -100,7 +101,7 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
     }
     // The version the owner confirmed (and, on a resume, the one stored) must still be the file's: nothing is read otherwise.
     for (const version of expect) {
-      if (version.size !== entry.size || version.mtimeNs !== entry.mtimeNs) {
+      if (!matches(entryFingerprint(entry), version)) {
         throw new CommanderError("changed_since_plan", "The archive file changed; estimate again");
       }
     }
@@ -109,7 +110,8 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
     const copyDir = await deps.dirs.newCopyDir(id);
     try {
       if ((await deps.freeBytes(copyDir)) < size + SPACE_RESERVE) throw new CommanderError("no_space", "Not enough disk space for the archive copy");
-      const version = { size: entry.size, mtimeNs: entry.mtimeNs };
+      // The full fingerprint, ETag included, goes to every read, to the integrity barrier and to the final stat (proof.ts).
+      const version = entryFingerprint(entry);
       const file = await open(join(copyDir, "archive.bin"), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
       try {
         for (let offset = 0n; offset < size;) {
@@ -125,7 +127,7 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
       // A source inside an archive confirms its size and CRC/AES before the copy may be handed to the helper.
       await provider.finishRead?.(ref.path, version, signal);
       const after = await provider.stat(ref.path, signal);
-      if (!after || after.size !== entry.size || after.mtimeNs !== entry.mtimeNs) {
+      if (!after || !matches(entryFingerprint(after), version)) {
         throw new CommanderError("changed_since_plan", "The archive file changed while it was copied");
       }
       return { copyDir, fingerprint: version, encryptedSource: entry.encrypted === true || (inheritedEncrypted(ref)) };
@@ -195,7 +197,7 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
 
   async function verifySource(session: Session, signal: AbortSignal): Promise<void> {
     const entry = await deps.sourceProvider(session.source.endpoint).stat(session.source.path, signal);
-    if (!entry || entry.kind !== "file" || entry.size !== session.fingerprint.size || entry.mtimeNs !== session.fingerprint.mtimeNs) {
+    if (!entry || entry.kind !== "file" || !matches(entryFingerprint(entry), session.fingerprint)) {
       throw new CommanderError("changed_since_plan", "The archive file changed on disk");
     }
   }
@@ -214,7 +216,7 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
   }
 
   return {
-    async open(ref: ResourceRef, signal: AbortSignal, opts: { owner?: boolean; expect?: { size: string; mtimeNs: string | null } } = {}): Promise<OpenedArchive> {
+    async open(ref: ResourceRef, signal: AbortSignal, opts: { owner?: boolean; expect?: Fingerprint } = {}): Promise<OpenedArchive> {
       const id = newId();
       const { copyDir, fingerprint, encryptedSource } = await copySource(ref, id, signal, opts.expect ? [opts.expect] : [], opts.owner === true);
       let session: Session | null = null;
@@ -241,7 +243,7 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
      * again, so the caller has the owner's confirmed estimate; the stored version and that estimate's are both
      * checked before the first byte is read.
      */
-    async resume(id: string, signal: AbortSignal, opts: { owner?: boolean; expect?: { size: string; mtimeNs: string | null } } = {}): Promise<OpenedArchive> {
+    async resume(id: string, signal: AbortSignal, opts: { owner?: boolean; expect?: Fingerprint } = {}): Promise<OpenedArchive> {
       if (sessions.has(id)) return { archiveId: id, endpoint: ("archive:" + id) as EndpointId, entries: 0, encrypted: false };
       const known = deps.registry.get(id);
       if (!known) throw new CommanderError("not_found", "Archive is no longer available");

@@ -1,5 +1,5 @@
 import { expectTypeOf, test } from "vitest";
-import type { Checkpoint, JobStore } from "./job-store.ts";
+import type { Checkpoint, CommitIntent, JobStore } from "./job-store.ts";
 import type { WriteSession } from "./provider.ts";
 import type { ResourcePath } from "./path.ts";
 import type { Fingerprint, JobState, OperationJob } from "./model.ts";
@@ -29,12 +29,15 @@ test("JobStore exposes a state CAS and the last checkpoint for one item", () => 
     sourceHash?: string;
     writing?: { offset: string; length: number };
     cleanup?: { tempPath: ResourcePath; tempFingerprint: Fingerprint };
-    commitIntent?: { size: string; sha256: string; tempFingerprint: Fingerprint };
+    commitIntent?: CommitIntent;
   }>();
 });
 
-test("WriteSession exposes a stable temporary resource path", () => {
-  expectTypeOf<Pick<WriteSession, "tempPath">>().toEqualTypeOf<{
+test("a temp WriteSession exposes a stable temporary resource path; a direct one an upload id and no tempPath", () => {
+  expectTypeOf<Pick<Extract<WriteSession, { kind: "temp" }>, "tempPath">>().toEqualTypeOf<{
     readonly tempPath: ResourcePath;
   }>();
+  expectTypeOf<Extract<WriteSession, { kind: "direct" }>["uploadId"]>().toEqualTypeOf<string | null>();
+  expectTypeOf<WriteSession["kind"]>().toEqualTypeOf<"temp" | "direct">();
+  expectTypeOf<"tempPath" extends keyof Extract<WriteSession, { kind: "direct" }> ? true : false>().toEqualTypeOf<false>();
 });

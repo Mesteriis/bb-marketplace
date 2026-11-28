@@ -1,5 +1,6 @@
 import { CommanderError } from "./errors.ts";
-import type { Entry } from "./model.ts";
+import { entryFingerprint, type Entry } from "./model.ts";
+import { matches } from "./proof.ts";
 import type { ResourcePath } from "./path.ts";
 import type { FileProvider } from "./provider.ts";
 import { toBig } from "./size.ts";
@@ -29,10 +30,11 @@ export type ViewKind = (typeof VIEW_KINDS)[number];
 export type Audience = "owner" | "agent";
 
 /** Version of the file a window came from. Every window of one view must carry the same version. */
-export type Version = Pick<Entry, "size" | "mtimeNs">;
+export type Version = Pick<Entry, "size" | "mtimeNs" | "version">;
 
-export function sameVersion(a: Version, b: Version): boolean {
-  return a.size === b.size && a.mtimeNs === b.mtimeNs;
+/** `expected` is still `actual`: the one comparison rule (proof.ts), so a changed or vanished ETag is a change. */
+export function sameVersion(expected: Version, actual: Version): boolean {
+  return matches(actual, expected);
 }
 
 export interface ViewWindow {
@@ -175,14 +177,14 @@ export async function readForView(
   if (entry.kind === "dir") throw new CommanderError("is_a_directory", "Expected a file");
   if (entry.kind !== "file") throw new CommanderError("unsupported", "Only regular files can be viewed");
 
-  const version: Version = { size: entry.size, mtimeNs: entry.mtimeNs };
+  const version: Version = entryFingerprint(entry);
   if (opts.expect && !sameVersion(opts.expect, version)) throw changed();
   const size = toBig(entry.size);
   const length = Math.min(opts.length, MAX_VIEW_BYTES);
   const bytes = await provider.read(path, opts.offset, length, version, signal);
 
   const after = await provider.stat(path, signal);
-  if (!after || after.kind !== "file" || !sameVersion(version, { size: after.size, mtimeNs: after.mtimeNs })) throw changed();
+  if (!after || after.kind !== "file" || !sameVersion(version, entryFingerprint(after))) throw changed();
 
   const truncated = opts.offset + BigInt(bytes.byteLength) < size;
   const mime = mimeFor(bytes.subarray(0, HEAD_BYTES));
@@ -349,7 +351,7 @@ export async function assembleImage(
   let offset = 0n;
   for (;;) {
     if (reply.view.kind !== "chunk") throw new CommanderError("internal", "Image chunk expected");
-    if (!sameVersion(reply.version, first.version)) throw changed();
+    if (!sameVersion(first.version, reply.version)) throw changed();
     if (reply.view.offset !== offset.toString()) throw new CommanderError("internal", "Image chunk is not at the requested offset");
     const part = bytesOf(reply.view.base64);
     if (part.byteLength === 0) throw new CommanderError("internal", "Empty image chunk");

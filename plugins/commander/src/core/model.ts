@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CommanderErrorShape, ErrorCode, ErrorReason, reasonAllowed } from "./errors.ts";
+import { CAPABILITY_NAMES, CommanderErrorShape, ErrorCode, ErrorReason, reasonAllowed } from "./errors.ts";
 import { NameSegment, ResourcePath, canonicalBase64, isAncestorOrSelf } from "./path.ts";
 import { Size, toBig } from "./size.ts";
 
@@ -23,7 +23,7 @@ export type ResourceRef = z.infer<typeof ResourceRef>;
 
 export const EntryKind = z.enum(["file", "dir", "symlink", "other"]);
 export type EntryKind = z.infer<typeof EntryKind>;
-export const TimePrecision = z.enum(["ns", "us", "ms", "s", "unknown"]);
+export const TimePrecision = z.enum(["ns", "us", "ms", "s", "min", "unknown"]);
 export type TimePrecision = z.infer<typeof TimePrecision>;
 const MtimeNs = z.string().regex(/^(0|-?[1-9]\d{0,21})$/).nullable();
 
@@ -41,23 +41,37 @@ export const Entry = z.object({
   mode: z.number().int().min(0).max(0o177777).nullable(),
   linkTarget: LinkTarget.nullable(),           // Stored as read, including relative targets.
   hidden: z.boolean(),
+  /** Provider version of the entry (an ETag): the proof of identity when the time is too coarse. */
+  version: z.string().min(1).max(1024).optional(),
   // S14b: an archive entry whose content needs a password. Absent everywhere else.
   encrypted: z.boolean().optional(),
 }).strict();
 export type Entry = z.infer<typeof Entry>;
 
-export const Capability = z.enum([
-  "list", "stat", "read", "write", "mkdir", "rename", "remove",
-  "atomicReplace", "serverSideCopy", "seek", "checksum", "watch", "trash", "permissions",
-]);
+/**
+ * What an endpoint can do. A provider declares a capability only if it gives it atomically or with a documented
+ * check window. `atomicReplace` may also be "learned while working" (FileProvider.capabilitiesPending): such a
+ * provider guarantees that a replacement is either atomic or refused with unsupported/capability_atomicReplace
+ * before the target is touched, with no fallback to a non-atomic replacement. A network profile starts as "no"
+ * until the owner's profile_test (ADR 0003), never as "learned".
+ */
+export const Capability = z.enum(CAPABILITY_NAMES);
 export type Capability = z.infer<typeof Capability>;
 
 export const Fingerprint = z.object({
   size: Size,
   mtimeNs: MtimeNs,
   sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  version: z.string().min(1).max(1024).optional(),
 }).strict();
 export type Fingerprint = z.infer<typeof Fingerprint>;
+
+/** The version of a listed entry: size, mtime and, when the provider has one, its version (ETag). */
+export function entryFingerprint(entry: Pick<Entry, "size" | "mtimeNs" | "version">): Fingerprint {
+  return entry.version === undefined
+    ? { size: entry.size, mtimeNs: entry.mtimeNs }
+    : { size: entry.size, mtimeNs: entry.mtimeNs, version: entry.version };
+}
 
 export const Permission = z.enum(["observe", "read", "write", "delete", "exec", "admin"]);
 export type Permission = z.infer<typeof Permission>;

@@ -13,7 +13,8 @@ import { ZodError } from "zod";
 import { CommanderError, type ErrorCode } from "../../core/errors.ts";
 import { Entry, type Capability, type Endpoint, type Fingerprint } from "../../core/model.ts";
 import { NameSegment, type ResourcePath, samePath } from "../../core/path.ts";
-import { LIST_PAGE_MAX, READ_CHUNK_MAX, type FileProvider, type WriteSession } from "../../core/provider.ts";
+import { LIST_PAGE_MAX, READ_CHUNK_MAX, type FileProvider, type TempWriteSession } from "../../core/provider.ts";
+import type { Size } from "../../core/size.ts";
 import {
   SFTP_LIMITS,
   SftpRefusal,
@@ -29,14 +30,14 @@ import {
   type SftpRefusalCode,
 } from "../../core/wire/remote-hub-sftp.ts";
 
-export interface SftpWriteSession extends WriteSession {
+export interface SftpWriteSession extends TempWriteSession {
   /** The temporary file: parent(target) + the caller's tempName; known from the start, stable until commit or abort. */
   readonly tempPath: ResourcePath;
 }
 
 /** The core's FileProvider, with openWrite giving the session that carries its tempPath. */
 export type SftpProvider = Omit<FileProvider, "openWrite"> & {
-  openWrite(target: ResourcePath, opts: { tempName: NameSegment }, signal: AbortSignal): Promise<SftpWriteSession>;
+  openWrite(target: ResourcePath, opts: { tempName: NameSegment; size?: Size }, signal: AbortSignal): Promise<SftpWriteSession>;
   close(): Promise<void>;
 };
 
@@ -259,6 +260,12 @@ function sameFingerprint(a: Fingerprint, b: Fingerprint): boolean {
 export function createSftpProvider(options: SftpProviderOptions): SftpProvider {
   const { port, profileId, endpoint } = options;
   const capabilities = new Set<Capability>(["list", "stat", "read", "write", "mkdir", "rename", "remove", "seek"]);
+  /**
+   * atomicReplace is learned on the channel: pending until a replacement succeeds (then declared) or the server
+   * refuses it (then absent). This provider guarantees both outcomes are atomic: the hub's overwrite rename either
+   * replaces the target in one step or refuses without touching it, and it never falls back to remove and rename.
+   */
+  const capabilitiesPending = new Set<Capability>(["atomicReplace"]);
 
   let channelId: string | null = null;
   let opening: Promise<string> | null = null;
@@ -272,6 +279,7 @@ export function createSftpProvider(options: SftpProviderOptions): SftpProvider {
     if (channelId === id) {
       channelId = null;
       capabilities.delete("atomicReplace");
+      capabilitiesPending.add("atomicReplace");
     }
   }
 
@@ -438,9 +446,16 @@ export function createSftpProvider(options: SftpProviderOptions): SftpProvider {
       if (opts.expectTarget === "absent" && error instanceof SftpRefusal && error.code === "exists") {
         throw commanderError("changed_since_plan");
       }
+      if (overwrite && error instanceof SftpRefusal && error.code === "unsupported") {
+        capabilitiesPending.delete("atomicReplace");
+        throw new CommanderError("unsupported", MESSAGE.unsupported ?? "The server cannot do this operation", false, "capability_atomicReplace");
+      }
       throw error;
     }
-    if (overwrite && existed && sent.channel !== null && sent.channel === channelId) capabilities.add("atomicReplace");
+    if (overwrite && existed && sent.channel !== null && sent.channel === channelId) {
+      capabilities.add("atomicReplace");
+      capabilitiesPending.delete("atomicReplace");
+    }
   }
 
   /** One write call. A refused creation or an unknown outcome is reported to the session through `onHalt`. */
@@ -516,6 +531,7 @@ export function createSftpProvider(options: SftpProviderOptions): SftpProvider {
     };
 
     return {
+      kind: "temp",
       tempPath,
 
       async write(offset: bigint, bytes: Uint8Array, signal: AbortSignal): Promise<void> {
@@ -583,8 +599,10 @@ export function createSftpProvider(options: SftpProviderOptions): SftpProvider {
   return {
     endpoint,
     capabilities,
-    // S22: a read at any offset costs one Remote Hub round trip, so the runner may keep four in flight.
-    readWindow: 4,
+    capabilitiesPending,
+    // S22: a window of four reads gave no gain on the live stand (read 76.1 s against 69.3 s with one, 1 GiB), so the
+    // provider asks for one. The runner's window stays for a provider that measures a gain.
+    readWindow: 1,
 
     async list(path, opts, signal) {
       return guard(async () => {

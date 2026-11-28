@@ -328,10 +328,36 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
   (подменный сервер считает их получение). SFTP проверяет ключ хоста своими
   тестами этапа 1.
 
+**Решения исполнителя S25 (согласованы с тредом Commander).**
+
+- Возможность имеет три состояния: есть (`capabilities`), нет (ни там, ни там), выясняется при работе
+  (`FileProvider.capabilitiesPending`). `requireCapability` и `capabilityState` — в `src/core/provider.ts`; ядро не
+  ветвится по типу провайдера. План и раннер отказывают `unsupported/capability_*` до записи только при «нет»;
+  «выясняется» пропускают, а провайдер сам отвечает `unsupported/capability_<cap>` на commit.
+- Контракт «выясняется»: провайдер объявляет его, только если гарантирует атомарную замену либо отказ на commit без
+  частичной записи; отката к неатомарной замене нет. Записан в комментарии к `Capability` (`model.ts`) и к
+  `WriteSession.commit` (`provider.ts`); общий набор проверяет его случаем «замена атомарна или отказ».
+- `SftpProvider`: `atomicReplace` «выясняется», пока канал не подтвердил posix-rename; затем «есть» (после удачной
+  замены) или «нет» (отказ сервера, причина `capability_atomicReplace`); смена канала возвращает «выясняется».
+- S3, WebDAV, FTP, SMB: состояние берётся из пробы профиля; до `profile_test` владельца — «нет», не «выясняется».
+  «Выясняется» в 2b остаётся только у SFTP.
+- Планировщик требует: copy/move — `read` источника и `write` цели (`mkdir` при каталогах, `remove` источника у move),
+  mkdir — `mkdir`, rename — `rename`, delete — `remove`; замена существующей цели по политике `overwrite*` —
+  `atomicReplace`. Перемещение без `rename` — копия, затем удаление источника.
+- `openWrite(target, { tempName, size? })`: `size` — подсказка выбора PutObject/multipart. Необязательные методы
+  `DirectWriteSession.evidence()` и `FileProvider.abortDirect(target, uploadId)` (сверка прямой записи после рестарта
+  отменяет брошенную загрузку; публикации она не делает).
+- `Entry.version?` добавлено рядом с `Fingerprint.version?`: без версии в листинге отпечаток цели не построить.
+- Сравнение: `timeVerdict` (equal только после округления вниз до окна худшей точности) и `orderVerdict` (для пары,
+  про которую уже известно, что она различается: округление не значит «то же время»); конфликт синхронизации
+  `unknown` — новая причина в `SyncResult`.
+- Цель с точностью времени `unknown` и без версии не доказана: `matchesTarget` отказывает (`target_changed` в
+  раннере, `outcome_unknown` при рестарте).
+
 - [ ] Test `plan rename on provider without "rename" → unsupported/capability_rename at plan time; the pair reaches the owner RPC and UI`
 - [ ] Test `direct commitIntent {target, uploadId, size, sha256} is persisted before CompleteMultipartUpload: write → close SQLite → reopen → fields present; stage-2a checkpoint with tempFingerprint still loads`
 - [ ] Test `replace on provider without "atomicReplace" → unsupported/capability_atomicReplace`
-- [ ] Test `move without rename: target publish unconfirmed → source kept; source changed after copy → source kept, conflict source_changed`
+- [ ] Test `move without rename: target publish unconfirmed → source kept; source changed after copy → copy stays (target = the copy before the change), source intact byte for byte, item done with the note «Source changed; source retained» (contract 2a, the runner is not changed)`
 - [ ] Test `direct write: restart after lost commit response → done only if target SHA-256 equals intent, else unknown, no second upload`
 - [ ] Test `target without version and with precision "unknown": restart → unknown, no rewrite, no source removal (same size and time, other bytes)`
 - [ ] Test `sync with precision "min": files 30 s apart → unknown, not newer; 90 s apart → newer`
@@ -341,6 +367,14 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test `core never calls a write probe; provider without a confirmed capability or checkWindowConsent → unsupported/capability_write at plan time`
 - [ ] Test (подменный TLS-сервер для S3, WebDAV и FTPS) `pinned fingerprint differs → tls_rejected; the fake server's counters of received credentials and of received file content bytes are both 0 (separate counters)`
 - [ ] Test: набор зелёный на `LocalProvider` и `SftpProvider` (Docker sshd); расхождения — отдельными пунктами
+  - Сделано: зелёный на `LocalProvider` (реальные файлы) и на `SftpProvider` против мока Remote Hub.
+  - **Открыто:** прогон на Docker sshd — в ближайший живой сеанс SFTP (решение координатора, не задача 13). Идёт
+    через owner RPC Commander стенда, а не через `hub_sftp_*` (он отвечает только backend другого плагина):
+    `tests/stands/sftp/live-conformance.mjs`, запуск — в `tests/stands/README.md`. Что не видно снаружи, помечено
+    «на моке» (`provider-conformance.test.ts`). Запускается только по слову владельца.
+  - **Открыто (до задач 9, 10, 12):** ветка набора с `opts.tls` проверена только на эталонных клиентах и
+    подменных серверах (HTTPS и FTPS: учётные данные до `AUTH TLS`, канал данных с чужим листом, счётчики
+    раздельные). Настоящие провайдеры S3, WebDAV и FTPS подключаются к ней в своих задачах.
 - [ ] commit
 
 ### Задача 7: Дизайн экранов 2b (`/pd`)
@@ -385,7 +419,9 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test `lost CompleteMultipartUpload response + restart → done only by SHA-256, else unknown`
 - [ ] Test `batch rename plan on S3 → unsupported/capability_rename`
 - [ ] Test `redirect to other host, other port or https→http → refused, no Authorization sent there`
+- [ ] UI: матрица возможностей endpoint по артборду `capabilities` (дизайн 2b, утверждён владельцем) — после первого сетевого провайдера; в S24 отложена, потому что возможностей провайдеров тогда ещё не было
 - [ ] commit
+- [ ] Если F4 (S16) расширят на этот протокол — пересмотреть места «допустимо без version» из отчёта S25 (коммит 47341c07: edit-files.ts, edit-host-client.ts, edit-operations.ts и связанные). Сейчас F4 работает только на local и sftp, подтверждение по SHA-256; у этого протокола есть ETag, поэтому сравнение должно идти через proof.ts
 
 ### Задача 10 (S28): WebDAV
 
@@ -399,8 +435,8 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test `copy then sync → equal (mtime via PROPPATCH) or precision "unknown" → unknown`
 - [ ] Test `redirect to other host, other port or https→http → refused, no credentials sent there`
 - [ ] Test `pinned TLS fingerprint differs → tls_rejected before credentials`
-- [ ] UI: матрица возможностей endpoint по артборду `capabilities` (дизайн 2b, утверждён владельцем) — после первого сетевого провайдера; в S24 отложена, потому что возможностей провайдеров тогда ещё не было
 - [ ] commit
+- [ ] Если F4 (S16) расширят на этот протокол — пересмотреть места «допустимо без version» из отчёта S25 (коммит 47341c07: edit-files.ts, edit-host-client.ts, edit-operations.ts и связанные). Сейчас F4 работает только на local и sftp, подтверждение по SHA-256; у этого протокола есть ETag, поэтому сравнение должно идти через proof.ts
 
 ### Задача 11 (S29): SMB
 

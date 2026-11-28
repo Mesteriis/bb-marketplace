@@ -191,7 +191,7 @@ export const ScanGetView = z.strictObject({
   job: ScanJobView, result: scanResult.nullable(), reason: z.literal("result_expired").optional(),
 });
 export type ScanGetView = z.infer<typeof ScanGetView>;
-const FileVersion = Fingerprint.pick({ size: true, mtimeNs: true });
+const FileVersion = Fingerprint.pick({ size: true, mtimeNs: true, version: true });
 
 // S13: an estimate ID is obtained from the S10 directory scan for remote SHA-256.
 export const SyncInput = z.strictObject({
@@ -206,7 +206,7 @@ export const SyncResult = z.strictObject({
   id: z.uuid(),
   copies: z.array(OperationPlan).max(2),
   deletes: OperationPlan.nullable(),
-  conflicts: z.array(z.strictObject({ left: Entry, right: Entry, reason: z.enum(["target_newer", "differs"]) })).max(LIST_PAGE_MAX),
+  conflicts: z.array(z.strictObject({ left: Entry, right: Entry, reason: z.enum(["target_newer", "differs", "unknown"]) })).max(LIST_PAGE_MAX),
 });
 
 // S16: UI-only session and editor methods.

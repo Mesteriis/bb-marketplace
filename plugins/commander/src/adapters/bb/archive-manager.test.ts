@@ -291,3 +291,53 @@ test("a resume of an archive from an encrypted entry is the owner's from the mom
   release();
   await resuming;
 });
+
+// S25: the ETag of the archive file travels to every check of the copy, not only size and mtime.
+test("the ETag of the archive file changes while it is copied (same size, mtime and bytes) → changed_since_plan and no copy is left", async () => {
+  const { manager, dirs } = await make();
+  source.put(ref.path, bytes, "5", "\"v1\"");
+  const reads = vi.spyOn(source, "read");
+  let swapped = false;
+  source.delay = async (op) => {
+    if (op === "read" && !swapped) { swapped = true; source.put(ref.path, bytes, "5", "\"v2\""); }
+  };
+  await expect(manager.open(ref, signal)).rejects.toMatchObject({ code: "changed_since_plan" });
+  // The provider itself is asked to check the version on the read.
+  expect(reads.mock.calls[0]?.[3]).toEqual({ size: "1000", mtimeNs: "5", version: "\"v1\"" });
+  expect(existsSync(join(dirs.runDir, ID))).toBe(false);
+});
+
+test("the version reaches the integrity barrier, and an ETag that changes after the last read is caught by the final check", async () => {
+  const { manager, dirs } = await make();
+  source.put(ref.path, bytes, "5", "\"v1\"");
+  const finish = vi.fn(async (_path: unknown, _expect: unknown, _signal: unknown) => { source.put(ref.path, bytes, "5", "\"v2\""); });
+  source.finishRead = finish;
+  await expect(manager.open(ref, signal)).rejects.toMatchObject({ code: "changed_since_plan" });
+  expect(finish.mock.calls[0]?.[1]).toEqual({ size: "1000", mtimeNs: "5", version: "\"v1\"" });
+  expect(existsSync(join(dirs.runDir, ID))).toBe(false);
+});
+
+test("an ETag that vanished from the archive file between the owner's estimate and the copy is not the confirmed version", async () => {
+  const { manager } = await make();
+  source.put(ref.path, bytes, "5");
+  await expect(manager.open(ref, signal, { expect: { size: "1000", mtimeNs: "5", version: "\"v1\"" } }))
+    .rejects.toMatchObject({ code: "changed_since_plan" });
+});
+
+test("the ETag of the archive file is part of the session: it changes after the open at the same size and mtime → changed_since_plan, the helper is not asked", async () => {
+  const { manager, helpers } = await make();
+  source.put(ref.path, bytes, "5", "\"v1\"");
+  await manager.open(ref, signal);
+  const provider = manager.provider(ID);
+  source.put(ref.path, bytes, "5", "\"v2\"");
+  const before = helpers[0]!.requests.length;
+  await expect(provider.list(parsePosix("/"), { cursor: null, limit: 10 }, signal)).rejects.toMatchObject({ code: "changed_since_plan" });
+  expect(helpers[0]!.requests.length).toBe(before);
+});
+
+test("the registry keeps the ETag next to size and mtime", async () => {
+  const { manager, registry } = await make();
+  source.put(ref.path, bytes, "5", "\"v1\"");
+  await manager.open(ref, signal);
+  expect(registry.get(ID)).toEqual({ source: ref, fingerprint: { size: "1000", mtimeNs: "5", version: "\"v1\"" } });
+});

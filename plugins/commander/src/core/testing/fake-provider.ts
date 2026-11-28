@@ -1,12 +1,12 @@
 import { CommanderError } from "../errors.ts";
 import type { Capability, Endpoint, Entry, Fingerprint } from "../model.ts";
-import { isAncestorOrSelf, join, parent, samePath, type ResourcePath } from "../path.ts";
-import { READ_CHUNK_MAX, type FileProvider, type WriteSession } from "../provider.ts";
+import { isAncestorOrSelf, join, parent, samePath, type NameSegment, type ResourcePath } from "../path.ts";
+import { READ_CHUNK_MAX, type DirectWriteSession, type FileProvider, type TempWriteSession, type WriteSession } from "../provider.ts";
 import { TransferHash } from "../reconcile.ts";
 
 const relayBuffers = new WeakMap<Uint8Array, () => void>();
 
-type Op = keyof Omit<FileProvider, "endpoint" | "capabilities"> | "write" | "commit" | "abort";
+type Op = keyof Omit<FileProvider, "endpoint" | "capabilities" | "capabilitiesPending"> | "write" | "commit" | "abort";
 interface StoredEntry {
   path: ResourcePath;
   kind: Entry["kind"];
@@ -14,6 +14,7 @@ interface StoredEntry {
   mtimeNs: string;
   temporary?: boolean;
   size?: number;
+  version?: string;
 }
 
 export class FakeProvider implements FileProvider {
@@ -42,6 +43,93 @@ export class FakeProvider implements FileProvider {
     this.endpoint = { id, provider: "local", label: id, machine: id, hostId: id, readOnly: false, caseSensitive };
   }
 
+  /**
+   * Direct writes (no temp file, like an S3 multipart upload): openWrite returns a "direct" session whose target
+   * appears only at commit. A size over `smallLimit` gets an upload id ("up-1", ...), a smaller one null.
+   */
+  direct: { smallLimit: number; loseCommitResponse: boolean } | null = null;
+  /** The precision the provider reports for every mtime ("ns" by default). */
+  precision: Entry["mtimePrecision"] = "ns";
+  /** Upload ids opened and neither committed nor aborted. */
+  readonly openUploads = new Set<string>();
+  private uploadCounter = 0;
+
+  /** Declared up front, as a real provider does: how its writes are published (FileProvider.writeKind). */
+  writeKind?: "temp" | "direct";
+
+  enableDirectWrites(smallLimit = 8, loseCommitResponse = false): void {
+    this.direct = { smallLimit, loseCommitResponse };
+    this.writeKind = "direct";
+  }
+
+  /** The label each upload got at open: its target key and the owner (the temp name the caller passed). */
+  readonly uploadLabels = new Map<string, { target: ResourcePath; owner: string }>();
+
+  async abortDirect(target: ResourcePath, uploadId: string | null, signal: AbortSignal, owner: NameSegment): Promise<void> {
+    await this.before("abortDirect", target, signal);
+    if (uploadId !== null) {
+      this.openUploads.delete(uploadId);
+      return;
+    }
+    // Only this owner's unfinished uploads of this key: a parallel upload of someone else stays.
+    const label = "t" in owner ? owner.t : owner.b;
+    for (const id of [...this.openUploads]) {
+      const found = this.uploadLabels.get(id);
+      if (found && found.owner === label && this.same(found.target, target)) this.openUploads.delete(id);
+    }
+  }
+
+  private async openDirect(path: ResourcePath, size: number, owner: NameSegment, signal: AbortSignal): Promise<DirectWriteSession> {
+    await this.before("openWrite", path, signal);
+    this.forbidRoot(path);
+    const uploadId = size > this.direct!.smallLimit ? `up-${++this.uploadCounter}` : null;
+    if (uploadId !== null) {
+      this.openUploads.add(uploadId);
+      this.uploadLabels.set(uploadId, { target: path, owner: "t" in owner ? owner.t : owner.b });
+    }
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    return {
+      kind: "direct",
+      uploadId,
+      evidence: () => `parts:${chunks.length}`,
+      write: async (offset, bytes, stepSignal) => {
+        await this.before("write", path, stepSignal);
+        if (offset !== BigInt(length)) throw new CommanderError("invalid_path", "Expected sequential offset");
+        chunks.push(bytes.slice());
+        length += bytes.byteLength;
+        relayBuffers.get(bytes)?.();
+        relayBuffers.delete(bytes);
+      },
+      commit: async (opts, stepSignal) => {
+        await this.before("commit", path, stepSignal);
+        this.checkTarget(path, opts.replace, opts.expectTarget ?? undefined);
+        const bytes = new Uint8Array(length);
+        let offset = 0;
+        for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+        const entry: StoredEntry = { path, kind: "file", bytes, mtimeNs: String(++this.clock) };
+        this.set(entry);
+        if (uploadId !== null) this.openUploads.delete(uploadId);
+        if (this.direct?.loseCommitResponse) throw new CommanderError("outcome_unknown", "Commit response lost");
+        return this.fingerprint(entry);
+      },
+      abort: async () => {
+        await this.before("abort", path, new AbortController().signal);
+        if (uploadId !== null) this.openUploads.delete(uploadId);
+        chunks.length = 0;
+      },
+    };
+  }
+
+  /** A capability the provider learns while working (FileProvider.capabilitiesPending). */
+  readonly pending = new Set<Capability>();
+  get capabilitiesPending(): ReadonlySet<Capability> { return this.pending; }
+
+  /** Simulates a provider recreated without a capability (profile or provider changed). */
+  dropCapability(capability: Capability): void {
+    this.flags.delete(capability);
+  }
+
   enableCopyWithin(): void {
     this.copyWithin = async (from, to, opts, signal) => {
       await this.before("copyWithin", to, signal);
@@ -67,8 +155,8 @@ export class FakeProvider implements FileProvider {
     return [...this.entries].filter((entry) => entry.temporary).length;
   }
 
-  put(path: ResourcePath, bytes: Uint8Array, mtimeNs = String(++this.clock)): void {
-    this.set({ path, bytes: bytes.slice(), mtimeNs, kind: "file" });
+  put(path: ResourcePath, bytes: Uint8Array, mtimeNs = String(++this.clock), version?: string): void {
+    this.set({ path, bytes: bytes.slice(), mtimeNs, kind: "file", ...(version === undefined ? {} : { version }) });
   }
 
   contents(path: ResourcePath): Uint8Array | null {
@@ -111,6 +199,12 @@ export class FakeProvider implements FileProvider {
   }
 
   async openWrite(path: ResourcePath, opts: Parameters<FileProvider["openWrite"]>[1], signal: AbortSignal): Promise<WriteSession> {
+    if (this.direct) return this.openDirect(path, Number(opts.size ?? "0"), opts.tempName, signal);
+    return this.openTempWrite(path, opts, signal);
+  }
+
+  /** The temp-file session with its concrete type; openWrite chooses by mode. */
+  async openTempWrite(path: ResourcePath, opts: Parameters<FileProvider["openWrite"]>[1], signal: AbortSignal): Promise<TempWriteSession> {
     await this.before("openWrite", path, signal);
     this.forbidRoot(path);
     const dir = parent(path);
@@ -128,6 +222,7 @@ export class FakeProvider implements FileProvider {
       if (!this.entries.has(temp)) throw new CommanderError("not_found", "Session closed");
     };
     return {
+      kind: "temp",
       tempPath,
       write: async (offset, bytes, stepSignal) => {
         await this.before("write", path, stepSignal);
@@ -215,10 +310,10 @@ export class FakeProvider implements FileProvider {
         || this.capabilities.has("checksum") !== (typeof this.sha256 === "function")) {
       throw new CommanderError("internal", "Provider capabilities do not match methods");
     }
-    signal.throwIfAborted();
+    if (signal.aborted) throw new CommanderError("cancelled", "Operation cancelled");
     this.calls.push({ op, path });
     await this.delay?.(op, path, signal);
-    signal.throwIfAborted();
+    if (signal.aborted) throw new CommanderError("cancelled", "Operation cancelled");
     const failure = this.failOn.find((rule) => rule.op === op && rule.times > 0 && this.same(path, rule.path));
     if (failure) {
       failure.times--;
@@ -253,10 +348,14 @@ export class FakeProvider implements FileProvider {
   }
 
   private fingerprint(entry: StoredEntry): Fingerprint {
-    return { size: String(entry.size ?? entry.bytes.byteLength), mtimeNs: entry.mtimeNs };
+    return {
+      size: String(entry.size ?? entry.bytes.byteLength), mtimeNs: entry.mtimeNs,
+      ...(entry.version === undefined ? {} : { version: entry.version }),
+    };
   }
 
   private matches(entry: StoredEntry, fingerprint: Fingerprint): boolean {
+    if (entry.version !== undefined && fingerprint.version !== undefined) return entry.version === fingerprint.version;
     if (String(entry.size ?? entry.bytes.byteLength) !== fingerprint.size || entry.mtimeNs !== fingerprint.mtimeNs) return false;
     if (!fingerprint.sha256) return true;
     const hash = new TransferHash();
@@ -269,10 +368,11 @@ export class FakeProvider implements FileProvider {
       name: entry.path.segments.at(-1) ?? { t: "root" },
       kind: entry.kind,
       ...this.fingerprint(entry),
-      mtimePrecision: "ns",
+      mtimePrecision: this.precision,
       mode: null,
       linkTarget: null,
       hidden: entry.temporary ?? false,
+      ...(entry.version === undefined ? {} : { version: entry.version }),
     };
   }
 }

@@ -30,7 +30,7 @@ it("has a line for every allowed code and reason pair, and none for a pair the s
       expect(archiveReasonText(code, reason), `${code}+${reason}`).toEqual(expect.any(String));
     }
   }
-  expect(pairs).toBe(42);
+  expect(pairs).toBe(59);
   expect(archiveReasonText("invalid_archive", "ratio")).toBeNull();
   expect(archiveReasonText("limit_exceeded", "nope")).toBeNull();
 });
@@ -45,4 +45,18 @@ it("falls back to the code's own line when the reason is unknown, and never prin
   expect(problem.code).toBe("invalid_archive");
   expect(problem.message).not.toContain("x");
   expect(problemOf(host("invalid_archive")).message).toBe("Архив повреждён или имеет неподдерживаемую структуру");
+});
+
+it("says in plain words which capability an endpoint lacks and that a TLS certificate was rejected", () => {
+  expect(problemOf(host("unsupported", "capability_rename")).message).toBe("Эта точка доступа не умеет переименовывать");
+  expect(problemOf(host("unsupported", "capability_write")).message).toBe("Эта точка доступа не разрешает запись");
+  expect(problemOf(host("unsupported", "capability_atomicReplace")).message)
+    .toBe("Эта точка доступа не умеет атомарно заменять файлы");
+  expect(problemOf(host("connection_failed", "tls_rejected")).message)
+    .toBe("Сертификат сервера отклонён: отпечаток не совпал с закреплённым");
+});
+
+it("tells the owner when the secret store is unavailable or the secret is missing", () => {
+  expect(problemOf(host("auth_failed", "credential_unavailable")).message).toBe("Хранилище секретов недоступно: повторите позже");
+  expect(problemOf(host("auth_failed", "credential_missing")).message).toBe("Секрет профиля не найден: введите его заново");
 });
