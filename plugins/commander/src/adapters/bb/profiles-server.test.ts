@@ -1,0 +1,287 @@
+import Database from "better-sqlite3";
+import { expect, test, vi } from "vitest";
+import type { BbPluginApi, PluginAgentToolContext } from "@get-bb/plugin-sdk";
+import activate from "../../../server.ts";
+import { OperationJob } from "../../core/model.ts";
+import { parsePosix } from "../../core/path.ts";
+import { createSqliteJobStore } from "./job-store-sqlite.ts";
+import { MIGRATIONS } from "./migrations.ts";
+
+const SECRET = "s3cr3t-fixture";
+const client = { experimental_caller: { kind: "client" }, experimental_signal: new AbortController().signal };
+const plugin = { experimental_caller: { kind: "plugin", pluginId: "other" }, experimental_signal: new AbortController().signal };
+const agent: PluginAgentToolContext = { threadId: "thr_agent", projectId: "project", signal: new AbortController().signal };
+const root = parsePosix("/");
+const s3 = {
+  protocol: "s3", name: "Stand", host: "nas.example.test", port: 19000, username: "AKIDEXAMPLE", bucket: "test-bucket",
+  region: "us-east-1", tls: "required", tlsPin: null, checkWindowConsent: false,
+} as const;
+
+/** The real activation with a fake BB: Vault is a Map behind callRpc; every other call and every host call is counted. */
+async function backend() {
+  const db = new Database(":memory:");
+  const vault = new Map<string, string>();
+  const calls = { vault: [] as string[], other: [] as string[], host: [] as string[] };
+  const logs: string[] = [];
+  let handlers: Record<string, (input: unknown, ctx: unknown) => Promise<unknown>> = {};
+  const tools = new Map<string, (input: unknown, ctx: PluginAgentToolContext) => Promise<{ content: { text: string }[] }>>();
+  const kv = new Map<string, unknown>();
+  const shutdown: (() => Promise<void>)[] = [];
+  const serviceSignal = new AbortController();
+  let service: Promise<void> | undefined;
+  const events = vi.fn();
+  activate({
+    sdk: {
+      hosts: { list: async () => [{ id: "test", name: "Test host" }] },
+      plugins: {
+        callRpc: async (call: { pluginId: string; method: string; input: { ref?: string; secret?: string }; outputSchema: { parse(value: unknown): unknown } }) => {
+          if (call.pluginId === "makosh-credential-vault") {
+            calls.vault.push(call.method);
+            if (call.method === "experimental_put") { vault.set(call.input.ref!, call.input.secret!); return call.outputSchema.parse({ stored: true }); }
+            if (call.method === "experimental_get") return call.outputSchema.parse({ secret: vault.get(call.input.ref!) ?? null });
+            if (call.method === "experimental_remove") return call.outputSchema.parse({ removed: vault.delete(call.input.ref!) });
+          }
+          calls.other.push(call.method);
+          if (call.method === "hub_sftp_profiles") return call.outputSchema.parse({ profiles: [] });
+          throw new Error("unavailable");
+        },
+      },
+    },
+    hosts: { experimental_client: () => ({ call: async (method: string) => { calls.host.push(method); throw new Error("unexpected host call"); } }) },
+    storage: {
+      database: () => db,
+      migrate: (_db: Database.Database, statements: string[]) => statements.forEach((sql) => db.exec(sql)),
+      kv: { get: async (key: string) => kv.get(key), set: async (key: string, value: unknown) => { kv.set(key, value); } },
+    },
+    rpc: { register: (_contract: unknown, methods: typeof handlers) => { handlers = methods; } },
+    realtime: { publish: events },
+    log: { error: (message: string) => logs.push(message), warn: (message: string) => logs.push(message) },
+    background: { service: (_name: string, task: { start(signal: AbortSignal): Promise<void> }) => { service = task.start(serviceSignal.signal); void service.catch(() => {}); } },
+    onDispose: (hook: () => Promise<void>) => shutdown.push(hook),
+    agents: { registerTool: (tool: { name: string; execute: typeof tools extends Map<string, infer V> ? V : never }) => tools.set(tool.name, tool.execute) },
+    cli: { register: () => {} },
+  } as unknown as BbPluginApi);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const rpc = (name: string, input: unknown, ctx: unknown = client) => handlers[name](input, ctx);
+  const tool = async (name: string, input: unknown): Promise<unknown> => JSON.parse((await tools.get(name)!(input, agent)).content[0].text);
+  const total = () => calls.vault.length + calls.other.length + calls.host.length;
+  return {
+    db, rpc, tool, tools, calls, logs, vault, kv, total, events,
+    async dispose() {
+      serviceSignal.abort();
+      for (const hook of shutdown) await hook();
+      await service?.catch(() => {});
+      db.close();
+    },
+  };
+}
+
+type Backend = Awaited<ReturnType<typeof backend>>;
+async function endpointOf(bb: Backend, draft: Record<string, unknown> = s3) {
+  const view = await bb.rpc("profile_create", draft) as { id: string };
+  return { id: view.id, endpoint: draft.protocol + ":" + view.id };
+}
+const metadataGrant = (endpoint: string) => ({ grant: { threadId: "thr_agent", endpoint, scope: root, permissions: ["observe", "read"] } });
+const dirRef = (endpoint: string) => ({ ref: { endpoint, path: root } });
+
+test("an owner creates a profile, enters the secret and lists it; the secret reaches only Vault", async () => {
+  const bb = await backend();
+  try {
+    const { id, endpoint } = await endpointOf(bb);
+    await expect(bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } })).resolves.toEqual({});
+    const listed = await bb.rpc("profile_list", {});
+    expect(listed).toMatchObject({ profiles: [{ id, protocol: "s3", hasSecret: true, host: "nas.example.test" }] });
+    await expect(bb.rpc("endpoints_list", {})).resolves.toMatchObject({
+      endpoints: expect.arrayContaining([{ id: endpoint, provider: "s3", hostId: null, label: "Stand", machine: "nas.example.test:19000", readOnly: true, caseSensitive: true }]),
+    });
+    // The value is in Vault once, wrapped, and nowhere else the test can read.
+    expect([...bb.vault.values()].join()).toContain(SECRET);
+    const dump = (bb.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").pluck().all() as string[])
+      .map((table) => bb.db.prepare(`SELECT * FROM "${table}"`).all());
+    expect(JSON.stringify([dump, listed, bb.logs, [...bb.kv.values()]])).not.toContain(SECRET);
+  } finally { await bb.dispose(); }
+});
+
+test("a failing Vault returns auth_failed/credential_unavailable and the reply carries no secret", async () => {
+  const bb = await backend();
+  try {
+    const { id } = await endpointOf(bb);
+    const original = bb.vault.set.bind(bb.vault);
+    bb.vault.set = () => { throw new Error("locked " + SECRET); };
+    const error = await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } }).then(() => null, (reason: unknown) => reason) as { code: string; message: string };
+    bb.vault.set = original;
+    expect(error.code).toBe("conflict");
+    expect(JSON.parse(error.message)).toEqual({ code: "auth_failed", message: "Credential Vault is unavailable", retryable: true, reason: "credential_unavailable" });
+    expect(JSON.stringify([error, bb.logs])).not.toContain(SECRET);
+  } finally { await bb.dispose(); }
+});
+
+test("another plugin cannot call any profile method, and nothing is stored", async () => {
+  const bb = await backend();
+  try {
+    const owner = await endpointOf(bb);
+    for (const [name, input] of [
+      ["profile_list", {}],
+      ["profile_create", { ...s3, name: "Evil" }],
+      ["profile_create", { protocol: "ftp", name: "x", host: "h", port: 21, username: "u", tls: "none", tlsPin: null, plaintextConsent: true, checkWindowConsent: true }],
+      ["profile_update", { id: owner.id, profile: { ...s3, checkWindowConsent: true } }],
+      ["profile_remove", { id: owner.id }],
+      ["profile_set_secret", { id: owner.id, secret: { secretAccessKey: SECRET } }],
+      ["profile_test", { id: owner.id }],
+    ] as [string, unknown][]) {
+      await expect(bb.rpc(name, input, plugin)).rejects.toMatchObject({ code: "forbidden" });
+    }
+    expect(bb.db.prepare("SELECT count(*) FROM connection_profiles").pluck().get()).toBe(1);
+    expect(bb.vault.size).toBe(0);
+  } finally { await bb.dispose(); }
+});
+
+test("an agent has no profile tool, and its tools reveal no host, secretRef or tlsPin of a granted profile", async () => {
+  const bb = await backend();
+  try {
+    expect([...bb.tools.keys()].filter((name) => /profile|secret|probe|test/.test(name))).toEqual([]);
+    const { id, endpoint } = await endpointOf(bb);
+    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } });
+    await bb.rpc("agent_grants_set", metadataGrant(endpoint));
+    const listed = await bb.tool("commander_endpoints", {}) as { endpoints: { id: string }[] };
+    expect(listed.endpoints.map((item) => item.id)).toContain(endpoint);
+    const text = JSON.stringify(listed);
+    for (const hidden of ["nas.example.test", "cmdr:v1", "tlsPin", "secretRef", "AKIDEXAMPLE", "test-bucket", "19000"]) expect(text).not.toContain(hidden);
+  } finally { await bb.dispose(); }
+});
+
+test("an agent without a grant neither lists the profile nor reaches it by its UUID: forbidden and 0 network requests", async () => {
+  const bb = await backend();
+  try {
+    const { id, endpoint } = await endpointOf(bb);
+    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } });
+    const listed = await bb.tool("commander_endpoints", {}) as { endpoints: { id: string }[] };
+    expect(listed.endpoints.map((item) => item.id)).not.toContain(endpoint);
+    const before = bb.total();
+    await expect(bb.tool("commander_list", dirRef(endpoint))).resolves.toMatchObject({ code: "forbidden" });
+    await expect(bb.tool("commander_stat", dirRef(endpoint))).resolves.toMatchObject({ code: "forbidden" });
+    expect(bb.total()).toBe(before);
+  } finally { await bb.dispose(); }
+});
+
+test("an endpoint of a profile without a provider is unsupported for the owner, with no Vault read and no connection", async () => {
+  const bb = await backend();
+  try {
+    const { id, endpoint } = await endpointOf(bb);
+    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } });
+    const before = { vault: bb.calls.vault.length, host: bb.calls.host.length };
+    await expect(bb.rpc("endpoint_home", { endpoint })).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("unsupported") });
+    await expect(bb.rpc("dir_list", dirRef(endpoint))).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("unsupported") });
+    expect({ vault: bb.calls.vault.length, host: bb.calls.host.length }).toEqual(before);
+  } finally { await bb.dispose(); }
+});
+
+test("profile_test without the owner's confirmation or from preparation writes nothing; a confirmed one needs a provider and says unsupported", async () => {
+  const bb = await backend();
+  try {
+    const { id, endpoint } = await endpointOf(bb);
+    const first = await bb.rpc("profile_test", { id }) as { kind: string; probePath: string };
+    expect(first).toMatchObject({ kind: "confirm", probePath: expect.stringMatching(/^\.commander-probe-[0-9a-f-]{36}$/) });
+    expect(bb.db.prepare("SELECT probe_mark_json FROM connection_profiles").pluck().get()).toBeNull();
+    await expect(bb.rpc("endpoint_home", { endpoint })).rejects.toBeDefined();
+    expect(bb.total()).toBe(bb.calls.other.length);
+    // The confirmed probe is recorded before the checker is asked; the checker is the honest "unsupported".
+    await expect(bb.rpc("profile_test", { id, confirm: { probePath: first.probePath } })).rejects.toMatchObject({ code: "invalid" });
+    expect(JSON.parse(bb.db.prepare("SELECT probe_mark_json FROM connection_profiles").pluck().get() as string)).toMatchObject({ key: first.probePath, owner: "owner", profileId: id });
+    expect(bb.calls.host).toEqual([]);
+  } finally { await bb.dispose(); }
+});
+
+test("old grant endpoint \"*\" and a changed bucket with the same host and port: direct agent call forbidden, 0 requests until the owner grants again", async () => {
+  const bb = await backend();
+  try {
+    const { id, endpoint } = await endpointOf(bb);
+    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } });
+    await bb.rpc("agent_grants_set", metadataGrant("*"));
+    // Before: the wildcard grant reaches the profile, and the profile has no provider yet.
+    await expect(bb.tool("commander_list", dirRef(endpoint))).resolves.toMatchObject({ code: expect.any(String) });
+    expect(await bb.tool("commander_list", dirRef(endpoint))).not.toMatchObject({ code: "forbidden" });
+    expect(((await bb.tool("commander_endpoints", {})) as { endpoints: { id: string }[] }).endpoints.map((e) => e.id)).toContain(endpoint);
+
+    const result = await bb.rpc("profile_update", { id, profile: { ...s3, bucket: "other-bucket" } }) as { retargeted: boolean; profile: { hasSecret: boolean } };
+    expect(result).toMatchObject({ retargeted: true, profile: { hasSecret: false } });
+
+    const before = bb.total();
+    await expect(bb.tool("commander_list", dirRef(endpoint))).resolves.toMatchObject({ code: "forbidden" });
+    await expect(bb.tool("commander_stat", dirRef(endpoint))).resolves.toMatchObject({ code: "forbidden" });
+    expect(bb.total()).toBe(before);
+    expect(((await bb.tool("commander_endpoints", {})) as { endpoints: { id: string }[] }).endpoints.map((e) => e.id)).not.toContain(endpoint);
+    // The wildcard row is still the owner's to see; it just does not reach this profile.
+    await expect(bb.rpc("agent_grants_list", {})).resolves.toMatchObject({ grants: [{ endpoint: "*" }] });
+
+    // The owner grants again (the same wildcard row): the agent reaches the endpoint again (and meets "unsupported").
+    await bb.rpc("agent_grants_set", metadataGrant("*"));
+    expect(await bb.tool("commander_list", dirRef(endpoint))).not.toMatchObject({ code: "forbidden" });
+  } finally { await bb.dispose(); }
+});
+
+test("a removed profile: its endpoint disappears, its grants are gone, the endpoint is not found", async () => {
+  const bb = await backend();
+  try {
+    const { id, endpoint } = await endpointOf(bb);
+    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET } });
+    await bb.rpc("agent_grants_set", metadataGrant(endpoint));
+    await bb.rpc("profile_remove", { id });
+    const endpoints = await bb.rpc("endpoints_list", {}) as { endpoints: { id: string }[] };
+    expect(endpoints.endpoints.map((item) => item.id)).not.toContain(endpoint);
+    await expect(bb.rpc("agent_grants_list", {})).resolves.toEqual({ grants: [] });
+    await expect(bb.rpc("endpoint_home", { endpoint })).rejects.toMatchObject({ code: "not_found" });
+    // The Vault removal was queued, then repeated after the call.
+    await vi.waitFor(() => expect(bb.vault.size).toBe(0));
+    expect(bb.db.prepare("SELECT count(*) FROM credential_deletions").pluck().get()).toBe(0);
+  } finally { await bb.dispose(); }
+});
+
+function queuedJob(endpoint: string, createdAt: string): OperationJob {
+  const ref = { endpoint, path: { segments: [{ t: "a" }] } };
+  return OperationJob.parse({
+    id: "223e4567-e89b-42d3-a456-426614174000",
+    plan: {
+      id: "123e4567-e89b-42d3-a456-426614174000", kind: "delete", createdAt, initiator: { kind: "agent", threadId: "thr_agent" },
+      sourceEndpoint: endpoint, targetEndpoint: null, targetDir: null,
+      items: [{ source: ref, target: null, kind: "file", fingerprint: { size: "1", mtimeNs: null }, expectTarget: null }],
+      conflictPolicy: "ask", route: "same-endpoint", verify: "size", totalBytes: "1", digest: "a".repeat(64),
+    },
+    state: "pending", awaitsOwner: true, currentItem: null, pendingConflict: null,
+    progress: { itemsDone: 0, itemsTotal: 1, bytesDone: "0", bytesTotal: "1" },
+    items: [{ outcome: "pending", error: null }], error: null, createdAt, updatedAt: createdAt,
+  });
+}
+
+test("a plan made before the target changed is not approved: changed_since_plan, and the job did not run", async () => {
+  const bb = await backend();
+  try {
+    const { id, endpoint } = await endpointOf(bb);
+    const job = queuedJob(endpoint, "2020-01-01T00:00:00.000Z");
+    await createSqliteJobStore(bb.db).create(job);
+    await bb.rpc("profile_update", { id, profile: { ...s3, host: "other.example.test" } });
+    await expect(bb.rpc("plan_approve", { jobId: job.id, digest: "a".repeat(64) })).rejects.toMatchObject({
+      code: "conflict", message: expect.stringContaining("changed_since_plan"),
+    });
+    expect(bb.db.prepare("SELECT state FROM jobs WHERE id = ?").pluck().get(job.id)).toBe("pending");
+    expect(bb.calls.host).toEqual([]);
+  } finally { await bb.dispose(); }
+});
+
+test("a queued plan on a removed profile is not approved: not_found", async () => {
+  const bb = await backend();
+  try {
+    const { id, endpoint } = await endpointOf(bb);
+    const job = queuedJob(endpoint, "2020-01-01T00:00:00.000Z");
+    await createSqliteJobStore(bb.db).create(job);
+    await bb.rpc("profile_remove", { id });
+    await expect(bb.rpc("plan_approve", { jobId: job.id, digest: "a".repeat(64) })).rejects.toMatchObject({ code: "not_found" });
+  } finally { await bb.dispose(); }
+});
+
+test("migration 11 leaves earlier tables as they were", () => {
+  const db = new Database(":memory:");
+  MIGRATIONS.forEach((sql) => db.exec(sql));
+  expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('jobs','checkpoints','archives','scan_jobs')").pluck().all()).toHaveLength(4);
+  db.close();
+});

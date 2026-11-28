@@ -1,0 +1,289 @@
+import { X509Certificate } from "node:crypto";
+import { experimental_PluginRpcRefusal } from "@get-bb/plugin-sdk";
+import {
+  ConnectionProfile, NetworkProtocol, ProbeKey, ProfileDraft, SecretInput, secretMatches, secretRefFor, targetDigest, toProfileView,
+  writeAccess, type SecretEnvelope, type ProbeResult,
+} from "../../core/connection-profile.ts";
+import { CommanderError } from "../../core/errors.ts";
+import type { Initiator } from "../../core/model.ts";
+import type { TlsCandidate } from "../../core/wire/rpc.ts";
+import type { createAgentGrants } from "./agent-grants.ts";
+import type { ProfileStore } from "./profile-store-sqlite.ts";
+import { VaultError, type VaultClient } from "./vault-client.ts";
+
+/**
+ * What a probe found. `observed` is null when nothing about the server could be established (the probe did not run
+ * or failed before it learned anything): then no result is stored. `cleanup` says whether the probe object is gone;
+ * "left" means Commander could not prove the object was its own, so it stays and the owner is told its path.
+ */
+export interface ProbeOutcome {
+  tls: TlsCandidate | null;
+  steps: { id: string; ok: boolean }[];
+  cleanup: "removed" | "left" | "none";
+  observed: Pick<ProbeResult, "server" | "etag" | "atomicCreate" | "atomicReplace" | "versioning"> | null;
+}
+
+/** The port the protocol providers implement (tasks 9–12); the core never writes a probe on its own. */
+export interface ProfileChecker {
+  probe(input: { profile: ConnectionProfile; secret: SecretEnvelope["secret"] | null; probeKey: string; signal: AbortSignal }): Promise<ProbeOutcome>;
+}
+
+/** Until a protocol has a provider, a probe is an honest `unsupported`. */
+export const unsupportedChecker: ProfileChecker = {
+  async probe() {
+    throw new CommanderError("unsupported", "The server cannot do this operation");
+  },
+};
+
+const ENDPOINT_PATTERN = /^(s3|webdav|smb|ftp):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+export const profileEndpointId = (profile: { protocol: NetworkProtocol; id: string }) => `${profile.protocol}:${profile.id}`;
+export function parseProfileEndpoint(id: string): { protocol: NetworkProtocol; profileId: string } | null {
+  const match = ENDPOINT_PATTERN.exec(id);
+  return match ? { protocol: match[1] as NetworkProtocol, profileId: match[2] } : null;
+}
+
+const MAX_PROFILES = 256;
+const refuse = (code: experimental_PluginRpcRefusal["code"], message: string) => new experimental_PluginRpcRefusal({ code, message });
+
+type PlanRefs = {
+  createdAt: string; sourceEndpoint: string | null; targetEndpoint: string | null;
+  items: readonly { source: { endpoint: string } | null; target: { endpoint: string } | null; requireAbsent?: { endpoint: string } }[];
+};
+
+export interface ProfileEndpoint {
+  id: string; provider: NetworkProtocol; hostId: null; label: string; machine: string; readOnly: boolean; caseSensitive: boolean;
+}
+
+export function createProfileOperations(deps: {
+  store: ProfileStore;
+  vault: VaultClient;
+  grants: Pick<ReturnType<typeof createAgentGrants>, "revokeEndpoint" | "forgetEndpoint">;
+  checker: ProfileChecker;
+  now(): Date;
+  uuid(): string;
+  /** A fresh random generation for a secret reference: 32 lowercase hex characters. */
+  generation(): string;
+  /** The endpoint's target or existence changed: stop the jobs that use it. */
+  onInvalidate(endpointId: string): Promise<void>;
+  /** The set of endpoints changed. */
+  onChange(): void;
+  /** Fixed text only: nothing from a secret, an address or an error cause. */
+  log(message: string): void;
+}) {
+  const { store, vault, grants, checker } = deps;
+  // Every change runs one at a time, so a Vault write and the row that points at it cannot interleave with another change.
+  let tail: Promise<unknown> = Promise.resolve();
+  function serial<T>(action: () => Promise<T>): Promise<T> {
+    const result = tail.then(action);
+    tail = result.catch(() => {});
+    return result;
+  }
+  function owner(initiator: Initiator) {
+    if (initiator.kind !== "owner") throw refuse("forbidden", "Connection profiles belong to the owner");
+  }
+  function draftOf(input: unknown): ProfileDraft {
+    const parsed = ProfileDraft.safeParse(input);
+    if (!parsed.success) throw refuse("invalid", "Invalid connection profile");
+    return parsed.data;
+  }
+  function pinnable(draft: ProfileDraft) {
+    if (!("tlsPin" in draft) || !draft.tlsPin) return;
+    try {
+      const certificate = new X509Certificate(draft.tlsPin.certPem);
+      const own = certificate.fingerprint256.replaceAll(":", "").toLowerCase();
+      const selfSigned = certificate.subject === certificate.issuer && certificate.verify(certificate.publicKey);
+      if (own === draft.tlsPin.sha256 && selfSigned) return;
+    } catch {
+      // Falls through to the refusal below.
+    }
+    throw refuse("invalid", "Only a self-signed certificate can be pinned, with its own SHA-256 fingerprint");
+  }
+  const probeMarkOf = (id: string) => store.probeMark(id)?.key ?? null;
+  const view = (profile: ConnectionProfile) => toProfileView(profile, probeMarkOf(profile.id));
+  function existing(id: string): ConnectionProfile {
+    const profile = store.get(id);
+    if (!profile) throw refuse("not_found", "Connection profile not found");
+    return profile;
+  }
+
+  /** The secret of the current target, or `credential_missing`: a record bound to another target is not used. */
+  async function secretOf(profile: ConnectionProfile, signal: AbortSignal): Promise<SecretEnvelope["secret"]> {
+    if (profile.secretRef === null) throw new VaultError("credential_missing");
+    const envelope = await vault.get(profile.secretRef, signal);
+    if (envelope.target !== profile.target) throw new VaultError("credential_missing");
+    return envelope.secret;
+  }
+
+  return {
+    async list(initiator: Initiator) {
+      owner(initiator);
+      return { profiles: store.list().map(view) };
+    },
+
+    create(initiator: Initiator, input: unknown) {
+      return serial(async () => {
+        owner(initiator);
+        const draft = draftOf(input);
+        pinnable(draft);
+        if (store.list().length >= MAX_PROFILES) throw refuse("conflict", "Too many connection profiles");
+        const profile = ConnectionProfile.parse({
+          ...draft, id: deps.uuid(), secretRef: null, target: await targetDigest(draft), createdAt: deps.now().toISOString(), probe: null,
+        });
+        store.insert(profile);
+        deps.onChange();
+        return view(profile);
+      });
+    },
+
+    update(initiator: Initiator, id: string, input: unknown) {
+      return serial(async () => {
+        owner(initiator);
+        const draft = draftOf(input);
+        const old = existing(id);
+        if (draft.protocol !== old.protocol) throw refuse("invalid", "The protocol of a profile cannot change");
+        pinnable(draft);
+        const target = await targetDigest(draft);
+        const retargeted = target !== old.target;
+        const next = ConnectionProfile.parse({
+          ...draft, id, createdAt: old.createdAt, secretRef: retargeted ? null : old.secretRef, target,
+          probe: retargeted ? null : old.probe,
+        });
+        const endpoint = profileEndpointId(next);
+        const at = deps.now().toISOString();
+        // Grants go first: if anything below fails, the old grants are gone, never the other way round.
+        if (retargeted) await grants.revokeEndpoint(endpoint);
+        store.save(next, { ...(retargeted ? { retargetedAt: at } : {}), deleteRefs: retargeted && old.secretRef ? [old.secretRef] : [], at });
+        if (retargeted) await deps.onInvalidate(endpoint);
+        deps.onChange();
+        return { profile: view(next), retargeted };
+      });
+    },
+
+    remove(initiator: Initiator, id: string) {
+      return serial(async () => {
+        owner(initiator);
+        const profile = existing(id);
+        const endpoint = profileEndpointId(profile);
+        await grants.revokeEndpoint(endpoint);
+        store.remove(id, profile.secretRef ? [profile.secretRef] : [], deps.now().toISOString());
+        await grants.forgetEndpoint(endpoint);
+        await deps.onInvalidate(endpoint);
+        deps.onChange();
+        return {};
+      });
+    },
+
+    /**
+     * The secret enters here and only here. The new Vault record is written under a new generation, and the intent to
+     * remove it exists before the write, so a crash cannot leave a record nobody will remove; the old record's removal
+     * is queued in the same transaction that points the profile at the new one.
+     */
+    setSecret(initiator: Initiator, id: string, input: unknown, signal: AbortSignal) {
+      return serial(async () => {
+        owner(initiator);
+        const profile = existing(id);
+        const secret = SecretInput.safeParse(input);
+        if (!secret.success || !secretMatches(profile.protocol, secret.data)) throw refuse("invalid", "Invalid secret");
+        const ref = secretRefFor(profile.protocol, profile.id, deps.generation());
+        const at = deps.now().toISOString();
+        store.addIntent(ref, at);
+        await vault.put(ref, { v: 1, target: profile.target, secret: secret.data }, signal);
+        store.save({ ...profile, secretRef: ref }, { deleteRefs: profile.secretRef ? [profile.secretRef] : [], dropIntents: [ref], at });
+        deps.onChange();
+        return {};
+      });
+    },
+
+    /**
+     * The only path of a probe write, and only the owner's. Without `confirm` nothing is sent: the answer names the
+     * object the probe will write. With it, the key and owner are recorded before the first request.
+     */
+    async test(initiator: Initiator, id: string, confirm: { probePath: string } | undefined, signal: AbortSignal) {
+      owner(initiator);
+      if (!confirm) {
+        existing(id);
+        return { kind: "confirm" as const, probePath: `.commander-probe-${deps.uuid()}` };
+      }
+      const key = ProbeKey.safeParse(confirm.probePath);
+      if (!key.success) throw refuse("invalid", "Invalid probe path");
+      const started = await serial(async () => {
+        const profile = existing(id);
+        const secret = profile.secretRef === null ? null : await secretOf(profile, signal);
+        store.setProbeMark(id, { key: key.data, owner: "owner", profileId: id, at: deps.now().toISOString() });
+        return { profile, secret };
+      });
+      const outcome = await checker.probe({ profile: started.profile, secret: started.secret, probeKey: key.data, signal });
+      return serial(async () => {
+        let profile = existing(id);
+        if (profile.target !== started.profile.target) throw refuse("conflict", "The profile changed during the check");
+        let probe: ProbeResult | null = null;
+        if (outcome.observed) {
+          probe = { at: deps.now().toISOString(), target: profile.target, ...outcome.observed };
+          profile = ConnectionProfile.parse({ ...profile, probe });
+          store.save(profile, {});
+        }
+        if (outcome.cleanup !== "left") store.setProbeMark(id, null);
+        deps.onChange();
+        return { kind: "result" as const, profile: view(profile), tls: outcome.tls, steps: outcome.steps, cleanup: outcome.cleanup, probe };
+      });
+    },
+
+    /** The secret a provider sends: of the current target only. Never reaches an RPC reply. */
+    async secretFor(id: string, signal: AbortSignal) {
+      return secretOf(existing(id), signal);
+    },
+
+    /**
+     * A plan on a profile endpoint may run only if the profile exists and its target has not changed since the plan
+     * was made. The runner calls this before it revalidates a stored plan.
+     */
+    gate(plan: PlanRefs) {
+      const ids = new Set<string>();
+      for (const id of [plan.sourceEndpoint, plan.targetEndpoint]) if (id) ids.add(id);
+      for (const item of plan.items) for (const ref of [item.source, item.target, item.requireAbsent]) if (ref) ids.add(ref.endpoint);
+      for (const id of ids) {
+        const parsed = parseProfileEndpoint(id);
+        if (!parsed) continue;
+        const meta = store.meta(parsed.profileId);
+        if (!meta) throw new CommanderError("not_found", "Endpoint is unavailable");
+        if (meta.retargetedAt !== null && Date.parse(plan.createdAt) <= Date.parse(meta.retargetedAt)) {
+          throw new CommanderError("changed_since_plan", "The connection target changed since the plan was made");
+        }
+      }
+    },
+
+    has: (endpointId: string) => {
+      const parsed = parseProfileEndpoint(endpointId);
+      return parsed !== null && store.meta(parsed.profileId) !== null;
+    },
+
+    /** The profiles as endpoints for the owner's list. Host and port are the owner's to see. */
+    endpointViews(): ProfileEndpoint[] {
+      return store.list().map((profile) => ({
+        id: profileEndpointId(profile), provider: profile.protocol, hostId: null, label: profile.name,
+        machine: `${profile.host}:${profile.port}`.slice(0, 200), readOnly: !writeAccess(profile).write,
+        caseSensitive: profile.protocol !== "smb",
+      }));
+    },
+
+    /**
+     * Repeats the Vault removals that were queued (they survive a restart). A removal that fails stays queued and stops
+     * the pass: Vault is probably down. Called at start and after profile calls; removing an absent ref succeeds.
+     */
+    drain(signal: AbortSignal): Promise<void> {
+      return serial(async () => {
+        for (const { ref } of store.intents()) {
+          try {
+            await vault.remove(ref, signal);
+          } catch {
+            deps.log("Commander credential cleanup is pending");
+            return;
+          }
+          store.completeIntent(ref);
+        }
+      });
+    },
+  };
+}
+
+export type ProfileOperations = ReturnType<typeof createProfileOperations>;

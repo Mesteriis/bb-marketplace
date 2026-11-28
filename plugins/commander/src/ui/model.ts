@@ -2,12 +2,12 @@ import { archiveReasonText } from "./archive-text.ts";
 import { CommanderError } from "../core/errors.ts";
 import type { Entry, Endpoint, OperationJob, ResourceRef } from "../core/model.ts";
 import { displayPath, type NameSegment, type ResourcePath } from "../core/path.ts";
-import { type DamagedJob, type RpcInput, type UiState } from "../core/wire/rpc.ts";
+import { type DamagedJob, type EndpointView as WireEndpointView, type RpcInput, type UiState } from "../core/wire/rpc.ts";
 import { batchRenameText, errorText, ru } from "./strings.ts";
 
 export type Side = UiState["activePane"];
 export type Tab = UiState[Side]["tabs"][number];
-export type EndpointView = Endpoint & { consent?: "none" | "pending" | "granted" | "revoked" };
+export type EndpointView = WireEndpointView;
 export type JobView = OperationJob | DamagedJob;
 export type PlanCheck = { ok: true; checkedAt: string } | {
   ok: false; checkedAt: string; changed: { index: number; reason: "source_changed" | "target_changed" }[];

@@ -898,7 +898,7 @@ export function Workspace(props: WorkspaceProps) {
 }
 
 // The dialog names the archive file and where it is read from, so two archives of one size cannot be mixed up.
-function ArchiveSource({ source, endpoints }: { source: ResourceRef; endpoints: Endpoint[] }) {
+function ArchiveSource({ source, endpoints }: { source: ResourceRef; endpoints: Pick<Endpoint, "id" | "label">[] }) {
   const last = source.path.segments[source.path.segments.length - 1];
   const name = last ? displayPath({ segments: [last] }).replace(/^\//, "") : "";
   const label = endpoints.find((item) => item.id === source.endpoint)?.label ?? source.endpoint;

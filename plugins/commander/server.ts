@@ -10,6 +10,9 @@ import { registerAgentTools } from "./src/adapters/bb/agent-tools.ts";
 import { registerCli } from "./src/adapters/bb/cli.ts";
 import { createArchiveRuntime, type ArchiveRuntime } from "./src/adapters/bb/archive-runtime.ts";
 import { createEndpoints } from "./src/adapters/bb/endpoints.ts";
+import { createProfileOperations, unsupportedChecker } from "./src/adapters/bb/profile-ops.ts";
+import { createProfileStore } from "./src/adapters/bb/profile-store-sqlite.ts";
+import { createVaultClient } from "./src/adapters/bb/vault-client.ts";
 import { createSqliteJobStore } from "./src/adapters/bb/job-store-sqlite.ts";
 import { MIGRATIONS } from "./src/adapters/bb/migrations.ts";
 import { createOperations, createRpcHandlers, refusal } from "./src/adapters/bb/rpc-handlers.ts";
@@ -33,9 +36,24 @@ export default function activate(bb: BbPluginApi) {
   const scans = new ScanRunner(randomUUID, scanStore);
   // S14: set below; null where the helper does not exist (anything but macOS arm64) or failed to prepare.
   let archives: ArchiveRuntime | null = null;
-  const endpoints = createEndpoints(bb, () => archives?.manager ?? null);
   const kv = bb.storage.kv;
   const grants = createAgentGrants(kv);
+  // S24: connection profiles. Until a protocol has a provider, the checker answers `unsupported`.
+  let invalidateEndpoint: (id: string) => Promise<void> = async () => {};
+  const profiles = createProfileOperations({
+    store: createProfileStore(db), vault: createVaultClient(bb.sdk.plugins), grants, checker: unsupportedChecker,
+    now: () => new Date(), uuid: randomUUID, generation: () => randomUUID().replaceAll("-", ""),
+    onInvalidate: (id) => invalidateEndpoint(id),
+    onChange: () => { if (!disposed) bb.realtime.publish("commander", { kind: "endpoints", id: "profiles" }); },
+    log: (message) => {
+      try {
+        bb.log.warn(message);
+      } catch {
+        // Logging must not fail a profile call.
+      }
+    },
+  });
+  const endpoints = createEndpoints(bb, () => archives?.manager ?? null, { views: profiles.endpointViews, has: profiles.has });
   const planner: PlannerDeps = {
     provider: endpoints.provider,
     protectedPathsFor: endpoints.protectedPathsFor,
@@ -78,7 +96,11 @@ export default function activate(bb: BbPluginApi) {
   const runner = new JobRunner({
     ...queuePlanner,
     store: runnerStore,
-    revalidate: (plan, signal) => revalidate(plan, queuePlanner, signal),
+    // S24: a plan on a profile whose target changed (or that is gone) never runs.
+    revalidate: async (plan, signal) => {
+      profiles.gate(plan);
+      return revalidate(plan, queuePlanner, signal);
+    },
     onEvent: ({ jobId, kind }) => {
       if (disposed) return;
       publish("job", jobId);
@@ -110,6 +132,7 @@ export default function activate(bb: BbPluginApi) {
     },
     // S16
     edit,
+    profiles,
     isManaged: (id) => live.has(id),
     async ready() {
       if (recovery === "failed") throw refusal("conflict", "Commander recovery failed");
@@ -117,9 +140,12 @@ export default function activate(bb: BbPluginApi) {
     },
   });
 
+  invalidateEndpoint = (id) => ops.cancelEndpointJobs(id);
   bb.background.service("jobs", {
     async start(signal) {
       if (signal.aborted) return;
+      // S24: Vault removals queued before a restart are repeated; Vault being down never blocks recovery.
+      void profiles.drain(signal).catch(() => undefined);
       try {
         scanStore.interruptRunning();
         try {
