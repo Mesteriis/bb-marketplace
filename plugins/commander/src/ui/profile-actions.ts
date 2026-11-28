@@ -5,12 +5,12 @@ import { problemOf, type Problem } from "./model.ts";
 /** What the page can ask of the server. Every method is an owner RPC; none of them returns a secret. */
 export interface ProfilesActions {
   create(draft: ProfileDraft): Promise<ProfileView>;
-  update(id: string, draft: ProfileDraft): Promise<{ profile: ProfileView; retargeted: boolean }>;
+  update(id: string, draft: ProfileDraft, revision: number): Promise<{ profile: ProfileView; retargeted: boolean }>;
   remove(id: string): Promise<void>;
   /** The only call that carries the secret; the reply is empty. */
   setSecret(id: string, secret: SecretInput, generation: number): Promise<void>;
   /** Without `confirm` nothing is sent and the reply names the probe object; with it the probe runs. */
-  test(id: string, confirm?: { probePath: string; token: string }): Promise<ProfileTestOutput>;
+  test(id: string, generation: number, confirm?: { probePath: string; token: string }): Promise<ProfileTestOutput>;
   /** How many agent grants and queued plans a new target of this profile would stop. */
   impact(id: string): Promise<{ grants: number; plans: number }>;
 }

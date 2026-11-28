@@ -344,10 +344,10 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
   }, [rpc, page.kind, profileRevision]);
   const profileActions = useMemo<ProfilesActions>(() => ({
     create: (draft) => rpc.call("profile_create", draft),
-    update: (id, profile) => rpc.call("profile_update", { id, profile }),
+    update: (id, profile, revision) => rpc.call("profile_update", { id, profile, revision }),
     remove: async (id) => { await rpc.call("profile_remove", { id }); },
     setSecret: async (id, secret, generation) => { await rpc.call("profile_set_secret", { id, secret, generation }); },
-    test: (id, confirm) => rpc.call("profile_test", confirm ? { id, confirm } : { id }),
+    test: (id, generation, confirm) => rpc.call("profile_test", confirm ? { id, generation, confirm } : { id, generation }),
     async impact(id) {
       const target = profiles?.find((item) => item.id === id);
       const endpoint = target ? endpointIdOf(target) : "";

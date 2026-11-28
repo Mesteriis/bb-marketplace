@@ -8,7 +8,7 @@ import { ProfilesPage } from "../../src/ui/profiles.tsx";
 import "../../src/ui/workspace.css";
 
 const at = "2026-11-28T14:20:00.000Z";
-const base = { createdAt: at, hasSecret: true, probePath: null, probeStale: false, targetGeneration: 0, secretAt: "2026-11-27T18:05:00.000Z" as string | null, warnings: [] as ProfileView["warnings"] };
+const base = { createdAt: at, hasSecret: true, probePath: null, probeStale: false, targetGeneration: 0, revision: 0, secretAt: "2026-11-27T18:05:00.000Z" as string | null, warnings: [] as ProfileView["warnings"] };
 const probe = { at, target: "a".repeat(64), server: "MinIO", etag: null, atomicCreate: true, atomicReplace: true, versioning: false };
 const atomic = { state: "atomic", write: true, window: false, atomicReplace: true } as const;
 const unverified = { state: "unverified", write: false, window: false, atomicReplace: false } as const;
@@ -48,7 +48,7 @@ const actions = (overrides: Partial<ProfilesActions> = {}): ProfilesActions => (
   update: async (_id, draft) => ({ profile: { ...profiles[0], ...draft } as ProfileView, retargeted: false }),
   remove: async () => undefined,
   setSecret: async () => undefined,
-  test: async (_id, confirm) => confirm
+  test: async (_id, _generation, confirm) => confirm
     ? { kind: "result", tls: null, cleanup: "removed", steps: [{ id: "create", ok: true }, { id: "replace", ok: true }, { id: "cleanup", ok: true }, { id: "put_if_absent", ok: false }], probe: { ...probe, atomicCreate: false },
       profile: { ...profiles[2], probe: { ...probe, atomicCreate: false }, write: { state: "unconfirmed", write: false, window: false, atomicReplace: true } } as ProfileView }
     : { kind: "confirm", probePath, token: "00000000-0000-4000-8000-0000000000ee" },
@@ -86,12 +86,12 @@ async function drive(scene: string) {
     case "retarget":
       row("assets-prod").click(); await sleep(30); press(grid(), "Enter"); await sleep(60); fill("Бакет", "site-assets-staging"); await click(/^Сохранить/); await sleep(150); break;
     case "tls-first": {
-      const acts = actions({ test: async (_id, confirm) => confirm ? { kind: "result", tls: CERT, cleanup: "none", steps: [{ id: "tls", ok: true }], probe: null, profile: { ...profiles[1], tlsPin: null } as ProfileView } : { kind: "confirm", probePath, token: "00000000-0000-4000-8000-0000000000ee" } });
+      const acts = actions({ test: async (_id, _generation, confirm) => confirm ? { kind: "result", tls: CERT, cleanup: "none", steps: [{ id: "tls", ok: true }], probe: null, profile: { ...profiles[1], tlsPin: null } as ProfileView } : { kind: "confirm", probePath, token: "00000000-0000-4000-8000-0000000000ee" } });
       root.render(<Page acts={acts} list={profiles.map((profile, index) => index === 1 ? { ...profile, tlsPin: null } as ProfileView : profile)} />); await sleep(60);
       row("minio-stand").click(); await sleep(30); press(grid(), "t"); await sleep(80); await click(/Проверить и записать пробу/); await sleep(80); await click(/Показать сертификат/); await sleep(60); break;
     }
     case "tls-changed": {
-      const acts = actions({ test: async (_id, confirm) => confirm ? { kind: "result", tls: CHANGED, cleanup: "none", steps: [{ id: "tls", ok: true }], probe: null, profile: profiles[1] } : { kind: "confirm", probePath, token: "00000000-0000-4000-8000-0000000000ee" } });
+      const acts = actions({ test: async (_id, _generation, confirm) => confirm ? { kind: "result", tls: CHANGED, cleanup: "none", steps: [{ id: "tls", ok: true }], probe: null, profile: profiles[1] } : { kind: "confirm", probePath, token: "00000000-0000-4000-8000-0000000000ee" } });
       root.render(<Page acts={acts} />); await sleep(60);
       row("minio-stand").click(); await sleep(30); press(grid(), "t"); await sleep(80); await click(/Проверить и записать пробу/); await sleep(80); await click(/Показать сертификат/); await sleep(60); break;
     }

@@ -10,6 +10,7 @@ export const ProbeMark = z.strictObject({
   at: z.iso.datetime(),
 });
 export type ProbeMark = z.infer<typeof ProbeMark>;
+export const MAX_PROBE_MARKS = 8;
 
 /** Synchronous like the SQLite driver: every method is one statement or one transaction. */
 export function createProfileStore(db: Database.Database) {
@@ -32,7 +33,7 @@ export function createProfileStore(db: Database.Database) {
     secretAt?: string | null;
     deleteRefs?: readonly string[]; dropIntents?: readonly string[]; at?: string;
   }) => {
-    const result = db.prepare(`UPDATE connection_profiles SET json = ?, target_generation = target_generation + ?,
+    const result = db.prepare(`UPDATE connection_profiles SET json = ?, target_generation = target_generation + ?, revision = revision + 1,
       secret_at = CASE WHEN ? THEN ? ELSE secret_at END WHERE id = ?`)
       .run(JSON.stringify(profile), change.bumpGeneration ? 1 : 0, change.secretAt === undefined ? 0 : 1, change.secretAt ?? null, profile.id);
     if (result.changes !== 1) throw new Error("Profile does not exist");
@@ -64,13 +65,16 @@ export function createProfileStore(db: Database.Database) {
     /** Deletes the row and queues its refs in one transaction. */
     remove,
     /** null: no such profile. */
-    meta(id: string): { generation: number; secretAt: string | null } | null {
-      const row = db.prepare("SELECT target_generation AS generation, secret_at AS secretAt FROM connection_profiles WHERE id = ?").get(id) as { generation: number; secretAt: string | null } | undefined;
+    meta(id: string): { generation: number; revision: number; secretAt: string | null } | null {
+      const row = db.prepare("SELECT target_generation AS generation, revision, secret_at AS secretAt FROM connection_profiles WHERE id = ?").get(id) as { generation: number; revision: number; secretAt: string | null } | undefined;
       return row ?? null;
     },
     /** Probe marks by key: one per probe that has not been resolved; a new probe never overwrites an older one. */
     addProbeMark(id: string, mark: ProbeMark): void {
-      const marks = this.probeMarks(id).filter((item) => item.key !== mark.key).concat(mark).slice(-8);
+      const marks = this.probeMarks(id).filter((item) => item.key !== mark.key);
+      // Unresolved marks are the paths the owner must clean up: never drop one to make room.
+      if (marks.length >= MAX_PROBE_MARKS) throw new Error("Too many unresolved probe marks");
+      marks.push(mark);
       db.prepare("UPDATE connection_profiles SET probe_marks_json = ? WHERE id = ?").run(JSON.stringify(marks), id);
     },
     removeProbeMark(id: string, key: string): void {
@@ -90,6 +94,14 @@ export function createProfileStore(db: Database.Database) {
     /** The target generation a plan was made against, per profile endpoint. */
     stamp(planId: string, endpoint: string, generation: number): void {
       db.prepare("INSERT OR REPLACE INTO plan_stamps (plan_id, endpoint, generation) VALUES (?, ?, ?)").run(planId, endpoint, generation);
+    },
+    /** Drops the stamps of plans that are not in `live` (in memory) and have no unfinished job. */
+    sweepStamps(live: readonly string[]): void {
+      const keep = new Set(live);
+      const open = new Set((db.prepare("SELECT json_extract(plan_json, '$.id') AS id FROM jobs WHERE state NOT IN ('completed', 'failed', 'cancelled')").all() as { id: string }[]).map((row) => row.id));
+      for (const { id } of db.prepare("SELECT DISTINCT plan_id AS id FROM plan_stamps").all() as { id: string }[]) {
+        if (!keep.has(id) && !open.has(id)) db.prepare("DELETE FROM plan_stamps WHERE plan_id = ?").run(id);
+      }
     },
     stampOf(planId: string, endpoint: string): number | null {
       const row = db.prepare("SELECT generation FROM plan_stamps WHERE plan_id = ? AND endpoint = ?").get(planId, endpoint) as { generation: number } | undefined;

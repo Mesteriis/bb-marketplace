@@ -229,6 +229,8 @@ export function createOperations(deps: {
       deps.profiles?.stamp(plan);
       plans.set(plan.id, { plan: structuredClone(plan), bytes, created: now });
     }
+    // S24: stamps of plans that are gone from memory and have no unfinished job are dropped.
+    deps.profiles?.sweepStamps([...plans.keys()]);
   }
 
   /**
@@ -719,10 +721,13 @@ export function createOperations(deps: {
           && !covers(effectiveGrants(rows, input.targetDir.endpoint), input.targetDir, "write")) {
         throw refusal("forbidden", "Path is outside the agent's grant");
       }
+      // S24: the target generations are read before planning; a profile whose target changed meanwhile gives no plan.
+      const generations = deps.profiles?.snapshot({ ids: paths.map(({ endpoint }) => endpoint) });
       try {
         if (input.sources.length > limits.maxItems) throw refusal("invalid", "Selection exceeds the plan item limit");
         await endpoints.prepare(paths.map(({ endpoint }) => endpoint), signal);
         const plan = await buildPlan({ ...input, initiator }, { ...plannerFor(initiator), limits }, signal);
+        if (generations) deps.profiles?.verify(generations);
         remember(plan);
         return plan;
       } catch (error) {
@@ -737,6 +742,7 @@ export function createOperations(deps: {
       const ids = [...new Set(paths.map(({ endpoint }) => endpoint))];
       await checkScanRead(initiator, paths);
       await deps.ready();
+      const generations = deps.profiles?.snapshot({ ids });
       await endpoints.prepare(ids, signal);
       const compared = request.by === "sha256" && ids.some((id) => id.startsWith("sftp:"))
         ? await this.scanTool({
@@ -753,6 +759,7 @@ export function createOperations(deps: {
         await checkScanRead(initiator, paths);
         signal.throwIfAborted();
         const [first, ...rest] = [...sync.copies, ...(sync.deletes ? [sync.deletes] : [])];
+        if (generations) deps.profiles?.verify(generations);
         if (first) remember(first, ...rest);
         return sync;
       });
@@ -823,8 +830,10 @@ export function createOperations(deps: {
       if (job.plan.sourceEndpoint === EDIT_SNAPSHOT_ENDPOINT) {
         throw refusal("conflict", "Откройте сеанс правки, чтобы записать актуальную редакцию");
       }
+      const generations = deps.profiles?.snapshot(job.plan);
       const retry = await runner.retryJob(id, initiator, signal);
       signal.throwIfAborted();
+      if (generations) deps.profiles?.verify(generations);
       if (retry.plan) remember(retry.plan);
       return { plan: retry.plan, excluded: retry.excluded };
     },
@@ -1151,10 +1160,10 @@ export function createRpcHandlers(ops: Operations): ExperimentalPluginRpcHandler
     // S24: owner only (the wrapper admits client callers, ProfileOperations refuses an agent initiator).
     profile_list: async () => (await ops.profiles()).list(owner),
     profile_create: async (input) => ops.afterProfile((await ops.profiles()).create(owner, input)),
-    profile_update: async ({ id, profile }) => ops.afterProfile((await ops.profiles()).update(owner, id, profile)),
+    profile_update: async ({ id, profile, revision }) => ops.afterProfile((await ops.profiles()).update(owner, id, profile, revision)),
     profile_remove: async ({ id }) => ops.afterProfile((await ops.profiles()).remove(owner, id)),
     profile_set_secret: async ({ id, secret, generation }, ctx) => ops.afterProfile((await ops.profiles()).setSecret(owner, id, secret, generation, ctx.experimental_signal)),
-    profile_test: async ({ id, confirm }, ctx) => ops.afterProfile((await ops.profiles()).test(owner, id, confirm, ctx.experimental_signal)),
+    profile_test: async ({ id, generation, confirm }, ctx) => ops.afterProfile((await ops.profiles()).test(owner, id, generation, confirm, ctx.experimental_signal)),
   };
   const wrap = <M extends keyof typeof handlers>(method: M) => {
     const handle = handlers[method] as (value: RpcInput<M>, ctx: Parameters<typeof handlers[M]>[1]) => unknown;

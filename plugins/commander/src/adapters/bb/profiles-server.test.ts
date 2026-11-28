@@ -124,10 +124,10 @@ test("another plugin cannot call any profile method, and nothing is stored", asy
       ["profile_list", {}],
       ["profile_create", { ...s3, name: "Evil" }],
       ["profile_create", { protocol: "ftp", name: "x", host: "h", port: 21, username: "u", tls: "none", tlsPin: null, plaintextConsent: true, checkWindowConsent: true }],
-      ["profile_update", { id: owner.id, profile: { ...s3, checkWindowConsent: true } }],
+      ["profile_update", { id: owner.id, profile: { ...s3, checkWindowConsent: true }, revision: 0 }],
       ["profile_remove", { id: owner.id }],
       ["profile_set_secret", { id: owner.id, secret: { secretAccessKey: SECRET }, generation: 0 }],
-      ["profile_test", { id: owner.id }],
+      ["profile_test", { id: owner.id, generation: 0 }],
     ] as [string, unknown][]) {
       await expect(bb.rpc(name, input, plugin)).rejects.toMatchObject({ code: "forbidden" });
     }
@@ -180,13 +180,13 @@ test("profile_test without the owner's confirmation or from preparation writes n
   const bb = await backend();
   try {
     const { id, endpoint } = await endpointOf(bb);
-    const first = await bb.rpc("profile_test", { id }) as { kind: string; probePath: string; token: string };
+    const first = await bb.rpc("profile_test", { id, generation: 0 }) as { kind: string; probePath: string; token: string };
     expect(first).toMatchObject({ kind: "confirm", probePath: expect.stringMatching(/^\.commander-probe-[0-9a-f-]{36}$/) });
     expect(bb.db.prepare("SELECT probe_marks_json FROM connection_profiles").pluck().get()).toBeNull();
     await expect(bb.rpc("endpoint_home", { endpoint })).rejects.toBeDefined();
     expect(bb.total()).toBe(bb.calls.other.length);
     // The confirmed probe is recorded before the checker is asked; the checker is the honest "unsupported".
-    await expect(bb.rpc("profile_test", { id, confirm: { probePath: first.probePath, token: first.token } })).rejects.toMatchObject({ code: "invalid" });
+    await expect(bb.rpc("profile_test", { id, generation: 0, confirm: { probePath: first.probePath, token: first.token } })).rejects.toMatchObject({ code: "invalid" });
     expect(JSON.parse(bb.db.prepare("SELECT probe_marks_json FROM connection_profiles").pluck().get() as string)).toMatchObject([{ key: first.probePath, owner: "owner", profileId: id }]);
     expect(bb.calls.host).toEqual([]);
   } finally { await bb.dispose(); }
@@ -203,7 +203,7 @@ test("old grant endpoint \"*\" and a changed bucket with the same host and port:
     expect(await bb.tool("commander_list", dirRef(endpoint))).not.toMatchObject({ code: "forbidden" });
     expect(((await bb.tool("commander_endpoints", {})) as { endpoints: { id: string }[] }).endpoints.map((e) => e.id)).toContain(endpoint);
 
-    const result = await bb.rpc("profile_update", { id, profile: { ...s3, bucket: "other-bucket" } }) as { retargeted: boolean; profile: { hasSecret: boolean } };
+    const result = await bb.rpc("profile_update", { id, profile: { ...s3, bucket: "other-bucket" }, revision: 1 }) as { retargeted: boolean; profile: { hasSecret: boolean } };
     expect(result).toMatchObject({ retargeted: true, profile: { hasSecret: false } });
 
     const before = bb.total();
@@ -262,7 +262,7 @@ test("a plan made before the target changed is not approved: changed_since_plan,
     bb.db.prepare("INSERT INTO plan_stamps (plan_id, endpoint, generation) VALUES (?, ?, 0)").run(job.plan.id, endpoint);
     // Stamped for generation 0 and the target unchanged: the gate lets it through (the provider is what refuses).
     await expect(bb.rpc("plan_approve", { jobId: job.id, digest: "a".repeat(64) })).rejects.toMatchObject({ message: expect.stringContaining("unsupported") });
-    await bb.rpc("profile_update", { id, profile: { ...s3, host: "other.example.test" } });
+    await bb.rpc("profile_update", { id, profile: { ...s3, host: "other.example.test" }, revision: 0 });
     await expect(bb.rpc("plan_approve", { jobId: job.id, digest: "a".repeat(64) })).rejects.toMatchObject({
       code: "conflict", message: expect.stringContaining("changed_since_plan"),
     });
@@ -287,4 +287,37 @@ test("migration 11 leaves earlier tables as they were", () => {
   MIGRATIONS.forEach((sql) => db.exec(sql));
   expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('jobs','checkpoints','archives','scan_jobs')").pluck().all()).toHaveLength(4);
   db.close();
+});
+
+test("a stale form changes nothing: an old address, plaintextConsent or an old pin is refused, grants stay, 0 changes", async () => {
+  const bb = await backend();
+  try {
+    const { id, endpoint } = await endpointOf(bb);
+    await bb.rpc("agent_grants_set", metadataGrant(endpoint));
+    // Another tab changes the address: the revision is now 1.
+    await bb.rpc("profile_update", { id, profile: { ...s3, host: "b.example.test" }, revision: 0 });
+    const rows = () => JSON.stringify(bb.db.prepare("SELECT json, revision, target_generation FROM connection_profiles").all());
+    const before = rows();
+    const grantsBefore = await bb.rpc("agent_grants_list", {});
+    for (const stale of [
+      { ...s3, host: "nas.example.test" },
+      { ...s3, host: "b.example.test", checkWindowConsent: true },
+      { ...s3, host: "b.example.test", tlsPin: { sha256: "a".repeat(64), certPem: "x" } },
+    ]) {
+      await expect(bb.rpc("profile_update", { id, profile: stale, revision: 0 })).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("changed_since_plan") });
+    }
+    expect(rows()).toBe(before);
+    expect(await bb.rpc("agent_grants_list", {})).toEqual(grantsBefore);
+    expect(bb.vault.size).toBe(0);
+  } finally { await bb.dispose(); }
+});
+
+test("a probe token is issued only for the target the dialog showed", async () => {
+  const bb = await backend();
+  try {
+    const { id } = await endpointOf(bb);
+    await bb.rpc("profile_update", { id, profile: { ...s3, host: "b.example.test" }, revision: 0 });
+    await expect(bb.rpc("profile_test", { id, generation: 0 })).rejects.toMatchObject({ message: expect.stringContaining("changed_since_plan") });
+    await expect(bb.rpc("profile_test", { id, generation: 1 })).resolves.toMatchObject({ kind: "confirm" });
+  } finally { await bb.dispose(); }
 });

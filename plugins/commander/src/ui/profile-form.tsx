@@ -52,6 +52,7 @@ export function ProfileForm(props: FormProps) {
       await actions.setSecret(profile.id, secretOf(form), profile.targetGeneration);
       props.onVault("ok");
       setSecretError(null);
+      setSaved((previous) => previous && { ...previous, revision: previous.revision + 1, hasSecret: true });
       setForm((previous) => ({ ...previous, secret: "" }));
       return true;
     } catch (failure) {
@@ -86,7 +87,7 @@ export function ProfileForm(props: FormProps) {
       let profile: ProfileView;
       let retargeted = false;
       if (editing) {
-        const result = await actions.update(saved.id, draft.draft);
+        const result = await actions.update(saved.id, draft.draft, saved.revision);
         profile = result.profile;
         retargeted = result.retargeted;
       } else {

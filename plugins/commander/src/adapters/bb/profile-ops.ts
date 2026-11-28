@@ -8,7 +8,7 @@ import { CommanderError } from "../../core/errors.ts";
 import type { Initiator } from "../../core/model.ts";
 import type { TlsCandidate } from "../../core/wire/rpc.ts";
 import type { createAgentGrants } from "./agent-grants.ts";
-import type { ProfileStore } from "./profile-store-sqlite.ts";
+import { MAX_PROBE_MARKS, type ProfileStore } from "./profile-store-sqlite.ts";
 import { VaultError, type VaultClient } from "./vault-client.ts";
 
 /**
@@ -107,7 +107,7 @@ export function createProfileOperations(deps: {
   }
   const view = (profile: ConnectionProfile) => {
     const meta = store.meta(profile.id);
-    return toProfileView(profile, { probePath: store.probeMarks(profile.id).at(-1)?.key ?? null, targetGeneration: meta?.generation ?? 0, secretAt: meta?.secretAt ?? null });
+    return toProfileView(profile, { probePath: store.probeMarks(profile.id).at(-1)?.key ?? null, targetGeneration: meta?.generation ?? 0, revision: meta?.revision ?? 0, secretAt: meta?.secretAt ?? null });
   };
   // One-time confirmations of a probe: bound to the profile, its target generation and the exact path, short-lived.
   const confirmations = new Map<string, { profileId: string; generation: number; probePath: string; expires: number }>();
@@ -153,11 +153,13 @@ export function createProfileOperations(deps: {
       });
     },
 
-    update(initiator: Initiator, id: string, input: unknown) {
+    update(initiator: Initiator, id: string, input: unknown, revision: number) {
       return serial(async () => {
         owner(initiator);
         const draft = draftOf(input);
         const old = existing(id);
+        // A stale form (another tab changed the profile) changes nothing, and revokes nothing.
+        if (store.meta(id)?.revision !== revision) throw new CommanderError("changed_since_plan", "The profile changed since this form was opened");
         if (draft.protocol !== old.protocol) throw refuse("invalid", "The protocol of a profile cannot change");
         pinnable(draft);
         const target = await targetDigest(draft);
@@ -218,10 +220,11 @@ export function createProfileOperations(deps: {
      * The only path of a probe write, and only the owner's. Without `confirm` nothing is sent: the answer names the
      * object the probe will write. With it, the key and owner are recorded before the first request.
      */
-    async test(initiator: Initiator, id: string, confirm: { probePath: string; token: string } | undefined, signal: AbortSignal) {
+    async test(initiator: Initiator, id: string, generation: number, confirm: { probePath: string; token: string } | undefined, signal: AbortSignal) {
       owner(initiator);
       if (!confirm) {
-        const generation = generationOf(id);
+        // The dialog shows the profile it was opened for; a token is issued only for that target.
+        if (generationOf(id) !== generation) throw new CommanderError("changed_since_plan", "The connection target changed since this dialog was opened");
         const token = deps.uuid();
         const probePath = `.commander-probe-${deps.uuid()}`;
         for (const [key, value] of confirmations) if (value.expires <= deps.now().getTime()) confirmations.delete(key);
@@ -243,6 +246,7 @@ export function createProfileOperations(deps: {
           const profile = existing(id);
           if (generationOf(id) !== shown.generation) throw new CommanderError("changed_since_plan", "The connection target changed since the check was confirmed");
           const secret = profile.secretRef === null ? null : await secretOf(profile, signal);
+          if (store.probeMarks(id).length >= MAX_PROBE_MARKS) throw refuse("conflict", "Too many unresolved probe objects; remove them and clear the marks first");
           store.addProbeMark(id, { key: key.data, owner: "owner", profileId: id, at: deps.now().toISOString() });
           return { profile, secret };
         });
@@ -269,6 +273,33 @@ export function createProfileOperations(deps: {
     /** The secret a provider sends: of the current target only. Never reaches an RPC reply. */
     async secretFor(id: string, signal: AbortSignal) {
       return secretOf(existing(id), signal);
+    },
+
+    /** The target generation of each profile endpoint, read before planning starts. */
+    snapshot(plan: Pick<PlanRefs, "sourceEndpoint" | "targetEndpoint" | "items"> | { ids: readonly string[] }): Map<string, number> {
+      const ids = "ids" in plan ? new Set(plan.ids) : endpointsOf({ id: "", ...plan });
+      const result = new Map<string, number>();
+      for (const id of ids) {
+        const parsed = parseProfileEndpoint(id);
+        const meta = parsed && store.meta(parsed.profileId);
+        if (parsed && meta) result.set(id, meta.generation);
+      }
+      return result;
+    },
+
+    /** The target of a profile changed while a plan was being built: that plan is not kept. */
+    verify(snapshot: Map<string, number>) {
+      for (const [id, generation] of snapshot) {
+        const parsed = parseProfileEndpoint(id);
+        if (!parsed || store.meta(parsed.profileId)?.generation !== generation) {
+          throw new CommanderError("changed_since_plan", "The connection target changed while the plan was being made");
+        }
+      }
+    },
+
+    /** Drops the stamps of plans nobody can run any more. */
+    sweepStamps(live: readonly string[]) {
+      store.sweepStamps(live);
     },
 
     /** Records, per profile endpoint of a new plan, the target generation the plan is made against. */

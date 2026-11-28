@@ -27,7 +27,7 @@ export function ProbeDialog(props: {
   const [phase, setPhase] = useState<{ kind: "loading" } | { kind: "confirm"; path: string; token: string } | { kind: "running" } | { kind: "result"; result: Result } | { kind: "failed"; problem: Problem }>({ kind: "loading" });
   useEffect(() => {
     let live = true;
-    actions.test(profile.id).then((reply) => {
+    actions.test(profile.id, profile.targetGeneration).then((reply) => {
       if (live && reply.kind === "confirm") setPhase({ kind: "confirm", path: reply.probePath, token: reply.token });
     }, (failure) => { if (live) setPhase({ kind: "failed", problem: problemOf(failure) }); });
     return () => { live = false; };
@@ -37,7 +37,7 @@ export function ProbeDialog(props: {
   async function run(path: string, token: string) {
     setPhase({ kind: "running" });
     try {
-      const reply = await actions.test(profile.id, { probePath: path, token });
+      const reply = await actions.test(profile.id, profile.targetGeneration, { probePath: path, token });
       if (reply.kind !== "result") throw new Error("Unexpected reply");
       props.onVault("ok");
       props.onChanged(reply.profile);
@@ -125,7 +125,7 @@ export function TlsPinDialog({ profile, candidate, actions, close, onChanged }: 
     try {
       const draft = draftOf({ ...formFromProfile(profile), pin: { sha256: candidate.sha256, certPem: candidate.certPem } });
       if (!draft.ok) throw new Error("invalid");
-      const { profile: next } = await actions.update(profile.id, draft.draft);
+      const { profile: next } = await actions.update(profile.id, draft.draft, profile.revision);
       onChanged(next);
       close();
     } catch (failure) {

@@ -46,14 +46,14 @@ test("insert, get and list return the stored profile", () => {
 test("save rewrites the profile, bumps the target generation, clears the secret date and queues the old refs in one step", () => {
   const store = createProfileStore(db);
   store.insert(profile({ secretRef: REF }));
-  expect(store.meta(ID)).toEqual({ generation: 0, secretAt: null });
+  expect(store.meta(ID)).toEqual({ generation: 0, revision: 0, secretAt: null });
   store.save(profile({ secretRef: REF }), { secretAt: AT });
-  expect(store.meta(ID)).toEqual({ generation: 0, secretAt: AT });
+  expect(store.meta(ID)).toEqual({ generation: 0, revision: 1, secretAt: AT });
   store.save(profile({ secretRef: null, host: "127.0.0.2" }), { bumpGeneration: true, secretAt: null, deleteRefs: [REF], at: AT });
   expect(store.get(ID)).toMatchObject({ host: "127.0.0.2", secretRef: null });
-  expect(store.meta(ID)).toEqual({ generation: 1, secretAt: null });
+  expect(store.meta(ID)).toEqual({ generation: 1, revision: 2, secretAt: null });
   store.save(profile({ secretRef: null }), {});
-  expect(store.meta(ID)).toEqual({ generation: 1, secretAt: null });
+  expect(store.meta(ID)).toEqual({ generation: 1, revision: 3, secretAt: null });
   expect(store.intents()).toEqual([{ ref: REF, createdAt: AT }]);
 });
 
@@ -145,4 +145,31 @@ test("stage-two-a job rows written at ten migrations load after migration 11", a
   } finally {
     old.close();
   }
+});
+
+test("the ninth unresolved probe mark is refused and all eight paths stay", () => {
+  const store = createProfileStore(db);
+  store.insert(profile());
+  const mark = (n: number) => ({ key: `.commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a0${n}`, owner: "owner", profileId: ID, at: AT }) as const;
+  for (let n = 1; n <= 8; n++) store.addProbeMark(ID, mark(n));
+  expect(() => store.addProbeMark(ID, mark(9))).toThrow();
+  expect(store.probeMarks(ID).map((m) => m.key)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((n) => mark(n).key));
+});
+
+test("sweepStamps keeps plans in memory and plans of unfinished jobs, drops the rest", async () => {
+  const store = createProfileStore(db);
+  const jobs = createSqliteJobStore(db);
+  const plan = (id: string, state: "pending" | "completed") => OperationJob.parse({
+    id: "3" + id.slice(1), plan: { id, kind: "mkdir", createdAt: AT, initiator: { kind: "owner" }, sourceEndpoint: null, targetEndpoint: "host:test",
+      targetDir: { endpoint: "host:test", path: { segments: [] } },
+      items: [{ source: null, target: { endpoint: "host:test", path: { segments: [{ t: "d" }] } }, kind: "dir", fingerprint: null, expectTarget: "absent" }],
+      conflictPolicy: "ask", route: "same-endpoint", verify: "size", totalBytes: "0", digest: "a".repeat(64) },
+    state, awaitsOwner: false, currentItem: null, pendingConflict: null, progress: { itemsDone: 0, itemsTotal: 1, bytesDone: "0", bytesTotal: "0" },
+    items: [{ outcome: "pending", error: null }], error: null, createdAt: AT, updatedAt: AT,
+  });
+  await jobs.create(plan("40000000-0000-4000-8000-000000000001", "pending"));
+  await jobs.create(plan("40000000-0000-4000-8000-000000000002", "completed"));
+  for (const id of ["1", "2", "3", "4"]) store.stamp("40000000-0000-4000-8000-00000000000" + id, "s3:" + ID, 0);
+  store.sweepStamps(["40000000-0000-4000-8000-000000000003"]);
+  expect(db.prepare("SELECT plan_id FROM plan_stamps ORDER BY plan_id").pluck().all()).toEqual(["40000000-0000-4000-8000-000000000001", "40000000-0000-4000-8000-000000000003"]);
 });

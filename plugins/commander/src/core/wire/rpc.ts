@@ -334,7 +334,7 @@ export const rpcSchemas = {
   profile_list: { input: empty, output: z.strictObject({ profiles: z.array(ProfileView).max(256) }) },
   profile_create: { input: ProfileDraft, output: ProfileView },
   profile_update: {
-    input: z.strictObject({ id: z.uuid(), profile: ProfileDraft }),
+    input: z.strictObject({ id: z.uuid(), profile: ProfileDraft, revision: z.int().min(0) }),
     output: z.strictObject({ profile: ProfileView, retargeted: z.boolean() }),
   },
   profile_remove: { input: z.strictObject({ id: z.uuid() }), output: empty },
@@ -342,7 +342,7 @@ export const rpcSchemas = {
   profile_set_secret: { input: z.strictObject({ id: z.uuid(), secret: SecretInput, generation: z.int().min(0) }), output: empty },
   // The only way to write for a probe. Without `confirm` nothing is sent; with it, the owner has seen `probePath`.
   profile_test: {
-    input: z.strictObject({ id: z.uuid(), confirm: z.strictObject({ probePath: ProbeKey, token: z.uuid() }).optional() }),
+    input: z.strictObject({ id: z.uuid(), generation: z.int().min(0), confirm: z.strictObject({ probePath: ProbeKey, token: z.uuid() }).optional() }),
     output: ProfileTestOutput,
   },
 };

@@ -91,6 +91,7 @@ export const MIGRATIONS: string[] = [
       protocol TEXT NOT NULL CHECK (protocol IN ('s3', 'webdav', 'smb', 'ftp')),
       json TEXT NOT NULL,
       target_generation INTEGER NOT NULL DEFAULT 0,
+      revision INTEGER NOT NULL DEFAULT 0,
       secret_at TEXT,
       probe_marks_json TEXT,
       created_at TEXT NOT NULL
