@@ -9,6 +9,7 @@ import { HostFsContract } from "../../core/wire/host-fs.ts";
 import { sftpFastMethods } from "./sftp-fast-wire.ts";
 import { SFTP_REFUSALS, SftpRefusal, type RemoteHubPort, type SftpInput, type SftpMethodName, type SftpOutput, type SftpRefusalCode } from "../../core/wire/remote-hub-sftp.ts";
 import type { EndpointView } from "../../core/wire/rpc.ts";
+import type { ProfileEndpoint } from "./profile-ops.ts";
 import { createLocalProvider, translateHostFsError } from "./local-provider.ts";
 import { createSftpProvider, type SftpProvider } from "./sftp-provider.ts";
 import type { ArchiveManager } from "./archive-manager.ts";
@@ -46,7 +47,10 @@ const SIGN_IN_REFUSALS: ReadonlySet<SftpRefusalCode> = new Set<SftpRefusalCode>(
   "agent_unavailable", "keychain_locked", "keychain_unavailable", "keychain_needs_approval", "credential_missing", "auth_failed",
 ]);
 
-export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager | null = () => null) {
+/** The network profiles (S24) as endpoints. They have no provider yet: a protocol's provider arrives with its own task. */
+export interface ProfileEndpoints { views(): ProfileEndpoint[]; has(id: string): boolean }
+
+export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager | null = () => null, profiles: ProfileEndpoints = { views: () => [], has: () => false }) {
   const hostFs = bb.hosts.experimental_client({ contract: HostFsContract });
   const remote: RemoteHubPort = {
     async call<M extends SftpMethodName>(method: M, input: SftpInput<M>, signal: AbortSignal) {
@@ -92,6 +96,7 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
       });
     }
     for (const endpoint of archives()?.views() ?? []) endpoints.push({ ...endpoint });
+    for (const endpoint of profiles.views()) endpoints.push({ ...endpoint });
     return endpoints;
   }
 
@@ -112,8 +117,13 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
       if (closed) throw new CommanderError("cancelled", "Commander is stopping");
       const view = endpoints.find((candidate) => candidate.id === id);
       if (!view) throw new CommanderError("not_found", "Endpoint is unavailable");
-      const { consent, ...endpoint } = view;
-      if (endpoint.provider === "sftp") {
+      const { consent, provider, ...rest } = view;
+      // A network profile has no provider yet: an honest refusal, with no connection and no secret read.
+      if (provider !== "sftp" && provider !== "local" && provider !== "archive") {
+        throw new CommanderError("unsupported", "The server cannot do this operation");
+      }
+      const endpoint: Endpoint = { ...rest, provider };
+      if (provider === "sftp") {
         if (consent !== "granted") throw new CommanderError("consent_required", "Remote Hub access is required");
         await prepareSftp(endpoint, signal);
         return;
@@ -204,6 +214,8 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
         throw new CommanderError("not_found", "Archive is not open");
       })();
       const provider = hosts.get(id)?.provider ?? sftp.get(id)?.provider;
+      // A profile that exists but has no provider yet is unsupported; one that is gone is not found.
+      if (!provider && profiles.has(id)) throw new CommanderError("unsupported", "The server cannot do this operation");
       if (!provider) throw new CommanderError("not_found", "Endpoint is unavailable");
       return provider;
     },

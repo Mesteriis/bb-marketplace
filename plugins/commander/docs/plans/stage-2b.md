@@ -275,8 +275,17 @@ S14 `thr_c6npqvkrkw`. Начинается после задачи 2; правк
 - [ ] Test `fresh probe did NOT confirm atomicity and checkWindowConsent=false → unsupported/capability_write, 0 bytes written`
 - [ ] Test `profile_set_secret value never appears in profile json, SQLite, errors, public RPC replies, Commander logs (synthetic "s3cr3t-fixture")`
 
-- [ ] UI по макету; снимки 1440/768
+- [x] UI по макету; снимки 1440/768 — `docs/design/stage-2b/impl/` (скрипт `scripts/profiles-shots.mjs`)
 - [ ] commit
+
+**Отклонения и решения при выполнении (S24).**
+
+- У профиля FTP есть поле `root` (корень, `"/"` по умолчанию), как в утверждённом дизайне `form-ftp`; оно входит в дайджест адресата, смена корня — смена адресата. В списке полей выше его нет: решение треда Commander 2026-11-28. У S3 корня или префикса в дизайне нет.
+- Причины `auth_failed/credential_unavailable` и `auth_failed/credential_missing` в `errors.ts` не было (его правит S25): пока RPC отдаёт `auth_failed` без `reason` с тем же текстом, внутри остаётся `VaultError`. После слияния S25 — отдельный маленький коммит: `CommanderError` с `reason`, тест `profile-ops.test.ts` («after S25») снять с `skip`.
+- `ProviderKind` в `model.ts` не менялся (только `EndpointId`): вид endpoint для владельца расширен протоколами в `EndpointView` (`wire/rpc.ts`).
+- Кнопка «Матрица возможностей» из дизайна не сделана: у провайдеров ещё нет списка `capabilities`. Относится к задачам 9–12 (первый провайдер, у которого он появится) и к экрану `capabilities` дизайна.
+- Очередные задания на профиле при смене адресата и при удалении не отменяются: они не запускаются сами, шлюз `profiles.gate` перед `revalidate` отдаёт `changed_since_plan` (новый адресат) или `not_found` (профиль удалён). Отменяются только работающие (`running`, `awaiting_decision`).
+- Секрет `"s3cr3t-fixture"` проверен по профилю, строкам SQLite (все таблицы), ошибкам, ответам RPC, `kv` и журналу адаптера. Пишет ли сам BB тела RPC `profile_set_secret` в свои журналы — не проверено: метод проверки в `docs/slices/S24-profiles-notes.md`.
 
 ### Задача 6 (S25): Ядро под сетевые провайдеры и общий набор проверок
 
@@ -438,6 +447,7 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Production-сборка панели на 100 000 записей, 3 прогона с load average: первая строка ≤ 1 с; полная загрузка — базовый замер (цель на этап 5)
 - [ ] Реальное хранилище владельца (S3 или NAS), по его «да»: отдельный префикс или каталог; листинг, загрузка 16 МиБ из генератора, скачивание, SHA-256 совпадает, удаление; других объектов не тронуто (листинг до и после равен)
 - [ ] Стенды удалены (контейнеры, образы, тома, временные ключи, строки `known_hosts`)
+- [ ] Живая проверка BB (с «да» владельца): пишет ли BB тела RPC `profile_set_secret` в свои журналы. Метод — `docs/slices/S24-profiles-notes.md`, раздел «Проверка … на живом BB»; результат — в таблицу приёмки
 
 ### Задача 14: Релиз 2b
 
