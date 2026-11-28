@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from "react";
+import type { Project } from "../core/contracts";
 export function Editor({
   initial = "",
   projectId,
+  initialProject = null,
+  projects,
+  projectError,
   save,
   close,
   editing = false,
 }: {
+  projects: Project[];
+  projectError: string;
+  initialProject?: string | null;
   initial?: string;
   projectId?: string | null;
   editing?: boolean;
@@ -14,7 +21,7 @@ export function Editor({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [text, setText] = useState(initial);
-  const [linked, setLinked] = useState(false);
+  const [selected, setSelected] = useState(initialProject ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -39,7 +46,7 @@ export function Editor({
           if (busy || !text.trim()) return;
           setBusy(true);
           try {
-            await save(text, linked ? (projectId ?? undefined) : undefined);
+            await save(text, selected || undefined);
             close();
           } catch (err) {
             setError(String(err));
@@ -58,12 +65,33 @@ export function Editor({
             onChange={(e) => setText(e.target.value)}
           />
         </label>
+        <label className="grid gap-2">
+          Проект
+          <select
+            className="rounded border border-border bg-background p-2"
+            value={selected}
+            disabled={busy}
+            onChange={(e) => setSelected(e.target.value)}
+          >
+            <option value="">Без проекта</option>
+            {selected && !projects.some((p) => p.id === selected) && (
+              <option value={selected}>{selected}</option>
+            )}
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {projectError && <p role="alert">{projectError}</p>}
         {projectId && (
           <label>
             <input
               type="checkbox"
-              checked={linked}
-              onChange={(e) => setLinked(e.target.checked)}
+              disabled={busy}
+              checked={selected === projectId}
+              onChange={(e) => setSelected(e.target.checked ? projectId : "")}
             />{" "}
             В этот проект
           </label>

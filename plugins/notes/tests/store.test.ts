@@ -18,3 +18,17 @@ test("общий и проектный списки, поиск, правка и
   });
   expect(notes.update({ id: bug.id, done: false }).done).toBe(false);
 });
+test("назначение, перенос и снятие проекта у существующей записи", () => {
+  const notes = new Notes(new DatabaseSync(":memory:"));
+  const { id } = notes.add({ text: "почта" });
+  expect(notes.update({ id, projectId: "alpha" }).projectId).toBe("alpha");
+  expect(notes.update({ id, done: true }).projectId).toBe("alpha");
+  expect(notes.update({ id, projectId: "beta" }).projectId).toBe("beta");
+  expect(notes.list({ projectId: "alpha" })).toEqual([]);
+  expect(notes.list({ projectId: "beta" })).toHaveLength(1);
+  expect(notes.update({ id, projectId: null })).toMatchObject({
+    projectId: null,
+    text: "почта",
+    done: true,
+  });
+});

@@ -7,18 +7,43 @@ import {
   useRealtime,
 } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
-import type { Note } from "./src/core/contracts";
+import type { Note, Project } from "./src/core/contracts";
 import { batchSize } from "./src/core/contracts";
 import { Editor } from "./src/ui/Editor";
 const openEvent = "makosh-notes:add";
 function open(projectId: string | null) {
   window.dispatchEvent(new CustomEvent(openEvent, { detail: projectId }));
 }
+function useProjects(active: boolean) {
+  const rpc = useRpc<typeof rpcContract>();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectError, setError] = useState("");
+  useEffect(() => {
+    if (!active) return;
+    let mounted = true;
+    rpc.call("projects", {}).then(
+      (rows) => {
+        if (mounted) {
+          setProjects(rows);
+          setError("");
+        }
+      },
+      (err) => {
+        if (mounted) setError("Не удалось загрузить проекты: " + String(err));
+      },
+    );
+    return () => {
+      mounted = false;
+    };
+  }, [active, rpc]);
+  return { projects, projectError };
+}
 function Overlay() {
   const rpc = useRpc<typeof rpcContract>();
   const [context, setContext] = useState<{ projectId: string | null } | null>(
     null,
   );
+  const catalog = useProjects(!!context);
   useEffect(() => {
     const show = (e: Event) =>
       setContext({ projectId: (e as CustomEvent<string | null>).detail });
@@ -28,6 +53,7 @@ function Overlay() {
   return (
     context && (
       <Editor
+        {...catalog}
         projectId={context.projectId}
         close={() => setContext(null)}
         save={async (text, projectId) => {
@@ -41,17 +67,23 @@ function Page() {
   const rpc = useRpc<typeof rpcContract>();
   const context = useBbContext();
   const [query, setQuery] = useState("");
-  const [scoped, setScoped] = useState(false);
+  const [scope, setScope] = useState("");
+  const catalog = useProjects(true);
   const [offset, setOffset] = useState(0);
   const [notes, setNotes] = useState<Note[]>([]);
   const [edit, setEdit] = useState<Note | null>(null);
   const [error, setError] = useState("");
   const seq = useRef(0);
-  const projectId = scoped ? (context.projectId ?? undefined) : undefined;
+  const projectId =
+    scope === "current" ? (context.projectId ?? undefined) : scope || undefined;
   const refresh = useCallback(async () => {
     const n = ++seq.current;
     try {
-      const rows = await rpc.call("list", { query, offset, ...projectInput(projectId) });
+      const rows = await rpc.call("list", {
+        query,
+        offset,
+        ...projectInput(projectId),
+      });
       if (n === seq.current) {
         setNotes(rows);
         setError("");
@@ -80,16 +112,21 @@ function Page() {
           <label>
             Список{" "}
             <select
-              value={projectId ? "project" : "all"}
+              value={scope}
               onChange={(e) => {
-                setScoped(e.target.value === "project");
+                setScope(e.target.value);
                 setOffset(0);
               }}
             >
-              <option value="all">Все записи</option>
+              <option value="">Все записи</option>
               {context.projectId && (
-                <option value="project">Этот проект</option>
+                <option value="current">Этот проект</option>
               )}
+              {catalog.projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
             </select>
           </label>
           <input
@@ -102,6 +139,7 @@ function Page() {
             }}
           />
         </div>
+        {catalog.projectError && <p role="alert">{catalog.projectError}</p>}
         {error && <p role="alert">{error}</p>}
         {!notes.length && !error && <p>Записей нет</p>}
         <ul>
@@ -134,6 +172,12 @@ function Page() {
               >
                 {n.text}
               </button>
+              <span className="ml-auto text-xs text-muted-foreground">
+                {n.projectId
+                  ? (catalog.projects.find((p) => p.id === n.projectId)?.name ??
+                    n.projectId)
+                  : "Без проекта"}
+              </span>
             </li>
           ))}
         </ul>
@@ -147,11 +191,20 @@ function Page() {
         </div>
         {edit && (
           <Editor
+            {...catalog}
+            initialProject={edit.projectId}
+            projectId={context.projectId}
             editing
             initial={edit.text}
             close={() => setEdit(null)}
-            save={async (text) => {
-              await rpc.call("update", { id: edit.id, text });
+            save={async (text, selected) => {
+              await rpc.call("update", {
+                id: edit.id,
+                text,
+                ...(edit.projectId === (selected ?? null)
+                  ? {}
+                  : { projectId: selected ?? null }),
+              });
             }}
           />
         )}

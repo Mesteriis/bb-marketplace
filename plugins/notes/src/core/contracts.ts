@@ -1,4 +1,6 @@
 import { z } from "zod";
+export const project = z.object({ id: z.string(), name: z.string() });
+export type Project = z.infer<typeof project>;
 const text = z.string().trim().min(1).max(4000);
 export const note = z.object({
   id: z.string(),
@@ -18,6 +20,10 @@ export const update = z
     id: z.string(),
     text: text.optional(),
     done: z.boolean().optional(),
+    projectId: z.string().min(1).nullable().optional(),
   })
-  .refine((v) => v.done !== undefined || v.text !== undefined);
+  .refine(
+    (v) =>
+      v.done !== undefined || v.text !== undefined || v.projectId !== undefined,
+  );
 export const batchSize = 50;

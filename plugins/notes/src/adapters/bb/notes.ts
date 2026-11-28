@@ -33,12 +33,18 @@ export class Notes {
     return this.read(id);
   }
   update(input: z.input<typeof update>) {
-    const { id, text, done } = update.parse(input);
+    const { id, text, done, projectId } = update.parse(input);
     this.db
       .prepare(
-        "UPDATE notes SET text=COALESCE(?,text), done=COALESCE(?,done) WHERE id=?",
+        "UPDATE notes SET text=COALESCE(?,text), done=COALESCE(?,done), projectId=CASE WHEN ? THEN ? ELSE projectId END WHERE id=?",
       )
-      .run(text ?? null, done === undefined ? null : Number(done), id);
+      .run(
+        text ?? null,
+        done === undefined ? null : Number(done),
+        Number(projectId !== undefined),
+        projectId ?? null,
+        id,
+      );
     return this.read(id);
   }
   list(input: z.input<typeof list>) {
