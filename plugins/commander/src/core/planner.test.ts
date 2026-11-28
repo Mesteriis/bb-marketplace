@@ -50,7 +50,7 @@ interface Stored {
 
 /** In-memory FileProvider for this test file only (S3's fake is not used). */
 class MemoryProvider implements FileProvider {
-  readonly capabilities: ReadonlySet<Capability> = new Set<Capability>(["list", "stat"]);
+  readonly capabilities: ReadonlySet<Capability> = new Set<Capability>(["list", "stat", "read", "write", "mkdir", "rename", "remove", "atomicReplace"]);
   listCalls = 0;
   private readonly byKey = new Map<string, Stored>();
   private readonly childKeys = new Map<string, Set<string>>();

@@ -1,5 +1,5 @@
 import { CommanderError } from "./errors.ts";
-import type { Checkpoint } from "./job-store.ts";
+import { type Checkpoint, type DirectCommitIntent, type TempCommitIntent } from "./job-store.ts";
 import type { Entry, Fingerprint, OperationPlan, PlanItem, ResourceRef } from "./model.ts";
 import { join, NameSegment, parent, samePath } from "./path.ts";
 import { LIST_PAGE_MAX, type FileProvider } from "./provider.ts";
@@ -375,7 +375,7 @@ function replacementProven(plan: OperationPlan, item: PlanItem, expectTarget: Fi
  * Anything else is unknown. The earlier WriteSession is lost, so the republish uses provider.rename.
  */
 async function reconcileCommitIntent(
-  checkpoint: Checkpoint & { commitIntent: NonNullable<Checkpoint["commitIntent"]> },
+  checkpoint: Checkpoint & { commitIntent: TempCommitIntent },
   source: Location | null, target: Location, item: PlanItem, plan: OperationPlan,
   context: VerifyContext, save: (checkpoint: Checkpoint) => Promise<void>,
 ): Promise<"done"> {
@@ -419,6 +419,55 @@ async function reconcileCommitIntent(
   return finish(after);
 }
 
+/**
+ * Recovery of a direct write (no temp file) that saved its intent. Two phases:
+ * - opening (no size/sha256): commit never began, so nothing was published. The target must still be as planned;
+ *   the upload is aborted and the item starts again.
+ * - full: the target decides. Done only when it holds the intended size and SHA-256 and is no longer the planned
+ *   version. Anything else is unknown: no second upload, no republication. The upload is aborted either way, so
+ *   nothing can complete it later.
+ */
+async function reconcileDirectIntent(
+  checkpoint: Checkpoint, intent: DirectCommitIntent, source: Location | null, target: Location, item: PlanItem,
+  context: VerifyContext, save: (checkpoint: Checkpoint) => Promise<void>,
+): Promise<"pending" | "done"> {
+  const unknown = (message = "Interrupted publication could not be confirmed") => new CommanderError("outcome_unknown", message);
+  const { provider, path } = target;
+  if (!samePath(intent.target, path, provider.endpoint.caseSensitive)) throw unknown();
+  const expectTarget = checkpoint.expectTarget ?? "absent";
+  if (source) {
+    const before = await observe(source, context);
+    if (!item.fingerprint || !before || !matches(before, item.fingerprint)) throw unknown();
+  }
+  const abortUpload = () => provider.abortDirect?.(path, intent.uploadId, context.signal);
+  const published = await observe(target, context, true);
+  if (intent.size === undefined) {
+    if (!matchesTarget(published, expectTarget)) throw unknown();
+    try {
+      await abortUpload();
+    } catch {
+      throw unknown("The interrupted upload could not be aborted");
+    }
+    await save({ ...checkpoint, phase: "prepared", bytesDone: "0", writing: undefined, commitIntent: undefined });
+    return "pending";
+  }
+  const intended = published?.kind === "file" && published.size === intent.size && published.sha256 === intent.sha256;
+  if (!intended || matchesTarget(published, expectTarget)) {
+    await Promise.resolve(abortUpload()).catch(() => undefined);
+    throw unknown();
+  }
+  try {
+    await abortUpload();
+  } catch {
+    throw unknown("The completed upload's leftovers could not be aborted");
+  }
+  await save({
+    ...checkpoint, phase: "verified", bytesDone: published.size, committed: fingerprint(published)!, commitIntent: undefined,
+    verified: { size: published.size, sha256: intent.sha256 }, sourceHash: undefined,
+  });
+  return "done";
+}
+
 type Recovery = "pending" | "done" | "deferred_directory" | { verified: NonNullable<Checkpoint["verified"]> };
 
 export async function reconcileItem(
@@ -447,8 +496,10 @@ export async function reconcileItem(
       });
       return "done";
     }
-    if (checkpoint.commitIntent && target) {
-      return reconcileCommitIntent({ ...checkpoint, commitIntent: checkpoint.commitIntent }, source, target, item, plan, context, save);
+    const intent = checkpoint.commitIntent;
+    if (intent && target) {
+      if (intent.kind === "direct") return reconcileDirectIntent(checkpoint, intent, source, target, item, context, save);
+      return reconcileCommitIntent({ ...checkpoint, commitIntent: intent }, source, target, item, plan, context, save);
     }
     const temp = checkpoint.tempPath;
     if (temp && target) {

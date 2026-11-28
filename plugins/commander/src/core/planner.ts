@@ -27,7 +27,7 @@ import {
 } from "./model.ts";
 import { NameSegment, join, parent, samePath, type ResourcePath } from "./path.ts";
 import type { FileProvider } from "./provider.ts";
-import { LIST_PAGE_MAX } from "./provider.ts";
+import { LIST_PAGE_MAX, requireCapability } from "./provider.ts";
 import { fromBig, toBig, type Size } from "./size.ts";
 import { previewRename, RenamePattern, type RenameProblem } from "./rename-pattern.ts";
 
@@ -365,6 +365,7 @@ export async function buildPlan(
     }
   }
 
+  requirePlanCapabilities(req, sourceEndpoint, targetEndpoint, deps);
   assertNoSourceOverlap(req.sources, caseOf);
   const recordsTargetDir = req.kind === "copy" || req.kind === "move" || req.kind === "mkdir";
   if (recordsTargetDir && req.targetDir !== null) {
@@ -430,6 +431,7 @@ export async function buildPlan(
     }
   }
   checkTargets(items, caseOf, req.kind);
+  requireItemCapabilities(req, items, targetEndpoint, deps);
 
   const unsigned = {
     id: deps.uuid(),
@@ -447,6 +449,42 @@ export async function buildPlan(
   };
   const digest = await planDigest(unsigned);
   return OperationPlan.parse({ ...unsigned, digest });
+}
+
+/**
+ * What the endpoints must be able to do. A capability that is certainly absent refuses the plan
+ * (unsupported/capability_<cap>); one that is learned while working passes (see FileProvider.capabilitiesPending).
+ * Move needs no "rename": without it the runner copies and removes the source.
+ */
+function requirePlanCapabilities(
+  req: PlanRequest, sourceEndpoint: EndpointId | null, targetEndpoint: EndpointId | null, deps: PlannerDeps,
+): void {
+  const source = sourceEndpoint === null ? null : deps.provider(sourceEndpoint);
+  const target = targetEndpoint === null ? null : deps.provider(targetEndpoint);
+  switch (req.kind) {
+    case "copy":
+    case "move":
+      requireCapability(source!, "read");
+      if (req.kind === "move") requireCapability(source!, "remove");
+      requireCapability(target!, "write");
+      break;
+    case "mkdir": requireCapability(target!, "mkdir"); break;
+    case "rename": requireCapability(source!, "rename"); break;
+    case "delete": requireCapability(source!, "remove"); break;
+  }
+}
+
+/** Needs known only from the items: directories to create, and an existing target the policy may replace. */
+function requireItemCapabilities(
+  req: PlanRequest, items: PlanItem[], targetEndpoint: EndpointId | null, deps: PlannerDeps,
+): void {
+  if (targetEndpoint === null || (req.kind !== "copy" && req.kind !== "move")) return;
+  const target = deps.provider(targetEndpoint);
+  if (items.some((item) => item.kind === "dir")) requireCapability(target, "mkdir");
+  const replaces = req.conflictPolicy === "overwrite" || req.conflictPolicy === "overwriteIfNewer";
+  if (replaces && items.some((item) => item.expectTarget !== null && item.expectTarget !== "absent")) {
+    requireCapability(target, "atomicReplace");
+  }
 }
 
 /** Every listed name of one directory, read page by page within the listing cap. */

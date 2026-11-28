@@ -1,12 +1,12 @@
 import { CommanderError } from "../errors.ts";
 import type { Capability, Endpoint, Entry, Fingerprint } from "../model.ts";
 import { isAncestorOrSelf, join, parent, samePath, type ResourcePath } from "../path.ts";
-import { READ_CHUNK_MAX, type FileProvider, type WriteSession } from "../provider.ts";
+import { READ_CHUNK_MAX, type DirectWriteSession, type FileProvider, type TempWriteSession, type WriteSession } from "../provider.ts";
 import { TransferHash } from "../reconcile.ts";
 
 const relayBuffers = new WeakMap<Uint8Array, () => void>();
 
-type Op = keyof Omit<FileProvider, "endpoint" | "capabilities"> | "write" | "commit" | "abort";
+type Op = keyof Omit<FileProvider, "endpoint" | "capabilities" | "capabilitiesPending"> | "write" | "commit" | "abort";
 interface StoredEntry {
   path: ResourcePath;
   kind: Entry["kind"];
@@ -38,6 +38,72 @@ export class FakeProvider implements FileProvider {
 
   constructor(id: string, caseSensitive = true) {
     this.endpoint = { id, provider: "local", label: id, machine: id, hostId: id, readOnly: false, caseSensitive };
+  }
+
+  /**
+   * Direct writes (no temp file, like an S3 multipart upload): openWrite returns a "direct" session whose target
+   * appears only at commit. A size over `smallLimit` gets an upload id ("up-1", ...), a smaller one null.
+   */
+  direct: { smallLimit: number; loseCommitResponse: boolean } | null = null;
+  /** Upload ids opened and neither committed nor aborted. */
+  readonly openUploads = new Set<string>();
+  private uploadCounter = 0;
+
+  enableDirectWrites(smallLimit = 8, loseCommitResponse = false): void {
+    this.direct = { smallLimit, loseCommitResponse };
+  }
+
+  async abortDirect(target: ResourcePath, uploadId: string | null, signal: AbortSignal): Promise<void> {
+    await this.before("abortDirect", target, signal);
+    if (uploadId !== null) this.openUploads.delete(uploadId);
+  }
+
+  private async openDirect(path: ResourcePath, size: number, signal: AbortSignal): Promise<DirectWriteSession> {
+    await this.before("openWrite", path, signal);
+    this.forbidRoot(path);
+    const uploadId = size > this.direct!.smallLimit ? `up-${++this.uploadCounter}` : null;
+    if (uploadId !== null) this.openUploads.add(uploadId);
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    return {
+      kind: "direct",
+      uploadId,
+      evidence: () => `parts:${chunks.length}`,
+      write: async (offset, bytes, stepSignal) => {
+        await this.before("write", path, stepSignal);
+        if (offset !== BigInt(length)) throw new CommanderError("invalid_path", "Expected sequential offset");
+        chunks.push(bytes.slice());
+        length += bytes.byteLength;
+        relayBuffers.get(bytes)?.();
+        relayBuffers.delete(bytes);
+      },
+      commit: async (opts, stepSignal) => {
+        await this.before("commit", path, stepSignal);
+        this.checkTarget(path, opts.replace, opts.expectTarget ?? undefined);
+        const bytes = new Uint8Array(length);
+        let offset = 0;
+        for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+        const entry: StoredEntry = { path, kind: "file", bytes, mtimeNs: String(++this.clock) };
+        this.set(entry);
+        if (uploadId !== null) this.openUploads.delete(uploadId);
+        if (this.direct?.loseCommitResponse) throw new CommanderError("outcome_unknown", "Commit response lost");
+        return this.fingerprint(entry);
+      },
+      abort: async () => {
+        await this.before("abort", path, new AbortController().signal);
+        if (uploadId !== null) this.openUploads.delete(uploadId);
+        chunks.length = 0;
+      },
+    };
+  }
+
+  /** A capability the provider learns while working (FileProvider.capabilitiesPending). */
+  readonly pending = new Set<Capability>();
+  get capabilitiesPending(): ReadonlySet<Capability> { return this.pending; }
+
+  /** Simulates a provider recreated without a capability (profile or provider changed). */
+  dropCapability(capability: Capability): void {
+    this.flags.delete(capability);
   }
 
   enableCopyWithin(): void {
@@ -109,6 +175,12 @@ export class FakeProvider implements FileProvider {
   }
 
   async openWrite(path: ResourcePath, opts: Parameters<FileProvider["openWrite"]>[1], signal: AbortSignal): Promise<WriteSession> {
+    if (this.direct) return this.openDirect(path, Number(opts.size ?? "0"), signal);
+    return this.openTempWrite(path, opts, signal);
+  }
+
+  /** The temp-file session with its concrete type; openWrite chooses by mode. */
+  async openTempWrite(path: ResourcePath, opts: Parameters<FileProvider["openWrite"]>[1], signal: AbortSignal): Promise<TempWriteSession> {
     await this.before("openWrite", path, signal);
     this.forbidRoot(path);
     const dir = parent(path);
@@ -126,6 +198,7 @@ export class FakeProvider implements FileProvider {
       if (!this.entries.has(temp)) throw new CommanderError("not_found", "Session closed");
     };
     return {
+      kind: "temp",
       tempPath,
       write: async (offset, bytes, stepSignal) => {
         await this.before("write", path, stepSignal);

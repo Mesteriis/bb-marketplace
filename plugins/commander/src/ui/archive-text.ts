@@ -30,6 +30,19 @@ const lines: Record<string, string> = {
   "internal/helper_version_mismatch": "Модуль архивов несовместим с версией плагина",
   "internal/helper_crashed": stopped, "internal/protocol_error": stopped,
 };
+// Stage 2b: what an endpoint cannot do (unsupported/capability_*), and a rejected TLS certificate.
+const missing: Record<string, string> = {
+  list: "показывать содержимое каталогов", stat: "сообщать сведения о файлах", read: "читать файлы",
+  write: "разрешает запись", mkdir: "создавать каталоги", rename: "переименовывать", remove: "удалять",
+  atomicReplace: "атомарно заменять файлы", serverSideCopy: "копировать на стороне сервера",
+  seek: "читать с произвольного места", checksum: "считать контрольные суммы", watch: "следить за изменениями",
+  trash: "отправлять в корзину", permissions: "менять права",
+};
+for (const [capability, text] of Object.entries(missing)) {
+  lines["unsupported/capability_" + capability] = capability === "write"
+    ? "Эта точка доступа не разрешает запись" : "Эта точка доступа не умеет " + text;
+}
+lines["connection_failed/tls_rejected"] = "Сертификат сервера отклонён: отпечаток не совпал с закреплённым";
 for (const reason of ERROR_REASONS.invalid_archive) lines["invalid_archive/" + reason] ??= structure;
 
 export const archiveCodeText: Record<string, string> = { invalid_archive: structure };

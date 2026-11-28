@@ -10,7 +10,7 @@ import {
 } from "./model.ts";
 import { isAncestorOrSelf, join, parent, samePath, type ResourcePath } from "./path.ts";
 import type { ChangedItem } from "./planner.ts";
-import { READ_CHUNK_MAX, type FileProvider, type WriteSession } from "./provider.ts";
+import { READ_CHUNK_MAX, capabilityState, requireCapability, type FileProvider, type WriteSession } from "./provider.ts";
 import {
   confirmVerified, fingerprint, isCaseOnlyPair, matches, nameSpelling, matchesTarget, observe, readChunks, reconcileItem, removeStagedTemp, tempNameFor, createTransferHash, verifyCopy,
   type Location, type VerifyContext,
@@ -1265,6 +1265,7 @@ export class JobRunner {
   private async perform(job: OperationJob, index: number, context: ItemContext, decision?: Decision): Promise<ItemResult> {
     const item = job.plan.items[index];
     const source = item.source && this.location(item.source);
+    this.requireItemCapabilities(job.plan.kind, item);
     // S13: skipping a conflict must also skip its removal if the counterpart still exists.
     if (item.requireAbsent) {
       if (decision?.action === "skip") return "skipped";
@@ -1349,6 +1350,8 @@ export class JobRunner {
       replace = true;
       expectTarget = sourceFingerprint;
     }
+    // A replacement needs atomicReplace; a capability learned at runtime passes and the provider refuses on commit.
+    if (replace && target && item.kind === "file" && job.plan.kind !== "delete") requireCapability(target.provider, "atomicReplace");
     if (source && !oldSource) throw new CommanderError("not_found", "Source is missing");
     if (oldSource && oldSource.kind !== item.kind) throw new CommanderError("changed_since_plan", "Source type changed");
     const destination = target;
@@ -1376,7 +1379,7 @@ export class JobRunner {
       case "rename":
       case "move":
         if (!source || !destination || !sourceFingerprint) break;
-        if (sameEndpoint && !expandedDirectory) {
+        if (sameEndpoint && !expandedDirectory && (job.plan.kind === "rename" || capabilityState(source.provider, "rename") !== "no")) {
           await context.mark("prepared", { via: "rename" });
           let renamed = false;
           try {
@@ -1435,6 +1438,26 @@ export class JobRunner {
         return "done";
     }
     throw new CommanderError("invalid_path", "Plan item is missing an endpoint");
+  }
+
+  /**
+   * The plan was made against the capabilities of its time; the provider or profile may have changed since.
+   * A capability that is certainly gone fails the item before any write (S25). Move without "rename" copies instead.
+   */
+  private requireItemCapabilities(kind: OperationPlan["kind"], item: PlanItem): void {
+    const source = item.source && this.location(item.source).provider;
+    const target = item.target && this.location(item.target).provider;
+    switch (kind) {
+      case "copy":
+      case "move":
+        if (source) requireCapability(source, "read");
+        if (kind === "move" && source) requireCapability(source, "remove");
+        if (target) requireCapability(target, item.kind === "dir" ? "mkdir" : "write");
+        break;
+      case "mkdir": if (target) requireCapability(target, "mkdir"); break;
+      case "rename": if (source) requireCapability(source, "rename"); break;
+      case "delete": if (source) requireCapability(source, "remove"); break;
+    }
   }
 
   private async unchanged(
@@ -1585,7 +1608,7 @@ export class JobRunner {
       let session: WriteSession;
       signal.throwIfAborted();
       try {
-        session = await provider.openWrite(path, { tempName }, signal);
+        session = await provider.openWrite(path, { tempName, size: expected.size }, signal);
       } catch (error) {
         const failure = safeError(error);
         if (failure.code === "already_exists") {
@@ -1601,10 +1624,16 @@ export class JobRunner {
         }
         throw error;
       }
-      if (!samePath(session.tempPath, tempPath, sensitive)) {
+      if (session.kind === "temp" && !samePath(session.tempPath, tempPath, sensitive)) {
         throw new CommanderError("outcome_unknown", "Provider returned an unexpected temporary path");
       }
+      const directSession = session.kind === "direct" ? session : null;
       const recordTemp = async (bytesDone: string) => {
+        if (directSession) {
+          // No temp file to observe: the acknowledged write is all there is.
+          await mark("copying", { bytesDone, writing: undefined });
+          return;
+        }
         // Buffered providers may show less than was acknowledged, never more.
         const entry = await observe(temp, context);
         if (entry?.kind !== "file" || toBig(entry.size) > toBig(bytesDone)) {
@@ -1613,9 +1642,13 @@ export class JobRunner {
         await mark("copying", { bytesDone, tempFingerprint: fingerprint(entry)!, writing: undefined });
       };
       try {
+        if (directSession) {
+          // Opening phase, before the first part: a lost upload can be found by this id and aborted (ADR 0003 §5).
+          await mark("prepared", { tempPath: null, commitIntent: { kind: "direct", target: path, uploadId: directSession.uploadId } });
+        }
         await recordTemp("0");
-        // Archive sources and pack always hash the transferred bytes: commitIntent needs them as proof (S14).
-        const proofNeeded = source.provider.endpoint.id.startsWith("archive:") || plan.kind === "pack";
+        // Archive sources, pack and direct writes always hash the transferred bytes: commitIntent needs them as proof (S14, S25).
+        const proofNeeded = source.provider.endpoint.id.startsWith("archive:") || plan.kind === "pack" || directSession !== null;
         const hash = verify === "sha256" || proofNeeded ? createTransferHash() : null;
         try {
           await readChunks(source, expected, this.chunkBytes, signal, call, async (bytes, offset) => {
@@ -1644,10 +1677,17 @@ export class JobRunner {
           throw new ItemConflict("source_changed", { ...expected, sha256: sourceHash }, expectTarget === "absent" ? null : expectTarget);
         }
         await confirmSource();
-        if (proofNeeded) {
+        if (directSession) {
+          if (!sourceHash) throw new CommanderError("outcome_unknown", "Write proof is missing before commit");
+          const evidence = directSession.evidence?.();
+          await mark("copying", { commitIntent: {
+            kind: "direct", target: path, uploadId: directSession.uploadId, size: expected.size, sha256: sourceHash,
+            ...(evidence === undefined ? {} : { evidence }),
+          } });
+        } else if (proofNeeded) {
           const tempFingerprint = context.saved().tempFingerprint;
           if (!tempFingerprint || !sourceHash) throw new CommanderError("outcome_unknown", "Temporary file proof is missing before commit");
-          await mark("copying", { commitIntent: { size: expected.size, sha256: sourceHash, tempFingerprint } });
+          await mark("copying", { commitIntent: { kind: "temp", size: expected.size, sha256: sourceHash, tempFingerprint } });
         }
         committed = await commitTarget(() => session.commit({ replace, expectTarget: expectTarget === "absent" ? null : expectTarget }, signal));
       } catch (error) {
