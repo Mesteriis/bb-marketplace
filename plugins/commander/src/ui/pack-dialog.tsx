@@ -39,7 +39,7 @@ export function PackDialog({ sources, target, targetCaption, submit, close, busy
       submit(name);
     }}>
       <p className="cm-meta">{ru.pack_.saveIn} <strong>{targetCaption}</strong> · <code>{target}</code></p>
-      <label>{ru.pack_.name}<Input value={name} onChange={(event) => setName(event.currentTarget.value)} maxLength={255} required autoFocus /></label>
+      <label>{ru.pack_.name}<Input className="box-border w-full" value={name} onChange={(event) => setName(event.currentTarget.value)} maxLength={255} required autoFocus /></label>
       <div role="radiogroup" aria-label={ru.pack_.format} className="flex items-center gap-4">
         {(["zip", "tar"] as const).map((value) => <label key={value} className="flex items-center gap-2">
           <input type="radio" name="pack-format" checked={format === value} onChange={() => choose(value)} />{value.toUpperCase()}
