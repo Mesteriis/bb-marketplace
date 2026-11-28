@@ -17,7 +17,8 @@ const app: CiParam[] = [
   {name: "appDir", label: "Application folder (src/<role>)", kind: "text", default: "src/app", pattern: "^src/[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$"},
   {name: "inApp", label: "Install and check in the application folder", kind: "flag", default: false},
 ];
-// Actions only: Azure's ubuntu image has the Android SDK, and GitLab gets no file for an Android project.
+// Gitea Actions only: GitHub's and Azure's ubuntu images have the Android SDK (ANDROID_HOME, platforms up to
+// android-37.1 in actions/runner-images, 2026-11-28), a Gitea runner's image may not; GitLab gets no file for Android.
 const androidSdk: CiParam = {name: "android", label: "Set up the Android SDK (an Android project)", kind: "flag", default: false};
 const params: Record<StackId, CiParam[]> = {
   node: [
@@ -128,7 +129,7 @@ const render = (list: Step[], indent: string, line: (step: {name: string; run: s
 const inApp = (indent: string, key: string, step: {root?: true}) => step.root ? "" : indent + "{{#inApp}}\n" + indent + key + ": {{appDir}}\n" + indent + "{{/inApp}}\n";
 
 /** Steps that set up the language before the stack's commands, per syntax. */
-function actionsSetup(stack: StackId) {
+function actionsSetup(stack: StackId, forge: "github" | "gitea") {
   const step = (uses: string, input?: [string, string]) => "      - uses: " + uses + "\n" + (input ? "        with:\n          " + input[0] + ": \"" + input[1] + "\"\n" : "");
   if (stack === "node") return step("actions/setup-node@v4", ["node-version", "{{nodeVersion}}"]) +
     "      {{#packageManager=bun}}\n      - uses: oven-sh/setup-bun@v2\n      {{/packageManager}}\n";
@@ -136,9 +137,9 @@ function actionsSetup(stack: StackId) {
     "      {{#web}}\n" + step("actions/setup-node@v4", ["node-version", "{{webNode}}"]) + "      {{/web}}\n";
   if (stack === "go") return step("actions/setup-go@v5", ["go-version", "{{goVersion}}"]) +
     "      {{#web}}\n" + step("actions/setup-node@v4", ["node-version", "{{webNode}}"]) + "      {{/web}}\n";
-  // The ubuntu image has an Android SDK, a Gitea runner's image may not: setup-android brings one where it is missing.
+  // GitHub's ubuntu image has an Android SDK, a Gitea runner's image may not: setup-android brings one there only.
   if (stack === "gradle") return "      - uses: actions/setup-java@v6\n        with:\n          distribution: temurin\n          java-version: \"{{javaVersion}}\"\n" +
-    step("gradle/actions/setup-gradle@v6") + "      {{#android}}\n" + step("android-actions/setup-android@v4") + "      {{/android}}\n";
+    step("gradle/actions/setup-gradle@v6") + (forge === "gitea" ? "      {{#android}}\n" + step("android-actions/setup-android@v4") + "      {{/android}}\n" : "");
   return "";
 }
 // Swift has no GitLab template (noTemplateReason): GitLab's hosted macOS runners are a paid plan's.
@@ -170,10 +171,14 @@ function actions(stack: StackId, forge: "github" | "gitea"): CiTemplate {
     "name: CI\non:\n  push:\n    branches: [{{branch}}]\n  pull_request:\n  workflow_dispatch:\n" +
     // The job's token reads the repository and nothing more: GitHub's key, which Gitea Actions takes too.
     "permissions:\n  contents: read\n" +
-    "jobs:\n  ci:\n    runs-on: " + runner(stack) + "\n    steps:\n      - uses: actions/checkout@v4\n" + actionsSetup(stack) +
+    "jobs:\n  ci:\n" +
+    // The project's owner reads the file, not the plugin's changelog: Gitea's job waits for a runner of that label.
+    (stack === "swift" && forge === "gitea" ? "    # Gitea has no hosted macOS runners: register your own runner with the label macos-26, or this job waits.\n" : "") +
+    "    runs-on: " + runner(stack) + "\n    steps:\n      - uses: actions/checkout@v4\n" + actionsSetup(stack, forge) +
     render(list, "      ", step => "      - name: " + step.name + "\n        run: " + step.run + "\n" + inApp("        ", "working-directory", step));
   return {id: stack + "-" + forge, title: titles[stack] + " · " + forges[forge], stacks: [stack], forge,
-    path: (forge === "github" ? ".github" : ".gitea") + "/workflows/{{workflow}}.yml", params: [branch, workflow, ...params[stack]], body};
+    path: (forge === "github" ? ".github" : ".gitea") + "/workflows/{{workflow}}.yml",
+    params: [branch, workflow, ...params[stack].filter(param => forge === "gitea" || param !== androidSdk)], body};
 }
 
 function gitlab(stack: Exclude<StackId, "swift">): CiTemplate {

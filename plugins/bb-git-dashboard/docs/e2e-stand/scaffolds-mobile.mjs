@@ -1,7 +1,8 @@
 // Browser probe of 0.16.4, after the other scaffold probes: New project with the Android and macOS templates of the
 // templates repository (SCAFFOLDS_REPO must hold android-compose-app and macos-swift-app). Swift with GitHub CI gets
 // .github/workflows/ci.yml on the pinned macos-26 runner; with GitLab CI no CI file, and the form and its preview say
-// why. Android with GitHub CI gets Gradle CI with the Android SDK; with GitLab CI no file, and the reason. Nothing is
+// why. Android with GitHub CI gets Gradle CI (the runner has the SDK), with Gitea CI the Android SDK set up as well;
+// with GitLab CI no file, and the reason. Nothing is
 // created: each form is closed at its preview. Shots light, dark and Russian.
 // Usage: node scaffolds-mobile.mjs <bbUrl> <toolsDir> <chrome> <outDir>   (env STAND). Last line is PASS or FAIL.
 import { existsSync } from "node:fs";
@@ -66,8 +67,11 @@ try {
       await ci(android.form, "GitHub");
       await androidFiles.getByRole("button", { name: ".github/workflows/ci.yml" }).click({ timeout: 30000 });
       const workflow = await android.section.getByLabel("Content of .github/workflows/ci.yml").innerText();
-      check(tag + ": Android on GitHub sets up JDK 17, Gradle and the Android SDK, then make check", workflow.includes("java-version: \"17\"")
-        && workflow.includes("gradle/actions/setup-gradle@v6") && workflow.includes("android-actions/setup-android@v4") && workflow.includes("run: make check"), workflow.slice(0, 400));
+      check(tag + ": Android on GitHub sets up JDK 17 and Gradle (the runner has the SDK), then make check", workflow.includes("java-version: \"17\"")
+        && workflow.includes("gradle/actions/setup-gradle@v6") && !workflow.includes("setup-android") && workflow.includes("run: make check"), workflow.slice(0, 400));
+      await ci(android.form, "Gitea");
+      await androidFiles.getByRole("button", { name: ".gitea/workflows/ci.yml" }).click({ timeout: 30000 });
+      check(tag + ": Android on Gitea also sets up the Android SDK", (await android.section.getByLabel("Content of .gitea/workflows/ci.yml").innerText()).includes("android-actions/setup-android@v4"));
       await ci(android.form, "GitLab");
       check(tag + ": Android on GitLab has no CI file, and the form says why", await visible(androidFiles.getByText("No CI file: " + androidReason + "."))
         && await androidFiles.getByRole("button", { name: ".gitlab-ci.yml" }).count() === 0);

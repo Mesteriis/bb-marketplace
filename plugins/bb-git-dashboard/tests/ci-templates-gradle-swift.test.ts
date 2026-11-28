@@ -26,8 +26,8 @@ test("a Swift package is found by Package.swift", () => {
     [{id: "swift", evidence: ["Package.swift"], defaults: {}}]);
 });
 
-test("Gradle on GitHub Actions: JDK 17, Gradle's own setup, the Android SDK for an Android project, then make check or ./gradlew check", () => {
-  assert.equal(render("gradle-github", {android: true, make: true}),
+test("Gradle on GitHub Actions: JDK 17 and Gradle's own setup, then make check or ./gradlew check; the Android SDK is set up on Gitea only", () => {
+  assert.equal(render("gradle-gitea", {android: true, make: true}).replace(".gitea/", ".github/"),
     "# Gradle CI from a Makosh Git template. Add deployment and secrets yourself.\n" +
     "name: CI\non:\n  push:\n    branches: [main]\n  pull_request:\n  workflow_dispatch:\n" +
     "permissions:\n  contents: read\n" +
@@ -36,8 +36,11 @@ test("Gradle on GitHub Actions: JDK 17, Gradle's own setup, the Android SDK for 
     "      - uses: gradle/actions/setup-gradle@v6\n" +
     "      - uses: android-actions/setup-android@v4\n" +
     "      - name: Check\n        run: make check\n");
-  const plain = render("gradle-github", {android: false, make: false});
-  assert.doesNotMatch(plain, /setup-android/);
+  // GitHub's ubuntu image has the SDK: no third-party action there, and no switch for it.
+  assert.doesNotMatch(render("gradle-github", {make: true}), /setup-android/);
+  assert.equal(builtinTemplates.find(item => item.id === "gradle-github")!.params.some(param => param.name === "android"), false);
+  assert.doesNotMatch(render("gradle-gitea", {android: false, make: true}), /setup-android/);
+  const plain = render("gradle-github", {make: false});
   assert.match(plain, /\n {6}- name: Check\n {8}run: \.\/gradlew check\n$/);
 });
 
@@ -47,7 +50,10 @@ test("Swift on GitHub Actions runs on the pinned macOS image, not macos-latest; 
   assert.doesNotMatch(actions, /macos-latest|setup-/);
   assert.match(actions, /\n {6}- uses: actions\/checkout@v4\n {6}- name: Check\n {8}run: make check\n$/);
   assert.match(render("swift-github", {make: false}), /- name: Build\n {8}run: swift build\n {6}- name: Test\n {8}run: swift test\n$/);
-  assert.match(render("swift-gitea", {make: true}), /\n {4}runs-on: macos-26\n/);
+  // Gitea has no hosted macOS runners: the file itself says so above runs-on.
+  assert.match(render("swift-gitea", {make: true}),
+    /\n {2}ci:\n {4}# Gitea has no hosted macOS runners: register your own runner with the label macos-26, or this job waits\.\n {4}runs-on: macos-26\n/);
+  assert.doesNotMatch(actions, /hosted macOS runners/);
   assert.match(render("swift-azure", {make: true}), /^pool:\n {2}vmImage: macOS-26\n/m);
   assert.match(render("gradle-azure", {make: true}), /^pool:\n {2}vmImage: ubuntu-latest\n/m);
   assert.equal(builtinTemplates.some(item => item.id === "swift-gitlab"), false);

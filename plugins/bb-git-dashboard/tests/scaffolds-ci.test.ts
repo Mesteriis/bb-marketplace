@@ -136,10 +136,11 @@ const android = [file("settings.gradle.kts", "pluginManagement {\n    repositori
   file("Makefile", "check: layout\n\t./gradlew check assembleDebug\n"), file("app/build.gradle.kts", "")];
 const swift = [file("Package.swift", "// swift-tools-version: 6.0\n"), file("Makefile", "check: layout lint build test\n"), file("src/DemoCore/Tally.swift", "")];
 
-test("an Android project gets Gradle CI with the Android SDK and make check; on GitLab no file, with the reason", () => {
+test("an Android project gets Gradle CI and make check, the Android SDK set up on Gitea; on GitLab no file, with the reason", () => {
   const made = ciOf(android, scaffold({make: true}), "github", repo);
   assert.equal(made.template, "gradle-github");
-  assert.match(made.text, /- uses: android-actions\/setup-android@v4\n {6}- name: Check\n {8}run: make check\n$/);
+  assert.match(made.text, /- uses: gradle\/actions\/setup-gradle@v6\n {6}- name: Check\n {8}run: make check\n$/);
+  assert.match(ciOf(android, scaffold({make: true}), "gitea", repo).text, /- uses: android-actions\/setup-android@v4\n {6}- name: Check\n {8}run: make check\n$/);
   assert.deepEqual(scaffoldCi(android, scaffold({make: true}), "gitlab", repo),
     {reason: "GitLab's images have no Android SDK: no CI file for an Android project on GitLab; write one with an image that has the SDK"});
 });
