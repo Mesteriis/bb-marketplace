@@ -109,6 +109,30 @@
       "group": "stage-2b"
     },
     {
+      "id": "endpoint-picker",
+      "title": "Выбор endpoint: добавить подключение",
+      "file": "endpoint-picker.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "probe-confirm",
+      "title": "Проверка: что запишем",
+      "file": "probe-confirm.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "probe-result",
+      "title": "Проверка: итог",
+      "file": "probe-result.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
       "id": "keyboard",
       "title": "Клавиатура и фокус",
       "file": "keyboard.html",
