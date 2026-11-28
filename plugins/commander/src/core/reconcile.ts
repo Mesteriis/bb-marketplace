@@ -1,5 +1,6 @@
 import { CommanderError } from "./errors.ts";
 import { type Checkpoint, type DirectCommitIntent, type TempCommitIntent } from "./job-store.ts";
+import { identityProven, isDoubtful, matches, orderVerdict, type Observation } from "./proof.ts";
 import { entryFingerprint, type Entry, type Fingerprint, type OperationPlan, type PlanItem, type ResourceRef } from "./model.ts";
 import { join, NameSegment, parent, samePath } from "./path.ts";
 import { LIST_PAGE_MAX, type FileProvider } from "./provider.ts";
@@ -14,7 +15,6 @@ export function tempNameFor(jobId: string, itemIndex: number): NameSegment {
   return NameSegment.parse({ t: `.commander-${jobId}-${itemIndex}.part` });
 }
 
-type Observation = Entry & { sha256?: string };
 
 export function fingerprint(entry: Observation | null): Fingerprint | null {
   if (!entry) return null;
@@ -22,28 +22,7 @@ export function fingerprint(entry: Observation | null): Fingerprint | null {
   return entry.sha256 ? { ...base, sha256: entry.sha256 } : base;
 }
 
-/**
- * Same version. Two versions (ETags) decide on their own: equal is the same entry, different is another.
- * Otherwise size and mtime decide, and a sha256 in `expected` must be present and equal.
- */
-export function matches(actual: Fingerprint | null, expected: Fingerprint | null): boolean {
-  if (actual === null || expected === null) return actual === expected;
-  if (actual.version !== undefined && expected.version !== undefined) return actual.version === expected.version;
-  return actual.size === expected.size && actual.mtimeNs === expected.mtimeNs
-    && (!expected.sha256 || actual.sha256 === expected.sha256);
-}
-
-/**
- * Size and mtime prove nothing when the provider cannot say how exact its time is. A file whose time precision is
- * "unknown" is the planned version only when a version (ETag) or a sha256 says so: otherwise another write at the
- * same size and time cannot be told apart, and neither `expect` nor an overwrite may rely on it.
- */
-function provenSame(actual: Observation, expected: Fingerprint): boolean {
-  if (!matches(actual, expected)) return false;
-  if (actual.kind !== "file" || actual.mtimePrecision !== "unknown") return true;
-  return (actual.version !== undefined && expected.version !== undefined)
-    || (expected.sha256 !== undefined && actual.sha256 === expected.sha256);
-}
+export { matches };
 
 // SHA-256, FIPS 180-4. Keep only one 64-byte block and its message schedule.
 const rounds = new Uint32Array([
@@ -203,7 +182,7 @@ export async function observe(location: Location, context: VerifyContext, withHa
 
 export function matchesTarget(entry: Observation | null, expected: Checkpoint["expectTarget"]): boolean {
   if (expected === "absent" || expected === null) return entry === null;
-  return entry === null ? false : provenSame(entry, expected);
+  return entry === null ? false : identityProven(entry, expected);
 }
 
 export async function verifyCopy(
@@ -214,7 +193,9 @@ export async function verifyCopy(
   if (entry?.kind !== "file" || entry.size !== expected.size || (committed && !matches(entry, committed))) {
     throw new CommanderError("changed_since_plan", "Destination verification failed");
   }
-  if (mode === "size") return { size: entry.size };
+  // Size alone proves nothing about a destination whose time is doubtful and that has no version: hash it.
+  const doubtful = isDoubtful(entry) && !(committed?.version !== undefined && entry.version === committed.version);
+  if (mode === "size" && !doubtful) return { size: entry.size };
   const hash = sourceHash ?? await digest(source, expected, context);
   if (hash !== (entry.sha256 ?? await digest(target, entry, context))) {
     throw new CommanderError("changed_since_plan", "Destination checksum differs");
@@ -228,8 +209,11 @@ export async function confirmVerified(
   const proof = checkpoint.verified;
   if (!proof) return false;
   const entry = await observe(target, context, Boolean(proof.sha256 || checkpoint.committed?.sha256));
-  return entry?.kind === kind && entry.size === proof.size && (!proof.sha256 || entry.sha256 === proof.sha256)
-    && (!checkpoint.committed || matches(entry, checkpoint.committed));
+  if (entry?.kind !== kind || entry.size !== proof.size || (proof.sha256 && entry.sha256 !== proof.sha256)) return false;
+  if (!checkpoint.committed) return true;
+  if (!matches(entry, checkpoint.committed)) return false;
+  // A doubtful time is no proof: without a recorded SHA-256 (or equal versions) the destination is not confirmed.
+  return !isDoubtful(entry) || proof.sha256 !== undefined || identityProven(entry, checkpoint.committed);
 }
 
 export async function removeStagedTemp(
@@ -377,13 +361,14 @@ async function reconcileCaseOnly(
   return "done";
 }
 
-/** The saved plan item may replace an existing target: only conflictPolicy survives a restart. */
-function replacementProven(plan: OperationPlan, item: PlanItem, expectTarget: Fingerprint): boolean {
+/**
+ * The saved plan item may replace an existing target: only conflictPolicy survives a restart. overwriteIfNewer uses the
+ * one order rule on what is observed now; a doubtful pair is not "newer".
+ */
+function replacementProven(plan: OperationPlan, source: Observation | null, target: Observation | null): boolean {
   if (plan.conflictPolicy === "overwrite") return true;
   if (plan.conflictPolicy !== "overwriteIfNewer") return false;
-  const source = item.fingerprint?.mtimeNs;
-  const target = expectTarget.mtimeNs;
-  return source != null && target != null && BigInt(source) > BigInt(target);
+  return source !== null && target !== null && orderVerdict(source, target) === "newer";
 }
 
 /**
@@ -407,9 +392,10 @@ async function reconcileCommitIntent(
       || samePath(path, tempPath, sensitive)) throw unknown();
   const expectTarget = checkpoint.expectTarget ?? "absent";
   const expected = item.fingerprint;
+  let sourceNow: Observation | null = null;
   if (source) {
-    const before = await observe(source, context);
-    if (!expected || !before || !matches(before, expected)) throw unknown();
+    sourceNow = await observe(source, context);
+    if (!expected || !sourceNow || !matches(sourceNow, expected)) throw unknown();
   }
   const staged = await observe({ provider, path: tempPath }, context, true);
   const published = await observe(target, context, true);
@@ -426,7 +412,7 @@ async function reconcileCommitIntent(
   if (!staged || staged.kind !== "file" || !intended(staged) || !matches(staged, intent.tempFingerprint)) throw unknown();
   if (!matchesTarget(published, expectTarget)) throw unknown();
   const replace = expectTarget !== "absent";
-  if (replace && (!replacementProven(plan, item, expectTarget) || !provider.capabilities.has("atomicReplace"))) throw unknown();
+  if (replace && (!replacementProven(plan, sourceNow, published) || !provider.capabilities.has("atomicReplace"))) throw unknown();
   try {
     await provider.rename(tempPath, path, { replace, expectTarget }, context.signal);
   } catch {

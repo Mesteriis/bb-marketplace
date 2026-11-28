@@ -1,0 +1,78 @@
+import type { Entry, Fingerprint } from "./model.ts";
+
+/**
+ * The single rule for "is this the version I saw" and "which is newer". A proof is a SHA-256 or an equal version
+ * (ETag). Size and mtime are a proof only when the fingerprint is not doubtful: a doubtful one (precision "unknown",
+ * mtime null, no version) proves nothing, and neither does a time gap inside the precision window. No other place
+ * compares mtimes by hand.
+ */
+export type Observation = Entry & { sha256?: string };
+
+/**
+ * Same version. Two versions (ETags) decide on their own: equal is the same entry, different is another.
+ * Otherwise size and mtime decide, and a sha256 in `expected` must be present and equal.
+ * This is the plain comparison; `identityProven` adds the doubt rule.
+ */
+export function matches(actual: Fingerprint | null, expected: Fingerprint | null): boolean {
+  if (actual === null || expected === null) return actual === expected;
+  if (actual.version !== undefined && expected.version !== undefined) return actual.version === expected.version;
+  return actual.size === expected.size && actual.mtimeNs === expected.mtimeNs
+    && (!expected.sha256 || actual.sha256 === expected.sha256);
+}
+
+/** A file whose time cannot carry a proof: missing, or of unknown precision. */
+export function isDoubtful(entry: Pick<Entry, "kind" | "mtimeNs" | "mtimePrecision">): boolean {
+  return entry.kind === "file" && (entry.mtimeNs === null || entry.mtimePrecision === "unknown");
+}
+
+/** Equal versions or equal SHA-256 prove identity on their own. */
+export function hasIndependentProof(actual: Observation, expected: Fingerprint): boolean {
+  return (actual.version !== undefined && expected.version !== undefined && actual.version === expected.version)
+    || (expected.sha256 !== undefined && actual.sha256 === expected.sha256);
+}
+
+/** `actual` is the planned version: it matches, and size and mtime are not all there is when the time is doubtful. */
+export function identityProven(actual: Observation, expected: Fingerprint): boolean {
+  if (!matches(actual, expected)) return false;
+  return !isDoubtful(actual) || hasIndependentProof(actual, expected);
+}
+
+type Timed = Pick<Entry, "mtimeNs" | "mtimePrecision">;
+export type TimeVerdict = "equal" | "newer" | "older" | "unknown";
+
+const WINDOW_NS: Record<Exclude<Entry["mtimePrecision"], "unknown">, bigint> = {
+  ns: 1n, us: 1_000n, ms: 1_000_000n, s: 1_000_000_000n, min: 60_000_000_000n,
+};
+
+function floorTo(value: bigint, window: bigint): bigint {
+  const rest = value % window;
+  return value - (rest < 0n ? rest + window : rest);
+}
+
+/**
+ * The doubtful-pair rule. A pair is doubtful, and gets "unknown", when the time of either side is null or its
+ * precision unknown, or when 0 < |dt| < the precision window of the worse side ("s": 1 s, "min": 60 s).
+ * "equal" only when both times are equal after rounding down to that window: that is how a copy with a kept
+ * mtime looks on a coarser target. Pairs at least one window apart are "newer" or "older" as before.
+ * "equal" says nothing about the content: callers also compare sizes or hashes.
+ */
+export function timeVerdict(a: Timed, b: Timed): TimeVerdict {
+  if (a.mtimeNs === null || b.mtimeNs === null || a.mtimePrecision === "unknown" || b.mtimePrecision === "unknown") {
+    return "unknown";
+  }
+  const window = WINDOW_NS[a.mtimePrecision] > WINDOW_NS[b.mtimePrecision] ? WINDOW_NS[a.mtimePrecision] : WINDOW_NS[b.mtimePrecision];
+  const left = BigInt(a.mtimeNs);
+  const right = BigInt(b.mtimeNs);
+  if (floorTo(left, window) === floorTo(right, window)) return "equal";
+  const delta = left - right;
+  const distance = delta < 0n ? -delta : delta;
+  if (distance < window) return "unknown";
+  return delta > 0n ? "newer" : "older";
+}
+
+/** For a pair known to differ (size or content): rounding to the same window is not "the same time". */
+export function orderVerdict(a: Timed, b: Timed): TimeVerdict {
+  const verdict = timeVerdict(a, b);
+  return verdict === "equal" && a.mtimeNs !== b.mtimeNs ? "unknown" : verdict;
+}
+

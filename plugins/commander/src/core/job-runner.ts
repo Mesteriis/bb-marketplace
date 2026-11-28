@@ -10,6 +10,7 @@ import {
 } from "./model.ts";
 import { isAncestorOrSelf, join, parent, samePath, type ResourcePath } from "./path.ts";
 import type { ChangedItem } from "./planner.ts";
+import { orderVerdict, type Observation } from "./proof.ts";
 import { READ_WINDOW_MAX, readWindowed } from "./read-window.ts";
 import { READ_CHUNK_MAX, capabilityState, requireCapability, type FileProvider, type WriteSession } from "./provider.ts";
 import {
@@ -1338,7 +1339,7 @@ export class JobRunner {
     } else if (saved && !sourceChanged && !targetChanged) {
       replace = targetFingerprint !== null;
     } else if (reason) {
-      const action = this.rules.get(job.id)?.get(reason) ?? this.policy(job.plan, reason, sourceFingerprint, targetFingerprint);
+      const action = this.rules.get(job.id)?.get(reason) ?? this.policy(job.plan, reason, oldSource, oldTarget);
       if (action === "ask" || (action === "rename" && expandedDirectory)) {
         throw new ItemConflict(reason, sourceFingerprint, targetFingerprint);
       }
@@ -1513,12 +1514,14 @@ export class JobRunner {
   }
 
   private policy(
-    plan: OperationPlan, reason: Conflict["reason"], source: Fingerprint | null, target: Fingerprint | null,
+    plan: OperationPlan, reason: Conflict["reason"], source: Observation | null, target: Observation | null,
   ): ConflictAction | "ask" {
     if (reason !== "exists") return "ask";
     if (plan.conflictPolicy !== "overwriteIfNewer") return plan.conflictPolicy;
-    if (source?.mtimeNs == null || target?.mtimeNs == null) return "ask";
-    return BigInt(source.mtimeNs) > BigInt(target.mtimeNs) ? "overwrite" : "skip";
+    if (source === null || target === null) return "ask";
+    // The one order rule: a doubtful pair (unknown or missing time, a gap inside the precision window) is not "newer".
+    const verdict = orderVerdict(source, target);
+    return verdict === "unknown" ? "ask" : verdict === "newer" ? "overwrite" : "skip";
   }
 
   private async freeTarget(target: Location, { signal, call }: VerifyContext): Promise<Location> {
