@@ -13,6 +13,7 @@ fi
 if [[ ! -f "${SDKROOT:-}/SDKSettings.json" ]] ||
    [[ $(node -p 'require(process.argv[1]).Version' "$SDKROOT/SDKSettings.json") != "$sdk_version" ]]; then
   printf 'Set SDKROOT to the macOS %s SDK directory.\n' "$sdk_version" >&2
+  printf 'If installed via Command Line Tools, use SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX%s.sdk.\n' "$sdk_version" >&2
   exit 1
 fi
 export SDKROOT
