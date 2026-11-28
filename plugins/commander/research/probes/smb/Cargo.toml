@@ -1,0 +1,12 @@
+# Restored from the 2026-11-28 audit run; NOT re-run during the ADR repair. Build only inside an offline sandbox after `cargo fetch`
+# (dependency build.rs files execute: ring, libc, serde, binrw ...). target/ and Cargo.lock stay out of git.
+[package]
+name = "s23probe"
+version = "0.0.0"
+edition = "2021"
+[dependencies]
+smb = "=0.12.1"
+smb-fscc = "=0.12.1"
+smb-msg = "=0.12.1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+futures-util = "0.3"

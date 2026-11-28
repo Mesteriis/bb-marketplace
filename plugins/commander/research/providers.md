@@ -56,11 +56,11 @@
 
 | Контейнер | Образ и версия | Порт хоста | Назначение |
 |---|---|---|---|
-| s23-minio | `quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z` (digest `sha256:14cea493d9a3…`), локальный образ, найденный на машине | 19000 | S3 |
-| s23-garage | `dxflrs/garage:v2.1.0` (`sha256:4c9b34c113e6…`), `db_engine = sqlite`, 1 узел | 19003 | S3: любые ключи |
+| s23-minio | `quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z`, `quay.io/minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e`, собран 2025-09-07; происхождение: образ получен с `quay.io` (в `RepoDigests` локального образа реестр `quay.io`), на машину попал 2026-09-19 (время тега) до этого аудита | 19000 | S3 |
+| s23-garage | `dxflrs/garage:v2.1.0`, `dxflrs/garage@sha256:4c9b34c113e61358466e83fd6e7d66e6d18657ede14b776eb78a93ee8da7cf6a`, собран 2025-09-15, получен с Docker Hub; `db_engine = sqlite`, 1 узел | 19003 | S3: любые ключи |
 | s23-webdav | `httpd:2.4` → Apache/2.4.71, mod_dav_fs, Basic, HTTP и HTTPS (самоподписанный) | 19080, 19443 | WebDAV |
-| s23-dav-go | `hacdias/webdav:latest` (`sha256:3b70d2a3afd5…`, Go `x/net/webdav`) | 19081 | WebDAV |
-| s23-dav-rclone | `rclone/rclone:latest`, rclone v1.76.0 (`sha256:7cbeec24a44f…`) | 19082 | WebDAV |
+| s23-dav-go | `hacdias/webdav:latest` (первый прогон; digest записан только как `sha256:3b70d2a3afd5…`, `latest` плавает; повторно не поднимался; Go `x/net/webdav`) | 19081 | WebDAV |
+| s23-dav-rclone | `rclone/rclone:latest`, rclone v1.76.0 (первый прогон; digest записан только как `sha256:7cbeec24a44f…`; повторно не поднимался) | 19082 | WebDAV |
 | s23-samba | Debian bookworm, Samba 4.17.12, `server signing = mandatory`, `smb encrypt = desired`, `ntlm auth = ntlmv2-only`, `min SMB2_10` | 19445 | SMB |
 | s23-samba-enc | то же, `smb encrypt = required` | 19446 | SMB |
 | s23-samba-nosign | `signing disabled`, затем `ntlm auth = yes` | 19447 | SMB |
@@ -74,8 +74,15 @@
 Расхождения со стендом из плана:
 
 - Образы MinIO: `quay.io/minio/minio:latest` отвечает 401, `minio/minio` на Docker Hub —
-  «pull access denied». Использован образ, уже лежавший на машине. Для S27
-  стенд нужно закрепить по digest или заменить; решение — в ADR.
+  «pull access denied» (2026-11-28). Использован локальный образ по digest выше
+  (получен с `quay.io` ранее, до аудита); для S27 стенд закрепляется этим digest
+  или заменяется. Базовые образы `debian:bookworm-slim` и `httpd:2.4` собирались
+  BuildKit без локального тега, их digest не сохранился; зафиксированы версии
+  серверов (Samba 4.17.12, vsftpd 3.0.3, Apache 2.4.71).
+- Скрипты стендов и проб — [`research/probes`](probes/README.md); при ремонте ADR
+  повторно подняты MinIO, Garage, vsftpd (explicit, implicit, foreign), Apache и
+  три контейнера Samba; пробы запускались против MinIO, Garage, vsftpd, Apache и
+  локальных ловушек, против Samba — нет.
 - vsftpd 3.0.3 падает (код 139, SIGSEGV) при обрыве клиентом сразу после
   TLS-рукопожатия; стенду нужен `--restart unless-stopped`, сертификат —
   создаваться один раз (иначе отпечаток меняется при перезапуске).
@@ -106,7 +113,7 @@
 | `PutObject If-None-Match: *` на существующий | 412 | **200, перезаписан** |
 | `PutObject If-Match` неверный / верный ETag | 412 / 200 | **200 / 200** |
 | `CompleteMultipartUpload If-None-Match: *` существующий | 412 (первая публикация 200) | **200, перезаписан** |
-| `CompleteMultipartUpload If-Match` неверный / верный | 412 / 200 | не проверялось |
+| `CompleteMultipartUpload If-Match` неверный / верный | 412 / 200 (после отказа ETag цели не изменился) | **200 / 200**: устаревший `If-Match` принят, ETag цели изменился (повторно измерено 2026-11-28, `s3-conditional.mjs`) |
 | `GetObject If-Match` верный / неверный; `If-None-Match` = ETag | 200 / 412 / 304 | 200 / 412 / 304 |
 | `DeleteObject If-Match` неверный | **204, объект удалён** (сырой запрос и SDK) | **удалён** |
 | `CopyObject If-None-Match: *` на существующий | **200, перезаписан**; `CopySourceIfMatch` неверный — 412 | не проверялось |
@@ -237,7 +244,9 @@
 | Закрепление через `ca: [PEM]` + `checkServerIdentity: () => undefined` | свой сертификат: вход, загрузка, список прошли; чужой PEM: ошибка «self-signed certificate» на этапе TLS, до `USER` |
 | `PASV` с чужим адресом (`203.0.113.9`), клиент по умолчанию | список получен: клиент выбрал `EPSV` (адрес в ответе не нужен) |
 | То же, принудительный `enterPassiveModeIPv4` | клиент пытается подключиться к `203.0.113.9:19167` (в песочнице `EPERM`) — **к чужому адресу** |
-| `PASV` при `allowSeparateTransferHost: false` (умолчание, `enterPassiveModeIPv4_forceControlHostIP`) | исходник `transfer.js:81-91`: несовпадающий адрес — ошибка, не соединение; не запускался |
+| `PASV` при `allowSeparateTransferHost: false` (умолчание), `EPSV` отклонён, `PASV` с чужим адресом | **стенд (поддельный FTP-сервер, `fake-ftp.mjs`)**: `None of the available transfer strategies work. Last error response was 'Error: PASV returned another host (203.0.113.9) for data transfer that you have connected to (127…`; сервер получил 1 `EPSV`, 1 `PASV`, 1 `USER`; соединения с чужим адресом нет (при попытке в песочнице был бы `EPERM`) |
+| `PASV` с чужим адресом на vsftpd (`s23-ftp-foreign`, `ftp-foreign-pasv.mjs`) | клиент по умолчанию: список получен через `EPSV` (адрес не нужен); принудительный `enterPassiveModeIPv4`: `connect EPERM 203.0.113.9:19166` — идёт к чужому адресу, поэтому `allowSeparateTransferHost` не включается |
+| Точный SHA-256 листа в `checkServerIdentity` + `ca: [PEM]`, `rejectUnauthorized: true` (`ftps-pin.mjs`) | верный отпечаток: вход, `PROT P`, загрузка и список прошли, обратный вызов вызван 1 раз (управляющий канал; канал данных возобновил сессию, и Node пропускает проверку имени на возобновлённой сессии); неверный: отказ на этапе TLS, `USER` в журнале сервера нет (счётчик `USER` вырос только на верный сеанс) |
 | Крах vsftpd | код 139 после обрыва клиента на TLS-рукопожатии |
 
 Заметка: в исходнике `connectImplicitTLS` комментарий про Node 24.17.0
@@ -276,10 +285,10 @@
 |---|---|
 | Подключение, создание, запись, список, чтение, удаление: подпись обязательна (19445) | ok |
 | То же, шифрование обязательно (19446, `EncryptionMode::Required`) | ok |
-| Сервер без подписи (19447, SMB3) | ok |
+| Samba с `server signing = disabled` (19447, SMB3) | ok — **Samba подписывает ответы и при этой настройке**, поэтому стенд не даёт неподписанного ответа; тест отказа требует подменного сервера или прокси, снимающего подпись |
 | Сервер только SMB1 (19448) | ошибка разбора `bad magic [255, 83, 77, 66]` на ответе согласования — до аутентификации; в `connection.rs:208` ожидается SMB2-ответ, получен SMB1 |
-| SMB 2.1 без подписи (19449), параметры по умолчанию | **подключается и работает**: крейт не имеет параметра «подпись обязательна» |
-| То же, `min_dialect = Smb030` | отказ при согласовании: `0xC00000BB` (STATUS_NOT_SUPPORTED) |
+| SMB 2.1 (19449, `server signing = disabled`), параметры по умолчанию | подключается и работает; что ответы были подписаны, на проводе не снималось — по исходнику крейт отверг бы неподписанные |
+| То же, `min_dialect = Smb030` | отказ при согласовании: `0xC00000BB` (STATUS_NOT_SUPPORTED) — только отказ от SMB 2.x, подпись он не заменяет |
 | Неверный пароль | `UnexpectedMessageStatus(0xC000006D)` |
 | Клиент `EncryptionMode::Disabled` к серверу `smb encrypt = required` | `0xC0000022` (ACCESS_DENIED) |
 | `FileRenameInformation` с `replace_if_exists = false` на существующее имя | `0xC0000035` (OBJECT_NAME_COLLISION), цель цела |
@@ -288,13 +297,14 @@
 | Серверная копия `File::srv_copy` (Samba 4.17.12) | вернула `ok`, целевой файл после чтения **пуст** — не использовать без проверки |
 | DFS | исходник `client/smb_client.rs:760-790`: после реферала крейт подключается к целевому серверу **с теми же учётными данными**; `ClientConfig.dfs = false` отключает |
 | Имена | UTF-16 (`SizedWideString`, `Vec<u16>`); `TryFrom<SizedWideString> for String` падает на одиночных суррогатах (`String::from_utf16`); `FromIterator<u16>` есть — байт-точное представление одиночных суррогатов нужно проверить в S29 (не запускалось) |
-| Подпись | исходник `session/setup.rs:219`: ответ завершения сессии не подписан и не зашифрован для негостевой сессии — ошибка; на проводе подпись не снималась |
+| Подпись и шифрование | исходник: `session/channel.rs:225` — исходящее сообщение негостевой сессии подписывается (`!allow_unsigned`) или шифруется; `channel.rs:131` — входящее без подписи и шифрования отвергается («signing is required for the session»); `session/state.rs:430` — `allow_unsigned` истинно только для гостя и анонимной сессии; `session/setup.rs:219` — то же для ответа завершения сессии. На проводе подпись не снималась, подмена не запускалась |
 
 Остаточный риск при `encryption: "preferred"` (`EncryptionMode::Allowed`):
-данные могут идти открыто, целостность держится на подписи SMB3; NTLMv2
-не доказывает подлинность сервера до того, как клиент отправит ответ,
-который можно перебирать оффлайн для слабого пароля. Показывается в профиле
-так же, как FTP без шифрования.
+данные могут идти открыто, целостность держится на подписи SMB3; включается
+только явным согласием владельца в профиле. NTLMv2 не доказывает подлинность
+сервера до того, как клиент отправит ответ, который можно перебирать оффлайн
+для слабого пароля; это верно и при `encryption: "required"`: ключи сеанса
+выводятся из того же пароля, шифрование данных подлинность сервера не доказывает.
 
 ## 7. TLS: закрепление отпечатка
 
@@ -311,12 +321,12 @@
 с `NodeHttpHandler({ httpsAgent })` и через собственный `node:https` —
 неверный отпечаток: запроса в журнале Apache нет; верный: `HEAD /b/k` и
 `PROPFIND /` в журнале. `basic-ftp`: отпечаток сверяется между `useTLS()` и
-`login()` (вход — отдельный вызов), либо `ca: [PEM]` на оба канала (§5.2).
+`login()` (вход — отдельный вызов); рабочий вариант — `ca: [PEM]` + `checkServerIdentity` с точным SHA-256 листа (§5.2); одного `ca` недостаточно.
 
 ## 8. Матрица возможностей
 
-Обозначения: ✓ — есть и атомарно; ◐ — есть, окно проверки описано в §9;
-✗ — не объявляется. Метка в скобках — доказательство.
+Обозначения: ✓ — есть и атомарно; ◐ — есть, окно проверки описано в §9
+(запись с окном — только с флажком владельца, ADR 0003 §3.2); ✗ — не объявляется. Метка в скобках — доказательство.
 
 | | BB-хост (`host:<id>`) | S3 | WebDAV | FTP/FTPS | SMB |
 |---|---|---|---|---|---|
@@ -326,7 +336,7 @@
 | write | ✓ temp+rename | ✓ прямая запись, multipart (`kind:"direct"`) (стенд) | ◐ temp + `MOVE Overwrite:F` (стенд) | ◐ temp + `RNTO` | ✓ temp + rename (стенд) |
 | mkdir | ✓ | ◐ маркер `x/` (стенд) | ✓ `MKCOL` (rclone идемпотентен, Apache и Go — 405) | ✓ `MKD` | ✓ |
 | rename | ✓ | ✗ (нет в S3) | ✓ `MOVE` | ◐ `RNTO` заменяет молча (стенд) | ✓ без замены атомарно (стенд) |
-| remove | ✓ | ◐ файл; каталог — маркер, только пустой префикс | ◐ файл; каталог — обход Depth:1 до `DELETE` (рекурсивный) | ✓ `DELE`, `RMD` (стенд: непустой — 550) | ✓ |
+| remove | ✓ | ◐ файл; каталог — маркер, только пустой префикс | файл ◐; **каталог ✗**: `DELETE` коллекции рекурсивен на всех трёх серверах (стенд), серверной гарантии пустоты нет | ✓ `DELE`, `RMD` (стенд: непустой — 550) | ✓ |
 | atomicReplace | ✓ | по пробе записи профиля (стенд: MinIO — да, Garage — нет) | по пробе профиля (стенд: Apache — да через `If`, Go и rclone — нет) | ✗ | ✓ rename `ReplaceIfExists` (стенд) |
 | serverSideCopy | ✓ (`copyWithin`) | ◐ `CopyObject` ≤5 ГиБ; условие на цель сервер не соблюдает (стенд) | ◐ `COPY Overwrite:F` (стенд) | ✗ | ✗ (стенд: `srv_copy` вернул пустую копию) |
 | seek | ✓ | ✓ `Range` | ✓ `Range` | ✓ `REST` (стенд) | ✓ |
@@ -389,6 +399,15 @@ Aleksandr», роль `server`, `connected`). Проверка на втором
 - `mount_smbfs` с `-N`/Keychain; влияние на `ps` (процесс завершился до замера).
 - Размер release-сборки helper с крейтом `smb`; скорость SMB и S3 (замеров нет).
 - `suppaftp`, `reqwest_dav`, `rusty-s3`, `tsdav`, `pavao`, `@marsaud/smb2` — только метаданные.
-- Garage: `Complete` с `If-Match`, `CopyObject` с условием, `x-amz-checksum-sha256`.
-- Нетто-эффект закрепления через `ca: [PEM]` для сертификата, подписанного
-  частным УЦ (не самоподписанного): ожидается отказ, не запускалось.
+- Garage: `CopyObject` с условием, `x-amz-checksum-sha256` (`Complete` с `If-Match` измерен 2026-11-28).
+- Подменный SMB-сервер или прокси, снимающий подпись SMB3 (стенд Samba подписывает всегда).
+- Журналирование тел RPC самим BB; `ca: [PEM]` на возобновлённой сессии FTPS при серверной политике `require_ssl_reuse=YES`.
+- WebDAV на Go и rclone, SMB-пробы и `@awo00/smb2` при ремонте не перезапускались (скрипты восстановлены из журнала).
+- Закрепление сертификата частного УЦ (не самоподписанного): не проверено, в ADR не поддерживается.
+
+## 12. Скрипты проб
+
+[`research/probes`](probes/README.md): стенды (`stands/run-stands.sh up|down`), `s3-conditional.mjs`,
+`tls-pin-trap.mjs`, `redirect-credentials.mjs`, `ftps-pin.mjs`, `fake-ftp.mjs`, `ftp-foreign-pasv.mjs`,
+`webdav-conditional.mjs`, `smb/` (Rust), `smb-js.mjs`. Секретов в файлах нет. Перезапущены при ремонте
+ADR 2026-11-28: все, кроме `smb/`, `smb-js.mjs` и WebDAV на Go/rclone.
