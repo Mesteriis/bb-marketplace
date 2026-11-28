@@ -287,3 +287,138 @@ describe("Vault is unavailable", () => {
     expect(fake.requests).toHaveLength(0);
   });
 });
+
+describe("repair: removal, reads, uploads, a closed provider", () => {
+  it("a directory marker that carries content is an other: removing the directory is refused and the bytes stay", async () => {
+    fake.put("d/", "DATA");
+    const provider = makeS3Provider(fake);
+    expect((await listAll(provider, at())).map((entry) => entry.kind)).toEqual(["dir"]);
+    expect((await listAll(provider, at("d"))).map((entry) => entry.kind)).toEqual(["other"]);
+    await expect(provider.remove(at("d"), { kind: "dir" }, signal())).rejects.toMatchObject({ code: "unsupported" });
+    expect(fake.body("d/")).toBe("DATA");
+  });
+
+  it("an alias with a slash inside is refused before any request: no way around an unrepresentable prefix", async () => {
+    fake.put("a//b", "SECRET-BYTES");
+    const provider = makeS3Provider(fake);
+    const inner = { segments: [aliasName("a/"), aliasName("b")] };
+    await expect(provider.read(inner, 0n, 4, null, signal())).rejects.toMatchObject({ code: "invalid_path" });
+    const nested = { segments: [aliasName("a//b")] };
+    await expect(provider.remove(nested, { kind: "file" }, signal())).rejects.toMatchObject({ code: "invalid_path" });
+    await expect(provider.stat(nested, signal())).rejects.toMatchObject({ code: "invalid_path" });
+    expect(fake.requests).toHaveLength(0);
+    expect(fake.body("a//b")).toBe("SECRET-BYTES");
+  });
+
+  it("a server that ignores Range: the read stops at the asked length and closes the response, no whole object in memory", async () => {
+    const big = await startFakeS3({ ignoreRange: true });
+    try {
+      big.put("big.bin", "x".repeat(3 * 1024 * 1024));
+      const provider = makeS3Provider(big);
+      const etag = big.objects.get("big.bin")!.etag;
+      await expect(provider.read(at("big.bin"), 0n, 1024, { size: String(3 * 1024 * 1024), mtimeNs: null, version: etag }, signal())).rejects.toMatchObject({ code: "internal" });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(big.earlyClosed).toBe(1);
+      // A later offset cannot be served from a whole-object answer at all.
+      await expect(provider.read(at("big.bin"), 4096n, 16, { size: String(3 * 1024 * 1024), mtimeNs: null, version: etag }, signal())).rejects.toMatchObject({ code: "internal" });
+    } finally {
+      await big.close();
+    }
+  });
+
+  it("readWindow is not declared: one read at a time until a live measurement says otherwise", () => {
+    expect(makeS3Provider(fake).readWindow).toBeUndefined();
+  });
+
+  it("a closed provider refuses before any secret is read and before the network", async () => {
+    let reads = 0;
+    const provider = makeS3Provider(fake, { secret: async () => { reads++; return { secretAccessKey: "k" }; } });
+    await provider.stat(at("a"), signal());
+    expect([reads, fake.requests.length]).toEqual([1, 2]);
+    provider.close();
+    fake.clearRequests();
+    await expect(provider.stat(at("a"), signal())).rejects.toMatchObject({ code: "not_found" });
+    await expect(provider.openWrite(at("f"), { tempName: seg(".f.part"), size: "1" }, signal())).rejects.toMatchObject({ code: "not_found" });
+    expect([reads, fake.requests.length]).toEqual([1, 0]);
+  });
+
+  it("removal sends If-Match when the probe proved conditional DELETE: a change in between is refused and kept", async () => {
+    const strict = await startFakeS3({ deleteConditions: "honored" });
+    try {
+      strict.put("o.txt", "v1");
+      const provider = makeS3Provider(strict, {
+        access: { state: "atomic", write: true, window: false, atomicReplace: true, conditionalDelete: true },
+        hooks: { beforeRequest: ({ method }) => { if (method === "DELETE") strict.put("o.txt", "v2-by-someone"); } },
+      });
+      const current = (await provider.stat(at("o.txt"), signal()))!;
+      await expect(provider.remove(at("o.txt"), { kind: "file", expect: { size: current.size, mtimeNs: current.mtimeNs, version: current.version } }, signal()))
+        .rejects.toMatchObject({ code: "changed_since_plan" });
+      expect(strict.body("o.txt")).toBe("v2-by-someone");
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it("without a proof of conditional DELETE the request carries no If-Match (the window stays, and the matrix says so)", async () => {
+    fake.put("o.txt", "v1");
+    const provider = makeS3Provider(fake, { access: ATOMIC });
+    await provider.remove(at("o.txt"), { kind: "file" }, signal());
+    expect(fake.requests.filter((request) => request.method === "DELETE")).toHaveLength(1);
+    expect(fake.objects.size).toBe(0);
+  });
+});
+
+describe("repair: multipart upload without an id", () => {
+  const target = at("big.bin");
+  const owner = seg(".job-1-item-0.part");
+
+  it("the answer of CreateMultipartUpload is lost: abortDirect(null) does not report success while an upload of the key exists", async () => {
+    const lossy = await startFakeS3({ fault: ({ method, query }) => (method === "POST" && query.has("uploads") ? "drop-after" : undefined) });
+    try {
+      const provider = makeS3Provider(lossy);
+      await expect(provider.openWrite(target, { tempName: owner, size: String(17 * 1024 * 1024) }, signal())).rejects.toMatchObject({ code: "outcome_unknown" });
+      expect(lossy.uploads.size).toBe(1);
+      // A new process (no memory of what it opened), and the same one: neither can attribute the upload.
+      for (const again of [makeS3Provider(lossy), provider]) {
+        await expect(again.abortDirect!(target, null, signal(), owner)).rejects.toMatchObject({ code: "outcome_unknown" });
+      }
+      expect(lossy.uploads.size).toBe(1);
+    } finally {
+      await lossy.close();
+    }
+  });
+
+  it("no upload of the key at all is a proof that there is nothing to clean: success (a single PutObject has no id by design)", async () => {
+    const provider = makeS3Provider(fake);
+    await provider.abortDirect!(target, null, signal(), owner);
+    expect(fake.uploads.size).toBe(0);
+  });
+
+  it("another client's upload of the same key is not ours and not aborted, and it is not a proof of cleanliness either", async () => {
+    const provider = makeS3Provider(fake);
+    const { S3Client, CreateMultipartUploadCommand } = await import("@aws-sdk/client-s3");
+    void S3Client; void CreateMultipartUploadCommand;
+    fake.uploads.set("foreign-1", { key: "big.bin", meta: {}, parts: new Map(), initiated: new Date() });
+    await expect(provider.abortDirect!(target, null, signal(), owner)).rejects.toMatchObject({ code: "outcome_unknown" });
+    expect(fake.uploads.has("foreign-1")).toBe(true);
+  });
+
+  it("an upload this provider opened (id known in memory, answer lost afterwards) is aborted and the cleanup is a success", async () => {
+    const provider = makeS3Provider(fake);
+    const session = await provider.openWrite(target, { tempName: owner, size: String(17 * 1024 * 1024) }, signal());
+    expect(fake.uploads.size).toBe(1);
+    await provider.abortDirect!(target, null, signal(), owner);
+    expect(fake.uploads.size).toBe(0);
+    await session.abort();
+  });
+
+  it("the evidence handed to the intent lists every part, the last one included, before commit", async () => {
+    const provider = makeS3Provider(fake);
+    const session = await provider.openWrite(target, { tempName: owner, size: String(17 * 1024 * 1024) }, signal());
+    for (let offset = 0; offset < 17; offset++) await session.write(BigInt(offset * 1024 * 1024), new Uint8Array(1024 * 1024).fill(7), signal());
+    expect((session as { evidence?: () => string }).evidence!()).toMatch(/^v1:16777216:[0-9a-f]{64},1048576:[0-9a-f]{64}$/);
+    const before = (session as { evidence?: () => string }).evidence!();
+    await session.commit({ replace: false, expectTarget: null }, signal());
+    expect((session as { evidence?: () => string }).evidence!()).toBe(before);
+  }, 30_000);
+});

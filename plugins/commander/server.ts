@@ -42,10 +42,12 @@ export default function activate(bb: BbPluginApi) {
   const grants = createAgentGrants(kv);
   // S24: connection profiles. S3 has its provider and checker (S27); a protocol without one answers `unsupported`.
   let invalidateEndpoint: (id: string) => Promise<void> = async () => {};
+  let endpointsRef: { forget(id: string): void } | null = null;
   const profiles = createProfileOperations({
     store: createProfileStore(db), vault: createVaultClient({ callRpc: (call) => bb.sdk.plugins.callRpc(call) }), grants, checker: createS3Checker(),
     now: () => new Date(), uuid: randomUUID, generation: () => randomUUID().replaceAll("-", ""),
     onInvalidate: (id) => invalidateEndpoint(id),
+    onSecretChanged: (id) => endpointsRef?.forget(id),
     onChange: () => { if (!disposed) bb.realtime.publish("commander", { kind: "endpoints", id: "profiles" }); },
     log: (message) => {
       try {
@@ -56,6 +58,7 @@ export default function activate(bb: BbPluginApi) {
     },
   });
   const endpoints = createEndpoints(bb, () => archives?.manager ?? null, { views: profiles.endpointViews, has: profiles.has, profile: profiles.profile, secret: profiles.secretFor });
+  endpointsRef = endpoints;
   const planner: PlannerDeps = {
     provider: endpoints.provider,
     protectedPathsFor: endpoints.protectedPathsFor,

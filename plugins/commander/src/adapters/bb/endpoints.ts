@@ -158,7 +158,7 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
     const uuid = id.slice("s3:".length);
     const profile = profiles.profile?.(uuid);
     if (!profile || profile.protocol !== "s3" || !profiles.secret) throw new CommanderError("not_found", "Endpoint is unavailable");
-    const settings = JSON.stringify([profile.host, profile.port, profile.bucket, profile.region, profile.username, profile.tlsPin]);
+    const settings = JSON.stringify([profile.host, profile.port, profile.bucket, profile.region, profile.username, profile.tlsPin, profile.target, profile.secretRef]);
     const current = s3.get(id);
     if (current?.settings === settings) return;
     current?.provider.close();

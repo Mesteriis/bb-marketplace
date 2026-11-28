@@ -17,6 +17,10 @@ export interface FakeS3Options {
   conditions?: "honored" | "ignored";
   server?: string;
   versioning?: "Enabled" | "Suspended" | null;
+  /** A server that ignores `Range` answers 200 with the whole object. */
+  ignoreRange?: boolean;
+  /** "honored": DELETE with If-Match that does not match answers 412 and keeps the object (AWS); default "ignored" (MinIO, Garage). */
+  deleteConditions?: "honored" | "ignored";
   /** "http" serves plain HTTP (a downgrade target for redirect tests). */
   scheme?: "https" | "http";
   /** Every request starts here; return a status and headers to answer with that instead of serving it. */
@@ -42,6 +46,8 @@ export interface FakeS3 {
   readonly uploads: Map<string, Upload>;
   put(key: string, content: string, meta?: Record<string, string>): string;
   body(key: string): string | undefined;
+  /** Responses the client closed before they were complete. */
+  readonly earlyClosed: number;
   clearRequests(): void;
   close(): Promise<void>;
 }
@@ -58,6 +64,7 @@ export async function startFakeS3(options: FakeS3Options = {}): Promise<FakeS3> 
   const requests: LoggedRequest[] = [];
   const sockets = new Set<net.Socket>();
   let uploadCounter = 0;
+  let earlyClosed = 0;
 
   function store(key: string, body: Buffer, meta: Record<string, string>, etag?: string): StoredObject {
     const object = { body, etag: etag ?? quote(md5(body).toString("hex")), modified: new Date(), meta };
@@ -228,6 +235,8 @@ export async function startFakeS3(options: FakeS3Options = {}): Promise<FakeS3> 
       return;
     }
     if (method === "DELETE") {
+      const match = raw.headers["if-match"];
+      if (options.deleteConditions === "honored" && typeof match === "string" && objects.get(key)?.etag !== match) { fail(response, 412, "PreconditionFailed"); return; }
       objects.delete(key);
       end(204);
       return;
@@ -237,7 +246,7 @@ export async function startFakeS3(options: FakeS3Options = {}): Promise<FakeS3> 
       if (!object) { fail(response, 404, "NoSuchKey"); return; }
       const match = raw.headers["if-match"];
       if (typeof match === "string" && match !== object.etag) { fail(response, 412, "PreconditionFailed"); return; }
-      const range = /^bytes=(\d+)-(\d*)$/.exec(String(raw.headers.range ?? ""));
+      const range = options.ignoreRange ? null : /^bytes=(\d+)-(\d*)$/.exec(String(raw.headers.range ?? ""));
       if (method === "HEAD") {
         end(200, "", { ...objectHeaders(object), "content-length": String(object.body.length) });
         return;
@@ -254,7 +263,18 @@ export async function startFakeS3(options: FakeS3Options = {}): Promise<FakeS3> 
       }
       if (dropAfter) { raw.socket.destroy(); return; }
       response.writeHead(200, { ...objectHeaders(object), "content-length": String(object.body.length), server: options.server ?? "FakeS3/1" });
-      response.end(object.body);
+      response.on("close", () => { if (!response.writableFinished) earlyClosed++; });
+      // In 64 KiB pieces, so a client that stops reading can be seen to have stopped.
+      let sent = 0;
+      const pump = () => {
+        while (sent < object.body.length) {
+          const piece = object.body.subarray(sent, sent + 65536);
+          sent += piece.length;
+          if (!response.write(piece)) { response.once("drain", pump); return; }
+        }
+        response.end();
+      };
+      pump();
       return;
     }
     fail(response, 405, "MethodNotAllowed");
@@ -278,6 +298,7 @@ export async function startFakeS3(options: FakeS3Options = {}): Promise<FakeS3> 
     host: "127.0.0.1", port, bucket, certPem, pin: certPem ? fingerprintOf(certPem) : "", requests, objects, uploads,
     put(key, content, meta = {}) { return store(key, Buffer.from(content), meta).etag; },
     body: (key) => objects.get(key)?.body.toString("utf8"),
+    get earlyClosed() { return earlyClosed; },
     clearRequests: () => { requests.length = 0; },
     close: () => new Promise<void>((resolve) => {
       for (const socket of sockets) socket.destroy();

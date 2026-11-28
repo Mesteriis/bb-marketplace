@@ -22,7 +22,7 @@ const conditional = (note: string): MatrixCell => ({ state: "conditional", note 
 const no = (note: string | null = null): MatrixCell => ({ state: "no", note });
 
 /** `null` for a protocol whose provider is not there yet. */
-export function capabilityMatrix(profile: { protocol: string; write: Pick<WriteAccess, "state" | "write" | "window" | "atomicReplace"> }): CapabilityMatrix | null {
+export function capabilityMatrix(profile: { protocol: string; write: Pick<WriteAccess, "state" | "write" | "window" | "atomicReplace" | "conditionalDelete"> }): CapabilityMatrix | null {
   if (profile.protocol !== "s3") return null;
   const { write } = profile;
   const why = write.state === "unconfirmed" ? "server_not_atomic" : "needs_probe";
@@ -30,8 +30,8 @@ export function capabilityMatrix(profile: { protocol: string; write: Pick<WriteA
     list: yes(), stat: yes(), read: yes(), seek: yes(),
     write: write.write ? (write.window ? conditional("check_window") : yes("direct_upload")) : no(why),
     mkdir: write.write ? (write.window ? conditional("check_window") : yes("prefix_marker")) : no(why),
-    // The servers measured ignore If-Match on DELETE: removal always has a window where a concurrent change is lost.
-    remove: write.write ? conditional("delete_window") : no(why),
+    // The servers measured ignore If-Match on DELETE: unless the probe proved it honoured, removal has a window where a concurrent change is lost.
+    remove: write.write ? (write.conditionalDelete ? yes("conditional_delete") : conditional("delete_window")) : no(why),
     atomicReplace: write.write && write.atomicReplace ? yes("conditional_write") : no("needs_probe"),
     rename: no("move_is_copy"),
     serverSideCopy: no(), checksum: no(), watch: no(), trash: no(), permissions: no(),

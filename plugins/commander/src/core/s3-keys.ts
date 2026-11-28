@@ -85,6 +85,16 @@ export function locate(path: ResourcePath): { parent: string; leaf: Leaf } | nul
   const parent = prefixOfDir({ segments: path.segments.slice(0, -1) });
   if ("t" in last) return { parent, leaf: { kind: "plain", text: last.t } };
   const rest = decodeAlias(last);
+  // Only the aliases a listing produces are names: the canonical encoding, and a shape a listing can have. Anything else
+  // (a slash inside, a prefix alias of a name a path can carry) would reach a nested key through one name.
   if (rest === null) throw invalid();
-  return { parent, leaf: rest.endsWith("/") || rest === "" ? { kind: "prefix", rest } : { kind: "object", rest } };
+  const again = aliasName(rest);
+  if (!("b" in again) || again.b !== last.b) throw invalid();
+  if (rest === "" || rest.endsWith("/")) {
+    const inner = rest.slice(0, -1);
+    if (rest !== "" && (inner.includes("/") || plainOk(inner))) throw invalid();
+    return { parent, leaf: { kind: "prefix", rest } };
+  }
+  if (rest.includes("/")) throw invalid();
+  return { parent, leaf: { kind: "object", rest } };
 }

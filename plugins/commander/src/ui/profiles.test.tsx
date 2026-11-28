@@ -221,6 +221,8 @@ test("the check: T shows the exact probe object and the S3 warning, then runs it
   expect(acts.test).toHaveBeenLastCalledWith(assets.id, 0, { probePath: ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11", token: "00000000-0000-4000-8000-0000000000ee" });
   expect(screen.getByText("Файл создан и прочитан")).toBeTruthy();
   expect(screen.getByText("Пробный файл удалён")).toBeTruthy();
+  expect(screen.getByText("Совет: правило жизненного цикла бакета")).toBeTruthy();
+  expect(screen.getByText(/AbortIncompleteMultipartUpload/)).toBeTruthy();
   expect(screen.getByText("28.11.2026 09:05 · записано в профиль")).toBeTruthy();
 });
 

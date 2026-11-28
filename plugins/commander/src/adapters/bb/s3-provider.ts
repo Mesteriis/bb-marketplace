@@ -52,6 +52,22 @@ const sha256Hex = (bytes: Uint8Array) => createHash("sha256").update(bytes).dige
 const sha256Base64 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("base64");
 const compare = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
+/** At most `limit` bytes of a body; one more byte closes the body and fails. */
+async function readLimited(body: AsyncIterable<Uint8Array> & { destroy?: () => void }, limit: number): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for await (const chunk of body) {
+    total += chunk.length;
+    if (total > limit) {
+      body.destroy?.();
+      throw new CommanderError("internal", "The server returned more than was asked");
+    }
+    chunks.push(chunk);
+  }
+  const joined = Buffer.concat(chunks);
+  return new Uint8Array(joined.buffer, joined.byteOffset, joined.length);
+}
+
 async function mapLimit<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
   let next = 0;
@@ -69,6 +85,9 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
   const bucket = config.bucket;
   let opened: Promise<S3Transport> | null = null;
   let transportNow: S3Transport | null = null;
+  // A closed provider (its profile changed or was removed) is not usable again: no secret is read and nothing is sent.
+  let shutDown = false;
+  const unavailable = () => new CommanderError("not_found", "Endpoint is unavailable");
   // The uploads this provider opened, by owner label: S3 cannot list the metadata of an unfinished upload, so a lost
   // answer of CreateMultipartUpload can be found again only within this process (ADR 0003 §5.7: a lifecycle rule
   // AbortIncompleteMultipartUpload is the owner's net for the rest).
@@ -82,6 +101,7 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
   const access = () => deps.access(observed());
 
   function transport(signal: AbortSignal): Promise<S3Transport> {
+    if (shutDown) return Promise.reject(unavailable());
     if (signal.aborted) return Promise.reject(cancelled());
     opened ??= deps.secret(signal).then((secret) => (transportNow = createS3Transport(config, secret, deps.hooks)), (error: unknown) => {
       opened = null;
@@ -270,6 +290,7 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
   }
 
   async function openWrite(target: ResourcePath, opts: { tempName: NameSegment; size?: string; mtimeNs?: string | null }, signal: AbortSignal): Promise<DirectWriteSession> {
+    if (shutDown) throw unavailable();
     requireWrite("write");
     const key = writeKey(target);
     const hint = opts.size === undefined ? null : BigInt(opts.size);
@@ -315,7 +336,10 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
     const session: DirectWriteSession = {
       kind: "direct",
       uploadId,
-      evidence: () => (multipart ? "v1:" + parts.map((part) => `${part.size}:${part.sha256}`).join(",") : undefined),
+      // Every part, the one still waiting in the buffer included: it is sent as it is at commit.
+      evidence: () => (multipart
+        ? "v1:" + [...parts.map((part) => `${part.size}:${part.sha256}`), ...(buffered > 0 ? [`${buffered}:${sha256Hex(Buffer.concat(buffer))}`] : [])].join(",")
+        : undefined),
       async write(offset, bytes, signal) {
         if (closed) throw new CommanderError("internal", "The write session is closed");
         if (signal.aborted) throw cancelled();
@@ -414,7 +438,6 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
   const provider: S3Provider = {
     endpoint,
     writeKind: "direct",
-    readWindow: 4,
     get capabilities(): ReadonlySet<Capability> {
       const granted = access();
       const set = new Set<Capability>(["list", "stat", "read", "seek"]);
@@ -452,8 +475,13 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
         const out = await call(signal, false, (client, options) => client.send(new GetObjectCommand({
           Bucket: bucket, Key: key, Range: `bytes=${offset}-${offset + BigInt(length) - 1n}`, ...(etag ? { IfMatch: etag } : {}),
         }), options));
-        const bytes = await out.Body!.transformToByteArray();
-        if (bytes.length > length) throw new CommanderError("internal", "The server returned more than was asked");
+        // The body is read as a stream with the asked length as the limit: a server that ignores Range sends the whole object,
+        // and it must not be held in memory. A whole-object answer is not a ranged one: only offset 0 can use its start.
+        if (offset > 0n && out.ContentRange === undefined) {
+          (out.Body as { destroy?: () => void }).destroy?.();
+          throw new CommanderError("internal", "The server ignored the requested range");
+        }
+        const bytes = await readLimited(out.Body as AsyncIterable<Uint8Array> & { destroy?: () => void }, length);
         if (etag && out.ETag !== undefined && out.ETag !== etag) throw new CommanderError("changed_since_plan", "The file changed");
         return bytes;
       } catch (error) {
@@ -471,17 +499,23 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
         await abortUpload(key, uploadId, signal);
         return;
       }
-      // No id: only the uploads this process opened for this owner. Never every upload of the key (another client's is not ours).
+      // No id. Success only when no upload of the key is left that is not ours: S3 shows no label on an unfinished upload,
+      // so the key and the start time prove nothing about who opened one. This process's own (by owner) are aborted; any
+      // other upload of the key stays and the cleanup is not proven.
       const label = "t" in owner ? owner.t : owner.b;
-      const mine = owned.get(label);
-      if (!mine || mine.size === 0) return;
+      const mine = owned.get(label) ?? new Set<string>();
       const listed = await call(signal, false, (client, options) =>
         client.send(new ListMultipartUploadsCommand({ Bucket: bucket, Prefix: key }), options));
+      let unattributed = 0;
       for (const upload of listed.Uploads ?? []) {
-        if (upload.Key === key && upload.UploadId && mine.has(upload.UploadId)) {
+        if (upload.Key !== key || !upload.UploadId) continue;
+        if (mine.has(upload.UploadId)) {
           await abortUpload(key, upload.UploadId, signal);
           mine.delete(upload.UploadId);
-        }
+        } else unattributed++;
+      }
+      if (unattributed > 0) {
+        throw new CommanderError("outcome_unknown", "An upload of this key may have been abandoned: it cannot be told from another client's");
       }
     },
 
@@ -517,6 +551,8 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
           client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, MaxKeys: 2 }), options));
         const keys = (listed.Contents ?? []).map((item) => item.Key);
         if (keys.length === 0) throw new CommanderError("not_found", "Directory not found");
+        // A marker that carries content is an object somebody stored, shown as a read-only other: never removed as a directory.
+        if ((listed.Contents ?? []).some((item) => item.Key === prefix && (item.Size ?? 0) > 0)) throw new CommanderError("unsupported", "This entry is read-only");
         if (keys.some((key) => key !== prefix)) throw new CommanderError("is_a_directory", "Directory is not empty");
         // Only the marker goes; an object of the same name beside it stays.
         await call(signal, true, (client, options) => client.send(new DeleteObjectCommand({ Bucket: bucket, Key: prefix }), options));
@@ -527,11 +563,15 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
       if (found === null) throw new CommanderError(opts.expect ? "changed_since_plan" : "not_found", opts.expect ? "The file changed" : "Not found");
       if (found.entry.kind !== "file" || found.key === null) throw new CommanderError("changed_since_plan", "The entry changed");
       if (opts.expect && !identityProven(found.entry, opts.expect)) throw new CommanderError("changed_since_plan", "The file changed");
-      await call(signal, true, (client, options) => client.send(new DeleteObjectCommand({ Bucket: bucket, Key: found.key! }), options));
+      // Conditional only where the owner's probe proved the server honours it; elsewhere a change between the check and the
+      // DELETE is lost (the window of this removal, shown as "conditional" in the matrix).
+      const etag = found.entry.version;
+      const conditional = access().conditionalDelete === true && etag !== undefined ? { IfMatch: etag } : {};
+      await call(signal, true, (client, options) => client.send(new DeleteObjectCommand({ Bucket: bucket, Key: found.key!, ...conditional }), options));
     },
 
     requests: () => transportNow?.requests() ?? 0,
-    close() { transportNow?.close(); transportNow = null; opened = null; },
+    close() { shutDown = true; transportNow?.close(); transportNow = null; opened = null; },
   };
   return provider;
 }

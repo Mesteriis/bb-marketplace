@@ -64,6 +64,19 @@ describe("a path as a place in the bucket", () => {
     expect(() => prefixOfDir(path(aliasName("../")))).toThrowError(expect.objectContaining({ code: "invalid_path" }));
     expect(() => locate(path({ b: Buffer.from([0x80]).toString("base64") }))).toThrowError(expect.objectContaining({ code: "invalid_path" }));
   });
+  it("an alias that no listing could have produced is invalid_path: a slash inside, a prefix alias of a representable name, a non-canonical one", () => {
+    // alias("a/b") would reach the nested key a/b through a name that looks like one object.
+    expect(() => locate(path(aliasName("a/b")))).toThrowError(expect.objectContaining({ code: "invalid_path" }));
+    expect(() => locate(path(aliasName("x/")))).toThrowError(expect.objectContaining({ code: "invalid_path" }));
+    expect(() => locate(path(aliasName("./c/")))).toThrowError(expect.objectContaining({ code: "invalid_path" }));
+    // 0xFF 0xFE 0xFE is "//": two empty segments, not the single unrepresentable prefix "/".
+    expect(() => locate(path({ b: Buffer.from([0xff, 0xfe, 0xfe]).toString("base64") }))).toThrowError(expect.objectContaining({ code: "invalid_path" }));
+    // The forms a listing does produce still pass.
+    expect(locate(path(aliasName("x")))).toEqual({ parent: "", leaf: { kind: "object", rest: "x" } });
+    expect(locate(path(aliasName("..")))).toEqual({ parent: "", leaf: { kind: "object", rest: ".." } });
+    expect(locate(path(aliasName("/")))).toEqual({ parent: "", leaf: { kind: "prefix", rest: "/" } });
+    expect(locate(path(aliasName("./")))).toEqual({ parent: "", leaf: { kind: "prefix", rest: "./" } });
+  });
   it("the root has no place of its own", () => {
     expect(locate(path())).toBeNull();
   });

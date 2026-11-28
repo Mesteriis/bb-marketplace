@@ -26,7 +26,7 @@ describe("owner profile_test of an S3 profile", () => {
     expect(outcome.observed).toMatchObject({ server: "FakeS3/1", atomicCreate: true, atomicReplace: true, versioning: false });
     expect(outcome.steps).toEqual([
       { id: "versioning", ok: true }, { id: "put_create", ok: true }, { id: "put_replace", ok: true },
-      { id: "complete_create", ok: true }, { id: "complete_replace", ok: true }, { id: "cleanup", ok: true },
+      { id: "complete_create", ok: true }, { id: "complete_replace", ok: true }, { id: "delete_conditional", ok: false }, { id: "cleanup", ok: true },
     ]);
     expect(outcome.cleanup).toBe("removed");
     expect(fake.objects.size).toBe(0);
@@ -37,12 +37,46 @@ describe("owner profile_test of an S3 profile", () => {
   it("a server that ignores conditions (Garage-like): each publishing operation reported on its own, nothing atomic", async () => {
     const { fake, outcome } = await run({ conditions: "ignored" });
     expect(outcome.observed).toMatchObject({ atomicCreate: false, atomicReplace: false });
-    expect(outcome.steps.filter((step) => step.id !== "versioning" && step.id !== "cleanup")).toEqual([
+    expect(outcome.steps.filter((step) => !["versioning", "cleanup", "delete_conditional"].includes(step.id))).toEqual([
       { id: "put_create", ok: false }, { id: "put_replace", ok: false }, { id: "complete_create", ok: false }, { id: "complete_replace", ok: false },
     ]);
     expect(outcome.cleanup).toBe("removed");
     expect(fake.objects.size).toBe(0);
     expect(fake.uploads.size).toBe(0);
+  });
+
+  it("conditional DELETE is probed on its own: a server that honours it (AWS-like) is recorded, one that ignores it is not", async () => {
+    expect((await run({ deleteConditions: "honored" })).outcome.observed).toMatchObject({ atomicDelete: true });
+    const honored = await run({ deleteConditions: "honored" });
+    expect(honored.outcome.steps).toContainEqual({ id: "delete_conditional", ok: true });
+    expect(honored.fake.objects.size).toBe(0);
+    expect((await run({})).outcome.observed).toMatchObject({ atomicDelete: false });
+  });
+
+  it("an object that already holds the probe's name is never overwritten and never removed: the probe stops before writing", async () => {
+    const fake = await startFakeS3();
+    servers.push(fake);
+    fake.put(KEY, "somebody-elses-bytes");
+    const base = await s3Profile(fake.port);
+    const profile = { ...base, tlsPin: { sha256: fake.pin, certPem: fake.certPem } } as ConnectionProfile;
+    await expect(createS3Checker().probe({ profile, secret: { secretAccessKey: "x" }, probeKey: KEY, signal: signal() })).rejects.toMatchObject({ code: "already_exists" });
+    expect(fake.body(KEY)).toBe("somebody-elses-bytes");
+    expect(fake.requests.filter((request) => ["PUT", "POST", "DELETE"].includes(request.method))).toHaveLength(0);
+  });
+
+  it("the same, on a server that ignores If-None-Match (the HEAD before the first write is what protects the object)", async () => {
+    const fake = await startFakeS3({ conditions: "ignored" });
+    servers.push(fake);
+    fake.put(KEY, "somebody-elses-bytes");
+    const base = await s3Profile(fake.port);
+    const profile = { ...base, tlsPin: { sha256: fake.pin, certPem: fake.certPem } } as ConnectionProfile;
+    await expect(createS3Checker().probe({ profile, secret: { secretAccessKey: "x" }, probeKey: KEY, signal: signal() })).rejects.toMatchObject({ code: "already_exists" });
+    expect(fake.body(KEY)).toBe("somebody-elses-bytes");
+  });
+
+  it("a versioned bucket: the owner is told the versions of the trial object stay", async () => {
+    const { outcome } = await run({ versioning: "Enabled" });
+    expect(outcome.steps).toContainEqual({ id: "versions_left", ok: false });
   });
 
   it("writes only the confirmed probe key, and none of its requests names another key", async () => {

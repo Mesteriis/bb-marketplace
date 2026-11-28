@@ -49,3 +49,37 @@ it("copy a file with the source time, then compare the two directories by size+m
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it("a source time that is not a whole microsecond (…123456789): the local copy keeps it to about 0.1 µs and a sync still finds the pair equal", async () => {
+  const { FakeProvider } = await import("../../src/core/testing/fake-provider.ts");
+  const root = await mkdtemp(join(await realpath(tmpdir()), "commander-keeps-time-us-"));
+  const host = createHostFs();
+  const harness = experimental_createHostEntryHarness(experimental_defineHostEntry({
+    contract: HostFsContract, handlers: host.rpcHandlers, dispose: host.dispose,
+  }));
+  const provider = createLocalProvider(endpoint, {
+    call: (method, input, options) => harness.experimental_call(method, input, { signal: options.signal }),
+  });
+  try {
+    await mkdir(join(root, "to"));
+    const remote = new FakeProvider("host:remote");
+    // A remote source with nanosecond times (S3 keeps them as written); the fake reports "ns".
+    remote.put({ segments: [{ t: "a.txt" }] }, new TextEncoder().encode("abc"), "1732665600123456789");
+    const target = fixturePath(join(root, "to", "a.txt"));
+    const session = await provider.openWrite(target, { tempName: { t: ".a.part" }, size: "3", mtimeNs: "1732665600123456789" }, signal);
+    await session.write(0n, new TextEncoder().encode("abc"), signal);
+    const published = await session.commit({ replace: false, expectTarget: null }, signal);
+    // Node sets seconds as a double: the stored time differs from the literal by less than 0.25 µs.
+    expect(published.mtimeNs).not.toBe("1732665600123456789");
+    expect(Math.abs(Number(BigInt(published.mtimeNs!) - 1732665600123456789n))).toBeLessThan(250);
+    expect((await provider.stat(target, signal))?.mtimePrecision).toBe("us");
+    const diff = await compareDirs(
+      { provider: remote, path: { segments: [] } }, { provider, path: fixturePath(join(root, "to")) },
+      { by: "size+mtime", limit: 100, mtimeToleranceMs: 0 }, signal,
+    );
+    expect([diff.same, diff.differ.length]).toEqual([1, 0]);
+  } finally {
+    await harness.experimental_dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});

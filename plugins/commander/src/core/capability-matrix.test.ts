@@ -16,6 +16,10 @@ describe("the S3 capability matrix of a profile", () => {
     expect(cell(atomic, "seek")).toEqual({ state: "yes", note: null });
   });
 
+  it("a probe that proved conditional DELETE makes removal a plain yes, without the window", () => {
+    expect(cell({ ...atomic, conditionalDelete: true }, "remove")).toEqual({ state: "yes", note: "conditional_delete" });
+  });
+
   it("owner's consent without an atomic probe: write and mkdir are conditional (the window), atomicReplace is not there", () => {
     const window: WriteAccess = { state: "window", write: true, window: true, atomicReplace: false };
     expect(cell(window, "write")).toEqual({ state: "conditional", note: "check_window" });

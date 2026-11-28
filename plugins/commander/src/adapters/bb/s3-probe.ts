@@ -109,7 +109,19 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
         const versioning = await client.send(new GetBucketVersioningCommand({ Bucket: bucket }), options).then((out) => out.Status === "Enabled", () => null);
         step("versioning", versioning !== null);
         // The first write: if it fails nothing was established, and the error is the owner's answer (read-only keys, no bucket).
-        await send(() => client.send(new PutObjectCommand({ Bucket: bucket, Key: probeKey, Body: V(1), Metadata: metadata }), options));
+        // The key must be free: a taken one is somebody's object, never overwritten and never removed by this probe.
+        const taken = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: probeKey }), options).then(() => true, (error: unknown) => {
+          const { error: failure } = translateS3Error(error, signal);
+          if (failure.code === "not_found") return false;
+          throw failure;
+        });
+        if (taken) throw new CommanderError("already_exists", "The probe object name is already taken");
+        try {
+          await send(() => client.send(new PutObjectCommand({ Bucket: bucket, Key: probeKey, Body: V(1), Metadata: metadata, IfNoneMatch: "*" }), options));
+        } catch (error) {
+          if (error instanceof CommanderError && error.code === "changed_since_plan") throw new CommanderError("already_exists", "The probe object name is already taken");
+          throw error;
+        }
         created = true;
         const first = await etag();
         // PutObject: create if absent on an existing key; then a stale and a fresh If-Match.
@@ -145,15 +157,21 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
         step("complete_replace", completeStale && completeFresh);
         const final = await etag();
         const server = transport.server() ?? null;
-        const observed: ProbeOutcome["observed"] = {
+        const observed: NonNullable<ProbeOutcome["observed"]> = {
           server, etag: final, atomicCreate: putCreate && completeCreate, atomicReplace: putStale && putFresh && completeStale && completeFresh, versioning,
         };
-        // Cleanup: the uploads this probe opened, then the trial object, only if it still carries this probe's label.
+        // Cleanup: the uploads this probe opened, then the trial object, only if it still carries this probe's label. The removal
+        // is also the probe of conditional DELETE: a stale If-Match must be refused with the object kept, a fresh one must delete.
         for (const uploadId of uploads) {
           await client.send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: probeKey, UploadId: uploadId }), { abortSignal: AbortSignal.timeout(15_000) }).catch(() => undefined);
         }
-        const cleanup = await removeOwn(client, bucket, probeKey);
+        const removal = await removeOwn(client, bucket, probeKey, final);
+        observed.atomicDelete = removal.conditional;
+        step("delete_conditional", removal.conditional);
+        const cleanup = removal.result;
         step("cleanup", cleanup === "removed");
+        // Versions of a versioned bucket stay: the owner is told, nothing of the bucket's history is touched.
+        if (versioning === true) step("versions_left", false);
         return { tls: candidate, steps, cleanup, observed };
       } catch (error) {
         // Whatever failed, the trial object and the uploads are cleaned if they are provably ours.
@@ -162,7 +180,7 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
           for (const uploadId of uploads) {
             await client.send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: probeKey, UploadId: uploadId }), { abortSignal: AbortSignal.timeout(15_000) }).catch(() => undefined);
           }
-          cleanup = await removeOwn(client, bucket, probeKey).catch(() => "left" as const);
+          cleanup = await removeOwn(client, bucket, probeKey, null).then((removal) => removal.result, () => "left" as const);
         }
         if (cleanup === "left") steps.push({ id: "cleanup", ok: false });
         throw error;
@@ -170,14 +188,25 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
         transport.close();
       }
 
-      async function removeOwn(client: ReturnType<typeof createS3Transport>["client"], bucket: string, key: string): Promise<"removed" | "left" | "none"> {
+      async function removeOwn(client: ReturnType<typeof createS3Transport>["client"], bucket: string, key: string, etag: string | null): Promise<{ result: "removed" | "left" | "none"; conditional: boolean }> {
+        const short = { abortSignal: AbortSignal.timeout(15_000) };
         try {
-          const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: AbortSignal.timeout(15_000) });
-          if (head.Metadata?.[LABEL] !== key) return "left";
-          await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: AbortSignal.timeout(15_000) });
-          return "removed";
+          const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), short);
+          if (head.Metadata?.[LABEL] !== key) return { result: "left", conditional: false };
+          let conditional = false;
+          if (etag !== null) {
+            // A stale If-Match on DELETE: honoured means refused with the object kept; ignored means it is gone.
+            const stale = await refused(() => client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key, IfMatch: '"stale"' }), short));
+            const still = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), short).then(() => true, () => false);
+            if (stale && still) {
+              await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key, IfMatch: head.ETag ?? etag }), short);
+              conditional = !(await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), short).then(() => true, () => false));
+            }
+          }
+          if (!conditional) await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }), short);
+          return { result: "removed", conditional };
         } catch (error) {
-          return translateS3Error(error).error.code === "not_found" ? "removed" : "left";
+          return { result: translateS3Error(error).error.code === "not_found" ? "removed" : "left", conditional: false };
         }
       }
     },

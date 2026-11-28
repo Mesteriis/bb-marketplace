@@ -23,6 +23,9 @@ export function createS3EndpointProvider(input: {
     endpoint,
     config: { host: profile.host, port: profile.port, bucket: profile.bucket, region: profile.region, accessKeyId: profile.username, tlsPin: profile.tlsPin },
     async secret(signal) {
+      // This provider was made for one target. If the profile now points elsewhere (or is gone), its old reference must not
+      // open a connection with the new address's key: refused before the secret is read.
+      if (profiles.profile(uuid)?.target !== profile.target) throw new CommanderError("changed_since_plan", "The connection target changed");
       const secret = await profiles.secret(uuid, signal);
       if (!("secretAccessKey" in secret)) throw new CommanderError("auth_failed", "The saved secret is missing", false, "credential_missing");
       return secret;
