@@ -13,7 +13,8 @@ import type { EndpointId } from "../../core/model.ts";
 import { parsePosix } from "../../core/path.ts";
 import type { PlannerDeps } from "../../core/planner.ts";
 import type { FileProvider } from "../../core/provider.ts";
-import type { ScanRunner } from "../../core/scan-job.ts";
+import { ScanRunner } from "../../core/scan-job.ts";
+import { createSqliteScanStore } from "./scan-store-sqlite.ts";
 import { FakeProvider } from "../../core/testing/fake-provider.ts";
 import { MemoryJobStore } from "../../core/testing/memory-job-store.ts";
 import { createAgentGrants } from "./agent-grants.ts";
@@ -91,7 +92,7 @@ async function rig(opts: { askPassword?: (id: string) => Promise<Uint8Array | nu
       prepare: async () => {}, provider,
       list: async () => [],
     } as unknown as Endpoints,
-    runner, store, planner, scans: {} as ScanRunner, grants: createAgentGrants(pluginKv), kv: pluginKv,
+    runner, store, planner, scans: new ScanRunner(uuid, createSqliteScanStore(db)), grants: createAgentGrants(pluginKv), kv: pluginKv,
     publish: () => {}, ready: async () => {}, isManaged: () => false, archives,
   });
   let spec: { run(argv: string[], ctx: { signal: AbortSignal }): Promise<{ stdout: string }> } | null = null;
@@ -141,7 +142,7 @@ test.skipIf(!runnable)("CLI pack, then extract: the same three names, sizes and 
 const agent = { kind: "agent", threadId: "thread-a" } as const;
 const owner = { kind: "owner" } as const;
 
-test.skipIf(!runnable)("an archive the owner opened with a password gives an agent nothing: list, read and extract are password_required", async () => {
+test.skipIf(!runnable)("an archive the owner opened with a password gives an agent no content: read, plan, sync, checksum, compare and content search are password_required", async () => {
   // A fresh array per ask: the adapter wipes the secret frame it sends.
   const password = async () => new TextEncoder().encode("s3cret-пароль");
   const { src, dst, ops, kv, createHelper, manager } = await rig({ askPassword: password });
@@ -152,14 +153,17 @@ test.skipIf(!runnable)("an archive the owner opened with a password gives an age
   const bytes = new TextEncoder().encode("hello");
   await packToStaging(client, {
     format: "zip", stagingPath: staging, encryption: "aes256", password, signal,
-    entries: [{ name: "a.txt", kind: "file", size: 5n, mtime: 1732665600, mode: 0o644, read: async () => bytes }],
+    entries: [
+      { name: "d", kind: "dir", size: 0n, mtime: 1732665600, mode: 0o755, read: async () => new Uint8Array(0) },
+      { name: "d/a.txt", kind: "file", size: 5n, mtime: 1732665600, mode: 0o644, read: async () => bytes },
+    ],
   });
   await client.close();
   src.put(parsePosix("/in/enc.zip"), new Uint8Array(readFileSync(staging)), "7");
   const at = { endpoint: "host:src" as EndpointId, path: parsePosix("/in/enc.zip") };
   const { estimateId } = await ops.archiveOpen({ source: at, estimateOnly: true }, owner, signal) as { estimateId: string };
   const opened = await ops.archiveOpen({ source: at, estimateId }, owner, signal) as { endpoint: EndpointId };
-  const inside = { endpoint: opened.endpoint, path: parsePosix("/a.txt") };
+  const inside = { endpoint: opened.endpoint, path: parsePosix("/d/a.txt") };
   // The owner, with the password, reads it.
   const mine = await ops.read({ ref: inside, offset: "0", length: 5, mode: "auto" } as never, owner, signal) as { text?: string };
   expect(JSON.stringify(mine)).toContain("hello");
@@ -169,16 +173,34 @@ test.skipIf(!runnable)("an archive the owner opened with a password gives an age
     { threadId: "thread-a", endpoint: "host:dst", scope: parsePosix("/"), permissions: ["observe", "read", "write"] },
   ]);
   const refused = { code: "auth_failed", reason: "password_required" };
-  await expect(ops.list({ ref: { endpoint: opened.endpoint, path: parsePosix("/") }, cursor: null, limit: 10 }, agent, signal)).rejects.toMatchObject(refused);
-  await expect(ops.stat(inside, agent, signal)).rejects.toMatchObject(refused);
+  const root = { endpoint: opened.endpoint, path: parsePosix("/") };
+  // Names and sizes of a ZIP are not encrypted: the listing and the stat work and mark the entry.
+  const listed = await ops.list({ ref: root, cursor: null, limit: 10 }, agent, signal);
+  expect(listed.entries).toMatchObject([{ name: { t: "d" }, kind: "dir" }]);
+  const inner = await ops.list({ ref: { endpoint: opened.endpoint, path: parsePosix("/d") }, cursor: null, limit: 10 }, agent, signal);
+  expect(inner.entries).toMatchObject([{ name: { t: "a.txt" }, encrypted: true }]);
+  await expect(ops.stat(inside, agent, signal)).resolves.toMatchObject({ encrypted: true });
   const reply = await ops.read({ ref: inside, offset: "0", length: 5, mode: "auto" } as never, agent, signal).catch((e: unknown) => e);
   expect(reply).toMatchObject(refused);
   expect(JSON.stringify(reply)).not.toContain("hello");
+  const target = { endpoint: "host:dst" as EndpointId, path: parsePosix("/out") };
+  // Every other road to the content goes through the same provider and is refused the same way.
   await expect(ops.createPlan({
-    kind: "copy", sources: [inside], targetDir: { endpoint: "host:dst" as EndpointId, path: parsePosix("/out") },
-    newName: null, conflictPolicy: "ask", verify: "size",
+    kind: "copy", sources: [inside], targetDir: target, newName: null, conflictPolicy: "ask", verify: "size",
   } as never, agent, signal)).rejects.toMatchObject(refused);
-  expect((await dst.list(parsePosix("/out"), { cursor: null, limit: 10 }, signal)).entries).toEqual([]);
+  await expect(ops.createSync({
+    left: { endpoint: opened.endpoint, path: parsePosix("/d") }, right: target, direction: "left-to-right", by: "size+mtime", includeDeletes: false,
+  } as never, agent, signal)).rejects.toMatchObject(refused);
+  await dst.put(parsePosix("/out/a.txt"), new Uint8Array(5), "1");
+  await expect(ops.scanTool({ kind: "checksum", ref: inside } as never, agent, signal)).rejects.toMatchObject(refused);
+  await expect(ops.scanTool({
+    kind: "files", left: inside, right: { endpoint: "host:dst", path: parsePosix("/out/a.txt") }, mode: "bytes",
+  } as never, agent, signal)).rejects.toMatchObject(refused);
+  await expect(ops.scanTool({
+    kind: "search", root: { endpoint: opened.endpoint, path: parsePosix("/d") }, content: { text: "hello", caseSensitive: true }, limits: { maxDepth: 32, maxEntries: 100000 },
+  } as never, agent, signal)).rejects.toMatchObject(refused);
+  expect(dst.contents(parsePosix("/out/a.txt"))).toEqual(new Uint8Array(5));
+  expect((await dst.list(parsePosix("/out"), { cursor: null, limit: 10 }, signal)).entries.map((e) => e.name)).toEqual([{ t: "a.txt" }]);
   await manager.close(opened.endpoint.slice("archive:".length)).catch(() => undefined);
 });
 

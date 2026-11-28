@@ -41,6 +41,8 @@ export const Entry = z.object({
   mode: z.number().int().min(0).max(0o177777).nullable(),
   linkTarget: LinkTarget.nullable(),           // Stored as read, including relative targets.
   hidden: z.boolean(),
+  // S14b: an archive entry whose content needs a password. Absent everywhere else.
+  encrypted: z.boolean().optional(),
 }).strict();
 export type Entry = z.infer<typeof Entry>;
 

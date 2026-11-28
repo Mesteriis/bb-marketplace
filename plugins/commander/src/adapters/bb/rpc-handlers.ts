@@ -232,6 +232,9 @@ export function createOperations(deps: {
     return endpoints.provider(endpoint);
   }
 
+  /** The planner that reads through the same provider an initiator reads with: one door to archives for an agent. */
+  const plannerFor = (initiator: Initiator): PlannerDeps => ({ ...planner, provider: (id: EndpointId) => readProvider(initiator, id) });
+
   async function threadRows(threadId: string): Promise<AgentGrant[]> {
     const rows = await grants.forThread(threadId);
     const manager = deps.archives?.manager;
@@ -358,8 +361,8 @@ export function createOperations(deps: {
   }
 
   // S11: use the same metadata digest and single-use estimate as S10.
-  async function prepareSearch(input: RpcInput<"scan_start"> & { kind: "search" }, signal: AbortSignal) {
-    const provider = endpoints.provider(input.root.endpoint);
+  async function prepareSearch(input: RpcInput<"scan_start"> & { kind: "search" }, signal: AbortSignal, initiator: Initiator) {
+    const provider = readProvider(initiator, input.root.endpoint);
     const remote = input.root.endpoint.startsWith("sftp:");
     const query: SearchQuery = {
       ...input,
@@ -434,9 +437,9 @@ export function createOperations(deps: {
 
   // Scan preflight uses metadata only. Work uses the same snapshots so a fresh
   // listing or stat cannot silently raise a remote read budget after approval.
-  async function prepareScan(input: RpcInput<"scan_start">, signal: AbortSignal) {
-    if (input.kind === "search") return prepareSearch(input, signal);
-    const location = (ref: ResourceRef) => ({ provider: endpoints.provider(ref.endpoint), path: ref.path });
+  async function prepareScan(input: RpcInput<"scan_start">, signal: AbortSignal, initiator: Initiator) {
+    if (input.kind === "search") return prepareSearch(input, signal, initiator);
+    const location = (ref: ResourceRef) => ({ provider: readProvider(initiator, ref.endpoint), path: ref.path });
     if (input.kind === "checksum") {
       const { provider, path } = location(input.ref);
       const expected = await scanFile({ provider, path }, signal);
@@ -567,7 +570,7 @@ export function createOperations(deps: {
     }
     if (!estimateOnly && estimateId) requireScanEstimate(estimateId, initiator, request);
     await endpoints.prepare(ids, signal);
-    const { planned, snapshot, work } = await prepareScan(input, signal);
+    const { planned, snapshot, work } = await prepareScan(input, signal, initiator);
     const bytes = planned.reduce((total, count) => total + count, 0n);
     // S16: the checksum preflight only measures the prospective editor copy.
     if (estimateScope === "edit") checkEditSize(bytes.toString());
@@ -688,9 +691,7 @@ export function createOperations(deps: {
       try {
         if (input.sources.length > limits.maxItems) throw refusal("invalid", "Selection exceeds the plan item limit");
         await endpoints.prepare(paths.map(({ endpoint }) => endpoint), signal);
-        const plan = await buildPlan({ ...input, initiator }, {
-          ...planner, limits, provider: (id: EndpointId) => id.startsWith("archive:") ? readProvider(initiator, id) : planner.provider(id),
-        }, signal);
+        const plan = await buildPlan({ ...input, initiator }, { ...plannerFor(initiator), limits }, signal);
         remember(plan);
         return plan;
       } catch (error) {
@@ -716,7 +717,7 @@ export function createOperations(deps: {
         throw refusal("conflict", "Directory comparison is unavailable");
       }
       const limits = initiator.kind === "agent" ? { ...planner.limits, maxItems: maxAgentPlanItems } : planner.limits;
-      const sync = await buildSyncPlan(request, { ...planner, initiator, limits, compared }, signal);
+      const sync = await buildSyncPlan(request, { ...plannerFor(initiator), initiator, limits, compared }, signal);
       return serializeAccess(async () => {
         await checkScanRead(initiator, paths);
         signal.throwIfAborted();

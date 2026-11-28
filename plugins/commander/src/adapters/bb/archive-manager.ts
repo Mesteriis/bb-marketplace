@@ -265,7 +265,7 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
     agentProvider(id: string): FileProvider {
       const session = sessions.get(id);
       if (!session) return this.provider(id);
-      return agentArchiveView(session.provider, () => session.encrypted);
+      return agentArchiveView(session.provider);
     },
 
     /** Endpoint views of the open archives, for the endpoint list. */

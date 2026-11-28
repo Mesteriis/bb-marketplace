@@ -100,6 +100,7 @@ function toEntry(entry: ArchiveEntry): Entry {
     mtimePrecision: entry.mtime === null ? "unknown" : "s",
     mode: entry.mode, linkTarget,
     hidden: "t" in name && name.t.startsWith("."),
+    ...(entry.encrypted ? { encrypted: true } : {}),
   };
 }
 

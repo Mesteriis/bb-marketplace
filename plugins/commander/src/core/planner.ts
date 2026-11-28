@@ -155,6 +155,7 @@ interface Budget {
 }
 
 interface Walk {
+  initiator: Initiator;
   provider: FileProvider;
   kind: OperationKind;
   items: PlanItem[];
@@ -164,6 +165,13 @@ interface Walk {
   maxDepth: number;
   budget: Budget;
   signal: AbortSignal;
+}
+
+/** An agent never plans over an archive entry that needs a password (S14b). */
+function refuseEncrypted(initiator: Initiator, entry: Entry): void {
+  if (initiator.kind === "agent" && entry.encrypted === true) {
+    throw new CommanderError("auth_failed", "The archive is encrypted: an agent cannot enter a password", false, "password_required");
+  }
 }
 
 function pushItem(walk: Walk, item: PlanItem): void {
@@ -191,6 +199,7 @@ async function walk(
   if (depth > w.maxDepth) {
     throw new CommanderError("limit_exceeded", "The tree is nested too deeply");
   }
+  refuseEncrypted(w.initiator, entry);
   const expectTarget = tgtPath === null || w.targetProvider === null
     ? null
     : await expectationAt(w.targetProvider, tgtPath, w.signal);
@@ -423,7 +432,7 @@ export async function buildPlan(
       const provider = deps.provider(source.endpoint);
       const entry = await statExisting(provider, source.path, signal, "not_found");
       await walk({
-        provider, kind: "copy", items, targetProvider: null, targetEndpoint: null,
+        initiator: req.initiator, provider, kind: "copy", items, targetProvider: null, targetEndpoint: null,
         maxItems, maxDepth: deps.limits.maxDepth, budget, signal,
       }, source.path, entry, null, 0);
     }
@@ -442,6 +451,7 @@ export async function buildPlan(
       const target = req.kind === "delete" ? null : join(req.targetDir!.path, lastSegment(source.path));
       await walk(
         {
+          initiator: req.initiator,
           provider,
           kind: req.kind,
           items,
