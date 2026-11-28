@@ -44,14 +44,28 @@ export async function readWindowed(
   const cleanups = new Set<() => void>();
   let waiters: Array<() => void> = [];
   let failure: { error: unknown } | null = null;
-  let rejectStop!: (error: unknown) => void;
-  const stop = new Promise<never>((_, reject) => { rejectStop = reject; });
-  stop.catch(() => {});
+  // Each wait subscribes for the stop and unsubscribes when it ends. A race against one long-lived promise would hang a
+  // reaction on it per step, and each reaction keeps its chunk alive until the whole copy ends.
+  const watchers = new Set<(error: unknown) => void>();
   const fail = (error: unknown): void => {
     if (failure) return;
     failure = { error };
-    rejectStop(error);
+    const told = [...watchers];
+    watchers.clear();
+    for (const tell of told) tell(error);
   };
+  const guarded = <T>(promise: Promise<T>): Promise<T> => new Promise<T>((resolve, reject) => {
+    if (failure) {
+      reject((failure as { error: unknown }).error);
+      return;
+    }
+    const tell = (error: unknown) => reject(error);
+    watchers.add(tell);
+    promise.then(
+      (value) => { watchers.delete(tell); resolve(value); },
+      (error) => { watchers.delete(tell); reject(error); },
+    );
+  });
   const onAbort = () => fail(signal.reason);
   if (signal.aborted) onAbort();
   signal.addEventListener("abort", onAbort, { once: true });
@@ -105,14 +119,14 @@ export async function readWindowed(
     while (done < size) {
       if (queue.length === 0) {
         // Every slot is held by a dropped read that has not finished: wait for one, then continue.
-        await Promise.race([slotFreed(), stop]);
+        await guarded(slotFreed());
         issue();
         continue;
       }
       const head = queue.shift()!;
       let bytes: Uint8Array;
       try {
-        bytes = await Promise.race([head.result, stop]);
+        bytes = await guarded(head.result);
       } catch (error) {
         head.cancel();
         throw error;
@@ -134,7 +148,7 @@ export async function readWindowed(
       issue();
     }
     // Dropped reads still on their way: none may run into the integrity barrier.
-    while (unfinished > 0) await Promise.race([slotFreed(), stop]);
+    while (unfinished > 0) await guarded(slotFreed());
   } catch (error) {
     dropAll();
     throw error;
