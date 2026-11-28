@@ -281,7 +281,7 @@ S14 `thr_c6npqvkrkw`. Начинается после задачи 2; правк
 **Отклонения и решения при выполнении (S24).**
 
 - У профиля FTP есть поле `root` (корень, `"/"` по умолчанию), как в утверждённом дизайне `form-ftp`; оно входит в дайджест адресата, смена корня — смена адресата. В списке полей выше его нет: решение треда Commander 2026-11-28. У S3 корня или префикса в дизайне нет.
-- Причины `auth_failed/credential_unavailable` и `auth_failed/credential_missing` в `errors.ts` не было (его правит S25): пока RPC отдаёт `auth_failed` без `reason` с тем же текстом, внутри остаётся `VaultError`. После слияния S25 — отдельный маленький коммит: `CommanderError` с `reason`, тест `profile-ops.test.ts` («after S25») снять с `skip`.
+- Причины `auth_failed/credential_unavailable` и `auth_failed/credential_missing` добавлены в `errors.ts` задачей 6; `VaultError` — это `CommanderError` с этими `reason`.
 - `ProviderKind` в `model.ts` не менялся (только `EndpointId`): вид endpoint для владельца расширен протоколами в `EndpointView` (`wire/rpc.ts`).
 - Кнопка «Матрица возможностей» из дизайна не сделана: у провайдеров ещё нет списка `capabilities`. Относится к задачам 9–12 (первый провайдер, у которого он появится) и к экрану `capabilities` дизайна.
 - Очередные задания на профиле при смене адресата и при удалении не отменяются: они не запускаются сами, шлюз `profiles.gate` перед `revalidate` отдаёт `changed_since_plan` (новый адресат) или `not_found` (профиль удалён). Отменяются только работающие (`running`, `awaiting_decision`).

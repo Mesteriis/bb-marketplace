@@ -1,23 +1,18 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { CommanderError } from "../../core/errors.ts";
 import { SecretEnvelope } from "../../core/connection-profile.ts";
 
 export const VAULT_PLUGIN_ID = "makosh-credential-vault";
 
 /**
- * Credential Vault failed. The message is fixed text: nothing from the underlying error, which could carry the
- * secret, is kept (ADR 0003 §1). `credential_unavailable` and `credential_missing` become the reasons of
- * `auth_failed` once S25 adds those pairs to errors.ts; until then the RPC layer answers `auth_failed` without a
- * reason (a strict shape refuses an unknown reason) and this class carries the difference.
+ * Credential Vault failed: `auth_failed` with the reason `credential_unavailable` (retryable) or `credential_missing`.
+ * The message is fixed text: nothing from the underlying error, which could carry the secret, is kept (ADR 0003 §1).
  */
-export class VaultError extends Error {
-  readonly code: "credential_unavailable" | "credential_missing";
-  readonly retryable: boolean;
-  constructor(code: "credential_unavailable" | "credential_missing") {
-    super(code === "credential_unavailable" ? "Credential Vault is unavailable" : "The saved secret is missing");
+export class VaultError extends CommanderError {
+  constructor(reason: "credential_unavailable" | "credential_missing") {
+    super("auth_failed", reason === "credential_unavailable" ? "Credential Vault is unavailable" : "The saved secret is missing", reason === "credential_unavailable", reason);
     this.name = "VaultError";
-    this.code = code;
-    this.retryable = code === "credential_unavailable";
   }
 }
 
