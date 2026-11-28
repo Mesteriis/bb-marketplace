@@ -315,7 +315,7 @@ describe("the secret", () => {
     h.state.failPut.on = true;
     const error = await put(owner, view.id, { password: SECRET }).then(() => null, (reason: unknown) => reason);
     expect(error).toBeInstanceOf(VaultError);
-    expect(error).toMatchObject({ code: "credential_unavailable", retryable: true });
+    expect(error).toMatchObject({ code: "auth_failed", reason: "credential_unavailable", retryable: true });
     expect(h.store.get(view.id)!.secretRef).toBeNull();
     expect(h.store.intents()).toHaveLength(1);
     h.state.failPut.on = false;
@@ -346,15 +346,15 @@ describe("the secret", () => {
     const view = await withSecret(ftpDraft);
     const ref = h.store.get(view.id)!.secretRef!;
     h.state.records.set(ref, { v: 1, target: "f".repeat(64), secret: { password: SECRET } });
-    await expect(h.ops.secretFor(view.id, signal)).rejects.toMatchObject({ code: "credential_missing" });
+    await expect(h.ops.secretFor(view.id, signal)).rejects.toMatchObject({ code: "auth_failed", reason: "credential_missing" });
   });
 
   test("no secret saved is credential_missing; Vault down is credential_unavailable", async () => {
     const view = await h.ops.create(owner, ftpDraft);
-    await expect(h.ops.secretFor(view.id, signal)).rejects.toMatchObject({ code: "credential_missing" });
+    await expect(h.ops.secretFor(view.id, signal)).rejects.toMatchObject({ code: "auth_failed", reason: "credential_missing" });
     const saved = await withSecret({ ...ftpDraft, name: "two" });
     h.state.records.clear();
-    await expect(h.ops.secretFor(saved.id, signal)).rejects.toMatchObject({ code: "credential_missing" });
+    await expect(h.ops.secretFor(saved.id, signal)).rejects.toMatchObject({ code: "auth_failed", reason: "credential_missing" });
   });
 });
 
@@ -386,13 +386,12 @@ describe("the secret value never leaves its channel", () => {
   test("a Vault failure reaches the owner as auth_failed, retryable when Vault is down, with a fixed message", async () => {
     const refusal = publicError(new VaultError("credential_unavailable"));
     expect(refusal.code).toBe("conflict");
-    expect(JSON.parse(refusal.message)).toEqual({ code: "auth_failed", message: "Credential Vault is unavailable", retryable: true });
+    expect(JSON.parse(refusal.message)).toEqual({ code: "auth_failed", message: "Credential Vault is unavailable", retryable: true, reason: "credential_unavailable" });
     const missing = publicError(new VaultError("credential_missing"));
-    expect(JSON.parse(missing.message)).toEqual({ code: "auth_failed", message: "The saved secret is missing", retryable: false });
+    expect(JSON.parse(missing.message)).toEqual({ code: "auth_failed", message: "The saved secret is missing", retryable: false, reason: "credential_missing" });
   });
 
-  // Needs the pairs auth_failed/credential_unavailable and auth_failed/credential_missing in errors.ts (S25).
-  test.skip("a Vault failure is a CommanderError auth_failed with the reasons credential_unavailable and credential_missing (after S25)", () => {
+  test("a Vault failure is a CommanderError auth_failed with the reasons credential_unavailable and credential_missing", () => {
     expect(CommanderErrorShape.safeParse({ code: "auth_failed", message: "x", retryable: true, reason: "credential_unavailable" }).success).toBe(true);
     expect(CommanderErrorShape.safeParse({ code: "auth_failed", message: "x", retryable: false, reason: "credential_missing" }).success).toBe(true);
   });
@@ -515,7 +514,7 @@ describe("profile_test", () => {
     const view = await withSecret(ftpDraft);
     h.state.records.set(h.store.get(view.id)!.secretRef!, { v: 1, target: "f".repeat(64), secret: { password: SECRET } });
     const key = await probePath(view.id);
-    await expect(tst(owner, view.id, confirm(key), signal)).rejects.toMatchObject({ code: "credential_missing" });
+    await expect(tst(owner, view.id, confirm(key), signal)).rejects.toMatchObject({ code: "auth_failed", reason: "credential_missing" });
     expect(h.checks).toHaveLength(0);
   });
 });

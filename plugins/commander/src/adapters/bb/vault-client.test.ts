@@ -33,12 +33,12 @@ test("get returns the parsed envelope", async () => {
 
 test("a missing record is credential_missing, not an error from the network", async () => {
   const { client } = fake(() => ({ secret: null }));
-  await expect(client.get(REF, signal)).rejects.toMatchObject({ name: "VaultError", code: "credential_missing", retryable: false });
+  await expect(client.get(REF, signal)).rejects.toMatchObject({ name: "VaultError", code: "auth_failed", reason: "credential_missing", retryable: false });
 });
 
 test.each([["not json"], ["{\"v\":2}"], [JSON.stringify({ v: 1, target: "x", secret: {} })]])("a damaged record %j is credential_missing", async (stored) => {
   const { client } = fake(() => ({ secret: stored }));
-  await expect(client.get(REF, signal)).rejects.toMatchObject({ code: "credential_missing" });
+  await expect(client.get(REF, signal)).rejects.toMatchObject({ code: "auth_failed", reason: "credential_missing" });
 });
 
 test("an unavailable Vault is credential_unavailable and retryable, and the cause text is dropped", async () => {
@@ -47,7 +47,7 @@ test("an unavailable Vault is credential_unavailable and retryable, and the caus
   for (const run of [() => client.put(REF, envelope, signal), () => client.get(REF, signal), () => client.remove(REF, signal)]) {
     const error = await run().then(() => null, (reason: unknown) => reason);
     expect(error).toBeInstanceOf(VaultError);
-    expect(error).toMatchObject({ code: "credential_unavailable", retryable: true });
+    expect(error).toMatchObject({ code: "auth_failed", reason: "credential_unavailable", retryable: true });
     expect(JSON.stringify([(error as Error).message, (error as Error).stack?.split("\n")[0], Reflect.get(error as object, "cause")])).not.toContain("s3cr3t-fixture");
   }
 });
