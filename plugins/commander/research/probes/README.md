@@ -13,7 +13,7 @@ node s3-conditional.mjs            # MinIO и Garage: PutObject и CompleteMulti
 node tls-pin-trap.mjs              # способы закрепления отпечатка; ловушка считает принятые байты
 node redirect-credentials.mjs      # Authorization при редиректе на другой порт
 node ftps-pin.mjs                  # FTPS: точный SHA-256 листа до USER; вход и передача на правильном отпечатке
-node fake-ftp.mjs                  # EPSV отклонён, PASV с чужим адресом: клиент отказывает
+node fake-ftp.mjs                  # EPSV отклонён, PASV с чужим адресом: отказ; код 1, если было подключение к чужому адресу (FAKE_FTP_ALLOW_FOREIGN=1 — самопроверка, ожидается 1)
 node ftp-foreign-pasv.mjs          # то же на vsftpd с pasv_address=203.0.113.9
 BASE=http://127.0.0.1:19080 node webdav-conditional.mjs   # Apache mod_dav
 S23_DIR=/tmp/s23 stands/run-stands.sh down         # всё удалить (образ MinIO не трогается)

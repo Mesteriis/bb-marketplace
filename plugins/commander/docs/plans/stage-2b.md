@@ -33,7 +33,7 @@ better-sqlite3 (тесты), Rust-helper ADR 0002; библиотеки прот
 
 | Вопрос | Решение |
 |---|---|
-| SMB | **решит аудит** (задача 4): Rust-helper с крейтом SMB2/3, `mount_smbfs`, JS-библиотека — итог в ADR 0003 |
+| SMB | **решено ADR 0003**: крейт `smb` в отдельном бинаре `commander-smb-helper`; `mount_smbfs` и JS-библиотеки отклонены |
 | Хвосты 2a | **волна 0 этапа 2b** — до провайдеров |
 | Живая приёмка | **Docker** (MinIO, WebDAV, Samba, vsftpd) **+ одна проверка на реальном хранилище** владельца (S3 или NAS) с тестовыми данными, по его «да» |
 | Дизайн новых экранов | **один проход `/pd`** параллельно с волной 0 |
@@ -62,10 +62,17 @@ better-sqlite3 (тесты), Rust-helper ADR 0002; библиотеки прот
   отправки любых учётных данных. Отключить проверку нельзя. Отпечаток меняет
   только владелец.
 - Перенаправления не переносят учётные данные: HTTP-редирект на другой
-  host, другой порт или с HTTPS на HTTP — отказ до передачи учётных данных; DFS-referral SMB на чужой сервер — отказ; адрес из ответа
-  FTP `PASV` игнорируется, данные идут на host управляющего соединения.
-- FTP без шифрования — только с `plaintextConsent: true`, который ставит
-  владелец в профиле; RPC от имени агента это поле не меняют (тест в задаче 5).
+  host, другой порт или с HTTPS на HTTP — отказ до передачи учётных данных; DFS-referral SMB на чужой сервер — отказ; `PASV`/`EPSV` FTP с чужим
+  адресом — отказ, 0 подключений к нему (провайдер не вызывает
+  `enterPassiveModeIPv4` принудительно, не переопределяет `prepareTransfer` и не
+  включает `allowSeparateTransferHost`).
+- FTP без шифрования — только с `plaintextConsent: true`; запись без атомарного
+  «создать, если нет» (окно проверки) — только с `checkWindowConsent: true`;
+  SMB `encryption: "preferred"` — только с `encryptionConsent: true`. Все три
+  флажка ставит владелец в профиле; RPC от имени агента их не меняют (тест в
+  задаче 5). Без подтверждённой пробой возможности или флажка запись не
+  объявляется (`unsupported/capability_write`). Решения владельца 2026-11-28 —
+  [ADR 0003](../adr/0003-stage-2b-providers.md).
 - Возможность объявляется, только если протокол даёт её атомарно или с
   документированным окном проверки; раннер и планировщик отказывают по
   отсутствующей возможности (задача 6).
@@ -92,12 +99,13 @@ better-sqlite3 (тесты), Rust-helper ADR 0002; библиотеки прот
    доказанном равенстве, иначе `unknown`; «цель новее» и перезаписей — ноль
    (задачи 6, 9–12).
 4. S3 без каталогов: `x` и `x/y`; ключи `a//b`, `.`, `..`, не представимые
-   путём; листинг > 1000 ключей с курсором при параллельной записи (задача 9).
+   путём (один `other` на непредставимый префикс); листинг > 1000 ключей с курсором
+   при параллельной записи (задача 9).
 5. Смена адресата профиля с прежним секретом и грантами (задача 5).
 6. Неверный TLS-отпечаток — отказ до учётных данных; FTPS — защищён и канал
    данных (`PROT P`) (задачи 6, 12).
-7. Редиректы, DFS-referral, `PASV` с чужим адресом (задачи 9–12).
-8. Имена не в UTF-8 на FTP и SMB — байты не теряются (задачи 11, 12).
+7. Редиректы, DFS-referral, `PASV`/`EPSV` с чужим адресом — отказ, 0 подключений к нему (задачи 9–12).
+8. Имена не в UTF-8 на FTP — байты не теряются; на SMB — имя с одиночным суррогатом UTF-16 не теряет единиц («surrogate-exact») (задачи 11, 12).
 9. Обрыв записи на каждом протоколе — `outcome_unknown`, повтор даёт одну
    копию, temp и незавершённые загрузки убраны (задачи 9–12).
 
@@ -236,19 +244,36 @@ S14 `thr_c6npqvkrkw`. Начинается после задачи 2; правк
   `s3: { bucket; region; tls: "required"; tlsPin }`,
   `webdav: { root; tls: "required"; tlsPin }`,
   `smb: { share; signing: "required"; encryption: "required" | "preferred" }`,
-  `ftp: { tls: "explicit" | "implicit" | "none"; tlsPin; plaintextConsent: boolean }`.
+  `ftp: { tls: "explicit" | "implicit" | "none"; tlsPin; plaintextConsent: boolean; checkWindowConsent: boolean }`;
+  `s3` и `ftp` — `checkWindowConsent: boolean`, `smb` — `encryptionConsent: boolean`.
+  Общие поля дополняются `username` (для S3 — `accessKeyId`) и `domain` (SMB);
+  `tlsPin` — `{ sha256: hex64; certPem: string } | null` (только самоподписанный).
 - `VaultClient` — интерфейс по ADR 0003, не раньше.
 - RPC владельца `profile_list|create|update|remove|test`; агенту — только
   гранты по профилю.
 
 - [ ] Test `profile json, SQLite row, errors and public RPC never contain "s3cr3t-fixture"`
-- [ ] Test `ftp tls "none" without plaintextConsent → invalid; agent RPC cannot set plaintextConsent`
-- [ ] Test `smb profile without signing "required" → invalid; encryption "preferred" → warning in profile view, like plaintext FTP`
+- [ ] Test `ftp tls "none" without plaintextConsent → invalid; agent RPC cannot set plaintextConsent, checkWindowConsent or encryptionConsent`
+- [ ] Test `smb profile without signing "required" → invalid; encryption "preferred" without encryptionConsent → invalid, with it → warning in profile view, like plaintext FTP`
 - [ ] Test (test.each по host, port, bucket, share, root) `update of the target → secretRef cleared, agent grants revoked, confirmed plans on it refuse to run with changed_since_plan`
 - [ ] Test `stage-1 and stage-2a job rows load after migration 11 (fixture DBs)`
 - [ ] Test `removed profile → its endpoint disappears; queued jobs fail with not_found; grants revoked`
 - [ ] Test `old grant endpoint "*" + bucket changed with same host/port → direct agent call forbidden, 0 network requests until owner grants again`
 - [ ] Test `agent: cannot create or update profiles; commander_endpoints without grant does not list it; direct tool call with known endpoint UUID → forbidden and 0 network requests; replies carry no host, secretRef or tlsPin`
+**Решения ADR 0003 (приняты).** Таблица `credential_deletions(ref, created_at)` в
+миграции 11; `ref` — `cmdr:v1:<protocol>:<profileUuid>:<generation>`, новое поколение
+при смене секрета и адресата; RPC владельца `profile_set_secret` (секрета нет в
+`profile_create|update`); `profile_test` — единственный путь пробной записи и
+вызывается только владельцем (метка пробы и путь — до запроса, убирается только
+свой объект); результат пробы хранится в профиле с дайджестом адресата, `Server`/ETag
+и датой, действует при совпадении дайджеста и `Server`.
+
+- [ ] Test `profile_test from an agent or from endpoint preparation → 0 writes; owner profile_test records the probe key and owner before the first request`
+- [ ] Test `restart between profile row deletion and Vault remove → remove repeated from credential_deletions; the new generation's secret is intact`
+- [ ] Test `new secret generation gets a new ref; delayed removal of the old ref never touches the new one`
+- [ ] Test `probe result stored with target digest, Server/ETag and date; changed digest or Server → write capabilities dropped until a new profile_test`
+- [ ] Test `profile_set_secret value never appears in profile json, SQLite, errors, public RPC replies, Commander logs (synthetic "s3cr3t-fixture")`
+
 - [ ] UI по макету; снимки 1440/768
 - [ ] commit
 
@@ -258,8 +283,8 @@ S14 `thr_c6npqvkrkw`. Начинается после задачи 2; правк
 
 **Files:** Modify `src/core/model.ts` (`Fingerprint.version?: string` — ETag
 или версия; `TimePrecision` += `"min"`), `src/core/provider.ts`
-(`WriteSession.kind: "temp" | "direct"`; `direct` — `{ uploadId }` без
-`tempPath`), `src/core/job-store.ts` (`commitIntent` для `direct`:
+(`WriteSession.kind: "temp" | "direct"`; `direct` — `{ uploadId: string | null }` без
+`tempPath`; `commitIntent.kind`, строка без `kind` читается как `"temp"`; необязательное `evidence`), `src/core/job-store.ts` (`commitIntent` для `direct`:
 `{ kind: "direct"; target; uploadId; size; sha256 }` — без `tempFingerprint`;
 старые чекпоинты с `tempFingerprint` читаются), `src/core/errors.ts`
 (`ErrorReason` += `capability_<cap>` по `Capability`, пары с `unsupported`),
@@ -302,6 +327,9 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test `sync with precision "min": files 30 s apart → unknown, not newer; 90 s apart → newer`
 - [ ] Test `capability removed after plan (provider recreated without rename) → item failed unsupported/capability_rename, nothing written`
 - [ ] Test `stage-1/2a fingerprints without version load and compare as before`
+- [ ] Test `commitIntent without kind loads as "temp"; stage-2a checkpoint with tempFingerprint loads; direct opening phase {target, uploadId} is written before the first part; full direct intent {target, uploadId|null, size, sha256, evidence?} before PutObject/Complete; each format survives close and reopen of SQLite`
+- [ ] Test `core never calls a write probe; provider without a confirmed capability or checkWindowConsent → unsupported/capability_write at plan time`
+- [ ] Test (подменный TLS-сервер для S3, WebDAV и FTPS) `pinned fingerprint differs → tls_rejected; the fake server's counters of received credentials and of received file content bytes are both 0 (separate counters)`
 - [ ] Test: набор зелёный на `LocalProvider` и `SftpProvider` (Docker sshd); расхождения — отдельными пунктами
 - [ ] commit
 
@@ -332,12 +360,14 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 
 ### Задача 9 (S27): S3-совместимые
 
-Стенд MinIO. Каталоги — префиксы; `rename` не объявляется (перемещение — по
+Стенды MinIO (основной набор) и Garage (ключи `a//b`, `./c`, `../d`; MinIO их отвергает). Каталоги — префиксы; запись — только после пробы профиля или с `checkWindowConsent`; пробы `PutObject` и `CompleteMultipartUpload` отдельные; `rename` не объявляется (перемещение — по
 правилу задачи 6, пакетное переименование S12 → `unsupported`); замена —
 условной записью; большой файл — multipart (`WriteSession.kind: "direct"`).
 
 - [ ] Test `keys "x" and "x/y": both listed; read "x" reads the object; delete dir "x/" leaves key "x"`
-- [ ] Test `keys "a//b", "./c", "../d" listed as read-only "other", never removed by directory delete, bytes of key unchanged`
+- [ ] Test (стенд Garage) `keys "a//b", "./c", "../d" → one read-only "other" per unrepresentable prefix, never removed by directory delete, alias has no NUL byte, key bytes on the server unchanged`
+- [ ] Test `plan built when only object "x" existed; "x/y" appears; executing the plan does not touch the directory x → changed_since_plan; the old object is reachable only as alias("x")`
+- [ ] Test `profile without a passed probe and without checkWindowConsent → unsupported/capability_write; PutObject and CompleteMultipartUpload conditions probed separately`
 - [ ] Test `1500 keys, 3 written during paging → each pre-existing key listed exactly once`
 - [ ] Test `copy then sync by size+mtime → equal (mtime in x-amz-meta-mtime)`
 - [ ] Test `upload interrupted after part 2 of 3 → outcome_unknown; retry → one object; no incomplete multipart left`
@@ -348,11 +378,12 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 
 ### Задача 10 (S28): WebDAV
 
-Стенд по ADR 0003. `rename` = MOVE с `Overwrite: F`; `expectTarget` по ETag;
-без ETag `atomicReplace` не объявляется.
+Стенды по ADR 0003: Apache mod_dav (условия через `If`), Go `x/net/webdav` и rclone (ETag есть, условия игнорируются); полные digest образов фиксируются при прогоне задачи 10. `rename` = MOVE с `Overwrite: F`; условный `MOVE`/`PUT` — по версии **назначения** (`If: <dest> ([etag])`) при пробе профиля; `atomicReplace` объявляется только по пробе. Удаление коллекции не объявляется: `unsupported` до отправки `DELETE` (на всех трёх серверах он рекурсивен).
 
 - [ ] Test `MOVE onto existing target with replace false → already_exists, target untouched`
 - [ ] Test `server without ETag → no atomicReplace; restart after lost PUT response with same size/time other bytes → unknown`
+- [ ] Test `server with ETag that ignores conditions (Go, rclone) → probe fails → no atomicReplace; a stale conditional MOVE/PUT on such a server is never issued`
+- [ ] Test `directory remove → unsupported before any DELETE is sent`
 - [ ] Test `PUT interrupted → outcome_unknown; retry → one file`
 - [ ] Test `copy then sync → equal (mtime via PROPPATCH) or precision "unknown" → unknown`
 - [ ] Test `redirect to other host, other port or https→http → refused, no credentials sent there`
@@ -361,26 +392,30 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 
 ### Задача 11 (S29): SMB
 
-Путь по ADR 0003. Подпись обязательна; SMB1 — отказ. При `encryption:
+Путь по ADR 0003: отдельный бинарь `commander-smb-helper` (не helper архивов). Критерии S29 до принятия бинаря: строка в `bin/SHA256SUMS` и проверка SHA-256 перед каждым `spawn`; воспроизводимая сборка (повтор теста S21 с `ring`); две изолированные сборки без сети; `cargo audit`; ревью `build.rs` по итоговому `Cargo.lock`; запись лицензий в `THIRD_PARTY_NOTICES.md` (`ring` — ISC с фрагментами OpenSSL/SSLeay); замер размера. Подпись обязательна; SMB1 — отказ; `dfs = false`; `min_dialect = Smb030` только отказ от SMB 2.x. При `encryption:
 "preferred"` данные могут идти открыто, а NTLM не доказывает подлинность
 сервера — остаточный риск записывается в ADR 0003 и показывается в UI.
 
 - [ ] Test `server offering only SMB1 → unsupported/smb1, no auth sent`
-- [ ] Test `server refusing signing → refused before any file operation`
-- [ ] Test `DFS referral to other server → refused, no credentials sent there`
+- [ ] Test `proxy that strips the SMB3 signature (Samba signs even with server signing = disabled) → refused before any file operation`
+- [ ] Test `encryption "preferred" without encryptionConsent → refused before connect`
+- [ ] Test `DFS referral to other server → refused, 0 connections and 0 credentials there`
 - [ ] Test `write interrupted → outcome_unknown; retry → one file`
-- [ ] Test `non-UTF-8 name round-trips through list and rename byte-exact`
+- [ ] Test `name with a lone UTF-16 surrogate round-trips through list and rename surrogate-exact`
 - [ ] commit
 
 ### Задача 12 (S30): FTP/FTPS
 
-Стенд vsftpd (явный TLS; отдельный контейнер без TLS для opt-in).
+Стенд vsftpd 3.0.3 (явный и неявный TLS; отдельный контейнер без TLS для opt-in). У vsftpd нет `MLSD` и `MFMT`: точность `min` даёт `LIST`, секунды и запись времени — `MDTM` (`MDTM <время> <файл>` с контрольным чтением). Запись — только с `checkWindowConsent` (`STOR` и `RNTO` заменяют молча).
 
 - [ ] Test `no MDTM, minute LIST → mtimePrecision "min"; sync marks such pairs unknown`
 - [ ] Test `copy then sync → equal via MFMT, or unknown if MFMT absent`
 - [ ] Test `plaintext profile without consent → refused before connect`
 - [ ] Test `FTPS data channel without PROT P → refused`
-- [ ] Test `PASV reply with foreign address → data connection goes to control host`
+- [ ] Test `PASV/EPSV reply with foreign address → refused, 0 connections to the foreign address (fake server; the provider never forces enterPassiveModeIPv4, never overrides prepareTransfer, never sets allowSeparateTransferHost)`
+- [ ] Test (обязательный) `FTPS data channel: correct control certificate, a different leaf only on the data channel, full handshake (require_ssl_reuse=NO) → tls_rejected, 0 file bytes accepted`
+- [ ] Test `FTPS data channel: session resumption only from the verified control session of this profile and pin`
+- [ ] Test `write without checkWindowConsent → unsupported/capability_write`
 - [ ] Test `pinned TLS fingerprint differs → tls_rejected before USER/PASS`
 - [ ] Test `STOR interrupted → outcome_unknown; retry → one file`
 - [ ] Test `non-UTF-8 LIST name shown as bytes, download keeps bytes`
