@@ -1,5 +1,5 @@
 import { CommanderError } from "./errors.ts";
-import type { Entry } from "./model.ts";
+import { entryFingerprint, type Entry } from "./model.ts";
 import { join, type NameSegment, type ResourcePath } from "./path.ts";
 import { LIST_PAGE_MAX, READ_CHUNK_MAX, type FileProvider } from "./provider.ts";
 import { createTransferHash, matches, readChunks, type Sha256Stream, type Location } from "./reconcile.ts";
@@ -86,8 +86,7 @@ export async function compareFiles(a: Location, b: Location, mode: FileCompareMo
 
   async function read(location: Location, entry: Entry, offset: bigint, length: number) {
     signal.throwIfAborted();
-    const { size, mtimeNs } = entry;
-    const bytes = await location.provider.read(location.path, offset, length, { size, mtimeNs }, signal);
+    const bytes = await location.provider.read(location.path, offset, length, entryFingerprint(entry), signal);
     signal.throwIfAborted();
     if (!bytes.length || bytes.length > length) throw new CommanderError("changed_since_plan", "Unexpected source length");
     opts.onBytes?.(BigInt(bytes.length));
@@ -137,8 +136,15 @@ function nameKey(name: NameSegment, caseSensitive: boolean) {
   return "b" in name ? "b:" + atob(name.b) : "t:" + (caseSensitive ? name.t : name.t.normalize("NFC").toLowerCase());
 }
 
-function withinTolerance(a: Entry, b: Entry, toleranceMs: number) {
-  if (a.mtimeNs === null || b.mtimeNs === null) return false;
+import { orderVerdict, timeVerdict } from "./proof.ts";
+export { orderVerdict, timeVerdict, type TimeVerdict } from "./proof.ts";
+
+function sameTime(a: Entry, b: Entry, toleranceMs: number) {
+  if (timeVerdict(a, b) === "equal") return true;
+  if (a.mtimeNs === null || b.mtimeNs === null || toleranceMs === 0) return false;
+  // The user's own tolerance (a setting of the comparison, not a proof of identity) is the one place that does not go
+  // through proof.ts: it widens "same time" on purpose, and only for times with a known precision.
+  if (a.mtimePrecision === "unknown" || b.mtimePrecision === "unknown") return false;
   const delta = BigInt(a.mtimeNs) - BigInt(b.mtimeNs);
   const max = BigInt(toleranceMs) * 1_000_000n;
   return delta >= -max && delta <= max;
@@ -163,7 +169,7 @@ export async function compareDirs(a: Location, b: Location, opts: DirCompareOpti
       if (entry.kind === other.kind) {
         if (entry.kind === "dir") same = true;
         else if (entry.kind === "file" && entry.size === other.size) {
-          if (opts.by === "size+mtime") same = withinTolerance(entry, other, opts.mtimeToleranceMs);
+          if (opts.by === "size+mtime") same = sameTime(entry, other, opts.mtimeToleranceMs);
           else {
             same = await compareFiles({ provider: a.provider, path: join(a.path, entry.name) },
               { provider: b.provider, path: join(b.path, other.name) }, "sha256", signal,

@@ -302,3 +302,15 @@ describe("S13 synchronization identity", () => {
     expect(await planDigest(tampered)).toBe("393731e47dbeb4a12cdbe279ef7e3171256659c6afe0be9ce508a5349c1bb73b");
   });
 });
+
+it("keeps stage-1 and 2a fingerprints without version valid and adds the optional version", () => {
+  expect(Fingerprint.parse({ size: "3", mtimeNs: "5" })).toEqual({ size: "3", mtimeNs: "5" });
+  expect(Fingerprint.parse({ size: "3", mtimeNs: null, version: "\"abc\"" })).toEqual({ size: "3", mtimeNs: null, version: "\"abc\"" });
+  expect(Fingerprint.safeParse({ size: "3", mtimeNs: "5", version: 7 }).success).toBe(false);
+});
+
+it("knows the minute time precision", () => {
+  const entry = { name: { t: "a" }, kind: "file", size: "1", mtimeNs: "60000000000", mtimePrecision: "min", mode: null, linkTarget: null, hidden: false };
+  expect(Entry.parse(entry).mtimePrecision).toBe("min");
+  expect(Entry.parse({ ...entry, version: "W/\"x\"" }).version).toBe("W/\"x\"");
+});

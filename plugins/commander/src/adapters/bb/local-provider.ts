@@ -117,6 +117,7 @@ export function createLocalProvider(
       const tempPath = join(directory, tempName);
       const { session } = await call("writeOpen", { target, tempName }, signal);
       return {
+        kind: "temp" as const,
         tempPath,
         async write(offset, bytes, signal) {
           await call("writeChunk", { session, offset: fromBig(offset), b64: Buffer.from(bytes).toString("base64") }, signal);

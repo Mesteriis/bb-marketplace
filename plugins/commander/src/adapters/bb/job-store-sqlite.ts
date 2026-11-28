@@ -49,9 +49,16 @@ const CheckpointValue = z.strictObject({
   committed: Fingerprint.optional(),
   writing: z.strictObject({ offset: Size, length: z.number().int().nonnegative() }).optional(),
   cleanup: z.strictObject({ tempPath: ResourcePath, tempFingerprint: Fingerprint }).optional(),
-  commitIntent: z.strictObject({
-    size: Size, sha256: z.string().regex(/^[0-9a-f]{64}$/), tempFingerprint: Fingerprint,
-  }).optional(),
+  commitIntent: z.union([
+    z.strictObject({
+      kind: z.literal("temp").optional(), size: Size, sha256: z.string().regex(/^[0-9a-f]{64}$/), tempFingerprint: Fingerprint,
+    }),
+    z.strictObject({
+      kind: z.literal("direct"), target: ResourcePath, uploadId: z.string().min(1).max(1024).nullable(),
+      size: Size.optional(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(), evidence: z.string().max(1_048_576).optional(),
+    }).refine((intent) => (intent.size === undefined) === (intent.sha256 === undefined),
+      { message: "size and sha256 are saved together" }),
+  ]).optional(),
   sourceHash: Fingerprint.shape.sha256,
 });
 

@@ -11,6 +11,13 @@ export const ErrorCode = z.enum([
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;
 
+/** Capability names live here: model.ts imports this file, so the list cannot be imported back. */
+export const CAPABILITY_NAMES = [
+  "list", "stat", "read", "write", "mkdir", "rename", "remove",
+  "atomicReplace", "serverSideCopy", "seek", "checksum", "watch", "trash", "permissions",
+] as const;
+const CAPABILITY_REASONS = CAPABILITY_NAMES.map((name) => `capability_${name}` as const);
+
 /** Closed reason set per code (S14 archives). A reason is valid only under its own code. */
 export const ERROR_REASONS = {
   invalid_archive: [
@@ -22,18 +29,21 @@ export const ERROR_REASONS = {
     "meta_too_large", "directory_too_large", "too_many_entries", "name_too_long", "ratio", "total_bytes",
     "too_many_open_archives", "too_many_streams",
   ],
-  auth_failed: ["password_required", "bad_password"],
+  auth_failed: ["password_required", "bad_password", "credential_unavailable", "credential_missing"],
   consent_required: ["archive_copy"],
   unsupported: [
+    ...CAPABILITY_REASONS,
     "link_not_supported", "link_escapes", "encryption_unsupported", "v7_tar", "pax_size", "unsupported_format",
     "unsupported_compression", "archives_unavailable", "special_file",
   ],
+  connection_failed: ["tls_rejected"],
   internal: ["helper_checksum_failed", "helper_version_mismatch", "helper_crashed", "protocol_error"],
 } as const satisfies Partial<Record<ErrorCode, readonly string[]>>;
 
 export const ErrorReason = z.enum([
   ...ERROR_REASONS.invalid_archive, ...ERROR_REASONS.limit_exceeded, ...ERROR_REASONS.auth_failed,
   ...ERROR_REASONS.unsupported, ...ERROR_REASONS.internal, ...ERROR_REASONS.consent_required,
+  ...ERROR_REASONS.connection_failed,
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
 

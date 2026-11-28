@@ -1,6 +1,7 @@
-import { compareDirs, type DirDiff } from "./compare.ts";
+import { compareDirs, orderVerdict, type DirDiff } from "./compare.ts";
 import { CommanderError } from "./errors.ts";
-import { OperationPlan, planDigest, type Entry, type Initiator, type ResourceRef } from "./model.ts";
+import { OperationPlan, entryFingerprint, planDigest, type Entry, type Fingerprint, type Initiator, type ResourceRef } from "./model.ts";
+import { matches } from "./proof.ts";
 import { displayPath, isAncestorOrSelf, join, samePath } from "./path.ts";
 import { buildPlan, type PlannerDeps } from "./planner.ts";
 import { LIST_PAGE_MAX } from "./provider.ts";
@@ -19,8 +20,11 @@ export interface SyncPlan {
   id: string;
   copies: OperationPlan[];
   deletes: OperationPlan | null;
-  conflicts: { left: Entry; right: Entry; reason: "target_newer" | "differs" }[];
+  conflicts: { left: Entry; right: Entry; reason: "target_newer" | "differs" | "unknown" }[];
 }
+
+/** The planned fingerprint is still the compared entry: same version, or same size and mtime (the one rule, proof.ts). */
+const samePlanned = (planned: Fingerprint, entry: Entry): boolean => matches(planned, entryFingerprint(entry));
 
 export async function buildSyncPlan(
   req: SyncRequest,
@@ -60,11 +64,13 @@ export async function buildSyncPlan(
   for (const [a, b] of diff.differ) {
     if (!wanted(a) || !wanted(b)) continue;
     const [source, target] = direction === "right-to-left" ? [b, a] : [a, b];
-    const order = direction !== "both" && source.kind === "file" && target.kind === "file"
-      && source.mtimeNs !== null && target.mtimeNs !== null
-      ? BigInt(source.mtimeNs) - BigInt(target.mtimeNs) : 0n;
-    if (order > 0n) updates.push([source, target]);
-    else conflicts.push({ left: a, right: b, reason: order < 0n ? "target_newer" : "differs" });
+    const comparable = direction !== "both" && source.kind === "file" && target.kind === "file";
+    // A doubtful pair (null or unknown time, or closer than the precision window) is never a newer source.
+    const verdict = comparable ? orderVerdict(source, target) : "equal";
+    if (verdict === "newer") updates.push([source, target]);
+    else conflicts.push({
+      left: a, right: b, reason: verdict === "unknown" ? "unknown" : verdict === "older" ? "target_newer" : "differs",
+    });
   }
 
   async function make(
@@ -86,9 +92,10 @@ export async function buildSyncPlan(
       if (!pair) continue;
       const [source, target] = pair;
       const expected = item.expectTarget;
-      if (item.kind !== source.kind || item.fingerprint?.size !== source.size || item.fingerprint.mtimeNs !== source.mtimeNs
+      // The full fingerprint, version included: a changed ETag at the same size and mtime is a change too.
+      if (item.kind !== source.kind || !item.fingerprint || !samePlanned(item.fingerprint, source)
         || (target === null ? targetDir !== null && expected !== "absent"
-          : !expected || expected === "absent" || expected.size !== target.size || expected.mtimeNs !== target.mtimeNs
+          : !expected || expected === "absent" || !samePlanned(expected, target)
             || !item.target || !samePath(item.target.path, join(targetDir!.path, target.name), caseSensitive))) {
         throw new CommanderError("changed_since_plan", "Directory entries changed during synchronization planning");
       }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Checkpoint } from "./job-store.ts";
+import type { Checkpoint, TempCommitIntent } from "./job-store.ts";
 import type { Fingerprint, OperationPlan, PlanItem } from "./model.ts";
 import { parsePosix, type ResourcePath } from "./path.ts";
 import { reconcileItem, tempNameFor, type Location } from "./reconcile.ts";
@@ -15,7 +15,7 @@ const OLDER = "1732665500000000000";
 
 const tempPath: ResourcePath = { segments: [{ t: "d" }, tempNameFor(JOB, 0)] };
 const targetPath = parsePosix("/d/out.txt");
-const intent = (over: Partial<NonNullable<Checkpoint["commitIntent"]>> = {}): NonNullable<Checkpoint["commitIntent"]> => ({
+const intent = (over: Partial<TempCommitIntent> = {}): TempCommitIntent => ({
   size: "3", sha256: SHA_ABC, tempFingerprint: { size: "3", mtimeNs: MTIME }, ...over,
 });
 

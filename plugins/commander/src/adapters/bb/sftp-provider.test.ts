@@ -4,6 +4,7 @@ import { CommanderError } from "../../core/errors.ts";
 import type { Endpoint } from "../../core/model.ts";
 import type { NameSegment, ResourcePath } from "../../core/path.ts";
 import { REMOTE_HUB_SFTP_CONTRACT, SFTP_REFUSALS, SftpRefusal, type SftpRefusalCode, type SftpPath } from "../../core/wire/remote-hub-sftp.ts";
+import { requireCapability } from "../../core/provider.ts";
 import { createSftpProvider, type SftpProvider, type SftpWriteSession } from "./sftp-provider.ts";
 import { RemoteHubMock, type RemoteHubMockOptions } from "./testing/remote-hub-mock.ts";
 
@@ -482,6 +483,28 @@ describe("atomic replace", () => {
     expect(mock.opCount("op:remove")).toBe(0);
     expect(text(mock.bytesAt("/target.txt"))).toBe("old");
     expect(provider.capabilities.has("atomicReplace")).toBe(false);
+  });
+
+  it("atomicReplace is learned at runtime: pending first, then yes after a replacement, or no after the server refuses", async () => {
+    const fresh = setup({ posixRename: true });
+    expect(fresh.provider.capabilitiesPending?.has("atomicReplace")).toBe(true);
+    expect(() => requireCapability(fresh.provider, "atomicReplace")).not.toThrow();
+    fresh.mock.seedFile("/target.txt", "old");
+    fresh.mock.seedFile("/src.txt", "new");
+    await fresh.provider.rename(at("src.txt"), at("target.txt"), { replace: true }, signal());
+    expect(fresh.provider.capabilities.has("atomicReplace")).toBe(true);
+    expect(fresh.provider.capabilitiesPending?.has("atomicReplace")).toBe(false);
+
+    const without = setup({ posixRename: false });
+    without.mock.seedFile("/target.txt", "old");
+    const session = await openWrite(without.provider, at("target.txt"), signal());
+    await session.write(0n, bytes("new"), signal());
+    const refusal = await expectCode(session.commit({ replace: true, expectTarget: null }, signal()), "unsupported");
+    expect(refusal.reason).toBe("capability_atomicReplace");
+    expect(text(without.mock.bytesAt("/target.txt"))).toBe("old");
+    expect(without.provider.capabilitiesPending?.has("atomicReplace")).toBe(false);
+    expect(() => requireCapability(without.provider, "atomicReplace")).toThrowError(
+      expect.objectContaining({ code: "unsupported", reason: "capability_atomicReplace" }));
   });
 
   it("an overwrite rename is unsupported without posix-rename even when the target is absent", async () => {

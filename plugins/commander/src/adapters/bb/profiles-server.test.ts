@@ -18,7 +18,7 @@ const s3 = {
 } as const;
 
 /** The real activation with a fake BB: Vault is a Map behind callRpc; every other call and every host call is counted. */
-async function backend() {
+async function backend(options: { primaryHost?: boolean } = {}) {
   const db = new Database(":memory:");
   const vault = new Map<string, string>();
   const calls = { vault: [] as string[], other: [] as string[], host: [] as string[] };
@@ -32,6 +32,7 @@ async function backend() {
   const events = vi.fn();
   activate({
     sdk: {
+      system: { config: async () => ({ primaryHostId: options.primaryHost ? "test" : null }) },
       hosts: { list: async () => [{ id: "test", name: "Test host" }] },
       plugins: {
         callRpc: async (call: { pluginId: string; method: string; input: { ref?: string; secret?: string }; outputSchema: { parse(value: unknown): unknown } }) => {
@@ -329,4 +330,27 @@ test("job_retry on an unchanged profile is not refused as changed; after a retar
     expect(bb.calls.host.length).toBe(hostBefore);
     expect(bb.calls.other.length).toBe(otherBefore);
   } finally { await bb.dispose(); }
+});
+
+// --- S25: F4 does not open a network profile ---
+
+test("F4 on a network profile endpoint is unsupported: nothing is created, read or sent", async () => {
+  // A primary editor host exists, so the refusal comes from the endpoint and not from a missing host.
+  const bb = await backend({ primaryHost: true });
+  try {
+    const { endpoint } = await endpointOf(bb);
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    const failure = await Promise.resolve(bb.rpc("edit_open", { ref: { endpoint, path: parsePosix("/a.txt") } }))
+      .then(() => null, (error: unknown) => error as { code?: string; message?: string });
+    expect(failure).not.toBeNull();
+    // The refusal is the pair unsupported, not a missing host, not a forbidden grant, not a crash.
+    expect(JSON.parse(failure!.message!)).toMatchObject({ code: "unsupported" });
+    // Endpoint preparation only lists the SFTP profiles of Remote Hub; no secret is read and nothing else is called.
+    expect([...new Set(bb.calls.other)]).toEqual(["hub_sftp_profiles"]);
+    // Only the editor's own startup sweep ever reached the host; F4 itself created and read nothing.
+    expect(bb.calls.host.filter((method) => method !== "editSweep")).toEqual([]);
+    expect(bb.calls.vault).toEqual([]);
+  } finally {
+    await bb.dispose();
+  }
 });

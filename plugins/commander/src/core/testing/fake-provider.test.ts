@@ -58,7 +58,7 @@ test("opens exactly the caller-selected temporary path exclusively", async () =>
   const provider = new FakeProvider("host:test");
   const target = parsePosix("/nested/file");
   const opts = { tempName: { t: ".selected.part" } };
-  const session = await provider.openWrite(target, opts, signal);
+  const session = await provider.openTempWrite(target, opts, signal);
   expect(session.tempPath).toEqual({ segments: [{ t: "nested" }, { t: ".selected.part" }] });
   await expect(provider.openWrite(target, opts, signal)).rejects.toMatchObject({ code: "already_exists" });
   await session.abort();
