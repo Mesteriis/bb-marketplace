@@ -54,8 +54,12 @@ export class FakeProvider implements FileProvider {
   readonly openUploads = new Set<string>();
   private uploadCounter = 0;
 
+  /** Declared up front, as a real provider does: how its writes are published (FileProvider.writeKind). */
+  writeKind?: "temp" | "direct";
+
   enableDirectWrites(smallLimit = 8, loseCommitResponse = false): void {
     this.direct = { smallLimit, loseCommitResponse };
+    this.writeKind = "direct";
   }
 
   async abortDirect(target: ResourcePath, uploadId: string | null, signal: AbortSignal): Promise<void> {

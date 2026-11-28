@@ -14,7 +14,7 @@ import { isAncestorOrSelf, join, parent, samePath, type ResourcePath } from "./p
 import type { ChangedItem } from "./planner.ts";
 import { orderVerdict, type Observation } from "./proof.ts";
 import { READ_WINDOW_MAX, readWindowed } from "./read-window.ts";
-import { READ_CHUNK_MAX, capabilityState, requireCapability, type FileProvider, type WriteSession } from "./provider.ts";
+import { READ_CHUNK_MAX, assertProviderContract, capabilityState, requireCapability, type FileProvider, type WriteSession } from "./provider.ts";
 import {
   confirmVerified, fingerprint, isCaseOnlyPair, matches, nameSpelling, matchesTarget, observe, reconcileItem, removeStagedTemp, tempNameFor, createTransferHash, verifyCopy,
   type Location, type VerifyContext,
@@ -1001,6 +1001,15 @@ export class JobRunner {
     const finished = new Set<number>();
     let current: number | null = null;
     try {
+      // The plan was made against the capabilities of its time: check them before the first move.
+      for (const [index, item] of plan.items.entries()) {
+        if (!item.source) continue;
+        try {
+          requireCapability(this.location(item.source).provider, "rename");
+        } catch (error) {
+          throw new BatchStop(index, safeError(error), new Map());
+        }
+      }
       const pending = stored.items.flatMap((item, index) => (item.outcome === "pending" ? [index] : []));
       const states = new Map<number, BatchState>();
       const preset = new Map<number, { outcome: ItemOutcome; error: CommanderError }>();
@@ -1733,13 +1742,19 @@ export class JobRunner {
         throw new CommanderError("invalid_path", "Temporary path overlaps an operation endpoint");
       }
       const temp = { provider, path: tempPath };
-      await mark("prepared", { tempPath });
+      // A direct provider says so up front: the way of publishing is saved before openWrite creates anything, and no
+      // temp path is invented (a temp-like name may belong to someone else and must never be recovered as ours).
+      const declaredDirect = provider.writeKind === "direct";
+      await mark("prepared", declaredDirect
+        ? { tempPath: null, commitIntent: { kind: "direct", target: path, uploadId: null } }
+        : { tempPath });
       let session: WriteSession;
       signal.throwIfAborted();
       try {
         session = await provider.openWrite(path, { tempName, size: expected.size }, signal);
       } catch (error) {
         const failure = safeError(error);
+        if (declaredDirect) throw error;
         if (failure.code === "already_exists") {
           await mark("prepared", { tempPath: null });
           throw new CommanderError("outcome_unknown", "Temporary path already belongs to another entry");
@@ -1757,6 +1772,10 @@ export class JobRunner {
         throw new CommanderError("outcome_unknown", "Provider returned an unexpected temporary path");
       }
       const directSession = session.kind === "direct" ? session : null;
+      if (declaredDirect !== (directSession !== null)) {
+        await session.abort().catch(() => undefined);
+        throw new CommanderError("outcome_unknown", "Provider opened a different kind of write than it declared");
+      }
       const recordTemp = async (bytesDone: string) => {
         if (directSession) {
           // No temp file to observe: the acknowledged write is all there is.
@@ -1955,6 +1974,7 @@ export class JobRunner {
     }
     const provider = this.deps.provider(ref.endpoint);
     if (provider.endpoint.id !== ref.endpoint) throw new CommanderError("internal", "Provider endpoint mismatch");
+    assertProviderContract(provider);
     return { provider, path: ref.path };
   }
 

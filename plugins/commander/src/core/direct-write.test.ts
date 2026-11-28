@@ -65,11 +65,13 @@ test("direct multipart write saves {target, uploadId} before the first part and 
   expect(to.contents(targetPath)).toEqual(bytes("abcdefghij"));
   const writes = log.indexOf("op:write");
   expect(log.indexOf("cp:opening")).toBeGreaterThanOrEqual(0);
-  expect(log.indexOf("cp:opening")).toBeLessThan(writes);
+  expect(log.indexOf("cp:opening", log.indexOf("op:openWrite"))).toBeLessThan(writes);
   expect(log.indexOf("cp:full")).toBeGreaterThan(log.lastIndexOf("op:write"));
   expect(log.indexOf("cp:full")).toBeLessThan(log.indexOf("op:commit"));
   const intents = saved.map((c) => c.commitIntent).filter((i): i is DirectCommitIntent => i?.kind === "direct");
-  expect(intents[0]).toEqual({ kind: "direct", target: targetPath, uploadId: "up-1" });
+  // Before openWrite the way of publishing is saved with uploadId null; once the upload exists its id follows, before part one.
+  expect(intents[0]).toEqual({ kind: "direct", target: targetPath, uploadId: null });
+  expect(intents[1]).toEqual({ kind: "direct", target: targetPath, uploadId: "up-1" });
   expect(intents.at(-1)).toEqual({
     kind: "direct", target: targetPath, uploadId: "up-1", size: "10", sha256: SHA_10, evidence: "parts:3",
   });

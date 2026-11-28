@@ -76,6 +76,11 @@ export interface FileProvider {
    * "runtime": they let it through, and the provider itself reports unsupported/capability_<cap> when it is missing.
    */
   readonly capabilitiesPending?: ReadonlySet<Capability>;
+  /**
+   * How writes are published, declared up front (default "temp"). A "direct" provider also implements abortDirect:
+   * the runner saves {kind: "direct", target, uploadId: null} before openWrite, so a lost open can be found and aborted.
+   */
+  readonly writeKind?: "temp" | "direct";
 
   list(
     path: ResourcePath,
@@ -181,5 +186,12 @@ export function requireCapability(
   if (capabilityState(provider, capability) === "no") {
     throw new CommanderError("unsupported", `The endpoint does not support ${capability}`, false,
       `capability_${capability}` as ErrorReason);
+  }
+}
+
+/** The contract the type cannot state: a direct provider must be able to abort what it opened. Checked where providers are used. */
+export function assertProviderContract(provider: Pick<FileProvider, "writeKind" | "abortDirect">): void {
+  if (provider.writeKind === "direct" && typeof provider.abortDirect !== "function") {
+    throw new CommanderError("internal", "A direct provider must implement abortDirect");
   }
 }

@@ -432,52 +432,50 @@ async function reconcileCommitIntent(
 }
 
 /**
- * Recovery of a direct write (no temp file) that saved its intent. Two phases:
- * - opening (no size/sha256): commit never began, so nothing was published. The target must still be as planned;
- *   the upload is aborted and the item starts again.
- * - full: the target decides. Done only when it holds the intended size and SHA-256 and is no longer the planned
- *   version. Anything else is unknown: no second upload, no republication. The upload is aborted either way, so
- *   nothing can complete it later.
+ * Recovery of a direct write (no temp file) that saved its intent. Two independent steps:
+ * (a) the proof of publication comes from the target alone: it holds the intended size and SHA-256 and is no longer the
+ *     planned version. The source is not consulted: a vanished or changed source says nothing about what was published.
+ *     Opening phase (no size/sha256): commit never began, so nothing was published; the target must still be as planned.
+ * (b) the upload is aborted whatever (a) found, so nothing can complete it later. A provider that cannot abort is not
+ *     trusted: abortDirect missing is unknown, never success. A failing abort does not undo a proof.
+ * Anything else is unknown: no second upload, no republication. A move gets the proof back as `{ verified }` and
+ * finishMove decides about the source (it removes an unchanged one and keeps a changed one).
  */
 async function reconcileDirectIntent(
-  checkpoint: Checkpoint, intent: DirectCommitIntent, source: Location | null, target: Location, item: PlanItem,
+  checkpoint: Checkpoint, intent: DirectCommitIntent, target: Location, item: PlanItem, plan: OperationPlan,
   context: VerifyContext, save: (checkpoint: Checkpoint) => Promise<void>,
-): Promise<"pending" | "done"> {
+): Promise<"pending" | "done" | { verified: NonNullable<Checkpoint["verified"]> }> {
   const unknown = (message = "Interrupted publication could not be confirmed") => new CommanderError("outcome_unknown", message);
   const { provider, path } = target;
   if (!samePath(intent.target, path, provider.endpoint.caseSensitive)) throw unknown();
+  if (typeof provider.abortDirect !== "function") throw unknown("The provider cannot abort an interrupted upload");
   const expectTarget = checkpoint.expectTarget ?? "absent";
-  if (source) {
-    const before = await observe(source, context);
-    if (!item.fingerprint || !before || !matches(before, item.fingerprint)) throw unknown();
-  }
-  const abortUpload = () => provider.abortDirect?.(path, intent.uploadId, context.signal);
-  const published = await observe(target, context, true);
-  if (intent.size === undefined) {
-    if (!matchesTarget(published, expectTarget)) throw unknown();
+  let cleanupFailed = false;
+  const cleanup = async () => {
     try {
-      await abortUpload();
+      await provider.abortDirect!(path, intent.uploadId, context.signal);
     } catch {
-      throw unknown("The interrupted upload could not be aborted");
+      cleanupFailed = true;
     }
+  };
+  const published = await observe(target, context, true).catch(async () => {
+    await cleanup();
+    throw unknown();
+  });
+  await cleanup();
+  if (intent.size === undefined) {
+    if (!matchesTarget(published, expectTarget) || cleanupFailed) throw unknown();
     await save({ ...checkpoint, phase: "prepared", bytesDone: "0", writing: undefined, commitIntent: undefined });
     return "pending";
   }
   const intended = published?.kind === "file" && published.size === intent.size && published.sha256 === intent.sha256;
-  if (!intended || matchesTarget(published, expectTarget)) {
-    await Promise.resolve(abortUpload()).catch(() => undefined);
-    throw unknown();
-  }
-  try {
-    await abortUpload();
-  } catch {
-    throw unknown("The completed upload's leftovers could not be aborted");
-  }
+  if (!intended || matchesTarget(published, expectTarget)) throw unknown();
+  const verified = { size: published.size, sha256: intent.sha256 };
   await save({
     ...checkpoint, phase: "verified", bytesDone: published.size, committed: fingerprint(published)!, commitIntent: undefined,
-    verified: { size: published.size, sha256: intent.sha256 }, sourceHash: undefined,
+    verified, sourceHash: undefined,
   });
-  return "done";
+  return plan.kind === "move" ? { verified } : "done";
 }
 
 type Recovery = "pending" | "done" | "deferred_directory" | { verified: NonNullable<Checkpoint["verified"]> };
@@ -496,7 +494,7 @@ export async function reconcileItem(
     // must not keep a published archive from being confirmed.
     const packIntent = checkpoint.commitIntent;
     if (plan.kind === "pack" && packIntent && target) {
-      if (packIntent.kind === "direct") return reconcileDirectIntent(checkpoint, packIntent, null, target, item, context, save);
+      if (packIntent.kind === "direct") return reconcileDirectIntent(checkpoint, packIntent, target, item, plan, context, save);
       return reconcileCommitIntent({ ...checkpoint, commitIntent: packIntent }, null, target, item, plan, context, save);
     }
     const expectTarget = checkpoint.expectTarget;
@@ -517,7 +515,7 @@ export async function reconcileItem(
     }
     const intent = checkpoint.commitIntent;
     if (intent && target) {
-      if (intent.kind === "direct") return reconcileDirectIntent(checkpoint, intent, source, target, item, context, save);
+      if (intent.kind === "direct") return reconcileDirectIntent(checkpoint, intent, target, item, plan, context, save);
       return reconcileCommitIntent({ ...checkpoint, commitIntent: intent }, source, target, item, plan, context, save);
     }
     const temp = checkpoint.tempPath;
