@@ -1,0 +1,239 @@
+{
+  "version": 1,
+  "title": "Commander — этап 2b",
+  "kind": "prototype",
+  "description": "Экраны этапа 2b в направлении v2: список профилей подключений, формы S3/WebDAV/SMB/FTP, ввод секрета, закрепление TLS-отпечатка и отказ при смене сертификата, смена адресата профиля, матрица возможностей, отказы tls_rejected и capability_*. Состояния: пусто, заполнено, ошибка, загрузка; клавиатура; 1440 и 768.",
+  "artboards": [
+    {
+      "id": "profiles",
+      "title": "Список профилей",
+      "file": "profiles.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "profiles-states",
+      "title": "Список: пусто, загрузка, ошибки",
+      "file": "profiles-states.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "form-s3",
+      "title": "Форма S3",
+      "file": "form-s3.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "form-webdav",
+      "title": "Форма WebDAV",
+      "file": "form-webdav.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "form-smb",
+      "title": "Форма SMB",
+      "file": "form-smb.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "form-ftp",
+      "title": "Форма FTP: без шифрования",
+      "file": "form-ftp.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "secret-input",
+      "title": "Ввод секрета",
+      "file": "secret-input.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "tls-pin-first",
+      "title": "TLS: первое подключение",
+      "file": "tls-pin-first.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "tls-pin-changed",
+      "title": "TLS: сертификат изменился",
+      "file": "tls-pin-changed.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "retarget",
+      "title": "Смена адресата профиля",
+      "file": "retarget.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "capabilities",
+      "title": "Матрица возможностей",
+      "file": "capabilities.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "refusal-tls",
+      "title": "Отказ tls_rejected",
+      "file": "refusal-tls.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "refusal-capability",
+      "title": "Отказ capability_rename",
+      "file": "refusal-capability.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "endpoint-picker",
+      "title": "Выбор endpoint: добавить подключение",
+      "file": "endpoint-picker.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "probe-confirm",
+      "title": "Проверка: что запишем",
+      "file": "probe-confirm.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "probe-result",
+      "title": "Проверка: итог",
+      "file": "probe-result.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "probe-result-768",
+      "title": "Проверка: итог · 768",
+      "file": "probe-result-768.html",
+      "width": 768,
+      "height": 1024,
+      "group": "stage-2b-768"
+    },
+    {
+      "id": "keyboard",
+      "title": "Клавиатура и фокус",
+      "file": "keyboard.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "stage-2b"
+    },
+    {
+      "id": "profiles-768",
+      "title": "Список профилей · 768",
+      "file": "profiles-768.html",
+      "width": 768,
+      "height": 1024,
+      "group": "stage-2b-768"
+    },
+    {
+      "id": "profiles-768-detail",
+      "title": "Подключение (панель) · 768",
+      "file": "profiles-768-detail.html",
+      "width": 768,
+      "height": 1024,
+      "group": "stage-2b-768"
+    },
+    {
+      "id": "form-ftp-768",
+      "title": "Форма FTP · 768",
+      "file": "form-ftp-768.html",
+      "width": 768,
+      "height": 1024,
+      "group": "stage-2b-768"
+    },
+    {
+      "id": "tls-pin-first-768",
+      "title": "TLS: первое подключение · 768",
+      "file": "tls-pin-first-768.html",
+      "width": 768,
+      "height": 1024,
+      "group": "stage-2b-768"
+    },
+    {
+      "id": "tls-pin-changed-768",
+      "title": "TLS: сертификат изменился · 768",
+      "file": "tls-pin-changed-768.html",
+      "width": 768,
+      "height": 1024,
+      "group": "stage-2b-768"
+    },
+    {
+      "id": "retarget-768",
+      "title": "Смена адресата · 768",
+      "file": "retarget-768.html",
+      "width": 768,
+      "height": 1024,
+      "group": "stage-2b-768"
+    },
+    {
+      "id": "capabilities-768",
+      "title": "Матрица возможностей · 768",
+      "file": "capabilities-768.html",
+      "width": 768,
+      "height": 1024,
+      "group": "stage-2b-768"
+    }
+  ],
+  "tweaks": [
+    {
+      "id": "rowh",
+      "label": "Высота строки",
+      "type": "range",
+      "var": "--row-h",
+      "min": 22,
+      "max": 36,
+      "step": 2,
+      "unit": "px",
+      "default": 28
+    },
+    {
+      "id": "fs",
+      "label": "Размер шрифта",
+      "type": "range",
+      "var": "--font-size",
+      "min": 12,
+      "max": 15,
+      "step": 1,
+      "unit": "px",
+      "default": 13
+    },
+    {
+      "id": "sel",
+      "label": "Цвет выделения",
+      "type": "color",
+      "var": "--sel",
+      "default": "#e5a15a"
+    }
+  ]
+}
