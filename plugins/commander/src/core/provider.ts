@@ -110,6 +110,13 @@ export interface FileProvider {
   sha256?(path: ResourcePath, signal: AbortSignal): Promise<string>;
 
   /**
+   * S22: how many reads of one entry the runner may keep in flight (1 to 4). Absent means one. Only a provider that
+   * answers a read at any offset in the same time, and whose latency is a round trip, declares more; a sequential
+   * source (archive streams) never does, because each out-of-order read would rewind the stream.
+   */
+  readonly readWindow?: number;
+
+  /**
    * Integrity barrier after the last read of an entry (archives: size and CRC/AES confirmed by the helper).
    * Callers invoke it once after reading the whole entry and before committing anything; it also runs
    * for an empty entry that was never read. A failure means the bytes read must not be published.
