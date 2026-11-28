@@ -1,4 +1,5 @@
 export const ru = {
+  moreItems: (count: number) => "ещё " + count,
   // S16
   editFlow: {
     save: "Сохранить копию", writeBack: "Записать обратно", close: "Завершить правку",

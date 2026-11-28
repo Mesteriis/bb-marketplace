@@ -97,11 +97,7 @@ function JobCard({ job, endpoints, compact, onInspect, onSkip, onCancel, onRetry
       {total > 0n && <> · {bytes(progress.bytesDone)} / {bytes(progress.bytesTotal)}</>}</div>
     {pendingConflict && <div className="cm-meta">{reasonText[pendingConflict.reason]}</div>}
     {job.error && <ProblemLine problem={{ code: job.error.code, message: (job.error.reason && archiveReasonText(job.error.code, job.error.reason)) || "" }} />}
-    {job.items.map((item, index) => {
-      const text = item.code && item.reason ? archiveReasonText(item.code, item.reason) : null;
-      const name = text ? job.plan.items[index]?.source?.path.segments.at(-1) : undefined;
-      return text ? <div key={index} className="cm-meta" role="note">{name ? displayPath({ segments: [name] }).replace(/^\//, "") + ": " : ""}{text}</div> : null;
-    })}
+    <ItemProblems job={job} />
     {tempNameHint(job) && <div className="cm-meta" role="note">{tempNameHint(job)}</div>}
     {returnedPendingNote(job) && <div className="cm-meta" role="note">{batchRenameText.returnedPending}</div>}
     {retryNotes?.[job.id] && <div className="cm-meta">{retryNotes[job.id].kind === "nothing"
@@ -154,4 +150,25 @@ export function Queue({ compact, open, selection, id, collapse, ...props }: Queu
       <div><span>{ru.target}</span><span title={selection.fullDestination}>{selection.destination}</span></div>
     </div>}
   </aside>;
+}
+
+const ITEM_LINES = 50;
+
+/** The pair of a failed item as a line with the entry name; the first 50, then how many more there are. */
+function ItemProblems({ job }: { job: JobView }) {
+  const lines: { index: number; text: string }[] = [];
+  let more = 0;
+  job.items.forEach((item, index) => {
+    const text = item.code && item.reason ? archiveReasonText(item.code, item.reason) : null;
+    if (!text) return;
+    if (lines.length < ITEM_LINES) lines.push({ index, text });
+    else more++;
+  });
+  return <>
+    {lines.map(({ index, text }) => {
+      const name = job.plan.items[index]?.source?.path.segments.at(-1);
+      return <div key={index} className="cm-meta" role="note">{name ? displayPath({ segments: [name] }).replace(/^\//, "") + ": " : ""}{text}</div>;
+    })}
+    {more > 0 && <div className="cm-meta" role="note">{ru.moreItems(more)}</div>}
+  </>;
 }

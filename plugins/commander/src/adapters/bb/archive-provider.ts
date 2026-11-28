@@ -74,7 +74,7 @@ function refusalError(reason: string): CommanderError {
   if (reason === "link_not_supported" || reason === "link_escapes") {
     return new CommanderError("unsupported", "Links in archives are not extracted", false, reason);
   }
-  if (reason === "special_file") return new CommanderError("unsupported", "Special files in archives are not extracted");
+  if (reason === "special_file") return new CommanderError("unsupported", "Special files in archives are not extracted", false, "special_file");
   if (reason === "backslash" || reason === "name_encoding") return new CommanderError("invalid_name", "The archive entry name cannot be used");
   return new CommanderError("invalid_path", "The archive entry path is not safe");
 }
