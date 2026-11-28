@@ -43,7 +43,7 @@ runProviderConformance("LocalProvider (real files through the host harness)", as
   };
 }, {
   caps: ["list", "stat", "read", "write", "mkdir", "rename", "remove", "atomicReplace", "serverSideCopy", "seek", "checksum"],
-  caseSensitive: true, tls: false,
+  caseSensitive: true, tls: false, preservesMtime: true,
 });
 
 const sftpEndpoint: Endpoint = {

@@ -111,11 +111,11 @@ export function createLocalProvider(
       const bytes = Buffer.from(b64, "base64");
       return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length);
     },
-    async openWrite(target: ResourcePath, { tempName }: { tempName: NameSegment }, signal: AbortSignal) {
+    async openWrite(target: ResourcePath, { tempName, mtimeNs }: Parameters<FileProvider["openWrite"]>[1], signal: AbortSignal) {
       const directory = parent(target);
       if (!directory) throw new CommanderError("permission_denied", "Cannot modify a filesystem root");
       const tempPath = join(directory, tempName);
-      const { session } = await call("writeOpen", { target, tempName }, signal);
+      const { session } = await call("writeOpen", { target, tempName, ...(mtimeNs ? { mtimeNs } : {}) }, signal);
       return {
         kind: "temp" as const,
         tempPath,

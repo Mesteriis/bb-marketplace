@@ -106,8 +106,13 @@ export interface FileProvider {
    * `size` is the total size the caller is going to write, a hint: a direct provider needs it at open time to choose
    * between one single-request write (S3 PutObject, up to 8 MiB) and a multipart upload (16 MiB parts, at most 9000),
    * and the choice fixes the uploadId that is saved before the first part. A temp provider ignores it.
+   * `mtimeNs` is the time of the source (ns, or null when it has none). A provider that can keep it sets it BEFORE the
+   * publication (before the commit or the rename), so that the published entry has that time at once; one that cannot
+   * ignores it, which shows in the target's actual fingerprint (a sync then says "unknown", never "equal").
    */
-  openWrite(target: ResourcePath, opts: { tempName: NameSegment; size?: Size }, signal: AbortSignal): Promise<WriteSession>;
+  openWrite(
+    target: ResourcePath, opts: { tempName: NameSegment; size?: Size; mtimeNs?: string | null }, signal: AbortSignal,
+  ): Promise<WriteSession>;
 
   /**
    * Direct writes only: find and abort the upload of an interrupted write. The core calls it after a restart with

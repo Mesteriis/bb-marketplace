@@ -45,12 +45,27 @@ interface StagedFile {
   directory: BigIntStats;
   tempName: NameSegment;
   lease?: Lease;
+  /** The source's time (ns): set on the staged file before it is published. */
+  mtimeNs: string | null;
 }
 
 interface Session {
   stage: Promise<StagedFile>;
   tail: Promise<void>;
   cancelExpiry?: () => void;
+}
+
+/**
+ * Sets the source's time on the staged file before it is published. Node takes seconds as a double, so the time is kept
+ * to about 0.5 microsecond (exact for times a double holds, such as whole milliseconds); the published fingerprint
+ * shows what was actually kept. A time that cannot be set leaves the file with its write time.
+ */
+async function keepTime(file: FileHandle, mtimeNs: string | null): Promise<void> {
+  if (mtimeNs === null) return;
+  const seconds = Number(BigInt(mtimeNs)) / 1e9;
+  if (!Number.isFinite(seconds)) return;
+  const { atimeMs } = await file.stat();
+  await file.utimes(atimeMs / 1000, seconds);
 }
 
 function stagingName(name: NameSegment, session: string, platform: NamePlatform): NameSegment {
@@ -75,13 +90,13 @@ export class WriteSessions {
     private readonly options: WriteOptions,
   ) {}
 
-  async open(target: ResourcePath, tempName: NameSegment | undefined, signal: AbortSignal, retain?: () => Lease) {
+  async open(target: ResourcePath, tempName: NameSegment | undefined, signal: AbortSignal, retain?: () => Lease, mtimeNs: string | null = null) {
     if (this.disposed) throw new CommanderError("cancelled", "Worker disposed");
     if (this.sessions.size >= MAX_SESSIONS) {
       throw new CommanderError("limit_exceeded", "Too many active write sessions");
     }
     const session = randomUUID();
-    const stage = this.createStage(target, session, tempName, signal, retain);
+    const stage = this.createStage(target, session, tempName, signal, retain, mtimeNs);
     const record: Session = { stage, tail: stage.then(() => {}, () => {}) };
     this.sessions.set(session, record);
     try {
@@ -97,7 +112,7 @@ export class WriteSessions {
   /** Windows lacks O_NOFOLLOW. Exclusive creation is followed by an inode check against lstat. */
   private async createStage(
     target: ResourcePath, session: string, requested: NameSegment | undefined,
-    signal: AbortSignal, retain?: () => Lease,
+    signal: AbortSignal, retain?: () => Lease, mtimeNs: string | null = null,
   ) {
     const resolved = await resolvePath(target, this.platform, { target: true });
     const targetName = target.segments.at(-1)!;
@@ -123,7 +138,7 @@ export class WriteSessions {
       await lease?.dispose();
       throw error;
     }
-    const stage = { file, target, directory, tempName, lease };
+    const stage = { file, target, directory, tempName, lease, mtimeNs };
     try {
       const opened = await file.stat({ bigint: true });
       const current = await lstatOrNull(temp);
@@ -161,6 +176,7 @@ export class WriteSessions {
     return this.run(session, async (stage) => {
       const { file, target, directory, tempName } = stage;
       signal.throwIfAborted();
+      await keepTime(file, stage.mtimeNs);
       await file.sync();
       const stagedStats = await file.stat({ bigint: true });
       const hashed = await verifyVersionHash(
