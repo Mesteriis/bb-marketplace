@@ -30,6 +30,7 @@ async function plan(kind: "copy" | "move", fromEndpoint: string, toEndpoint: str
 
 async function recover(opts: {
   kind: "copy" | "move"; sourceFails: "none" | "get" | "stat"; intent: NonNullable<Checkpoint["commitIntent"]>; target: string | null;
+  tamperAfterProof?: boolean;
 }) {
   const from = new FakeProvider("host:from");
   const to = new FakeProvider("host:to");
@@ -52,6 +53,16 @@ async function recover(opts: {
     commitIntent: opts.intent,
   });
   const abort = vi.spyOn(to, "abortDirect");
+  if (opts.tamperAfterProof) {
+    const original = store.checkpoint.bind(store);
+    vi.spyOn(store, "checkpoint").mockImplementation(async (checkpoint) => {
+      await original(checkpoint);
+      // The target is replaced right after the publication was proven, before the move confirms it again.
+      if (checkpoint.phase === "verified" && checkpoint.committed && to.contents(targetPath)?.[0] === 97) {
+        to.put(targetPath, bytes("XYZ"), "2000");
+      }
+    });
+  }
   const runner = new JobRunner({
     store, now: () => NOW, uuid: () => "00000000-0000-4000-8000-0000000000b1", chunkBytes: 1024, retryDelay: vi.fn(async () => {}), onEvent: () => {},
     provider: (id) => {
@@ -151,8 +162,14 @@ describe("recovering a temp file removes it only when it is provably ours", () =
     await expect(s.run()).resolves.toBe("pending");
     expect(s.removed).toHaveBeenCalledTimes(1);
   });
-  it("a write was in flight: the ETag may have advanced, size and the write bounds decide", async () => {
-    const s = tempRecovery({ recordedVersion: "\"w1\"", stagedVersion: "\"w2\"", writing: true });
+  it("a write was in flight and the file carries another ETag than the recorded one: still not ours, 0 remove", async () => {
+    const s = tempRecovery({ recordedVersion: "\"v1\"", stagedVersion: "\"v2\"", writing: true });
+    await expect(s.run()).rejects.toMatchObject({ code: "outcome_unknown" });
+    expect(s.removed).not.toHaveBeenCalled();
+    expect(s.to.contents(s.tempPath)).toEqual(new Uint8Array([97, 98, 99]));
+  });
+  it("a write was in flight and the version is the recorded one: ours, removed", async () => {
+    const s = tempRecovery({ recordedVersion: "\"v1\"", stagedVersion: "\"v1\"", writing: true });
     await expect(s.run()).resolves.toBe("pending");
     expect(s.removed).toHaveBeenCalledTimes(1);
   });
@@ -211,5 +228,50 @@ describe("abortDirect with uploadId null aborts only the caller's own uploads", 
       { kind: "copy", conflictPolicy: "ask", verify: "size" } as unknown as OperationPlan,
       { signal: new AbortController().signal, chunkBytes: 1024, call: (call) => call() }, async () => {})).resolves.toBe("pending");
     expect([...to.openUploads]).toEqual(["up-2"]);
+  });
+});
+
+describe("a target replaced after the proven direct publication of a move (review 2)", () => {
+  it("the re-check of the target fails: the item is unknown, not completed, and the source stays byte for byte", async () => {
+    const { done, from, to } = await recover({ kind: "move", sourceFails: "none", intent: full, target: "abc", tamperAfterProof: true });
+    expect(done.state).toBe("unknown");
+    expect(done.items[0]?.outcome).toBe("unknown");
+    expect(from.contents(parsePosix("/a.txt"))).toEqual(new Uint8Array([97, 98, 99]));
+    expect(to.contents(targetPath)).toEqual(new Uint8Array([88, 89, 90]));
+  });
+});
+
+describe("a manual retry judges a direct write by the target first, like a restart (review 3)", () => {
+  it("the provider of the source cannot be obtained: the SHA-256 of the target proves the copy, the upload is aborted, the item is done", async () => {
+    const from = new FakeProvider("host:from");
+    const to = new FakeProvider("host:to");
+    to.enableDirectWrites();
+    to.openUploads.add("up-1");
+    await to.mkdir(parsePosix("/d"), new AbortController().signal);
+    to.put(targetPath, bytes("abc"), "2000");
+    from.put(parsePosix("/a.txt"), bytes("abc"), "1000");
+    const store = new MemoryJobStore();
+    await store.create({
+      id: JOB, plan: await plan("copy", "host:from", "host:to"), state: "unknown", awaitsOwner: false, currentItem: null, pendingConflict: null,
+      error: { code: "outcome_unknown", message: "lost", retryable: false },
+      progress: { itemsDone: 1, itemsTotal: 1, bytesDone: "0", bytesTotal: "3" }, items: [{ outcome: "unknown", error: "lost", code: undefined }],
+      createdAt: date, updatedAt: date,
+    } as OperationJob);
+    await store.checkpoint({
+      jobId: JOB, itemIndex: 0, phase: "copying", bytesDone: "3", tempPath: null, targetPath, expectTarget: "absent", verified: null, commitIntent: full,
+    });
+    const abort = vi.spyOn(to, "abortDirect");
+    const runner = new JobRunner({
+      store, now: () => NOW, uuid: () => "00000000-0000-4000-8000-0000000000b2", chunkBytes: 1024, retryDelay: vi.fn(async () => {}), onEvent: () => {},
+      provider: (id) => {
+        if (id === "host:from") throw new CommanderError("connection_failed", "source endpoint unavailable");
+        return to;
+      },
+    });
+    const result = await runner.retryJob(JOB, { kind: "owner" });
+    expect(result.plan).toBeNull();
+    expect((await store.get(JOB))!.items[0]).toMatchObject({ outcome: "done" });
+    expect(abort).toHaveBeenCalledWith(targetPath, "up-1", expect.anything(), tempNameFor(JOB, 0));
+    expect([...to.openUploads]).toEqual([]);
   });
 });

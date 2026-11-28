@@ -498,8 +498,13 @@ export class JobRunner {
     try {
       const context = this.context(job.id, index, combined);
       context.load(checkpoint);
-      const outcome = await reconcileItem(checkpoint, item.source && this.location(item.source),
-        this.recoveredTarget(item, checkpoint), item, job.plan, context, (point) => this.store.checkpoint(point));
+      // The same order as a restart: a direct write (and a pack) is judged by the target before any source or its provider is touched.
+      const sourceFree = job.plan.kind === "pack" || checkpoint.commitIntent?.kind === "direct";
+      const outcome = await reconcileItem(checkpoint, sourceFree ? null : item.source && this.location(item.source),
+        this.recoveredTarget(item, checkpoint), item, job.plan, context, (point) => {
+          context.load(point);
+          return this.store.checkpoint(point);
+        });
       if (outcome === "done") return "done";
       return outcome === "pending" ? "retry" : "unresolved";
     } catch {
@@ -723,8 +728,11 @@ export class JobRunner {
       } else {
         await context.mark("verified", { verified: outcome.verified, sourceHash: undefined });
         const result = await this.finishMove(moveSource, target, item.fingerprint, context).catch((error) => {
-          // The source cannot be read or removed now: it is kept, the copy stands.
-          if (sourceFree && !signal.aborted && !this.stopping.signal.aborted) return "source_retained" as const;
+          // An unconfirmed target (outcome_unknown: replaced or lost after the proof) is never softened: the item is
+          // unknown and the source stays. Only a source that cannot be read or removed is noted and kept, the copy stands.
+          if (sourceFree && safeError(error).code !== "outcome_unknown" && !signal.aborted && !this.stopping.signal.aborted) {
+            return "source_retained" as const;
+          }
           throw error;
         });
         if (result !== "removed") warning = result === "move_cancelled" ? moveCancelled : sourceRetained;

@@ -166,7 +166,7 @@ export const ScanGetView = z.strictObject({
   job: ScanJobView, result: scanResult.nullable(), reason: z.literal("result_expired").optional(),
 });
 export type ScanGetView = z.infer<typeof ScanGetView>;
-const FileVersion = Fingerprint.pick({ size: true, mtimeNs: true });
+const FileVersion = Fingerprint.pick({ size: true, mtimeNs: true, version: true });
 
 // S13: an estimate ID is obtained from the S10 directory scan for remote SHA-256.
 export const SyncInput = z.strictObject({

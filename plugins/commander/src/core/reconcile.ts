@@ -269,10 +269,9 @@ async function recoverTemp(
     if (ours && copying) {
       const size = toBig(staged.size);
       const upper = checkpoint.writing ? toBig(checkpoint.writing.offset) + BigInt(checkpoint.writing.length) : toBig(checkpoint.bytesDone);
-      // Trust the stat lag window: a buffered handle may have grown the file after it was recorded.
-      // Without a write intent the file must also not be older than the recorded version.
-      ours = size >= toBig(recorded!.size) && size <= upper
-        && (checkpoint.writing !== undefined || notOlderThanRecorded(staged, recorded!));
+      // Trust the stat lag window: a buffered handle may have grown the file after it was recorded. Ownership is
+      // proven always, a write in flight included: the recorded version (or a provable time) must still be the file's.
+      ours = size >= toBig(recorded!.size) && size <= upper && notOlderThanRecorded(staged, recorded!);
     }
     if (!ours) throw unknown("Temporary file does not match the recorded evidence");
     cleanup = { tempPath: temp.path, tempFingerprint: fingerprint(staged)! };
