@@ -1,0 +1,872 @@
+[
+ {
+  "given": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "values": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "files": [
+   {
+    "path": ".editorconfig",
+    "text": "root = true\n\n[*.py]\nindent_size = 4\n",
+    "executable": false
+   },
+   {
+    "path": ".gitignore",
+    "text": ".env\n\ndist/\n*.log\n",
+    "executable": false
+   },
+   {
+    "path": "LICENSE",
+    "text": "MIT License\n\nCopyright (c) 2026 my-project contributors\n",
+    "executable": false
+   },
+   {
+    "path": "Makefile",
+    "text": "PORT := 8000\n\n.PHONY: run\nrun:\n\t./scripts/run.sh $(PORT)\n",
+    "executable": false
+   },
+   {
+    "path": "NOTES.md",
+    "text": "# Notes\n\nShared by every project.\n",
+    "executable": false
+   },
+   {
+    "path": "README.md",
+    "text": "# my-project\n\nMotto: Fast & \"safe\" <b>\n\nRun it on the machine, port 8000.\n",
+    "executable": false
+   },
+   {
+    "path": "assets/icon.png",
+    "text": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ",
+    "executable": false,
+    "base64": true
+   },
+   {
+    "path": "config.json",
+    "text": "{\"name\": \"my-project\", \"motto\": \"Fast & \\\"safe\\\" <b>\", \"port\": \"8000\", \"author\": \"\"}\n",
+    "executable": false
+   },
+   {
+    "path": "my-project.cfg",
+    "text": "port=8000\n",
+    "executable": false
+   },
+   {
+    "path": "scripts/run.sh",
+    "text": "#!/bin/sh\necho \"my-project on port $1\"\n",
+    "executable": true
+   },
+   {
+    "path": "web/page.html",
+    "text": "<p>{{ message }}</p>\n<p>{{#raw}} is not a section here</p>\n",
+    "executable": false
+   }
+  ]
+ },
+ {
+  "given": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "values": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "files": [
+   {
+    "path": ".editorconfig",
+    "text": "root = true\n\n[*.py]\nindent_size = 4\n",
+    "executable": false
+   },
+   {
+    "path": ".gitignore",
+    "text": ".env\n\ndist/\n*.log\n",
+    "executable": false
+   },
+   {
+    "path": "LICENSE",
+    "text": "MIT License\n\nCopyright (c) 2026 my-project contributors\n",
+    "executable": false
+   },
+   {
+    "path": "Makefile",
+    "text": "PORT := 8000\n\n.PHONY: run\nrun:\n\t./scripts/run.sh $(PORT)\n",
+    "executable": false
+   },
+   {
+    "path": "NOTES.md",
+    "text": "# Notes\n\nShared by every project.\n",
+    "executable": false
+   },
+   {
+    "path": "README.md",
+    "text": "# my-project\n\nMotto: Fast & \"safe\" <b>\n\nRun it on the machine, port 8000.\n",
+    "executable": false
+   },
+   {
+    "path": "assets/icon.png",
+    "text": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ",
+    "executable": false,
+    "base64": true
+   },
+   {
+    "path": "config.json",
+    "text": "{\"name\": \"my-project\", \"motto\": \"Fast & \\\"safe\\\" <b>\", \"port\": \"8000\", \"author\": \"\"}\n",
+    "executable": false
+   },
+   {
+    "path": "my-project.cfg",
+    "text": "port=8000\n",
+    "executable": false
+   },
+   {
+    "path": "scripts/run.sh",
+    "text": "#!/bin/sh\necho \"my-project on port $1\"\n",
+    "executable": true
+   },
+   {
+    "path": "web/page.html",
+    "text": "<p>{{ message }}</p>\n<p>{{#raw}} is not a section here</p>\n",
+    "executable": false
+   }
+  ]
+ },
+ {
+  "given": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "Apache-2.0",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "values": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "Apache-2.0",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "files": [
+   {
+    "path": ".editorconfig",
+    "text": "root = true\n\n[*.py]\nindent_size = 4\n",
+    "executable": false
+   },
+   {
+    "path": ".gitignore",
+    "text": ".env\n\ndist/\n*.log\n",
+    "executable": false
+   },
+   {
+    "path": "LICENSE",
+    "text": "Apache License 2.0\n\nCopyright 2026 my-project contributors\n",
+    "executable": false
+   },
+   {
+    "path": "Makefile",
+    "text": "PORT := 8000\n\n.PHONY: run\nrun:\n\t./scripts/run.sh $(PORT)\n",
+    "executable": false
+   },
+   {
+    "path": "NOTES.md",
+    "text": "# Notes\n\nShared by every project.\n",
+    "executable": false
+   },
+   {
+    "path": "README.md",
+    "text": "# my-project\n\nMotto: Fast & \"safe\" <b>\n\nRun it on the machine, port 8000.\n",
+    "executable": false
+   },
+   {
+    "path": "assets/icon.png",
+    "text": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ",
+    "executable": false,
+    "base64": true
+   },
+   {
+    "path": "config.json",
+    "text": "{\"name\": \"my-project\", \"motto\": \"Fast & \\\"safe\\\" <b>\", \"port\": \"8000\", \"author\": \"\"}\n",
+    "executable": false
+   },
+   {
+    "path": "my-project.cfg",
+    "text": "port=8000\n",
+    "executable": false
+   },
+   {
+    "path": "scripts/run.sh",
+    "text": "#!/bin/sh\necho \"my-project on port $1\"\n",
+    "executable": true
+   },
+   {
+    "path": "web/page.html",
+    "text": "<p>{{ message }}</p>\n<p>{{#raw}} is not a section here</p>\n",
+    "executable": false
+   }
+  ]
+ },
+ {
+  "given": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "none",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "values": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "none",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "files": [
+   {
+    "path": ".editorconfig",
+    "text": "root = true\n\n[*.py]\nindent_size = 4\n",
+    "executable": false
+   },
+   {
+    "path": ".gitignore",
+    "text": ".env\n\ndist/\n*.log\n",
+    "executable": false
+   },
+   {
+    "path": "Makefile",
+    "text": "PORT := 8000\n\n.PHONY: run\nrun:\n\t./scripts/run.sh $(PORT)\n",
+    "executable": false
+   },
+   {
+    "path": "NOTES.md",
+    "text": "# Notes\n\nShared by every project.\n",
+    "executable": false
+   },
+   {
+    "path": "README.md",
+    "text": "# my-project\n\nMotto: Fast & \"safe\" <b>\n\nRun it on the machine, port 8000.\n",
+    "executable": false
+   },
+   {
+    "path": "assets/icon.png",
+    "text": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ",
+    "executable": false,
+    "base64": true
+   },
+   {
+    "path": "config.json",
+    "text": "{\"name\": \"my-project\", \"motto\": \"Fast & \\\"safe\\\" <b>\", \"port\": \"8000\", \"author\": \"\"}\n",
+    "executable": false
+   },
+   {
+    "path": "my-project.cfg",
+    "text": "port=8000\n",
+    "executable": false
+   },
+   {
+    "path": "scripts/run.sh",
+    "text": "#!/bin/sh\necho \"my-project on port $1\"\n",
+    "executable": true
+   },
+   {
+    "path": "web/page.html",
+    "text": "<p>{{ message }}</p>\n<p>{{#raw}} is not a section here</p>\n",
+    "executable": false
+   }
+  ]
+ },
+ {
+  "given": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": true,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "values": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": true,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "files": [
+   {
+    "path": ".editorconfig",
+    "text": "root = true\n\n[*.py]\nindent_size = 4\n",
+    "executable": false
+   },
+   {
+    "path": ".gitignore",
+    "text": ".env\n\ndist/\n*.log\n",
+    "executable": false
+   },
+   {
+    "path": "CONTRIBUTING.md",
+    "text": "# Contributing to my-project\n",
+    "executable": false
+   },
+   {
+    "path": "LICENSE",
+    "text": "MIT License\n\nCopyright (c) 2026 my-project contributors\n",
+    "executable": false
+   },
+   {
+    "path": "Makefile",
+    "text": "PORT := 8000\n\n.PHONY: run\nrun:\n\t./scripts/run.sh $(PORT)\n",
+    "executable": false
+   },
+   {
+    "path": "NOTES.md",
+    "text": "# Notes\n\nShared by every project.\n",
+    "executable": false
+   },
+   {
+    "path": "README.md",
+    "text": "# my-project\n\nMotto: Fast & \"safe\" <b>\n\nRun it on the machine, port 8000.\n",
+    "executable": false
+   },
+   {
+    "path": "assets/icon.png",
+    "text": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ",
+    "executable": false,
+    "base64": true
+   },
+   {
+    "path": "config.json",
+    "text": "{\"name\": \"my-project\", \"motto\": \"Fast & \\\"safe\\\" <b>\", \"port\": \"8000\", \"author\": \"\"}\n",
+    "executable": false
+   },
+   {
+    "path": "my-project.cfg",
+    "text": "port=8000\n",
+    "executable": false
+   },
+   {
+    "path": "scripts/run.sh",
+    "text": "#!/bin/sh\necho \"my-project on port $1\"\n",
+    "executable": true
+   },
+   {
+    "path": "web/page.html",
+    "text": "<p>{{ message }}</p>\n<p>{{#raw}} is not a section here</p>\n",
+    "executable": false
+   }
+  ]
+ },
+ {
+  "given": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": true,
+   "docker": false,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "values": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": true,
+   "docker": false,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "files": [
+   {
+    "path": ".editorconfig",
+    "text": "root = true\n\n[*.py]\nindent_size = 4\n",
+    "executable": false
+   },
+   {
+    "path": ".gitignore",
+    "text": ".env\n\ndist/\n*.log\n",
+    "executable": false
+   },
+   {
+    "path": "LICENSE",
+    "text": "MIT License\n\nCopyright (c) 2026 my-project contributors\n",
+    "executable": false
+   },
+   {
+    "path": "Makefile",
+    "text": "PORT := 8000\n\n.PHONY: run\nrun:\n\t./scripts/run.sh $(PORT)\n",
+    "executable": false
+   },
+   {
+    "path": "NOTES.md",
+    "text": "# Notes\n\nShared by every project.\n",
+    "executable": false
+   },
+   {
+    "path": "README.md",
+    "text": "# my-project\n\nMotto: Fast & \"safe\" <b>\n\nRun it on the machine, port 8000.\n",
+    "executable": false
+   },
+   {
+    "path": "assets/icon.png",
+    "text": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ",
+    "executable": false,
+    "base64": true
+   },
+   {
+    "path": "config.json",
+    "text": "{\"name\": \"my-project\", \"motto\": \"Fast & \\\"safe\\\" <b>\", \"port\": \"8000\", \"author\": \"\"}\n",
+    "executable": false
+   },
+   {
+    "path": "my-project.cfg",
+    "text": "port=8000\n",
+    "executable": false
+   },
+   {
+    "path": "scripts/run.sh",
+    "text": "#!/bin/sh\necho \"my-project on port $1\"\n",
+    "executable": true
+   },
+   {
+    "path": "web/page.html",
+    "text": "<p>{{ message }}</p>\n<p>{{#raw}} is not a section here</p>\n",
+    "executable": false
+   }
+  ]
+ },
+ {
+  "given": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": true,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "values": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": true,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "files": [
+   {
+    "path": ".editorconfig",
+    "text": "root = true\n\n[*.py]\nindent_size = 4\n",
+    "executable": false
+   },
+   {
+    "path": ".gitignore",
+    "text": ".env\n\ndist/\n*.log\n",
+    "executable": false
+   },
+   {
+    "path": "LICENSE",
+    "text": "MIT License\n\nCopyright (c) 2026 my-project contributors\n",
+    "executable": false
+   },
+   {
+    "path": "Makefile",
+    "text": "PORT := 8000\n\n.PHONY: run\nrun:\n\t./scripts/run.sh $(PORT)\n\nimage:\n\tdocker build -t my-project -f docker/Dockerfile .\n",
+    "executable": false
+   },
+   {
+    "path": "NOTES.md",
+    "text": "# Notes\n\nShared by every project.\n",
+    "executable": false
+   },
+   {
+    "path": "README.md",
+    "text": "# my-project\n\nMotto: Fast & \"safe\" <b>\n\nRun it in Docker on port 8000.\n",
+    "executable": false
+   },
+   {
+    "path": "assets/icon.png",
+    "text": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ",
+    "executable": false,
+    "base64": true
+   },
+   {
+    "path": "config.json",
+    "text": "{\"name\": \"my-project\", \"motto\": \"Fast & \\\"safe\\\" <b>\", \"port\": \"8000\", \"author\": \"\"}\n",
+    "executable": false
+   },
+   {
+    "path": "docker/Dockerfile",
+    "text": "FROM scratch\nLABEL name=my-project\nEXPOSE 8000\n",
+    "executable": false
+   },
+   {
+    "path": "my-project.cfg",
+    "text": "port=8000\n",
+    "executable": false
+   },
+   {
+    "path": "scripts/run.sh",
+    "text": "#!/bin/sh\necho \"my-project on port $1\"\n",
+    "executable": true
+   },
+   {
+    "path": "web/page.html",
+    "text": "<p>{{ message }}</p>\n<p>{{#raw}} is not a section here</p>\n",
+    "executable": false
+   }
+  ]
+ },
+ {
+  "given": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "values": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "none",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "files": [
+   {
+    "path": ".editorconfig",
+    "text": "root = true\n\n[*.py]\nindent_size = 4\n",
+    "executable": false
+   },
+   {
+    "path": ".gitignore",
+    "text": ".env\n\ndist/\n*.log\n",
+    "executable": false
+   },
+   {
+    "path": "LICENSE",
+    "text": "MIT License\n\nCopyright (c) 2026 my-project contributors\n",
+    "executable": false
+   },
+   {
+    "path": "Makefile",
+    "text": "PORT := 8000\n\n.PHONY: run\nrun:\n\t./scripts/run.sh $(PORT)\n",
+    "executable": false
+   },
+   {
+    "path": "NOTES.md",
+    "text": "# Notes\n\nShared by every project.\n",
+    "executable": false
+   },
+   {
+    "path": "README.md",
+    "text": "# my-project\n\nMotto: Fast & \"safe\" <b>\n\nRun it on the machine, port 8000.\n",
+    "executable": false
+   },
+   {
+    "path": "assets/icon.png",
+    "text": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ",
+    "executable": false,
+    "base64": true
+   },
+   {
+    "path": "config.json",
+    "text": "{\"name\": \"my-project\", \"motto\": \"Fast & \\\"safe\\\" <b>\", \"port\": \"8000\", \"author\": \"\"}\n",
+    "executable": false
+   },
+   {
+    "path": "my-project.cfg",
+    "text": "port=8000\n",
+    "executable": false
+   },
+   {
+    "path": "scripts/run.sh",
+    "text": "#!/bin/sh\necho \"my-project on port $1\"\n",
+    "executable": true
+   },
+   {
+    "path": "web/page.html",
+    "text": "<p>{{ message }}</p>\n<p>{{#raw}} is not a section here</p>\n",
+    "executable": false
+   }
+  ]
+ },
+ {
+  "given": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "postgres",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "values": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "postgres",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "files": [
+   {
+    "path": ".editorconfig",
+    "text": "root = true\n\n[*.py]\nindent_size = 4\n",
+    "executable": false
+   },
+   {
+    "path": ".gitignore",
+    "text": ".env\n\ndist/\n*.log\n",
+    "executable": false
+   },
+   {
+    "path": "LICENSE",
+    "text": "MIT License\n\nCopyright (c) 2026 my-project contributors\n",
+    "executable": false
+   },
+   {
+    "path": "Makefile",
+    "text": "PORT := 8000\n\n.PHONY: run\nrun:\n\t./scripts/run.sh $(PORT)\n",
+    "executable": false
+   },
+   {
+    "path": "NOTES.md",
+    "text": "# Notes\n\nShared by every project.\n",
+    "executable": false
+   },
+   {
+    "path": "README.md",
+    "text": "# my-project\n\nMotto: Fast & \"safe\" <b>\n\nRun it on the machine, port 8000.\nThe database is PostgreSQL.\nIt has a database (postgres).\n",
+    "executable": false
+   },
+   {
+    "path": "assets/icon.png",
+    "text": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ",
+    "executable": false,
+    "base64": true
+   },
+   {
+    "path": "config.json",
+    "text": "{\"name\": \"my-project\", \"motto\": \"Fast & \\\"safe\\\" <b>\", \"port\": \"8000\", \"author\": \"\"}\n",
+    "executable": false
+   },
+   {
+    "path": "migrations.sql",
+    "text": "CREATE TABLE \"my-project\" (id int);\n",
+    "executable": false
+   },
+   {
+    "path": "my-project.cfg",
+    "text": "port=8000\n",
+    "executable": false
+   },
+   {
+    "path": "scripts/run.sh",
+    "text": "#!/bin/sh\necho \"my-project on port $1\"\n",
+    "executable": true
+   },
+   {
+    "path": "web/page.html",
+    "text": "<p>{{ message }}</p>\n<p>{{#raw}} is not a section here</p>\n",
+    "executable": false
+   }
+  ]
+ },
+ {
+  "given": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "mysql",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "values": {
+   "name": "my-project",
+   "description": "",
+   "author": "",
+   "license": "MIT",
+   "year": "2026",
+   "contributing": false,
+   "codeOfConduct": false,
+   "docker": false,
+   "db": "mysql",
+   "port": "8000",
+   "motto": "Fast & \"safe\" <b>"
+  },
+  "files": [
+   {
+    "path": ".editorconfig",
+    "text": "root = true\n\n[*.py]\nindent_size = 4\n",
+    "executable": false
+   },
+   {
+    "path": ".gitignore",
+    "text": ".env\n\ndist/\n*.log\n",
+    "executable": false
+   },
+   {
+    "path": "LICENSE",
+    "text": "MIT License\n\nCopyright (c) 2026 my-project contributors\n",
+    "executable": false
+   },
+   {
+    "path": "Makefile",
+    "text": "PORT := 8000\n\n.PHONY: run\nrun:\n\t./scripts/run.sh $(PORT)\n",
+    "executable": false
+   },
+   {
+    "path": "NOTES.md",
+    "text": "# Notes\n\nShared by every project.\n",
+    "executable": false
+   },
+   {
+    "path": "README.md",
+    "text": "# my-project\n\nMotto: Fast & \"safe\" <b>\n\nRun it on the machine, port 8000.\nIt has a database (mysql).\n",
+    "executable": false
+   },
+   {
+    "path": "assets/icon.png",
+    "text": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ",
+    "executable": false,
+    "base64": true
+   },
+   {
+    "path": "config.json",
+    "text": "{\"name\": \"my-project\", \"motto\": \"Fast & \\\"safe\\\" <b>\", \"port\": \"8000\", \"author\": \"\"}\n",
+    "executable": false
+   },
+   {
+    "path": "my-project.cfg",
+    "text": "port=8000\n",
+    "executable": false
+   },
+   {
+    "path": "scripts/run.sh",
+    "text": "#!/bin/sh\necho \"my-project on port $1\"\n",
+    "executable": true
+   },
+   {
+    "path": "web/page.html",
+    "text": "<p>{{ message }}</p>\n<p>{{#raw}} is not a section here</p>\n",
+    "executable": false
+   }
+  ]
+ }
+]

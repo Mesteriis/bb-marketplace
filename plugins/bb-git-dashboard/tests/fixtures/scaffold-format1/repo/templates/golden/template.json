@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "id": "golden",
+  "title": {"en": "Golden", "ru": "Эталон"},
+  "description": {"en": "Every format 1 feature, for the render fixtures.", "ru": "Все возможности формата 1."},
+  "params": [
+    {"name": "docker", "kind": "flag", "default": false, "label": {"en": "Docker", "ru": "Docker"}},
+    {"name": "db", "kind": "choice", "default": "none", "choices": ["none", "postgres", "mysql"], "label": {"en": "Database"}},
+    {"name": "port", "kind": "text", "default": "8000", "pattern": "^[0-9]{2,5}$", "label": {"en": "Port"}},
+    {"name": "motto", "kind": "line", "default": "Fast & \"safe\" <b>", "label": {"en": "Motto"}}
+  ],
+  "when": {"docker/**": "docker", "docker/compose.yaml": "db!=none", "migrations.sql": "db=postgres"},
+  "rename": {"app.cfg": "{{name}}.cfg", "docker/Dockerfile.tmpl": "docker/Dockerfile"},
+  "verbatim": ["web/**"],
+  "ignore": ["dist/", "*.log"],
+  "editorconfig": "[*.py]\nindent_size = 4\n",
+  "ci": {"make": true}
+}
