@@ -49,7 +49,7 @@ export interface OpenedArchive {
 interface Session {
   id: string;
   source: ResourceRef;
-  fingerprint: { size: string; mtimeNs: string | null };
+  fingerprint: Fingerprint;
   copyDir: string;
   openBody: Record<string, unknown> & { t: "open" };
   helper: HelperLike | null;
@@ -130,7 +130,7 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
       if (!after || !matches(entryFingerprint(after), version)) {
         throw new CommanderError("changed_since_plan", "The archive file changed while it was copied");
       }
-      return { copyDir, fingerprint: { size: entry.size, mtimeNs: entry.mtimeNs }, encryptedSource: entry.encrypted === true || (inheritedEncrypted(ref)) };
+      return { copyDir, fingerprint: version, encryptedSource: entry.encrypted === true || (inheritedEncrypted(ref)) };
     } catch (error) {
       await rm(copyDir, { recursive: true, force: true });
       throw error;
@@ -197,7 +197,7 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
 
   async function verifySource(session: Session, signal: AbortSignal): Promise<void> {
     const entry = await deps.sourceProvider(session.source.endpoint).stat(session.source.path, signal);
-    if (!entry || entry.kind !== "file" || entry.size !== session.fingerprint.size || entry.mtimeNs !== session.fingerprint.mtimeNs) {
+    if (!entry || entry.kind !== "file" || !matches(entryFingerprint(entry), session.fingerprint)) {
       throw new CommanderError("changed_since_plan", "The archive file changed on disk");
     }
   }

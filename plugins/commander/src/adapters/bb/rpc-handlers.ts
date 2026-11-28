@@ -10,7 +10,8 @@ import { checksum, compareDirs, compareFiles, estimateRead, scanDir, scanFile } 
 import { CommanderError, isCommanderError, type ErrorCode, type ErrorReason } from "../../core/errors.ts";
 import type { JobRunner } from "../../core/job-runner.ts";
 import type { AgentJobStore } from "../../core/job-store.ts";
-import type { EndpointId, Entry, Initiator, JobState, OperationJob, OperationPlan, ResourceRef } from "../../core/model.ts";
+import { entryFingerprint, type EndpointId, type Entry, type Fingerprint, type Initiator, type JobState, type OperationJob, type OperationPlan, type ResourceRef } from "../../core/model.ts";
+import { matches } from "../../core/proof.ts";
 import type { ScanContext, ScanRunner } from "../../core/scan-job.ts";
 import { entryName, readForView, replyFor } from "../../core/preview.ts";
 import { parent } from "../../core/path.ts";
@@ -140,7 +141,7 @@ export function createOperations(deps: {
 }) {
   const { endpoints, runner, store, planner, grants, kv, publish } = deps;
   const plans = new Map<string, { plan: OperationPlan; bytes: number; created: number }>();
-  const archiveEstimates = new Map<string, { request: string; version: { size: string; mtimeNs: string | null }; expires: number }>();
+  const archiveEstimates = new Map<string, { request: string; version: Fingerprint; expires: number }>();
   const scanEstimates = new Map<string, {
     initiator: Initiator; request: string; snapshot: string; expires: number;
   }>();
@@ -528,7 +529,7 @@ export function createOperations(deps: {
       for (const [id, item] of archiveEstimates) if (now >= item.expires) archiveEstimates.delete(id);
       if (archiveEstimates.size >= 32) throw refusal("conflict", "Archive estimate pool is full");
       const id = planner.uuid();
-      archiveEstimates.set(id, { request, version: { size: entry.size, mtimeNs: entry.mtimeNs }, expires: now + 600_000 });
+      archiveEstimates.set(id, { request, version: entryFingerprint(entry), expires: now + 600_000 });
       return { estimateId: id, bytesPlanned: entry.size, source };
     }
     if (!estimateId) throw refusal("forbidden", "A remote archive requires a confirmed estimate");
@@ -539,7 +540,7 @@ export function createOperations(deps: {
     }
     if (estimate.request !== request) throw refusal("forbidden", "Archive estimate does not match the request");
     archiveEstimates.delete(estimateId);
-    if (estimate.version.size !== entry.size || estimate.version.mtimeNs !== entry.mtimeNs) {
+    if (!matches(entryFingerprint(entry), estimate.version)) {
       throw refusal("conflict", "Archive changed; estimate again");
     }
     // The confirmed version travels into the copy and is checked there before the first byte is read.
@@ -1003,13 +1004,13 @@ function agentJobView(job: OperationJob, grants: AgentGrant[]) {
 }
 
 // S11: decode incrementally, keep only a short prefix and a query-sized overlap.
-const matchSearchContent: NonNullable<SearchContext["matchContent"]> = async (provider, hit, content, ctx) => {
+export const matchSearchContent: NonNullable<SearchContext["matchContent"]> = async (provider, hit, content, ctx) => {
   const { signal } = ctx;
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const fold = (value: string) => content.caseSensitive ? value : value.toLowerCase();
   const needle = fold(content.text);
   const size = toBig(hit.entry.size);
-  const version = { size: hit.entry.size, mtimeNs: hit.entry.mtimeNs };
+  const version = entryFingerprint(hit.entry);
   let number = 1, prefix = "", tail = "", matched = false;
   let first: SearchHit["line"];
   const finishLine = () => {

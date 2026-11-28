@@ -289,3 +289,31 @@ test("an agent's view of a failed archive job counts refusals by code and reason
   expect(jobs[0]).toMatchObject({ refusals: [{ code: "unsupported", reason: "link_escapes", count: 2 }, { code: "unsupported", reason: "special_file", count: 1 }] });
   expect(JSON.stringify(jobs)).not.toMatch(/secret-/);
 });
+
+// --- S25: the estimate keeps the ETag of the archive file, and the check at open is the one proof rule ---
+
+test("an estimate remembers the ETag: the same size and mtime with another ETag → «Archive changed; estimate again», nothing is opened", async () => {
+  const { ops, sftp, open } = rig();
+  sftp.put(parsePosix("/a.zip"), new Uint8Array(1234), "5", "\"v1\"");
+  const { estimateId } = await ops.archiveOpen({ source: ref(SFTP), estimateOnly: true }, owner, signal) as { estimateId: string };
+  sftp.put(parsePosix("/a.zip"), new Uint8Array(1234), "5", "\"v2\"");
+  await expect(ops.archiveOpen({ source: ref(SFTP), estimateId }, owner, signal)).rejects.toMatchObject({ message: "Archive changed; estimate again" });
+  expect(open).not.toHaveBeenCalled();
+});
+
+test("an ETag that vanished since the estimate is not the confirmed version either", async () => {
+  const { ops, sftp, open } = rig();
+  sftp.put(parsePosix("/a.zip"), new Uint8Array(1234), "5", "\"v1\"");
+  const { estimateId } = await ops.archiveOpen({ source: ref(SFTP), estimateOnly: true }, owner, signal) as { estimateId: string };
+  sftp.put(parsePosix("/a.zip"), new Uint8Array(1234), "5");
+  await expect(ops.archiveOpen({ source: ref(SFTP), estimateId }, owner, signal)).rejects.toMatchObject({ message: "Archive changed; estimate again" });
+  expect(open).not.toHaveBeenCalled();
+});
+
+test("the confirmed version, ETag included, travels into the copy as `expect`", async () => {
+  const { ops, sftp, open } = rig();
+  sftp.put(parsePosix("/a.zip"), new Uint8Array(1234), "5", "\"v1\"");
+  const { estimateId } = await ops.archiveOpen({ source: ref(SFTP), estimateOnly: true }, owner, signal) as { estimateId: string };
+  await ops.archiveOpen({ source: ref(SFTP), estimateId }, owner, signal);
+  expect((open.mock.calls[0] as unknown[])[2]).toMatchObject({ expect: { size: "1234", mtimeNs: "5", version: "\"v1\"" } });
+});

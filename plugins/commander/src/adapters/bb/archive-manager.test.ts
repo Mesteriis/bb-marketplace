@@ -323,3 +323,21 @@ test("an ETag that vanished from the archive file between the owner's estimate a
   await expect(manager.open(ref, signal, { expect: { size: "1000", mtimeNs: "5", version: "\"v1\"" } }))
     .rejects.toMatchObject({ code: "changed_since_plan" });
 });
+
+test("the ETag of the archive file is part of the session: it changes after the open at the same size and mtime → changed_since_plan, the helper is not asked", async () => {
+  const { manager, helpers } = await make();
+  source.put(ref.path, bytes, "5", "\"v1\"");
+  await manager.open(ref, signal);
+  const provider = manager.provider(ID);
+  source.put(ref.path, bytes, "5", "\"v2\"");
+  const before = helpers[0]!.requests.length;
+  await expect(provider.list(parsePosix("/"), { cursor: null, limit: 10 }, signal)).rejects.toMatchObject({ code: "changed_since_plan" });
+  expect(helpers[0]!.requests.length).toBe(before);
+});
+
+test("the registry keeps the ETag next to size and mtime", async () => {
+  const { manager, registry } = await make();
+  source.put(ref.path, bytes, "5", "\"v1\"");
+  await manager.open(ref, signal);
+  expect(registry.get(ID)).toEqual({ source: ref, fingerprint: { size: "1000", mtimeNs: "5", version: "\"v1\"" } });
+});
