@@ -170,6 +170,8 @@ test("sweepStamps keeps plans in memory and plans of unfinished jobs, drops the 
   await jobs.create(plan("40000000-0000-4000-8000-000000000001", "pending"));
   await jobs.create(plan("40000000-0000-4000-8000-000000000002", "completed"));
   for (const id of ["1", "2", "3", "4"]) store.stamp("40000000-0000-4000-8000-00000000000" + id, "s3:" + ID, 0);
+  // A damaged stored plan must not stop the sweep.
+  db.prepare("INSERT INTO jobs (id, plan_json, state, progress_json, items_json, created_at, updated_at, initiator_kind) VALUES (?, '{', 'pending', '{}', '[]', ?, ?, 'owner')").run("50000000-0000-4000-8000-000000000001", AT, AT);
   store.sweepStamps(["40000000-0000-4000-8000-000000000003"]);
   expect(db.prepare("SELECT plan_id FROM plan_stamps ORDER BY plan_id").pluck().all()).toEqual(["40000000-0000-4000-8000-000000000001", "40000000-0000-4000-8000-000000000003"]);
 });

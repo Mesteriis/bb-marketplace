@@ -98,7 +98,7 @@ export function createProfileStore(db: Database.Database) {
     /** Drops the stamps of plans that are not in `live` (in memory) and have no unfinished job. */
     sweepStamps(live: readonly string[]): void {
       const keep = new Set(live);
-      const open = new Set((db.prepare("SELECT json_extract(plan_json, '$.id') AS id FROM jobs WHERE state NOT IN ('completed', 'failed', 'cancelled')").all() as { id: string }[]).map((row) => row.id));
+      const open = new Set((db.prepare("SELECT json_extract(plan_json, '$.id') AS id FROM jobs WHERE state NOT IN ('completed', 'failed', 'cancelled') AND json_valid(plan_json)").all() as { id: string }[]).map((row) => row.id));
       for (const { id } of db.prepare("SELECT DISTINCT plan_id AS id FROM plan_stamps").all() as { id: string }[]) {
         if (!keep.has(id) && !open.has(id)) db.prepare("DELETE FROM plan_stamps WHERE plan_id = ?").run(id);
       }
