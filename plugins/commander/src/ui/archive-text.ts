@@ -42,6 +42,8 @@ for (const [capability, text] of Object.entries(missing)) {
   lines["unsupported/capability_" + capability] = capability === "write"
     ? "Эта точка доступа не разрешает запись" : "Эта точка доступа не умеет " + text;
 }
+lines["auth_failed/credential_unavailable"] = "Хранилище секретов недоступно: повторите позже";
+lines["auth_failed/credential_missing"] = "Секрет профиля не найден: введите его заново";
 lines["connection_failed/tls_rejected"] = "Сертификат сервера отклонён: отпечаток не совпал с закреплённым";
 for (const reason of ERROR_REASONS.invalid_archive) lines["invalid_archive/" + reason] ??= structure;
 

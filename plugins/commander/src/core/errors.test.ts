@@ -104,3 +104,15 @@ it("accepts capability_* under unsupported for every capability, and tls_rejecte
   expect(CommanderErrorShape.safeParse(shape("unsupported", "tls_rejected")).success).toBe(false);
   expect(CommanderErrorShape.safeParse(shape("connection_failed", "capability_write")).success).toBe(false);
 });
+
+it("accepts credential_unavailable and credential_missing under auth_failed only", () => {
+  for (const reason of ["credential_unavailable", "credential_missing"]) {
+    expect(CommanderErrorShape.parse(shape("auth_failed", reason))).toEqual(shape("auth_failed", reason));
+    expect(new CommanderError("auth_failed", "m", reason === "credential_unavailable", reason as never).toShape())
+      .toEqual({ ...shape("auth_failed", reason), retryable: reason === "credential_unavailable" });
+    expect(CommanderErrorShape.safeParse(shape("connection_failed", reason)).success).toBe(false);
+    expect(CommanderErrorShape.safeParse(shape("unsupported", reason)).success).toBe(false);
+  }
+  // The archive pairs of auth_failed are untouched.
+  expect(CommanderErrorShape.parse(shape("auth_failed", "bad_password"))).toEqual(shape("auth_failed", "bad_password"));
+});

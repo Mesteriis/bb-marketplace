@@ -289,10 +289,10 @@ export class FakeProvider implements FileProvider {
         || this.capabilities.has("checksum") !== (typeof this.sha256 === "function")) {
       throw new CommanderError("internal", "Provider capabilities do not match methods");
     }
-    signal.throwIfAborted();
+    if (signal.aborted) throw new CommanderError("cancelled", "Operation cancelled");
     this.calls.push({ op, path });
     await this.delay?.(op, path, signal);
-    signal.throwIfAborted();
+    if (signal.aborted) throw new CommanderError("cancelled", "Operation cancelled");
     const failure = this.failOn.find((rule) => rule.op === op && rule.times > 0 && this.same(path, rule.path));
     if (failure) {
       failure.times--;
