@@ -219,8 +219,8 @@ S14 `thr_c6npqvkrkw`. Начинается после задачи 2; правк
 
 - [ ] Test `profile json, SQLite row, errors and public RPC never contain "s3cr3t-fixture"`
 - [ ] Test `ftp tls "none" without plaintextConsent → invalid; agent RPC cannot set plaintextConsent`
-- [ ] Test `smb profile without signing "required" → invalid`
-- [ ] Test `update host or port → secretRef cleared, agent grants revoked, confirmed plans on it refuse to run with changed_since_plan`
+- [ ] Test `smb profile without signing "required" → invalid; encryption "preferred" → warning in profile view, like plaintext FTP`
+- [ ] Test (test.each по host, port, bucket, share, root) `update of the target → secretRef cleared, agent grants revoked, confirmed plans on it refuse to run with changed_since_plan`
 - [ ] Test `stage-1 and stage-2a job rows load after migration 11 (fixture DBs)`
 - [ ] Test `removed profile → its endpoint disappears; queued jobs fail with not_found; grants revoked`
 - [ ] Test `agent: cannot create or update profiles; commander_endpoints without grant does not list it; direct tool call with known endpoint UUID → forbidden and 0 network requests; replies carry no host, secretRef or tlsPin`
@@ -242,11 +242,15 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 
 **Produces:**
 - `requireCapability(provider, cap)` в планировщике и раннере: отсутствие →
-  `unsupported` с `reason: "capability_<cap>"` при плане, не в середине задания.
+  `unsupported` с `reason: "capability_<cap>"` при плане; если возможность
+  пропала у уже стоящего задания (провайдер или профиль изменились) — элемент
+  `failed` с той же парой до любой записи.
 - Перемещение без `rename` = copy, затем удаление источника только после
   подтверждённой публикации цели и неизменного источника.
-- Сравнение и синхронизация при точности `"s"`, `"min"`, `"unknown"` или
-  `mtimeNs: null`: пара «сомнительна» → `unknown`, не перезапись.
+- Сравнение и синхронизация: пара «сомнительна», если время любой стороны
+  `null` или точность `"unknown"`, либо |Δt| меньше окна точности худшей
+  стороны (`"s"` — 1 с, `"min"` — 60 с); сомнительная пара → `unknown`, не
+  перезапись. Пары с |Δt| за пределами окна сравниваются как раньше.
 - `runProviderConformance(name, make, opts: { caps; caseSensitive })` —
   листинг постранично (≤ 1000, курсор), `stat` несуществующего → `null`,
   `read` с `expect` → `changed_since_plan`, эксклюзивный `openWrite`,
@@ -260,7 +264,8 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 - [ ] Test `move without rename: target publish unconfirmed → source kept; source changed after copy → source kept, conflict source_changed`
 - [ ] Test `direct write: restart after lost commit response → done only if target SHA-256 equals intent, else unknown, no second upload`
 - [ ] Test `target without version and with precision "unknown": restart → unknown, no rewrite, no source removal (same size and time, other bytes)`
-- [ ] Test `sync with precision "min": files 30 s apart → unknown, not newer`
+- [ ] Test `sync with precision "min": files 30 s apart → unknown, not newer; 90 s apart → newer`
+- [ ] Test `capability removed after plan (provider recreated without rename) → item failed unsupported/capability_rename, nothing written`
 - [ ] Test `stage-1/2a fingerprints without version load and compare as before`
 - [ ] Test: набор зелёный на `LocalProvider` и `SftpProvider` (Docker sshd); расхождения — отдельными пунктами
 - [ ] commit
@@ -321,7 +326,9 @@ Create `src/adapters/bb/testing/provider-conformance.ts`,
 
 ### Задача 11 (S29): SMB
 
-Путь по ADR 0003. Подпись обязательна; SMB1 — отказ.
+Путь по ADR 0003. Подпись обязательна; SMB1 — отказ. При `encryption:
+"preferred"` данные могут идти открыто, а NTLM не доказывает подлинность
+сервера — остаточный риск записывается в ADR 0003 и показывается в UI.
 
 - [ ] Test `server offering only SMB1 → unsupported/smb1, no auth sent`
 - [ ] Test `server refusing signing → refused before any file operation`
