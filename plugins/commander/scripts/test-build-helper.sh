@@ -25,7 +25,11 @@ for variant in first 'second checkout'; do
   cp "$root/scripts/helper-sums.mjs" "$checkout/scripts/"
   cp "$root/scripts/build-helper.sh" "$checkout/scripts/"
   (cd "$checkout" && npm run build:helper)
-  if strings "$checkout/bin/$helper" | grep -E '/Users/|/private/var/|/Library/Developer/' >/dev/null; then
+  if ! binary_strings=$(strings "$checkout/bin/$helper"); then
+    printf 'Could not inspect helper with strings.\n' >&2
+    exit 1
+  fi
+  if grep -Eq '/Users/|/private/var/|/Library/Developer/' <<< "$binary_strings"; then
     printf 'Helper contains a local build path.\n' >&2
     exit 1
   fi
