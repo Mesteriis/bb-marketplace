@@ -5,7 +5,7 @@ import type { CiForge } from "../../core/ci-templates/render.ts";
 import type { MessageKey } from "../../core/i18n/dictionary.ts";
 import { scaffoldCi } from "../../core/scaffolds/ci.ts";
 import type { ScaffoldsView } from "../../core/scaffolds/contract.ts";
-import { buildScaffold } from "../../core/scaffolds/model.ts";
+import { buildScaffold, effectiveValues, hiddenFlags, outputFiles } from "../../core/scaffolds/model.ts";
 import { commonParams } from "../../core/scaffolds/common-params.ts";
 import { validOwner } from "../../core/scaffolds/repository.ts";
 import type { TemplateParam, TemplateValues } from "../../core/templating/engine.ts";
@@ -61,6 +61,10 @@ function ScaffoldForm({api, hostId, root, categories, entry, suggested, accounts
   const t = useT();
   const params = useMemo(() => [...commonParams, ...entry.scaffold.params], [entry]);
   const [values, setValues] = useState<TemplateValues>(() => Object.fromEntries(params.map(param => [param.name, suggested[param.name] ?? param.default])));
+  // The form keeps what was ticked; a flag whose requires does not hold is hidden and goes out as off, and comes back as
+  // it was when its requirement holds again.
+  const effective = useMemo(() => effectiveValues(entry.scaffold, values), [entry, values]);
+  const hidden = useMemo(() => new Set(hiddenFlags(entry.scaffold, values)), [entry, values]);
   const [category, setCategory] = useState(categories.includes("") ? "" : categories[0] ?? "");
   const [forge, setForge] = useState<CiForge | "">("github");
   const [author, setAuthor] = useState({name: "", email: ""});
@@ -75,13 +79,13 @@ function ScaffoldForm({api, hostId, root, categories, entry, suggested, accounts
   // The same build the server makes, so a value that does not fit shows before anything is sent.
   const built = useMemo(() => {
     try {
-      const {files} = buildScaffold(entry.scaffold, values, suggested, entry.common);
-      const made = scaffoldCi(files, entry.scaffold, forge || null, {name: String(values.name), branch: "main"});
+      const {files} = buildScaffold(entry.scaffold, effective, suggested, entry.common);
+      const made = scaffoldCi(files, entry.scaffold, forge || null, {name: String(effective.name), branch: "main"});
       const ci = made && "text" in made ? made : null;
-      const all = ci ? [...files.filter(file => file.path !== ci.path), {path: ci.path, text: ci.text, executable: false}].sort((a, b) => a.path < b.path ? -1 : 1) : files;
+      const all = outputFiles(files, ci);
       return {ok: true as const, files: all, ci, noCi: made && "reason" in made ? made.reason : null};
     } catch (cause) { return {ok: false as const, problem: cause instanceof CodedError ? t("np.check-values", {detail: cause.detail ?? ""}) : message(cause)}; }
-  }, [entry, values, suggested, forge, t]);
+  }, [entry, effective, suggested, forge, t]);
   const destination = clonePath(root, category, String(values.name));
   const authorReady = author.name.trim() !== "" && /^[^\s@<>]+@[^\s@<>]+$/.test(author.email.trim());
   const file = built.ok ? built.files.find(item => item.path === shown) ?? built.files.find(item => item.path === "README.md") ?? built.files[0] : undefined;
@@ -94,7 +98,7 @@ function ScaffoldForm({api, hostId, root, categories, entry, suggested, accounts
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setPending(true); setError("");
-    api.prepareScaffold({hostId, key: entry.key, values, category, ciForge: forge || null, author: {name: author.name.trim(), email: author.email.trim()},
+    api.prepareScaffold({hostId, key: entry.key, values: effective, category, ciForge: forge || null, author: {name: author.name.trim(), email: author.email.trim()},
       repository: remote.on && account ? {accountId: account.id, owner: remote.owner.trim() || null, visibility: remote.visibility} : null,
       revision: entry.source === "github" ? revision : null})
       .then(setPreview, failure => setError(message(failure))).finally(() => setPending(false));
@@ -108,7 +112,7 @@ function ScaffoldForm({api, hostId, root, categories, entry, suggested, accounts
         <div className="g-seg git-np-wrap">{categories.map(value => <button key={value} type="button" aria-pressed={category === value} onClick={() => setCategory(value)}>
           {value || t("ct.category-root")}</button>)}</div></div>
       {nameParam && <Field label={t("np.folder")}><input className="g-inp" value={String(values.name ?? "")} maxLength={100} onChange={event => set("name")(event.target.value)}/></Field>}
-      {entry.scaffold.params.length > 0 && <><h3 className="git-np-group">{t("np.scaffold-params")}</h3>{entry.scaffold.params.map(param)}</>}
+      {entry.scaffold.params.length > 0 && <><h3 className="git-np-group">{t("np.scaffold-params")}</h3>{entry.scaffold.params.filter(item => !hidden.has(item.name)).map(param)}</>}
       <h3 className="git-np-group">{t("np.common")}</h3>
       {commonParams.filter(item => item.name !== "name").map(item => param(params.find(own => own.name === item.name) ?? item))}
       <div className="git-np-field" role="group" aria-label="CI"><span>CI</span>

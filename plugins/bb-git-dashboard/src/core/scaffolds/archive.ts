@@ -46,7 +46,7 @@ function paxValues(bytes: Uint8Array) {
  * The files of a templates repository's tar archive (as GitHub's tarball of a commit: one top folder, pax headers),
  * read in memory, nothing written anywhere. Each entry's name and type are checked before its content is taken:
  * a link, a device, an absolute path, `..` or a path outside the one top folder refuses the whole archive, as do the
- * limits. Only `common/` and `templates/` are kept, as repository paths; folders are not entries of the result.
+ * limits. Only `common/`, `templates/` and `modules/` are kept, as repository paths; folders are not entries of the result.
  */
 export function readTarball(tar: Uint8Array): TreeFile[] {
   const files: TreeFile[] = [];
@@ -85,7 +85,7 @@ export function readTarball(tar: Uint8Array): TreeFile[] {
     if (type !== "0" && type !== "7") throw refuse(path + " is not a file or a folder");
     unpacked += size;
     if (unpacked > archiveLimits.unpacked) throw refuse("over 20 MB unpacked");
-    if (!/^(?:common|templates)\//.test(path)) continue;
+    if (!/^(?:common|templates|modules)\//.test(path)) continue;
     if (size > archiveLimits.file) throw refuse(path + " is over 256 KB");
     files.push(treeFileOf(path, tar.subarray(start, start + size), (octal(block, 100, 8) & 0o111) !== 0));
   }

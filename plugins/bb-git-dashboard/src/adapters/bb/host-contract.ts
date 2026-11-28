@@ -58,7 +58,7 @@ export const hostContract = defineRpcContract({
     ref:z.string().max(260),head:z.string().nullable(),
     paths:z.array(z.string().max(4096)).max(5000),manifests:z.record(z.string(),z.string().max(64*1024))})])},
   /** The own CI templates folder's JSON files. */
-  /** A templates folder in the layout of the templates repository: its common/ and templates/ files, text or base64. */
+  /** A templates folder in the layout of the templates repository: its common/, templates/ and modules/ files, text or base64. */
   scaffoldTree: {input:z.object({folder:z.string().min(1).max(1000)}),output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),
     files:z.array(z.object({path:z.string().max(400),text:z.string().max(352*1024),base64:z.literal(true).optional(),executable:z.boolean()})).max(2000)})])},
   ciTemplateFolder: {input:z.object({folder:z.string().min(1).max(1000)}),output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),

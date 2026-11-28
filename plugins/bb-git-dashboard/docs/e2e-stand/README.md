@@ -56,6 +56,10 @@ S=$(docs/e2e-stand/prepare.sh "$PWD") && docs/e2e-stand/run.sh "$S" "$PWD/docs/e
   and pyproject are shown, the preview comes before anything is written, and the folder gets an executable `manage.py`,
   Poetry's `.gitlab-ci.yml` and one commit by the author; python-service-uv's aiogram bot is made the same way; in
   Russian the templates' titles and parameters come from their Russian labels; shots light, dark and Russian.
+- `scaffolds-format2.mjs` — with `SCAFFOLDS_REPO` holding a template of format 2 `zz-format2-demo` (a web module under
+  `frontend`, `apiClient` that requires it, the constant `apiPort`, the computed flag `web`): turning the web frontend off
+  hides the API client's checkbox and takes the module's files and its ignore line away; on again, the checkbox is back as
+  it was; the server's preview counts the files the form shows, and nothing is written; light, dark and Russian.
 - `catalog-shots.mjs` — after `catalog.mjs` and `scaffolds.mjs`: the Catalog's two tables (the branch read on opening),
   the clone dialog (closed, nothing cloned), New project, Connections with Check of the Gitea account, the connection
   wizard's first and last step (the check only reads; nothing is saved) and the plugin's settings section, where the

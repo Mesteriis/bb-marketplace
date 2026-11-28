@@ -56,7 +56,7 @@ test("the loader gives each template as a scaffold: labels in both languages, co
 
 test("a newer format, a missing manifest and an id that is not its folder are refused, the others still offered", () => {
   const files = [
-    {path: "templates/next/template.json", text: JSON.stringify({format: 2, id: "next"}), executable: false},
+    {path: "templates/next/template.json", text: JSON.stringify({format: 3, id: "next"}), executable: false},
     {path: "templates/bare/files/a.txt", text: "x\n", executable: false},
     {path: "templates/moved/template.json", text: JSON.stringify({format: 1, id: "other", title: {en: "M"}, description: {en: ""}, params: []}), executable: false},
     {path: "templates/ok/template.json", text: JSON.stringify({format: 1, id: "ok", title: {en: "Ok"}, description: {en: ""}, params: []}), executable: false},
@@ -68,7 +68,7 @@ test("a newer format, a missing manifest and an id that is not its folder are re
   assert.deepEqual(rejected.map(item => [item.name, item.issues]), [
     ["bare", ["templates/bare/template.json is missing."]],
     ["moved", ["templates/moved/template.json: the id other is not its folder's name."]],
-    ["next", ["templates/next/template.json is of format 2: it needs a newer Makosh Git."]],
+    ["next", ["templates/next/template.json is of format 3: it needs a newer Makosh Git."]],
   ]);
 });
 

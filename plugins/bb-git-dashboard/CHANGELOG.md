@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.17.0 — 2026-11-28
+
+Templates of format 2: modules, constants, computed flags and flags that require another.
+
+- `template.json` of format 2 may list `modules: [{id, when?, except?}]`. A module is `modules/<id>/module.json` (format 2: `when`, `rename`, `verbatim`, `ignore`, `editorconfig`, no parameters of its own) and its `files/`. Its files join the template's when the repository is loaded; the module's condition is put before each file's own `when`, and its ignore lines and `.editorconfig` sections are written only while that condition holds. A module and the template, or two modules, writing one path refuse the template when it is loaded, whatever their conditions ("two files have the path …"); `except` leaves the module's file out so the template's is written. `except` takes globs and matches a path as the manifests write it, before values: a renamed `{{name}}.md` is excepted as `{{name}}.md`. A module's condition and a file's own `when` together are at most 10 conditions, and a template with its modules at most 300 files; past either the template is refused with the count.
+- `constants` are fixed text values used like parameters (`{{apiPort}}`); `computed` flags are `any` or `all` of the flags before them and work in `when` and in sections. Neither is a value to give, and a name of the common parameters is refused for them as for parameters.
+- `requires: {flag: condition}` turns a flag off while its condition does not hold, given or not; it names only the template's own flags, and only conditions on parameters above them. New project hides such a flag and keeps what was ticked: turning the needed flag on again shows it as it was. The values in effect go to the preview, which the server builds the same way.
+- A format 2 template is checked with more variants: the defaults and each choice and flag from them, one variant for each distinct `when` of its files and modules, and its own `checks` (at most 16), with no repeats. Format 1 templates keep their variants.
+- Two holes closed for every template, format 1 included: a common file and a template's file whose paths differ only in case refuse the scaffold (they would be one file on macOS and Windows; none of the published templates has such a pair), and a project of more than 400 files is refused with the count when the template is loaded, or at the preview once its CI file makes it 401, before anything is written.
+- A templates folder is read with `modules/`, and its loaded templates are kept for its tree, so opening New project and each preview do not check an unchanged folder again.
+- Format 1 is unchanged: format 1 rejects `modules` ("unknown field modules"); golden fixtures of format 1 (10 variants) render as before; every variant of the 11 published templates renders by this version as by 0.16.4. A template of format 3 asks for a newer Makosh Git.
+- The stand's `scaffolds-format2.mjs` probe: the dependent flag hides and comes back in New project, light, dark and Russian.
+
 ## 0.16.4 — 2026-11-28
 
 CI for Gradle and Swift projects, the stacks of the Android and macOS templates.

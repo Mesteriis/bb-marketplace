@@ -2,9 +2,9 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { scaffoldCi } from "../../core/scaffolds/ci.ts";
 import type { ScaffoldRequest } from "../../core/scaffolds/contract.ts";
-import { buildScaffold, type ScaffoldOutput } from "../../core/scaffolds/model.ts";
+import { buildScaffold, outputFiles, type ScaffoldOutput } from "../../core/scaffolds/model.ts";
 import { defaultTemplates } from "../../core/scaffolds/github-source.ts";
-import { loadRepository, type TreeFile } from "../../core/scaffolds/source.ts";
+import { loadRepository, loadRepositoryOnce, type TreeFile } from "../../core/scaffolds/source.ts";
 import { repositoryLine, validOwner, type RepositoryChoice } from "../../core/scaffolds/repository.ts";
 import type { Account, Provider } from "../../core/providers.ts";
 import type { RemoteOutcome } from "../../core/publication.ts";
@@ -89,7 +89,8 @@ export function scaffoldHandlers(bb: BbPluginApi, deps: Deps & {send?: typeof fe
     const folder = await host.call("scaffoldTree", {folder: scaffoldsFolder.trim()}, {hostId, timeoutMs: 60_000}).catch(() => failureFor(undefined, "HOST_UNAVAILABLE"));
     if (!folder.ok) return {...found, rejected: [...found.rejected, {source: "folder" as const, name: scaffoldsFolder.trim(),
       issues: ["The folder could not be read: " + folder.code + (folder.detail ? " — " + folder.detail : "") + "."]}]};
-    const local = loadRepository(folder.files, "folder");
+    // Loaded once per tree: the view and every preview read the folder again, and an unchanged one is not checked again.
+    const local = loadRepositoryOnce(folder.files, "folder");
     return {...found, offered: [...found.offered, ...local.offered], rejected: [...found.rejected, ...local.rejected]};
   }
   /** The revision a github: scaffold renders from must be the one the form showed. */
@@ -116,8 +117,7 @@ export function scaffoldHandlers(bb: BbPluginApi, deps: Deps & {send?: typeof fe
       const name = String(values.name);
       const made = scaffoldCi(files, entry.scaffold, input.ciForge, {name, branch: "main"});
       const ci = made && "text" in made ? made : null;
-      const all = ci ? [...files.filter(file => file.path !== ci.path), {path: ci.path, text: ci.text, executable: false}]
-        .sort((a, b) => a.path < b.path ? -1 : 1) : files;
+      const all = outputFiles(files, ci);
       const {root} = await deps.rules();
       // The repository, when one is asked for: its account must exist and the owner fit its forge.
       let repository: Prepared["repository"] = null;
