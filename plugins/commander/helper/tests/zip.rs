@@ -166,7 +166,8 @@ fn structural_lies_in_the_end_of_directory_are_refused() {
 
 #[test]
 fn honest_ratio_above_the_limit_is_refused_at_open() {
-    let raw = vec![0u8; 8 << 20];
+    // 100 MiB of zeros deflate to about 100 KiB (ratio about 1000).
+    let raw = vec![0u8; 100 << 20];
     let z = zip(&[ZEntry::deflated(b"zeros", &raw)]);
     let csize = z.bytes.len();
     assert!(raw.len() > 100 * csize, "fixture must be a bomb");
@@ -212,7 +213,8 @@ fn bomb_that_lies_in_the_directory_is_stopped_by_the_actual_ratio() {
         }
     };
     assert_eq!(err, ("limit_exceeded".to_string(), Some("ratio".to_string())));
-    assert!(out < 101 * real_csize, "wrote {out} bytes for {real_csize} compressed bytes");
+    // Nothing is checked below the 16 MiB grace; right above it the stream stops (a few buffers at most).
+    assert!(out <= (16 << 20) + 2 * 65_536, "wrote {out} bytes for {real_csize} compressed bytes");
 }
 
 #[test]

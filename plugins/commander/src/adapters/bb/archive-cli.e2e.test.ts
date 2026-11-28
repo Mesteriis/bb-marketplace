@@ -181,3 +181,20 @@ test.skipIf(!runnable)("an archive the owner opened with a password gives an age
   expect((await dst.list(parsePosix("/out"), { cursor: null, limit: 10 }, signal)).entries).toEqual([]);
   await manager.close(opened.endpoint.slice("archive:".length)).catch(() => undefined);
 });
+
+test.skipIf(!runnable)("100 MiB of zeros (about 1000:1) is refused with limit_exceeded/ratio at the default limit of 100", async () => {
+  const { src, ops, createHelper } = await rig();
+  const staging = join(tmp, "zeros.zip");
+  const client = createHelper();
+  await client.start();
+  const size = 100n * 1024n * 1024n;
+  await packToStaging(client, {
+    format: "zip", stagingPath: staging, signal,
+    entries: [{ name: "zeros.bin", kind: "file", size, mtime: 1732665600, mode: 0o644, read: async (_offset, length) => new Uint8Array(length) }],
+  });
+  await client.close();
+  src.put(parsePosix("/in/zeros.zip"), new Uint8Array(readFileSync(staging)), "8");
+  const at = { endpoint: "host:src" as EndpointId, path: parsePosix("/in/zeros.zip") };
+  const { estimateId } = await ops.archiveOpen({ source: at, estimateOnly: true }, owner, signal) as { estimateId: string };
+  await expect(ops.archiveOpen({ source: at, estimateId }, owner, signal)).rejects.toMatchObject({ code: "limit_exceeded", reason: "ratio" });
+});
