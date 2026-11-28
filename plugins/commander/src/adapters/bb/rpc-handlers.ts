@@ -7,7 +7,7 @@ import { MAX_RESPONSE_BYTES } from "../../core/preview.ts";
 import { createHash } from "node:crypto";
 import { experimental_PluginRpcRefusal, type ExperimentalPluginRpcHandlersWithContext, type PluginKvStorage } from "@get-bb/plugin-sdk";
 import { checksum, compareDirs, compareFiles, estimateRead, scanDir, scanFile } from "../../core/compare.ts";
-import { CommanderError, isCommanderError } from "../../core/errors.ts";
+import { CommanderError, isCommanderError, type ErrorCode, type ErrorReason } from "../../core/errors.ts";
 import type { JobRunner } from "../../core/job-runner.ts";
 import type { AgentJobStore } from "../../core/job-store.ts";
 import type { Entry, Initiator, JobState, OperationJob, OperationPlan, ResourceRef } from "../../core/model.ts";
@@ -91,8 +91,9 @@ function autoRunAllowed(plan: OperationPlan, initiator: Initiator, grants: Agent
 }
 
 function effectiveGrants(rows: AgentGrant[], endpoint: string): AgentGrant[] {
-  // S14a: archives are opened by the owner's dialog only; no grant, not even "*", reaches an archive: endpoint.
-  if (endpoint.startsWith("archive:")) return [];
+  // S14b: only a row that names the archive reaches it; threadRows adds such a row for an agent with read on the
+  // archive file, and a "*" row never covers an archive: endpoint.
+  if (endpoint.startsWith("archive:")) return rows.filter((row) => row.endpoint === endpoint);
   // SFTP lstat protects the final component only. An intermediate link may leave
   // a lexical subdirectory, so only a grant covering the whole remote root applies.
   return endpoint.startsWith("sftp:") ? rows.filter((row) => row.scope.segments.length === 0) : rows;
@@ -219,6 +220,24 @@ export function createOperations(deps: {
     }
   }
 
+  /**
+   * The grant rows of an agent thread plus one read-only row for every open archive whose file the thread may read
+   * (S14b): the archive shows the thread what the file's read grant already shows it.
+   */
+  async function threadRows(threadId: string): Promise<AgentGrant[]> {
+    const rows = await grants.forThread(threadId);
+    const manager = deps.archives?.manager;
+    if (!manager) return rows;
+    const extra: AgentGrant[] = [];
+    for (const view of manager.views()) {
+      const source = manager.sourceOf(view.id.slice("archive:".length));
+      if (source && covers(effectiveGrants(rows, source.endpoint), source, "read")) {
+        extra.push({ threadId, endpoint: view.id, scope: { segments: [] }, permissions: ["observe", "read"] });
+      }
+    }
+    return [...rows, ...extra];
+  }
+
   async function requireJob(id: string, initiator?: Initiator) {
     const job = await store.get(id);
     if (!job || initiator?.kind === "agent" && job.plan.sourceEndpoint === EDIT_SNAPSHOT_ENDPOINT) {
@@ -238,13 +257,13 @@ export function createOperations(deps: {
 
   async function checkRead(initiator: Initiator, ref: ResourceRef) {
     if (initiator.kind === "owner") return;
-    const rows = effectiveGrants(await grants.forThread(initiator.threadId), ref.endpoint);
+    const rows = effectiveGrants(await threadRows(initiator.threadId), ref.endpoint);
     if (!covers(rows, ref, "read")) throw refusal("forbidden", "Path is outside the agent's grant");
   }
 
   async function checkMetadata(initiator: Initiator, ref: ResourceRef) {
     if (initiator.kind === "owner") return;
-    if (!canObserve(await grants.forThread(initiator.threadId), ref)) {
+    if (!canObserve(await threadRows(initiator.threadId), ref)) {
       throw refusal("forbidden", "Path is outside the agent's grant");
     }
   }
@@ -257,7 +276,7 @@ export function createOperations(deps: {
       if (initiator.kind !== "agent" || job.awaitsOwner || store.hasOwnerApproval(job.id)) continue;
       let rows = grantsByThread.get(initiator.threadId);
       if (!rows) {
-        rows = await grants.forThread(initiator.threadId);
+        rows = await threadRows(initiator.threadId);
         grantsByThread.set(initiator.threadId, rows);
       }
       if (!autoRunAllowed(job.plan, initiator, operationGrants(rows, job.plan))) uncovered.push(job);
@@ -465,13 +484,16 @@ export function createOperations(deps: {
   ) {
     const { estimateOnly, estimateId } = input;
     if (!deps.archives) throw new CommanderError("unsupported", "Archives are unavailable: no helper for this platform", false, "archives_unavailable");
-    if (initiator.kind !== "owner") throw refusal("forbidden", "Path is outside the agent's grant");
+    // An agent opens an archive only with read on the archive file; the owner's password dialog is never offered to it.
+    if (initiator.kind === "agent" && !covers(effectiveGrants(await grants.forThread(initiator.threadId), source.endpoint), source, "read")) {
+      throw refusal("forbidden", "Path is outside the agent's grant");
+    }
     // The source's own endpoint is prepared first, so a resumed archive reads through a ready provider.
     await endpoints.prepare([source.endpoint], signal);
     const entry = await endpoints.provider(source.endpoint).stat(source.path, signal);
     if (!entry) throw new CommanderError("not_found", "The archive file does not exist");
     if (entry.kind !== "file") throw new CommanderError("invalid_path", "The archive must be a regular file");
-    const request = JSON.stringify({ source, resumeId });
+    const request = JSON.stringify({ source, resumeId, by: initiator });
     if (estimateOnly) {
       const now = Date.now();
       for (const [id, item] of archiveEstimates) if (now >= item.expires) archiveEstimates.delete(id);
@@ -493,8 +515,9 @@ export function createOperations(deps: {
     }
     // The confirmed version travels into the copy and is checked there before the first byte is read.
     const expect = estimate.version;
-    return resumeId ? deps.archives.manager.resume(resumeId, signal, { owner: true, expect })
-      : deps.archives.manager.open(source, signal, { owner: true, expect });
+    const owner = initiator.kind === "owner";
+    return resumeId ? deps.archives.manager.resume(resumeId, signal, { owner, expect })
+      : deps.archives.manager.open(source, signal, { owner, expect });
   }
 
   function requireScanEstimate(id: string, initiator: Initiator, request: string) {
@@ -511,7 +534,7 @@ export function createOperations(deps: {
 
   async function checkScanRead(initiator: Initiator, paths: ResourceRef[]) {
     if (initiator.kind === "owner") return;
-    const rows = await grants.forThread(initiator.threadId);
+    const rows = await threadRows(initiator.threadId);
     if (paths.some((ref) => !covers(effectiveGrants(rows, ref.endpoint), ref, "read"))) {
       throw refusal("forbidden", "Path is outside the agent's grant");
     }
@@ -604,7 +627,7 @@ export function createOperations(deps: {
     async endpointsList(initiator: Initiator, signal: AbortSignal) {
       const endpointsList = await endpoints.list(signal);
       if (initiator.kind === "owner") return { endpoints: endpointsList };
-      const rows = await grants.forThread(initiator.threadId);
+      const rows = await threadRows(initiator.threadId);
       // S14a: an agent never sees an archive endpoint or an archive's name, whatever its grants say.
       return { endpoints: endpointsList.filter(({ id }) => !id.startsWith("archive:") && rows.some((grant) => grant.endpoint === id || grant.endpoint === "*")) };
     },
@@ -642,11 +665,17 @@ export function createOperations(deps: {
         const directory = parent(path);
         if (directory) paths.push({ endpoint, path: directory });
       }
-      const rows = initiator.kind === "agent" ? await grants.forThread(initiator.threadId) : [];
+      const rows = initiator.kind === "agent" ? await threadRows(initiator.threadId) : [];
       const restricted = initiator.kind === "agent" && paths.some((ref) => !canObserve(rows, ref));
-      // S14a: an agent never plans over an archive, whatever its grants say; the answer is the usual planning refusal.
-      if (initiator.kind === "agent" && paths.some(({ endpoint }) => endpoint.startsWith("archive:"))) {
+      // An archive is never planned over without a grant that reaches it, whatever else the plan reaches.
+      if (initiator.kind === "agent" && paths.some((ref) => ref.endpoint.startsWith("archive:") && !canObserve(rows, ref))) {
         throw refusal("forbidden", "Commander planning failed outside the metadata grant");
+      }
+      // S14b: an agent that extracts from an archive or packs one needs write on the target at planning time.
+      if (initiator.kind === "agent" && input.targetDir
+          && (input.kind === "pack" || input.sources.some(({ endpoint }) => endpoint.startsWith("archive:")))
+          && !covers(effectiveGrants(rows, input.targetDir.endpoint), input.targetDir, "write")) {
+        throw refusal("forbidden", "Path is outside the agent's grant");
       }
       try {
         if (input.sources.length > limits.maxItems) throw refusal("invalid", "Selection exceeds the plan item limit");
@@ -698,7 +727,7 @@ export function createOperations(deps: {
       if (plan.digest !== digest) throw refusal("conflict", "Plan digest does not match");
       await endpoints.prepare(refs(plan), signal);
       return serializeAccess(async () => {
-        const rows = initiator.kind === "agent" ? await grants.forThread(initiator.threadId) : [];
+        const rows = initiator.kind === "agent" ? await threadRows(initiator.threadId) : [];
         const awaitsOwner = initiator.kind === "agent" && !autoRunAllowed(plan, initiator, operationGrants(rows, plan));
         if (initiator.kind === "agent" && awaitsOwner) {
           const size = store.approvalQueueSize(initiator.threadId);
@@ -726,7 +755,7 @@ export function createOperations(deps: {
     },
     async agentJobs(input: RpcInput<"job_list">, threadId: string) {
       const page = await jobPage(input, threadId);
-      const rows = await grants.forThread(threadId);
+      const rows = await threadRows(threadId);
       return { ...page, jobs: page.jobs.map((job) => agentJobView(job, rows)) };
     },
     async cancel(id: string, initiator: Initiator) {
@@ -742,7 +771,7 @@ export function createOperations(deps: {
         // S13: retry revalidates the counterpart, so read access must still cover it.
         await checkScanRead(initiator, job.plan.items.flatMap(({ requireAbsent }) => requireAbsent ? [requireAbsent] : []));
         // Grants are checked on the job's own items before reconciliation may write anything.
-        const rows = await grants.forThread(initiator.threadId);
+        const rows = await threadRows(initiator.threadId);
         if (!authorize(initiator, job.plan, operationGrants(rows, job.plan)).ok || !unknownTargetsWritable(rows, job)) {
           throw refusal("forbidden", "Commander planning failed outside the metadata grant");
         }
@@ -931,7 +960,17 @@ function agentJobView(job: OperationJob, grants: AgentGrant[]) {
   const visible = job.plan.items.every(({ source, target }) => source
     ? canObserve(grants, source)
     : target !== null && canObserve(grants, target));
-  return damaged(job) ?? (visible ? { ...summary, progress: job.progress, initiator: job.plan.initiator } : summary);
+  // S14b: refused entries are counted by their code and reason only; an entry name never reaches an agent.
+  const counts = new Map<string, { code: ErrorCode; reason: ErrorReason; count: number }>();
+  for (const { code, reason } of job.items) {
+    if (!code || !reason) continue;
+    const key = code + "/" + reason;
+    const known = counts.get(key);
+    if (known) known.count++;
+    else counts.set(key, { code, reason, count: 1 });
+  }
+  const refusals = counts.size === 0 ? {} : { refusals: [...counts.values()] };
+  return damaged(job) ?? (visible ? { ...summary, progress: job.progress, initiator: job.plan.initiator, ...refusals } : summary);
 }
 
 // S11: decode incrementally, keep only a short prefix and a query-sized overlap.

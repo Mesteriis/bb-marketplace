@@ -3,7 +3,7 @@ import {
   ConflictDecision, ConflictPolicy, Endpoint, EndpointId, Entry, Initiator, JobProgress, JobState,
   OperationJob, OperationKind, OperationPlan, Permission, ResourceRef, Verify, Fingerprint,
 } from "../model.ts";
-import { CommanderErrorShape } from "../errors.ts";
+import { CommanderErrorShape, ErrorCode, ErrorReason } from "../errors.ts";
 import { NameSegment, ResourcePath } from "../path.ts";
 import { LIST_PAGE_MAX } from "../provider.ts";
 import { RenamePattern } from "../rename-pattern.ts";
@@ -54,6 +54,8 @@ export type DamagedJob = z.infer<typeof DamagedJob>;
 export const JobView = z.union([OperationJob, DamagedJob]);
 export const AgentJob = z.strictObject({
   id: z.uuid(), state: JobState, awaitsOwner: z.boolean(), progress: JobProgress, initiator: Initiator,
+  // S14b: refused entries by code and reason, with a count and without names.
+  refusals: z.array(z.strictObject({ code: ErrorCode, reason: ErrorReason, count: z.int().min(1) })).max(64).optional(),
 });
 
 const tab = z.strictObject({

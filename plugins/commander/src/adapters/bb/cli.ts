@@ -47,6 +47,20 @@ function transfer(ops: Operations, kind: "copy" | "move") {
   });
 }
 
+/** Every top-level entry of an archive: the sources of an extraction of the whole archive. */
+async function archiveRoot(ops: Operations, archive: string, signal: AbortSignal) {
+  const sources: { endpoint: string; path: ReturnType<typeof parsePosix> }[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: Awaited<ReturnType<Operations["list"]>> = await ops.list(parse(rpcSchemas.dir_list.input, {
+      ref: ref(archive, "/"), cursor: cursor ?? undefined, limit: 1000,
+    }), owner, signal);
+    for (const entry of page.entries) sources.push({ endpoint: archive, path: { segments: [entry.name] } });
+    cursor = page.cursor;
+  } while (cursor !== null);
+  return sources;
+}
+
 export function registerCli(cli: BbPluginApi["cli"], ops: Operations) {
   cli.register(defineCli({
     name: "makosh-commander",
@@ -76,6 +90,34 @@ export function registerCli(cli: BbPluginApi["cli"], ops: Operations) {
           kind: "delete", sources: [ref(args.endpoint, args.path)], targetDir: null,
           newName: null, conflictPolicy: "ask", verify: "size",
         }), owner, signal(ctx.signal))),
+      }),
+      pack: cliCommand({
+        summary: "Plan a ZIP or TAR archive of files and directories of one directory; the archive lands in that directory",
+        positionals: [endpoint,
+          { name: "directory", description: "Absolute directory that holds the sources and receives the archive", required: true },
+          { name: "archive", description: "Archive file name, ending in .zip or .tar", required: true },
+          { name: "sources", description: "Names of the files and directories to pack", required: true, variadic: true }],
+        run: ({ positionals: args }, ctx) => show(() => ops.createPlan(parse(rpcSchemas.plan_create.input, {
+          kind: "pack", sources: args.sources.map((name) => ref(args.endpoint, args.directory.replace(/\/$/, "") + "/" + name)),
+          targetDir: ref(args.endpoint, args.directory), newName: { t: args.archive }, conflictPolicy: "ask", verify: "size",
+        }), owner, signal(ctx.signal))),
+      }),
+      extract: cliCommand({
+        summary: "Plan the extraction of a whole archive into a directory. The archive is copied to the server first: run once for the estimate, then again with --estimate",
+        positionals: [endpoint, path,
+          { name: "destination", description: "Destination endpoint ID", required: true },
+          { name: "directory", description: "Absolute destination directory", required: true }],
+        options: { estimate: { type: "string", description: "Estimate ID from the first call, to confirm the copy" } },
+        run: ({ positionals: args, options }, ctx) => show(async () => {
+          const source = ref(args.endpoint, args.path);
+          if (!options.estimate) return ops.archiveOpen(parse(rpcSchemas.archive_open.input, { source, estimateOnly: true }), owner, signal(ctx.signal));
+          const opened = await ops.archiveOpen(parse(rpcSchemas.archive_open.input, { source, estimateId: options.estimate }), owner, signal(ctx.signal));
+          if (!("endpoint" in opened)) throw new PluginCliError("The archive did not open", { code: "invalid" });
+          const sources = await archiveRoot(ops, opened.endpoint, signal(ctx.signal));
+          return ops.createPlan(parse(rpcSchemas.plan_create.input, {
+            kind: "copy", sources, targetDir: ref(args.destination, args.directory), newName: null, conflictPolicy: "ask", verify: "size",
+          }), owner, signal(ctx.signal));
+        }),
       }),
       run: cliCommand({
         summary: "Submit a saved owner plan",

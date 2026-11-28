@@ -14,6 +14,7 @@ import { createSqliteJobStore } from "./src/adapters/bb/job-store-sqlite.ts";
 import { MIGRATIONS } from "./src/adapters/bb/migrations.ts";
 import { createOperations, createRpcHandlers, refusal } from "./src/adapters/bb/rpc-handlers.ts";
 import type { JobStore } from "./src/core/job-store.ts";
+import { CommanderError } from "./src/core/errors.ts";
 import { JobRunner } from "./src/core/job-runner.ts";
 import { installNativeSha256 } from "./src/adapters/bb/native-sha256.ts";
 import { revalidate, type PlannerDeps } from "./src/core/planner.ts";
@@ -79,6 +80,12 @@ export default function activate(bb: BbPluginApi) {
     ...queuePlanner,
     store: runnerStore,
     revalidate: (plan, signal) => revalidate(plan, queuePlanner, signal),
+    // S14b: archives are built by the helper of the archive runtime, which exists once the service has started.
+    packer: {
+      stage: (request, signal) => archives
+        ? archives.packer.stage(request, signal)
+        : Promise.reject(new CommanderError("unsupported", "Archives are unavailable: no helper for this platform", false, "archives_unavailable")),
+    },
     onEvent: ({ jobId, kind }) => {
       if (disposed) return;
       publish("job", jobId);
