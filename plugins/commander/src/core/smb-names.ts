@@ -1,4 +1,4 @@
-import { CommanderError, type ErrorReason } from "./errors.ts";
+import { CommanderError } from "./errors.ts";
 import type { NameSegment } from "./path.ts";
 import type { SmbSegment } from "./wire/smb-protocol.ts";
 
@@ -8,7 +8,7 @@ import type { SmbSegment } from "./wire/smb-protocol.ts";
  * (unsupported/name_not_representable) before any request: the crate opens names through text only (ADR 0003 §2, decision of 2026-11-29).
  */
 const refusal = () =>
-  new CommanderError("unsupported", "The name cannot be used for this operation", false, "name_not_representable" as ErrorReason);
+  new CommanderError("unsupported", "The name cannot be used for this operation", false, "name_not_representable");
 
 export function wtf8FromUnits(units: readonly number[]): Uint8Array {
   const out: number[] = [];

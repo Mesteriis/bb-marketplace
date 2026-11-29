@@ -1,4 +1,4 @@
-import { CommanderError, CommanderErrorShape, type ErrorReason } from "../../core/errors.ts";
+import { CommanderError, CommanderErrorShape } from "../../core/errors.ts";
 import {
   FrameDecoder, ProtocolError, encodeControl, encodeData, encodeSecret, type Frame,
 } from "../../core/wire/archive-protocol.ts";
@@ -269,13 +269,11 @@ export class SmbHelperClient implements SmbHelperPort {
         code: json.code, message: json.message, retryable: false, ...(json.reason === undefined ? {} : { reason: json.reason }),
       });
       if (!shape.success) {
-        // A code or reason outside the closed sets of this build (the shared reasons land with the registry commit):
-        // the code decides, the reason is dropped.
+        // A code or reason outside the closed sets of this build: the code decides, the reason is dropped.
         const code = CommanderErrorShape.shape.code.safeParse(json.code);
         if (!code.success || typeof json.message !== "string") return this.fatal(protocolError());
         this.finish(pending);
-        pending.reject(new CommanderError(code.data, json.message.slice(0, 500), false,
-          typeof json.reason === "string" ? (json.reason as ErrorReason) : undefined));
+        pending.reject(new CommanderError(code.data, json.message.slice(0, 500), false));
         this.pump();
         return;
       }

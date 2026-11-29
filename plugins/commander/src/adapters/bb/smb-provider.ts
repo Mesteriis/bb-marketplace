@@ -8,9 +8,9 @@
 // - Windows that remain, by design: `expect` of remove and expectTarget of a replacing rename/commit are checked with a
 //   stat just before the request (the server has no conditional rename): another client may change the entry in between.
 //   Creating without replacement is atomic on the server (rename without replace_if_exists).
-import { CommanderError, type ErrorReason } from "../../core/errors.ts";
+import { CommanderError } from "../../core/errors.ts";
 import type { ConnectionProfile } from "../../core/connection-profile.ts";
-import { writeAccess } from "../../core/connection-profile.ts";
+import { writeAccess, type WriteAccess } from "../../core/connection-profile.ts";
 import { type Capability, type Endpoint, type Entry, type Fingerprint, entryFingerprint } from "../../core/model.ts";
 import { join, parent, type NameSegment, type ResourcePath } from "../../core/path.ts";
 import { identityProven, type Observation } from "../../core/proof.ts";
@@ -33,6 +33,10 @@ export interface SmbProviderOptions {
   /** A new, not yet started helper (the caller builds it with the checksum check and the spawn port). */
   helper(): SmbHelperPort;
   connectTimeoutMs?: number;
+  /** The profile's write access now (the owner's probe takes effect without a new provider); default: from `profile`. */
+  access?(): WriteAccess;
+  /** Runs before a helper is started for a connection; throws to refuse (the endpoint's target check). */
+  beforeConnect?(): void;
 }
 
 export type SmbProvider = FileProvider & {
@@ -46,6 +50,8 @@ export interface SmbProbeOutcome {
   atomicCreate: boolean;
   /** A commit with replacement onto an existing target replaced it. */
   atomicReplace: boolean;
+  /** The time written with a file (before the publication) is the time the published file shows. */
+  keepsTime: boolean;
   /** Probe objects that could not be proven removed, as paths for the owner. */
   leftovers: string[];
 }
@@ -67,26 +73,32 @@ function toEntry(name: NameSegment, info: SmbEntryInfo): Entry {
 
 export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
   const { profile, endpoint } = options;
-  const access = writeAccess(profile);
-  const capabilities = new Set<Capability>(["list", "stat", "read", "seek"]);
-  if (access.write) for (const capability of ["write", "mkdir", "rename", "remove"] as const) capabilities.add(capability);
-  if (access.write && access.atomicReplace) capabilities.add("atomicReplace");
+  /** Read capabilities always; the write ones only as far as the profile's probe proved them (ADR 0003 §3). */
+  function currentCapabilities(): Set<Capability> {
+    const access = options.access ? options.access() : writeAccess(profile);
+    const set = new Set<Capability>(["list", "stat", "read", "seek"]);
+    if (access.write) for (const capability of ["write", "mkdir", "rename", "remove"] as const) set.add(capability);
+    if (access.write && access.atomicReplace) set.add("atomicReplace");
+    return set;
+  }
 
-  let ready: { client: SmbHelperPort; connected: Promise<void> } | null = null;
+  let ready: { client: SmbHelperPort; connected: Promise<void>; connecting: boolean } | null = null;
   let closed = false;
   let probeLeftovers: string[] = [];
 
   async function connection(signal: AbortSignal): Promise<SmbHelperPort> {
     if (signal.aborted) throw cancelled();
     if (closed) throw new CommanderError("connection_failed", "The endpoint is closed", false);
-    if (ready && ready.client.alive) {
+    if (ready && (ready.client.alive || ready.connecting)) {
       await ready.connected;
       return ready.client;
     }
+    ready = null;
     // Before anything is spawned or sent: "preferred" encryption may send data in the clear, which only the owner allows.
     if (profile.encryption === "preferred" && profile.encryptionConsent !== true) {
-      throw new CommanderError("consent_required", "The profile needs the owner's consent for optional encryption", false, "encryption_consent" as ErrorReason);
+      throw new CommanderError("consent_required", "The profile needs the owner's consent for optional encryption", false, "encryption_consent");
     }
+    options.beforeConnect?.();
     const client = options.helper();
     const connected = (async () => {
       await client.start();
@@ -95,7 +107,9 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
         domain: profile.domain, encryption: profile.encryption, timeoutMs: options.connectTimeoutMs ?? 10_000,
       }, { secret: options.secret });
     })();
-    ready = { client, connected };
+    const entry = { client, connected, connecting: true };
+    ready = entry;
+    void connected.then(() => undefined, () => undefined).finally(() => { entry.connecting = false; });
     try {
       await connected;
     } catch (error) {
@@ -131,7 +145,7 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
   const wire = (path: ResourcePath): SmbSegment[] => {
     const segments = path.segments.map(segmentToWire);
     if (pathNeedsLoneSurrogate(segments)) {
-      throw new CommanderError("unsupported", "The name cannot be used for this operation", false, "name_not_representable" as ErrorReason);
+      throw new CommanderError("unsupported", "The name cannot be used for this operation", false, "name_not_representable");
     }
     return segments;
   };
@@ -156,8 +170,8 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
   }
 
   function requireCapability(capability: Capability): void {
-    if (!capabilities.has(capability)) {
-      throw new CommanderError("unsupported", `The endpoint does not support ${capability}`, false, `capability_${capability}` as ErrorReason);
+    if (!currentCapabilities().has(capability)) {
+      throw new CommanderError("unsupported", `The endpoint does not support ${capability}`, false, `capability_${capability}`);
     }
   }
 
@@ -206,7 +220,7 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
 
   const provider: SmbProvider = {
     endpoint,
-    capabilities,
+    get capabilities() { return currentCapabilities(); },
     keepsCopyTime: true,
 
     async list(path, opts, signal): Promise<ListPage> {
@@ -287,8 +301,9 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
       const names = [probeKey, `${probeKey}.a.part`, `${probeKey}.b.part`, `${probeKey}.c.part`];
       for (const name of names) await onMark?.(`/${name}`);
       const key = join(root, { t: probeKey });
-      const publish = async (temp: string, text: string, replace: boolean): Promise<void> => {
-        const session = await openSession(key, { tempName: { t: temp } }, signal, false);
+      const PROBE_TIME = "1700000000500000000";
+      const publish = async (temp: string, text: string, replace: boolean, mtimeNs?: string): Promise<void> => {
+        const session = await openSession(key, { tempName: { t: temp }, mtimeNs }, signal, false);
         try {
           await session.write(0n, new TextEncoder().encode(text), signal);
           await session.commit({ replace, expectTarget: null }, signal);
@@ -303,8 +318,10 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
       };
       let atomicCreate = false;
       let atomicReplace = false;
+      let keepsTime = false;
       try {
-        await publish(names[1] as string, "A", false);
+        await publish(names[1] as string, "A", false, PROBE_TIME);
+        keepsTime = (await statEntry(key, signal))?.mtimeNs === PROBE_TIME;
         try {
           await publish(names[2] as string, "B", false);
         } catch (error) {
@@ -329,7 +346,7 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
         }
         probeLeftovers = leftovers;
       }
-      return { atomicCreate, atomicReplace, leftovers: probeLeftovers };
+      return { atomicCreate, atomicReplace, keepsTime, leftovers: probeLeftovers };
     },
 
     async close() {

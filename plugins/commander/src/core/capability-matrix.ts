@@ -43,8 +43,25 @@ function s3Matrix(write: MatrixWrite): CapabilityMatrix {
   };
 }
 
+function smbMatrix(write: MatrixWrite): CapabilityMatrix {
+  const why = write.state === "unconfirmed" ? "server_not_atomic" : "needs_probe";
+  const cells: Record<Capability, MatrixCell> = {
+    list: yes(), stat: yes(), read: yes(), seek: yes(),
+    write: write.write ? yes("temp_rename") : no(why),
+    mkdir: write.write ? yes() : no(why),
+    rename: write.write ? yes("rename_atomic") : no(why),
+    remove: write.write ? yes("remove_window") : no(why),
+    atomicReplace: write.write && write.atomicReplace ? yes("replace_atomic") : no("needs_probe"),
+    serverSideCopy: no("no_server_copy"), checksum: no(), watch: no(), trash: no(), permissions: no(),
+  };
+  return {
+    rows: ORDER.map((capability) => ({ capability, cell: cells[capability] })),
+    time: [{ id: "version", value: "time_size" }, { id: "precision", value: "ns_100" }, { id: "copy_time", value: "kept_set_before_rename" }],
+  };
+}
+
 /** One entry per protocol that has a provider (the adapters' protocol registry holds the same builder). */
-export const MATRIX_BUILDERS: Readonly<Partial<Record<NetworkProtocol, MatrixBuilder>>> = { s3: s3Matrix };
+export const MATRIX_BUILDERS: Readonly<Partial<Record<NetworkProtocol, MatrixBuilder>>> = { s3: s3Matrix, smb: smbMatrix };
 
 /** `null` for a protocol whose provider is not registered yet. */
 export function capabilityMatrix(profile: { protocol: string; write: MatrixWrite }): CapabilityMatrix | null {

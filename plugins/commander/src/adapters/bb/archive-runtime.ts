@@ -21,7 +21,7 @@ export const HELPER_VERSION = "0.1.0";
 const RSS_LIMIT = 512 * 1024 * 1024;
 const PURGE_EVERY_MS = 60 * 60 * 1000;
 
-function psRss(pid: number): Promise<number | null> {
+export function psRss(pid: number): Promise<number | null> {
   return new Promise((resolve) => {
     execFile("/bin/ps", ["-o", "rss=", "-p", String(pid)], { timeout: 2000, env: { LC_ALL: "C", PATH: "/usr/bin:/bin" } }, (error, stdout) => {
       const kib = Number(stdout.trim());

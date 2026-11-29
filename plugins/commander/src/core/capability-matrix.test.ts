@@ -51,3 +51,14 @@ describe("the S3 capability matrix of a profile", () => {
     expect(capabilityMatrix({ protocol: "webdav", write: atomic })).toBeNull();
   });
 });
+
+it("the SMB matrix: reads always, writes only with a proven write, rename and replace atomic, no server-side copy (S29)", () => {
+  const confirmed = capabilityMatrix({ protocol: "smb", write: { state: "atomic", write: true, window: false, atomicReplace: true } })!;
+  const state = (name: string) => confirmed.rows.find((row) => row.capability === name)!.cell.state;
+  expect(["list", "stat", "read", "seek", "write", "mkdir", "rename", "remove", "atomicReplace"].map(state)).toEqual(new Array(9).fill("yes"));
+  expect(["serverSideCopy", "checksum"].map(state)).toEqual(["no", "no"]);
+  expect(confirmed.time).toEqual([{ id: "version", value: "time_size" }, { id: "precision", value: "ns_100" }, { id: "copy_time", value: "kept_set_before_rename" }]);
+  const unconfirmed = capabilityMatrix({ protocol: "smb", write: { state: "unverified", write: false, window: false, atomicReplace: false } })!;
+  expect(unconfirmed.rows.filter((row) => ["write", "mkdir", "rename", "remove", "atomicReplace"].includes(row.capability)).map((row) => [row.cell.state, row.cell.note]))
+    .toEqual([["no", "needs_probe"], ["no", "needs_probe"], ["no", "needs_probe"], ["no", "needs_probe"], ["no", "needs_probe"]]);
+});

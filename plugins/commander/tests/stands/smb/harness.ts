@@ -59,7 +59,7 @@ export async function smbProfile(stand: SmbStand, port: number, over: Partial<Sm
 }
 
 export const endpointFor = (profile: SmbProfile): Endpoint =>
-  ({ id: `smb:${profile.id}`, provider: "smb", label: "stand", machine: "127.0.0.1", hostId: null, readOnly: false, caseSensitive: false }) as unknown as Endpoint;
+  ({ id: `smb:${profile.id}`, provider: "smb", label: "stand", machine: "127.0.0.1", hostId: null, readOnly: false, caseSensitive: false }) as Endpoint;
 
 export interface StandProvider { provider: SmbProvider; profile: SmbProfile; counting: { count: number; gates: Promise<void>[] }; root: ResourcePath }
 

@@ -21,7 +21,7 @@ function profile(over: Record<string, unknown> = {}, probe: Partial<NonNullable<
     ...over,
   } as SmbProfile;
 }
-const ENDPOINT = { id: "smb:11111111-1111-4111-8111-111111111111", provider: "smb", label: "x", machine: "m", hostId: null, readOnly: false, caseSensitive: false } as unknown as Endpoint;
+const ENDPOINT = { id: "smb:11111111-1111-4111-8111-111111111111", provider: "smb", label: "x", machine: "m", hostId: null, readOnly: false, caseSensitive: false } as Endpoint;
 const ok = (json: Record<string, unknown> = {}, data: Uint8Array[] = []): SmbHelperResult => ({ json: { t: "ok", req: 1, ...json }, data });
 const info = (over: Record<string, unknown> = {}) => ({ kind: "file", size: "3", mtimeNs: "1700000000000000000", hidden: false, ...over });
 
@@ -298,22 +298,23 @@ describe("publishing", () => {
 });
 
 describe("the owner's probe", () => {
-  function fakeServer(replaceSilently: boolean) {
+  function fakeServer(replaceSilently: boolean, ignoreTime = false) {
     const files = new Map<string, string>();
-    const wids = new Map<number, { path: string; text: string }>();
+    const wids = new Map<number, { path: string; text: string; mtime: string | null }>();
+    const times = new Map<string, string>();
     const handler: Handler = (body, data) => {
       const key = (segments: unknown) => (segments as { s: string }[]).map((s) => s.s).join("/");
-      if (body.t === "open_write") { const id = wids.size + 1; wids.set(id, { path: key(body.path), text: "" }); files.set(key(body.path), ""); return ok({ wid: id }); }
+      if (body.t === "open_write") { const id = wids.size + 1; wids.set(id, { path: key(body.path), text: "", mtime: (body.mtimeNs as string | undefined) ?? null }); files.set(key(body.path), ""); return ok({ wid: id }); }
       if (body.t === "write") { wids.get(body.wid as number)!.text += new TextDecoder().decode(data); files.set(wids.get(body.wid as number)!.path, wids.get(body.wid as number)!.text); return ok(); }
       if (body.t === "commit") {
         const wid = wids.get(body.wid as number)!;
         const to = key(body.to);
         if (files.has(to) && !body.replace && !replaceSilently) throw new CommanderError("already_exists", "Already exists");
-        files.set(to, wid.text); files.delete(wid.path);
+        files.set(to, wid.text); files.delete(wid.path); if (wid.mtime && !ignoreTime) times.set(to, wid.mtime);
         return ok({ entry: info({ size: String(wid.text.length) }) });
       }
       if (body.t === "abort_write") { const wid = wids.get(body.wid as number); if (wid) files.delete(wid.path); return ok(); }
-      if (body.t === "stat") { const file = files.get(key(body.path)); return file === undefined ? ok({ found: false }) : ok({ found: true, entry: info({ size: String(file.length) }) }); }
+      if (body.t === "stat") { const file = files.get(key(body.path)); return file === undefined ? ok({ found: false }) : ok({ found: true, entry: info({ size: String(file.length), mtimeNs: times.get(key(body.path)) ?? "1700000000000000000" }) }); }
       if (body.t === "read") { const file = files.get(key(body.path)) ?? ""; return ok({ before: info(), after: info() }, [text(file)]); }
       if (body.t === "remove") { files.delete(key(body.path)); return ok(); }
       return ok();
@@ -326,7 +327,7 @@ describe("the owner's probe", () => {
     const { provider, sent } = setup(handler, { profile: profile({}, null) });
     const marks: string[] = [];
     const outcome = await provider.probeWrite({ probeKey: ".commander-probe-x", onMark: async (mark) => { expect(sent()).toEqual([]); marks.push(mark); } }, signal());
-    expect(outcome).toEqual({ atomicCreate: true, atomicReplace: true, leftovers: [] });
+    expect(outcome).toEqual({ atomicCreate: true, atomicReplace: true, keepsTime: true, leftovers: [] });
     expect(marks).toEqual(["/.commander-probe-x", "/.commander-probe-x.a.part", "/.commander-probe-x.b.part", "/.commander-probe-x.c.part"]);
     expect(files.size).toBe(0);
   });
@@ -335,8 +336,14 @@ describe("the owner's probe", () => {
     const { files, handler } = fakeServer(true);
     const { provider } = setup(handler, { profile: profile({}, null) });
     const outcome = await provider.probeWrite({ probeKey: ".commander-probe-y" }, signal());
-    expect(outcome).toEqual({ atomicCreate: false, atomicReplace: false, leftovers: [] });
+    expect(outcome).toEqual({ atomicCreate: false, atomicReplace: false, keepsTime: true, leftovers: [] });
     expect(files.size).toBe(0);
+  });
+
+  it("a server that stamps its own time on a copy: keepsTime false", async () => {
+    const { handler } = fakeServer(false, true);
+    const { provider } = setup(handler, { profile: profile({}, null) });
+    expect((await provider.probeWrite({ probeKey: ".commander-probe-t" }, signal())).keepsTime).toBe(false);
   });
 
   it("an object it could not remove is reported as a leftover path", async () => {
