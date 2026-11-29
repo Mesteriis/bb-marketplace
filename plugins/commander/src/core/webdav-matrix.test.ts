@@ -30,11 +30,11 @@ describe("the capability matrix of a WebDAV profile", () => {
     expect(matrix.time).toEqual([{ id: "version", value: "etag" }, { id: "precision", value: "s_or_ns" }, { id: "copy_time", value: "kept_dav" }]);
   });
 
-  it("Go or rclone: create is atomic, replace needs a probe that the server cannot pass, delete has a window, the time may not be kept", () => {
+  it("Go or rclone: create is atomic, replace needs a probe that the server cannot pass, a file is not removed without a conditional DELETE, the time may not be kept", () => {
     const matrix = webdavMatrix(access({ atomicReplace: false }));
     expect(cell(matrix, "write")).toEqual({ state: "yes", note: "move_create" });
     expect(cell(matrix, "atomicReplace")).toEqual({ state: "no", note: "needs_probe" });
-    expect(cell(matrix, "remove")).toEqual({ state: "conditional", note: "file_delete_window" });
+    expect(cell(matrix, "remove")).toEqual({ state: "no", note: "needs_probe_delete" });
     expect(matrix.time.at(-1)).toEqual({ id: "copy_time", value: "not_kept" });
   });
 });

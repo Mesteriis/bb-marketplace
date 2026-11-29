@@ -57,7 +57,7 @@ function setup(provider: ReturnType<typeof makeDavProvider>, content: Uint8Array
       return job;
     }, { timeout: 30_000, interval: 50 });
   }
-  return { from, store, run };
+  return { from, store, run, runner };
 }
 
 const diffOf = (from: FakeProvider, provider: ReturnType<typeof makeDavProvider>) => compareDirs(
@@ -103,7 +103,7 @@ describe("a write that is interrupted or loses its answer", () => {
     return reconcileItem(checkpoint, source, target, item, plan, { signal: signal(), chunkBytes: 1024 * 1024, call: (call) => call() }, async () => {});
   }
 
-  it("the PUT of the temp is cut → outcome_unknown; the retry leaves exactly one file and no temp", async () => {
+  it("the PUT of the temp is cut → outcome_unknown; the job's own retry finishes it with exactly one file and no temp", async () => {
     const fake = await start();
     const provider = makeDavProvider(fake, { access: ATOMIC });
     await provider.mkdir(parsePosix("/d"), signal());
@@ -113,12 +113,13 @@ describe("a write that is interrupted or loses its answer", () => {
     const first = await world.run(await copyPlan(content.length, MTIME, "123e4567-e89b-42d3-a456-426614174203"));
     expect(first.state).toBe("unknown");
     expect(fake.exists("/d/a.bin")).toBe(false);
-    const retried = await world.run(await copyPlan(content.length, MTIME, "123e4567-e89b-42d3-a456-426614174204"));
+    // The ordinary way on: the retry of the same job (the unknown item is checked, then planned again), not a new plan.
+    const retry = await world.runner.retryJob(first.id, { kind: "owner" });
+    expect(retry.plan).not.toBeNull();
+    const retried = await world.run(retry.plan!);
     expect(retried.state).toBe("completed");
-    expect(fake.list().filter((path) => path.startsWith("/d/a.bin"))).toEqual(["/d/a.bin"]);
+    expect(fake.list()).toEqual(["/d", "/d/a.bin"]);
     expect(fake.read("/d/a.bin")?.length).toBe(content.length);
-    // What the first attempt left (its temp) is the restart's to remove, and it is the job's own name only.
-    expect(fake.list().filter((path) => path !== "/d/a.bin" && !path.startsWith("/d/.commander-"))).toEqual(["/d"]);
     provider.close();
   });
 
@@ -142,10 +143,11 @@ describe("a write that is interrupted or loses its answer", () => {
     provider.close();
   });
 
-  it("the answer of the MOVE is lost: the job is unknown, the file is there once, and the restart does not publish a second one", async () => {
+  it("the answer of the publishing MOVE is lost: the job is unknown, the file is there once, and the retry cannot prove it done (nothing planned) and never publishes a second one", async () => {
     const fake = await start();
     let moves = 0;
-    const hooks: DavHooks = { beforeRequest: ({ method }) => { if (method === "MOVE" && ++moves === 1) fake.loseNextAnswer("MOVE"); } };
+    // The first MOVE reserves the temp name; the second publishes.
+    const hooks: DavHooks = { beforeRequest: ({ method }) => { if (method === "MOVE" && ++moves === 2) fake.loseNextAnswer("MOVE"); } };
     const provider = makeDavProvider(fake, { access: ATOMIC, hooks });
     await provider.mkdir(parsePosix("/d"), signal());
     const world = setup(provider, bytes("abc"));
@@ -153,10 +155,13 @@ describe("a write that is interrupted or loses its answer", () => {
     const job = await world.run(plan);
     expect(job.state).toBe("unknown");
     expect(fake.read("/d/a.bin")?.toString()).toBe("abc");
-    await restart(world, job.id, plan.items[0], plan, provider).catch(() => undefined);
-    expect(fake.list().filter((path) => path.startsWith("/d/"))).toEqual(["/d/a.bin"]);
-    expect(fake.read("/d/a.bin")?.toString()).toBe("abc");
-    expect(fake.log.filter((entry) => entry.method === "MOVE")).toHaveLength(1);
+    const retry = await world.runner.retryJob(job.id, { kind: "owner" });
+    // The target holds the right bytes, but nothing but a hash would prove that this item published them: the outcome stays
+    // unknown, there is nothing to retry, and the owner decides. Never a second copy.
+    expect(retry.plan).toBeNull();
+    expect((await world.store.get(job.id))!.items[0].outcome).toBe("unknown");
+    expect(fake.list()).toEqual(["/d", "/d/a.bin"]);
+    expect(fake.log.filter((entry) => entry.method === "MOVE" && entry.headers.destination?.endsWith("/d/a.bin"))).toHaveLength(1);
     provider.close();
   });
 });

@@ -26,7 +26,7 @@ export interface DavHooks {
   afterResponse?(request: { method: string; path: string }): Promise<void> | void;
 }
 
-export interface DavReply { status: number; headers: IncomingHttpHeaders; body: IncomingMessage }
+export interface DavReply { status: number; headers: IncomingHttpHeaders; body: IncomingMessage; signal: AbortSignal }
 
 export interface DavStream {
   /** Resolves when the chunk was accepted by the connection; rejects when the server already answered or the connection broke. */
@@ -94,7 +94,8 @@ export function createDavTransport(config: DavConfig, secret: DavSecret, hooks: 
       const done = () => spec.signal.removeEventListener("abort", stop);
       request.once("error", (error) => { done(); reject(translateNetworkError(error, spec.signal)); });
       request.once("response", (response) => {
-        done();
+        // The subscription stays until the body is over: a cancel reaches a body that stalls after its headers.
+        response.once("close", done);
         const server = response.headers["server"];
         lastServer = typeof server === "string" ? server : null;
         if (response.statusCode! >= 400) markNoReuse(response.socket);
@@ -104,7 +105,7 @@ export function createDavTransport(config: DavConfig, secret: DavSecret, hooks: 
           reject(new CommanderError("connection_failed", "The server redirected the request; redirects are refused", false));
           return;
         }
-        resolve({ status: response.statusCode!, headers: response.headers, body: response });
+        resolve({ status: response.statusCode!, headers: response.headers, body: response, signal: spec.signal });
       });
     });
     // A rejected answer nobody awaits yet must not crash the process.
@@ -179,8 +180,10 @@ export async function readBody(reply: DavReply, limit: number): Promise<Buffer> 
     }
   } catch (error) {
     if (error instanceof CommanderError) throw error;
-    throw new CommanderError("connection_failed", "The connection to the server failed", true);
+    throw reply.signal.aborted ? cancelled() : new CommanderError("connection_failed", "The connection to the server failed", true);
   }
+  // A body cut short by a cancel ends quietly: that is not a complete answer.
+  if (reply.signal.aborted) throw cancelled();
   return Buffer.concat(chunks);
 }
 
@@ -195,10 +198,11 @@ export async function readHead(reply: DavReply, limit: number): Promise<Buffer> 
       if (total >= limit) break;
     }
   } catch {
-    throw new CommanderError("connection_failed", "The connection to the server failed", true);
+    throw reply.signal.aborted ? cancelled() : new CommanderError("connection_failed", "The connection to the server failed", true);
   } finally {
     reply.body.destroy();
   }
+  if (reply.signal.aborted) throw cancelled();
   return Buffer.concat(chunks).subarray(0, limit);
 }
 

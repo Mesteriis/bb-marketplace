@@ -10,6 +10,7 @@
 // - remove of a file: PROPFIND, then DELETE; conditional (If: ([etag])) only where the probe proved DELETE honours it,
 //   elsewhere a change in between is lost (the window of this removal, shown as "conditional" in the matrix);
 // - read with `expect`: the version is looked up first and compared again with the ETag of the answer to the ranged GET.
+import { createHash, randomUUID } from "node:crypto";
 import { CommanderError } from "../../core/errors.ts";
 import type { ProbeObservation, WriteAccess } from "../../core/connection-profile.ts";
 import { entryFingerprint, type Capability, type Endpoint, type Entry } from "../../core/model.ts";
@@ -19,11 +20,11 @@ import { READ_CHUNK_MAX, type FileProvider, type ListPage, type TempWriteSession
 import {
   createDavTransport, davRefusal, discard, readBody, readHead, type DavConfig, type DavHooks, type DavReply, type DavSecret, type DavStream, type DavTransport,
 } from "./webdav-client.ts";
-import { childName, decodeHref, nameBytes, normalizeRoot, rootSegments, urlPathOf } from "./webdav-paths.ts";
+import { childName, decodeHref, hrefOrigin, nameBytes, normalizeRoot, rootSegments, urlPathOf } from "./webdav-paths.ts";
 import { parseMultistatus, type DavItem } from "./webdav-xml.ts";
 
-/** The most a multistatus answer may hold: a directory of 100 000 entries is about 30 MiB. */
-const LISTING_MAX = 64 * 1024 * 1024;
+/** The most a multistatus answer may hold (16 MiB: some 50 000 entries); a larger directory is refused, not buffered whole. */
+const LISTING_MAX = 16 * 1024 * 1024;
 const PROP_NS = "urn:commander:v1";
 const PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:c="${PROP_NS}"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/><c:mtime-ns/></d:prop></d:propfind>`;
 
@@ -47,6 +48,8 @@ const cancelled = () => new CommanderError("cancelled", "Cancelled");
 const nsOf = (ms: number) => (BigInt(ms) * 1_000_000n).toString();
 const compare = (a: Buffer, b: Buffer) => Buffer.compare(a, b);
 const DIGITS = /^(0|[1-9]\d{0,21})$/;
+/** The name of a temporary file this plugin makes (`.commander-<job id>-<item>.part`). */
+const COMMANDER_TEMP = /^\.commander-[0-9a-f-]{36}-\d+\.part$/;
 
 /** The property that keeps a copy's time: `<ns>|<etag of the version it was set on>`. A different ETag means a different file. */
 export const bindTime = (ns: string, etag: string) => `${ns}|${etag}`;
@@ -132,25 +135,33 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
   const absolute = (path: ResourcePath) => `https://${transportNow?.authority ?? `${config.host}:${config.port}`}${here(path)}`;
   const rootName: NameSegment = { t: rootParts.length > 0 ? rootParts.at(-1)!.toString("utf8").replace(/[/\0]/g, "_") || "dav" : "dav" };
 
+  /** The ETag as the server wrote it, of any strength: only for `If` conditions, never a proof of identity. */
+  const rawTags = new WeakMap<Entry, string>();
+  const tagOf = (entry: Entry | null): string | null => (entry ? rawTags.get(entry) ?? null : null);
+  const sameTag = (a: string, b: string) => opaque(a) === opaque(b);
+
   function entryOf(name: NameSegment, item: DavItem): Entry {
     const { props } = item;
     const hidden = "t" in name && name.t.startsWith(".");
     if (props.collection) {
       return { name, kind: "dir", size: "0", mtimeNs: null, mtimePrecision: "unknown", mode: null, linkTarget: null, hidden };
     }
-    const etag = props.etag !== null && props.etag.length > 0 && props.etag.length <= 200 ? props.etag : null;
-    const kept = boundTime(props.mtimeNs, etag);
+    const tag = props.etag !== null && props.etag.length > 0 && props.etag.length <= 200 ? props.etag : null;
+    // Only a strong validator is a version. A weak one (Apache's W/"…") says "equivalent", not "the same bytes".
+    const strong = tag !== null && !tag.startsWith("W/");
+    const kept = boundTime(props.mtimeNs, tag);
     const modified = props.modified === null ? Number.NaN : Date.parse(props.modified);
     const listed = Number.isFinite(modified) ? nsOf(modified) : null;
-    // Without an ETag nothing proves that the same size and the same second are the same file: the time proves nothing.
-    const trusted = etag !== null;
+    const isFile = props.length !== null && /^(0|[1-9]\d{0,19})$/.test(props.length);
+    // Without a strong validator nothing proves that the same size and the same second are the same file: the time proves
+    // nothing, unless it is the time Commander itself bound to this very ETag.
     const entry: Entry = {
-      name, kind: props.length !== null && /^(0|[1-9]\d{0,19})$/.test(props.length) ? "file" : "other",
-      size: props.length !== null && /^(0|[1-9]\d{0,19})$/.test(props.length) ? props.length : "0",
-      mtimeNs: kept ?? listed, mtimePrecision: kept !== null ? "ns" : listed === null ? "unknown" : trusted ? "s" : "unknown",
+      name, kind: isFile ? "file" : "other", size: isFile ? props.length! : "0",
+      mtimeNs: kept ?? listed, mtimePrecision: kept !== null ? "ns" : listed === null ? "unknown" : strong ? "s" : "unknown",
       mode: null, linkTarget: null, hidden,
-      ...(etag !== null ? { version: etag } : {}),
+      ...(strong ? { version: tag! } : {}),
     };
+    if (tag !== null) rawTags.set(entry, tag);
     return entry;
   }
 
@@ -163,20 +174,30 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
     return parseMultistatus((await readBody(reply, LISTING_MAX)).toString("utf8"));
   }
 
+  /** The byte segments of an href; an href that names another server is a refused answer, never an entry of this one. */
+  function partsOf(item: DavItem): Buffer[] | null {
+    const origin = hrefOrigin(item.href);
+    if (origin !== null && (origin.scheme !== "https" || origin.host !== config.host.replace(/^\[|\]$/g, "").toLowerCase() || (origin.port ?? 443) !== config.port)) {
+      throw new CommanderError("internal", "The answer names another server");
+    }
+    return decodeHref(item.href);
+  }
+
   function selfOf(items: DavItem[], path: ResourcePath): DavItem | null {
     const want = dirBytes(path);
     for (const item of items) {
-      const parts = decodeHref(item.href);
+      const parts = partsOf(item);
       if (parts !== null && parts.length === want.length && parts.every((part, index) => part.equals(want[index]))) return item;
     }
     return null;
   }
 
+  /** The entry at the path, from the answer that names exactly this path; an answer that names anything else is refused. */
   async function look(path: ResourcePath, signal: AbortSignal): Promise<Entry | null> {
     const items = await propfind(path, "0", signal);
     if (items === null) return null;
-    const item = selfOf(items, path) ?? items[0];
-    if (!item) return null;
+    const item = selfOf(items, path);
+    if (!item) throw new CommanderError("internal", "The answer does not describe the requested entry");
     return entryOf(path.segments.at(-1) ?? rootName, item);
   }
 
@@ -184,11 +205,12 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
     const items = await propfind(path, "1", signal);
     if (items === null) throw new CommanderError("not_found", "Directory not found");
     const self = selfOf(items, path);
-    if (self && !self.props.collection) throw new CommanderError("not_a_directory", "Not a directory");
+    if (!self) throw new CommanderError("internal", "The answer does not describe the requested entry");
+    if (!self.props.collection) throw new CommanderError("not_a_directory", "Not a directory");
     const directory = dirBytes(path);
     const rows = new Map<string, { name: Buffer; entry: Entry }>();
     for (const item of items) {
-      const parts = decodeHref(item.href);
+      const parts = partsOf(item);
       if (parts === null) continue;
       const name = childName(parts, directory);
       if (name === null) continue;
@@ -215,10 +237,13 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
 
   const tagged = (path: ResourcePath, etag: string) => `<${absolute(path)}> ([${etag}])`;
 
-  async function setKeptTime(path: ResourcePath, ns: string, etag: string, signal: AbortSignal): Promise<boolean> {
-    const body = `<?xml version="1.0" encoding="utf-8"?><d:propertyupdate xmlns:d="DAV:" xmlns:c="${PROP_NS}"><d:set><d:prop><c:mtime-ns>${xmlEscape(bindTime(ns, etag))}</c:mtime-ns></d:prop></d:set></d:propertyupdate>`;
+  /** Time of the source, bound to the version it was set on; the PROPPATCH is conditional on that very version. */
+  async function setKeptTime(path: ResourcePath, ns: string, tag: string, signal: AbortSignal): Promise<boolean> {
+    const body = `<?xml version="1.0" encoding="utf-8"?><d:propertyupdate xmlns:d="DAV:" xmlns:c="${PROP_NS}"><d:set><d:prop><c:mtime-ns>${xmlEscape(bindTime(ns, tag))}</c:mtime-ns></d:prop></d:set></d:propertyupdate>`;
     try {
-      const reply = await call(signal, false, { method: "PROPPATCH", path: here(path), headers: { "content-type": 'application/xml; charset="utf-8"' }, body: Buffer.from(body) });
+      const reply = await call(signal, false, {
+        method: "PROPPATCH", path: here(path), headers: { "content-type": 'application/xml; charset="utf-8"', if: tagged(path, tag) }, body: Buffer.from(body),
+      });
       if (reply.status !== 207) { discard(reply); return false; }
       const text = (await readBody(reply, 1024 * 1024)).toString("utf8");
       const statuses = [...text.matchAll(/HTTP\/1\.[01]\s+(\d{3})/g)].map((match) => Number(match[1]));
@@ -227,6 +252,33 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
       if (error instanceof CommanderError && error.code === "cancelled") throw error;
       return false;
     }
+  }
+
+  /** DELETE of a file whose version was just proven: conditional on it where the probe proved DELETE honours conditions. */
+  async function deleteProven(path: ResourcePath, tag: string | null, signal: AbortSignal): Promise<void> {
+    const conditional: Record<string, string> = access().conditionalDelete === true && tag !== null ? { if: tagged(path, tag) } : {};
+    const reply = await call(signal, true, { method: "DELETE", path: here(path), headers: conditional });
+    const status = finish(reply);
+    if (status === 412) throw new CommanderError("changed_since_plan", "The file changed");
+    if (!ok(status) && status !== 404) throw refusal(status);
+  }
+
+  /** The SHA-256 of what a path serves, read as a stream and never held; more than `limit` bytes is not it. */
+  async function remoteSha256(path: ResourcePath, limit: bigint, signal: AbortSignal): Promise<string | null> {
+    const reply = await call(signal, false, { method: "GET", path: here(path) });
+    if (reply.status !== 200) { discard(reply); return null; }
+    const hash = createHash("sha256");
+    let total = 0n;
+    try {
+      for await (const chunk of reply.body) {
+        total += BigInt((chunk as Buffer).length);
+        if (total > limit) { reply.body.destroy(); return null; }
+        hash.update(chunk as Buffer);
+      }
+    } catch {
+      throw reply.signal.aborted ? cancelled() : new CommanderError("connection_failed", "The connection to the server failed", true);
+    }
+    return hash.digest("hex");
   }
 
   async function openWrite(
@@ -242,34 +294,52 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
     const seconds = requested === null ? null : (BigInt(requested) / 1_000_000_000n).toString();
     const timeHeader: Record<string, string> = seconds === null ? {} : { "x-oc-mtime": seconds };
 
-    // The temp name is looked at first: a name that is taken (a file, or a directory that must not be touched) is not ours.
-    if (await look(tempPath, signal) !== null) throw new CommanderError("already_exists", "The temporary file exists");
-    const created = await call(signal, true, { method: "PUT", path: here(tempPath), headers: { "content-type": "application/octet-stream", ...timeHeader }, body: new Uint8Array() });
-    const status = finish(created);
-    // 201 is "created"; 204 or 200 says the name was taken between the look and the PUT: it is now empty, and not ours to continue.
-    if (status !== 201) {
-      if (ok(status)) throw new CommanderError("already_exists", "The temporary file exists");
-      throw status === 412 ? new CommanderError("already_exists", "The temporary file exists") : refusal(status);
+    // The temp name is reserved atomically. A look followed by a PUT leaves a gap in which another writer's file would be
+    // overwritten; instead an empty file is written under a random name nobody can hold (If-None-Match: * too), and MOVEd to
+    // the temp name with Overwrite: F, which the server itself refuses when the name is taken (the probe proved that
+    // before any write was offered). Whatever is at the temp name afterwards was free when it was reserved.
+    const stagePath = join(dir, { t: `.commander-stage-${randomUUID()}` });
+    const staging = await call(signal, true, { method: "PUT", path: here(stagePath), headers: { "content-type": "application/octet-stream", "if-none-match": "*", ...timeHeader }, body: new Uint8Array() });
+    const stageStatus = finish(staging);
+    if (stageStatus !== 201) throw ok(stageStatus) ? new CommanderError("internal", "The staging name was taken") : refusal(stageStatus);
+    let reserved = false;
+    try {
+      const moved = await call(signal, true, { method: "MOVE", path: here(stagePath), headers: { destination: absolute(tempPath), overwrite: "F" } });
+      const status = finish(moved);
+      if (status === 412) throw new CommanderError("already_exists", "The temporary file exists");
+      if (!ok(status)) throw refusal(status);
+      reserved = true;
+    } finally {
+      if (!reserved) {
+        // The empty staging file is ours; it is removed only after its version is proven (a failed look removes nothing).
+        const mine = await look(stagePath, AbortSignal.timeout(15_000)).catch(() => null);
+        if (mine !== null && mine.kind === "file" && mine.size === "0") await deleteProven(stagePath, tagOf(mine), AbortSignal.timeout(15_000)).catch(() => undefined);
+      }
     }
+    const reservation = await look(tempPath, signal).catch((error: unknown) => { throw settle(error, true, signal); });
+    if (reservation === null || reservation.kind !== "file") throw new CommanderError("outcome_unknown", "The temporary file could not be confirmed");
 
     let stream: DavStream | null = null;
     let written = 0n;
     let closed = false;
     let broken: CommanderError | null = null;
+    // The version of the temp that this session produced (null: the server gives no ETag, and content decides).
+    let ownTag: string | null = tagOf(reservation);
+    const hash = createHash("sha256");
 
     const fail = (error: unknown): never => {
       broken = settle(error, true, signal);
       throw broken;
     };
 
-    const removeTemp = async (abortSignal: AbortSignal) => {
-      // Only a plain file of this name is removed; a collection that took the name meanwhile is not ours and DELETE is recursive.
-      const present = await look(tempPath, abortSignal).catch(() => null);
-      if (present === null || present.kind !== "file") return;
-      const reply = await call(abortSignal, true, { method: "DELETE", path: here(tempPath) });
-      const code = finish(reply);
-      if (!ok(code) && code !== 404) throw refusal(code);
-    };
+    /** Is the temp what this session left there? By its ETag, or without one by its size and the SHA-256 of its content. */
+    async function provenOwn(present: Entry, abortSignal: AbortSignal): Promise<boolean> {
+      const tag = tagOf(present);
+      if (ownTag !== null) return tag !== null && sameTag(tag, ownTag);
+      if (BigInt(present.size) !== written) return false;
+      if (written === 0n) return true;
+      return await remoteSha256(tempPath, written, abortSignal) === hash.copy().digest("hex");
+    }
 
     const session: TempWriteSession = {
       kind: "temp",
@@ -293,6 +363,7 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
         } catch (error) {
           fail(error);
         }
+        hash.update(bytes);
         written += BigInt(bytes.length);
       },
       async commit(commitOpts, commitSignal) {
@@ -303,25 +374,37 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
           throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
         }
         if (size !== null && written !== size) throw new CommanderError("internal", "The bytes written differ from the announced size");
-        // The body of the temp is complete only when the server has answered the PUT.
+        // The body of the temp is complete only when the server has answered the PUT; its ETag is this write's version.
         if (stream !== null) {
           try {
             const reply = await stream.end();
             const status = finish(reply);
             if (!ok(status)) throw refusal(status);
+            const served = reply.headers["etag"];
+            ownTag = typeof served === "string" ? served : null;
           } catch (error) {
             fail(error);
           }
           stream = null;
+          // A server that answers the PUT without an ETag is asked for it now (a look right after the write); one that has none is judged by content.
+          if (ownTag === null) ownTag = tagOf(await look(tempPath, commitSignal).catch((error: unknown) => fail(error)));
         }
+        // The time of the source goes onto the temp before it is published, so the target has it at once. The PROPPATCH is
+        // conditional on the temp's version; it is never repeated on the target (an ETag that changed there proves nothing).
+        if (requested !== null && ownTag !== null) await setKeptTime(tempPath, requested, ownTag, commitSignal);
+        // The last look comes right before the MOVE: what stands at the temp name must be this write's version.
         const staged = await look(tempPath, commitSignal).catch((error: unknown) => fail(error));
         if (staged === null || staged.kind !== "file" || BigInt(staged.size) !== written) {
           throw new CommanderError("outcome_unknown", "The temporary file does not hold what was written");
         }
-
-        // The time of the source goes onto the temp before it is published, so the target has it at once.
-        let boundTo: string | null = null;
-        if (requested !== null && staged.version !== undefined && await setKeptTime(tempPath, requested, staged.version, commitSignal)) boundTo = staged.version;
+        // What stands at the temp name must be the version this write produced: another writer's file of the same size is not published.
+        let proven: boolean;
+        try {
+          proven = await provenOwn(staged, commitSignal);
+        } catch (error) {
+          throw settle(error, true, commitSignal);
+        }
+        if (!proven) throw new CommanderError("outcome_unknown", "The temporary file is not the one that was written");
 
         let condition: Record<string, string> = { overwrite: "F" };
         if (commitOpts.replace) {
@@ -331,17 +414,13 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
           } else {
             if (present.kind !== "file") throw new CommanderError("changed_since_plan", "The target changed");
             if (commitOpts.expectTarget !== null && !identityProven(present, commitOpts.expectTarget)) throw new CommanderError("changed_since_plan", "The target changed");
-            if (present.version === undefined) throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
-            condition = { overwrite: "T", if: tagged(target, present.version) };
+            const presentTag = tagOf(present);
+            if (presentTag === null) throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
+            condition = { overwrite: "T", if: tagged(target, presentTag) };
           }
         }
-        let status: number;
-        try {
-          const reply = await call(commitSignal, true, { method: "MOVE", path: here(tempPath), headers: { destination: absolute(target), ...condition } });
-          status = finish(reply);
-        } catch (error) {
-          throw error;
-        }
+        const reply = await call(commitSignal, true, { method: "MOVE", path: here(tempPath), headers: { destination: absolute(target), ...condition } });
+        const status = finish(reply);
         if (status === 412) throw commitOpts.replace ? new CommanderError("changed_since_plan", "The target changed") : new CommanderError("already_exists", "The target exists");
         if (!ok(status)) throw refusal(status);
         closed = true;
@@ -350,11 +429,6 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
         let published: Entry | null;
         try {
           published = await look(target, commitSignal);
-          if (published !== null && requested !== null && published.version !== undefined) {
-            // Some servers give a moved file another ETag: the property is then bound to the new one.
-            if (boundTo !== null && published.version !== boundTo && await setKeptTime(target, requested, published.version, commitSignal)) published = await look(target, commitSignal);
-            else if (boundTo === null && published.mtimePrecision !== "ns" && await setKeptTime(target, requested, published.version, commitSignal)) published = await look(target, commitSignal);
-          }
         } catch {
           throw new CommanderError("outcome_unknown", "The write was published but could not be read back");
         }
@@ -364,9 +438,38 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
       async abort() {
         if (closed) return;
         closed = true;
+        const abortSignal = AbortSignal.timeout(15_000);
+        // A body that was sent has been answered (or will be): the answer carries the version this write produced. If the
+        // connection is broken the content PUT may or may not have been applied, and the version stays the reservation's.
+        if (stream !== null && !broken) {
+          try {
+            const reply = await stream.end();
+            discard(reply);
+            const served = reply.headers["etag"];
+            if (ok(reply.status)) ownTag = typeof served === "string" ? served : null;
+          } catch {
+            // Unknown: judged below by what stands at the temp name.
+          }
+        }
         stream?.destroy();
         stream = null;
-        await removeTemp(AbortSignal.timeout(15_000));
+        // Only a file proven to be this session's is removed. A look that fails, or a file that is not provably ours, removes
+        // nothing: the temp is left and the abort says so.
+        let present: Entry | null;
+        try {
+          present = await look(tempPath, abortSignal);
+        } catch {
+          throw new CommanderError("outcome_unknown", "The temporary file could not be checked and was left");
+        }
+        if (present === null) return;
+        let proven = false;
+        try {
+          proven = present.kind === "file" && await provenOwn(present, abortSignal);
+        } catch {
+          proven = false;
+        }
+        if (!proven) throw new CommanderError("outcome_unknown", "The temporary file is not provably this write's and was left");
+        await deleteProven(tempPath, tagOf(present), abortSignal);
       },
     };
     return session;
@@ -380,7 +483,10 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
     get capabilities(): ReadonlySet<Capability> {
       const granted = access();
       const set = new Set<Capability>(["list", "stat", "read", "seek"]);
-      if (granted.write) for (const capability of ["write", "mkdir", "rename", "remove"] as const) set.add(capability);
+      if (granted.write) for (const capability of ["write", "mkdir", "rename"] as const) set.add(capability);
+      // DELETE is recursive and a file can be swapped for a directory between the look and the request: a file is removed only
+      // where the owner's probe proved that the server honours a condition on DELETE.
+      if (granted.write && granted.conditionalDelete === true) set.add("remove");
       if (granted.write && granted.atomicReplace) set.add("atomicReplace");
       return set;
     },
@@ -480,19 +586,24 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
     },
 
     async remove(path, opts, signal) {
-      requireWrite("remove");
+      const granted = requireWrite("remove");
       if (opts.kind === "dir") {
         // DELETE of a collection is recursive on every server measured: not one request is sent for it.
         throw new CommanderError("unsupported", "The endpoint does not remove directories", false, "capability_remove");
       }
       if (path.segments.length === 0) throw new CommanderError("permission_denied", "Cannot remove the root");
+      // Without a proven conditional DELETE nothing is sent, except for this plugin's own temporary files (a name made from a job id).
+      const last = path.segments.at(-1)!;
+      const temp = "t" in last && COMMANDER_TEMP.test(last.t);
+      if (granted.conditionalDelete !== true && !temp) throw new CommanderError("unsupported", "The endpoint does not support conditional removal", false, "capability_remove");
       const found = await look(path, signal);
       if (found === null) throw new CommanderError(opts.expect ? "changed_since_plan" : "not_found", opts.expect ? "The file changed" : "Not found");
       // What is there now must still be a file: DELETE of a collection that took the name would remove its whole tree.
       if (found.kind !== "file") throw new CommanderError("changed_since_plan", "The entry changed");
       if (opts.expect && !identityProven(found, opts.expect)) throw new CommanderError("changed_since_plan", "The file changed");
-      const conditional: Record<string, string> = access().conditionalDelete === true && found.version !== undefined ? { if: tagged(path, found.version) } : {};
-      const reply = await call(signal, true, { method: "DELETE", path: here(path), headers: conditional });
+      const tag = tagOf(found);
+      if (granted.conditionalDelete === true && tag === null) throw new CommanderError("unsupported", "The endpoint does not support conditional removal", false, "capability_remove");
+      const reply = await call(signal, true, { method: "DELETE", path: here(path), headers: granted.conditionalDelete === true && tag !== null ? { if: tagged(path, tag) } : {} });
       const status = finish(reply);
       if (status === 412) throw new CommanderError("changed_since_plan", "The file changed");
       if (!ok(status)) throw refusal(status);

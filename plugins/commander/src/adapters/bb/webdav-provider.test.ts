@@ -39,7 +39,7 @@ describe("capabilities follow the profile's write access", () => {
   it("read-only until a probe or consent allows writing; atomicReplace only when the probe proved it", async () => {
     const fake = await dav();
     expect([...providerOn(fake, { access: READ_ONLY }).capabilities].sort()).toEqual(["list", "read", "seek", "stat"]);
-    expect([...providerOn(fake, { access: CREATE_ONLY }).capabilities].sort()).toEqual(["list", "mkdir", "read", "remove", "rename", "seek", "stat", "write"]);
+    expect([...providerOn(fake, { access: CREATE_ONLY }).capabilities].sort()).toEqual(["list", "mkdir", "read", "rename", "seek", "stat", "write"]);
     expect([...providerOn(fake, { access: ATOMIC }).capabilities].sort()).toEqual(["atomicReplace", "list", "mkdir", "read", "remove", "rename", "seek", "stat", "write"]);
   });
 

@@ -20,7 +20,8 @@ export function webdavMatrix(write: MatrixWrite): CapabilityMatrix {
     write: write.write ? cell("yes", "move_create") : cell("no", why),
     mkdir: write.write ? cell("yes", "mkcol") : cell("no", why),
     rename: write.write ? cell("yes", "move_no_overwrite") : cell("no", why),
-    remove: write.write ? (write.conditionalDelete ? cell("yes", "file_delete_conditional") : cell("conditional", "file_delete_window")) : cell("no", why),
+    // A file is removed only where the probe proved a conditional DELETE: DELETE is recursive, and a file may be swapped for a directory in between.
+    remove: write.write && write.conditionalDelete ? cell("yes", "file_delete_conditional") : cell("no", write.write ? "needs_probe_delete" : why),
     atomicReplace: write.write && write.atomicReplace ? cell("yes", "conditional_move") : cell("no", "needs_probe"),
     serverSideCopy: cell("no"), checksum: cell("no"), watch: cell("no"), trash: cell("no"), permissions: cell("no"),
   };

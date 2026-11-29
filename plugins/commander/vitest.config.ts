@@ -20,6 +20,8 @@ const heavy = [
   // The same 1005 directories through S3 requests, and the multipart runs of 17 and 40 MiB.
   "src/adapters/bb/s3-provider.conformance.test.ts",
   "src/adapters/bb/s3-provider-runner.test.ts",
+  // The same 1005 directories through WebDAV requests (MKCOL each, then a PROPFIND of the whole listing).
+  "src/adapters/bb/webdav-provider.conformance.test.ts",
   // The archive flow renders the whole App in jsdom as well: about 0.2 s alone, but under the same
   // load its findBy waits (1 s each) ran out. Running it one file at a time removes that contention.
   "app-archive.test.tsx",

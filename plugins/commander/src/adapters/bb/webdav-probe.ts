@@ -47,6 +47,7 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
       const helpers = ["t1", "t2", "m"].map((suffix) => `${probeKey}.${suffix}`);
       const names = [probeKey, ...helpers];
       const touched = new Set<string>();
+      let deleteConditional = false;
 
       const send = async (method: string, name: string, headers: Record<string, string> = {}, body?: string): Promise<{ status: number; reply: Awaited<ReturnType<DavTransport["request"]>> }> => {
         const reply = await transport.request({ method, path: urlOf(name), headers, body: body === undefined ? null : Buffer.from(body), signal });
@@ -75,9 +76,10 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
       /** Create a file that must be new: a name that is taken is somebody's, and a 204 says it was taken after the look. */
       const create = async (name: string, body: string, headers: Record<string, string> = {}) => {
         if (await look(name) !== null) throw new CommanderError("already_exists", "The probe object name is already taken");
-        const code = await status("PUT", name, { "content-type": "application/octet-stream", ...headers }, body);
+        // If-None-Match: * — a server that honours it refuses a file that took the name after the look.
+        const code = await status("PUT", name, { "content-type": "application/octet-stream", "if-none-match": "*", ...headers }, body);
         if (code === 201) { touched.add(name); return; }
-        if (code >= 200 && code < 300) throw new CommanderError("already_exists", "The probe object name is already taken");
+        if ((code >= 200 && code < 300) || code === 412) throw new CommanderError("already_exists", "The probe object name is already taken");
         throw davRefusal(code);
       };
       const exists = async (name: string) => await look(name) !== null;
@@ -86,7 +88,10 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
           const body = await content(name);
           if (body === null) return "none";
           if (!ours(body)) return "left";
-          const code = await status("DELETE", name);
+          // Conditional on the version just seen where the server was proven to honour it: a swap in between removes nothing.
+          const seen = await look(name);
+          if (seen === null) return "none";
+          const code = await status("DELETE", name, deleteConditional && seen.etag !== null ? { if: `<${absolute(name)}> ([${seen.etag}])` } : {});
           if (!(code >= 200 && code < 300) && code !== 404) return "left";
           return await exists(name) ? "left" : "removed";
         } catch {
@@ -138,7 +143,8 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
           const code = await status("MOVE", helpers[1], { destination: absolute(probeKey), overwrite: "T", if: `<${absolute(probeKey)}> ([${current.etag}])` });
           moveFresh = code >= 200 && code < 300 && await content(probeKey) === text("t2") && !await exists(helpers[1]);
         }
-        observed.atomicReplace = step("move_conditional", hasEtag && moveStale && moveFresh);
+        // Only a strong validator makes a replacement provable (a weak one says "equivalent", not "the same bytes").
+        observed.atomicReplace = step("move_conditional", hasEtag && !(first?.etag ?? "").startsWith("W/") && moveStale && moveFresh);
 
         // A conditional DELETE. A stale tag that is honoured keeps the file; one that is ignored has already removed it,
         // and nothing is deleted a second time: the name may now hold somebody else's file.
@@ -153,6 +159,7 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
           }
         }
         observed.atomicDelete = step("delete_conditional", conditionalDelete);
+        deleteConditional = conditionalDelete;
 
         // The time of a copy: X-OC-Mtime on the PUT, or the property bound to the version's ETag. Informational: the provider
         // learns from every copy whether the time was kept.

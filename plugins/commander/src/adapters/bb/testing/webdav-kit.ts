@@ -9,8 +9,8 @@ export const DAV_ENDPOINT: Endpoint = {
   id: "webdav:5b568675-f842-4a96-83e0-78ae53d96024", provider: "webdav", label: "dav", machine: "127.0.0.1:0", hostId: null, readOnly: false, caseSensitive: true,
 };
 
-/** A fresh probe proved atomic create (MOVE Overwrite: F) and atomic replace (a conditional MOVE). */
-export const ATOMIC: WriteAccess = { state: "atomic", write: true, window: false, atomicReplace: true };
+/** A fresh probe proved atomic create (MOVE Overwrite: F), atomic replace (a conditional MOVE) and a conditional DELETE (Apache-like). */
+export const ATOMIC: WriteAccess = { state: "atomic", write: true, window: false, atomicReplace: true, conditionalDelete: true };
 /** The probe proved the create only: the server does not honour conditions. */
 export const CREATE_ONLY: WriteAccess = { state: "atomic", write: true, window: false, atomicReplace: false };
 export const READ_ONLY: WriteAccess = { state: "unverified", write: false, window: false, atomicReplace: false };

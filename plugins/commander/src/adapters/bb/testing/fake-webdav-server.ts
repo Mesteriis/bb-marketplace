@@ -18,6 +18,18 @@ export interface FakeDavOptions {
   deadProperties?: boolean;
   /** Honour `X-OC-Mtime` on PUT (rclone, Nextcloud). */
   ocMtime?: boolean;
+  /** PUT with `If-None-Match: *` on an existing name: "honor" answers 412 (default), "ignore" overwrites (Go, rclone). */
+  ifNoneMatch?: "honor" | "ignore";
+  /** Serve weak ETags (`W/"…"`), as Apache does. */
+  weakEtag?: boolean;
+  /** A MOVE gives the moved file another ETag. */
+  moveChangesEtag?: boolean;
+  /** Rewrites every `href` of a PROPFIND answer (tests of hostile answers). */
+  hrefMap?: (href: string) => string;
+  /** Pads every PROPFIND answer with this many bytes of an XML comment. */
+  padPropfind?: number;
+  /** A GET sends its headers and three bytes, then the body stalls for good. */
+  stallGetBody?: boolean;
   /** Every write is answered 403 (an account without write permission). */
   readOnly?: boolean;
   /** MOVE with `Overwrite: F` replaces an existing target anyway (a broken server). */
@@ -56,6 +68,10 @@ export interface FakeDav {
   /** Changes a file behind the provider's back (a foreign writer): new bytes, new ETag. */
   write(path: string, content: string): void;
   list(): string[];
+  /** The dead property `mtime-ns` of a path, or null. */
+  prop(path: string): string | null;
+  /** Replaces the entry at the path by an empty directory that holds this child file (a swap behind the client's back). */
+  swapForDirectory(path: string, child: string): void;
   /** The next PUT body is cut after this many bytes and the connection is dropped. */
   dropNextPutAfter(bytes: number): void;
   /** The next request of this method is applied, then the connection is dropped without an answer. */
@@ -80,7 +96,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
   let counter = 1;
 
   const etagOf = (resource: Resource) => etagMode === "none" ? null
-    : `"${createHash("md5").update(resource.data).update(String(resource.version)).digest("hex").slice(0, 16)}"`;
+    : `${options.weakEtag ? "W/" : ""}"${createHash("md5").update(resource.data).update(String(resource.version)).digest("hex").slice(0, 16)}"`;
   const parentOf = (path: string) => path === "/" ? null : path.replace(/\/[^/]*$/, "") || "/";
   const decode = (raw: string) => decodeURIComponent(raw.split("?")[0]).replace(/(.)\/+$/, "$1");
   const touch = (resource: Resource) => { resource.version = ++counter; resource.mtimeMs = Date.now(); };
@@ -104,7 +120,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
   const server = https.createServer({ key: identity.key, cert: identity.cert }, async (request, response) => {
     const path = decode(request.url ?? "/");
     const method = request.method ?? "GET";
-    log.push({ method, path, headers: { depth: request.headers["depth"] as string | undefined, overwrite: request.headers["overwrite"] as string | undefined, if: request.headers["if"] as string | undefined, destination: request.headers["destination"] as string | undefined } });
+    log.push({ method, path, headers: { depth: request.headers["depth"] as string | undefined, overwrite: request.headers["overwrite"] as string | undefined, if: request.headers["if"] as string | undefined, destination: request.headers["destination"] as string | undefined, ifNoneMatch: request.headers["if-none-match"] as string | undefined } });
     if (request.headers["authorization"] !== undefined) credentialCount++;
     const chunks: Buffer[] = [];
     let received = 0;
@@ -134,7 +150,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
     const propResponse = (href: string, item: Resource) => {
       const dead = options.deadProperties ? [...item.props].map(([name, value]) => `<c:${name} xmlns:c="urn:commander:v1">${esc(value)}</c:${name}>`).join("") : "";
       const tag = etagOf(item);
-      return `<D:response><D:href>${esc(href.split("/").map(encodeURIComponent).join("/") || "/")}</D:href><D:propstat><D:prop>`
+      return `<D:response><D:href>${esc((options.hrefMap ?? ((value: string) => value))(href.split("/").map(encodeURIComponent).join("/") || "/"))}</D:href><D:propstat><D:prop>`
         + `<D:resourcetype>${item.kind === "dir" ? "<D:collection/>" : ""}</D:resourcetype>`
         + (item.kind === "file" ? `<D:getcontentlength>${item.data.length}</D:getcontentlength>` : "")
         + `<D:getlastmodified>${RFC1123(item.mtimeMs)}</D:getlastmodified>${tag ? `<D:getetag>${tag}</D:getetag>` : ""}${dead}`
@@ -154,13 +170,14 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
             items.push(propResponse(key + (item.kind === "dir" ? "/" : ""), item));
           }
         }
-        finish(207, { "content-type": 'application/xml; charset="utf-8"' }, `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">${items.join("")}</D:multistatus>`);
+        finish(207, { "content-type": 'application/xml; charset="utf-8"' }, `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">${items.join("")}</D:multistatus>${options.padPropfind ? `<!--${"x".repeat(options.padPropfind)}-->` : ""}`);
         return;
       }
       case "PROPPATCH": {
         if (!resource) { finish(404); return; }
         const set = /<(?:\w+:)?mtime-ns[^>]*>([^<]*)</.exec(body.toString());
         if (!options.deadProperties || !set) { finish(403); return; }
+        if (conditionFails(request, resource)) { finish(412); return; }
         resource.props.set("mtime-ns", set[1]);
         finish(207, { "content-type": "application/xml" }, `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>${esc(path)}</D:href><D:propstat><D:prop><c:mtime-ns xmlns:c="urn:commander:v1"/></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`);
         return;
@@ -168,6 +185,11 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
       case "HEAD":
       case "GET": {
         if (!resource || resource.kind !== "file") { finish(resource ? 405 : 404); return; }
+        if (options.stallGetBody) {
+          response.writeHead(200, { "content-length": String(resource.data.length + 100), ...etagHeader(resource) });
+          response.write(resource.data.subarray(0, 3));
+          return;
+        }
         const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers["range"] ?? "");
         if (range && !options.ignoreRange) {
           const start = Number(range[1]);
@@ -183,6 +205,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
         if (!parentOk) { finish(409); return; }
         if (resource?.kind === "dir") { finish(405); return; }
         if (conditionFails(request, resource)) { finish(412); return; }
+        if (resource && request.headers["if-none-match"] === "*" && (options.ifNoneMatch ?? "honor") === "honor") { finish(412); return; }
         const created = resource === undefined;
         const item: Resource = resource ?? { kind: "file", data: Buffer.alloc(0), mtimeMs: 0, version: 0, props: new Map() };
         item.data = body;
@@ -214,6 +237,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
           if (key === path || key.startsWith(path + "/")) {
             const moved = tree.get(key)!;
             tree.delete(key);
+            if (options.moveChangesEtag) touch(moved);
             tree.set(target + key.slice(path.length), moved);
           }
         }
@@ -245,6 +269,11 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
       tree.set(path, item);
     },
     list: () => [...tree.keys()].filter((key) => key !== "/").sort(),
+    prop: (path) => tree.get(path)?.props.get("mtime-ns") ?? null,
+    swapForDirectory(path, child) {
+      tree.set(path, { kind: "dir", data: Buffer.alloc(0), mtimeMs: Date.now(), version: ++counter, props: new Map() });
+      tree.set(`${path}/${child}`, { kind: "file", data: Buffer.from("precious"), mtimeMs: Date.now(), version: ++counter, props: new Map() });
+    },
     dropNextPutAfter(bytes) { dropPut = bytes; },
     loseNextAnswer(method) { loseAnswer = method; },
     close: () => new Promise<void>((resolve) => { for (const socket of sockets) socket.destroy(); server.close(() => resolve()); }),

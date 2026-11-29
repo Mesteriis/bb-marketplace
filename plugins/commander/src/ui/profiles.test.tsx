@@ -350,7 +350,7 @@ test("leftover probe objects are listed; closing a mark asks first and sends the
 
 test("the capability matrix of an S3 profile: what the planner will allow, with footnotes; a profile without a provider has none yet", () => {
   const probed: ProfileView = { ...assets, write: { state: "atomic", write: true, window: false, atomicReplace: true } };
-  page({ profiles: [probed, media] });
+  page({ profiles: [probed, nas] });
   const rows = within(screen.getByRole("grid", { name: "Подключения" })).getAllByRole("row").slice(1);
   fireEvent.click(rows[0]);
   fireEvent.click(screen.getByRole("button", { name: /Матрица возможностей/ }));

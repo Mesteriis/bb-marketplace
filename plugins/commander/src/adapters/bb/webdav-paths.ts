@@ -59,6 +59,13 @@ function decodeSegment(segment: string): Buffer | null {
   return Buffer.from(bytes);
 }
 
+/** The scheme, host and port of an absolute `href`, or null for a path. */
+export function hrefOrigin(href: string): { scheme: string; host: string; port: number | null } | null {
+  const match = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/(\[[^\]]*\]|[^/:?#]*)(?::(\d*))?(?=[/?#]|$)/.exec(href);
+  if (!match) return null;
+  return { scheme: match[1].toLowerCase(), host: match[2].replace(/^\[|\]$/g, "").toLowerCase(), port: match[3] ? Number(match[3]) : null };
+}
+
 /**
  * The byte segments of an `href` (a path or an absolute URL). A trailing slash is dropped. Null when the href is not a
  * plain list of names: an empty inner segment, an encoded slash or NUL, a malformed escape, a query or a fragment.
@@ -89,7 +96,8 @@ export function childName(href: Buffer[], directory: Buffer[]): NameSegment | nu
   const bytes = href[directory.length];
   let text: string | null = null;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    // ignoreBOM keeps a leading U+FEFF in the text: "a" and "\ufeffa" are two names, not one.
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     text = null;
   }
