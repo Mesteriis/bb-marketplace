@@ -18,7 +18,7 @@ services:
   plain:  # signed, never encrypted: the proxy test strips these signatures
     <<: *samba
     ports: ["127.0.0.1:${S29_STAND_PLAIN:?}:445"]
-    environment: { <<: *env, SMB_ENCRYPT: "off" }
+    environment: { <<: *env, SMB_ENCRYPT: "off", DFS_TARGET: "${S29_STAND_DFS:-foreign.invalid}" }
   smb21:  # SMB 2.1 only, no signing, no encryption
     <<: *samba
     ports: ["127.0.0.1:${S29_STAND_SMB21:?}:445"]

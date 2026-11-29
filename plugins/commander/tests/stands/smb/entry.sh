@@ -4,8 +4,8 @@ set -e
 id stand >/dev/null 2>&1 || useradd -M -s /usr/sbin/nologin stand
 mkdir -p /srv/data /srv/dfs && chown stand /srv/data /srv/dfs
 printf '%s\n%s\n' "$SMB_PASS" "$SMB_PASS" | smbpasswd -s -a stand >/dev/null
-# A DFS link to a name nothing answers on: following it would need a connection to a foreign server.
-ln -sfn 'msdfs:foreign.invalid\share' /srv/dfs/link
+# A DFS link to another server (DFS_TARGET, an address the test listens on; default a name nothing answers on): following it would need a connection there.
+ln -sfn "msdfs:${DFS_TARGET:-foreign.invalid}\\share" /srv/dfs/link
 cat > /etc/samba/smb.conf <<CONF
 [global]
  workgroup = STAND

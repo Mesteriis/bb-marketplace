@@ -44,12 +44,14 @@ pub fn from_smb(error: &Error) -> HelperError {
     match error {
         Error::UnexpectedMessageStatus(status) | Error::ReceivedErrorMessage(status, _) => from_status(*status),
         Error::SignatureVerificationFailed => e("connection_failed", Some("signature_required"), "The server response was not signed"),
-        Error::InvalidMessage(text) if text.contains("not signed") => {
+        Error::InvalidMessage(text) if text.contains("not signed") || text.contains("not encrypted") => {
             e("connection_failed", Some("signature_required"), "The server response was not signed")
         }
         Error::BinRWError(inner) if format!("{inner:?}").contains("255, 83, 77, 66") => {
             e("unsupported", Some("smb1"), "The server does not support SMB 3")
         }
+        // A response whose signature or encryption does not verify is refused like a missing one.
+        Error::TranformFailed(_) | Error::CryptoError(_) => e("connection_failed", Some("signature_required"), "The server response could not be verified"),
         Error::NegotiationError(_) => e("unsupported", None, "The server does not support SMB 3.0 or newer"),
         Error::SspiError(_) => e("auth_failed", None, "Sign-in failed"),
         Error::OperationTimeout(..) => e("timeout", None, "The server did not answer in time"),
@@ -88,6 +90,12 @@ mod tests {
     fn an_operation_the_crate_refuses_is_unsupported() {
         assert_eq!(from_smb(&Error::UnsupportedOperation("dfs".into())).code, "unsupported");
         assert_eq!(from_smb(&Error::DfsError(smb::UncPath::new("x").unwrap())).code, "unsupported");
+    }
+
+    #[test]
+    fn a_plain_answer_in_an_encrypted_session_is_refused_like_a_missing_signature() {
+        let e = from_smb(&Error::InvalidMessage("Message not encrypted, but encryption is required for the session!".into()));
+        assert_eq!((e.code, e.reason), ("connection_failed", Some("signature_required")));
     }
 
     #[test]

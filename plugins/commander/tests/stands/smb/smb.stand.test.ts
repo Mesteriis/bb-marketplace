@@ -1,3 +1,4 @@
+import net from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runProviderConformance } from "../../../src/adapters/bb/testing/provider-conformance.ts";
 import { standProvider } from "./harness.ts";
@@ -77,12 +78,52 @@ describe("SMB stand: protocol refusals", () => {
     });
   }
 
+  const confirmedProbe = async (port: number) => ({
+    at: new Date().toISOString(), target: (await smbProfile(stand, port)).target, server: null, etag: null, atomicCreate: true, atomicReplace: true, versioning: null,
+  });
+
+  for (const [name, options] of [
+    ["the signature removed only from the answers to file operations", { stripSignatures: "late" }],
+    ["the signed flag kept but the signature bytes spoiled", { corruptSignatures: true }],
+  ] as const) {
+    it(`${name}, after a working exchange → signature_required, and nothing follows: no WRITE and no further change`, async () => {
+      const proxy = await startSmbProxy({ target: stand.ports.plain, ...options });
+      const plain = await providerVia(proxy.port, { encryption: "preferred", encryptionConsent: true, probe: await confirmedProbe(proxy.port) });
+      try {
+        // The connection itself is fine (negotiate, session and tree connect are intact); the first file operation is not.
+        const error = await refusal(plain.stat({ segments: [] }, signal()));
+        expect([error.code, error.reason]).toEqual(["connection_failed", "signature_required"]);
+        const write = await refusal(plain.openWrite({ segments: [{ t: "w.bin" }] }, { tempName: { t: ".w.part" }, size: "3" }, signal()));
+        expect([write.code, write.reason]).toEqual(["connection_failed", "signature_required"]);
+        expect(proxy.clientCommands()).not.toContain(SMB2.WRITE);
+        expect(proxy.clientCommands()).not.toContain(SMB2.SET_INFO);
+        expect(proxy.stripped()).toBeGreaterThan(0);
+      } finally { await plain.close(); await proxy.close(); }
+    });
+  }
+
   it("the same proxy without stripping works: the refusal above is the missing signature, nothing else", async () => {
     const proxy = await startSmbProxy({ target: stand.ports.plain });
     const provider = await providerVia(proxy.port, { encryption: "preferred", encryptionConsent: true });
     try {
       expect((await provider.stat({ segments: [] }, signal()))?.kind).toBe("dir");
     } finally { await provider.close(); await proxy.close(); }
+  });
+
+  it("the DFS link points at an address where a test listens: following it would connect there; it never does (0 connections, 0 bytes)", async (context) => {
+    if (!stand.dfsTarget) return context.skip();
+    const proxy = await startSmbProxy({ target: stand.ports.plain });
+    let connections = 0;
+    let bytes = 0;
+    const listener = net.createServer((socket) => { connections++; socket.on("data", (chunk) => { bytes += chunk.length; }); socket.on("error", () => undefined); });
+    await new Promise<void>((resolve, reject) => { listener.once("error", reject); listener.listen(proxy.port, stand.dfsTarget!, resolve); });
+    const provider = await providerVia(proxy.port, { share: "dfs", encryption: "preferred", encryptionConsent: true });
+    try {
+      await refusal(provider.stat({ segments: [{ t: "link" }] }, signal()));
+      await refusal(provider.list({ segments: [{ t: "link" }] }, { cursor: null, limit: 10 }, signal()));
+      expect(proxy.clientCommands()).not.toContain(SMB2.IOCTL);
+      expect([connections, bytes]).toEqual([0, 0]);
+    } finally { await provider.close(); await proxy.close(); await new Promise<void>((resolve) => listener.close(() => resolve())); }
   });
 
   it("encryption \"preferred\" without the owner's consent is refused before the helper is even started", async () => {
@@ -177,5 +218,40 @@ describe("SMB stand: sync reads nothing it does not have to", () => {
     expect(sync.conflicts).toEqual([]);
     expect(reads).toEqual([]);
     expect(left.calls.filter((call) => call.op === "read" || call.op === "sha256")).toEqual([]);
+  });
+});
+
+describe("SMB stand: forged error answers (known gap of the crate, decision of 2026-11-29)", () => {
+  const NOT_FOUND = 0xc0000034;
+
+  // smb 0.12.1 verifies every response that carries the signed flag, but an ERROR answer whose signed flag is simply absent is
+  // accepted (ADR 0003 §2, "Итоги S29": residual risk, only without encryption, covered by the owner's encryptionConsent). The test
+  // states the wanted behaviour and is expected to fail until the crate refuses it; vitest turns it into a failure of the
+  // expectation (so it must be rewritten) the day the crate is fixed.
+  it.fails("WANTED: a forged unsigned NOT_FOUND answer on an unencrypted link is refused as signature_required (the crate accepts it today)", async () => {
+    const proxy = await startSmbProxy({ target: stand.ports.plain });
+    const plain = await providerVia(proxy.port, { encryption: "preferred", encryptionConsent: true });
+    try {
+      proxy.forgeAnswerOf(SMB2.CREATE, NOT_FOUND);
+      const error = await refusal(plain.stat({ segments: [] }, signal()));
+      expect([error.code, error.reason]).toEqual(["connection_failed", "signature_required"]);
+    } finally { await plain.close(); await proxy.close(); }
+  });
+
+  // FOUND 2026-11-29: the crate takes a plain (unencrypted, unsigned) ERROR answer for the truth even in a session where encryption
+  // is required: the forged NOT_FOUND to the tree connect came back as not_found. Reported to the coordinator; the wanted behaviour:
+  it.fails("WANTED: with encryption required a forged plain error answer is refused as signature_required (the crate accepts it today)", async () => {
+    const proxy = await startSmbProxy({ target: stand.ports.enc });
+    const secure = await providerVia(proxy.port);
+    try {
+      proxy.forgeNextEncrypted(NOT_FOUND);
+      // The first encrypted exchange (the tree connect) is answered with a plain error: taken for the truth it would fail the
+      // connect with a status; refused as unprotected it is signature_required.
+      const outcome = await secure.stat({ segments: [] }, signal()).then((entry) => ({ entry }), (error: unknown) => ({ error }));
+      expect(proxy.forged()).toBe(1);
+      expect("entry" in outcome ? outcome.entry : "refused").toBe("refused");
+      const error = (outcome as { error: CommanderError }).error;
+      expect([error.code, error.reason]).toEqual(["connection_failed", "signature_required"]);
+    } finally { await secure.close(); await proxy.close(); }
   });
 });

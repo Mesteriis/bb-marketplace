@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import net from "node:net";
+import { networkInterfaces } from "node:os";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -15,6 +16,8 @@ export interface SmbStand {
   username: string;
   password: string;
   /** Host ports of the Samba variants. */
+  /** A non-loopback IPv4 address of this machine (the DFS link points at it so a test can listen there), or null. */
+  dfsTarget: string | null;
   ports: { main: number; enc: number; plain: number; smb21: number; smb1: number };
   down(): Promise<void>;
 }
@@ -47,9 +50,10 @@ function accepts(port: number): Promise<boolean> {
 export async function upSmbStand(): Promise<SmbStand> {
   const ports = { main: await freePort(), enc: await freePort(), plain: await freePort(), smb21: await freePort(), smb1: await freePort() };
   const password = randomBytes(12).toString("hex");
+  const dfsTarget = Object.values(networkInterfaces()).flat().find((nic) => nic && nic.family === "IPv4" && !nic.internal)?.address ?? null;
   const env = {
     S29_STAND_PASS: password, S29_STAND_MAIN: String(ports.main), S29_STAND_ENC: String(ports.enc),
-    S29_STAND_PLAIN: String(ports.plain), S29_STAND_SMB21: String(ports.smb21), S29_STAND_SMB1: String(ports.smb1),
+    S29_STAND_PLAIN: String(ports.plain), S29_STAND_SMB21: String(ports.smb21), S29_STAND_SMB1: String(ports.smb1), ...(dfsTarget ? { S29_STAND_DFS: dfsTarget } : {}),
   };
   const down = async () => {
     try { compose(["down", "-v", "--rmi", "local", "--remove-orphans"], env); } catch { /* already gone */ }
@@ -68,5 +72,5 @@ export async function upSmbStand(): Promise<SmbStand> {
     await down();
     throw error;
   }
-  return { share: "data", username: "stand", password, ports, down };
+  return { share: "data", username: "stand", password, dfsTarget, ports, down };
 }
