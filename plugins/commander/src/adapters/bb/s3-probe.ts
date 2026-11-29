@@ -91,17 +91,36 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
           throw failure;
         });
         if (taken) throw new CommanderError("already_exists", "The probe object name is already taken");
+        let firstPut: { ETag?: string } | null = null;
         try {
-          await send(() => client.send(new PutObjectCommand({ Bucket: bucket, Key: probeKey, Body: V(1), Metadata: metadata, IfNoneMatch: "*" }), options));
+          firstPut = await send(() => client.send(new PutObjectCommand({ Bucket: bucket, Key: probeKey, Body: V(1), Metadata: metadata, IfNoneMatch: "*" }), options));
         } catch (error) {
           if (error instanceof CommanderError && error.code === "changed_since_plan") throw new CommanderError("already_exists", "The probe object name is already taken");
           throw error;
         }
         created = true;
-        const first = await etag();
-        // Does the server give back the time that was written with the object? That is what a copy relies on.
-        const keptTime = (await send(() => client.send(new HeadObjectCommand({ Bucket: bucket, Key: probeKey }), options))).Metadata?.["mtime"] === SET_MTIME;
-        step("keeps_time", keptTime);
+        // The version of OUR write comes from the answer to that write and from nowhere else: a later look at the key could be
+        // somebody else's object. Without an ETag in the answer the time check is not made (no step, no field).
+        const ours = firstPut?.ETag ?? null;
+        // The replace probe below needs the current version of the key; that one may be looked up.
+        const first = ours ?? await etag();
+        /**
+         * Does the server give back the time that was written with an object? The metadata is read from the very version this probe
+         * published: a HEAD conditional on that ETag. If the key now holds another object (the HEAD is refused) nothing is concluded
+         * (null: not checked), and metadata of somebody else's object is never read.
+         */
+        const timeOf = async (published: string | null | undefined): Promise<boolean | null> => {
+          if (!published) return null;
+          try {
+            return (await client.send(new HeadObjectCommand({ Bucket: bucket, Key: probeKey, IfMatch: published }), options)).Metadata?.["mtime"] === SET_MTIME;
+          } catch (error) {
+            const { error: failure, definite } = translateS3Error(error, signal);
+            if (definite && failure.code === "changed_since_plan") return null;
+            throw failure;
+          }
+        };
+        const keptTime = await timeOf(ours);
+        if (keptTime !== null) step("keeps_time", keptTime);
         // PutObject: create if absent on an existing key; then a stale and a fresh If-Match.
         const putCreate = await refused(() => client.send(new PutObjectCommand({ Bucket: bucket, Key: probeKey, Body: V(2), IfNoneMatch: "*", Metadata: metadata }), options)) && await body() === V(1);
         step("put_create", putCreate);
@@ -123,9 +142,11 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
         const completeStale = await refused(await complete(V(6), { IfMatch: '"stale"' })) && await body() === current;
         const now = await etag();
         let completeFresh = false;
+        let publishedByParts: string | null = null;
         if (now !== null) {
           try {
-            await (await complete(V(7), { IfMatch: now }))();
+            const published = await (await complete(V(7), { IfMatch: now }))();
+            publishedByParts = published.ETag ?? null;
             completeFresh = await body() === V(7);
           } catch (error) {
             const { error: failure, definite } = translateS3Error(error, signal);
@@ -138,15 +159,16 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
         // no further, unconditional publication is made for this. If that publication did not happen, the part path is not checked.
         let keptTimeParts: boolean | null = null;
         if (completeFresh) {
-          keptTimeParts = (await send(() => client.send(new HeadObjectCommand({ Bucket: bucket, Key: probeKey }), options))).Metadata?.["mtime"] === SET_MTIME;
-          step("keeps_time_parts", keptTimeParts);
+          keptTimeParts = await timeOf(publishedByParts);
+          if (keptTimeParts !== null) step("keeps_time_parts", keptTimeParts);
         }
         const final = await etag();
         const server = transport.server() ?? null;
         const observed: NonNullable<ProbeOutcome["observed"]> = {
           server, etag: final, atomicCreate: putCreate && completeCreate, atomicReplace: putStale && putFresh && completeStale && completeFresh, versioning,
-          // Three states: false (a path does not keep it), true (both do), absent (the part path was not checked).
-          ...(!keptTime ? { keepsTime: false } : keptTimeParts === null ? {} : { keepsTime: keptTimeParts }),
+          // Three states. false only when BOTH checks ran and showed a loss on at least one path; true when both ran and both kept
+          // it; any skipped or refused check leaves the field absent (not checked), never false.
+          ...(keptTime === null || keptTimeParts === null ? {} : { keepsTime: keptTime && keptTimeParts }),
         };
         // Cleanup: the uploads this probe opened, then the trial object, only if it still carries this probe's label. The removal
         // is also the probe of conditional DELETE: a stale If-Match must be refused with the object kept, a fresh one must delete.

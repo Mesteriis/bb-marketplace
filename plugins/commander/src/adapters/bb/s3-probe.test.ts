@@ -203,3 +203,109 @@ describe("the time of a copy must survive both publication paths", () => {
     expect((await run({ dropMetadata: true })).outcome.observed).toMatchObject({ keepsTime: false });
   });
 });
+
+describe("keepsTime: false only when both checks ran; the time is read from our own publication", () => {
+  const MTIME = "1700000000500000000";
+  async function runWith(options: NonNullable<Parameters<typeof startFakeS3>[0]> & { onFake?: (fake: FakeS3) => void }) {
+    const { onFake, ...serverOptions } = options;
+    let fakeRef: FakeS3 | null = null;
+    const fake = await startFakeS3({ ...serverOptions, intercept: (request) => serverOptions.intercept?.(request) ?? (hook(request, () => fakeRef!), undefined) });
+    fakeRef = fake;
+    servers.push(fake);
+    onFake?.(fake);
+    const base = await s3Profile(fake.port);
+    const profile = { ...base, tlsPin: { sha256: fake.pin, certPem: fake.certPem } } as ConnectionProfile;
+    return { fake, outcome: await createS3Checker().probe({ profile, secret: { secretAccessKey: "x" }, probeKey: KEY, signal: signal() }) };
+  }
+  // Replaces the key right before the Nth conditional HEAD (the reads of the time) is served.
+  let swapAt = 0;
+  let conditionalHeads = 0;
+  const hook = (request: { method: string; headers: Record<string, string | string[] | undefined> }, fake: () => FakeS3) => {
+    if (request.method === "HEAD" && request.headers["if-match"] !== undefined && request.headers["if-match"] !== '"stale"' && ++conditionalHeads === swapAt) {
+      fake().put(KEY, "somebody-else", { mtime: MTIME });
+    }
+  };
+  const refuseFreshComplete = (request: { method: string; query: URLSearchParams; headers: Record<string, string | string[] | undefined> }) =>
+    request.method === "POST" && request.query.has("uploadId") && request.headers["if-match"] !== undefined && request.headers["if-match"] !== '"stale"'
+      ? { status: 412, body: "<Error><Code>PreconditionFailed</Code></Error>", headers: { "content-type": "application/xml" } } : undefined;
+
+  it("a single write that lost the time, and a server that refused the fresh If-Match (no part publication): keepsTime is absent, not false", async () => {
+    swapAt = 0;
+    const { outcome } = await runWith({ dropMetadata: true, intercept: refuseFreshComplete });
+    expect(outcome.steps).toContainEqual({ id: "keeps_time", ok: false });
+    expect(outcome.steps.some((step) => step.id === "keeps_time_parts")).toBe(false);
+    expect(outcome.observed).not.toHaveProperty("keepsTime");
+  });
+
+  it("the key is replaced after our single write and before its metadata is read: not ours, so nothing is concluded (field absent)", async () => {
+    swapAt = 1;
+    conditionalHeads = 0;
+    const { outcome } = await runWith({});
+    expect(outcome.steps.some((step) => step.id === "keeps_time")).toBe(false);
+    expect(outcome.observed).not.toHaveProperty("keepsTime");
+  });
+
+  it("the key is replaced after our publication by parts and before its metadata is read: absent too, and the foreign metadata is never used", async () => {
+    swapAt = 2;
+    conditionalHeads = 0;
+    const { outcome } = await runWith({});
+    expect(outcome.steps).toContainEqual({ id: "keeps_time", ok: true });
+    expect(outcome.steps.some((step) => step.id === "keeps_time_parts")).toBe(false);
+    expect(outcome.observed).not.toHaveProperty("keepsTime");
+  });
+
+  it("the ETag that binds the part-path read is the one the publication answered with, not one looked up afterwards: a swap right after the publication does not change the verdict", async () => {
+    swapAt = 0;
+    let completedFresh = false;
+    let swapped = false;
+    let fakeRef: FakeS3 | null = null;
+    const { outcome } = await runWith({
+      onFake: (made) => { fakeRef = made; },
+      intercept: (request) => {
+        if (request.method === "POST" && request.query.has("uploadId") && request.headers["if-match"] !== undefined && request.headers["if-match"] !== '"stale"') completedFresh = true;
+        // Right after the fresh publication, before any lookup of its version: somebody else's object (other ETag, other time) takes the key.
+        if (completedFresh && !swapped && request.method === "HEAD" && request.headers["if-match"] === undefined) {
+          swapped = true;
+          fakeRef!.put(KEY, "probe-7", { mtime: "1" });
+        }
+        return undefined;
+      },
+    });
+    expect(swapped).toBe(true);
+    // Our publication kept its time on both paths; the foreign object (time "1") must not turn that into a loss.
+    expect(outcome.observed).toMatchObject({ keepsTime: true });
+  });
+
+  it("a swap right after the FIRST PutObject, before any lookup: the time check is skipped (no step, no field); a lookup of the version would read the swapper's", async () => {
+    swapAt = 0;
+    let fakeRef: FakeS3 | null = null;
+    let putSeen = false;
+    let swapped = false;
+    const { outcome } = await runWith({
+      onFake: (made) => { fakeRef = made; },
+      intercept: (request) => {
+        // The first PUT of the probe's key has been answered: the next request of any kind finds somebody else's object (other ETag, other time).
+        if (putSeen && !swapped) { swapped = true; fakeRef!.put(KEY, "somebody-else", { mtime: "1" }); }
+        if (request.method === "PUT" && !request.query.has("uploadId")) putSeen = true;
+        return undefined;
+      },
+    });
+    expect(swapped).toBe(true);
+    expect(outcome.steps.some((step) => step.id === "keeps_time")).toBe(false);
+    expect(outcome.observed).not.toHaveProperty("keepsTime");
+  });
+
+  it("a PutObject answer without an ETag: no keeps_time step and no keepsTime (the version is not looked up afterwards)", async () => {
+    swapAt = 0;
+    const { outcome } = await runWith({ omitPutEtag: true });
+    expect(outcome.steps.some((step) => step.id === "keeps_time")).toBe(false);
+    expect(outcome.observed).not.toHaveProperty("keepsTime");
+  });
+
+  it("both checks ran on our own publications: true when both keep it, false when either lost it", async () => {
+    swapAt = 0;
+    expect((await runWith({})).outcome.observed).toMatchObject({ keepsTime: true });
+    expect((await runWith({ dropMultipartMetadata: true })).outcome.observed).toMatchObject({ keepsTime: false });
+    expect((await runWith({ dropMetadata: true })).outcome.observed).toMatchObject({ keepsTime: false });
+  });
+});
