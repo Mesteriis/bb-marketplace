@@ -39,8 +39,16 @@ Remote Hub, where your SSH profiles and secrets stay.
 
 - Experimental. The archive helper ships for macOS on Apple silicon only.
 - Symbolic links are listed, never followed when writing.
+- Letter case in names is judged per directory, not per host: before a plan and again before a run, Commander asks the host
+  whether the directories involved (their volumes) tell `a` and `A` apart. A volume that cannot be classified, or an
+  endpoint with no such probe, counts as possibly case-insensitive, so `a` and `A` are reported as a collision instead
+  of passing silently. The answer is cached per volume (device), so a per-directory case-folding setting inside one volume
+  (ext4 `casefold`) and a mount point inside a copied tree are not told apart.
+- Two names that differ only in case on one side of a directory comparison are never merged: the pair is shown as
+  different and a synchronization reports it as an unknown conflict.
 - A BB host is offered only while it is connected and active; a suspended, disconnected or starting machine is not listed
-  (a call to it would only fail). A copy interrupted when its host goes away ends as "outcome unknown": the job keeps
+  (a call to it would only fail), but a known host that is offline is not "deleted": using it is a retryable "host is
+  offline" error, and a job over it that was interrupted waits and goes on when the host is back. A copy interrupted when its host goes away ends as "outcome unknown": the job keeps
   its progress, a retry after the host returns removes the abandoned temporary file and leaves one copy. If the host's
   reply to the final rename was lost, the file may already be in place; the item stays "unknown" for you to confirm and
   nothing is written twice. Checked live on a Linux host (64 MiB there and back, SHA-256 equal, no temporary files). Only

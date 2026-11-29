@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CommanderError } from "./errors.ts";
 import { assertArchiveTargetNames } from "./archive-guard.ts";
+import { parentDirs, withDirectoryCase } from "./case-semantics.ts";
 import { packEntryNames, packFormatOf } from "./pack-names.ts";
 import {
   assertNoSourceOverlap,
@@ -288,6 +289,20 @@ function routeFor(sourceEndpoint: EndpointId | null, targetEndpoint: EndpointId 
  * items and never followed.
  */
 export async function buildPlan(
+  rawRequest: PlanRequest,
+  deps: PlannerDeps,
+  signal: AbortSignal,
+): Promise<OperationPlan> {
+  // S26: the case rules of the directories the operation works in, not of the whole host.
+  // The request is snapshotted before the first await: a caller's later mutation reaches neither the probes nor the plan.
+  let request = rawRequest;
+  if (Array.isArray(rawRequest.sources) && rawRequest.sources.length <= SCHEMA_MAX_ITEMS) request = snapshotRequest(rawRequest);
+  const sources = Array.isArray(request.sources) && request.sources.length <= SCHEMA_MAX_ITEMS ? request.sources : [];
+  const dirs = [...parentDirs(sources), ...(request.targetDir ? [{ endpoint: request.targetDir.endpoint, path: request.targetDir.path }] : [])];
+  return buildPlanForDirs(request, await withDirectoryCase(deps, dirs, signal), signal);
+}
+
+async function buildPlanForDirs(
   rawRequest: PlanRequest,
   deps: PlannerDeps,
   signal: AbortSignal,
@@ -673,6 +688,20 @@ export interface ChangedItem {
 }
 
 export async function revalidate(
+  plan: OperationPlan,
+  deps: PlannerDeps,
+  signal: AbortSignal,
+): Promise<{ ok: true; plan: OperationPlan } | { ok: false; changed: ChangedItem[] }> {
+  // S26: ask the directories of the plan again; a volume that no longer proves case-sensitive refuses a colliding target.
+  const copy = structuredClone(plan);
+  const shape = OperationPlan.safeParse(copy);
+  if (!shape.success) return revalidateForDirs(copy, deps, signal);
+  const sides = shape.data.items.flatMap((item) => [item.source, item.target].flatMap((side) => side ? [side] : []));
+  const dirs = [...parentDirs(sides), ...(shape.data.targetDir ? [shape.data.targetDir] : [])];
+  return revalidateForDirs(copy, await withDirectoryCase(deps, dirs, signal), signal);
+}
+
+async function revalidateForDirs(
   plan: OperationPlan,
   deps: PlannerDeps,
   signal: AbortSignal,

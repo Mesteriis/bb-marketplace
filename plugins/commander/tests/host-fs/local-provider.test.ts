@@ -219,3 +219,32 @@ it("transports a plain JSON host error and preserves its code and retryability",
     await harness.experimental_dispose();
   }
 });
+
+it("a writeOpen whose reply is lost after it was sent and then cancelled is outcome_unknown, never cancelled (S26 repair 3)", async () => {
+  const stop = new AbortController();
+  const call = vi.fn(async () => { stop.abort(); throw new Error("daemon: connection lost"); });
+  const provider = createLocalProvider(endpoint, { call });
+  const failure = provider.openWrite(fixturePath(windows ? "C:\\fixture\\a" : "/fixture/a"), { tempName: { t: ".t.part" } }, stop.signal);
+  await expect(failure).rejects.toMatchObject({ code: "outcome_unknown" });
+  expect(call).toHaveBeenCalledTimes(1);
+});
+
+it("a writeOpen refused by the worker keeps its confirmed code even when the caller cancelled meanwhile", async () => {
+  for (const code of ["permission_denied", "no_space"]) {
+    const stop = new AbortController();
+    const call = vi.fn(async () => { stop.abort(); throw new Error(JSON.stringify({ code, message: "refused", retryable: false })); });
+    const provider = createLocalProvider(endpoint, { call });
+    await expect(provider.openWrite(fixturePath(windows ? "C:\\fixture\\a" : "/fixture/a"), { tempName: { t: ".t.part" } }, stop.signal))
+      .rejects.toMatchObject({ code });
+  }
+});
+
+it("a call cancelled before it is sent sends nothing and is cancelled", async () => {
+  const stop = new AbortController();
+  stop.abort();
+  const call = vi.fn();
+  const provider = createLocalProvider(endpoint, { call });
+  await expect(provider.openWrite(fixturePath(windows ? "C:\\fixture\\a" : "/fixture/a"), { tempName: { t: ".t.part" } }, stop.signal))
+    .rejects.toMatchObject({ code: "cancelled" });
+  expect(call).not.toHaveBeenCalled();
+});

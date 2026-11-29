@@ -69,6 +69,10 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
   const hosts = new Map<string, { home: ResourcePath; provider: FileProvider }>();
   // S26: what each host said about its own file names, so the endpoint list does not guess (the default was `false`).
   const hostCase = new Map<string, boolean>();
+  // S26 repair 4: hosts that are known but not reachable now. They are not listed, but they are not "deleted" either:
+  // preparing or using one is a retryable connection_failed, so a job over it waits instead of failing or turning unknown.
+  const offline = new Set<string>();
+  const hostOffline = () => new CommanderError("connection_failed", "The host is offline", true, "host_offline");
   const sftp = new Map<string, { provider: SftpProvider; home: ResourcePath; closing?: Promise<void> }>();
   const loadingSftp = new Map<string, Promise<void>>();
   const closing = new AbortController();
@@ -136,7 +140,13 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
     await Promise.all([...wanted].map(async (id) => {
       if (closed) throw new CommanderError("cancelled", "Commander is stopping");
       const view = endpoints.find((candidate) => candidate.id === id);
-      if (!view) throw new CommanderError("not_found", "Endpoint is unavailable");
+      if (!view) {
+        if (id.startsWith("host:") && (await bb.sdk.hosts.list()).some((machine) => "host:" + machine.id === id)) {
+          offline.add(id);
+          throw hostOffline();
+        }
+        throw new CommanderError("not_found", "Endpoint is unavailable");
+      }
       const { consent, provider, ...rest } = view;
       // A network profile has no provider yet: an honest refusal, with no connection and no secret read.
       if (provider !== "sftp" && provider !== "local" && provider !== "archive") {
@@ -152,8 +162,11 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
       try {
         home = await hostFs.call("home", {}, { hostId: endpoint.hostId!, signal });
       } catch (error) {
-        throw translateHostFsError("home", error, signal);
+        const failure = translateHostFsError("home", error, signal);
+        if (failure.code === "connection_failed") offline.add(id);
+        throw failure;
       }
+      offline.delete(id);
       hostCase.set(endpoint.hostId!, home.caseSensitive);
       hosts.set(id, { home: home.path, provider: createLocalProvider({ ...endpoint, caseSensitive: home.caseSensitive }, hostFs) });
     }));
@@ -235,6 +248,7 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
         throw new CommanderError("not_found", "Archive is not open");
       })();
       const provider = hosts.get(id)?.provider ?? sftp.get(id)?.provider;
+      if (!provider && offline.has(id)) throw hostOffline();
       // A profile that exists but has no provider yet is unsupported; one that is gone is not found.
       if (!provider && profiles.has(id)) throw new CommanderError("unsupported", "The server cannot do this operation");
       if (!provider) throw new CommanderError("not_found", "Endpoint is unavailable");

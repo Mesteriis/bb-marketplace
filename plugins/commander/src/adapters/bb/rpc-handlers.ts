@@ -326,8 +326,17 @@ export function createOperations(deps: {
     if (!await deps.ready().then(() => true, () => false)) return;
     await serializeAccess(async () => {
       signal.throwIfAborted();
-      const jobs = (await store.list({ states: ["interrupted"], limit: Number.MAX_SAFE_INTEGER })).filter(({ plan }) =>
-        (plan.kind === "copy" || plan.kind === "move") && plan.sourceEndpoint === endpoint && plan.targetEndpoint === endpoint);
+      // A job over this host and other BB hosts waits while any of them is offline (S26); once this host is back, it goes on if
+      // every other host of the job can be prepared too. Jobs that involve anything but BB hosts keep to the startup pass.
+      const candidates = (await store.list({ states: ["interrupted"], limit: Number.MAX_SAFE_INTEGER })).filter(({ plan }) =>
+        (plan.kind === "copy" || plan.kind === "move") && refs(plan).includes(endpoint) && refs(plan).every((id) => id.startsWith("host:")));
+      const jobs: OperationJob[] = [];
+      for (const job of candidates) {
+        const others = [...new Set(refs(job.plan))].filter((id) => id !== endpoint);
+        const ready = await Promise.allSettled(others.map((id) => endpoints.prepare([id], signal)));
+        if (ready.every(({ status }) => status === "fulfilled")) jobs.push(job);
+      }
+      signal.throwIfAborted();
       if (!jobs.length) return;
       const uncovered = new Set((await uncoveredJobs(jobs)).map(({ id }) => id));
       signal.throwIfAborted();

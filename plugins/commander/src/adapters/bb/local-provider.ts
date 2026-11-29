@@ -12,7 +12,8 @@ export type HostFsClient = Pick<ExperimentalHostClient<typeof HostFsContract>, "
 
 const LONG_CALL_TIMEOUT_MS = 1_800_000;
 const longCalls = new Set<HostFsMethod>(["copyWithin", "sha256", "writeCommit"]);
-const mutations = new Set<HostFsMethod>(["writeCommit", "rename", "remove", "copyWithin", "mkdir"]);
+// writeOpen creates the temp file: once it is sent, a lost reply (even with a cancel) leaves the outcome unknown until the worker says.
+const mutations = new Set<HostFsMethod>(["writeCommit", "writeOpen", "rename", "remove", "copyWithin", "mkdir"]);
 
 type ReportedMethod = "writeCommit" | "copyWithin" | "rename" | "writeAbort";
 type ResultNotice = {
@@ -50,7 +51,7 @@ export function translateHostFsError(method: HostFsMethod, error: unknown, signa
   if (mutations.has(method)) return new CommanderError("outcome_unknown", "Host did not confirm the filesystem operation");
   if (signal?.aborted) return new CommanderError("cancelled", "Host filesystem call cancelled");
   // S26: a host that drops while a chunk is written or a temp file is created may or may not have applied the call.
-  if (method === "writeChunk" || method === "writeOpen") {
+  if (method === "writeChunk") {
     return new CommanderError("outcome_unknown", "Host did not confirm the filesystem operation");
   }
   if (method === "home") return new CommanderError("connection_failed", "Host filesystem is unavailable", true);
@@ -108,6 +109,8 @@ export function createLocalProvider(
   return {
     endpoint,
     capabilities,
+    // S26: the volume of this directory; a host that cannot answer is "unknown", which the planner treats as possibly case-insensitive.
+    async caseSensitiveAt(path, signal) { return (await call("caseAt", { path }, signal)).caseSensitive; },
     list: (path, opts, signal) => call("list", { path, ...opts }, signal),
     stat: (path, signal) => call("stat", { path }, signal),
     async read(path, offset, length, expect, signal) {
