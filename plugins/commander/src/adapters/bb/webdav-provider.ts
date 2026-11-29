@@ -10,7 +10,7 @@
 // - remove of a file: PROPFIND, then DELETE; conditional (If: ([etag])) only where the probe proved DELETE honours it,
 //   elsewhere a change in between is lost (the window of this removal, shown as "conditional" in the matrix);
 // - read with `expect`: the version is looked up first and compared again with the ETag of the answer to the ranged GET.
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { CommanderError } from "../../core/errors.ts";
 import type { ProbeObservation, WriteAccess } from "../../core/connection-profile.ts";
 import { entryFingerprint, type Capability, type Endpoint, type Entry } from "../../core/model.ts";
@@ -362,7 +362,7 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
     // writer's file is overwritten; instead the empty file is written under a random name nobody can hold (If-None-Match: * too),
     // given the secret, and MOVEd to the temp name with Overwrite: F, which the server itself refuses when the name is taken.
     const secret = randomBytes(32).toString("hex");
-    const stagePath = join(dir, { t: `.commander-stage-${randomUUID()}` });
+    const stagePath = join(dir, { t: `.commander-stage-${randomBytes(16).toString("hex")}` });
     const staging = await call(signal, true, { method: "PUT", path: here(stagePath), headers: { "content-type": "application/octet-stream", "if-none-match": "*" }, body: new Uint8Array() });
     const stageStatus = finish(staging);
     if (stageStatus !== 201) throw ok(stageStatus) ? new CommanderError("internal", "The staging name was taken") : refusal(stageStatus);
@@ -371,7 +371,22 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
     // names the strong tag of the staging PUT's answer when the server gives one; the name is random, nobody else holds it.
     const useSecret = atomic || access().conditionalDelete === true;
     const stagedTag = staging.headers["etag"];
-    const secretSet = useSecret && await setProperty(stagePath, "secret", secret, signal, isStrongTag(typeof stagedTag === "string" ? stagedTag : null) ? stagedTag as string : null);
+    // The strong tag of the staging file: the PUT's answer, or, where the server gives none (Apache: no ETag, or a weak one for the
+    // first second), the PROPFIND of the empty file after a wait. The name is a random 128-bit token, so only a co-writer with write
+    // access to the directory could swap it in the gap between the PUT and the PROPFIND (the accepted threat model, ADR 0003 §10).
+    // No strong tag at all: nothing more is sent (no PROPPATCH, no MOVE), the staging file stays and is named.
+    let stagedStrong: string | null = isStrongTag(typeof stagedTag === "string" ? stagedTag : null) ? stagedTag as string : null;
+    if (atomic && useSecret && stagedStrong === null) {
+      for (let attempt = 0; attempt < STRONG_TRIES && stagedStrong === null; attempt++) {
+        if (attempt > 0 || weakFreshSeen) await sleep(attempt === 0 ? SETTLE_MS : STRONG_WAIT_MS, signal);
+        const seen = await look(stagePath, signal);
+        if (seen === null || seen.kind !== "file" || seen.size !== "0") break;
+        const tag = tagOf(seen);
+        if (isStrongTag(tag)) stagedStrong = tag;
+      }
+      if (stagedStrong === null) throw new CommanderError("outcome_unknown", `The staging file ${displayPath(stagePath)} was left: the server gave no strong tag for it`);
+    }
+    const secretSet = useSecret && await setProperty(stagePath, "secret", secret, signal, stagedStrong);
     // Without the secret the atomic mode proves nothing: the reservation MOVE is not sent, the staging file stays and is named.
     if (atomic && !secretSet) {
       throw new CommanderError("outcome_unknown", `The staging file ${displayPath(stagePath)} was left: the server did not keep the reservation's secret`);

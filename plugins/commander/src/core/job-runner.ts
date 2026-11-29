@@ -1518,6 +1518,12 @@ export class JobRunner {
       replace = true;
       expectTarget = sourceFingerprint;
     }
+    // The version handed to the provider is proven against the PLAN: a plan that held no version is not upgraded to the one the
+    // target has now (size and time that agree are not proof of the same bytes); the provider then proves it by the hash or refuses.
+    if (!decision && !caseOnly && expectTarget !== "absent" && expectedTarget && expectedTarget !== "absent" && expectedTarget.version === undefined && expectTarget.version !== undefined) {
+      const { version: _fresh, ...unversioned } = expectTarget;
+      expectTarget = unversioned;
+    }
     // A replacement needs atomicReplace; a capability learned at runtime passes and the provider refuses on commit.
     if (replace && target && item.kind === "file" && job.plan.kind !== "delete") requireCapability(target.provider, "atomicReplace");
     if (source && !oldSource) throw new CommanderError("not_found", "Source is missing");

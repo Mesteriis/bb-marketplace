@@ -10,11 +10,11 @@ import { MemoryJobStore } from "./testing/memory-job-store.ts";
 
 const date = "2026-11-29T00:00:00.000Z";
 
-async function run(targetExists: boolean) {
+async function run(targetExists: boolean, plannedVersion: boolean | "none" = "none", targetVersion?: string) {
   const from = new FakeProvider("host:from");
   const to = new FakeProvider("host:to");
   from.put(parsePosix("/a.bin"), Uint8Array.of(1, 2, 3), "1732665600000000000");
-  if (targetExists) to.put(parsePosix("/d/a.bin"), Uint8Array.of(9, 9), "1732665500000000000");
+  if (targetExists) to.put(parsePosix("/d/a.bin"), Uint8Array.of(9, 9), "1732665500000000000", targetVersion);
   else to.put(parsePosix("/d"), new Uint8Array(), "1732665500000000000");
   const commits: { replace: boolean; expectTarget: Fingerprint | null }[] = [];
   const opened = to.openWrite.bind(to);
@@ -31,7 +31,7 @@ async function run(targetExists: boolean) {
     items: [{
       source: { endpoint: "host:from", path: parsePosix("/a.bin") }, target: { endpoint: "host:to", path: parsePosix("/d/a.bin") },
       kind: "file", fingerprint: { size: "3", mtimeNs: "1732665600000000000" },
-      expectTarget: targetStat ? { size: targetStat.size, mtimeNs: targetStat.mtimeNs } : "absent",
+      expectTarget: targetStat ? { size: targetStat.size, mtimeNs: targetStat.mtimeNs, ...(plannedVersion === true ? { version: targetVersion! } : {}) } : "absent",
     }],
     route: "relay-server", conflictPolicy: "overwrite", verify: "size", totalBytes: "3",
   };
@@ -61,4 +61,18 @@ it("a new file commits with replace false and null (the target was absent)", asy
   const { job, commits } = await run(false);
   expect(job.state).toBe("completed");
   expect(commits).toEqual([{ replace: false, expectTarget: null }]);
+});
+
+// The version handed to a provider must be proven against the PLAN: a plan without a version (and without a hash) is not upgraded
+// to the version the target happens to have at execution time, or a change with the same size and time would pass as the planned file.
+it("a plan without a version: the fresh version of the target is not passed as the expected one", async () => {
+  const { job, commits } = await run(true, "none", "\"fresh-tag\"");
+  expect(job.state).toBe("completed");
+  expect(commits).toEqual([{ replace: true, expectTarget: { size: "2", mtimeNs: "1732665500000000000" } }]);
+});
+
+it("a plan with the version: the same version is passed, as before", async () => {
+  const { job, commits } = await run(true, true, "\"fresh-tag\"");
+  expect(job.state).toBe("completed");
+  expect(commits).toEqual([{ replace: true, expectTarget: { size: "2", mtimeNs: "1732665500000000000", version: "\"fresh-tag\"" } }]);
 });

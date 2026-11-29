@@ -50,7 +50,7 @@ describe("1: the version of the reservation comes only from the answer that show
     const provider = providerOn(fake, { access: ATOMIC });
     const refused = await failure(provider.openWrite(at("b.bin"), { tempName: seg(".b.part"), size: "3" }, signal()));
     expect(refused.code).toBe("outcome_unknown");
-    expect(refused.message).toMatch(/^The staging file \/\.commander-stage-[0-9a-f-]{36} was left/);
+    expect(refused.message).toMatch(/^The staging file \/\.commander-stage-[0-9a-f]{32} was left/);
     expect(fake.log.filter((entry) => entry.method === "MOVE")).toHaveLength(0);
     expect(fake.list().filter((path) => path.startsWith("/.commander-stage-"))).toHaveLength(1);
     expect(fake.exists("/.b.part")).toBe(false);

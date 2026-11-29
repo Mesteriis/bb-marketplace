@@ -56,6 +56,40 @@ describe("the reservation's secret", () => {
     expect(set.headers.if).toMatch(/\(\[".+"\]\)$/);
   });
 
+  it("a PUT answer without an ETag: the strong tag of the PROPFIND after the wait goes into the PROPPATCH's If", async () => {
+    const fake = await dav({ putEtag: false });
+    const provider = providerOn(fake, { access: ATOMIC });
+    await write(provider, "n.bin", "abc", ".n.part");
+    const set = fake.log.find((entry) => entry.method === "PROPPATCH" && entry.path.startsWith("/.commander-stage-"))!;
+    expect(set.headers.if).toMatch(/\(\["[0-9a-f]{16}"\]\)$/);
+    expect(fake.exists("/n.bin")).toBe(true);
+  });
+
+  it("a staging name carries a random token of at least 128 bits", async () => {
+    const fake = await dav();
+    const provider = providerOn(fake, { access: ATOMIC });
+    await write(provider, "t.bin", "abc", ".t.part");
+    const put = fake.log.find((entry) => entry.method === "PUT" && entry.path.startsWith("/.commander-stage-"))!;
+    expect(put.path).toMatch(/^\/\.commander-stage-[0-9a-f]{32,}$/);
+  });
+
+  it("only weak tags, before and after the wait: outcome_unknown with the path, no PROPPATCH, no MOVE, the staging file stays", async () => {
+    const fake = await dav({ putEtag: false, weakEtag: true });
+    const provider = providerOn(fake, { access: ATOMIC });
+    const failed = await failure(write(provider, "w.bin", "abc", ".w.part"));
+    expect(failed.code).toBe("outcome_unknown");
+    expect(failed.message).toMatch(/\.commander-stage-[0-9a-f]{32}/);
+    expect(fake.log.filter((entry) => entry.method === "PROPPATCH" || entry.method === "MOVE")).toEqual([]);
+    expect(fake.exists("/w.bin")).toBe(false);
+  }, 30_000);
+
+  it("a PUT answer with a weak tag and no strong tag later: the same refusal", async () => {
+    const fake = await dav({ weakEtag: true });
+    const provider = providerOn(fake, { access: ATOMIC });
+    expect((await failure(write(provider, "x.bin", "abc", ".x.part"))).code).toBe("outcome_unknown");
+    expect(fake.log.filter((entry) => entry.method === "PROPPATCH" || entry.method === "MOVE")).toEqual([]);
+  }, 30_000);
+
   it("is not used in the check window of a server that cannot delete conditionally: no PROPPATCH at all", async () => {
     const fake = await dav({ deadProperties: false, conditions: "always412", ifNoneMatch: "ignore" });
     const provider = providerOn(fake, { access: WINDOW });
