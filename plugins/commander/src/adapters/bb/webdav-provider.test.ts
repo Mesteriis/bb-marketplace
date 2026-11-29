@@ -318,13 +318,27 @@ describe("listing and reading", () => {
     expect((await failure(other.read(at("r.txt"), 3n, 4, null, signal()))).code).toBe("internal");
   });
 
+  it("a read with a planned version costs one request: the ETag of the answer is the check, and a changed file is refused before its body is read", async () => {
+    const fake = await dav();
+    const provider = providerOn(fake);
+    await put(provider, at("p.txt"), "abc", ".p.part");
+    const planned = fingerprint(await provider.stat(at("p.txt"), signal()))!;
+    const before = fake.log.length;
+    expect(Buffer.from(await provider.read(at("p.txt"), 0n, 3, planned, signal())).toString()).toBe("abc");
+    expect(fake.log.slice(before).map((entry) => entry.method)).toEqual(["GET"]);
+    fake.write("/p.txt", "xyz");
+    expect((await failure(provider.read(at("p.txt"), 0n, 3, planned, signal()))).code).toBe("changed_since_plan");
+  });
+
   it("a read with a stale expect is changed_since_plan before any byte is fetched", async () => {
     const fake = await dav();
     const provider = providerOn(fake);
     await put(provider, at("v.txt"), "abc", ".v.part");
+    // A fingerprint without a version (size and time): the entry is looked up first, no GET is sent for a stale one.
     const planned = fingerprint(await provider.stat(at("v.txt"), signal()))!;
-    fake.write("/v.txt", "xyz");
-    expect((await failure(provider.read(at("v.txt"), 0n, 3, planned, signal()))).code).toBe("changed_since_plan");
+    const { version: _version, ...noVersion } = planned;
+    fake.write("/v.txt", "xyzw");
+    expect((await failure(provider.read(at("v.txt"), 0n, 3, noVersion, signal()))).code).toBe("changed_since_plan");
     expect(fake.log.filter((entry) => entry.method === "GET")).toHaveLength(0);
   });
 });

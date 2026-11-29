@@ -623,3 +623,22 @@ Copyright remains with the respective crate authors; each license text is availa
 | @smithy/types | 4.20.0 | Apache-2.0 |
 | bowser | 2.15.1 | MIT |
 | tslib | 2.9.1 | 0BSD |
+
+## Commander WebDAV provider (npm packages)
+
+- Used by: `plugins/commander/src/adapters/bb/webdav-xml.ts`; declared in `plugins/commander/package.json`
+  (`fast-xml-parser` 5.12.1) and locked in `plugins/commander/package-lock.json`. Not copied: installed as a dependency and
+  bundled by `bb plugin build`.
+- License: MIT for all of them (`fast-xml-parser`, Copyright (c) 2017 Amit Kumar Gupta; the full text is `LICENSE` in each
+  package). The production closure of the direct dependency, from the lockfile:
+
+| Package | Version | License |
+|---|---|---|
+| fast-xml-parser | 5.12.1 | MIT |
+| @nodable/entities | 3.1.0 | MIT |
+| anynum | 1.0.1 | MIT |
+| fast-xml-builder | 1.3.2 | MIT |
+| is-unsafe | 2.0.3 | MIT |
+| path-expression-matcher | 1.6.2 | MIT |
+| strnum | 2.5.1 | MIT |
+| xml-naming | 0.3.1 | MIT |

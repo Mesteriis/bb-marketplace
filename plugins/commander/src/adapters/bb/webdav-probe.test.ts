@@ -95,6 +95,18 @@ describe("owner profile_test of a WebDAV profile", () => {
     expect(fake.list()).toEqual([]);
   });
 
+  it("a server that redirects: the probe is refused at once and nothing, no credentials either, reaches the other address", async () => {
+    const elsewhere = await startFakeDav();
+    servers.push(elsewhere);
+    const redirecting = await startFakeDav({ redirectTo: `https://127.0.0.1:${elsewhere.port}` });
+    servers.push(redirecting);
+    const base = await davProfile(redirecting.port);
+    const profile = { ...base, tlsPin: { sha256: redirecting.pin, certPem: redirecting.certPem } } as ConnectionProfile;
+    await expect(createWebdavChecker().probe({ profile, secret: { password: redirecting.password }, probeKey: KEY, signal: signal() })).rejects.toMatchObject({ code: "connection_failed" });
+    expect([elsewhere.credentials(), elsewhere.log.length]).toEqual([0, 0]);
+    expect(redirecting.log.filter((entry) => ["PUT", "MOVE", "DELETE"].includes(entry.method))).toHaveLength(0);
+  });
+
   it("supports only the webdav protocol", () => {
     const checker = createWebdavChecker();
     expect([checker.supports("webdav"), checker.supports("s3"), checker.supports("smb"), checker.supports("ftp")]).toEqual([true, false, false, false]);

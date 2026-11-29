@@ -58,6 +58,8 @@ function boundTime(raw: string | null, etag: string | null): string | null {
   return DIGITS.test(ns) && raw.slice(cut + 1) === etag ? ns : null;
 }
 
+/** The tag itself, without the weak marker: a GET and a PROPFIND may spell the same version differently. */
+const opaque = (etag: string) => etag.replace(/^W\//, "");
 const xmlEscape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
@@ -393,9 +395,12 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
 
     async read(path, offset, length, expect, signal) {
       if (path.segments.length === 0) throw new CommanderError("is_a_directory", "Not a file");
-      let etag: string | undefined;
-      if (expect !== null || length > 0) {
-        // The version first: a changed file is refused before any byte is fetched. Without an expectation the name must be a file now.
+      // A planned version (an ETag) is checked on the answer itself: the ranged GET carries it as If-Match where the server honours
+      // that, and the ETag of the answer must be the planned one before one byte of the body is read. That costs no extra request
+      // per chunk. Without a planned version the entry is looked up first (size and time), and a name must be a file.
+      let etag: string | undefined = expect?.version;
+      const planned = etag !== undefined;
+      if (!planned && (expect !== null || length > 0)) {
         const current = await look(path, signal);
         if (expect !== null) {
           if (current === null || current.kind !== "file" || !identityProven(current, expect)) throw new CommanderError("changed_since_plan", "The file changed");
@@ -408,11 +413,14 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
       if (length > READ_CHUNK_MAX) throw new CommanderError("limit_exceeded", "The read is too large");
       const reply = await call(signal, false, {
         method: "GET", path: here(path),
-        headers: { range: `bytes=${offset}-${offset + BigInt(length) - 1n}`, ...(etag ? { "if-match": etag } : {}) },
+        // If-Match compares strongly: a weak ETag (Apache's W/"…") would be refused for a file that did not change.
+        headers: { range: `bytes=${offset}-${offset + BigInt(length) - 1n}`, ...(etag && !etag.startsWith("W/") ? { "if-match": etag } : {}) },
       });
       if (reply.status === 416) { discard(reply); return new Uint8Array(); }
-      if (reply.status === 412) { discard(reply); throw new CommanderError("changed_since_plan", "The file changed"); }
+      if (reply.status === 412 || (planned && reply.status === 404)) { discard(reply); throw new CommanderError("changed_since_plan", "The file changed"); }
       if (reply.status !== 200 && reply.status !== 206) { discard(reply); throw refusal(reply.status); }
+      const servedTag = reply.headers["etag"];
+      if (planned && typeof servedTag === "string" && opaque(servedTag) !== opaque(etag!)) { reply.body.destroy(); throw new CommanderError("changed_since_plan", "The file changed"); }
       const refuseBody = (message: string): never => { reply.body.destroy(); throw new CommanderError("internal", message); };
       const range = reply.headers["content-range"];
       if (reply.status === 200) {
@@ -430,9 +438,11 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
         const last = BigInt(/-(\d+)\//.exec(range as string)![1]);
         if (BigInt(bytes.length) !== last - offset + 1n) throw new CommanderError("internal", "The server answered with another length than its range");
       }
-      // The answer itself must still be the planned version.
-      const served = reply.headers["etag"];
-      if (etag && typeof served === "string" && served !== etag) throw new CommanderError("changed_since_plan", "The file changed");
+      // A server that sent no ETag with the answer cannot vouch for the bytes: the version is looked up now and must still be the planned one.
+      if (planned && typeof servedTag !== "string") {
+        const after = await look(path, signal);
+        if (after === null || after.version === undefined || opaque(after.version) !== opaque(etag!)) throw new CommanderError("changed_since_plan", "The file changed");
+      }
       return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length);
     },
 
