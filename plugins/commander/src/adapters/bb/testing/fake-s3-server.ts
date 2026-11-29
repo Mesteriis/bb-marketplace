@@ -17,6 +17,12 @@ export interface FakeS3Options {
   conditions?: "honored" | "ignored";
   server?: string;
   versioning?: "Enabled" | "Suspended" | null;
+  /** A server whose PutObject answer carries no ETag header. */
+  omitPutEtag?: boolean;
+  /** A server that does not keep user metadata (x-amz-meta-*): nothing written with an object comes back. */
+  dropMetadata?: boolean;
+  /** A server that keeps metadata of a single PutObject but not of an upload in parts. */
+  dropMultipartMetadata?: boolean;
   /** A server that ignores `Range` answers 200 with the whole object. */
   ignoreRange?: boolean;
   /** A server that answers every range with 206 and the first byte, claiming `bytes 0-0/<size>`. */
@@ -76,6 +82,7 @@ export async function startFakeS3(options: FakeS3Options = {}): Promise<FakeS3> 
 
   function metaOf(headers: http.IncomingHttpHeaders): Record<string, string> {
     const meta: Record<string, string> = {};
+    if (options.dropMetadata) return meta;
     for (const [name, value] of Object.entries(headers)) {
       if (name.startsWith("x-amz-meta-") && typeof value === "string") meta[name.slice("x-amz-meta-".length)] = value;
     }
@@ -193,7 +200,7 @@ export async function startFakeS3(options: FakeS3Options = {}): Promise<FakeS3> 
 
     if (method === "POST" && query.has("uploads")) {
       const id = `upload-${++uploadCounter}`;
-      uploads.set(id, { key, meta: metaOf(raw.headers), parts: new Map(), initiated: new Date() });
+      uploads.set(id, { key, meta: options.dropMultipartMetadata ? {} : metaOf(raw.headers), parts: new Map(), initiated: new Date() });
       end(200, `<InitiateMultipartUploadResult><Bucket>${bucket}</Bucket><Key>${xml(key)}</Key><UploadId>${id}</UploadId></InitiateMultipartUploadResult>`, { "content-type": "application/xml" });
       return;
     }
@@ -233,7 +240,7 @@ export async function startFakeS3(options: FakeS3Options = {}): Promise<FakeS3> 
       const sha = raw.headers["x-amz-checksum-sha256"];
       if (typeof sha === "string" && createHash("sha256").update(body).digest("base64") !== sha) { fail(response, 400, "BadDigest"); return; }
       const object = store(key, body, metaOf(raw.headers));
-      end(200, "", { etag: object.etag });
+      end(200, "", options.omitPutEtag ? {} : { etag: object.etag });
       return;
     }
     if (method === "DELETE") {

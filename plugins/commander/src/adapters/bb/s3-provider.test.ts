@@ -499,3 +499,17 @@ describe("repair 2: closing while Vault answers, ranges, markers, listing versio
     expect(page.entries[0].mtimeNs).not.toBe("1999999999000000000");
   });
 });
+
+describe("keepsCopyTime is what the fresh probe proved", () => {
+  it("false without a probe, true after a fresh probe that proved it, false again once the probe is stale", async () => {
+    expect(makeS3Provider(fake, { access: READ_ONLY }).keepsCopyTime).toBe(false);
+    const proven = await s3Profile(fake.port, { probe: { keepsTime: true } });
+    const provider = makeS3Provider(fake, { access: accessOf(proven) });
+    expect(provider.keepsCopyTime).toBe(true);
+    await provider.stat(at("a"), signal());
+    // The server now says another Server header than the probe recorded: stale, and the proof goes with it.
+    const stale = makeS3Provider(fake, { access: accessOf(await s3Profile(fake.port, { probe: { keepsTime: true, server: "Other/9" } })) });
+    await stale.stat(at("a"), signal());
+    expect(stale.keepsCopyTime).toBe(false);
+  });
+});

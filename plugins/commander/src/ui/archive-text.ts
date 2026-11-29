@@ -45,6 +45,10 @@ for (const [capability, text] of Object.entries(missing)) {
 }
 lines["auth_failed/credential_unavailable"] = "Хранилище секретов недоступно: повторите позже";
 lines["auth_failed/credential_missing"] = "Секрет профиля не найден: введите его заново";
+lines["unsupported/smb1"] = "Сервер отвечает только по SMB 1 — он не поддерживается (нужен SMB 3.0 и новее)";
+lines["unsupported/name_not_representable"] = "Имя содержит одиночный суррогат UTF-16: открыть, прочитать, переименовать или удалить его нельзя (в списке оно видно)";
+lines["connection_failed/signature_required"] = "Ответ сервера без подписи SMB: соединение отклонено";
+lines["consent_required/encryption_consent"] = "Шифрование «если возможно» требует вашего согласия в профиле";
 lines["connection_failed/host_offline"] = "Хост сейчас не в сети: задание ждёт его возвращения";
 lines["connection_failed/tls_rejected"] = "Сертификат сервера отклонён: отпечаток не совпал с закреплённым";
 for (const reason of ERROR_REASONS.invalid_archive) lines["invalid_archive/" + reason] ??= structure;

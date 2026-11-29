@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CapabilityMatrix } from "./capability-matrix.ts";
 
 /**
  * Connection profiles of the network providers (stage 2b, ADR 0003). A profile is the address and the
@@ -42,6 +43,8 @@ export const ProbeResult = z.strictObject({
   atomicReplace: z.boolean(),
   /** DELETE with If-Match was refused on a stale version and done on a fresh one (S27; absent in results stored before). */
   atomicDelete: z.boolean().optional(),
+  /** The server kept the time of a copy (the probe wrote one and read it back); absent in results stored before, read as false. */
+  keepsTime: z.boolean().optional(),
   versioning: z.boolean().nullable(),
 });
 export type ProbeResult = z.infer<typeof ProbeResult>;
@@ -129,7 +132,7 @@ export const ConnectionProfile = z.discriminatedUnion("protocol", variants(store
 export type ConnectionProfile = z.infer<typeof ConnectionProfile>;
 
 const WriteState = z.enum(["unverified", "atomic", "unconfirmed", "window", "stale"]);
-const WriteAccessView = z.strictObject({ state: WriteState, write: z.boolean(), window: z.boolean(), atomicReplace: z.boolean(), conditionalDelete: z.boolean().optional() });
+const WriteAccessView = z.strictObject({ state: WriteState, write: z.boolean(), window: z.boolean(), atomicReplace: z.boolean(), conditionalDelete: z.boolean().optional(), keepsTime: z.boolean().optional() });
 export const ProfileWarning = z.enum([
   "ftp_plaintext", "smb_encryption_preferred", "smb_ntlm_unauthenticated", "check_window", "tls_pinned",
 ]);
@@ -156,14 +159,16 @@ export const ProfileView = z.discriminatedUnion("protocol", variants({
   secretAt: z.iso.datetime().nullable(),
   warnings: z.array(ProfileWarning).max(8),
   write: WriteAccessView,
+  /** What the protocol's registry entry says Commander allows here; null for a protocol that is not registered. */
+  matrix: CapabilityMatrix.nullable().optional(),
 }));
 export type ProfileView = z.infer<typeof ProfileView>;
 
-export function toProfileView(profile: ConnectionProfile, extra: { probePath?: string | null; probeMarks?: string[]; targetGeneration?: number; revision?: number; secretAt?: string | null } = {}): ProfileView {
+export function toProfileView(profile: ConnectionProfile, extra: { probePath?: string | null; probeMarks?: string[]; targetGeneration?: number; revision?: number; secretAt?: string | null; matrix?: CapabilityMatrix | null } = {}): ProfileView {
   const { secretRef, target: _target, ...rest } = profile;
   return ProfileView.parse({
     ...rest, hasSecret: secretRef !== null, probeStale: profile.probe !== null && !probeFresh(profile),
-    probePath: extra.probePath ?? null, probeMarks: extra.probeMarks ?? [], targetGeneration: extra.targetGeneration ?? 0, revision: extra.revision ?? 0, secretAt: extra.secretAt ?? null, warnings: profileWarnings(profile), write: writeAccess(profile),
+    probePath: extra.probePath ?? null, probeMarks: extra.probeMarks ?? [], targetGeneration: extra.targetGeneration ?? 0, revision: extra.revision ?? 0, secretAt: extra.secretAt ?? null, warnings: profileWarnings(profile), write: writeAccess(profile), matrix: extra.matrix ?? null,
   });
 }
 
@@ -213,6 +218,8 @@ export type WriteAccess = {
   atomicReplace: boolean;
   /** Present (true) only when the probe proved that the server honours If-Match on DELETE: removal then has no check window. */
   conditionalDelete?: boolean;
+  /** Present (true) only from a FRESH probe that proved the server keeps the time of a copy; a stale probe drops it. */
+  keepsTime?: boolean;
 };
 
 /**
@@ -226,10 +233,13 @@ export function writeAccess(profile: ConnectionProfile, observed?: ProbeObservat
   const windowed = (state: WriteAccess["state"]): WriteAccess => ({ state, write: consent, window: consent, atomicReplace: false });
   if (!profile.probe) return consent ? windowed("window") : { state: "unverified", write: false, window: false, atomicReplace: false };
   if (!probeFresh(profile, observed)) return consent ? windowed("stale") : { state: "stale", write: false, window: false, atomicReplace: false };
-  const deletes = profile.probe.atomicDelete ? { conditionalDelete: true as const } : {};
+  const deletes = {
+    ...(profile.probe.atomicDelete ? { conditionalDelete: true as const } : {}),
+    ...(profile.probe.keepsTime ? { keepsTime: true as const } : {}),
+  };
   if (profile.probe.atomicCreate) return { state: "atomic", write: true, window: false, atomicReplace: profile.probe.atomicReplace, ...deletes };
   if (consent) return { state: "window", write: true, window: true, atomicReplace: profile.probe.atomicReplace, ...deletes };
-  return { state: "unconfirmed", write: false, window: false, atomicReplace: false };
+  return { state: "unconfirmed", write: false, window: false, atomicReplace: false, ...(profile.probe.keepsTime ? { keepsTime: true as const } : {}) };
 }
 
 /** The secret as the owner types it: S3 key pair, or a password for the other protocols. */

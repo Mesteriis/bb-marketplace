@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
-import { capabilityMatrix } from "../core/capability-matrix.ts";
 import type { NetworkProtocol, ProfileView } from "../core/connection-profile.ts";
 import type { AgentGrant, TlsCandidate } from "../core/wire/rpc.ts";
 import type { Problem } from "./model.ts";
@@ -228,7 +227,7 @@ function Inspector({ profile, grants, wildcard, vault, onEdit, onTest, onRemove,
           {profile.probeMarks.map((path) => <div key={path} className="pf-leftover-row"><code className="pf-mono">{path}</code><Btn onClick={() => onResolve(path)}>Убрано вручную…</Btn></div>)}</div>}
       </Section>
       <Section icon="ListTodo" title="Возможности">
-        {capabilityMatrix(profile) === null
+        {!profile.matrix
           ? <p className="pf-hint">Провайдер этого протокола ещё не подключён: матрица появится вместе с ним.</p>
           : <><p className="pf-hint">{write.write ? (write.window ? "Запись с окном проверки — по согласию владельца." : "Запись атомарна, подтверждено проверкой.") : "Запись отказана до проверки подключения."}</p>
             <Btn icon="ListTodo" onClick={onCapabilities}>Матрица возможностей…</Btn></>}

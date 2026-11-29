@@ -11,8 +11,7 @@ import { SFTP_REFUSALS, SftpRefusal, type RemoteHubPort, type SftpInput, type Sf
 import type { EndpointView } from "../../core/wire/rpc.ts";
 import type { ConnectionProfile, SecretInput } from "../../core/connection-profile.ts";
 import type { ProfileEndpoint } from "./profile-ops.ts";
-import { createS3EndpointProvider } from "./s3-endpoint.ts";
-import type { S3Provider } from "./s3-provider.ts";
+import { createProtocolRegistry, type ProtocolConnection, type ProtocolRegistry } from "./protocol-registry.ts";
 import { createLocalProvider, translateHostFsError } from "./local-provider.ts";
 import { createSftpProvider, type SftpProvider } from "./sftp-provider.ts";
 import type { ArchiveManager } from "./archive-manager.ts";
@@ -57,6 +56,8 @@ export interface ProfileEndpoints {
   /** The stored profile by its uuid, and its secret (read only inside the server, when a provider sends its first request). */
   profile?(uuid: string): ConnectionProfile | null;
   secret?(uuid: string, signal: AbortSignal): Promise<SecretInput>;
+  /** The protocols that have a provider; none by default. */
+  registry?: ProtocolRegistry;
 }
 
 export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager | null = () => null, profiles: ProfileEndpoints = { views: () => [], has: () => false }) {
@@ -84,8 +85,9 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
   const hostOffline = () => new CommanderError("connection_failed", "The host is offline", true, "host_offline");
   const sftp = new Map<string, { provider: SftpProvider; home: ResourcePath; closing?: Promise<void> }>();
   const loadingSftp = new Map<string, Promise<void>>();
-  // S27: S3 providers by endpoint id, each with the connection settings it was made for (a changed pin or region builds a new one).
-  const s3 = new Map<string, { provider: S3Provider; settings: string }>();
+  // Network profiles by endpoint id, each with the settings it was made for (a changed pin, secret or address builds a new one).
+  const registry = profiles.registry ?? createProtocolRegistry();
+  const network = new Map<string, { provider: ProtocolConnection; settings: string; home: ResourcePath }>();
   const closing = new AbortController();
   let closed = false;
 
@@ -159,11 +161,11 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
         throw new CommanderError("not_found", "Endpoint is unavailable");
       }
       const { consent, provider, ...rest } = view;
-      if (provider === "s3") {
-        prepareS3(id);
+      if (registry.has(provider)) {
+        prepareNetwork(id, provider);
         return;
       }
-      // A network profile without a provider yet: an honest refusal, with no connection and no secret read.
+      // A network profile of a protocol that is not registered: an honest refusal, with no connection and no secret read.
       if (provider !== "sftp" && provider !== "local" && provider !== "archive") {
         throw new CommanderError("unsupported", "The server cannot do this operation");
       }
@@ -188,15 +190,19 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
   }
 
   /** No request is made and no secret is read here: the provider reads its secret when its first request goes out. */
-  function prepareS3(id: string) {
-    const uuid = id.slice("s3:".length);
+  function prepareNetwork(id: string, kind: string) {
+    const uuid = id.slice(kind.length + 1);
     const profile = profiles.profile?.(uuid);
-    if (!profile || profile.protocol !== "s3" || !profiles.secret) throw new CommanderError("not_found", "Endpoint is unavailable");
-    const settings = JSON.stringify([profile.host, profile.port, profile.bucket, profile.region, profile.username, profile.tlsPin, profile.target, profile.secretRef]);
-    const current = s3.get(id);
+    const entry = registry.get(kind);
+    if (!entry || !profile || profile.protocol !== kind || !profiles.secret) throw new CommanderError("not_found", "Endpoint is unavailable");
+    const settings = JSON.stringify({ ...profile, probe: null });
+    const current = network.get(id);
     if (current?.settings === settings) return;
     current?.provider.close();
-    s3.set(id, { settings, provider: createS3EndpointProvider({ id, uuid, profile, profiles: { profile: profiles.profile!, secret: profiles.secret } }) });
+    network.set(id, {
+      settings, home: entry.home?.(profile) ?? { segments: [] },
+      provider: entry.createProvider({ id, uuid, profile, profiles: { profile: profiles.profile!, secret: profiles.secret } }),
+    });
   }
 
   async function prepareSftp(endpoint: Endpoint, signal: AbortSignal) {
@@ -264,14 +270,14 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
 
   return {
     list, prepare, remote,
-    home: (id: string): ResourcePath => id.startsWith("archive:") || id.startsWith("s3:") ? { segments: [] } : (hosts.get(id) ?? sftp.get(id))!.home,
+    home: (id: string): ResourcePath => id.startsWith("archive:") ? { segments: [] } : (network.get(id) ?? hosts.get(id) ?? sftp.get(id))!.home,
     /** A profile endpoint's connection is gone (its target changed or it was removed): drop its provider. */
     forget(id: string) {
-      s3.get(id)?.provider.close();
-      s3.delete(id);
+      network.get(id)?.provider.close();
+      network.delete(id);
     },
     protectedPathsFor: (id: string) => {
-      if (id.startsWith("archive:") || id.startsWith("s3:")) return [];
+      if (id.startsWith("archive:") || network.has(id) || profiles.has(id)) return [];
       const host = hosts.get(id) ?? sftp.get(id);
       return host ? [host.home] : null;
     },
@@ -279,7 +285,7 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
       if (id.startsWith("archive:")) return archives()?.provider(id.slice("archive:".length)) ?? (() => {
         throw new CommanderError("not_found", "Archive is not open");
       })();
-      const provider = hosts.get(id)?.provider ?? sftp.get(id)?.provider ?? s3.get(id)?.provider;
+      const provider = hosts.get(id)?.provider ?? sftp.get(id)?.provider ?? network.get(id)?.provider;
       if (!provider && offline.has(id)) throw hostOffline();
       // A profile that exists but has no provider yet is unsupported; one that is gone is not found.
       if (!provider && profiles.has(id)) throw new CommanderError("unsupported", "The server cannot do this operation");
@@ -292,8 +298,8 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
       await Promise.allSettled(loadingSftp.values());
       await Promise.allSettled([...sftp.values()].map(({ provider, closing }) => Promise.allSettled([provider.close(), closing])));
       sftp.clear();
-      for (const { provider } of s3.values()) provider.close();
-      s3.clear();
+      for (const { provider } of network.values()) provider.close();
+      network.clear();
       hosts.clear();
     },
   };

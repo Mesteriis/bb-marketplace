@@ -20,6 +20,8 @@ const stepText: Record<string, (ok: boolean) => [string, string]> = {
   complete_replace: (ok) => ok ? ["CompleteMultipartUpload: замена по версии", "устаревшая версия отклонена, свежая принята"] : ["CompleteMultipartUpload: замена по версии — не подтверждена", "сервер не соблюдает условие"],
   delete_conditional: (ok) => ok ? ["Удаление по версии", "устаревшая версия отклонена"] : ["Удаление по версии — не подтверждено", "удаление остаётся с окном проверки"],
   versions_left: () => ["Версии пробного объекта остались", "в бакете включено версионирование: Commander историю бакета не трогает"],
+  keeps_time: (ok) => ok ? ["Время файла сохраняется", "копия получит время оригинала"] : ["Время файла не сохраняется", "копия получит время записи; сверка по времени будет «неизвестно»"],
+  keeps_time_parts: (ok) => ok ? ["Время файла сохраняется и при загрузке по частям", ""] : ["Время файла при загрузке по частям не сохраняется", "большие файлы получат время записи"],
   put_create: (ok) => ok ? ["PutObject: «только если нет»", "условие соблюдено"] : ["PutObject: «только если нет» — не подтверждено", "сервер не соблюдает условие"],
   versioning: () => ["Версионирование бакета прочитано", ""],
   tls: () => ["Сертификат сервера", "отпечаток получен до отправки секрета"],
@@ -35,7 +37,14 @@ export function ProbeDialog(props: {
   useEffect(() => {
     let live = true;
     actions.test(profile.id, profile.targetGeneration).then((reply) => {
-      if (live && reply.kind === "confirm") setPhase({ kind: "confirm", path: reply.probePath, token: reply.token });
+      if (!live) return;
+      if (reply.kind === "confirm") setPhase({ kind: "confirm", path: reply.probePath, token: reply.token });
+      else {
+        // A check that writes no trial object has nothing to confirm: it already ran.
+        props.onVault("ok");
+        props.onChanged(reply.profile);
+        setPhase({ kind: "result", result: reply });
+      }
     }, (failure) => { if (live) setPhase({ kind: "failed", problem: problemOf(failure) }); });
     return () => { live = false; };
   }, [actions, profile.id]);

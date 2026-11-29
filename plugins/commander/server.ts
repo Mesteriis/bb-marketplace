@@ -11,7 +11,8 @@ import { registerCli } from "./src/adapters/bb/cli.ts";
 import { createArchiveRuntime, type ArchiveRuntime } from "./src/adapters/bb/archive-runtime.ts";
 import { createEndpoints } from "./src/adapters/bb/endpoints.ts";
 import { createProfileOperations } from "./src/adapters/bb/profile-ops.ts";
-import { createS3Checker } from "./src/adapters/bb/s3-probe.ts";
+import { createProtocolRegistry } from "./src/adapters/bb/protocol-registry.ts";
+import { s3Protocol } from "./src/adapters/bb/s3-endpoint.ts";
 import { createProfileStore } from "./src/adapters/bb/profile-store-sqlite.ts";
 import { createVaultClient } from "./src/adapters/bb/vault-client.ts";
 import { createSqliteJobStore } from "./src/adapters/bb/job-store-sqlite.ts";
@@ -42,9 +43,12 @@ export default function activate(bb: BbPluginApi) {
   const grants = createAgentGrants(kv);
   // S24: connection profiles. S3 has its provider and checker (S27); a protocol without one answers `unsupported`.
   let invalidateEndpoint: (id: string) => Promise<void> = async () => {};
+  // The protocols that have a provider: one entry each (stage 2b); anything not listed answers `unsupported`.
+  const protocols = createProtocolRegistry([s3Protocol]);
   let endpointsRef: { forget(id: string): void } | null = null;
   const profiles = createProfileOperations({
-    store: createProfileStore(db), vault: createVaultClient({ callRpc: (call) => bb.sdk.plugins.callRpc(call) }), grants, checker: createS3Checker(),
+    store: createProfileStore(db), vault: createVaultClient({ callRpc: (call) => bb.sdk.plugins.callRpc(call) }), grants, checker: protocols.checker,
+    matrixFor: (protocol) => protocols.get(protocol)?.capabilities,
     now: () => new Date(), uuid: randomUUID, generation: () => randomUUID().replaceAll("-", ""),
     onInvalidate: (id) => invalidateEndpoint(id),
     onSecretChanged: (id) => endpointsRef?.forget(id),
@@ -57,7 +61,7 @@ export default function activate(bb: BbPluginApi) {
       }
     },
   });
-  const endpoints = createEndpoints(bb, () => archives?.manager ?? null, { views: profiles.endpointViews, has: profiles.has, profile: profiles.profile, secret: profiles.secretFor });
+  const endpoints = createEndpoints(bb, () => archives?.manager ?? null, { views: profiles.endpointViews, has: profiles.has, profile: profiles.profile, secret: profiles.secretFor, registry: protocols });
   endpointsRef = endpoints;
   const planner: PlannerDeps = {
     provider: endpoints.provider,
