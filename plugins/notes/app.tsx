@@ -1,13 +1,10 @@
+import "./workspace.css";
+import { MaterialPanel } from "./src/adapters/bb/material-panel";
 import { projectInput } from "./src/adapters/bb/project-input";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  definePluginApp,
-  useBbContext,
-  useRpc,
-  useRealtime,
-} from "@get-bb/plugin-sdk/app";
+import { definePluginApp, useRpc, useRealtime } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
-import type { Note, Project } from "./src/core/contracts";
+import type { Note, Project, CountGroup } from "./src/core/contracts";
 import { batchSize } from "./src/core/contracts";
 import { Editor } from "./src/ui/Editor";
 const openEvent = "makosh-notes:add";
@@ -65,7 +62,7 @@ function Overlay() {
 }
 function Page() {
   const rpc = useRpc<typeof rpcContract>();
-  const context = useBbContext();
+  const [counts, setCounts] = useState<CountGroup[]>([]);
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState("");
   const catalog = useProjects(true);
@@ -74,24 +71,32 @@ function Page() {
   const [edit, setEdit] = useState<Note | null>(null);
   const [error, setError] = useState("");
   const seq = useRef(0);
-  const projectId =
-    scope === "current" ? (context.projectId ?? undefined) : scope || undefined;
+  const projectId = scope.startsWith("proj:") ? scope.slice(5) : undefined;
   const refresh = useCallback(async () => {
     const n = ++seq.current;
     try {
-      const rows = await rpc.call("list", {
-        query,
-        offset,
-        ...projectInput(projectId),
-      });
+      const [rows, counts] = await Promise.all([
+        rpc.call("list", {
+          query,
+          offset,
+          ...projectInput(projectId),
+          ...(scope === "open" || scope === "done"
+            ? { done: scope === "done" }
+            : {}),
+          ...(scope === "personal" ? { personal: true } : {}),
+        }),
+        rpc.call("counts", {}),
+      ]);
       if (n === seq.current) {
         setNotes(rows);
+        setCounts(counts);
+        setEdit((current) => current ?? rows[0] ?? null);
         setError("");
       }
     } catch (e) {
       if (n === seq.current) setError(String(e));
     }
-  }, [rpc, query, projectId, offset]);
+  }, [rpc, query, scope, projectId, offset]);
   useEffect(() => {
     void refresh();
     return () => {
@@ -99,36 +104,70 @@ function Page() {
     };
   }, [refresh]);
   useRealtime("notes-changed", refresh);
+  const groups = [
+    ["", "Все записи"],
+    ["open", "Открытые"],
+    ["done", "Выполненные"],
+    ["personal", "Без проекта"],
+  ];
+  const projectGroups = catalog.projects.map((p) => ["proj:" + p.id, p.name]);
+  const heading =
+    [...groups, ...projectGroups].find(([key]) => key === scope)?.[1] ??
+    "Заметки";
+  function filters(items: string[][]) {
+    return items.map(([value, label]) => (
+      <button
+        aria-label={label}
+        aria-pressed={value === scope}
+        key={value}
+        onClick={() => {
+          setScope(value);
+          setEdit(null);
+          setOffset(0);
+        }}
+      >
+        {label}
+        <small>
+          {counts.reduce(
+            (sum, g) =>
+              sum +
+              (value === "" ||
+              (value === "open" && !g.done) ||
+              (value === "done" && g.done) ||
+              (value === "personal" && g.projectId === null) ||
+              value === "proj:" + g.projectId
+                ? g.count
+                : 0),
+            0,
+          )}
+        </small>
+      </button>
+    ));
+  }
   return (
-    <section className="h-full overflow-auto">
-      <main className="mx-auto grid max-w-2xl gap-4 p-4">
-        <header className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-xl font-semibold">Заметки</h1>
-          <button onClick={() => open(context.projectId ?? null)}>
+    <section className="notes-workspace">
+      <nav aria-label="Списки заметок">
+        {filters(groups)}
+        <h2>Проекты</h2>
+        {filters(projectGroups)}
+      </nav>
+      <main>
+        <header>
+          <h1>{heading}</h1>
+          <button
+            onClick={() =>
+              setEdit({
+                id: "",
+                text: "",
+                projectId: projectId ?? null,
+                done: false,
+              })
+            }
+          >
             Добавить заметку
           </button>
         </header>
-        <div className="flex flex-wrap gap-3">
-          <label>
-            Список{" "}
-            <select
-              value={scope}
-              onChange={(e) => {
-                setScope(e.target.value);
-                setOffset(0);
-              }}
-            >
-              <option value="">Все записи</option>
-              {context.projectId && (
-                <option value="current">Этот проект</option>
-              )}
-              {catalog.projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div>
           <input
             aria-label="Поиск заметок"
             placeholder="Поиск заметок"
@@ -146,6 +185,7 @@ function Page() {
           {notes.map((n) => (
             <li
               key={n.id}
+              data-selected={edit?.id === n.id}
               className="flex items-start gap-3 border-b border-border py-3"
             >
               <input
@@ -154,10 +194,13 @@ function Page() {
                 checked={n.done}
                 onChange={async (e) => {
                   try {
-                    await rpc.call("update", {
+                    const updated = await rpc.call("update", {
                       id: n.id,
                       done: e.target.checked,
                     });
+                    setEdit((current) =>
+                      current?.id === updated.id ? updated : current,
+                    );
                   } catch (err) {
                     setError(String(err));
                   }
@@ -189,27 +232,115 @@ function Page() {
             <button onClick={() => setOffset(offset + batchSize)}>Далее</button>
           )}
         </div>
-        {edit && (
-          <Editor
-            {...catalog}
-            initialProject={edit.projectId}
-            projectId={context.projectId}
-            editing
-            initial={edit.text}
-            close={() => setEdit(null)}
-            save={async (text, selected) => {
-              await rpc.call("update", {
-                id: edit.id,
-                text,
-                ...(edit.projectId === (selected ?? null)
-                  ? {}
-                  : { projectId: selected ?? null }),
-              });
-            }}
-          />
-        )}
       </main>
+      <aside aria-label="Редактор заметки">
+        {edit ? (
+          <Inspector
+            key={edit.id}
+            note={edit}
+            projects={catalog.projects}
+            save={async (text, projectId, done) => {
+              const row = edit.id
+                ? await rpc.call("update", {
+                    id: edit.id,
+                    text,
+                    projectId,
+                    done,
+                  })
+                : await rpc.call("add", {
+                    text,
+                    done,
+                    ...projectInput(projectId ?? undefined),
+                  });
+              setEdit((current) => (current?.id === edit.id ? row : current));
+              await refresh();
+            }}
+            open={async (id) => setEdit(await rpc.call("read", { id }))}
+          />
+        ) : (
+          <p>Выберите заметку</p>
+        )}
+      </aside>
     </section>
+  );
+}
+function Inspector({
+  note,
+  projects,
+  save,
+  open,
+}: {
+  note: Note;
+  projects: Project[];
+  save: (
+    text: string,
+    projectId: string | null,
+    done: boolean,
+  ) => Promise<void>;
+  open: (id: string) => Promise<void>;
+}) {
+  const [text, setText] = useState(note.text),
+    [project, setProject] = useState(note.projectId ?? ""),
+    [status, setStatus] = useState(""),
+    [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(note.done);
+  useEffect(() => setDone(note.done), [note.done]);
+  return (
+    <>
+      <h2>{note.id ? "Редактирование" : "Новая заметка"}</h2>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          try {
+            await save(text, project || null, done);
+            setStatus("Сохранено");
+          } catch (e) {
+            setStatus(String(e));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <label>
+          Текст заметки
+          <textarea
+            value={text}
+            maxLength={4000}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </label>
+        <label>
+          Проект
+          <select
+            aria-label="Проект"
+            value={project}
+            onChange={(e) => setProject(e.target.value)}
+          >
+            <option value="">Без проекта</option>
+            {project && !projects.some((p) => p.id === project) && (
+              <option value={project}>{project}</option>
+            )}
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={done}
+            onChange={(e) => setDone(e.target.checked)}
+          />{" "}
+          Выполнено
+        </label>
+        <button disabled={busy || !text.trim()}>Сохранить</button>
+        <p role="status">{status}</p>
+      </form>
+      {note.id && <MaterialPanel id={note.id} open={open} />}
+    </>
   );
 }
 export default definePluginApp((app) => {

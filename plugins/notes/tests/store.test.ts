@@ -32,3 +32,12 @@ test("назначение, перенос и снятие проекта у с�
     done: true,
   });
 });
+test("счётчики по проектам и состояниям", () => {
+  const notes = new Notes(new DatabaseSync(":memory:"));
+  notes.add({ text: "Аниме" });
+  notes.add({ text: "Прокрутка", projectId: "telegram", done: true });
+  expect(notes.counts()).toEqual([
+    { projectId: null, done: false, count: 1 },
+    { projectId: "telegram", done: true, count: 1 },
+  ]);
+});
