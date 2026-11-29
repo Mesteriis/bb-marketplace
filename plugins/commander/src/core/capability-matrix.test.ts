@@ -48,6 +48,6 @@ describe("the S3 capability matrix of a profile", () => {
   });
 
   it("a protocol without a provider has no matrix yet", () => {
-    expect(capabilityMatrix({ protocol: "webdav", write: atomic })).toBeNull();
+    expect(capabilityMatrix({ protocol: "smb", write: atomic })).toBeNull();
   });
 });
