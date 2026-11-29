@@ -38,6 +38,7 @@ Commander, with the secret in Credential Vault.
   by SHA-256. S3 has no rename: a batch rename is refused, a move is a copy and
   then a removal of the source. The "Capability matrix" of a profile shows what
   is allowed and why.
+- WebDAV (Apache, Go, rclone): files are created by MOVE; replace and delete only after the check proved them. Directories are never deleted.
 - A thread tab, a `bb makosh-commander` CLI (endpoints, ls, plan, pack,
   extract, run, jobs, cancel) and agent tools. An agent works only within
   the paths and rights you grant to its thread and sees text or hex rather

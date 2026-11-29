@@ -66,8 +66,8 @@ beforeAll(async () => {
 afterAll(async () => { await stand?.down(); }, 120_000);
 
 describe("the owner's probe on the real servers", () => {
-  it("Apache mod_dav honours If on PUT, MOVE and DELETE: atomic create and replace", () => {
-    expect(probes.get("apache")).toMatchObject({ atomicCreate: true, atomicReplace: true });
+  it("Apache mod_dav honours If on PUT, MOVE and DELETE, but its ETag is weak: create and conditional delete, no replace", () => {
+    expect(probes.get("apache")).toMatchObject({ atomicCreate: true, atomicReplace: false, atomicDelete: true, keepsTime: true });
   });
   it("Go x/net/webdav has ETags but answers every If with 412: create is atomic, replace is not", () => {
     expect(probes.get("go")).toMatchObject({ atomicCreate: true, atomicReplace: false, atomicDelete: false });
@@ -99,7 +99,8 @@ for (const name of NAMES) {
   };
   const base = ["list", "stat", "read", "write", "mkdir", "rename", "remove", "seek"] as const;
   runProviderConformance(`WebdavProvider on ${name}`, make, {
-    caps: name === "apache" ? [...base, "atomicReplace"] : [...base],
+    // A file is removed only where the probe proved a conditional DELETE (Apache); a replacement needs a strong ETag too.
+    caps: name === "apache" ? [...base] : base.filter((capability) => capability !== "remove"),
     caseSensitive: true, tls: true, preservesMtime: name !== "go",
   });
 

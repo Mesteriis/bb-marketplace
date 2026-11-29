@@ -14,7 +14,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { CommanderError } from "../../core/errors.ts";
 import type { ProbeObservation, WriteAccess } from "../../core/connection-profile.ts";
 import { entryFingerprint, type Capability, type Endpoint, type Entry } from "../../core/model.ts";
-import { identityProven } from "../../core/proof.ts";
+import { identityProven, matches } from "../../core/proof.ts";
 import { join, parent, type NameSegment, type ResourcePath } from "../../core/path.ts";
 import { READ_CHUNK_MAX, type FileProvider, type ListPage, type TempWriteSession } from "../../core/provider.ts";
 import {
@@ -326,19 +326,28 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
     // The version of the temp that this session produced (null: the server gives no ETag, and content decides).
     let ownTag: string | null = tagOf(reservation);
     const hash = createHash("sha256");
+    let hashProvenTag: string | null = null;
 
     const fail = (error: unknown): never => {
       broken = settle(error, true, signal);
       throw broken;
     };
 
-    /** Is the temp what this session left there? By its ETag, or without one by its size and the SHA-256 of its content. */
+    /**
+     * Is the temp what this session left there? By the ETag the server gave this write; where that is missing, or the server
+     * changes the tag after the upload (rclone sets the time after it), by its size and the SHA-256 of its content. A file of
+     * another size, or of other bytes, is never taken for ours.
+     */
     async function provenOwn(present: Entry, abortSignal: AbortSignal): Promise<boolean> {
       const tag = tagOf(present);
-      if (ownTag !== null) return tag !== null && sameTag(tag, ownTag);
+      if (ownTag !== null && tag !== null && sameTag(tag, ownTag)) return true;
       if (BigInt(present.size) !== written) return false;
       if (written === 0n) return true;
-      return await remoteSha256(tempPath, written, abortSignal) === hash.copy().digest("hex");
+      // A version whose content was already read back and matched is not read again while its tag is unchanged.
+      if (hashProvenTag !== null && tag !== null && sameTag(tag, hashProvenTag)) return true;
+      const same = await remoteSha256(tempPath, written, abortSignal) === hash.copy().digest("hex");
+      if (same && tag !== null) hashProvenTag = tag;
+      return same;
     }
 
     const session: TempWriteSession = {
@@ -386,12 +395,19 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
             fail(error);
           }
           stream = null;
-          // A server that answers the PUT without an ETag is asked for it now (a look right after the write); one that has none is judged by content.
-          if (ownTag === null) ownTag = tagOf(await look(tempPath, commitSignal).catch((error: unknown) => fail(error)));
+          // A server that answers the PUT without an ETag leaves the proof to the content (SHA-256 of what stands there).
         }
         // The time of the source goes onto the temp before it is published, so the target has it at once. The PROPPATCH is
         // conditional on the temp's version; it is never repeated on the target (an ETag that changed there proves nothing).
-        if (requested !== null && ownTag !== null) await setKeptTime(tempPath, requested, ownTag, commitSignal);
+        if (requested !== null) {
+          // The tag as the server shows it now (it may spell the version of the PUT's answer differently, weak or strong, or the
+          // PUT gave none, as Apache's does): the time is bound to that spelling, and only to a version proven to be this write's.
+          const shown = await look(tempPath, commitSignal).catch((error: unknown) => fail(error));
+          const shownTag = tagOf(shown);
+          if (shown !== null && shown.kind === "file" && shownTag !== null && await provenOwn(shown, commitSignal).catch(() => false)) {
+            await setKeptTime(tempPath, requested, shownTag, commitSignal);
+          }
+        }
         // The last look comes right before the MOVE: what stands at the temp name must be this write's version.
         const staged = await look(tempPath, commitSignal).catch((error: unknown) => fail(error));
         if (staged === null || staged.kind !== "file" || BigInt(staged.size) !== written) {
@@ -507,7 +523,9 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
       if (!planned && (expect !== null || length > 0)) {
         const current = await look(path, signal);
         if (expect !== null) {
-          if (current === null || current.kind !== "file" || !identityProven(current, expect)) throw new CommanderError("changed_since_plan", "The file changed");
+          // Reading destroys nothing: where the server gives no strong validator, equal size and time (proof.ts `matches`) stand for
+          // "the file I planned"; writes and removals ask for more (`identityProven`).
+          if (current === null || current.kind !== "file" || !matches(current, expect)) throw new CommanderError("changed_since_plan", "The file changed");
         } else if (current === null) throw new CommanderError("not_found", "Not found");
         else if (current.kind === "dir") throw new CommanderError("is_a_directory", "Not a file");
         else if (current.kind !== "file") throw new CommanderError("unsupported", "Not a regular file");
