@@ -9,7 +9,7 @@
   },
   "bb": {
     "name": "Makosh Commander [Experimental]",
-    "description": "Two-pane file manager for BB hosts, SFTP, FTP/FTPS and S3 storage: copy, sync, search, rename, ZIP/TAR, F4 edit, queue, CLI, agents.",
+    "description": "Two-pane file manager for BB hosts, SFTP, SMB, FTP/FTPS and S3 storage: copy, sync, search, rename, ZIP/TAR, F4 edit, queue, CLI, agents.",
     "branding": {
       "icon": "./assets/icon.svg"
     },
@@ -58,7 +58,7 @@
     "typescript": "^5.7.0",
     "vitest": "^5.1.0"
   },
-  "description": "Two-pane file manager for BB hosts, SFTP, FTP/FTPS and S3 storage: copy, sync, search, rename, ZIP/TAR, F4 edit, queue, CLI, agents.",
+  "description": "Two-pane file manager for BB hosts, SFTP, SMB, FTP/FTPS and S3 storage: copy, sync, search, rename, ZIP/TAR, F4 edit, queue, CLI, agents.",
   "license": "MIT",
   "repository": {
     "type": "git",
