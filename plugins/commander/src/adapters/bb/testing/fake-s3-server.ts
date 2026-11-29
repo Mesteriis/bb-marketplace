@@ -17,6 +17,8 @@ export interface FakeS3Options {
   conditions?: "honored" | "ignored";
   server?: string;
   versioning?: "Enabled" | "Suspended" | null;
+  /** A server whose PutObject answer carries no ETag header. */
+  omitPutEtag?: boolean;
   /** A server that does not keep user metadata (x-amz-meta-*): nothing written with an object comes back. */
   dropMetadata?: boolean;
   /** A server that keeps metadata of a single PutObject but not of an upload in parts. */
@@ -238,7 +240,7 @@ export async function startFakeS3(options: FakeS3Options = {}): Promise<FakeS3> 
       const sha = raw.headers["x-amz-checksum-sha256"];
       if (typeof sha === "string" && createHash("sha256").update(body).digest("base64") !== sha) { fail(response, 400, "BadDigest"); return; }
       const object = store(key, body, metaOf(raw.headers));
-      end(200, "", { etag: object.etag });
+      end(200, "", options.omitPutEtag ? {} : { etag: object.etag });
       return;
     }
     if (method === "DELETE") {

@@ -99,8 +99,11 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
           throw error;
         }
         created = true;
-        // The version of OUR write comes from the answer to that write, not from a later look at the key.
-        const first = firstPut?.ETag ?? await etag();
+        // The version of OUR write comes from the answer to that write and from nowhere else: a later look at the key could be
+        // somebody else's object. Without an ETag in the answer the time check is not made (no step, no field).
+        const ours = firstPut?.ETag ?? null;
+        // The replace probe below needs the current version of the key; that one may be looked up.
+        const first = ours ?? await etag();
         /**
          * Does the server give back the time that was written with an object? The metadata is read from the very version this probe
          * published: a HEAD conditional on that ETag. If the key now holds another object (the HEAD is refused) nothing is concluded
@@ -116,7 +119,7 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
             throw failure;
           }
         };
-        const keptTime = await timeOf(first);
+        const keptTime = await timeOf(ours);
         if (keptTime !== null) step("keeps_time", keptTime);
         // PutObject: create if absent on an existing key; then a stale and a fresh If-Match.
         const putCreate = await refused(() => client.send(new PutObjectCommand({ Bucket: bucket, Key: probeKey, Body: V(2), IfNoneMatch: "*", Metadata: metadata }), options)) && await body() === V(1);
