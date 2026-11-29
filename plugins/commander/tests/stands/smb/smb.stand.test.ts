@@ -38,10 +38,10 @@ const refusal = async (promise: Promise<unknown>): Promise<CommanderError> => {
   try { await promise; } catch (error) { expect(error).toBeInstanceOf(CommanderError); return error as CommanderError; }
   throw new Error("expected a refusal");
 };
-async function providerVia(port: number, over: Parameters<typeof smbProfile>[2] = {}) {
+async function providerVia(port: number, over: Parameters<typeof smbProfile>[2] = {}, password?: string) {
   const profile = await smbProfile(stand, port, over);
   const counting = { count: 0, gates: [] as Promise<void>[] };
-  return createSmbProvider({ endpoint: endpointFor(profile), profile, secret: secretOf(), helper: () => countingHelper(realHelper, counting) });
+  return createSmbProvider({ endpoint: endpointFor(profile), profile, secret: password === undefined ? secretOf() : async () => new TextEncoder().encode(password), helper: () => countingHelper(realHelper, counting) });
 }
 
 describe("SMB stand: protocol refusals", () => {
@@ -155,7 +155,7 @@ const names = async (provider: { list: Function }, root: unknown) =>
   ((await provider.list(root, { cursor: null, limit: 1000 }, signal())).entries as { name: { t: string } }[]).map((entry) => entry.name.t).sort();
 
 describe("SMB stand: interrupted writes", () => {
-  it("a write cut in flight → outcome_unknown; the retry makes exactly one file and no temp is left", async () => {
+  it("a write cut in flight → outcome_unknown; the retry makes exactly one file; the unproven temp is left for the owner", async () => {
     const proxy = await startSmbProxy({ target: stand.ports.plain });
     const { provider, root } = await standProvider(stand, proxy.port, { encryption: "preferred", encryptionConsent: true });
     try {
@@ -165,11 +165,12 @@ describe("SMB stand: interrupted writes", () => {
       proxy.cut();
       const lostWrite = await refusal(first.write(1n << 20n, new Uint8Array(1 << 20).fill(7), signal()));
       expect(lostWrite.code).toBe("outcome_unknown");
-      await first.abort();
-      const again = await provider.openWrite(target, { tempName: { t: ".big.part" }, size: "2097152" }, signal());
+      // After the loss nothing proves the temp file is ours: it is left in place and the abort says so (the queue shows its path).
+      expect((await refusal(first.abort())).code).toBe("outcome_unknown");
+      const again = await provider.openWrite(target, { tempName: { t: ".big.part2" }, size: "2097152" }, signal());
       await again.write(0n, new Uint8Array(2 << 20).fill(9), signal());
       await again.commit({ replace: false, expectTarget: null }, signal());
-      expect(await names(provider, root)).toEqual(["big.bin"]);
+      expect(await names(provider, root)).toEqual([".big.part", "big.bin"]);
       expect((await provider.stat(target, signal()))?.size).toBe("2097152");
     } finally { await provider.close(); await proxy.close(); }
   });
@@ -285,3 +286,39 @@ describe("SMB stand: forged error answers are refused (crate patch, smb-helper/v
     } finally { await made.provider.close(); await proxy.close(); }
   });
 });
+
+describe("SMB stand: sign-in and session", () => {
+  it("a wrong password is auth_failed, with signing and encryption required and with them optional (the failed setup answer has no signature)", async () => {
+    for (const [port, over] of [[stand.ports.main, {}], [stand.ports.enc, {}], [stand.ports.plain, { encryption: "preferred", encryptionConsent: true }]] as const) {
+      const provider = await providerVia(port, over, "not-the-password");
+      try {
+        const error = await refusal(provider.stat({ segments: [] }, signal()));
+        expect([error.code, error.reason]).toEqual(["auth_failed", undefined]);
+      } finally { await provider.close(); }
+    }
+  });
+
+  const SESSION_EXPIRED = 0xc000035c;
+  const USER_SESSION_DELETED = 0xc0000203;
+  for (const status of [SESSION_EXPIRED, USER_SESSION_DELETED]) {
+    it(`an unsigned "session lost" answer (${status.toString(16)}) is a lost connection, not data: a read reconnects once, a mutation is outcome_unknown and nothing is repeated`, async () => {
+      const proxy = await startSmbProxy({ target: stand.ports.plain });
+      const profile = { encryption: "preferred", encryptionConsent: true, probe: await confirmedProbeFor(proxy.port) } as const;
+      const provider = await providerVia(proxy.port, profile);
+      try {
+        proxy.forgeAnswerOf(SMB2.CREATE, status);
+        expect((await provider.stat({ segments: [] }, signal()))?.kind).toBe("dir");
+        expect(proxy.connections()).toBe(2);
+        const creates = () => proxy.clientCommands().filter((command) => command === SMB2.CREATE).length;
+        const before = creates();
+        proxy.forgeAnswerOf(SMB2.CREATE, status);
+        expect((await refusal(provider.mkdir({ segments: [{ t: "lost-dir-" + status }] }, signal()))).code).toBe("outcome_unknown");
+        expect(creates()).toBe(before + 1);
+      } finally { await provider.close(); await proxy.close(); }
+    });
+  }
+});
+
+async function confirmedProbeFor(port: number) {
+  return { at: new Date().toISOString(), target: (await smbProfile(stand, port)).target, server: null, etag: null, atomicCreate: true, atomicReplace: true, versioning: null };
+}

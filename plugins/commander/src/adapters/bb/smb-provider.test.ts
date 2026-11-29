@@ -318,28 +318,23 @@ describe("publishing", () => {
     const seenOf = (made: { sent(): Body[] }) => made.sent().map((body) => body.t);
     const opener: Handler = (body) => body.t === "open_write" ? ok({ wid: 1 }) : body.t === "stat" ? ok({ found: true, entry: info({ size: "3" }) }) : ok();
 
-    it("a plain file no larger than the declared size is removed (and only then)", async () => {
-      const made = await afterLoss(opener);
-      await made.session.abort();
-      expect(seenOf(made)).toEqual(["connect", "open_write", "connect", "stat", "remove"]);
-    });
-
-    it("a larger file, a directory, an unknown declared size or an answer that cannot be read: kept, outcome_unknown, no removal", async () => {
+    it("a temp that is there is NEVER removed by name, whatever it looks like: outcome_unknown, no removal", async () => {
       for (const [handler, size] of [
+        [opener, "10"], // a plain file within the declared size, exactly what the earlier rule deleted
         [(body: Body) => body.t === "open_write" ? ok({ wid: 1 }) : body.t === "stat" ? ok({ found: true, entry: info({ size: "11" }) }) : ok(), "10"],
         [(body: Body) => body.t === "open_write" ? ok({ wid: 1 }) : body.t === "stat" ? ok({ found: true, entry: info({ kind: "dir", size: "0" }) }) : ok(), "10"],
         [opener, null],
-        [(body: Body) => { if (body.t === "stat") throw new CommanderError("permission_denied", "no"); return body.t === "open_write" ? ok({ wid: 1 }) : ok(); }, "10"],
       ] as const) {
         const made = await afterLoss(handler as Handler, size);
         expect((await failure(made.session.abort())).code).toBe("outcome_unknown");
         expect(seenOf(made)).not.toContain("remove");
+        expect(seenOf(made)).not.toContain("abort_write");
       }
     });
 
-    it("a removal that fails is outcome_unknown; a temp that is already gone is a success", async () => {
-      const failing = await afterLoss((body) => { if (body.t === "remove") throw new CommanderError("permission_denied", "no"); return opener(body, undefined, undefined as never); });
-      expect((await failure(failing.session.abort())).code).toBe("outcome_unknown");
+    it("a stat that cannot be read is outcome_unknown; a temp that is already gone is a clean abort", async () => {
+      const broken = await afterLoss((body) => { if (body.t === "stat") throw new CommanderError("permission_denied", "no"); return body.t === "open_write" ? ok({ wid: 1 }) : ok(); });
+      expect((await failure(broken.session.abort())).code).toBe("outcome_unknown");
       const gone = await afterLoss((body) => body.t === "open_write" ? ok({ wid: 1 }) : body.t === "stat" ? ok({ found: false }) : ok());
       await gone.session.abort();
       expect(seenOf(gone)).not.toContain("remove");
@@ -364,6 +359,7 @@ describe("the owner's probe", () => {
     const files = new Map<string, string>();
     const wids = new Map<number, { path: string; text: string; mtime: string | null }>();
     const times = new Map<string, string>();
+    const claims: string[] = [];
     const handler: Handler = (body, data) => {
       const key = (segments: unknown) => (segments as { s: string }[]).map((s) => s.s).join("/");
       if (body.t === "open_write") { if (files.has(key(body.path))) throw new CommanderError("already_exists", "Already exists"); const id = wids.size + 1; wids.set(id, { path: key(body.path), text: "", mtime: (body.mtimeNs as string | undefined) ?? null }); files.set(key(body.path), ""); return ok({ wid: id }); }
@@ -379,6 +375,14 @@ describe("the owner's probe", () => {
       if (body.t === "stat") { const file = files.get(key(body.path)); return file === undefined ? ok({ found: false }) : ok({ found: true, entry: info({ size: String(file.length), mtimeNs: times.get(key(body.path)) ?? "1700000000000000000" }) }); }
       if (body.t === "read") { const file = files.get(key(body.path)) ?? ""; return ok({ before: info(), after: info() }, [text(file)]); }
       if (body.t === "remove") { files.delete(key(body.path)); return ok(); }
+      if (body.t === "claim") {
+        const name = key(body.path);
+        const file = files.get(name);
+        if (file === undefined) throw new CommanderError("not_found", "Not found");
+        claims.push(name);
+        return ok({ cid: claims.length, contentHex: Array.from(new TextEncoder().encode(file), (b) => b.toString(16).padStart(2, "0")).join("") });
+      }
+      if (body.t === "release") { if (body.delete) files.delete(claims[(body.cid as number) - 1]!); return ok(); }
       return ok();
     };
     return { files, handler };
@@ -408,9 +412,18 @@ describe("the owner's probe", () => {
     expect((await provider.probeWrite({ probeKey: ".commander-probe-t" }, signal())).keepsTime).toBe(false);
   });
 
+  it("the probe's own file is checked and deleted through one handle: claim, then release with delete — never a removal by path", async () => {
+    const { handler } = fakeServer(false);
+    const kinds: string[] = [];
+    const { provider } = setup((body, data, port) => { kinds.push(body.t); return handler(body, data, port); }, { profile: profile({}, null) });
+    await provider.probeWrite({ probeKey: ".commander-probe-c" }, signal());
+    expect(kinds.slice(-2)).toEqual(["claim", "release"]);
+    expect(kinds).not.toContain("remove");
+  });
+
   it("an object it could not remove is reported as a leftover path", async () => {
     const { handler } = fakeServer(false);
-    const { provider } = setup((body, data, port) => (body.t === "remove" ? ok() : handler(body, data, port)), { profile: profile({}, null) });
+    const { provider } = setup((body, data, port) => { if (body.t === "release") throw new CommanderError("outcome_unknown", "close failed"); return handler(body, data, port); }, { profile: profile({}, null) });
     const outcome = await provider.probeWrite({ probeKey: ".commander-probe-z" }, signal());
     expect(outcome.leftovers).toEqual(["/.commander-probe-z"]);
   });

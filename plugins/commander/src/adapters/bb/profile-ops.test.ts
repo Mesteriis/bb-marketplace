@@ -1,3 +1,4 @@
+import { MAX_PROBE_MARKS } from "./profile-store-sqlite.ts";
 import Database from "better-sqlite3";
 import { runPluginStorageMigrations } from "@get-bb/plugin-sdk/internal/host-policy";
 import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
@@ -82,6 +83,7 @@ function attach(db: Database.Database, options: Options = {}, shared?: { records
   const checker: ProfileChecker = {
     supports: () => true,
     writesTrial: () => options.noTrial !== true,
+    probeNames: (protocol, probeKey) => (protocol === "smb" ? [probeKey + ".part"] : []),
     async probe(input) {
       checks.push({ profileId: input.profile.id, secret: input.secret, probeKey: input.probeKey, markAtCall: store.probeMarks(input.profile.id) });
       if (outcome.value instanceof Error) throw outcome.value;
@@ -485,21 +487,45 @@ describe("profile_test", () => {
     expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([key]);
   });
 
-  test("extra probe names of a left cleanup are marked and shown next to the main one; a name that is no probe key is ignored; none are marked when nothing is left", async () => {
+  test("every name the trial writes is marked BEFORE the first request; each is cleared when the cleanup confirmed it; a left one keeps its mark", async () => {
     const view = await withSecret(smbDraft, { password: SECRET });
     const key = await probePath(view.id);
-    h.outcome.value = { tls: null, steps: [{ id: "cleanup", ok: false }], cleanup: "left", extraMarks: [key + ".part", "/etc/passwd"], observed: null };
+    h.outcome.value = { tls: null, steps: [{ id: "cleanup", ok: false }], cleanup: "left", extraMarks: [key + ".part"], observed: null };
     const result = await tst(owner, view.id, confirm(key), signal);
+    expect(h.checks.at(-1)!.markAtCall.map((m) => m.key)).toEqual([key, key + ".part"]);
     expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([key, key + ".part"]);
     expect(result.kind === "result" && result.profile.probeMarks).toEqual([key, key + ".part"]);
-    // The owner closes each by hand.
     await h.ops.resolveProbe(owner, view.id, key + ".part");
     expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([key]);
+    // The main object left, the temp confirmed removed: only the main mark stays.
     const second = await withSecret({ ...smbDraft, name: "NAS 2" }, { password: SECRET });
     const key2 = await probePath(second.id);
-    h.outcome.value = { tls: null, steps: [{ id: "cleanup", ok: true }], cleanup: "removed", extraMarks: [key2 + ".part"], observed: null };
+    h.outcome.value = { tls: null, steps: [{ id: "cleanup", ok: false }], cleanup: "left", extraMarks: [], observed: null };
     await tst(owner, second.id, confirm(key2), signal);
-    expect(h.store.probeMarks(second.id)).toEqual([]);
+    expect(h.store.probeMarks(second.id).map((m) => m.key)).toEqual([key2]);
+    // A clean probe clears both.
+    const third = await withSecret({ ...smbDraft, name: "NAS 3" }, { password: SECRET });
+    const key3 = await probePath(third.id);
+    h.outcome.value = { tls: null, steps: [{ id: "cleanup", ok: true }], cleanup: "removed", observed: null };
+    await tst(owner, third.id, confirm(key3), signal);
+    expect(h.store.probeMarks(third.id)).toEqual([]);
+  });
+
+  test("a probe that fails keeps both marks; a profile with too little room for all the names does not start the probe", async () => {
+    const view = await withSecret(smbDraft, { password: SECRET });
+    const key = await probePath(view.id);
+    h.outcome.value = new Error("boom");
+    await expect(tst(owner, view.id, confirm(key), signal)).rejects.toBeDefined();
+    expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([key, key + ".part"]);
+    const full = await withSecret({ ...smbDraft, name: "NAS full" }, { password: SECRET });
+    const used = `.commander-probe-00000000-0000-4000-8000-0000000000`;
+    for (let i = 0; i < MAX_PROBE_MARKS - 1; i++) h.store.addProbeMark(full.id, { key: used + String(i + 10), owner: "owner", profileId: full.id, at: "2026-11-29T00:00:00.000Z" });
+    const key4 = await probePath(full.id);
+    const before = h.checks.length;
+    h.outcome.value = { tls: null, steps: [], cleanup: "removed", observed: null };
+    await expect(tst(owner, full.id, confirm(key4), signal)).rejects.toMatchObject({ code: "conflict" });
+    expect(h.checks.length).toBe(before);
+    expect(h.store.probeMarks(full.id)).toHaveLength(MAX_PROBE_MARKS - 1);
   });
 
   test("a checker that fails keeps the mark: the object may exist", async () => {

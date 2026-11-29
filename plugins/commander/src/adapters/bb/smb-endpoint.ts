@@ -75,6 +75,7 @@ export function createSmbEndpointProvider(host: SmbHost, input: { id: string; uu
 export function createSmbChecker(host: SmbHost): ProfileChecker {
   return {
     supports: (protocol) => protocol === "smb",
+    probeNames: (_protocol, probeKey) => [`${probeKey}.part`],
     async probe({ profile, secret, probeKey, signal }): Promise<ProbeOutcome> {
       if (profile.protocol !== "smb") throw new CommanderError("unsupported", "The server cannot do this operation");
       // The SMB check always writes trial files: the key is the mark the owner confirmed first.
@@ -91,7 +92,7 @@ export function createSmbChecker(host: SmbHost): ProfileChecker {
         const clean = outcome.leftovers.length === 0;
         steps.push({ id: "cleanup", ok: clean });
         return {
-          tls: null, steps, cleanup: clean ? "removed" : "left", ...(clean ? {} : { extraMarks: [`${probeKey}.part`] }),
+          tls: null, steps, cleanup: clean ? "removed" : "left", ...(clean ? {} : { extraMarks: outcome.leftovers.filter((path) => path.endsWith(".part")).map((path) => path.slice(1)) }),
           observed: { server: null, etag: null, atomicCreate: outcome.atomicCreate, atomicReplace: outcome.atomicReplace, versioning: null, keepsTime: outcome.keepsTime },
         };
       } finally {

@@ -32,7 +32,7 @@ export interface ProtocolEntry {
    * pin on both channels, sign in, FEAT/MDTM/MFMT/EPSV, list the root); the outcome says what was and was not proven, and a
    * server that proved no atomic create gives `atomicCreate: false` ("writes only with the owner's check window").
    */
-  checker: Pick<ProfileChecker, "probe">;
+  checker: Pick<ProfileChecker, "probe" | "probeNames">;
   /** False for a check that writes no trial object (default true): it needs no confirmed path and leaves no mark. */
   writesTrial?: boolean;
   createProvider(environment: ProtocolEnvironment): ProtocolConnection;
@@ -65,6 +65,7 @@ export function createProtocolRegistry(entries: readonly ProtocolEntry[] = []): 
     checker: {
       supports: (protocol) => byKind.has(protocol),
       writesTrial: (protocol) => byKind.get(protocol)?.writesTrial !== false,
+      probeNames: (protocol, probeKey) => byKind.get(protocol)?.checker.probeNames?.(protocol, probeKey) ?? [],
       async probe(input) {
         const entry = byKind.get(input.profile.protocol);
         if (!entry) throw unsupported();

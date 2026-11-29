@@ -233,9 +233,24 @@ describe("requests", () => {
     expect((await fine).data).toHaveLength(2);
   });
 
+  it("an empty data frame is a protocol breach for any request, and a read takes no more frames than its size can need", async () => {
+    for (const body of [{ t: "stat", path: [] }, { t: "read", path: [], offset: "0", length: 10 }]) {
+      const { client, proc } = await started();
+      const pending = client.request(body);
+      await proc.next("control");
+      proc.say(encodeData(1, new Uint8Array(0)));
+      expect(await reason(pending)).toBe("internal+protocol_error");
+    }
+    const { client, proc } = await started();
+    const pending = client.request({ t: "read", path: [], offset: "0", length: 3 });
+    await proc.next("control");
+    proc.say(encodeData(1, Uint8Array.of(1)), encodeData(1, Uint8Array.of(2)), encodeData(1, Uint8Array.of(3)));
+    expect(await reason(pending)).toBe("internal+protocol_error");
+  });
+
   it("frames that keep arriving do not extend the request's own time limit", async () => {
     const { client, proc } = await started({ requestTimeoutMs: 1000, requestDeadlineMs: 60 });
-    const pending = client.request({ t: "read", path: [], offset: "0", length: 1_000_000 });
+    const pending = client.request({ t: "read", path: [], offset: "0", length: 40 * 1024 * 1024 });
     await proc.next("control");
     const drip = setInterval(() => proc.say(encodeData(1, Uint8Array.of(1))), 10);
     try {

@@ -60,6 +60,8 @@ struct State {
     conn: Option<Connected>,
     writes: HashMap<u64, WriteHandle>,
     next_wid: u64,
+    /// Files opened by `claim` (read + delete on one handle): the owner's probe reads what it wrote and deletes it through the same handle.
+    claims: HashMap<u64, File>,
 }
 
 fn stdout_control(value: &Value) -> bool {
@@ -219,6 +221,8 @@ async fn handle(
         "write" => write(state, request, payload.unwrap_or_default()).await,
         "commit" => commit(state, request).await,
         "abort_write" => abort_write(state, request).await,
+        "claim" => claim(state, request).await,
+        "release" => release(state, request).await,
         _ => Err(HelperError::new("internal", Some("protocol_error"), "Unknown request")),
     }
 }
@@ -516,11 +520,68 @@ fn fresh_wid(counter: u64) -> u64 {
 
 async fn abort_write(state: &mut State, request: &Value) -> Result<Reply, HelperError> {
     let wid = u64_field(request, "wid")?;
-    if let Some(handle) = state.writes.remove(&wid) {
-        let result = handle.file.set_info(FileDispositionInformation::default()).await;
-        let _ = handle.file.close().await;
-        result.map_err(|e| from_smb(&e))?;
+    // An id this process does not know is not a success: nothing was cleaned up by this call.
+    let handle = state.writes.remove(&wid).ok_or_else(not_cleaned)?;
+    let deleted = handle.file.set_info(FileDispositionInformation::default()).await;
+    let closed = handle.file.close().await;
+    abort_outcome(deleted.map_err(|e| from_smb(&e)), closed.map_err(|e| from_smb(&e)))?;
+    Ok(Reply::new())
+}
+
+fn not_cleaned() -> HelperError {
+    HelperError::new("outcome_unknown", None, "The temporary file was not confirmed removed")
+}
+
+/// Removal is confirmed only when BOTH the delete mark and the close of the handle succeeded (the delete happens at close).
+pub fn abort_outcome(deleted: Result<(), HelperError>, closed: Result<(), HelperError>) -> Result<(), HelperError> {
+    deleted?;
+    closed.map_err(|_| not_cleaned())
+}
+
+const CLAIM_MAX: usize = 4096;
+const CLAIMS_MAX: usize = 4;
+
+/// Opens a file for reading and deleting on one handle and returns its content when it is small (the probe's own objects are).
+async fn claim(state: &mut State, request: &Value) -> Result<Reply, HelperError> {
+    if state.claims.len() >= CLAIMS_MAX {
+        return Err(HelperError::new("limit_exceeded", None, "Too many open claims"));
     }
+    let path = path_field(request, "path")?;
+    let conn = state.conn.as_ref().ok_or_else(|| HelperError::new("connection_failed", None, "Not connected"))?;
+    let args = FileCreateArgs {
+        options: CreateOptions::new().with_non_directory_file(true),
+        ..FileCreateArgs::make_open_existing(FileAccessMask::new().with_file_read_data(true).with_delete(true).with_file_read_attributes(true))
+    };
+    let Resource::File(file) = conn.open(&path, &args).await? else {
+        return Err(HelperError::new("internal", None, "Not a file"));
+    };
+    let mut buffer = vec![0u8; CLAIM_MAX + 1];
+    let n = match file.read_at(&mut buffer, 0).await {
+        Ok(n) => n,
+        Err(e) => {
+            let _ = file.close().await;
+            return Err(from_smb(&e));
+        }
+    };
+    state.next_wid += 1;
+    let cid = fresh_wid(state.next_wid);
+    state.claims.insert(cid, file);
+    let content = if n <= CLAIM_MAX { Value::String(hex(&buffer[..n])) } else { Value::Null };
+    Ok(Reply::new().with("cid", json!(cid)).with("contentHex", content))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Ends a claim: with `delete` the file is marked for deletion first; the close must succeed, or the removal is not confirmed.
+async fn release(state: &mut State, request: &Value) -> Result<Reply, HelperError> {
+    let cid = u64_field(request, "cid")?;
+    let delete = request.get("delete").and_then(Value::as_bool).unwrap_or(false);
+    let file = state.claims.remove(&cid).ok_or_else(not_cleaned)?;
+    let deleted = if delete { file.set_info(FileDispositionInformation::default()).await.map_err(|e| from_smb(&e)) } else { Ok(()) };
+    let closed = file.close().await.map_err(|e| from_smb(&e));
+    abort_outcome(deleted, closed)?;
     Ok(Reply::new())
 }
 
@@ -533,6 +594,30 @@ mod tests {
         let refused = flush_gate(Err(std::io::Error::other("x"))).unwrap_err();
         assert_eq!((refused.code, refused.reason), ("outcome_unknown", None));
         assert!(flush_gate(Ok(())).is_ok());
+    }
+
+    #[test]
+    fn a_removal_is_confirmed_only_when_the_mark_and_the_close_both_succeeded() {
+        assert!(abort_outcome(Ok(()), Ok(())).is_ok());
+        let close_failed = abort_outcome(Ok(()), Err(HelperError::new("connection_failed", None, "x"))).unwrap_err();
+        assert_eq!(close_failed.code, "outcome_unknown");
+        let mark_failed = abort_outcome(Err(HelperError::new("permission_denied", None, "x")), Ok(())).unwrap_err();
+        assert_eq!(mark_failed.code, "permission_denied");
+        assert_eq!(not_cleaned().code, "outcome_unknown");
+    }
+
+    #[tokio::test]
+    async fn abort_and_release_of_an_unknown_handle_are_not_a_success() {
+        let mut state = State::default();
+        let abort = abort_write(&mut state, &json!({ "wid": 5 })).await.err().expect("an unknown wid must not succeed");
+        assert_eq!(abort.code, "outcome_unknown");
+        let release = release(&mut state, &json!({ "cid": 9, "delete": true })).await.err().expect("an unknown cid must not succeed");
+        assert_eq!(release.code, "outcome_unknown");
+    }
+
+    #[test]
+    fn hex_is_lowercase_pairs() {
+        assert_eq!(hex(&[0, 15, 255, 65]), "000fff41");
     }
 
     #[test]

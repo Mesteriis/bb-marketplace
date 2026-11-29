@@ -19,7 +19,7 @@ import type { Size } from "../../core/size.ts";
 import { pathNeedsLoneSurrogate, segmentFromWire, segmentToWire } from "../../core/smb-names.ts";
 import { FRAME_LIMITS } from "../../core/wire/archive-protocol.ts";
 import {
-  SmbCommitReply, SmbListReply, SmbOpenWriteReply, SmbReadReply, SmbStatReply, type SmbEntryInfo, type SmbSegment,
+  SmbClaimReply, SmbCommitReply, SmbListReply, SmbOpenWriteReply, SmbReadReply, SmbStatReply, type SmbEntryInfo, type SmbSegment,
 } from "../../core/wire/smb-protocol.ts";
 import { type SmbHelperPort, type SmbHelperResult } from "./smb-helper.ts";
 
@@ -242,25 +242,16 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
           finished = true;
           return;
         }
-        // The helper is gone and the handle with it. The name is the job's own and was created exclusively by this session, but nothing
-        // proves the file is still the one written: it is removed only when it is a plain file no larger than the size the session was
-        // told to write; anything else, or any doubt, leaves it for the owner.
+        // The helper is gone and the handle with it. Nothing now proves that a file under this name is the one this session wrote
+        // (another client may have replaced it), so it is NEVER removed by name: if it is there the outcome is unknown and the owner
+        // is shown the path (the queue). Only an absent file is a clean abort.
         let current: Entry | null;
         try {
           current = await statEntry(tempPath, quiet);
         } catch {
           throw left();
         }
-        if (current === null) {
-          finished = true;
-          return;
-        }
-        if (current.kind !== "file" || opts.size === undefined || BigInt(current.size) > BigInt(opts.size)) throw left();
-        try {
-          await call({ t: "remove", path: tempWire, kind: "file" }, quiet, { mutation: true });
-        } catch {
-          throw left();
-        }
+        if (current !== null) throw left();
         finished = true;
       },
     };
@@ -402,9 +393,17 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
       } finally {
         const leftovers: string[] = [];
         if (keyOwned) {
-          const removable = await content().then((now) => now === written, () => false);
-          if (removable) await call({ t: "remove", path: wire(key), kind: "file" }, quiet, { mutation: true }).catch(() => undefined);
-          if ((await statEntry(key, quiet).catch(() => ({}))) !== null) leftovers.push(`/${probeKey}`);
+          // Check and delete through ONE handle: open for read+delete, read what is there, then mark for deletion only if it is
+          // what this probe wrote, and close. A close that fails means the removal is not confirmed; the path goes to the owner.
+          try {
+            const owner = await connection(quiet);
+            const claimed = SmbClaimReply.parse((await callBound(owner, { t: "claim", path: wire(key) }, quiet)).json);
+            const ours = claimed.contentHex !== null && new TextDecoder().decode(Uint8Array.from(claimed.contentHex.match(/../g) ?? [], (h) => parseInt(h, 16))) === written;
+            await callBound(owner, { t: "release", cid: claimed.cid, delete: ours }, quiet);
+            if (!ours) leftovers.push(`/${probeKey}`);
+          } catch (error) {
+            if (!(error instanceof CommanderError && error.code === "not_found")) leftovers.push(`/${probeKey}`);
+          }
         }
         // Our temp is gone after a commit or an abort; one still there after our own session is reported, never removed by name.
         if (tempOurs && (await statEntry(join(root, { t: tempName }), quiet).catch(() => ({}))) !== null) leftovers.push(`/${tempName}`);

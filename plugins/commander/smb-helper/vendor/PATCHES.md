@@ -23,6 +23,19 @@ reaches the caller as before. An unprotected answer after setup is now `Error::I
 Tests: `tests/stands/smb/smb.stand.test.ts` ("forged error answers are refused"): forged NOT_FOUND on CREATE, forged
 NO_MORE_FILES on a listing, a forged plain error under `encryption: required`, and a sync with deletes over a forged empty listing.
 
+## Two exceptions the patch makes on purpose (round 2)
+
+- **A failed session setup** (wrong password, refused account) is answered without a signature: the failing attempt has no key. In
+  `recvo_internal` (used only by session setup) an unprotected answer whose status is NOT the expected one is reported by its status
+  (`auth_failed`), exactly as before the patch; an unprotected answer that claims success stays refused. Stand test: wrong password →
+  `auth_failed` with signing/encryption required and optional.
+- **"Session expired" / "user session deleted"** (`0xC000035C`, `0xC0000203`) may legitimately arrive unsigned (the server has dropped the
+  key). After setup an unverified answer with one of these two statuses is returned as `Error::ConnectionStopped` ("the connection is
+  lost"): the Commander provider then reconnects for a read, and reports `outcome_unknown` for a write or another mutation that was in
+  flight, never repeating it. This is a connection loss, not data: a forged one can make a call fail or reconnect, never change anything.
+  Stand tests with a forged answer of each status. Not verified against a Samba whose session really expires (no short session timeout on
+  the stand).
+
 ## Updating
 
 1. Download the new `smb` version, replace `vendor/smb` with its sources (without `Cargo.lock`), set the `version` in

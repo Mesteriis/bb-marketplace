@@ -1,6 +1,6 @@
 import { CommanderError, CommanderErrorShape } from "../../core/errors.ts";
 import {
-  FrameDecoder, ProtocolError, encodeControl, encodeData, encodeSecret, type Frame,
+  FRAME_LIMITS, FrameDecoder, ProtocolError, encodeControl, encodeData, encodeSecret, type Frame,
 } from "../../core/wire/archive-protocol.ts";
 import { SMB_PROTOCOL_VERSION, SmbHello } from "../../core/wire/smb-protocol.ts";
 import type { IntegrityResult } from "./archive-helper-integrity.ts";
@@ -63,6 +63,7 @@ type Pending = {
   /** Data the request may receive in total (a read: the length it asked for; everything else: none) and what came so far. */
   maxData: number;
   gotData: number;
+  frames: number;
   /** The helper asked for the secret already: it may ask once per connect. */
   secretAsked: boolean;
   deadline: ReturnType<typeof setTimeout> | null;
@@ -149,7 +150,7 @@ export class SmbHelperClient implements SmbHelperPort {
       const pending: Pending = {
         req: this.nextReq++, body, options, resolve, reject, data: [], timer: null, abortListener: null, sent: false,
         maxData: body.t === "read" && typeof body.length === "number" && Number.isInteger(body.length) && body.length > 0 ? body.length : 0,
-        gotData: 0, secretAsked: false, deadline: null,
+        gotData: 0, frames: 0, secretAsked: false, deadline: null,
       };
       this.queue.push(pending);
       this.pump();
@@ -257,8 +258,12 @@ export class SmbHelperClient implements SmbHelperPort {
     if (frame.kind === "data") {
       if (frame.reqId !== pending.req) return this.fatal(protocolError());
       // Data belongs to a read and may not exceed what it asked for: a helper cannot make the client buffer without bound.
+      // Only a pending read takes data (by the type of the request), never an empty frame, and at most as many frames as the bytes
+      // it asked for can need (the helper sends frames of up to the frame limit).
       pending.gotData += frame.bytes.length;
-      if (pending.gotData > pending.maxData) return this.fatal(protocolError());
+      pending.frames++;
+      if (pending.maxData === 0 || frame.bytes.length === 0 || pending.gotData > pending.maxData
+          || pending.frames > Math.ceil(pending.maxData / FRAME_LIMITS.dataMax) + 1) return this.fatal(protocolError());
       pending.data.push(frame.bytes);
       this.arm(pending);
       return;

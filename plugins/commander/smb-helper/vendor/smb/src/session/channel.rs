@@ -158,7 +158,15 @@ impl ChannelMessageHandler {
         let incoming = self.upstream.recvo_unmatched(&options).await?;
 
         if !skip_security_validation {
-            self._verify_incoming(&incoming).await?;
+            if let Err(verify_error) = self._verify_incoming(&incoming).await {
+                // Commander patch: a FAILED session setup (wrong password, account refused) is answered without a signature: there is
+                // no key for the attempt that failed. Its status is reported as it was before the patch; an answer that claims
+                // success without protection stays refused.
+                return match ConnectionMessageHandler::match_status(&options, incoming) {
+                    Err(status_error) => Err(status_error),
+                    Ok(_) => Err(verify_error),
+                };
+            }
         } else {
             // Note: this is performed here for extra security,
             // while we could have just checked the session state, let's require
@@ -237,7 +245,15 @@ impl MessageHandler for ChannelMessageHandler {
         // Commander patch: verify first, then match the status (see recvo_internal).
         let incoming = self.upstream.recvo_unmatched(&options).await?;
 
-        self._verify_incoming(&incoming).await?;
+        if let Err(verify_error) = self._verify_incoming(&incoming).await {
+            // Commander patch: a server may not sign "session expired / deleted" (the session key is gone on its side). Such an
+            // unverified answer is taken as "the connection is lost", never as data: the caller reconnects or, for a write that
+            // was in flight, reports an unknown outcome. Any other unprotected answer stays refused.
+            const SESSION_EXPIRED: u32 = 0xC000_035C;
+            const USER_SESSION_DELETED: u32 = 0xC000_0203;
+            let status = incoming.message.header.status;
+            return Err(if status == SESSION_EXPIRED || status == USER_SESSION_DELETED { Error::ConnectionStopped } else { verify_error });
+        }
 
         ConnectionMessageHandler::match_status(&options, incoming)
     }

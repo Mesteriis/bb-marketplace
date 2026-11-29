@@ -217,3 +217,20 @@ test("exactly 50 refused items show no «ещё» line", () => {
   render(<Queue {...queueProps} jobs={[jobView]} />);
   expect(screen.queryByText(/^ещё /)).toBeNull();
 });
+
+test("an unknown copy or move to SMB names the temporary file beside the target; other endpoints and outcomes get no hint", async () => {
+  const { smbTempHint } = await import("./queue.tsx");
+  const { parsePosix } = await import("../core/path.ts");
+  const id = "323e4567-e89b-42d3-a456-426614174000";
+  const job = (kind: string, endpoint: string, outcomes: string[]) => ({
+    id,
+    plan: { kind, items: outcomes.map((_o, index) => ({ source: { endpoint: "host:x", path: parsePosix("/s" + index) }, target: { endpoint, path: parsePosix(index === 0 ? "/t0" : "/d/t1") }, kind: "file" })) },
+    items: outcomes.map((outcome) => ({ outcome, error: null })),
+  } as unknown as Parameters<typeof smbTempHint>[0]);
+  const smb = "smb:11111111-1111-4111-8111-111111111111";
+  expect(smbTempHint(job("copy", smb, ["unknown", "done"]))).toContain("/.commander-323e4567-e89b-42d3-a456-426614174000-0.part");
+  expect(smbTempHint(job("move", smb, ["done", "unknown"]))).toContain("/d/.commander-323e4567-e89b-42d3-a456-426614174000-1.part");
+  expect(smbTempHint(job("copy", smb, ["done", "failed"]))).toBeNull();
+  expect(smbTempHint(job("copy", "host:x", ["unknown"]))).toBeNull();
+  expect(smbTempHint(job("rename", smb, ["unknown"]))).toBeNull();
+});
