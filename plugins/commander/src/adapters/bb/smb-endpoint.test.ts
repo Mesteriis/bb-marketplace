@@ -34,6 +34,8 @@ it("the provider reads the profile at every use: the owner's probe turns write o
   const provider = createSmbEndpointProvider(host(), { id: "smb:" + UUID, uuid: UUID, profile: base, profiles: { profile: () => current, secret: async () => ({ password: "x" }) } });
   expect([...provider.capabilities].sort()).toEqual(["list", "read", "seek", "stat"]);
   current = probed;
+  expect([...provider.capabilities].sort()).toEqual(["list", "mkdir", "read", "remove", "rename", "seek", "stat", "write"]);
+  current = { ...probed, checkWindowConsent: true } as ConnectionProfile;
   expect([...provider.capabilities].sort()).toEqual(["atomicReplace", "list", "mkdir", "read", "remove", "rename", "seek", "stat", "write"]);
   expect(provider.endpoint).toMatchObject({ provider: "smb", caseSensitive: false, machine: "smb.example.test:445" });
 });

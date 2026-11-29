@@ -27,6 +27,8 @@ export interface SmbHelperOptions {
   handshakeTimeoutMs?: number;
   /** A request fails when the helper sends no frame for this long (a connect may take its own timeout). */
   requestTimeoutMs?: number;
+  /** A request ends within this time however many frames the helper keeps sending (data and secret frames do not extend it). */
+  requestDeadlineMs?: number;
   killGraceMs?: number;
   /** Resident memory watchdog; omitted = off. */
   rssLimitBytes?: number;
@@ -58,6 +60,12 @@ type Pending = {
   abortListener: (() => void) | null;
   /** True once the request frame has gone out: a failure after that leaves the outcome unknown for a mutation. */
   sent: boolean;
+  /** Data the request may receive in total (a read: the length it asked for; everything else: none) and what came so far. */
+  maxData: number;
+  gotData: number;
+  /** The helper asked for the secret already: it may ask once per connect. */
+  secretAsked: boolean;
+  deadline: ReturnType<typeof setTimeout> | null;
 };
 
 const STDERR_MAX = 64 * 1024;
@@ -140,6 +148,8 @@ export class SmbHelperClient implements SmbHelperPort {
     return new Promise((resolve, reject) => {
       const pending: Pending = {
         req: this.nextReq++, body, options, resolve, reject, data: [], timer: null, abortListener: null, sent: false,
+        maxData: body.t === "read" && typeof body.length === "number" && Number.isInteger(body.length) && body.length > 0 ? body.length : 0,
+        gotData: 0, secretAsked: false, deadline: null,
       };
       this.queue.push(pending);
       this.pump();
@@ -175,6 +185,7 @@ export class SmbHelperClient implements SmbHelperPort {
       signal.addEventListener("abort", pending.abortListener, { once: true });
     }
     this.arm(pending);
+    pending.deadline = setTimeout(() => this.fatal(helperCrashed("SMB helper exceeded the request time limit")), this.options.requestDeadlineMs ?? 300_000);
     this.send({ ...pending.body, req: pending.req });
     pending.sent = true;
     if (pending.options.data) {
@@ -193,6 +204,7 @@ export class SmbHelperClient implements SmbHelperPort {
 
   private finish(pending: Pending): void {
     if (pending.timer) clearTimeout(pending.timer);
+    if (pending.deadline) clearTimeout(pending.deadline);
     if (pending.abortListener) pending.options.signal?.removeEventListener("abort", pending.abortListener);
     if (this.current === pending) this.current = null;
   }
@@ -244,6 +256,9 @@ export class SmbHelperClient implements SmbHelperPort {
     if (!pending) return this.fatal(protocolError());
     if (frame.kind === "data") {
       if (frame.reqId !== pending.req) return this.fatal(protocolError());
+      // Data belongs to a read and may not exceed what it asked for: a helper cannot make the client buffer without bound.
+      pending.gotData += frame.bytes.length;
+      if (pending.gotData > pending.maxData) return this.fatal(protocolError());
       pending.data.push(frame.bytes);
       this.arm(pending);
       return;
@@ -252,7 +267,8 @@ export class SmbHelperClient implements SmbHelperPort {
     if (typeof json.t !== "string" || json.req !== pending.req) return this.fatal(protocolError());
     if (json.t === "need_secret") {
       // The secret is requested only by connect; any other request asking for it is a breach.
-      if (pending.body.t !== "connect") return this.fatal(protocolError());
+      if (pending.body.t !== "connect" || pending.secretAsked) return this.fatal(protocolError());
+      pending.secretAsked = true;
       this.arm(pending);
       void this.answerSecret(pending);
       return;

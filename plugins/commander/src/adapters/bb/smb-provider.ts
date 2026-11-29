@@ -142,6 +142,29 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
   }
 
   /** The path for the helper. A name with a lone surrogate is refused here, before any request (and before the helper exists). */
+  /**
+   * A request that belongs to one helper process: a write session is bound to the helper that opened it, because the handle id
+   * means something only there. If that helper is gone (or replaced) the outcome is unknown; nothing is repeated on a new one.
+   */
+  async function callBound(
+    owner: SmbHelperPort, body: Record<string, unknown> & { t: string }, signal: AbortSignal, data?: Uint8Array,
+  ): Promise<SmbHelperResult> {
+    if (signal.aborted) throw cancelled();
+    const unknown = () => new CommanderError("outcome_unknown", "The connection was lost; the result is unknown", false);
+    if (ready?.client !== owner || !owner.alive) throw unknown();
+    try {
+      return await owner.request(body, { signal, ...(data ? { data } : {}) });
+    } catch (error) {
+      if (signal.aborted) throw cancelled();
+      if (lost(error)) {
+        if (ready?.client === owner) ready = null;
+        void owner.close().catch(() => undefined);
+        throw unknown();
+      }
+      throw error;
+    }
+  }
+
   const wire = (path: ResourcePath): SmbSegment[] => {
     const segments = path.segments.map(segmentToWire);
     if (pathNeedsLoneSurrogate(segments)) {
@@ -177,16 +200,17 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
 
   /** A write session on a temp beside the target. `gated` is false only for the owner's probe, which runs before the profile is confirmed. */
   async function openSession(
-    target: ResourcePath, opts: { tempName: NameSegment; mtimeNs?: string | null | undefined }, signal: AbortSignal, gated: boolean,
+    target: ResourcePath, opts: { tempName: NameSegment; size?: Size | undefined; mtimeNs?: string | null | undefined }, signal: AbortSignal, gated: boolean,
   ): Promise<TempWriteSession> {
     const base = parent(target);
     if (base === null) throw new CommanderError("invalid_path", "Invalid resource path");
     const tempPath = join(base, opts.tempName);
     const tempWire = wire(tempPath);
     const targetWire = wire(target);
-    const { wid } = SmbOpenWriteReply.parse((await call({
+    const owner = await connection(signal);
+    const { wid } = SmbOpenWriteReply.parse((await callBound(owner, {
       t: "open_write", path: tempWire, ...(opts.mtimeNs ? { mtimeNs: opts.mtimeNs } : {}),
-    }, signal, { mutation: true })).json);
+    }, signal)).json);
     let finished = false;
     return {
       kind: "temp",
@@ -194,26 +218,50 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
       async write(offset, bytes, writeSignal) {
         for (let start = 0; start < bytes.length; start += FRAME_LIMITS.dataMax) {
           const piece = bytes.subarray(start, start + FRAME_LIMITS.dataMax);
-          await call({ t: "write", wid, offset: (offset + BigInt(start)).toString() }, writeSignal, { mutation: true, data: piece });
+          await callBound(owner, { t: "write", wid, offset: (offset + BigInt(start)).toString() }, writeSignal, piece);
         }
       },
       async commit(commitOpts, commitSignal) {
         if (gated && commitOpts.replace) requireCapability("atomicReplace");
         if (commitOpts.expectTarget !== null) await checkTarget(target, commitOpts.expectTarget, commitSignal);
-        const reply = SmbCommitReply.parse((await call({
-          t: "commit", wid, to: targetWire, replace: commitOpts.replace,
-        }, commitSignal, { mutation: true })).json);
+        const reply = SmbCommitReply.parse((await callBound(owner, { t: "commit", wid, to: targetWire, replace: commitOpts.replace }, commitSignal)).json);
         finished = true;
         return entryFingerprint(toEntry(nameOf(target), reply.entry));
       },
       async abort() {
         if (finished) return;
-        finished = true;
         const quiet = new AbortController().signal;
-        // The open handle of this session dies with its helper: a temp that is still there is removed by name.
-        await call({ t: "abort_write", wid }, quiet, { mutation: true }).catch(() => undefined);
-        const left = await statEntry(tempPath, quiet).catch(() => null);
-        if (left !== null) await call({ t: "remove", path: tempWire, kind: "file" }, quiet, { mutation: true }).catch(() => undefined);
+        const left = () => new CommanderError("outcome_unknown", "The temporary file could not be removed and is left in place", false);
+        if (ready?.client === owner && owner.alive) {
+          // The helper that created it is still here: the open handle is the proof that the file is ours.
+          try {
+            await callBound(owner, { t: "abort_write", wid }, quiet);
+          } catch {
+            throw left();
+          }
+          finished = true;
+          return;
+        }
+        // The helper is gone and the handle with it. The name is the job's own and was created exclusively by this session, but nothing
+        // proves the file is still the one written: it is removed only when it is a plain file no larger than the size the session was
+        // told to write; anything else, or any doubt, leaves it for the owner.
+        let current: Entry | null;
+        try {
+          current = await statEntry(tempPath, quiet);
+        } catch {
+          throw left();
+        }
+        if (current === null) {
+          finished = true;
+          return;
+        }
+        if (current.kind !== "file" || opts.size === undefined || BigInt(current.size) > BigInt(opts.size)) throw left();
+        try {
+          await call({ t: "remove", path: tempWire, kind: "file" }, quiet, { mutation: true });
+        } catch {
+          throw left();
+        }
+        finished = true;
       },
     };
   }
@@ -221,7 +269,7 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
   const provider: SmbProvider = {
     endpoint,
     get capabilities() { return currentCapabilities(); },
-    keepsCopyTime: true,
+    get keepsCopyTime() { return (options.access ? options.access() : writeAccess(profile)).keepsTime === true; },
 
     async list(path, opts, signal): Promise<ListPage> {
       const segments = wire(path);
@@ -296,19 +344,29 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
     },
 
     async probeWrite({ probeKey, onMark }, signal) {
-      // The owner's profile_test only (ADR 0003 §3.1): every name is stored as a mark before the first request.
+      // The owner's profile_test only (ADR 0003 §3.1). Both names are stored as marks before the first request. Only what this
+      // probe proved it created is removed: the target name counts as ours once our own exclusive create published it, and
+      // is removed only while it still holds what we wrote; the temp name counts as ours once our open of it succeeded.
       const root: ResourcePath = { segments: [] };
-      const names = [probeKey, `${probeKey}.a.part`, `${probeKey}.b.part`, `${probeKey}.c.part`];
-      for (const name of names) await onMark?.(`/${name}`);
+      const tempName = `${probeKey}.part`;
+      await onMark?.(`/${probeKey}`);
+      await onMark?.(`/${tempName}`);
       const key = join(root, { t: probeKey });
+      const quiet = new AbortController().signal;
       const PROBE_TIME = "1700000000500000000";
-      const publish = async (temp: string, text: string, replace: boolean, mtimeNs?: string): Promise<void> => {
-        const session = await openSession(key, { tempName: { t: temp }, mtimeNs }, signal, false);
+      let keyOwned = false;
+      let tempOurs = false;
+      let written: string | null = null;
+      const publish = async (text: string, replace: boolean, mtimeNs?: string): Promise<void> => {
+        // An existing temp name is somebody's file: the exclusive open refuses it and nothing of theirs is touched.
+        const session = await openSession(key, { tempName: { t: tempName }, ...(mtimeNs ? { mtimeNs } : {}) }, signal, false);
+        tempOurs = true;
         try {
           await session.write(0n, new TextEncoder().encode(text), signal);
           await session.commit({ replace, expectTarget: null }, signal);
+          tempOurs = false;
         } catch (error) {
-          await session.abort();
+          await session.abort().then(() => { tempOurs = false; }, () => undefined);
           throw error;
         }
       };
@@ -320,30 +378,36 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
       let atomicReplace = false;
       let keepsTime = false;
       try {
-        await publish(names[1] as string, "A", false, PROBE_TIME);
+        await publish("A", false, PROBE_TIME);
+        keyOwned = true;
+        written = "A";
         keepsTime = (await statEntry(key, signal))?.mtimeNs === PROBE_TIME;
         try {
-          await publish(names[2] as string, "B", false);
+          await publish("B", false);
+          keyOwned = true;
+          written = "B";
         } catch (error) {
           // The second create must be refused by the server and must leave the first content as it was.
           atomicCreate = error instanceof CommanderError && error.code === "already_exists" && (await content()) === "A";
         }
         if (atomicCreate) {
           try {
-            await publish(names[3] as string, "B", true);
+            await publish("B", true);
+            written = "B";
             atomicReplace = (await content()) === "B";
           } catch {
             atomicReplace = false;
           }
         }
       } finally {
-        const quiet = new AbortController().signal;
         const leftovers: string[] = [];
-        for (const name of names) {
-          const path = join(root, { t: name });
-          await call({ t: "remove", path: wire(path), kind: "file" }, quiet, { mutation: true }).catch(() => undefined);
-          if ((await statEntry(path, quiet).catch(() => ({}))) !== null) leftovers.push(`/${name}`);
+        if (keyOwned) {
+          const removable = await content().then((now) => now === written, () => false);
+          if (removable) await call({ t: "remove", path: wire(key), kind: "file" }, quiet, { mutation: true }).catch(() => undefined);
+          if ((await statEntry(key, quiet).catch(() => ({}))) !== null) leftovers.push(`/${probeKey}`);
         }
+        // Our temp is gone after a commit or an abort; one still there after our own session is reported, never removed by name.
+        if (tempOurs && (await statEntry(join(root, { t: tempName }), quiet).catch(() => ({}))) !== null) leftovers.push(`/${tempName}`);
         probeLeftovers = leftovers;
       }
       return { atomicCreate, atomicReplace, keepsTime, leftovers: probeLeftovers };

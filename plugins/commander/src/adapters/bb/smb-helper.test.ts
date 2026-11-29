@@ -215,9 +215,50 @@ describe("requests", () => {
     await next;
   });
 
+  it("data beyond what a read asked for, and data for a request that is not a read, are protocol breaches", async () => {
+    const over = await started();
+    const read = over.client.request({ t: "read", path: [], offset: "0", length: 4 });
+    await over.proc.next("control");
+    over.proc.say(encodeData(1, Uint8Array.of(1, 2, 3)), encodeData(1, Uint8Array.of(4, 5)));
+    expect(await reason(read)).toBe("internal+protocol_error");
+    const other = await started();
+    const stat = other.client.request({ t: "stat", path: [] });
+    await other.proc.next("control");
+    other.proc.say(encodeData(1, Uint8Array.of(1)));
+    expect(await reason(stat)).toBe("internal+protocol_error");
+    const exact = await started();
+    const fine = exact.client.request({ t: "read", path: [], offset: "0", length: 3 });
+    await exact.proc.next("control");
+    exact.proc.say(encodeData(1, Uint8Array.of(1, 2)), encodeData(1, Uint8Array.of(3)), encodeControl({ t: "ok", req: 1 }));
+    expect((await fine).data).toHaveLength(2);
+  });
+
+  it("frames that keep arriving do not extend the request's own time limit", async () => {
+    const { client, proc } = await started({ requestTimeoutMs: 1000, requestDeadlineMs: 60 });
+    const pending = client.request({ t: "read", path: [], offset: "0", length: 1_000_000 });
+    await proc.next("control");
+    const drip = setInterval(() => proc.say(encodeData(1, Uint8Array.of(1))), 10);
+    try {
+      expect(await reason(pending)).toBe("internal+helper_crashed");
+    } finally { clearInterval(drip); }
+    expect(proc.signals).toContain("SIGKILL");
+  });
+
+  it("the helper may ask for the secret once per connect: a second need_secret is a protocol breach", async () => {
+    const { client, proc } = await started();
+    const secret = vi.fn(async () => new TextEncoder().encode("pw"));
+    const pending = client.request({ t: "connect" }, { secret });
+    await proc.next("control");
+    proc.say(encodeControl({ t: "need_secret", req: 1 }));
+    await proc.next("secret");
+    proc.say(encodeControl({ t: "need_secret", req: 1 }));
+    expect(await reason(pending)).toBe("internal+protocol_error");
+    expect(secret).toHaveBeenCalledTimes(1);
+  });
+
   it("a data frame for another request is a protocol breach", async () => {
     const { client, proc } = await started();
-    const pending = client.request({ t: "read" });
+    const pending = client.request({ t: "read", length: 4 });
     await proc.next("control");
     proc.say(encodeData(7, Uint8Array.of(1)));
     expect(await reason(pending)).toBe("internal+protocol_error");

@@ -73,22 +73,31 @@ describe("capabilities follow the profile's probe", () => {
     expect(helper).not.toHaveBeenCalled();
   });
 
-  it("a probe with an atomic create and an atomic replace declares everything the SMB matrix has, and nothing else", () => {
-    const { provider } = setup(() => ok());
+  it("a probe with an atomic create declares the SMB matrix; atomicReplace only with the owner's consent; keepsCopyTime only from the probe", () => {
+    const plain = setup(() => ok()).provider;
+    expect([...plain.capabilities].sort()).toEqual(["list", "mkdir", "read", "remove", "rename", "seek", "stat", "write"]);
+    expect(plain.keepsCopyTime).toBe(false);
+    const { provider } = setup(() => ok(), { profile: profile({ checkWindowConsent: true }, { keepsTime: true }) });
     expect([...provider.capabilities].sort()).toEqual(["atomicReplace", "list", "mkdir", "read", "remove", "rename", "seek", "stat", "write"]);
     expect(provider.keepsCopyTime).toBe(true);
+    expect(setup(() => ok(), { profile: profile({ checkWindowConsent: true }, { keepsTime: false }) }).provider.keepsCopyTime).toBe(false);
     expect(provider.writeKind).toBeUndefined();
     expect(typeof provider.copyWithin).toBe("undefined");
     expect(typeof provider.sha256).toBe("undefined");
   });
 
-  it("an atomic create without an atomic replace: a replacing commit and rename are refused before the request", async () => {
-    const { provider, sent } = setup((body) => (body.t === "open_write" ? ok({ wid: 1 }) : ok()), { profile: profile({}, { atomicReplace: false }) });
+  it("without the owner's consent, or with a probe that did not prove the replace: a replacing commit and rename are refused before the request", async () => {
+    const { provider, sent } = setup((body) => (body.t === "open_write" ? ok({ wid: 1 }) : ok()), { profile: profile({ checkWindowConsent: true }, { atomicReplace: false }) });
     expect(provider.capabilities.has("atomicReplace")).toBe(false);
     const session = await provider.openWrite(path("t"), { tempName: { t: ".t" } }, signal());
     expect((await failure(session.commit({ replace: true, expectTarget: null }, signal()))).reason).toBe("capability_atomicReplace");
     expect((await failure(provider.rename(path("a"), path("b"), { replace: true }, signal()))).reason).toBe("capability_atomicReplace");
     expect(sent().map((body) => body.t)).toEqual(["connect", "open_write"]);
+    const noConsent = setup((body) => (body.t === "open_write" ? ok({ wid: 1 }) : ok()));
+    const session2 = await noConsent.provider.openWrite(path("t"), { tempName: { t: ".t" } }, signal());
+    expect((await failure(session2.commit({ replace: true, expectTarget: null }, signal()))).reason).toBe("capability_atomicReplace");
+    expect((await failure(noConsent.provider.rename(path("a"), path("b"), { replace: true }, signal()))).reason).toBe("capability_atomicReplace");
+    expect(noConsent.sent().map((body) => body.t)).toEqual(["connect", "open_write"]);
   });
 
   it("a probe of another target proves nothing: write is not declared", () => {
@@ -258,7 +267,7 @@ describe("publishing", () => {
 
   it("a commit with an expectTarget that no longer matches is changed_since_plan and no commit request is sent", async () => {
     const state = { files: new Map([["t", "old"]]), sent: [] as Body[] };
-    const { provider } = setup(server(state));
+    const { provider } = setup(server(state), { profile: profile({ checkWindowConsent: true }, {}) });
     const session = await provider.openWrite(path("t"), { tempName: { t: ".t" } }, signal());
     const error = await failure(session.commit({ replace: true, expectTarget: { size: "9", mtimeNs: "1700000000000000000" } }, signal()));
     expect(error.code).toBe("changed_since_plan");
@@ -267,7 +276,7 @@ describe("publishing", () => {
 
   it("a commit with the current expectTarget sends one commit with replace true and the planned name", async () => {
     const state = { files: new Map([["t", "old"]]), sent: [] as Body[] };
-    const { provider } = setup(server(state));
+    const { provider } = setup(server(state), { profile: profile({ checkWindowConsent: true }, {}) });
     const session = await provider.openWrite(path("t"), { tempName: { t: ".t" }, mtimeNs: "1700000000000000000" }, signal());
     const fingerprint = await session.commit({ replace: true, expectTarget: { size: "3", mtimeNs: "1700000000000000000" } }, signal());
     expect(fingerprint).toEqual({ size: "3", mtimeNs: "1700000000000000000" });
@@ -282,18 +291,71 @@ describe("publishing", () => {
     expect((await failure(raced.provider.rename(path("a"), path("b"), { replace: false, expectTarget: "absent" }, signal()))).code).toBe("changed_since_plan");
   });
 
-  it("abort removes the temp by name when the helper that held it is gone", async () => {
+  it("abort by the helper that holds the file is one abort_write: the open handle is the proof, no stat and no removal by name", async () => {
     const seen: string[] = [];
-    const { provider } = setup((body) => {
-      seen.push(body.t);
-      if (body.t === "open_write") return ok({ wid: 1 });
-      if (body.t === "stat") return ok({ found: true, entry: info() });
-      return ok();
+    const { provider } = setup((body) => { seen.push(body.t); return body.t === "open_write" ? ok({ wid: 1 }) : ok(); });
+    const session = await provider.openWrite(path("t"), { tempName: { t: ".t" }, size: "10" }, signal());
+    await session.abort();
+    await session.abort();
+    expect(seen).toEqual(["open_write", "abort_write"]);
+  });
+
+  it("abort when that helper failed to delete is outcome_unknown and nothing is removed by name", async () => {
+    const seen: string[] = [];
+    const { provider } = setup((body) => { seen.push(body.t); if (body.t === "abort_write") throw new CommanderError("permission_denied", "no"); return body.t === "open_write" ? ok({ wid: 1 }) : ok(); });
+    const session = await provider.openWrite(path("t"), { tempName: { t: ".t" }, size: "10" }, signal());
+    expect((await failure(session.abort())).code).toBe("outcome_unknown");
+    expect(seen).toEqual(["open_write", "abort_write"]);
+  });
+
+  describe("abort after the helper that created the temp is gone", () => {
+    async function afterLoss(handler: Handler, size: string | null = "10") {
+      const made = setup(handler);
+      const session = await made.provider.openWrite(path("t"), { tempName: { t: ".t" }, ...(size !== null ? { size } : {}) }, signal());
+      made.ports[0]!.alive = false;
+      return { ...made, session };
+    }
+    const seenOf = (made: { sent(): Body[] }) => made.sent().map((body) => body.t);
+    const opener: Handler = (body) => body.t === "open_write" ? ok({ wid: 1 }) : body.t === "stat" ? ok({ found: true, entry: info({ size: "3" }) }) : ok();
+
+    it("a plain file no larger than the declared size is removed (and only then)", async () => {
+      const made = await afterLoss(opener);
+      await made.session.abort();
+      expect(seenOf(made)).toEqual(["connect", "open_write", "connect", "stat", "remove"]);
     });
-    const session = await provider.openWrite(path("t"), { tempName: { t: ".t" } }, signal());
-    await session.abort();
-    await session.abort();
-    expect(seen).toEqual(["open_write", "abort_write", "stat", "remove"]);
+
+    it("a larger file, a directory, an unknown declared size or an answer that cannot be read: kept, outcome_unknown, no removal", async () => {
+      for (const [handler, size] of [
+        [(body: Body) => body.t === "open_write" ? ok({ wid: 1 }) : body.t === "stat" ? ok({ found: true, entry: info({ size: "11" }) }) : ok(), "10"],
+        [(body: Body) => body.t === "open_write" ? ok({ wid: 1 }) : body.t === "stat" ? ok({ found: true, entry: info({ kind: "dir", size: "0" }) }) : ok(), "10"],
+        [opener, null],
+        [(body: Body) => { if (body.t === "stat") throw new CommanderError("permission_denied", "no"); return body.t === "open_write" ? ok({ wid: 1 }) : ok(); }, "10"],
+      ] as const) {
+        const made = await afterLoss(handler as Handler, size);
+        expect((await failure(made.session.abort())).code).toBe("outcome_unknown");
+        expect(seenOf(made)).not.toContain("remove");
+      }
+    });
+
+    it("a removal that fails is outcome_unknown; a temp that is already gone is a success", async () => {
+      const failing = await afterLoss((body) => { if (body.t === "remove") throw new CommanderError("permission_denied", "no"); return opener(body, undefined, undefined as never); });
+      expect((await failure(failing.session.abort())).code).toBe("outcome_unknown");
+      const gone = await afterLoss((body) => body.t === "open_write" ? ok({ wid: 1 }) : body.t === "stat" ? ok({ found: false }) : ok());
+      await gone.session.abort();
+      expect(seenOf(gone)).not.toContain("remove");
+    });
+  });
+
+  it("a write session belongs to the helper that opened it: when that one is gone, write and commit are outcome_unknown and nothing is sent to a new helper", async () => {
+    const made = setup((body) => (body.t === "open_write" ? ok({ wid: 1 }) : body.t === "stat" ? ok({ found: false }) : ok()));
+    const session = await made.provider.openWrite(path("t"), { tempName: { t: ".t" } }, signal());
+    made.ports[0]!.alive = false;
+    // Another operation brings up a second helper, which would hand out wid 1 again.
+    await made.provider.stat(path("x"), signal());
+    expect(made.ports).toHaveLength(2);
+    expect((await failure(session.write(0n, text("abc"), signal()))).code).toBe("outcome_unknown");
+    expect((await failure(session.commit({ replace: false, expectTarget: null }, signal()))).code).toBe("outcome_unknown");
+    expect(made.ports[1]!.requests.map((body) => body.t)).toEqual(["connect", "stat"]);
   });
 });
 
@@ -304,7 +366,7 @@ describe("the owner's probe", () => {
     const times = new Map<string, string>();
     const handler: Handler = (body, data) => {
       const key = (segments: unknown) => (segments as { s: string }[]).map((s) => s.s).join("/");
-      if (body.t === "open_write") { const id = wids.size + 1; wids.set(id, { path: key(body.path), text: "", mtime: (body.mtimeNs as string | undefined) ?? null }); files.set(key(body.path), ""); return ok({ wid: id }); }
+      if (body.t === "open_write") { if (files.has(key(body.path))) throw new CommanderError("already_exists", "Already exists"); const id = wids.size + 1; wids.set(id, { path: key(body.path), text: "", mtime: (body.mtimeNs as string | undefined) ?? null }); files.set(key(body.path), ""); return ok({ wid: id }); }
       if (body.t === "write") { wids.get(body.wid as number)!.text += new TextDecoder().decode(data); files.set(wids.get(body.wid as number)!.path, wids.get(body.wid as number)!.text); return ok(); }
       if (body.t === "commit") {
         const wid = wids.get(body.wid as number)!;
@@ -328,7 +390,7 @@ describe("the owner's probe", () => {
     const marks: string[] = [];
     const outcome = await provider.probeWrite({ probeKey: ".commander-probe-x", onMark: async (mark) => { expect(sent()).toEqual([]); marks.push(mark); } }, signal());
     expect(outcome).toEqual({ atomicCreate: true, atomicReplace: true, keepsTime: true, leftovers: [] });
-    expect(marks).toEqual(["/.commander-probe-x", "/.commander-probe-x.a.part", "/.commander-probe-x.b.part", "/.commander-probe-x.c.part"]);
+    expect(marks).toEqual(["/.commander-probe-x", "/.commander-probe-x.part"]);
     expect(files.size).toBe(0);
   });
 
@@ -351,5 +413,34 @@ describe("the owner's probe", () => {
     const { provider } = setup((body, data, port) => (body.t === "remove" ? ok() : handler(body, data, port)), { profile: profile({}, null) });
     const outcome = await provider.probeWrite({ probeKey: ".commander-probe-z" }, signal());
     expect(outcome.leftovers).toEqual(["/.commander-probe-z"]);
+  });
+
+  it("somebody else's file on the probe name stays byte for byte: the probe is refused as already_exists and removes nothing", async () => {
+    const { files, handler } = fakeServer(false);
+    files.set(".commander-probe-f", "theirs");
+    const removed: string[] = [];
+    const { provider } = setup((body, data, port) => { if (body.t === "remove") removed.push(String(body.t)); return handler(body, data, port); }, { profile: profile({}, null) });
+    expect((await failure(provider.probeWrite({ probeKey: ".commander-probe-f" }, signal()))).code).toBe("already_exists");
+    expect(files.get(".commander-probe-f")).toBe("theirs");
+    expect(removed).toEqual([]);
+    expect([...files.keys()]).toEqual([".commander-probe-f"]);
+  });
+
+  it("somebody else's file on the temp name of the probe stays too: the exclusive open refuses it", async () => {
+    const { files, handler } = fakeServer(false);
+    files.set(".commander-probe-g.part", "theirs");
+    const removed: string[] = [];
+    const { provider } = setup((body, data, port) => { if (body.t === "remove") removed.push(String(body.t)); return handler(body, data, port); }, { profile: profile({}, null) });
+    expect((await failure(provider.probeWrite({ probeKey: ".commander-probe-g" }, signal()))).code).toBe("already_exists");
+    expect(files.get(".commander-probe-g.part")).toBe("theirs");
+    expect(removed).toEqual([]);
+  });
+
+  it("a probe object that changed under the probe is not removed: it is reported as left", async () => {
+    const { files, handler } = fakeServer(false);
+    const { provider } = setup((body, data, port) => { const out = handler(body, data, port); if (body.t === "commit" && body.replace) files.set(".commander-probe-h", "someone-else"); return out; }, { profile: profile({}, null) });
+    const outcome = await provider.probeWrite({ probeKey: ".commander-probe-h" }, signal());
+    expect(files.get(".commander-probe-h")).toBe("someone-else");
+    expect(outcome.leftovers).toEqual(["/.commander-probe-h"]);
   });
 });

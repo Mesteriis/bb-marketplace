@@ -53,7 +53,7 @@ export async function smbProfile(stand: SmbStand, port: number, over: Partial<Sm
   const target = await targetDigest({ protocol: "smb", host: "127.0.0.1", port, share: stand.share });
   return {
     id, protocol: "smb", name: "stand", host: "127.0.0.1", port, username: stand.username, domain: null, share: stand.share,
-    signing: "required", encryption: "required", encryptionConsent: false, secretRef: null, target,
+    signing: "required", encryption: "required", encryptionConsent: false, checkWindowConsent: true, secretRef: null, target,
     createdAt: new Date().toISOString(), probe: null, ...over,
   } as SmbProfile;
 }
@@ -72,7 +72,7 @@ export async function standProvider(stand: SmbStand, port: number, over: Partial
   const probeKey = `.commander-probe-${randomUUID()}`;
   const outcome = await unconfirmed.probeWrite({ probeKey }, new AbortController().signal);
   await unconfirmed.close();
-  const profile: SmbProfile = { ...base, probe: { at: new Date().toISOString(), target: base.target, server: null, etag: null, atomicCreate: outcome.atomicCreate, atomicReplace: outcome.atomicReplace, versioning: null } };
+  const profile: SmbProfile = { ...base, probe: { at: new Date().toISOString(), target: base.target, server: null, etag: null, atomicCreate: outcome.atomicCreate, atomicReplace: outcome.atomicReplace, keepsTime: outcome.keepsTime, versioning: null } };
   const provider = createSmbProvider({ endpoint: endpointFor(profile), profile, secret, helper: () => countingHelper(helper, counting) });
   const root = join({ segments: [] }, { t: `case-${randomUUID().slice(0, 8)}` });
   await provider.mkdir(root, new AbortController().signal);

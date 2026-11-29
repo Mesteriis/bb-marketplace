@@ -89,7 +89,7 @@ export function createSmbChecker(host: SmbHost): ProfileChecker {
         const clean = outcome.leftovers.length === 0;
         steps.push({ id: "cleanup", ok: clean });
         return {
-          tls: null, steps, cleanup: clean ? "removed" : "left",
+          tls: null, steps, cleanup: clean ? "removed" : "left", ...(clean ? {} : { extraMarks: [`${probeKey}.part`] }),
           observed: { server: null, etag: null, atomicCreate: outcome.atomicCreate, atomicReplace: outcome.atomicReplace, versioning: null, keepsTime: outcome.keepsTime },
         };
       } finally {
