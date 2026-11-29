@@ -242,8 +242,9 @@ describe("9: a weak ETag is not a proof of identity", () => {
     const base = await davProfile(fake.port);
     const profile = { ...base, tlsPin: { sha256: fake.pin, certPem: fake.certPem } } as ConnectionProfile;
     const outcome = await createWebdavChecker().probe({ profile, secret: { password: fake.password }, probeKey: KEY, signal: signal() });
-    expect(outcome.observed).toMatchObject({ atomicCreate: true, atomicReplace: false });
-  });
+    expect(outcome.observed).toMatchObject({ atomicCreate: false, atomicReplace: false });
+  }, 120_000);
+
 });
 
 describe("10: a cancel reaches a body that stalls after its headers", () => {

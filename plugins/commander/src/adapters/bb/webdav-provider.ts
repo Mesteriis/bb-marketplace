@@ -474,13 +474,12 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
         // written does, and its tag is the one used. An empty file cannot be proven by its body: only the PUT's answer can.
         let sourceTag: string | null = null;
         try {
-          if (isStrongTag(putTag)) {
-            const now = await look(tempPath, commitSignal);
-            if (now === null || now.kind !== "file" || BigInt(now.size) !== written || tagOf(now) !== putTag) {
-              throw new CommanderError("outcome_unknown", "The temporary file is not the one that was written");
-            }
+          const now = isStrongTag(putTag) ? await look(tempPath, commitSignal) : null;
+          if (isStrongTag(putTag) && now !== null && now.kind === "file" && BigInt(now.size) === written && tagOf(now) === putTag) {
+            // The tag of our PUT's answer is still the resource's.
             sourceTag = putTag;
           } else if (written > 0n) {
+            // No tag of the PUT, or the server changed it after the upload (rclone sets the time afterwards): the body decides.
             if (atomic && weakFreshSeen) await sleep(Math.max(0, putEndedAt + SETTLE_MS - Date.now()), commitSignal);
             for (let attempt = 0; attempt < (atomic ? STRONG_TRIES : 1); attempt++) {
               const proof = await readProof(tempPath, written, commitSignal);
@@ -576,15 +575,21 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
         // provably ours, removes nothing: the temp is left and the abort says so with its path.
         let tag: string | null = null;
         try {
-          if (written > 0n) {
-            const proof = await readProof(tempPath, written, abortSignal);
-            if (proof !== null && proof.size === written && proof.sha256 === hash.copy().digest("hex")) tag = proof.tag;
-          }
-          if (tag === null) {
-            // Never written (or the content PUT never replaced the reservation): the secret shows it, with a tag of the same answer.
-            const proof = await reservationOf(tempPath, secret, abortSignal);
-            if (!proof.present) return;
-            if (proof.ours) tag = proof.tag;
+          // A weak tag is read again after a moment (the server's weak window), a few times at most; only a strong tag is used.
+          for (let attempt = 0; attempt < STRONG_TRIES && !isStrongTag(tag); attempt++) {
+            if (attempt > 0) await sleep(STRONG_WAIT_MS, abortSignal);
+            tag = null;
+            if (written > 0n) {
+              const proof = await readProof(tempPath, written, abortSignal);
+              if (proof !== null && proof.size === written && proof.sha256 === hash.copy().digest("hex")) tag = proof.tag;
+            }
+            if (tag === null) {
+              // Never written (or the content PUT never replaced the reservation): the secret shows it, with a tag of the same answer.
+              const proof = await reservationOf(tempPath, secret, abortSignal);
+              if (!proof.present) return;
+              if (proof.ours) tag = proof.tag;
+            }
+            if (tag === null) break;
           }
         } catch {
           tag = null;
