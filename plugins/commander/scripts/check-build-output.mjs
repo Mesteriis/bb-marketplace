@@ -1,5 +1,5 @@
 // Build-output gate. Always: dist/ carries the files `bb plugin build` produces and no file leaks this machine's home
-// directory. With --release: bin/commander-archive-helper and bin/SHA256SUMS must agree (the same strict check the plugin
+// directory. With --release: each helper in bin/ (the archive helper and the SMB helper) and bin/SHA256SUMS must agree (the same strict check the plugin
 // runs before it spawns the helper), the binary must be an arm64 Mach-O without the builder's home directory, and it must
 // report the version package.json names for it.
 import { execFileSync } from "node:child_process";
@@ -26,18 +26,22 @@ if (problems.length === 0) {
   }
 }
 if (release) {
-  const bin = join(root, "bin", "commander-archive-helper");
-  if (!existsSync(bin)) problems.push("bin/commander-archive-helper is missing");
-  else {
-    const integrity = checkHelperIntegrity(bin);
-    if (!integrity.ok) problems.push(`the helper failed the checksum check (${integrity.reason}); run npm run helper:sums`);
-    else {
-      const out = execFileSync("file", [bin], { encoding: "utf8" });
-      if (!/Mach-O 64-bit executable arm64/.test(out)) problems.push(`the helper is not an arm64 Mach-O: ${out.trim()}`);
-      if (readFileSync(bin).includes(Buffer.from(homedir()))) problems.push("the helper contains this machine's home directory: build it with npm run build:helper");
-      const version = execFileSync(bin, ["--version"], { encoding: "utf8" }).trim();
-      if (version !== `commander-archive-helper ${HELPER_VERSION}`) problems.push(`the helper reports "${version}", expected ${HELPER_VERSION}`);
+  for (const name of ["commander-archive-helper", "commander-smb-helper"]) {
+    const bin = join(root, "bin", name);
+    if (!existsSync(bin)) {
+      problems.push(`bin/${name} is missing`);
+      continue;
     }
+    const integrity = checkHelperIntegrity(bin);
+    if (!integrity.ok) {
+      problems.push(`${name} failed the checksum check (${integrity.reason}); run npm run helper:sums`);
+      continue;
+    }
+    const out = execFileSync("file", [bin], { encoding: "utf8" });
+    if (!/Mach-O 64-bit executable arm64/.test(out)) problems.push(`${name} is not an arm64 Mach-O: ${out.trim()}`);
+    if (readFileSync(bin).includes(Buffer.from(homedir()))) problems.push(`${name} contains this machine's home directory: build it with its npm run build script`);
+    const version = execFileSync(bin, ["--version"], { encoding: "utf8" }).trim();
+    if (version !== `${name} ${HELPER_VERSION}`) problems.push(`${name} reports "${version}", expected ${HELPER_VERSION}`);
   }
 }
 if (problems.length > 0) {

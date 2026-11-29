@@ -1,4 +1,5 @@
 export const ru = {
+  moreItems: (count: number) => "ещё " + count,
   // S16
   editFlow: {
     save: "Сохранить копию", writeBack: "Записать обратно", close: "Завершить правку",
@@ -48,6 +49,11 @@ export const ru = {
   addTab: "Новая вкладка", closeTab: "Закрыть вкладку", shortcut: "Tab — другая панель",
   fullPage: "Открыть страницу Commander", threadEnvironment: "Окружение треда",
   preview: "Просмотр", edit: "Правка", copy: "Копировать", compactCopy: "Копировать в…",
+  pack: "Упаковать",
+  pack_: {
+    defaultName: "Архив", name: "Имя архива", format: "Формат", saveIn: "Сохранить в",
+    invalidName: "Имя архива должно заканчиваться на .zip или .tar",
+  },
   move: "Переместить", mkdir: "Каталог", remove: "Удалить", rename: "Переименовать",
   terminal: "Терминал здесь", compactTerminal: "Терминал", close: "Закрыть",
   compareLimit: "Сравнение доступно для двух текстовых файлов до 128 КБ", allItems: "Список объектов",
@@ -107,7 +113,7 @@ export const ru = {
     files: (count: number) => "Показать список (" + count + ")",
     update: "Обновить изменённые", copy: "Копировать новые", queued: "В очереди",
     unchanged: (count: number) => "Оставить без изменений (" + count + ")",
-    reasons: { target_newer: "Файл в назначении новее", differs: "Версии различаются" },
+    reasons: { target_newer: "Файл в назначении новее", differs: "Версии различаются", unknown: "Время файлов нельзя сравнить надёжно: версия не определена" },
     deletes: "Удаления — отдельный набор", deletesQueued: "Удаления в очереди.",
     selectDeletes: (count: number) => "Выбрать удаления (" + count + ")",
     deletePermission: "Требуется право на удаление.", confirmDeletes: "Подтвердить удаления",
@@ -134,6 +140,11 @@ export const reasonText = {
   exists: "Файл уже есть в назначении", source_changed: "Источник изменился",
   target_changed: "Назначение изменилось", type_mismatch: "Типы объектов различаются",
 };
+/** The text of a pending conflict: its detail (the version could not be confirmed) says more than its reason does. */
+export const conflictDetailText: Record<string, string> = { version_unproven: "Не удалось подтвердить версию назначения" };
+export function conflictText(conflict: { reason: keyof typeof reasonText; detail?: string }): string {
+  return (conflict.detail !== undefined && conflictDetailText[conflict.detail]) || reasonText[conflict.reason];
+}
 export const approvalState = "Ждёт разрешения";
 export const errorText: Record<string, string> = {
   // S11
@@ -173,6 +184,11 @@ export const batchRenameText = {
   returnedPending: "Ожидающие элементы не переименованы",
   tempNames: (paths: string[]) => "Файлы могли остаться под временными именами: " + paths.join(", ")
     + ". Проверьте каталоги: если исходного имени нет, переименуйте файл вручную.",
+  smbTempNames: (paths: string[]) => "Результат записи на SMB неизвестен: рядом с целью мог остаться временный файл: " + paths.join(", ")
+    + ". Commander не удаляет его сам, потому что после обрыва связи нельзя доказать, что это файл этого задания. Проверьте каталог и удалите файл вручную, если он не нужен.",
+  // A copy or move whose result is unknown: the temporary file sits beside the target.
+  copyTempNames: (paths: string[]) => "Недописанный файл мог остаться под временным именем: " + paths.join(", ")
+    + ". Проверьте каталог назначения и удалите файл вручную, если он не нужен.",
   problems: {
     empty: "Имя станет пустым",
     invalid_name: "Недопустимое имя",

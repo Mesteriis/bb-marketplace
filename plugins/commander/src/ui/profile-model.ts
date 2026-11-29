@@ -1,0 +1,105 @@
+import { ProfileDraft, type NetworkProtocol, type ProfileView, type TlsPin } from "../core/connection-profile.ts";
+
+export const PROTOCOLS: readonly NetworkProtocol[] = ["s3", "webdav", "smb", "ftp"];
+export const protocolName: Record<NetworkProtocol, string> = { s3: "S3", webdav: "WebDAV", smb: "SMB", ftp: "FTP" };
+export const protocolBadge: Record<NetworkProtocol, string> = { s3: "S3", webdav: "DAV", smb: "SMB", ftp: "FTP" };
+
+export type FtpTls = "explicit" | "implicit" | "none";
+/** Every field of every protocol's form as the owner types it. `secret` lives only in the field and is never part of a draft. */
+export interface FormState {
+  protocol: NetworkProtocol;
+  name: string; host: string; port: string; username: string;
+  bucket: string; region: string; root: string; share: string; domain: string;
+  encryption: "required" | "preferred"; encryptionConsent: boolean;
+  ftpTls: FtpTls; plaintextConsent: boolean; checkWindowConsent: boolean;
+  pin: TlsPin | null;
+  secret: string;
+}
+
+export function defaultPort(protocol: NetworkProtocol, ftpTls: FtpTls = "explicit"): number {
+  return protocol === "smb" ? 445 : protocol === "ftp" ? (ftpTls === "implicit" ? 990 : 21) : 443;
+}
+
+export function blankForm(protocol: NetworkProtocol): FormState {
+  return {
+    protocol, name: "", host: "", port: String(defaultPort(protocol)), username: "", bucket: "", region: protocol === "s3" ? "us-east-1" : "",
+    root: "/", share: "", domain: "", encryption: "required", encryptionConsent: false, ftpTls: "explicit", plaintextConsent: false,
+    checkWindowConsent: false, pin: null, secret: "",
+  };
+}
+
+export function formFromProfile(profile: ProfileView): FormState {
+  const form: FormState = { ...blankForm(profile.protocol), name: profile.name, host: profile.host, port: String(profile.port), username: profile.username };
+  switch (profile.protocol) {
+    case "s3": return { ...form, bucket: profile.bucket, region: profile.region, pin: profile.tlsPin, checkWindowConsent: profile.checkWindowConsent };
+    case "webdav": return { ...form, root: profile.root, pin: profile.tlsPin, checkWindowConsent: profile.checkWindowConsent };
+    case "smb": return { ...form, share: profile.share, domain: profile.domain ?? "", encryption: profile.encryption, encryptionConsent: profile.encryptionConsent, checkWindowConsent: profile.checkWindowConsent };
+    case "ftp": return { ...form, root: profile.root, ftpTls: profile.tls, pin: profile.tlsPin, plaintextConsent: profile.plaintextConsent, checkWindowConsent: profile.checkWindowConsent };
+  }
+}
+
+type Field = keyof FormState;
+export type FormProblems = Partial<Record<Field, string>>;
+const consentText = "Отметьте согласие, чтобы сохранить";
+const invalidText = "Проверьте значение";
+
+/** The draft the server takes, or the problems by field. The secret is not read here. */
+export function draftOf(form: FormState): { ok: true; draft: ProfileDraft } | { ok: false; problems: FormProblems } {
+  const common = { name: form.name.trim(), host: form.host.trim(), port: /^\d{1,5}$/.test(form.port.trim()) ? Number(form.port) : 0, username: form.username.trim() };
+  const candidate = form.protocol === "s3"
+    ? { protocol: "s3", ...common, bucket: form.bucket.trim(), region: form.region.trim(), tls: "required", tlsPin: form.pin, checkWindowConsent: form.checkWindowConsent }
+    : form.protocol === "webdav"
+      ? { protocol: "webdav", ...common, root: form.root.trim(), tls: "required", tlsPin: form.pin, checkWindowConsent: form.checkWindowConsent }
+      : form.protocol === "smb"
+        ? { protocol: "smb", ...common, domain: form.domain.trim() || null, share: form.share.trim(), signing: "required", encryption: form.encryption, encryptionConsent: form.encryptionConsent, checkWindowConsent: form.checkWindowConsent }
+        : { protocol: "ftp", ...common, root: form.root.trim(), tls: form.ftpTls, tlsPin: form.ftpTls === "none" ? null : form.pin, plaintextConsent: form.plaintextConsent, checkWindowConsent: form.checkWindowConsent };
+  const parsed = ProfileDraft.safeParse(candidate);
+  if (parsed.success) return { ok: true, draft: parsed.data };
+  const problems: FormProblems = {};
+  for (const issue of parsed.error.issues) {
+    const key = issue.path[0];
+    if (typeof key !== "string" || key in problems) continue;
+    problems[key === "tlsPin" ? "pin" : key === "tls" ? "ftpTls" : key as Field] = key === "plaintextConsent" || key === "encryptionConsent" ? consentText : invalidText;
+  }
+  return { ok: false, problems };
+}
+
+export interface TargetRow { field: "host" | "bucket" | "share" | "root"; label: string; was: string; now: string; changed: boolean }
+
+/** The address as the owner sees it, before and after: the server and the bucket, share or root. */
+export function targetRows(old: ProfileView, form: FormState): TargetRow[] {
+  const was = `${old.host}:${old.port}`;
+  const now = `${form.host.trim()}:${form.port.trim()}`;
+  const rows: TargetRow[] = [{ field: "host", label: "Сервер", was, now, changed: was.toLowerCase() !== now.toLowerCase() }];
+  const resource = old.protocol === "s3" ? { field: "bucket" as const, label: "Бакет", was: old.bucket, now: form.bucket.trim() }
+    : old.protocol === "smb" ? { field: "share" as const, label: "Share", was: old.share, now: form.share.trim() }
+      : { field: "root" as const, label: "Корень", was: old.root, now: form.root.trim() };
+  rows.push({ ...resource, changed: resource.was !== resource.now });
+  return rows;
+}
+
+export type Tone = "ok" | "info" | "warn" | "bad";
+export function protectionOf(profile: ProfileView): { tone: Tone; text: string } {
+  const pinned = "tlsPin" in profile && profile.tlsPin !== null;
+  if (profile.protocol === "smb") {
+    return profile.encryption === "preferred" ? { tone: "warn", text: "Шифрование желательное" } : { tone: "ok", text: "Подпись и шифрование SMB3" };
+  }
+  if (profile.protocol === "ftp") {
+    if (profile.tls === "none") return { tone: "bad", text: "Без шифрования" };
+    const kind = profile.tls === "implicit" ? "Неявный TLS" : "FTPS (STARTTLS)";
+    return pinned ? { tone: "info", text: kind + " · отпечаток" } : { tone: "ok", text: kind + " · системный сертификат" };
+  }
+  return pinned ? { tone: "info", text: "TLS · отпечаток закреплён" } : { tone: "ok", text: "TLS · системный сертификат" };
+}
+
+export const needsAttention = (profile: ProfileView) =>
+  !profile.hasSecret || profile.warnings.includes("ftp_plaintext") || profile.warnings.includes("smb_encryption_preferred");
+export const attentionCount = (profiles: readonly ProfileView[]) => profiles.filter(needsAttention).length;
+
+/** The window title: the list, and how many profiles still need a secret. */
+export function pageTitle(profiles: readonly ProfileView[]): string {
+  const missing = profiles.filter((profile) => !profile.hasSecret).length;
+  return missing ? `(${missing}) Подключения: нужен секрет — Commander` : "Подключения — Commander";
+}
+
+export const endpointIdOf = (profile: Pick<ProfileView, "protocol" | "id">) => `${profile.protocol}:${profile.id}`;

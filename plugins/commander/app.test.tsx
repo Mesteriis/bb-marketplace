@@ -537,8 +537,20 @@ test.each([true, false])("keyboard activation of an inline skip restores focus (
   mount();
   await leftFile();
   const [skip] = await screen.findAllByRole("button", { name: "Пропустить" });
+  // The queue drops the skipped job only once the job list fetched after job_decide has come back: wait for that
+  // reply (and the macrotask after it, when the app has applied it), not for waitFor's 1 s.
+  const inner = host.call.getMockImplementation()!;
+  let decided = false;
+  const relisted = Promise.withResolvers<void>();
+  host.call.mockImplementation(async (method, input) => {
+    const reply = await inner(method, input);
+    if (method === "job_decide") decided = true;
+    else if (method === "job_list" && decided) setTimeout(relisted.resolve, 0);
+    return reply;
+  });
   skip.focus();
   fireEvent.click(skip, { detail: 0 });
+  await relisted.promise;
   await waitFor(() => {
     const next = hasNext ? screen.getByRole("button", { name: "Сравнить и решить" }) : grid();
     expect(document.activeElement).toBe(next);
@@ -1049,10 +1061,12 @@ test.each(["network", "response body", "truncated JSON", "empty JSON", 401, 404]
 });
 
 test("an App copy keeps the planned selection and survives unmount during staging", async () => {
-  const { openStage, release } = pauseAfterWrite();
+  const { openStage, release, written } = pauseAfterWrite();
   const stand = await localStand({ openStage });
   const allowPlanReply = Promise.withResolvers<void>();
   const planCreated = Promise.withResolvers<unknown>();
+  // Resolves on the macrotask after the plan reply reached the app, so the dialog it renders is the only thing left.
+  const planReplied = Promise.withResolvers<void>();
   const firstSession = new AbortController();
   try {
     await writeFile(join(stand.root, "b.txt"), "other");
@@ -1068,6 +1082,7 @@ test("an App copy keeps the planned selection and survives unmount during stagin
       if (method === "plan_create") {
         planCreated.resolve(result);
         await allowPlanReply.promise;
+        setTimeout(planReplied.resolve, 0);
       }
       if (method === "plan_run") job.resolve(OperationJob.parse(result));
       return result;
@@ -1075,19 +1090,18 @@ test("an App copy keeps the planned selection and survives unmount during stagin
     const view = mount();
     fireEvent.click(await leftFile("a.txt"));
     fireEvent.keyDown(grid(), { key: "F5" });
-    await waitFor(() => expect(host.call).toHaveBeenCalledWith("plan_create", expect.objectContaining({
-      sources: [stand.ref("a.txt")],
-    })));
     expect(await planCreated.promise).toMatchObject({ items: [{ source: stand.ref("a.txt") }] });
+    expect(host.call).toHaveBeenCalledWith("plan_create", expect.objectContaining({ sources: [stand.ref("a.txt")] }));
 
     const other = await leftFile("b.txt");
     fireEvent.click(other, { ctrlKey: true });
     expect(other.getAttribute("aria-selected")).toBe("true");
     allowPlanReply.resolve();
+    await planReplied.promise;
 
     const dialog = await screen.findByRole("dialog", { name: "Копирование" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Запустить" }));
-    await waitForPart(stand.out, 3);
+    await waitForPart(written, stand.out, 3);
     const { id: jobId } = await job.promise;
     view.unmount();
     firstSession.abort();
@@ -1098,9 +1112,16 @@ test("an App copy keeps the planned selection and survives unmount during stagin
     await waitForJob(rpc, jobId, { state: "completed", progress: { bytesDone: "3" } });
     expect(await readdir(stand.out)).toEqual(["a.txt"]);
     const scan = ScanJobView.parse(await rpc("scan_start", { kind: "checksum", ref: stand.ref("out/a.txt") }));
-    await vi.waitFor(async () => expect(await rpc("scan_get", { scanId: scan.id })).toMatchObject({
+    // A scan publishes no job event: read it while it is running, bounded only by the test's own limit; any other
+    // state ends the wait at once and the expectation below names it.
+    let done = await rpc("scan_get", { scanId: scan.id }) as { job: { state: string } };
+    while (done.job.state === "running") {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      done = await rpc("scan_get", { scanId: scan.id }) as { job: { state: string } };
+    }
+    expect(done).toMatchObject({
       job: { state: "done" }, result: { sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
-    }));
+    });
   } finally {
     cleanup();
     allowPlanReply.resolve();

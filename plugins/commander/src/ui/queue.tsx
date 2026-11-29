@@ -7,7 +7,7 @@ import { parentSkipNote } from "../core/retry-note.ts";
 import { bytes, damaged, date, shortPath, type EndpointView, type JobView, type Problem } from "./model.ts";
 import { archiveReasonText } from "./archive-text.ts";
 import { ProblemLine } from "./pane.tsx";
-import { approvalState, batchRenameText, operationText, reasonText, ru, stateText } from "./strings.ts";
+import { approvalState, batchRenameText, conflictText, operationText, ru, stateText } from "./strings.ts";
 
 /** A finished batch rename that left items pending: those were returned to their places, not renamed. */
 export function returnedPendingNote(job: OperationJob): boolean {
@@ -16,16 +16,38 @@ export function returnedPendingNote(job: OperationJob): boolean {
 }
 
 /**
- * Owner-only: where an unconfirmed batch item may still hold its temporary name. Only
- * unknown items get a hint, and only batch renames (a single rename has no temporary names).
+ * Owner-only: where an unconfirmed item may still hold its temporary name. Only unknown items get a hint: batch renames
+ * (a single rename has no temporary names), and copies and moves, whose temporary file lives beside the target (a provider that
+ * writes straight to the object, S3, has none; SMB is named by smbTempHint instead).
  */
 export function tempNameHint(job: OperationJob): string | null {
-  if (job.plan.kind !== "rename" || job.plan.items.length < 2) return null;
+  const renames = job.plan.kind === "rename" && job.plan.items.length > 1;
+  const writes = job.plan.kind === "copy" || job.plan.kind === "move";
+  if (!renames && !writes) return null;
   const paths = job.items.flatMap((item, index) => {
-    const dir = parent(job.plan.items[index].source!.path);
+    const planned = job.plan.items[index];
+    if (item.outcome !== "unknown" || !planned) return [];
+    // S3 writes straight to the object (no temporary file); SMB has its own note (smbTempHint), so it is named once.
+    if (writes && (planned.target === null || planned.target.endpoint.startsWith("s3:") || planned.target.endpoint.startsWith("smb:"))) return [];
+    const dir = parent(renames ? planned.source!.path : planned.target!.path);
+    return dir ? [displayPath(join(dir, tempNameFor(job.id, index)))] : [];
+  });
+  if (paths.length === 0) return null;
+  return writes ? batchRenameText.copyTempNames(paths) : batchRenameText.tempNames(paths);
+}
+
+/**
+ * Owner-only: a copy or move to SMB whose result is unknown may have left its temporary file beside the target. SMB cannot prove
+ * after a lost connection that a temp file is the one this job wrote, so it is never removed for you: the hint names it.
+ */
+export function smbTempHint(job: OperationJob): string | null {
+  if (job.plan.kind !== "copy" && job.plan.kind !== "move") return null;
+  const paths = job.items.flatMap((item, index) => {
+    const target = job.plan.items[index]?.target;
+    const dir = target && target.endpoint.startsWith("smb:") ? parent(target.path) : null;
     return item.outcome === "unknown" && dir ? [displayPath(join(dir, tempNameFor(job.id, index)))] : [];
   });
-  return paths.length ? batchRenameText.tempNames(paths) : null;
+  return paths.length ? batchRenameText.smbTempNames(paths) : null;
 }
 
 const plurals = new Intl.PluralRules("ru");
@@ -74,7 +96,7 @@ function JobCard({ job, endpoints, compact, onInspect, onSkip, onCancel, onRetry
   if (compact) return <article className="cm-job cm-mini-job" aria-label={operationText[plan.kind]} data-state={state}>
     <div className="cm-mini-line">
       <Icon name={plan.initiator.kind === "owner" ? "UserRound" : "Bot"} />
-      <span title={target || undefined}>{conflict ? reasonText[conflict.reason] : operationText[plan.kind] + (endpoint ? " → " + endpoint.label : "")}</span>
+      <span title={target || undefined}>{conflict ? conflictText(conflict) : operationText[plan.kind] + (endpoint ? " → " + endpoint.label : "")}</span>
       {conflict && <Button size="sm" variant="outline" data-conflict-id={conflict.id} onClick={() => onInspect(job)}>{ru.compactResolve}</Button>}
       {job.awaitsOwner && <Button size="sm" variant="outline" onClick={() => onInspect(job)}>{ru.inspectPlan}</Button>}
       {job.state === "running" && <span>{percent}%</span>}
@@ -95,14 +117,11 @@ function JobCard({ job, endpoints, compact, onInspect, onSkip, onCancel, onRetry
       ? ru.owner : ru.thread + " " + plan.initiator.threadId}</div>
     <div className="cm-meta">{progress.itemsDone} / {progress.itemsTotal}
       {total > 0n && <> · {bytes(progress.bytesDone)} / {bytes(progress.bytesTotal)}</>}</div>
-    {pendingConflict && <div className="cm-meta">{reasonText[pendingConflict.reason]}</div>}
+    {pendingConflict && <div className="cm-meta">{conflictText(pendingConflict)}</div>}
     {job.error && <ProblemLine problem={{ code: job.error.code, message: (job.error.reason && archiveReasonText(job.error.code, job.error.reason)) || "" }} />}
-    {job.items.map((item, index) => {
-      const text = item.code && item.reason ? archiveReasonText(item.code, item.reason) : null;
-      const name = text ? job.plan.items[index]?.source?.path.segments.at(-1) : undefined;
-      return text ? <div key={index} className="cm-meta" role="note">{name ? displayPath({ segments: [name] }).replace(/^\//, "") + ": " : ""}{text}</div> : null;
-    })}
+    <ItemProblems job={job} />
     {tempNameHint(job) && <div className="cm-meta" role="note">{tempNameHint(job)}</div>}
+    {smbTempHint(job) && <div className="cm-meta" role="note">{smbTempHint(job)}</div>}
     {returnedPendingNote(job) && <div className="cm-meta" role="note">{batchRenameText.returnedPending}</div>}
     {retryNotes?.[job.id] && <div className="cm-meta">{retryNotes[job.id].kind === "nothing"
       ? ru.retryNothing : ru.retryWaitsForCheck((retryNotes[job.id] as { count: number }).count)}</div>}
@@ -154,4 +173,25 @@ export function Queue({ compact, open, selection, id, collapse, ...props }: Queu
       <div><span>{ru.target}</span><span title={selection.fullDestination}>{selection.destination}</span></div>
     </div>}
   </aside>;
+}
+
+const ITEM_LINES = 50;
+
+/** The pair of a failed item as a line with the entry name; the first 50, then how many more there are. */
+function ItemProblems({ job }: { job: OperationJob }) {
+  const lines: { index: number; text: string }[] = [];
+  let more = 0;
+  job.items.forEach((item, index) => {
+    const text = item.code && item.reason ? archiveReasonText(item.code, item.reason) : null;
+    if (!text) return;
+    if (lines.length < ITEM_LINES) lines.push({ index, text });
+    else more++;
+  });
+  return <>
+    {lines.map(({ index, text }) => {
+      const name = job.plan.items[index]?.source?.path.segments.at(-1);
+      return <div key={index} className="cm-meta" role="note">{name ? displayPath({ segments: [name] }).replace(/^\//, "") + ": " : ""}{text}</div>;
+    })}
+    {more > 0 && <div className="cm-meta" role="note">{ru.moreItems(more)}</div>}
+  </>;
 }

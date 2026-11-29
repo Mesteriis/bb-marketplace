@@ -7,10 +7,11 @@ import { MAX_RESPONSE_BYTES } from "../../core/preview.ts";
 import { createHash } from "node:crypto";
 import { experimental_PluginRpcRefusal, type ExperimentalPluginRpcHandlersWithContext, type PluginKvStorage } from "@get-bb/plugin-sdk";
 import { checksum, compareDirs, compareFiles, estimateRead, scanDir, scanFile } from "../../core/compare.ts";
-import { CommanderError, isCommanderError } from "../../core/errors.ts";
+import { CommanderError, isCommanderError, type ErrorCode, type ErrorReason } from "../../core/errors.ts";
 import type { JobRunner } from "../../core/job-runner.ts";
 import type { AgentJobStore } from "../../core/job-store.ts";
-import type { Entry, Initiator, JobState, OperationJob, OperationPlan, ResourceRef } from "../../core/model.ts";
+import { entryFingerprint, type EndpointId, type Entry, type Fingerprint, type Initiator, type JobState, type OperationJob, type OperationPlan, type ResourceRef } from "../../core/model.ts";
+import { matches } from "../../core/proof.ts";
 import type { ScanContext, ScanRunner } from "../../core/scan-job.ts";
 import { entryName, readForView, replyFor } from "../../core/preview.ts";
 import { parent } from "../../core/path.ts";
@@ -21,8 +22,10 @@ import { LIST_PAGE_MAX } from "../../core/provider.ts";
 import { buildSyncPlan } from "../../core/sync.ts";
 import { UiState, rpcSchemas, type AgentGrant, type DamagedJob, type GrantKey, type RpcInput, type ScanEstimateView, type ScanJobView, type ScanResult } from "../../core/wire/rpc.ts";
 import { SFTP_REFUSALS, SftpRefusal } from "../../core/wire/remote-hub-sftp.ts";
-import { covers, type createAgentGrants } from "./agent-grants.ts";
+import { covers, coversEndpoint, type EffectiveGrant, type createAgentGrants } from "./agent-grants.ts";
 import type { Endpoints } from "./endpoints.ts";
+import { VaultError } from "./vault-client.ts";
+import { parseProfileEndpoint, type ProfileOperations } from "./profile-ops.ts";
 import { scanJobView } from "./scan-store-sqlite.ts";
 
 const owner = { kind: "owner" } as const;
@@ -47,6 +50,8 @@ export function publicError(error: unknown) {
   }));
   if (error instanceof experimental_PluginRpcRefusal) return error;
   if (error instanceof SftpRefusal) return refusal(SFTP_REFUSALS[error.code], error.code);
+  // S24: a Vault that does not answer is retryable and reported as a conflict; a missing secret is invalid.
+  if (error instanceof VaultError) return refusal(error.reason === "credential_unavailable" ? "conflict" : "invalid", JSON.stringify(error.toShape()));
   if (!isCommanderError(error)) return refusal("invalid", "Commander operation failed");
   // S16
   if (error.code === "permission_denied" && error.message === "Path is outside the agent's grant") {
@@ -90,9 +95,10 @@ function autoRunAllowed(plan: OperationPlan, initiator: Initiator, grants: Agent
   });
 }
 
-function effectiveGrants(rows: AgentGrant[], endpoint: string): AgentGrant[] {
-  // S14a: archives are opened by the owner's dialog only; no grant, not even "*", reaches an archive: endpoint.
-  if (endpoint.startsWith("archive:")) return [];
+function effectiveGrants<T extends AgentGrant>(rows: T[], endpoint: string): T[] {
+  // S14b: only a row that names the archive reaches it; threadRows adds such a row for an agent with read on the
+  // archive file, and a "*" row never covers an archive: endpoint.
+  if (endpoint.startsWith("archive:")) return rows.filter((row) => row.endpoint === endpoint);
   // SFTP lstat protects the final component only. An intermediate link may leave
   // a lexical subdirectory, so only a grant covering the whole remote root applies.
   return endpoint.startsWith("sftp:") ? rows.filter((row) => row.scope.segments.length === 0) : rows;
@@ -111,10 +117,10 @@ function unknownTargetsWritable(rows: AgentGrant[], job: OperationJob) {
   });
 }
 
-function operationGrants(rows: AgentGrant[], plan: OperationPlan): AgentGrant[] {
+export function operationGrants(rows: EffectiveGrant[], plan: OperationPlan): AgentGrant[] {
   return [...new Set(refs(plan))].flatMap((endpoint) => effectiveGrants(rows, endpoint)
-    .filter((row) => row.endpoint === "*" || row.endpoint === endpoint)
-    .map((row) => ({ ...row, endpoint })));
+    .filter((row) => coversEndpoint(row, endpoint))
+    .map(({ except: _except, ...row }) => ({ ...row, endpoint })));
 }
 
 function canObserve(rows: AgentGrant[], ref: ResourceRef) {
@@ -136,10 +142,12 @@ export function createOperations(deps: {
   archives?: import("./archive-runtime.ts").ArchiveRuntime;
   // S16
   edit?: EditOperations;
+  // S24: the owner's connection profiles; the drain repeats queued Vault removals after each profile call.
+  profiles?: ProfileOperations;
 }) {
   const { endpoints, runner, store, planner, grants, kv, publish } = deps;
   const plans = new Map<string, { plan: OperationPlan; bytes: number; created: number }>();
-  const archiveEstimates = new Map<string, { request: string; version: { size: string; mtimeNs: string | null }; expires: number }>();
+  const archiveEstimates = new Map<string, { request: string; version: Fingerprint; expires: number }>();
   const scanEstimates = new Map<string, {
     initiator: Initiator; request: string; snapshot: string; expires: number;
   }>();
@@ -215,8 +223,55 @@ export function createOperations(deps: {
       ownBytes -= size;
     }
     for (const { plan, bytes } of additions) {
+      // S24: the plan is stamped with the target generation of each profile it touches.
+      deps.profiles?.stamp(plan);
       plans.set(plan.id, { plan: structuredClone(plan), bytes, created: now });
     }
+    // S24: stamps of plans that are gone from memory and have no unfinished job are dropped.
+    deps.profiles?.sweepStamps([...plans.keys()]);
+  }
+
+  /**
+   * The grant rows of an agent thread plus one read-only row for every open archive whose file the thread may read
+   * (S14b): the archive shows the thread what the file's read grant already shows it.
+   */
+  /** The provider an initiator reads through: an agent never sees what needs a password inside an archive. */
+  function readProvider(initiator: Initiator, endpoint: string) {
+    if (initiator.kind === "agent" && endpoint.startsWith("archive:") && deps.archives) {
+      try {
+        return deps.archives.manager.agentProvider(endpoint.slice("archive:".length));
+      } catch (error) {
+        // An archive opened out of an encrypted entry is the owner's alone, whatever grant row the agent holds.
+        if (isCommanderError(error) && error.code === "permission_denied") throw refusal("forbidden", "Path is outside the agent's grant");
+        throw error;
+      }
+    }
+    return endpoints.provider(endpoint);
+  }
+
+  /** The planner that reads through the same provider an initiator reads with: one door to archives for an agent. */
+  const plannerFor = (initiator: Initiator): PlannerDeps => ({ ...planner, provider: (id: EndpointId) => readProvider(initiator, id) });
+
+  async function threadRows(threadId: string): Promise<AgentGrant[]> {
+    const rows = await grants.forThread(threadId);
+    const manager = deps.archives?.manager;
+    if (!manager) return rows;
+    const extra: AgentGrant[] = [];
+    // An archive inside an archive is reached through the row of the one it lies in, so the rows grow until none is new.
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const view of manager.views()) {
+        if (extra.some((row) => row.endpoint === view.id)) continue;
+        // An archive the owner opened from an encrypted entry (at any link of the chain) is the owner's alone.
+        if (manager.sourceEncrypted(view.id.slice("archive:".length))) continue;
+        const source = manager.sourceOf(view.id.slice("archive:".length));
+        if (source && covers(effectiveGrants([...rows, ...extra], source.endpoint), source, "read")) {
+          extra.push({ threadId, endpoint: view.id, scope: { segments: [] }, permissions: ["observe", "read"] });
+          changed = true;
+        }
+      }
+    }
+    return [...rows, ...extra];
   }
 
   async function requireJob(id: string, initiator?: Initiator) {
@@ -238,13 +293,13 @@ export function createOperations(deps: {
 
   async function checkRead(initiator: Initiator, ref: ResourceRef) {
     if (initiator.kind === "owner") return;
-    const rows = effectiveGrants(await grants.forThread(initiator.threadId), ref.endpoint);
+    const rows = effectiveGrants(await threadRows(initiator.threadId), ref.endpoint);
     if (!covers(rows, ref, "read")) throw refusal("forbidden", "Path is outside the agent's grant");
   }
 
   async function checkMetadata(initiator: Initiator, ref: ResourceRef) {
     if (initiator.kind === "owner") return;
-    if (!canObserve(await grants.forThread(initiator.threadId), ref)) {
+    if (!canObserve(await threadRows(initiator.threadId), ref)) {
       throw refusal("forbidden", "Path is outside the agent's grant");
     }
   }
@@ -257,7 +312,7 @@ export function createOperations(deps: {
       if (initiator.kind !== "agent" || job.awaitsOwner || store.hasOwnerApproval(job.id)) continue;
       let rows = grantsByThread.get(initiator.threadId);
       if (!rows) {
-        rows = await grants.forThread(initiator.threadId);
+        rows = await threadRows(initiator.threadId);
         grantsByThread.set(initiator.threadId, rows);
       }
       if (!autoRunAllowed(job.plan, initiator, operationGrants(rows, job.plan))) uncovered.push(job);
@@ -271,8 +326,17 @@ export function createOperations(deps: {
     if (!await deps.ready().then(() => true, () => false)) return;
     await serializeAccess(async () => {
       signal.throwIfAborted();
-      const jobs = (await store.list({ states: ["interrupted"], limit: Number.MAX_SAFE_INTEGER })).filter(({ plan }) =>
-        (plan.kind === "copy" || plan.kind === "move") && plan.sourceEndpoint === endpoint && plan.targetEndpoint === endpoint);
+      // A job over this host and other BB hosts waits while any of them is offline (S26); once this host is back, it goes on if
+      // every other host of the job can be prepared too. Jobs that involve anything but BB hosts keep to the startup pass.
+      const candidates = (await store.list({ states: ["interrupted"], limit: Number.MAX_SAFE_INTEGER })).filter(({ plan }) =>
+        (plan.kind === "copy" || plan.kind === "move") && refs(plan).includes(endpoint) && refs(plan).every((id) => id.startsWith("host:")));
+      const jobs: OperationJob[] = [];
+      for (const job of candidates) {
+        const others = [...new Set(refs(job.plan))].filter((id) => id !== endpoint);
+        const ready = await Promise.allSettled(others.map((id) => endpoints.prepare([id], signal)));
+        if (ready.every(({ status }) => status === "fulfilled")) jobs.push(job);
+      }
+      signal.throwIfAborted();
       if (!jobs.length) return;
       const uncovered = new Set((await uncoveredJobs(jobs)).map(({ id }) => id));
       signal.throwIfAborted();
@@ -330,10 +394,23 @@ export function createOperations(deps: {
     return { jobs: await store.list({ states, limit, threadId }) };
   }
 
+  /**
+   * Does reading these endpoints cost the network (and so need the owner's confirmed estimate)? Decided by the provider that
+   * was prepared for each endpoint (its kind: BB hosts and archive copies are local, every other kind is remote), never by
+   * the endpoint list or the id: the list can come back empty when Remote Hub does not answer, and the id says nothing.
+   * Call it after `prepare`; an endpoint that has no provider is refused here, before anything is read.
+   */
+  function anyRemote(ids: readonly string[]): boolean {
+    return ids.some((id) => {
+      const kind = endpoints.provider(id).endpoint.provider;
+      return kind !== "local" && kind !== "archive";
+    });
+  }
+
   // S11: use the same metadata digest and single-use estimate as S10.
-  async function prepareSearch(input: RpcInput<"scan_start"> & { kind: "search" }, signal: AbortSignal) {
-    const provider = endpoints.provider(input.root.endpoint);
-    const remote = input.root.endpoint.startsWith("sftp:");
+  async function prepareSearch(input: RpcInput<"scan_start"> & { kind: "search" }, signal: AbortSignal, initiator: Initiator) {
+    const provider = readProvider(initiator, input.root.endpoint);
+    const remote = anyRemote([input.root.endpoint]);
     const query: SearchQuery = {
       ...input,
       minSize: input.minSize === undefined ? undefined : toBig(input.minSize),
@@ -407,9 +484,9 @@ export function createOperations(deps: {
 
   // Scan preflight uses metadata only. Work uses the same snapshots so a fresh
   // listing or stat cannot silently raise a remote read budget after approval.
-  async function prepareScan(input: RpcInput<"scan_start">, signal: AbortSignal) {
-    if (input.kind === "search") return prepareSearch(input, signal);
-    const location = (ref: ResourceRef) => ({ provider: endpoints.provider(ref.endpoint), path: ref.path });
+  async function prepareScan(input: RpcInput<"scan_start">, signal: AbortSignal, initiator: Initiator) {
+    if (input.kind === "search") return prepareSearch(input, signal, initiator);
+    const location = (ref: ResourceRef) => ({ provider: readProvider(initiator, ref.endpoint), path: ref.path });
     if (input.kind === "checksum") {
       const { provider, path } = location(input.ref);
       const expected = await scanFile({ provider, path }, signal);
@@ -465,19 +542,26 @@ export function createOperations(deps: {
   ) {
     const { estimateOnly, estimateId } = input;
     if (!deps.archives) throw new CommanderError("unsupported", "Archives are unavailable: no helper for this platform", false, "archives_unavailable");
-    if (initiator.kind !== "owner") throw refusal("forbidden", "Path is outside the agent's grant");
+    // An agent opens an archive only with read on the archive file; the owner's password dialog is never offered to it.
+    if (initiator.kind === "agent" && !covers(effectiveGrants(await threadRows(initiator.threadId), source.endpoint), source, "read")) {
+      throw refusal("forbidden", "Path is outside the agent's grant");
+    }
     // The source's own endpoint is prepared first, so a resumed archive reads through a ready provider.
     await endpoints.prepare([source.endpoint], signal);
-    const entry = await endpoints.provider(source.endpoint).stat(source.path, signal);
+    const entry = await readProvider(initiator, source.endpoint).stat(source.path, signal);
     if (!entry) throw new CommanderError("not_found", "The archive file does not exist");
     if (entry.kind !== "file") throw new CommanderError("invalid_path", "The archive must be a regular file");
-    const request = JSON.stringify({ source, resumeId });
+    // An archive inside an encrypted entry needs the owner's password: an agent is refused before any estimate.
+    if (initiator.kind === "agent" && entry.encrypted === true) {
+      throw new CommanderError("auth_failed", "The archive is encrypted: an agent cannot enter a password", false, "password_required");
+    }
+    const request = JSON.stringify({ source, resumeId, by: initiator });
     if (estimateOnly) {
       const now = Date.now();
       for (const [id, item] of archiveEstimates) if (now >= item.expires) archiveEstimates.delete(id);
       if (archiveEstimates.size >= 32) throw refusal("conflict", "Archive estimate pool is full");
       const id = planner.uuid();
-      archiveEstimates.set(id, { request, version: { size: entry.size, mtimeNs: entry.mtimeNs }, expires: now + 600_000 });
+      archiveEstimates.set(id, { request, version: entryFingerprint(entry), expires: now + 600_000 });
       return { estimateId: id, bytesPlanned: entry.size, source };
     }
     if (!estimateId) throw refusal("forbidden", "A remote archive requires a confirmed estimate");
@@ -488,13 +572,14 @@ export function createOperations(deps: {
     }
     if (estimate.request !== request) throw refusal("forbidden", "Archive estimate does not match the request");
     archiveEstimates.delete(estimateId);
-    if (estimate.version.size !== entry.size || estimate.version.mtimeNs !== entry.mtimeNs) {
+    if (!matches(entryFingerprint(entry), estimate.version)) {
       throw refusal("conflict", "Archive changed; estimate again");
     }
     // The confirmed version travels into the copy and is checked there before the first byte is read.
     const expect = estimate.version;
-    return resumeId ? deps.archives.manager.resume(resumeId, signal, { owner: true, expect })
-      : deps.archives.manager.open(source, signal, { owner: true, expect });
+    const owner = initiator.kind === "owner";
+    return resumeId ? deps.archives.manager.resume(resumeId, signal, { owner, expect })
+      : deps.archives.manager.open(source, signal, { owner, expect });
   }
 
   function requireScanEstimate(id: string, initiator: Initiator, request: string) {
@@ -511,7 +596,7 @@ export function createOperations(deps: {
 
   async function checkScanRead(initiator: Initiator, paths: ResourceRef[]) {
     if (initiator.kind === "owner") return;
-    const rows = await grants.forThread(initiator.threadId);
+    const rows = await threadRows(initiator.threadId);
     if (paths.some((ref) => !covers(effectiveGrants(rows, ref.endpoint), ref, "read"))) {
       throw refusal("forbidden", "Path is outside the agent's grant");
     }
@@ -525,7 +610,9 @@ export function createOperations(deps: {
     const ids = [...new Set(paths.map(({ endpoint }) => endpoint))];
     await checkScanRead(initiator, paths);
     await deps.ready();
-    const remote = ids.some((id) => id.startsWith("sftp:"));
+    // Preparing a connection reads no file content; the kind of what was prepared decides whether an estimate is needed.
+    await endpoints.prepare(ids, signal);
+    const remote = anyRemote(ids);
     const { estimateId, estimateOnly, ...scan } = input;
     const request = JSON.stringify(estimateScope ? { scope: estimateScope, scan } : scan);
     if (!estimateOnly && remote && !estimateId && input.kind === "search" && input.content) {
@@ -535,8 +622,7 @@ export function createOperations(deps: {
       throw refusal("forbidden", "A remote scan requires a confirmed estimate");
     }
     if (!estimateOnly && estimateId) requireScanEstimate(estimateId, initiator, request);
-    await endpoints.prepare(ids, signal);
-    const { planned, snapshot, work } = await prepareScan(input, signal);
+    const { planned, snapshot, work } = await prepareScan(input, signal, initiator);
     const bytes = planned.reduce((total, count) => total + count, 0n);
     // S16: the checksum preflight only measures the prospective editor copy.
     if (estimateScope === "edit") checkEditSize(bytes.toString());
@@ -604,9 +690,11 @@ export function createOperations(deps: {
     async endpointsList(initiator: Initiator, signal: AbortSignal) {
       const endpointsList = await endpoints.list(signal);
       if (initiator.kind === "owner") return { endpoints: endpointsList };
-      const rows = await grants.forThread(initiator.threadId);
+      const rows = await threadRows(initiator.threadId);
       // S14a: an agent never sees an archive endpoint or an archive's name, whatever its grants say.
-      return { endpoints: endpointsList.filter(({ id }) => !id.startsWith("archive:") && rows.some((grant) => grant.endpoint === id || grant.endpoint === "*")) };
+      // S24: an agent sees a network profile's name, never its host and port.
+      return { endpoints: endpointsList.filter(({ id }) => !id.startsWith("archive:") && rows.some((grant) => coversEndpoint(grant, id)))
+        .map((endpoint) => parseProfileEndpoint(endpoint.id) ? { ...endpoint, machine: endpoint.label } : endpoint) };
     },
     async home(id: string, signal: AbortSignal) {
       await endpoints.prepare([id], signal);
@@ -618,18 +706,18 @@ export function createOperations(deps: {
       await checkMetadata(initiator, ref);
       await endpoints.prepare([ref.endpoint], signal);
       if (initiator.kind === "owner" && cursor === null) await recoverLocalCopies(ref.endpoint, signal);
-      return endpoints.provider(ref.endpoint).list(ref.path, { cursor, limit }, signal);
+      return readProvider(initiator, ref.endpoint).list(ref.path, { cursor, limit }, signal);
     },
     async stat(ref: ResourceRef, initiator: Initiator, signal: AbortSignal) {
       await checkMetadata(initiator, ref);
       await endpoints.prepare([ref.endpoint], signal);
-      return endpoints.provider(ref.endpoint).stat(ref.path, signal);
+      return readProvider(initiator, ref.endpoint).stat(ref.path, signal);
     },
     async read(input: RpcInput<"file_read">, initiator: Initiator, signal: AbortSignal) {
       const { ref, offset, length, mode, expect } = input;
       await checkRead(initiator, ref);
       await endpoints.prepare([ref.endpoint], signal);
-      const window = await readForView(endpoints.provider(ref.endpoint), ref.path,
+      const window = await readForView(readProvider(initiator, ref.endpoint), ref.path,
         { offset: toBig(offset), length, ...(expect ? { expect } : {}) }, signal);
       return replyFor(window, mode, initiator.kind === "agent" ? "agent" : "owner");
     },
@@ -642,16 +730,25 @@ export function createOperations(deps: {
         const directory = parent(path);
         if (directory) paths.push({ endpoint, path: directory });
       }
-      const rows = initiator.kind === "agent" ? await grants.forThread(initiator.threadId) : [];
+      const rows = initiator.kind === "agent" ? await threadRows(initiator.threadId) : [];
       const restricted = initiator.kind === "agent" && paths.some((ref) => !canObserve(rows, ref));
-      // S14a: an agent never plans over an archive, whatever its grants say; the answer is the usual planning refusal.
-      if (initiator.kind === "agent" && paths.some(({ endpoint }) => endpoint.startsWith("archive:"))) {
+      // An archive is never planned over without a grant that reaches it, whatever else the plan reaches.
+      if (initiator.kind === "agent" && paths.some((ref) => ref.endpoint.startsWith("archive:") && !canObserve(rows, ref))) {
         throw refusal("forbidden", "Commander planning failed outside the metadata grant");
       }
+      // S14b: an agent that extracts from an archive or packs one needs write on the target at planning time.
+      if (initiator.kind === "agent" && input.targetDir
+          && (input.kind === "pack" || input.sources.some(({ endpoint }) => endpoint.startsWith("archive:")))
+          && !covers(effectiveGrants(rows, input.targetDir.endpoint), input.targetDir, "write")) {
+        throw refusal("forbidden", "Path is outside the agent's grant");
+      }
+      // S24: the target generations are read before planning; a profile whose target changed meanwhile gives no plan.
+      const generations = deps.profiles?.snapshot({ ids: paths.map(({ endpoint }) => endpoint) });
       try {
         if (input.sources.length > limits.maxItems) throw refusal("invalid", "Selection exceeds the plan item limit");
         await endpoints.prepare(paths.map(({ endpoint }) => endpoint), signal);
-        const plan = await buildPlan({ ...input, initiator }, { ...planner, limits }, signal);
+        const plan = await buildPlan({ ...input, initiator }, { ...plannerFor(initiator), limits }, signal);
+        if (generations) deps.profiles?.verify(generations);
         remember(plan);
         return plan;
       } catch (error) {
@@ -666,8 +763,9 @@ export function createOperations(deps: {
       const ids = [...new Set(paths.map(({ endpoint }) => endpoint))];
       await checkScanRead(initiator, paths);
       await deps.ready();
+      const generations = deps.profiles?.snapshot({ ids });
       await endpoints.prepare(ids, signal);
-      const compared = request.by === "sha256" && ids.some((id) => id.startsWith("sftp:"))
+      const compared = request.by === "sha256" && anyRemote(ids)
         ? await this.scanTool({
           kind: "dirs", left: request.left, right: request.right, by: request.by,
           mtimeToleranceMs: 0, limit: LIST_PAGE_MAX, estimateId,
@@ -677,11 +775,12 @@ export function createOperations(deps: {
         throw refusal("conflict", "Directory comparison is unavailable");
       }
       const limits = initiator.kind === "agent" ? { ...planner.limits, maxItems: maxAgentPlanItems } : planner.limits;
-      const sync = await buildSyncPlan(request, { ...planner, initiator, limits, compared }, signal);
+      const sync = await buildSyncPlan(request, { ...plannerFor(initiator), initiator, limits, compared }, signal);
       return serializeAccess(async () => {
         await checkScanRead(initiator, paths);
         signal.throwIfAborted();
         const [first, ...rest] = [...sync.copies, ...(sync.deletes ? [sync.deletes] : [])];
+        if (generations) deps.profiles?.verify(generations);
         if (first) remember(first, ...rest);
         return sync;
       });
@@ -696,9 +795,10 @@ export function createOperations(deps: {
       const { plan } = entry;
       if (!ownedBy(initiator, plan.initiator)) throw refusal("forbidden", "Plan belongs to another initiator");
       if (plan.digest !== digest) throw refusal("conflict", "Plan digest does not match");
+      deps.profiles?.gate(plan);
       await endpoints.prepare(refs(plan), signal);
       return serializeAccess(async () => {
-        const rows = initiator.kind === "agent" ? await grants.forThread(initiator.threadId) : [];
+        const rows = initiator.kind === "agent" ? await threadRows(initiator.threadId) : [];
         const awaitsOwner = initiator.kind === "agent" && !autoRunAllowed(plan, initiator, operationGrants(rows, plan));
         if (initiator.kind === "agent" && awaitsOwner) {
           const size = store.approvalQueueSize(initiator.threadId);
@@ -726,7 +826,7 @@ export function createOperations(deps: {
     },
     async agentJobs(input: RpcInput<"job_list">, threadId: string) {
       const page = await jobPage(input, threadId);
-      const rows = await grants.forThread(threadId);
+      const rows = await threadRows(threadId);
       return { ...page, jobs: page.jobs.map((job) => agentJobView(job, rows)) };
     },
     async cancel(id: string, initiator: Initiator) {
@@ -742,7 +842,7 @@ export function createOperations(deps: {
         // S13: retry revalidates the counterpart, so read access must still cover it.
         await checkScanRead(initiator, job.plan.items.flatMap(({ requireAbsent }) => requireAbsent ? [requireAbsent] : []));
         // Grants are checked on the job's own items before reconciliation may write anything.
-        const rows = await grants.forThread(initiator.threadId);
+        const rows = await threadRows(initiator.threadId);
         if (!authorize(initiator, job.plan, operationGrants(rows, job.plan)).ok || !unknownTargetsWritable(rows, job)) {
           throw refusal("forbidden", "Commander planning failed outside the metadata grant");
         }
@@ -751,8 +851,12 @@ export function createOperations(deps: {
       if (job.plan.sourceEndpoint === EDIT_SNAPSHOT_ENDPOINT) {
         throw refusal("conflict", "Откройте сеанс правки, чтобы записать актуальную редакцию");
       }
-      const retry = await runner.retryJob(id, initiator, signal);
+      // S24: the original job's stamp decides first: a profile whose target changed since the job was planned gets no retry, and no read.
+      deps.profiles?.gate(job.plan);
+      const generations = deps.profiles?.snapshot(job.plan);
+      const retry = await runner.retryJob(id, initiator, signal, generations ? { stamps: generations } : {});
       signal.throwIfAborted();
+      if (generations) deps.profiles?.verify(generations);
       if (retry.plan) remember(retry.plan);
       return { plan: retry.plan, excluded: retry.excluded };
     },
@@ -776,6 +880,8 @@ export function createOperations(deps: {
     async approve({ jobId, digest }: RpcInput<"plan_approve">, signal: AbortSignal) {
       await deps.ready();
       const job = await pending(jobId, digest);
+      // S24: a plan on a profile whose target changed since the plan was made is not approved, whatever the provider says.
+      deps.profiles?.gate(job.plan);
       await endpoints.prepare(refs(job.plan), signal);
       signal.throwIfAborted();
       await runner.approve(jobId);
@@ -914,6 +1020,28 @@ export function createOperations(deps: {
       deps.archives?.gate.cancel(archiveId);
       return {};
     },
+    // S24: after every profile call the queued Vault removals are repeated; a failure there never fails the call.
+    async afterProfile<T>(call: Promise<T>): Promise<T> {
+      const result = await call;
+      void deps.profiles?.drain(new AbortController().signal).catch(() => undefined);
+      return result;
+    },
+    // S24: refused for an agent inside ProfileOperations; the agent has no tool that reaches these.
+    async profiles(): Promise<ProfileOperations> {
+      if (!deps.profiles) throw refusal("not_found", "Connection profiles are unavailable");
+      return deps.profiles;
+    },
+    /**
+     * S24: a profile's target changed or the profile was removed: every job that is running against its endpoint is asked
+     * to stop; finished steps stay. Queued jobs are left alone on purpose: they refuse to start on their own
+     * (changed_since_plan after a new target, not_found after removal) through the gate in the runner's revalidate.
+     */
+    async cancelEndpointJobs(endpoint: string) {
+      const active = await store.list({ states: ["running", "awaiting_decision"], limit: Number.MAX_SAFE_INTEGER });
+      const hit = active.filter((job) => refs(job.plan).includes(endpoint));
+      await Promise.allSettled(hit.map(requestCancel));
+      for (const job of hit) publish("job", job.id);
+    },
     listGrants: grants.list,
     setGrant: (grant: AgentGrant) => changeGrants(grant.threadId, () => grants.set(grant)),
     revokeGrant: (key: GrantKey) => changeGrants(key.threadId, () => grants.revoke(key)),
@@ -931,17 +1059,27 @@ function agentJobView(job: OperationJob, grants: AgentGrant[]) {
   const visible = job.plan.items.every(({ source, target }) => source
     ? canObserve(grants, source)
     : target !== null && canObserve(grants, target));
-  return damaged(job) ?? (visible ? { ...summary, progress: job.progress, initiator: job.plan.initiator } : summary);
+  // S14b: refused entries are counted by their code and reason only; an entry name never reaches an agent.
+  const counts = new Map<string, { code: ErrorCode; reason: ErrorReason; count: number }>();
+  for (const { code, reason } of job.items) {
+    if (!code || !reason) continue;
+    const key = code + "/" + reason;
+    const known = counts.get(key);
+    if (known) known.count++;
+    else counts.set(key, { code, reason, count: 1 });
+  }
+  const refusals = counts.size === 0 ? {} : { refusals: [...counts.values()] };
+  return damaged(job) ?? (visible ? { ...summary, progress: job.progress, initiator: job.plan.initiator, ...refusals } : summary);
 }
 
 // S11: decode incrementally, keep only a short prefix and a query-sized overlap.
-const matchSearchContent: NonNullable<SearchContext["matchContent"]> = async (provider, hit, content, ctx) => {
+export const matchSearchContent: NonNullable<SearchContext["matchContent"]> = async (provider, hit, content, ctx) => {
   const { signal } = ctx;
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const fold = (value: string) => content.caseSensitive ? value : value.toLowerCase();
   const needle = fold(content.text);
   const size = toBig(hit.entry.size);
-  const version = { size: hit.entry.size, mtimeNs: hit.entry.mtimeNs };
+  const version = entryFingerprint(hit.entry);
   let number = 1, prefix = "", tail = "", matched = false;
   let first: SearchHit["line"];
   const finishLine = () => {
@@ -1042,6 +1180,14 @@ export function createRpcHandlers(ops: Operations): ExperimentalPluginRpcHandler
     archive_close: ({ archiveId }) => ops.archiveClose(archiveId),
     archive_password: ({ archiveId, password }) => ops.archivePassword(archiveId, password),
     archive_password_cancel: ({ archiveId }) => ops.archivePasswordCancel(archiveId),
+    // S24: owner only (the wrapper admits client callers, ProfileOperations refuses an agent initiator).
+    profile_list: async () => (await ops.profiles()).list(owner),
+    profile_create: async (input) => ops.afterProfile((await ops.profiles()).create(owner, input)),
+    profile_update: async ({ id, profile, revision }) => ops.afterProfile((await ops.profiles()).update(owner, id, profile, revision)),
+    profile_probe_resolve: async ({ id, probePath }) => ops.afterProfile((await ops.profiles()).resolveProbe(owner, id, probePath)),
+    profile_remove: async ({ id }) => ops.afterProfile((await ops.profiles()).remove(owner, id)),
+    profile_set_secret: async ({ id, secret, generation }, ctx) => ops.afterProfile((await ops.profiles()).setSecret(owner, id, secret, generation, ctx.experimental_signal)),
+    profile_test: async ({ id, generation, confirm }, ctx) => ops.afterProfile((await ops.profiles()).test(owner, id, generation, confirm, ctx.experimental_signal)),
   };
   const wrap = <M extends keyof typeof handlers>(method: M) => {
     const handle = handlers[method] as (value: RpcInput<M>, ctx: Parameters<typeof handlers[M]>[1]) => unknown;

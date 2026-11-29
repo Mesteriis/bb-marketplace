@@ -135,3 +135,11 @@ test("a panel closed with no jobs keeps the row until seven days after closing",
   clock = T0 + 3 * DAY + 7 * DAY + 1000;
   expect(await registry.purge()).toBe(1);
 });
+
+test("a registered fingerprint keeps its version (ETag), and a row saved before it existed still reads", () => {
+  const source = { endpoint: "host:abc" as const, path: parsePosix("/a.zip") };
+  const id = registry.register(source, { size: "9", mtimeNs: "5", version: "\"v1\"" });
+  expect(registry.get(id)?.fingerprint).toEqual({ size: "9", mtimeNs: "5", version: "\"v1\"" });
+  db.prepare("UPDATE archives SET fingerprint_json = ? WHERE id = ?").run(JSON.stringify({ size: "9", mtimeNs: "5" }), id);
+  expect(registry.get(id)?.fingerprint).toEqual({ size: "9", mtimeNs: "5" });
+});

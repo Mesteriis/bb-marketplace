@@ -16,6 +16,8 @@ export interface Checkpoint {
   via?: "rename" | "copy";
   targetPath: ResourcePath | null;
   expectTarget: Fingerprint | "absent" | null;
+  /** How `expectTarget` was proven against the plan or the conflict (see ExpectTargetProof); absent for a checkpoint that predates it. */
+  expectTargetProof?: "version" | "sha" | "none";
   verified: { size: Size; sha256?: string } | null;
   /** Fingerprint returned by commit, retained through later phases. */
   committed?: Fingerprint;
@@ -26,11 +28,37 @@ export interface Checkpoint {
   /** Saved by recovery before it removes a temp, so a repeated recovery may rely on it. */
   cleanup?: { tempPath: ResourcePath; tempFingerprint: Fingerprint };
   /**
-   * Saved right before session.commit, only for jobs with an archive source and for pack (S14).
-   * After a lost commit answer it is the proof of what was meant to be published.
+   * Proof of what was meant to be published, for a lost commit answer (S14, S25).
+   * "temp" (a line without `kind` is read as "temp"): saved right before session.commit, only for jobs with an
+   * archive source and for pack. "direct": a write without a temp file. It is saved twice: first as the opening
+   * phase {target, uploadId} before the first part (so a lost upload can be found and aborted), then completed with
+   * {size, sha256, evidence?} before PutObject/CompleteMultipartUpload.
    */
-  commitIntent?: { size: Size; sha256: string; tempFingerprint: Fingerprint };
+  commitIntent?: CommitIntent;
 }
+
+export interface TempCommitIntent {
+  kind?: "temp";
+  size: Size;
+  sha256: string;
+  tempFingerprint: Fingerprint;
+}
+
+export interface DirectCommitIntent {
+  kind: "direct";
+  target: ResourcePath;
+  /** null: a single PutObject-like request without an upload id. */
+  uploadId: string | null;
+  /** Both or neither: absent in the opening phase. */
+  size?: Size;
+  sha256?: string;
+  /** Opaque provider string (up to 1 MiB): sizes and SHA-256 of the parts. */
+  evidence?: string;
+}
+
+export type CommitIntent = TempCommitIntent | DirectCommitIntent;
+
+export const intentKind = (intent: CommitIntent): "temp" | "direct" => intent.kind === "direct" ? "direct" : "temp";
 
 export interface JobStore {
   create(job: OperationJob, editWriteBack?: WriteBackRequest): Promise<void>;

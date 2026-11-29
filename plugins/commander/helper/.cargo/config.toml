@@ -1,0 +1,3 @@
+[build]
+target-dir = "target"
+# Absolute remap sources are resolved by scripts/build-helper.sh.

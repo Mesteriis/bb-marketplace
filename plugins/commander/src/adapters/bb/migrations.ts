@@ -83,4 +83,31 @@ export const MIGRATIONS: string[] = [
   `,
   // S16
   EDIT_MIGRATION,
+  // S24: connection profiles of the network providers; no secret is stored here, only Vault refs.
+  // credential_deletions holds Vault removals that must still happen (they survive a restart).
+  `
+    CREATE TABLE IF NOT EXISTS connection_profiles (
+      id TEXT PRIMARY KEY NOT NULL,
+      protocol TEXT NOT NULL CHECK (protocol IN ('s3', 'webdav', 'smb', 'ftp')),
+      json TEXT NOT NULL,
+      target_generation INTEGER NOT NULL DEFAULT 0,
+      revision INTEGER NOT NULL DEFAULT 0,
+      secret_at TEXT,
+      probe_marks_json TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS plan_stamps (
+      plan_id TEXT NOT NULL,
+      endpoint TEXT NOT NULL,
+      generation INTEGER NOT NULL,
+      PRIMARY KEY (plan_id, endpoint)
+    );
+    CREATE TABLE IF NOT EXISTS credential_deletions (
+      ref TEXT PRIMARY KEY NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  `,
+  `
+    ALTER TABLE checkpoints ADD COLUMN expect_target_proof TEXT CHECK (expect_target_proof IN ('version', 'sha', 'none'));
+  `,
 ];

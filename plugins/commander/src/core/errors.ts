@@ -11,6 +11,13 @@ export const ErrorCode = z.enum([
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;
 
+/** Capability names live here: model.ts imports this file, so the list cannot be imported back. */
+export const CAPABILITY_NAMES = [
+  "list", "stat", "read", "write", "mkdir", "rename", "remove",
+  "atomicReplace", "serverSideCopy", "seek", "checksum", "watch", "trash", "permissions",
+] as const;
+const CAPABILITY_REASONS = CAPABILITY_NAMES.map((name) => `capability_${name}` as const);
+
 /** Closed reason set per code (S14 archives). A reason is valid only under its own code. */
 export const ERROR_REASONS = {
   invalid_archive: [
@@ -22,18 +29,27 @@ export const ERROR_REASONS = {
     "meta_too_large", "directory_too_large", "too_many_entries", "name_too_long", "ratio", "total_bytes",
     "too_many_open_archives", "too_many_streams",
   ],
-  auth_failed: ["password_required", "bad_password"],
-  consent_required: ["archive_copy"],
+  auth_failed: ["password_required", "bad_password", "credential_unavailable", "credential_missing"],
+  consent_required: ["archive_copy", "encryption_consent"],
   unsupported: [
+    ...CAPABILITY_REASONS,
     "link_not_supported", "link_escapes", "encryption_unsupported", "v7_tar", "pax_size", "unsupported_format",
-    "unsupported_compression", "archives_unavailable",
+    "unsupported_compression", "archives_unavailable", "special_file",
+    // SMB (S29): the server speaks only SMB 1 (or SMB 2.x where 3.0 is the floor); a name no operation can carry.
+    "smb1", "name_not_representable",
   ],
+  connection_failed: ["tls_rejected", "signature_required", "host_offline"],
+  // WebDAV: the target's version could not be confirmed against the plan (no strong tag, or no usable proof): nothing is known to have changed.
+  changed_since_plan: ["version_unproven"],
+  // Task 3c: a directory to remove still holds something; the runner turns exactly this refusal into a conflict.
+  is_a_directory: ["not_empty"],
   internal: ["helper_checksum_failed", "helper_version_mismatch", "helper_crashed", "protocol_error"],
 } as const satisfies Partial<Record<ErrorCode, readonly string[]>>;
 
 export const ErrorReason = z.enum([
   ...ERROR_REASONS.invalid_archive, ...ERROR_REASONS.limit_exceeded, ...ERROR_REASONS.auth_failed,
   ...ERROR_REASONS.unsupported, ...ERROR_REASONS.internal, ...ERROR_REASONS.consent_required,
+  ...ERROR_REASONS.connection_failed, ...ERROR_REASONS.changed_since_plan, ...ERROR_REASONS.is_a_directory,
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
 
@@ -86,3 +102,17 @@ export class CommanderError extends Error {
 export function isCommanderError(error: unknown): error is CommanderError {
   return error instanceof CommanderError;
 }
+
+/**
+ * What an agent is told for the pairs that carry a reason of their own (stage 2b): fixed text with no address, path, name
+ * or version of the server. The owner's lines are in ui/archive-text.ts; an agent otherwise gets only the code.
+ */
+export const AGENT_REASON_TEXT: Readonly<Record<string, string>> = {
+  "unsupported/smb1": "The server does not support SMB 3",
+  "unsupported/name_not_representable": "The name cannot be used for this operation",
+  "connection_failed/signature_required": "The server response was not signed",
+  "consent_required/encryption_consent": "The profile needs the owner's consent",
+  "connection_failed/tls_rejected": "The server's certificate was rejected",
+  "changed_since_plan/version_unproven": "The version of the target could not be confirmed",
+  "is_a_directory/not_empty": "The directory is not empty",
+};

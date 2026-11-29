@@ -21,6 +21,11 @@ export interface PackEntry {
   mode: number | null;
   /** Reads the source with the plan's fingerprint as expectation: a changed file fails changed_since_plan. */
   read(offset: bigint, length: number, signal: AbortSignal): Promise<Uint8Array>;
+  /**
+   * The integrity barrier of the source after its last byte (an archive source confirms size and CRC), run for every
+   * file, an empty one too, before the entry is closed. A failure aborts the whole pack.
+   */
+  finish?(signal: AbortSignal): Promise<void>;
 }
 
 export interface PackOptions {
@@ -67,6 +72,7 @@ export async function packToStaging(rpc: ArchiveRpc, opts: PackOptions): Promise
           offset += BigInt(bytes.length);
         }
       }
+      if (entry.kind === "file") await entry.finish?.(signal);
       await rpc.request({ t: "pack_end_entry" }, { signal });
     }
     const { json } = await rpc.request({ t: "pack_finish" }, { signal });

@@ -55,6 +55,55 @@ function versionOf(stats: NonNullable<Awaited<ReturnType<typeof lstatOrNull>>>):
   return [stats.dev, stats.ino].join(":");
 }
 
+/** Per directory (device and inode): another directory of the same device may differ (ext4 casefold, a mount point). */
+const caseByDirectory = new Map<string, boolean>();
+const CASE_CACHE_MAX = 1024;
+const CASE_PROBE_ENTRIES = 64;
+
+/** Swaps the case of the first letter that has another case; null when the name has none. */
+function toggledName(name: string): string | null {
+  const toggled = name.replace(/[a-z]/iu, (letter) => letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase());
+  return toggled === name || name.includes("\uFFFD") ? null : toggled;
+}
+
+/**
+ * Whether names that differ only in case are different names in this directory: look at one of its own entries and ask
+ * whether the case-swapped spelling is the same node. Reads only. null when the directory itself offers no evidence
+ * (empty, or no name with a letter to swap): the parent's answer is never borrowed, because a child may be another
+ * volume or have another folding setting. Windows is reported case-insensitive.
+ */
+async function probeCase(
+  full: Parameters<typeof lstatOrNull>[0], stats: NonNullable<Awaited<ReturnType<typeof lstatOrNull>>>,
+  platform: NamePlatform, signal: AbortSignal,
+): Promise<boolean | null> {
+  if (platform === "win32") return false;
+  const key = `${stats.dev}:${stats.ino}`;
+  const known = caseByDirectory.get(key);
+  if (known !== undefined) return known;
+  let answer: boolean | null = null;
+  const directory = await opendir(full);
+  try {
+    for (let seen = 0; seen < CASE_PROBE_ENTRIES && answer === null; seen++) {
+      signal.throwIfAborted();
+      const entry = await directory.read();
+      if (!entry) break;
+      const toggled = toggledName(entry.name);
+      if (toggled === null) continue;
+      const node = await lstatOrNull(childPath(full, { t: entry.name }));
+      if (!node) continue;
+      const alias = await lstatOrNull(childPath(full, { t: toggled }));
+      answer = !alias || !sameNode(node, alias);
+    }
+  } finally {
+    await directory.close().catch(() => undefined);
+  }
+  if (answer !== null) {
+    if (caseByDirectory.size >= CASE_CACHE_MAX) caseByDirectory.clear();
+    caseByDirectory.set(key, answer);
+  }
+  return answer;
+}
+
 export function createHostFs(options: WriteOptions & { platform?: NamePlatform } = {}) {
   const platform = options.platform ?? (process.platform === "win32" ? "win32" : "posix");
   const writes = new WriteSessions(platform, options);
@@ -212,11 +261,11 @@ export function createHostFs(options: WriteOptions & { platform?: NamePlatform }
         return { b64: buffer.subarray(0, bytesRead).toString("base64") };
       });
     }),
-    writeOpen: handle<"writeOpen">(async ({ target, tempName }, { signal, experimental_retainWorker, editPaths }) => {
+    writeOpen: handle<"writeOpen">(async ({ target, tempName, mtimeNs }, { signal, experimental_retainWorker, editPaths }) => {
       await editPaths?.check(target);
       const directory = parent(target);
       if (directory) await editPaths?.check(join(directory, tempName));
-      return writes.open(target, tempName, signal, experimental_retainWorker);
+      return writes.open(target, tempName, signal, experimental_retainWorker, mtimeNs ?? null);
     }),
     writeChunk: handle<"writeChunk">(async ({ session, offset, b64 }, { signal }) => {
       await writes.write(session, position(offset), Buffer.from(b64, "base64"), signal);
@@ -306,8 +355,15 @@ export function createHostFs(options: WriteOptions & { platform?: NamePlatform }
         requireVersion(current, expect, hashed);
         if (current && (!stats || !sameNode(current, stats) || entryKind(current) !== kind)) throw changed();
         signal.throwIfAborted();
-        if (kind === "dir") await rmdir(full);
-        else await unlink(full);
+        if (kind === "dir") {
+          // Task 3c: rmdir refuses a directory that holds anything, atomically (POSIX allows EEXIST for it as well).
+          await rmdir(full).catch((error: unknown) => {
+            if (hasErrno(error, "ENOTEMPTY") || hasErrno(error, "EEXIST")) {
+              throw new CommanderError("is_a_directory", "Directory is not empty", false, "not_empty");
+            }
+            throw error;
+          });
+        } else await unlink(full);
         return {};
       });
     }),
@@ -361,21 +417,23 @@ export function createHostFs(options: WriteOptions & { platform?: NamePlatform }
         return hashFile(file, signal);
       }) };
     }),
-    home: handle<"home">(async () => {
+    caseAt: handle<"caseAt">(async ({ path }, { signal }) => {
+      const { full, stats } = await resolvePath(path, platform);
+      if (!stats) throw new CommanderError("not_found", "Directory does not exist");
+      requireDirectory(stats);
+      return { caseSensitive: await probeCase(full, stats, platform, signal) };
+    }),
+    home: handle<"home">(async (_input, { signal }) => {
       const home = await realpath(homedir()).catch((error) => {
         throw new CommanderError(fsError(error).code, "Could not resolve the host home directory");
       });
       const path = platform === "win32" ? parseWindowsPath(home) : parsePosix(home);
-      const { parent, stats } = await resolvePath(path, platform);
+      const { full, stats } = await resolvePath(path, platform);
       if (!stats) throw new CommanderError("not_found", "Host home directory does not exist");
       requireDirectory(stats);
-      if (platform === "win32") return { path, caseSensitive: false };
-      const name = path.segments.at(-1);
-      if (!parent || !name || !("t" in name)) return { path, caseSensitive: process.platform !== "darwin" };
-      const toggled = name.t.replace(/[a-z]/iu, (letter) =>
-        letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase());
-      const alias = toggled === name.t ? null : await lstatOrNull(childPath(parent, { t: toggled }));
-      return { path, caseSensitive: toggled === name.t ? process.platform !== "darwin" : !alias || !sameNode(stats, alias) };
+      // The endpoint-wide flag is only the home volume's; the planner asks about the directories it works in (caseAt).
+      // A home that cannot be classified is reported as case-insensitive, the safe assumption.
+      return { path, caseSensitive: (await probeCase(full, stats, platform, signal)) === true };
     }),
   };
 
@@ -418,6 +476,7 @@ export function createHostFs(options: WriteOptions & { platform?: NamePlatform }
     },
     copyCancelled: rpcHandler(handlers.copyCancelled),
     sha256: rpcHandler(handlers.sha256),
+    caseAt: rpcHandler(handlers.caseAt),
     home: rpcHandler(handlers.home),
   };
 

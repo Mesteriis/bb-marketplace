@@ -10,10 +10,20 @@ import { registerAgentTools } from "./src/adapters/bb/agent-tools.ts";
 import { registerCli } from "./src/adapters/bb/cli.ts";
 import { createArchiveRuntime, type ArchiveRuntime } from "./src/adapters/bb/archive-runtime.ts";
 import { createEndpoints } from "./src/adapters/bb/endpoints.ts";
+import { createProfileOperations } from "./src/adapters/bb/profile-ops.ts";
+import { createProtocolRegistry } from "./src/adapters/bb/protocol-registry.ts";
+import { createFtpProtocol } from "./src/adapters/bb/ftp-endpoint.ts";
+import { s3Protocol } from "./src/adapters/bb/s3-endpoint.ts";
+import { createSmbProtocol } from "./src/adapters/bb/smb-endpoint.ts";
+import { createSmbHost } from "./src/adapters/bb/smb-host.ts";
+import { webdavProtocol } from "./src/adapters/bb/webdav-endpoint.ts";
+import { createProfileStore } from "./src/adapters/bb/profile-store-sqlite.ts";
+import { createVaultClient } from "./src/adapters/bb/vault-client.ts";
 import { createSqliteJobStore } from "./src/adapters/bb/job-store-sqlite.ts";
 import { MIGRATIONS } from "./src/adapters/bb/migrations.ts";
 import { createOperations, createRpcHandlers, refusal } from "./src/adapters/bb/rpc-handlers.ts";
 import type { JobStore } from "./src/core/job-store.ts";
+import { CommanderError } from "./src/core/errors.ts";
 import { JobRunner } from "./src/core/job-runner.ts";
 import { installNativeSha256 } from "./src/adapters/bb/native-sha256.ts";
 import { revalidate, type PlannerDeps } from "./src/core/planner.ts";
@@ -33,9 +43,30 @@ export default function activate(bb: BbPluginApi) {
   const scans = new ScanRunner(randomUUID, scanStore);
   // S14: set below; null where the helper does not exist (anything but macOS arm64) or failed to prepare.
   let archives: ArchiveRuntime | null = null;
-  const endpoints = createEndpoints(bb, () => archives?.manager ?? null);
   const kv = bb.storage.kv;
   const grants = createAgentGrants(kv);
+  // S24: connection profiles; the protocols with a provider are registered below.
+  let invalidateEndpoint: (id: string) => Promise<void> = async () => {};
+  // The protocols that have a provider: one entry each (stage 2b); anything not listed answers `unsupported`.
+  const protocols = createProtocolRegistry([s3Protocol, createSmbProtocol(createSmbHost(bb)), createFtpProtocol(kv), webdavProtocol]);
+  let endpointsRef: { forget(id: string): void } | null = null;
+  const profiles = createProfileOperations({
+    store: createProfileStore(db), vault: createVaultClient({ callRpc: (call) => bb.sdk.plugins.callRpc(call) }), grants, checker: protocols.checker,
+    matrixFor: (protocol) => protocols.get(protocol)?.capabilities,
+    now: () => new Date(), uuid: randomUUID, generation: () => randomUUID().replaceAll("-", ""),
+    onInvalidate: (id) => invalidateEndpoint(id),
+    onSecretChanged: (id) => endpointsRef?.forget(id),
+    onChange: () => { if (!disposed) bb.realtime.publish("commander", { kind: "endpoints", id: "profiles" }); },
+    log: (message) => {
+      try {
+        bb.log.warn(message);
+      } catch {
+        // Logging must not fail a profile call.
+      }
+    },
+  });
+  const endpoints = createEndpoints(bb, () => archives?.manager ?? null, { views: profiles.endpointViews, has: profiles.has, profile: profiles.profile, secret: profiles.secretFor, registry: protocols });
+  endpointsRef = endpoints;
   const planner: PlannerDeps = {
     provider: endpoints.provider,
     protectedPathsFor: endpoints.protectedPathsFor,
@@ -78,7 +109,17 @@ export default function activate(bb: BbPluginApi) {
   const runner = new JobRunner({
     ...queuePlanner,
     store: runnerStore,
-    revalidate: (plan, signal) => revalidate(plan, queuePlanner, signal),
+    // S24: a plan on a profile whose target changed (or that is gone) never runs.
+    revalidate: async (plan, signal, context) => {
+      profiles.gate(plan, context?.stamps);
+      return revalidate(plan, queuePlanner, signal);
+    },
+    // S14b: archives are built by the helper of the archive runtime, which exists once the service has started.
+    packer: {
+      stage: (request, signal) => archives
+        ? archives.packer.stage(request, signal)
+        : Promise.reject(new CommanderError("unsupported", "Archives are unavailable: no helper for this platform", false, "archives_unavailable")),
+    },
     onEvent: ({ jobId, kind }) => {
       if (disposed) return;
       publish("job", jobId);
@@ -110,6 +151,7 @@ export default function activate(bb: BbPluginApi) {
     },
     // S16
     edit,
+    profiles,
     isManaged: (id) => live.has(id),
     async ready() {
       if (recovery === "failed") throw refusal("conflict", "Commander recovery failed");
@@ -117,9 +159,12 @@ export default function activate(bb: BbPluginApi) {
     },
   });
 
+  invalidateEndpoint = async (id) => { endpoints.forget(id); await ops.cancelEndpointJobs(id); };
   bb.background.service("jobs", {
     async start(signal) {
       if (signal.aborted) return;
+      // S24: Vault removals queued before a restart are repeated; Vault being down never blocks recovery.
+      void profiles.drain(signal).catch(() => undefined);
       try {
         scanStore.interruptRunning();
         try {

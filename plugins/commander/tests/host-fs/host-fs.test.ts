@@ -166,8 +166,9 @@ it("refuses a symlink introduced after writeOpen", async () => {
 it("preserves a nonempty directory on remove", async () => {
   await mkdir(join(root, "directory"));
   await writeFile(join(root, "directory", "child"), "keep");
+  // Task 3c: the one refusal the runner turns into a conflict (ADR 0003 §11).
   await expect(fs.handlers.remove({ path: at("directory"), kind: "dir" }, ctx)).rejects.toMatchObject({
-    code: "already_exists",
+    code: "is_a_directory", reason: "not_empty",
   });
   expect(await readFile(join(root, "directory", "child"), "utf8")).toBe("keep");
 });
@@ -341,7 +342,7 @@ it.each(["abort", "ttl", "dispose"] as const)("reports the stage of a moved pare
   } else {
     await fs.dispose();
     expect((await readdir(root)).sort()).toEqual(["moved", "parent"]);
-    await expect(fs.handlers.writeAbort({ session: valid.session }, ctx)).resolves.toEqual({});
+    await expect(fs.handlers.writeAbort({ session: valid.session }, ctx)).resolves.toEqual({ unknownSession: true });
   }
   expect(orphans).toEqual([{ session, targetPath: at("parent/target"), tempPath, reason: "parent_changed" }]);
   expect(await readdir(join(root, "moved"))).toHaveLength(1);
@@ -648,4 +649,8 @@ it.each([
   }, ctx)).rejects.toMatchObject({ code: "invalid_name" });
   expect(opens).toBe(0);
   expect(await readdir(root)).toEqual(["CasEProbe"]);
+});
+
+it("an abort of a session this worker does not know (a restarted worker) says so instead of reporting a clean removal (S26 repair)", async () => {
+  await expect(fs.handlers.writeAbort({ session: "00000000-0000-4000-8000-00000000dead" }, ctx)).resolves.toEqual({ unknownSession: true });
 });

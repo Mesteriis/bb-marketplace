@@ -3,11 +3,13 @@ import { lstat, open, realpath, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { CommanderError, isCommanderError } from "../../core/errors.ts";
-import type { Endpoint, EndpointId, ResourceRef } from "../../core/model.ts";
+import { entryFingerprint, type Endpoint, type EndpointId, type Fingerprint, type ResourceRef } from "../../core/model.ts";
+import { matches } from "../../core/proof.ts";
 import type { FileProvider } from "../../core/provider.ts";
 import { EXTRACT_LIMITS, type ExtractLimits } from "../../core/archive-guard.ts";
 import type { HelperResult, RequestOptions } from "./archive-helper.ts";
 import type { ArchiveDirs } from "./archive-dirs.ts";
+import { agentArchiveView } from "./archive-agent-view.ts";
 import { ArchiveProvider, type ArchiveRpc } from "./archive-provider.ts";
 import type { ArchiveRegistry } from "./archive-registry.ts";
 
@@ -47,12 +49,16 @@ export interface OpenedArchive {
 interface Session {
   id: string;
   source: ResourceRef;
-  fingerprint: { size: string; mtimeNs: string | null };
+  fingerprint: Fingerprint;
   copyDir: string;
   openBody: Record<string, unknown> & { t: "open" };
   helper: HelperLike | null;
   restarts: number[];
   refused: boolean;
+  /** The helper's answer at open: some entry needs a password. */
+  encrypted: boolean;
+  /** The file this archive was copied from needs a password somewhere up its chain (an encrypted entry of another archive). */
+  sourceEncrypted: boolean;
   provider: ArchiveProvider;
 }
 
@@ -72,14 +78,30 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
   const limits = deps.limits ?? (() => EXTRACT_LIMITS);
   const maxFile = deps.maxArchiveFileBytes ?? 10 * 2 ** 30;
 
-  async function copySource(ref: ResourceRef, id: string, signal: AbortSignal, expect: Array<{ size: string; mtimeNs: string | null }> = []) {
-    const provider = deps.sourceProvider(ref.endpoint);
+  /** An agent reads a source inside an open archive only as an agent does: nothing that needs a password. */
+  function sourceFor(ref: ResourceRef, owner: boolean): FileProvider {
+    const inner = ref.endpoint.startsWith("archive:") ? sessions.get(ref.endpoint.slice("archive:".length)) : undefined;
+    return !owner && inner ? agentArchiveView(inner.provider) : deps.sourceProvider(ref.endpoint);
+  }
+
+  /** A source inside an archive whose own source was encrypted is encrypted too, at any depth. */
+  function inheritedEncrypted(ref: ResourceRef): boolean {
+    return ref.endpoint.startsWith("archive:") && sessions.get(ref.endpoint.slice("archive:".length))?.sourceEncrypted === true;
+  }
+
+  async function copySource(
+    ref: ResourceRef, id: string, signal: AbortSignal, expect: Fingerprint[] = [], owner = true,
+  ) {
+    const provider = sourceFor(ref, owner);
     const entry = await provider.stat(ref.path, signal);
     if (!entry) throw new CommanderError("not_found", "The archive file does not exist");
     if (entry.kind !== "file") throw new CommanderError("invalid_path", "The archive must be a regular file");
+    if (!owner && entry.encrypted === true) {
+      throw new CommanderError("auth_failed", "The archive is encrypted: an agent cannot enter a password", false, "password_required");
+    }
     // The version the owner confirmed (and, on a resume, the one stored) must still be the file's: nothing is read otherwise.
     for (const version of expect) {
-      if (version.size !== entry.size || version.mtimeNs !== entry.mtimeNs) {
+      if (!matches(entryFingerprint(entry), version)) {
         throw new CommanderError("changed_since_plan", "The archive file changed; estimate again");
       }
     }
@@ -88,7 +110,8 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
     const copyDir = await deps.dirs.newCopyDir(id);
     try {
       if ((await deps.freeBytes(copyDir)) < size + SPACE_RESERVE) throw new CommanderError("no_space", "Not enough disk space for the archive copy");
-      const version = { size: entry.size, mtimeNs: entry.mtimeNs };
+      // The full fingerprint, ETag included, goes to every read, to the integrity barrier and to the final stat (proof.ts).
+      const version = entryFingerprint(entry);
       const file = await open(join(copyDir, "archive.bin"), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
       try {
         for (let offset = 0n; offset < size;) {
@@ -101,11 +124,13 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
       } finally {
         await file.close();
       }
+      // A source inside an archive confirms its size and CRC/AES before the copy may be handed to the helper.
+      await provider.finishRead?.(ref.path, version, signal);
       const after = await provider.stat(ref.path, signal);
-      if (!after || after.size !== entry.size || after.mtimeNs !== entry.mtimeNs) {
+      if (!after || !matches(entryFingerprint(after), version)) {
         throw new CommanderError("changed_since_plan", "The archive file changed while it was copied");
       }
-      return { copyDir, fingerprint: version };
+      return { copyDir, fingerprint: version, encryptedSource: entry.encrypted === true || (inheritedEncrypted(ref)) };
     } catch (error) {
       await rm(copyDir, { recursive: true, force: true });
       throw error;
@@ -172,13 +197,14 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
 
   async function verifySource(session: Session, signal: AbortSignal): Promise<void> {
     const entry = await deps.sourceProvider(session.source.endpoint).stat(session.source.path, signal);
-    if (!entry || entry.kind !== "file" || entry.size !== session.fingerprint.size || entry.mtimeNs !== session.fingerprint.mtimeNs) {
+    if (!entry || entry.kind !== "file" || !matches(entryFingerprint(entry), session.fingerprint)) {
       throw new CommanderError("changed_since_plan", "The archive file changed on disk");
     }
   }
 
-  function build(id: string, source: ResourceRef, fingerprint: Session["fingerprint"], copyDir: string, openBody: Session["openBody"], owner: boolean) {
-    const session = { id, source, fingerprint, copyDir, openBody, helper: null, restarts: [], refused: false } as unknown as Session;
+  function build(id: string, source: ResourceRef, fingerprint: Session["fingerprint"], copyDir: string, openBody: Session["openBody"], owner: boolean, sourceEncrypted: boolean) {
+    // sourceEncrypted is known before the session is visible: no window in which an agent could be given a row for it.
+    const session = { id, source, fingerprint, copyDir, openBody, helper: null, restarts: [], refused: false, encrypted: false, sourceEncrypted } as unknown as Session;
     const name = source.path.segments.at(-1);
     const label = name && "t" in name ? name.t : "archive";
     session.provider = new ArchiveProvider({
@@ -190,14 +216,15 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
   }
 
   return {
-    async open(ref: ResourceRef, signal: AbortSignal, opts: { owner?: boolean; expect?: { size: string; mtimeNs: string | null } } = {}): Promise<OpenedArchive> {
+    async open(ref: ResourceRef, signal: AbortSignal, opts: { owner?: boolean; expect?: Fingerprint } = {}): Promise<OpenedArchive> {
       const id = newId();
-      const { copyDir, fingerprint } = await copySource(ref, id, signal, opts.expect ? [opts.expect] : []);
+      const { copyDir, fingerprint, encryptedSource } = await copySource(ref, id, signal, opts.expect ? [opts.expect] : [], opts.owner === true);
       let session: Session | null = null;
       try {
         const openBody = await openBodyFor(copyDir);
-        session = build(id, ref, fingerprint, copyDir, openBody, opts.owner === true);
+        session = build(id, ref, fingerprint, copyDir, openBody, opts.owner === true, encryptedSource);
         const result = await startHelper(session, signal);
+        session.encrypted = result.json.encrypted === true;
         deps.registry.register(ref, fingerprint, id);
         return {
           archiveId: id, endpoint: ("archive:" + id) as EndpointId,
@@ -216,16 +243,17 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
      * again, so the caller has the owner's confirmed estimate; the stored version and that estimate's are both
      * checked before the first byte is read.
      */
-    async resume(id: string, signal: AbortSignal, opts: { owner?: boolean; expect?: { size: string; mtimeNs: string | null } } = {}): Promise<OpenedArchive> {
+    async resume(id: string, signal: AbortSignal, opts: { owner?: boolean; expect?: Fingerprint } = {}): Promise<OpenedArchive> {
       if (sessions.has(id)) return { archiveId: id, endpoint: ("archive:" + id) as EndpointId, entries: 0, encrypted: false };
       const known = deps.registry.get(id);
       if (!known) throw new CommanderError("not_found", "Archive is no longer available");
-      const { copyDir } = await copySource(known.source, id, signal, [known.fingerprint, ...(opts.expect ? [opts.expect] : [])]);
+      const { copyDir, encryptedSource } = await copySource(known.source, id, signal, [known.fingerprint, ...(opts.expect ? [opts.expect] : [])], opts.owner === true);
       let session: Session | null = null;
       try {
         const openBody = await openBodyFor(copyDir);
-        session = build(id, known.source, known.fingerprint, copyDir, openBody, opts.owner === true);
+        session = build(id, known.source, known.fingerprint, copyDir, openBody, opts.owner === true, encryptedSource);
         const result = await startHelper(session, signal);
+        session.encrypted = result.json.encrypted === true;
         return { archiveId: id, endpoint: ("archive:" + id) as EndpointId, entries: Number(result.json.entries ?? 0), encrypted: result.json.encrypted === true };
       } catch (error) {
         sessions.delete(id);
@@ -252,6 +280,21 @@ export function createArchiveManager(deps: ArchiveManagerDeps) {
     },
 
     has: (id: string) => sessions.has(id),
+
+    /** The archive lies in an encrypted entry (at any depth): an agent gets no row for it. */
+    sourceEncrypted: (id: string) => sessions.get(id)?.sourceEncrypted === true,
+
+    /** The open archive has an entry that needs a password. */
+    encrypted: (id: string) => sessions.get(id)?.encrypted === true,
+
+    /** What an agent may see of an open archive: nothing that needs a password. */
+    agentProvider(id: string): FileProvider {
+      const session = sessions.get(id);
+      if (!session) return this.provider(id);
+      // Second layer: an archive opened out of an encrypted entry is never handed to an agent.
+      if (session.sourceEncrypted) throw new CommanderError("permission_denied", "Path is outside the agent's grant");
+      return agentArchiveView(session.provider);
+    },
 
     /** Endpoint views of the open archives, for the endpoint list. */
     views: () => [...sessions.values()].map((session) => session.provider.endpoint),

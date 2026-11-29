@@ -2,12 +2,12 @@ import { archiveReasonText } from "./archive-text.ts";
 import { CommanderError } from "../core/errors.ts";
 import type { Entry, Endpoint, OperationJob, ResourceRef } from "../core/model.ts";
 import { displayPath, type NameSegment, type ResourcePath } from "../core/path.ts";
-import { type DamagedJob, type RpcInput, type UiState } from "../core/wire/rpc.ts";
+import { type DamagedJob, type EndpointView as WireEndpointView, type RpcInput, type UiState } from "../core/wire/rpc.ts";
 import { batchRenameText, errorText, ru } from "./strings.ts";
 
 export type Side = UiState["activePane"];
 export type Tab = UiState[Side]["tabs"][number];
-export type EndpointView = Endpoint & { consent?: "none" | "pending" | "granted" | "revoked" };
+export type EndpointView = WireEndpointView;
 export type JobView = OperationJob | DamagedJob;
 export type PlanCheck = { ok: true; checkedAt: string } | {
   ok: false; checkedAt: string; changed: { index: number; reason: "source_changed" | "target_changed" }[];
@@ -22,6 +22,12 @@ export const unloaded: Directory = { entries: [], loading: true, error: null };
 export const sides = ["left", "right"] as const;
 export const otherSide = (side: Side): Side => side === "left" ? "right" : "left";
 export const keyOf = (name: NameSegment) => "t" in name ? "t:" + name.t : "b:" + name.b;
+/** Reading this endpoint costs the network: a property of its provider kind (BB hosts and archive copies are not remote), not of its id. */
+export function isRemoteEndpoint(endpoints: readonly { id: string; provider: string }[], id: string): boolean {
+  const view = endpoints.find((candidate) => candidate.id === id);
+  return view !== undefined && view.provider !== "local" && view.provider !== "archive";
+}
+
 export const nameOf = (name: NameSegment) => displayPath({ segments: [name] }).slice(1);
 export const activeTab = (state: UiState, side: Side) => state[side].tabs[state[side].activeTab ?? -1];
 export const currentRef = (tab: Tab): ResourceRef => ({ endpoint: tab.endpoint, path: tab.path });

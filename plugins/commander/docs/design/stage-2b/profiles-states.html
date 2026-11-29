@@ -1,0 +1,156 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Подключения: состояния — Commander</title><style>:root{--W:1440px}
+
+:root{
+  --canvas:oklch(19.5% 0 0); --ink:oklch(81% 0 0);
+  --bg:var(--canvas); --fg:var(--ink);
+  --muted-fg:color-mix(in oklch,var(--ink) 62%,var(--canvas));
+  --accent:color-mix(in oklch,var(--ink) 13%,var(--canvas));
+  --muted:color-mix(in oklch,var(--ink) 16%,var(--canvas));
+  --border:color-mix(in oklch,var(--ink) 19.4%,var(--canvas));
+  --seam:color-mix(in oklch,var(--ink) 11%,var(--canvas));
+  --sidebar:color-mix(in oklch,var(--ink) 4.3%,var(--canvas));
+  --field:color-mix(in oklch,var(--ink) 3.5%,var(--canvas));
+  --primary:oklch(82% 0 0); --primary-fg:oklch(21.78% 0 0);
+  --success:oklch(74% .15 155); --warning:oklch(75% .16 50); --destructive:oklch(65% .16 22); --info:oklch(72% .11 245);
+  --sel:var(--warning);
+  --cursor:color-mix(in oklch,var(--info) 22%,var(--canvas));
+  --radius:8px; --row-h:28px; --font-size:13px;
+}
+*{box-sizing:border-box;margin:0}
+html,body{width:var(--W,1440px);height:1024px;overflow:hidden}
+body{background:var(--bg);color:var(--fg);font:var(--font-size)/1.4 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-feature-settings:"tnum"}
+.i{display:inline-block;width:16px;height:16px;flex:none;background:currentColor;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}
+.i.sm{width:14px;height:14px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:default}
+input{font:inherit;color:inherit}
+button:focus-visible,[tabindex]:focus-visible,input:focus-visible{outline:2px solid var(--info);outline-offset:-2px;border-radius:4px}
+.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px}
+.chrome{display:flex;height:1024px}
+.rail{width:48px;background:var(--sidebar);border-right:1px solid var(--seam);display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:14px;color:var(--muted-fg);flex:none}
+.rail .on{color:var(--fg);background:var(--accent);border-radius:6px;padding:5px}
+.page{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
+.pagehead{height:44px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--seam);flex:none}
+.pagehead h1{font-size:14px;font-weight:600}
+.pagehead .sep{color:var(--muted-fg)}
+.pagehead h1.cur{font-weight:600}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:999px;background:var(--accent);color:var(--fg);font-size:12px;white-space:nowrap}
+.chip.ghost{background:transparent;border:1px solid var(--border);color:var(--muted-fg)}
+.kbd{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:18px;padding:0 4px;border-radius:4px;border:1px solid var(--border);font-size:11px;color:var(--muted-fg);font-variant-numeric:tabular-nums;white-space:nowrap}
+table{border-collapse:collapse;width:100%;table-layout:fixed}
+th{font-weight:500;color:var(--muted-fg);text-align:left;height:28px;padding:0 10px;border-bottom:1px solid var(--seam);font-size:12px;white-space:nowrap}
+td{height:36px;padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+tr.cur td{background:var(--cursor)}
+tr.cur td:first-child{box-shadow:inset 2px 0 0 var(--info)}
+.namecell{display:flex;align-items:center;gap:8px;min-width:0}
+.namecell .name{overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.sub2{font-size:12px;color:var(--muted-fg)}
+.tone-warn{color:var(--warning)} .tone-good{color:var(--success)} .tone-info{color:var(--info)} .tone-bad{color:var(--destructive)} .muted{color:var(--muted-fg)}
+.btn{height:28px;padding:0 10px;border-radius:6px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;transition:background-color .12s,border-color .12s}
+.btn:hover{background:var(--accent)} .btn:active{background:var(--muted)}
+.btn.primary{background:var(--primary);color:var(--primary-fg);border-color:transparent}
+.btn.primary:hover{background:color-mix(in oklch,var(--primary) 88%,white)}
+.btn.danger{background:color-mix(in oklch,var(--destructive) 18%,var(--canvas));color:var(--destructive);border-color:color-mix(in oklch,var(--destructive) 45%,var(--canvas))}
+.btn.danger:hover{background:color-mix(in oklch,var(--destructive) 26%,var(--canvas))}
+.btn[disabled],.btn.off{opacity:.42}
+.btn .kbd{margin-left:2px;border:0;padding:0;min-width:auto;color:inherit;opacity:.7}
+.btn.lg{height:32px}
+.tag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:4px;font-size:11px;background:var(--accent);color:var(--muted-fg);white-space:nowrap}
+.tag.warn{background:color-mix(in oklch,var(--warning) 16%,var(--canvas));color:var(--warning)}
+.tag.good{background:color-mix(in oklch,var(--success) 16%,var(--canvas));color:var(--success)}
+.tag.info{background:color-mix(in oklch,var(--info) 16%,var(--canvas));color:var(--info)}
+.tag.bad{background:color-mix(in oklch,var(--destructive) 16%,var(--canvas));color:var(--destructive)}
+.tag.proto{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;letter-spacing:.02em;min-width:40px;justify-content:center;color:var(--fg);background:var(--muted)}
+.bar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--seam);flex-wrap:wrap;flex:none}
+.field{height:30px;display:flex;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;min-width:120px}
+.field .ph{color:var(--muted-fg)} .field.wide{flex:1}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.seg>span,.seg>button{padding:4px 10px;font-size:12px;color:var(--muted-fg);display:inline-flex;align-items:center;gap:6px;height:26px}
+.seg>.on{background:var(--accent);color:var(--fg)}
+.seg>.on.warn{background:color-mix(in oklch,var(--warning) 18%,var(--canvas));color:var(--warning)}
+.seg>.on.bad{background:color-mix(in oklch,var(--destructive) 18%,var(--canvas));color:var(--destructive)}
+.seg>span+span{border-left:1px solid var(--border)}
+.foot{height:32px;display:flex;align-items:center;gap:10px;padding:0 12px;border-top:1px solid var(--seam);font-size:12px;color:var(--muted-fg);flex:none}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
+
+/* список подключений */
+.conn{flex:1;display:grid;grid-template-columns:1fr 400px;min-height:0}
+.fld>.seg{align-self:flex-start}
+.listcol{display:flex;flex-direction:column;min-height:0;min-width:0;border-right:1px solid var(--seam)}
+.list{flex:1;overflow:hidden;padding:0 4px}
+.insp{display:flex;flex-direction:column;background:var(--sidebar);min-height:0;min-width:0;overflow:hidden}
+.insp .ih{padding:16px 16px 12px;display:flex;flex-direction:column;gap:8px;border-bottom:1px solid var(--seam)}
+.insp .ih h2{font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px}
+.isec{padding:12px 16px;border-bottom:1px solid var(--seam);display:flex;flex-direction:column;gap:8px}
+.isec h3{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;color:var(--fg)}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:12px} .kv span{color:var(--muted-fg)} .kv b{font-weight:500;text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.iacts{margin-top:auto;padding:12px 16px;display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid var(--seam)}
+.secbox{display:flex;gap:10px;align-items:flex-start;font-size:12px}
+.secbox .t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.callout{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:8px;font-size:12px;line-height:1.45;background:color-mix(in oklch,var(--info) 10%,var(--canvas));border:1px solid color-mix(in oklch,var(--info) 28%,var(--canvas))}
+.callout .i{margin-top:1px}
+.callout .t{display:flex;flex-direction:column;gap:4px;min-width:0}
+.callout .t b{font-weight:600}
+.callout.warn{background:color-mix(in oklch,var(--warning) 11%,var(--canvas));border-color:color-mix(in oklch,var(--warning) 34%,var(--canvas));color:var(--fg)}
+.callout.warn>.i{color:var(--warning)}
+.callout.bad{background:color-mix(in oklch,var(--destructive) 11%,var(--canvas));border-color:color-mix(in oklch,var(--destructive) 42%,var(--canvas))}
+.callout.bad>.i{color:var(--destructive)}
+.callout.good{background:color-mix(in oklch,var(--success) 9%,var(--canvas));border-color:color-mix(in oklch,var(--success) 30%,var(--canvas))}
+.callout.good>.i{color:var(--success)}
+.callout.info>.i{color:var(--info)}
+.callout .sub2{color:var(--muted-fg)}
+
+/* оверлеи и формы */
+.scrim{position:absolute;inset:0;background:color-mix(in oklch,black 58%,transparent);display:flex;align-items:center;justify-content:center;z-index:5}
+.dlg{width:var(--dw,720px);max-width:calc(100% - 32px);max-height:calc(100% - 32px);background:var(--canvas);border:1px solid var(--border);border-radius:12px;box-shadow:0 24px 64px rgb(0 0 0/.45);display:flex;flex-direction:column;overflow:hidden}
+.dlg>header{padding:16px 20px 4px;display:flex;gap:10px;align-items:flex-start;flex:none}
+.dlg>header h2{font-size:15px;font-weight:600;text-wrap:balance}
+.dlg>header .i{margin-top:2px}
+.dlg .lead{color:var(--muted-fg);font-size:12px;padding:0 20px 12px 46px;flex:none;text-wrap:pretty}
+.dlg .body{overflow:hidden;display:flex;flex-direction:column;min-height:0}
+.dlg>footer{padding:12px 20px 16px;display:flex;align-items:center;gap:8px;border-top:1px solid var(--seam);flex:none}
+.dlg>footer .grow{flex:1;min-width:0}
+.fsec{padding:12px 20px;border-top:1px solid var(--seam);display:flex;flex-direction:column;gap:10px}
+.fsec>h3{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
+.frow{display:grid;gap:12px}
+.fld{display:flex;flex-direction:column;gap:5px;min-width:0;position:relative}
+.fld>label,.fld>.lbl{font-size:12px;color:var(--muted-fg);display:flex;align-items:center;gap:6px}
+.lbl{font-size:12px;color:var(--muted-fg)}
+.inp{height:32px;width:100%;border:1px solid var(--border);border-radius:6px;padding:0 10px;font-size:13px;background:var(--field);display:flex;align-items:center;gap:8px;min-width:0}
+input.inp{outline-offset:-1px}
+.inp.foc{outline:2px solid var(--info);outline-offset:-1px;border-color:transparent}
+.inp.ro{color:var(--muted-fg);background:transparent}
+.inp.err{border-color:var(--destructive)}
+.inp.mono,input.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px}
+.hint{font-size:12px;color:var(--muted-fg);line-height:1.4;text-wrap:pretty}
+.hint.bad{color:var(--destructive)} .hint.warn{color:var(--warning)}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.4}
+.bx{width:16px;height:16px;border-radius:4px;border:1px solid var(--border);display:inline-flex;align-items:center;justify-content:center;flex:none;margin-top:1px;background:var(--field)}
+.bx.on{background:var(--primary);color:var(--primary-fg);border-color:transparent}
+.lockrow{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border:1px dashed var(--border);border-radius:6px;font-size:13px;color:var(--muted-fg)}
+.lockrow b{font-weight:500;color:var(--fg)}
+.ord{position:absolute;right:-8px;top:-4px;min-width:18px;height:18px;border-radius:9px;background:var(--info);color:oklch(20% 0 0);font:600 11px/18px Inter,system-ui,sans-serif;text-align:center;font-style:normal;padding:0 4px;z-index:3}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--muted);border-top-color:var(--info);display:inline-block;flex:none;animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}.sk{animation:none}}
+.sk{background:linear-gradient(90deg,var(--muted),color-mix(in oklch,var(--ink) 22%,var(--canvas)),var(--muted));background-size:200% 100%;border-radius:4px;height:12px;animation:shim 1.4s ease-in-out infinite;opacity:.55}
+@keyframes shim{to{background-position:-200% 0}}
+.fp{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px;line-height:1.7;letter-spacing:.01em;display:flex;flex-direction:column}
+.fp b{font-weight:600;color:var(--destructive);background:color-mix(in oklch,var(--destructive) 16%,transparent);border-radius:2px}
+.certgrid{display:grid;grid-template-columns:120px 1fr;gap:6px 12px;font-size:12px}
+.certgrid dt{color:var(--muted-fg)} .certgrid dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.card2{border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.card2 h3{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
+.w7 .hide7{display:none}
+.w7 .dlg .fsec{padding:8px 20px;gap:7px}
+.w7 .dlg .lead{padding-bottom:6px}
+
+.ic-server{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-server%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Crect%20width%3D%2220%22%20height%3D%228%22%20x%3D%222%22%20y%3D%222%22%20rx%3D%222%22%20ry%3D%222%22%20%2F%3E%0A%20%20%3Crect%20width%3D%2220%22%20height%3D%228%22%20x%3D%222%22%20y%3D%2214%22%20rx%3D%222%22%20ry%3D%222%22%20%2F%3E%0A%20%20%3Cline%20x1%3D%226%22%20x2%3D%226.01%22%20y1%3D%226%22%20y2%3D%226%22%20%2F%3E%0A%20%20%3Cline%20x1%3D%226%22%20x2%3D%226.01%22%20y1%3D%2218%22%20y2%3D%2218%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-x-circle{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-x-circle%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22m15%209-6%206%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22m9%209%206%206%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-key-round{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-key-round%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Cpath%20d%3D%22M2.586%2017.414A2%202%200%200%200%202%2018.828V21a1%201%200%200%200%201%201h3a1%201%200%200%200%201-1v-1a1%201%200%200%201%201-1h1a1%201%200%200%200%201-1v-1a1%201%200%200%201%201-1h.172a2%202%200%200%200%201.414-.586l.814-.814a6.5%206.5%200%201%200-4-4z%22%20%2F%3E%0A%20%20%3Ccircle%20cx%3D%2216.5%22%20cy%3D%227.5%22%20r%3D%22.5%22%20fill%3D%22currentColor%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-history{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-history%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Cpath%20d%3D%22M3%2012a9%209%200%201%200%209-9%209.75%209.75%200%200%200-6.74%202.74L3%208%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M3%203v5h5%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M12%207v5l4%202%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-list-checks{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-list-checks%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Cpath%20d%3D%22M13%205h8%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M13%2012h8%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M13%2019h8%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22m3%2017%202%202%204-4%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22m3%207%202%202%204-4%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-search{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-search%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Cpath%20d%3D%22m21%2021-4.34-4.34%22%20%2F%3E%0A%20%20%3Ccircle%20cx%3D%2211%22%20cy%3D%2211%22%20r%3D%228%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-columns-2{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-columns-2%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Crect%20width%3D%2218%22%20height%3D%2218%22%20x%3D%223%22%20y%3D%223%22%20rx%3D%222%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M12%203v18%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-terminal{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-terminal%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Cpath%20d%3D%22M12%2019h8%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22m4%2017%206-6-6-6%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-keyboard{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-keyboard%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Cpath%20d%3D%22M10%208h.01%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M12%2012h.01%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M14%208h.01%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M16%2012h.01%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M18%208h.01%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M6%208h.01%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M7%2016h10%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M8%2012h.01%22%20%2F%3E%0A%20%20%3Crect%20width%3D%2220%22%20height%3D%2216%22%20x%3D%222%22%20y%3D%224%22%20rx%3D%222%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}</style><link rel="stylesheet" href="tweaks.css"></head><body class=""><div class="chrome"><nav class="rail" data-dc-id="bb-rail" aria-label="Разделы BB"><span class="i  ic-history" aria-hidden="true"></span><span class="i  ic-list-checks" aria-hidden="true"></span><span class="i  ic-search" aria-hidden="true"></span><span class="on" title="Commander"><span class="i  ic-columns-2" aria-hidden="true"></span></span><span class="i  ic-terminal" aria-hidden="true"></span></nav><main class="page"><header class="pagehead" data-dc-id="pagehead"><h1>Commander</h1><span class="sep">/</span><h1 class="cur">Подключения</h1><span class="chip ghost"><span class="i sm ic-keyboard" aria-hidden="true"></span>Ctrl+F — подключения · ? — клавиши</span><span style="flex:1"></span><button class="btn primary" data-dc-id="btn-new">Новое подключение<span class="kbd">⌘N</span></button></header><div style="flex:1;padding:16px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto;gap:16px;align-content:start"><div style="grid-column:1/-1;display:flex;gap:8px;align-items:baseline"><h2 style="font-size:14px;font-weight:600">Список подключений: загрузка, пусто, ошибки</h2><span class="muted" style="font-size:12px">«Заполнено» — на странице «Список профилей»</span></div><section class="card2" data-dc-id="st-loading" style="padding:0;overflow:hidden;height:440px;background:var(--canvas)"><div style="padding:8px 12px;border-bottom:1px solid var(--seam);display:flex;justify-content:space-between;font-size:12px"><b style="font-weight:600">Загрузка</b><span class="muted">скелет держит раскладку</span></div><div style="flex:1;min-height:0;display:flex;flex-direction:column"><div class="bar" style="padding:8px 12px"><span class="muted" style="display:inline-flex;gap:8px;align-items:center"><span class="spin"></span>Читаю профили…</span></div><div role="status" aria-label="Загрузка списка"><div style="display:grid;grid-template-columns:130px 40px 1fr 140px;gap:16px;align-items:center;height:36px;padding:0 14px;border-bottom:1px solid var(--seam)"><i class="sk" style="width:90px"></i><i class="sk" style="width:32px"></i><i class="sk" style="width:180px"></i><i class="sk" style="width:110px"></i></div><div style="display:grid;grid-template-columns:130px 40px 1fr 140px;gap:16px;align-items:center;height:36px;padding:0 14px;border-bottom:1px solid var(--seam)"><i class="sk" style="width:104px"></i><i class="sk" style="width:32px"></i><i class="sk" style="width:240px"></i><i class="sk" style="width:110px"></i></div><div style="display:grid;grid-template-columns:130px 40px 1fr 140px;gap:16px;align-items:center;height:36px;padding:0 14px;border-bottom:1px solid var(--seam)"><i class="sk" style="width:118px"></i><i class="sk" style="width:32px"></i><i class="sk" style="width:180px"></i><i class="sk" style="width:110px"></i></div><div style="display:grid;grid-template-columns:130px 40px 1fr 140px;gap:16px;align-items:center;height:36px;padding:0 14px;border-bottom:1px solid var(--seam)"><i class="sk" style="width:90px"></i><i class="sk" style="width:32px"></i><i class="sk" style="width:240px"></i><i class="sk" style="width:110px"></i></div><div style="display:grid;grid-template-columns:130px 40px 1fr 140px;gap:16px;align-items:center;height:36px;padding:0 14px;border-bottom:1px solid var(--seam)"><i class="sk" style="width:104px"></i><i class="sk" style="width:32px"></i><i class="sk" style="width:180px"></i><i class="sk" style="width:110px"></i></div><div style="display:grid;grid-template-columns:130px 40px 1fr 140px;gap:16px;align-items:center;height:36px;padding:0 14px;border-bottom:1px solid var(--seam)"><i class="sk" style="width:118px"></i><i class="sk" style="width:32px"></i><i class="sk" style="width:240px"></i><i class="sk" style="width:110px"></i></div></div><div class="foot" style="margin-top:auto"><span>Credential Vault: проверяю…</span></div></div></section><section class="card2" data-dc-id="st-empty" style="padding:0;overflow:hidden;height:440px;background:var(--canvas)"><div style="padding:8px 12px;border-bottom:1px solid var(--seam);display:flex;justify-content:space-between;font-size:12px"><b style="font-weight:600">Пусто</b><span class="muted">что пусто, зачем, что делать</span></div><div style="flex:1;min-height:0;display:flex;flex-direction:column"><div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:24px"><span style="color:var(--muted-fg)"><span class="i  ic-server" aria-hidden="true"></span></span><div style="font-size:14px;font-weight:600">Подключений пока нет</div><div class="hint" style="max-width:420px">Добавьте S3, WebDAV, SMB или FTP. Адрес и настройки хранятся в Commander, секрет — в Credential Vault и после ввода не показывается.</div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center"><button class="btn primary">Новое подключение<span class="kbd">⌘N</span></button></div><div style="display:flex;gap:6px"><button class="btn">S3</button><button class="btn">WebDAV</button><button class="btn">SMB</button><button class="btn">FTP</button></div></div><div class="foot"><span>0 подключений</span><span style="flex:1"></span><span class="tone-good" style="display:inline-flex;gap:6px;align-items:center"><span class="dot"></span>Credential Vault доступен</span></div></div></section><section class="card2" data-dc-id="st-error" style="padding:0;overflow:hidden;height:440px;background:var(--canvas)"><div style="padding:8px 12px;border-bottom:1px solid var(--seam);display:flex;justify-content:space-between;font-size:12px"><b style="font-weight:600">Ошибка чтения</b><span class="muted">с повтором</span></div><div style="flex:1;min-height:0;display:flex;flex-direction:column"><div style="flex:1;padding:16px;display:flex;flex-direction:column;gap:12px"><div class="callout bad"><span class="i  ic-x-circle" aria-hidden="true"></span><div class="t"><b>Не удалось прочитать профили</b><span>База Commander не ответила. Профили не потеряны — они не были изменены. Подключения и задания по ним сейчас недоступны.</span><div style="margin-top:6px;display:flex;gap:6px"><button class="btn primary">Повторить<span class="kbd">R</span></button><button class="btn">Подробности</button></div></div></div><div class="sub2">Код: <span class="mono">internal</span> · повтор безопасен</div></div></div></section><section class="card2" data-dc-id="st-vault" style="padding:0;overflow:hidden;height:440px;background:var(--canvas)"><div style="padding:8px 12px;border-bottom:1px solid var(--seam);display:flex;justify-content:space-between;font-size:12px"><b style="font-weight:600">Vault недоступен</b><span class="muted">список виден, секреты — нет</span></div><div style="flex:1;min-height:0;display:flex;flex-direction:column"><div style="padding:10px 12px 0"><div class="callout warn"><span class="i  ic-key-round" aria-hidden="true"></span><div class="t"><b>Credential Vault недоступен</b><span>Список виден, но секреты проверить нельзя: подключения не откроются, новые секреты не сохранятся. Ничего не отправлено и не записано.</span><div style="margin-top:6px"><button class="btn">Повторить<span class="kbd">R</span></button></div></div></div></div><div style="padding:0 4px;opacity:.9"><table><colgroup><col style="width:150px"><col style="width:60px"><col><col style="width:120px"></colgroup><tbody><tr><td><span class="name" style="font-weight:500">assets-prod</span></td><td><span class="tag proto">S3</span></td><td><span class="mono">s3.example.test:443</span></td><td><span class="tag warn"><span class="i sm ic-key-round" aria-hidden="true"></span>секрет: ?</span></td></tr><tr><td><span class="name" style="font-weight:500">minio-stand</span></td><td><span class="tag proto">S3</span></td><td><span class="mono">127.0.0.1:9000</span></td><td><span class="tag warn"><span class="i sm ic-key-round" aria-hidden="true"></span>секрет: ?</span></td></tr><tr><td><span class="name" style="font-weight:500">docs-webdav</span></td><td><span class="tag proto">DAV</span></td><td><span class="mono">dav.example.test:443</span></td><td><span class="tag warn"><span class="i sm ic-key-round" aria-hidden="true"></span>секрет: ?</span></td></tr><tr><td><span class="name" style="font-weight:500">nas-share</span></td><td><span class="tag proto">SMB</span></td><td><span class="mono">nas.example.test:445</span></td><td><span class="tag warn"><span class="i sm ic-key-round" aria-hidden="true"></span>секрет: ?</span></td></tr></tbody></table></div><div class="foot" style="margin-top:auto"><span>6 подключений</span><span style="flex:1"></span><span class="tone-warn" style="display:inline-flex;gap:6px;align-items:center"><span class="dot"></span>Credential Vault недоступен</span></div></div></section></div></main></div></body></html>

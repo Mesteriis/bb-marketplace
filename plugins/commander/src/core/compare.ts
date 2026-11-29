@@ -1,5 +1,6 @@
+import { directoryCase } from "./case-semantics.ts";
 import { CommanderError } from "./errors.ts";
-import type { Entry } from "./model.ts";
+import { entryFingerprint, type Entry } from "./model.ts";
 import { join, type NameSegment, type ResourcePath } from "./path.ts";
 import { LIST_PAGE_MAX, READ_CHUNK_MAX, type FileProvider } from "./provider.ts";
 import { createTransferHash, matches, readChunks, type Sha256Stream, type Location } from "./reconcile.ts";
@@ -16,6 +17,11 @@ export interface DirDiff {
   onlyLeft: Entry[];
   onlyRight: Entry[];
   differ: [Entry, Entry][];
+  /**
+   * S26: pairs (also listed in `differ`) whose names fold to one key but one side holds several spellings (a and A):
+   * the endpoint flags cannot be trusted for them, so they are an explicit conflict and are never merged or updated.
+   */
+  ambiguous?: [Entry, Entry][];
   same: number;
   partial: boolean;
 }
@@ -86,8 +92,7 @@ export async function compareFiles(a: Location, b: Location, mode: FileCompareMo
 
   async function read(location: Location, entry: Entry, offset: bigint, length: number) {
     signal.throwIfAborted();
-    const { size, mtimeNs } = entry;
-    const bytes = await location.provider.read(location.path, offset, length, { size, mtimeNs }, signal);
+    const bytes = await location.provider.read(location.path, offset, length, entryFingerprint(entry), signal);
     signal.throwIfAborted();
     if (!bytes.length || bytes.length > length) throw new CommanderError("changed_since_plan", "Unexpected source length");
     opts.onBytes?.(BigInt(bytes.length));
@@ -137,8 +142,15 @@ function nameKey(name: NameSegment, caseSensitive: boolean) {
   return "b" in name ? "b:" + atob(name.b) : "t:" + (caseSensitive ? name.t : name.t.normalize("NFC").toLowerCase());
 }
 
-function withinTolerance(a: Entry, b: Entry, toleranceMs: number) {
-  if (a.mtimeNs === null || b.mtimeNs === null) return false;
+import { orderVerdict, timeVerdict } from "./proof.ts";
+export { orderVerdict, timeVerdict, type TimeVerdict } from "./proof.ts";
+
+function sameTime(a: Entry, b: Entry, toleranceMs: number) {
+  if (timeVerdict(a, b) === "equal") return true;
+  if (a.mtimeNs === null || b.mtimeNs === null || toleranceMs === 0) return false;
+  // The user's own tolerance (a setting of the comparison, not a proof of identity) is the one place that does not go
+  // through proof.ts: it widens "same time" on purpose, and only for times with a known precision.
+  if (a.mtimePrecision === "unknown" || b.mtimePrecision === "unknown") return false;
   const delta = BigInt(a.mtimeNs) - BigInt(b.mtimeNs);
   const max = BigInt(toleranceMs) * 1_000_000n;
   return delta >= -max && delta <= max;
@@ -148,41 +160,67 @@ function withinTolerance(a: Entry, b: Entry, toleranceMs: number) {
 export async function compareDirs(a: Location, b: Location, opts: DirCompareOptions, signal: AbortSignal,
   read: ReadOptions & { listings?: [DirListing, DirListing]; onItem?(): void; onEqual?(left: Entry, right: Entry): void } = {}): Promise<DirDiff> {
   const [left, right] = read.listings ?? [await scanDir(a, opts.limit, signal), await scanDir(b, opts.limit, signal)];
-  const result: DirDiff = { onlyLeft: [], onlyRight: [], differ: [], same: 0, partial: left.partial || right.partial };
-  const caseSensitive = a.provider.endpoint.caseSensitive || b.provider.endpoint.caseSensitive;
+  const result: DirDiff = { onlyLeft: [], onlyRight: [], differ: [], ambiguous: [], same: 0, partial: left.partial || right.partial };
+  // S26: the case rules of these two directories (their volumes), not of the hosts.
+  const caseSensitive = await directoryCase(a.provider, a.path, signal) || await directoryCase(b.provider, b.path, signal);
   const key = (entry: Entry) => nameKey(entry.name, caseSensitive);
-  const remaining = new Map(right.entries.map((entry) => [key(entry), entry]));
-  for (const entry of left.entries) {
-    signal.throwIfAborted();
-    const other = remaining.get(key(entry));
-    if (!other) {
-      if (!right.partial) result.onlyLeft.push(entry);
-    } else {
-      remaining.delete(key(entry));
-      let same = false;
-      if (entry.kind === other.kind) {
-        if (entry.kind === "dir") same = true;
-        else if (entry.kind === "file" && entry.size === other.size) {
-          if (opts.by === "size+mtime") same = withinTolerance(entry, other, opts.mtimeToleranceMs);
-          else {
-            same = await compareFiles({ provider: a.provider, path: join(a.path, entry.name) },
-              { provider: b.provider, path: join(b.path, other.name) }, "sha256", signal,
-              { ...read, expected: [entry, other] }) === "same";
-          }
+  const grouped = (entries: Entry[]) => {
+    const groups = new Map<string, Entry[]>();
+    for (const entry of entries) {
+      const found = groups.get(key(entry));
+      if (found) found.push(entry);
+      else groups.set(key(entry), [entry]);
+    }
+    return groups;
+  };
+  const leftGroups = grouped(left.entries);
+  const remaining = grouped(right.entries);
+
+  async function comparePair(entry: Entry, other: Entry) {
+    let same = false;
+    if (entry.kind === other.kind) {
+      if (entry.kind === "dir") same = true;
+      else if (entry.kind === "file" && entry.size === other.size) {
+        if (opts.by === "size+mtime") same = sameTime(entry, other, opts.mtimeToleranceMs);
+        else {
+          same = await compareFiles({ provider: a.provider, path: join(a.path, entry.name) },
+            { provider: b.provider, path: join(b.path, other.name) }, "sha256", signal,
+            { ...read, expected: [entry, other] }) === "same";
         }
       }
-      if (same) {
-        result.same++;
-        read.onEqual?.(entry, other);
-      }
-      else result.differ.push([entry, other]);
     }
-    read.onItem?.();
+    if (same) {
+      result.same++;
+      read.onEqual?.(entry, other);
+    }
+    else result.differ.push([entry, other]);
+  }
+
+  for (const [groupKey, lefts] of leftGroups) {
+    signal.throwIfAborted();
+    const rights = remaining.get(groupKey);
+    remaining.delete(groupKey);
+    if (lefts.length === 1 && (rights?.length ?? 0) <= 1) {
+      if (!rights) { if (!right.partial) result.onlyLeft.push(lefts[0]); }
+      else await comparePair(lefts[0], rights[0]);
+      read.onItem?.();
+      continue;
+    }
+    // Several spellings of one name on a side: no entry is merged with another.
+    if (!rights) {
+      if (!right.partial) result.onlyLeft.push(...lefts);
+    } else {
+      for (const l of lefts) for (const r of rights) {
+        result.differ.push([l, r]);
+        result.ambiguous!.push([l, r]);
+      }
+    }
+    for (let i = 0; i < lefts.length; i++) read.onItem?.();
   }
   signal.throwIfAborted();
-  for (const entry of remaining.values()) {
-    if (!left.partial) result.onlyRight.push(entry);
-    read.onItem?.();
+  for (const rights of remaining.values()) {
+    if (!left.partial) result.onlyRight.push(...rights);
+    for (let i = 0; i < rights.length; i++) read.onItem?.();
   }
   return result;
 }

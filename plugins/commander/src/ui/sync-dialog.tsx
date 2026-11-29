@@ -36,8 +36,8 @@ function PlanFiles({ plan }: { plan: OperationPlan }) {
   </details>;
 }
 
-export function SyncDialog({ paths, labels, api, close }: {
-  paths: SyncPaths; labels: [string, string]; api: SyncActions; close(): void;
+export function SyncDialog({ paths, labels, api, remote, close }: {
+  paths: SyncPaths; labels: [string, string]; api: SyncActions; remote: (endpoint: string) => boolean; close(): void;
 }) {
   const [direction, setDirection] = useState<SyncRequest["direction"]>("left-to-right");
   const [by, setBy] = useState<SyncRequest["by"]>("size+mtime");
@@ -49,7 +49,7 @@ export function SyncDialog({ paths, labels, api, close }: {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<ReturnType<typeof problemOf> | null>(null);
-  const remoteHash = by === "sha256" && [paths.left, paths.right].some(({ endpoint }) => endpoint.startsWith("sftp:"));
+  const remoteHash = by === "sha256" && [paths.left, paths.right].some(({ endpoint }) => remote(endpoint));
 
   function perform(action: () => Promise<void>) {
     setBusy(true);

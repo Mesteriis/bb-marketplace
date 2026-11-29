@@ -205,7 +205,7 @@ test.each(["copying", "committed", "missing-temp"] as const)("recovers %s withou
   const { runner, plan, store, to, at } = await setup();
   const submitted = await runner.submit(plan, { awaitsOwner: true });
   await store.update(submitted.id, { state: "running", awaitsOwner: false, currentItem: 0 }, "pending");
-  const temp = phase === "copying" ? (await to.openWrite(target, { tempName: tempNameFor(submitted.id, 0) }, new AbortController().signal)).tempPath : null;
+  const temp = phase === "copying" ? (await to.openTempWrite(target, { tempName: tempNameFor(submitted.id, 0) }, new AbortController().signal)).tempPath : null;
   if (phase === "committed") to.put(target, Uint8Array.of(42, 42, 42), "2");
   await store.checkpoint({
     jobId: submitted.id,
@@ -415,7 +415,7 @@ test("reconciles an untouched overwrite target after a restart", async () => {
   const { id } = await runner.submit(plan, { awaitsOwner: true });
   await store.update(id, { state: "running", awaitsOwner: false, currentItem: 0 }, "pending");
   to.put(target, Uint8Array.of(7), "2");
-  const { tempPath } = await to.openWrite(target, { tempName: tempNameFor(id, 0) }, new AbortController().signal);
+  const { tempPath } = await to.openTempWrite(target, { tempName: tempNameFor(id, 0) }, new AbortController().signal);
   await store.checkpoint({ jobId: id, itemIndex: 0, bytesDone: "0", phase: "copying",
     tempPath, tempFingerprint: { size: "0", mtimeNs: "101" }, targetPath: target,
     expectTarget: { size: "1", mtimeNs: "2" }, verified: null });
@@ -430,7 +430,7 @@ test.each(["cancel_requested", "interrupted"] as const)(
     const { runner, plan, store, to, at } = await setup({ count: 2 });
     const { id } = await runner.submit(plan, { awaitsOwner: true });
     await store.update(id, { state, currentItem: 0, error: { code: "cancelled", message: "Job cancelled", retryable: false } }, "pending");
-    const { tempPath } = await to.openWrite(target, { tempName: tempNameFor(id, 0) }, new AbortController().signal);
+    const { tempPath } = await to.openTempWrite(target, { tempName: tempNameFor(id, 0) }, new AbortController().signal);
     await store.checkpoint({ jobId: id, itemIndex: 0, bytesDone: "0", phase: "copying",
       tempPath, tempFingerprint: { size: "0", mtimeNs: "101" }, targetPath: target, expectTarget: "absent", verified: null });
     to.calls.length = 0;
@@ -650,7 +650,7 @@ test("can finish cancellation after a second restart following temporary cleanup
   await store.update(id, { state: "interrupted", currentItem: 0,
     error: { code: "cancelled", message: "Job cancelled", retryable: false } }, "pending");
   const signal = new AbortController().signal;
-  const session = await to.openWrite(target, { tempName: tempNameFor(id, 0) }, signal);
+  const session = await to.openTempWrite(target, { tempName: tempNameFor(id, 0) }, signal);
   await store.checkpoint({ jobId: id, itemIndex: 0, bytesDone: "0", phase: "prepared",
     tempPath: session.tempPath, targetPath: target, expectTarget: "absent", verified: null });
   await session.abort();
@@ -702,7 +702,7 @@ test("retains another item's temp even if a checkpoint points at it", async () =
   const { runner, plan, store, to, at } = await setup();
   const { id } = await runner.submit(plan, { awaitsOwner: true });
   await store.update(id, { state: "running", currentItem: 0 }, "pending");
-  const { tempPath } = await to.openWrite(target, { tempName: { t: ".other-job.part" } }, new AbortController().signal);
+  const { tempPath } = await to.openTempWrite(target, { tempName: { t: ".other-job.part" } }, new AbortController().signal);
   await store.checkpoint({ jobId: id, itemIndex: 0, phase: "prepared", bytesDone: "0", tempPath, targetPath: target,
     expectTarget: "absent", verified: null });
   expect(await runner.recover()).toEqual({ resumed: [], unknown: [id] });
@@ -899,7 +899,7 @@ test("marks a prepared job unknown if cleanup of its owned temporary file fails"
   const { runner, plan, store, to, at } = await setup();
   const { id } = await runner.submit(plan, { awaitsOwner: true });
   await store.update(id, { state: "running", currentItem: 0 }, "pending");
-  const { tempPath } = await to.openWrite(target, { tempName: tempNameFor(id, 0) }, new AbortController().signal);
+  const { tempPath } = await to.openTempWrite(target, { tempName: tempNameFor(id, 0) }, new AbortController().signal);
   await store.checkpoint({ jobId: id, itemIndex: 0, bytesDone: "0", phase: "prepared", tempPath, targetPath: target,
     expectTarget: "absent", verified: null });
   to.failOn.push({ op: "remove", path: tempPath, times: 1, error: new CommanderError("timeout", "Remove reply lost", true) });
@@ -983,7 +983,7 @@ test("treats already_exists from write as unknown rather than a target conflict"
 test.each(["retryable", "cancelled", "non-empty"] as const)("reconciles a temp left by an openWrite failure: %s", async (mode) => {
   const { runner, plan, store, to, at } = await setup();
   const opened = pause();
-  const openWrite = to.openWrite.bind(to);
+  const openWrite = to.openTempWrite.bind(to);
   vi.spyOn(to, "openWrite").mockImplementationOnce(async (...args) => {
     const session = await openWrite(...args);
     opened.release();
@@ -1025,7 +1025,7 @@ async function interruptedCopy(ctx: Awaited<ReturnType<typeof setup>>, written: 
   const { runner, plan, store, to } = ctx;
   const { id } = await runner.submit(plan, { awaitsOwner: true });
   await store.update(id, { state: "running", currentItem: 0 }, "pending");
-  const { tempPath, write } = await to.openWrite(target, { tempName: tempNameFor(id, 0) }, signal());
+  const { tempPath, write } = await to.openTempWrite(target, { tempName: tempNameFor(id, 0) }, signal());
   const empty = (await to.stat(tempPath, signal()))!;
   if (written) await write(0n, new Uint8Array(written).fill(42), signal());
   await store.checkpoint({ jobId: id, itemIndex: 0, phase: "copying", bytesDone: "0", tempPath,

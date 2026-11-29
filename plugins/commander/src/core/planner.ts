@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { CommanderError } from "./errors.ts";
 import { assertArchiveTargetNames } from "./archive-guard.ts";
+import { assertCaseCollisionsProven, directoryCase } from "./case-semantics.ts";
+import { packEntryNames, packFormatOf } from "./pack-names.ts";
 import {
   assertNoSourceOverlap,
   assertNoTargetOverlap,
@@ -17,17 +19,20 @@ import {
   OperationKind,
   OperationPlan,
   ResourceRef,
+  entryFingerprint,
   Verify,
   planDigest,
   type EndpointId,
   type Entry,
+  type Fingerprint,
   type ExpectedTarget as ExpectedTargetValue,
   type PlanItem,
   type Route,
 } from "./model.ts";
+import { matches } from "./proof.ts";
 import { NameSegment, join, parent, samePath, type ResourcePath } from "./path.ts";
 import type { FileProvider } from "./provider.ts";
-import { LIST_PAGE_MAX } from "./provider.ts";
+import { LIST_PAGE_MAX, requireCapability } from "./provider.ts";
 import { fromBig, toBig, type Size } from "./size.ts";
 import { previewRename, RenamePattern, type RenameProblem } from "./rename-pattern.ts";
 
@@ -145,7 +150,7 @@ async function expectationAt(
   signal: AbortSignal,
 ): Promise<ExpectedTargetValue> {
   const entry = await provider.stat(path, signal);
-  return entry === null ? "absent" : { size: entry.size, mtimeNs: entry.mtimeNs };
+  return entry === null ? "absent" : entryFingerprint(entry);
 }
 
 /** Shared by all sources of one plan: every listed page counts, not only one tree's. */
@@ -154,6 +159,7 @@ interface Budget {
 }
 
 interface Walk {
+  initiator: Initiator;
   provider: FileProvider;
   kind: OperationKind;
   items: PlanItem[];
@@ -163,6 +169,13 @@ interface Walk {
   maxDepth: number;
   budget: Budget;
   signal: AbortSignal;
+}
+
+/** An agent never plans over an archive entry that needs a password (S14b). */
+function refuseEncrypted(initiator: Initiator, entry: Entry): void {
+  if (initiator.kind === "agent" && entry.encrypted === true) {
+    throw new CommanderError("auth_failed", "The archive is encrypted: an agent cannot enter a password", false, "password_required");
+  }
 }
 
 function pushItem(walk: Walk, item: PlanItem): void {
@@ -190,6 +203,7 @@ async function walk(
   if (depth > w.maxDepth) {
     throw new CommanderError("limit_exceeded", "The tree is nested too deeply");
   }
+  refuseEncrypted(w.initiator, entry);
   const expectTarget = tgtPath === null || w.targetProvider === null
     ? null
     : await expectationAt(w.targetProvider, tgtPath, w.signal);
@@ -199,7 +213,7 @@ async function walk(
       ? null
       : { endpoint: w.targetEndpoint, path: tgtPath },
     kind: entry.kind,
-    fingerprint: { size: entry.size, mtimeNs: entry.mtimeNs },
+    fingerprint: entryFingerprint(entry),
     expectTarget,
   };
   const postOrder = w.kind === "delete";
@@ -279,12 +293,18 @@ export async function buildPlan(
   deps: PlannerDeps,
   signal: AbortSignal,
 ): Promise<OperationPlan> {
+  return buildPlanForDirs(rawRequest, deps, signal);
+}
+
+async function buildPlanForDirs(
+  rawRequest: PlanRequest,
+  deps: PlannerDeps,
+  signal: AbortSignal,
+): Promise<OperationPlan> {
   // Checked before the schema so a huge selection is refused as a limit, not as a schema error.
   if (Array.isArray(rawRequest.sources) && rawRequest.sources.length > SCHEMA_MAX_ITEMS) {
     throw new CommanderError("limit_exceeded", "The selection has too many sources");
   }
-  // S14a: the pack kind is modelled and permitted, but planning and running it belong to S14b.
-  if (rawRequest.kind === "pack") throw new CommanderError("unsupported", "Creating archives is not available yet");
   const req = snapshotRequest(rawRequest);
   signal.throwIfAborted();
   const caseOf = (id: EndpointId) => deps.provider(id).endpoint.caseSensitive;
@@ -309,6 +329,19 @@ export async function buildPlan(
           assertRemovable(source, deps.protectedPathsFor(source.endpoint));
         }
       }
+      break;
+    }
+    case "pack": {
+      // S14b: the archive is one file named newName in targetDir; every source entry is an item that targets it.
+      if (req.sources.length === 0 || req.targetDir === null || req.newName === null) {
+        throw invalidRequest("pack needs sources, a target directory and an archive name");
+      }
+      packFormatOf(req.newName);
+      targetEndpoint = req.targetDir.endpoint;
+      const targetEp = deps.provider(targetEndpoint).endpoint;
+      assertNotIntoSelf(req.sources, req.targetDir, targetEp.caseSensitive);
+      assertWritable(targetEp);
+      if (targetEndpoint.startsWith("archive:")) throw new CommanderError("unsupported", "Archives cannot be written into an archive");
       break;
     }
     case "mkdir": {
@@ -365,8 +398,9 @@ export async function buildPlan(
     }
   }
 
+  requirePlanCapabilities(req, sourceEndpoint, targetEndpoint, deps);
   assertNoSourceOverlap(req.sources, caseOf);
-  const recordsTargetDir = req.kind === "copy" || req.kind === "move" || req.kind === "mkdir";
+  const recordsTargetDir = req.kind === "copy" || req.kind === "move" || req.kind === "mkdir" || req.kind === "pack";
   if (recordsTargetDir && req.targetDir !== null) {
     await assertDirectoryTarget(deps.provider(req.targetDir.endpoint), req.targetDir.path, signal);
   }
@@ -397,13 +431,39 @@ export async function buildPlan(
       target,
       caseOf,
     );
+    // S26: a case-only rename on an endpoint flagged case-sensitive is two distinct names only if this directory is proven
+    // case-sensitive. Otherwise the same entry may be meant, which the run cannot treat as a case change here: refused.
+    const from = source.path.segments.at(-1)!;
+    const to = req.newName!;
+    if (!targetIsSource && "t" in from && "t" in to && from.t !== to.t && from.t.normalize("NFC").toLowerCase() === to.t.normalize("NFC").toLowerCase()
+        && provider.endpoint.caseSensitive && !await directoryCase(provider, sourceParent, signal)) {
+      throw new CommanderError("invalid_path", "The directory is not proven case-sensitive: a case-only rename could name the same entry");
+    }
     items.push({
       source: { endpoint: source.endpoint, path: source.path },
       target,
       kind: entry.kind,
-      fingerprint: { size: entry.size, mtimeNs: entry.mtimeNs },
+      fingerprint: entryFingerprint(entry),
       expectTarget: targetIsSource ? "absent" : await expectationAt(provider, target.path, signal),
     });
+  } else if (req.kind === "pack") {
+    const archive: ResourceRef = { endpoint: targetEndpoint!, path: join(req.targetDir!.path, req.newName!) };
+    const expectTarget = await expectationAt(deps.provider(targetEndpoint!), archive.path, signal);
+    for (const source of req.sources) {
+      const provider = deps.provider(source.endpoint);
+      const entry = await statExisting(provider, source.path, signal, "not_found");
+      await walk({
+        initiator: req.initiator, provider, kind: "copy", items, targetProvider: null, targetEndpoint: null,
+        maxItems, maxDepth: deps.limits.maxDepth, budget, signal,
+      }, source.path, entry, null, 0);
+    }
+    for (const item of items) {
+      if (item.kind !== "file" && item.kind !== "dir") {
+        throw new CommanderError("unsupported", "Only files and directories can be put into an archive");
+      }
+      item.target = archive;
+      item.expectTarget = expectTarget;
+    }
   } else {
     const targetProvider = targetEndpoint === null ? null : deps.provider(targetEndpoint);
     for (const source of req.sources) {
@@ -412,6 +472,7 @@ export async function buildPlan(
       const target = req.kind === "delete" ? null : join(req.targetDir!.path, lastSegment(source.path));
       await walk(
         {
+          initiator: req.initiator,
           provider,
           kind: req.kind,
           items,
@@ -430,6 +491,9 @@ export async function buildPlan(
     }
   }
   checkTargets(items, caseOf, req.kind);
+  // S26: a pair that differs in case alone needs a proof that its directory is case-sensitive (asked lazily).
+  if (req.kind !== "pack") await assertCaseCollisionsProven(items, deps.provider, signal);
+  requireItemCapabilities(req, items, targetEndpoint, deps);
 
   const unsigned = {
     id: deps.uuid(),
@@ -447,6 +511,42 @@ export async function buildPlan(
   };
   const digest = await planDigest(unsigned);
   return OperationPlan.parse({ ...unsigned, digest });
+}
+
+/**
+ * What the endpoints must be able to do. A capability that is certainly absent refuses the plan
+ * (unsupported/capability_<cap>); one that is learned while working passes (see FileProvider.capabilitiesPending).
+ * Move needs no "rename": without it the runner copies and removes the source.
+ */
+function requirePlanCapabilities(
+  req: PlanRequest, sourceEndpoint: EndpointId | null, targetEndpoint: EndpointId | null, deps: PlannerDeps,
+): void {
+  const source = sourceEndpoint === null ? null : deps.provider(sourceEndpoint);
+  const target = targetEndpoint === null ? null : deps.provider(targetEndpoint);
+  switch (req.kind) {
+    case "copy":
+    case "move":
+      requireCapability(source!, "read");
+      if (req.kind === "move") requireCapability(source!, "remove");
+      requireCapability(target!, "write");
+      break;
+    case "mkdir": requireCapability(target!, "mkdir"); break;
+    case "rename": requireCapability(source!, "rename"); break;
+    case "delete": requireCapability(source!, "remove"); break;
+  }
+}
+
+/** Needs known only from the items: directories to create, and an existing target the policy may replace. */
+function requireItemCapabilities(
+  req: PlanRequest, items: PlanItem[], targetEndpoint: EndpointId | null, deps: PlannerDeps,
+): void {
+  if (targetEndpoint === null || (req.kind !== "copy" && req.kind !== "move")) return;
+  const target = deps.provider(targetEndpoint);
+  if (items.some((item) => item.kind === "dir")) requireCapability(target, "mkdir");
+  const replaces = req.conflictPolicy === "overwrite" || req.conflictPolicy === "overwriteIfNewer";
+  if (replaces && items.some((item) => item.expectTarget !== null && item.expectTarget !== "absent")) {
+    requireCapability(target, "atomicReplace");
+  }
 }
 
 /** Every listed name of one directory, read page by page within the listing cap. */
@@ -518,7 +618,7 @@ async function renameBatchItems(
       source,
       target,
       kind: entry.kind,
-      fingerprint: { size: entry.size, mtimeNs: entry.mtimeNs },
+      fingerprint: entryFingerprint(entry),
       // A target that is another batch source records that source's current state; execution
       // checks it is absent once the batch has moved that source away.
       expectTarget: sameEntryRef(source, target, caseOf) ? "absent" : await expectationAt(provider, target.path, signal),
@@ -533,6 +633,11 @@ async function renameBatchItems(
  * duplicate targets are refused. Every other kind keeps the overlap guard.
  */
 function checkTargets(items: PlanItem[], caseOf: (id: EndpointId) => boolean, kind: OperationKind): void {
+  // Every item of a pack plan targets the archive file; what must differ are the names inside it.
+  if (kind === "pack") {
+    packEntryNames(items, true);
+    return;
+  }
   assertArchiveTargetNames(items, caseOf);
   if (kind !== "rename" || items.length < 2) {
     assertNoTargetOverlap(items, caseOf, kind);
@@ -563,8 +668,9 @@ async function assertPlanStillAllowed(plan: OperationPlan, deps: PlannerDeps, si
   }
 }
 
-function sameFingerprint(current: Entry, expected: { size: string; mtimeNs: string | null }): boolean {
-  return current.size === expected.size && current.mtimeNs === expected.mtimeNs;
+/** The one comparison rule lives in proof.ts. */
+function sameFingerprint(current: Entry, expected: Fingerprint): boolean {
+  return matches(entryFingerprint(current), expected);
 }
 
 /**
@@ -590,6 +696,14 @@ export async function revalidate(
   deps: PlannerDeps,
   signal: AbortSignal,
 ): Promise<{ ok: true; plan: OperationPlan } | { ok: false; changed: ChangedItem[] }> {
+  return revalidateForDirs(structuredClone(plan), deps, signal);
+}
+
+async function revalidateForDirs(
+  plan: OperationPlan,
+  deps: PlannerDeps,
+  signal: AbortSignal,
+): Promise<{ ok: true; plan: OperationPlan } | { ok: false; changed: ChangedItem[] }> {
   const parsed = OperationPlan.safeParse(structuredClone(plan));
   if (!parsed.success) throw new CommanderError("internal", "The plan does not match its schema");
   const snapshot = parsed.data;
@@ -604,6 +718,7 @@ export async function revalidate(
   // them now, so the target overlap rules run again under the current rules.
   const caseOf = (id: EndpointId) => deps.provider(id).endpoint.caseSensitive;
   checkTargets(snapshot.items, caseOf, snapshot.kind);
+  if (snapshot.kind !== "pack") await assertCaseCollisionsProven(snapshot.items, deps.provider, signal);
   const changed: ChangedItem[] = [];
   for (const [index, item] of snapshot.items.entries()) {
     signal.throwIfAborted();

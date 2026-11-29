@@ -176,6 +176,16 @@ test("returns a damaged job as unknown without hiding healthy jobs", async () =>
   expect(await store.update(job.id, { state: "running" }, "pending")).toBe(false);
 });
 
+test("keeps the proof of the expected target across reopening, and replaces it on upsert", async () => {
+  await store.create(job);
+  await store.checkpoint({ ...checkpoint, itemIndex: 0, expectTargetProof: "none" });
+  expect((await store.lastCheckpoint(job.id, 0))?.expectTargetProof).toBe("none");
+  await store.checkpoint({ ...checkpoint, itemIndex: 0, expectTargetProof: "version" });
+  expect((await store.lastCheckpoint(job.id, 0))?.expectTargetProof).toBe("version");
+  await store.checkpoint({ ...checkpoint, itemIndex: 0 });
+  expect(await store.lastCheckpoint(job.id, 0)).not.toHaveProperty("expectTargetProof");
+});
+
 test("reopens every checkpoint field and replaces nullable and optional fields on upsert", async () => {
   await store.create(job);
   expect(await store.lastCheckpoint(job.id, 0)).toBeNull();
@@ -494,7 +504,7 @@ test("the SDK creates tables in a clean database and the second migrate preserve
     expect(tables.all()).toStrictEqual([]);
 
     bb.storage.migrate(cleanDb, MIGRATIONS);
-    expect(tables.all()).toStrictEqual(["_bb_migrations", "archives", "checkpoints", "commander_owner_approvals", "edit_sessions", "edit_writebacks", "jobs", "scan_jobs"]);
+    expect(tables.all()).toStrictEqual(["_bb_migrations", "archives", "checkpoints", "commander_owner_approvals", "connection_profiles", "credential_deletions", "edit_sessions", "edit_writebacks", "jobs", "plan_stamps", "scan_jobs"]);
     await createSqliteJobStore(cleanDb).create(job);
     const journal = cleanDb.prepare("SELECT * FROM _bb_migrations ORDER BY id");
     const entries = journal.all();
@@ -509,6 +519,8 @@ test("the SDK creates tables in a clean database and the second migrate preserve
       { id: 7, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
       { id: 8, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
       { id: 9, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      { id: 10, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      { id: 11, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
     ]);
 
     bb.storage.migrate(cleanDb, MIGRATIONS);
@@ -534,7 +546,7 @@ test.each([1, 2, 3])("upgrades a v%i checkpoint without inventing recovery metad
     `).run(job.id, date, job.id, date);
 
     bb.storage.migrate(legacyDb, MIGRATIONS);
-    expect(legacyDb.prepare("SELECT id FROM _bb_migrations ORDER BY id").pluck().all()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(legacyDb.prepare("SELECT id FROM _bb_migrations ORDER BY id").pluck().all()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     expect(journal.all(version)).toStrictEqual(originalEntries);
 
     const migrated = createSqliteJobStore(legacyDb);
@@ -654,4 +666,57 @@ test("a failed approval insert rolls back the transition to awaiting_decision", 
   }, "pending")).rejects.toThrow("approval insert failed");
   expect(await store.get(job.id)).toStrictEqual(job);
   expect(db.prepare("SELECT job_id FROM commander_owner_approvals").all()).toEqual([]);
+});
+
+// S25: every checkpoint format survives closing and reopening the database.
+const SHA_D = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+const targetPath = { segments: [{ t: "bucket" }, { t: "big.bin" }] };
+const stage1: Checkpoint = {
+  jobId: job.id, itemIndex: 0, phase: "committed", bytesDone: "5", tempPath: null,
+  targetPath: { segments: [{ t: "x" }] }, expectTarget: "absent", verified: null,
+};
+const checkpointFormats: [string, Checkpoint][] = [
+  ["stage 1: no temp fields at all", stage1],
+  ["stage 2a: temp checkpoint with tempFingerprint and kind-less commitIntent", { ...checkpoint, commitIntent: intent }],
+  ["temp commitIntent with an explicit kind", { ...checkpoint, commitIntent: { kind: "temp", ...intent } }],
+  ["direct, opening phase (multipart): only target and uploadId", {
+    ...stage1, phase: "copying", commitIntent: { kind: "direct", target: targetPath, uploadId: "upload-id-1" },
+  }],
+  ["direct, opening phase (PutObject): uploadId null", {
+    ...stage1, phase: "copying", commitIntent: { kind: "direct", target: targetPath, uploadId: null },
+  }],
+  ["direct, full intent with evidence", {
+    ...stage1, phase: "copying",
+    commitIntent: { kind: "direct", target: targetPath, uploadId: "upload-id-1", size: "42", sha256: SHA_D, evidence: "p1:16:aa;p2:26:bb" },
+  }],
+  ["direct, full intent without evidence, uploadId null", {
+    ...stage1, phase: "copying", commitIntent: { kind: "direct", target: targetPath, uploadId: null, size: "0", sha256: SHA_D },
+  }],
+];
+
+test.each(checkpointFormats)("checkpoint format survives close and reopen of SQLite: %s", async (_name, saved) => {
+  await store.create(job);
+  await store.checkpoint(saved);
+  db.close();
+  db = new Database(filename);
+  store = createSqliteJobStore(db);
+  expect(await store.lastCheckpoint(job.id, 0)).toStrictEqual(saved);
+});
+
+test.each([
+  ["direct with a size but no sha256", { kind: "direct", target: targetPath, uploadId: null, size: "1" }],
+  ["direct with a sha256 but no size", { kind: "direct", target: targetPath, uploadId: null, sha256: SHA_D }],
+  ["direct without a target", { kind: "direct", uploadId: null }],
+  ["direct with an unknown extra field", { kind: "direct", target: targetPath, uploadId: null, extra: 1 }],
+  ["unknown kind", { kind: "other", size: "1", sha256: SHA_D }],
+])("refuses to save a commitIntent that is not a known format: %s", async (_name, bad) => {
+  await store.create(job);
+  await expect(store.checkpoint({ ...stage1, commitIntent: bad as never })).rejects.toBeDefined();
+});
+
+test("a stored direct intent with only a size is a damaged checkpoint", async () => {
+  await store.create(job);
+  await store.checkpoint(stage1);
+  db.prepare("UPDATE checkpoints SET commit_intent_json = ?").run(JSON.stringify({ kind: "direct", target: targetPath, uploadId: null, size: "1" }));
+  await expect(store.lastCheckpoint(job.id, 0)).rejects.toBeDefined();
 });

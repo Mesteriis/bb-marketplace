@@ -45,13 +45,21 @@ const CheckpointValue = z.strictObject({
   via: z.enum(["rename", "copy"]).optional(),
   targetPath: ResourcePath.nullable(),
   expectTarget: z.union([Fingerprint, z.literal("absent")]).nullable(),
+  expectTargetProof: z.enum(["version", "sha", "none"]).optional(),
   verified: Fingerprint.pick({ size: true, sha256: true }).nullable(),
   committed: Fingerprint.optional(),
   writing: z.strictObject({ offset: Size, length: z.number().int().nonnegative() }).optional(),
   cleanup: z.strictObject({ tempPath: ResourcePath, tempFingerprint: Fingerprint }).optional(),
-  commitIntent: z.strictObject({
-    size: Size, sha256: z.string().regex(/^[0-9a-f]{64}$/), tempFingerprint: Fingerprint,
-  }).optional(),
+  commitIntent: z.union([
+    z.strictObject({
+      kind: z.literal("temp").optional(), size: Size, sha256: z.string().regex(/^[0-9a-f]{64}$/), tempFingerprint: Fingerprint,
+    }),
+    z.strictObject({
+      kind: z.literal("direct"), target: ResourcePath, uploadId: z.string().min(1).max(1024).nullable(),
+      size: Size.optional(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(), evidence: z.string().max(1_048_576).optional(),
+    }).refine((intent) => (intent.size === undefined) === (intent.sha256 === undefined),
+      { message: "size and sha256 are saved together" }),
+  ]).optional(),
   sourceHash: Fingerprint.shape.sha256,
 });
 
@@ -65,6 +73,7 @@ interface CheckpointRow {
   via: string | null;
   target_path_json: string | null;
   expect_target_json: string | null;
+  expect_target_proof: string | null;
   verified_json: string | null;
   committed_json: string | null;
   writing_json: string | null;
@@ -254,18 +263,18 @@ export function createSqliteJobStore(db: Database, edit?: {
   const writeCheckpointSql = `
     INSERT INTO checkpoints (
       job_id, item_index, phase, bytes_done, temp_path_json, temp_fingerprint_json, via,
-      target_path_json, expect_target_json, verified_json, committed_json,
+      target_path_json, expect_target_json, expect_target_proof, verified_json, committed_json,
       writing_json, cleanup_json, commit_intent_json, source_hash, at
     )
     SELECT @jobId, @itemIndex, @phase, @bytesDone, @tempPath, @tempFingerprint, @via,
-      @targetPath, @expectTarget, @verified, @committed, @writing, @cleanup, @commitIntent, @sourceHash, @at
+      @targetPath, @expectTarget, @expectTargetProof, @verified, @committed, @writing, @cleanup, @commitIntent, @sourceHash, @at
     WHERE EXISTS (SELECT 1 FROM jobs WHERE id = @jobId)
     ON CONFLICT(job_id, item_index) DO UPDATE SET
       phase = excluded.phase, bytes_done = excluded.bytes_done,
       temp_path_json = excluded.temp_path_json,
       temp_fingerprint_json = excluded.temp_fingerprint_json, via = excluded.via,
       target_path_json = excluded.target_path_json,
-      expect_target_json = excluded.expect_target_json, verified_json = excluded.verified_json,
+      expect_target_json = excluded.expect_target_json, expect_target_proof = excluded.expect_target_proof, verified_json = excluded.verified_json,
       committed_json = excluded.committed_json,
       writing_json = excluded.writing_json, cleanup_json = excluded.cleanup_json,
       commit_intent_json = excluded.commit_intent_json,
@@ -407,6 +416,7 @@ export function createSqliteJobStore(db: Database, edit?: {
         via: checkpoint.via ?? null,
         targetPath: encodeJson(checkpoint.targetPath),
         expectTarget: encodeJson(checkpoint.expectTarget),
+        expectTargetProof: checkpoint.expectTargetProof ?? null,
         verified: encodeJson(checkpoint.verified),
         committed: encodeJson(checkpoint.committed ?? null),
         writing: encodeJson(checkpoint.writing ?? null),
@@ -432,6 +442,7 @@ export function createSqliteJobStore(db: Database, edit?: {
           ...(row.via === null ? {} : { via: row.via }),
           targetPath: decodeJson(row.target_path_json),
           expectTarget: decodeJson(row.expect_target_json),
+          ...(row.expect_target_proof === null ? {} : { expectTargetProof: row.expect_target_proof as "version" | "sha" | "none" }),
           verified: decodeJson(row.verified_json),
           ...(row.committed_json === null ? {} : { committed: decodeJson(row.committed_json) }),
           ...(row.writing_json === null ? {} : { writing: decodeJson(row.writing_json) }),

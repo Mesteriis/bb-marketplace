@@ -210,3 +210,56 @@ test("an empty counterpart /old appearing after the checkpoint protects /old/b.t
     expect(right.contents(nested)).toEqual(Uint8Array.of(17));
   } finally { await runner.shutdown(); }
 });
+
+test("a name that faces both a and A on a side whose flag claims case-insensitivity is an unknown conflict, never an update (S26)", async () => {
+  const { left, right, req, deps } = fixture();
+  right.put(parsePosix("/a.txt"), Uint8Array.of(1), "1000000000");
+  right.put(parsePosix("/A.txt"), Uint8Array.of(2), "1000000000");
+  (right.endpoint as { caseSensitive: boolean }).caseSensitive = false;
+  (left.endpoint as { caseSensitive: boolean }).caseSensitive = false;
+  const sync = await buildSyncPlan(req, deps, signal);
+  expect(sync.copies).toEqual([]);
+  expect(sync.conflicts.map(({ left: l, right: r, reason }) => [l.name, r.name, reason])).toEqual(expect.arrayContaining([
+    [{ t: "a.txt" }, { t: "a.txt" }, "unknown"], [{ t: "a.txt" }, { t: "A.txt" }, "unknown"],
+  ]));
+  expect(sync.conflicts).toHaveLength(2);
+});
+
+// Task 3c: the deleting part of a sync is a delete plan and takes the runner's light check of a directory (ADR 0003 §11).
+async function syncDeletesOfTree(foreign: boolean) {
+  const { req, deps, runner, right, store } = fixture();
+  await right.mkdir(parsePosix("/d"), signal);
+  await right.mkdir(parsePosix("/d/e"), signal);
+  right.put(parsePosix("/d/e/f.txt"), Uint8Array.of(1));
+  const real = right.remove.bind(right);
+  right.remove = async (at, opts, s) => {
+    await real(at, opts, s);
+    // Someone stores a file in d while the job runs, after the plan was checked again.
+    if (foreign && opts.kind === "file" && at.segments.length === 3) right.put(parsePosix("/d/x.txt"), Uint8Array.of(7));
+  };
+  const sync = await buildSyncPlan({ ...req, includeDeletes: true }, deps, signal);
+  const plan = sync.deletes!;
+  const job = await runner.submit(plan);
+  await vi.waitFor(async () => expect(["completed", "awaiting_decision", "failed"]).toContain((await store.get(job.id))?.state));
+  return { right, runner, plan, job: (await store.get(job.id))! };
+}
+
+test("a sync with includeDeletes removes a right-only tree with no false conflict on its directories", async () => {
+  const { right, runner, plan, job } = await syncDeletesOfTree(false);
+  try {
+    expect(plan.items.filter((item) => item.kind === "dir").length).toBe(2);
+    expect({ state: job.state, conflict: job.pendingConflict }).toEqual({ state: "completed", conflict: null });
+    expect(await right.stat(parsePosix("/d"), signal)).toBeNull();
+  } finally { await runner.shutdown(); }
+});
+
+test("a sync with includeDeletes stops at a directory that gets a foreign file during the run, and the file stays", async () => {
+  const { right, runner, plan, job } = await syncDeletesOfTree(true);
+  try {
+    const d = plan.items.findIndex((item) => item.source?.path.segments.length === 1 && item.kind === "dir");
+    expect({ state: job.state, reason: job.pendingConflict?.reason, at: job.pendingConflict?.itemIndex })
+      .toEqual({ state: "awaiting_decision", reason: "source_changed", at: d });
+    expect(right.contents(parsePosix("/d/x.txt"))).toEqual(Uint8Array.of(7));
+    expect(await right.stat(parsePosix("/d/e"), signal)).toBeNull();
+  } finally { await runner.shutdown(); }
+});

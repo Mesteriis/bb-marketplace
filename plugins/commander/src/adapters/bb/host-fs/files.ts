@@ -26,7 +26,9 @@ export async function describe(path: FsPath, name: NameSegment, stats: BigIntSta
     name,
     kind: entryKind(stats),
     ...fingerprint(stats),
-    mtimePrecision: process.platform === "win32" ? "ms" : "ns",
+    // A copy sets the source's time through Node's floating-point futimes, which keeps it to about 0.25 µs, so a local time
+    // is claimed to the microsecond: a pair within one microsecond is "equal" after the usual rounding, never "newer".
+    mtimePrecision: process.platform === "win32" ? "ms" : "us",
     mode: process.platform === "win32" ? null : Number(stats.mode),
     linkTarget: stats.isSymbolicLink() ? decodeName(await readlink(path, { encoding: "buffer" })) : null,
     hidden: encodeName(name)[0] === 46,

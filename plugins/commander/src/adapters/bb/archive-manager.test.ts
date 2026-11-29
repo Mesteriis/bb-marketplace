@@ -222,3 +222,122 @@ test("the archive's endpoint carries the archive's file name and the machine of 
   expect(manager.provider(ID).endpoint).toMatchObject({ label: "a.zip", machine: "host:abc", readOnly: true, provider: "archive" });
   expect(JSON.stringify(manager.views())).not.toContain("server");
 });
+
+test("the integrity barrier of the source runs before a copy reaches the helper; a failed barrier leaves no copy and no session", async () => {
+  const { manager, helpers, dirs } = await make();
+  source.finishRead = vi.fn(async () => { throw new CommanderError("invalid_archive", "CRC mismatch", false, "crc_mismatch"); });
+  await expect(manager.open(ref, signal, { owner: true })).rejects.toMatchObject({ code: "invalid_archive", reason: "crc_mismatch" });
+  expect(source.finishRead).toHaveBeenCalledTimes(1);
+  expect(helpers).toHaveLength(0);
+  expect(manager.views()).toEqual([]);
+  expect(readdirSync(dirs.runDir).filter((name) => name !== "lock")).toEqual([]);
+  // A source that passes its barrier is copied and opened as before.
+  source.finishRead = vi.fn(async () => {});
+  await expect(manager.open(ref, signal, { owner: true })).resolves.toMatchObject({ archiveId: ID });
+  expect(source.finishRead).toHaveBeenCalledTimes(1);
+});
+
+test("an archive opened out of an encrypted entry is the owner's from the moment its session exists: no row, no agent provider, even before the helper has started", async () => {
+  const { manager } = await make();
+  const encryptedStat = source.stat.bind(source);
+  source.stat = async (path, abort) => {
+    const entry = await encryptedStat(path, abort);
+    return entry && { ...entry, encrypted: true };
+  };
+  // The helper's start is held, so the session is already in the map while the open is still running.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const slow = createArchiveManager({
+    registry: createArchiveRegistry({ db, jobs: new MemoryJobStore(), uuid: () => ID }),
+    dirs: await (async () => { const d = createArchiveDirs({ tmpdir: tmp, installId: "slow", pid: process.pid, uid: process.getuid!(), readStart: async () => "ME" }); await d.init(); return d; })(),
+    sourceProvider: () => source,
+    createHelper: () => Object.assign(new FakeHelper(), { start: async () => { await held; return { rlimitAs: "not_enforced" as const }; } }),
+    freeBytes: async () => 10n * 2n ** 40n, uuid: () => ID,
+  });
+  const opening = slow.open(ref, signal, { owner: true });
+  await vi.waitFor(() => expect(slow.views()).toHaveLength(1));
+  expect(slow.sourceEncrypted(ID)).toBe(true);
+  expect(() => slow.agentProvider(ID)).toThrowError(expect.objectContaining({ code: "permission_denied", message: "Path is outside the agent's grant" }));
+  release();
+  await opening;
+  expect(slow.sourceEncrypted(ID)).toBe(true);
+  expect(() => slow.agentProvider(ID)).toThrowError(expect.objectContaining({ code: "permission_denied" }));
+  void manager;
+});
+
+test("a resume of an archive from an encrypted entry is the owner's from the moment its session exists, too", async () => {
+  const encryptedStat = source.stat.bind(source);
+  source.stat = async (path, abort) => {
+    const entry = await encryptedStat(path, abort);
+    return entry && { ...entry, encrypted: true };
+  };
+  let hold = false;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const dirs = createArchiveDirs({ tmpdir: tmp, installId: "resume", pid: process.pid, uid: process.getuid!(), readStart: async () => "ME" });
+  await dirs.init();
+  const manager = createArchiveManager({
+    registry: createArchiveRegistry({ db, jobs: new MemoryJobStore(), uuid: () => ID }), dirs, sourceProvider: () => source,
+    createHelper: () => Object.assign(new FakeHelper(), { start: async () => { if (hold) await held; return { rlimitAs: "not_enforced" as const }; } }),
+    freeBytes: async () => 10n * 2n ** 40n, uuid: () => ID,
+  });
+  await manager.open(ref, signal, { owner: true });
+  await manager.close(ID);
+  hold = true;
+  const resuming = manager.resume(ID, signal, { owner: true });
+  await vi.waitFor(() => expect(manager.views()).toHaveLength(1));
+  expect(manager.sourceEncrypted(ID)).toBe(true);
+  expect(() => manager.agentProvider(ID)).toThrowError(expect.objectContaining({ code: "permission_denied" }));
+  release();
+  await resuming;
+});
+
+// S25: the ETag of the archive file travels to every check of the copy, not only size and mtime.
+test("the ETag of the archive file changes while it is copied (same size, mtime and bytes) → changed_since_plan and no copy is left", async () => {
+  const { manager, dirs } = await make();
+  source.put(ref.path, bytes, "5", "\"v1\"");
+  const reads = vi.spyOn(source, "read");
+  let swapped = false;
+  source.delay = async (op) => {
+    if (op === "read" && !swapped) { swapped = true; source.put(ref.path, bytes, "5", "\"v2\""); }
+  };
+  await expect(manager.open(ref, signal)).rejects.toMatchObject({ code: "changed_since_plan" });
+  // The provider itself is asked to check the version on the read.
+  expect(reads.mock.calls[0]?.[3]).toEqual({ size: "1000", mtimeNs: "5", version: "\"v1\"" });
+  expect(existsSync(join(dirs.runDir, ID))).toBe(false);
+});
+
+test("the version reaches the integrity barrier, and an ETag that changes after the last read is caught by the final check", async () => {
+  const { manager, dirs } = await make();
+  source.put(ref.path, bytes, "5", "\"v1\"");
+  const finish = vi.fn(async (_path: unknown, _expect: unknown, _signal: unknown) => { source.put(ref.path, bytes, "5", "\"v2\""); });
+  source.finishRead = finish;
+  await expect(manager.open(ref, signal)).rejects.toMatchObject({ code: "changed_since_plan" });
+  expect(finish.mock.calls[0]?.[1]).toEqual({ size: "1000", mtimeNs: "5", version: "\"v1\"" });
+  expect(existsSync(join(dirs.runDir, ID))).toBe(false);
+});
+
+test("an ETag that vanished from the archive file between the owner's estimate and the copy is not the confirmed version", async () => {
+  const { manager } = await make();
+  source.put(ref.path, bytes, "5");
+  await expect(manager.open(ref, signal, { expect: { size: "1000", mtimeNs: "5", version: "\"v1\"" } }))
+    .rejects.toMatchObject({ code: "changed_since_plan" });
+});
+
+test("the ETag of the archive file is part of the session: it changes after the open at the same size and mtime → changed_since_plan, the helper is not asked", async () => {
+  const { manager, helpers } = await make();
+  source.put(ref.path, bytes, "5", "\"v1\"");
+  await manager.open(ref, signal);
+  const provider = manager.provider(ID);
+  source.put(ref.path, bytes, "5", "\"v2\"");
+  const before = helpers[0]!.requests.length;
+  await expect(provider.list(parsePosix("/"), { cursor: null, limit: 10 }, signal)).rejects.toMatchObject({ code: "changed_since_plan" });
+  expect(helpers[0]!.requests.length).toBe(before);
+});
+
+test("the registry keeps the ETag next to size and mtime", async () => {
+  const { manager, registry } = await make();
+  source.put(ref.path, bytes, "5", "\"v1\"");
+  await manager.open(ref, signal);
+  expect(registry.get(ID)).toEqual({ source: ref, fingerprint: { size: "1000", mtimeNs: "5", version: "\"v1\"" } });
+});

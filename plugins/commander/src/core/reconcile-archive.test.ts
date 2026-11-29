@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Checkpoint } from "./job-store.ts";
+import type { Checkpoint, TempCommitIntent } from "./job-store.ts";
 import type { Fingerprint, OperationPlan, PlanItem } from "./model.ts";
 import { parsePosix, type ResourcePath } from "./path.ts";
 import { reconcileItem, tempNameFor, type Location } from "./reconcile.ts";
@@ -15,7 +15,7 @@ const OLDER = "1732665500000000000";
 
 const tempPath: ResourcePath = { segments: [{ t: "d" }, tempNameFor(JOB, 0)] };
 const targetPath = parsePosix("/d/out.txt");
-const intent = (over: Partial<NonNullable<Checkpoint["commitIntent"]>> = {}): NonNullable<Checkpoint["commitIntent"]> => ({
+const intent = (over: Partial<TempCommitIntent> = {}): TempCommitIntent => ({
   size: "3", sha256: SHA_ABC, tempFingerprint: { size: "3", mtimeNs: MTIME }, ...over,
 });
 
@@ -114,7 +114,8 @@ describe("republishing over an existing target needs a proven permission", () =>
   it("replaces under conflictPolicy overwrite on a provider with atomicReplace", async () => {
     const s = setup({ policy: "overwrite", expectTarget: existing, target: prior });
     expect(await s.run()).toBe("done");
-    expect(s.rename.mock.calls[0]?.[2]).toEqual({ replace: true, expectTarget: existing });
+    // The plan carries no version and no hash, so the replacement is proven by neither: "none", worked out from the plan.
+    expect(s.rename.mock.calls[0]?.[2]).toEqual({ replace: true, expectTarget: existing, expectTargetProof: "none" });
     expect(s.provider.contents(targetPath)).toEqual(bytes("abc"));
   });
   it("replaces under overwriteIfNewer only when the saved source mtime is strictly newer than the target's", async () => {

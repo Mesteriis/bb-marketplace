@@ -1,9 +1,10 @@
 import { z } from "zod";
 import {
   ConflictDecision, ConflictPolicy, Endpoint, EndpointId, Entry, Initiator, JobProgress, JobState,
-  OperationJob, OperationKind, OperationPlan, Permission, ResourceRef, Verify, Fingerprint,
+  OperationJob, OperationKind, OperationPlan, Permission, ProviderKind, ResourceRef, Verify, Fingerprint,
 } from "../model.ts";
-import { CommanderErrorShape } from "../errors.ts";
+import { CommanderErrorShape, ErrorCode, ErrorReason } from "../errors.ts";
+import { NetworkProtocol, ProbeKey, ProbeResult, ProfileDraft, ProfileView, SecretInput } from "../connection-profile.ts";
 import { NameSegment, ResourcePath } from "../path.ts";
 import { LIST_PAGE_MAX } from "../provider.ts";
 import { RenamePattern } from "../rename-pattern.ts";
@@ -30,9 +31,33 @@ export type GrantKey = z.infer<typeof GrantKey>;
 export const AgentGrant = GrantKey.extend({ permissions: z.array(Permission).min(1).max(6) });
 export type AgentGrant = z.infer<typeof AgentGrant>;
 
+// A network profile (S3, WebDAV, SMB, FTP) is an endpoint whose provider is its protocol. `ProviderKind` in the
+// model stays as it is (S25 owns it); only the owner's view widens it.
 export const EndpointView = Endpoint.extend({
+  provider: z.union([ProviderKind, NetworkProtocol]),
   consent: z.enum(["none", "pending", "granted", "revoked"]).optional(),
 });
+export type EndpointView = z.infer<typeof EndpointView>;
+
+// S24: the certificate a server presented, for the owner to compare and pin. Public data, not a secret.
+export const TlsCandidate = z.strictObject({
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  subject: z.string().max(300),
+  notAfter: z.string().max(40),
+  selfSigned: z.boolean(),
+  certPem: z.string().min(1).max(16_384),
+});
+export type TlsCandidate = z.infer<typeof TlsCandidate>;
+export const ProbeStep = z.strictObject({ id: z.string().min(1).max(40), ok: z.boolean() });
+export const ProfileTestOutput = z.discriminatedUnion("kind", [
+  // Step one: nothing is sent. The owner sees the exact object that the probe will write.
+  z.strictObject({ kind: z.literal("confirm"), probePath: ProbeKey, token: z.uuid() }),
+  z.strictObject({
+    kind: z.literal("result"), profile: ProfileView, tls: TlsCandidate.nullable(), steps: z.array(ProbeStep).max(20),
+    cleanup: z.enum(["removed", "left", "none"]), probe: ProbeResult.nullable(),
+  }),
+]);
+export type ProfileTestOutput = z.infer<typeof ProfileTestOutput>;
 
 export const PlanInput = z.strictObject({
   kind: OperationKind,
@@ -54,6 +79,8 @@ export type DamagedJob = z.infer<typeof DamagedJob>;
 export const JobView = z.union([OperationJob, DamagedJob]);
 export const AgentJob = z.strictObject({
   id: z.uuid(), state: JobState, awaitsOwner: z.boolean(), progress: JobProgress, initiator: Initiator,
+  // S14b: refused entries by code and reason, with a count and without names.
+  refusals: z.array(z.strictObject({ code: ErrorCode, reason: ErrorReason, count: z.int().min(1) })).max(64).optional(),
 });
 
 const tab = z.strictObject({
@@ -164,7 +191,7 @@ export const ScanGetView = z.strictObject({
   job: ScanJobView, result: scanResult.nullable(), reason: z.literal("result_expired").optional(),
 });
 export type ScanGetView = z.infer<typeof ScanGetView>;
-const FileVersion = Fingerprint.pick({ size: true, mtimeNs: true });
+const FileVersion = Fingerprint.pick({ size: true, mtimeNs: true, version: true });
 
 // S13: an estimate ID is obtained from the S10 directory scan for remote SHA-256.
 export const SyncInput = z.strictObject({
@@ -179,7 +206,7 @@ export const SyncResult = z.strictObject({
   id: z.uuid(),
   copies: z.array(OperationPlan).max(2),
   deletes: OperationPlan.nullable(),
-  conflicts: z.array(z.strictObject({ left: Entry, right: Entry, reason: z.enum(["target_newer", "differs"]) })).max(LIST_PAGE_MAX),
+  conflicts: z.array(z.strictObject({ left: Entry, right: Entry, reason: z.enum(["target_newer", "differs", "unknown"]) })).max(LIST_PAGE_MAX),
 });
 
 // S16: UI-only session and editor methods.
@@ -303,6 +330,23 @@ export const rpcSchemas = {
   },
   archive_password_cancel: { input: z.strictObject({ archiveId: z.uuid() }), output: empty },
   scan_cancel: { input: z.union([scanId, searchRequestId]), output: empty },
+  // S24: connection profiles are the owner's. An agent has no profile method, only grants on a profile endpoint.
+  profile_list: { input: empty, output: z.strictObject({ profiles: z.array(ProfileView).max(256) }) },
+  profile_create: { input: ProfileDraft, output: ProfileView },
+  profile_update: {
+    input: z.strictObject({ id: z.uuid(), profile: ProfileDraft, revision: z.int().min(0) }),
+    output: z.strictObject({ profile: ProfileView, retargeted: z.boolean() }),
+  },
+  // The owner confirms a leftover probe object was removed by hand; Commander cannot prove it, so only the owner closes the mark.
+  profile_probe_resolve: { input: z.strictObject({ id: z.uuid(), probePath: ProbeKey }), output: empty },
+  profile_remove: { input: z.strictObject({ id: z.uuid() }), output: empty },
+  // The secret travels in this one call and is never echoed; it is not a field of create or update.
+  profile_set_secret: { input: z.strictObject({ id: z.uuid(), secret: SecretInput, generation: z.int().min(0) }), output: empty },
+  // The only way to write for a probe. Without `confirm` nothing is sent; with it, the owner has seen `probePath`.
+  profile_test: {
+    input: z.strictObject({ id: z.uuid(), generation: z.int().min(0), confirm: z.strictObject({ probePath: ProbeKey, token: z.uuid() }).optional() }),
+    output: ProfileTestOutput,
+  },
 };
 
 export type RpcInput<M extends keyof typeof rpcSchemas> = z.output<(typeof rpcSchemas)[M]["input"]>;

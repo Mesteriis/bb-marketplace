@@ -1,0 +1,29 @@
+# SMB stands for task 11 (S29): Samba 4.17 (Debian 12, base image pinned by digest, built from this directory).
+# 127.0.0.1 only, no host directory mounted, nothing persistent. Started and removed by stand.ts (COMMANDER_STAND=smb).
+name: commander-s29-stand
+x-samba: &samba
+  build: .
+  image: commander-s29-samba:stand
+  labels: ["commander-s29-stand=1"]
+  environment: &env
+    SMB_PASS: ${S29_STAND_PASS:?set by stand.ts}
+services:
+  main:   # signing mandatory, encryption desired
+    <<: *samba
+    ports: ["127.0.0.1:${S29_STAND_MAIN:?}:445"]
+  enc:    # encryption required
+    <<: *samba
+    ports: ["127.0.0.1:${S29_STAND_ENC:?}:445"]
+    environment: { <<: *env, SMB_ENCRYPT: required }
+  plain:  # signed, never encrypted: the proxy test strips these signatures
+    <<: *samba
+    ports: ["127.0.0.1:${S29_STAND_PLAIN:?}:445"]
+    environment: { <<: *env, SMB_ENCRYPT: "off", DFS_TARGET: "${S29_STAND_DFS:-foreign.invalid}" }
+  smb21:  # SMB 2.1 only, no signing, no encryption
+    <<: *samba
+    ports: ["127.0.0.1:${S29_STAND_SMB21:?}:445"]
+    environment: { <<: *env, SMB_MAX: SMB2_10, SMB_SIGNING: disabled, SMB_ENCRYPT: "off" }
+  smb1:   # SMB 1 only
+    <<: *samba
+    ports: ["127.0.0.1:${S29_STAND_SMB1:?}:445"]
+    environment: { <<: *env, SMB_MIN: NT1, SMB_MAX: NT1, SMB_SIGNING: auto, SMB_ENCRYPT: "off" }

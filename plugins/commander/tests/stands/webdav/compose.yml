@@ -1,0 +1,83 @@
+# WebDAV stands for task 10 (S28): Apache mod_dav (conditions on If), Go x/net/webdav and rclone (ETags, conditions ignored or refused).
+# 127.0.0.1 only, no host directory mounted, images by FULL digest (recorded at the first run on 2026-11-29), data in tmpfs.
+# Started and removed by stand.ts; each server sits behind a TLS-terminating proxy of the test process with a pinned self-signed certificate.
+#   httpd 2.4 (Apache/2.4.71)  httpd@sha256:eef26a140e2817b6d9fa9b9eba883eb79b5a40032ca988503c8f7e40f90d0959
+#   hacdias/webdav (Go)        hacdias/webdav@sha256:3b70d2a3afd5bb2f8b3aadb621baa3788c2248b30da3a4698352fc96fef0de40
+#   rclone v1.76.0             rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+name: commander-webdav-stand
+services:
+  apache:
+    image: httpd@sha256:eef26a140e2817b6d9fa9b9eba883eb79b5a40032ca988503c8f7e40f90d0959
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        mkdir -p /var/dav-data/root && chown -R daemon:daemon /var/dav-data &&
+        htpasswd -bc /usr/local/apache2/conf/htpasswd standuser "$$DAV_PASS" &&
+        exec httpd-foreground -f /usr/local/apache2/conf/stand.conf
+    environment:
+      DAV_PASS: ${DAV_STAND_PASS:?set by stand.ts}
+    ports: ["127.0.0.1:${DAV_STAND_APACHE_PORT:?set by stand.ts}:80"]
+    tmpfs: ["/var/dav-data"]
+    labels: ["commander-webdav-stand=1"]
+    configs:
+      - source: apache_conf
+        target: /usr/local/apache2/conf/stand.conf
+  go:
+    image: hacdias/webdav@sha256:3b70d2a3afd5bb2f8b3aadb621baa3788c2248b30da3a4698352fc96fef0de40
+    command: ["-c", "/config.yml"]
+    ports: ["127.0.0.1:${DAV_STAND_GO_PORT:?set by stand.ts}:6065"]
+    tmpfs: ["/srv/dav"]
+    labels: ["commander-webdav-stand=1"]
+    configs:
+      - source: go_conf
+        target: /config.yml
+  rclone:
+    image: rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+    command: ["serve", "webdav", "/data", "--addr", ":8080", "--user", "standuser", "--pass", "${DAV_STAND_PASS:?set by stand.ts}"]
+    ports: ["127.0.0.1:${DAV_STAND_RCLONE_PORT:?set by stand.ts}:8080"]
+    tmpfs: ["/data"]
+    labels: ["commander-webdav-stand=1"]
+configs:
+  apache_conf:
+    content: |
+      ServerRoot "/usr/local/apache2"
+      Listen 80
+      ServerName 127.0.0.1:${DAV_STAND_APACHE_PUBLIC:?set by stand.ts}
+      UseCanonicalName On
+      User daemon
+      Group daemon
+      LoadModule mpm_event_module modules/mod_mpm_event.so
+      LoadModule authn_core_module modules/mod_authn_core.so
+      LoadModule authn_file_module modules/mod_authn_file.so
+      LoadModule authz_core_module modules/mod_authz_core.so
+      LoadModule authz_user_module modules/mod_authz_user.so
+      LoadModule auth_basic_module modules/mod_auth_basic.so
+      LoadModule unixd_module modules/mod_unixd.so
+      LoadModule headers_module modules/mod_headers.so
+      LoadModule dav_module modules/mod_dav.so
+      LoadModule dav_fs_module modules/mod_dav_fs.so
+      LoadModule log_config_module modules/mod_log_config.so
+      ErrorLog /proc/self/fd/2
+      LogLevel warn
+      DavLockDB /var/dav-data/DavLock
+      DocumentRoot "/var/dav-data/root"
+      # The proxy in front of this server speaks https; Apache sees http. A Destination header names the public address.
+      RequestHeader edit Destination ^https: http:
+      <Directory "/var/dav-data/root">
+        Dav On
+        AuthType Basic
+        AuthName "stand"
+        AuthUserFile /usr/local/apache2/conf/htpasswd
+        Require valid-user
+      </Directory>
+  go_conf:
+    content: |
+      address: 0.0.0.0
+      port: 6065
+      auth: true
+      prefix: /
+      directory: /srv/dav
+      permissions: CRUD
+      users:
+        - username: standuser
+          password: "${DAV_STAND_PASS:?set by stand.ts}"
