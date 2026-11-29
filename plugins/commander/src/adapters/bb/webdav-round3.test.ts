@@ -95,7 +95,11 @@ describe("a replacement is held to a version that is proven", () => {
     expect(entry.mtimePrecision).toBe("ns");
     const planned: Fingerprint = { size: entry.size, mtimeNs: entry.mtimeNs };
     const moves = fake.log.filter((item) => item.method === "MOVE").length;
+    const reads = () => fake.log.filter((item) => item.method === "GET" && item.path === "/s.txt").length;
+    const before = reads();
     expect((await failure(write(provider, "s.txt", "new", ".n.part", true, planned))).code).toBe("changed_since_plan");
+    // Refused on the plan alone: the target's body is not even read.
+    expect(reads()).toBe(before);
     expect(fake.read("/s.txt")?.toString()).toBe("old");
     expect(fake.log.filter((item) => item.method === "MOVE").length).toBe(moves + 1);
   });
