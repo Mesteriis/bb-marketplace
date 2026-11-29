@@ -37,6 +37,7 @@ export interface Reply { code: number; message: string }
 
 const TLS_FAILURE = /^(CERT_|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO|ERR_TLS_CERT|ERR_SSL|HOSTNAME_MISMATCH|EPROTO|ERR_OSSL)/;
 const tlsRejected = () => new CommanderError("connection_failed", "The server's TLS certificate was rejected", false, "tls_rejected");
+const CONNECT_RETRIES = 3;
 const cancelled = () => new CommanderError("cancelled", "Cancelled");
 
 /** Wraps what basic-ftp or the socket threw as a CommanderError that names nothing the server said. */
@@ -79,6 +80,29 @@ export class FtpConnection {
 
   close(): void {
     this.client.close();
+  }
+
+  /**
+   * Leaves politely: QUIT, and the answer, before the sockets go. vsftpd 3.0.3 dies when a TLS control connection is dropped
+   * under it (measured on the stand: the container restarted), taking every other session with it. Never throws.
+   */
+  async quit(): Promise<void> {
+    try {
+      if (!this.client.closed && !this.poisoned) {
+        await Promise.race([this.client.send("QUIT"), new Promise((resolve) => setTimeout(resolve, 2000))]);
+        // The TLS close too: close_notify, then the FIN, and only then the socket is dropped.
+        const socket = this.client.ftp.socket;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 1000);
+          socket.once("close", () => { clearTimeout(timer); resolve(); });
+          socket.end();
+        });
+      }
+    } catch {
+      // the server may close the connection right after its answer
+    } finally {
+      this.client.close();
+    }
   }
 
   private tlsOptions(): tls.ConnectionOptions {
@@ -195,8 +219,19 @@ export class FtpConnection {
       await connection.begin("CONNECT", signal);
       const { client } = connection;
       try {
-        if (config.tls === "implicit") await client.connectImplicitTLS(config.host, config.port, connection.tlsOptions());
-        else await client.connect(config.host, config.port);
+        // A server that is restarting accepts the TCP connection and drops it (or refuses it) before it speaks: nothing has
+        // been sent yet, so the connect is tried again a few times, never after a certificate was rejected.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            if (config.tls === "implicit") await client.connectImplicitTLS(config.host, config.port, connection.tlsOptions());
+            else await client.connect(config.host, config.port);
+            break;
+          } catch (error) {
+            const translated = translateTransportError(error, () => connection.pinFailed);
+            if (attempt >= CONNECT_RETRIES || signal.aborted || error instanceof FTPError || translated.reason === "tls_rejected") throw error;
+            await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+          }
+        }
         if (config.tls === "explicit") await client.useTLS(connection.tlsOptions());
       } catch (error) {
         if (signal.aborted) throw cancelled();

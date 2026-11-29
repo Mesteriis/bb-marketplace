@@ -110,7 +110,7 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
 
   async function ensure(signal: AbortSignal): Promise<FtpConnection> {
     if (connection && !connection.closed) return connection;
-    if (connection) { requestsBefore += connection.requests(); connection = null; }
+    if (connection) { requestsBefore += connection.requests(); void connection.quit(); connection = null; }
     const secret = await deps.secret(signal);
     // Closed while the secret was being fetched: it is not used for a connection.
     if (shutDown) throw unavailable();
@@ -186,7 +186,7 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
     };
   }
 
-  /** Without MDTM a file's time is what its parent's listing shows (minutes at best). */
+  /** Without a usable MDTM a file's time is what its parent's listing shows (minutes at best). */
   async function statViaListing(live: FtpConnection, path: ResourcePath, signal: AbortSignal): Promise<Entry | null> {
     const leaf = path.segments.at(-1)!;
     const parent = { segments: path.segments.slice(0, -1) };
@@ -203,7 +203,8 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
     const name = path.segments.at(-1)!;
     const entry = await statFile(live, wirePath(config.root, path), name, signal);
     if (entry === null) return null;
-    if (entry.kind === "file" && entry.mtimeNs === null && !live.features.has("MDTM")) {
+    // No time from MDTM (the server lacks it or refused it): the listing's minutes are the best there is.
+    if (entry.kind === "file" && entry.mtimeNs === null) {
       return (await statViaListing(live, path, signal)) ?? entry;
     }
     return entry;
@@ -445,7 +446,7 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
     remove,
     mkdir,
     requests: () => requestsBefore + (connection?.requests() ?? 0),
-    close() { shutDown = true; connection?.close(); },
+    close() { shutDown = true; void connection?.quit(); },
   };
   return provider;
 }
