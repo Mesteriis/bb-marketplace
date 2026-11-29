@@ -58,21 +58,6 @@ Commander, with the secret in Credential Vault.
 
 - Experimental. The archive helper ships for macOS on Apple silicon only.
 - Symbolic links are listed, never followed when writing.
-- Letter case in names is judged per directory, not per host, and only where it matters: when a plan would write two
-  names that differ in case alone (`Makefile` and `makefile`), Commander asks the host whether that directory (the nearest
-  existing one, so a nested mount point or a casefold directory is asked about itself) tells them apart, before the plan and
-  again before the run. A directory that is empty, or cannot be classified, counts as possibly case-insensitive, so the pair
-  is refused as a collision instead of passing silently. Ordinary trees are never probed. A case-only rename (`a` to `A`) on
-  a host that reports case-sensitivity is refused unless its directory is proven case-sensitive. The probe reads names and
-  never writes; its answer is cached per directory.
-- Two names that differ only in case on one side of a directory comparison are never merged: the pair is shown as
-  different and a synchronization reports it as an unknown conflict.
-- A BB host is offered only while it is connected and active; a suspended, disconnected or starting machine is not listed
-  (a call to it would only fail), but a known host that is offline is not "deleted": using it is a retryable "host is
-  offline" error, and a job over it that was interrupted waits and goes on when the host is back. A copy interrupted when its host goes away ends as "outcome unknown": the job keeps
-  its progress, a retry after the host returns removes the abandoned temporary file and leaves one copy. If the host's
-  reply to the final rename was lost, the file may already be in place; the item stays "unknown" for you to confirm and
-  nothing is written twice. Checked live on a Linux host (64 MiB there and back, SHA-256 equal, no temporary files). Only
-  Unix-style paths and Windows drive paths are supported (no UNC).
-- A copy to a BB host keeps the source's modification time (to about half a microsecond); a copy to SFTP does not (Remote Hub has no call to set it), so a sync of such a pair says "unknown" instead of "equal" — an open item.
+- Case is proven per directory; unproven means collision. An offline BB host: jobs wait.
+- A copy to a BB host keeps the source's modification time; a copy to SFTP does not, so a sync of such a pair says "unknown".
 - An archive that expands more than 100 times is refused once it passes 16 MiB (a deflated 1 MiB of zeros opens fine).
