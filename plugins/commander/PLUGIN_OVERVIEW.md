@@ -38,7 +38,7 @@ Commander, with the secret in Credential Vault.
   by SHA-256. S3 has no rename: a batch rename is refused, a move is a copy and
   then a removal of the source. The "Capability matrix" of a profile shows what
   is allowed and why.
-- SMB shares (SMB 3 only, signed): the client is a separate helper program. You enter the login, domain and password in the profile and run "Check connection", which writes trial files, shows their exact names first and removes them; writes are offered only when that check proved that creating without replacement is refused by the server and that replacing works. Encryption is required by default; "if possible" needs your explicit consent. Renames and replacements are atomic on the server; a copy keeps the source's modification time. SMB 1, SMB 2.x and DFS links are refused.
+- SMB 3 shares (signed): atomic renames, a write check you run first; details in docs/security.md.
 - A thread tab, a `bb makosh-commander` CLI (endpoints, ls, plan, pack,
   extract, run, jobs, cancel) and agent tools. An agent works only within
   the paths and rights you grant to its thread and sees text or hex rather
@@ -57,7 +57,6 @@ Commander, with the secret in Credential Vault.
   that Commander cannot find after a restart; set a bucket rule
   `AbortIncompleteMultipartUpload`.
 
-- SMB: NTLM does not prove the server's identity before the password response is sent (also with required encryption); a name with a lone UTF-16 surrogate is listed exactly but cannot be opened, renamed or removed (the SMB library opens names only through text); removal and a replacing rename check the version just before the request, so a concurrent change in between can be lost; the SMB helper ships for macOS on Apple silicon only.
 - Experimental. The archive helper ships for macOS on Apple silicon only.
 - Symbolic links are listed, never followed when writing.
 - A copy to a BB host keeps the source's modification time (to about half a microsecond); a copy to SFTP does not (Remote Hub has no call to set it), so a sync of such a pair says "unknown" instead of "equal" — an open item.
