@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { CommanderError } from "./errors.ts";
 import { assertArchiveTargetNames } from "./archive-guard.ts";
-import { parentDirs, withDirectoryCase } from "./case-semantics.ts";
+import { assertCaseCollisionsProven, directoryCase } from "./case-semantics.ts";
 import { packEntryNames, packFormatOf } from "./pack-names.ts";
 import {
   assertNoSourceOverlap,
@@ -293,13 +293,7 @@ export async function buildPlan(
   deps: PlannerDeps,
   signal: AbortSignal,
 ): Promise<OperationPlan> {
-  // S26: the case rules of the directories the operation works in, not of the whole host.
-  // The request is snapshotted before the first await: a caller's later mutation reaches neither the probes nor the plan.
-  let request = rawRequest;
-  if (Array.isArray(rawRequest.sources) && rawRequest.sources.length <= SCHEMA_MAX_ITEMS) request = snapshotRequest(rawRequest);
-  const sources = Array.isArray(request.sources) && request.sources.length <= SCHEMA_MAX_ITEMS ? request.sources : [];
-  const dirs = [...parentDirs(sources), ...(request.targetDir ? [{ endpoint: request.targetDir.endpoint, path: request.targetDir.path }] : [])];
-  return buildPlanForDirs(request, await withDirectoryCase(deps, dirs, signal), signal);
+  return buildPlanForDirs(rawRequest, deps, signal);
 }
 
 async function buildPlanForDirs(
@@ -437,6 +431,14 @@ async function buildPlanForDirs(
       target,
       caseOf,
     );
+    // S26: a case-only rename on an endpoint flagged case-sensitive is two distinct names only if this directory is proven
+    // case-sensitive. Otherwise the same entry may be meant, which the run cannot treat as a case change here: refused.
+    const from = source.path.segments.at(-1)!;
+    const to = req.newName!;
+    if (!targetIsSource && "t" in from && "t" in to && from.t !== to.t && from.t.normalize("NFC").toLowerCase() === to.t.normalize("NFC").toLowerCase()
+        && provider.endpoint.caseSensitive && !await directoryCase(provider, sourceParent, signal)) {
+      throw new CommanderError("invalid_path", "The directory is not proven case-sensitive: a case-only rename could name the same entry");
+    }
     items.push({
       source: { endpoint: source.endpoint, path: source.path },
       target,
@@ -489,6 +491,8 @@ async function buildPlanForDirs(
     }
   }
   checkTargets(items, caseOf, req.kind);
+  // S26: a pair that differs in case alone needs a proof that its directory is case-sensitive (asked lazily).
+  if (req.kind !== "pack") await assertCaseCollisionsProven(items, deps.provider, signal);
   requireItemCapabilities(req, items, targetEndpoint, deps);
 
   const unsigned = {
@@ -692,13 +696,7 @@ export async function revalidate(
   deps: PlannerDeps,
   signal: AbortSignal,
 ): Promise<{ ok: true; plan: OperationPlan } | { ok: false; changed: ChangedItem[] }> {
-  // S26: ask the directories of the plan again; a volume that no longer proves case-sensitive refuses a colliding target.
-  const copy = structuredClone(plan);
-  const shape = OperationPlan.safeParse(copy);
-  if (!shape.success) return revalidateForDirs(copy, deps, signal);
-  const sides = shape.data.items.flatMap((item) => [item.source, item.target].flatMap((side) => side ? [side] : []));
-  const dirs = [...parentDirs(sides), ...(shape.data.targetDir ? [shape.data.targetDir] : [])];
-  return revalidateForDirs(copy, await withDirectoryCase(deps, dirs, signal), signal);
+  return revalidateForDirs(structuredClone(plan), deps, signal);
 }
 
 async function revalidateForDirs(
@@ -720,6 +718,7 @@ async function revalidateForDirs(
   // them now, so the target overlap rules run again under the current rules.
   const caseOf = (id: EndpointId) => deps.provider(id).endpoint.caseSensitive;
   checkTargets(snapshot.items, caseOf, snapshot.kind);
+  if (snapshot.kind !== "pack") await assertCaseCollisionsProven(snapshot.items, deps.provider, signal);
   const changed: ChangedItem[] = [];
   for (const [index, item] of snapshot.items.entries()) {
     signal.throwIfAborted();

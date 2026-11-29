@@ -248,3 +248,20 @@ it("a call cancelled before it is sent sends nothing and is cancelled", async ()
     .rejects.toMatchObject({ code: "cancelled" });
   expect(call).not.toHaveBeenCalled();
 });
+
+it("an abort whose cleanup left the temp file behind (the worker reports orphanedTempPath) is outcome_unknown, and the owner is told the path (S26 repair)", async () => {
+  const orphan = fixturePath(windows ? "C:\\fixture\\.t.part" : "/fixture/.t.part");
+  const notices: unknown[] = [];
+  const call = vi.fn(async (method: string) => method === "writeOpen" ? { session: "s1" } : { orphanedTempPath: orphan });
+  const provider = createLocalProvider(endpoint, { call: call as never }, { onResult: (notice) => { notices.push(notice); } });
+  const session = await provider.openWrite(fixturePath(windows ? "C:\\fixture\\a" : "/fixture/a"), { tempName: { t: ".t.part" } }, signal);
+  await expect(session.abort()).rejects.toMatchObject({ code: "outcome_unknown" });
+  expect(notices).toEqual([{ method: "writeAbort", target: fixturePath(windows ? "C:\\fixture\\a" : "/fixture/a"), orphanedTempPath: orphan }]);
+});
+
+it("an abort that removed the temp file resolves", async () => {
+  const call = vi.fn(async (method: string) => method === "writeOpen" ? { session: "s1" } : {});
+  const provider = createLocalProvider(endpoint, { call: call as never });
+  const session = await provider.openWrite(fixturePath(windows ? "C:\\fixture\\a" : "/fixture/a"), { tempName: { t: ".t.part" } }, signal);
+  await expect(session.abort()).resolves.toBeUndefined();
+});

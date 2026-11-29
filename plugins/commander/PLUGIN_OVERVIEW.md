@@ -39,11 +39,13 @@ Remote Hub, where your SSH profiles and secrets stay.
 
 - Experimental. The archive helper ships for macOS on Apple silicon only.
 - Symbolic links are listed, never followed when writing.
-- Letter case in names is judged per directory, not per host: before a plan and again before a run, Commander asks the host
-  whether the directories involved (their volumes) tell `a` and `A` apart. A volume that cannot be classified, or an
-  endpoint with no such probe, counts as possibly case-insensitive, so `a` and `A` are reported as a collision instead
-  of passing silently. The answer is cached per volume (device), so a per-directory case-folding setting inside one volume
-  (ext4 `casefold`) and a mount point inside a copied tree are not told apart.
+- Letter case in names is judged per directory, not per host, and only where it matters: when a plan would write two
+  names that differ in case alone (`Makefile` and `makefile`), Commander asks the host whether that directory (the nearest
+  existing one, so a nested mount point or a casefold directory is asked about itself) tells them apart, before the plan and
+  again before the run. A directory that is empty, or cannot be classified, counts as possibly case-insensitive, so the pair
+  is refused as a collision instead of passing silently. Ordinary trees are never probed. A case-only rename (`a` to `A`) on
+  a host that reports case-sensitivity is refused unless its directory is proven case-sensitive. The probe reads names and
+  never writes; its answer is cached per directory.
 - Two names that differ only in case on one side of a directory comparison are never merged: the pair is shown as
   different and a synchronization reports it as an unknown conflict.
 - A BB host is offered only while it is connected and active; a suspended, disconnected or starting machine is not listed

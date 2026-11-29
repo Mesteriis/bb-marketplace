@@ -55,8 +55,9 @@ function versionOf(stats: NonNullable<Awaited<ReturnType<typeof lstatOrNull>>>):
   return [stats.dev, stats.ino].join(":");
 }
 
-/** Per device: the answer of the first probe on that volume (per-directory case folding on ext4 is not distinguished). */
-const caseByDevice = new Map<bigint, boolean>();
+/** Per directory (device and inode): another directory of the same device may differ (ext4 casefold, a mount point). */
+const caseByDirectory = new Map<string, boolean>();
+const CASE_CACHE_MAX = 1024;
 const CASE_PROBE_ENTRIES = 64;
 
 /** Swaps the case of the first letter that has another case; null when the name has none. */
@@ -66,23 +67,19 @@ function toggledName(name: string): string | null {
 }
 
 /**
- * Whether names that differ only in case are different names in this directory: look at one of its own entries (or,
- * for an empty directory, at the directory's own name in its parent) and ask whether the case-swapped spelling is the same
- * node. Reads only. null when no name offers a letter to swap. Windows is reported case-insensitive.
+ * Whether names that differ only in case are different names in this directory: look at one of its own entries and ask
+ * whether the case-swapped spelling is the same node. Reads only. null when the directory itself offers no evidence
+ * (empty, or no name with a letter to swap): the parent's answer is never borrowed, because a child may be another
+ * volume or have another folding setting. Windows is reported case-insensitive.
  */
 async function probeCase(
-  path: ResourcePath, full: Parameters<typeof lstatOrNull>[0], stats: Awaited<ReturnType<typeof lstatOrNull>> & object,
+  full: Parameters<typeof lstatOrNull>[0], stats: NonNullable<Awaited<ReturnType<typeof lstatOrNull>>>,
   platform: NamePlatform, signal: AbortSignal,
 ): Promise<boolean | null> {
   if (platform === "win32") return false;
-  const known = caseByDevice.get(stats.dev);
+  const key = `${stats.dev}:${stats.ino}`;
+  const known = caseByDirectory.get(key);
   if (known !== undefined) return known;
-  const verdict = async (container: Parameters<typeof lstatOrNull>[0], name: string, node: NonNullable<Awaited<ReturnType<typeof lstatOrNull>>>) => {
-    const toggled = toggledName(name);
-    if (toggled === null) return null;
-    const alias = await lstatOrNull(childPath(container, { t: toggled }));
-    return !alias || !sameNode(node, alias);
-  };
   let answer: boolean | null = null;
   const directory = await opendir(full);
   try {
@@ -90,21 +87,20 @@ async function probeCase(
       signal.throwIfAborted();
       const entry = await directory.read();
       if (!entry) break;
+      const toggled = toggledName(entry.name);
+      if (toggled === null) continue;
       const node = await lstatOrNull(childPath(full, { t: entry.name }));
-      if (node) answer = await verdict(full, entry.name, node);
+      if (!node) continue;
+      const alias = await lstatOrNull(childPath(full, { t: toggled }));
+      answer = !alias || !sameNode(node, alias);
     }
   } finally {
     await directory.close().catch(() => undefined);
   }
-  if (answer === null) {
-    const name = path.segments.at(-1);
-    const above = parent(path);
-    if (name && "t" in name && above) {
-      const container = (await resolvePath(above, platform)).full;
-      answer = await verdict(container, name.t, stats);
-    }
+  if (answer !== null) {
+    if (caseByDirectory.size >= CASE_CACHE_MAX) caseByDirectory.clear();
+    caseByDirectory.set(key, answer);
   }
-  if (answer !== null) caseByDevice.set(stats.dev, answer);
   return answer;
 }
 
@@ -418,7 +414,7 @@ export function createHostFs(options: WriteOptions & { platform?: NamePlatform }
       const { full, stats } = await resolvePath(path, platform);
       if (!stats) throw new CommanderError("not_found", "Directory does not exist");
       requireDirectory(stats);
-      return { caseSensitive: await probeCase(path, full, stats, platform, signal) };
+      return { caseSensitive: await probeCase(full, stats, platform, signal) };
     }),
     home: handle<"home">(async (_input, { signal }) => {
       const home = await realpath(homedir()).catch((error) => {
@@ -430,7 +426,7 @@ export function createHostFs(options: WriteOptions & { platform?: NamePlatform }
       requireDirectory(stats);
       // The endpoint-wide flag is only the home volume's; the planner asks about the directories it works in (caseAt).
       // A home that cannot be classified is reported as case-insensitive, the safe assumption.
-      return { path, caseSensitive: (await probeCase(path, full, stats, platform, signal)) === true };
+      return { path, caseSensitive: (await probeCase(full, stats, platform, signal)) === true };
     }),
   };
 

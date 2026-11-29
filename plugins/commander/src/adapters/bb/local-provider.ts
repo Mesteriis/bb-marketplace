@@ -132,7 +132,12 @@ export function createLocalProvider(
         async commit(opts, signal) {
           return fingerprintResult("writeCommit", target, await call("writeCommit", { session, ...opts }, signal));
         },
-        async abort() { await notify("writeAbort", target, await call("writeAbort", { session })); },
+        async abort() {
+          const cleanup = await call("writeAbort", { session });
+          await notify("writeAbort", target, cleanup);
+          // The worker could not remove the temp file: the cleanup is not confirmed, so the cancel is not "clean" (the path went to the owner).
+          if (cleanup.orphanedTempPath) throw new CommanderError("outcome_unknown", "Temporary file cleanup could not be confirmed");
+        },
       };
     },
     async mkdir(path, signal) { await call("mkdir", { path }, signal); },
