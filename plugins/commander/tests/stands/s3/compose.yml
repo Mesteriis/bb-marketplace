@@ -1,0 +1,38 @@
+# S3 stands for task 9 (S27): MinIO (the main suite) and Garage (keys "a//b", "./c", "../d", which MinIO refuses).
+# 127.0.0.1 only, no host directory mounted, images by full digest, data in tmpfs. Started and removed by stand.ts.
+# MinIO image: the official registries were unreachable on 2026-11-28 (ADR 0003 §8); this digest is the local one of the S23 audit.
+name: commander-s3-stand
+services:
+  minio:
+    image: quay.io/minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: standadmin
+      MINIO_ROOT_PASSWORD: ${S3_STAND_MINIO_PASS:?set by stand.ts}
+    ports: ["127.0.0.1:${S3_STAND_MINIO_PORT:?set by stand.ts}:9000"]
+    tmpfs: ["/data"]
+    labels: ["commander-s3-stand=1"]
+  garage:
+    image: dxflrs/garage@sha256:4c9b34c113e61358466e83fd6e7d66e6d18657ede14b776eb78a93ee8da7cf6a
+    ports: ["127.0.0.1:${S3_STAND_GARAGE_PORT:?set by stand.ts}:3900"]
+    tmpfs: ["/tmp"]
+    configs:
+      - source: garage_toml
+        target: /etc/garage.toml
+    labels: ["commander-s3-stand=1"]
+configs:
+  garage_toml:
+    content: |
+      metadata_dir = "/tmp/meta"
+      data_dir = "/tmp/data"
+      db_engine = "sqlite"
+      replication_factor = 1
+      rpc_bind_addr = "127.0.0.1:3901"
+      rpc_public_addr = "127.0.0.1:3901"
+      rpc_secret = "${S3_STAND_GARAGE_RPC:?set by stand.ts}"
+      [s3_api]
+      s3_region = "garage"
+      api_bind_addr = "0.0.0.0:3900"
+      [admin]
+      api_bind_addr = "127.0.0.1:3903"
+      admin_token = "${S3_STAND_GARAGE_ADMIN:?set by stand.ts}"

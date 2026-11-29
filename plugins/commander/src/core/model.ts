@@ -3,7 +3,7 @@ import { CAPABILITY_NAMES, CommanderErrorShape, ErrorCode, ErrorReason, reasonAl
 import { NameSegment, ResourcePath, canonicalBase64, isAncestorOrSelf } from "./path.ts";
 import { Size, toBig } from "./size.ts";
 
-export const ProviderKind = z.enum(["local", "sftp", "archive"]);
+export const ProviderKind = z.enum(["local", "sftp", "archive", "s3"]);
 export type ProviderKind = z.infer<typeof ProviderKind>;
 export const EndpointId = z.string().regex(/^(host:[A-Za-z0-9_-]{1,64}|(sftp|archive|s3|webdav|smb|ftp):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/);
 export type EndpointId = z.infer<typeof EndpointId>;

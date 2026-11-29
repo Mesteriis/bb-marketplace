@@ -52,6 +52,8 @@ export interface DirectCommitIntent {
   sha256?: string;
   /** Opaque provider string (up to 1 MiB): sizes and SHA-256 of the parts. */
   evidence?: string;
+  /** When the opening phase was saved (ISO): a provider that must wait out a lost answer measures from here. */
+  openedAt?: string;
 }
 
 export type CommitIntent = TempCommitIntent | DirectCommitIntent;
