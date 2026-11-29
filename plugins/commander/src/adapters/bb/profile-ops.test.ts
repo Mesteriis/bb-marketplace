@@ -32,7 +32,7 @@ const smbDraft = {
   signing: "required", encryption: "required", encryptionConsent: false,
 } as const;
 const webdavDraft = {
-  protocol: "webdav", name: "DAV", host: "dav.example.test", port: 443, username: "user", root: "/files", tls: "required", tlsPin: null,
+  protocol: "webdav", name: "DAV", host: "dav.example.test", port: 443, username: "user", root: "/files", tls: "required", tlsPin: null, checkWindowConsent: false,
 } as const;
 const ftpDraft = {
   protocol: "ftp", name: "FTP", host: "127.0.0.1", port: 21, username: "user", root: "/", tls: "explicit", tlsPin: null,
@@ -431,6 +431,15 @@ describe("owner only", () => {
     await expect(upd(agent, view.id, { ...ftpDraft, checkWindowConsent: true })).rejects.toMatchObject({ code: "forbidden" });
     expect((h.store.get(view.id) as { checkWindowConsent: boolean }).checkWindowConsent).toBe(false);
     const result = await upd(owner, view.id, { ...ftpDraft, checkWindowConsent: true });
+    expect(result.profile).toMatchObject({ checkWindowConsent: true, warnings: ["check_window"], write: { state: "window", write: true, window: true } });
+  });
+
+  test("WebDAV: the check-window consent is the owner's too, and without a proof it is the only way to write", async () => {
+    const view = await h.ops.create(owner, webdavDraft);
+    expect(view.write).toMatchObject({ state: "unverified", write: false });
+    await expect(upd(agent, view.id, { ...webdavDraft, checkWindowConsent: true })).rejects.toMatchObject({ code: "forbidden" });
+    expect((h.store.get(view.id) as { checkWindowConsent: boolean }).checkWindowConsent).toBe(false);
+    const result = await upd(owner, view.id, { ...webdavDraft, checkWindowConsent: true });
     expect(result.profile).toMatchObject({ checkWindowConsent: true, warnings: ["check_window"], write: { state: "window", write: true, window: true } });
   });
 });
@@ -877,7 +886,7 @@ describe("the profile's matrix comes from its registry entry", () => {
     h = make({ matrixFor: (protocol) => (protocol === "ftp" ? second : undefined) });
     const ftp = await h.ops.create(owner, ftpDraft);
     expect(ftp.matrix).toEqual({ rows: [{ capability: "list", cell: { state: "yes", note: null } }, { capability: "write", cell: { state: "no", note: null } }], time: [{ id: "version", value: "none" }] });
-    const dav = await h.ops.create(owner, { protocol: "webdav", name: "d", host: "dav.example.test", port: 443, username: "u", root: "/", tls: "required", tlsPin: null });
+    const dav = await h.ops.create(owner, { protocol: "webdav", name: "d", host: "dav.example.test", port: 443, username: "u", root: "/", tls: "required", tlsPin: null, checkWindowConsent: false });
     expect(dav.matrix ?? null).toBeNull();
     expect((await h.ops.list(owner)).profiles.map((profile) => profile.matrix ?? null)).toEqual([ftp.matrix, null]);
   });

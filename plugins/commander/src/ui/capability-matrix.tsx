@@ -3,6 +3,7 @@ import type { ProfileView } from "../core/connection-profile.ts";
 import type { CellState } from "../core/capability-matrix.ts";
 import { when } from "./profile-actions.ts";
 import { Btn, PfModal } from "./profile-ui.tsx";
+import { WEBDAV_NOTE, WEBDAV_TIME_VALUE } from "./webdav-matrix-texts.ts";
 
 const LABEL: Record<string, string> = {
   list: "Список", stat: "Метаданные", read: "Чтение", write: "Запись", mkdir: "Создать каталог", rename: "Переименование", remove: "Удаление",
@@ -19,6 +20,7 @@ const NOTE: Record<string, string> = {
   delete_window: "Удаление не условное: если объект изменили между проверкой и удалением, изменение потеряется.",
   needs_probe: "Нужна проверка подключения, подтвердившая условную запись; до неё возможность не объявляется.",
   server_not_atomic: "Проверка не подтвердила условную запись, а согласия на окно проверки нет — запись отказана.",
+  ...WEBDAV_NOTE,
   temp_rename: "Файл пишется во временный файл рядом и публикуется переименованием; без замены сервер отказывает атомарно.",
   rename_atomic: "Переименование атомарно на сервере; без замены существующее имя не затирается.",
   replace_window: "Замена — переименование с заменой на сервере, но версия цели сверяется отдельным запросом перед ним: если цель изменили между сверкой и заменой, изменение потеряется. Включено вашим согласием.",
@@ -39,6 +41,7 @@ const TIME_VALUE: Record<string, string> = {
   etag: "ETag объекта", s_or_ns: "1 с; время, сохранённое при копии, — до наносекунд",
   kept_in_metadata: "сохраняется в x-amz-meta-mtime", not_kept: "не сохраняется: копия получит время записи",
   not_checked: "не проверено: сверка по времени будет «неизвестно», пока нет проверки подключения",
+  ...WEBDAV_TIME_VALUE,
 };
 const CELL: Record<CellState, { icon: string; text: string }> = {
   yes: { icon: "Check", text: "есть" }, conditional: { icon: "AlertTriangle", text: "условно" }, no: { icon: "Minus", text: "нет" },

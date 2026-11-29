@@ -9,7 +9,7 @@ import type { AgentGrant } from "../core/wire/rpc.ts";
 import { isAncestorOrSelf } from "../core/path.ts";
 import { bytes, date, nameOf, problemOf, shortPath, type EndpointView, type PlanCheck, type Problem } from "./model.ts";
 import { ProblemLine } from "./pane.tsx";
-import { operationText, reasonText, ru } from "./strings.ts";
+import { conflictText, operationText, reasonText, ru } from "./strings.ts";
 
 export function Modal({ title, description, close, children, busy }: {
   title: string; description?: string; close: () => void; children: ReactNode; busy?: boolean;
@@ -110,7 +110,7 @@ export function ConflictDialog({ job, endpoints, decide, compare, cancel, close,
   const source = item?.source, target = item?.target;
   const name = (target ?? source)?.path.segments.at(-1);
   const title = name ? conflict.reason === "exists" ? ru.conflictExists(nameOf(name))
-    : ru.conflictForFile(nameOf(name), reasonText[conflict.reason]) : reasonText[conflict.reason];
+    : ru.conflictForFile(nameOf(name), conflictText(conflict)) : conflictText(conflict);
   const localTarget = !!target && endpoints.some((endpoint) => endpoint.id === target.endpoint && endpoint.provider === "local");
   const localFile = (ref: ResourceRef) => ref.path.segments.every((segment) => "t" in segment)
     && endpoints.some((endpoint) => endpoint.id === ref.endpoint && endpoint.provider === "local" && endpoint.hostId);

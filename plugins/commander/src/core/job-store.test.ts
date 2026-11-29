@@ -24,6 +24,7 @@ test("JobStore exposes a state CAS and the last checkpoint for one item", () => 
     via?: "rename" | "copy";
     targetPath: ResourcePath | null;
     expectTarget: Fingerprint | "absent" | null;
+    expectTargetProof?: "version" | "sha" | "none";
     verified: { size: string; sha256?: string } | null;
     committed?: Fingerprint;
     sourceHash?: string;

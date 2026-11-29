@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CommanderError } from "../../../core/errors.ts";
 import type { Capability, Entry } from "../../../core/model.ts";
 import { join, type NameSegment, type ResourcePath } from "../../../core/path.ts";
-import type { FileProvider } from "../../../core/provider.ts";
+import type { FileProvider, WriteSession } from "../../../core/provider.ts";
 import { LIST_PAGE_MAX } from "../../../core/provider.ts";
 import { timeVerdict } from "../../../core/proof.ts";
 import { fingerprint } from "../../../core/reconcile.ts";
@@ -29,6 +29,16 @@ export interface ConformanceOptions {
   unreachable?: Readonly<Record<string, string>>;
   /** The provider declares that a copy keeps the source's time: openWrite's `mtimeNs` shows on the published file. */
   preservesMtime?: boolean;
+  /**
+   * The provider cannot remove a temporary file safely (WebDAV without a proven conditional DELETE): `abort` leaves it and says so
+   * with outcome_unknown. The cases then expect exactly that, and that the temp is still there, instead of a clean removal.
+   */
+  leavesTemp?: boolean;
+  /**
+   * A file changed a moment ago has no proven version (Apache serves a weak ETag for a second): a replacement planned from its
+   * fingerprint is refused as changed_since_plan, which is the safe answer, instead of replacing it.
+   */
+  freshVersionUnproven?: boolean;
   /**
    * Also run the full page case: 1005 entries, at most LIST_PAGE_MAX a page. It costs about 1.4 s of CPU alone on the
    * in-memory S3 server (measured 2026-11-29), so the ordinary suite pages with a small limit and the full case runs in
@@ -96,6 +106,18 @@ async function failure(promise: Promise<unknown>): Promise<CommanderError> {
 }
 
 const has = (options: ConformanceOptions, capability: Capability) => options.caps.includes(capability);
+
+/** Ends a session: a clean removal, or for a provider that leaves its temp, the refusal that says so. Returns whether the temp is gone. */
+async function endSession(env: ConformanceEnv, session: WriteSession, options: ConformanceOptions): Promise<boolean> {
+  if (options.leavesTemp !== true) {
+    await session.abort();
+    return true;
+  }
+  expect((await failure(session.abort())).code).toBe("outcome_unknown");
+  // "Left" means left: the temp is still on the server (a provider that claims to leave it but removes it is not the one declared).
+  if (session.kind === "temp") expect(await env.provider.stat(session.tempPath, signal())).not.toBeNull();
+  return false;
+}
 
 /** Fills the root with `total` directories, then pages through it with `limit`: each page within the limit, every entry once. */
 async function pagesExactlyOnce(env: ConformanceEnv, total: number, limit: number, minPages: number): Promise<void> {
@@ -165,7 +187,7 @@ export const conformanceCases: ConformanceCase[] = [
   {
     name: "openWrite is exclusive: a second open of the same temp name is already_exists",
     applies: (options) => has(options, "write"),
-    async run(env) {
+    async run(env, options) {
       const target = at(env.root, "x.bin");
       const tempName = seg(".conformance-exclusive.part");
       const first = await env.provider.openWrite(target, { tempName, size: "3" }, signal());
@@ -173,12 +195,13 @@ export const conformanceCases: ConformanceCase[] = [
         await first.abort();
         return;
       }
+      let gone = true;
       try {
         expect((await failure(env.provider.openWrite(target, { tempName, size: "3" }, signal()))).code).toBe("already_exists");
       } finally {
-        await first.abort();
+        gone = await endSession(env, first, options);
       }
-      expect(await env.provider.stat(first.tempPath, signal())).toBeNull();
+      if (gone) expect(await env.provider.stat(first.tempPath, signal())).toBeNull();
     },
   },
   {
@@ -301,19 +324,27 @@ export const conformanceCases: ConformanceCase[] = [
       const session = await env.provider.openWrite(target, { tempName: seg(".conformance-replace.part"), size: "3" }, signal());
       await session.write(0n, bytes("new"), signal());
       const mayReplace = has(options, "atomicReplace") || (env.provider.capabilitiesPending?.has("atomicReplace") ?? false);
+      let gone = true;
       try {
-        await session.commit({ replace: true, expectTarget: fingerprint(before) }, signal());
+        // The plan here is the observation itself, so its version (when the provider has one) is the proof against the plan.
+        await session.commit({ replace: true, expectTarget: fingerprint(before), expectTargetProof: before?.version === undefined ? "none" : "version" }, signal());
         // A provider that certainly lacks atomicReplace must not replace at all.
         expect(mayReplace).toBe(true);
         expect(await read(env, target)).toEqual(bytes("new"));
       } catch (error) {
         if (!(error instanceof CommanderError)) throw error;
+        if (options.freshVersionUnproven === true && error.code === "changed_since_plan") {
+          expect(await read(env, target)).toEqual(bytes("old"));
+          gone = await endSession(env, session, options);
+          if (session.kind === "temp" && gone) expect(await env.provider.stat(session.tempPath, signal())).toBeNull();
+          return;
+        }
         expect(error.code).toBe("unsupported");
         expect(error.reason).toBe("capability_atomicReplace");
         expect(await read(env, target)).toEqual(bytes("old"));
-        await session.abort();
+        gone = await endSession(env, session, options);
       }
-      if (session.kind === "temp") expect(await env.provider.stat(session.tempPath, signal())).toBeNull();
+      if (session.kind === "temp" && gone) expect(await env.provider.stat(session.tempPath, signal())).toBeNull();
     },
   },
   {
@@ -334,7 +365,7 @@ export const conformanceCases: ConformanceCase[] = [
   {
     name: "a changed target is never overwritten silently: commit with a stale expectTarget is refused and the target stays",
     applies: (options) => has(options, "write") && has(options, "atomicReplace"),
-    async run(env) {
+    async run(env, options) {
       const target = at(env.root, "stale.txt");
       await put(env, target, "old");
       const stale = { size: "99", mtimeNs: "1" };
@@ -343,8 +374,8 @@ export const conformanceCases: ConformanceCase[] = [
       const refused = await failure(session.commit({ replace: true, expectTarget: stale }, signal()));
       expect(["changed_since_plan", "unsupported"]).toContain(refused.code);
       expect(await read(env, target)).toEqual(bytes("old"));
-      await session.abort();
-      if (session.kind === "temp") expect(await env.provider.stat(session.tempPath, signal())).toBeNull();
+      const gone = await endSession(env, session, options);
+      if (session.kind === "temp" && gone) expect(await env.provider.stat(session.tempPath, signal())).toBeNull();
     },
   },
 ];

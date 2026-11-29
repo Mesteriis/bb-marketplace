@@ -140,6 +140,11 @@ export const reasonText = {
   exists: "Файл уже есть в назначении", source_changed: "Источник изменился",
   target_changed: "Назначение изменилось", type_mismatch: "Типы объектов различаются",
 };
+/** The text of a pending conflict: its detail (the version could not be confirmed) says more than its reason does. */
+export const conflictDetailText: Record<string, string> = { version_unproven: "Не удалось подтвердить версию назначения" };
+export function conflictText(conflict: { reason: keyof typeof reasonText; detail?: string }): string {
+  return (conflict.detail !== undefined && conflictDetailText[conflict.detail]) || reasonText[conflict.reason];
+}
 export const approvalState = "Ждёт разрешения";
 export const errorText: Record<string, string> = {
   // S11

@@ -7,7 +7,7 @@ import { parentSkipNote } from "../core/retry-note.ts";
 import { bytes, damaged, date, shortPath, type EndpointView, type JobView, type Problem } from "./model.ts";
 import { archiveReasonText } from "./archive-text.ts";
 import { ProblemLine } from "./pane.tsx";
-import { approvalState, batchRenameText, operationText, reasonText, ru, stateText } from "./strings.ts";
+import { approvalState, batchRenameText, conflictText, operationText, ru, stateText } from "./strings.ts";
 
 /** A finished batch rename that left items pending: those were returned to their places, not renamed. */
 export function returnedPendingNote(job: OperationJob): boolean {
@@ -96,7 +96,7 @@ function JobCard({ job, endpoints, compact, onInspect, onSkip, onCancel, onRetry
   if (compact) return <article className="cm-job cm-mini-job" aria-label={operationText[plan.kind]} data-state={state}>
     <div className="cm-mini-line">
       <Icon name={plan.initiator.kind === "owner" ? "UserRound" : "Bot"} />
-      <span title={target || undefined}>{conflict ? reasonText[conflict.reason] : operationText[plan.kind] + (endpoint ? " → " + endpoint.label : "")}</span>
+      <span title={target || undefined}>{conflict ? conflictText(conflict) : operationText[plan.kind] + (endpoint ? " → " + endpoint.label : "")}</span>
       {conflict && <Button size="sm" variant="outline" data-conflict-id={conflict.id} onClick={() => onInspect(job)}>{ru.compactResolve}</Button>}
       {job.awaitsOwner && <Button size="sm" variant="outline" onClick={() => onInspect(job)}>{ru.inspectPlan}</Button>}
       {job.state === "running" && <span>{percent}%</span>}
@@ -117,7 +117,7 @@ function JobCard({ job, endpoints, compact, onInspect, onSkip, onCancel, onRetry
       ? ru.owner : ru.thread + " " + plan.initiator.threadId}</div>
     <div className="cm-meta">{progress.itemsDone} / {progress.itemsTotal}
       {total > 0n && <> · {bytes(progress.bytesDone)} / {bytes(progress.bytesTotal)}</>}</div>
-    {pendingConflict && <div className="cm-meta">{reasonText[pendingConflict.reason]}</div>}
+    {pendingConflict && <div className="cm-meta">{conflictText(pendingConflict)}</div>}
     {job.error && <ProblemLine problem={{ code: job.error.code, message: (job.error.reason && archiveReasonText(job.error.code, job.error.reason)) || "" }} />}
     <ItemProblems job={job} />
     {tempNameHint(job) && <div className="cm-meta" role="note">{tempNameHint(job)}</div>}

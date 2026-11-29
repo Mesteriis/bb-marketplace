@@ -1,14 +1,14 @@
 Makosh Commander is an experimental two-pane file manager for BB. It works
 with files on every connected BB host, on SFTP servers reached through
 Remote Hub, where your SSH profiles and secrets stay, and on S3-compatible,
-SMB and FTP/FTPS storage through connection profiles you keep in
+SMB, FTP/FTPS and WebDAV storage through connection profiles you keep in
 Commander, with the secret in Credential Vault.
 
 ## What you get
 
 - Two panes with tabs, keyboard control (F3 view, F4 edit, F5 copy, F6
   move, F7 directory, F8 delete) and a virtual list that shows a large
-  directory's first page at once and keeps the cursor while the rest loads.
+  directory's first page at once.
 - Plans before changes: copy, move, delete, rename and directory creation
   show a plan you confirm. Jobs run in a queue that survives a reload or a
   BB restart, asks you about conflicts, and can retry unfinished items.
@@ -28,24 +28,24 @@ Commander, with the secret in Credential Vault.
   profile in Remote Hub. Remote reads that cost a lot ask you to confirm
   the size first.
 - S3-compatible storage: directories are key prefixes. You enter the access
-  key and secret in the profile, pin a self-signed certificate by its
-  SHA-256 if you need to, and run "Check connection": it writes one trial
-  object, shows its exact name first, and removes it. Writes are offered only
+  key and secret, pin a self-signed certificate if needed, and run "Check connection": it writes one trial
+  object, shows its name first, and removes it. Writes are offered only
   when that check proved the server honours conditional writes, or when you
   accept a check window yourself. Large files go up in parts and are verified
   by SHA-256. S3 has no rename: a batch rename is refused, a move is a copy and
-  then a removal of the source. The "Capability matrix" shows what is
-  allowed and why.
+  then a removal of the source. The "Capability matrix" shows what is allowed
+  and why.
 - SMB 3 (signed): writes after a passed check, replace only with your
   check-window consent. FTP/FTPS (certificate pinned on both channels):
   writes only with that consent. See docs/security.md.
+- WebDAV: writes are atomic only after a passed probe of the server;
+  otherwise only with your check-window consent. Directories are never deleted.
 - A thread tab, a `bb makosh-commander` CLI (endpoints, ls, plan, pack,
   extract, run, jobs, cancel) and agent tools. An agent works only within
   the paths and rights you grant to its thread and sees text or hex rather
-  than images. It opens an archive only with read access to the archive
-  file (never an encrypted one that needs a password), extracts only into a
-  directory it may write, and sees refused archive entries as a code and a
-  count, never as names.
+  than images. It opens an archive only with read access to it (never an
+  encrypted one), extracts only into a directory it may write, and sees
+  refused archive entries as a code and a count, never as names.
 
 ## Limits
 
@@ -61,4 +61,4 @@ Commander, with the secret in Credential Vault.
 - Symbolic links are listed, never followed when writing.
 - Case is proven per directory; unproven means collision. An offline BB host: jobs wait.
 - A copy to a BB host keeps the source's modification time; a copy to SFTP does not, so a sync of such a pair says "unknown".
-- An archive that expands more than 100 times is refused once it passes 16 MiB (a deflated 1 MiB of zeros opens fine).
+- An archive that expands more than 100 times is refused once it passes 16 MiB.

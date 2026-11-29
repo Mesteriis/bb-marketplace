@@ -39,13 +39,15 @@ export const ERROR_REASONS = {
     "smb1", "name_not_representable",
   ],
   connection_failed: ["tls_rejected", "signature_required", "host_offline"],
+  // WebDAV: the target's version could not be confirmed against the plan (no strong tag, or no usable proof): nothing is known to have changed.
+  changed_since_plan: ["version_unproven"],
   internal: ["helper_checksum_failed", "helper_version_mismatch", "helper_crashed", "protocol_error"],
 } as const satisfies Partial<Record<ErrorCode, readonly string[]>>;
 
 export const ErrorReason = z.enum([
   ...ERROR_REASONS.invalid_archive, ...ERROR_REASONS.limit_exceeded, ...ERROR_REASONS.auth_failed,
   ...ERROR_REASONS.unsupported, ...ERROR_REASONS.internal, ...ERROR_REASONS.consent_required,
-  ...ERROR_REASONS.connection_failed,
+  ...ERROR_REASONS.connection_failed, ...ERROR_REASONS.changed_since_plan,
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
 
@@ -109,4 +111,5 @@ export const AGENT_REASON_TEXT: Readonly<Record<string, string>> = {
   "connection_failed/signature_required": "The server response was not signed",
   "consent_required/encryption_consent": "The profile needs the owner's consent",
   "connection_failed/tls_rejected": "The server's certificate was rejected",
+  "changed_since_plan/version_unproven": "The version of the target could not be confirmed",
 };

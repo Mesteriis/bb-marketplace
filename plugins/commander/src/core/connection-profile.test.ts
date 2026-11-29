@@ -24,12 +24,21 @@ const smb = {
 } as const;
 const webdav = {
   id: ID, protocol: "webdav", name: "DAV", host: "dav.example.test", port: 443, username: "user", secretRef: null, target: TARGET,
-  createdAt: AT, probe: null, root: "/files", tls: "required", tlsPin: null,
+  createdAt: AT, probe: null, root: "/files", tls: "required", tlsPin: null, checkWindowConsent: false,
 } as const;
 
 describe("ConnectionProfile", () => {
   test.each([s3, ftp, smb, webdav])("accepts a valid $protocol profile", (profile) => {
     expect(ConnectionProfile.parse(profile)).toEqual(profile);
+  });
+
+  test("a WebDAV profile without checkWindowConsent (stored before the field) reads as no consent; s3 and ftp still require theirs", () => {
+    const { checkWindowConsent: _gone, ...old } = webdav;
+    expect(ConnectionProfile.parse(old)).toMatchObject({ protocol: "webdav", checkWindowConsent: false });
+    const { checkWindowConsent: _s3, ...s3Old } = s3;
+    expect(ConnectionProfile.safeParse(s3Old).success).toBe(false);
+    const { checkWindowConsent: _ftp, ...ftpOld } = ftp;
+    expect(ConnectionProfile.safeParse(ftpOld).success).toBe(false);
   });
 
   test("ftp tls none without plaintextConsent is invalid; with it the profile warns", () => {

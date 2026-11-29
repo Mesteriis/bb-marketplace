@@ -3,6 +3,13 @@ import type { Capability, Endpoint, Entry, EntryKind, Fingerprint } from "./mode
 import type { NameSegment, ResourcePath } from "./path.ts";
 import type { Size } from "./size.ts";
 
+/**
+ * How the observed state of the target is proven against the PLAN (or, after a conflict decision, against the conflict's target):
+ * "version" — the plan held the same version; "sha" — the planned content's SHA-256 matched; "none" — neither (only size and time
+ * agreed). Additive: a provider that does not read it behaves as before. The expectation itself is still the state observed at execution.
+ */
+export type ExpectTargetProof = "version" | "sha" | "none";
+
 export interface ListPage {
   entries: Entry[];
   cursor: string | null;
@@ -26,7 +33,7 @@ interface WriteSessionBase {
    * There is no fallback to a non-atomic replacement.
    */
   commit(
-    opts: { replace: boolean; expectTarget: Fingerprint | null },
+    opts: { replace: boolean; expectTarget: Fingerprint | null; expectTargetProof?: ExpectTargetProof },
     signal: AbortSignal,
   ): Promise<Fingerprint>;
 
@@ -156,7 +163,7 @@ export interface FileProvider {
   rename(
     from: ResourcePath,
     to: ResourcePath,
-    opts: { replace: boolean; expectTarget?: Fingerprint | "absent" },
+    opts: { replace: boolean; expectTarget?: Fingerprint | "absent"; expectTargetProof?: ExpectTargetProof },
     signal: AbortSignal,
   ): Promise<void>;
 
@@ -175,7 +182,7 @@ export interface FileProvider {
   copyWithin?(
     from: ResourcePath,
     to: ResourcePath,
-    opts: { replace: boolean; expectTarget?: Fingerprint | "absent" },
+    opts: { replace: boolean; expectTarget?: Fingerprint | "absent"; expectTargetProof?: ExpectTargetProof },
     signal: AbortSignal,
   ): Promise<Fingerprint>;
 

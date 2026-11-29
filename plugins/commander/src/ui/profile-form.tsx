@@ -235,7 +235,7 @@ export function ProfileForm(props: FormProps) {
 function WriteSection({ profile, form, onConsent }: { profile: ProfileView | undefined; form: FormState; onConsent: (value: boolean) => void }) {
   const write = profile?.write;
   const state = write?.state ?? "unverified";
-  const windowAllowed = form.protocol === "s3" || form.protocol === "ftp";
+  const windowAllowed = form.protocol === "s3" || form.protocol === "webdav" || form.protocol === "ftp";
   if (state === "atomic" && profile?.probe) {
     return <>
       <Notice tone="ok" icon="Check" title={`Атомарно, подтверждено ${when(profile.probe.at)}`}>Проба доказала, что сервер создаёт файл «только если его нет». Окно проверки для создания не нужно.</Notice>

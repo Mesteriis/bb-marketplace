@@ -26,7 +26,7 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 test("migration 11 is the eleventh and adds connection_profiles and credential_deletions", () => {
-  expect(MIGRATIONS).toHaveLength(11);
+  expect(MIGRATIONS).toHaveLength(12);
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").pluck().all();
   expect(tables).toContain("connection_profiles");
   expect(tables).toContain("credential_deletions");
@@ -51,6 +51,21 @@ test("insert, get and list return the stored profile", () => {
   expect(store.get(ID)).toEqual(profile());
   expect(store.list()).toEqual([profile()]);
   expect(store.get(OTHER)).toBeNull();
+});
+
+test("a WebDAV profile stored before checkWindowConsent existed is read with no consent; the other protocols' stored shapes still read", () => {
+  const store = createProfileStore(db);
+  const old = {
+    id: ID, protocol: "webdav", name: "Old", host: "dav.example.test", port: 443, username: "u", secretRef: null, target: "b".repeat(64),
+    createdAt: AT, probe: null, root: "/files", tls: "required", tlsPin: null,
+  };
+  db.prepare("INSERT INTO connection_profiles (id, protocol, json, created_at) VALUES (?, ?, ?, ?)").run(ID, "webdav", JSON.stringify(old), AT);
+  expect(store.get(ID)).toMatchObject({ protocol: "webdav", checkWindowConsent: false });
+  expect(store.list().map((item) => item.id)).toEqual([ID]);
+  // s3, ftp and smb were stored with their own fields from the start (S24): their shapes read unchanged.
+  const stored = { id: OTHER, protocol: "s3", name: "S", host: "s3.example.test", port: 443, username: "AK", secretRef: null, target: "c".repeat(64), createdAt: AT, probe: null, bucket: "bucket-a", region: "us-east-1", tls: "required", tlsPin: null, checkWindowConsent: true };
+  db.prepare("INSERT INTO connection_profiles (id, protocol, json, created_at) VALUES (?, ?, ?, ?)").run(OTHER, "s3", JSON.stringify(stored), AT);
+  expect(store.get(OTHER)).toMatchObject({ protocol: "s3", checkWindowConsent: true });
 });
 
 test("save rewrites the profile, bumps the target generation, clears the secret date and queues the old refs in one step", () => {
@@ -150,7 +165,7 @@ test("stage-two-a job rows written at ten migrations load after migration 11", a
     await store.create(job);
     expect(old.prepare("SELECT id FROM _bb_migrations ORDER BY id").pluck().all()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     runPluginStorageMigrations(old, MIGRATIONS);
-    expect(old.prepare("SELECT id FROM _bb_migrations ORDER BY id").pluck().all()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(old.prepare("SELECT id FROM _bb_migrations ORDER BY id").pluck().all()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     expect(await createSqliteJobStore(old).get(job.id)).toEqual(job);
   } finally {
     old.close();

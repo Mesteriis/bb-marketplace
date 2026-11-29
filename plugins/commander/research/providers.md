@@ -59,8 +59,8 @@
 | s23-minio | `quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z`, `quay.io/minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e`, собран 2025-09-07; происхождение: образ получен с `quay.io` (в `RepoDigests` локального образа реестр `quay.io`), на машину попал 2026-09-19 (время тега) до этого аудита | 19000 | S3 |
 | s23-garage | `dxflrs/garage:v2.1.0`, `dxflrs/garage@sha256:4c9b34c113e61358466e83fd6e7d66e6d18657ede14b776eb78a93ee8da7cf6a`, собран 2025-09-15, получен с Docker Hub; `db_engine = sqlite`, 1 узел | 19003 | S3: любые ключи |
 | s23-webdav | `httpd:2.4` → Apache/2.4.71, mod_dav_fs, Basic, HTTP и HTTPS (самоподписанный) | 19080, 19443 | WebDAV |
-| s23-dav-go | `hacdias/webdav:latest` (историческая привязка, не воспроизводима: digest записан только как префикс `sha256:3b70d2a3afd5…`, `latest` плавает; полный digest — при прогоне задачи 10; Go `x/net/webdav`) | 19081 | WebDAV |
-| s23-dav-rclone | `rclone/rclone:latest`, rclone v1.76.0 (историческая привязка, не воспроизводима: digest записан только как префикс `sha256:7cbeec24a44f…`; полный digest — при прогоне задачи 10) | 19082 | WebDAV |
+| s23-dav-go | `hacdias/webdav:latest` (историческая привязка, не воспроизводима: digest записан только как префикс `sha256:3b70d2a3afd5…`, `latest` плавает; полный digest записан при прогоне задачи 10, 2026-11-29: `hacdias/webdav@sha256:3b70d2a3afd5bb2f8b3aadb621baa3788c2248b30da3a4698352fc96fef0de40`; Go `x/net/webdav`) | 19081 | WebDAV |
+| s23-dav-rclone | `rclone/rclone:latest`, rclone v1.76.0 (историческая привязка, не воспроизводима: digest записан только как префикс `sha256:7cbeec24a44f…`; полный digest записан при прогоне задачи 10, 2026-11-29: `rclone/rclone@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466`) | 19082 | WebDAV |
 | s23-samba | Debian bookworm, Samba 4.17.12, `server signing = mandatory`, `smb encrypt = desired`, `ntlm auth = ntlmv2-only`, `min SMB2_10` | 19445 | SMB |
 | s23-samba-enc | то же, `smb encrypt = required` | 19446 | SMB |
 | s23-samba-nosign | `signing disabled`, затем `ntlm auth = yes` | 19447 | SMB |

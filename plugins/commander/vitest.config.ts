@@ -23,6 +23,8 @@ const heavy = [
   // alone each (measured 2026-11-29); the ordinary suite pages with a small limit.
   "src/adapters/bb/provider-listing-full.test.ts",
   "src/adapters/bb/s3-provider-runner.test.ts",
+  // The same 1005 directories through WebDAV requests (MKCOL each, then a PROPFIND of the whole listing).
+  "src/adapters/bb/webdav-provider.conformance.test.ts",
   // The archive flow renders the whole App in jsdom as well: about 0.2 s alone, but under the same
   // load its findBy waits (1 s each) ran out. Running it one file at a time removes that contention.
   "app-archive.test.tsx",

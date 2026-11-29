@@ -32,7 +32,7 @@ export function formFromProfile(profile: ProfileView): FormState {
   const form: FormState = { ...blankForm(profile.protocol), name: profile.name, host: profile.host, port: String(profile.port), username: profile.username };
   switch (profile.protocol) {
     case "s3": return { ...form, bucket: profile.bucket, region: profile.region, pin: profile.tlsPin, checkWindowConsent: profile.checkWindowConsent };
-    case "webdav": return { ...form, root: profile.root, pin: profile.tlsPin };
+    case "webdav": return { ...form, root: profile.root, pin: profile.tlsPin, checkWindowConsent: profile.checkWindowConsent };
     case "smb": return { ...form, share: profile.share, domain: profile.domain ?? "", encryption: profile.encryption, encryptionConsent: profile.encryptionConsent, checkWindowConsent: profile.checkWindowConsent };
     case "ftp": return { ...form, root: profile.root, ftpTls: profile.tls, pin: profile.tlsPin, plaintextConsent: profile.plaintextConsent, checkWindowConsent: profile.checkWindowConsent };
   }
@@ -49,7 +49,7 @@ export function draftOf(form: FormState): { ok: true; draft: ProfileDraft } | { 
   const candidate = form.protocol === "s3"
     ? { protocol: "s3", ...common, bucket: form.bucket.trim(), region: form.region.trim(), tls: "required", tlsPin: form.pin, checkWindowConsent: form.checkWindowConsent }
     : form.protocol === "webdav"
-      ? { protocol: "webdav", ...common, root: form.root.trim(), tls: "required", tlsPin: form.pin }
+      ? { protocol: "webdav", ...common, root: form.root.trim(), tls: "required", tlsPin: form.pin, checkWindowConsent: form.checkWindowConsent }
       : form.protocol === "smb"
         ? { protocol: "smb", ...common, domain: form.domain.trim() || null, share: form.share.trim(), signing: "required", encryption: form.encryption, encryptionConsent: form.encryptionConsent, checkWindowConsent: form.checkWindowConsent }
         : { protocol: "ftp", ...common, root: form.root.trim(), tls: form.ftpTls, tlsPin: form.ftpTls === "none" ? null : form.pin, plaintextConsent: form.plaintextConsent, checkWindowConsent: form.checkWindowConsent };

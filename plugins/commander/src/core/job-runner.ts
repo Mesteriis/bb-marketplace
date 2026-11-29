@@ -14,9 +14,9 @@ import { isAncestorOrSelf, join, parent, samePath, type ResourcePath } from "./p
 import type { ChangedItem } from "./planner.ts";
 import { orderVerdict, type Observation } from "./proof.ts";
 import { READ_WINDOW_MAX, readWindowed } from "./read-window.ts";
-import { READ_CHUNK_MAX, assertProviderContract, capabilityState, requireCapability, type FileProvider, type WriteSession } from "./provider.ts";
+import { READ_CHUNK_MAX, assertProviderContract, capabilityState, requireCapability, type ExpectTargetProof, type FileProvider, type WriteSession } from "./provider.ts";
 import {
-  confirmVerified, fingerprint, isCaseOnlyPair, matches, nameSpelling, matchesTarget, observe, reconcileItem, removeStagedTemp, tempNameFor, createTransferHash, verifyCopy,
+  confirmVerified, expectTargetProofOf, fingerprint, isCaseOnlyPair, matches, nameSpelling, matchesTarget, observe, reconcileItem, removeStagedTemp, tempNameFor, createTransferHash, verifyCopy,
   type Location, type VerifyContext,
 } from "./reconcile.ts";
 import { parentSkipNote } from "./retry-note.ts";
@@ -67,7 +67,10 @@ type ItemContext = VerifyContext & {
 };
 
 class ItemConflict extends Error {
-  constructor(readonly reason: Conflict["reason"], readonly source: Fingerprint | null, readonly target: Fingerprint | null) {
+  constructor(
+    readonly reason: Conflict["reason"], readonly source: Fingerprint | null, readonly target: Fingerprint | null,
+    readonly detail?: Conflict["detail"],
+  ) {
     super(reason);
   }
 }
@@ -95,6 +98,11 @@ function isBatchRename(plan: OperationPlan): boolean {
 /** The code and the closed reason of an item's error, when it has a reason (S14). */
 function pairOf(error: CommanderError): { code: CommanderError["code"]; reason: NonNullable<CommanderError["reason"]> } | Record<string, never> {
   return error.reason === undefined ? {} : { code: error.code, reason: error.reason };
+}
+
+/** The conflict detail a provider's refusal carries: its version could not be confirmed (not that it changed). */
+function detailOf(error: unknown): Conflict["detail"] {
+  return isCommanderError(error) && error.code === "changed_since_plan" && error.reason === "version_unproven" ? "version_unproven" : undefined;
 }
 
 function safeError(error: unknown): CommanderError {
@@ -1416,6 +1424,7 @@ export class JobRunner {
     return {
       id: this.deps.uuid(), jobId: job.id, itemIndex: index, reason: conflict.reason,
       source: conflict.source, target: conflict.target, allowedResolutions,
+      ...(conflict.detail === undefined ? {} : { detail: conflict.detail }),
     };
   }
 
@@ -1518,12 +1527,22 @@ export class JobRunner {
       replace = true;
       expectTarget = sourceFingerprint;
     }
+    // Two guarantees, kept apart: the expectation handed to the provider is the state observed now (the target did not change since
+    // this execution began); the proof says whether that state is also proven against the PLAN, or against the conflict's target after
+    // a decision (the same version, or the planned content's SHA-256), or only agrees in size and time.
+    // The base is the PLAN's expectation or the conflict's target, never the one a checkpoint saved (that one is an observation).
+    const proofBase = decision ? decision.conflict.target : item.expectTarget !== "absent" ? item.expectTarget : null;
+    const computedProof: ExpectTargetProof | undefined = caseOnly || expectTarget === "absent" ? undefined : expectTargetProofOf(proofBase, expectTarget);
+    // A resumed item keeps the proof its checkpoint saved: where the two differ the stricter one ("none") wins.
+    // A case-only rename names its own source (the current file is renamed), so it carries no proof.
+    const expectTargetProof: ExpectTargetProof | undefined = computedProof === undefined ? undefined
+      : saved?.expectTargetProof === "none" ? "none" : computedProof;
     // A replacement needs atomicReplace; a capability learned at runtime passes and the provider refuses on commit.
     if (replace && target && item.kind === "file" && job.plan.kind !== "delete") requireCapability(target.provider, "atomicReplace");
     if (source && !oldSource) throw new CommanderError("not_found", "Source is missing");
     if (oldSource && oldSource.kind !== item.kind) throw new CommanderError("changed_since_plan", "Source type changed");
     const destination = target;
-    await context.mark("prepared", { targetPath: destination?.path ?? null, expectTarget: destination ? expectTarget : null });
+    await context.mark("prepared", { targetPath: destination?.path ?? null, expectTarget: destination ? expectTarget : null, ...(destination && expectTargetProof !== undefined ? { expectTargetProof } : {}) });
     const unchanged = caseOnly && source && destination
       ? async (proof: VerifyContext) => await nameSpelling(source, destination, proof) === "source"
         && matches(fingerprint(await observe(source, proof)), sourceFingerprint)
@@ -1551,7 +1570,7 @@ export class JobRunner {
           await context.mark("prepared", { via: "rename" });
           let renamed = false;
           try {
-            await mutate(() => source.provider.rename(source.path, destination.path, { replace, expectTarget }, signal), unchanged);
+            await mutate(() => source.provider.rename(source.path, destination.path, { replace, expectTarget, expectTargetProof }, signal), unchanged);
             renamed = true;
           } catch (error) {
             const code = safeError(error).code;
@@ -1565,7 +1584,7 @@ export class JobRunner {
                 throw new ItemConflict("source_changed", fingerprint(await observe(source, context, Boolean(sourceFingerprint?.sha256))), null);
               }
               if (code === "changed_since_plan" || code === "already_exists") {
-                throw new ItemConflict("target_changed", sourceFingerprint, fingerprint(await observe(destination, context)));
+                throw new ItemConflict("target_changed", sourceFingerprint, fingerprint(await observe(destination, context)), detailOf(error));
               }
               if (job.plan.kind !== "move" || code !== "unsupported") throw error;
             }
@@ -1597,12 +1616,12 @@ export class JobRunner {
           await context.mark("verified", { committed, verified: { size: committed.size } });
           return { source, target: destination };
         }
-        await this.copy(item, source, destination, sourceFingerprint, replace, expectTarget, job.plan, context, unchanged);
+        await this.copy(item, source, destination, sourceFingerprint, replace, expectTarget, expectTargetProof, job.plan, context, unchanged);
         const result = await this.finishMove(source, destination, sourceFingerprint, context);
         return result === "removed" ? "done" : result;
       case "copy":
         if (!source || !destination || !sourceFingerprint) break;
-        await this.copy(item, source, destination, sourceFingerprint, replace, expectTarget, job.plan, context, unchanged);
+        await this.copy(item, source, destination, sourceFingerprint, replace, expectTarget, expectTargetProof, job.plan, context, unchanged);
         return "done";
     }
     throw new CommanderError("invalid_path", "Plan item is missing an endpoint");
@@ -1716,7 +1735,7 @@ export class JobRunner {
 
   private async copy(
     item: PlanItem, source: Location, target: Location, expected: Fingerprint,
-    replace: boolean, expectTarget: Fingerprint | "absent", plan: OperationPlan, context: ItemContext,
+    replace: boolean, expectTarget: Fingerprint | "absent", expectTargetProof: ExpectTargetProof | undefined, plan: OperationPlan, context: ItemContext,
     unchanged: (proof: VerifyContext) => Promise<boolean>,
   ): Promise<void> {
     const { signal, call, mark, mutate } = context;
@@ -1745,7 +1764,7 @@ export class JobRunner {
       } catch (error) {
         const code = safeError(error).code;
         if (code === "changed_since_plan" || code === "already_exists") {
-          throw new ItemConflict("target_changed", expected, fingerprint(await observe(target, context)));
+          throw new ItemConflict("target_changed", expected, fingerprint(await observe(target, context)), detailOf(error));
         }
         throw error;
       }
@@ -1755,7 +1774,7 @@ export class JobRunner {
     const verify = expected.sha256 ? "sha256" : plan.verify;
     if (source.provider.endpoint.id === provider.endpoint.id && provider.copyWithin) {
       try {
-        committed = await commitTarget(() => provider.copyWithin!(source.path, path, { replace, expectTarget }, signal));
+        committed = await commitTarget(() => provider.copyWithin!(source.path, path, { replace, expectTarget, expectTargetProof }, signal));
       } catch (error) {
         if (!signal.aborted && safeError(error).code === "cancelled") {
           throw new CopyInterrupted("Host interrupted the copy", { cause: error });
@@ -1872,7 +1891,7 @@ export class JobRunner {
           if (!tempFingerprint || !sourceHash) throw new CommanderError("outcome_unknown", "Temporary file proof is missing before commit");
           await mark("copying", { commitIntent: { kind: "temp", size: expected.size, sha256: sourceHash, tempFingerprint } });
         }
-        committed = await commitTarget(() => session.commit({ replace, expectTarget: expectTarget === "absent" ? null : expectTarget }, signal));
+        committed = await commitTarget(() => session.commit({ replace, expectTarget: expectTarget === "absent" ? null : expectTarget, expectTargetProof }, signal));
       } catch (error) {
         if (this.stopping.signal.aborted) throw shutdownError;
         if (safeError(error).code === "outcome_unknown") throw error;

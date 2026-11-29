@@ -16,6 +16,7 @@ import { createFtpProtocol } from "./src/adapters/bb/ftp-endpoint.ts";
 import { s3Protocol } from "./src/adapters/bb/s3-endpoint.ts";
 import { createSmbProtocol } from "./src/adapters/bb/smb-endpoint.ts";
 import { createSmbHost } from "./src/adapters/bb/smb-host.ts";
+import { webdavProtocol } from "./src/adapters/bb/webdav-endpoint.ts";
 import { createProfileStore } from "./src/adapters/bb/profile-store-sqlite.ts";
 import { createVaultClient } from "./src/adapters/bb/vault-client.ts";
 import { createSqliteJobStore } from "./src/adapters/bb/job-store-sqlite.ts";
@@ -44,10 +45,10 @@ export default function activate(bb: BbPluginApi) {
   let archives: ArchiveRuntime | null = null;
   const kv = bb.storage.kv;
   const grants = createAgentGrants(kv);
-  // S24: connection profiles. S3 has its provider and checker (S27); a protocol without one answers `unsupported`.
+  // S24: connection profiles; the protocols with a provider are registered below.
   let invalidateEndpoint: (id: string) => Promise<void> = async () => {};
   // The protocols that have a provider: one entry each (stage 2b); anything not listed answers `unsupported`.
-  const protocols = createProtocolRegistry([s3Protocol, createSmbProtocol(createSmbHost(bb)), createFtpProtocol(kv)]);
+  const protocols = createProtocolRegistry([s3Protocol, createSmbProtocol(createSmbHost(bb)), createFtpProtocol(kv), webdavProtocol]);
   let endpointsRef: { forget(id: string): void } | null = null;
   const profiles = createProfileOperations({
     store: createProfileStore(db), vault: createVaultClient({ callRpc: (call) => bb.sdk.plugins.callRpc(call) }), grants, checker: protocols.checker,

@@ -192,6 +192,8 @@ export const Conflict = z.object({
   source: Fingerprint.nullable(),
   target: Fingerprint.nullable(),
   allowedResolutions: z.array(ConflictAction).optional(),
+  /** Why the target is in conflict when "target_changed" is not the whole truth: its version could not be confirmed, nothing is known to have changed. */
+  detail: z.literal("version_unproven").optional(),
 }).strict();
 export type Conflict = z.infer<typeof Conflict>;
 
