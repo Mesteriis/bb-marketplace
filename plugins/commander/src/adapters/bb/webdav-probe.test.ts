@@ -63,9 +63,13 @@ describe("owner profile_test of a WebDAV profile", () => {
   });
 
   it("a server that takes any condition and writes: nothing conditional is believed, the content is read back after each answer", async () => {
-    const { outcome } = await run({ conditions: "ignore" });
+    const { fake, outcome } = await run({ conditions: "ignore" });
     expect(outcome.observed).toMatchObject({ atomicCreate: false, atomicReplace: false, atomicDelete: false });
     expect(stepsOf(outcome)).toMatchObject({ put_conditional: false, move_source_conditional: false, move_conditional: false, delete_conditional: false });
+    // The server would delete anything it is asked to (it ignores If): the probe's files are not deleted, they stay and are reported.
+    expect(outcome.cleanup).toBe("left");
+    expect(fake.list().length).toBeGreaterThan(0);
+    expect(fake.list().every((path) => path.startsWith("/" + KEY))).toBe(true);
   });
 
   it("a server without an ETag: no atomic create, no replace and no conditional delete, whatever it says about conditions", async () => {

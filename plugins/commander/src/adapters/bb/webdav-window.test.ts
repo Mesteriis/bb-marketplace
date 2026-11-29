@@ -167,7 +167,9 @@ describe("a weak ETag proves no bytes", () => {
     fake.write("/s.txt", "abcdef");
     const provider = makeDavProvider(fake, { access: WINDOW });
     const entry = (await provider.stat(at("s.txt"), signal()))!;
-    const planned = { ...fingerprint(entry)!, version: '"' + "x".repeat(4) + '"' };
+    // The strong spelling of the very tag the server serves (weak): the same opaque value, but a weak answer proves nothing.
+    const planned = { ...fingerprint(entry)!, version: fake.etag("/s.txt")!.replace(/^W\//, "") };
+    expect(planned.version.startsWith("W/")).toBe(false);
     expect((await failure(provider.read(at("s.txt"), 0n, 3, planned, signal()))).code).toBe("changed_since_plan");
   });
 });

@@ -68,6 +68,8 @@ export interface FakeDav {
   /** Changes a file behind the provider's back (a foreign writer): new bytes, new ETag. */
   write(path: string, content: string): void;
   list(): string[];
+  /** The ETag the server serves for a path now, as written on the wire, or null. */
+  etag(path: string): string | null;
   /** The dead property `mtime-ns` of a path, or null. */
   prop(path: string): string | null;
   /** Replaces the entry at the path by an empty directory that holds this child file (a swap behind the client's back). */
@@ -272,6 +274,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
     },
     list: () => [...tree.keys()].filter((key) => key !== "/").sort(),
     prop: (path) => tree.get(path)?.props.get("mtime-ns") ?? null,
+    etag: (path) => { const item = tree.get(path); return item ? etagOf(item) : null; },
     swapForDirectory(path, child) {
       tree.set(path, { kind: "dir", data: Buffer.alloc(0), mtimeMs: Date.now(), version: ++counter, props: new Map() });
       tree.set(`${path}/${child}`, { kind: "file", data: Buffer.from("precious"), mtimeMs: Date.now(), version: ++counter, props: new Map() });
