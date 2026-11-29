@@ -503,11 +503,17 @@ test("the SDK creates tables in a clean database and the second migrate preserve
     const tables = cleanDb.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").pluck();
     expect(tables.all()).toStrictEqual([]);
 
-    bb.storage.migrate(cleanDb, MIGRATIONS);
-    expect(tables.all()).toStrictEqual(["_bb_migrations", "archives", "checkpoints", "commander_owner_approvals", "connection_profiles", "credential_deletions", "edit_sessions", "edit_writebacks", "jobs", "plan_stamps", "scan_jobs"]);
+    bb.storage.migrate(cleanDb, MIGRATIONS.slice(0, 12));
     await createSqliteJobStore(cleanDb).create(job);
     const journal = cleanDb.prepare("SELECT * FROM _bb_migrations ORDER BY id");
+    const before = journal.all();
+    bb.storage.migrate(cleanDb, MIGRATIONS);
+    expect(tables.all()).toStrictEqual([
+      "_bb_migrations", "archives", "checkpoints", "commander_owner_approvals", "connection_profiles", "credential_deletions",
+      "edit_sessions", "edit_writebacks", "extension_files", "extensions", "jobs", "plan_stamps", "scan_jobs",
+    ]);
     const entries = journal.all();
+    expect(entries.slice(0, 12)).toStrictEqual(before);
     expect(entries).toEqual([
       { id: 0, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
       { id: 1, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
@@ -521,6 +527,7 @@ test("the SDK creates tables in a clean database and the second migrate preserve
       { id: 9, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
       { id: 10, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
       { id: 11, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      { id: 12, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
     ]);
 
     bb.storage.migrate(cleanDb, MIGRATIONS);
@@ -546,7 +553,7 @@ test.each([1, 2, 3])("upgrades a v%i checkpoint without inventing recovery metad
     `).run(job.id, date, job.id, date);
 
     bb.storage.migrate(legacyDb, MIGRATIONS);
-    expect(legacyDb.prepare("SELECT id FROM _bb_migrations ORDER BY id").pluck().all()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(legacyDb.prepare("SELECT id FROM _bb_migrations ORDER BY id").pluck().all()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     expect(journal.all(version)).toStrictEqual(originalEntries);
 
     const migrated = createSqliteJobStore(legacyDb);

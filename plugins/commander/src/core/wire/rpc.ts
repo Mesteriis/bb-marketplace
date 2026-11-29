@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ExtensionManifest } from "../extension/manifest.ts";
 import {
   ConflictDecision, ConflictPolicy, Endpoint, EndpointId, Entry, Initiator, JobProgress, JobState,
   OperationJob, OperationKind, OperationPlan, Permission, ProviderKind, ResourceRef, Verify, Fingerprint,
@@ -212,7 +213,47 @@ export const SyncResult = z.strictObject({
 // S16: UI-only session and editor methods.
 import { editRpcSchemas } from "./edit.ts";
 
+const extensionId = z.strictObject({ id: ExtensionManifest.shape.id });
+const sourcePath = z.string().min(1).max(4096);
+export const ExtensionSource = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("dir"), path: sourcePath }),
+  z.strictObject({ kind: z.literal("archive"), path: sourcePath }),
+  z.strictObject({ kind: z.literal("git"), url: z.url().max(4096), ref: z.string().min(1).max(1024) }),
+]);
+export type ExtensionSource = z.infer<typeof ExtensionSource>;
+
+export const InstalledExtension = z.strictObject({
+  ...extensionId.shape,
+  version: ExtensionManifest.shape.version,
+  dir: z.string(),
+  source: ExtensionSource,
+  sha256Manifest: digest,
+  state: z.enum(["enabled", "disabled", "incompatible", "crashed", "modified"]),
+  installedAt: z.iso.datetime(),
+  active: z.boolean(),
+  manifest: ExtensionManifest,
+});
+export type InstalledExtension = z.infer<typeof InstalledExtension>;
+
+export const extensionRpcSchemas = {
+  extension_list: { input: empty, output: z.strictObject({ extensions: z.array(InstalledExtension) }) },
+  extension_install: { input: z.strictObject({ source: ExtensionSource }), output: InstalledExtension },
+  extension_enable: { input: extensionId, output: InstalledExtension },
+  extension_disable: { input: extensionId, output: InstalledExtension },
+  extension_remove: { input: extensionId, output: empty },
+  extension_update: { input: extensionId.extend({ source: ExtensionSource }), output: InstalledExtension },
+  extension_rollback: { input: extensionId, output: InstalledExtension },
+  extension_confirm_modified: { input: extensionId, output: InstalledExtension },
+  extension_journal: {
+    input: extensionId,
+    output: z.strictObject({ lines: z.array(z.strictObject({
+      version: ExtensionManifest.shape.version, source: z.enum(["host", "stderr"]), text: z.string(),
+    })) }),
+  },
+};
+
 export const rpcSchemas = {
+  ...extensionRpcSchemas,
   ...editRpcSchemas,
   sync_create: { input: SyncInput, output: SyncResult },
   endpoints_list: { input: empty, output: z.strictObject({ endpoints: z.array(EndpointView) }) },

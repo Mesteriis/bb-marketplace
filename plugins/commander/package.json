@@ -39,6 +39,8 @@
     "@smithy/node-http-handler": "4.14.2",
     "basic-ftp": "6.2.6",
     "fast-xml-parser": "5.12.1",
+    "tar-stream": "3.3.0",
+    "yauzl": "3.4.0",
     "zod": "^4.6.5"
   },
   "devDependencies": {
@@ -50,6 +52,8 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/tar-stream": "3.1.5",
+    "@types/yauzl": "3.4.0",
     "better-sqlite3": "^13.2.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

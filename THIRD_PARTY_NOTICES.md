@@ -902,3 +902,29 @@ Imported from https://github.com/SawyerHood/sawyer-plugins at `8b535729dd2251ceb
 | path-expression-matcher | 1.6.2 | MIT |
 | strnum | 2.5.1 | MIT |
 | xml-naming | 0.3.1 | MIT |
+
+## Commander extension package installer (npm packages)
+
+- Used by `plugins/commander/src/adapters/bb/extension-install.ts` to read package archives.
+  Direct dependencies are declared in `plugins/commander/package.json` and the closure is locked in
+  `plugins/commander/package-lock.json`. License texts are distributed with the upstream packages.
+
+| Package | Version | License |
+|---|---|---|
+| yauzl | 3.4.0 | MIT |
+| tar-stream | 3.3.0 | MIT |
+| @types/yauzl | 3.4.0 | MIT |
+| @types/tar-stream | 3.1.5 | MIT |
+| pend | 1.2.0 | MIT |
+| fast-fifo | 1.3.2 | MIT |
+| streamx | 2.28.1 | MIT |
+| teex | 1.0.1 | MIT |
+| b4a | 1.9.0 | Apache-2.0 |
+| bare-buffer | 3.7.3 | Apache-2.0 |
+| bare-events | 2.9.2 | Apache-2.0 |
+| bare-fs | 4.8.7 | Apache-2.0 |
+| bare-path | 3.1.3 | Apache-2.0 |
+| bare-stream | 2.13.4 | Apache-2.0 |
+| bare-url | 2.5.8 | Apache-2.0 |
+| events-universal | 1.0.1 | Apache-2.0 |
+| text-decoder | 1.2.7 | Apache-2.0 |
