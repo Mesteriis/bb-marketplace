@@ -26,6 +26,7 @@ export function createFtpEndpointProvider(input: {
   return createFtpProvider({
     endpoint,
     config: ftpConfigOf(profile),
+    lockKey: profile.target,
     ...(input.unproven ? { unproven: input.unproven } : {}),
     async secret(signal) {
       // This provider was made for one target. If the profile now points elsewhere (or is gone), its old reference must not

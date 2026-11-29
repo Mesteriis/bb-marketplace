@@ -25,6 +25,7 @@ export interface MakeOptions {
   root?: string;
   now?: () => Date;
   unproven?: UnprovenStore;
+  lockTimeoutMs?: number;
 }
 
 export function makeFtpProvider(fake: Pick<FakeFtpServer, "port" | "certPem" | "pin">, options: MakeOptions = {}): FtpProvider {
@@ -39,6 +40,7 @@ export function makeFtpProvider(fake: Pick<FakeFtpServer, "port" | "certPem" | "
     access: () => options.access ?? WINDOW,
     hooks: options.hooks,
     now: options.now,
+    ...(options.lockTimeoutMs ? { lockTimeoutMs: options.lockTimeoutMs } : {}),
     ...(options.unproven ? { unproven: options.unproven } : {}),
   });
 }

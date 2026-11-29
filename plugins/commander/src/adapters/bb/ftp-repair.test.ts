@@ -410,9 +410,21 @@ describe("round 3 and 4", () => {
     expect(second.entries.map((entry) => [entry.name, entry.mtimePrecision])).toEqual([[{ t: "b.txt" }, "s"], [{ t: "c.txt" }, "unknown"]]);
   });
 
-  it("6.1 a path carries several marks: two providers staged different content for one name; whichever file ends up published is unknown", async () => {
+  /** A hook that holds the first RNFR of a provider until `open()` is called. */
+  function barrier() {
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    let held = false;
+    let reached!: () => void;
+    const arrived = new Promise<void>((resolve) => { reached = resolve; });
+    return { open, arrived, hooks: { beforeRequest: async ({ command }: { command: string }) => { if (command === "RNFR" && !held) { held = true; reached(); await gate; } } } };
+  }
+  const settled = (promise: Promise<unknown>) => Promise.race([promise.then(() => true, () => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 300))]);
+
+  it("6.1 two providers of one target: A has written its mark and is held before RNFR; B cannot get through until A is done (serialised), and the winner's file is unknown after a recreation", async () => {
     const storage = rows();
-    const { fake, provider: one } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
+    const gate = barrier();
+    const { fake, provider: one } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET), hooks: gate.hooks });
     const two = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
     providers.push(two);
     const stage = async (provider: FtpProvider, temp: string, content: string) => {
@@ -422,17 +434,66 @@ describe("round 3 and 4", () => {
     };
     const first = await stage(one, ".one.part", "aaaa");
     const second = await stage(two, ".two.part", "bbbbbbbb");
-    // order of publication is the reverse of the order of staging: two first, then (after it is gone) one
-    await second.commit({ replace: false, expectTarget: null }, signal());
-    fake.refuse("RNTO", null);
+    const a = first.commit({ replace: false, expectTarget: null }, signal());
+    await gate.arrived;
+    expect(storage.size()).toBe(1);
+    const b = second.commit({ replace: false, expectTarget: null }, signal());
+    // B is stuck behind A's lock: it has not written its mark and has not renamed
+    expect(await settled(b)).toBe(false);
+    expect(storage.size()).toBe(1);
+    expect(fake.commands().filter((command) => command.startsWith("RNFR")).length).toBe(0);
+    gate.open();
+    await a;
+    await b.catch(() => undefined);
     const fresh = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
     providers.push(fresh);
     expect((await fresh.stat(parsePosix("/f.txt"), signal()))?.mtimePrecision).toBe("unknown");
-    await fresh.remove(parsePosix("/f.txt"), { kind: "file" }, signal());
-    await first.commit({ replace: false, expectTarget: null }, signal());
-    expect((await fresh.stat(parsePosix("/f.txt"), signal()))?.mtimePrecision).toBe("unknown");
-    // two marks for the one path, neither replaced the other
     expect(storage.size()).toBe(2);
+  });
+
+  it("6.3 a directory renamed while another provider publishes into it: no file ends up under the new path with an exact time", async () => {
+    const storage = rows();
+    const gate = barrier();
+    const { fake, provider: renamer } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET), hooks: gate.hooks });
+    const publisher = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
+    providers.push(publisher);
+    await renamer.mkdir(parsePosix("/d"), signal());
+    const session = await publisher.openWrite(parsePosix("/d/f.txt"), { tempName: seg(".t.part"), size: "4", mtimeNs: "1700000000000000000" }, signal());
+    await session.write(0n, bytes("aaaa"), signal());
+    // the rename has listed the marks below /d (none yet) and is held before RNFR
+    const renaming = renamer.rename(parsePosix("/d"), parsePosix("/e"), { replace: false, expectTarget: "absent" }, signal());
+    await gate.arrived;
+    // the publication into /d starts now: it must wait for the rename, not slip between its listing and its RNTO
+    const publishing = session.commit({ replace: false, expectTarget: null }, signal());
+    expect(await settled(publishing)).toBe(false);
+    gate.open();
+    await renaming;
+    await publishing.catch(() => undefined);
+    const fresh = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
+    providers.push(fresh);
+    for (const path of fake.list().filter((entry) => /^\/e\/[^.]/.test(entry) && !entry.endsWith(".part"))) {
+      const wire = path.split("/").slice(1).map((name) => ({ t: name }));
+      expect((await fresh.stat({ segments: wire }, signal()))?.mtimePrecision, path).toBe("unknown");
+    }
+  });
+
+  it("6.4 a wait for the target lock that runs out is a refusal before RNTO, retryable, nothing changed", async () => {
+    const storage = rows();
+    const gate = barrier();
+    const { fake, provider: one } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET), hooks: gate.hooks });
+    const two = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET), lockTimeoutMs: 100 });
+    providers.push(two);
+    const a = await one.openWrite(parsePosix("/a.txt"), { tempName: seg(".a.part"), size: "1", mtimeNs: "1700000000000000000" }, signal());
+    await a.write(0n, bytes("a"), signal());
+    const b = await two.openWrite(parsePosix("/b.txt"), { tempName: seg(".b.part"), size: "1", mtimeNs: "1700000000000000000" }, signal());
+    await b.write(0n, bytes("b"), signal());
+    const holding = a.commit({ replace: false, expectTarget: null }, signal());
+    await gate.arrived;
+    const refused = await failure(b.commit({ replace: false, expectTarget: null }, signal()));
+    expect([refused.code, refused.retryable]).toEqual(["connection_failed", true]);
+    expect(fake.exists("/b.txt")).toBe(false);
+    gate.open();
+    await holding;
   });
 
   it("7. a time confirmed by MFMT that lands on the very size and second of an old mark is still shown unknown (conservative, by design)", async () => {

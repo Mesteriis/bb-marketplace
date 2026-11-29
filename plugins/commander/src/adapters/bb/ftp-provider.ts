@@ -33,6 +33,9 @@ export interface FtpProviderDeps {
   access(observed: ProbeObservation): WriteAccess;
   hooks?: FtpHooks;
   now?: () => Date;
+  /** The key of the lock the providers of one target share (the target digest); default host:port and root. */
+  lockKey?: string;
+  lockTimeoutMs?: number;
   /**
    * Where the marks of files whose copy time was not confirmed are kept between runs (Commander's storage, per target). A time
    * the server made up at upload is not the source's: without the mark a restart would take it for one and sync could
@@ -57,6 +60,33 @@ export interface UnprovenStore {
 export interface FtpProvider extends FileProvider {
   requests(): number;
   close(): void;
+}
+
+/**
+ * One lock per target for the providers of this process: "write the marks, then RNFR/RNTO" (a publication, a file or directory
+ * rename, with the listing of the marks below a directory) runs whole under it, so two providers of one target cannot interleave
+ * a mark and its rename. Reads (stat, listing) never take it. It is held for one operation only: a wait that exceeds `timeoutMs`
+ * (or is cancelled) is a refusal BEFORE the rename (retryable), never a partial action. Other FTP clients are outside this model.
+ */
+const targetLocks = new Map<string, Promise<void>>();
+async function underTargetLock<T>(key: string, timeoutMs: number, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+  const previous = targetLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const mine = new Promise<void>((resolve) => { release = resolve; });
+  const tail = previous.then(() => mine);
+  targetLocks.set(key, tail);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new CommanderError("connection_failed", "Another change of this server is in progress; nothing was changed", true)), timeoutMs);
+      const onAbort = () => reject(new CommanderError("cancelled", "Cancelled"));
+      signal.addEventListener("abort", onAbort, { once: true });
+      previous.then(() => { clearTimeout(timer); signal.removeEventListener("abort", onAbort); resolve(); });
+    });
+    return await work();
+  } finally {
+    release();
+    if (targetLocks.get(key) === tail) targetLocks.delete(key);
+  }
 }
 
 const cancelled = () => new CommanderError("cancelled", "Cancelled");
@@ -128,6 +158,8 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
     entry.kind === "file" && await marks.has(sha(wire), sha(fingerprintOf(entry))) ? { ...entry, mtimePrecision: "unknown" } : entry;
   /** Adds a mark; a failure is the caller's to turn into a refusal BEFORE the rename that needs it. */
   const addMark = (wire: string, fingerprint: string) => marks.add(sha(wire), sha(fingerprint), encodeMark(wire, fingerprint));
+  const lockKey = deps.lockKey ?? `${config.host}:${config.port}${config.root}`;
+  const underLock = <T>(signal: AbortSignal, work: () => Promise<T>) => underTargetLock(lockKey, deps.lockTimeoutMs ?? 30_000, signal, work);
   const access = () => deps.access({});
 
   const rootEntry = (): Entry => ({
@@ -441,21 +473,23 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
           const timeConfirmed = sourceTime !== null && await setTime(live, tempWire, sourceTime, signal);
           // The check window of the publish: RNTO replaces a file silently, so the absence of the target is looked at first.
           if (await statOn(live, target, signal) !== null) throw new CommanderError("already_exists", "The target exists");
-          // The mark of an unconfirmed time goes in BEFORE the rename: once RNTO has been sent its outcome may be unknown, and a
-          // restart must already find the mark. If it cannot be stored nothing is renamed.
-          if (sourceTime !== null && !timeConfirmed) {
-            const staged = await statOn(live, tempPath, signal);
-            if (staged === null || staged.kind !== "file") throw new CommanderError("changed_since_plan", "The temporary file is gone");
-            try {
-              await addMark(targetWire, fingerprintOf(staged));
-            } catch {
-              throw new CommanderError("connection_failed", "The mark of an unconfirmed time could not be stored; nothing was published", true);
+          await underLock(signal, async () => {
+            // The mark of an unconfirmed time goes in BEFORE the rename: once RNTO has been sent its outcome may be unknown, and a
+            // restart must already find the mark. If it cannot be stored nothing is renamed.
+            if (sourceTime !== null && !timeConfirmed) {
+              const staged = await statOn(live, tempPath, signal);
+              if (staged === null || staged.kind !== "file") throw new CommanderError("changed_since_plan", "The temporary file is gone");
+              try {
+                await addMark(targetWire, fingerprintOf(staged));
+              } catch {
+                throw new CommanderError("connection_failed", "The mark of an unconfirmed time could not be stored; nothing was published", true);
+              }
             }
-          }
-          const from = await live.reply(`RNFR ${tempWire}`, signal);
-          if (from.code !== 350) throw refusal(from);
-          const to = await live.reply(`RNTO ${targetWire}`, signal);
-          if (to.code !== 250) throw refusal(to);
+            const from = await live.reply(`RNFR ${tempWire}`, signal);
+            if (from.code !== 350) throw refusal(from);
+            const to = await live.reply(`RNTO ${targetWire}`, signal);
+            if (to.code !== 250) throw refusal(to);
+          });
           // The rename went through: from here an error is not a refusal, the file IS published; the target is to be checked, not published again.
           finished = true;
           let published: Entry | null;
@@ -510,29 +544,32 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
           : new CommanderError("already_exists", "The target exists");
       }
       if (opts.expectTarget !== undefined && opts.expectTarget !== "absent") throw new CommanderError("changed_since_plan", "The target is gone");
-      // The marks that belong to what is being renamed move with it, and they are written BEFORE the rename (a rename whose
-      // outcome is unknown must already have them at the new path). A mark that cannot be stored refuses the rename: nothing changed.
-      const fromWire = wirePath(config.root, from);
-      const toWire = wirePath(config.root, to);
-      try {
-        const source = await statOn(live, from, signal);
-        if (source !== null && source.kind === "file" && await marks.has(sha(fromWire), sha(fingerprintOf(source)))) {
-          await addMark(toWire, fingerprintOf(source));
-        }
-        if (source?.kind === "dir") {
-          const below = `${fromWire}/`;
-          for (const { value } of await marks.all()) {
-            const mark = decodeMark(value);
-            if (mark !== null && mark.path.startsWith(below)) await addMark(toWire + "/" + mark.path.slice(below.length), mark.fingerprint);
+      await underLock(signal, async () => {
+        // The marks that belong to what is being renamed move with it, and they are written BEFORE the rename (a rename whose
+        // outcome is unknown must already have them at the new path). A mark that cannot be stored refuses the rename: nothing changed.
+        const fromWire = wirePath(config.root, from);
+        const toWire = wirePath(config.root, to);
+        try {
+          const source = await statOn(live, from, signal);
+          if (source !== null && source.kind === "file" && await marks.has(sha(fromWire), sha(fingerprintOf(source)))) {
+            await addMark(toWire, fingerprintOf(source));
           }
+          if (source?.kind === "dir") {
+            const below = `${fromWire}/`;
+            for (const { value } of await marks.all()) {
+              const mark = decodeMark(value);
+              if (mark !== null && mark.path.startsWith(below)) await addMark(toWire + "/" + mark.path.slice(below.length), mark.fingerprint);
+            }
+          }
+        } catch {
+          throw new CommanderError("connection_failed", "The marks of unconfirmed times could not be moved; nothing was renamed", true);
         }
-      } catch {
-        throw new CommanderError("connection_failed", "The marks of unconfirmed times could not be moved; nothing was renamed", true);
-      }
-      const first = await live.reply(`RNFR ${fromWire}`, signal);
-      if (first.code !== 350) throw refusal(first);
-      const second = await live.reply(`RNTO ${toWire}`, signal);
-      if (second.code !== 250) throw refusal(second);
+        const first = await live.reply(`RNFR ${fromWire}`, signal);
+        if (first.code !== 350) throw refusal(first);
+        const second = await live.reply(`RNTO ${toWire}`, signal);
+        if (second.code !== 250) throw refusal(second);
+
+      });
     });
   }
 
