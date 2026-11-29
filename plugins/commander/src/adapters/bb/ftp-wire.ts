@@ -6,7 +6,8 @@ import type { NameSegment, ResourcePath } from "../../core/path.ts";
 // bytes, so the control connection runs in "latin1" (one character is one byte) and every name passes through here.
 
 const MAX_SEGMENT_BYTES = 1024;
-const DECODER = new TextDecoder("utf-8", { fatal: true });
+// ignoreBOM: a name that begins with U+FEFF keeps it (the default decoder would drop the three bytes and merge two names).
+const DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 function bytesOfWire(wire: string): Buffer {
   return Buffer.from(wire, "latin1");
@@ -35,7 +36,8 @@ export function nameFromWire(wire: string): NameSegment | null {
 
 /** The absolute wire path of `path` under the profile's root. */
 export function wirePath(root: string, path: ResourcePath): string {
-  const base = root.replace(/\/+$/, "");
+  // The root is text from the profile: it goes out as bytes like every name.
+  const base = Buffer.from(root.replace(/\/+$/, ""), "utf8").toString("latin1");
   const names = path.segments.map(wireName);
   return names.length === 0 ? (base === "" ? "/" : base) : `${base}/${names.join("/")}`;
 }
@@ -80,7 +82,7 @@ function parseUnixLine(line: string, now: Date): Listed | null | undefined {
     let value = dayOf(year, month, day, hour, minute);
     if (value > BigInt(now.getTime()) * 1_000_000n + 86_400_000_000_000n) value = dayOf(--year, month, day, hour, minute);
     mtimeNs = value.toString();
-    precision = "min";
+    precision = "unknown";
   }
   // An old entry shows only a date: no time is claimed for it.
   const kind: Entry["kind"] = type === "-" ? "file" : type === "d" ? "dir" : type === "l" ? "symlink" : "other";

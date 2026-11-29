@@ -38,7 +38,7 @@ Commander, with the secret in Credential Vault.
   by SHA-256. S3 has no rename: a batch rename is refused, a move is a copy and
   then a removal of the source. The "Capability matrix" of a profile shows what
   is allowed and why.
-- FTP/FTPS: certificate pinned on both channels; changes only with your check-window consent.
+- FTP/FTPS: FTPS pins the certificate on both channels; write, rename and remove need your check-window consent.
 - A thread tab, a `bb makosh-commander` CLI (endpoints, ls, plan, pack,
   extract, run, jobs, cancel) and agent tools. An agent works only within
   the paths and rights you grant to its thread and sees text or hex rather

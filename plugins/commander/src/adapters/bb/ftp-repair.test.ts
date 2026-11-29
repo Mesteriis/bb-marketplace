@@ -1,0 +1,167 @@
+// S30 review repairs: nothing is overwritten on a refusal, abort removes only its own temp, LIST times prove no order,
+// a cut transfer is unknown, the read window is checked at the end, keepsCopyTime is a kept fact.
+import { afterEach, describe, expect, it } from "vitest";
+import { CommanderError } from "../../core/errors.ts";
+import { parsePosix, type NameSegment } from "../../core/path.ts";
+import { buildSyncPlan } from "../../core/sync.ts";
+import { FakeProvider } from "../../core/testing/fake-provider.ts";
+import { startFakeFtpServer, type FakeFtpOptions, type FakeFtpServer } from "./testing/fake-ftp-server.ts";
+import { makeFtpProvider, WINDOW, type MakeOptions } from "./testing/ftp-kit.ts";
+import type { FtpProvider } from "./ftp-provider.ts";
+
+const signal = () => new AbortController().signal;
+const bytes = (text: string) => new TextEncoder().encode(text);
+const seg = (name: string): NameSegment => ({ t: name });
+const NOW = () => new Date("2026-11-29T13:00:00Z");
+const servers: FakeFtpServer[] = [];
+const providers: FtpProvider[] = [];
+afterEach(async () => {
+  providers.splice(0).forEach((provider) => provider.close());
+  await Promise.all(servers.splice(0).map((server) => server.close()));
+});
+async function setup(server: FakeFtpOptions = {}, client: MakeOptions = {}) {
+  const fake = await startFakeFtpServer({ now: NOW, ...server });
+  servers.push(fake);
+  const provider = makeFtpProvider(fake, { now: NOW, ...client });
+  providers.push(provider);
+  return { fake, provider };
+}
+async function failure(promise: Promise<unknown>): Promise<CommanderError> {
+  try { await promise; } catch (error) { expect(error).toBeInstanceOf(CommanderError); return error as CommanderError; }
+  throw new Error("expected a refusal");
+}
+async function copy(provider: FtpProvider, target: string, content: string, mtimeNs: string | null, tempName: string) {
+  const session = await provider.openWrite(parsePosix(target), { tempName: seg(tempName), size: String(content.length), mtimeNs }, signal());
+  await session.write(0n, bytes(content), signal());
+  return session.commit({ replace: false, expectTarget: null }, signal());
+}
+
+describe("1. an entry is absent only when that is confirmed", () => {
+  it("SIZE, CWD and the parent's LIST all refused with 550 permission: the publish is refused, the existing file's bytes are intact, no RNTO", async () => {
+    const { fake, provider } = await setup({ files: { "/a.txt": { data: "theirs" } } });
+    const session = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".t.part"), size: "3" }, signal());
+    await session.write(0n, bytes("new"), signal());
+    fake.refuse("SIZE", "550 Permission denied.");
+    fake.refuse("CWD", "550 Permission denied.");
+    fake.refuse("LIST", "550 Permission denied.");
+    const refused = await failure(session.commit({ replace: false, expectTarget: null }, signal()));
+    expect(refused.code).not.toBe("outcome_unknown");
+    expect(fake.read("/a.txt")?.toString()).toBe("theirs");
+    expect(fake.commands().some((command) => command.startsWith("RNTO"))).toBe(false);
+  });
+
+  it("SIZE 550 and CWD 421: not now, connection_failed (retryable), the file intact, no RNTO", async () => {
+    const { fake, provider } = await setup({ files: { "/a.txt": { data: "theirs" } } });
+    const session = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".t.part"), size: "3" }, signal());
+    await session.write(0n, bytes("new"), signal());
+    fake.refuse("SIZE", "550 Permission denied.");
+    fake.refuse("CWD", "421 Service not available.");
+    const refused = await failure(session.commit({ replace: false, expectTarget: null }, signal()));
+    expect([refused.code, refused.retryable]).toEqual(["connection_failed", true]);
+    expect(fake.read("/a.txt")?.toString()).toBe("theirs");
+    expect(fake.commands().some((command) => command.startsWith("RNTO"))).toBe(false);
+  });
+
+  it("an entry that is truly absent (SIZE no, CWD no, the parent's listing without it) is null", async () => {
+    const { provider } = await setup({ files: { "/b.txt": { data: "x" } } });
+    expect(await provider.stat(parsePosix("/a.txt"), signal())).toBeNull();
+  });
+});
+
+describe("2. abort removes only its own temp and confirms it", () => {
+  it("a temp that was replaced by a file of another size is left, and abort says outcome_unknown", async () => {
+    const { fake, provider } = await setup();
+    const session = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".t.part"), size: "3" }, signal());
+    await session.write(0n, bytes("abc"), signal());
+    fake.put("/.t.part", "somebody else's much longer content");
+    expect((await failure(session.abort())).code).toBe("outcome_unknown");
+    expect(fake.read("/.t.part")?.toString()).toBe("somebody else's much longer content");
+  });
+
+  it("a DELE the server refuses: the temp is seen to stay, abort says outcome_unknown (and can be repeated later)", async () => {
+    const { fake, provider } = await setup();
+    const session = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".t.part"), size: "3" }, signal());
+    await session.write(0n, bytes("abc"), signal());
+    fake.refuse("DELE", "550 Permission denied.");
+    expect((await failure(session.abort())).code).toBe("outcome_unknown");
+    expect(fake.exists("/.t.part")).toBe(true);
+    fake.refuse("DELE", null);
+    await session.abort();
+    expect(fake.exists("/.t.part")).toBe(false);
+  });
+
+  it("an abort when the temp is already gone succeeds", async () => {
+    const { fake, provider } = await setup();
+    const session = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".t.part"), size: "0" }, signal());
+    await session.abort();
+    expect(fake.list()).toEqual([]);
+    await session.abort();
+  });
+});
+
+describe("3. a time that only LIST gives proves no order", () => {
+  it("no MDTM, the source is 2 hours newer: sync says unknown, nothing is copied over the file", async () => {
+    const { provider } = await setup({ features: { mdtm: false }, files: { "/f.txt": { data: "old1", mtimeNs: 1795955696000000000n } } });
+    const local = new FakeProvider("host:left");
+    local.put(parsePosix("/f.txt"), bytes("newer text"), "1795962896000000000");
+    const plan = await buildSyncPlan({
+      left: { endpoint: "host:left", path: parsePosix("/") }, right: { endpoint: "host:right", path: parsePosix("/") },
+      direction: "left-to-right", by: "size+mtime", includeDeletes: false,
+    }, {
+      provider: (id) => (id === "host:left" ? local : provider), now: NOW, uuid: () => crypto.randomUUID(),
+      protectedPathsFor: () => [], limits: { maxItems: 100, maxDepth: 5 }, initiator: { kind: "owner" },
+    }, signal());
+    expect(plan.copies).toEqual([]);
+    expect(plan.conflicts.map((conflict) => conflict.reason)).toEqual(["unknown"]);
+  });
+});
+
+describe("4. a transfer cut part-way is unknown", () => {
+  it("426 after bytes were accepted: outcome_unknown, not a permission error", async () => {
+    const { provider } = await setup({ uploadFails426After: 3 });
+    const session = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".t.part"), size: "10" }, signal());
+    expect((await failure(session.write(0n, bytes("0123456789"), signal()))).code).toBe("outcome_unknown");
+  });
+});
+
+describe("5. the read window is checked at the end", () => {
+  it("a file changed (same size, other time) while a middle window was read: changed_since_plan, on the fresh connection", async () => {
+    const { fake, provider } = await setup({ files: { "/a.txt": { data: "0123456789", mtimeNs: 1700000000000000000n } } });
+    fake.onRetr = () => { fake.onRetr = null; fake.put("/a.txt", "0123456789", 1700003600000000000n); };
+    const refused = await failure(provider.read(parsePosix("/a.txt"), 2n, 3, { size: "10", mtimeNs: "1700000000000000000" }, signal()));
+    expect(refused.code).toBe("changed_since_plan");
+  });
+
+  it("the same read without a change returns the window", async () => {
+    const { provider } = await setup({ files: { "/a.txt": { data: "0123456789", mtimeNs: 1700000000000000000n } } });
+    expect(await provider.read(parsePosix("/a.txt"), 2n, 3, { size: "10", mtimeNs: "1700000000000000000" }, signal())).toEqual(bytes("234"));
+  });
+});
+
+describe("6. keepsCopyTime is a fact of the server, kept", () => {
+  const T = "1700000000500000000";
+  it("a refused publish does not make it true", async () => {
+    const { fake, provider } = await setup();
+    fake.refuse("RNTO", "550 Permission denied.");
+    await failure(copy(provider, "/a.txt", "abc", T, ".r.part"));
+    expect(provider.keepsCopyTime).toBe(false);
+  });
+
+  it("one confirmed copy makes it true, and a later copy whose time could not be set does not take it back", async () => {
+    const { fake, provider } = await setup();
+    await copy(provider, "/a.txt", "abc", T, ".one.part");
+    expect(provider.keepsCopyTime).toBe(true);
+    fake.setMdtmSet("refuse");
+    await copy(provider, "/b.txt", "abc", T, ".two.part");
+    expect(provider.keepsCopyTime).toBe(true);
+    // that copy keeps the server's write time (the fake's clock, 2026-11-29T13:00:00Z), not the source's
+    expect((await provider.stat(parsePosix("/b.txt"), signal()))?.mtimeNs).toBe("1795957200000000000");
+  });
+
+  it("a profile whose check showed MFMT says true before any write; one without says false", async () => {
+    const yes = await setup({}, { access: { ...WINDOW, keepsTime: true } });
+    expect(yes.provider.keepsCopyTime).toBe(true);
+    const no = await setup();
+    expect(no.provider.keepsCopyTime).toBe(false);
+  });
+});

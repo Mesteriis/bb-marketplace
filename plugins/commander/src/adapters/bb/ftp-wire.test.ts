@@ -60,16 +60,16 @@ describe("LIST", () => {
     expect(entries[2].linkTarget).toEqual({ t: "a.txt" });
   });
 
-  it("a time with minutes has precision min, taken as UTC", () => {
+  it("a time with minutes is shown (read as UTC) but its precision is unknown: LIST carries no zone, so it proves no order", () => {
     const [file] = parseListing(listing, NOW);
     expect(file.mtimeNs).toBe("1795955640000000000");
-    expect(file.mtimePrecision).toBe("min");
+    expect(file.mtimePrecision).toBe("unknown");
   });
 
   it("a date in the future of this year is last year's (the ls rule)", () => {
     const sub = parseListing(listing, NOW)[1];
     expect(sub.mtimeNs).toBe("1764659100000000000");
-    expect(sub.mtimePrecision).toBe("min");
+    expect(sub.mtimePrecision).toBe("unknown");
   });
 
   it("an old entry shows only a date: no time is claimed", () => {
@@ -110,6 +110,17 @@ describe("MLSD", () => {
       [{ t: "frac.txt" }, "file", "7", "1795955696250000000", "ms"],
     ]);
     expect(entries[0].mode).toBe(0o644);
+  });
+});
+
+describe("names and the BOM", () => {
+  it("a name that begins with U+FEFF keeps it and stays different from the same name without it", () => {
+    expect(nameFromWire("\u00ef\u00bb\u00bfa")).toEqual({ t: "\ufeffa" });
+    expect(nameFromWire("a")).toEqual({ t: "a" });
+  });
+
+  it("the profile's root goes out as UTF-8 bytes, like a name", () => {
+    expect(wirePath("/é", { segments: [{ t: "ü" }] })).toBe("/\u00c3\u00a9/\u00c3\u00bc");
   });
 });
 

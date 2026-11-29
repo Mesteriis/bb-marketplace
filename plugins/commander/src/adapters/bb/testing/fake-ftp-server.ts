@@ -25,6 +25,8 @@ export interface FakeFtpOptions {
   requireSessionReuse?: boolean;
   /** Kill the whole connection after this many bytes of a STOR or APPE data stream (once: the next upload goes through). */
   dropUploadAfter?: number;
+  /** Answer 426 (and keep what arrived) after this many bytes of a STOR or APPE data stream, once; the connection stays. */
+  uploadFails426After?: number;
   /** Files at start: latin1 path → content. Directories are made as needed. */
   files?: Record<string, { data: string | Buffer; mtimeNs?: bigint }>;
   /** The password the server accepts. */
@@ -58,6 +60,12 @@ export interface FakeFtpServer {
   exists(path: string): boolean;
   list(): string[];
   put(path: string, data: string | Buffer, mtimeNs?: bigint): void;
+  /** Every later `verb` is answered with `reply` (a full line such as "550 Permission denied."); null lifts it. */
+  refuse(verb: string, reply: string | null): void;
+  /** What `MDTM <time> <file>` does from now on. */
+  setMdtmSet(mode: "ok" | "refuse" | "ignore"): void;
+  /** Runs after a RETR has sent its data, before the 226. */
+  onRetr: (() => void) | null;
   close(): Promise<void>;
 }
 
@@ -82,6 +90,10 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
   const counters = { credentials: 0, logins: 0, connections: 0, data: 0, resumed: 0, full: 0, content: 0 };
   const log: string[] = [];
   let dropArmed = options.dropUploadAfter !== undefined;
+  let failArmed = options.uploadFails426After !== undefined;
+  let mdtmSetMode = options.mdtmSet ?? "ok";
+  const forced = new Map<string, string>();
+  const hooks: { onRetr: (() => void) | null } = { onRetr: null };
   const sockets = new Set<net.Socket>();
   const listeners = new Set<net.Server>();
 
@@ -191,11 +203,21 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
       const chunks: Buffer[] = [];
       let total = 0;
       let dropped = false;
+      let failed = false;
       await new Promise<void>((done) => {
         socket.on("data", (chunk: Buffer) => {
           counters.content += chunk.length;
           total += chunk.length;
           chunks.push(chunk);
+          if (failArmed && total >= options.uploadFails426After! && !failed) {
+            failed = true;
+            failArmed = false;
+            const existing = append ? (nodes.get(path)?.data ?? Buffer.alloc(0)) : Buffer.alloc(0);
+            put(path, Buffer.concat([existing, ...chunks]));
+            socket.destroy();
+            done();
+            return;
+          }
           if (dropArmed && total >= options.dropUploadAfter! && !dropped) {
             dropped = true;
             dropArmed = false;
@@ -213,6 +235,7 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
         if (socket.readableEnded || socket.destroyed) done();
       });
       closeListener();
+      if (failed) { reply("426 Failure writing network stream."); return false; }
       if (dropped) return false;
       const existing = append ? (nodes.get(path)?.data ?? Buffer.alloc(0)) : Buffer.alloc(0);
       put(path, Buffer.concat([existing, ...chunks]));
@@ -224,6 +247,8 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
       const verb = (space < 0 ? line : line.slice(0, space)).toUpperCase();
       const argument = space < 0 ? "" : line.slice(space + 1);
       log.push(verb === "PASS" ? "PASS" : line);
+      const override = forced.get(verb);
+      if (override !== undefined) return reply(override);
       switch (verb) {
         case "USER":
           if (mode !== "none" && !secure) counters.credentials++; else counters.logins++;
@@ -299,8 +324,8 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
           const set = /^(\d{14}(?:\.\d+)?) (.+)$/.exec(argument);
           if (set) {
             const node = nodes.get(norm(resolve(set[2])));
-            if (!node || options.mdtmSet === "refuse") return reply("550 Could not set the file modification time.");
-            if (options.mdtmSet !== "ignore") {
+            if (!node || mdtmSetMode === "refuse") return reply("550 Could not set the file modification time.");
+            if (mdtmSetMode !== "ignore") {
               const [, y, mo, d, h, mi, s] = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/.exec(set[1])!.map(Number) as unknown as number[];
               node.mtimeNs = BigInt(Date.UTC(y, mo - 1, d, h, mi, s)) * 1_000_000n;
             }
@@ -327,6 +352,7 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
           if (node?.kind !== "file") return reply("550 Failed to open file.");
           reply("150 Opening BINARY mode data connection.");
           await send(node.data.subarray(from));
+          hooks.onRetr?.();
           return reply("226 Transfer complete.");
         }
         case "STOR": case "APPE": {
@@ -411,6 +437,10 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
     exists: (path) => nodes.has(path),
     list: () => [...nodes.keys()].filter((path) => path !== "/").sort(),
     put,
+    refuse: (verb, text) => { if (text === null) forced.delete(verb.toUpperCase()); else forced.set(verb.toUpperCase(), text); },
+    setMdtmSet: (mode) => { mdtmSetMode = mode; },
+    get onRetr() { return hooks.onRetr; },
+    set onRetr(value) { hooks.onRetr = value; },
     close: () => new Promise<void>((done) => {
       for (const socket of sockets) socket.destroy();
       for (const listener of listeners) listener.close();

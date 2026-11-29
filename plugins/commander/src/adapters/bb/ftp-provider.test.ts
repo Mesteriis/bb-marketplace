@@ -50,14 +50,14 @@ async function copy(provider: FtpProvider, target: string, content: Uint8Array, 
 }
 
 describe("listing and times", () => {
-  it("no MDTM, minute LIST → mtimePrecision \"min\", the time as the listing shows it (UTC)", async () => {
+  it("no MDTM, minute LIST → the time is shown (UTC) with precision \"unknown\": a LIST time has no zone and proves no order", async () => {
     const { fake, provider } = await setup({ features: { mdtm: false }, files: { "/a.txt": { data: "abc", mtimeNs: 1795955696000000000n } } });
     const page = await provider.list(parsePosix("/"), { cursor: null, limit: 10 }, signal());
     expect(page.entries.map((entry) => [entry.name, entry.size, entry.mtimeNs, entry.mtimePrecision])).toEqual([
-      [{ t: "a.txt" }, "3", "1795955640000000000", "min"],
+      [{ t: "a.txt" }, "3", "1795955640000000000", "unknown"],
     ]);
     const stat = await provider.stat(parsePosix("/a.txt"), signal());
-    expect([stat?.mtimeNs, stat?.mtimePrecision]).toEqual(["1795955640000000000", "min"]);
+    expect([stat?.mtimeNs, stat?.mtimePrecision]).toEqual(["1795955640000000000", "unknown"]);
     expect(fake.commands().some((command) => command.startsWith("MDTM"))).toBe(false);
   });
 

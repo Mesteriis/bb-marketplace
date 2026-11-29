@@ -35,12 +35,18 @@ describe("profile check", () => {
       { id: "tls_data", ok: true }, { id: "list_root", ok: true }, { id: "atomic_create", ok: false },
     ]);
     expect(outcome.cleanup).toBe("none");
-    expect(outcome.observed).toEqual({ server: "fixture ready", etag: null, atomicCreate: false, atomicReplace: false, versioning: null });
+    expect(outcome.observed).toEqual({ server: "fixture ready", etag: null, atomicCreate: false, atomicReplace: false, versioning: null, keepsTime: false });
     expect(outcome.tls?.sha256).toBe(fake.pin);
     expect(outcome.tls?.selfSigned).toBe(true);
     const verbs = fake.commands().map((command) => command.split(" ")[0]);
     for (const writing of ["STOR", "APPE", "MKD", "DELE", "RMD", "RNFR", "RNTO", "MFMT"]) expect(verbs).not.toContain(writing);
     expect(fake.commands().some((command) => /^MDTM \d{14} /.test(command))).toBe(false);
+  });
+
+  it("a server that advertises MFMT: the check says keepsTime", async () => {
+    const fake = await start({ features: { mfmt: true } });
+    const outcome = await createFtpChecker().probe({ profile: await profileOn(fake), secret: { password: "fixture-password" }, probeKey: KEY, signal: signal() });
+    expect(outcome.observed?.keepsTime).toBe(true);
   });
 
   it("a pin that is not the server's: no credentials, and the owner gets the certificate to pin", async () => {

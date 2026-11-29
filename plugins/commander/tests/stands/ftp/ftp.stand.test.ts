@@ -99,14 +99,15 @@ describe("what the real server shows", () => {
     expect(refused.code).toBe("consent_required");
   });
 
-  it("a server without MDTM: the listing has minutes only → mtimePrecision \"min\"", async () => {
+  it("a server without MDTM: the listing has minutes only, with no zone → mtimePrecision \"unknown\"", async () => {
     const provider = providerOn("nomdtm");
     const session = await provider.openWrite(parsePosix("/min.txt"), { tempName: seg(".min.part"), size: "3" }, signal());
     await session.write(0n, bytes("abc"), signal());
     await session.commit({ replace: false, expectTarget: null }, signal());
     const listed = (await provider.list(parsePosix("/"), { cursor: null, limit: 100 }, signal())).entries.find((entry) => "t" in entry.name && entry.name.t === "min.txt");
-    expect(listed?.mtimePrecision).toBe("min");
-    expect((await provider.stat(parsePosix("/min.txt"), signal()))?.mtimePrecision).toBe("min");
+    expect(listed?.mtimePrecision).toBe("unknown");
+    expect(listed?.mtimeNs).not.toBeNull();
+    expect((await provider.stat(parsePosix("/min.txt"), signal()))?.mtimePrecision).toBe("unknown");
     expect(provider.keepsCopyTime).toBe(false);
   });
 

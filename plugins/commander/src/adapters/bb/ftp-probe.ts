@@ -108,7 +108,8 @@ export function createFtpChecker(deps: { hooks?: FtpHooks } = {}): ProfileChecke
         steps.push({ id: "atomic_create", ok: false });
         return {
           tls: candidate, steps, cleanup: "none",
-          observed: { server: live.banner === "" ? null : live.banner, etag: null, atomicCreate: false, atomicReplace: false, versioning: null },
+          // keepsTime: the server advertises MFMT (the setting of a copy's time); an unproven claim is the provider's to confirm by a read-back.
+          observed: { server: live.banner === "" ? null : live.banner, etag: null, atomicCreate: false, atomicReplace: false, versioning: null, keepsTime: live.features.has("MFMT") },
         };
       } finally {
         await live.quit();
