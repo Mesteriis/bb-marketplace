@@ -336,9 +336,9 @@ describe("SMB stand: the probe's claim excludes other writers", () => {
     try {
       const path = [{ s: `claimed-${Date.now()}.txt` }];
       const opened = await a.request({ t: "open_write", path: [{ s: `.${(path[0] as { s: string }).s}.part` }] });
-      await a.request({ t: "write", wid: (opened.json as { wid: number }).wid, offset: "0" }, { data: new TextEncoder().encode("token") });
-      await a.request({ t: "commit", wid: (opened.json as { wid: number }).wid, to: path, replace: false });
-      const claimed = (await a.request({ t: "claim", path })).json as { cid: number; size: string; contentHex: string };
+      await a.request({ t: "write", wid: (opened.json as unknown as { wid: number }).wid, offset: "0" }, { data: new TextEncoder().encode("token") });
+      await a.request({ t: "commit", wid: (opened.json as unknown as { wid: number }).wid, to: path, replace: false });
+      const claimed = (await a.request({ t: "claim", path })).json as unknown as { cid: number; size: string; contentHex: string };
       expect([claimed.size, claimed.contentHex]).toEqual(["5", "746f6b656e"]);
       const refused = async (body: Record<string, unknown> & { t: string }) => b.request(body).then(() => "allowed", (error: CommanderError) => error.code);
       expect(await refused({ t: "remove", path, kind: "file" })).toBe("permission_denied");
