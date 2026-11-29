@@ -22,6 +22,12 @@ export const unloaded: Directory = { entries: [], loading: true, error: null };
 export const sides = ["left", "right"] as const;
 export const otherSide = (side: Side): Side => side === "left" ? "right" : "left";
 export const keyOf = (name: NameSegment) => "t" in name ? "t:" + name.t : "b:" + name.b;
+/** Reading this endpoint costs the network: a property of its provider kind (BB hosts and archive copies are not remote), not of its id. */
+export function isRemoteEndpoint(endpoints: readonly { id: string; provider: string }[], id: string): boolean {
+  const view = endpoints.find((candidate) => candidate.id === id);
+  return view !== undefined && view.provider !== "local" && view.provider !== "archive";
+}
+
 export const nameOf = (name: NameSegment) => displayPath({ segments: [name] }).slice(1);
 export const activeTab = (state: UiState, side: Side) => state[side].tabs[state[side].activeTab ?? -1];
 export const currentRef = (tab: Tab): ResourceRef => ({ endpoint: tab.endpoint, path: tab.path });

@@ -1,0 +1,43 @@
+import type { WriteAccess } from "./connection-profile.ts";
+import type { Capability } from "./model.ts";
+
+/**
+ * The capability matrix of a profile (the `capabilities` screen of the stage-2b design): what Commander will allow on the
+ * endpoint, from what the owner has decided and what the last probe proved. Pure: it reads the profile's own write
+ * access, the same value the provider declares its capabilities from, so the screen cannot promise more than the planner
+ * will allow. A note is a key; the screen turns it into a footnote.
+ */
+export type CellState = "yes" | "conditional" | "no";
+export interface MatrixCell { state: CellState; note: string | null }
+export interface MatrixRow { capability: Capability; cell: MatrixCell }
+export interface TimeRow { id: "version" | "precision" | "copy_time"; value: string }
+export interface CapabilityMatrix { rows: MatrixRow[]; time: TimeRow[] }
+
+const ORDER: Capability[] = [
+  "list", "stat", "read", "write", "mkdir", "rename", "remove", "atomicReplace", "serverSideCopy", "seek", "checksum", "watch", "trash", "permissions",
+];
+
+const yes = (note: string | null = null): MatrixCell => ({ state: "yes", note });
+const conditional = (note: string): MatrixCell => ({ state: "conditional", note });
+const no = (note: string | null = null): MatrixCell => ({ state: "no", note });
+
+/** `null` for a protocol whose provider is not there yet. */
+export function capabilityMatrix(profile: { protocol: string; write: Pick<WriteAccess, "state" | "write" | "window" | "atomicReplace" | "conditionalDelete"> }): CapabilityMatrix | null {
+  if (profile.protocol !== "s3") return null;
+  const { write } = profile;
+  const why = write.state === "unconfirmed" ? "server_not_atomic" : "needs_probe";
+  const cells: Record<Capability, MatrixCell> = {
+    list: yes(), stat: yes(), read: yes(), seek: yes(),
+    write: write.write ? (write.window ? conditional("check_window") : yes("direct_upload")) : no(why),
+    mkdir: write.write ? (write.window ? conditional("check_window") : yes("prefix_marker")) : no(why),
+    // The servers measured ignore If-Match on DELETE: unless the probe proved it honoured, removal has a window where a concurrent change is lost.
+    remove: write.write ? (write.conditionalDelete ? yes("conditional_delete") : conditional("delete_window")) : no(why),
+    atomicReplace: write.write && write.atomicReplace ? yes("conditional_write") : no("needs_probe"),
+    rename: no("move_is_copy"),
+    serverSideCopy: no(), checksum: no(), watch: no(), trash: no(), permissions: no(),
+  };
+  return {
+    rows: ORDER.map((capability) => ({ capability, cell: cells[capability] })),
+    time: [{ id: "version", value: "etag" }, { id: "precision", value: "s_or_ns" }, { id: "copy_time", value: "kept_in_metadata" }],
+  };
+}

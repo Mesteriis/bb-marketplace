@@ -17,12 +17,18 @@ const s3 = {
   region: "us-east-1", tls: "required", tlsPin: null, checkWindowConsent: false,
 } as const;
 
+// A protocol that has no provider yet (S27 gave S3 one): what "a profile without a provider" tests need.
+const webdav = {
+  protocol: "webdav", name: "Stand", host: "nas.example.test", port: 19000, username: "user", root: "/", tls: "required", tlsPin: null,
+} as const;
+
 /** The real activation with a fake BB: Vault is a Map behind callRpc; every other call and every host call is counted. */
 async function backend(options: { primaryHost?: boolean } = {}) {
   const db = new Database(":memory:");
   const vault = new Map<string, string>();
   const calls = { vault: [] as string[], other: [] as string[], host: [] as string[] };
   const logs: string[] = [];
+  const hub = { profiles: (): unknown => ({ profiles: [] }), ops: [] as string[] };
   let handlers: Record<string, (input: unknown, ctx: unknown) => Promise<unknown>> = {};
   const tools = new Map<string, (input: unknown, ctx: PluginAgentToolContext) => Promise<{ content: { text: string }[] }>>();
   const kv = new Map<string, unknown>();
@@ -43,7 +49,14 @@ async function backend(options: { primaryHost?: boolean } = {}) {
             if (call.method === "experimental_remove") return call.outputSchema.parse({ removed: vault.delete(call.input.ref!) });
           }
           calls.other.push(call.method);
-          if (call.method === "hub_sftp_profiles") return call.outputSchema.parse({ profiles: [] });
+          if (call.method === "hub_sftp_profiles") return call.outputSchema.parse(hub.profiles());
+          if (call.method === "hub_sftp_open") return call.outputSchema.parse({ channelId: "11111111-1111-4111-8111-111111111111", generation: "0".repeat(32) });
+          if (call.method === "hub_sftp_op") {
+            hub.ops.push((call.input as { op: string }).op);
+            if ((call.input as { op: string }).op === "realpath") return call.outputSchema.parse({ op: "realpath", path: { text: "/" } });
+            throw new Error("unavailable");
+          }
+          if (call.method === "hub_sftp_close") return call.outputSchema.parse({ closed: true });
           throw new Error("unavailable");
         },
       },
@@ -67,7 +80,7 @@ async function backend(options: { primaryHost?: boolean } = {}) {
   const tool = async (name: string, input: unknown): Promise<unknown> => JSON.parse((await tools.get(name)!(input, agent)).content[0].text);
   const total = () => calls.vault.length + calls.other.length + calls.host.length;
   return {
-    db, rpc, tool, tools, calls, logs, vault, kv, total, events,
+    db, hub, rpc, tool, tools, calls, logs, vault, kv, total, events,
     async dispose() {
       serviceSignal.abort();
       for (const hook of shutdown) await hook();
@@ -168,8 +181,8 @@ test("an agent without a grant neither lists the profile nor reaches it by its U
 test("an endpoint of a profile without a provider is unsupported for the owner, with no Vault read and no connection", async () => {
   const bb = await backend();
   try {
-    const { id, endpoint } = await endpointOf(bb);
-    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET }, generation: 0 });
+    const { id, endpoint } = await endpointOf(bb, webdav);
+    await bb.rpc("profile_set_secret", { id, secret: { password: SECRET }, generation: 0 });
     const before = { vault: bb.calls.vault.length, host: bb.calls.host.length };
     await expect(bb.rpc("endpoint_home", { endpoint })).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("unsupported") });
     await expect(bb.rpc("dir_list", dirRef(endpoint))).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("unsupported") });
@@ -180,7 +193,7 @@ test("an endpoint of a profile without a provider is unsupported for the owner, 
 test("profile_test for a profile without a provider is unsupported before any token, mark or request; endpoint preparation writes nothing", async () => {
   const bb = await backend();
   try {
-    const { id, endpoint } = await endpointOf(bb);
+    const { id, endpoint } = await endpointOf(bb, webdav);
     for (let n = 0; n < 9; n++) await expect(bb.rpc("profile_test", { id, generation: 0 })).rejects.toMatchObject({ message: expect.stringContaining("unsupported") });
     expect(bb.db.prepare("SELECT probe_marks_json FROM connection_profiles").pluck().get()).toBeNull();
     await expect(bb.rpc("endpoint_home", { endpoint })).rejects.toBeDefined();
@@ -253,13 +266,13 @@ function queuedJob(endpoint: string, createdAt: string): OperationJob {
 test("a plan made before the target changed is not approved: changed_since_plan, and the job did not run", async () => {
   const bb = await backend();
   try {
-    const { id, endpoint } = await endpointOf(bb);
+    const { id, endpoint } = await endpointOf(bb, webdav);
     const job = queuedJob(endpoint, "2020-01-01T00:00:00.000Z");
     await createSqliteJobStore(bb.db).create(job);
     bb.db.prepare("INSERT INTO plan_stamps (plan_id, endpoint, generation) VALUES (?, ?, 0)").run(job.plan.id, endpoint);
     // Stamped for generation 0 and the target unchanged: the gate lets it through (the provider is what refuses).
     await expect(bb.rpc("plan_approve", { jobId: job.id, digest: "a".repeat(64) })).rejects.toMatchObject({ message: expect.stringContaining("unsupported") });
-    await bb.rpc("profile_update", { id, profile: { ...s3, host: "other.example.test" }, revision: 0 });
+    await bb.rpc("profile_update", { id, profile: { ...webdav, host: "other.example.test" }, revision: 0 });
     await expect(bb.rpc("plan_approve", { jobId: job.id, digest: "a".repeat(64) })).rejects.toMatchObject({
       code: "conflict", message: expect.stringContaining("changed_since_plan"),
     });
@@ -353,4 +366,42 @@ test("F4 on a network profile endpoint is unsupported: nothing is created, read 
   } finally {
     await bb.dispose();
   }
+});
+
+test("a SHA-256 sync, compare or checksum on an S3 profile without a confirmed estimate is refused, with 0 reads and 0 requests", async () => {
+  const bb = await backend();
+  try {
+    const { id, endpoint } = await endpointOf(bb);
+    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET }, generation: 0 });
+    const vaultBefore = bb.calls.vault.length;
+    const sides = { left: { endpoint, path: root }, right: { endpoint, path: parsePosix("/x") } };
+    await expect(bb.rpc("sync_create", { ...sides, direction: "left-to-right", by: "sha256", includeDeletes: false }))
+      .rejects.toMatchObject({ message: expect.stringContaining("estimate") });
+    await expect(bb.rpc("scan_start", { kind: "dirs", ...sides, by: "sha256", mtimeToleranceMs: 0, limit: 10 }))
+      .rejects.toMatchObject({ message: expect.stringContaining("estimate") });
+    await expect(bb.rpc("scan_start", { kind: "checksum", ref: sides.left }))
+      .rejects.toMatchObject({ message: expect.stringContaining("estimate") });
+    // The secret was never fetched (no connection was prepared) and only the endpoint list was asked for: no read, no request.
+    expect(bb.calls.vault.length).toBe(vaultBefore);
+    expect([...new Set(bb.calls.other)]).toEqual(["hub_sftp_profiles"]);
+    expect(bb.calls.host).toEqual([]);
+  } finally { await bb.dispose(); }
+});
+
+test("Remote Hub's list is empty on one call and complete on the next: a SHA-256 scan on its SFTP endpoint is refused either way, and nothing is read", async () => {
+  const bb = await backend();
+  try {
+    const sftpId = "5b568675-f842-4a96-83e0-78ae53d96024";
+    let answering = false;
+    bb.hub.profiles = () => (!answering ? { profiles: [] }
+      : { profiles: [{ id: sftpId, name: "web", group: null, host: "h.example.test", port: 22, user: "u", authType: "key", consent: "granted", level: "write", hostKey: "trusted", needsConfig: false }] });
+    const ref = { endpoint: "sftp:" + sftpId, path: root };
+    // The list failed: the endpoint is not found and nothing is opened.
+    await expect(bb.rpc("scan_start", { kind: "checksum", ref })).rejects.toMatchObject({ code: "not_found" });
+    expect(bb.hub.ops).toEqual([]);
+    // The list works: what was prepared is SFTP, so the estimate is required before any read.
+    answering = true;
+    await expect(bb.rpc("scan_start", { kind: "checksum", ref })).rejects.toMatchObject({ message: expect.stringContaining("estimate") });
+    expect(bb.hub.ops.filter((op) => op !== "realpath")).toEqual([]);
+  } finally { await bb.dispose(); }
 });

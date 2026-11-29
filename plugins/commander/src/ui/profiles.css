@@ -163,3 +163,13 @@
 }
 @container pf (max-width: 899px) { .pf-modal, .pf-modal[data-wide] { width: calc(100% - 24px); } .pf-compare { grid-template-columns: 1fr; } }
 .pf-leftover { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; } .pf-leftover-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .pf-leftover-row code { overflow-wrap: anywhere; font-size: 11px; }
+
+/* S27: the capability matrix of a profile */
+.pf-matrix { width: 100%; border-collapse: collapse; font-size: 13px; }
+.pf-matrix th, .pf-matrix td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+.pf-matrix thead th { color: var(--muted-foreground); font-weight: 500; font-size: 12px; }
+.pf-matrix-sep th { padding-top: 14px; font-size: 12px; color: var(--muted-foreground); font-weight: 600; }
+.pf-cap { display: inline-flex; align-items: center; gap: 5px; }
+.pf-cap[data-state="yes"] { color: var(--pf-ok); } .pf-cap[data-state="conditional"] { color: var(--pf-warn); } .pf-cap[data-state="no"] { color: var(--muted-foreground); }
+.pf-fn { font-size: 10px; margin-left: 2px; }
+.pf-footnotes { margin: 12px 0 8px 18px; font-size: 12px; color: var(--muted-foreground); display: grid; gap: 4px; }

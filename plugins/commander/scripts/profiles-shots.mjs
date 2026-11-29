@@ -36,8 +36,8 @@ await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
 const scenes = {
-  1440: ["list", "form-s3", "form-ftp", "secret", "retarget", "tls-first", "tls-changed", "probe-confirm", "probe-result", "picker", "loading", "empty", "error", "vault", "help", "remove"],
-  768: ["list", "detail", "form-ftp", "retarget", "tls-first", "tls-changed", "probe-result"],
+  1440: ["list", "form-s3", "form-ftp", "secret", "retarget", "tls-first", "tls-changed", "probe-confirm", "probe-result", "picker", "loading", "empty", "error", "vault", "help", "remove", "capabilities"],
+  768: ["list", "detail", "form-ftp", "retarget", "tls-first", "tls-changed", "probe-result", "capabilities"],
 };
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ executablePath: executable });
