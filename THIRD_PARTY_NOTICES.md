@@ -585,3 +585,41 @@ Copyright remains with the respective crate authors; each license text is availa
 - Path: `plugins/commander/src/adapters/bb/archive-helper-integrity.ts` and its
   test, ported from `plugins/remote-hub/src/adapters/bb/helper-integrity.ts`
   in this repository (same owner, same license) with the helper name changed.
+
+## Commander S3 provider (npm packages)
+
+- Used by: `plugins/commander/src/adapters/bb/s3-client.ts`, `s3-provider.ts`, `s3-probe.ts`; declared in
+  `plugins/commander/package.json` (`@aws-sdk/client-s3` 3.1179.0, `@smithy/node-http-handler` 4.14.2) and locked in
+  `plugins/commander/package-lock.json`. Not copied: they are installed as dependencies and bundled by `bb plugin build`.
+- Licenses: Apache-2.0 (the AWS SDK for JavaScript v3 and Smithy packages, Copyright Amazon.com, Inc. or its affiliates; the
+  full text is `LICENSE` in each package), MIT (`bowser`, Copyright 2015 Dustin Diaz), 0BSD (`tslib`, Copyright (c) Microsoft
+  Corporation). The production closure of the two direct dependencies is this table, from the lockfile:
+
+| Package | Version | License |
+|---|---|---|
+| @aws-sdk/checksums | 3.1002.7 | Apache-2.0 |
+| @aws-sdk/client-s3 | 3.1179.0 | Apache-2.0 |
+| @aws-sdk/core | 3.981.2 | Apache-2.0 |
+| @aws-sdk/credential-provider-env | 3.972.86 | Apache-2.0 |
+| @aws-sdk/credential-provider-http | 3.972.88 | Apache-2.0 |
+| @aws-sdk/credential-provider-ini | 3.973.32 | Apache-2.0 |
+| @aws-sdk/credential-provider-login | 3.972.94 | Apache-2.0 |
+| @aws-sdk/credential-provider-node | 3.972.99 | Apache-2.0 |
+| @aws-sdk/credential-provider-process | 3.972.86 | Apache-2.0 |
+| @aws-sdk/credential-provider-sso | 3.973.30 | Apache-2.0 |
+| @aws-sdk/credential-provider-web-identity | 3.972.92 | Apache-2.0 |
+| @aws-sdk/middleware-sdk-s3 | 3.972.92 | Apache-2.0 |
+| @aws-sdk/nested-clients | 3.998.5 | Apache-2.0 |
+| @aws-sdk/signature-v4-multi-region | 3.996.52 | Apache-2.0 |
+| @aws-sdk/token-providers | 3.1177.0 | Apache-2.0 |
+| @aws-sdk/types | 3.975.1 | Apache-2.0 |
+| @aws-sdk/xml-builder | 3.972.43 | Apache-2.0 |
+| @aws/lambda-invoke-store | 0.3.0 | Apache-2.0 |
+| @smithy/core | 3.41.1 | Apache-2.0 |
+| @smithy/credential-provider-imds | 4.5.2 | Apache-2.0 |
+| @smithy/fetch-http-handler | 5.8.1 | Apache-2.0 |
+| @smithy/node-http-handler | 4.14.2 | Apache-2.0 |
+| @smithy/signature-v4 | 5.7.5 | Apache-2.0 |
+| @smithy/types | 4.20.0 | Apache-2.0 |
+| bowser | 2.15.1 | MIT |
+| tslib | 2.9.1 | 0BSD |

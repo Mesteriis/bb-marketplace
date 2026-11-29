@@ -261,11 +261,11 @@ export function createHostFs(options: WriteOptions & { platform?: NamePlatform }
         return { b64: buffer.subarray(0, bytesRead).toString("base64") };
       });
     }),
-    writeOpen: handle<"writeOpen">(async ({ target, tempName }, { signal, experimental_retainWorker, editPaths }) => {
+    writeOpen: handle<"writeOpen">(async ({ target, tempName, mtimeNs }, { signal, experimental_retainWorker, editPaths }) => {
       await editPaths?.check(target);
       const directory = parent(target);
       if (directory) await editPaths?.check(join(directory, tempName));
-      return writes.open(target, tempName, signal, experimental_retainWorker);
+      return writes.open(target, tempName, signal, experimental_retainWorker, mtimeNs ?? null);
     }),
     writeChunk: handle<"writeChunk">(async ({ session, offset, b64 }, { signal }) => {
       await writes.write(session, position(offset), Buffer.from(b64, "base64"), signal);

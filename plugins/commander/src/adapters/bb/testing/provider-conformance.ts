@@ -4,6 +4,7 @@ import type { Capability, Entry } from "../../../core/model.ts";
 import { join, type NameSegment, type ResourcePath } from "../../../core/path.ts";
 import type { FileProvider } from "../../../core/provider.ts";
 import { LIST_PAGE_MAX } from "../../../core/provider.ts";
+import { timeVerdict } from "../../../core/proof.ts";
 import { fingerprint } from "../../../core/reconcile.ts";
 import { startFakeTlsServer, type FakeTlsServer } from "./fake-tls-server.ts";
 
@@ -26,6 +27,8 @@ export interface ConformanceOptions {
    * as skipped with the reason, covered by the provider's own run on real files, and a name that matches no case is refused.
    */
   unreachable?: Readonly<Record<string, string>>;
+  /** The provider declares that a copy keeps the source's time: openWrite's `mtimeNs` shows on the published file. */
+  preservesMtime?: boolean;
 }
 
 export interface ConformanceEnv {
@@ -291,6 +294,21 @@ export const conformanceCases: ConformanceCase[] = [
         await session.abort();
       }
       if (session.kind === "temp") expect(await env.provider.stat(session.tempPath, signal())).toBeNull();
+    },
+  },
+  {
+    name: "a provider that keeps the time publishes the source's time, within its own precision",
+    applies: (options) => options.preservesMtime === true && has(options, "write"),
+    async run(env) {
+      // 1700000000.5 s is exact in a double: a provider that sets times through a floating-point API loses nothing here.
+      const sourceTime = "1700000000500000000";
+      const path = at(env.root, "kept-time.txt");
+      const session = await env.provider.openWrite(path, { tempName: seg(".conformance-time.part"), size: "3", mtimeNs: sourceTime }, signal());
+      await session.write(0n, bytes("abc"), signal());
+      await session.commit({ replace: false, expectTarget: null }, signal());
+      const entry = await env.provider.stat(path, signal());
+      expect(entry?.mtimeNs).not.toBeNull();
+      expect(timeVerdict(entry!, { mtimeNs: sourceTime, mtimePrecision: entry!.mtimePrecision })).toBe("equal");
     },
   },
   {

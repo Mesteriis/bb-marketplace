@@ -22,6 +22,8 @@ interface Props {
   side: Side;
   active: boolean;
   root: ResourceRef;
+  /** Reading this endpoint costs the network (by the kind of its provider, not its id). */
+  remote: (endpoint: string) => boolean;
   label: string;
   savedId?: string;
   grid?: RefObject<HTMLDivElement | null>;
@@ -35,9 +37,9 @@ interface Props {
 
 const noHits: SearchHit[] = [];
 
-export function SearchPanel({ side, active, root, label, savedId, grid, api, onFocus, onClose, onSave, onOpen, onCopy }: Props) {
+export function SearchPanel({ side, active, root, remote: isRemote, label, savedId, grid, api, onFocus, onClose, onSave, onOpen, onCopy }: Props) {
   const t = ru.search;
-  const remote = root.endpoint.startsWith("sftp:");
+  const remote = isRemote(root.endpoint);
   const uid = useId();
   const localGrid = useRef<HTMLDivElement>(null);
   const viewport = grid ?? localGrid;

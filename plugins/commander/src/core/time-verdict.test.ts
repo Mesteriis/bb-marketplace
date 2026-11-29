@@ -141,3 +141,22 @@ describe("sync re-checks the full fingerprint between the comparison and the pla
     await expect(planAfterEtagChange("source")).rejects.toMatchObject({ code: "changed_since_plan" });
   });
 });
+
+describe("a time we set ourselves (local, microsecond precision) against its source", () => {
+  const local = (ns: string) => ({ mtimeNs: ns, mtimePrecision: "us" as const });
+  const remote = (ns: string) => ({ mtimeNs: ns, mtimePrecision: "ns" as const });
+  test.each([
+    ["rounded up to the next microsecond: …123457000 against …123456789", "1732665600123457000", "1732665600123456789"],
+    ["short by the double's error: …123456954 against …123456789", "1732665600123456954", "1732665600123456789"],
+    ["exactly 1 µs apart", "1732665600123457789", "1732665600123456789"],
+  ])("%s → equal, in both orders", (_name, a, b) => {
+    expect(timeVerdict(local(a), remote(b))).toBe("equal");
+    expect(timeVerdict(remote(b), local(a))).toBe("equal");
+  });
+  test("1.001 µs apart → newer: the tolerance is the error of setting, not a general slack", () => {
+    expect(timeVerdict(local("1732665600123457790"), remote("1732665600123456789"))).toBe("newer");
+  });
+  test("two nanosecond-precision times 500 ns apart stay different", () => {
+    expect(timeVerdict(remote("1732665600123457289"), remote("1732665600123456789"))).toBe("newer");
+  });
+});

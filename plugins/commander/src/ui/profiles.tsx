@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
+import { capabilityMatrix } from "../core/capability-matrix.ts";
 import type { NetworkProtocol, ProfileView } from "../core/connection-profile.ts";
 import type { AgentGrant, TlsCandidate } from "../core/wire/rpc.ts";
 import type { Problem } from "./model.ts";
 import { day, when, type ProfilesActions, type VaultState } from "./profile-actions.ts";
+import { CapabilityDialog } from "./capability-matrix.tsx";
 import { ProbeDialog, RemoveDialog, ResolveProbeDialog, SecretDialog, TlsPinDialog } from "./profile-dialogs.tsx";
 import { ProfileForm } from "./profile-form.tsx";
 import { PROTOCOLS, attentionCount, endpointIdOf, pageTitle, protectionOf, protocolBadge, protocolName } from "./profile-model.ts";
@@ -32,6 +34,7 @@ type Dialog =
   | { kind: "secret"; profile: ProfileView }
   | { kind: "remove"; profile: ProfileView }
   | { kind: "resolve"; profile: ProfileView; path: string }
+  | { kind: "capabilities"; profile: ProfileView }
   | { kind: "help" };
 
 const agentsOf = (grants: AgentGrant[], profile: ProfileView) => grants.filter((grant) => grant.endpoint === endpointIdOf(profile)).length;
@@ -137,7 +140,7 @@ export function ProfilesPage(props: ProfilesPageProps) {
         {current && <Inspector profile={current} grants={agentsOf(props.grants, current)} wildcard={props.grants.some((grant) => grant.endpoint === "*")} vault={props.vault}
           onEdit={() => setDialog({ kind: "form", mode: "edit", profile: current })}
           onTest={() => setDialog({ kind: "probe", profile: current })} onRemove={() => setDialog({ kind: "remove", profile: current })}
-          onSecret={() => setDialog({ kind: "secret", profile: current })}
+          onSecret={() => setDialog({ kind: "secret", profile: current })} onCapabilities={() => setDialog({ kind: "capabilities", profile: current })}
           onResolve={(path) => setDialog({ kind: "resolve", profile: current, path })} />}
       </aside>
     </div>
@@ -151,6 +154,7 @@ export function ProfilesPage(props: ProfilesPageProps) {
     {dialog?.kind === "secret" && <SecretDialog profile={dialog.profile} actions={actions} close={close} onChanged={() => props.onReload()} onVault={props.onVault} />}
     {dialog?.kind === "remove" && <RemoveDialog profile={dialog.profile} actions={actions} close={close} onRemoved={() => { setSelected(null); setDetail(false); props.onReload(); }} />}
     {dialog?.kind === "resolve" && <ResolveProbeDialog profile={dialog.profile} path={dialog.path} actions={actions} close={close} onResolved={() => props.onReload()} />}
+    {dialog?.kind === "capabilities" && <CapabilityDialog profile={dialog.profile} close={close} />}
     {dialog?.kind === "help" && <HelpDialog close={close} />}
   </div>;
 }
@@ -176,9 +180,9 @@ function Section({ icon, title, children }: { icon: string; title: string; child
 }
 const Row = ({ label, children }: { label: string; children: ReactNode }) => <div className="pf-irow"><span>{label}</span><span>{children}</span></div>;
 
-function Inspector({ profile, grants, wildcard, vault, onEdit, onTest, onRemove, onSecret, onResolve }: {
+function Inspector({ profile, grants, wildcard, vault, onEdit, onTest, onRemove, onSecret, onResolve, onCapabilities }: {
   profile: ProfileView; grants: number; wildcard: boolean; vault: VaultState;
-  onEdit(): void; onTest(): void; onRemove(): void; onSecret(): void; onResolve(path: string): void;
+  onEdit(): void; onTest(): void; onRemove(): void; onSecret(): void; onResolve(path: string): void; onCapabilities(): void;
 }) {
   const probe = profile.probe;
   const write = profile.write;
@@ -224,7 +228,10 @@ function Inspector({ profile, grants, wildcard, vault, onEdit, onTest, onRemove,
           {profile.probeMarks.map((path) => <div key={path} className="pf-leftover-row"><code className="pf-mono">{path}</code><Btn onClick={() => onResolve(path)}>Убрано вручную…</Btn></div>)}</div>}
       </Section>
       <Section icon="ListTodo" title="Возможности">
-        <p className="pf-hint">Список возможностей и матрица появятся вместе с провайдером протокола (задача 9 плана 2b).</p>
+        {capabilityMatrix(profile) === null
+          ? <p className="pf-hint">Провайдер этого протокола ещё не подключён: матрица появится вместе с ним.</p>
+          : <><p className="pf-hint">{write.write ? (write.window ? "Запись с окном проверки — по согласию владельца." : "Запись атомарна, подтверждено проверкой.") : "Запись отказана до проверки подключения."}</p>
+            <Btn icon="ListTodo" onClick={onCapabilities}>Матрица возможностей…</Btn></>}
       </Section>
     </div>
     <div className="pf-iactions">

@@ -99,6 +99,7 @@ async function drive(scene: string) {
     case "probe-confirm": row("assets-prod").click(); await sleep(30); press(grid(), "t"); await sleep(100); break;
     case "probe-result": row("docs-webdav").click(); await sleep(30); press(grid(), "t"); await sleep(100); await click(/Проверить и записать пробу/); await sleep(100); break;
     case "detail": row("nas-share").click(); await sleep(60); break;
+    case "capabilities": row("assets-prod").click(); await sleep(40); await click("Матрица возможностей…"); await sleep(80); break;
     case "help": press(grid(), "?"); await sleep(60); break;
     case "remove": row("old-ftp").click(); await sleep(30); press(grid(), "Backspace", { metaKey: true }); await sleep(60); break;
     default: break;

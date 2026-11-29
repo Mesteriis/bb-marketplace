@@ -199,7 +199,11 @@ export class FakeProvider implements FileProvider {
     return bytes;
   }
 
+  /** The options of every openWrite call, in order (the size hint and the source time the runner passed). */
+  readonly openWriteOpts: Parameters<FileProvider["openWrite"]>[1][] = [];
+
   async openWrite(path: ResourcePath, opts: Parameters<FileProvider["openWrite"]>[1], signal: AbortSignal): Promise<WriteSession> {
+    this.openWriteOpts.push(opts);
     if (this.direct) return this.openDirect(path, Number(opts.size ?? "0"), opts.tempName, signal);
     return this.openTempWrite(path, opts, signal);
   }

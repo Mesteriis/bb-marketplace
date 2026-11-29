@@ -1,6 +1,8 @@
 Makosh Commander is an experimental two-pane file manager for BB. It works
-with files on every connected BB host and on SFTP servers reached through
-Remote Hub, where your SSH profiles and secrets stay.
+with files on every connected BB host, on SFTP servers reached through
+Remote Hub, where your SSH profiles and secrets stay, and on S3-compatible
+storage (MinIO, Garage and the like) through connection profiles you keep in
+Commander, with the secret in Credential Vault.
 
 ## What you get
 
@@ -27,6 +29,15 @@ Remote Hub, where your SSH profiles and secrets stay.
 - SFTP through Remote Hub: you grant Commander read or write access per
   profile in Remote Hub. Remote reads that cost a lot ask you to confirm
   the size first.
+- S3-compatible storage: directories are key prefixes. You enter the access
+  key and secret in the profile, pin a self-signed certificate by its
+  SHA-256 if you need to, and run "Check connection": it writes one trial
+  object, shows its exact name first, and removes it. Writes are offered only
+  when that check proved the server honours conditional writes, or when you
+  accept a check window yourself. Large files go up in parts and are verified
+  by SHA-256. S3 has no rename: a batch rename is refused, a move is a copy and
+  then a removal of the source. The "Capability matrix" of a profile shows what
+  is allowed and why.
 - A thread tab, a `bb makosh-commander` CLI (endpoints, ls, plan, pack,
   extract, run, jobs, cancel) and agent tools. An agent works only within
   the paths and rights you grant to its thread and sees text or hex rather
@@ -36,6 +47,14 @@ Remote Hub, where your SSH profiles and secrets stay.
   count, never as names.
 
 ## Limits
+
+- S3: keys that no path can name (`a//b`, `./c`, `../d`) show as one read-only
+  entry per prefix and are never removed with their folder. Removal of an
+  object, and creation on a server without conditional writes, have a check
+  window: a concurrent change between the check and the action can be lost.
+  A connection cut during an upload can leave an unfinished multipart upload
+  that Commander cannot find after a restart; set a bucket rule
+  `AbortIncompleteMultipartUpload`.
 
 - Experimental. The archive helper ships for macOS on Apple silicon only.
 - Symbolic links are listed, never followed when writing.
@@ -55,4 +74,5 @@ Remote Hub, where your SSH profiles and secrets stay.
   reply to the final rename was lost, the file may already be in place; the item stays "unknown" for you to confirm and
   nothing is written twice. Checked live on a Linux host (64 MiB there and back, SHA-256 equal, no temporary files). Only
   Unix-style paths and Windows drive paths are supported (no UNC).
+- A copy to a BB host keeps the source's modification time (to about half a microsecond); a copy to SFTP does not (Remote Hub has no call to set it), so a sync of such a pair says "unknown" instead of "equal" — an open item.
 - An archive that expands more than 100 times is refused once it passes 16 MiB (a deflated 1 MiB of zeros opens fine).

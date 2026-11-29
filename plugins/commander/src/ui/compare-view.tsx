@@ -73,8 +73,8 @@ function DirectoryComparison({ subject, diff, controls, hideEqual }: {
   </div>;
 }
 
-export function CompareView({ subject, api, saved, pending, close }: {
-  subject: ScanSubject; api: ScanActions; saved?: SavedUiScan; pending: boolean; close(): void;
+export function CompareView({ subject, api, saved, pending, remote: isRemote, close }: {
+  subject: ScanSubject; api: ScanActions; saved?: SavedUiScan; pending: boolean; remote: (endpoint: string) => boolean; close(): void;
 }) {
   const [phase, setPhase] = useState<Phase>(() => saved && !pending ? { state: "restoring", id: saved.scanId } : { state: "idle" });
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -129,7 +129,7 @@ export function CompareView({ subject, api, saved, pending, close }: {
     setCancelling(false);
     setPhase({ state: "starting" });
     const refs = request.kind === "checksum" ? [request.ref] : [request.left, request.right];
-    const remote = refs.some(({ endpoint }) => endpoint.startsWith("sftp:"));
+    const remote = refs.some(({ endpoint }) => isRemote(endpoint));
     try {
       const reply = await api.start({
         ...request,
@@ -210,7 +210,7 @@ export function CompareView({ subject, api, saved, pending, close }: {
           <div className="cm-scan-estimate">
             {(last.current?.kind === "checksum" || last.current?.by === "sha256") && <strong>{ru.scanHashes}</strong>}
             <p role="status">{ru.scanReadBreakdown(phase.estimate.bytesByEndpoint.map(({ endpoint, bytesPlanned }) =>
-              endpoint.startsWith("sftp:") ? ru.scanRemoteBytes(bytes(bytesPlanned), targets.find((target) => target.ref.endpoint === endpoint)?.label ?? endpoint)
+              isRemote(endpoint) ? ru.scanRemoteBytes(bytes(bytesPlanned), targets.find((target) => target.ref.endpoint === endpoint)?.label ?? endpoint)
                 : ru.scanLocalBytes(bytes(bytesPlanned))).join(ru.scanAnd))}</p>
             <p className="cm-meta">{ru.scanEstimate(bytes(phase.estimate.bytesPlanned))}</p>
           </div>

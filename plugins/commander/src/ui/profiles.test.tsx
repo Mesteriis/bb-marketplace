@@ -221,6 +221,8 @@ test("the check: T shows the exact probe object and the S3 warning, then runs it
   expect(acts.test).toHaveBeenLastCalledWith(assets.id, 0, { probePath: ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11", token: "00000000-0000-4000-8000-0000000000ee" });
   expect(screen.getByText("Файл создан и прочитан")).toBeTruthy();
   expect(screen.getByText("Пробный файл удалён")).toBeTruthy();
+  expect(screen.getByText("Совет: правило жизненного цикла бакета")).toBeTruthy();
+  expect(screen.getByText(/AbortIncompleteMultipartUpload/)).toBeTruthy();
   expect(screen.getByText("28.11.2026 09:05 · записано в профиль")).toBeTruthy();
 });
 
@@ -344,4 +346,26 @@ test("leftover probe objects are listed; closing a mark asks first and sends the
   expect(acts.resolveProbe).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Убрано вручную" }));
   await waitFor(() => expect(acts.resolveProbe).toHaveBeenCalledWith(assets.id, ".commander-probe-0b8e2f5c-6a52-4c3a-9b57-8a0a7a1f7a11"));
+});
+
+test("the capability matrix of an S3 profile: what the planner will allow, with footnotes; a profile without a provider has none yet", () => {
+  const probed: ProfileView = { ...assets, write: { state: "atomic", write: true, window: false, atomicReplace: true } };
+  page({ profiles: [probed, media] });
+  const rows = within(screen.getByRole("grid", { name: "Подключения" })).getAllByRole("row").slice(1);
+  fireEvent.click(rows[0]);
+  fireEvent.click(screen.getByRole("button", { name: /Матрица возможностей/ }));
+  const matrix = within(screen.getByRole("dialog", { name: /Матрица возможностей · assets-prod/ })).getByRole("table", { name: "Матрица возможностей" });
+  const cells = Object.fromEntries(within(matrix).getAllByRole("row").slice(1).map((row) => [row.querySelector("td")?.textContent?.replace(/\s+/g, " ").trim(), row.querySelectorAll("td")[1]?.textContent]));
+  expect(cells["Запись write"]).toBe("есть1");
+  expect(cells["Создать каталог mkdir"]).toBe("есть2");
+  expect(cells["Переименование rename"]).toBe("нет3");
+  expect(cells["Удаление remove"]).toBe("условно4");
+  expect(cells["Атомарная замена atomicReplace"]).toBe("есть5");
+  expect(cells["Копия на сервере serverSideCopy"]).toBe("нет");
+  expect(cells["Время после копии"]).toBe("сохраняется в x-amz-meta-mtime");
+  expect(screen.getByText(/capability_rename/)).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  fireEvent.click(rows[1]);
+  expect(screen.queryByRole("button", { name: /Матрица возможностей/ })).toBeNull();
+  expect(screen.getByText("Провайдер этого протокола ещё не подключён: матрица появится вместе с ним.")).toBeTruthy();
 });

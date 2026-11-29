@@ -33,7 +33,8 @@ export const HostFsContract = {
     output: z.object({ b64: chunk }).strict(),
   },
   writeOpen: {
-    input: z.object({ target: ResourcePath, tempName: NameSegment }).strict(),
+    // mtimeNs: the source's time; the worker sets it on the staged file before publishing (S27, additive).
+    input: z.object({ target: ResourcePath, tempName: NameSegment, mtimeNs: z.string().regex(/^(0|[1-9]\d{0,21})$/).nullable().optional() }).strict(),
     output: session.extend({ tempName: NameSegment }),
   },
   writeChunk: { input: session.extend({ offset: Size, b64: chunk }), output: empty },

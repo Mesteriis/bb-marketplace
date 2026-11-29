@@ -73,6 +73,14 @@ export async function buildSyncPlan(
       continue;
     }
     const [source, target] = direction === "right-to-left" ? [b, a] : [a, b];
+    // A pair of equal size, listed by size and time, whose providers do not both keep the time of a copy: the later time of
+    // one side may be only the time our own copy was written, so it settles nothing, and nothing is read to settle it (reading
+    // is the owner's choice of SHA-256, with its volume shown first). Not newer, not older: unknown, nothing is copied.
+    if (by === "size+mtime" && a.kind === "file" && b.kind === "file" && a.size === b.size
+        && !(leftProvider.keepsCopyTime === true && rightProvider.keepsCopyTime === true)) {
+      conflicts.push({ left: a, right: b, reason: "unknown" });
+      continue;
+    }
     const comparable = direction !== "both" && source.kind === "file" && target.kind === "file";
     // A doubtful pair (null or unknown time, or closer than the precision window) is never a newer source.
     const verdict = comparable ? orderVerdict(source, target) : "equal";

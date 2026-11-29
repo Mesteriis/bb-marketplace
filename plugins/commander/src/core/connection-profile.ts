@@ -40,6 +40,8 @@ export const ProbeResult = z.strictObject({
   etag: z.string().max(200).nullable(),
   atomicCreate: z.boolean(),
   atomicReplace: z.boolean(),
+  /** DELETE with If-Match was refused on a stale version and done on a fresh one (S27; absent in results stored before). */
+  atomicDelete: z.boolean().optional(),
   versioning: z.boolean().nullable(),
 });
 export type ProbeResult = z.infer<typeof ProbeResult>;
@@ -127,7 +129,7 @@ export const ConnectionProfile = z.discriminatedUnion("protocol", variants(store
 export type ConnectionProfile = z.infer<typeof ConnectionProfile>;
 
 const WriteState = z.enum(["unverified", "atomic", "unconfirmed", "window", "stale"]);
-const WriteAccessView = z.strictObject({ state: WriteState, write: z.boolean(), window: z.boolean(), atomicReplace: z.boolean() });
+const WriteAccessView = z.strictObject({ state: WriteState, write: z.boolean(), window: z.boolean(), atomicReplace: z.boolean(), conditionalDelete: z.boolean().optional() });
 export const ProfileWarning = z.enum([
   "ftp_plaintext", "smb_encryption_preferred", "smb_ntlm_unauthenticated", "check_window", "tls_pinned",
 ]);
@@ -209,6 +211,8 @@ export type WriteAccess = {
   /** The write has a check window (a concurrent writer may be lost); only with the owner's consent. */
   window: boolean;
   atomicReplace: boolean;
+  /** Present (true) only when the probe proved that the server honours If-Match on DELETE: removal then has no check window. */
+  conditionalDelete?: boolean;
 };
 
 /**
@@ -222,8 +226,9 @@ export function writeAccess(profile: ConnectionProfile, observed?: ProbeObservat
   const windowed = (state: WriteAccess["state"]): WriteAccess => ({ state, write: consent, window: consent, atomicReplace: false });
   if (!profile.probe) return consent ? windowed("window") : { state: "unverified", write: false, window: false, atomicReplace: false };
   if (!probeFresh(profile, observed)) return consent ? windowed("stale") : { state: "stale", write: false, window: false, atomicReplace: false };
-  if (profile.probe.atomicCreate) return { state: "atomic", write: true, window: false, atomicReplace: profile.probe.atomicReplace };
-  if (consent) return { state: "window", write: true, window: true, atomicReplace: profile.probe.atomicReplace };
+  const deletes = profile.probe.atomicDelete ? { conditionalDelete: true as const } : {};
+  if (profile.probe.atomicCreate) return { state: "atomic", write: true, window: false, atomicReplace: profile.probe.atomicReplace, ...deletes };
+  if (consent) return { state: "window", write: true, window: true, atomicReplace: profile.probe.atomicReplace, ...deletes };
   return { state: "unconfirmed", write: false, window: false, atomicReplace: false };
 }
 

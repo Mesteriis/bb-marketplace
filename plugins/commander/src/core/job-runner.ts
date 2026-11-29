@@ -1783,7 +1783,7 @@ export class JobRunner {
       let session: WriteSession;
       signal.throwIfAborted();
       try {
-        session = await provider.openWrite(path, { tempName, size: expected.size }, signal);
+        session = await provider.openWrite(path, { tempName, size: expected.size, mtimeNs: expected.mtimeNs }, signal);
       } catch (error) {
         const failure = safeError(error);
         if (declaredDirect) throw error;

@@ -87,6 +87,11 @@ export interface FileProvider {
    * the runner saves {kind: "direct", target, uploadId: null} before openWrite, so a lost open can be found and aborted.
    */
   readonly writeKind?: "temp" | "direct";
+  /**
+   * The provider keeps the time of the source on what a copy writes (openWrite's `mtimeNs`). Absent means it may not: a
+   * pair of equal size whose times differ is then settled by content (sync), not by a time that is only the write time.
+   */
+  readonly keepsCopyTime?: boolean;
 
   list(
     path: ResourcePath,
@@ -112,8 +117,13 @@ export interface FileProvider {
    * `size` is the total size the caller is going to write, a hint: a direct provider needs it at open time to choose
    * between one single-request write (S3 PutObject, up to 8 MiB) and a multipart upload (16 MiB parts, at most 9000),
    * and the choice fixes the uploadId that is saved before the first part. A temp provider ignores it.
+   * `mtimeNs` is the time of the source (ns, or null when it has none). A provider that can keep it sets it BEFORE the
+   * publication (before the commit or the rename), so that the published entry has that time at once; one that cannot
+   * ignores it, which shows in the target's actual fingerprint (a sync then says "unknown", never "equal").
    */
-  openWrite(target: ResourcePath, opts: { tempName: NameSegment; size?: Size }, signal: AbortSignal): Promise<WriteSession>;
+  openWrite(
+    target: ResourcePath, opts: { tempName: NameSegment; size?: Size; mtimeNs?: string | null }, signal: AbortSignal,
+  ): Promise<WriteSession>;
 
   /**
    * Direct writes only: find and abort the upload of an interrupted write. The core calls it after a restart with
@@ -123,9 +133,14 @@ export interface FileProvider {
    * - With uploadId null (the answer of the open was lost): abort ONLY the unfinished uploads of the target's key that
    *   carry this owner's label, which the provider put on the upload when it created it (a name or metadata made from
    *   `tempName`). Never every upload of the key: another client's parallel upload of the same key is not ours.
+   * `saved` is what the checkpoint recorded: whether the full intent exists (then `evidence`
+   * is set exactly for an upload in parts; a full intent without it is a single request that has nothing to abort).
    * An already missing upload is a success. Never publishes anything.
    */
-  abortDirect?(target: ResourcePath, uploadId: string | null, signal: AbortSignal, owner: NameSegment): Promise<void>;
+  abortDirect?(
+    target: ResourcePath, uploadId: string | null, signal: AbortSignal, owner: NameSegment,
+    saved?: { completeIntent: boolean; evidence?: string },
+  ): Promise<void>;
 
   mkdir(path: ResourcePath, signal: AbortSignal): Promise<void>;
 
