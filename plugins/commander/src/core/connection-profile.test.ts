@@ -113,6 +113,22 @@ describe("probe and write access", () => {
     at: AT, target: TARGET, server: "MinIO", etag: "\"abc\"", atomicCreate: true, atomicReplace: true, versioning: false,
   };
 
+  test("keepsTime comes only from a FRESH probe; a stale one (other Server or ETag) and a changed target drop it; the default is false", () => {
+    const kept = ConnectionProfile.parse({ ...s3, probe: { ...probe, keepsTime: true } });
+    expect(writeAccess(kept).keepsTime).toBe(true);
+    expect(writeAccess(kept, { server: "MinIO" }).keepsTime).toBe(true);
+    // The server header or the ETag differs from the recorded one: the probe is stale, and takes the proof along.
+    expect(writeAccess(kept, { server: "Other/9" }).keepsTime).toBeUndefined();
+    expect(writeAccess(kept, { etag: "\"zzz\"" }).keepsTime).toBeUndefined();
+    // A probe recorded for another target (the profile was retargeted) is not fresh.
+    expect(writeAccess(ConnectionProfile.parse({ ...s3, probe: { ...probe, target: "f".repeat(64), keepsTime: true } })).keepsTime).toBeUndefined();
+    // A result stored before the field existed reads as "did not prove it".
+    expect(writeAccess(ConnectionProfile.parse({ ...s3, probe })).keepsTime).toBeUndefined();
+    expect(writeAccess(ConnectionProfile.parse({ ...s3, probe: { ...probe, keepsTime: false } })).keepsTime).toBeUndefined();
+    // Present even when the probe did not confirm atomic create (the time of a copy is a separate fact).
+    expect(writeAccess(ConnectionProfile.parse({ ...s3, probe: { ...probe, atomicCreate: false, atomicReplace: false, keepsTime: true } })).keepsTime).toBe(true);
+  });
+
   test("no probe and no consent: write is not declared", () => {
     expect(writeAccess(ConnectionProfile.parse(s3))).toEqual({ state: "unverified", write: false, window: false, atomicReplace: false });
   });

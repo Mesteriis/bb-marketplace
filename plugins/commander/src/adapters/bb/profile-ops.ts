@@ -20,7 +20,7 @@ export interface ProbeOutcome {
   tls: TlsCandidate | null;
   steps: { id: string; ok: boolean }[];
   cleanup: "removed" | "left" | "none";
-  observed: Pick<ProbeResult, "server" | "etag" | "atomicCreate" | "atomicReplace" | "versioning" | "atomicDelete"> | null;
+  observed: Pick<ProbeResult, "server" | "etag" | "atomicCreate" | "atomicReplace" | "versioning" | "atomicDelete" | "keepsTime"> | null;
 }
 
 /** The port the protocol providers implement (tasks 9–12); the core never writes a probe on its own. */

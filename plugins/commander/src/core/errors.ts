@@ -30,13 +30,15 @@ export const ERROR_REASONS = {
     "too_many_open_archives", "too_many_streams",
   ],
   auth_failed: ["password_required", "bad_password", "credential_unavailable", "credential_missing"],
-  consent_required: ["archive_copy"],
+  consent_required: ["archive_copy", "encryption_consent"],
   unsupported: [
     ...CAPABILITY_REASONS,
     "link_not_supported", "link_escapes", "encryption_unsupported", "v7_tar", "pax_size", "unsupported_format",
     "unsupported_compression", "archives_unavailable", "special_file",
+    // SMB (S29): the server speaks only SMB 1 (or SMB 2.x where 3.0 is the floor); a name no operation can carry.
+    "smb1", "name_not_representable",
   ],
-  connection_failed: ["tls_rejected"],
+  connection_failed: ["tls_rejected", "signature_required"],
   internal: ["helper_checksum_failed", "helper_version_mismatch", "helper_crashed", "protocol_error"],
 } as const satisfies Partial<Record<ErrorCode, readonly string[]>>;
 
@@ -96,3 +98,15 @@ export class CommanderError extends Error {
 export function isCommanderError(error: unknown): error is CommanderError {
   return error instanceof CommanderError;
 }
+
+/**
+ * What an agent is told for the pairs that carry a reason of their own (stage 2b): fixed text with no address, path, name
+ * or version of the server. The owner's lines are in ui/archive-text.ts; an agent otherwise gets only the code.
+ */
+export const AGENT_REASON_TEXT: Readonly<Record<string, string>> = {
+  "unsupported/smb1": "The server does not support SMB 3",
+  "unsupported/name_not_representable": "The name cannot be used for this operation",
+  "connection_failed/signature_required": "The server response was not signed",
+  "consent_required/encryption_consent": "The profile needs the owner's consent",
+  "connection_failed/tls_rejected": "The server's certificate was rejected",
+};
