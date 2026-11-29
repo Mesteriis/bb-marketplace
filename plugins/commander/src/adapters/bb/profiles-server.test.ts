@@ -359,3 +359,23 @@ test("F4 on a network profile endpoint is unsupported: nothing is created, read 
     await bb.dispose();
   }
 });
+
+test("a SHA-256 sync, compare or checksum on an S3 profile without a confirmed estimate is refused, with 0 reads and 0 requests", async () => {
+  const bb = await backend();
+  try {
+    const { id, endpoint } = await endpointOf(bb);
+    await bb.rpc("profile_set_secret", { id, secret: { secretAccessKey: SECRET }, generation: 0 });
+    const vaultBefore = bb.calls.vault.length;
+    const sides = { left: { endpoint, path: root }, right: { endpoint, path: parsePosix("/x") } };
+    await expect(bb.rpc("sync_create", { ...sides, direction: "left-to-right", by: "sha256", includeDeletes: false }))
+      .rejects.toMatchObject({ message: expect.stringContaining("estimate") });
+    await expect(bb.rpc("scan_start", { kind: "dirs", ...sides, by: "sha256", mtimeToleranceMs: 0, limit: 10 }))
+      .rejects.toMatchObject({ message: expect.stringContaining("estimate") });
+    await expect(bb.rpc("scan_start", { kind: "checksum", ref: sides.left }))
+      .rejects.toMatchObject({ message: expect.stringContaining("estimate") });
+    // The secret was never fetched (no connection was prepared) and only the endpoint list was asked for: no read, no request.
+    expect(bb.calls.vault.length).toBe(vaultBefore);
+    expect([...new Set(bb.calls.other)]).toEqual(["hub_sftp_profiles"]);
+    expect(bb.calls.host).toEqual([]);
+  } finally { await bb.dispose(); }
+});

@@ -70,10 +70,10 @@ test("direct multipart write saves {target, uploadId} before the first part and 
   expect(log.indexOf("cp:full")).toBeLessThan(log.indexOf("op:commit"));
   const intents = saved.map((c) => c.commitIntent).filter((i): i is DirectCommitIntent => i?.kind === "direct");
   // Before openWrite the way of publishing is saved with uploadId null; once the upload exists its id follows, before part one.
-  expect(intents[0]).toEqual({ kind: "direct", target: targetPath, uploadId: null, openedAt: date });
-  expect(intents[1]).toEqual({ kind: "direct", target: targetPath, uploadId: "up-1", openedAt: date });
+  expect(intents[0]).toEqual({ kind: "direct", target: targetPath, uploadId: null });
+  expect(intents[1]).toEqual({ kind: "direct", target: targetPath, uploadId: "up-1" });
   expect(intents.at(-1)).toEqual({
-    kind: "direct", target: targetPath, uploadId: "up-1", size: "10", sha256: SHA_10, evidence: "parts:3", openedAt: date,
+    kind: "direct", target: targetPath, uploadId: "up-1", size: "10", sha256: SHA_10, evidence: "parts:3",
   });
   expect(saved.filter((c) => c.commitIntent).every((c) => c.tempPath === null)).toBe(true);
   expect(to.openUploads.size).toBe(0);
@@ -83,7 +83,7 @@ test("a small direct write (PutObject-like) has uploadId null in both phases", a
   const { job, saved } = await direct("abc");
   expect(job.state).toBe("completed");
   const intents = saved.map((c) => c.commitIntent).filter((i): i is DirectCommitIntent => i?.kind === "direct");
-  expect(intents[0]).toEqual({ kind: "direct", target: targetPath, uploadId: null, openedAt: date });
+  expect(intents[0]).toEqual({ kind: "direct", target: targetPath, uploadId: null });
   expect(intents.at(-1)).toMatchObject({ uploadId: null, size: "3", sha256: SHA_ABC });
 });
 
