@@ -4,6 +4,7 @@
 // for stale rows.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -42,8 +43,14 @@ for (const { heading, dir, own } of HELPERS) {
     }
   }
 }
+const sdkHeading = "Commander Extension SDK (TypeScript)";
+const sdkSection = notices.split(`## ${sdkHeading}\n`)[1]?.split(/\n## /)[0];
+const require = createRequire(import.meta.url);
+const zodLicense = readFileSync(join(dirname(require.resolve("zod/package.json")), "LICENSE"), "utf8").trim();
+if (!sdkSection?.includes(zodLicense)) problems.push(`${sdkHeading}: missing complete Zod license`);
+
 if (problems.length > 0) {
   for (const p of problems) console.error("error:", p);
   process.exit(1);
 }
-console.log(`notices ok (${total} crates)`);
+console.log(`notices ok (${total} crates, Commander SDK Zod license)`);

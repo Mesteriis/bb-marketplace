@@ -133,7 +133,16 @@ it("backs off between consecutive crashes and stops retrying at the threshold", 
   expect(launch).toHaveBeenCalledTimes(3);
 });
 
-it.each(["garbage", "oversized"])("isolates %s on stdout", async (docId) => {
+it("retains noisy stdout in the bounded journal and keeps the protocol ready", async () => {
+  const { host } = setup(8);
+  await expect(close(host, ref("noisy-stdout"), "log")).resolves.toEqual({});
+  await vi.waitFor(() => expect(host.journal("noisy-stdout")).toEqual([
+    { version: "1.0.0", source: "stdout", text: "9abcdef\n" },
+  ]));
+  expect(host.state("noisy-stdout", "1.0.0")).toBe("ready");
+});
+
+it.each(["garbage", "oversized"])("isolates %s on fd 3", async (docId) => {
   const { host } = setup();
   await expect(close(host, ref("noisy-stdout"), docId)).rejects.toMatchObject({
     code: "extension_failed", reason: "protocol_error",

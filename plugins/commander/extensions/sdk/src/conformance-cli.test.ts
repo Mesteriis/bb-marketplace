@@ -23,7 +23,7 @@ const expected = {
   reads: [{ path: { segments: [{ t: "one.txt" }] }, offset: "2", length: 3, base64: "Y2Rl" }],
 };
 
-async function run(tree: typeof expected) {
+async function run(tree: typeof expected & { config?: Record<string, unknown> }) {
   await writeFile(join(dir, "commander-conformance.json"), JSON.stringify(tree));
   return promisify(execFile)(process.execPath, [
     join(dir, "conformance-cli.mjs"), "conformance", dir,
@@ -38,4 +38,23 @@ it("reports a byte mismatch with a nonzero exit", async () => {
   await expect(run({ ...expected, reads: [
     { path: { segments: [{ t: "one.txt" }] }, offset: "2", length: 3, base64: "YWJj" },
   ] })).rejects.toMatchObject({ code: 1, stderr: "Conformance failed: read bytes differ\n" });
+});
+
+
+it.each([
+  ["probe", "probe capabilities differ"],
+  ["list", "listed entries differ"],
+  ["stat", "stat entry differs"],
+  ["missing", "missing entry has stat"],
+  ["cursor", "list cursor did not advance"],
+])("reports %s failure with only the last 4096 provider stderr bytes", async (fault, message) => {
+  const error = await run({ ...expected, config: { fault } }).catch((reason: unknown) => reason);
+  expect(error).toMatchObject({ code: 1 });
+  const { stderr } = error as { stderr: string };
+  const prefix = "Conformance failed: " + message + "\nProvider stderr (last 4096 bytes):\n";
+  expect(stderr.startsWith(prefix)).toBe(true);
+  const tail = stderr.slice(prefix.length);
+  expect(Buffer.byteLength(tail)).toBe(4096);
+  expect(tail).not.toContain("OLD-PREFIX");
+  expect(tail.endsWith(" fixture fault " + fault + "\n")).toBe(true);
 });

@@ -1,9 +1,12 @@
+import { createWriteStream, fstatSync, writeSync } from "node:fs";
 import { COMMANDER_EXTENSION_API, negotiateApi } from "../../../src/core/extension/api-version.ts";
 import {
   encodeExtMessage, parseExtResponse, parseFromHost, parseWindowResponse, type ExtMessage,
 } from "../../../src/core/wire/extension-protocol.ts";
 import { encodeData, FrameDecoder, ProtocolError, type Frame } from "../../../src/core/wire/frames.ts";
 import type { ExtensionImplementation, FileHandle, ViewerDoc } from "./index.ts";
+
+const MAX_OPEN_DOCUMENTS = 64;
 
 type Request = Extract<ExtMessage, { type: "request" }>;
 type HostRequest = Extract<Request, { method: "host.read" | "host.secret" }>;
@@ -16,6 +19,7 @@ function contribution<T>(impls: Record<string, T> | undefined, key: string): T {
 }
 
 class MissingContribution extends Error {}
+class ClosedDocument extends Error {}
 
 interface Callback {
   method: HostRequest["method"];
@@ -67,12 +71,12 @@ class StdioPeer {
     const message = parseFromHost(frame.json);
     if (!this.ready) {
       if (message.type !== "hello") throw new ProtocolError("Expected hello");
+      if (!negotiateApi(message.api).ok) throw new ProtocolError("Incompatible host API");
       const kinds: ("viewer" | "provider")[] = [];
       if (Object.keys(this.implementation.viewers ?? {}).length) kinds.push("viewer");
       if (Object.keys(this.implementation.providers ?? {}).length) kinds.push("provider");
       this.send({ type: "hello", api: String(COMMANDER_EXTENSION_API), kinds });
-      // The host also checks our API from this hello and owns the incompatibility outcome.
-      this.ready = negotiateApi(message.api).ok;
+      this.ready = true;
       return;
     }
 
@@ -181,9 +185,11 @@ class StdioPeer {
     try {
       await this.dispatch(request, signal, callbacks, secrets);
     } catch (error) {
-      const code = signal.aborted ? "cancelled" : error instanceof MissingContribution ? "not_found" : "internal";
+      const missing = error instanceof MissingContribution || error instanceof ClosedDocument;
+      const code = signal.aborted ? "cancelled" : missing ? "not_found" : "internal";
+      const message = error instanceof ClosedDocument ? "Document is closed" : "Extension request failed";
       // Implementation exceptions may contain profile values or host-local details.
-      this.send({ type: "response", id: request.id, error: { code, message: "Extension request failed" } });
+      this.send({ type: "response", id: request.id, error: { code, message } });
     } finally {
       lifetime.abort();
       this.active.delete(request.id);
@@ -206,11 +212,15 @@ class StdioPeer {
         const total = doc.total ?? (doc.window ? undefined : doc.blocks.length);
         reply({ docId, blocks: doc.blocks, ...(total === undefined ? {} : { total }) });
         this.docs.set(docId, { file: params.file, doc, total });
+        if (this.docs.size > MAX_OPEN_DOCUMENTS) {
+          const oldest = this.docs.keys().next();
+          if (!oldest.done) this.docs.delete(oldest.value);
+        }
         return;
       }
       case "viewer.window": {
         const view = this.docs.get(params.docId);
-        if (!view) throw new MissingContribution();
+        if (!view) throw new ClosedDocument();
         const { from, count, docId } = params;
         const blocks = view.doc.window
           ? await view.doc.window(from, count, this.fileHandle(view.file, signal, callbacks))
@@ -262,35 +272,47 @@ class StdioPeer {
   }
 }
 
+function exitWithDiagnostic(message: string): never {
+  try {
+    writeSync(2, message + "\n");
+  } finally {
+    process.exit(1);
+  }
+}
+
 let started = false;
 
 export function runStdio(implementation: ExtensionImplementation): void {
   if (started) throw new Error("The extension stdio loop is already running");
   started = true;
-  const writeFrame = process.stdout.write.bind(process.stdout);
-  process.stdout.write = process.stderr.write.bind(process.stderr);
-  const peer = new StdioPeer(implementation, writeFrame);
+  try {
+    const fd = fstatSync(3);
+    if (!fd.isSocket() && !fd.isFIFO()) throw new Error("Expected protocol pipe");
+    // Node may allocate its own read-only descriptor at 3 when not launched by Commander.
+    writeSync(3, new Uint8Array(0));
+  } catch {
+    exitWithDiagnostic("Extension protocol requires writable fd 3");
+  }
+  const output = createWriteStream("", { fd: 3 });
+  const peer = new StdioPeer(implementation, (bytes) => output.write(bytes));
   const decoder = new FrameDecoder("from-adapter");
 
   const stop = () => {
     peer.stop();
     process.stdin.off("data", receive);
     process.stdin.pause();
+    output.end();
   };
-  const fail = () => {
-    stop();
-    process.exitCode = 1;
-    process.stderr.write("Extension stdio protocol failed\n");
-  };
+  const fail = (reason: string) => exitWithDiagnostic("Extension stdio protocol failed: " + reason);
   const receive = (chunk: Buffer) => {
     try {
       for (const frame of decoder.push(chunk)) peer.frame(frame);
-    } catch {
-      fail();
+    } catch (error) {
+      fail(error instanceof ProtocolError ? error.message : "Invalid message");
     }
   };
   process.stdin.on("data", receive);
   process.stdin.once("end", stop);
-  process.stdin.once("error", fail);
-  process.stdout.once("error", fail);
+  process.stdin.once("error", () => fail("Unable to read stdin"));
+  output.once("error", () => fail("Unable to write fd 3"));
 }

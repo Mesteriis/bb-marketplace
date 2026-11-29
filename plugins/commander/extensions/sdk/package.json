@@ -8,6 +8,9 @@
     "commander-ext": "./dist/conformance-cli.mjs"
   },
   "scripts": {
-    "build": "rolldown src/conformance-cli.ts --platform node --format esm --file dist/conformance-cli.mjs && node -e \"require('node:fs').chmodSync('dist/conformance-cli.mjs', 0o755)\""
+    "build": "node scripts/bundle-extension.mjs src/conformance-cli.ts dist/conformance-cli.mjs && node -e \"require('node:fs').chmodSync('dist/conformance-cli.mjs', 0o755)\""
+  },
+  "devDependencies": {
+    "rolldown": "1.3.4"
   }
 }

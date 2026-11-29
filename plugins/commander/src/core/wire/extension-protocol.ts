@@ -7,6 +7,7 @@ import { LIST_PAGE_MAX } from "../provider.ts";
 import { Size } from "../size.ts";
 import { encodeControl, FRAME_LIMITS, ProtocolError } from "./frames.ts";
 
+// Host → extension uses stdin. Extension → host uses fd 3; stdout and stderr are logs.
 export const EXT_PROTOCOL_VERSION = 1;
 
 const Id = z.uint32().min(1);

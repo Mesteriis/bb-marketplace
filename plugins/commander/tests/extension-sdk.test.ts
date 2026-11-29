@@ -10,12 +10,14 @@ const host = createExtensionHost({
   limits: DEFAULT_HOST_LIMITS,
 });
 let ref: ExtensionRef;
+let noisy: ExtensionRef;
 beforeAll(async () => {
   ref = { id: manifest.id, version: manifest.version, manifest, dir: await bundleFixture() };
+  noisy = { ...ref, id: "test.noisy", dir: await bundleFixture("noisy-fixture") };
 });
 afterAll(async () => {
   await host.shutdown();
-  if (ref) await rm(ref.dir, { recursive: true, force: true });
+  for (const pkg of [ref, noisy]) if (pkg) await rm(pkg.dir, { recursive: true, force: true });
 });
 
 const signal = () => new AbortController().signal;
@@ -26,9 +28,10 @@ const serve = {
   },
 };
 const journal = () => host.journal(ref.id).filter((line) => line.source === "stderr").map((line) => line.text).join("\n");
-function open(name: string, abort = signal()) {
-  return host.call(ref, "viewer.open", {
-    viewerId: "demo", file: { fileHandle: "test-file", name, size: "6", endpoint: "host:test" },
+const stdout = () => host.journal(ref.id).filter((line) => line.source === "stdout").map((line) => line.text).join("");
+function open(name: string, abort = signal(), viewerId = "demo", pkg = ref) {
+  return host.call(pkg, "viewer.open", {
+    viewerId, file: { fileHandle: "test-file", name, size: "6", endpoint: "host:test" },
   }, abort, { serve });
 }
 
@@ -42,20 +45,41 @@ it("handshakes with S35 and serves open, subsequent windows and close", async ()
   await expect(window()).rejects.toMatchObject({ code: "not_found" });
 });
 
-it("routes console.log and process.stdout.write to the host's stderr journal", async () => {
-  await open("logs");
-  await vi.waitFor(() => {
-    expect(journal()).toContain("fixture open logs");
-    expect(journal()).toContain("fixture stdout logs");
-  });
+it("keeps S35 ready when a dependency logs before defineExtension", async () => {
+  await open("logs", signal(), "demo", noisy);
+  await vi.waitFor(() => expect(host.journal(noisy.id)).toContainEqual({
+    version: "1.0.0", source: "stdout", text: expect.stringContaining("fixture import stdout"),
+  }));
+  expect(host.state(noisy.id, noisy.version)).toBe("ready");
+});
+
+it.each([
+  ["logs", "fixture open logs"],
+  ["raw", "fixture raw stdout"],
+  ["child", "fixture child stdout"],
+])("keeps S35 ready and marks stdout for %s / %s", async (name, message) => {
+  await open(name);
+  await vi.waitFor(() => expect(host.journal(ref.id).filter((line) => line.source === "stdout")
+    .map((line) => line.text).join("")).toContain(message));
   expect(host.state(ref.id, ref.version)).toBe("ready");
+});
+
+it("evicts the oldest of 65 open documents and keeps the newest", async () => {
+  const ids: string[] = [];
+  for (let i = 0; i < 65; i++) {
+    const doc = await open("eviction", signal(), "quiet") as { docId: string };
+    ids.push(doc.docId);
+  }
+  const window = (docId: string) => host.call(ref, "viewer.window", { docId, from: 0, count: 1 }, signal(), { serve });
+  await expect(window(ids[0])).rejects.toMatchObject({ code: "not_found" });
+  await expect(window(ids[64])).resolves.toEqual({ docId: ids[64], total: 0, blocks: [] });
 });
 
 it("finishes a successful request without sending a cancellation signal", async () => {
   await open("finish");
   await open("after finish");
-  await vi.waitFor(() => expect(journal()).toContain("fixture stdout after finish"));
-  expect(journal()).not.toContain("fixture spurious abort");
+  await vi.waitFor(() => expect(stdout()).toContain("fixture stdout after finish"));
+  expect(stdout()).not.toContain("fixture spurious abort");
 });
 
 it("returns an error from open and keeps the extension ready for another call", async () => {
@@ -68,10 +92,10 @@ it("passes host cancellation to the viewer as AbortSignal", async () => {
   const stop = new AbortController();
   const outcome = open("wait", stop.signal).catch((error: unknown) => error);
   // The uniquely marked request must reach the fixture before the host cancels it.
-  await vi.waitFor(() => expect(journal()).toContain("fixture waiting"));
+  await vi.waitFor(() => expect(stdout()).toContain("fixture waiting"));
   stop.abort();
   expect(await outcome).toMatchObject({ code: "cancelled" });
-  await vi.waitFor(() => expect(journal()).toContain("fixture aborted"));
+  await vi.waitFor(() => expect(stdout()).toContain("fixture aborted"));
   await expect(open("ready")).resolves.toMatchObject({ total: 2 });
 });
 

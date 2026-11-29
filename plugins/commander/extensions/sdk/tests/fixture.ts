@@ -1,5 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { writeSync } from "node:fs";
 import { defineExtension, type Entry } from "@makosh/commander-extension-sdk";
 
+if (process.argv.includes("--live-test-timer")) setInterval(() => {}, 60_000);
 const contents = { "one.txt": "abcdef", "two.txt": "uvwxyz" };
 function entry(name: string): Entry {
   return { name: { t: name }, kind: "file", size: "6", mtimeNs: null, mtimePrecision: "unknown",
@@ -8,10 +11,16 @@ function entry(name: string): Entry {
 
 defineExtension({
   viewers: {
+    quiet: { async open() { return { blocks: [] }; } },
     demo: {
       async open(file) {
         console.log("fixture open " + file.name);
         process.stdout.write("fixture stdout " + file.name + "\n");
+        if (file.name === "raw") writeSync(1, "fixture raw stdout\n");
+        if (file.name === "child") {
+          const child = spawnSync(process.execPath, ["-e", "console.log('fixture child stdout')"], { stdio: "inherit" });
+          if (child.status !== 0) throw new Error("fixture child failed");
+        }
         if (file.name === "finish") {
           file.signal.addEventListener("abort", () => console.log("fixture spurious abort"), { once: true });
         }
@@ -39,20 +48,31 @@ defineExtension({
   providers: {
     demo: {
       async probe({ provider }) {
+        const fault = provider.config.fault;
+        if (fault) process.stderr.write("OLD-PREFIX" + "x".repeat(4100) + " fixture fault " + fault + "\n");
+        if (fault === "probe") return { capabilities: { read: "no" } };
         if (provider.config.useSecret) {
           const value = await provider.secret();
           if (value[0] !== 42) throw new Error("Incorrect fixture secret");
         }
         return { capabilities: { list: "yes", stat: "yes", read: "yes", seek: "yes", probe: "yes" } };
       },
-      async list({ cursor, limit }) {
+      async list({ provider, cursor, limit }) {
+        if (provider.config.fault === "list") return { entries: [entry("wrong.txt")], cursor: null };
+        if (provider.config.fault === "cursor") {
+          return { entries: [entry(cursor === null ? "one.txt" : "two.txt")], cursor: "repeat" };
+        }
         const names = Object.keys(contents);
         const start = Number(cursor ?? 0);
         const end = start + limit;
         return { entries: names.slice(start, end).map(entry), cursor: end < names.length ? String(end) : null };
       },
-      async stat({ path }) {
+      async stat({ provider, path }) {
         const name = path.segments.at(-1);
+        if (provider.config.fault === "stat") return { entry: entry("wrong.txt") };
+        if (provider.config.fault === "missing" && name && "t" in name && name.t === "missing") {
+          return { entry: entry("missing") };
+        }
         return { entry: name && "t" in name && Object.hasOwn(contents, name.t) ? entry(name.t) : null };
       },
       async read({ path, offset, length }) {

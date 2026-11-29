@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import type { Readable, Writable } from "node:stream";
+import { Readable, type Writable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { COMMANDER_EXTENSION_API, negotiateApi, pickBinary } from "../../../src/core/extension/api-version.ts";
@@ -13,6 +13,8 @@ import {
   encodeExtMessage, ExtMethods, parseExtResponse, parseFromExtension,
 } from "../../../src/core/wire/extension-protocol.ts";
 import { FrameDecoder, FRAME_LIMITS, type Frame } from "../../../src/core/wire/frames.ts";
+
+const STDERR_LIMIT = 4096;
 
 const Probe = ExtMethods["provider.probe"].result;
 const Read = ExtMethods["provider.read"].request.shape.params;
@@ -48,10 +50,11 @@ class ProviderPeer {
   private id = 0;
 
   constructor(
-    private readonly child: ChildProcessByStdio<Writable, Readable, null>,
+    private readonly stdin: Writable,
+    protocol: Readable,
     private readonly provider: z.output<typeof Read>["provider"],
   ) {
-    this.frames = decode(child.stdout);
+    this.frames = decode(protocol);
   }
 
   private async next(): Promise<Frame> {
@@ -61,7 +64,7 @@ class ProviderPeer {
   }
 
   async hello() {
-    this.child.stdin.write(encodeExtMessage({ type: "hello", api: String(COMMANDER_EXTENSION_API), kinds: ["provider"] }));
+    this.stdin.write(encodeExtMessage({ type: "hello", api: String(COMMANDER_EXTENSION_API), kinds: ["provider"] }));
     const frame = await this.next();
     check(frame.kind === "control", "expected provider hello");
     const hello = parseFromExtension(frame.json);
@@ -74,7 +77,7 @@ class ProviderPeer {
     const request = ExtMethods[method].request.parse({
       type: "request", id, method, params: { ...params, provider: this.provider },
     });
-    this.child.stdin.write(encodeExtMessage(request));
+    this.stdin.write(encodeExtMessage(request));
     const chunks: Uint8Array[] = [];
     let size = 0;
     while (true) {
@@ -111,7 +114,7 @@ function stop(child: ChildProcess) {
   child.kill("SIGKILL");
 }
 
-async function conformance(dir: string, fixturePath?: string) {
+async function conformance(dir: string, stderrTail: (tail: Buffer) => void, fixturePath?: string) {
   const cwd = await realpath(dir);
   const manifest = ExtensionManifest.parse(JSON.parse(await readFile(resolve(cwd, "commander-extension.json"), "utf8")));
   const fixture = Fixture.parse(JSON.parse(await readFile(
@@ -131,14 +134,22 @@ async function conformance(dir: string, fixturePath?: string) {
 
   const child = spawn(node ? process.execPath : file, node ? [file] : [], {
     cwd, env: { PATH: process.env.PATH, HOME: process.env.HOME }, detached: process.platform !== "win32",
-    stdio: ["pipe", "pipe", "ignore"],
+    stdio: ["pipe", "ignore", "pipe", "pipe"],
   });
   const closed = new Promise<void>((done) => child.once("close", () => done()));
-  child.on("error", () => child.stdout.destroy());
-  child.stdin.on("error", () => child.stdout.destroy());
+  const { stdin } = child;
+  const protocol = child.stdio[3];
+  child.on("error", () => protocol?.destroy());
+  stdin?.on("error", () => protocol?.destroy());
+  let stderr: Buffer = Buffer.alloc(0);
+  child.stderr?.on("data", (chunk: Buffer) => {
+    stderr = Buffer.concat([stderr, chunk.subarray(-STDERR_LIMIT)]).subarray(-STDERR_LIMIT);
+  });
   const timer = setTimeout(() => stop(child), 30_000);
+  let passed = false;
   try {
-    const peer = new ProviderPeer(child, { kind, profileHandle: "conformance", config: fixture.config });
+    check(stdin && protocol instanceof Readable, "provider protocol pipe unavailable");
+    const peer = new ProviderPeer(stdin, protocol, { kind, profileHandle: "conformance", config: fixture.config });
     await peer.hello();
     const { result } = await peer.call("provider.probe", {});
     check(isDeepStrictEqual(result.capabilities, fixture.capabilities), "probe capabilities differ");
@@ -173,11 +184,13 @@ async function conformance(dir: string, fixturePath?: string) {
       const { bytes } = await peer.call("provider.read", { ...read, expect: null }, read.length);
       check(bytes.toString("base64") === base64, "read bytes differ");
     }
+    passed = true;
     return kind;
   } finally {
     clearTimeout(timer);
     stop(child);
     await closed;
+    if (!passed) stderrTail(stderr);
   }
 }
 
@@ -186,11 +199,17 @@ if (command !== "conformance" || !dir || extra.length) {
   console.error("Usage: commander-ext conformance <dir> [fixture.json]");
   process.exitCode = 2;
 } else {
+  let providerStderr: Buffer = Buffer.alloc(0);
+  const stderrTail = (tail: Buffer) => { providerStderr = tail; };
   try {
-    console.log("Conformance passed: " + await conformance(dir, fixture));
+    console.log("Conformance passed: " + await conformance(dir, stderrTail, fixture));
   } catch (error) {
     const message = error instanceof ConformanceError ? error.message : "invalid package, fixture or protocol";
     console.error("Conformance failed: " + message);
+    if (providerStderr.length) {
+      process.stderr.write("Provider stderr (last 4096 bytes):\n");
+      process.stderr.write(providerStderr);
+    }
     process.exitCode = 1;
   }
 }

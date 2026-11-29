@@ -50,7 +50,7 @@ interface Hooks {
   success(): void;
   idle(): void;
   failed(reason: ExtensionFailure): void;
-  stderr(chunk: Buffer): void;
+  output(source: "stdout" | "stderr", chunk: Buffer): void;
 }
 
 const MAX_PENDING_WRITES = 8 * 1024 * 1024;
@@ -85,8 +85,16 @@ export class ExtensionProcess {
     child.stdin.on("error", () => this.fail("crashed"));
     child.stdout.on("error", () => this.fail("crashed"));
     child.stderr.on("error", () => this.fail("crashed"));
-    child.stdout.on("data", (chunk: Buffer) => this.receive(chunk));
-    child.stderr.on("data", (chunk: Buffer) => hooks.stderr(chunk));
+    child.stdout.on("data", (chunk: Buffer) => hooks.output("stdout", chunk));
+    child.stderr.on("data", (chunk: Buffer) => hooks.output("stderr", chunk));
+    const protocol = child.stdio[3];
+    if (protocol) {
+      protocol.on("data", (chunk: Buffer) => this.receive(chunk));
+      protocol.on("error", () => this.fail("crashed"));
+    } else {
+      // An injected spawner must provide all four channels.
+      queueMicrotask(() => this.fail("crashed"));
+    }
   }
 
   start() {

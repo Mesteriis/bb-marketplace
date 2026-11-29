@@ -1,12 +1,15 @@
+import { createWriteStream } from "node:fs";
+
 // Independent stdio peer: little-endian length, one-byte kind, then payload.
 export function peer({ api = "1", onRequest, onCancel, onBytes } = {}) {
+  const protocol = createWriteStream("", { fd: 3 });
   let buffered = Buffer.alloc(0);
   const send = (message) => {
     const payload = Buffer.from(JSON.stringify(message));
     const header = Buffer.alloc(5);
     header.writeUInt32LE(payload.length + 1);
     header[4] = 1;
-    process.stdout.write(Buffer.concat([header, payload]));
+    protocol.write(Buffer.concat([header, payload]));
   };
   const reply = (id, result = {}) => send({ type: "response", id, result });
   process.stdin.on("data", (chunk) => {
