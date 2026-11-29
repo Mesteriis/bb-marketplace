@@ -40,12 +40,12 @@ export type MatrixWrite = Pick<WriteAccess, "state" | "write" | "window" | "atom
  * What a protocol's matrix is made from: the profile's own write access (the value its provider declares capabilities from)
  * and the last probe, if any: when it was made, whether it still holds, and whether it proved that a copy keeps its time.
  */
-export interface MatrixInput { write: MatrixWrite; probe: { at: string; fresh: boolean; keepsTime: boolean } | null }
+export interface MatrixInput { write: MatrixWrite; probe: { at: string; fresh: boolean; /** null: the probe did not record it (an older result, or the part path was not checked). */ keepsTime: boolean | null } | null }
 export type MatrixBuilder = (input: MatrixInput) => CapabilityMatrix;
 
 /** "Does a copy keep its time on this server?" as the screen shows it: not checked, not kept, or kept (and when it was proven). */
 export function copyTimeRow(probe: MatrixInput["probe"], kept: string): TimeRow {
-  if (probe === null || !probe.fresh) return { id: "copy_time", value: "not_checked" };
+  if (probe === null || !probe.fresh || probe.keepsTime === null) return { id: "copy_time", value: "not_checked" };
   return probe.keepsTime ? { id: "copy_time", value: kept, at: probe.at } : { id: "copy_time", value: "not_kept" };
 }
 

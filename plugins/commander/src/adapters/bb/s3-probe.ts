@@ -133,21 +133,20 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
           }
         }
         step("complete_replace", completeStale && completeFresh);
-        // The time of a copy must survive on BOTH publication paths: a large file goes up in parts. One unconditional publication
-        // by parts on the probe's own key, then the metadata of what was published is read back.
-        const SET_MTIME_PARTS = "1700000001500000000";
-        const startedParts = await send(() => client.send(new CreateMultipartUploadCommand({ Bucket: bucket, Key: probeKey, Metadata: { ...metadata, mtime: SET_MTIME_PARTS } }), options));
-        uploads.push(startedParts.UploadId!);
-        const partsPart = await send(() => client.send(new UploadPartCommand({ Bucket: bucket, Key: probeKey, UploadId: startedParts.UploadId!, PartNumber: 1, Body: V(8), ContentLength: V(8).length }), options));
-        await send(() => client.send(new CompleteMultipartUploadCommand({
-          Bucket: bucket, Key: probeKey, UploadId: startedParts.UploadId!, MultipartUpload: { Parts: [{ PartNumber: 1, ETag: partsPart.ETag }] },
-        }), options));
-        const keptTimeParts = (await send(() => client.send(new HeadObjectCommand({ Bucket: bucket, Key: probeKey }), options))).Metadata?.["mtime"] === SET_MTIME_PARTS;
-        step("keeps_time_parts", keptTimeParts);
+        // The time of a copy must survive on BOTH publication paths. The path by parts is read from the publication that was
+        // already made, conditional on the version just seen (the one request that cannot replace anybody else's object):
+        // no further, unconditional publication is made for this. If that publication did not happen, the part path is not checked.
+        let keptTimeParts: boolean | null = null;
+        if (completeFresh) {
+          keptTimeParts = (await send(() => client.send(new HeadObjectCommand({ Bucket: bucket, Key: probeKey }), options))).Metadata?.["mtime"] === SET_MTIME;
+          step("keeps_time_parts", keptTimeParts);
+        }
         const final = await etag();
         const server = transport.server() ?? null;
         const observed: NonNullable<ProbeOutcome["observed"]> = {
-          server, etag: final, atomicCreate: putCreate && completeCreate, atomicReplace: putStale && putFresh && completeStale && completeFresh, versioning, keepsTime: keptTime && keptTimeParts,
+          server, etag: final, atomicCreate: putCreate && completeCreate, atomicReplace: putStale && putFresh && completeStale && completeFresh, versioning,
+          // Three states: false (a path does not keep it), true (both do), absent (the part path was not checked).
+          ...(!keptTime ? { keepsTime: false } : keptTimeParts === null ? {} : { keepsTime: keptTimeParts }),
         };
         // Cleanup: the uploads this probe opened, then the trial object, only if it still carries this probe's label. The removal
         // is also the probe of conditional DELETE: a stale If-Match must be refused with the object kept, a fresh one must delete.

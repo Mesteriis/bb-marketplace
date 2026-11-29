@@ -124,7 +124,7 @@ export function createProfileOperations(deps: {
     const build = deps.matrixFor?.(profile.protocol);
     const matrix = build ? build({
       write: writeAccess(profile),
-      probe: profile.probe ? { at: profile.probe.at, fresh: probeFresh(profile), keepsTime: profile.probe.keepsTime === true } : null,
+      probe: profile.probe ? { at: profile.probe.at, fresh: probeFresh(profile), keepsTime: profile.probe.keepsTime ?? null } : null,
     }) : null;
     return toProfileView(profile, { matrix, probePath: store.probeMarks(profile.id).at(-1)?.key ?? null, probeMarks: store.probeMarks(profile.id).map((mark) => mark.key), targetGeneration: meta?.generation ?? 0, revision: meta?.revision ?? 0, secretAt: meta?.secretAt ?? null });
   };

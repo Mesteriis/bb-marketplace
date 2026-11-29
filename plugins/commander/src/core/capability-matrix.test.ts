@@ -3,7 +3,7 @@ import { CapabilityMatrix, s3Matrix } from "./capability-matrix.ts";
 import type { WriteAccess } from "./connection-profile.ts";
 
 const atomic: WriteAccess = { state: "atomic", write: true, window: false, atomicReplace: true };
-const matrix = (access: WriteAccess, probe: { at: string; fresh: boolean; keepsTime: boolean } | null = null) => s3Matrix({ write: access, probe });
+const matrix = (access: WriteAccess, probe: Parameters<typeof s3Matrix>[0]["probe"] = null) => s3Matrix({ write: access, probe });
 const cell = (access: WriteAccess, capability: string) => matrix(access).rows.find((row) => row.capability === capability)!.cell;
 
 describe("the S3 capability matrix of a profile", () => {
@@ -48,6 +48,8 @@ describe("the S3 capability matrix of a profile", () => {
   it("the copy-time row says what was proven, not what is hoped: not checked, not kept, or kept and when it was proven", () => {
     expect(copyTime(null)).toEqual({ id: "copy_time", value: "not_checked" });
     expect(copyTime({ at, fresh: false, keepsTime: true })).toEqual({ id: "copy_time", value: "not_checked" });
+    // A probe that did not record it (an older result, or the part path was not checked) is "not checked", never "not kept".
+    expect(copyTime({ at, fresh: true, keepsTime: null })).toEqual({ id: "copy_time", value: "not_checked" });
     expect(copyTime({ at, fresh: true, keepsTime: false })).toEqual({ id: "copy_time", value: "not_kept" });
     expect(copyTime({ at, fresh: true, keepsTime: true })).toEqual({ id: "copy_time", value: "kept_in_metadata", at });
   });

@@ -146,7 +146,7 @@ describe("owner profile_test of an S3 profile", () => {
       hooks: {
         afterResponse: ({ method, query }) => {
           // After the last CompleteMultipartUpload someone else writes the same key.
-          if (method === "POST" && query["uploadId"] !== undefined && ++completes === 4) fakeRef?.put(KEY, "foreign");
+          if (method === "POST" && query["uploadId"] !== undefined && ++completes === 3) fakeRef?.put(KEY, "foreign");
         },
       },
     }, (made) => { fakeRef = made; });
@@ -171,6 +171,29 @@ describe("the time of a copy must survive both publication paths", () => {
     expect(outcome.steps).toContainEqual({ id: "keeps_time", ok: true });
     expect(outcome.steps).toContainEqual({ id: "keeps_time_parts", ok: false });
     expect(outcome.observed).toMatchObject({ keepsTime: false });
+  });
+
+  it("the part path is read from the conditional publication, never from an extra unconditional one: someone else's object put on the key right before that step stays byte for byte", async () => {
+    let fakeRef: FakeS3 | null = null;
+    let completes = 0;
+    const { fake, outcome } = await run({}, undefined, {
+      hooks: { afterResponse: ({ method, query }) => { if (method === "POST" && query["uploadId"] !== undefined && ++completes === 3) fakeRef?.put(KEY, "somebody-elses-bytes"); } },
+    }, (made) => { fakeRef = made; });
+    expect(fake.body(KEY)).toBe("somebody-elses-bytes");
+    // Exactly three completions were made (create-if-absent, stale, fresh): none for the time check.
+    expect(completes).toBe(3);
+    expect(outcome.cleanup).toBe("left");
+  });
+
+  it("when the conditional publication by parts did not happen (a server that refuses the fresh If-Match), the part path is not checked: keepsTime is absent, not false", async () => {
+    const refusing = await startFakeS3({ intercept: (request) => (request.method === "POST" && request.query.has("uploadId") && request.headers["if-match"] !== undefined && request.headers["if-match"] !== '"stale"'
+      ? { status: 412, body: "<Error><Code>PreconditionFailed</Code></Error>", headers: { "content-type": "application/xml" } } : undefined) });
+    servers.push(refusing);
+    const base = await s3Profile(refusing.port);
+    const profile = { ...base, tlsPin: { sha256: refusing.pin, certPem: refusing.certPem } } as ConnectionProfile;
+    const outcome = await createS3Checker().probe({ profile, secret: { secretAccessKey: "x" }, probeKey: KEY, signal: signal() });
+    expect(outcome.steps.some((step) => step.id === "keeps_time_parts")).toBe(false);
+    expect(outcome.observed).not.toHaveProperty("keepsTime");
   });
 
   it("both paths keep it: keepsTime is true; metadata dropped everywhere: false", async () => {

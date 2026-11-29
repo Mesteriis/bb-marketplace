@@ -836,3 +836,25 @@ describe("the profile's matrix comes from its registry entry", () => {
     expect((await h.ops.list(owner)).profiles.map((profile) => profile.matrix ?? null)).toEqual([ftp.matrix, null]);
   });
 });
+
+describe("copy time in the profile view: three states", () => {
+  const s3Draft = { protocol: "s3", name: "S", host: "nas.example.test", port: 9000, username: "AKID", bucket: "bucket-a", region: "us-east-1", tls: "required", tlsPin: null, checkWindowConsent: false } as const;
+  async function viewAfter(observed: Record<string, unknown>) {
+    const { s3Matrix } = await import("../../core/capability-matrix.ts");
+    h = make({ matrixFor: () => s3Matrix });
+    const view = await h.ops.create(owner, s3Draft);
+    await put(owner, view.id, { secretAccessKey: SECRET });
+    h.outcome.value = { tls: null, steps: [], cleanup: "removed", observed: { server: "MinIO", etag: null, atomicCreate: true, atomicReplace: true, versioning: false, ...observed } as never };
+    const asked = await tst(owner, view.id, undefined, signal) as { probePath: string; token: string };
+    tokens.set(asked.probePath, asked.token);
+    const done = await tst(owner, view.id, confirm(asked.probePath), signal) as { profile: { matrix: { time: { id: string; value: string; at?: string }[] } } };
+    return done.profile.matrix.time.find((row) => row.id === "copy_time");
+  }
+  test("a probe without the field (an older result) is not checked", async () => {
+    expect(await viewAfter({})).toEqual({ id: "copy_time", value: "not_checked" });
+  });
+  test("false is not kept; true is kept with the probe's date", async () => {
+    expect(await viewAfter({ keepsTime: false })).toEqual({ id: "copy_time", value: "not_kept" });
+    expect(await viewAfter({ keepsTime: true })).toEqual({ id: "copy_time", value: "kept_in_metadata", at: "2026-11-28T10:00:00.000Z" });
+  });
+});
