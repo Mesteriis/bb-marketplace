@@ -42,15 +42,18 @@ export interface FtpProviderDeps {
 }
 
 /**
- * Independent records, one per file, keyed by a hash of the file's wire path; the value is "size:time of publication". There
- * is no shared map to overwrite and no limit to evict at: a mark stays while the file with that fingerprint is there.
+ * Independent records, one per file, keyed by a hash of the file's wire path. Marks are only ever ADDED: a mark acts while the
+ * file's current fingerprint (size and time on the server) equals the one in it and is ignored otherwise, so an outdated mark
+ * is harmless and nothing needs deleting (a delete would race with a mark another provider just wrote for a new file there).
+ * The value says which path and which fingerprint (`encodeMark`): a directory rename can then find the marks below it.
  */
 export interface UnprovenStore {
   get(id: string): Promise<string | undefined>;
   set(id: string, value: string): Promise<void>;
-  delete(id: string): Promise<void>;
-  /** The ids that have a mark (one listing per directory page, so only those files cost a read). */
+  /** The ids that have a mark. */
   ids(): Promise<ReadonlySet<string>>;
+  /** Every mark with its value (a directory rename only). */
+  all(): Promise<{ id: string; value: string }[]>;
 }
 
 export interface FtpProvider extends FileProvider {
@@ -106,14 +109,35 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
   const memory = new Map<string, string>();
   const marks: UnprovenStore = deps.unproven ?? {
     get: async (id) => memory.get(id), set: async (id, value) => { memory.set(id, value); },
-    delete: async (id) => { memory.delete(id); }, ids: async () => new Set(memory.keys()),
+    ids: async () => new Set(memory.keys()), all: async () => [...memory].map(([id, value]) => ({ id, value })),
   };
   const idOf = (wire: string) => createHash("sha256").update(wire, "latin1").digest("hex");
+  const encodeMark = (wire: string, fingerprint: string) => JSON.stringify({ p: Buffer.from(wire, "latin1").toString("base64"), f: fingerprint });
+  const decodeMark = (value: string): { path: string | null; fingerprint: string } => {
+    try {
+      const parsed = JSON.parse(value) as { p?: unknown; f?: unknown };
+      if (typeof parsed.f === "string") return { path: typeof parsed.p === "string" ? Buffer.from(parsed.p, "base64").toString("latin1") : null, fingerprint: parsed.f };
+    } catch {
+      // an older row: the value is the fingerprint itself
+    }
+    return { path: null, fingerprint: value };
+  };
+  const fingerprintOf = (entry: Pick<Entry, "size" | "mtimeNs">) => `${entry.size}:${entry.mtimeNs}`;
+  // The marks of the target as one listing read them: the ids are fetched when a listing starts and kept for its pages (a mark
+  // written by this provider joins at once; one written by another provider during the listing is seen by the next listing).
+  let listingIds: { ids: Set<string>; at: number } | null = null;
+  const LISTING_MARKS_MS = 60_000;
   const isMarked = async (entry: Entry, wire: string, known?: ReadonlySet<string>): Promise<Entry> => {
     if (entry.kind !== "file") return entry;
     const id = idOf(wire);
     if (known !== undefined && !known.has(id)) return entry;
-    return (await marks.get(id)) === `${entry.size}:${entry.mtimeNs}` ? { ...entry, mtimePrecision: "unknown" } : entry;
+    const value = await marks.get(id);
+    return value !== undefined && decodeMark(value).fingerprint === fingerprintOf(entry) ? { ...entry, mtimePrecision: "unknown" } : entry;
+  };
+  /** Stores a mark; a failure is the caller's to turn into a refusal BEFORE the rename that needs it. */
+  const addMark = async (wire: string, fingerprint: string) => {
+    await marks.set(idOf(wire), encodeMark(wire, fingerprint));
+    listingIds?.ids.add(idOf(wire));
   };
   const access = () => deps.access({});
 
@@ -176,7 +200,12 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
       } catch (error) {
         if (signal.aborted) throw cancelled();
         if (error instanceof CommanderError) {
-          if (error.code === "connection_failed") live.poisoned = true;
+          if (error.code === "connection_failed") {
+            // A connection that broke while a mutation was under way leaves its outcome open; a refusal with the connection alive does not.
+            const broke = live.client.closed && error.reason !== "tls_rejected";
+            live.poisoned = true;
+            if (mutation && broke) throw new CommanderError("outcome_unknown", "The outcome of the write is unknown");
+          }
           throw error;
         }
         if (error instanceof FtpRefusal) throw refusal(error);
@@ -304,7 +333,8 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
       return {
         entries: await (async () => {
           const refined = await withSeconds(live, path, page, signal);
-          const known = await marks.ids();
+          if (opts.cursor === null || listingIds === null || Date.now() - listingIds.at > LISTING_MARKS_MS) listingIds = { ids: new Set(await marks.ids()), at: Date.now() };
+          const known = listingIds.ids;
           return Promise.all(refined.map((entry) => isMarked(entry, wirePath(config.root, join(path, entry.name)), known)));
         })(),
         cursor: rest.length > page.length && last !== undefined ? bytesOf(last.name).toString("base64url") : null,
@@ -427,6 +457,17 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
           const timeConfirmed = sourceTime !== null && await setTime(live, tempWire, sourceTime, signal);
           // The check window of the publish: RNTO replaces a file silently, so the absence of the target is looked at first.
           if (await statOn(live, target, signal) !== null) throw new CommanderError("already_exists", "The target exists");
+          // The mark of an unconfirmed time goes in BEFORE the rename: once RNTO has been sent its outcome may be unknown, and a
+          // restart must already find the mark. If it cannot be stored nothing is renamed.
+          if (sourceTime !== null && !timeConfirmed) {
+            const staged = await statOn(live, tempPath, signal);
+            if (staged === null || staged.kind !== "file") throw new CommanderError("changed_since_plan", "The temporary file is gone");
+            try {
+              await addMark(targetWire, fingerprintOf(staged));
+            } catch {
+              throw new CommanderError("connection_failed", "The mark of an unconfirmed time could not be stored; nothing was published", true);
+            }
+          }
           const from = await live.reply(`RNFR ${tempWire}`, signal);
           if (from.code !== 350) throw refusal(from);
           const to = await live.reply(`RNTO ${targetWire}`, signal);
@@ -441,15 +482,6 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
           }
           if (published === null || published.kind !== "file" || BigInt(published.size) !== written) {
             throw new CommanderError("outcome_unknown", "The published file could not be confirmed");
-          }
-          if (sourceTime !== null) {
-            // Stored before the answer: a mark that cannot be kept leaves the file's time in doubt after a restart.
-            try {
-              if (timeConfirmed) await marks.delete(idOf(targetWire));
-              else await marks.set(idOf(targetWire), `${published.size}:${published.mtimeNs}`);
-            } catch {
-              throw new CommanderError("outcome_unknown", "The mark of an unconfirmed time could not be stored");
-            }
           }
           if (timeConfirmed) timeProven = true;
           return entryFingerprint(published);
@@ -494,17 +526,31 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
           : new CommanderError("already_exists", "The target exists");
       }
       if (opts.expectTarget !== undefined && opts.expectTarget !== "absent") throw new CommanderError("changed_since_plan", "The target is gone");
-      const first = await live.reply(`RNFR ${wirePath(config.root, from)}`, signal);
-      if (first.code !== 350) throw refusal(first);
-      const second = await live.reply(`RNTO ${wirePath(config.root, to)}`, signal);
-      if (second.code !== 250) throw refusal(second);
-      // The renamed file keeps its unconfirmed time: its mark moves with it (the old path is gone, the new one has the same file).
-      const oldId = idOf(wirePath(config.root, from));
-      const carried = await marks.get(oldId);
-      if (carried !== undefined) {
-        await marks.set(idOf(wirePath(config.root, to)), carried);
-        await marks.delete(oldId);
+      // The marks that belong to what is being renamed move with it, and they are written BEFORE the rename (a rename whose
+      // outcome is unknown must already have them at the new path). A mark that cannot be stored refuses the rename: nothing changed.
+      const fromWire = wirePath(config.root, from);
+      const toWire = wirePath(config.root, to);
+      try {
+        const source = await statOn(live, from, signal);
+        const own = await marks.get(idOf(fromWire));
+        if (own !== undefined && source !== null) {
+          const fingerprint = decodeMark(own).fingerprint;
+          if (fingerprint === fingerprintOf(source)) await addMark(toWire, fingerprint);
+        }
+        if (source?.kind === "dir") {
+          const below = `${fromWire}/`;
+          for (const { value } of await marks.all()) {
+            const mark = decodeMark(value);
+            if (mark.path !== null && mark.path.startsWith(below)) await addMark(toWire + "/" + mark.path.slice(below.length), mark.fingerprint);
+          }
+        }
+      } catch {
+        throw new CommanderError("connection_failed", "The marks of unconfirmed times could not be moved; nothing was renamed", true);
       }
+      const first = await live.reply(`RNFR ${fromWire}`, signal);
+      if (first.code !== 350) throw refusal(first);
+      const second = await live.reply(`RNTO ${toWire}`, signal);
+      if (second.code !== 250) throw refusal(second);
     });
   }
 
@@ -526,7 +572,6 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
       if (current.kind === "dir") throw new CommanderError("is_a_directory", "Is a directory");
       const answer = await live.reply(`DELE ${wire}`, signal);
       if (answer.code !== 250) throw refusal(answer);
-      await marks.delete(idOf(wire));
     });
   }
 

@@ -64,6 +64,8 @@ export interface FakeFtpServer {
   refuse(verb: string, reply: string | null): void;
   /** After the next successful RNTO, every `verb` is answered with `reply` (the rename went through, what follows does not). */
   refuseAfterRename(verb: string, reply: string): void;
+  /** The next RNTO is carried out and the connection then dies without an answer. */
+  dropAfterRename(): void;
   /** What `MDTM <time> <file>` does from now on. */
   setMdtmSet(mode: "ok" | "refuse" | "ignore"): void;
   /** Runs after a RETR has sent its data, before the 226. */
@@ -96,6 +98,7 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
   let mdtmSetMode = options.mdtmSet ?? "ok";
   const forced = new Map<string, string>();
   let afterRename: [string, string] | null = null;
+  let dropAfterRenameArmed = false;
   const hooks: { onRetr: (() => void) | null } = { onRetr: null };
   const sockets = new Set<net.Socket>();
   const listeners = new Set<net.Server>();
@@ -406,6 +409,9 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
           // Like rename(2): an existing file is replaced silently.
           nodes.delete(from);
           nodes.set(to, node);
+          // a directory takes what is below it along
+          for (const [path, child] of [...nodes]) if (path.startsWith(from + "/")) { nodes.delete(path); nodes.set(to + path.slice(from.length), child); }
+          if (dropAfterRenameArmed) { dropAfterRenameArmed = false; control.destroy(); return; }
           if (afterRename) { forced.set(afterRename[0], afterRename[1]); afterRename = null; }
           return reply("250 Rename successful.");
         }
@@ -442,6 +448,7 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
     list: () => [...nodes.keys()].filter((path) => path !== "/").sort(),
     put,
     refuse: (verb, text) => { if (text === null) forced.delete(verb.toUpperCase()); else forced.set(verb.toUpperCase(), text); },
+    dropAfterRename: () => { dropAfterRenameArmed = true; },
     refuseAfterRename: (verb, text) => { afterRename = [verb.toUpperCase(), text]; },
     setMdtmSet: (mode) => { mdtmSetMode = mode; },
     get onRetr() { return hooks.onRetr; },

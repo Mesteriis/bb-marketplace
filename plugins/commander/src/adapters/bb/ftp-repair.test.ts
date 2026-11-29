@@ -249,7 +249,7 @@ describe("round 2", () => {
 function rows(): MarkStorage & { size(): number } {
   const map = new Map<string, unknown>();
   return {
-    get: async (key) => map.get(key), set: async (key, value) => { map.set(key, value); }, delete: async (key) => { map.delete(key); },
+    get: async (key) => map.get(key), set: async (key, value) => { map.set(key, value); },
     list: async (prefix = "") => [...map.keys()].filter((key) => key.startsWith(prefix)), size: () => map.size,
   };
 }
@@ -319,15 +319,98 @@ describe("round 3 and 4", () => {
     expect(storage.size()).toBe(2);
   });
 
-  it("4.3 a renamed file takes its mark along; a removed one drops it", async () => {
+  it("4.3 a renamed file takes its mark to the new path before the rename; nothing is ever deleted", async () => {
     const storage = rows();
-    const { fake, provider } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
+    const { provider } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
     await copy(provider, "/a.txt", "aaaa", "1700000000000000000", ".a.part");
     await provider.rename(parsePosix("/a.txt"), parsePosix("/b.txt"), { replace: false, expectTarget: "absent" }, signal());
-    expect(storage.size()).toBe(1);
+    expect(storage.size()).toBe(2);
     expect((await provider.stat(parsePosix("/b.txt"), signal()))?.mtimePrecision).toBe("unknown");
     await provider.remove(parsePosix("/b.txt"), { kind: "file" }, signal());
-    expect(storage.size()).toBe(0);
-    void fake;
+    expect(storage.size()).toBe(2);
+  });
+
+  it("5.1 the store refuses the mark: RNTO is not sent, the temp stays, the target does not appear", async () => {
+    const storage = rows();
+    const failing: MarkStorage = { ...storage, set: async () => { throw new Error("kv down"); } };
+    const { fake, provider } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(failing, TARGET) });
+    const session = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".t.part"), size: "3", mtimeNs: "1700000000000000000" }, signal());
+    await session.write(0n, bytes("abc"), signal());
+    expect((await failure(session.commit({ replace: false, expectTarget: null }, signal()))).code).toBe("connection_failed");
+    expect(fake.commands().some((command) => command.startsWith("RNTO"))).toBe(false);
+    expect(fake.exists("/.t.part")).toBe(true);
+    expect(fake.exists("/a.txt")).toBe(false);
+  });
+
+  it("5.2 the store refuses the mark of a rename: RNTO is not sent, the file does not move", async () => {
+    const good = rows();
+    const { fake, provider } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(good, TARGET) });
+    await copy(provider, "/a.txt", "aaaa", "1700000000000000000", ".a.part");
+    const broken = makeFtpProvider(fake, { now: NOW, unproven: markStore({ ...good, set: async () => { throw new Error("kv down"); } }, TARGET) });
+    providers.push(broken);
+    const before = fake.commands().filter((command) => command.startsWith("RNTO")).length;
+    expect((await failure(broken.rename(parsePosix("/a.txt"), parsePosix("/b.txt"), { replace: false, expectTarget: "absent" }, signal()))).code).toBe("connection_failed");
+    expect(fake.commands().filter((command) => command.startsWith("RNTO")).length).toBe(before);
+    expect(fake.exists("/a.txt")).toBe(true);
+  });
+
+  it("5.3 RNTO whose outcome is unknown (the connection dies after it): after a recreation the new path is unknown", async () => {
+    const storage = rows();
+    const { fake, provider } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
+    const session = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".t.part"), size: "4", mtimeNs: "1700000000000000000" }, signal());
+    await session.write(0n, bytes("aaaa"), signal());
+    fake.dropAfterRename();
+    expect((await failure(session.commit({ replace: false, expectTarget: null }, signal()))).code).toBe("outcome_unknown");
+    provider.close();
+    const fresh = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
+    providers.push(fresh);
+    expect((await fresh.stat(parsePosix("/a.txt"), signal()))?.mtimePrecision).toBe("unknown");
+  });
+
+  it("5.4 a directory rename carries the marks of the marked files below it: after a recreation the file is unknown under the new path", async () => {
+    const storage = rows();
+    const { fake, provider } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
+    await provider.mkdir(parsePosix("/d"), signal());
+    await copy(provider, "/d/f.txt", "aaaa", "1700000000000000000", ".f.part");
+    await provider.rename(parsePosix("/d"), parsePosix("/e"), { replace: false, expectTarget: "absent" }, signal());
+    provider.close();
+    const fresh = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
+    providers.push(fresh);
+    expect((await fresh.stat(parsePosix("/e/f.txt"), signal()))?.mtimePrecision).toBe("unknown");
+  });
+
+  it("5.5 a removed file's old mark does not act on a new file at the same path with another fingerprint, and the new file's own mark is intact", async () => {
+    const storage = rows();
+    const { fake, provider } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
+    await copy(provider, "/a.txt", "old content", "1700000000000000000", ".a.part");
+    await provider.remove(parsePosix("/a.txt"), { kind: "file" }, signal());
+    // another provider of the same target writes a new file there, its time confirmed
+    fake.setMdtmSet("ok");
+    const second = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
+    providers.push(second);
+    await copy(second, "/a.txt", "new", "1700000000000000000", ".b.part");
+    expect((await second.stat(parsePosix("/a.txt"), signal()))?.mtimePrecision).toBe("s");
+    // and one whose time was not confirmed has its own, intact, mark
+    fake.setMdtmSet("refuse");
+    await copy(second, "/c.txt", "ccc", "1700000000000000000", ".c.part");
+    expect((await second.stat(parsePosix("/c.txt"), signal()))?.mtimePrecision).toBe("unknown");
+    expect((await second.stat(parsePosix("/a.txt"), signal()))?.mtimePrecision).toBe("s");
+  });
+
+  it("5.6 a listing of 3 pages reads the marks once", async () => {
+    const storage = rows();
+    const base = markStore(storage, TARGET);
+    let idsCalls = 0;
+    const counting = { ...base, ids: async () => { idsCalls++; return base.ids(); } };
+    const files = Object.fromEntries(["a", "b", "c", "d", "e"].map((name) => [`/${name}`, { data: name }]));
+    const { provider } = await setup({ files }, { unproven: counting });
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const page: Awaited<ReturnType<typeof provider.list>> = await provider.list(parsePosix("/"), { cursor, limit: 2 }, signal());
+      cursor = page.cursor;
+      pages++;
+    } while (cursor !== null);
+    expect([pages, idsCalls]).toEqual([3, 1]);
   });
 });

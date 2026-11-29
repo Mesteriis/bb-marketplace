@@ -42,11 +42,10 @@ export function createFtpEndpointProvider(input: {
   });
 }
 
-/** The key-value storage of the plugin (the part the marks need): rows by key, listed by prefix. */
+/** The key-value storage of the plugin (the part the marks need): rows by key, listed by prefix (marks are never deleted). */
 export interface MarkStorage {
   get(key: string): Promise<unknown>;
   set(key: string, value: unknown): Promise<void>;
-  delete(key: string): Promise<void>;
   list(prefix?: string): Promise<string[]>;
 }
 
@@ -62,7 +61,15 @@ export function markStore(storage: MarkStorage, target: string): UnprovenStore {
       return typeof value === "string" ? value : undefined;
     },
     set: (id, value) => storage.set(prefix + id, value),
-    delete: (id) => storage.delete(prefix + id),
+    async all() {
+      const keys = await storage.list(prefix);
+      const rows: { id: string; value: string }[] = [];
+      for (const key of keys) {
+        const value = await storage.get(key);
+        if (typeof value === "string") rows.push({ id: key.slice(prefix.length), value });
+      }
+      return rows;
+    },
     async ids() {
       return new Set((await storage.list(prefix)).map((key) => key.slice(prefix.length)));
     },
