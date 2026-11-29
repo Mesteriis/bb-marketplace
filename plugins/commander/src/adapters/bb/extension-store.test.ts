@@ -114,3 +114,98 @@ test("the manager reports incompatibility discovered during the handshake", asyn
     .rejects.toMatchObject({ code: "extension_failed", reason: "incompatible" });
   expect(store.active("owner.echo")?.state).toBe("incompatible");
 });
+
+test("startup removes an uncommitted promotion and keeps the previous version active", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { mkdirSync, renameSync, readdirSync } = await import("node:fs");
+  const { createExtensionStore } = await load();
+  const store = createExtensionStore({ db, dataDir: data, host });
+  await store.install(writePackage(join(root, "first")), signal);
+  const source = writePackage(join(root, "next"), "2.0.0");
+  const staging = join(data, ".extensions-stage-interrupted");
+  mkdirSync(staging);
+  writeFileSync(join(staging, "residue"), "interrupted");
+  // Inject the crash image at the publication boundary: rename survived, SQLite rolled back.
+  renameSync(writePackage(join(root, "crashed"), "2.0.0").path, join(data, "extensions/owner.echo/2.0.0"));
+  await store.shutdown();
+  const recovered = createExtensionStore({ db, dataDir: data, host });
+  expect(readdirSync(data).sort()).toEqual(["data.db", "extensions"]);
+  expect(readdirSync(join(data, "extensions/owner.echo"))).toEqual(["1.0.0"]);
+  expect(recovered.active("owner.echo")?.version).toBe("1.0.0");
+  await expect(recovered.update("owner.echo", source, signal)).resolves.toMatchObject({ version: "2.0.0", active: true });
+});
+
+test("a hundred calls hash once at spawn and catch a same-size edit", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const installer = await import("./extension-install.ts");
+  const { vi } = await import("vitest");
+  const { utimesSync } = await import("node:fs");
+  const { createExtensionStore } = await load();
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const installed = await store.install(writePackage(join(root, "source")), signal);
+  await store.enable("owner.echo");
+  const inspect = vi.spyOn(installer, "inspectExtensionPackage");
+  try {
+    for (let i = 0; i < 100; i++) {
+      await expect(store.call("owner.echo", "viewer.close", { docId: "doc" }, signal)).resolves.toEqual({});
+    }
+    expect(inspect).toHaveBeenCalledTimes(1);
+    const file = join(installed.dir, "value.txt");
+    writeFileSync(file, "def");
+    utimesSync(file, 1_600_000_000, 1_600_000_000);
+    await expect(store.call("owner.echo", "viewer.close", { docId: "doc" }, signal))
+      .rejects.toMatchObject({ code: "extension_failed", reason: "modified" });
+    expect(inspect).toHaveBeenCalledTimes(2);
+  } finally { inspect.mockRestore(); }
+});
+
+test("list reports a same-size edit before any call or explicit verification", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const installed = await store.install(writePackage(join(root, "source")), signal);
+  await store.enable("owner.echo");
+  writeFileSync(join(installed.dir, "value.txt"), "def");
+  expect(store.list()).toMatchObject([{ id: "owner.echo", state: "modified" }]);
+});
+
+test("activation during a live installation leaves its staging directory alone", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const installer = await import("./extension-install.ts");
+  const { vi } = await import("vitest");
+  const current = createExtensionStore({ db, dataDir: data, host });
+  const original = installer.stageExtensionPackage;
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const spy = vi.spyOn(installer, "stageExtensionPackage").mockImplementationOnce(async (...args) => {
+    entered.resolve();
+    await resume.promise;
+    return original(...args);
+  });
+  const pending = current.install(writePackage(join(root, "source")), signal);
+  try {
+    await entered.promise;
+    createExtensionStore({ db, dataDir: data, host });
+  } finally {
+    resume.resolve();
+    spy.mockRestore();
+  }
+  await expect(pending).resolves.toMatchObject({ id: "owner.echo", version: "1.0.0" });
+});
+
+test("startup restores a quarantined removal when its SQLite rows survived", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const { mkdirSync, renameSync, readdirSync } = await import("node:fs");
+  const store = createExtensionStore({ db, dataDir: data, host });
+  await store.install(writePackage(join(root, "source")), signal);
+  const quarantine = join(data, ".extensions-remove-interrupted");
+  mkdirSync(quarantine);
+  writeFileSync(join(quarantine, "id"), "owner.echo");
+  renameSync(join(data, "extensions/owner.echo"), join(quarantine, "package"));
+  await store.shutdown();
+  const recovered = createExtensionStore({ db, dataDir: data, host });
+  expect(recovered.verify("owner.echo")).toBe("ok");
+  expect(readdirSync(data).sort()).toEqual(["data.db", "extensions"]);
+});

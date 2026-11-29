@@ -13,6 +13,7 @@ export interface ExtensionRef {
   version: string;
   dir: string;
   manifest: ExtensionManifest;
+  verifyBeforeSpawn?(): void;
 }
 
 export interface Clock {
@@ -284,6 +285,7 @@ class ExtensionSlot {
   }
 
   private start(ref: ExtensionRef): ExtensionProcess {
+    ref.verifyBeforeSpawn?.();
     const { spawn, nodePath, clock, limits } = this.deps;
     const { entry } = ref.manifest;
     const main = entry.kind === "node" ? entry.main : pickBinary(entry, process.platform, process.arch);

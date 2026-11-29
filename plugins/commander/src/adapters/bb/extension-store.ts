@@ -1,13 +1,18 @@
 import type Database from "better-sqlite3";
-import { lstatSync, mkdirSync, mkdtempSync, renameSync, rmdirSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { CommanderError } from "../../core/errors.ts";
-import { negotiateApi } from "../../core/extension/api-version.ts";
+import { isPackageVersion, negotiateApi } from "../../core/extension/api-version.ts";
 import { ExtensionManifest } from "../../core/extension/manifest.ts";
-import { ExtensionSource, type InstalledExtension } from "../../core/wire/rpc.ts";
+import { InstalledExtensionSource, type ExtensionSource, type InstalledExtension } from "../../core/wire/rpc.ts";
 import type { CallOptions, ExtensionHost, ExtensionRef } from "./extension-host.ts";
-import { inspectExtensionPackage, stageExtensionPackage } from "./extension-install.ts";
+import { extensionFileStamps, inspectExtensionPackage, stageExtensionPackage } from "./extension-install.ts";
 import { extensionFailed } from "./extension-process.ts";
+
+// BB may activate a replacement before disposing the previous plugin instance.
+const stagingKey = Symbol.for("makosh-commander.extension-staging");
+const runtime = globalThis as typeof globalThis & { [stagingKey]?: Set<string> };
+const liveStaging = runtime[stagingKey] ??= new Set<string>();
 
 type StoredState = Exclude<InstalledExtension["state"], "crashed">;
 type Row = {
@@ -24,7 +29,7 @@ type Row = {
 };
 
 type Inspection = ReturnType<typeof inspectExtensionPackage>;
-type FileRow = { path: string; sha256: string; kind: "file" | "symlink"; executable: 0 | 1 };
+type FileRow = { path: string; sha256: string; kind: "file" | "symlink"; executable: 0 | 1; stamp: string | null };
 
 function missing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === "ENOENT";
@@ -65,8 +70,8 @@ export function createExtensionStore({ db, dataDir, host }: {
   const rowsById = db.prepare<[string], Row>("SELECT * FROM extensions WHERE id = ?");
   const activeRow = db.prepare<[string], Row>("SELECT * FROM extensions WHERE id = ? AND active = 1");
   const versionRow = db.prepare<[string, string], Row>("SELECT * FROM extensions WHERE id = ? AND version = ?");
-  const fileRows = db.prepare<[string, string], FileRow>("SELECT path, kind, sha256, executable FROM extension_files WHERE id = ? AND version = ?");
-  const insertFile = db.prepare("INSERT INTO extension_files (id, version, path, kind, sha256, executable) VALUES (?, ?, ?, ?, ?, ?)");
+  const fileRows = db.prepare<[string, string], FileRow>("SELECT path, kind, sha256, executable, stamp FROM extension_files WHERE id = ? AND version = ?");
+  const insertFile = db.prepare("INSERT INTO extension_files (id, version, path, kind, sha256, executable, stamp) VALUES (?, ?, ?, ?, ?, ?, ?)");
   const clearFiles = db.prepare("DELETE FROM extension_files WHERE id = ? AND version = ?");
   const setState = db.prepare("UPDATE extensions SET state = ? WHERE id = ? AND version = ?");
   const deactivate = db.prepare("UPDATE extensions SET active = 0 WHERE id = ? AND version = ?");
@@ -74,6 +79,49 @@ export function createExtensionStore({ db, dataDir, host }: {
   const insert = db.prepare(`INSERT INTO extensions
     (id, version, dir, source, sha256_manifest, state, installed_at, active, previous_version, manifest_json)
     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`);
+
+  if (root) recoverPackageDirectories(root);
+
+  function recoverPackageDirectories(storage: string) {
+    const parent = realpathSync(dirname(storage));
+    for (const name of readdirSync(parent)) {
+      const staging = join(parent, name);
+      if (liveStaging.has(staging)) continue;
+      if (name.startsWith(".extensions-stage-")) {
+        rmSync(staging, { recursive: true, force: true });
+      } else if (name.startsWith(".extensions-remove-")) {
+        if (!lstatSync(staging, { throwIfNoEntry: false })?.isDirectory()) {
+          rmSync(staging, { force: true });
+          continue;
+        }
+        const marker = join(staging, "id");
+        const stat = lstatSync(marker, { throwIfNoEntry: false });
+        const saved = join(staging, "package");
+        if (stat?.isFile() && stat.size <= 128 && lstatSync(saved, { throwIfNoEntry: false })?.isDirectory()) {
+          const parsed = ExtensionManifest.shape.id.safeParse(readFileSync(marker, "utf8"));
+          if (parsed.success && activeRow.get(parsed.data)) {
+            const family = join(storage, parsed.data);
+            if (directory(storage, true) && !lstatSync(family, { throwIfNoEntry: false })) renameSync(saved, family);
+          }
+        } else if (lstatSync(saved, { throwIfNoEntry: false })) {
+          // Preserve a legacy quarantine without a marker for manual recovery.
+          continue;
+        }
+        rmSync(staging, { recursive: true, force: true });
+      }
+    }
+    if (!directory(storage)) return;
+    for (const family of readdirSync(storage, { withFileTypes: true })) {
+      if (!family.isDirectory() || !ExtensionManifest.shape.id.safeParse(family.name).success) continue;
+      const path = join(storage, family.name);
+      for (const version of readdirSync(path)) {
+        if (isPackageVersion(version) && !versionRow.get(family.name, version)) {
+          rmSync(join(path, version), { recursive: true, force: true });
+        }
+      }
+      removeEmpty(path);
+    }
+  }
 
   function packageRoot() {
     if (!root) throw new CommanderError("unsupported", "Extension data directory is unavailable");
@@ -95,7 +143,7 @@ export function createExtensionStore({ db, dataDir, host }: {
     const state = row.state === "enabled" && (runtime === "crashed" || runtime === "incompatible") ? runtime : row.state;
     return {
       id: row.id, version: row.version, dir: versionDir(row.id, row.version),
-      source: ExtensionSource.parse(JSON.parse(row.source)), sha256Manifest: row.sha256_manifest,
+      source: InstalledExtensionSource.parse(JSON.parse(row.source)), sha256Manifest: row.sha256_manifest,
       state,
       installedAt: row.installed_at, active: row.active === 1,
       manifest: ExtensionManifest.parse(JSON.parse(row.manifest_json)),
@@ -136,42 +184,62 @@ export function createExtensionStore({ db, dataDir, host }: {
     drains.delete(key(row));
   }
 
-  function inspect(row: Row): Inspection {
+  function checkedVersionDir(row: Row): string {
     if (!directory(packageRoot()) || !directory(join(packageRoot(), row.id))) {
       throw extensionFailed("modified");
     }
-    const inspected = inspectExtensionPackage(versionDir(row.id, row.version));
+    return versionDir(row.id, row.version);
+  }
+
+  function inspect(row: Row): Inspection {
+    const inspected = inspectExtensionPackage(checkedVersionDir(row));
     if (inspected.manifest.id !== row.id || inspected.manifest.version !== row.version) {
       throw new CommanderError("invalid_name", "Installed extension id and version must stay the same");
     }
     return inspected;
   }
 
-  function matches(row: Row): boolean {
+  const refreshStamps = db.transaction((row: Row, hashes: Inspection["hashes"], saved: FileRow[]) => {
+    const update = db.prepare("UPDATE extension_files SET stamp = ? WHERE id = ? AND version = ? AND path = ?");
+    for (const entry of saved) {
+      const stamp = hashes.get(entry.path)!.stamp;
+      if (entry.stamp !== stamp) update.run(stamp, row.id, row.version, entry.path);
+    }
+  });
+
+  function matches(row: Row, full: boolean): boolean {
+    const saved = fileRows.all(row.id, row.version);
+    let inspection: Inspection;
     try {
-      const { hashes, manifestSha256 } = inspect(row);
-      if (row.sha256_manifest !== manifestSha256) return false;
-      const saved = fileRows.all(row.id, row.version);
-      return saved.length === hashes.size && saved.every((entry) => {
-        const digest = hashes.get(entry.path);
-        return !!digest && digest.sha256 === entry.sha256 && digest.kind === entry.kind && digest.executable === !!entry.executable;
-      });
+      if (!full) {
+        const stamps = extensionFileStamps(checkedVersionDir(row));
+        if (saved.length === stamps.size && saved.every(({ path, stamp }) => stamp === stamps.get(path))) return true;
+      }
+      inspection = inspect(row);
     } catch {
       return false;
     }
+    const { hashes, manifestSha256 } = inspection;
+    if (row.sha256_manifest !== manifestSha256 || saved.length !== hashes.size) return false;
+    if (!saved.every((entry) => {
+      const digest = hashes.get(entry.path);
+      return !!digest && digest.sha256 === entry.sha256 && digest.kind === entry.kind && digest.executable === !!entry.executable;
+    })) return false;
+    refreshStamps(row, hashes, saved);
+    return true;
   }
 
-  function verifyRow(row: Row): "ok" | "modified" {
+  function verifyRow(row: Row, full = true): "ok" | "modified" {
     if (row.state === "modified") return "modified";
-    if (matches(row)) return "ok";
+    if (matches(row, full)) return "ok";
     setState.run("modified", row.id, row.version);
     void drain(row);
     return "modified";
   }
 
-  function ensureCallable(row: Row) {
+  function ensureCallable(row: Row, full = false) {
     if (lifecycle.signal.aborted) throw extensionFailed("disabled");
-    if (verifyRow(row) === "modified") throw extensionFailed("modified");
+    if (verifyRow(row, full) === "modified") throw extensionFailed("modified");
     if (row.state !== "enabled") throw extensionFailed(row.state);
   }
 
@@ -189,8 +257,8 @@ export function createExtensionStore({ db, dataDir, host }: {
   }
 
   function saveHashes(id: string, version: string, hashes: Inspection["hashes"]) {
-    for (const [path, { kind, sha256, executable }] of hashes) {
-      insertFile.run(id, version, path, kind, sha256, Number(executable));
+    for (const [path, { kind, sha256, executable, stamp }] of hashes) {
+      insertFile.run(id, version, path, kind, sha256, Number(executable), stamp);
     }
   }
 
@@ -198,7 +266,8 @@ export function createExtensionStore({ db, dataDir, host }: {
     const storage = packageRoot();
     const abort = AbortSignal.any([signal, lifecycle.signal]);
     abort.throwIfAborted();
-    const staging = mkdtempSync(join(resolve(storage, ".."), ".extensions-stage-"));
+    const staging = mkdtempSync(join(realpathSync(dirname(storage)), ".extensions-stage-"));
+    liveStaging.add(staging);
     try {
       const staged = await stageExtensionPackage(source, staging, abort);
       const { manifest, hashes, manifestSha256 } = staged;
@@ -226,7 +295,7 @@ export function createExtensionStore({ db, dataDir, host }: {
           renameSync(staged.dir, dest);
           promoted = true;
           if (previous) deactivate.run(id, previous.version);
-          insert.run(id, version, dest, JSON.stringify(source), manifestSha256, state,
+          insert.run(id, version, dest, JSON.stringify(staged.source), manifestSha256, state,
             new Date().toISOString(), previous?.version ?? null, JSON.stringify(manifest));
           saveHashes(id, version, hashes);
         }).immediate();
@@ -239,6 +308,7 @@ export function createExtensionStore({ db, dataDir, host }: {
       if (previous) retire(previous);
       return view(required(id));
     } finally {
+      liveStaging.delete(staging);
       rmSync(staging, { recursive: true, force: true });
     }
   }
@@ -290,6 +360,7 @@ export function createExtensionStore({ db, dataDir, host }: {
       const removed = join(staging, "package");
       let moved = false;
       try {
+        writeFileSync(join(staging, "id"), id, { flag: "wx", mode: 0o600 });
         db.transaction(() => {
           if (directory(storage) && lstatSync(family, { throwIfNoEntry: false })) {
             renameSync(family, removed);
@@ -360,7 +431,14 @@ export function createExtensionStore({ db, dataDir, host }: {
     const row = versionRow.get(id, version);
     if (!row) throw extensionFailed("disabled");
     ensureCallable(row);
-    const ref: ExtensionRef = view(row);
+    const ref: ExtensionRef = {
+      ...view(row),
+      verifyBeforeSpawn() {
+        const current = versionRow.get(id, version);
+        if (!current) throw extensionFailed("disabled");
+        ensureCallable(current, true);
+      },
+    };
     return host.call(ref, method, params, signal, options);
   }
 
@@ -391,7 +469,8 @@ export function createExtensionStore({ db, dataDir, host }: {
 
   return {
     install, enable, disable, remove, update, rollback, confirmModified, acquire,
-    list: () => installedRows.all().map(view),
+    list: () => installedRows.all().map((row) =>
+      view(verifyRow(row, false) === "modified" ? { ...row, state: "modified" } : row)),
     verify: (id: string) => verifyRow(required(id)),
     active: (id: string) => {
       const row = activeRow.get(id);

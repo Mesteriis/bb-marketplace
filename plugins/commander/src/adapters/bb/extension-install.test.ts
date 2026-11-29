@@ -136,3 +136,103 @@ test("preserves package-internal symlinks and detects a changed target", async (
   symlinkSync("peer.mjs", join(result.dir, "alias"));
   expect(store.verify("owner.echo")).toBe("modified");
 });
+
+async function badArchive(format: "tgz" | "zip", items: Parameters<typeof import("./testing/extension-archives.ts").fixtureZip>[0]) {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const { readFileSync } = await import("node:fs");
+  const { fixtureTar, fixtureZip } = await import("./testing/extension-archives.ts");
+  const source = writePackage(join(root, "source"));
+  const entries = [
+    ...["commander-extension.json", "s36-echo.mjs"].map((name) => ({ name, body: readFileSync(join(source.path, name)) })),
+    ...items,
+  ];
+  const path = join(root, "fixture." + format);
+  writeFileSync(path, format === "zip" ? fixtureZip(entries) : await fixtureTar(entries));
+  const { install, list } = createExtensionStore({ db, dataDir: data, host });
+  return { attempt: install({ kind: "archive", path }, signal), list, data };
+}
+
+test("ZIP refuses a stream claiming 10 bytes that expands to 100 MiB and removes staging", async () => {
+  const { attempt, list, data } = await badArchive("zip", [{ name: "large", body: Buffer.alloc(104_857_600), declaredSize: 10 }]);
+  await expect(attempt).rejects.toMatchObject({ code: "invalid_archive", reason: "size_mismatch" });
+  expect(list()).toEqual([]);
+  expect(readdirSync(data)).toEqual(["data.db"]);
+});
+
+test.each([
+  ["/outside", "bad_range"], ["parent/../outside", "bad_range"],
+] as const)("ZIP reports a typed refusal for %s", async (name, reason) => {
+  const { attempt, data } = await badArchive("zip", [{ name }]);
+  await expect(attempt).rejects.toMatchObject({ code: "invalid_archive", reason });
+  expect(readdirSync(data)).toEqual(["data.db"]);
+});
+
+test.each(["tgz", "zip"] as const)("%s rejects the archive review probes", async (format) => {
+  const probes = [
+    { items: [{ name: "device", type: "character-device" }], reason: "unsupported_format" },
+    { items: [{ name: "pipe", type: "fifo" }], reason: "unsupported_format" },
+    { items: [{ name: "dup" }, { name: "dup" }], reason: "duplicate_name" },
+    { items: [{ name: "dup" }, { name: "./dup" }], reason: "duplicate_name" },
+    { items: [{ name: "Name" }, { name: "name" }], reason: "name_collision" },
+    { items: [{ name: "é" }, { name: "e\u0301" }], reason: "name_collision" },
+    { items: [{ name: "short", body: Buffer.from("x"), declaredSize: 10 }], reason: "size_mismatch" },
+  ] as const;
+  for (const { items, reason } of probes) {
+    const { attempt, data } = await badArchive(format, [...items]);
+    await expect(attempt).rejects.toMatchObject({
+      code: reason === "unsupported_format" ? "unsupported" : "invalid_archive", reason,
+    });
+    expect(readdirSync(data)).toEqual(["data.db"]);
+  }
+});
+
+function barePackage(root: string, oversized = false) {
+  const { path } = writePackage(join(root, "source"));
+  const git = (args: string[], input?: string) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+    cwd: path, input, stdio: ["pipe", "pipe", "pipe"], encoding: "utf8",
+  }).trim();
+  git(["init"]);
+  git(["add", "."]);
+  if (oversized) {
+    const hash = git(["hash-object", "-w", "value.txt"]);
+    git(["update-index", "--index-info"], Array.from({ length: 9_997 }, (_, i) => `100644 ${hash}\tfixture-${i}\n`).join(""));
+  }
+  git(["-c", "user.name=S36", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "Fixture"]);
+  const commit = git(["rev-parse", "HEAD"]);
+  const ref = "fixture-branch";
+  git(["branch", ref]);
+  const bare = join(root, "bare.git");
+  git(["clone", "--bare", ".", bare]);
+  return { url: pathToFileURL(bare).href, ref, commit };
+}
+
+test("Git rejects 10 001 tree files during preflight", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const { url, ref } = barePackage(root, true);
+  const store = createExtensionStore({ db, dataDir: data, host });
+  await expect(store.install({ kind: "git", url, ref }, signal))
+    .rejects.toMatchObject({ code: "limit_exceeded", reason: "too_many_entries", message: "Git extension tree exceeds the file limit" });
+  expect(readdirSync(data)).toEqual(["data.db"]);
+});
+
+test.each(["branch", "commit"] as const)("Git records the fetched SHA and %s ref classification", async (refType) => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const { url, ref, commit } = barePackage(root);
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const result = await store.install({ kind: "git", url, ref: refType === "commit" ? commit : ref }, signal);
+  expect(result.source).toMatchObject({ kind: "git", refType, mutable: refType === "branch", commit });
+  expect(store.list()[0].source).toEqual(result.source);
+});
+
+test("Git failures preserve a bounded diagnostic without echoing the URL", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const { url } = barePackage(root);
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const error = await store.install({ kind: "git", url, ref: "missing-fixture-branch" }, signal).catch((error: unknown) => error);
+  expect(error).toMatchObject({ code: "connection_failed", message: expect.stringContaining("missing-fixture-branch") });
+  expect(String(error)).not.toContain(url);
+});

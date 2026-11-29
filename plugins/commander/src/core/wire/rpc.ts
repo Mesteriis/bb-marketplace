@@ -215,18 +215,27 @@ import { editRpcSchemas } from "./edit.ts";
 
 const extensionId = z.strictObject({ id: ExtensionManifest.shape.id });
 const sourcePath = z.string().min(1).max(4096);
+const GitExtensionSource = z.strictObject({ kind: z.literal("git"), url: z.url().max(4096), ref: z.string().min(1).max(1024) });
 export const ExtensionSource = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("dir"), path: sourcePath }),
   z.strictObject({ kind: z.literal("archive"), path: sourcePath }),
-  z.strictObject({ kind: z.literal("git"), url: z.url().max(4096), ref: z.string().min(1).max(1024) }),
+  GitExtensionSource,
 ]);
 export type ExtensionSource = z.infer<typeof ExtensionSource>;
+
+// Older S36 records can omit provenance. New Git installs record the resolved commit and ref kind.
+export const InstalledExtensionSource = GitExtensionSource.extend({
+  commit: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+  refType: z.enum(["branch", "tag", "commit"]),
+  mutable: z.boolean(),
+}).or(ExtensionSource);
+export type InstalledExtensionSource = z.infer<typeof InstalledExtensionSource>;
 
 export const InstalledExtension = z.strictObject({
   ...extensionId.shape,
   version: ExtensionManifest.shape.version,
   dir: z.string(),
-  source: ExtensionSource,
+  source: InstalledExtensionSource,
   sha256Manifest: digest,
   state: z.enum(["enabled", "disabled", "incompatible", "crashed", "modified"]),
   installedAt: z.iso.datetime(),

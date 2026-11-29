@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   constants, createReadStream, createWriteStream, closeSync, fstatSync, lstatSync, openSync,
@@ -11,10 +10,11 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { extract } from "tar-stream";
 import { openPromise, type Entry as ZipEntry } from "yauzl";
-import { CommanderError } from "../../core/errors.ts";
+import { CommanderError, type ErrorReason } from "../../core/errors.ts";
 import { pickBinary } from "../../core/extension/api-version.ts";
 import { parseManifest, type ExtensionManifest } from "../../core/extension/manifest.ts";
-import type { ExtensionSource } from "../../core/wire/rpc.ts";
+import { checkoutExtension } from "./extension-git.ts";
+import type { ExtensionSource, InstalledExtensionSource } from "../../core/wire/rpc.ts";
 
 export const MAX_EXTENSION_FILES = 10_000;
 export const MAX_EXTENSION_BYTES = 256 * 1024 * 1024;
@@ -24,11 +24,11 @@ const MAX_DIRECTORIES = MAX_EXTENSION_FILES * 2;
 const MANIFEST = "commander-extension.json";
 
 type Kind = "file" | "directory" | "symlink";
-type Entry = { path: string; kind: Kind; size: number; mode: number; target?: string };
-type Digest = { kind: "file" | "symlink"; sha256: string; executable: boolean };
+type Entry = { path: string; kind: Kind; size: number; mode: number; target?: string; stamp?: string };
+type Digest = { kind: "file" | "symlink"; sha256: string; executable: boolean; stamp: string };
 
-function fail(message: string): never {
-  throw new CommanderError("invalid_archive", message);
+function fail(message: string, reason?: ErrorReason): never {
+  throw new CommanderError("invalid_archive", message, false, reason);
 }
 
 function packagePath(raw: string, kind: Kind): string {
@@ -62,7 +62,7 @@ class PackageIndex {
     const key = portableKey(path);
     const present = this.paths.get(key);
     if (present) {
-      if (present.path !== path || present.kind !== kind) fail("Conflicting extension package path");
+      if (present.path !== path || present.kind !== kind) fail("Conflicting extension package path", "name_collision");
       return;
     }
     if (kind === "directory" && ++this.directories > MAX_DIRECTORIES) fail("Extension directory limit exceeded");
@@ -72,7 +72,7 @@ class PackageIndex {
   add(entry: Entry): void {
     const { path, kind, size, target } = entry;
     if (!path) return;
-    if (this.entries.has(path)) fail("Duplicate extension package path");
+    if (this.entries.has(path)) fail("Duplicate extension package path", "duplicate_name");
     const parts = path.split("/");
     for (let end = 1; end < parts.length; end++) this.reserve(parts.slice(0, end).join("/"), "directory");
     this.reserve(path, kind);
@@ -140,11 +140,12 @@ function readDirectory(root: string, signal?: AbortSignal, excludeGit = false): 
         if (excludeGit && dir === "" && item.name === ".git") continue;
         const path = packagePath(posix.join(dir, item.name), item.isDirectory() ? "directory" : "file");
         const local = join(root, path);
-        const stats = lstatSync(local);
+        const stats = lstatSync(local, { bigint: true });
         const kind = stats.isSymbolicLink() ? "symlink" : stats.isDirectory() ? "directory" : "file";
-        if (kind === "file" && (!stats.isFile() || stats.nlink !== 1)) fail("Extension hardlink or special file");
+        if (kind === "file" && (!stats.isFile() || stats.nlink !== 1n)) fail("Extension hardlink or special file");
         const target = kind === "symlink" ? readlinkSync(local) : undefined;
-        index.add({ path, kind, target, size: kind === "directory" ? 0 : stats.size, mode: stats.mode });
+        const stamp = [stats.size, stats.mtimeNs, stats.ctimeNs, stats.ino, stats.dev, stats.mode].join(":");
+        index.add({ path, kind, target, size: kind === "directory" ? 0 : Number(stats.size), mode: Number(stats.mode), stamp });
         if (kind === "directory") directories.push(path);
       }
     } finally {
@@ -163,7 +164,7 @@ function bounded(max: number, exact = false): Transform {
       else callback(null, chunk);
     },
     flush(callback) {
-      callback(exact && remaining !== 0 ? new Error("Extension entry size changed") : undefined);
+      callback(exact && remaining !== 0 ? new CommanderError("invalid_archive", "Extension entry size changed", false, "size_mismatch") : undefined);
     },
   });
 }
@@ -199,10 +200,10 @@ async function collect(stream: Readable, expected: number, signal: AbortSignal):
   for await (const chunk of stream as AsyncIterable<Buffer>) {
     signal.throwIfAborted();
     size += chunk.length;
-    if (size > expected) fail("Extension entry size changed");
+    if (size > expected) fail("Extension entry size changed", "size_mismatch");
     chunks.push(chunk);
   }
-  if (size !== expected) fail("Extension entry size changed");
+  if (size !== expected) fail("Extension entry size changed", "size_mismatch");
   return Buffer.concat(chunks, size);
 }
 
@@ -260,7 +261,7 @@ async function readTar(path: string, signal: AbortSignal, visit: (entry: Entry, 
   tar.on("entry", (header, source, next) => {
     async function handle() {
       const kind = header.type;
-      if (kind !== "file" && kind !== "directory" && kind !== "symlink") fail("Extension archive contains a hardlink or special file");
+      if (kind !== "file" && kind !== "directory" && kind !== "symlink") throw new CommanderError("unsupported", "Extension archive contains a hardlink or special file", false, "unsupported_format");
       const bodySize = header.size ?? 0;
       if (kind !== "file" && bodySize !== 0) fail("Invalid extension archive entry size");
       const path = packagePath(header.name, kind);
@@ -295,7 +296,7 @@ function zipEntry(raw: ZipEntry): Entry {
   const mode = raw.externalFileAttributes >>> 16;
   const type = mode & 0o170000;
   const kind = type === 0o120000 ? "symlink" : raw.fileName.endsWith("/") || type === 0o040000 ? "directory" : "file";
-  if (type && type !== 0o100000 && type !== 0o040000 && type !== 0o120000) fail("Extension ZIP contains a special file");
+  if (type && type !== 0o100000 && type !== 0o040000 && type !== 0o120000) throw new CommanderError("unsupported", "Extension ZIP contains a special file", false, "unsupported_format");
   if (kind === "directory" && raw.uncompressedSize !== 0) fail("Invalid extension archive entry size");
   return { path: packagePath(raw.fileName, kind), kind, size: raw.uncompressedSize, mode };
 }
@@ -335,38 +336,25 @@ async function stageZip(path: string, dest: string, signal: AbortSignal): Promis
   }
 }
 
-async function clone(source: Extract<ExtensionSource, { kind: "git" }>, dest: string, signal: AbortSignal) {
-  const url = new URL(source.url);
-  if (!["file:", "https:", "http:", "git:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-    fail("Expected a public Git URL or file URL");
+export function extensionFileStamps(dir: string): Map<string, string> {
+  const { index } = installedIndex(dir);
+  const stamps = new Map<string, string>();
+  for (const entry of index.entries.values()) {
+    if (entry.kind !== "directory") stamps.set(entry.path, entry.stamp!);
   }
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn("git", [
-      "-c", "core.hooksPath=/dev/null", "clone", "--template=", "--depth", "1", "--branch", source.ref,
-      "--no-recurse-submodules", "--", url.href, dest,
-    ], {
-      signal, stdio: "ignore", windowsHide: true,
-      env: {
-        PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
-        GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_ALLOW_PROTOCOL: "file:http:https:git",
-      },
-    });
-    let error: Error | undefined;
-    child.on("error", (failure) => { error = failure; });
-    child.once("close", (code) => {
-      if (signal.aborted) reject(signal.reason);
-      else if (error || code !== 0) reject(new Error("Git extension clone failed"));
-      else resolve();
-    });
-  });
+  return stamps;
 }
 
-export function inspectExtensionPackage(dir: string, signal?: AbortSignal) {
+function installedIndex(dir: string, signal?: AbortSignal) {
   if (!lstatSync(dir).isDirectory()) fail("Extension package is not a directory");
   const root = realpathSync(dir);
   const index = readDirectory(root, signal);
   index.validateLinks();
+  return { root, index };
+}
+
+export function inspectExtensionPackage(dir: string, signal?: AbortSignal) {
+  const { index, root } = installedIndex(dir, signal);
   const hashes = new Map<string, Digest>();
   const buffer = Buffer.allocUnsafe(64 * 1024);
   let bytes: Buffer | undefined;
@@ -399,7 +387,7 @@ export function inspectExtensionPackage(dir: string, signal?: AbortSignal) {
         closeSync(fd);
       }
     }
-    hashes.set(entry.path, { kind: entry.kind, sha256: hash.digest("hex"), executable: !!(entry.mode & 0o111) });
+    hashes.set(entry.path, { kind: entry.kind, sha256: hash.digest("hex"), executable: !!(entry.mode & 0o111), stamp: entry.stamp! });
   }
   if (!bytes) fail("Extension manifest is missing");
   return { manifest: manifestFrom(bytes, index), hashes, manifestSha256: hashes.get(MANIFEST)!.sha256 };
@@ -411,21 +399,35 @@ export async function stageExtensionPackage(source: ExtensionSource, staging: st
   const dir = join(staging, "package");
   await mkdir(dir, { mode: 0o700 });
   let manifest: ExtensionManifest;
+  let installedSource: InstalledExtensionSource = source;
   if (source.kind === "archive") {
     const suffix = extname(source.path).toLowerCase();
     if (suffix !== ".tgz" && suffix !== ".zip") fail("Expected a .tgz or .zip extension package");
     const archive = join(staging, "archive");
     const fd = openRegular(source.path);
     await pipeline(createReadStream(source.path, { fd }), bounded(MAX_ARCHIVE_BYTES), createWriteStream(archive, { mode: 0o600 }), { signal });
-    manifest = suffix === ".tgz" ? await stageTar(archive, dir, signal) : await stageZip(archive, dir, signal);
+    try {
+      manifest = suffix === ".tgz" ? await stageTar(archive, dir, signal) : await stageZip(archive, dir, signal);
+    } catch (error) {
+      if (signal.aborted || error instanceof CommanderError || !(error instanceof Error)) throw error;
+      const message = error.message;
+      if (/^(?:absolute path|invalid relative path|invalid characters in fileName)/i.test(message)) {
+        fail("Unsafe extension ZIP entry path", "bad_range");
+      }
+      if (/too many bytes|not enough bytes|unexpected end of data|uncompressed size|unexpected end of file/i.test(message)) {
+        fail("Extension archive entry size differs from its declaration", "size_mismatch");
+      }
+      if ((error as NodeJS.ErrnoException).code && !String((error as NodeJS.ErrnoException).code).startsWith("Z_")) throw error;
+      fail("Invalid extension archive", suffix === ".tgz" ? "bad_tar" : "bad_zip");
+    }
   } else if (source.kind === "git") {
     const checkout = join(staging, "checkout");
-    await clone(source, checkout, signal);
+    installedSource = await checkoutExtension(source, checkout, signal, { files: MAX_EXTENSION_FILES, bytes: MAX_EXTENSION_BYTES });
     manifest = await stageDirectory(checkout, dir, signal, true);
   } else {
     manifest = await stageDirectory(source.path, dir, signal, false);
   }
   const inspected = inspectExtensionPackage(dir, signal);
   if (JSON.stringify(manifest) !== JSON.stringify(inspected.manifest)) fail("Extension manifest changed during installation");
-  return { dir, ...inspected };
+  return { dir, source: installedSource, ...inspected };
 }

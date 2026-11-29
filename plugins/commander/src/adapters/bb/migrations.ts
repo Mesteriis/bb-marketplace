@@ -137,4 +137,6 @@ export const MIGRATIONS: string[] = [
       FOREIGN KEY (id, version) REFERENCES extensions (id, version) ON DELETE CASCADE
     );
   `,
+  // S36 review: older installations get a full integrity pass before refreshing file metadata.
+  `ALTER TABLE extension_files ADD COLUMN stamp TEXT;`,
 ];
