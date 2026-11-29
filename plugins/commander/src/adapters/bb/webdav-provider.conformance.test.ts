@@ -29,5 +29,5 @@ const make: MakeProvider = async (tls) => {
 
 runProviderConformance("WebdavProvider (in-memory WebDAV server)", make, {
   caps: ["list", "stat", "read", "write", "mkdir", "rename", "remove", "atomicReplace", "seek"],
-  caseSensitive: true, tls: true, preservesMtime: true,
+  caseSensitive: true, tls: true, preservesMtime: true, removesDirectories: false,
 });

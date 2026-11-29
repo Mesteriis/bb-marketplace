@@ -102,3 +102,15 @@ export function notOlderThanRecorded(staged: Observation, recorded: Fingerprint)
   const verdict = timeVerdict(staged, { mtimeNs: recorded.mtimeNs, mtimePrecision: staged.mtimePrecision });
   return verdict === "equal" || verdict === "newer";
 }
+
+/**
+ * Task 3c: what a planned directory REMOVAL checks. A directory's time and size are not a proof of its content: the job
+ * itself changes them when it removes the planned children first, and nothing in the model names the directory's node,
+ * so a directory made again under the same name cannot be told apart. The content is proven elsewhere: each planned
+ * child is checked on its own, and every provider refuses to remove a directory that is not empty (rmdir, RMD, SFTP
+ * RMDIR, SMB delete-on-close; S3 removes only the marker, never an object below it). So the removal needs only that the
+ * entry is still a directory; a directory made again empty carries no data. Copy and sync keep the full fingerprint.
+ */
+export function stillTheDirectoryToRemove(actual: Pick<Entry, "kind"> | null): boolean {
+  return actual?.kind === "dir";
+}

@@ -45,6 +45,11 @@ export interface ConformanceOptions {
    * the heavy project (provider-listing-full.test.ts) and on the Docker stands.
    */
   fullListing?: boolean;
+  /**
+   * False for a provider that never removes a directory (WebDAV: DELETE of a collection is recursive, so it refuses before
+   * any request). The cases that remove an emptied directory then do not apply.
+   */
+  removesDirectories?: boolean;
 }
 
 export interface ConformanceEnv {
@@ -236,6 +241,22 @@ export const conformanceCases: ConformanceCase[] = [
       await failure(env.provider.remove(dir, { kind: "dir" }, signal()));
       expect((await env.provider.stat(dir, signal()))?.kind).toBe("dir");
       expect(await read(env, at(dir, "inner.txt"))).toEqual(bytes("x"));
+    },
+  },
+  {
+    // Task 3c: the runner removes a directory after its planned children, with the fingerprint it sees right then.
+    name: "a directory emptied by removing its child is removed with its current fingerprint",
+    applies: (options) => has(options, "remove") && has(options, "mkdir") && has(options, "write") && has(options, "stat")
+      && options.removesDirectories !== false,
+    async run(env) {
+      const dir = at(env.root, "emptied");
+      await env.provider.mkdir(dir, signal());
+      await put(env, at(dir, "child.txt"), "x");
+      await env.provider.remove(at(dir, "child.txt"), { kind: "file" }, signal());
+      const now = await env.provider.stat(dir, signal());
+      expect(now?.kind).toBe("dir");
+      await env.provider.remove(dir, { kind: "dir", expect: { size: now!.size, mtimeNs: now!.mtimeNs } }, signal());
+      expect(await env.provider.stat(dir, signal())).toBeNull();
     },
   },
   {

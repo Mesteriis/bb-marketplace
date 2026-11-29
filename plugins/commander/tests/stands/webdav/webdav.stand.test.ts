@@ -108,7 +108,7 @@ for (const name of NAMES) {
     fullListing: true,
     // Apache's ETag is weak for a second after a change: replacing a file written a moment ago is refused, not done.
     freshVersionUnproven: name === "apache",
-    caseSensitive: true, tls: true, preservesMtime: name !== "go",
+    caseSensitive: true, tls: true, preservesMtime: name !== "go", removesDirectories: false,
   });
 
   describe(`${name}: what the stand shows beyond the shared suite`, () => {

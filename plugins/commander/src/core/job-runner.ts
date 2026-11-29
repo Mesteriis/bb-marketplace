@@ -12,7 +12,7 @@ import {
 } from "./model.ts";
 import { isAncestorOrSelf, join, parent, samePath, type ResourcePath } from "./path.ts";
 import type { ChangedItem } from "./planner.ts";
-import { orderVerdict, type Observation } from "./proof.ts";
+import { orderVerdict, stillTheDirectoryToRemove, type Observation } from "./proof.ts";
 import { READ_WINDOW_MAX, readWindowed } from "./read-window.ts";
 import { READ_CHUNK_MAX, assertProviderContract, capabilityState, requireCapability, type ExpectTargetProof, type FileProvider, type WriteSession } from "./provider.ts";
 import {
@@ -1483,7 +1483,11 @@ export class JobRunner {
     if (source && target && sameEndpoint && !caseOnlyRename && isAncestorOrSelf(source.path, target.path, source.provider.endpoint.caseSensitive)) {
       throw new CommanderError("invalid_path", "Destination overlaps source");
     }
-    const sourceChanged = source && (!oldSource || oldSource.kind !== item.kind || !matches(sourceFingerprint, item.fingerprint));
+    // Task 3c: a directory the delete removes is checked by kind only (see stillTheDirectoryToRemove); its children are
+    // checked as items, and a foreign child makes the provider refuse the removal (removeSource turns that into a conflict).
+    const removesDirectory = job.plan.kind === "delete" && item.kind === "dir";
+    const sourceChanged = source && (removesDirectory ? !stillTheDirectoryToRemove(oldSource)
+      : !oldSource || oldSource.kind !== item.kind || !matches(sourceFingerprint, item.fingerprint));
     const targetChanged = target && !caseOnlyRename && expectedTarget !== null && !matchesTarget(oldTarget, expectedTarget);
     const reason = sourceChanged ? "source_changed" : targetChanged ? "target_changed"
       : oldTarget ? (oldTarget.kind === item.kind ? "exists" : "type_mismatch") : null;
@@ -1939,6 +1943,16 @@ export class JobRunner {
     } catch (error) {
       const code = safeError(error).code;
       if (code === "changed_since_plan" || (target && signal.aborted && code === "cancelled")) return false;
+      // Task 3c: providers refuse a non-empty directory with different codes (already_exists from rmdir's ENOTEMPTY,
+      // is_a_directory, a server status). Whatever the code, a directory that is still there and holds something is a
+      // change by someone else: a conflict on this directory, with nothing of it removed.
+      if (kind === "dir" && code !== "cancelled" && code !== "outcome_unknown") {
+        const now = await observe(source, context).catch(() => null);
+        if (now?.kind === "dir") {
+          const inside = await source.provider.list(source.path, { cursor: null, limit: 1 }, signal).catch(() => null);
+          if (inside && inside.entries.length > 0) throw new ItemConflict("source_changed", fingerprint(now), null);
+        }
+      }
       throw error;
     }
   }

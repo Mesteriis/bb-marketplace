@@ -198,21 +198,21 @@ S14 `thr_c6npqvkrkw`. Начинается после задачи 2; правк
 - [ ] Обновить `bb.description`, `PLUGIN_OVERVIEW.md`, `marketplace.json`; `check-manifests`
 - [ ] commit
 
-### Задача 3c: Удаление вложенного дерева встаёт на `source_changed` (открыто)
+### Задача 3c: Удаление вложенного дерева встаёт на `source_changed` (сделано 2026-11-29)
 
-Найдено в S26 (2026-11-29) на живом стенде, воспроизводится на хосте Mac и на Linux-хосте: план
-`delete` вложенного дерева останавливается на конфликте `source_changed` у родительского каталога, у
-которого этим же заданием только что удалён потомок. Вероятно, дефект 2a: отпечаток каталога из плана
-(время изменения) сверяется после того, как задание само его изменило. Исполнитель — после S27.
+Найдено в S26 на живом стенде (Mac и Linux-хост): план `delete` вложенного дерева останавливался на `source_changed` у каталога,
+у которого задание само только что удалило потомка — раннер сверял время каталога из плана. Решение — ADR 0003 §11 (вариант A:
+вид каталога плюс атомарный отказ провайдера на непустом; идентичности узла в модели нет).
 
-- [ ] Воспроизведение: точная последовательность на `LocalProvider` (дерево `d/e/f.txt`, план `delete d`) и
-  выдержка из журнала задания
-- [ ] Test `delete plan of d/e/f.txt → done, d gone, no conflict` (сейчас красный)
-- [ ] Test `a child of d added by someone else between plan and run → conflict source_changed on d,
-  nothing outside the plan removed` — защита от чужих изменений не ослабляется
-- [ ] Исправить сверку родителя: изменения, сделанные самим заданием, не считаются чужими (через
-  правило доказательства `proof.ts`, без особых случаев по провайдеру)
-- [ ] commit
+- [x] Воспроизведение на `LocalProvider` через сервер Commander: `tests/delete-tree.test.ts` (`d/e/f.txt` → конфликт на `d/e`)
+- [x] Test `delete plan of d/e/f.txt → done, d gone, no conflict`
+- [x] Test `a child of d added by someone else between plan and run → the planned children go, conflict source_changed on d, the new file stays`
+- [x] Tests `d replaced by a file → conflict`; `d made again empty → removed`; `d made again with a file → conflict, the file stays`
+- [x] Tests move: the tree moves without a conflict; a foreign child stops the move at `d` before the copy (`tests/delete-tree.test.ts`)
+  and right before the source removal (`src/core/delete-tree.test.ts`, FakeProvider)
+- [x] Правило в `proof.ts` (`stillTheDirectoryToRemove`), отказ на непустом → конфликт в `removeSource`; случай набора проверок
+  «a directory emptied by removing its child is removed with its current fingerprint» (кроме WebDAV: `removesDirectories: false`)
+- [x] commit
 
 ## Волна 0 — основа провайдеров
 
