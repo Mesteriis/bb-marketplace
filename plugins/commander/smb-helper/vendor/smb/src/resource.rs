@@ -37,6 +37,9 @@ pub struct FileCreateArgs {
     pub attributes: FileAttributes,
     pub options: CreateOptions,
     pub desired_access: FileAccessMask,
+    /// Commander patch: what OTHER opens of the file may do while this one is open. `None` = read, write and delete (the crate's
+    /// behaviour so far); the owner's probe cleanup uses read-only sharing so nobody can write between its check and its delete.
+    pub share_access: Option<ShareAccessFlags>,
 }
 
 impl FileCreateArgs {
@@ -46,6 +49,7 @@ impl FileCreateArgs {
             attributes: FileAttributes::new(),
             options: CreateOptions::new(),
             desired_access: access,
+            share_access: None,
         }
     }
 
@@ -57,6 +61,7 @@ impl FileCreateArgs {
             attributes,
             options,
             desired_access: FileAccessMask::new().with_generic_all(true),
+            share_access: None,
         }
     }
 
@@ -69,6 +74,7 @@ impl FileCreateArgs {
             attributes,
             options,
             desired_access: FileAccessMask::new().with_generic_all(true),
+            share_access: None,
         }
     }
 
@@ -81,6 +87,7 @@ impl FileCreateArgs {
             desired_access: FileAccessMask::new()
                 .with_generic_read(true)
                 .with_generic_write(true),
+            share_access: None,
         }
     }
 }
@@ -103,10 +110,12 @@ impl Resource {
         is_dfs: bool,
     ) -> crate::Result<Resource> {
         let share_access = if share_type == ShareType::Disk {
-            ShareAccessFlags::new()
-                .with_read(true)
-                .with_write(true)
-                .with_delete(true)
+            create_args.share_access.unwrap_or_else(|| {
+                ShareAccessFlags::new()
+                    .with_read(true)
+                    .with_write(true)
+                    .with_delete(true)
+            })
         } else {
             ShareAccessFlags::new()
         };

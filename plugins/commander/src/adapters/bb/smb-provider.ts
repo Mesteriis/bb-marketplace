@@ -345,68 +345,86 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
       const key = join(root, { t: probeKey });
       const quiet = new AbortController().signal;
       const PROBE_TIME = "1700000000500000000";
+      // The content is a random token of this probe, never a fixed word: only a file holding exactly our token is ours.
+      const token = () => crypto.getRandomValues(new Uint8Array(16)).reduce((text, byte) => text + byte.toString(16).padStart(2, "0"), "");
+      const first = new TextEncoder().encode(token());
+      const second = new TextEncoder().encode(token());
       let keyOwned = false;
-      let tempOurs = false;
-      let written: string | null = null;
-      const publish = async (text: string, replace: boolean, mtimeNs?: string): Promise<void> => {
-        // An existing temp name is somebody's file: the exclusive open refuses it and nothing of theirs is touched.
-        const session = await openSession(key, { tempName: { t: tempName }, ...(mtimeNs ? { mtimeNs } : {}) }, signal, false);
-        tempOurs = true;
+      let tempMaybe = false;
+      let written: Uint8Array | null = null;
+      const publish = async (bytes: Uint8Array, replace: boolean, mtimeNs?: string): Promise<void> => {
+        // The temp may exist from the moment the open is sent: a lost answer leaves that open. Only a definite "it exists already"
+        // means the name is somebody else's. An existing temp name is refused by the exclusive open and nothing of theirs is touched.
+        tempMaybe = true;
+        let session: TempWriteSession;
         try {
-          await session.write(0n, new TextEncoder().encode(text), signal);
-          await session.commit({ replace, expectTarget: null }, signal);
-          tempOurs = false;
+          session = await openSession(key, { tempName: { t: tempName }, ...(mtimeNs ? { mtimeNs } : {}) }, signal, false);
         } catch (error) {
-          await session.abort().then(() => { tempOurs = false; }, () => undefined);
+          if (error instanceof CommanderError && error.code === "already_exists") tempMaybe = false;
+          throw error;
+        }
+        try {
+          await session.write(0n, bytes, signal);
+          await session.commit({ replace, expectTarget: null }, signal);
+          tempMaybe = false;
+        } catch (error) {
+          await session.abort().then(() => { tempMaybe = false; }, () => undefined);
           throw error;
         }
       };
-      const content = async (): Promise<string | null> => {
+      const holds = async (expected: Uint8Array): Promise<boolean> => {
         const entry = await statEntry(key, signal);
-        return entry === null ? null : new TextDecoder().decode(await provider.read(key, 0n, Number(entry.size), null, signal));
+        if (entry === null || entry.size !== String(expected.length)) return false;
+        const now = await provider.read(key, 0n, expected.length, null, signal);
+        return now.length === expected.length && now.every((byte, index) => byte === expected[index]);
       };
       let atomicCreate = false;
       let atomicReplace = false;
       let keepsTime = false;
       try {
-        await publish("A", false, PROBE_TIME);
+        await publish(first, false, PROBE_TIME);
         keyOwned = true;
-        written = "A";
+        written = first;
         keepsTime = (await statEntry(key, signal))?.mtimeNs === PROBE_TIME;
         try {
-          await publish("B", false);
+          await publish(second, false);
           keyOwned = true;
-          written = "B";
+          written = second;
         } catch (error) {
           // The second create must be refused by the server and must leave the first content as it was.
-          atomicCreate = error instanceof CommanderError && error.code === "already_exists" && (await content()) === "A";
+          atomicCreate = error instanceof CommanderError && error.code === "already_exists" && (await holds(first));
         }
         if (atomicCreate) {
           try {
-            await publish("B", true);
-            written = "B";
-            atomicReplace = (await content()) === "B";
+            await publish(second, true);
+            written = second;
+            atomicReplace = await holds(second);
           } catch {
             atomicReplace = false;
           }
         }
       } finally {
         const leftovers: string[] = [];
-        if (keyOwned) {
-          // Check and delete through ONE handle: open for read+delete, read what is there, then mark for deletion only if it is
-          // what this probe wrote, and close. A close that fails means the removal is not confirmed; the path goes to the owner.
+        if (keyOwned && written !== null) {
+          // Check and delete through ONE handle (read-only sharing for others): the whole content must be exactly our token.
+          const expected = written;
+          const hex = Array.from(expected, (byte) => byte.toString(16).padStart(2, "0")).join("");
           try {
             const owner = await connection(quiet);
             const claimed = SmbClaimReply.parse((await callBound(owner, { t: "claim", path: wire(key) }, quiet)).json);
-            const ours = claimed.contentHex !== null && new TextDecoder().decode(Uint8Array.from(claimed.contentHex.match(/../g) ?? [], (h) => parseInt(h, 16))) === written;
+            const ours = claimed.size === String(expected.length) && claimed.contentHex === hex;
             await callBound(owner, { t: "release", cid: claimed.cid, delete: ours }, quiet);
             if (!ours) leftovers.push(`/${probeKey}`);
           } catch (error) {
             if (!(error instanceof CommanderError && error.code === "not_found")) leftovers.push(`/${probeKey}`);
           }
         }
-        // Our temp is gone after a commit or an abort; one still there after our own session is reported, never removed by name.
-        if (tempOurs && (await statEntry(join(root, { t: tempName }), quiet).catch(() => ({}))) !== null) leftovers.push(`/${tempName}`);
+        // The temp: gone after a commit or a confirmed abort. If it may still be there (a lost answer, a failed abort), the stat decides:
+        // no file confirms it, anything else (a file, an unreadable answer) is reported to the owner and never removed by name.
+        if (tempMaybe) {
+          const there = await statEntry(join(root, { t: tempName }), quiet).then((entry) => entry !== null, () => true);
+          if (there) leftovers.push(`/${tempName}`);
+        }
         probeLeftovers = leftovers;
       }
       return { atomicCreate, atomicReplace, keepsTime, leftovers: probeLeftovers };

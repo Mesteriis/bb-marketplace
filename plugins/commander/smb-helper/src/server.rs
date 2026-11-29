@@ -541,7 +541,8 @@ pub fn abort_outcome(deleted: Result<(), HelperError>, closed: Result<(), Helper
 const CLAIM_MAX: usize = 4096;
 const CLAIMS_MAX: usize = 4;
 
-/// Opens a file for reading and deleting on one handle and returns its content when it is small (the probe's own objects are).
+/// Opens a file for reading and deleting on one handle, with sharing that lets others only READ it (nobody can write or delete
+/// between the check and the delete), and returns its exact bytes and size when it is small (the probe's own objects are).
 async fn claim(state: &mut State, request: &Value) -> Result<Reply, HelperError> {
     if state.claims.len() >= CLAIMS_MAX {
         return Err(HelperError::new("limit_exceeded", None, "Too many open claims"));
@@ -550,24 +551,51 @@ async fn claim(state: &mut State, request: &Value) -> Result<Reply, HelperError>
     let conn = state.conn.as_ref().ok_or_else(|| HelperError::new("connection_failed", None, "Not connected"))?;
     let args = FileCreateArgs {
         options: CreateOptions::new().with_non_directory_file(true),
+        share_access: Some(smb::ShareAccessFlags::new().with_read(true)),
         ..FileCreateArgs::make_open_existing(FileAccessMask::new().with_file_read_data(true).with_delete(true).with_file_read_attributes(true))
     };
     let Resource::File(file) = conn.open(&path, &args).await? else {
         return Err(HelperError::new("internal", None, "Not a file"));
     };
-    let mut buffer = vec![0u8; CLAIM_MAX + 1];
-    let n = match file.read_at(&mut buffer, 0).await {
-        Ok(n) => n,
+    let outcome = read_whole(&file).await;
+    let (content, size) = match outcome {
+        Ok(pair) => pair,
         Err(e) => {
             let _ = file.close().await;
-            return Err(from_smb(&e));
+            return Err(e);
         }
     };
     state.next_wid += 1;
     let cid = fresh_wid(state.next_wid);
     state.claims.insert(cid, file);
-    let content = if n <= CLAIM_MAX { Value::String(hex(&buffer[..n])) } else { Value::Null };
-    Ok(Reply::new().with("cid", json!(cid)).with("contentHex", content))
+    Ok(Reply::new().with("cid", json!(cid)).with("size", json!(size.to_string()))
+        .with("contentHex", content.map_or(Value::Null, |bytes| Value::String(hex(&bytes)))))
+}
+
+/// The bytes of the file when it holds at most CLAIM_MAX, read until end of file is PROVEN (a zero-byte read and the size of the
+/// handle agree); None for a larger file. The size comes from the same handle.
+async fn read_whole(file: &File) -> Result<(Option<Vec<u8>>, u64), HelperError> {
+    let standard: FileStandardInformation = file.handle().query_info().await.map_err(|e| from_smb(&e))?;
+    let size = standard.end_of_file;
+    if size > CLAIM_MAX as u64 {
+        return Ok((None, size));
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    let mut buffer = vec![0u8; CLAIM_MAX + 1];
+    loop {
+        let n = file.read_at(&mut buffer, bytes.len() as u64).await.map_err(|e| from_smb(&e))?;
+        if n == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&buffer[..n]);
+        if bytes.len() > CLAIM_MAX {
+            return Ok((None, bytes.len() as u64));
+        }
+    }
+    if bytes.len() as u64 != size {
+        return Err(HelperError::new("outcome_unknown", None, "The file changed while it was read"));
+    }
+    Ok((Some(bytes), size))
 }
 
 fn hex(bytes: &[u8]) -> String {

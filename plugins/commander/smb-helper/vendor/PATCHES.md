@@ -42,6 +42,14 @@ NO_MORE_FILES on a listing, a forged plain error under `encryption: required`, a
   Stand tests with a forged answer of each status. Not verified against a Samba whose session really expires (no short session timeout on
   the stand).
 
+## Sharing mode of an open (round 3)
+
+`FileCreateArgs` gets `share_access: Option<ShareAccessFlags>` (`resource.rs`, `tree.rs`: `None` everywhere in the crate, so the crate's
+behaviour is unchanged: others may read, write and delete). Commander's `claim` (the owner's probe reading and deleting its own trial
+file through one handle) sets it to read-only sharing, so no other client can write to or delete the file between the check and the
+delete. Stand test: a second client's remove and rename of a claimed file are refused (`permission_denied`), and allowed after the release.
+The patch (`PATCH.diff`) now touches `connection.rs`, `session/channel.rs`, `resource.rs` and `tree.rs`.
+
 ## Updating
 
 1. Download the new `smb` version, replace `vendor/smb` with its sources (without `Cargo.lock`), set the `version` in

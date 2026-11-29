@@ -22,10 +22,10 @@ export interface ProbeOutcome {
   steps: { id: string; ok: boolean }[];
   cleanup: "removed" | "left" | "none";
   /**
-   * Other names the probe made from `probeKey` (SMB: the temp `<probeKey>.part`). When the cleanup leaves something, each is marked
-   * and shown to the owner next to the main name; names that do not look like a probe key are ignored.
+   * The exact names (the main `probeKey` and the extra ones `probeNames` gave) the cleanup could NOT confirm removed. When given, every
+   * other mark is dropped and each listed one stays; when absent, `cleanup: "left"` keeps the main mark and nothing else is left.
    */
-  extraMarks?: string[];
+  left?: string[];
   observed: Pick<ProbeResult, "server" | "etag" | "atomicCreate" | "atomicReplace" | "versioning" | "atomicDelete" | "keepsTime"> | null;
 }
 
@@ -323,12 +323,8 @@ export function createProfileOperations(deps: {
             store.save(profile, {});
           }
           // Only this probe's own mark is cleared; an older unresolved probe keeps its mark.
-          if (outcome.cleanup !== "left") store.removeProbeMark(id, key.data);
-          // The extra names: all cleared when the cleanup removed everything; when something was left, only the ones the probe did NOT
-          // report as left (no report keeps them all).
-          for (const extra of started.extras) {
-            if (outcome.cleanup !== "left" || (outcome.extraMarks !== undefined && !outcome.extraMarks.includes(extra))) store.removeProbeMark(id, extra);
-          }
+          const stays = outcome.left ?? (outcome.cleanup === "left" ? [key.data] : []);
+          for (const name of [key.data, ...started.extras]) if (!stays.includes(name)) store.removeProbeMark(id, name);
           deps.onChange();
           return { kind: "result" as const, profile: view(profile), tls: outcome.tls, steps: outcome.steps, cleanup: outcome.cleanup, probe };
         });

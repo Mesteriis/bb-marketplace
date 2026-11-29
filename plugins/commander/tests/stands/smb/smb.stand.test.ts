@@ -322,3 +322,29 @@ describe("SMB stand: sign-in and session", () => {
 async function confirmedProbeFor(port: number) {
   return { at: new Date().toISOString(), target: (await smbProfile(stand, port)).target, server: null, etag: null, atomicCreate: true, atomicReplace: true, versioning: null };
 }
+
+describe("SMB stand: the probe's claim excludes other writers", () => {
+  it("while a file is claimed (read + delete on one handle) another client can neither delete nor write it; after the release it can", async () => {
+    const connect = async () => {
+      const helper = realHelper();
+      await helper.start();
+      await helper.request({ t: "connect", host: "127.0.0.1", port: stand.ports.main, share: stand.share, username: stand.username, domain: null, encryption: "required", timeoutMs: 10000 }, { secret: async () => new TextEncoder().encode(stand.password) });
+      return helper;
+    };
+    const a = await connect();
+    const b = await connect();
+    try {
+      const path = [{ s: `claimed-${Date.now()}.txt` }];
+      const opened = await a.request({ t: "open_write", path: [{ s: `.${(path[0] as { s: string }).s}.part` }] });
+      await a.request({ t: "write", wid: (opened.json as { wid: number }).wid, offset: "0" }, { data: new TextEncoder().encode("token") });
+      await a.request({ t: "commit", wid: (opened.json as { wid: number }).wid, to: path, replace: false });
+      const claimed = (await a.request({ t: "claim", path })).json as { cid: number; size: string; contentHex: string };
+      expect([claimed.size, claimed.contentHex]).toEqual(["5", "746f6b656e"]);
+      const refused = async (body: Record<string, unknown> & { t: string }) => b.request(body).then(() => "allowed", (error: CommanderError) => error.code);
+      expect(await refused({ t: "remove", path, kind: "file" })).toBe("permission_denied");
+      expect(await refused({ t: "rename", from: path, to: [{ s: "stolen.txt" }], replace: false })).toBe("permission_denied");
+      await a.request({ t: "release", cid: claimed.cid, delete: false });
+      expect(await refused({ t: "remove", path, kind: "file" })).toBe("allowed");
+    } finally { await a.close(); await b.close(); }
+  });
+});

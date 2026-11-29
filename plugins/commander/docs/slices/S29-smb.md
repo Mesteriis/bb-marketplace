@@ -117,3 +117,12 @@ COMMANDER_STAND=smb npx vitest run --project stand   # стенд Samba в Docke
 | 5 | Обе метки пробы резервируются до первого запроса (`ProfileChecker.probeNames`), снимаются по факту уборки; не хватает места → проба не стартует | `profile-ops.ts`, `protocol-registry.ts` |
 | 6 | `abort_write`/`release` на неизвестный дескриптор и ошибка close после delete-on-close — `outcome_unknown`, не успех | `server.rs` (cargo-тесты) |
 | 7 | Кадры data: только для ожидающего read, пустой кадр и лишние кадры — protocol_error | `smb-helper.ts` |
+
+## Круг 3 (ревью 5401aaca)
+
+| № | Что | Где |
+|---|---|---|
+| 1 | Метка `.part` держится, пока отсутствие файла не подтверждено stat: после потерянного ответа на open temp считается возможным, итог — в остатках; по имени он не удаляется | `smb-provider.ts` `probeWrite` |
+| 2 | Уборка пробы: содержимое — случайный токен пробы (32 hex), сверка побайтово и целиком (размер с той же ручки, EOF доказан нулевым чтением), BOM-подмена и длинный файл с тем же началом не признаются; claim открывает файл с share «только чтение» для других (патч крейта `share_access`), стенд-тест: чужой remove/rename отказан до release | `server.rs` `claim`, `vendor/smb`, `smb-provider.ts` |
+| 3 | Подписанные `SESSION_EXPIRED`/`USER_SESSION_DELETED` — тот же «потеряно соединение» (`connection_failed` без причины) | `errors.rs` |
+| 4 | `ProbeOutcome.left` — точный список остатков (основное имя и `.part`); метка снимается у каждого имени, которого в списке нет; протокол без `probeNames` метит ровно `probeKey` (тест) | `profile-ops.ts` |

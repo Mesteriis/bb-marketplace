@@ -35,6 +35,8 @@ fn from_status(status: u32) -> HelperError {
         0xC000_00BB => e("unsupported", None, "The server does not support SMB 3.0 or newer"),
         0xC000_0257 => e("unsupported", None, "DFS links are not followed"),
         0xC000_0120 => e("cancelled", None, "Cancelled"),
+        // A properly signed "session expired / user session deleted" is the same lost connection as the unsigned one (patched channel).
+        0xC000_035C | 0xC000_0203 => e("connection_failed", None, "The session is lost"),
         other => e("internal", None, &format!("The server refused the operation (status {other:#010x})")),
     }
 }
@@ -83,6 +85,14 @@ mod tests {
             (0xC000_00BB, "unsupported"), (0xC000_0257, "unsupported"),
         ] {
             assert_eq!(from_smb(&Error::UnexpectedMessageStatus(status)).code, code, "{status:#x}");
+        }
+    }
+
+    #[test]
+    fn a_signed_session_expired_is_a_lost_connection_like_the_unsigned_one() {
+        for status in [0xC000_035Cu32, 0xC000_0203] {
+            let e = from_smb(&Error::UnexpectedMessageStatus(status));
+            assert_eq!((e.code, e.reason), ("connection_failed", None), "{status:#x}");
         }
     }
 

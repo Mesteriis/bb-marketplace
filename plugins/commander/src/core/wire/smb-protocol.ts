@@ -48,4 +48,4 @@ export const SmbCommitReply = z.object({ entry: SmbEntryInfo }).passthrough();
 export const SMB_NAME_UNITS_MAX = 255;
 
 /** `claim`: a file opened for read and delete on one handle; its content in hex when it is small (up to 4 KiB), else null. */
-export const SmbClaimReply = z.object({ cid: z.number().int().min(1), contentHex: z.string().regex(/^([0-9a-f]{2}){0,4096}$/).nullable() }).passthrough();
+export const SmbClaimReply = z.object({ cid: z.number().int().min(1), size: Decimal, contentHex: z.string().regex(/^([0-9a-f]{2}){0,4096}$/).nullable() }).passthrough();

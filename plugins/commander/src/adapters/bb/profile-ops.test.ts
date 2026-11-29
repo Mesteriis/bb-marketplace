@@ -487,28 +487,30 @@ describe("profile_test", () => {
     expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([key]);
   });
 
-  test("every name the trial writes is marked BEFORE the first request; each is cleared when the cleanup confirmed it; a left one keeps its mark", async () => {
-    const view = await withSecret(smbDraft, { password: SECRET });
+  test("every name the trial writes is marked BEFORE the first request; each mark stays exactly while its object could not be confirmed removed", async () => {
+    const run = async (name: string, left: string[] | undefined, cleanup: "left" | "removed", suffixes: string[]) => {
+      const view = await withSecret({ ...smbDraft, name }, { password: SECRET });
+      const key = await probePath(view.id);
+      h.outcome.value = { tls: null, steps: [], cleanup, ...(left ? { left: left.map((l) => key + l) } : {}), observed: null };
+      await tst(owner, view.id, confirm(key), signal);
+      expect(h.checks.at(-1)!.markAtCall.map((m) => m.key)).toEqual([key, key + ".part"]);
+      expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual(suffixes.map((x) => key + x));
+      return { view, key };
+    };
+    await run("both left", ["", ".part"], "left", ["", ".part"]);
+    const onlyTemp = await run("only temp left", [".part"], "left", [".part"]);
+    await h.ops.resolveProbe(owner, onlyTemp.view.id, onlyTemp.key + ".part");
+    expect(h.store.probeMarks(onlyTemp.view.id)).toEqual([]);
+    await run("only main left", [""], "left", [""]);
+    await run("clean", [], "removed", []);
+    await run("legacy checker, cleanup left keeps the main mark only", undefined, "left", [""]);
+  });
+
+  test("a protocol without probeNames marks exactly the probe key", async () => {
+    const view = await withSecret(s3Draft, { secretAccessKey: SECRET });
     const key = await probePath(view.id);
-    h.outcome.value = { tls: null, steps: [{ id: "cleanup", ok: false }], cleanup: "left", extraMarks: [key + ".part"], observed: null };
-    const result = await tst(owner, view.id, confirm(key), signal);
-    expect(h.checks.at(-1)!.markAtCall.map((m) => m.key)).toEqual([key, key + ".part"]);
-    expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([key, key + ".part"]);
-    expect(result.kind === "result" && result.profile.probeMarks).toEqual([key, key + ".part"]);
-    await h.ops.resolveProbe(owner, view.id, key + ".part");
-    expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([key]);
-    // The main object left, the temp confirmed removed: only the main mark stays.
-    const second = await withSecret({ ...smbDraft, name: "NAS 2" }, { password: SECRET });
-    const key2 = await probePath(second.id);
-    h.outcome.value = { tls: null, steps: [{ id: "cleanup", ok: false }], cleanup: "left", extraMarks: [], observed: null };
-    await tst(owner, second.id, confirm(key2), signal);
-    expect(h.store.probeMarks(second.id).map((m) => m.key)).toEqual([key2]);
-    // A clean probe clears both.
-    const third = await withSecret({ ...smbDraft, name: "NAS 3" }, { password: SECRET });
-    const key3 = await probePath(third.id);
-    h.outcome.value = { tls: null, steps: [{ id: "cleanup", ok: true }], cleanup: "removed", observed: null };
-    await tst(owner, third.id, confirm(key3), signal);
-    expect(h.store.probeMarks(third.id)).toEqual([]);
+    await tst(owner, view.id, confirm(key), signal);
+    expect(h.checks.at(-1)!.markAtCall.map((m) => m.key)).toEqual([key]);
   });
 
   test("a probe that fails keeps both marks; a profile with too little room for all the names does not start the probe", async () => {

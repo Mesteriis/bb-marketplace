@@ -380,7 +380,8 @@ describe("the owner's probe", () => {
         const file = files.get(name);
         if (file === undefined) throw new CommanderError("not_found", "Not found");
         claims.push(name);
-        return ok({ cid: claims.length, contentHex: Array.from(new TextEncoder().encode(file), (b) => b.toString(16).padStart(2, "0")).join("") });
+        const bytes = new TextEncoder().encode(file);
+        return ok({ cid: claims.length, size: String(bytes.length), contentHex: Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("") });
       }
       if (body.t === "release") { if (body.delete) files.delete(claims[(body.cid as number) - 1]!); return ok(); }
       return ok();
@@ -447,6 +448,52 @@ describe("the owner's probe", () => {
     expect((await failure(provider.probeWrite({ probeKey: ".commander-probe-g" }, signal()))).code).toBe("already_exists");
     expect(files.get(".commander-probe-g.part")).toBe("theirs");
     expect(removed).toEqual([]);
+  });
+
+  it("a foreign file that decodes to the same text (a BOM in front) or starts with our token is not ours: compared as bytes, whole, never deleted", async () => {
+    for (const make of [(token: string) => "\uFEFF" + token, (token: string) => token + "-and-more"]) {
+      const { files, handler } = fakeServer(false);
+      const { provider } = setup((body, data, port) => {
+        const out = handler(body, data, port);
+        // After our last publication another party puts its file there.
+        if (body.t === "commit" && body.replace) files.set(".commander-probe-b", make(files.get(".commander-probe-b")!));
+        return out;
+      }, { profile: profile({}, null) });
+      const outcome = await provider.probeWrite({ probeKey: ".commander-probe-b" }, signal());
+      expect(outcome.leftovers).toEqual(["/.commander-probe-b"]);
+      expect(files.get(".commander-probe-b")!.length).toBeGreaterThan(32);
+    }
+  });
+
+  it("the probe's content is a random token per probe (32 hex characters), not a fixed word", async () => {
+    const seen: string[] = [];
+    const { handler } = fakeServer(false);
+    for (let i = 0; i < 2; i++) {
+      const { provider } = setup((body, data, port) => { if (body.t === "write") seen.push(new TextDecoder().decode(data)); return handler(body, data, port); }, { profile: profile({}, null) });
+      await provider.probeWrite({ probeKey: ".commander-probe-r" + i }, signal());
+    }
+    expect(seen.every((text) => /^[0-9a-f]{32}$/.test(text))).toBe(true);
+    // Two tokens per probe (the second one is written twice: refused create, then the replacement), none shared between probes.
+    expect(new Set(seen).size).toBe(4);
+  });
+
+  it("a lost answer to the open of the temp (the second publication): when the server did create it the probe reports it as left, when not it does not", async () => {
+    for (const created of [true, false]) {
+      const { files, handler } = fakeServer(false);
+      let opens = 0;
+      const { provider } = setup((body, data, port) => {
+        if (body.t === "open_write" && ++opens === 2) {
+          if (created) handler(body, data, port);
+          throw new CommanderError("internal", "SMB helper stopped", true, "helper_crashed");
+        }
+        return handler(body, data, port);
+      }, { profile: profile({}, null) });
+      const outcome = await provider.probeWrite({ probeKey: ".commander-probe-l" }, signal());
+      expect(outcome.leftovers).toEqual(created ? ["/.commander-probe-l.part"] : []);
+      // Nothing is removed by name: the unproven temp is still on the server.
+      expect(files.has(".commander-probe-l.part")).toBe(created);
+      expect(files.has(".commander-probe-l")).toBe(false);
+    }
   });
 
   it("a probe object that changed under the probe is not removed: it is reported as left", async () => {
