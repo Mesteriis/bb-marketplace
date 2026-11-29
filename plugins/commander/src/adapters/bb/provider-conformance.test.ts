@@ -12,7 +12,7 @@ import { fixturePath } from "../../../tests/host-fs/fixtures.ts";
 import { createHostFs } from "./host-fs/index.ts";
 import { createLocalProvider } from "./local-provider.ts";
 import { createSftpProvider } from "./sftp-provider.ts";
-import { conformanceCases, runProviderConformance, type ConformanceEnv } from "./testing/provider-conformance.ts";
+import { conformanceCases, planConformance, runProviderConformance, type ConformanceEnv } from "./testing/provider-conformance.ts";
 import { RemoteHubMock } from "./testing/remote-hub-mock.ts";
 
 const localEndpoint: Endpoint = {
@@ -152,5 +152,18 @@ describe("the suite can fail: it refuses providers that break a rule", () => {
       return bytes;
     };
     await expect(find("a read cancelled while its request is held").run(env(provider), { ...opts, caps: [...opts.caps] })).rejects.toBeDefined();
+  });
+});
+
+describe("cases a provider cannot reach from outside are listed with a reason, never dropped silently", () => {
+  const base = { caps: ["list", "stat", "read", "write", "mkdir", "rename", "remove", "atomicReplace", "seek"] as const, caseSensitive: true, tls: false };
+  it("a listed case is moved from the run list to the unreachable list with its reason", () => {
+    const plan = planConformance({ ...base, caps: [...base.caps], unreachable: { "stat of an entry that does not exist is null": "the owner RPC answers only through a plan" } });
+    expect(plan.unreachable).toEqual([{ name: "stat of an entry that does not exist is null", reason: "the owner RPC answers only through a plan" }]);
+    expect(plan.run.map((c) => c.name)).not.toContain("stat of an entry that does not exist is null");
+    expect(plan.run.length).toBe(planConformance({ ...base, caps: [...base.caps] }).run.length - 1);
+  });
+  it("a name that matches no case is refused (a typo must not hide a case)", () => {
+    expect(() => planConformance({ ...base, caps: [...base.caps], unreachable: { "no such case": "x" } })).toThrow("no such case");
   });
 });

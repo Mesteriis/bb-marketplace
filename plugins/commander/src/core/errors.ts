@@ -38,7 +38,7 @@ export const ERROR_REASONS = {
     // SMB (S29): the server speaks only SMB 1 (or SMB 2.x where 3.0 is the floor); a name no operation can carry.
     "smb1", "name_not_representable",
   ],
-  connection_failed: ["tls_rejected", "signature_required"],
+  connection_failed: ["tls_rejected", "signature_required", "host_offline"],
   internal: ["helper_checksum_failed", "helper_version_mismatch", "helper_crashed", "protocol_error"],
 } as const satisfies Partial<Record<ErrorCode, readonly string[]>>;
 

@@ -12,7 +12,7 @@ import {
 } from "./paths.ts";
 
 type PublishedFile = Fingerprint & { atomicNoReplace?: false; orphanedTempPath?: ResourcePath };
-type CleanupResult = { orphanedTempPath?: ResourcePath };
+type CleanupResult = { orphanedTempPath?: ResourcePath; unknownSession?: true };
 export type StagingOrphan = {
   session: string;
   targetPath: ResourcePath;
@@ -256,7 +256,7 @@ export class WriteSessions {
   }
 
   abort(session: string): Promise<CleanupResult> {
-    return this.run(session, (stage) => this.publish(() => this.finish(session, stage, true)), () => ({}));
+    return this.run<CleanupResult>(session, (stage) => this.publish(() => this.finish(session, stage, true)), () => ({ unknownSession: true }));
   }
 
   async dispose(): Promise<void> {
