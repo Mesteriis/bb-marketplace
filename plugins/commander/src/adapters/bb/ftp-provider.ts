@@ -42,18 +42,16 @@ export interface FtpProviderDeps {
 }
 
 /**
- * Independent records, one per file, keyed by a hash of the file's wire path. Marks are only ever ADDED: a mark acts while the
- * file's current fingerprint (size and time on the server) equals the one in it and is ignored otherwise, so an outdated mark
- * is harmless and nothing needs deleting (a delete would race with a mark another provider just wrote for a new file there).
- * The value says which path and which fingerprint (`encodeMark`): a directory rename can then find the marks below it.
+ * Marks are rows keyed by path AND fingerprint: a path can have several (two providers staging different content for the same
+ * name, in either order of publication), a mark is only ever ADDED and never replaces another, and it acts when ANY mark of the
+ * path equals the file's current fingerprint (size and time on the server). An outdated mark is harmless; nothing is deleted.
+ * The value says which path and fingerprint (`encodeMark`): a directory rename can then find the marks below it.
  */
 export interface UnprovenStore {
-  get(id: string): Promise<string | undefined>;
-  set(id: string, value: string): Promise<void>;
-  /** The ids that have a mark. */
-  ids(): Promise<ReadonlySet<string>>;
+  has(pathId: string, fingerprintId: string): Promise<boolean>;
+  add(pathId: string, fingerprintId: string, value: string): Promise<void>;
   /** Every mark with its value (a directory rename only). */
-  all(): Promise<{ id: string; value: string }[]>;
+  all(): Promise<{ value: string }[]>;
 }
 
 export interface FtpProvider extends FileProvider {
@@ -108,37 +106,28 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
   // a store that cannot answer fails the call (nothing is shown without the marks). Without a store, kept in memory.
   const memory = new Map<string, string>();
   const marks: UnprovenStore = deps.unproven ?? {
-    get: async (id) => memory.get(id), set: async (id, value) => { memory.set(id, value); },
-    ids: async () => new Set(memory.keys()), all: async () => [...memory].map(([id, value]) => ({ id, value })),
+    has: async (pathId, fingerprintId) => memory.has(`${pathId}:${fingerprintId}`),
+    add: async (pathId, fingerprintId, value) => { memory.set(`${pathId}:${fingerprintId}`, value); },
+    all: async () => [...memory.values()].map((value) => ({ value })),
   };
-  const idOf = (wire: string) => createHash("sha256").update(wire, "latin1").digest("hex");
+  const sha = (text: string) => createHash("sha256").update(text, "latin1").digest("hex");
   const encodeMark = (wire: string, fingerprint: string) => JSON.stringify({ p: Buffer.from(wire, "latin1").toString("base64"), f: fingerprint });
-  const decodeMark = (value: string): { path: string | null; fingerprint: string } => {
+  const decodeMark = (value: string): { path: string; fingerprint: string } | null => {
     try {
       const parsed = JSON.parse(value) as { p?: unknown; f?: unknown };
-      if (typeof parsed.f === "string") return { path: typeof parsed.p === "string" ? Buffer.from(parsed.p, "base64").toString("latin1") : null, fingerprint: parsed.f };
+      if (typeof parsed.p === "string" && typeof parsed.f === "string") return { path: Buffer.from(parsed.p, "base64").toString("latin1"), fingerprint: parsed.f };
     } catch {
-      // an older row: the value is the fingerprint itself
+      // not one of ours
     }
-    return { path: null, fingerprint: value };
+    return null;
   };
   const fingerprintOf = (entry: Pick<Entry, "size" | "mtimeNs">) => `${entry.size}:${entry.mtimeNs}`;
-  // The marks of the target as one listing read them: the ids are fetched when a listing starts and kept for its pages (a mark
-  // written by this provider joins at once; one written by another provider during the listing is seen by the next listing).
-  let listingIds: { ids: Set<string>; at: number } | null = null;
-  const LISTING_MARKS_MS = 60_000;
-  const isMarked = async (entry: Entry, wire: string, known?: ReadonlySet<string>): Promise<Entry> => {
-    if (entry.kind !== "file") return entry;
-    const id = idOf(wire);
-    if (known !== undefined && !known.has(id)) return entry;
-    const value = await marks.get(id);
-    return value !== undefined && decodeMark(value).fingerprint === fingerprintOf(entry) ? { ...entry, mtimePrecision: "unknown" } : entry;
-  };
-  /** Stores a mark; a failure is the caller's to turn into a refusal BEFORE the rename that needs it. */
-  const addMark = async (wire: string, fingerprint: string) => {
-    await marks.set(idOf(wire), encodeMark(wire, fingerprint));
-    listingIds?.ids.add(idOf(wire));
-  };
+  // Read AFTER the server's listing (or stat) has been taken: a mark is written before the rename that publishes the file, so any
+  // file the server shows already has its mark. One read per file, no cache between pages.
+  const isMarked = async (entry: Entry, wire: string): Promise<Entry> =>
+    entry.kind === "file" && await marks.has(sha(wire), sha(fingerprintOf(entry))) ? { ...entry, mtimePrecision: "unknown" } : entry;
+  /** Adds a mark; a failure is the caller's to turn into a refusal BEFORE the rename that needs it. */
+  const addMark = (wire: string, fingerprint: string) => marks.add(sha(wire), sha(fingerprint), encodeMark(wire, fingerprint));
   const access = () => deps.access({});
 
   const rootEntry = (): Entry => ({
@@ -331,12 +320,7 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
       const page = rest.slice(0, opts.limit);
       const last = page.at(-1);
       return {
-        entries: await (async () => {
-          const refined = await withSeconds(live, path, page, signal);
-          if (opts.cursor === null || listingIds === null || Date.now() - listingIds.at > LISTING_MARKS_MS) listingIds = { ids: new Set(await marks.ids()), at: Date.now() };
-          const known = listingIds.ids;
-          return Promise.all(refined.map((entry) => isMarked(entry, wirePath(config.root, join(path, entry.name)), known)));
-        })(),
+        entries: await Promise.all((await withSeconds(live, path, page, signal)).map((entry) => isMarked(entry, wirePath(config.root, join(path, entry.name))))),
         cursor: rest.length > page.length && last !== undefined ? bytesOf(last.name).toString("base64url") : null,
       };
     });
@@ -532,16 +516,14 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
       const toWire = wirePath(config.root, to);
       try {
         const source = await statOn(live, from, signal);
-        const own = await marks.get(idOf(fromWire));
-        if (own !== undefined && source !== null) {
-          const fingerprint = decodeMark(own).fingerprint;
-          if (fingerprint === fingerprintOf(source)) await addMark(toWire, fingerprint);
+        if (source !== null && source.kind === "file" && await marks.has(sha(fromWire), sha(fingerprintOf(source)))) {
+          await addMark(toWire, fingerprintOf(source));
         }
         if (source?.kind === "dir") {
           const below = `${fromWire}/`;
           for (const { value } of await marks.all()) {
             const mark = decodeMark(value);
-            if (mark.path !== null && mark.path.startsWith(below)) await addMark(toWire + "/" + mark.path.slice(below.length), mark.fingerprint);
+            if (mark !== null && mark.path.startsWith(below)) await addMark(toWire + "/" + mark.path.slice(below.length), mark.fingerprint);
           }
         }
       } catch {

@@ -290,7 +290,7 @@ describe("round 3 and 4", () => {
     const { fake, provider } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
     await copy(provider, "/first.txt", "old content", "1700000000000000000", ".f.part");
     const store = markStore(storage, TARGET);
-    for (let n = 0; n < 10_001; n++) await store.set("filler-" + n, "1:1");
+    for (let n = 0; n < 10_001; n++) await store.add("filler-" + n, "f", "1:1");
     await copy(provider, "/last.txt", "old content", "1700000000000000000", ".l.part");
     expect(storage.size()).toBe(10_003);
     provider.close();
@@ -397,20 +397,53 @@ describe("round 3 and 4", () => {
     expect((await second.stat(parsePosix("/a.txt"), signal()))?.mtimePrecision).toBe("s");
   });
 
-  it("5.6 a listing of 3 pages reads the marks once", async () => {
+  it("6.2 a file another provider publishes BETWEEN two pages shows an unknown time on the second page (marks are read after each page's listing)", async () => {
     const storage = rows();
-    const base = markStore(storage, TARGET);
-    let idsCalls = 0;
-    const counting = { ...base, ids: async () => { idsCalls++; return base.ids(); } };
-    const files = Object.fromEntries(["a", "b", "c", "d", "e"].map((name) => [`/${name}`, { data: name }]));
-    const { provider } = await setup({ files }, { unproven: counting });
-    let cursor: string | null = null;
-    let pages = 0;
-    do {
-      const page: Awaited<ReturnType<typeof provider.list>> = await provider.list(parsePosix("/"), { cursor, limit: 2 }, signal());
-      cursor = page.cursor;
-      pages++;
-    } while (cursor !== null);
-    expect([pages, idsCalls]).toEqual([3, 1]);
+    const files = { "/a.txt": { data: "a" }, "/b.txt": { data: "b" } };
+    const { fake, provider } = await setup({ files, mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
+    const first = await provider.list(parsePosix("/"), { cursor: null, limit: 1 }, signal());
+    expect(first.entries.map((entry) => entry.name)).toEqual([{ t: "a.txt" }]);
+    const other = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
+    providers.push(other);
+    await copy(other, "/c.txt", "ccc", "1700000000000000000", ".c.part");
+    const second = await provider.list(parsePosix("/"), { cursor: first.cursor, limit: 5 }, signal());
+    expect(second.entries.map((entry) => [entry.name, entry.mtimePrecision])).toEqual([[{ t: "b.txt" }, "s"], [{ t: "c.txt" }, "unknown"]]);
+  });
+
+  it("6.1 a path carries several marks: two providers staged different content for one name; whichever file ends up published is unknown", async () => {
+    const storage = rows();
+    const { fake, provider: one } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
+    const two = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
+    providers.push(two);
+    const stage = async (provider: FtpProvider, temp: string, content: string) => {
+      const session = await provider.openWrite(parsePosix("/f.txt"), { tempName: seg(temp), size: String(content.length), mtimeNs: "1700000000000000000" }, signal());
+      await session.write(0n, bytes(content), signal());
+      return session;
+    };
+    const first = await stage(one, ".one.part", "aaaa");
+    const second = await stage(two, ".two.part", "bbbbbbbb");
+    // order of publication is the reverse of the order of staging: two first, then (after it is gone) one
+    await second.commit({ replace: false, expectTarget: null }, signal());
+    fake.refuse("RNTO", null);
+    const fresh = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
+    providers.push(fresh);
+    expect((await fresh.stat(parsePosix("/f.txt"), signal()))?.mtimePrecision).toBe("unknown");
+    await fresh.remove(parsePosix("/f.txt"), { kind: "file" }, signal());
+    await first.commit({ replace: false, expectTarget: null }, signal());
+    expect((await fresh.stat(parsePosix("/f.txt"), signal()))?.mtimePrecision).toBe("unknown");
+    // two marks for the one path, neither replaced the other
+    expect(storage.size()).toBe(2);
+  });
+
+  it("7. a time confirmed by MFMT that lands on the very size and second of an old mark is still shown unknown (conservative, by design)", async () => {
+    const storage = rows();
+    const { fake, provider } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
+    // unconfirmed copy: the server's write time is the fake clock, 2026-11-29T13:00:00Z; 4 bytes
+    await copy(provider, "/a.txt", "aaaa", "1700000000000000000", ".a.part");
+    await provider.remove(parsePosix("/a.txt"), { kind: "file" }, signal());
+    // a later copy of 4 bytes whose SOURCE time is that very second, and whose time the server confirms
+    fake.setMdtmSet("ok");
+    await copy(provider, "/a.txt", "zzzz", "1795957200000000000", ".z.part");
+    expect((await provider.stat(parsePosix("/a.txt"), signal()))?.mtimePrecision).toBe("unknown");
   });
 });

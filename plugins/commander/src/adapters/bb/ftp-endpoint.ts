@@ -50,28 +50,23 @@ export interface MarkStorage {
 }
 
 /**
- * The marks of unconfirmed copy times of one target: ONE row per file, `ftp-unproven:<target>:<id>`. Providers of the same target
- * write different rows, so none can erase another's mark, and there is no set to grow past a limit.
+ * The marks of unconfirmed copy times of one target: one row per path AND fingerprint, `ftp-unproven:<target>:<path>:<fingerprint>`.
+ * A provider only ever adds a row, so none can replace or erase another's, and a path can carry several.
  */
 export function markStore(storage: MarkStorage, target: string): UnprovenStore {
   const prefix = `ftp-unproven:${target}:`;
   return {
-    async get(id) {
-      const value = await storage.get(prefix + id);
-      return typeof value === "string" ? value : undefined;
+    async has(pathId, fingerprintId) {
+      return typeof await storage.get(`${prefix}${pathId}:${fingerprintId}`) === "string";
     },
-    set: (id, value) => storage.set(prefix + id, value),
+    add: (pathId, fingerprintId, value) => storage.set(`${prefix}${pathId}:${fingerprintId}`, value),
     async all() {
-      const keys = await storage.list(prefix);
-      const rows: { id: string; value: string }[] = [];
-      for (const key of keys) {
+      const rows: { value: string }[] = [];
+      for (const key of await storage.list(prefix)) {
         const value = await storage.get(key);
-        if (typeof value === "string") rows.push({ id: key.slice(prefix.length), value });
+        if (typeof value === "string") rows.push({ value });
       }
       return rows;
-    },
-    async ids() {
-      return new Set((await storage.list(prefix)).map((key) => key.slice(prefix.length)));
     },
   };
 }
