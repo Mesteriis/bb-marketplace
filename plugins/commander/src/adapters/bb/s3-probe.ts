@@ -25,6 +25,7 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
     supports: (protocol: NetworkProtocol) => protocol === "s3",
     async probe({ profile, secret, probeKey, signal }): Promise<ProbeOutcome> {
       if (profile.protocol !== "s3") throw new CommanderError("unsupported", "The server cannot do this operation");
+      if (probeKey === null) throw new CommanderError("internal", "An S3 check needs its trial object name");
       if (secret === null || !("secretAccessKey" in secret)) {
         throw new CommanderError("auth_failed", "The saved secret is missing", false, "credential_missing");
       }
@@ -132,10 +133,20 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
           }
         }
         step("complete_replace", completeStale && completeFresh);
+        // The time of a copy must survive on BOTH publication paths. The path by parts is read from the publication that was
+        // already made, conditional on the version just seen (the one request that cannot replace anybody else's object):
+        // no further, unconditional publication is made for this. If that publication did not happen, the part path is not checked.
+        let keptTimeParts: boolean | null = null;
+        if (completeFresh) {
+          keptTimeParts = (await send(() => client.send(new HeadObjectCommand({ Bucket: bucket, Key: probeKey }), options))).Metadata?.["mtime"] === SET_MTIME;
+          step("keeps_time_parts", keptTimeParts);
+        }
         const final = await etag();
         const server = transport.server() ?? null;
         const observed: NonNullable<ProbeOutcome["observed"]> = {
-          server, etag: final, atomicCreate: putCreate && completeCreate, atomicReplace: putStale && putFresh && completeStale && completeFresh, versioning, keepsTime: keptTime,
+          server, etag: final, atomicCreate: putCreate && completeCreate, atomicReplace: putStale && putFresh && completeStale && completeFresh, versioning,
+          // Three states: false (a path does not keep it), true (both do), absent (the part path was not checked).
+          ...(!keptTime ? { keepsTime: false } : keptTimeParts === null ? {} : { keepsTime: keptTimeParts }),
         };
         // Cleanup: the uploads this probe opened, then the trial object, only if it still carries this probe's label. The removal
         // is also the probe of conditional DELETE: a stale If-Match must be refused with the object kept, a fresh one must delete.

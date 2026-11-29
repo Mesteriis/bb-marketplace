@@ -1,5 +1,5 @@
 import { writeAccess, type ConnectionProfile, type SecretInput } from "../../core/connection-profile.ts";
-import { MATRIX_BUILDERS } from "../../core/capability-matrix.ts";
+import { ftpMatrix } from "../../core/ftp-matrix.ts";
 import { CommanderError } from "../../core/errors.ts";
 import type { Endpoint } from "../../core/model.ts";
 import { createFtpChecker, ftpConfigOf } from "./ftp-probe.ts";
@@ -67,11 +67,13 @@ export function createFtpProtocol(storage?: MarkStorage): ProtocolEntry {
   return {
     kind: "ftp",
     checker: createFtpChecker(),
+    // The check connects, signs in and lists: no trial object, so no confirmed path and no probe mark.
+    writesTrial: false,
     createProvider({ id, uuid, profile, profiles }) {
       if (profile.protocol !== "ftp") throw new CommanderError("internal", "A profile of another protocol");
       return createFtpEndpointProvider({ id, uuid, profile, profiles, ...(storage ? { unproven: markStore(storage, profile.target) } : {}) });
     },
-    capabilities: MATRIX_BUILDERS.ftp!,
+    capabilities: ftpMatrix,
   };
 }
 

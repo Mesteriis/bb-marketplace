@@ -55,9 +55,8 @@ it("profile → check (no write, pin offered) → pin → endpoint from the regi
 
   // The check, without a pin: the certificate is offered, nothing is written, no credential was sent.
   const generation = store.meta(view.id)!.generation;
-  const confirm = await ops.test(owner, view.id, generation, undefined, signal);
-  if (confirm.kind !== "confirm") throw new Error("expected a confirmation");
-  const first = await ops.test(owner, view.id, generation, { probePath: confirm.probePath, token: confirm.token }, signal);
+  // A check that writes no trial object needs no confirmed path: the first call already runs it.
+  const first = await ops.test(owner, view.id, generation, undefined, signal);
   if (first.kind !== "result") throw new Error("expected a result");
   expect(first.tls?.sha256).toBe(fake.pin);
   expect(first.steps).toEqual([{ id: "tls", ok: false }]);
@@ -69,9 +68,7 @@ it("profile → check (no write, pin offered) → pin → endpoint from the regi
     protocol: "ftp", name: "FTP", host: "127.0.0.1", port: fake.port, username: "fixture-user", root: "/", tls: "explicit",
     tlsPin: { sha256: fake.pin, certPem: fake.certPem }, plaintextConsent: false, checkWindowConsent: true,
   }, store.meta(view.id)!.revision);
-  const again = await ops.test(owner, view.id, store.meta(view.id)!.generation, undefined, signal);
-  if (again.kind !== "confirm") throw new Error("expected a confirmation");
-  const second = await ops.test(owner, view.id, store.meta(view.id)!.generation, { probePath: again.probePath, token: again.token }, signal);
+  const second = await ops.test(owner, view.id, store.meta(view.id)!.generation, undefined, signal);
   if (second.kind !== "result") throw new Error("expected a result");
   expect(second.steps.map((step) => step.id)).toContain("list_root");
   expect(second.probe).toMatchObject({ atomicCreate: false, atomicReplace: false });

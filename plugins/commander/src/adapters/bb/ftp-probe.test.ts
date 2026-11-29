@@ -1,6 +1,6 @@
 // The owner's check of an FTP profile (profile_test): no trial write, the certificate to pin, the pin on both channels, FEAT, the root listing.
 import { afterEach, describe, expect, it } from "vitest";
-import { capabilityMatrix } from "../../core/capability-matrix.ts";
+import { ftpMatrix } from "../../core/ftp-matrix.ts";
 import { ConnectionProfile, targetDigest, writeAccess } from "../../core/connection-profile.ts";
 import { createFtpChecker, fetchExplicitCertificate } from "./ftp-probe.ts";
 import { createFtpEndpointProvider, ftpProtocol } from "./ftp-endpoint.ts";
@@ -113,15 +113,15 @@ describe("registry entry and matrix", () => {
     const fake = await start();
     const read = await profileOn(fake);
     const consent = await profileOn(fake, { checkWindowConsent: true });
-    const cell = (profile: typeof read, name: string) => capabilityMatrix({ protocol: "ftp", write: writeAccess(profile) })!.rows.find((row) => row.capability === name)!.cell;
+    const cell = (profile: typeof read, name: string) => ftpMatrix({ write: writeAccess(profile), probe: null }).rows.find((row) => row.capability === name)!.cell;
     expect(cell(read, "write")).toEqual({ state: "no", note: "ftp_consent_needed" });
     expect(cell(consent, "write")).toEqual({ state: "conditional", note: "check_window" });
     expect(cell(consent, "rename").state).toBe("conditional");
     expect(cell(consent, "remove").state).toBe("conditional");
     expect(cell(consent, "atomicReplace")).toEqual({ state: "no", note: "ftp_no_atomic" });
     expect(cell(consent, "mkdir").state).toBe("yes");
-    expect(capabilityMatrix({ protocol: "ftp", write: writeAccess(read) })!.time).toEqual([
-      { id: "version", value: "none" }, { id: "precision", value: "min_or_s" }, { id: "copy_time", value: "kept_by_mdtm" },
+    expect(ftpMatrix({ write: writeAccess(read), probe: null }).time).toEqual([
+      { id: "version", value: "none" }, { id: "precision", value: "min_or_s" }, { id: "copy_time", value: "not_checked" },
     ]);
   });
 });

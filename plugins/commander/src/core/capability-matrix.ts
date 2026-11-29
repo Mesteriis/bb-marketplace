@@ -1,17 +1,31 @@
-import type { NetworkProtocol, WriteAccess } from "./connection-profile.ts";
+import { z } from "zod";
+import { CAPABILITY_NAMES } from "./errors.ts";
+import type { WriteAccess } from "./connection-profile.ts";
 import type { Capability } from "./model.ts";
 
 /**
  * The capability matrix of a profile (the `capabilities` screen of the stage-2b design): what Commander will allow on the
- * endpoint, from what the owner has decided and what the last probe proved. Pure: it reads the profile's own write
- * access, the same value the provider declares its capabilities from, so the screen cannot promise more than the planner
- * will allow. A note is a key; the screen turns it into a footnote.
+ * endpoint, from what the owner has decided and what the last probe proved. Pure. The matrix of a protocol is described by
+ * its entry in the adapters' protocol registry (a `MatrixBuilder`); the server builds it into the profile view the owner's
+ * screen receives, so there is one source: a protocol registered with a builder shows it, one without shows none. A note is
+ * a key; the screen turns it into a footnote.
  */
-export type CellState = "yes" | "conditional" | "no";
-export interface MatrixCell { state: CellState; note: string | null }
-export interface MatrixRow { capability: Capability; cell: MatrixCell }
-export interface TimeRow { id: "version" | "precision" | "copy_time"; value: string }
-export interface CapabilityMatrix { rows: MatrixRow[]; time: TimeRow[] }
+export const CellState = z.enum(["yes", "conditional", "no"]);
+export type CellState = z.infer<typeof CellState>;
+export const MatrixCell = z.strictObject({ state: CellState, note: z.string().max(60).nullable() });
+export type MatrixCell = z.infer<typeof MatrixCell>;
+export const TimeRow = z.strictObject({
+  id: z.enum(["version", "precision", "copy_time"]), value: z.string().max(60),
+  /** When the probe that decided this row was made (only where a probe decides). */
+  at: z.iso.datetime().optional(),
+});
+export type TimeRow = z.infer<typeof TimeRow>;
+export const CapabilityMatrix = z.strictObject({
+  rows: z.array(z.strictObject({ capability: z.enum(CAPABILITY_NAMES), cell: MatrixCell })).max(32),
+  time: z.array(TimeRow).max(8),
+});
+export type CapabilityMatrix = z.infer<typeof CapabilityMatrix>;
+export type MatrixRow = CapabilityMatrix["rows"][number];
 
 const ORDER: Capability[] = [
   "list", "stat", "read", "write", "mkdir", "rename", "remove", "atomicReplace", "serverSideCopy", "seek", "checksum", "watch", "trash", "permissions",
@@ -21,11 +35,21 @@ const yes = (note: string | null = null): MatrixCell => ({ state: "yes", note })
 const conditional = (note: string): MatrixCell => ({ state: "conditional", note });
 const no = (note: string | null = null): MatrixCell => ({ state: "no", note });
 
-export type MatrixWrite = Pick<WriteAccess, "state" | "write" | "window" | "atomicReplace" | "conditionalDelete">;
-/** What a protocol's matrix is made from: the profile's own write access (the value its provider declares capabilities from). */
-export type MatrixBuilder = (write: MatrixWrite) => CapabilityMatrix;
+export type MatrixWrite = Pick<WriteAccess, "state" | "write" | "window" | "atomicReplace" | "conditionalDelete" | "keepsTime">;
+/**
+ * What a protocol's matrix is made from: the profile's own write access (the value its provider declares capabilities from)
+ * and the last probe, if any: when it was made, whether it still holds, and whether it proved that a copy keeps its time.
+ */
+export interface MatrixInput { write: MatrixWrite; probe: { at: string; fresh: boolean; /** null: the probe did not record it (an older result, or the part path was not checked). */ keepsTime: boolean | null } | null }
+export type MatrixBuilder = (input: MatrixInput) => CapabilityMatrix;
 
-function s3Matrix(write: MatrixWrite): CapabilityMatrix {
+/** "Does a copy keep its time on this server?" as the screen shows it: not checked, not kept, or kept (and when it was proven). */
+export function copyTimeRow(probe: MatrixInput["probe"], kept: string): TimeRow {
+  if (probe === null || !probe.fresh || probe.keepsTime === null) return { id: "copy_time", value: "not_checked" };
+  return probe.keepsTime ? { id: "copy_time", value: kept, at: probe.at } : { id: "copy_time", value: "not_kept" };
+}
+
+export const s3Matrix: MatrixBuilder = ({ write, probe }) => {
   const why = write.state === "unconfirmed" ? "server_not_atomic" : "needs_probe";
   const cells: Record<Capability, MatrixCell> = {
     list: yes(), stat: yes(), read: yes(), seek: yes(),
@@ -39,32 +63,6 @@ function s3Matrix(write: MatrixWrite): CapabilityMatrix {
   };
   return {
     rows: ORDER.map((capability) => ({ capability, cell: cells[capability] })),
-    time: [{ id: "version", value: "etag" }, { id: "precision", value: "s_or_ns" }, { id: "copy_time", value: "kept_in_metadata" }],
+    time: [{ id: "version", value: "etag" }, { id: "precision", value: "s_or_ns" }, copyTimeRow(probe, "kept_in_metadata")],
   };
-}
-
-/**
- * FTP and FTPS (S30). Everything that changes the server has a check window (STOR and RNTO replace silently, DELE has no
- * condition), so it is declared only with the owner's consent; a replacement is never declared.
- */
-function ftpMatrix(write: MatrixWrite): CapabilityMatrix {
-  const windowed = (note: string): MatrixCell => (write.write ? conditional("check_window") : no(note));
-  const cells: Record<Capability, MatrixCell> = {
-    list: yes(), stat: yes(), read: conditional("needs_mdtm"), seek: yes(), mkdir: yes(),
-    write: windowed("ftp_consent_needed"), remove: windowed("ftp_consent_needed"), rename: windowed("ftp_consent_needed"),
-    atomicReplace: no("ftp_no_atomic"),
-    serverSideCopy: no(), checksum: no(), watch: no(), trash: no(), permissions: no(),
-  };
-  return {
-    rows: ORDER.map((capability) => ({ capability, cell: cells[capability] })),
-    time: [{ id: "version", value: "none" }, { id: "precision", value: "min_or_s" }, { id: "copy_time", value: "kept_by_mdtm" }],
-  };
-}
-
-/** One entry per protocol that has a provider (the adapters' protocol registry holds the same builder). */
-export const MATRIX_BUILDERS: Readonly<Partial<Record<NetworkProtocol, MatrixBuilder>>> = { s3: s3Matrix, ftp: ftpMatrix };
-
-/** `null` for a protocol whose provider is not registered yet. */
-export function capabilityMatrix(profile: { protocol: string; write: MatrixWrite }): CapabilityMatrix | null {
-  return Object.hasOwn(MATRIX_BUILDERS, profile.protocol) ? MATRIX_BUILDERS[profile.protocol as NetworkProtocol]!(profile.write) : null;
-}
+};

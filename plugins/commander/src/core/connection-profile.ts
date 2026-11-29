@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CapabilityMatrix } from "./capability-matrix.ts";
 
 /**
  * Connection profiles of the network providers (stage 2b, ADR 0003). A profile is the address and the
@@ -158,14 +159,16 @@ export const ProfileView = z.discriminatedUnion("protocol", variants({
   secretAt: z.iso.datetime().nullable(),
   warnings: z.array(ProfileWarning).max(8),
   write: WriteAccessView,
+  /** What the protocol's registry entry says Commander allows here; null for a protocol that is not registered. */
+  matrix: CapabilityMatrix.nullable().optional(),
 }));
 export type ProfileView = z.infer<typeof ProfileView>;
 
-export function toProfileView(profile: ConnectionProfile, extra: { probePath?: string | null; probeMarks?: string[]; targetGeneration?: number; revision?: number; secretAt?: string | null } = {}): ProfileView {
+export function toProfileView(profile: ConnectionProfile, extra: { probePath?: string | null; probeMarks?: string[]; targetGeneration?: number; revision?: number; secretAt?: string | null; matrix?: CapabilityMatrix | null } = {}): ProfileView {
   const { secretRef, target: _target, ...rest } = profile;
   return ProfileView.parse({
     ...rest, hasSecret: secretRef !== null, probeStale: profile.probe !== null && !probeFresh(profile),
-    probePath: extra.probePath ?? null, probeMarks: extra.probeMarks ?? [], targetGeneration: extra.targetGeneration ?? 0, revision: extra.revision ?? 0, secretAt: extra.secretAt ?? null, warnings: profileWarnings(profile), write: writeAccess(profile),
+    probePath: extra.probePath ?? null, probeMarks: extra.probeMarks ?? [], targetGeneration: extra.targetGeneration ?? 0, revision: extra.revision ?? 0, secretAt: extra.secretAt ?? null, warnings: profileWarnings(profile), write: writeAccess(profile), matrix: extra.matrix ?? null,
   });
 }
 
