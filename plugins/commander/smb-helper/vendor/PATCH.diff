@@ -1,0 +1,137 @@
+diff -ru pristine/src/connection.rs smb/src/connection.rs
+--- pristine/src/connection.rs	2006-07-24 03:21:28
++++ smb/src/connection.rs	2026-11-29 05:38:10
+@@ -568,6 +568,52 @@
+ }
+ 
+ impl ConnectionMessageHandler {
++    /// Commander patch (see vendor/PATCHES.md): the first half of `recvo`, up to but NOT including the status match, so that a
++    /// session can verify signature and encryption of a response before it learns, from an error status, that it is a failure.
++    #[maybe_async]
++    pub(crate) async fn recvo_unmatched(&self, options: &ReceiveOptions<'_>) -> crate::Result<IncomingMessage> {
++        let msg = self.worker.get().unwrap().receive(options).await?;
++
++        // Command matching (if needed).
++        if let Some(cmd) = options.cmd
++            && msg.message.header.command != cmd
++        {
++            return Err(Error::UnexpectedMessageCommand(msg.message.header.command));
++        }
++
++        // Direction matching.
++        if !msg.message.header.flags.server_to_redir() {
++            return Err(Error::InvalidMessage(
++                "Expected server-to-redir message".into(),
++            ));
++        }
++
++        self.process_sequence_incoming(&msg).await?;
++        Ok(msg)
++    }
++
++    /// Expected status matching. Error if no match.
++    pub(crate) fn match_status(
++        options: &ReceiveOptions<'_>,
++        msg: IncomingMessage,
++    ) -> crate::Result<IncomingMessage> {
++        if !options
++            .status
++            .iter()
++            .any(|s| msg.message.header.status == *s as u32)
++        {
++            if let ResponseContent::Error(error_res) = msg.message.content {
++                return Err(Error::ReceivedErrorMessage(
++                    msg.message.header.status,
++                    error_res,
++                ));
++            }
++            return Err(Error::UnexpectedMessageStatus(msg.message.header.status));
++        }
++
++        Ok(msg)
++    }
++
+     fn new(client_guid: Guid, credits_backlog: Option<u16>) -> ConnectionMessageHandler {
+         ConnectionMessageHandler {
+             client_guid,
+@@ -785,40 +831,8 @@
+ 
+     #[maybe_async]
+     async fn recvo(&self, options: ReceiveOptions<'_>) -> crate::Result<IncomingMessage> {
+-        let msg = self.worker.get().unwrap().receive(&options).await?;
+-
+-        // Command matching (if needed).
+-        if let Some(cmd) = options.cmd
+-            && msg.message.header.command != cmd
+-        {
+-            return Err(Error::UnexpectedMessageCommand(msg.message.header.command));
+-        }
+-
+-        // Direction matching.
+-        if !msg.message.header.flags.server_to_redir() {
+-            return Err(Error::InvalidMessage(
+-                "Expected server-to-redir message".into(),
+-            ));
+-        }
+-
+-        self.process_sequence_incoming(&msg).await?;
+-
+-        // Expected status matching. Error if no match.
+-        if !options
+-            .status
+-            .iter()
+-            .any(|s| msg.message.header.status == *s as u32)
+-        {
+-            if let ResponseContent::Error(error_res) = msg.message.content {
+-                return Err(Error::ReceivedErrorMessage(
+-                    msg.message.header.status,
+-                    error_res,
+-                ));
+-            }
+-            return Err(Error::UnexpectedMessageStatus(msg.message.header.status));
+-        }
+-
+-        Ok(msg)
++        let msg = self.recvo_unmatched(&options).await?;
++        Self::match_status(&options, msg)
+     }
+ 
+     #[maybe_async]
+diff -ru pristine/src/session/channel.rs smb/src/session/channel.rs
+--- pristine/src/session/channel.rs	2006-07-24 03:21:28
++++ smb/src/session/channel.rs	2026-11-29 05:38:10
+@@ -153,7 +153,9 @@
+         options: ReceiveOptions<'_>,
+         skip_security_validation: bool,
+     ) -> crate::Result<IncomingMessage> {
+-        let incoming = self.upstream.recvo(options).await?;
++        // Commander patch: security is verified BEFORE the status is looked at, so an unsigned or unencrypted error answer is
++        // refused like any other unprotected answer instead of being taken for the server's word.
++        let incoming = self.upstream.recvo_unmatched(&options).await?;
+ 
+         if !skip_security_validation {
+             self._verify_incoming(&incoming).await?;
+@@ -169,7 +171,7 @@
+             );
+         }
+ 
+-        Ok(incoming)
++        ConnectionMessageHandler::match_status(&options, incoming)
+     }
+ 
+     /// (Internal)
+@@ -232,11 +234,12 @@
+     }
+ 
+     async fn recvo(&self, options: ReceiveOptions<'_>) -> crate::Result<IncomingMessage> {
+-        let incoming = self.upstream.recvo(options).await?;
++        // Commander patch: verify first, then match the status (see recvo_internal).
++        let incoming = self.upstream.recvo_unmatched(&options).await?;
+ 
+         self._verify_incoming(&incoming).await?;
+ 
+-        Ok(incoming)
++        ConnectionMessageHandler::match_status(&options, incoming)
+     }
+ 
+     async fn notify(&self, msg: IncomingMessage) -> crate::Result<()> {

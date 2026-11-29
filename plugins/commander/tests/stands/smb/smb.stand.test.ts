@@ -221,37 +221,67 @@ describe("SMB stand: sync reads nothing it does not have to", () => {
   });
 });
 
-describe("SMB stand: forged error answers (known gap of the crate, decision of 2026-11-29)", () => {
+describe("SMB stand: forged error answers are refused (crate patch, smb-helper/vendor/PATCHES.md)", () => {
   const NOT_FOUND = 0xc0000034;
+  const NO_MORE_FILES = 0x80000006;
 
-  // smb 0.12.1 verifies every response that carries the signed flag, but an ERROR answer whose signed flag is simply absent is
-  // accepted (ADR 0003 §2, "Итоги S29": residual risk, only without encryption, covered by the owner's encryptionConsent). The test
-  // states the wanted behaviour and is expected to fail until the crate refuses it; vitest turns it into a failure of the
-  // expectation (so it must be rewritten) the day the crate is fixed.
-  it.fails("WANTED: a forged unsigned NOT_FOUND answer on an unencrypted link is refused as signature_required (the crate accepts it today)", async () => {
+  it("a forged unsigned NOT_FOUND on an unencrypted link is refused as signature_required, not taken for \"no such entry\"", async () => {
     const proxy = await startSmbProxy({ target: stand.ports.plain });
     const plain = await providerVia(proxy.port, { encryption: "preferred", encryptionConsent: true });
     try {
       proxy.forgeAnswerOf(SMB2.CREATE, NOT_FOUND);
+      // The root exists: a forged "not found" taken for the truth would come back as null.
       const error = await refusal(plain.stat({ segments: [] }, signal()));
+      expect(proxy.forged()).toBe(1);
       expect([error.code, error.reason]).toEqual(["connection_failed", "signature_required"]);
     } finally { await plain.close(); await proxy.close(); }
   });
 
-  // FOUND 2026-11-29: the crate takes a plain (unencrypted, unsigned) ERROR answer for the truth even in a session where encryption
-  // is required: the forged NOT_FOUND to the tree connect came back as not_found. Reported to the coordinator; the wanted behaviour:
-  it.fails("WANTED: with encryption required a forged plain error answer is refused as signature_required (the crate accepts it today)", async () => {
+  it("a forged end of a directory listing is refused: a truncated listing is never shown", async () => {
+    const proxy = await startSmbProxy({ target: stand.ports.plain });
+    const plain = await providerVia(proxy.port, { encryption: "preferred", encryptionConsent: true });
+    try {
+      proxy.forgeAnswerOf(SMB2.QUERY_DIRECTORY, NO_MORE_FILES);
+      const error = await refusal(plain.list({ segments: [] }, { cursor: null, limit: 10 }, signal()));
+      expect(proxy.forged()).toBe(1);
+      expect([error.code, error.reason]).toEqual(["connection_failed", "signature_required"]);
+    } finally { await plain.close(); await proxy.close(); }
+  });
+
+  it("with encryption required a forged plain error answer is refused too", async () => {
     const proxy = await startSmbProxy({ target: stand.ports.enc });
     const secure = await providerVia(proxy.port);
     try {
+      // The first encrypted exchange (the tree connect) is answered with a plain error.
       proxy.forgeNextEncrypted(NOT_FOUND);
-      // The first encrypted exchange (the tree connect) is answered with a plain error: taken for the truth it would fail the
-      // connect with a status; refused as unprotected it is signature_required.
-      const outcome = await secure.stat({ segments: [] }, signal()).then((entry) => ({ entry }), (error: unknown) => ({ error }));
+      const error = await refusal(secure.stat({ segments: [] }, signal()));
       expect(proxy.forged()).toBe(1);
-      expect("entry" in outcome ? outcome.entry : "refused").toBe("refused");
-      const error = (outcome as { error: CommanderError }).error;
       expect([error.code, error.reason]).toEqual(["connection_failed", "signature_required"]);
     } finally { await secure.close(); await proxy.close(); }
+  });
+
+  it("sync with deletes on a link where the SMB listing is forged to be empty: refused, 0 removals, the other side's file is still there", async () => {
+    const proxy = await startSmbProxy({ target: stand.ports.plain });
+    const made = await standProvider(stand, proxy.port, { encryption: "preferred", encryptionConsent: true });
+    try {
+      const keep = joinPath(made.root, { t: "keep.txt" });
+      const session = await made.provider.openWrite(keep, { tempName: { t: ".keep.part" }, size: "1", mtimeNs: "1732665600400000000" }, signal());
+      await session.write(0n, Uint8Array.of(1), signal());
+      await session.commit({ replace: false, expectTarget: null }, signal());
+      const other = new FakeProvider("host:right");
+      other.put(parsePosix("/keep.txt"), Uint8Array.of(1), "1732665600400000000");
+      other.put(parsePosix("/only-here.txt"), Uint8Array.of(2), "1732665600400000000");
+      proxy.forgeAnswerOf(SMB2.QUERY_DIRECTORY, NO_MORE_FILES);
+      const outcome = await buildSyncPlan({
+        left: { endpoint: "host:left", path: made.root }, right: { endpoint: "host:right", path: parsePosix("/") },
+        direction: "left-to-right", by: "size+mtime", includeDeletes: true,
+      }, {
+        provider: (id: string) => (id === "host:left" ? made.provider : other), now: () => new Date("2026-11-28T00:00:00Z"), uuid: () => crypto.randomUUID(),
+        protectedPathsFor: () => [], limits: { maxItems: 100, maxDepth: 5 }, initiator: { kind: "owner" },
+      } as never, signal()).then(() => "planned", (error: CommanderError) => `${error.code}/${error.reason}`);
+      expect(proxy.forged()).toBe(1);
+      expect(outcome).toBe("connection_failed/signature_required");
+      expect(other.calls.filter((call) => call.op === "remove")).toEqual([]);
+    } finally { await made.provider.close(); await proxy.close(); }
   });
 });

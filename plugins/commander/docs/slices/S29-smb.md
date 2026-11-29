@@ -91,3 +91,17 @@ npm run build:smb-helper                        # воспроизводимая
 bash scripts/test-build-smb-helper.sh           # две изолированные сборки → одна сумма (сеть закрыта после fetch)
 COMMANDER_STAND=smb npx vitest run --project stand   # стенд Samba в Docker (127.0.0.1), нужен Docker; helper — bin/ или COMMANDER_SMB_HELPER=debug
 ```
+
+## Repair по ревью (astra + opus, 2026-11-29)
+
+| № | Что | Где |
+|---|---|---|
+| 1 | Проба убирает только свои объекты: имя пробы считается своим после собственного исключительного создания, убирается, пока в нём то, что мы записали; чужой файл на имени пробы или temp остаётся цел побайтно (`already_exists`); одно временное имя `<probeKey>.part`, обе метки пишутся до первого запроса, при `cleanup: left` второе имя — `ProbeOutcome.extraMarks` | `smb-provider.ts` `probeWrite`, `profile-ops.ts`, `connection-profile.ts` (`ProbeKey` принимает `.part`) |
+| 2 | Сессия записи привязана к экземпляру helper: потерян или заменён — `write`/`commit` → `outcome_unknown`, на новый helper ничего не уходит (идентификаторы теперь ещё и различаются между процессами) | `callBound`, `smb-helper/src/server.rs` `fresh_wid` |
+| 3 | `abort`: тем же helper — только `abort_write` (дескриптор — доказательство); без него — удаление по имени только для обычного файла не больше заявленного размера; любая ошибка или сомнение — файл остаётся, `outcome_unknown` | `openSession` |
+| 4 | Решение владельца: `atomicReplace` у SMB не объявляется; замена со сверкой `expectTarget` «с окном» — только при `checkWindowConsent` в профиле (`unsupported/capability_atomicReplace` без него, 0 запросов); окно документировано в ADR §4 и матрице («с окном») | `connection-profile.ts` `writeAccess`, `capability-matrix.ts`, форма профиля |
+| 5 | Ошибка `flush` перед публикацией — rename не делается, `outcome_unknown` | `server.rs` `flush_gate` (cargo-тест) |
+| 6 | `keepsCopyTime` — из свежей пробы (`WriteAccess.keepsTime`) | `smb-provider.ts` |
+| 7 | Клиент: данные только для чтения и не больше запрошенного, общий предел времени запроса (кадры его не продлевают), `need_secret` один раз | `smb-helper.ts` |
+| 8 | Подпись: режимы прокси «только ответы на файловые операции» и «байты подписи испорчены» → `signature_required`; ответы-ошибки без подписи — найдено, исправлено вендоренным патчем (`smb-helper/vendor/PATCHES.md`) | `tests/stands/smb` |
+| 9 | DFS: слушатель на втором адресе машины, на который указывает DFS-ссылка, видит 0 соединений и 0 байт | `tests/stands/smb` |

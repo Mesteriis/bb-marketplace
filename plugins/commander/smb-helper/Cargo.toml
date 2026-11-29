@@ -26,3 +26,7 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Commander's patched copy of smb 0.12.1 (vendor/PATCHES.md): a response is verified (signature, encryption) before its status is read.
+[patch.crates-io]
+smb = { path = "vendor/smb" }

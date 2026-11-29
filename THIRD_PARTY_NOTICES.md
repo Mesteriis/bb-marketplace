@@ -588,7 +588,11 @@ Copyright remains with the respective crate authors; each license text is availa
   arm64, `cargo build --release --locked`). The helper source is our own; the
   crates are used unmodified from crates.io.
 - Direct dependencies: `smb` 0.12.1 (MIT; features `async`, `sign`, `encrypt`
-  only: no compression, no Kerberos, no QUIC, no RDMA), `tokio`,
+  only: no compression, no Kerberos, no QUIC, no RDMA). `smb` is vendored with a
+  small patch in `plugins/commander/smb-helper/vendor/smb` (`vendor/PATCH.diff`,
+  `vendor/PATCHES.md`; the crate is MIT, Copyright (c) its authors, the crate's
+  own license declaration is kept in its `Cargo.toml`). Every other crate is used
+  unmodified from crates.io, `tokio`,
   `futures-util`, `serde_json`, `zeroize`.
 - `ring` (ISC, with parts under the OpenSSL and SSLeay licenses) is named in
   `Cargo.lock` because optional features of `smb` and `sspi` list it, but it is

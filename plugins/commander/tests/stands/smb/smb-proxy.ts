@@ -6,7 +6,7 @@ import net from "node:net";
  * so a response without a signature needs something in between; and a lost answer or a cut connection at a chosen moment.
  * Test code only; it reads no payload beyond the headers.
  */
-export const SMB2 = { NEGOTIATE: 0, SESSION_SETUP: 1, TREE_CONNECT: 3, CREATE: 5, IOCTL: 11, WRITE: 9, SET_INFO: 17 } as const;
+export const SMB2 = { NEGOTIATE: 0, SESSION_SETUP: 1, TREE_CONNECT: 3, CREATE: 5, IOCTL: 11, WRITE: 9, QUERY_DIRECTORY: 14, SET_INFO: 17 } as const;
 const FLAG_SIGNED = 0x8;
 const SETUP_COMMANDS: number[] = [0, 1, 3, 2]; // NEGOTIATE, SESSION_SETUP, TREE_CONNECT, LOGOFF
 
