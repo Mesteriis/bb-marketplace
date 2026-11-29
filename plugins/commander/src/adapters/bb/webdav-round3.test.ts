@@ -1,5 +1,6 @@
 // Round 3 of the S28 review: the secret of a reservation is taken off before the publication, a server without dead properties
 // gets no staging, a replacement is held to a version that is proven, a rename needs a confirmed source and a strong destination tag.
+import { isStrongTag } from "./webdav-provider.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { CommanderError } from "../../core/errors.ts";
 import type { Fingerprint } from "../../core/model.ts";
@@ -171,6 +172,57 @@ describe("a replacement is held to a version that is proven", () => {
     }
     expect(fake.read("/p.txt")?.toString()).toBe("old");
     expect(fake.log.filter((item) => item.method === "MOVE" && item.headers.destination?.endsWith("/p.txt"))).toEqual([]);
+  });
+
+  /** Opens and fills a session on a server with strong tags, then makes the TARGET say `etag`, then commits a replacement. */
+  async function commitAfter(etag: string | null | "keep", expectTarget: (entry: { size: string; mtimeNs: string | null }) => Fingerprint, proof: "version" | "sha") {
+    const fake = await dav();
+    const provider = providerOn(fake, { access: ATOMIC });
+    fake.write("/c.txt", "old");
+    const entry = (await provider.stat(at("c.txt"), signal()))!;
+    const session = await provider.openWrite(at("c.txt"), { tempName: seg(`.c${proof}.part`), size: "3" }, signal());
+    await session.write(0n, bytes("new"), signal());
+    if (etag !== "keep") fake.setEtag("/c.txt", etag);
+    const refused = await failure(session.commit({ replace: true, expectTarget: expectTarget(entry), expectTargetProof: proof }, signal()));
+    return { fake, refused };
+  }
+  const byVersion = (entry: { size: string; mtimeNs: string | null }): Fingerprint => ({ size: entry.size, mtimeNs: entry.mtimeNs, version: '"planned"' });
+  const bySha = (entry: { size: string; mtimeNs: string | null }): Fingerprint => ({ size: entry.size, mtimeNs: entry.mtimeNs, sha256: sha("old") });
+
+  it("the planned tag was strong and the current one is weak or absent: version_unproven; two strong tags that differ: a plain change", async () => {
+    for (const etag of ['W/"weak"', null]) {
+      const { fake, refused } = await commitAfter(etag, byVersion, "version");
+      expect([refused.code, refused.reason]).toEqual(["changed_since_plan", "version_unproven"]);
+      expect(fake.read("/c.txt")?.toString()).toBe("old");
+    }
+    const { refused } = await commitAfter("keep", byVersion, "version");
+    expect([refused.code, refused.reason]).toEqual(["changed_since_plan", undefined]);
+    // The same through a rename.
+    const fake = await dav();
+    const provider = providerOn(fake, { access: ATOMIC });
+    fake.write("/rf.txt", "A");
+    fake.write("/rt.txt", "B");
+    const entry = (await provider.stat(at("rt.txt"), signal()))!;
+    fake.setEtag("/rt.txt", 'W/"weak"');
+    const rename = await failure(provider.rename(at("rf.txt"), at("rt.txt"), { replace: true, expectTarget: byVersion(entry), expectTargetProof: "version" }, signal()));
+    expect([rename.code, rename.reason]).toEqual(["changed_since_plan", "version_unproven"]);
+    expect(fake.read("/rt.txt")?.toString()).toBe("B");
+  }, 30_000);
+
+  it("an invalid current ETag (empty, no quotes) is no proof: version_unproven before the MOVE, in the version branch and in the SHA branch", async () => {
+    for (const raw of ["", "abc"]) {
+      for (const [make, proof] of [[byVersion, "version"], [bySha, "sha"]] as const) {
+        const { fake, refused } = await commitAfter(raw, make, proof);
+        expect([refused.code, refused.reason]).toEqual(["changed_since_plan", "version_unproven"]);
+        expect(fake.read("/c.txt")?.toString()).toBe("old");
+        expect(fake.log.filter((item) => item.method === "MOVE" && item.headers.destination?.endsWith("/c.txt"))).toEqual([]);
+      }
+    }
+  }, 60_000);
+
+  it("a strong ETag is an RFC 9110 opaque tag in quotes and nothing else", () => {
+    for (const valid of ['""', '"a"', '"0123abcd"', '"a~b!c#"']) expect(isStrongTag(valid), valid).toBe(true);
+    for (const invalid of ["", "abc", '"', '"a', 'a"', 'W/"a"', '"a"b"', '"a b"', '"a\tb"', "'a'", null]) expect(isStrongTag(invalid), String(invalid)).toBe(false);
   });
 
   it("proof sha with the planned hash: the If names the tag of the read that confirmed it; a rename proves the same way", async () => {

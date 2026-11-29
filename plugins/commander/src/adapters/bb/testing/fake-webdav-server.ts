@@ -22,6 +22,8 @@ export interface FakeDavOptions {
   ifNoneMatch?: "honor" | "ignore";
   /** Serve weak ETags (`W/"…"`) always (true) or for this many milliseconds after a change, as Apache does (a number). */
   weakEtag?: boolean | number;
+  /** Every ETag is this exact text (an invalid one: empty, unquoted), whatever the content. */
+  rawEtag?: string | null;
   /** A MOVE gives the moved file another ETag. */
   moveChangesEtag?: boolean;
   /** Rewrites every `href` of a PROPFIND answer (tests of hostile answers). */
@@ -52,6 +54,8 @@ interface Resource {
   mtimeMs: number;
   version: number;
   props: Map<string, string>;
+  /** What this one resource says as its ETag from now on (a test's switch): text, or null for no ETag at all. */
+  etagOverride?: string | null;
 }
 
 export interface FakeDavLog { method: string; path: string; headers: Record<string, string | undefined> }
@@ -74,6 +78,8 @@ export interface FakeDav {
   list(): string[];
   /** Replaces the file at the path by a new EMPTY file without any property (another writer's empty file). */
   replaceWithEmpty(path: string): void;
+  /** From now on this path serves exactly this ETag (an invalid or weak one), or none with null. */
+  setEtag(path: string, etag: string | null): void;
   /** The ETag the server serves for a path now, as written on the wire, or null. */
   etag(path: string): string | null;
   /** A dead property (`mtime-ns` by default) of a path, or null. */
@@ -103,7 +109,8 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
   let loseAnswer: string | null = null;
   let counter = 1;
 
-  const etagOf = (resource: Resource) => etagMode === "none" ? null
+  // `options` is read live: a test may switch the ETag (weak, raw, none) after the staging and before the commit.
+  const etagOf = (resource: Resource) => resource.etagOverride !== undefined ? resource.etagOverride : etagMode === "none" || options.rawEtag === null ? null : options.rawEtag !== undefined ? options.rawEtag
     : `${options.weakEtag === true || (typeof options.weakEtag === "number" && Date.now() - resource.mtimeMs < options.weakEtag) ? "W/" : ""}"${createHash("md5").update(resource.data).update(String(resource.version)).digest("hex").slice(0, 16)}"`;
   const parentOf = (path: string) => path === "/" ? null : path.replace(/\/[^/]*$/, "") || "/";
   const decode = (raw: string) => decodeURIComponent(raw.split("?")[0]).replace(/(.)\/+$/, "$1");
@@ -285,6 +292,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
     },
     list: () => [...tree.keys()].filter((key) => key !== "/").sort(),
     prop: (path, name = "mtime-ns") => tree.get(path)?.props.get(name) ?? null,
+    setEtag(path, etag) { const resource = tree.get(path); if (resource) resource.etagOverride = etag; },
     replaceWithEmpty(path) { tree.set(path, { kind: "file", data: Buffer.alloc(0), mtimeMs: Date.now(), version: ++counter, props: new Map() }); },
     etag: (path) => { const item = tree.get(path); return item ? etagOf(item) : null; },
     swapForDirectory(path, child) {

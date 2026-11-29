@@ -63,8 +63,13 @@ function boundTime(raw: string | null, etag: string | null): string | null {
 const STRONG_TRIES = 4;
 const STRONG_WAIT_MS = 600;
 const SETTLE_MS = 1100;
-/** A strong validator: the only ETag that proves bytes. A weak one (`W/"…"`) is a change detector for `If`, never a proof. */
-const isStrongTag = (tag: string | null): tag is string => tag !== null && !tag.startsWith("W/");
+/**
+ * A strong validator: the only ETag that proves bytes. RFC 9110 §8.8.3: entity-tag = [ weak ] opaque-tag, opaque-tag = DQUOTE *etagc
+ * DQUOTE, etagc = %x21 / %x23-7E / obs-text. A weak one (`W/"…"`), an empty string, a text without quotes or one with a stray quote or
+ * control character is never a proof (and never goes into an `If`).
+ */
+const STRONG_TAG = /^"[\u0021\u0023-\u007e\u0080-\u00ff]*"$/;
+export const isStrongTag = (tag: string | null): tag is string => tag !== null && STRONG_TAG.test(tag);
 const xmlEscape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
@@ -350,7 +355,11 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
     if (expected === null || (proof !== "version" && proof !== "sha")) throw versionUnproven();
     if (proof === "version") {
       if (expected.version === undefined || !isStrongTag(expected.version)) throw versionUnproven();
-      if (!identityProven(present, expected) || tagOf(present) !== expected.version) throw new CommanderError("changed_since_plan", "The target changed");
+      // The planned tag was strong; the target's tag now must be strong too, or nothing is known (not "changed"): only two strong
+      // tags that differ are a change.
+      const now = tagOf(present);
+      if (!isStrongTag(now)) throw versionUnproven();
+      if (now !== expected.version || !identityProven(present, expected)) throw new CommanderError("changed_since_plan", "The target changed");
       return expected.version;
     }
     if (expected.sha256 === undefined) throw versionUnproven();
