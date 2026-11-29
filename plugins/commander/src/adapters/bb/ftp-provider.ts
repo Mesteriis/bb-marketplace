@@ -13,6 +13,7 @@
 //   every listed file when the server has it). A copy's time is set with MFMT or `MDTM <time> <file>` and read back; only a
 //   confirmed set makes `keepsCopyTime` true (vsftpd has no MFMT; it does the MDTM set).
 // - Names are bytes. A name that is not UTF-8 is a raw-bytes name; names with CR, LF or NUL are refused (they would split a command).
+import { createHash } from "node:crypto";
 import { Writable } from "node:stream";
 import { CommanderError } from "../../core/errors.ts";
 import type { ProbeObservation, SecretInput, WriteAccess } from "../../core/connection-profile.ts";
@@ -40,9 +41,16 @@ export interface FtpProviderDeps {
   unproven?: UnprovenStore;
 }
 
+/**
+ * Independent records, one per file, keyed by a hash of the file's wire path; the value is "size:time of publication". There
+ * is no shared map to overwrite and no limit to evict at: a mark stays while the file with that fingerprint is there.
+ */
 export interface UnprovenStore {
-  load(): Promise<Record<string, string>>;
-  save(marks: Record<string, string>): Promise<void>;
+  get(id: string): Promise<string | undefined>;
+  set(id: string, value: string): Promise<void>;
+  delete(id: string): Promise<void>;
+  /** The ids that have a mark (one listing per directory page, so only those files cost a read). */
+  ids(): Promise<ReadonlySet<string>>;
 }
 
 export interface FtpProvider extends FileProvider {
@@ -92,18 +100,21 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
   // A fact about the server, kept: a time set on a copy of this server was read back equal once (after a publish that went through).
   // A later failure to set a time spoils that one file's time, not the fact.
   let timeProven = false;
-  // Files of this process whose copy time could not be set (or read back): their listed time is the server's write time,
-  // so it is shown with unknown precision and proves no order. Keyed by wire path, valid while size and time are as published.
-  // Memory only: after a restart the mark is gone (the keepsCopyTime fact is then not enough to trust such a file; the owner's
-  // check-window and the sync's own unknown rules are what remain).
-  const unproven = new Map<string, string>();
-  const UNPROVEN_MAX = 10_000;
-  let marksLoaded: Promise<void> | null = null;
-  const loadMarks = () => (marksLoaded ??= (deps.unproven?.load() ?? Promise.resolve<Record<string, string>>({})).then(
-    (stored) => { for (const [key, value] of Object.entries(stored)) if (!unproven.has(key)) unproven.set(key, value); },
-    (error: unknown) => { marksLoaded = null; throw error; }));
-  const marked = (entry: Entry, wire: string): Entry =>
-    entry.kind === "file" && unproven.get(wire) === `${entry.size}:${entry.mtimeNs}` ? { ...entry, mtimePrecision: "unknown" } : entry;
+  // Files whose copy time could not be set (or read back): their listed time is the server's write time, so it is shown with
+  // unknown precision and proves no order. One record per file in the store, valid while size and time are as published;
+  // a store that cannot answer fails the call (nothing is shown without the marks). Without a store, kept in memory.
+  const memory = new Map<string, string>();
+  const marks: UnprovenStore = deps.unproven ?? {
+    get: async (id) => memory.get(id), set: async (id, value) => { memory.set(id, value); },
+    delete: async (id) => { memory.delete(id); }, ids: async () => new Set(memory.keys()),
+  };
+  const idOf = (wire: string) => createHash("sha256").update(wire, "latin1").digest("hex");
+  const isMarked = async (entry: Entry, wire: string, known?: ReadonlySet<string>): Promise<Entry> => {
+    if (entry.kind !== "file") return entry;
+    const id = idOf(wire);
+    if (known !== undefined && !known.has(id)) return entry;
+    return (await marks.get(id)) === `${entry.size}:${entry.mtimeNs}` ? { ...entry, mtimePrecision: "unknown" } : entry;
+  };
   const access = () => deps.access({});
 
   const rootEntry = (): Entry => ({
@@ -157,8 +168,6 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
         throw new CommanderError("consent_required", "FTP without TLS needs the owner's consent");
       }
       if (signal.aborted) throw cancelled();
-      // The marks are read before anything is shown: a listing without them could pass a made-up time for the source's.
-      await loadMarks();
       const live = await ensure(signal);
       const onAbort = () => { live.poisoned = true; live.close(); };
       signal.addEventListener("abort", onAbort, { once: true });
@@ -246,9 +255,9 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
     const wire = wirePath(config.root, path);
     if (entry.kind === "file" && entry.mtimeNs === null) {
       const listed = await statViaListing(live, path, signal);
-      return listed === null ? entry : marked(listed, wire);
+      return listed === null ? entry : isMarked(listed, wire);
     }
-    return marked(entry, wire);
+    return isMarked(entry, wire);
   }
 
   const stat = (path: ResourcePath, signal: AbortSignal) => use(signal, false, (live) => statOn(live, path, signal));
@@ -293,7 +302,11 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
       const page = rest.slice(0, opts.limit);
       const last = page.at(-1);
       return {
-        entries: (await withSeconds(live, path, page, signal)).map((entry) => marked(entry, wirePath(config.root, join(path, entry.name)))),
+        entries: await (async () => {
+          const refined = await withSeconds(live, path, page, signal);
+          const known = await marks.ids();
+          return Promise.all(refined.map((entry) => isMarked(entry, wirePath(config.root, join(path, entry.name)), known)));
+        })(),
         cursor: rest.length > page.length && last !== undefined ? bytesOf(last.name).toString("base64url") : null,
       };
     });
@@ -430,14 +443,10 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
             throw new CommanderError("outcome_unknown", "The published file could not be confirmed");
           }
           if (sourceTime !== null) {
-            if (timeConfirmed) unproven.delete(targetWire);
-            else {
-              unproven.set(targetWire, `${published.size}:${published.mtimeNs}`);
-              if (unproven.size > UNPROVEN_MAX) unproven.delete(unproven.keys().next().value!);
-            }
             // Stored before the answer: a mark that cannot be kept leaves the file's time in doubt after a restart.
             try {
-              await deps.unproven?.save(Object.fromEntries(unproven));
+              if (timeConfirmed) await marks.delete(idOf(targetWire));
+              else await marks.set(idOf(targetWire), `${published.size}:${published.mtimeNs}`);
             } catch {
               throw new CommanderError("outcome_unknown", "The mark of an unconfirmed time could not be stored");
             }
@@ -489,6 +498,13 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
       if (first.code !== 350) throw refusal(first);
       const second = await live.reply(`RNTO ${wirePath(config.root, to)}`, signal);
       if (second.code !== 250) throw refusal(second);
+      // The renamed file keeps its unconfirmed time: its mark moves with it (the old path is gone, the new one has the same file).
+      const oldId = idOf(wirePath(config.root, from));
+      const carried = await marks.get(oldId);
+      if (carried !== undefined) {
+        await marks.set(idOf(wirePath(config.root, to)), carried);
+        await marks.delete(oldId);
+      }
     });
   }
 
@@ -510,6 +526,7 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
       if (current.kind === "dir") throw new CommanderError("is_a_directory", "Is a directory");
       const answer = await live.reply(`DELE ${wire}`, signal);
       if (answer.code !== 250) throw refusal(answer);
+      await marks.delete(idOf(wire));
     });
   }
 

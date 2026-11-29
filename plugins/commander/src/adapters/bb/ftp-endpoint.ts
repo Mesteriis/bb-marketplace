@@ -42,23 +42,30 @@ export function createFtpEndpointProvider(input: {
   });
 }
 
-/** The key-value storage of the plugin (the part the marks need). */
+/** The key-value storage of the plugin (the part the marks need): rows by key, listed by prefix. */
 export interface MarkStorage {
   get(key: string): Promise<unknown>;
   set(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<void>;
+  list(prefix?: string): Promise<string[]>;
 }
 
-/** The marks of unconfirmed copy times of one target, kept in the plugin's storage so that a restart does not lose them. */
+/**
+ * The marks of unconfirmed copy times of one target: ONE row per file, `ftp-unproven:<target>:<id>`. Providers of the same target
+ * write different rows, so none can erase another's mark, and there is no set to grow past a limit.
+ */
 export function markStore(storage: MarkStorage, target: string): UnprovenStore {
-  const key = `ftp-unproven:${target}`;
+  const prefix = `ftp-unproven:${target}:`;
   return {
-    async load() {
-      const stored = await storage.get(key);
-      return stored !== null && typeof stored === "object" && !Array.isArray(stored)
-        ? Object.fromEntries(Object.entries(stored as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
-        : {};
+    async get(id) {
+      const value = await storage.get(prefix + id);
+      return typeof value === "string" ? value : undefined;
     },
-    save: (marks) => storage.set(key, marks),
+    set: (id, value) => storage.set(prefix + id, value),
+    delete: (id) => storage.delete(prefix + id),
+    async ids() {
+      return new Set((await storage.list(prefix)).map((key) => key.slice(prefix.length)));
+    },
   };
 }
 

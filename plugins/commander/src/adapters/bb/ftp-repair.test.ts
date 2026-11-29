@@ -5,6 +5,7 @@ import { CommanderError } from "../../core/errors.ts";
 import { parsePosix, type NameSegment } from "../../core/path.ts";
 import { buildSyncPlan } from "../../core/sync.ts";
 import { FakeProvider } from "../../core/testing/fake-provider.ts";
+import { markStore, type MarkStorage } from "./ftp-endpoint.ts";
 import { startFakeFtpServer, type FakeFtpOptions, type FakeFtpServer } from "./testing/fake-ftp-server.ts";
 import { makeFtpProvider, WINDOW, type MakeOptions } from "./testing/ftp-kit.ts";
 import type { FtpProvider } from "./ftp-provider.ts";
@@ -244,19 +245,25 @@ describe("round 2", () => {
   });
 });
 
-describe("round 3", () => {
-  it("1. OLD written to FTP without a confirmed time, NEW newer locally: after the provider is recreated (a restart) sync still says unknown and copies nothing", async () => {
-    const stored: Record<string, Record<string, string>> = {};
-    const store = (key: string) => ({ load: async () => ({ ...(stored[key] ?? {}) }), save: async (marks: Record<string, string>) => { stored[key] = { ...marks }; } });
-    const { fake, provider } = await setup({ mdtmSet: "refuse" }, { unproven: store("t") });
-    // OLD content, the source's time 2023; the server keeps its own write time (2026-11-29T13:00Z) because the set is refused
+/** The plugin's key-value storage as rows by key (what bb.storage.kv is), shared by every provider of the run. */
+function rows(): MarkStorage & { size(): number } {
+  const map = new Map<string, unknown>();
+  return {
+    get: async (key) => map.get(key), set: async (key, value) => { map.set(key, value); }, delete: async (key) => { map.delete(key); },
+    list: async (prefix = "") => [...map.keys()].filter((key) => key.startsWith(prefix)), size: () => map.size,
+  };
+}
+const TARGET = "a".repeat(64);
+
+describe("round 3 and 4", () => {
+  it("3.1 OLD written to FTP without a confirmed time, NEW newer locally: after the provider is recreated (a restart) sync still says unknown and copies nothing", async () => {
+    const storage = rows();
+    const { fake, provider } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
     await copy(provider, "/f.txt", "old content", "1700000000000000000", ".o.part");
     provider.close();
-    // the restart: a new provider on the same server and the same stored marks
-    const restarted = makeFtpProvider(fake, { now: NOW, unproven: store("t") });
+    const restarted = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
     providers.push(restarted);
     const local = new FakeProvider("host:left");
-    // NEW: newer than the source's time of OLD, older than the server's write time
     local.put(parsePosix("/f.txt"), bytes("newer"), "1700003600000000000");
     const plan = await buildSyncPlan({
       left: { endpoint: "host:left", path: parsePosix("/") }, right: { endpoint: "host:right", path: parsePosix("/") },
@@ -269,13 +276,58 @@ describe("round 3", () => {
     expect(plan.conflicts.map((conflict) => conflict.reason)).toEqual(["unknown"]);
   });
 
-  it("1b. the same restart WITHOUT the stored marks would let the server's write time pass (the reason for storing them)", async () => {
+  it("3.1b without the stored marks the restart would let the server's write time pass (the reason for storing them)", async () => {
     const { fake, provider } = await setup({ mdtmSet: "refuse" });
     await copy(provider, "/f.txt", "old content", "1700000000000000000", ".o.part");
     provider.close();
     const restarted = makeFtpProvider(fake, { now: NOW });
     providers.push(restarted);
-    const entry = await restarted.stat(parsePosix("/f.txt"), signal());
-    expect(entry?.mtimePrecision).toBe("s");
+    expect((await restarted.stat(parsePosix("/f.txt"), signal()))?.mtimePrecision).toBe("s");
+  });
+
+  it("4.1 there is no limit: with 10 001 other files marked, a new mark is kept and the old ones stay; after a recreation both are unknown", async () => {
+    const storage = rows();
+    const { fake, provider } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
+    await copy(provider, "/first.txt", "old content", "1700000000000000000", ".f.part");
+    const store = markStore(storage, TARGET);
+    for (let n = 0; n < 10_001; n++) await store.set("filler-" + n, "1:1");
+    await copy(provider, "/last.txt", "old content", "1700000000000000000", ".l.part");
+    expect(storage.size()).toBe(10_003);
+    provider.close();
+    const restarted = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
+    providers.push(restarted);
+    expect((await restarted.stat(parsePosix("/first.txt"), signal()))?.mtimePrecision).toBe("unknown");
+    const listed = (await restarted.list(parsePosix("/"), { cursor: null, limit: 10 }, signal())).entries;
+    expect(listed.map((entry) => [entry.name, entry.mtimePrecision])).toEqual([[{ t: "first.txt" }, "unknown"], [{ t: "last.txt" }, "unknown"]]);
+  }, 30_000);
+
+  it("4.2 two providers of one target write different paths: after a recreation both marks are there and both files are unknown", async () => {
+    const storage = rows();
+    const { fake, provider: one } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
+    const two = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
+    providers.push(two);
+    await Promise.all([
+      copy(one, "/a.txt", "aaaa", "1700000000000000000", ".a.part"),
+      copy(two, "/b.txt", "bbbb", "1700000000000000000", ".b.part"),
+    ]);
+    one.close();
+    two.close();
+    const fresh = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
+    providers.push(fresh);
+    expect((await fresh.stat(parsePosix("/a.txt"), signal()))?.mtimePrecision).toBe("unknown");
+    expect((await fresh.stat(parsePosix("/b.txt"), signal()))?.mtimePrecision).toBe("unknown");
+    expect(storage.size()).toBe(2);
+  });
+
+  it("4.3 a renamed file takes its mark along; a removed one drops it", async () => {
+    const storage = rows();
+    const { fake, provider } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
+    await copy(provider, "/a.txt", "aaaa", "1700000000000000000", ".a.part");
+    await provider.rename(parsePosix("/a.txt"), parsePosix("/b.txt"), { replace: false, expectTarget: "absent" }, signal());
+    expect(storage.size()).toBe(1);
+    expect((await provider.stat(parsePosix("/b.txt"), signal()))?.mtimePrecision).toBe("unknown");
+    await provider.remove(parsePosix("/b.txt"), { kind: "file" }, signal());
+    expect(storage.size()).toBe(0);
+    void fake;
   });
 });
