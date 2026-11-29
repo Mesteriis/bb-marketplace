@@ -1,0 +1,567 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Карточка · журнал</title><style>:root{--W:1440px}
+
+:root{
+  --canvas:oklch(19.5% 0 0); --ink:oklch(81% 0 0);
+  --bg:var(--canvas); --fg:var(--ink);
+  --muted-fg:color-mix(in oklch,var(--ink) 62%,var(--canvas));
+  --accent:color-mix(in oklch,var(--ink) 13%,var(--canvas));
+  --muted:color-mix(in oklch,var(--ink) 16%,var(--canvas));
+  --border:color-mix(in oklch,var(--ink) 19.4%,var(--canvas));
+  --seam:color-mix(in oklch,var(--ink) 11%,var(--canvas));
+  --sidebar:color-mix(in oklch,var(--ink) 4.3%,var(--canvas));
+  --field:color-mix(in oklch,var(--ink) 3.5%,var(--canvas));
+  --primary:oklch(82% 0 0); --primary-fg:oklch(21.78% 0 0);
+  --success:oklch(74% .15 155); --warning:oklch(75% .16 50); --destructive:oklch(65% .16 22); --info:oklch(72% .11 245);
+  --sel:var(--warning);
+  --cursor:color-mix(in oklch,var(--info) 22%,var(--canvas));
+  --radius:8px; --row-h:28px; --font-size:13px;
+}
+*{box-sizing:border-box;margin:0}
+html,body{width:var(--W,1440px);height:1024px;overflow:hidden}
+body{background:var(--bg);color:var(--fg);font:var(--font-size)/1.4 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-feature-settings:"tnum"}
+.i{display:inline-block;width:16px;height:16px;flex:none;background:currentColor;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}
+.i.sm{width:14px;height:14px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:default}
+input{font:inherit;color:inherit}
+button:focus-visible,[tabindex]:focus-visible,input:focus-visible{outline:2px solid var(--info);outline-offset:-2px;border-radius:4px}
+.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px}
+.chrome{display:flex;height:1024px}
+.rail{width:48px;background:var(--sidebar);border-right:1px solid var(--seam);display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:14px;color:var(--muted-fg);flex:none}
+.rail .on{color:var(--fg);background:var(--accent);border-radius:6px;padding:5px}
+.page{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
+.pagehead{height:44px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--seam);flex:none}
+.pagehead h1{font-size:14px;font-weight:600}
+.pagehead .sep{color:var(--muted-fg)}
+.pagehead h1.cur{font-weight:600}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:999px;background:var(--accent);color:var(--fg);font-size:12px;white-space:nowrap}
+.chip.ghost{background:transparent;border:1px solid var(--border);color:var(--muted-fg)}
+.kbd{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:18px;padding:0 4px;border-radius:4px;border:1px solid var(--border);font-size:11px;color:var(--muted-fg);font-variant-numeric:tabular-nums;white-space:nowrap}
+table{border-collapse:collapse;width:100%;table-layout:fixed}
+th{font-weight:500;color:var(--muted-fg);text-align:left;height:28px;padding:0 10px;border-bottom:1px solid var(--seam);font-size:12px;white-space:nowrap}
+td{height:36px;padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+tr.cur td{background:var(--cursor)}
+tr.cur td:first-child{box-shadow:inset 2px 0 0 var(--info)}
+.namecell{display:flex;align-items:center;gap:8px;min-width:0}
+.namecell .name{overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.sub2{font-size:12px;color:var(--muted-fg)}
+.tone-warn{color:var(--warning)} .tone-good{color:var(--success)} .tone-info{color:var(--info)} .tone-bad{color:var(--destructive)} .muted{color:var(--muted-fg)}
+.btn{height:28px;padding:0 10px;border-radius:6px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;transition:background-color .12s,border-color .12s}
+.btn:hover{background:var(--accent)} .btn:active{background:var(--muted)}
+.btn.primary{background:var(--primary);color:var(--primary-fg);border-color:transparent}
+.btn.primary:hover{background:color-mix(in oklch,var(--primary) 88%,white)}
+.btn.danger{background:color-mix(in oklch,var(--destructive) 18%,var(--canvas));color:var(--destructive);border-color:color-mix(in oklch,var(--destructive) 45%,var(--canvas))}
+.btn.danger:hover{background:color-mix(in oklch,var(--destructive) 26%,var(--canvas))}
+.btn[disabled],.btn.off{opacity:.42}
+.btn .kbd{margin-left:2px;border:0;padding:0;min-width:auto;color:inherit;opacity:.7}
+.btn.lg{height:32px}
+.tag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:4px;font-size:11px;background:var(--accent);color:var(--muted-fg);white-space:nowrap}
+.tag.warn{background:color-mix(in oklch,var(--warning) 16%,var(--canvas));color:var(--warning)}
+.tag.good{background:color-mix(in oklch,var(--success) 16%,var(--canvas));color:var(--success)}
+.tag.info{background:color-mix(in oklch,var(--info) 16%,var(--canvas));color:var(--info)}
+.tag.bad{background:color-mix(in oklch,var(--destructive) 16%,var(--canvas));color:var(--destructive)}
+.tag.proto{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;letter-spacing:.02em;min-width:40px;justify-content:center;color:var(--fg);background:var(--muted)}
+.bar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--seam);flex-wrap:wrap;flex:none}
+.field{height:30px;display:flex;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;min-width:120px}
+.field .ph{color:var(--muted-fg)} .field.wide{flex:1}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.seg>span,.seg>button{padding:4px 10px;font-size:12px;color:var(--muted-fg);display:inline-flex;align-items:center;gap:6px;height:26px}
+.seg>.on{background:var(--accent);color:var(--fg)}
+.seg>.on.warn{background:color-mix(in oklch,var(--warning) 18%,var(--canvas));color:var(--warning)}
+.seg>.on.bad{background:color-mix(in oklch,var(--destructive) 18%,var(--canvas));color:var(--destructive)}
+.seg>span+span{border-left:1px solid var(--border)}
+.foot{height:32px;display:flex;align-items:center;gap:10px;padding:0 12px;border-top:1px solid var(--seam);font-size:12px;color:var(--muted-fg);flex:none}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
+
+/* список подключений */
+.conn{flex:1;display:grid;grid-template-columns:1fr 400px;min-height:0}
+.fld>.seg{align-self:flex-start}
+.listcol{display:flex;flex-direction:column;min-height:0;min-width:0;border-right:1px solid var(--seam)}
+.list{flex:1;overflow:hidden;padding:0 4px}
+.insp{display:flex;flex-direction:column;background:var(--sidebar);min-height:0;min-width:0;overflow:hidden}
+.insp .ih{padding:16px 16px 12px;display:flex;flex-direction:column;gap:8px;border-bottom:1px solid var(--seam)}
+.insp .ih h2{font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px}
+.isec{padding:12px 16px;border-bottom:1px solid var(--seam);display:flex;flex-direction:column;gap:8px}
+.isec h3{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;color:var(--fg)}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:12px} .kv span{color:var(--muted-fg)} .kv b{font-weight:500;text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.iacts{margin-top:auto;padding:12px 16px;display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid var(--seam)}
+.secbox{display:flex;gap:10px;align-items:flex-start;font-size:12px}
+.secbox .t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.callout{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:8px;font-size:12px;line-height:1.45;background:color-mix(in oklch,var(--info) 10%,var(--canvas));border:1px solid color-mix(in oklch,var(--info) 28%,var(--canvas))}
+.callout .i{margin-top:1px}
+.callout .t{display:flex;flex-direction:column;gap:4px;min-width:0}
+.callout .t b{font-weight:600}
+.callout.warn{background:color-mix(in oklch,var(--warning) 11%,var(--canvas));border-color:color-mix(in oklch,var(--warning) 34%,var(--canvas));color:var(--fg)}
+.callout.warn>.i{color:var(--warning)}
+.callout.bad{background:color-mix(in oklch,var(--destructive) 11%,var(--canvas));border-color:color-mix(in oklch,var(--destructive) 42%,var(--canvas))}
+.callout.bad>.i{color:var(--destructive)}
+.callout.good{background:color-mix(in oklch,var(--success) 9%,var(--canvas));border-color:color-mix(in oklch,var(--success) 30%,var(--canvas))}
+.callout.good>.i{color:var(--success)}
+.callout.info>.i{color:var(--info)}
+.callout .sub2{color:var(--muted-fg)}
+
+/* оверлеи и формы */
+.scrim{position:absolute;inset:0;background:color-mix(in oklch,black 58%,transparent);display:flex;align-items:center;justify-content:center;z-index:5}
+.dlg{width:var(--dw,720px);max-width:calc(100% - 32px);max-height:calc(100% - 32px);background:var(--canvas);border:1px solid var(--border);border-radius:12px;box-shadow:0 24px 64px rgb(0 0 0/.45);display:flex;flex-direction:column;overflow:hidden}
+.dlg>header{padding:16px 20px 4px;display:flex;gap:10px;align-items:flex-start;flex:none}
+.dlg>header h2{font-size:15px;font-weight:600;text-wrap:balance}
+.dlg>header .i{margin-top:2px}
+.dlg .lead{color:var(--muted-fg);font-size:12px;padding:0 20px 12px 46px;flex:none;text-wrap:pretty}
+.dlg .body{overflow:hidden;display:flex;flex-direction:column;min-height:0}
+.dlg>footer{padding:12px 20px 16px;display:flex;align-items:center;gap:8px;border-top:1px solid var(--seam);flex:none}
+.dlg>footer .grow{flex:1;min-width:0}
+.fsec{padding:12px 20px;border-top:1px solid var(--seam);display:flex;flex-direction:column;gap:10px}
+.fsec>h3{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
+.frow{display:grid;gap:12px}
+.fld{display:flex;flex-direction:column;gap:5px;min-width:0;position:relative}
+.fld>label,.fld>.lbl{font-size:12px;color:var(--muted-fg);display:flex;align-items:center;gap:6px}
+.lbl{font-size:12px;color:var(--muted-fg)}
+.inp{height:32px;width:100%;border:1px solid var(--border);border-radius:6px;padding:0 10px;font-size:13px;background:var(--field);display:flex;align-items:center;gap:8px;min-width:0}
+input.inp{outline-offset:-1px}
+.inp.foc{outline:2px solid var(--info);outline-offset:-1px;border-color:transparent}
+.inp.ro{color:var(--muted-fg);background:transparent}
+.inp.err{border-color:var(--destructive)}
+.inp.mono,input.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px}
+.hint{font-size:12px;color:var(--muted-fg);line-height:1.4;text-wrap:pretty}
+.hint.bad{color:var(--destructive)} .hint.warn{color:var(--warning)}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.4}
+.bx{width:16px;height:16px;border-radius:4px;border:1px solid var(--border);display:inline-flex;align-items:center;justify-content:center;flex:none;margin-top:1px;background:var(--field)}
+.bx.on{background:var(--primary);color:var(--primary-fg);border-color:transparent}
+.lockrow{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border:1px dashed var(--border);border-radius:6px;font-size:13px;color:var(--muted-fg)}
+.lockrow b{font-weight:500;color:var(--fg)}
+.ord{position:absolute;right:-8px;top:-4px;min-width:18px;height:18px;border-radius:9px;background:var(--info);color:oklch(20% 0 0);font:600 11px/18px Inter,system-ui,sans-serif;text-align:center;font-style:normal;padding:0 4px;z-index:3}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--muted);border-top-color:var(--info);display:inline-block;flex:none;animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}.sk{animation:none}}
+.sk{background:linear-gradient(90deg,var(--muted),color-mix(in oklch,var(--ink) 22%,var(--canvas)),var(--muted));background-size:200% 100%;border-radius:4px;height:12px;animation:shim 1.4s ease-in-out infinite;opacity:.55}
+@keyframes shim{to{background-position:-200% 0}}
+.fp{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px;line-height:1.7;letter-spacing:.01em;display:flex;flex-direction:column}
+.fp b{font-weight:600;color:var(--destructive);background:color-mix(in oklch,var(--destructive) 16%,transparent);border-radius:2px}
+.certgrid{display:grid;grid-template-columns:120px 1fr;gap:6px 12px;font-size:12px}
+.certgrid dt{color:var(--muted-fg)} .certgrid dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.card2{border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.card2 h3{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
+.w7 .hide7{display:none}
+.w7 .dlg .fsec{padding:8px 20px;gap:7px}
+.w7 .dlg .lead{padding-bottom:6px}
+html,body{width:100%;height:100%}
+.chrome{height:100dvh}
+[hidden]{display:none!important}
+.pagehead nav,.row,.tabs,.actions{display:flex;align-items:center;gap:8px}
+.pagehead nav{gap:4px}
+.pagehead [aria-current],.tabs .on{background:var(--accent);color:var(--fg)}
+.grow{flex:1;min-width:0}
+.btn{justify-content:center}
+a.btn{text-decoration:none;color:inherit}
+a.btn.primary{color:var(--primary-fg)}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--info);outline-offset:-2px}
+details>summary{cursor:default}
+.btn:disabled:hover{background:transparent}
+.owner{white-space:nowrap}
+.manager{grid-template-columns:minmax(0,1fr) 420px}
+.scroll{min-height:0;overflow:auto;scrollbar-gutter:stable}
+.manager .list{overflow:auto}
+.list td{border-bottom:1px solid var(--seam);height:48px}
+.list .names{width:36%}
+.list .version{width:12%}
+.list .source{width:27%}
+.list .status{width:25%}
+.namebutton{display:block;width:100%;text-align:left;padding:2px 4px;overflow:hidden;text-overflow:ellipsis}
+.namebutton .sub2{display:block;overflow:hidden;text-overflow:ellipsis}
+tr:hover td{background:var(--field)}
+.insp .scroll{flex:1}
+.insp .kv b,.facts dd{white-space:normal;overflow-wrap:anywhere}
+.isec p{font-size:12px;text-wrap:pretty}
+.tabs{padding:8px 12px;border-bottom:1px solid var(--seam)}
+.log{list-style:none;padding:0}
+.log li{padding:9px 0;border-bottom:1px solid var(--seam);overflow-wrap:anywhere}
+.log time{display:inline-block;margin-right:10px;color:var(--muted-fg)}
+.narrow-only{display:none}
+.empty{display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;padding:24px;flex:1;min-height:190px}
+.empty>.i{width:22px;height:22px}
+.empty h2,.isec h2{font-size:15px;font-weight:600}
+.state-list .sk{margin:16px;width:65%}
+dialog.dlg{position:fixed;inset:0;margin:auto;color:var(--fg);display:none;max-height:calc(100dvh - 32px)}
+dialog.dlg[open]{display:flex}
+dialog::backdrop{background:rgb(0 0 0/.58)}
+dialog.dlg .body{overflow:auto}
+.dlg>footer{flex-wrap:wrap}
+.dlg .actions{flex-wrap:wrap}
+.fld{gap:6px}
+.facts{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px 12px}
+.facts dt{color:var(--muted-fg)}
+.hashes code{display:block;font-size:12px;overflow-wrap:anywhere}
+.check{display:flex;gap:9px;align-items:flex-start}
+.check input{margin-top:3px;accent-color:var(--info)}
+.errors{border-top:1px solid var(--seam)}
+.errors td{height:auto;padding:8px 10px;white-space:normal;overflow-wrap:anywhere;border-bottom:1px solid var(--seam)}
+.errors th:first-child{width:30%}
+.viewer{display:flex;flex-direction:column;min-height:0;flex:1;margin:16px;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+.viewer .bar,.viewer .foot{background:var(--sidebar)}
+.viewer .bar h2{font-size:14px}
+.viewer .scroll{flex:1}
+.viewer .doc{max-width:1100px;margin:auto;padding:16px;display:grid;gap:14px}
+.block{min-width:0;border:1px solid var(--seam);border-radius:var(--radius);overflow:hidden;background:var(--field)}
+.block h3{font-size:12px;font-weight:600;background:var(--sidebar);padding:8px 12px;border-bottom:1px solid var(--seam)}
+.block dl,.block .message{padding:10px 12px}
+.block table td{border-bottom:1px solid var(--seam)}
+.binary{display:grid;gap:14px;grid-template-columns:minmax(190px,.8fr) minmax(0,1.4fr)}
+.tree{padding:6px 8px}
+.tree button{display:block;width:100%;text-align:left;padding:4px 8px 4px 22px}
+.tree button[aria-pressed=true]{background:var(--cursor);box-shadow:inset 2px 0 var(--info)}
+.hexline{display:grid;grid-template-columns:9ch auto;gap:12px;padding:2px 12px;justify-content:start}
+.hexline span:first-child{color:var(--muted-fg)}
+mark{color:var(--warning);background:color-mix(in oklch,var(--warning) 19%,var(--canvas));border-radius:3px}
+.byte-caption{padding:8px 12px;color:var(--warning);border-top:1px solid var(--seam)}
+.code{padding:8px 0;overflow:auto}
+.code div{display:grid;grid-template-columns:9ch 1fr;gap:12px;line-height:24px;white-space:pre}
+.code .line-no{color:var(--muted-fg);text-align:right;user-select:none}
+.code .kw{color:var(--info)}
+.code .str{color:var(--success)}
+.page-picker{display:grid;gap:4px}
+.choice{display:flex;text-align:left;align-items:center;gap:12px;padding:8px 12px;border:1px solid var(--seam);border-radius:6px;width:100%}
+.choice:hover,.choice[aria-pressed=true]{background:var(--cursor)}
+.choice .sub2{display:block}
+.window-status{overflow-wrap:anywhere}
+@media(max-width:900px){
+  .manager{grid-template-columns:minmax(0,1fr)}
+  .manager[data-panel=list] .insp,.manager[data-panel=detail] .listcol{display:none}
+  .narrow-only{display:inline-flex}
+  .owner{display:none}
+  .viewer{margin:12px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.isec>.tag,.insp .narrow-only{align-self:flex-start}
+.owner>.i{vertical-align:text-bottom}
+.owner{color:var(--fg)}
+.tree summary{padding:4px 8px}
+
+.ic-folder{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-folder%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Cpath%20d%3D%22M20%2020a2%202%200%200%200%202-2V8a2%202%200%200%200-2-2h-7.9a2%202%200%200%201-1.69-.9L9.6%203.9A2%202%200%200%200%207.93%203H4a2%202%200%200%200-2%202v13a2%202%200%200%200%202%202Z%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-x-circle{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-x-circle%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22m15%209-6%206%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22m9%209%206%206%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-check{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-check%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Cpath%20d%3D%22M20%206%209%2017l-5-5%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-triangle-alert{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-triangle-alert%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Cpath%20d%3D%22m21.73%2018-8-14a2%202%200%200%200-3.48%200l-8%2014A2%202%200%200%200%204%2021h16a2%202%200%200%200%201.73-3%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M12%209v4%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M12%2017h.01%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-lock{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-lock%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Crect%20width%3D%2218%22%20height%3D%2211%22%20x%3D%223%22%20y%3D%2211%22%20rx%3D%222%22%20ry%3D%222%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M7%2011V7a5%205%200%200%201%2010%200v4%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-history{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-history%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Cpath%20d%3D%22M3%2012a9%209%200%201%200%209-9%209.75%209.75%200%200%200-6.74%202.74L3%208%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M3%203v5h5%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M12%207v5l4%202%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-list-checks{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-list-checks%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Cpath%20d%3D%22M13%205h8%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M13%2012h8%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M13%2019h8%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22m3%2017%202%202%204-4%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22m3%207%202%202%204-4%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-search{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-search%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Cpath%20d%3D%22m21%2021-4.34-4.34%22%20%2F%3E%0A%20%20%3Ccircle%20cx%3D%2211%22%20cy%3D%2211%22%20r%3D%228%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-columns-2{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-columns-2%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Crect%20width%3D%2218%22%20height%3D%2218%22%20x%3D%223%22%20y%3D%223%22%20rx%3D%222%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M12%203v18%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}
+.ic-terminal{--m:url("data:image/svg+xml,%3C!--%20%40license%20lucide-static%20v1.82.0%20-%20ISC%20--%3E%0A%3Csvg%0A%20%20class%3D%22lucide%20lucide-terminal%22%0A%20%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%0A%20%20width%3D%2224%22%0A%20%20height%3D%2224%22%0A%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20fill%3D%22none%22%0A%20%20stroke%3D%22currentColor%22%0A%20%20stroke-width%3D%222%22%0A%20%20stroke-linecap%3D%22round%22%0A%20%20stroke-linejoin%3D%22round%22%0A%3E%0A%20%20%3Cpath%20d%3D%22M12%2019h8%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22m4%2017%206-6-6-6%22%20%2F%3E%0A%3C%2Fsvg%3E%0A")}</style><link rel="stylesheet" href="tweaks.css"></head><body class=""><div class="chrome"><nav class="rail" data-dc-id="bb-rail" aria-label="Разделы BB"><span class="i  ic-history" aria-hidden="true"></span><span class="i  ic-list-checks" aria-hidden="true"></span><span class="i  ic-search" aria-hidden="true"></span><span class="on" title="Commander"><span class="i  ic-columns-2" aria-hidden="true"></span></span><span class="i  ic-terminal" aria-hidden="true"></span></nav><main class="page"><header class="pagehead" data-dc-id="pagehead"><h1>Commander</h1><span class="sep">/</span><nav aria-label="Страницы Commander"><a class="btn" data-dc-id="connections" href="../stage-2b/profiles.html">Подключения</a><a class="btn" data-dc-id="extensions" href="manager.html" aria-current="page">Расширения</a></nav>
+  <span class="grow"></span><span class="owner sub2"><span class="i sm ic-lock" aria-hidden="true"></span> Управляет владелец</span></header><div class="conn manager" data-dc-id="manager" data-panel="detail" >
+    <section class="listcol" aria-label="Список расширений"><div class="bar"><strong>Установленные расширения</strong><span class="grow"></span>
+    <a class="btn primary" data-dc-id="start-install" href="install-directory.html">Установить…</a></div>
+    <div class="list"><table aria-label="Установленные расширения"><thead><tr><th class="names">Расширение</th><th class="version">Версия</th><th class="source">Источник</th><th class="status">Состояние</th></tr></thead><tbody><tr class="cur" data-dc-id="package-0"><td>
+    <button class="namebutton" data-select="0" aria-current="true"><strong>Разбор бинарников</strong><span class="sub2 mono">local.binary-viewer</span></button>
+    </td><td class="mono">1.4.0</td><td>Git · v1.4.0</td><td data-row-state><span class="tag good">Включено</span></td></tr><tr class="" data-dc-id="package-1"><td>
+    <button class="namebutton" data-select="1" aria-current="false"><strong>Просмотр исходников</strong><span class="sub2 mono">local.source-viewer</span></button>
+    </td><td class="mono">1.2.1</td><td>Каталог</td><td data-row-state><span class="tag good">Включено</span></td></tr><tr class="" data-dc-id="package-2"><td>
+    <button class="namebutton" data-select="2" aria-current="false"><strong>Файлы Git</strong><span class="sub2 mono">local.git-files</span></button>
+    </td><td class="mono">0.9.0</td><td>Архив .tgz</td><td data-row-state><span class="tag ">Отключено</span></td></tr><tr class="" data-dc-id="package-3"><td>
+    <button class="namebutton" data-select="3" aria-current="false"><strong>Просмотр базы</strong><span class="sub2 mono">local.db-viewer</span></button>
+    </td><td class="mono">2.0.0</td><td>Git · v2.0.0</td><td data-row-state><span class="tag warn">Несовместимо</span></td></tr><tr class="" data-dc-id="package-4"><td>
+    <button class="namebutton" data-select="4" aria-current="false"><strong>Просмотр метаданных</strong><span class="sub2 mono">local.metadata-viewer</span></button>
+    </td><td class="mono">0.7.2</td><td>Архив .zip</td><td data-row-state><span class="tag bad">Сбой</span></td></tr><tr class="" data-dc-id="package-5"><td>
+    <button class="namebutton" data-select="5" aria-current="false"><strong>Разбор объектов</strong><span class="sub2 mono">local.object-viewer</span></button>
+    </td><td class="mono">1.0.0</td><td>Каталог</td><td data-row-state><span class="tag warn">Изменено</span></td></tr><tr class="" data-dc-id="package-6"><td>
+    <button class="namebutton" data-select="6" aria-current="false"><strong>Просмотр журналов</strong><span class="sub2 mono">local.log-viewer</span></button>
+    </td><td class="mono">0.4.0</td><td>Архив .tgz</td><td data-row-state><span class="tag info">Устанавливается</span></td></tr></tbody></table></div><footer class="foot" data-dc-id="statusbar">Установлено · 7</footer></section>
+    <aside class="insp" data-dc-id="inspector-0" data-inspector="0" data-version="1.4.0" data-previous="1.3.2" >
+    <div class="ih"><button type="button" class="btn narrow-only" data-dc-id="back-0" data-back>← К списку</button><h2 tabindex="-1">Разбор бинарников <span data-package-state><span class="tag good">Включено</span></span></h2>
+    <div class="mono muted">local.binary-viewer</div></div>
+    <nav class="tabs" aria-label="Разделы карточки">
+      <button type="button" class="btn " data-dc-id="details-0" data-tab="details" aria-pressed="false">Сведения</button>
+      <button type="button" class="btn on" data-dc-id="log-0" data-tab="log" aria-pressed="true">Журнал</button>
+    </nav>
+    <div class="scroll" data-tabpanel="details" hidden><section class="isec" data-dc-id="origin-0"><h3>Пакет</h3><div class="kv"><span>Источник</span><b>https://git.example.test/commander/binary-viewer.git · v1.4.0</b></div><div class="kv"><span>Версия</span><b><span data-current-version>1.4.0</span></b></div><div class="kv"><span>API расширения</span><b>1.x</b></div><div class="kv"><span>API Commander</span><b>1.0</b></div><span class="tag good"><span class="i sm ic-check" aria-hidden="true"></span>Совместимо</span></section><section class="isec" data-dc-id="permissions-0"><h3>Объявленные права</h3><p>Чтение через host.read</p><div class="callout warn"><span class="i  ic-triangle-alert" aria-hidden="true"></span><div class="t"><b>Доверенное: Commander не ограничивает его код</b><span>Перечень прав объявлен пакетом. Код выполняется на сервере Commander с доступом процесса к файлам, сети и процессам хоста.</span></div></div></section><section class="isec" data-dc-id="contribution-0"><h3>Вклад</h3><p>Просмотрщик · ELF, Mach-O, PE · приоритет 100</p></section></div>
+    <div class="scroll" data-tabpanel="log" ><section class="isec" data-dc-id="events-0"><h3>События процесса</h3><ul class="log mono" data-dc-id="log-entries">
+  <li><time>18:42:16</time><span class="tone-good">Старт</span> · версия 1.4.0</li>
+  <li><time>18:41:55</time><span class="tone-info">Перезапуск</span> · после паузы</li>
+  <li><time>18:41:53</time><span class="tone-bad">Ошибка</span> · extension_failed / crashed</li>
+  <li><time>18:41:53</time><span class="muted">stderr</span> · viewer: unexpected end of input</li>
+</ul></section></div>
+    <div class="iacts" data-dc-id="actions-0"><button type="button" class="btn " data-dc-id="toggle-0" data-action="toggle" data-index="0">Отключить</button><button type="button" class="btn " data-dc-id="update-0" data-dialog="update">Обновить…</button><button type="button" class="btn " data-dc-id="rollback-0" data-dialog="rollback">Откатить…</button><button type="button" class="btn danger" data-dc-id="delete-0" data-dialog="remove">Удалить…</button></div></aside><aside class="insp" data-dc-id="inspector-1" data-inspector="1" data-version="1.2.1" data-previous="" hidden>
+    <div class="ih"><button type="button" class="btn narrow-only" data-dc-id="back-1" data-back>← К списку</button><h2 tabindex="-1">Просмотр исходников <span data-package-state><span class="tag good">Включено</span></span></h2>
+    <div class="mono muted">local.source-viewer</div></div>
+    <nav class="tabs" aria-label="Разделы карточки">
+      <button type="button" class="btn on" data-dc-id="details-1" data-tab="details" aria-pressed="true">Сведения</button>
+      <button type="button" class="btn " data-dc-id="log-1" data-tab="log" aria-pressed="false">Журнал</button>
+    </nav>
+    <div class="scroll" data-tabpanel="details" ><section class="isec" data-dc-id="origin-1"><h3>Пакет</h3><div class="kv"><span>Источник</span><b>/srv/commander-packages/source-viewer</b></div><div class="kv"><span>Версия</span><b><span data-current-version>1.2.1</span></b></div><div class="kv"><span>API расширения</span><b>1.x</b></div><div class="kv"><span>API Commander</span><b>1.0</b></div><span class="tag good"><span class="i sm ic-check" aria-hidden="true"></span>Совместимо</span></section><section class="isec" data-dc-id="permissions-1"><h3>Объявленные права</h3><p>Чтение через host.read</p><div class="callout warn"><span class="i  ic-triangle-alert" aria-hidden="true"></span><div class="t"><b>Доверенное: Commander не ограничивает его код</b><span>Перечень прав объявлен пакетом. Код выполняется на сервере Commander с доступом процесса к файлам, сети и процессам хоста.</span></div></div></section><section class="isec" data-dc-id="contribution-1"><h3>Вклад</h3><p>Просмотрщик · исходный код · приоритет 100</p></section></div>
+    <div class="scroll" data-tabpanel="log" hidden><section class="isec" data-dc-id="events-1"><h3>События процесса</h3><p class="muted">Событий процесса пока нет.</p></section></div>
+    <div class="iacts" data-dc-id="actions-1"><button type="button" class="btn " data-dc-id="toggle-1" data-action="toggle" data-index="1">Отключить</button><button type="button" class="btn " data-dc-id="update-1" data-dialog="update">Обновить…</button><button type="button" class="btn " data-dc-id="rollback-1" disabled title="Предыдущая версия отсутствует">Откатить…</button><button type="button" class="btn danger" data-dc-id="delete-1" data-dialog="remove">Удалить…</button></div></aside><aside class="insp" data-dc-id="inspector-2" data-inspector="2" data-version="0.9.0" data-previous="" hidden>
+    <div class="ih"><button type="button" class="btn narrow-only" data-dc-id="back-2" data-back>← К списку</button><h2 tabindex="-1">Файлы Git <span data-package-state><span class="tag ">Отключено</span></span></h2>
+    <div class="mono muted">local.git-files</div></div>
+    <nav class="tabs" aria-label="Разделы карточки">
+      <button type="button" class="btn on" data-dc-id="details-2" data-tab="details" aria-pressed="true">Сведения</button>
+      <button type="button" class="btn " data-dc-id="log-2" data-tab="log" aria-pressed="false">Журнал</button>
+    </nav>
+    <div class="scroll" data-tabpanel="details" ><section class="isec" data-dc-id="origin-2"><h3>Пакет</h3><div class="kv"><span>Источник</span><b>/srv/commander-packages/git-files.tgz</b></div><div class="kv"><span>Версия</span><b><span data-current-version>0.9.0</span></b></div><div class="kv"><span>API расширения</span><b>1.x</b></div><div class="kv"><span>API Commander</span><b>1.0</b></div><span class="tag good"><span class="i sm ic-check" aria-hidden="true"></span>Совместимо</span></section><section class="isec" data-dc-id="permissions-2"><h3>Объявленные права</h3><p>Файлы и процессы хоста</p><div class="callout warn"><span class="i  ic-triangle-alert" aria-hidden="true"></span><div class="t"><b>Доверенное: Commander не ограничивает его код</b><span>Перечень прав объявлен пакетом. Код выполняется на сервере Commander с доступом процесса к файлам, сети и процессам хоста.</span></div></div></section><section class="isec" data-dc-id="contribution-2"><h3>Вклад</h3><p>Провайдер git-tree · только чтение</p></section></div>
+    <div class="scroll" data-tabpanel="log" hidden><section class="isec" data-dc-id="events-2"><h3>События процесса</h3><p class="muted">Событий процесса пока нет.</p></section></div>
+    <div class="iacts" data-dc-id="actions-2"><button type="button" class="btn " data-dc-id="toggle-2" data-action="toggle" data-index="2">Включить</button><button type="button" class="btn " data-dc-id="update-2" data-dialog="update">Обновить…</button><button type="button" class="btn " data-dc-id="rollback-2" disabled title="Предыдущая версия отсутствует">Откатить…</button><button type="button" class="btn danger" data-dc-id="delete-2" data-dialog="remove">Удалить…</button></div></aside><aside class="insp" data-dc-id="inspector-3" data-inspector="3" data-version="2.0.0" data-previous="" hidden>
+    <div class="ih"><button type="button" class="btn narrow-only" data-dc-id="back-3" data-back>← К списку</button><h2 tabindex="-1">Просмотр базы <span data-package-state><span class="tag warn">Несовместимо</span></span></h2>
+    <div class="mono muted">local.db-viewer</div></div>
+    <nav class="tabs" aria-label="Разделы карточки">
+      <button type="button" class="btn on" data-dc-id="details-3" data-tab="details" aria-pressed="true">Сведения</button>
+      <button type="button" class="btn " data-dc-id="log-3" data-tab="log" aria-pressed="false">Журнал</button>
+    </nav>
+    <div class="scroll" data-tabpanel="details" ><section class="isec" data-dc-id="origin-3"><h3>Пакет</h3><div class="kv"><span>Источник</span><b>https://git.example.test/commander/db-viewer.git · v2.0.0</b></div><div class="kv"><span>Версия</span><b><span data-current-version>2.0.0</span></b></div><div class="kv"><span>API расширения</span><b>2.x</b></div><div class="kv"><span>API Commander</span><b>1.0</b></div><div class="callout warn"><span class="i  ic-triangle-alert" aria-hidden="true"></span><div class="t"><b>Требуется API 2.x</b><span>Commander поддерживает API 1.0. Установите совместимую версию расширения.</span></div></div></section><section class="isec" data-dc-id="permissions-3"><h3>Объявленные права</h3><p>Чтение через host.read</p><div class="callout warn"><span class="i  ic-triangle-alert" aria-hidden="true"></span><div class="t"><b>Доверенное: Commander не ограничивает его код</b><span>Перечень прав объявлен пакетом. Код выполняется на сервере Commander с доступом процесса к файлам, сети и процессам хоста.</span></div></div></section><section class="isec" data-dc-id="contribution-3"><h3>Вклад</h3><p>Просмотрщик · SQLite · приоритет 80</p></section></div>
+    <div class="scroll" data-tabpanel="log" hidden><section class="isec" data-dc-id="events-3"><h3>События процесса</h3><p class="muted">Событий процесса пока нет.</p></section></div>
+    <div class="iacts" data-dc-id="actions-3"><button type="button" class="btn " data-dc-id="update-3" data-dialog="update">Обновить…</button><button type="button" class="btn " data-dc-id="rollback-3" disabled title="Предыдущая версия отсутствует">Откатить…</button><button type="button" class="btn danger" data-dc-id="delete-3" data-dialog="remove">Удалить…</button></div></aside><aside class="insp" data-dc-id="inspector-4" data-inspector="4" data-version="0.7.2" data-previous="" hidden>
+    <div class="ih"><button type="button" class="btn narrow-only" data-dc-id="back-4" data-back>← К списку</button><h2 tabindex="-1">Просмотр метаданных <span data-package-state><span class="tag bad">Сбой</span></span></h2>
+    <div class="mono muted">local.metadata-viewer</div></div>
+    <nav class="tabs" aria-label="Разделы карточки">
+      <button type="button" class="btn on" data-dc-id="details-4" data-tab="details" aria-pressed="true">Сведения</button>
+      <button type="button" class="btn " data-dc-id="log-4" data-tab="log" aria-pressed="false">Журнал</button>
+    </nav>
+    <div class="scroll" data-tabpanel="details" ><section class="isec" data-dc-id="origin-4"><h3>Пакет</h3><div class="kv"><span>Источник</span><b>/srv/commander-packages/metadata-viewer.zip</b></div><div class="kv"><span>Версия</span><b><span data-current-version>0.7.2</span></b></div><div class="kv"><span>API расширения</span><b>1.x</b></div><div class="kv"><span>API Commander</span><b>1.0</b></div><span class="tag good"><span class="i sm ic-check" aria-hidden="true"></span>Совместимо</span></section><section class="isec" data-dc-id="permissions-4"><h3>Объявленные права</h3><p>Чтение через host.read</p><div class="callout warn"><span class="i  ic-triangle-alert" aria-hidden="true"></span><div class="t"><b>Доверенное: Commander не ограничивает его код</b><span>Перечень прав объявлен пакетом. Код выполняется на сервере Commander с доступом процесса к файлам, сети и процессам хоста.</span></div></div></section><section class="isec" data-dc-id="contribution-4"><h3>Вклад</h3><p>Просмотрщик · метаданные · приоритет 50</p></section></div>
+    <div class="scroll" data-tabpanel="log" hidden><section class="isec" data-dc-id="events-4"><h3>События процесса</h3><p class="muted">Событий процесса пока нет.</p></section></div>
+    <div class="iacts" data-dc-id="actions-4"><button type="button" class="btn " data-dc-id="toggle-4" data-action="toggle" data-index="4">Включить снова</button><button type="button" class="btn " data-dc-id="update-4" data-dialog="update">Обновить…</button><button type="button" class="btn " data-dc-id="rollback-4" disabled title="Предыдущая версия отсутствует">Откатить…</button><button type="button" class="btn danger" data-dc-id="delete-4" data-dialog="remove">Удалить…</button></div></aside><aside class="insp" data-dc-id="inspector-5" data-inspector="5" data-version="1.0.0" data-previous="" hidden>
+    <div class="ih"><button type="button" class="btn narrow-only" data-dc-id="back-5" data-back>← К списку</button><h2 tabindex="-1">Разбор объектов <span data-package-state><span class="tag warn">Изменено</span></span></h2>
+    <div class="mono muted">local.object-viewer</div></div>
+    <nav class="tabs" aria-label="Разделы карточки">
+      <button type="button" class="btn on" data-dc-id="details-5" data-tab="details" aria-pressed="true">Сведения</button>
+      <button type="button" class="btn " data-dc-id="log-5" data-tab="log" aria-pressed="false">Журнал</button>
+    </nav>
+    <div class="scroll" data-tabpanel="details" ><section class="isec" data-dc-id="origin-5"><h3>Пакет</h3><div class="kv"><span>Источник</span><b>/srv/commander-packages/object-viewer</b></div><div class="kv"><span>Версия</span><b><span data-current-version>1.0.0</span></b></div><div class="kv"><span>API расширения</span><b>1.x</b></div><div class="kv"><span>API Commander</span><b>1.0</b></div><span class="tag good"><span class="i sm ic-check" aria-hidden="true"></span>Совместимо</span></section><section class="isec" data-dc-id="permissions-5"><h3>Объявленные права</h3><p>Чтение через host.read</p><div class="callout warn"><span class="i  ic-triangle-alert" aria-hidden="true"></span><div class="t"><b>Доверенное: Commander не ограничивает его код</b><span>Перечень прав объявлен пакетом. Код выполняется на сервере Commander с доступом процесса к файлам, сети и процессам хоста.</span></div></div></section><section class="isec" data-dc-id="contribution-5"><h3>Вклад</h3><p>Просмотрщик · объектные файлы · приоритет 80</p></section><section class="isec" data-dc-id="mismatch-5"><h3>Целостность</h3><div class="callout warn"><span class="i  ic-triangle-alert" aria-hidden="true"></span><div class="t"><b>SHA-256 не совпал</b><span>Запуск приостановлен до явного подтверждения владельца.</span></div></div></section></div>
+    <div class="scroll" data-tabpanel="log" hidden><section class="isec" data-dc-id="events-5"><h3>События процесса</h3><p class="muted">Событий процесса пока нет.</p></section></div>
+    <div class="iacts" data-dc-id="actions-5"><a class="btn primary" data-dc-id="review-modified" href="modified.html">Проверить изменения</a><button type="button" class="btn " data-dc-id="update-5" data-dialog="update">Обновить…</button><button type="button" class="btn " data-dc-id="rollback-5" disabled title="Предыдущая версия отсутствует">Откатить…</button><button type="button" class="btn danger" data-dc-id="delete-5" data-dialog="remove">Удалить…</button></div></aside><aside class="insp" data-dc-id="inspector-6" data-inspector="6" data-version="0.4.0" data-previous="" hidden>
+    <div class="ih"><button type="button" class="btn narrow-only" data-dc-id="back-6" data-back>← К списку</button><h2 tabindex="-1">Просмотр журналов <span data-package-state><span class="tag info">Устанавливается</span></span></h2>
+    <div class="mono muted">local.log-viewer</div></div>
+    <nav class="tabs" aria-label="Разделы карточки">
+      <button type="button" class="btn on" data-dc-id="details-6" data-tab="details" aria-pressed="true">Сведения</button>
+      <button type="button" class="btn " data-dc-id="log-6" data-tab="log" aria-pressed="false">Журнал</button>
+    </nav>
+    <div class="scroll" data-tabpanel="details" ><section class="isec" data-dc-id="origin-6"><h3>Пакет</h3><div class="kv"><span>Источник</span><b>/srv/commander-packages/log-viewer.tgz</b></div><div class="kv"><span>Версия</span><b><span data-current-version>0.4.0</span></b></div><div class="kv"><span>API расширения</span><b>1.x</b></div><div class="kv"><span>API Commander</span><b>1.0</b></div><span class="tag good"><span class="i sm ic-check" aria-hidden="true"></span>Совместимо</span></section><section class="isec" data-dc-id="permissions-6"><h3>Объявленные права</h3><p>Чтение через host.read</p><div class="callout warn"><span class="i  ic-triangle-alert" aria-hidden="true"></span><div class="t"><b>Доверенное: Commander не ограничивает его код</b><span>Перечень прав объявлен пакетом. Код выполняется на сервере Commander с доступом процесса к файлам, сети и процессам хоста.</span></div></div></section><section class="isec" data-dc-id="contribution-6"><h3>Вклад</h3><p>Просмотрщик · журналы · приоритет 80</p></section></div>
+    <div class="scroll" data-tabpanel="log" hidden><section class="isec" data-dc-id="events-6"><h3>События процесса</h3><p class="muted">Событий процесса пока нет.</p></section></div>
+    <div class="iacts" data-dc-id="actions-6"></div></aside></div><dialog class="dlg" aria-labelledby="update-title" data-dc-id="update" id="update" >
+    <header><span class="i  ic-folder" aria-hidden="true"></span><h2 id="update-title">Обновить расширение</h2></header>
+    <p class="lead">Новая версия будет установлена рядом с текущей. Открытые просмотры и задания завершатся на прежней версии.</p><div class="body"><div class="fsec"><p>Укажите собранный пакет новой версии с тем же id. После установки текущая версия будет доступна для отката.</p></div></div><footer><span class="grow"></span><button type="button" class="btn " data-dc-id="cancel-update" data-close>Отмена</button><a class="btn primary" data-dc-id="select-update-source" href="install-update-git.html">Выбрать источник…</a></footer></dialog><dialog class="dlg" aria-labelledby="rollback-title" data-dc-id="rollback" id="rollback" >
+    <header><span class="i  ic-folder" aria-hidden="true"></span><h2 id="rollback-title">Откатить расширение</h2></header>
+    <p class="lead">Новые просмотры и задания будут использовать предыдущую версию.</p><div class="body"><div class="fsec"><p class="mono" data-rollback-versions></p></div></div><footer><span class="grow"></span><button type="button" class="btn " data-dc-id="cancel-rollback" data-close>Отмена</button><button type="button" class="btn primary" data-dc-id="confirm-rollback" data-commit="rollback">Откатить</button></footer></dialog><dialog class="dlg" aria-labelledby="remove-title" data-dc-id="remove" id="remove" >
+    <header><span class="i  ic-folder" aria-hidden="true"></span><h2 id="remove-title">Удалить расширение</h2></header>
+    <p class="lead">Оно исчезнет из списка доступных расширений.</p><div class="body"><div class="fsec"><p data-package-name></p></div></div><footer><span class="grow"></span><button type="button" class="btn " data-dc-id="cancel-remove" data-close>Отмена</button><button type="button" class="btn danger" data-dc-id="confirm-remove" data-commit="remove">Удалить</button></footer></dialog></main></div><script>// Переходы макета работают на демонстрационных данных.
+const manager = document.querySelector(".manager");
+const narrow = () => matchMedia("(max-width:900px)").matches;
+const suffix = () => document.body.classList.contains("w7") ? "-768" : "";
+function go(board) {
+  const link = document.createElement("a");
+  link.href = board + suffix() + ".html";
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
+function selectPackage(index, focus = true) {
+  for (const detail of document.querySelectorAll("[data-inspector]")) {
+    detail.hidden = detail.dataset.inspector !== index;
+  }
+  for (const row of document.querySelectorAll("[data-select]")) {
+    const selected = row.dataset.select === index;
+    row.setAttribute("aria-current", selected);
+    row.closest("tr").classList.toggle("cur", selected);
+  }
+  manager.dataset.panel = "detail";
+  if (focus && narrow()) document.querySelector("[data-inspector]:not([hidden]) h2").focus();
+}
+
+function backToList() {
+  manager.dataset.panel = "list";
+  document.querySelector('[data-select][aria-current="true"]')?.focus();
+}
+
+function setPackageState(detail, state) {
+  const label = state === "enabled" ? "Включено" : "Отключено";
+  const row = document.querySelector(`[data-select="${detail.dataset.inspector}"]`).closest("tr");
+  for (const target of [row.querySelector("[data-row-state] .tag"),detail.querySelector("[data-package-state] .tag")]) {
+    target.className = state === "enabled" ? "tag good" : "tag";
+    target.textContent = label;
+  }
+}
+
+let activeDialog;
+let dialogInvoker;
+function openDialog(dialog, invoker) {
+  activeDialog = dialog;
+  dialogInvoker = invoker;
+  dialog.showModal();
+  const first = dialog.querySelector("input:not([type=checkbox])") ?? dialog.querySelector("[data-close],button,a");
+  first?.focus();
+}
+
+for (const dialog of document.querySelectorAll("dialog")) {
+  dialog.addEventListener("close", () => {
+    activeDialog = null;
+    const invoker = dialogInvoker;
+    dialogInvoker = null;
+    if (invoker?.isConnected) invoker.focus();
+    else if (dialog.hasAttribute("data-auto")) {
+      if (dialog.id === "chooser") go("viewer-binary");
+      else if (dialog.id === "install-finished") document.querySelector(".insp:not([hidden]) h2")?.focus();
+      else if (dialog.id === "modified") {
+        document.querySelector("[data-dc-id=review-modified]")?.focus();
+      } else go("manager");
+    }
+  });
+}
+const initialDialog = document.querySelector("[data-auto]");
+if (initialDialog) openDialog(initialDialog);
+
+function selectRange(control) {
+  const start = Number(control.dataset.start);
+  const end = Number(control.dataset.end);
+  for (const node of document.querySelectorAll("[data-start]")) node.setAttribute("aria-pressed", node === control);
+  for (const cell of document.querySelectorAll("[data-byte]")) {
+    const index = Number(cell.dataset.byte);
+    const highlighted = index >= start && index <= end;
+    if (highlighted && !cell.firstElementChild) {
+      const mark = document.createElement("mark");
+      mark.textContent = cell.textContent;
+      cell.replaceChildren(mark);
+    } else if (!highlighted && cell.firstElementChild) {
+      cell.textContent = cell.textContent;
+    }
+  }
+  const offset = (number) => "0x" + number.toString(16).toUpperCase().padStart(4, "0");
+  const length = end - start + 1;
+  document.querySelector("[data-range]").textContent =
+    `${control.textContent} · ${offset(start)}–${offset(end)} · ${length} ${length === 1 ? "байт" : "байта"}`;
+}
+
+let currentWindow = 0;
+let openingWindow = false;
+function switchWindow(direction) {
+  if (openingWindow) return;
+  openingWindow = true;
+  const nextWindow = currentWindow + direction;
+  const status = document.querySelector("[data-window-status]");
+  const panes = Array.from(document.querySelectorAll("[data-window]"));
+  panes.forEach((pane) => { pane.hidden = pane.dataset.window !== "loading"; });
+  status.textContent = "Загрузка окна…";
+  setTimeout(() => {
+    panes.forEach((pane) => { pane.hidden = pane.dataset.window !== String(nextWindow); });
+    status.textContent = nextWindow ? "Строки 9–16 из 1 000 000" : "Строки 1–8 из 1 000 000";
+    const prev = document.querySelector('[data-window-step="-1"]');
+    const next = document.querySelector('[data-window-step="1"]');
+    const focused = document.activeElement;
+    prev.disabled = nextWindow === 0;
+    next.disabled = nextWindow === 1;
+    if (focused === next && next.disabled) prev.focus();
+    if (focused === prev && prev.disabled) next.focus();
+    currentWindow = nextWindow;
+    openingWindow = false;
+  }, 220);
+}
+
+document.addEventListener("change", (event) => {
+  if (event.target.matches("[data-confirm-modified]")) {
+    document.querySelector('[data-commit="modified"]').disabled = !event.target.checked;
+  }
+});
+document.addEventListener("submit", (event) => {
+  if (!event.target.matches("[data-demo-form]")) return;
+  event.preventDefault();
+  const path = new FormData(event.target).get("source-path");
+  const update = event.target.dataset.update === "true";
+  const waiting = activeDialog.querySelector(".body");
+  waiting.textContent = "Проверяем manifest, состав пакета и платформу…";
+  waiting.setAttribute("role", "status");
+  waiting.style.padding = "12px 20px";
+  document.querySelector('button[form="source-form"]').disabled = true;
+  setTimeout(() => {
+    if (activeDialog) go(path.split("/").includes("..") ? "install-rejected" : update ? "install-update-ready" : "install-ready");
+  }, 350);
+});
+
+document.addEventListener("click", ({target}) => {
+  const control = target.closest("button");
+  if (!control) return;
+  const data = control.dataset;
+  const panel = control.closest("[data-inspector]");
+  if (data.select !== undefined) selectPackage(data.select);
+  if (data.back !== undefined) backToList();
+  if (data.tab) {
+    for (const tab of panel.querySelectorAll("[data-tab]")) {
+      tab.setAttribute("aria-pressed", tab === control);
+      tab.classList.toggle("on", tab === control);
+    }
+    for (const region of panel.querySelectorAll("[data-tabpanel]")) region.hidden = region.dataset.tabpanel !== data.tab;
+  }
+  if (data.action === "toggle") {
+    const state = control.textContent === "Отключить" ? "disabled" : "enabled";
+    setPackageState(panel,state);
+    control.textContent = state === "enabled" ? "Отключить" : "Включить";
+  }
+  if (data.dialog) {
+    const dialog = document.getElementById(data.dialog);
+    const pkgName = dialog.querySelector("[data-package-name]");
+    if (pkgName) pkgName.textContent = panel.querySelector(".mono").textContent;
+    const versions = dialog.querySelector("[data-rollback-versions]");
+    if (versions) versions.textContent = panel.dataset.version + " → " + panel.dataset.previous;
+    openDialog(dialog,control);
+  }
+  if (data.close !== undefined) activeDialog.close();
+  if (data.commit === "modified") {
+    setPackageState(document.querySelector("[data-inspector]:not([hidden])"),"disabled");
+    document.querySelector("[data-dc-id=mismatch-5]").hidden = true;
+    const review = document.querySelector("[data-dc-id=review-modified]");
+    review.hidden = true;
+    const enable = document.createElement("button");
+    enable.className = "btn";
+    enable.dataset.action = "toggle";
+    enable.textContent = "Включить";
+    review.after(enable);
+    activeDialog.removeAttribute("data-auto");
+    activeDialog.close();
+    enable.focus();
+  }
+  if (data.commit === "remove") {
+    const row = document.querySelector('[data-select][aria-current="true"]').closest("tr");
+    const next = row.nextElementSibling ?? row.previousElementSibling;
+    activeDialog.close();
+    row.remove();
+    manager.querySelector(".foot").textContent = `Установлено · ${manager.querySelectorAll("[data-select]").length}`;
+    if (next) {
+      selectPackage(next.querySelector("button").dataset.select,false);
+      backToList();
+    } else go("manager-empty");
+  }
+  if (data.commit === "rollback") {
+    const row = document.querySelector('[data-select][aria-current="true"]').closest("tr");
+    const detail = document.querySelector("[data-inspector]:not([hidden])");
+    const version = detail.dataset.previous;
+    row.cells[1].textContent = version;
+    detail.querySelector("[data-current-version]").textContent = version;
+    detail.dataset.previous = detail.dataset.version;
+    detail.dataset.version = version;
+    activeDialog.close();
+  }
+  if (data.start !== undefined) selectRange(control);
+  if (data.windowStep) switchWindow(Number(data.windowStep));
+  if (data.viewer) {
+    for (const item of document.querySelectorAll("[data-viewer]")) item.setAttribute("aria-pressed", item === control);
+  }
+  if (data.openViewer !== undefined) {
+    const target = document.querySelector('[data-viewer][aria-pressed="true"]').dataset.viewer;
+    if (target === "builtin-text" || target === "text") {
+      document.querySelector("[data-viewer-label]").textContent =
+        target === "text" ? "Просмотр исходников · 1.2.1" : "Встроенный просмотр · Текст";
+      activeDialog.close();
+    } else go("viewer-" + target);
+  }
+  if (data.reason) {
+    for (const failure of document.querySelectorAll("[data-failure]")) failure.hidden = failure.dataset.failure !== data.reason;
+    for (const reason of document.querySelectorAll("[data-reason]")) reason.setAttribute("aria-pressed", reason === control);
+  }
+});
+document.addEventListener("keydown", (event) => {
+  const group = event.target.closest("[data-select], [data-start], [data-viewer]");
+  const direction = {ArrowDown:1,ArrowUp:-1}[event.key];
+  if (group && direction) {
+    const selector = group.matches("[data-select]") ? "[data-select]" : group.matches("[data-start]") ? "[data-start]" : "[data-viewer]";
+    const controls = Array.from(document.querySelectorAll(selector));
+    controls[(controls.indexOf(group)+direction+controls.length)%controls.length].focus();
+    event.preventDefault();
+  }
+  if (!activeDialog && event.key === "Escape" && narrow() && manager?.dataset.panel === "detail") backToList();
+});
+</script></body>
+</html>
