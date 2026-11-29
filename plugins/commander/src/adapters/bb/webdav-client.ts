@@ -57,6 +57,21 @@ export function translateNetworkError(error: unknown, signal?: AbortSignal): Com
   return new CommanderError("connection_failed", "The connection to the server failed", true);
 }
 
+/** A status the caller did not expect, as the error it stands for. The text of the server is never copied. */
+export function davRefusal(status: number): CommanderError {
+  if (status === 401) return new CommanderError("auth_failed", "The server rejected the credentials");
+  if (status === 403) return new CommanderError("permission_denied", "The server denied access");
+  if (status === 404 || status === 410) return new CommanderError("not_found", "Not found");
+  if (status === 405 || status === 501 || status === 415) return new CommanderError("unsupported", "The server does not support this request");
+  if (status === 409) return new CommanderError("not_found", "A directory on the path does not exist");
+  if (status === 412) return new CommanderError("changed_since_plan", "The entry changed");
+  if (status === 423) return new CommanderError("permission_denied", "The entry is locked");
+  if (status === 507 || status === 413) return new CommanderError("no_space", "The server has no space");
+  if (status === 416) return new CommanderError("invalid_path", "The requested range is outside the file");
+  if (status >= 500) return new CommanderError("connection_failed", "The server failed to answer", true);
+  return new CommanderError("internal", "The server refused the request");
+}
+
 export function createDavTransport(config: DavConfig, secret: DavSecret, hooks: DavHooks = {}): DavTransport {
   const agent = createPinnedAgent(config.tlsPin);
   const authorization = "Basic " + Buffer.from(`${config.username}:${secret.password}`, "utf8").toString("base64");

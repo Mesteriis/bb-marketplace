@@ -17,7 +17,7 @@ import { identityProven, timeVerdict } from "../../core/proof.ts";
 import { join, parent, type NameSegment, type ResourcePath } from "../../core/path.ts";
 import { READ_CHUNK_MAX, type FileProvider, type ListPage, type TempWriteSession } from "../../core/provider.ts";
 import {
-  createDavTransport, discard, readBody, readHead, type DavConfig, type DavHooks, type DavReply, type DavSecret, type DavStream, type DavTransport,
+  createDavTransport, davRefusal, discard, readBody, readHead, type DavConfig, type DavHooks, type DavReply, type DavSecret, type DavStream, type DavTransport,
 } from "./webdav-client.ts";
 import { childName, decodeHref, nameBytes, normalizeRoot, rootSegments, urlPathOf } from "./webdav-paths.ts";
 import { parseMultistatus, type DavItem } from "./webdav-xml.ts";
@@ -118,20 +118,7 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
     return failure;
   }
 
-  /** A status the caller did not expect, as the error it stands for. The text of the server is never copied. */
-  function refusal(status: number): CommanderError {
-    if (status === 401) return new CommanderError("auth_failed", "The server rejected the credentials");
-    if (status === 403) return new CommanderError("permission_denied", "The server denied access");
-    if (status === 404 || status === 410) return new CommanderError("not_found", "Not found");
-    if (status === 405 || status === 501 || status === 415) return new CommanderError("unsupported", "The server does not support this request");
-    if (status === 409) return new CommanderError("not_found", "A directory on the path does not exist");
-    if (status === 412) return new CommanderError("changed_since_plan", "The entry changed");
-    if (status === 423) return new CommanderError("permission_denied", "The entry is locked");
-    if (status === 507 || status === 413) return new CommanderError("no_space", "The server has no space");
-    if (status === 416) return new CommanderError("invalid_path", "The requested range is outside the file");
-    if (status >= 500) return new CommanderError("connection_failed", "The server failed to answer", true);
-    return new CommanderError("internal", "The server refused the request");
-  }
+  const refusal = davRefusal;
 
   const ok = (status: number) => status >= 200 && status < 300;
   /** The answer is not read: the status is all that counts. */

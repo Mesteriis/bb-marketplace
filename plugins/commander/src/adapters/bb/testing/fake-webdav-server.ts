@@ -18,6 +18,10 @@ export interface FakeDavOptions {
   deadProperties?: boolean;
   /** Honour `X-OC-Mtime` on PUT (rclone, Nextcloud). */
   ocMtime?: boolean;
+  /** Every write is answered 403 (an account without write permission). */
+  readOnly?: boolean;
+  /** MOVE with `Overwrite: F` replaces an existing target anyway (a broken server). */
+  ignoreOverwrite?: boolean;
   /** Answer a ranged GET with the whole body (some servers do). */
   ignoreRange?: boolean;
   /** Answer every request with this redirect (a `Location` URL). */
@@ -121,6 +125,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
     const expected = "Basic " + Buffer.from(`${user}:${password}`).toString("base64");
     if (request.headers["authorization"] !== expected) { finish(401, { "www-authenticate": 'Basic realm="fake"' }); return; }
 
+    if (options.readOnly && ["PUT", "MKCOL", "MOVE", "DELETE", "PROPPATCH"].includes(method)) { finish(403); return; }
     const resource = tree.get(path);
     const parentPath = parentOf(path);
     const parentOk = parentPath === null || tree.get(parentPath)?.kind === "dir";
@@ -203,7 +208,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
         const targetParent = parentOf(target);
         if (targetParent === null || tree.get(targetParent)?.kind !== "dir") { finish(409); return; }
         const existing = tree.get(target);
-        if (existing && request.headers["overwrite"] === "F") { finish(412); return; }
+        if (existing && request.headers["overwrite"] === "F" && !options.ignoreOverwrite) { finish(412); return; }
         if (conditionFails(request, existing)) { finish(412); return; }
         for (const key of [...tree.keys()]) {
           if (key === path || key.startsWith(path + "/")) {
