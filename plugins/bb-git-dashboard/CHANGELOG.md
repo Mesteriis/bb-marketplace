@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.0 — 2026-11-29
+
+A Compose project name for templates.
+
+- Templates of format 1 and 2 may write `{{composeName}}`: the project's name as Compose takes a project name — lowercase letters, digits, `-` and `_`, a letter or a digit first. It is the name lowercased, any other character a `-`, the leading `-` and `_` dropped, and `project` when nothing is left: `My.App` gives `my-app`, `_api` gives `api`, `notes_api` stays. It is derived like `{{holder}}`, not a value to give, and a template may not name a parameter, a constant or a computed flag `composeName`.
+- In YAML write it quoted, `name: {{composeName|json}}`: a name such as `2024` or `true` is a number or a boolean there, and Compose refuses it ("name must be a string"); quoted it is a string. In a Makefile or a shell line it goes as it is (`-p {{composeName}}`).
+- Different names may give one Compose name (`My.App` and `my-app`); two such projects side by side share a Compose project again.
+- Why: a `compose.yaml` without `name:` takes its folder's name, `docker`, so two projects on one machine share containers, volumes and networks, and `docker compose down` in one stops the other. `name: {{name}}` would not do: the name allows capitals, `.` and a leading `_`, which Compose changes on its own (Compose 5.7 makes `My.App` `myapp`). A template that writes `{{composeName}}` needs this version; 0.17.1 refuses it when the templates load: "The scaffold does not render: docker/compose.yaml: unknown name composeName."
+- Templates that do not use it render as before: format 1 golden fixtures are unchanged.
+
 ## 0.17.1 — 2026-11-29
 
 Small fixes after 0.17.0.

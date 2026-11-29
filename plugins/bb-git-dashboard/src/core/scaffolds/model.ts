@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { CodedError } from "../workspace.ts";
 import { invalid, renderText, resolveParams, secretIssues, substitute, templateParam, word, type TemplateParam, type TemplateValues } from "../templating/engine.ts";
-import { commonParams, derivedParams } from "./common-params.ts";
+import { commonParams, composeName, derivedParams } from "./common-params.ts";
 
 const condition = z.string().regex(/^!?[a-z][A-Za-z0-9]*(?:!?=[A-Za-z0-9._\/@+-]+)?$/);
 const conditions = z.union([condition, z.array(condition).min(1).max(10)]);
@@ -151,7 +151,8 @@ export function buildScaffold(source: Scaffold, given: TemplateValues, suggested
   if (!folderName.test(String(values.name))) throw folderRule();
   const author = String(values.author).trim();
   const params = new Map([...list, ...derivedParams, ...synthetic(source)].map(param => [param.name, param]));
-  const all = {...values, holder: author || values.name + " contributors", ...source.constants, ...computedValues(source, values)};
+  const all = {...values, holder: author || values.name + " contributors", composeName: composeName(String(values.name)),
+    ...source.constants, ...computedValues(source, values)};
   const render = (files: {path: string; body: string; when?: string | string[]; executable?: boolean; verbatim?: boolean; base64?: boolean}[]) => {
     const out = new Map<string, ScaffoldOutput>();
     for (const file of files) {
