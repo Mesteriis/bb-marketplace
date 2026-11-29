@@ -15,7 +15,8 @@ const publication = z.object({
   orphanedTempPath: ResourcePath.optional(),
 }).strict();
 const publishedFile = Fingerprint.extend(publication.shape);
-const writeCleanup = publication.pick({ orphanedTempPath: true });
+// unknownSession: the worker has no such session (it restarted or the session is gone), so it cannot say whether a staged file remains.
+const writeCleanup = publication.pick({ orphanedTempPath: true }).extend({ unknownSession: z.literal(true).optional() });
 const expectTarget = Fingerprint.or(z.literal("absent")).optional();
 const transfer = z.object({ from: ResourcePath, to: ResourcePath, replace: z.boolean() }).strict();
 
@@ -55,6 +56,8 @@ export const HostFsContract = {
     output: z.strictObject({ status: z.enum(["pending", "confirmed", "missing"]) }),
   },
   sha256: { input: path, output: z.object({ hex: z.string().regex(/^[0-9a-f]{64}$/) }).strict() },
+  // S26: whether names that differ only in case are different on the volume of this directory; null = could not be told.
+  caseAt: { input: path, output: z.strictObject({ caseSensitive: z.boolean().nullable() }) },
   home: { input: empty, output: z.object({ path: ResourcePath, caseSensitive: z.boolean() }).strict() },
 };
 

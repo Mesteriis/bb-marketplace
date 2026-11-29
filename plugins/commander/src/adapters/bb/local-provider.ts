@@ -12,7 +12,8 @@ export type HostFsClient = Pick<ExperimentalHostClient<typeof HostFsContract>, "
 
 const LONG_CALL_TIMEOUT_MS = 1_800_000;
 const longCalls = new Set<HostFsMethod>(["copyWithin", "sha256", "writeCommit"]);
-const mutations = new Set<HostFsMethod>(["writeCommit", "rename", "remove", "copyWithin", "mkdir"]);
+// writeOpen creates the temp file: once it is sent, a lost reply (even with a cancel) leaves the outcome unknown until the worker says.
+const mutations = new Set<HostFsMethod>(["writeCommit", "writeOpen", "rename", "remove", "copyWithin", "mkdir"]);
 
 type ReportedMethod = "writeCommit" | "copyWithin" | "rename" | "writeAbort";
 type ResultNotice = {
@@ -49,6 +50,10 @@ export function translateHostFsError(method: HostFsMethod, error: unknown, signa
   }
   if (mutations.has(method)) return new CommanderError("outcome_unknown", "Host did not confirm the filesystem operation");
   if (signal?.aborted) return new CommanderError("cancelled", "Host filesystem call cancelled");
+  // S26: a host that drops while a chunk is written or a temp file is created may or may not have applied the call.
+  if (method === "writeChunk") {
+    return new CommanderError("outcome_unknown", "Host did not confirm the filesystem operation");
+  }
   if (method === "home") return new CommanderError("connection_failed", "Host filesystem is unavailable", true);
   return new CommanderError("connection_failed", "Host filesystem call failed");
 }
@@ -104,6 +109,8 @@ export function createLocalProvider(
   return {
     endpoint,
     capabilities,
+    // S26: the volume of this directory; a host that cannot answer is "unknown", which the planner treats as possibly case-insensitive.
+    async caseSensitiveAt(path, signal) { return (await call("caseAt", { path }, signal)).caseSensitive; },
     keepsCopyTime: true,
     list: (path, opts, signal) => call("list", { path, ...opts }, signal),
     stat: (path, signal) => call("stat", { path }, signal),
@@ -117,6 +124,7 @@ export function createLocalProvider(
       if (!directory) throw new CommanderError("permission_denied", "Cannot modify a filesystem root");
       const tempPath = join(directory, tempName);
       const { session } = await call("writeOpen", { target, tempName, ...(mtimeNs ? { mtimeNs } : {}) }, signal);
+      let finished = false;
       return {
         kind: "temp" as const,
         tempPath,
@@ -124,9 +132,20 @@ export function createLocalProvider(
           await call("writeChunk", { session, offset: fromBig(offset), b64: Buffer.from(bytes).toString("base64") }, signal);
         },
         async commit(opts, signal) {
-          return fingerprintResult("writeCommit", target, await call("writeCommit", { session, ...opts }, signal));
+          const published = await fingerprintResult("writeCommit", target, await call("writeCommit", { session, ...opts }, signal));
+          finished = true;
+          return published;
         },
-        async abort() { await notify("writeAbort", target, await call("writeAbort", { session })); },
+        async abort() {
+          if (finished) return;
+          const cleanup = await call("writeAbort", { session });
+          // A worker that does not know the session (it restarted) cannot say whether the temp file remains: the path goes to the owner.
+          const orphanedTempPath = cleanup.orphanedTempPath ?? (cleanup.unknownSession ? tempPath : undefined);
+          await notify("writeAbort", target, { orphanedTempPath });
+          // The cleanup is not confirmed, so the cancel is not "clean".
+          if (orphanedTempPath) throw new CommanderError("outcome_unknown", "Temporary file cleanup could not be confirmed");
+          finished = true;
+        },
       };
     },
     async mkdir(path, signal) { await call("mkdir", { path }, signal); },

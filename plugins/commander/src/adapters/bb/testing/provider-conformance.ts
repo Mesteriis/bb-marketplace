@@ -21,6 +21,12 @@ export interface ConformanceOptions {
   tls: boolean;
   /** Which fake server speaks the provider's protocol: S3 and WebDAV "https" (default), FTPS "ftps". */
   tlsKind?: "https" | "ftps";
+  /**
+   * Cases (by exact name) that the way this run reaches the provider cannot express, each with the reason, e.g. a run
+   * through the owner RPC of a live stand, where a plan decides conflicts and removes children first. They are listed
+   * as skipped with the reason, covered by the provider's own run on real files, and a name that matches no case is refused.
+   */
+  unreachable?: Readonly<Record<string, string>>;
   /** The provider declares that a copy keeps the source's time: openWrite's `mtimeNs` shows on the published file. */
   preservesMtime?: boolean;
 }
@@ -323,7 +329,25 @@ export const conformanceCases: ConformanceCase[] = [
   },
 ];
 
+/** The cases that apply, split into those that run and those the options declare unreachable. */
+export function planConformance(options: ConformanceOptions): { run: ConformanceCase[]; unreachable: { name: string; reason: string }[] } {
+  const known = new Set(conformanceCases.map(({ name }) => name));
+  for (const name of Object.keys(options.unreachable ?? {})) {
+    if (!known.has(name)) throw new Error(`unreachable names no conformance case: ${name}`);
+  }
+  const run: ConformanceCase[] = [];
+  const unreachable: { name: string; reason: string }[] = [];
+  for (const conformance of conformanceCases) {
+    if (!conformance.applies(options)) continue;
+    const reason = options.unreachable?.[conformance.name];
+    if (reason === undefined) run.push(conformance);
+    else unreachable.push({ name: conformance.name, reason });
+  }
+  return { run, unreachable };
+}
+
 export function runProviderConformance(name: string, make: MakeProvider, options: ConformanceOptions): void {
+  const plan = planConformance(options);
   describe(`provider conformance: ${name}`, () => {
     let env: ConformanceEnv | null = null;
     beforeEach(async () => {
@@ -333,8 +357,8 @@ export function runProviderConformance(name: string, make: MakeProvider, options
       await env?.close?.();
       env = null;
     });
-    for (const conformance of conformanceCases) {
-      if (!conformance.applies(options)) continue;
+    for (const { name: skipped, reason } of plan.unreachable) it.skip(`${skipped} [MOCK-ONLY: ${reason}]`, () => {});
+    for (const conformance of plan.run) {
       it(conformance.name, async () => {
         env = await make();
         await conformance.run(env, options);

@@ -25,6 +25,7 @@ COMMANDER_STAND=s3 npx vitest run --project stand
 | Protocol | Stand | Suite |
 |---|---|---|
 | BB hosts (`local`) | real files through the host harness | green, `src/adapters/bb/provider-conformance.test.ts` |
+| BB hosts, second host | live stand: a Linux BB host (LXC) next to the Mac host, through the owner RPC of the stand Commander only | `COMMANDER_STAND=host`, `tests/stands/host/` (see below) |
 | SFTP | **Remote Hub mock, not Docker sshd**: the helper that checks host keys belongs to the Remote Hub plugin and cannot be started by a plain test run | green on the mock; the live Docker run is for task 13 |
 | S3 | MinIO and Garage in Docker (`tests/stands/s3/compose.yml`, images by digest, TLS proxy with a pinned self-signed certificate) | green on both, `COMMANDER_STAND=s3` (35 passed, 1 skipped: `x` + `x/y` on MinIO); also on an in-memory server, `src/adapters/bb/s3-provider.conformance.test.ts` |
 | WebDAV, SMB, FTP/FTPS | tasks 10–12 add `tests/stands/<proto>/` | not yet |
@@ -45,3 +46,15 @@ node tests/stands/sftp/live-conformance.mjs /private/tmp/commander-2a-v.<id>
 It prints one JSON line per check: `PASS`, `FAIL` or `MOCK-ONLY`. The provider-level invariants it cannot reach from
 outside are listed as `MOCK-ONLY`; they are covered by `src/adapters/bb/provider-conformance.test.ts` (SftpProvider on
 the Remote Hub mock).
+
+## Second BB host (S26)
+
+`tests/stands/host/host.stand.test.ts` runs `runProviderConformance` against a second BB host of a live stand and the
+64 MiB round trip, through the owner RPC of the Commander on that stand (`rpc-provider.ts` turns each provider call into
+an RPC or a plan). Cases a plan cannot express are listed by `unreachable` with the reason and stay covered by the run on
+real files. Variables: `COMMANDER_STAND=host`, `COMMANDER_STAND_URL`, `COMMANDER_STAND_MAC`, `COMMANDER_STAND_SECOND`,
+`COMMANDER_STAND_DIR` (an own `/private/tmp/commander-2b-s26.*` on the Mac), `COMMANDER_STAND_REMOTE`
+(`/home/bbhost/s26`, made once with `node tests/stands/host/live.ts base`). The run removes what it made on both sides.
+
+`live.ts` holds the steps that need the stand owner in the middle (`offline-start`, `offline-status`, `offline-finish`: the
+second host is stopped while a 1 GiB copy runs, then started, and the retry is checked).

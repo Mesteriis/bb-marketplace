@@ -210,3 +210,17 @@ test("an empty counterpart /old appearing after the checkpoint protects /old/b.t
     expect(right.contents(nested)).toEqual(Uint8Array.of(17));
   } finally { await runner.shutdown(); }
 });
+
+test("a name that faces both a and A on a side whose flag claims case-insensitivity is an unknown conflict, never an update (S26)", async () => {
+  const { left, right, req, deps } = fixture();
+  right.put(parsePosix("/a.txt"), Uint8Array.of(1), "1000000000");
+  right.put(parsePosix("/A.txt"), Uint8Array.of(2), "1000000000");
+  (right.endpoint as { caseSensitive: boolean }).caseSensitive = false;
+  (left.endpoint as { caseSensitive: boolean }).caseSensitive = false;
+  const sync = await buildSyncPlan(req, deps, signal);
+  expect(sync.copies).toEqual([]);
+  expect(sync.conflicts.map(({ left: l, right: r, reason }) => [l.name, r.name, reason])).toEqual(expect.arrayContaining([
+    [{ t: "a.txt" }, { t: "a.txt" }, "unknown"], [{ t: "a.txt" }, { t: "A.txt" }, "unknown"],
+  ]));
+  expect(sync.conflicts).toHaveLength(2);
+});
