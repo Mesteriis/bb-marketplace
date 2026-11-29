@@ -405,6 +405,7 @@ describe("owner only", () => {
     ["create", (who) => h.ops.create(who, s3Draft)],
     ["create with plaintextConsent", (who) => h.ops.create(who, { ...ftpDraft, tls: "none", plaintextConsent: true })],
     ["create with checkWindowConsent", (who) => h.ops.create(who, { ...s3Draft, checkWindowConsent: true })],
+    ["create smb with checkWindowConsent", (who) => h.ops.create(who, { ...smbDraft, checkWindowConsent: true })],
     ["create with encryptionConsent", (who) => h.ops.create(who, { ...smbDraft, encryption: "preferred", encryptionConsent: true })],
     ["update", (who) => upd(who, "00000000-0000-4000-8000-000000000001", s3Draft)],
     ["remove", (who) => h.ops.remove(who, "00000000-0000-4000-8000-000000000001")],
@@ -478,6 +479,23 @@ describe("profile_test", () => {
     expect(result).toMatchObject({ kind: "result", cleanup: "left", probe: null });
     expect(result.kind === "result" && result.profile.probePath).toBe(key);
     expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([key]);
+  });
+
+  test("extra probe names of a left cleanup are marked and shown next to the main one; a name that is no probe key is ignored; none are marked when nothing is left", async () => {
+    const view = await withSecret(smbDraft, { password: SECRET });
+    const key = await probePath(view.id);
+    h.outcome.value = { tls: null, steps: [{ id: "cleanup", ok: false }], cleanup: "left", extraMarks: [key + ".part", "/etc/passwd"], observed: null };
+    const result = await tst(owner, view.id, confirm(key), signal);
+    expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([key, key + ".part"]);
+    expect(result.kind === "result" && result.profile.probeMarks).toEqual([key, key + ".part"]);
+    // The owner closes each by hand.
+    await h.ops.resolveProbe(owner, view.id, key + ".part");
+    expect(h.store.probeMarks(view.id).map((m) => m.key)).toEqual([key]);
+    const second = await withSecret({ ...smbDraft, name: "NAS 2" }, { password: SECRET });
+    const key2 = await probePath(second.id);
+    h.outcome.value = { tls: null, steps: [{ id: "cleanup", ok: true }], cleanup: "removed", extraMarks: [key2 + ".part"], observed: null };
+    await tst(owner, second.id, confirm(key2), signal);
+    expect(h.store.probeMarks(second.id)).toEqual([]);
   });
 
   test("a checker that fails keeps the mark: the object may exist", async () => {

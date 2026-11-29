@@ -55,7 +55,10 @@ describe("the S3 capability matrix of a profile", () => {
 it("the SMB matrix: reads always, writes only with a proven write, rename and replace atomic, no server-side copy (S29)", () => {
   const confirmed = capabilityMatrix({ protocol: "smb", write: { state: "atomic", write: true, window: false, atomicReplace: true } })!;
   const state = (name: string) => confirmed.rows.find((row) => row.capability === name)!.cell.state;
-  expect(["list", "stat", "read", "seek", "write", "mkdir", "rename", "remove", "atomicReplace"].map(state)).toEqual(new Array(9).fill("yes"));
+  expect(["list", "stat", "read", "seek", "write", "mkdir", "rename", "remove"].map(state)).toEqual(new Array(8).fill("yes"));
+  expect([state("atomicReplace"), confirmed.rows.find((row) => row.capability === "atomicReplace")!.cell.note]).toEqual(["conditional", "replace_window"]);
+  const noConsent = capabilityMatrix({ protocol: "smb", write: { state: "atomic", write: true, window: false, atomicReplace: false } })!;
+  expect(noConsent.rows.find((row) => row.capability === "atomicReplace")!.cell).toEqual({ state: "no", note: "replace_needs_consent" });
   expect(["serverSideCopy", "checksum"].map(state)).toEqual(["no", "no"]);
   expect(confirmed.time).toEqual([{ id: "version", value: "time_size" }, { id: "precision", value: "ns_100" }, { id: "copy_time", value: "kept_set_before_rename" }]);
   const unconfirmed = capabilityMatrix({ protocol: "smb", write: { state: "unverified", write: false, window: false, atomicReplace: false } })!;

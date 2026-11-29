@@ -237,7 +237,11 @@ function WriteSection({ profile, form, onConsent }: { profile: ProfileView | und
   const state = write?.state ?? "unverified";
   const windowAllowed = form.protocol === "s3" || form.protocol === "ftp";
   if (state === "atomic" && profile?.probe) {
-    return <Notice tone="ok" icon="Check" title={`Атомарно, подтверждено ${when(profile.probe.at)}`}>Проба доказала, что сервер создаёт файл «только если его нет». Окно проверки не нужно, флажка нет.</Notice>;
+    return <>
+      <Notice tone="ok" icon="Check" title={`Атомарно, подтверждено ${when(profile.probe.at)}`}>Проба доказала, что сервер создаёт файл «только если его нет». Окно проверки для создания не нужно.</Notice>
+      {form.protocol === "smb" && <label className="pf-check"><input type="checkbox" checked={form.checkWindowConsent} onChange={(event) => onConsent(event.currentTarget.checked)} />
+        <span><strong>Разрешить замену с окном проверки</strong><small>У SMB нет условного переименования: версия цели сверяется отдельным запросом перед заменой, и чужое изменение в этот миг может потеряться. Без разрешения замена существующих файлов отказана. Меняете только вы, агент не может.</small></span></label>}
+    </>;
   }
   const title = state === "unverified" ? "Не проверено — запись отказана"
     : state === "stale" ? "Проба устарела — запись отказана до новой проверки"

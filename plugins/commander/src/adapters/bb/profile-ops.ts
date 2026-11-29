@@ -20,6 +20,11 @@ export interface ProbeOutcome {
   tls: TlsCandidate | null;
   steps: { id: string; ok: boolean }[];
   cleanup: "removed" | "left" | "none";
+  /**
+   * Other names the probe made from `probeKey` (SMB: the temp `<probeKey>.part`). When the cleanup leaves something, each is marked
+   * and shown to the owner next to the main name; names that do not look like a probe key are ignored.
+   */
+  extraMarks?: string[];
   observed: Pick<ProbeResult, "server" | "etag" | "atomicCreate" | "atomicReplace" | "versioning" | "atomicDelete" | "keepsTime"> | null;
 }
 
@@ -270,6 +275,12 @@ export function createProfileOperations(deps: {
           }
           // Only this probe's own mark is cleared; an older unresolved probe keeps its mark.
           if (outcome.cleanup !== "left") store.removeProbeMark(id, key.data);
+          else {
+            for (const extra of outcome.extraMarks ?? []) {
+              if (!ProbeKey.safeParse(extra).success || store.probeMarks(id).length >= MAX_PROBE_MARKS) continue;
+              store.addProbeMark(id, { key: extra, owner: "owner", profileId: id, at: deps.now().toISOString() });
+            }
+          }
           deps.onChange();
           return { kind: "result" as const, profile: view(profile), tls: outcome.tls, steps: outcome.steps, cleanup: outcome.cleanup, probe };
         });

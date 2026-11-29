@@ -51,7 +51,7 @@ function smbMatrix(write: MatrixWrite): CapabilityMatrix {
     mkdir: write.write ? yes() : no(why),
     rename: write.write ? yes("rename_atomic") : no(why),
     remove: write.write ? yes("remove_window") : no(why),
-    atomicReplace: write.write && write.atomicReplace ? yes("replace_atomic") : no("needs_probe"),
+    atomicReplace: write.write && write.atomicReplace ? conditional("replace_window") : no(write.write ? "replace_needs_consent" : "needs_probe"),
     serverSideCopy: no("no_server_copy"), checksum: no(), watch: no(), trash: no(), permissions: no(),
   };
   return {

@@ -459,7 +459,7 @@ async fn open_write(state: &mut State, request: &Value) -> Result<Reply, HelperE
         return Err(HelperError::new("internal", None, "Not a file"));
     };
     state.next_wid += 1;
-    let wid = state.next_wid;
+    let wid = fresh_wid(state.next_wid);
     state.writes.insert(wid, WriteHandle { file, mtime_ticks });
     Ok(Reply::new().with("wid", json!(wid)))
 }
@@ -485,7 +485,8 @@ async fn commit(state: &mut State, request: &Value) -> Result<Reply, HelperError
     let replace = request.get("replace").and_then(Value::as_bool).unwrap_or(false);
     let info = rename_info(&to, replace)?;
     let handle = state.writes.get(&wid).ok_or_else(|| HelperError::new("not_found", None, "No such write"))?;
-    let _ = handle.file.flush().await;
+    // A flush that fails means the data may not be on the server: nothing is published (no rename), the temp stays.
+    flush_gate(handle.file.flush().await)?;
     if let Some(ticks) = handle.mtime_ticks {
         // The source time goes on before the rename, so the published entry has it at once.
         let basic = FileBasicInformation {
@@ -502,6 +503,17 @@ async fn commit(state: &mut State, request: &Value) -> Result<Reply, HelperError
     Ok(Reply::new().with("entry", described?))
 }
 
+/// The decision after a flush: any error stops the publication and leaves the outcome to be reconciled.
+pub fn flush_gate(result: std::io::Result<()>) -> Result<(), HelperError> {
+    result.map_err(|_| HelperError::new("outcome_unknown", None, "The data could not be flushed; nothing was published"))
+}
+
+/// A handle id that differs between helper processes (a stale id from an earlier process must not name a new session).
+fn fresh_wid(counter: u64) -> u64 {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
+    ((nanos << 8) ^ counter) & ((1u64 << 53) - 1) | 1
+}
+
 async fn abort_write(state: &mut State, request: &Value) -> Result<Reply, HelperError> {
     let wid = u64_field(request, "wid")?;
     if let Some(handle) = state.writes.remove(&wid) {
@@ -510,4 +522,25 @@ async fn abort_write(state: &mut State, request: &Value) -> Result<Reply, Helper
         result.map_err(|e| from_smb(&e))?;
     }
     Ok(Reply::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_flush_publishes_nothing_and_is_outcome_unknown() {
+        let refused = flush_gate(Err(std::io::Error::other("x"))).unwrap_err();
+        assert_eq!((refused.code, refused.reason), ("outcome_unknown", None));
+        assert!(flush_gate(Ok(())).is_ok());
+    }
+
+    #[test]
+    fn handle_ids_are_nonzero_and_fit_a_json_number() {
+        for counter in 1..50 {
+            let wid = fresh_wid(counter);
+            assert!(wid >= 1 && wid < (1u64 << 53));
+        }
+        assert_ne!(fresh_wid(1), fresh_wid(2));
+    }
 }
