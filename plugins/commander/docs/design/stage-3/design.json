@@ -1,0 +1,392 @@
+{
+  "version": 1,
+  "title": "Commander — этап 3 · S41",
+  "kind": "prototype",
+  "description": "Расширения и просмотрщики Commander в направлении v2 и токенах 2b, на 1440 и 768.",
+  "artboards": [
+    {
+      "id": "manager",
+      "title": "Расширения · список · 1440",
+      "file": "manager.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "manager"
+    },
+    {
+      "id": "manager-768",
+      "title": "Расширения · список · 768",
+      "file": "manager-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "manager"
+    },
+    {
+      "id": "manager-detail",
+      "title": "Карточка · несовместимо · 1440",
+      "file": "manager-detail.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "manager-detail"
+    },
+    {
+      "id": "manager-detail-768",
+      "title": "Карточка · несовместимо · 768",
+      "file": "manager-detail-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "manager-detail"
+    },
+    {
+      "id": "manager-log",
+      "title": "Карточка · журнал · 1440",
+      "file": "manager-log.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "manager-log"
+    },
+    {
+      "id": "manager-log-768",
+      "title": "Карточка · журнал · 768",
+      "file": "manager-log-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "manager-log"
+    },
+    {
+      "id": "manager-empty",
+      "title": "Расширения · пусто · 1440",
+      "file": "manager-empty.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "manager-empty"
+    },
+    {
+      "id": "manager-empty-768",
+      "title": "Расширения · пусто · 768",
+      "file": "manager-empty-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "manager-empty"
+    },
+    {
+      "id": "manager-loading",
+      "title": "Расширения · загрузка · 1440",
+      "file": "manager-loading.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "manager-loading"
+    },
+    {
+      "id": "manager-loading-768",
+      "title": "Расширения · загрузка · 768",
+      "file": "manager-loading-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "manager-loading"
+    },
+    {
+      "id": "manager-error",
+      "title": "Расширения · ошибка · 1440",
+      "file": "manager-error.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "manager-error"
+    },
+    {
+      "id": "manager-error-768",
+      "title": "Расширения · ошибка · 768",
+      "file": "manager-error-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "manager-error"
+    },
+    {
+      "id": "install-directory",
+      "title": "Установка · Каталог · 1440",
+      "file": "install-directory.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "install-directory"
+    },
+    {
+      "id": "install-directory-768",
+      "title": "Установка · Каталог · 768",
+      "file": "install-directory-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "install-directory"
+    },
+    {
+      "id": "install-archive",
+      "title": "Установка · Архив · 1440",
+      "file": "install-archive.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "install-archive"
+    },
+    {
+      "id": "install-archive-768",
+      "title": "Установка · Архив · 768",
+      "file": "install-archive-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "install-archive"
+    },
+    {
+      "id": "install-git",
+      "title": "Установка · Git · 1440",
+      "file": "install-git.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "install-git"
+    },
+    {
+      "id": "install-git-768",
+      "title": "Установка · Git · 768",
+      "file": "install-git-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "install-git"
+    },
+    {
+      "id": "install-rejected",
+      "title": "Установка · отказ · 1440",
+      "file": "install-rejected.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "install-rejected"
+    },
+    {
+      "id": "install-rejected-768",
+      "title": "Установка · отказ · 768",
+      "file": "install-rejected-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "install-rejected"
+    },
+    {
+      "id": "install-ready",
+      "title": "Установка · проверено · 1440",
+      "file": "install-ready.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "install-ready"
+    },
+    {
+      "id": "install-ready-768",
+      "title": "Установка · проверено · 768",
+      "file": "install-ready-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "install-ready"
+    },
+    {
+      "id": "install-success",
+      "title": "Установка · успех · 1440",
+      "file": "install-success.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "install-success"
+    },
+    {
+      "id": "install-success-768",
+      "title": "Установка · успех · 768",
+      "file": "install-success-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "install-success"
+    },
+    {
+      "id": "install-update-git",
+      "title": "Обновление · пример из Git · 1440",
+      "file": "install-update-git.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "install-update-git"
+    },
+    {
+      "id": "install-update-git-768",
+      "title": "Обновление · пример из Git · 768",
+      "file": "install-update-git-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "install-update-git"
+    },
+    {
+      "id": "install-update-ready",
+      "title": "Обновление · проверено · 1440",
+      "file": "install-update-ready.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "install-update-ready"
+    },
+    {
+      "id": "install-update-ready-768",
+      "title": "Обновление · проверено · 768",
+      "file": "install-update-ready-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "install-update-ready"
+    },
+    {
+      "id": "install-updated",
+      "title": "Обновление · успех · 1440",
+      "file": "install-updated.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "install-updated"
+    },
+    {
+      "id": "install-updated-768",
+      "title": "Обновление · успех · 768",
+      "file": "install-updated-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "install-updated"
+    },
+    {
+      "id": "modified",
+      "title": "Изменённый пакет · подтверждение · 1440",
+      "file": "modified.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "modified"
+    },
+    {
+      "id": "modified-768",
+      "title": "Изменённый пакет · подтверждение · 768",
+      "file": "modified-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "modified"
+    },
+    {
+      "id": "open-with",
+      "title": "Просмотр · выбор просмотрщика · 1440",
+      "file": "open-with.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "open-with"
+    },
+    {
+      "id": "open-with-768",
+      "title": "Просмотр · выбор просмотрщика · 768",
+      "file": "open-with-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "open-with"
+    },
+    {
+      "id": "viewer-binary",
+      "title": "Просмотр · дерево, hex, поля и таблица · 1440",
+      "file": "viewer-binary.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "viewer-binary"
+    },
+    {
+      "id": "viewer-binary-768",
+      "title": "Просмотр · дерево, hex, поля и таблица · 768",
+      "file": "viewer-binary-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "viewer-binary"
+    },
+    {
+      "id": "viewer-text",
+      "title": "Просмотр · текст и окна · 1440",
+      "file": "viewer-text.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "viewer-text"
+    },
+    {
+      "id": "viewer-text-768",
+      "title": "Просмотр · текст и окна · 768",
+      "file": "viewer-text-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "viewer-text"
+    },
+    {
+      "id": "viewer-summary",
+      "title": "Просмотр · сводка ELF · 1440",
+      "file": "viewer-summary.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "viewer-summary"
+    },
+    {
+      "id": "viewer-summary-768",
+      "title": "Просмотр · сводка ELF · 768",
+      "file": "viewer-summary-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "viewer-summary"
+    },
+    {
+      "id": "viewer-empty",
+      "title": "Просмотр · пустой документ · 1440",
+      "file": "viewer-empty.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "viewer-empty"
+    },
+    {
+      "id": "viewer-empty-768",
+      "title": "Просмотр · пустой документ · 768",
+      "file": "viewer-empty-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "viewer-empty"
+    },
+    {
+      "id": "viewer-loading",
+      "title": "Просмотр · загрузка · 1440",
+      "file": "viewer-loading.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "viewer-loading"
+    },
+    {
+      "id": "viewer-loading-768",
+      "title": "Просмотр · загрузка · 768",
+      "file": "viewer-loading-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "viewer-loading"
+    },
+    {
+      "id": "viewer-error",
+      "title": "Просмотр · extension_failed · 1440",
+      "file": "viewer-error.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "viewer-error"
+    },
+    {
+      "id": "viewer-error-768",
+      "title": "Просмотр · extension_failed · 768",
+      "file": "viewer-error-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "viewer-error"
+    },
+    {
+      "id": "viewer-builtin",
+      "title": "Просмотр · встроенный hex · 1440",
+      "file": "viewer-builtin.html",
+      "width": 1440,
+      "height": 1024,
+      "group": "viewer-builtin"
+    },
+    {
+      "id": "viewer-builtin-768",
+      "title": "Просмотр · встроенный hex · 768",
+      "file": "viewer-builtin-768.html",
+      "width": 768,
+      "height": 900,
+      "group": "viewer-builtin"
+    }
+  ]
+}
