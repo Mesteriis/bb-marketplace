@@ -1,0 +1,84 @@
+import { rm } from "node:fs/promises";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { bundleFixture, manifest } from "../extensions/sdk/tests/package.ts";
+import {
+  createExtensionHost, DEFAULT_HOST_LIMITS, extensionClock, spawnExtensionProcess, type ExtensionRef,
+} from "../src/adapters/bb/extension-host.ts";
+
+const host = createExtensionHost({
+  spawn: spawnExtensionProcess, nodePath: process.execPath, clock: extensionClock,
+  limits: DEFAULT_HOST_LIMITS,
+});
+let ref: ExtensionRef;
+beforeAll(async () => {
+  ref = { id: manifest.id, version: manifest.version, manifest, dir: await bundleFixture() };
+});
+afterAll(async () => {
+  await host.shutdown();
+  if (ref) await rm(ref.dir, { recursive: true, force: true });
+});
+
+const signal = () => new AbortController().signal;
+const serve = {
+  fileHandle: "test-file",
+  read({ offset, length }: { offset: string; length: number }) {
+    return Buffer.from("abcdef").subarray(Number(offset), Number(offset) + length);
+  },
+};
+const journal = () => host.journal(ref.id).filter((line) => line.source === "stderr").map((line) => line.text).join("\n");
+function open(name: string, abort = signal()) {
+  return host.call(ref, "viewer.open", {
+    viewerId: "demo", file: { fileHandle: "test-file", name, size: "6", endpoint: "host:test" },
+  }, abort, { serve });
+}
+
+it("handshakes with S35 and serves open, subsequent windows and close", async () => {
+  const doc = await open("ready") as { docId: string };
+  expect(doc).toEqual({ docId: expect.any(String), total: 2, blocks: [{ kind: "message", tone: "info", text: "bc" }] });
+  const { docId } = doc;
+  const window = () => host.call(ref, "viewer.window", { docId, from: 1, count: 1 }, signal(), { serve });
+  await expect(window()).resolves.toEqual({ docId, total: 2, blocks: [{ kind: "message", tone: "info", text: "de" }] });
+  await expect(host.call(ref, "viewer.close", { docId }, signal())).resolves.toEqual({});
+  await expect(window()).rejects.toMatchObject({ code: "not_found" });
+});
+
+it("routes console.log and process.stdout.write to the host's stderr journal", async () => {
+  await open("logs");
+  await vi.waitFor(() => {
+    expect(journal()).toContain("fixture open logs");
+    expect(journal()).toContain("fixture stdout logs");
+  });
+  expect(host.state(ref.id, ref.version)).toBe("ready");
+});
+
+it("finishes a successful request without sending a cancellation signal", async () => {
+  await open("finish");
+  await open("after finish");
+  await vi.waitFor(() => expect(journal()).toContain("fixture stdout after finish"));
+  expect(journal()).not.toContain("fixture spurious abort");
+});
+
+it("returns an error from open and keeps the extension ready for another call", async () => {
+  await expect(open("broken")).rejects.toMatchObject({ code: "internal" });
+  expect(journal()).not.toContain("private fixture error");
+  await expect(open("ready")).resolves.toMatchObject({ total: 2 });
+});
+
+it("passes host cancellation to the viewer as AbortSignal", async () => {
+  const stop = new AbortController();
+  const outcome = open("wait", stop.signal).catch((error: unknown) => error);
+  // The uniquely marked request must reach the fixture before the host cancels it.
+  await vi.waitFor(() => expect(journal()).toContain("fixture waiting"));
+  stop.abort();
+  expect(await outcome).toMatchObject({ code: "cancelled" });
+  await vi.waitFor(() => expect(journal()).toContain("fixture aborted"));
+  await expect(open("ready")).resolves.toMatchObject({ total: 2 });
+});
+
+it("reads a profile secret only through the request's reverse host grant", async () => {
+  await expect(host.call(ref, "provider.probe", {
+    provider: { kind: "demo", profileHandle: "profile", config: { useSecret: true } },
+  }, signal(), { serve: { secret: () => Uint8Array.of(42) } })).resolves.toEqual({
+    capabilities: { list: "yes", stat: "yes", read: "yes", seek: "yes", probe: "yes" },
+  });
+});

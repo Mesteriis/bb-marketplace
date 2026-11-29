@@ -1,0 +1,13 @@
+{
+  "name": "@makosh/commander-extension-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "bin": {
+    "commander-ext": "./dist/conformance-cli.mjs"
+  },
+  "scripts": {
+    "build": "rolldown src/conformance-cli.ts --platform node --format esm --file dist/conformance-cli.mjs && node -e \"require('node:fs').chmodSync('dist/conformance-cli.mjs', 0o755)\""
+  }
+}
