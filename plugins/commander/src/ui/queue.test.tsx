@@ -151,6 +151,19 @@ test("a copy or move whose item is unknown names the temporary file beside its T
   expect(tempNameHint(job("copy", "unknown", "s3:5b568675-f842-4a96-83e0-78ae53d96024"))).toBeNull();
 });
 
+test("an unknown copy to SMB names its temporary file once, in the SMB note, not also in the general one", async () => {
+  const { tempNameHint, smbTempHint } = await import("./queue.tsx");
+  const { parsePosix } = await import("../core/path.ts");
+  const job = {
+    id: "323e4567-e89b-42d3-a456-426614174000",
+    plan: { kind: "copy", items: [{ source: { endpoint: "host:x", path: parsePosix("/s/a.txt") },
+      target: { endpoint: "smb:11111111-1111-4111-8111-111111111111", path: parsePosix("/media/a.txt") }, kind: "file" }] },
+    items: [{ outcome: "unknown", error: null }],
+  } as unknown as Parameters<typeof tempNameHint>[0];
+  expect(tempNameHint(job)).toBeNull();
+  expect(smbTempHint(job)).toContain("/media/.commander-323e4567-e89b-42d3-a456-426614174000-0.part");
+});
+
 test("a finished batch with pending items says they were returned, not renamed; a running or single rename does not", async () => {
   const { returnedPendingNote } = await import("./queue.tsx");
   const job = (state: string, outcomes: string[], kind: "rename" | "copy" = "rename", count = outcomes.length) => ({

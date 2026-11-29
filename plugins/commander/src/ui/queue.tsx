@@ -18,7 +18,7 @@ export function returnedPendingNote(job: OperationJob): boolean {
 /**
  * Owner-only: where an unconfirmed item may still hold its temporary name. Only unknown items get a hint: batch renames
  * (a single rename has no temporary names), and copies and moves, whose temporary file lives beside the target (a provider that
- * writes straight to the object, S3, has none).
+ * writes straight to the object, S3, has none; SMB is named by smbTempHint instead).
  */
 export function tempNameHint(job: OperationJob): string | null {
   const renames = job.plan.kind === "rename" && job.plan.items.length > 1;
@@ -27,7 +27,8 @@ export function tempNameHint(job: OperationJob): string | null {
   const paths = job.items.flatMap((item, index) => {
     const planned = job.plan.items[index];
     if (item.outcome !== "unknown" || !planned) return [];
-    if (writes && (planned.target === null || planned.target.endpoint.startsWith("s3:"))) return [];
+    // S3 writes straight to the object (no temporary file); SMB has its own note (smbTempHint), so it is named once.
+    if (writes && (planned.target === null || planned.target.endpoint.startsWith("s3:") || planned.target.endpoint.startsWith("smb:"))) return [];
     const dir = parent(renames ? planned.source!.path : planned.target!.path);
     return dir ? [displayPath(join(dir, tempNameFor(job.id, index)))] : [];
   });
