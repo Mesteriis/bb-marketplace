@@ -18,8 +18,8 @@ Commander, with the secret in Credential Vault.
   files on the target are kept; deletions are a separate plan you confirm.
 - Search by name, mask, safe regex subset, metadata or content.
 - Batch rename by template and counter or by find and replace.
-- View text, hex and images (F3). Edit (F4) and write back; a
-  file changed meanwhile is a conflict you can resolve by saving beside it.
+- View text, hex and images (F3). Edit local and SFTP files (F4);
+  a file changed meanwhile is a conflict: save beside it.
 - Open ZIP and TAR archives as a panel and extract them, including
   encrypted ZIP with a password you enter. Create a ZIP or TAR from files
   and directories; it is built privately and published in one step, so a
