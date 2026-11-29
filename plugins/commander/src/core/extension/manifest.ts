@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isApiRange, isPackageVersion } from "./api-version.ts";
+import { VIEWER_HEAD_BYTES } from "./viewer-match.ts";
 
 const NonBlank = z.string().refine((value) => value.trim().length > 0, "Expected non-blank text");
 const Label = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?";
@@ -39,8 +40,8 @@ const Viewer = z.strictObject({
   match: z.strictObject({
     extensions: z.array(NonBlank.refine((value) => !value.startsWith(".") && !/\s/.test(value) && value === value.toLowerCase(),
       "Expected a lowercase file extension without a leading dot")).optional(),
-    signatures: z.array(z.string().regex(/^(?:[0-9a-f]{2})+$/)).optional(),
-    mime: z.array(NonBlank).optional(),
+    signatures: z.array(z.string().max(VIEWER_HEAD_BYTES * 2).regex(/^(?:[0-9a-f]{2})+$/)).optional(),
+    mime: z.array(NonBlank.refine((value) => value === value.toLowerCase(), "Expected a lowercase MIME type")).optional(),
   }),
   priority: z.int(),
   maxBytes: z.int().positive().optional(),
