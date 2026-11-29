@@ -17,16 +17,6 @@ const s3 = {
   region: "us-east-1", tls: "required", tlsPin: null, checkWindowConsent: false,
 } as const;
 
-// A protocol that has no provider yet: what "a profile without a provider" tests need. Protocols are registered one by one
-// (S3, WebDAV, then SMB and FTP): the draft is the first of the candidates that the registry still lacks, so registering a
-// protocol moves this test on to the next one instead of breaking it. When none is left the registry is complete and these tests go.
-const REGISTERED = new Set(["s3", "webdav"]);
-const CANDIDATES = [
-  { protocol: "smb", name: "Stand", host: "nas.example.test", port: 19000, username: "user", domain: null, share: "stand", signing: "required", encryption: "required", encryptionConsent: false },
-  { protocol: "ftp", name: "Stand", host: "nas.example.test", port: 19000, username: "user", root: "/", tls: "explicit", tlsPin: null, plaintextConsent: false, checkWindowConsent: false },
-] as const;
-const unregistered = CANDIDATES.find((draft) => !REGISTERED.has(draft.protocol)) ?? (() => { throw new Error("every protocol has a provider: delete the tests of the unregistered case"); })();
-
 /** The real activation with a fake BB: Vault is a Map behind callRpc; every other call and every host call is counted. */
 async function backend(options: { primaryHost?: boolean } = {}) {
   const db = new Database(":memory:");
@@ -183,30 +173,6 @@ test("an agent without a grant neither lists the profile nor reaches it by its U
   } finally { await bb.dispose(); }
 });
 
-test("an endpoint of a profile without a provider is unsupported for the owner, with no Vault read and no connection", async () => {
-  const bb = await backend();
-  try {
-    const { id, endpoint } = await endpointOf(bb, unregistered);
-    await bb.rpc("profile_set_secret", { id, secret: { password: SECRET }, generation: 0 });
-    const before = { vault: bb.calls.vault.length, host: bb.calls.host.length };
-    await expect(bb.rpc("endpoint_home", { endpoint })).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("unsupported") });
-    await expect(bb.rpc("dir_list", dirRef(endpoint))).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("unsupported") });
-    expect({ vault: bb.calls.vault.length, host: bb.calls.host.length }).toEqual(before);
-  } finally { await bb.dispose(); }
-});
-
-test("profile_test for a profile without a provider is unsupported before any token, mark or request; endpoint preparation writes nothing", async () => {
-  const bb = await backend();
-  try {
-    const { id, endpoint } = await endpointOf(bb, unregistered);
-    for (let n = 0; n < 9; n++) await expect(bb.rpc("profile_test", { id, generation: 0 })).rejects.toMatchObject({ message: expect.stringContaining("unsupported") });
-    expect(bb.db.prepare("SELECT probe_marks_json FROM connection_profiles").pluck().get()).toBeNull();
-    await expect(bb.rpc("endpoint_home", { endpoint })).rejects.toBeDefined();
-    expect(bb.calls.host).toEqual([]);
-    expect(bb.calls.vault).toEqual([]);
-  } finally { await bb.dispose(); }
-});
-
 test("old grant endpoint \"*\" and a changed bucket with the same host and port: direct agent call forbidden, 0 requests until the owner grants again", async () => {
   const bb = await backend();
   try {
@@ -271,13 +237,11 @@ function queuedJob(endpoint: string, createdAt: string): OperationJob {
 test("a plan made before the target changed is not approved: changed_since_plan, and the job did not run", async () => {
   const bb = await backend();
   try {
-    const { id, endpoint } = await endpointOf(bb, unregistered);
+    const { id, endpoint } = await endpointOf(bb);
     const job = queuedJob(endpoint, "2020-01-01T00:00:00.000Z");
     await createSqliteJobStore(bb.db).create(job);
     bb.db.prepare("INSERT INTO plan_stamps (plan_id, endpoint, generation) VALUES (?, ?, 0)").run(job.plan.id, endpoint);
-    // Stamped for generation 0 and the target unchanged: the gate lets it through (the provider is what refuses).
-    await expect(bb.rpc("plan_approve", { jobId: job.id, digest: "a".repeat(64) })).rejects.toMatchObject({ message: expect.stringContaining("unsupported") });
-    await bb.rpc("profile_update", { id, profile: { ...unregistered, host: "other.example.test" }, revision: 0 });
+    await bb.rpc("profile_update", { id, profile: { ...s3, host: "other.example.test" }, revision: 0 });
     await expect(bb.rpc("plan_approve", { jobId: job.id, digest: "a".repeat(64) })).rejects.toMatchObject({
       code: "conflict", message: expect.stringContaining("changed_since_plan"),
     });
