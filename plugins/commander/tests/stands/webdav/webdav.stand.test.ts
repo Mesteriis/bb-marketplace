@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ConnectionProfile, targetDigest, writeAccess, type ProbeResult } from "../../../src/core/connection-profile.ts";
 import { compareDirs } from "../../../src/core/compare.ts";
 import { JobRunner } from "../../../src/core/job-runner.ts";
-import { planDigest, type OperationPlan } from "../../../src/core/model.ts";
+import { planDigest, type Fingerprint, type OperationPlan } from "../../../src/core/model.ts";
 import { parsePosix } from "../../../src/core/path.ts";
 import { FakeProvider } from "../../../src/core/testing/fake-provider.ts";
 import { MemoryJobStore } from "../../../src/core/testing/memory-job-store.ts";
@@ -132,6 +132,26 @@ for (const name of NAMES) {
       expect((await fetch(`http://127.0.0.1:${server.plainPort}/recursive-${name}/sub/f.txt`, { headers: { authorization: auth } })).status).toBe(404);
       provider.close();
       watched.close();
+    });
+
+    it.skipIf(name !== "apache")("a file written more than a second ago is replaced for real: its ETag is strong by then, so the replacement is done, not refused", async () => {
+      const server = stand[name];
+      const provider = providerOn(server);
+      const dir = parsePosix(`/replace-${name}`);
+      await provider.mkdir(dir, signal());
+      const target = { segments: [...dir.segments, { t: "f.txt" }] };
+      const write = async (text: string, tempName: string, replace: boolean, expectTarget: Fingerprint | null) => {
+        const session = await provider.openWrite(target, { tempName: { t: tempName }, size: String(text.length) }, signal());
+        await session.write(0n, new TextEncoder().encode(text), signal());
+        await session.commit({ replace, expectTarget }, signal());
+      };
+      await write("old", ".r1.part", false, null);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const planned = await provider.stat(target, signal());
+      expect(planned?.version).toBeDefined();
+      await write("new", ".r2.part", true, { size: planned!.size, mtimeNs: planned!.mtimeNs, version: planned!.version! });
+      expect(Buffer.from(await provider.read(target, 0n, 3, null, signal())).toString()).toBe("new");
+      provider.close();
     });
 
     it("names are kept byte for byte: spaces, '&', '#', '%', NFD, a name of 255 bytes", async () => {

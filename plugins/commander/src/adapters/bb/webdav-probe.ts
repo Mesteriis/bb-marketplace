@@ -78,6 +78,18 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
         return { body: (await readBody(reply, 1024 * 1024)).toString("utf8"), tag: typeof served === "string" ? served : null };
       };
       const content = async (name: string) => (await read(name))?.body ?? null;
+      /** The body and the ETag of the same answer, read again for a while while the tag is weak (a file changed a moment ago). */
+      const readStrong = async (name: string): Promise<{ body: string; tag: string | null } | null> => {
+        let seen = await read(name);
+        for (let attempt = 1; attempt < STRONG_ATTEMPTS && seen !== null && seen.tag !== null && !isStrong(seen.tag); attempt++) {
+          await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(resolve, STRONG_WAIT_MS);
+            signal.addEventListener("abort", () => { clearTimeout(timer); reject(new CommanderError("cancelled", "Cancelled")); }, { once: true });
+          });
+          seen = await read(name);
+        }
+        return seen;
+      };
       const look = async (name: string): Promise<{ etag: string | null; modified: string | null; mtimeNs: string | null } | null> => {
         const reply = await send("PROPFIND", name, { depth: "0", "content-type": "application/xml" },
           `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:c="${NS}"><d:prop><d:getetag/><d:getlastmodified/><c:mtime-ns/></d:prop></d:propfind>`);
@@ -109,16 +121,29 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
         if ((code >= 200 && code < 300) || code === 412) throw new CommanderError("already_exists", "The probe object name is already taken");
         throw davRefusal(code);
       };
+      /** A dead property set on a file of the probe and read back in a PROPFIND answer. */
+      const roundTripProperty = async (name: string): Promise<boolean> => {
+        const value = `probe-${probeKey.slice(-12)}`;
+        const reply = await send("PROPPATCH", name, { "content-type": "application/xml" },
+          `<?xml version="1.0"?><d:propertyupdate xmlns:d="DAV:" xmlns:c="${NS}"><d:set><d:prop><c:secret>${value}</c:secret></d:prop></d:set></d:propertyupdate>`);
+        const answer = reply.status === 207 ? (await readBody(reply, 1024 * 1024)).toString("utf8") : (discard(reply), "");
+        const codes = [...answer.matchAll(/HTTP\/1\.[01]\s+(\d{3})/g)].map((match) => Number(match[1]));
+        if (codes.length === 0 || !codes.every((code) => code >= 200 && code < 300)) return false;
+        const shown = await send("PROPFIND", name, { depth: "0", "content-type": "application/xml" },
+          `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:c="${NS}"><d:prop><c:secret/></d:prop></d:propfind>`);
+        if (shown.status !== 207) { discard(shown); return false; }
+        return parseMultistatus((await readBody(shown, 1024 * 1024)).toString("utf8"))[0]?.props.secret === value;
+      };
       const ifOf = (...parts: [string, string][]) => parts.map(([name, tag]) => `<${absolute(name)}> ([${tag}])`).join(" ");
       const ok2 = (code: number) => code >= 200 && code < 300;
 
       /** The file goes only by a DELETE conditional on the ETag of the answer that showed its body; otherwise it stays. */
       const removeOwn = async (name: string): Promise<"removed" | "left" | "none"> => {
         try {
-          const seen = await read(name);
+          const seen = await readStrong(name);
           if (seen === null) return "none";
           if (!ours(seen.body)) return "left";
-          if (!deleteConditional || seen.tag === null) return "left";
+          if (!deleteConditional || !isStrong(seen.tag)) return "left";
           const code = await status("DELETE", name, { if: ifOf([name, seen.tag]) });
           if (!ok2(code) && code !== 404) return "left";
           return await exists(name) ? "left" : "removed";
@@ -157,23 +182,23 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
         const putCreate = step("put_create", putCreateStatus === 412 && await content(probeKey) === text(1));
 
         // A conditional PUT: a stale tag is refused with the content kept, a fresh one is taken.
-        const current1 = await read(probeKey);
+        const current1 = hasEtag ? await readStrong(probeKey) : await read(probeKey);
         const staleWrite = await status("PUT", probeKey, { if: ifOf([probeKey, '"stale"']), "content-type": "application/octet-stream" }, text(3));
         const afterStale = await content(probeKey);
         const putStale = staleWrite === 412 && afterStale === current1?.body;
         let putFresh = false;
-        if (putStale && hasEtag && current1?.tag) {
-          const code = await status("PUT", probeKey, { if: ifOf([probeKey, current1.tag]), "content-type": "application/octet-stream" }, text(4));
+        if (putStale && hasEtag && isStrong(current1?.tag ?? null)) {
+          const code = await status("PUT", probeKey, { if: ifOf([probeKey, current1!.tag!]), "content-type": "application/octet-stream" }, text(4));
           putFresh = ok2(code) && await content(probeKey) === text(4);
         }
         const putConditional = step("put_conditional", putStale && putFresh);
 
         // A MOVE conditional on the SOURCE's version, onto a free name.
         await create(s, text("s"));
-        const sourceTag = (await look(s))?.etag ?? null;
+        const sourceTag = await strongTag(s);
         let sourceStale = false;
         let sourceFresh = false;
-        if (sourceTag !== null) {
+        if (isStrong(sourceTag)) {
           const staleCode = await status("MOVE", s, { destination: absolute(d), overwrite: "F", if: ifOf([s, '"stale"']) });
           sourceStale = staleCode === 412 && await exists(s) && !await exists(d);
           if (!sourceStale && await exists(d)) touched.add(d);
@@ -209,23 +234,29 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
 
         // A conditional DELETE. A stale tag that is honoured keeps the file; one that is ignored has already removed it, and
         // nothing is deleted a second time: the name may now hold somebody else's file.
-        const last = await read(probeKey);
+        const last = await readStrong(probeKey);
         let conditionalDelete = false;
-        if (last?.tag) {
+        if (last !== null && ours(last.body) && isStrong(last.tag)) {
           const stale = await status("DELETE", probeKey, { if: ifOf([probeKey, '"stale"']) });
           const still = await exists(probeKey);
           if (stale === 412 && still) {
-            const code = await status("DELETE", probeKey, { if: ifOf([probeKey, last.tag]) });
-            conditionalDelete = ok2(code) && !await exists(probeKey);
+            // The name may have been taken since: the file is deleted only if it still is the one that was read, by that very tag.
+            const again = await read(probeKey);
+            if (again !== null && ours(again.body) && again.tag === last.tag) {
+              const code = await status("DELETE", probeKey, { if: ifOf([probeKey, last.tag]) });
+              conditionalDelete = ok2(code) && !await exists(probeKey);
+            }
           }
         }
         observed.atomicDelete = step("delete_conditional", conditionalDelete);
         deleteConditional = conditionalDelete;
-        observed.atomicCreate = moveCreate && putCreate && putConditional && moveSource;
+        // The reservation of a temp name is proven by a secret kept as a dead property of the empty file: it must round-trip.
+        await create(m, text("m"), { "x-oc-mtime": SOURCE_SECONDS });
+        const propertySecret = step("property_secret", await roundTripProperty(m));
+        observed.atomicCreate = moveCreate && putCreate && putConditional && moveSource && propertySecret && conditionalDelete;
 
         // The time of a copy: X-OC-Mtime on the PUT, or the property bound to the version's ETag. Informational: the provider
         // learns from every copy whether the time was kept.
-        await create(m, text("m"), { "x-oc-mtime": SOURCE_SECONDS });
         const staged = await look(m);
         let kept = staged?.modified !== null && staged?.modified !== undefined && Date.parse(staged.modified) === Number(SOURCE_SECONDS) * 1000;
         if (!kept && staged?.etag) {

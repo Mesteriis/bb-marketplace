@@ -689,8 +689,11 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
       const granted = requireWrite("rename");
       if (from.segments.length === 0 || to.segments.length === 0) throw new CommanderError("permission_denied", "Cannot rename the root");
       // Atomic mode: the MOVE is conditional on the source's version (a file; a collection has no ETag). The check window sends none.
-      const fromTag = granted.window ? null : tagOf(await look(from, signal));
-      const sourceCondition = fromTag === null ? [] : [tagged(from, fromTag)];
+      // A file without a strong tag cannot be named by a condition: the rename is refused before any MOVE (a collection has no tag).
+      const fromEntry = granted.window ? null : await look(from, signal);
+      const fromTag = tagOf(fromEntry);
+      if (fromEntry?.kind === "file" && !isStrongTag(fromTag)) throw new CommanderError("unsupported", "The endpoint does not support write", false, "capability_write");
+      const sourceCondition = fromEntry?.kind === "file" && isStrongTag(fromTag) ? [tagged(from, fromTag)] : [];
       let condition: Record<string, string> = { overwrite: "F", ...(sourceCondition.length > 0 ? { if: sourceCondition.join(" ") } : {}) };
       if (opts.replace) {
         if (!granted.atomicReplace) throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
@@ -728,8 +731,8 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
       if (found.kind !== "file") throw new CommanderError("changed_since_plan", "The entry changed");
       if (opts.expect && !identityProven(found, opts.expect)) throw new CommanderError("changed_since_plan", "The file changed");
       const tag = tagOf(found);
-      if (tag === null) throw new CommanderError("unsupported", "The endpoint does not support conditional removal", false, "capability_remove");
-      const reply = await call(signal, true, { method: "DELETE", path: here(path), headers: { if: tagged(path, tag!) } });
+      if (!isStrongTag(tag)) throw new CommanderError("unsupported", "The endpoint does not support conditional removal", false, "capability_remove");
+      const reply = await call(signal, true, { method: "DELETE", path: here(path), headers: { if: tagged(path, tag) } });
       const status = finish(reply);
       if (status === 412) throw new CommanderError("changed_since_plan", "The file changed");
       if (!ok(status)) throw refusal(status);

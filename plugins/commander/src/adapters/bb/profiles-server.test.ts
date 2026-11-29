@@ -17,10 +17,15 @@ const s3 = {
   region: "us-east-1", tls: "required", tlsPin: null, checkWindowConsent: false,
 } as const;
 
-// A protocol that has no provider yet (S3 and WebDAV have one): what "a profile without a provider" tests need.
-const unregistered = {
-  protocol: "smb", name: "Stand", host: "nas.example.test", port: 19000, username: "user", domain: null, share: "stand", signing: "required", encryption: "required", encryptionConsent: false,
-} as const;
+// A protocol that has no provider yet: what "a profile without a provider" tests need. Protocols are registered one by one
+// (S3, WebDAV, then SMB and FTP): the draft is the first of the candidates that the registry still lacks, so registering a
+// protocol moves this test on to the next one instead of breaking it. When none is left the registry is complete and these tests go.
+const REGISTERED = new Set(["s3", "webdav"]);
+const CANDIDATES = [
+  { protocol: "smb", name: "Stand", host: "nas.example.test", port: 19000, username: "user", domain: null, share: "stand", signing: "required", encryption: "required", encryptionConsent: false },
+  { protocol: "ftp", name: "Stand", host: "nas.example.test", port: 19000, username: "user", root: "/", tls: "explicit", tlsPin: null, plaintextConsent: false, checkWindowConsent: false },
+] as const;
+const unregistered = CANDIDATES.find((draft) => !REGISTERED.has(draft.protocol)) ?? (() => { throw new Error("every protocol has a provider: delete the tests of the unregistered case"); })();
 
 /** The real activation with a fake BB: Vault is a Map behind callRpc; every other call and every host call is counted. */
 async function backend(options: { primaryHost?: boolean } = {}) {

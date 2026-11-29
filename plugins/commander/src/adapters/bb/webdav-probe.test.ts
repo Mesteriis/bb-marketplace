@@ -29,7 +29,7 @@ describe("owner profile_test of a WebDAV profile", () => {
     expect(outcome.observed).toMatchObject({ server: "FakeDav/1", atomicCreate: true, atomicReplace: true, atomicDelete: true, versioning: null, keepsTime: true });
     expect(stepsOf(outcome)).toEqual({
       etag: true, move_create: true, put_create: true, put_conditional: true, move_source_conditional: true, move_conditional: true,
-      delete_conditional: true, mtime_kept: true, cleanup: true,
+      delete_conditional: true, property_secret: true, mtime_kept: true, cleanup: true,
     });
     expect(outcome.cleanup).toBe("removed");
     expect(fake.list()).toEqual([]);
@@ -84,21 +84,23 @@ describe("owner profile_test of a WebDAV profile", () => {
     expect(stepsOf(outcome).move_create).toBe(false);
   });
 
-  it("Apache's ETag is weak for a file changed a moment ago: the probe reads it again until it is strong and then confirms the replace", async () => {
+  it("Apache's ETag is weak for a file changed a moment ago: the probe reads it again until it is strong and then confirms create, replace and delete", async () => {
     const started = Date.now();
     const { outcome } = await run({ weakEtag: 1500 });
     expect(Date.now() - started).toBeGreaterThanOrEqual(1000);
-    expect(stepsOf(outcome).move_conditional).toBe(true);
-    expect(outcome.observed).toMatchObject({ atomicReplace: true });
-  });
+    expect(stepsOf(outcome)).toMatchObject({ put_conditional: true, move_source_conditional: true, move_conditional: true, delete_conditional: true });
+    expect(outcome.observed).toMatchObject({ atomicCreate: true, atomicReplace: true, atomicDelete: true });
+    expect(outcome.cleanup).toBe("removed");
+  }, 60_000);
 
-  it("an ETag that stays weak: no replace (a weak tag does not prove the bytes), after a bounded number of reads", async () => {
+  it("an ETag that stays weak proves nothing: no atomic create, no replace, no conditional delete, after a bounded number of reads; the files stay", async () => {
     const { fake, outcome } = await run({ weakEtag: true });
-    expect(outcome.observed).toMatchObject({ atomicCreate: true, atomicReplace: false });
-    expect(stepsOf(outcome).move_conditional).toBe(false);
-    // Bounded: 5 looks at most while waiting for a strong tag, not an endless loop.
-    expect(fake.log.filter((entry) => entry.method === "PROPFIND").length).toBeLessThan(80);
-  }, 20_000);
+    expect(outcome.observed).toMatchObject({ atomicCreate: false, atomicReplace: false, atomicDelete: false });
+    expect(stepsOf(outcome)).toMatchObject({ move_create: true, put_create: true, put_conditional: false, move_conditional: false, delete_conditional: false });
+    // Bounded: a few looks per wait, not an endless loop.
+    expect(fake.log.filter((entry) => entry.method === "PROPFIND").length).toBeLessThan(120);
+    expect(outcome.cleanup).toBe("left");
+  }, 120_000);
 
   it("a name that is already taken is never overwritten and never removed: the probe stops before any write", async () => {
     const fake = await startFakeDav();

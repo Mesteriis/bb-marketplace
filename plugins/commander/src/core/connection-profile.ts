@@ -71,7 +71,8 @@ const webdavFields = {
   root: rootPath,
   tls: z.literal("required"),
   tlsPin: TlsPin.nullable(),
-  checkWindowConsent: z.boolean(),
+  // New with S28: a profile stored before it existed has no such field and reads as "no consent".
+  checkWindowConsent: z.boolean().default(false),
 };
 const smbFields = {
   protocol: z.literal("smb"),

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CommanderError } from "../../../core/errors.ts";
 import type { Capability, Entry } from "../../../core/model.ts";
 import { join, type NameSegment, type ResourcePath } from "../../../core/path.ts";
-import type { FileProvider } from "../../../core/provider.ts";
+import type { FileProvider, WriteSession } from "../../../core/provider.ts";
 import { LIST_PAGE_MAX } from "../../../core/provider.ts";
 import { timeVerdict } from "../../../core/proof.ts";
 import { fingerprint } from "../../../core/reconcile.ts";
@@ -102,12 +102,14 @@ async function failure(promise: Promise<unknown>): Promise<CommanderError> {
 const has = (options: ConformanceOptions, capability: Capability) => options.caps.includes(capability);
 
 /** Ends a session: a clean removal, or for a provider that leaves its temp, the refusal that says so. Returns whether the temp is gone. */
-async function endSession(session: { abort(): Promise<void> }, options: ConformanceOptions): Promise<boolean> {
+async function endSession(env: ConformanceEnv, session: WriteSession, options: ConformanceOptions): Promise<boolean> {
   if (options.leavesTemp !== true) {
     await session.abort();
     return true;
   }
   expect((await failure(session.abort())).code).toBe("outcome_unknown");
+  // "Left" means left: the temp is still on the server (a provider that claims to leave it but removes it is not the one declared).
+  if (session.kind === "temp") expect(await env.provider.stat(session.tempPath, signal())).not.toBeNull();
   return false;
 }
 
@@ -177,7 +179,7 @@ export const conformanceCases: ConformanceCase[] = [
       try {
         expect((await failure(env.provider.openWrite(target, { tempName, size: "3" }, signal()))).code).toBe("already_exists");
       } finally {
-        gone = await endSession(first, options);
+        gone = await endSession(env, first, options);
       }
       if (gone) expect(await env.provider.stat(first.tempPath, signal())).toBeNull();
     },
@@ -312,14 +314,14 @@ export const conformanceCases: ConformanceCase[] = [
         if (!(error instanceof CommanderError)) throw error;
         if (options.freshVersionUnproven === true && error.code === "changed_since_plan") {
           expect(await read(env, target)).toEqual(bytes("old"));
-          gone = await endSession(session, options);
+          gone = await endSession(env, session, options);
           if (session.kind === "temp" && gone) expect(await env.provider.stat(session.tempPath, signal())).toBeNull();
           return;
         }
         expect(error.code).toBe("unsupported");
         expect(error.reason).toBe("capability_atomicReplace");
         expect(await read(env, target)).toEqual(bytes("old"));
-        gone = await endSession(session, options);
+        gone = await endSession(env, session, options);
       }
       if (session.kind === "temp" && gone) expect(await env.provider.stat(session.tempPath, signal())).toBeNull();
     },
@@ -351,7 +353,7 @@ export const conformanceCases: ConformanceCase[] = [
       const refused = await failure(session.commit({ replace: true, expectTarget: stale }, signal()));
       expect(["changed_since_plan", "unsupported"]).toContain(refused.code);
       expect(await read(env, target)).toEqual(bytes("old"));
-      const gone = await endSession(session, options);
+      const gone = await endSession(env, session, options);
       if (session.kind === "temp" && gone) expect(await env.provider.stat(session.tempPath, signal())).toBeNull();
     },
   },

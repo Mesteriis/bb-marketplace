@@ -32,6 +32,15 @@ describe("ConnectionProfile", () => {
     expect(ConnectionProfile.parse(profile)).toEqual(profile);
   });
 
+  test("a WebDAV profile without checkWindowConsent (stored before the field) reads as no consent; s3 and ftp still require theirs", () => {
+    const { checkWindowConsent: _gone, ...old } = webdav;
+    expect(ConnectionProfile.parse(old)).toMatchObject({ protocol: "webdav", checkWindowConsent: false });
+    const { checkWindowConsent: _s3, ...s3Old } = s3;
+    expect(ConnectionProfile.safeParse(s3Old).success).toBe(false);
+    const { checkWindowConsent: _ftp, ...ftpOld } = ftp;
+    expect(ConnectionProfile.safeParse(ftpOld).success).toBe(false);
+  });
+
   test("ftp tls none without plaintextConsent is invalid; with it the profile warns", () => {
     expect(ConnectionProfile.safeParse({ ...ftp, tls: "none" }).success).toBe(false);
     const withConsent = ConnectionProfile.parse({ ...ftp, tls: "none", plaintextConsent: true });

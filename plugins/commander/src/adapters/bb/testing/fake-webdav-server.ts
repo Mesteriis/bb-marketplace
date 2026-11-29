@@ -26,6 +26,8 @@ export interface FakeDavOptions {
   moveChangesEtag?: boolean;
   /** Rewrites every `href` of a PROPFIND answer (tests of hostile answers). */
   hrefMap?: (href: string) => string;
+  /** The answer to a PUT carries an ETag (default true); Apache's does not. */
+  putEtag?: boolean;
   /** Pads every PROPFIND answer with this many bytes of an XML comment. */
   padPropfind?: number;
   /** A GET sends its headers and three bytes, then the body stalls for good. */
@@ -68,6 +70,8 @@ export interface FakeDav {
   /** Changes a file behind the provider's back (a foreign writer): new bytes, new ETag. */
   write(path: string, content: string): void;
   list(): string[];
+  /** Replaces the file at the path by a new EMPTY file without any property (another writer's empty file). */
+  replaceWithEmpty(path: string): void;
   /** The ETag the server serves for a path now, as written on the wire, or null. */
   etag(path: string): string | null;
   /** The dead property `mtime-ns` of a path, or null. */
@@ -217,7 +221,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
         const oc = request.headers["x-oc-mtime"];
         if (options.ocMtime && typeof oc === "string" && /^\d+$/.test(oc)) item.mtimeMs = Number(oc) * 1000;
         tree.set(path, item);
-        finish(created ? 201 : 204, etagHeader(item));
+        finish(created ? 201 : 204, options.putEtag === false ? {} : etagHeader(item));
         return;
       }
       case "MKCOL": {
@@ -274,6 +278,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
     },
     list: () => [...tree.keys()].filter((key) => key !== "/").sort(),
     prop: (path) => tree.get(path)?.props.get("mtime-ns") ?? null,
+    replaceWithEmpty(path) { tree.set(path, { kind: "file", data: Buffer.alloc(0), mtimeMs: Date.now(), version: ++counter, props: new Map() }); },
     etag: (path) => { const item = tree.get(path); return item ? etagOf(item) : null; },
     swapForDirectory(path, child) {
       tree.set(path, { kind: "dir", data: Buffer.alloc(0), mtimeMs: Date.now(), version: ++counter, props: new Map() });
