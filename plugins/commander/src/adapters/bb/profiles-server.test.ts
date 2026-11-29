@@ -28,6 +28,7 @@ async function backend(options: { primaryHost?: boolean } = {}) {
   const vault = new Map<string, string>();
   const calls = { vault: [] as string[], other: [] as string[], host: [] as string[] };
   const logs: string[] = [];
+  const hub = { profiles: (): unknown => ({ profiles: [] }), ops: [] as string[] };
   let handlers: Record<string, (input: unknown, ctx: unknown) => Promise<unknown>> = {};
   const tools = new Map<string, (input: unknown, ctx: PluginAgentToolContext) => Promise<{ content: { text: string }[] }>>();
   const kv = new Map<string, unknown>();
@@ -48,7 +49,14 @@ async function backend(options: { primaryHost?: boolean } = {}) {
             if (call.method === "experimental_remove") return call.outputSchema.parse({ removed: vault.delete(call.input.ref!) });
           }
           calls.other.push(call.method);
-          if (call.method === "hub_sftp_profiles") return call.outputSchema.parse({ profiles: [] });
+          if (call.method === "hub_sftp_profiles") return call.outputSchema.parse(hub.profiles());
+          if (call.method === "hub_sftp_open") return call.outputSchema.parse({ channelId: "11111111-1111-4111-8111-111111111111", generation: "0".repeat(32) });
+          if (call.method === "hub_sftp_op") {
+            hub.ops.push((call.input as { op: string }).op);
+            if ((call.input as { op: string }).op === "realpath") return call.outputSchema.parse({ op: "realpath", path: { text: "/" } });
+            throw new Error("unavailable");
+          }
+          if (call.method === "hub_sftp_close") return call.outputSchema.parse({ closed: true });
           throw new Error("unavailable");
         },
       },
@@ -72,7 +80,7 @@ async function backend(options: { primaryHost?: boolean } = {}) {
   const tool = async (name: string, input: unknown): Promise<unknown> => JSON.parse((await tools.get(name)!(input, agent)).content[0].text);
   const total = () => calls.vault.length + calls.other.length + calls.host.length;
   return {
-    db, rpc, tool, tools, calls, logs, vault, kv, total, events,
+    db, hub, rpc, tool, tools, calls, logs, vault, kv, total, events,
     async dispose() {
       serviceSignal.abort();
       for (const hook of shutdown) await hook();
@@ -377,5 +385,23 @@ test("a SHA-256 sync, compare or checksum on an S3 profile without a confirmed e
     expect(bb.calls.vault.length).toBe(vaultBefore);
     expect([...new Set(bb.calls.other)]).toEqual(["hub_sftp_profiles"]);
     expect(bb.calls.host).toEqual([]);
+  } finally { await bb.dispose(); }
+});
+
+test("Remote Hub's list is empty on one call and complete on the next: a SHA-256 scan on its SFTP endpoint is refused either way, and nothing is read", async () => {
+  const bb = await backend();
+  try {
+    const sftpId = "5b568675-f842-4a96-83e0-78ae53d96024";
+    let answering = false;
+    bb.hub.profiles = () => (!answering ? { profiles: [] }
+      : { profiles: [{ id: sftpId, name: "web", group: null, host: "h.example.test", port: 22, user: "u", authType: "key", consent: "granted", level: "write", hostKey: "trusted", needsConfig: false }] });
+    const ref = { endpoint: "sftp:" + sftpId, path: root };
+    // The list failed: the endpoint is not found and nothing is opened.
+    await expect(bb.rpc("scan_start", { kind: "checksum", ref })).rejects.toMatchObject({ code: "not_found" });
+    expect(bb.hub.ops).toEqual([]);
+    // The list works: what was prepared is SFTP, so the estimate is required before any read.
+    answering = true;
+    await expect(bb.rpc("scan_start", { kind: "checksum", ref })).rejects.toMatchObject({ message: expect.stringContaining("estimate") });
+    expect(bb.hub.ops.filter((op) => op !== "realpath")).toEqual([]);
   } finally { await bb.dispose(); }
 });
