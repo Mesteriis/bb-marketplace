@@ -30,6 +30,12 @@ const lines: Record<string, string> = {
   "internal/helper_checksum_failed": "Модуль архивов повреждён: контрольная сумма не совпала. Переустановите плагин",
   "internal/helper_version_mismatch": "Модуль архивов несовместим с версией плагина",
   "internal/helper_crashed": stopped, "internal/protocol_error": stopped,
+  "extension_failed/timeout": "Расширение не ответило вовремя",
+  "extension_failed/crashed": "Процесс расширения завершился с ошибкой",
+  "extension_failed/incompatible": "Расширение несовместимо с этой версией Commander или платформой",
+  "extension_failed/modified": "Файлы расширения изменились. Проверьте пакет в менеджере расширений",
+  "extension_failed/protocol_error": "Расширение нарушило протокол обмена",
+  "extension_failed/disabled": "Расширение отключено",
 };
 // Stage 2b: what an endpoint cannot do (unsupported/capability_*), and a rejected TLS certificate.
 const missing: Record<string, string> = {
