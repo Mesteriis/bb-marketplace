@@ -221,7 +221,7 @@ describe("direct write: the opening window", () => {
     expect(job.state).toBe("completed");
     expect(log.indexOf("cp:direct:null")).toBeGreaterThanOrEqual(0);
     expect(log.indexOf("cp:direct:null")).toBeLessThan(log.indexOf("op:openWrite"));
-    expect(seen.find((checkpoint) => checkpoint.commitIntent)?.commitIntent).toEqual({ kind: "direct", target: targetPath, uploadId: null, openedAt: date });
+    expect(seen.find((checkpoint) => checkpoint.commitIntent)?.commitIntent).toEqual({ kind: "direct", target: targetPath, uploadId: null });
     expect(seen.every((checkpoint) => checkpoint.tempPath === null)).toBe(true);
   });
 
@@ -244,7 +244,7 @@ describe("direct write: the opening window", () => {
     (source.provider as FakeProvider).put(parsePosix("/a.txt"), bytes("abc"), "1");
     await expect(reconcileItem(lastCheckpoint!, source, { provider: to, path: targetPath }, item, job.plan,
       { signal: signal(), chunkBytes: 1024, call: (call) => call() }, async () => {})).resolves.toBe("pending");
-    expect(abort).toHaveBeenCalledWith(targetPath, null, expect.anything(), tempNameFor((lastCheckpoint as unknown as Checkpoint).jobId, 0), { openedAt: date, completeIntent: false });
+    expect(abort).toHaveBeenCalledWith(targetPath, null, expect.anything(), tempNameFor((lastCheckpoint as unknown as Checkpoint).jobId, 0), { completeIntent: false });
     expect(to.contents(parsePosix("/d/.commander-123e4567-e89b-42d3-a456-426614174078-0.part"))).toEqual(new Uint8Array());
     void store;
   });

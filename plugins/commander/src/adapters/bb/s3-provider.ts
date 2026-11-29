@@ -28,8 +28,6 @@ export const PART_SIZE = 16 * 1024 * 1024;
 export const MAX_PARTS = 9000;
 const HEAD_CONCURRENCY = 8;
 const MTIME_CACHE_MAX = 20_000;
-/** The longest a request lives (the transport's request timeout) plus a margin for the listing to catch up. */
-const UNCERTAIN_AFTER_MS = 120_000 + 30_000;
 const MARKER_TYPE = "application/x-directory";
 
 export interface S3ProviderDeps {
@@ -550,12 +548,9 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
         throw new CommanderError("outcome_unknown", "An upload of this key may have been abandoned: it cannot be told from another client's");
       }
       if (aborted > 0) return;
-      // An empty list is a proof only after the request that could have started the upload has certainly ended (its timeout
-      // plus a margin) and the listing has had time to show it; sooner, an upload of a lost answer may still appear.
-      const opened = saved?.openedAt === undefined ? Number.NaN : Date.parse(saved.openedAt);
-      if (!(Date.now() - opened > UNCERTAIN_AFTER_MS)) {
-        throw new CommanderError("outcome_unknown", "An upload may have been started and abandoned: the list is empty too early to tell");
-      }
+      // Nothing found proves nothing: ListMultipartUploads may show an upload late, or not yet. After a lost answer of
+      // CreateMultipartUpload the cleanup is never proven by an empty list, whatever time has passed.
+      throw new CommanderError("outcome_unknown", "An upload may have been started and abandoned; an empty list does not prove otherwise");
     },
 
     async mkdir(path, signal) {

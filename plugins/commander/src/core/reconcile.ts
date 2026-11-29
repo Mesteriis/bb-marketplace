@@ -455,7 +455,7 @@ async function reconcileDirectIntent(
   const cleanup = async () => {
     try {
       await provider.abortDirect!(path, intent.uploadId, context.signal, tempNameFor(checkpoint.jobId, checkpoint.itemIndex), {
-        ...(intent.openedAt === undefined ? {} : { openedAt: intent.openedAt }), completeIntent: intent.size !== undefined,
+        completeIntent: intent.size !== undefined,
         ...(intent.evidence === undefined ? {} : { evidence: intent.evidence }),
       });
     } catch {

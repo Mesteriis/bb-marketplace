@@ -388,20 +388,31 @@ describe("repair: multipart upload without an id", () => {
     }
   });
 
-  const longAgo = new Date(Date.now() - 10 * 60_000).toISOString();
-
-  it("no upload of the key, and the opening phase is older than a request can live: the empty list is a proof, success", async () => {
+  it("after a lost answer of CreateMultipartUpload an empty list is never a proof, however long ago it was: outcome_unknown", async () => {
     const provider = makeS3Provider(fake);
-    await provider.abortDirect!(target, null, signal(), owner, { openedAt: longAgo, completeIntent: false });
-    expect(fake.uploads.size).toBe(0);
+    await expect(provider.abortDirect!(target, null, signal(), owner, { completeIntent: false })).rejects.toMatchObject({ code: "outcome_unknown" });
+    await expect(provider.abortDirect!(target, null, signal(), owner)).rejects.toMatchObject({ code: "outcome_unknown" });
   });
 
-  it("an empty list too soon after the opening (or with no time recorded) is not a proof: outcome_unknown, possible abandoned upload", async () => {
-    const provider = makeS3Provider(fake);
-    const fresh = new Date(Date.now() - 5_000).toISOString();
-    await expect(provider.abortDirect!(target, null, signal(), owner, { openedAt: fresh, completeIntent: false })).rejects.toMatchObject({ code: "outcome_unknown" });
-    await expect(provider.abortDirect!(target, null, signal(), owner)).rejects.toMatchObject({ code: "outcome_unknown" });
-    await expect(provider.abortDirect!(target, null, signal(), owner, { openedAt: "not a date", completeIntent: false })).rejects.toMatchObject({ code: "outcome_unknown" });
+  it("delayed visibility: the server applied the Create but its list shows nothing yet; the cleanup is not reported as done, and the upload is found when it shows", async () => {
+    let visible = false;
+    const lagging = await startFakeS3({
+      fault: ({ method, query }) => (method === "POST" && query.has("uploads") ? "drop-after" : undefined),
+      intercept: (request) => (request.method === "GET" && request.query.has("uploads") && !visible
+        ? { status: 200, body: "<ListMultipartUploadsResult><IsTruncated>false</IsTruncated></ListMultipartUploadsResult>", headers: { "content-type": "application/xml" } } : undefined),
+    });
+    try {
+      const provider = makeS3Provider(lagging);
+      await expect(provider.openWrite(target, { tempName: owner, size: String(17 * 1024 * 1024) }, signal())).rejects.toMatchObject({ code: "outcome_unknown" });
+      expect(lagging.uploads.size).toBe(1);
+      await expect(provider.abortDirect!(target, null, signal(), owner, { completeIntent: false })).rejects.toMatchObject({ code: "outcome_unknown" });
+      expect(lagging.uploads.size).toBe(1);
+      visible = true;
+      // Seen now, but not attributable to this owner (the id was lost with the answer): still unknown, still not aborted.
+      await expect(provider.abortDirect!(target, null, signal(), owner, { completeIntent: false })).rejects.toMatchObject({ code: "outcome_unknown" });
+    } finally {
+      await lagging.close();
+    }
   });
 
   it("the full intent of a single request (no evidence of parts) opened no upload: nothing to find, success without a request", async () => {
@@ -410,24 +421,6 @@ describe("repair: multipart upload without an id", () => {
     expect(fake.requests).toHaveLength(0);
     // The same full intent but of an upload in parts (evidence set) is not exempt.
     await expect(provider.abortDirect!(target, null, signal(), owner, { completeIntent: true, evidence: "v1:1:" + "0".repeat(64) })).rejects.toMatchObject({ code: "outcome_unknown" });
-  });
-
-  it("an upload that appears in the list only after the answer was lost is found by a later look, not missed by an early empty one", async () => {
-    const provider = makeS3Provider(fake);
-    const early = new Date(Date.now() - 1_000).toISOString();
-    await expect(provider.abortDirect!(target, null, signal(), owner, { openedAt: early, completeIntent: false })).rejects.toMatchObject({ code: "outcome_unknown" });
-    fake.uploads.set("late-1", { key: "big.bin", meta: {}, parts: new Map(), initiated: new Date() });
-    await expect(provider.abortDirect!(target, null, signal(), owner, { openedAt: longAgo, completeIntent: false })).rejects.toMatchObject({ code: "outcome_unknown" });
-    expect(fake.uploads.has("late-1")).toBe(true);
-  });
-
-  it("another client's upload of the same key is not ours and not aborted, and it is not a proof of cleanliness either", async () => {
-    const provider = makeS3Provider(fake);
-    const { S3Client, CreateMultipartUploadCommand } = await import("@aws-sdk/client-s3");
-    void S3Client; void CreateMultipartUploadCommand;
-    fake.uploads.set("foreign-1", { key: "big.bin", meta: {}, parts: new Map(), initiated: new Date() });
-    await expect(provider.abortDirect!(target, null, signal(), owner)).rejects.toMatchObject({ code: "outcome_unknown" });
-    expect(fake.uploads.has("foreign-1")).toBe(true);
   });
 
   it("an upload this provider opened (id known in memory, answer lost afterwards) is aborted and the cleanup is a success", async () => {
