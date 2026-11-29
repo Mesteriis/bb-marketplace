@@ -127,13 +127,13 @@ export interface FileProvider {
    * - With uploadId null (the answer of the open was lost): abort ONLY the unfinished uploads of the target's key that
    *   carry this owner's label, which the provider put on the upload when it created it (a name or metadata made from
    *   `tempName`). Never every upload of the key: another client's parallel upload of the same key is not ours.
-   * `saved` is what the checkpoint recorded: when the opening phase was saved, and whether the full intent exists (then `evidence`
+   * `saved` is what the checkpoint recorded: whether the full intent exists (then `evidence`
    * is set exactly for an upload in parts; a full intent without it is a single request that has nothing to abort).
    * An already missing upload is a success. Never publishes anything.
    */
   abortDirect?(
     target: ResourcePath, uploadId: string | null, signal: AbortSignal, owner: NameSegment,
-    saved?: { openedAt?: string; completeIntent: boolean; evidence?: string },
+    saved?: { completeIntent: boolean; evidence?: string },
   ): Promise<void>;
 
   mkdir(path: ResourcePath, signal: AbortSignal): Promise<void>;

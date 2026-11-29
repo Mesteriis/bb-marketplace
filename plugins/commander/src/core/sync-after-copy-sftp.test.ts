@@ -8,62 +8,40 @@ import { FakeProvider } from "./testing/fake-provider.ts";
 const signal = new AbortController().signal;
 const file = parsePosix("/a.txt");
 
-async function syncOf(sourceNs: string, targetNs: string) {
+export async function syncOf(sourceNs: string, targetNs: string, content: [number[], number[]] = [[1, 2, 3, 4], [9, 9, 9, 9]], direction: SyncRequest["direction"] = "left-to-right") {
   const left = new FakeProvider("host:left");
   const right = new FakeProvider("host:right");
   right.precision = "s";
-  left.put(file, Uint8Array.of(1, 2, 3, 4), sourceNs);
-  right.put(file, Uint8Array.of(9, 9, 9, 9), targetNs);
+  left.put(file, Uint8Array.of(...content[0]), sourceNs);
+  right.put(file, Uint8Array.of(...content[1]), targetNs);
   const request: SyncRequest = {
     left: { endpoint: "host:left", path: parsePosix("/") }, right: { endpoint: "host:right", path: parsePosix("/") },
-    direction: "left-to-right", by: "size+mtime", includeDeletes: false,
+    direction, by: "size+mtime", includeDeletes: false,
   };
-  return buildSyncPlan(request, {
+  const sync = await buildSyncPlan(request, {
     provider: (id) => (id === "host:left" ? left : right), now: () => new Date("2026-11-28T00:00:00Z"), uuid: () => crypto.randomUUID(),
     protectedPathsFor: () => [], limits: { maxItems: 100, maxDepth: 5 }, initiator: { kind: "owner" },
   }, signal);
+  const reads = [...left.calls, ...right.calls].filter((call) => call.op === "read" || call.op === "sha256").length;
+  return { sync, reads };
 }
 
-test("a copy written 0.6 s after the source's time (target at second precision): unknown, not newer, nothing to overwrite", async () => {
-  // source …400 ms, target …1.0 s: inside the one-second window of the coarser side.
-  const sync = await syncOf("1732665600400000000", "1732665601000000000");
-  expect(sync.copies).toEqual([]);
-  expect(sync.conflicts.map((conflict) => conflict.reason)).toEqual(["unknown"]);
-});
 
-test("a copy written ten seconds later: the target is newer, kept, never overwritten", async () => {
-  const sync = await syncOf("1732665600400000000", "1732665610000000000");
-  expect(sync.copies).toEqual([]);
-  expect(sync.conflicts.map((conflict) => conflict.reason)).toEqual(["target_newer"]);
-});
-
-test("a source a full minute newer than the target is the only one that is copied over it", async () => {
-  const sync = await syncOf("1732665700000000000", "1732665600000000000");
-  expect(sync.copies).toHaveLength(1);
-  expect(sync.conflicts).toEqual([]);
-});
-
-// The SFTP side after our own copy: same bytes, the target's time is the write time (seconds later), and Remote Hub cannot set it.
+// The SFTP side after our own copy: the target's time is the write time (seconds later) and Remote Hub cannot set it. By
+// size and time such a pair is unknown in every direction: nothing is read, nothing is copied over anything.
 for (const direction of ["left-to-right", "right-to-left", "both"] as const) {
-  test(`identical content on both sides, SFTP copy written later: ${direction} copies nothing over anything`, async () => {
-    const left = new FakeProvider("host:left");
-    const right = new FakeProvider("host:right");
-    right.precision = "s";
-    left.put(file, Uint8Array.of(1, 2, 3, 4), "1732665600400000000");
-    right.put(file, Uint8Array.of(1, 2, 3, 4), "1732665660000000000");
-    const sync = await buildSyncPlan({
-      left: { endpoint: "host:left", path: parsePosix("/") }, right: { endpoint: "host:right", path: parsePosix("/") },
-      direction, by: "size+mtime", includeDeletes: false,
-    }, {
-      provider: (id) => (id === "host:left" ? left : right), now: () => new Date("2026-11-28T00:00:00Z"), uuid: () => crypto.randomUUID(),
-      protectedPathsFor: () => [], limits: { maxItems: 100, maxDepth: 5 }, initiator: { kind: "owner" },
-    }, signal);
-    expect(sync.copies).toEqual([]);
-    expect(sync.conflicts).toEqual([]);
-  });
+  for (const [name, content] of [["identical content", [[1, 2, 3, 4], [1, 2, 3, 4]]], ["different content of the same size", [[1, 2, 3, 4], [9, 9, 9, 9]]]] as const) {
+    test(`${name}, SFTP copy written later: ${direction} → unknown, 0 reads, 0 copies`, async () => {
+      const { sync, reads } = await syncOf("1732665600400000000", "1732665660000000000", [[...content[0]], [...content[1]]], direction);
+      expect(reads).toBe(0);
+      expect(sync.copies).toEqual([]);
+      expect(sync.conflicts.map((conflict) => conflict.reason)).toEqual(["unknown"]);
+    });
+  }
 }
 
-test("the same pair with different bytes of the same size is still decided by time: the newer source is copied", async () => {
-  const sync = await syncOf("1732665700000000000", "1732665600000000000");
+test("a pair of different sizes is still decided by size and time: the newer source is copied", async () => {
+  const { sync, reads } = await syncOf("1732665700000000000", "1732665600000000000", [[1, 2, 3, 4], [1, 2, 3]]);
+  expect(reads).toBe(0);
   expect(sync.copies).toHaveLength(1);
 });
