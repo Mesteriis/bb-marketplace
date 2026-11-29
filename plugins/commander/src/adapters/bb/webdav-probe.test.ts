@@ -43,6 +43,13 @@ describe("owner profile_test of a WebDAV profile", () => {
     expect(deletes.every((entry) => /^<https:\/\/127\.0\.0\.1:\d+\/[^>]+> \(\[".+"\]\)$/.test(entry.headers.if ?? ""))).toBe(true);
   });
 
+  it("Apache's weak-then-strong ETag and a server that keeps the time in a property: the probe binds it to the awaited strong tag and sees it kept", async () => {
+    const { fake, outcome } = await run({ weakEtag: 1500, ocMtime: false });
+    expect(outcome.observed).toMatchObject({ atomicCreate: true, keepsTime: true });
+    expect(stepsOf(outcome)).toMatchObject({ mtime_kept: true });
+    expect(fake.log.filter((entry) => entry.method === "PROPPATCH" && entry.headers.if !== undefined).every((entry) => !/\(\[W\//.test(entry.headers.if!))).toBe(true);
+  }, 120_000);
+
   it("a server whose ETags are no valid entity tags (no quotes, empty): no tag is a strong one, no conditional step is counted, nothing is sent with an If of such a tag", async () => {
     for (const rawEtag of ["abc", ""]) {
       const { fake, outcome } = await run({ rawEtag });

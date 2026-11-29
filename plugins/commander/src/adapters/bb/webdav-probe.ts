@@ -261,14 +261,19 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
         // learns from every copy whether the time was kept.
         const staged = await look(m);
         let kept = staged?.modified !== null && staged?.modified !== undefined && Date.parse(staged.modified) === Number(SOURCE_SECONDS) * 1000;
-        if (!kept && staged?.etag && isStrong(staged.etag)) {
-          const reply = await send("PROPPATCH", m, { "content-type": "application/xml", if: ifOf([m, staged.etag]) },
-            `<?xml version="1.0"?><d:propertyupdate xmlns:d="DAV:" xmlns:c="${NS}"><d:set><d:prop><c:mtime-ns>${bindTime(SOURCE_SECONDS + "000000000", staged.etag).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</c:mtime-ns></d:prop></d:set></d:propertyupdate>`);
-          const answer = reply.status === 207 ? (await readBody(reply, 1024 * 1024)).toString("utf8") : (discard(reply), "");
-          const codes = [...answer.matchAll(/HTTP\/1\.[01]\s+(\d{3})/g)].map((match) => Number(match[1]));
-          if (codes.length > 0 && codes.every((value) => value >= 200 && value < 300)) {
-            const bound = await look(m);
-            kept = bound?.mtimeNs === bindTime(SOURCE_SECONDS + "000000000", staged.etag);
+        if (!kept && hasEtag) {
+          // The property is bound to the version's ETag, so the tag must be a strong one (awaited: Apache's is weak for a second after
+          // a change and then turns into another text, which would unbind the property).
+          const stagedTag = await strongTag(m);
+          if (isStrong(stagedTag)) {
+            const reply = await send("PROPPATCH", m, { "content-type": "application/xml", if: ifOf([m, stagedTag]) },
+              `<?xml version="1.0"?><d:propertyupdate xmlns:d="DAV:" xmlns:c="${NS}"><d:set><d:prop><c:mtime-ns>${bindTime(SOURCE_SECONDS + "000000000", stagedTag).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</c:mtime-ns></d:prop></d:set></d:propertyupdate>`);
+            const answer = reply.status === 207 ? (await readBody(reply, 1024 * 1024)).toString("utf8") : (discard(reply), "");
+            const codes = [...answer.matchAll(/HTTP\/1\.[01]\s+(\d{3})/g)].map((match) => Number(match[1]));
+            if (codes.length > 0 && codes.every((value) => value >= 200 && value < 300)) {
+              const bound = await look(m);
+              kept = bound?.mtimeNs === bindTime(SOURCE_SECONDS + "000000000", stagedTag);
+            }
           }
         }
         observed.keepsTime = step("mtime_kept", kept);
