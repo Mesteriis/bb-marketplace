@@ -787,7 +787,7 @@ export function Workspace(props: WorkspaceProps) {
           const targetTab = tabs[targetPane], copyTo = endpointsBySide[targetPane];
           const canCopy = !!targetTab && !!copyTo && !copyTo.readOnly && !searchRoot(targetPane)
             && !directories[targetPane]?.loading && !directories[targetPane]?.partial && !directories[targetPane]?.error && !busy;
-          return <SearchPanel key={pane} side={pane} active={pane === side} root={where}
+          return <SearchPanel key={pane} side={pane} active={pane === side} root={where} remote={(id) => isRemoteEndpoint(endpoints, id)}
             label={endpoints.find(({ id }) => id === where.endpoint)?.label ?? where.endpoint}
             savedId={state.searchPanels?.[pane]?.scanId} grid={grids[pane]} api={props.search}
             onFocus={() => setPane(pane)} onClose={() => closeSearch(pane)}
