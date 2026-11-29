@@ -35,7 +35,7 @@ fn from_status(status: u32) -> HelperError {
         0xC000_00BB => e("unsupported", None, "The server does not support SMB 3.0 or newer"),
         0xC000_0257 => e("unsupported", None, "DFS links are not followed"),
         0xC000_0120 => e("cancelled", None, "Cancelled"),
-        _ => e("internal", None, "The server refused the operation"),
+        other => e("internal", None, &format!("The server refused the operation (status {other:#010x})")),
     }
 }
 
@@ -54,12 +54,18 @@ pub fn from_smb(error: &Error) -> HelperError {
         Error::SspiError(_) => e("auth_failed", None, "Sign-in failed"),
         Error::OperationTimeout(..) => e("timeout", None, "The server did not answer in time"),
         Error::Cancelled(_) => e("cancelled", None, "Cancelled"),
+        Error::UnsupportedOperation(_) => e("unsupported", None, "The operation is not supported"),
         Error::DfsError(_) => e("unsupported", None, "DFS links are not followed"),
         Error::NotFound(_) => e("not_found", None, "Not found"),
         Error::IoError(_) | Error::TransportError(_) | Error::ConnectionStopped => {
             HelperError { code: "connection_failed", reason: None, message: "The connection failed".to_string() }
         }
-        _ => e("internal", None, "The server refused the operation"),
+        other => {
+            // The variant name only: it names no server, path or name.
+            let debug = format!("{other:?}");
+            let variant: String = debug.chars().take_while(|c| c.is_alphanumeric()).collect();
+            e("internal", None, &format!("The operation failed ({variant})"))
+        }
     }
 }
 
@@ -76,6 +82,12 @@ mod tests {
         ] {
             assert_eq!(from_smb(&Error::UnexpectedMessageStatus(status)).code, code, "{status:#x}");
         }
+    }
+
+    #[test]
+    fn an_operation_the_crate_refuses_is_unsupported() {
+        assert_eq!(from_smb(&Error::UnsupportedOperation("dfs".into())).code, "unsupported");
+        assert_eq!(from_smb(&Error::DfsError(smb::UncPath::new("x").unwrap())).code, "unsupported");
     }
 
     #[test]

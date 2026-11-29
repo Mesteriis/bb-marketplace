@@ -1,0 +1,339 @@
+// FileProvider for SMB 3 (ADR 0003 §2): a session with commander-smb-helper, a separate binary (the crate `smb`).
+// Rules, in one place:
+// - Nothing is spawned before the profile's own consent holds: encryption "preferred" needs `encryptionConsent`.
+// - The secret reaches the helper once per connection, as one secret frame; this module never keeps it.
+// - A comparison of versions goes through proof.ts only (identityProven): never size or mtime by hand.
+// - A request that was sent and got no answer (helper lost, timeout) is `outcome_unknown` for a mutation and is never
+//   repeated; a read-only request is repeated once on a new helper.
+// - Windows that remain, by design: `expect` of remove and expectTarget of a replacing rename/commit are checked with a
+//   stat just before the request (the server has no conditional rename): another client may change the entry in between.
+//   Creating without replacement is atomic on the server (rename without replace_if_exists).
+import { CommanderError, type ErrorReason } from "../../core/errors.ts";
+import type { ConnectionProfile } from "../../core/connection-profile.ts";
+import { writeAccess } from "../../core/connection-profile.ts";
+import { type Capability, type Endpoint, type Entry, type Fingerprint, entryFingerprint } from "../../core/model.ts";
+import { join, parent, type NameSegment, type ResourcePath } from "../../core/path.ts";
+import { identityProven, type Observation } from "../../core/proof.ts";
+import { LIST_PAGE_MAX, READ_CHUNK_MAX, type FileProvider, type ListPage, type TempWriteSession } from "../../core/provider.ts";
+import type { Size } from "../../core/size.ts";
+import { pathNeedsLoneSurrogate, segmentFromWire, segmentToWire } from "../../core/smb-names.ts";
+import { FRAME_LIMITS } from "../../core/wire/archive-protocol.ts";
+import {
+  SmbCommitReply, SmbListReply, SmbOpenWriteReply, SmbReadReply, SmbStatReply, type SmbEntryInfo, type SmbSegment,
+} from "../../core/wire/smb-protocol.ts";
+import { type SmbHelperPort, type SmbHelperResult } from "./smb-helper.ts";
+
+export type SmbProfile = Extract<ConnectionProfile, { protocol: "smb" }>;
+
+export interface SmbProviderOptions {
+  endpoint: Endpoint;
+  profile: SmbProfile;
+  /** The secret as fresh bytes for each connection; the provider wipes them after the frame is sent. */
+  secret(): Promise<Uint8Array>;
+  /** A new, not yet started helper (the caller builds it with the checksum check and the spawn port). */
+  helper(): SmbHelperPort;
+  connectTimeoutMs?: number;
+}
+
+export type SmbProvider = FileProvider & {
+  openWrite(target: ResourcePath, opts: { tempName: NameSegment; size?: Size; mtimeNs?: string | null }, signal: AbortSignal): Promise<TempWriteSession>;
+  probeWrite(opts: { probeKey: string; onMark?: (path: string) => Promise<void> }, signal: AbortSignal): Promise<SmbProbeOutcome>;
+  close(): Promise<void>;
+};
+
+export interface SmbProbeOutcome {
+  /** A commit without replacement onto an existing target was refused and left the target's content as it was. */
+  atomicCreate: boolean;
+  /** A commit with replacement onto an existing target replaced it. */
+  atomicReplace: boolean;
+  /** Probe objects that could not be proven removed, as paths for the owner. */
+  leftovers: string[];
+}
+
+const cancelled = () => new CommanderError("cancelled", "Cancelled");
+/** The helper is gone, or it reports that the transport to the server broke while the request was in flight. */
+const lost = (error: unknown): boolean =>
+  error instanceof CommanderError
+  && (error.reason === "helper_crashed" || error.code === "timeout" || (error.code === "connection_failed" && error.reason === undefined));
+
+const observation = (name: NameSegment, info: SmbEntryInfo): Observation => toEntry(name, info);
+
+function toEntry(name: NameSegment, info: SmbEntryInfo): Entry {
+  return {
+    name, kind: info.kind, size: info.size, mtimeNs: info.mtimeNs, mtimePrecision: info.mtimeNs === null ? "unknown" : "ns",
+    mode: null, linkTarget: null, hidden: info.hidden,
+  };
+}
+
+export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
+  const { profile, endpoint } = options;
+  const access = writeAccess(profile);
+  const capabilities = new Set<Capability>(["list", "stat", "read", "seek"]);
+  if (access.write) for (const capability of ["write", "mkdir", "rename", "remove"] as const) capabilities.add(capability);
+  if (access.write && access.atomicReplace) capabilities.add("atomicReplace");
+
+  let ready: { client: SmbHelperPort; connected: Promise<void> } | null = null;
+  let closed = false;
+  let probeLeftovers: string[] = [];
+
+  async function connection(signal: AbortSignal): Promise<SmbHelperPort> {
+    if (signal.aborted) throw cancelled();
+    if (closed) throw new CommanderError("connection_failed", "The endpoint is closed", false);
+    if (ready && ready.client.alive) {
+      await ready.connected;
+      return ready.client;
+    }
+    // Before anything is spawned or sent: "preferred" encryption may send data in the clear, which only the owner allows.
+    if (profile.encryption === "preferred" && profile.encryptionConsent !== true) {
+      throw new CommanderError("consent_required", "The profile needs the owner's consent for optional encryption", false, "encryption_consent" as ErrorReason);
+    }
+    const client = options.helper();
+    const connected = (async () => {
+      await client.start();
+      await client.request({
+        t: "connect", host: profile.host, port: profile.port, share: profile.share, username: profile.username,
+        domain: profile.domain, encryption: profile.encryption, timeoutMs: options.connectTimeoutMs ?? 10_000,
+      }, { secret: options.secret });
+    })();
+    ready = { client, connected };
+    try {
+      await connected;
+    } catch (error) {
+      if (ready?.client === client) ready = null;
+      await client.close().catch(() => undefined);
+      throw error;
+    }
+    return client;
+  }
+
+  /** One request. A mutation that is lost after it was sent has an unknown outcome; a read is repeated once. */
+  async function call(
+    body: Record<string, unknown> & { t: string }, signal: AbortSignal, opts: { mutation?: boolean; data?: Uint8Array; again?: boolean } = {},
+  ): Promise<SmbHelperResult> {
+    if (signal.aborted) throw cancelled();
+    const client = await connection(signal);
+    try {
+      return await client.request(body, { signal, ...(opts.data ? { data: opts.data } : {}) });
+    } catch (error) {
+      if (signal.aborted) throw cancelled();
+      if (lost(error)) {
+        if (ready?.client === client) ready = null;
+        void client.close().catch(() => undefined);
+        if (opts.mutation) throw new CommanderError("outcome_unknown", "The connection was lost; the result is unknown", false);
+        if (!opts.again) return call(body, signal, { ...opts, again: true });
+        throw new CommanderError("connection_failed", "The connection was lost", true);
+      }
+      throw error;
+    }
+  }
+
+  const wire = (path: ResourcePath): SmbSegment[] => path.segments.map(segmentToWire);
+  const nameOf = (path: ResourcePath): NameSegment => path.segments.at(-1) ?? { t: profile.share };
+
+  async function statEntry(path: ResourcePath, signal: AbortSignal): Promise<Entry | null> {
+    const segments = wire(path);
+    if (pathNeedsLoneSurrogate(segments)) throw new CommanderError("unsupported", "The name cannot be used for this operation", false, "name_not_representable" as ErrorReason);
+    const reply = SmbStatReply.parse((await call({ t: "stat", path: segments }, signal)).json);
+    return reply.found ? toEntry(nameOf(path), reply.entry) : null;
+  }
+
+  /** The target is what the plan saw: version proven through proof.ts, else changed_since_plan. */
+  async function checkTarget(path: ResourcePath, expect: Fingerprint | "absent", signal: AbortSignal): Promise<void> {
+    const current = await statEntry(path, signal);
+    if (expect === "absent") {
+      if (current !== null) throw new CommanderError("changed_since_plan", "The target appeared after the plan", false);
+      return;
+    }
+    if (current === null || !identityProven(current, expect)) {
+      throw new CommanderError("changed_since_plan", "The target changed after the plan", false);
+    }
+  }
+
+  function requireCapability(capability: Capability): void {
+    if (!capabilities.has(capability)) {
+      throw new CommanderError("unsupported", `The endpoint does not support ${capability}`, false, `capability_${capability}` as ErrorReason);
+    }
+  }
+
+  /** A write session on a temp beside the target. `gated` is false only for the owner's probe, which runs before the profile is confirmed. */
+  async function openSession(
+    target: ResourcePath, opts: { tempName: NameSegment; mtimeNs?: string | null | undefined }, signal: AbortSignal, gated: boolean,
+  ): Promise<TempWriteSession> {
+    const base = parent(target);
+    if (base === null) throw new CommanderError("invalid_path", "Invalid resource path");
+    const tempPath = join(base, opts.tempName);
+    const tempWire = wire(tempPath);
+    const targetWire = wire(target);
+    const { wid } = SmbOpenWriteReply.parse((await call({
+      t: "open_write", path: tempWire, ...(opts.mtimeNs ? { mtimeNs: opts.mtimeNs } : {}),
+    }, signal, { mutation: true })).json);
+    let finished = false;
+    return {
+      kind: "temp",
+      tempPath,
+      async write(offset, bytes, writeSignal) {
+        for (let start = 0; start < bytes.length; start += FRAME_LIMITS.dataMax) {
+          const piece = bytes.subarray(start, start + FRAME_LIMITS.dataMax);
+          await call({ t: "write", wid, offset: (offset + BigInt(start)).toString() }, writeSignal, { mutation: true, data: piece });
+        }
+      },
+      async commit(commitOpts, commitSignal) {
+        if (gated && commitOpts.replace) requireCapability("atomicReplace");
+        if (commitOpts.expectTarget !== null) await checkTarget(target, commitOpts.expectTarget, commitSignal);
+        const reply = SmbCommitReply.parse((await call({
+          t: "commit", wid, to: targetWire, replace: commitOpts.replace,
+        }, commitSignal, { mutation: true })).json);
+        finished = true;
+        return entryFingerprint(toEntry(nameOf(target), reply.entry));
+      },
+      async abort() {
+        if (finished) return;
+        finished = true;
+        const quiet = new AbortController().signal;
+        // The open handle of this session dies with its helper: a temp that is still there is removed by name.
+        await call({ t: "abort_write", wid }, quiet, { mutation: true }).catch(() => undefined);
+        const left = await statEntry(tempPath, quiet).catch(() => null);
+        if (left !== null) await call({ t: "remove", path: tempWire, kind: "file" }, quiet, { mutation: true }).catch(() => undefined);
+      },
+    };
+  }
+
+  const provider: SmbProvider = {
+    endpoint,
+    capabilities,
+    keepsCopyTime: true,
+
+    async list(path, opts, signal): Promise<ListPage> {
+      const segments = wire(path);
+      const reply = SmbListReply.parse((await call({
+        t: "list", path: segments, cursor: opts.cursor, limit: Math.min(opts.limit, LIST_PAGE_MAX),
+      }, signal)).json);
+      return { entries: reply.entries.map((entry) => toEntry(segmentFromWire(entry.name), entry)), cursor: reply.cursor };
+    },
+
+    stat: statEntry,
+
+    async read(path, offset, length, expect, signal) {
+      const segments = wire(path);
+      if (pathNeedsLoneSurrogate(segments)) throw new CommanderError("unsupported", "The name cannot be used for this operation", false, "name_not_representable" as ErrorReason);
+      const parts: Uint8Array[] = [];
+      let total = 0;
+      let position = offset;
+      while (total < length) {
+        const want = Math.min(length - total, READ_CHUNK_MAX);
+        const result = await call({ t: "read", path: segments, offset: position.toString(), length: want }, signal);
+        const reply = SmbReadReply.parse(result.json);
+        if (expect !== null) {
+          // The entry before and after the read must be the planned one: bytes of another version are never returned.
+          for (const info of [reply.before, reply.after]) {
+            if (!identityProven(observation(nameOf(path), info), expect)) {
+              throw new CommanderError("changed_since_plan", "The file changed after the plan", false);
+            }
+          }
+        }
+        const got = result.data.reduce((sum, piece) => sum + piece.length, 0);
+        parts.push(...result.data);
+        total += got;
+        position += BigInt(got);
+        if (got < want) break;
+      }
+      const out = new Uint8Array(total);
+      let at = 0;
+      for (const piece of parts) {
+        out.set(piece, at);
+        at += piece.length;
+      }
+      return out;
+    },
+
+    async openWrite(target, opts, signal) {
+      requireCapability("write");
+      return openSession(target, opts, signal, true);
+    },
+
+    async mkdir(path, signal) {
+      requireCapability("mkdir");
+      await call({ t: "mkdir", path: wire(path) }, signal, { mutation: true });
+    },
+
+    async rename(from, to, opts, signal) {
+      requireCapability("rename");
+      if (opts.replace) requireCapability("atomicReplace");
+      if (opts.expectTarget !== undefined) await checkTarget(to, opts.expectTarget, signal);
+      try {
+        await call({ t: "rename", from: wire(from), to: wire(to), replace: opts.replace }, signal, { mutation: true });
+      } catch (error) {
+        if (error instanceof CommanderError && error.code === "already_exists" && opts.expectTarget === "absent") {
+          throw new CommanderError("changed_since_plan", "The target appeared after the plan", false);
+        }
+        throw error;
+      }
+    },
+
+    async remove(path, opts, signal) {
+      requireCapability("remove");
+      if (opts.expect !== undefined) await checkTarget(path, opts.expect, signal);
+      await call({ t: "remove", path: wire(path), kind: opts.kind === "dir" ? "dir" : "file" }, signal, { mutation: true });
+    },
+
+    async probeWrite({ probeKey, onMark }, signal) {
+      // The owner's profile_test only (ADR 0003 §3.1): every name is stored as a mark before the first request.
+      const root: ResourcePath = { segments: [] };
+      const names = [probeKey, `${probeKey}.a.part`, `${probeKey}.b.part`, `${probeKey}.c.part`];
+      for (const name of names) await onMark?.(`/${name}`);
+      const key = join(root, { t: probeKey });
+      const publish = async (temp: string, text: string, replace: boolean): Promise<void> => {
+        const session = await openSession(key, { tempName: { t: temp } }, signal, false);
+        try {
+          await session.write(0n, new TextEncoder().encode(text), signal);
+          await session.commit({ replace, expectTarget: null }, signal);
+        } catch (error) {
+          await session.abort();
+          throw error;
+        }
+      };
+      const content = async (): Promise<string | null> => {
+        const entry = await statEntry(key, signal);
+        return entry === null ? null : new TextDecoder().decode(await provider.read(key, 0n, Number(entry.size), null, signal));
+      };
+      let atomicCreate = false;
+      let atomicReplace = false;
+      try {
+        await publish(names[1] as string, "A", false);
+        try {
+          await publish(names[2] as string, "B", false);
+        } catch (error) {
+          // The second create must be refused by the server and must leave the first content as it was.
+          atomicCreate = error instanceof CommanderError && error.code === "already_exists" && (await content()) === "A";
+        }
+        if (atomicCreate) {
+          try {
+            await publish(names[3] as string, "B", true);
+            atomicReplace = (await content()) === "B";
+          } catch {
+            atomicReplace = false;
+          }
+        }
+      } finally {
+        const quiet = new AbortController().signal;
+        const leftovers: string[] = [];
+        for (const name of names) {
+          const path = join(root, { t: name });
+          await call({ t: "remove", path: wire(path), kind: "file" }, quiet, { mutation: true }).catch(() => undefined);
+          if ((await statEntry(path, quiet).catch(() => ({}))) !== null) leftovers.push(`/${name}`);
+        }
+        probeLeftovers = leftovers;
+      }
+      return { atomicCreate, atomicReplace, leftovers: probeLeftovers };
+    },
+
+    async close() {
+      closed = true;
+      const current = ready;
+      ready = null;
+      await current?.client.close().catch(() => undefined);
+    },
+  };
+
+  return provider;
+}
