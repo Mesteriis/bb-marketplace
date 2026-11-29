@@ -131,7 +131,7 @@ export function createLocalProvider(
         async write(offset, bytes, signal) {
           await call("writeChunk", { session, offset: fromBig(offset), b64: Buffer.from(bytes).toString("base64") }, signal);
         },
-        async commit(opts, signal) {
+        async commit({ expectTargetProof: _proof, ...opts }, signal) {
           const published = await fingerprintResult("writeCommit", target, await call("writeCommit", { session, ...opts }, signal));
           finished = true;
           return published;
@@ -149,14 +149,14 @@ export function createLocalProvider(
       };
     },
     async mkdir(path, signal) { await call("mkdir", { path }, signal); },
-    async rename(from, to, opts, signal) {
+    async rename(from, to, { expectTargetProof: _proof, ...opts }, signal) {
       const hashesFile = typeof opts.expectTarget === "object" && opts.expectTarget.sha256 !== undefined;
       await notify("rename", to, await call("rename", { from, to, ...opts }, signal, hashesFile));
     },
     async remove(path, opts, signal) {
       await call("remove", { path, ...opts }, signal, opts.expect?.sha256 !== undefined);
     },
-    async copyWithin(from, to, opts, signal) {
+    async copyWithin(from, to, { expectTargetProof: _proof, ...opts }, signal) {
       const operationId = randomUUID();
       try {
         return await fingerprintResult("copyWithin", to, await call("copyWithin", { from, to, ...opts, operationId }, signal));
