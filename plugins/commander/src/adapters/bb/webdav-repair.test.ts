@@ -6,7 +6,7 @@ import { identityProven } from "../../core/proof.ts";
 import { fingerprint } from "../../core/reconcile.ts";
 import { parsePosix, type NameSegment } from "../../core/path.ts";
 import { startFakeDav, type FakeDav, type FakeDavOptions } from "./testing/fake-webdav-server.ts";
-import { ATOMIC, CREATE_ONLY, davProfile, makeDavProvider } from "./testing/webdav-kit.ts";
+import { ATOMIC, WINDOW, davProfile, makeDavProvider } from "./testing/webdav-kit.ts";
 import { createWebdavChecker } from "./webdav-probe.ts";
 
 const signal = () => new AbortController().signal;
@@ -106,7 +106,7 @@ describe("2: abort removes only the proven version of its own write", () => {
 describe("3: a file is removed only where the probe proved a conditional DELETE", () => {
   it("without it the capability is absent and the call is refused before any request", async () => {
     const fake = await dav();
-    const provider = providerOn(fake, { access: CREATE_ONLY });
+    const provider = providerOn(fake, { access: WINDOW });
     expect(provider.capabilities.has("remove")).toBe(false);
     fake.write("/f.txt", "x");
     const before = fake.log.length;
@@ -140,7 +140,7 @@ describe("4: the temp is published only if it is the version this write produced
 
   it("a server without ETags is checked by the SHA-256 of the temp's content", async () => {
     const fake = await dav({ etag: "none" });
-    const provider = providerOn(fake, { access: CREATE_ONLY });
+    const provider = providerOn(fake, { access: WINDOW });
     const good = await ready(provider, fake, "ok.bin", "abc", ".ok.part");
     await good.commit({ replace: false, expectTarget: null }, signal());
     expect(fake.read("/ok.bin")?.toString()).toBe("abc");
@@ -225,7 +225,7 @@ describe("7 and 8: bytes of a name are kept, and the answer is bounded", () => {
 describe("9: a weak ETag is not a proof of identity", () => {
   it("files of a server with weak tags carry no version and no trusted time; a same-size rewrite is not proven the same file", async () => {
     const fake = await dav({ weakEtag: true, deadProperties: false });
-    const provider = providerOn(fake, { access: CREATE_ONLY });
+    const provider = providerOn(fake, { access: WINDOW });
     fake.write("/w.txt", "aaaa");
     const before = (await provider.stat(at("w.txt"), signal()))!;
     expect(before.version).toBeUndefined();

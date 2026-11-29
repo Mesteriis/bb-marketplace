@@ -22,12 +22,14 @@ const KEY = ".commander-probe-7f1c2b34-0a5d-4e6f-9b8c-1d2e3f4a5b6c";
 let stand: Stand;
 const probes = new Map<string, ProbeResult>();
 const NAMES = ["apache", "go", "rclone"] as const;
+/** Where the probe did not prove every guarantee the owner has to consent to the check window before anything is written. */
+const consentFor = (name: string) => probes.get(name)?.atomicCreate !== true;
 
 async function profileOf(server: StandServer, probe: ProbeResult | null): Promise<ConnectionProfile> {
   const target = await targetDigest({ protocol: "webdav", host: "127.0.0.1", port: server.port, root: "/" });
   return ConnectionProfile.parse({
     protocol: "webdav", id: "5b568675-f842-4a96-83e0-78ae53d96024", name: server.name, host: "127.0.0.1", port: server.port, username: server.user, root: "/",
-    tls: "required", tlsPin: { sha256: server.pin, certPem: server.certPem }, secretRef: null, target, createdAt: "2026-11-29T00:00:00.000Z",
+    tls: "required", tlsPin: { sha256: server.pin, certPem: server.certPem }, checkWindowConsent: false, secretRef: null, target, createdAt: "2026-11-29T00:00:00.000Z",
     probe: probe === null ? null : { ...probe, target },
   });
 }
@@ -42,7 +44,7 @@ function providerOn(server: StandServer, hooks?: DavHooks, root = "/"): WebdavPr
       profile ??= ConnectionProfile.parse({
         ...JSON.parse(JSON.stringify({
           protocol: "webdav", id: "5b568675-f842-4a96-83e0-78ae53d96024", name: server.name, host: "127.0.0.1", port: server.port, username: server.user, root: "/",
-          tls: "required", tlsPin: null, secretRef: null, target: "0".repeat(64), createdAt: "2026-11-29T00:00:00.000Z",
+          tls: "required", tlsPin: null, checkWindowConsent: consentFor(server.name), secretRef: null, target: "0".repeat(64), createdAt: "2026-11-29T00:00:00.000Z",
           probe: probes.has(server.name) ? { ...probes.get(server.name)!, target: "0".repeat(64) } : null,
         })),
       });
@@ -66,14 +68,14 @@ beforeAll(async () => {
 afterAll(async () => { await stand?.down(); }, 120_000);
 
 describe("the owner's probe on the real servers", () => {
-  it("Apache mod_dav honours If on PUT, MOVE and DELETE, but its ETag is weak: create and conditional delete, no replace", () => {
-    expect(probes.get("apache")).toMatchObject({ atomicCreate: true, atomicReplace: false, atomicDelete: true, keepsTime: true });
+  it("Apache mod_dav honours If-None-Match, If on PUT, MOVE (source and destination) and DELETE, and its ETag turns strong a second after a change: atomic create, replace and delete", () => {
+    expect(probes.get("apache")).toMatchObject({ atomicCreate: true, atomicReplace: true, atomicDelete: true, keepsTime: true });
   });
-  it("Go x/net/webdav has ETags but answers every If with 412: create is atomic, replace is not", () => {
-    expect(probes.get("go")).toMatchObject({ atomicCreate: true, atomicReplace: false, atomicDelete: false });
+  it("Go x/net/webdav has ETags but ignores If-None-Match and answers every If with 412: nothing is proven, writes need the owner's consent, nothing is removed", () => {
+    expect(probes.get("go")).toMatchObject({ atomicCreate: false, atomicReplace: false, atomicDelete: false, keepsTime: false });
   });
-  it("rclone has ETags and does not honour conditions: create is atomic, replace is not", () => {
-    expect(probes.get("rclone")).toMatchObject({ atomicCreate: true, atomicReplace: false, atomicDelete: false });
+  it("rclone has ETags and honours no condition: nothing is proven, writes need the owner's consent, nothing is removed; X-OC-Mtime keeps the time", () => {
+    expect(probes.get("rclone")).toMatchObject({ atomicCreate: false, atomicReplace: false, atomicDelete: false, keepsTime: true });
   });
 });
 
@@ -99,8 +101,12 @@ for (const name of NAMES) {
   };
   const base = ["list", "stat", "read", "write", "mkdir", "rename", "remove", "seek"] as const;
   runProviderConformance(`WebdavProvider on ${name}`, make, {
-    // A file is removed only where the probe proved a conditional DELETE (Apache); a replacement needs a strong ETag too.
-    caps: name === "apache" ? [...base] : base.filter((capability) => capability !== "remove"),
+    // A file is removed only where the probe proved a conditional DELETE (Apache), and a replacement needs every condition too.
+    caps: name === "apache" ? [...base, "atomicReplace"] : base.filter((capability) => capability !== "remove"),
+    // Without a conditional DELETE a temp that is aborted stays on the server, and the abort says so.
+    leavesTemp: name !== "apache",
+    // Apache's ETag is weak for a second after a change: replacing a file written a moment ago is refused, not done.
+    freshVersionUnproven: name === "apache",
     caseSensitive: true, tls: true, preservesMtime: name !== "go",
   });
 

@@ -9,7 +9,7 @@ import { reconcileItem } from "../../core/reconcile.ts";
 import { FakeProvider } from "../../core/testing/fake-provider.ts";
 import { MemoryJobStore } from "../../core/testing/memory-job-store.ts";
 import { startFakeDav, type FakeDav, type FakeDavOptions } from "./testing/fake-webdav-server.ts";
-import { ATOMIC, CREATE_ONLY, DAV_ENDPOINT, makeDavProvider } from "./testing/webdav-kit.ts";
+import { ATOMIC, WINDOW, DAV_ENDPOINT, makeDavProvider } from "./testing/webdav-kit.ts";
 import type { DavHooks } from "./webdav-client.ts";
 
 const date = "2026-11-29T00:00:00.000Z";
@@ -127,7 +127,7 @@ describe("a write that is interrupted or loses its answer", () => {
     const fake = await start({ etag: "none" });
     let puts = 0;
     const hooks: DavHooks = { beforeRequest: ({ method }) => { if (method === "PUT" && ++puts === 2) fake.loseNextAnswer("PUT"); } };
-    const provider = makeDavProvider(fake, { access: CREATE_ONLY, hooks });
+    const provider = makeDavProvider(fake, { access: WINDOW, hooks });
     await provider.mkdir(parsePosix("/d"), signal());
     const world = setup(provider, bytes("abc"));
     const plan = await copyPlan(3, MTIME, "123e4567-e89b-42d3-a456-426614174205");

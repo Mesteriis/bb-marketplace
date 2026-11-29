@@ -9,10 +9,10 @@ export const DAV_ENDPOINT: Endpoint = {
   id: "webdav:5b568675-f842-4a96-83e0-78ae53d96024", provider: "webdav", label: "dav", machine: "127.0.0.1:0", hostId: null, readOnly: false, caseSensitive: true,
 };
 
-/** A fresh probe proved atomic create (MOVE Overwrite: F), atomic replace (a conditional MOVE) and a conditional DELETE (Apache-like). */
+/** A fresh probe proved every condition: atomic create (MOVE, PUT If-None-Match, conditional PUT and MOVE), replace and DELETE. */
 export const ATOMIC: WriteAccess = { state: "atomic", write: true, window: false, atomicReplace: true, conditionalDelete: true };
-/** The probe proved the create only: the server does not honour conditions. */
-export const CREATE_ONLY: WriteAccess = { state: "atomic", write: true, window: false, atomicReplace: false };
+/** No probe proved the guarantees (Go, rclone): a write needs the owner's check-window consent and sends no condition. */
+export const WINDOW: WriteAccess = { state: "window", write: true, window: true, atomicReplace: false };
 export const READ_ONLY: WriteAccess = { state: "unverified", write: false, window: false, atomicReplace: false };
 
 export interface MakeDavOptions {

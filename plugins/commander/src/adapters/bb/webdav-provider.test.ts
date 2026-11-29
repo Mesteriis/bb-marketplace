@@ -6,7 +6,7 @@ import { identityProven } from "../../core/proof.ts";
 import { fingerprint } from "../../core/reconcile.ts";
 import { join, parsePosix, type NameSegment } from "../../core/path.ts";
 import { startFakeDav, type FakeDav, type FakeDavOptions } from "./testing/fake-webdav-server.ts";
-import { ATOMIC, CREATE_ONLY, READ_ONLY, makeDavProvider } from "./testing/webdav-kit.ts";
+import { ATOMIC, WINDOW, READ_ONLY, makeDavProvider } from "./testing/webdav-kit.ts";
 
 const signal = () => new AbortController().signal;
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -39,7 +39,7 @@ describe("capabilities follow the profile's write access", () => {
   it("read-only until a probe or consent allows writing; atomicReplace only when the probe proved it", async () => {
     const fake = await dav();
     expect([...providerOn(fake, { access: READ_ONLY }).capabilities].sort()).toEqual(["list", "read", "seek", "stat"]);
-    expect([...providerOn(fake, { access: CREATE_ONLY }).capabilities].sort()).toEqual(["list", "mkdir", "read", "rename", "seek", "stat", "write"]);
+    expect([...providerOn(fake, { access: WINDOW }).capabilities].sort()).toEqual(["list", "mkdir", "read", "rename", "seek", "stat", "write"]);
     expect([...providerOn(fake, { access: ATOMIC }).capabilities].sort()).toEqual(["atomicReplace", "list", "mkdir", "read", "remove", "rename", "seek", "stat", "write"]);
   });
 
@@ -87,7 +87,7 @@ describe("create and replace", () => {
     expect(fake.list()).toEqual(["/t.txt"]);
   });
 
-  it("a replacement is a MOVE conditional on the destination's current ETag: If: <dest-url> ([etag]) with Overwrite: T", async () => {
+  it("a replacement is a MOVE conditional on the versions of the source and the destination: If: <temp-url> ([etag]) <dest-url> ([etag]) with Overwrite: T", async () => {
     const fake = await dav();
     const provider = providerOn(fake);
     await put(provider, at("r.txt"), "old", ".o.part");
@@ -98,7 +98,7 @@ describe("create and replace", () => {
     expect(fake.read("/r.txt")?.toString()).toBe("new");
     const move = fake.log.filter((entry) => entry.method === "MOVE").at(-1)!;
     expect(move.headers.overwrite).toBe("T");
-    expect(move.headers.if).toMatch(/^<https:\/\/127\.0\.0\.1:\d+\/r\.txt> \(\[".+"\]\)$/);
+    expect(move.headers.if).toMatch(/^<https:\/\/127\.0\.0\.1:\d+\/\.r\.part> \(\[".+"\]\) <https:\/\/127\.0\.0\.1:\d+\/r\.txt> \(\[".+"\]\)$/);
     expect(fake.list()).toEqual(["/r.txt"]);
   });
 
@@ -131,7 +131,7 @@ describe("create and replace", () => {
 
   it("without the probe's atomicReplace a replacement is refused before the target is touched and no conditional MOVE is sent", async () => {
     const fake = await dav({ conditions: "always412" });
-    const provider = providerOn(fake, { access: CREATE_ONLY });
+    const provider = providerOn(fake, { access: WINDOW });
     await put(provider, at("s.txt"), "old", ".o.part");
     const planned = fingerprint(await provider.stat(at("s.txt"), signal()))!;
     const session = await provider.openWrite(at("s.txt"), { tempName: seg(".s.part"), size: "3" }, signal());
@@ -140,15 +140,17 @@ describe("create and replace", () => {
     expect([refused.code, refused.reason]).toEqual(["unsupported", "capability_atomicReplace"]);
     expect(fake.read("/s.txt")?.toString()).toBe("old");
     expect(fake.log.filter((entry) => entry.method === "MOVE" && entry.headers.if !== undefined)).toHaveLength(0);
-    await session.abort();
-    expect(fake.list()).toEqual(["/s.txt"]);
+    // No conditional DELETE was proven: the temp stays, and the abort says so with its path.
+    const left = await failure(session.abort());
+    expect([left.code, left.message]).toEqual(["outcome_unknown", "The temporary file /.s.part was left: this server cannot remove it safely"]);
+    expect(fake.list()).toEqual(["/.s.part", "/s.txt"]);
   });
 });
 
 describe("a server without an ETag", () => {
   it("its files carry no version and no trusted time: same size and same time with other bytes is not proven to be the same file", async () => {
     const fake = await dav({ etag: "none" });
-    const provider = providerOn(fake, { access: CREATE_ONLY });
+    const provider = providerOn(fake, { access: WINDOW });
     await put(provider, at("n.txt"), "aaaa", ".n.part");
     const before = await provider.stat(at("n.txt"), signal());
     expect(before?.version).toBeUndefined();
@@ -162,14 +164,14 @@ describe("a server without an ETag", () => {
 
   it("no atomicReplace: the capability is absent and a replacement is refused with capability_atomicReplace", async () => {
     const fake = await dav({ etag: "none" });
-    const provider = providerOn(fake, { access: CREATE_ONLY });
+    const provider = providerOn(fake, { access: WINDOW });
     expect(provider.capabilities.has("atomicReplace")).toBe(false);
     await put(provider, at("e.txt"), "old", ".o.part");
     const session = await provider.openWrite(at("e.txt"), { tempName: seg(".e.part"), size: "3" }, signal());
     await session.write(0n, bytes("new"), signal());
     expect((await failure(session.commit({ replace: true, expectTarget: fingerprint(await provider.stat(at("e.txt"), signal())) }, signal()))).reason).toBe("capability_atomicReplace");
     expect(fake.read("/e.txt")?.toString()).toBe("old");
-    await session.abort();
+    expect((await failure(session.abort())).code).toBe("outcome_unknown");
   });
 });
 

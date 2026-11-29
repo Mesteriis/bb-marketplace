@@ -430,6 +430,15 @@ describe("owner only", () => {
     const result = await upd(owner, view.id, { ...ftpDraft, checkWindowConsent: true });
     expect(result.profile).toMatchObject({ checkWindowConsent: true, warnings: ["check_window"], write: { state: "window", write: true, window: true } });
   });
+
+  test("WebDAV: the check-window consent is the owner's too, and without a proof it is the only way to write", async () => {
+    const view = await h.ops.create(owner, webdavDraft);
+    expect(view.write).toMatchObject({ state: "unverified", write: false });
+    await expect(upd(agent, view.id, { ...webdavDraft, checkWindowConsent: true })).rejects.toMatchObject({ code: "forbidden" });
+    expect((h.store.get(view.id) as { checkWindowConsent: boolean }).checkWindowConsent).toBe(false);
+    const result = await upd(owner, view.id, { ...webdavDraft, checkWindowConsent: true });
+    expect(result.profile).toMatchObject({ checkWindowConsent: true, warnings: ["check_window"], write: { state: "window", write: true, window: true } });
+  });
 });
 
 async function probePath(id: string): Promise<string> {
