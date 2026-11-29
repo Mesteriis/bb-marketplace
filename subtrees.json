@@ -182,6 +182,18 @@
       "upstreamRemote": "upstream-beautiful-chat"
     },
     {
+      "id": "cascade",
+      "prefix": "plugins/cascade",
+      "upstream": "https://github.com/SawyerHood/sawyer-plugins.git",
+      "upstreamSubdir": "plugins/cascade",
+      "upstreamRevision": "8b535729dd2251ceb293c7caf74e43e477f942a3",
+      "fork": "https://github.com/Mesteriis/sawyer-plugins.git",
+      "branch": "marketplace/cascade",
+      "commit": "695e2e46ffbac68f41722c22c4b612491db937b6",
+      "remote": "plugin-cascade",
+      "upstreamRemote": "upstream-cascade"
+    },
+    {
       "id": "codex-realtime",
       "prefix": "plugins/codex-realtime",
       "upstream": "https://github.com/gpambrozio/bb-plugins.git",

@@ -68,6 +68,10 @@
       "source": "./plugins/beautiful-chat"
     },
     {
+      "name": "cascade",
+      "source": "./plugins/cascade"
+    },
+    {
       "name": "codex-realtime",
       "source": "./plugins/codex-realtime"
     },

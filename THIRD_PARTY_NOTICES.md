@@ -593,3 +593,7 @@ Imported from https://github.com/MateoCerquetella/bb-plugins.git at `e8736f3858d
 ## Fast Split
 
 Imported from https://github.com/dmitriikapustin/bb-plugins-by-kapustin.git at `d862257ba1fafc9b400c06ad9bf6e6b7b9c5f40c` into `plugins/fast-split` under its MIT license.
+
+## Cascade
+
+Imported from https://github.com/SawyerHood/sawyer-plugins at `8b535729dd2251ceb293c7caf74e43e477f942a3` into `plugins/cascade` under its MIT license.

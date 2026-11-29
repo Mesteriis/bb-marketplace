@@ -310,6 +310,26 @@
       }
     },
     {
+      "id": "cascade",
+      "displayName": "Cascade",
+      "description": "Scrollable-tiling thread layout — scroll columns horizontally, flip rows vertically.",
+      "icon": {
+        "url": "./plugins/cascade/assets/icon.svg"
+      },
+      "author": {
+        "name": "Sawyer Hood",
+        "github": "SawyerHood",
+        "url": "https://github.com/SawyerHood"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/cascade",
+          "ref": "main"
+        }
+      }
+    },
+    {
       "id": "codex-realtime",
       "displayName": "ChatGPT Realtime Connection",
       "description": "Run Voice Mode on your ChatGPT subscription instead of an OpenAI API key, using the sign-in `codex login` already keeps on this Mac.",
