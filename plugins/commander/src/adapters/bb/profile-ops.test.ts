@@ -3,12 +3,14 @@ import { runPluginStorageMigrations } from "@get-bb/plugin-sdk/internal/host-pol
 import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { authorize } from "../../core/permissions.ts";
 import type { SecretEnvelope, SecretInput } from "../../core/connection-profile.ts";
-import { CommanderErrorShape } from "../../core/errors.ts";
+import type { MatrixBuilder } from "../../core/capability-matrix.ts";
+import { CommanderError, CommanderErrorShape } from "../../core/errors.ts";
 import type { Initiator } from "../../core/model.ts";
 import { parsePosix } from "../../core/path.ts";
 import { createAgentGrants } from "./agent-grants.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { createProfileOperations, type ProbeOutcome, type ProfileChecker } from "./profile-ops.ts";
+type ProfileOpsDeps = Parameters<typeof createProfileOperations>[0];
 import { createProfileStore } from "./profile-store-sqlite.ts";
 import { operationGrants, publicError } from "./rpc-handlers.ts";
 import { makeCertificates, type TestCertificate } from "./testing/certs.ts";
@@ -42,13 +44,14 @@ function numbered(prefix: string, width: number) {
 }
 
 type Harness = ReturnType<typeof make>;
-function make(options: { clock?: { value: number } } = {}) {
+function make(options: Options = {}) {
   const db = new Database(":memory:");
   runPluginStorageMigrations(db, MIGRATIONS);
   return attach(db, options);
 }
 
-function attach(db: Database.Database, options: { clock?: { value: number } } = {}, shared?: { records: Map<string, SecretEnvelope>; failRemove: { on: boolean }; failPut: { on: boolean }; removed: string[]; kv: Map<string, unknown> }) {
+type Options = { clock?: { value: number }; noTrial?: boolean; matrixFor?: ProfileOpsDeps["matrixFor"] };
+function attach(db: Database.Database, options: Options = {}, shared?: { records: Map<string, SecretEnvelope>; failRemove: { on: boolean }; failPut: { on: boolean }; removed: string[]; kv: Map<string, unknown> }) {
   const clock = options.clock ?? { value: Date.parse("2026-11-28T10:00:00.000Z") };
   const store = createProfileStore(db);
   const state = shared ?? { records: new Map<string, SecretEnvelope>(), failRemove: { on: false }, failPut: { on: false }, removed: [] as string[], kv: new Map<string, unknown>() };
@@ -69,7 +72,7 @@ function attach(db: Database.Database, options: { clock?: { value: number } } = 
     },
   };
   const grants = createAgentGrants({ get: async (key: string) => state.kv.get(key), set: async (key: string, value: unknown) => { state.kv.set(key, value); } } as never);
-  const checks: { profileId: string; secret: SecretInput | null; probeKey: string; markAtCall: ReturnType<typeof store.probeMarks> }[] = [];
+  const checks: { profileId: string; secret: SecretInput | null; probeKey: string | null; markAtCall: ReturnType<typeof store.probeMarks> }[] = [];
   const outcome: { value: ProbeOutcome | Error } = {
     value: {
       tls: null, steps: [{ id: "put_if_absent", ok: true }], cleanup: "removed",
@@ -78,6 +81,7 @@ function attach(db: Database.Database, options: { clock?: { value: number } } = 
   };
   const checker: ProfileChecker = {
     supports: () => true,
+    writesTrial: () => options.noTrial !== true,
     async probe(input) {
       checks.push({ profileId: input.profile.id, secret: input.secret, probeKey: input.probeKey, markAtCall: store.probeMarks(input.profile.id) });
       if (outcome.value instanceof Error) throw outcome.value;
@@ -89,7 +93,7 @@ function attach(db: Database.Database, options: { clock?: { value: number } } = 
   const logs: string[] = [];
   let changes = 0;
   const ops = createProfileOperations({
-    store, vault, grants, checker,
+    store, vault, grants, checker, matrixFor: options.matrixFor,
     now: () => new Date(clock.value),
     uuid: numbered("00000000-0000-4000-8000-", 12),
     generation: numbered("0000000000000000000000000000", 4),
@@ -765,4 +769,70 @@ test("a replaced secret tells the endpoint layer, so an open connection with the
   await put(owner, view.id, { secretAccessKey: SECRET });
   await put(owner, view.id, { secretAccessKey: SECRET + "-2" });
   expect(h.secretChanged).toEqual([ENDPOINT(view.id), ENDPOINT(view.id)]);
+});
+
+
+describe("a check that writes no trial object (the FTP shape)", () => {
+  test("no confirmed path, no token and no mark in the database: the first call runs the check", async () => {
+    h = make({ noTrial: true });
+    const view = await h.ops.create(owner, ftpDraft);
+    await put(owner, view.id, { password: SECRET });
+    h.outcome.value = { tls: null, steps: [{ id: "connect", ok: true }], cleanup: "none", observed: { server: "vsftpd", etag: null, atomicCreate: false, atomicReplace: false, versioning: null, keepsTime: false } };
+    const reply = await tst(owner, view.id, undefined, signal);
+    expect(reply).toMatchObject({ kind: "result", cleanup: "none" });
+    expect(h.checks).toHaveLength(1);
+    expect(h.checks[0]).toMatchObject({ probeKey: null, markAtCall: [] });
+    expect(h.store.probeMarks(view.id)).toEqual([]);
+    expect((reply as { probe: { atomicCreate: boolean } }).probe.atomicCreate).toBe(false);
+  });
+
+  test("nine failed sign-ins in a row leave no marks, so the ninth check still runs (with a trial object the eighth leftover would block)", async () => {
+    h = make({ noTrial: true });
+    const view = await h.ops.create(owner, ftpDraft);
+    await put(owner, view.id, { password: SECRET });
+    h.outcome.value = new CommanderError("auth_failed", "Sign-in failed");
+    for (let attempt = 0; attempt < 9; attempt++) await expect(tst(owner, view.id, undefined, signal)).rejects.toMatchObject({ code: "auth_failed" });
+    expect(h.store.probeMarks(view.id)).toEqual([]);
+    h.outcome.value = { tls: null, steps: [{ id: "connect", ok: true }], cleanup: "none", observed: { server: "vsftpd", etag: null, atomicCreate: false, atomicReplace: false, versioning: null, keepsTime: false } };
+    await expect(tst(owner, view.id, undefined, signal)).resolves.toMatchObject({ kind: "result" });
+    expect(h.checks).toHaveLength(10);
+  });
+
+  test("an agent still cannot run it, and a retargeted dialog is refused before anything is asked of the server", async () => {
+    h = make({ noTrial: true });
+    const view = await h.ops.create(owner, ftpDraft);
+    await expect(tst(agent, view.id, undefined, signal)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(h.ops.test(owner, view.id, 99, undefined, signal)).rejects.toMatchObject({ code: "changed_since_plan" });
+    expect(h.checks).toEqual([]);
+  });
+
+  test("with a trial object the eighth failed run leaves a mark each, and the ninth is blocked (the contrast)", async () => {
+    h = make();
+    const view = await h.ops.create(owner, { protocol: "s3", name: "S", host: "nas.example.test", port: 9000, username: "AKID", bucket: "bucket-a", region: "us-east-1", tls: "required", tlsPin: null, checkWindowConsent: false });
+    await put(owner, view.id, { secretAccessKey: SECRET });
+    h.outcome.value = new CommanderError("auth_failed", "Sign-in failed");
+    let blocked = false;
+    for (let attempt = 0; attempt < 10 && !blocked; attempt++) {
+      const asked = await tst(owner, view.id, undefined, signal) as { probePath: string; token: string };
+      tokens.set(asked.probePath, asked.token);
+      try { await tst(owner, view.id, confirm(asked.probePath), signal); } catch (error) { blocked = (error as { message?: string }).message?.includes("Too many") ?? false; }
+    }
+    expect(blocked).toBe(true);
+  });
+});
+
+describe("the profile's matrix comes from its registry entry", () => {
+  const second: MatrixBuilder = ({ write, probe }) => ({
+    rows: [{ capability: "list", cell: { state: "yes", note: null } }, { capability: "write", cell: { state: write.write ? "yes" : "no", note: null } }],
+    time: [{ id: "version", value: probe === null ? "none" : "mdtm" }],
+  });
+
+  test("a second protocol with a builder shows its own matrix; one without a builder shows none", async () => {
+    h = make({ matrixFor: (protocol) => (protocol === "ftp" ? second : undefined) });
+    const ftp = await h.ops.create(owner, ftpDraft);
+    expect(ftp.matrix).toEqual({ rows: [{ capability: "list", cell: { state: "yes", note: null } }, { capability: "write", cell: { state: "no", note: null } }], time: [{ id: "version", value: "none" }] });
+    const dav = await h.ops.create(owner, { protocol: "webdav", name: "d", host: "dav.example.test", port: 443, username: "u", root: "/", tls: "required", tlsPin: null });
+    expect(dav.matrix ?? null).toBeNull();
+    expect((await h.ops.list(owner)).profiles.map((profile) => profile.matrix ?? null)).toEqual([ftp.matrix, null]);
+  });
 });

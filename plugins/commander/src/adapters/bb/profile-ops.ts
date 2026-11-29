@@ -1,9 +1,10 @@
 import { X509Certificate } from "node:crypto";
 import { experimental_PluginRpcRefusal } from "@get-bb/plugin-sdk";
 import {
-  ConnectionProfile, NetworkProtocol, ProbeKey, ProfileDraft, SecretInput, secretMatches, secretRefFor, targetDigest, toProfileView,
+  ConnectionProfile, NetworkProtocol, ProbeKey, ProfileDraft, SecretInput, probeFresh, secretMatches, secretRefFor, targetDigest, toProfileView,
   writeAccess, type SecretEnvelope, type ProbeResult,
 } from "../../core/connection-profile.ts";
+import type { MatrixBuilder } from "../../core/capability-matrix.ts";
 import { CommanderError } from "../../core/errors.ts";
 import type { Initiator } from "../../core/model.ts";
 import type { TlsCandidate } from "../../core/wire/rpc.ts";
@@ -27,7 +28,13 @@ export interface ProbeOutcome {
 export interface ProfileChecker {
   /** Is there a provider for this protocol? Without one no probe is started and no mark is made. */
   supports(protocol: NetworkProtocol): boolean;
-  probe(input: { profile: ConnectionProfile; secret: SecretEnvelope["secret"] | null; probeKey: string; signal: AbortSignal }): Promise<ProbeOutcome>;
+  /**
+   * Does the check write a trial object? Default yes. A check that writes none (FTP: connect, pin, sign in, list the root)
+   * has no path to confirm and leaves no mark in the database, so a run of failed sign-ins cannot block later checks.
+   */
+  writesTrial?(protocol: NetworkProtocol): boolean;
+  /** `probeKey` is null exactly when the check writes no trial object. */
+  probe(input: { profile: ConnectionProfile; secret: SecretEnvelope["secret"] | null; probeKey: string | null; signal: AbortSignal }): Promise<ProbeOutcome>;
 }
 
 /** Until a protocol has a provider, a probe is an honest `unsupported`. */
@@ -71,6 +78,8 @@ export function createProfileOperations(deps: {
   checker: ProfileChecker;
   now(): Date;
   uuid(): string;
+  /** The matrix builder of a protocol, from its registry entry; none for a protocol that is not registered. */
+  matrixFor?(protocol: NetworkProtocol): MatrixBuilder | undefined;
   /** A fresh random generation for a secret reference: 32 lowercase hex characters. */
   generation(): string;
   /** The endpoint's target or existence changed: stop the jobs that use it. */
@@ -112,7 +121,12 @@ export function createProfileOperations(deps: {
   }
   const view = (profile: ConnectionProfile) => {
     const meta = store.meta(profile.id);
-    return toProfileView(profile, { probePath: store.probeMarks(profile.id).at(-1)?.key ?? null, probeMarks: store.probeMarks(profile.id).map((mark) => mark.key), targetGeneration: meta?.generation ?? 0, revision: meta?.revision ?? 0, secretAt: meta?.secretAt ?? null });
+    const build = deps.matrixFor?.(profile.protocol);
+    const matrix = build ? build({
+      write: writeAccess(profile),
+      probe: profile.probe ? { at: profile.probe.at, fresh: probeFresh(profile), keepsTime: profile.probe.keepsTime === true } : null,
+    }) : null;
+    return toProfileView(profile, { matrix, probePath: store.probeMarks(profile.id).at(-1)?.key ?? null, probeMarks: store.probeMarks(profile.id).map((mark) => mark.key), targetGeneration: meta?.generation ?? 0, revision: meta?.revision ?? 0, secretAt: meta?.secretAt ?? null });
   };
   // One-time confirmations of a probe: bound to the profile, its target generation and the exact path, short-lived.
   const confirmations = new Map<string, { profileId: string; generation: number; probePath: string; expires: number }>();
@@ -230,6 +244,34 @@ export function createProfileOperations(deps: {
       owner(initiator);
       const known = existing(id);
       if (!checker.supports(known.protocol)) throw new CommanderError("unsupported", "The server cannot do this operation");
+      if (checker.writesTrial?.(known.protocol) === false) {
+        // A check with no trial object: nothing to confirm, no path, no mark. It runs at once, for the target the dialog was opened for.
+        if (generationOf(id) !== generation) throw new CommanderError("changed_since_plan", "The connection target changed since this dialog was opened");
+        if (probing.has(id)) throw refuse("conflict", "Another check of this profile is running");
+        probing.set(id, "");
+        try {
+          const started = await serial(async () => {
+            const profile = existing(id);
+            if (generationOf(id) !== generation) throw new CommanderError("changed_since_plan", "The connection target changed since the check was started");
+            return { profile, secret: profile.secretRef === null ? null : await secretOf(profile, signal) };
+          });
+          const outcome = await checker.probe({ profile: started.profile, secret: started.secret, probeKey: null, signal });
+          return await serial(async () => {
+            let profile = existing(id);
+            if (profile.target !== started.profile.target || generationOf(id) !== generation) throw refuse("conflict", "The profile changed during the check");
+            let probe: ProbeResult | null = null;
+            if (outcome.observed) {
+              probe = { at: deps.now().toISOString(), target: profile.target, ...outcome.observed };
+              profile = ConnectionProfile.parse({ ...profile, probe });
+              store.save(profile, {});
+            }
+            deps.onChange();
+            return { kind: "result" as const, profile: view(profile), tls: outcome.tls, steps: outcome.steps, cleanup: "none" as const, probe };
+          });
+        } finally {
+          probing.delete(id);
+        }
+      }
       if (!confirm) {
         // The dialog shows the profile it was opened for; a token is issued only for that target.
         if (generationOf(id) !== generation) throw new CommanderError("changed_since_plan", "The connection target changed since this dialog was opened");

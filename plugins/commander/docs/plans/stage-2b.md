@@ -494,6 +494,10 @@ SFTP — в контракте Remote Hub нет setstat/utimes, Remote Hub не
   добавляется одной записью. `keepsTime` в пробе/`WriteAccess` (из свежей пробы; устаревшая снимает) и `FileProvider.keepsCopyTime` S3 — по нему; `fetchCertificate`/
   `describeCertificate` в `pinned-tls.ts` для S28/S30. Причины SMB: `unsupported/smb1`, `unsupported/name_not_representable`, `connection_failed/signature_required`,
   `consent_required/encryption_consent` — схема, строка UI, класс RPC (invalid; consent — forbidden; класса unavailable нет), текст агенту (`AGENT_REASON_TEXT`), тесты.
+- **Repair реестра.** Матрица — один источник: `MatrixBuilder` лежит в записи протокола, сервер строит `ProfileView.matrix`, экран показывает её (таблицы `MATRIX_BUILDERS` в ядре нет);
+  строка «время после копии» — «не проверено / не сохраняется / сохраняется · дата пробы» (фактический `keepsTime` свежей пробы); режим проверки «без пробного объекта»
+  (`ProtocolEntry.writesTrial: false`, `ProfileChecker.writesTrial`): без токена, пути и метки в SQLite, `probeKey: null`; проба S3 проверяет время и у публикации по частям
+  (`keeps_time_parts`), общий `keepsTime` — только если сохраняют оба пути.
 - **Не сделано:** листинг по `LastModified` без `HEAD` (пункт «не блокирует»): без `x-amz-meta-mtime` «копия → sync = equal» не получить, поэтому `HEAD` на файл остаётся; кэш по ключу+ETag снижает повторные запросы.
 
 ### Задача 10 (S28): WebDAV

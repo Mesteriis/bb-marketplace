@@ -33,8 +33,10 @@ export interface ProtocolEntry {
    * server that proved no atomic create gives `atomicCreate: false` ("writes only with the owner's check window").
    */
   checker: Pick<ProfileChecker, "probe">;
+  /** False for a check that writes no trial object (default true): it needs no confirmed path and leaves no mark. */
+  writesTrial?: boolean;
   createProvider(environment: ProtocolEnvironment): ProtocolConnection;
-  /** What the matrix screen shows for this protocol; the same builder the core's table holds. */
+  /** What the matrix screen shows for this protocol: the single source, built into the profile view the owner's screen receives. */
   capabilities: MatrixBuilder;
   /** The directory the panels open in (default: the root of the profile). */
   home?(profile: ConnectionProfile): ResourcePath;
@@ -62,6 +64,7 @@ export function createProtocolRegistry(entries: readonly ProtocolEntry[] = []): 
     kinds: [...byKind.keys()] as NetworkProtocol[],
     checker: {
       supports: (protocol) => byKind.has(protocol),
+      writesTrial: (protocol) => byKind.get(protocol)?.writesTrial !== false,
       async probe(input) {
         const entry = byKind.get(input.profile.protocol);
         if (!entry) throw unsupported();

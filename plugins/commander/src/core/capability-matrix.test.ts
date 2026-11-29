@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { capabilityMatrix } from "./capability-matrix.ts";
+import { CapabilityMatrix, s3Matrix } from "./capability-matrix.ts";
 import type { WriteAccess } from "./connection-profile.ts";
 
 const atomic: WriteAccess = { state: "atomic", write: true, window: false, atomicReplace: true };
-const cell = (access: WriteAccess, capability: string) => capabilityMatrix({ protocol: "s3", write: access })!.rows.find((row) => row.capability === capability)!.cell;
+const matrix = (access: WriteAccess, probe: { at: string; fresh: boolean; keepsTime: boolean } | null = null) => s3Matrix({ write: access, probe });
+const cell = (access: WriteAccess, capability: string) => matrix(access).rows.find((row) => row.capability === capability)!.cell;
 
 describe("the S3 capability matrix of a profile", () => {
   it("fresh atomic probe: write, mkdir and atomicReplace are there; remove has its window; rename is not there", () => {
@@ -41,13 +42,22 @@ describe("the S3 capability matrix of a profile", () => {
     for (const capability of ["serverSideCopy", "checksum", "watch", "trash", "permissions"]) expect(cell(atomic, capability).state).toBe("no");
   });
 
-  it("the comparison rows: ETag version, one-second time precision, the time kept after a copy", () => {
-    expect(capabilityMatrix({ protocol: "s3", write: atomic })!.time).toEqual([
-      { id: "version", value: "etag" }, { id: "precision", value: "s_or_ns" }, { id: "copy_time", value: "kept_in_metadata" },
-    ]);
+  const copyTime = (probe: Parameters<typeof matrix>[1]) => matrix(atomic, probe).time.find((row) => row.id === "copy_time");
+  const at = "2026-11-28T10:00:00.000Z";
+
+  it("the copy-time row says what was proven, not what is hoped: not checked, not kept, or kept and when it was proven", () => {
+    expect(copyTime(null)).toEqual({ id: "copy_time", value: "not_checked" });
+    expect(copyTime({ at, fresh: false, keepsTime: true })).toEqual({ id: "copy_time", value: "not_checked" });
+    expect(copyTime({ at, fresh: true, keepsTime: false })).toEqual({ id: "copy_time", value: "not_kept" });
+    expect(copyTime({ at, fresh: true, keepsTime: true })).toEqual({ id: "copy_time", value: "kept_in_metadata", at });
   });
 
-  it("a protocol without a provider has no matrix yet", () => {
-    expect(capabilityMatrix({ protocol: "webdav", write: atomic })).toBeNull();
+  it("the other comparison rows: ETag version and one-second time precision", () => {
+    expect(matrix(atomic).time.slice(0, 2)).toEqual([{ id: "version", value: "etag" }, { id: "precision", value: "s_or_ns" }]);
+  });
+
+  it("the matrix is a valid wire value (it travels in the profile view)", () => {
+    expect(CapabilityMatrix.safeParse(matrix(atomic, { at, fresh: true, keepsTime: true })).success).toBe(true);
+    expect(CapabilityMatrix.safeParse({ rows: [{ capability: "teleport", cell: { state: "yes", note: null } }], time: [] }).success).toBe(false);
   });
 });
