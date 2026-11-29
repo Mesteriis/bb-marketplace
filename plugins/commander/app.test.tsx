@@ -1112,9 +1112,10 @@ test("an App copy keeps the planned selection and survives unmount during stagin
     await waitForJob(rpc, jobId, { state: "completed", progress: { bytesDone: "3" } });
     expect(await readdir(stand.out)).toEqual(["a.txt"]);
     const scan = ScanJobView.parse(await rpc("scan_start", { kind: "checksum", ref: stand.ref("out/a.txt") }));
-    // A scan publishes no job event: read it until it is done, bounded only by the test's own limit.
+    // A scan publishes no job event: read it while it is running, bounded only by the test's own limit; any other
+    // state ends the wait at once and the expectation below names it.
     let done = await rpc("scan_get", { scanId: scan.id }) as { job: { state: string } };
-    while (done.job.state !== "done" && done.job.state !== "failed" && done.job.state !== "cancelled") {
+    while (done.job.state === "running") {
       await new Promise((resolve) => setTimeout(resolve, 20));
       done = await rpc("scan_get", { scanId: scan.id }) as { job: { state: string } };
     }

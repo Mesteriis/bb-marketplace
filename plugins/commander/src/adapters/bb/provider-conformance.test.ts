@@ -87,13 +87,14 @@ describe("the suite can fail: it refuses providers that break a rule", () => {
     await expect(find("lists page by page with a small limit").run(env(provider), { ...opts, caps: [...opts.caps] })).rejects.toBeDefined();
   });
 
-  it("a list whose cursor repeats the last entry of a page fails the small-limit paging case", async () => {
+  it("a list whose next page repeats the last entry of the previous one in place of its own first fails the paging case", async () => {
+    // Same page lengths and the same total (11): only the check that every entry appears once can notice.
     const provider = new FakeProvider("host:bad");
     const real = provider.list.bind(provider);
     let previous: Awaited<ReturnType<typeof real>>["entries"] = [];
     provider.list = async (path, o, signal) => {
       const page = await real(path, o, signal);
-      const repeated = o.cursor && previous.length ? [previous.at(-1)!, ...page.entries].slice(0, o.limit) : page.entries;
+      const repeated = o.cursor && previous.length && page.entries.length ? [previous.at(-1)!, ...page.entries.slice(1)] : page.entries;
       previous = page.entries;
       return { ...page, entries: repeated };
     };
