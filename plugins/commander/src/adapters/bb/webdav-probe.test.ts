@@ -20,50 +20,81 @@ async function run(options: FakeDavOptions = {}, pin?: "wrong", prepare?: (fake:
 }
 
 const stepsOf = (outcome: Awaited<ReturnType<typeof run>>["outcome"]) => Object.fromEntries(outcome.steps.map((step) => [step.id, step.ok]));
+/** Go and rclone: ETags exist, `If` is answered 412 whatever it says, If-None-Match is ignored (the file is replaced). */
+const GO_LIKE: FakeDavOptions = { conditions: "always412", ifNoneMatch: "ignore", deadProperties: false, ocMtime: false };
 
 describe("owner profile_test of a WebDAV profile", () => {
-  it("an Apache-like server (conditions on If, ETag, dead properties): atomic create and replace, conditional delete; nothing is left", async () => {
+  it("a server that honours every condition (strong ETags): atomic create, replace and delete; the trial files are removed", async () => {
     const { fake, outcome } = await run();
-    expect(outcome.observed).toMatchObject({ server: "FakeDav/1", atomicCreate: true, atomicReplace: true, atomicDelete: true, versioning: null });
+    expect(outcome.observed).toMatchObject({ server: "FakeDav/1", atomicCreate: true, atomicReplace: true, atomicDelete: true, versioning: null, keepsTime: true });
     expect(stepsOf(outcome)).toEqual({
-      etag: true, move_create: true, put_conditional: true, move_conditional: true, delete_conditional: true, mtime_kept: true, cleanup: true,
+      etag: true, move_create: true, put_create: true, put_conditional: true, move_source_conditional: true, move_conditional: true,
+      delete_conditional: true, mtime_kept: true, cleanup: true,
     });
     expect(outcome.cleanup).toBe("removed");
     expect(fake.list()).toEqual([]);
     expect(outcome.tls).toMatchObject({ sha256: fake.pin, selfSigned: true });
   });
 
-  it("a server with ETags that answers every If with 412 (Go x/net/webdav, rclone): create is atomic, replace and delete are not", async () => {
-    const { fake, outcome } = await run({ conditions: "always412", deadProperties: false, ocMtime: false });
-    expect(outcome.observed).toMatchObject({ atomicCreate: true, atomicReplace: false, atomicDelete: false });
-    expect(stepsOf(outcome)).toMatchObject({ etag: true, move_create: true, put_conditional: false, move_conditional: false, delete_conditional: false, mtime_kept: false });
-    expect(outcome.cleanup).toBe("removed");
-    expect(fake.list()).toEqual([]);
+  it("every DELETE of the probe carries the ETag of the answer that showed the body of the file", async () => {
+    const { fake } = await run();
+    const deletes = fake.log.filter((entry) => entry.method === "DELETE");
+    expect(deletes.length).toBeGreaterThan(0);
+    expect(deletes.every((entry) => /^<https:\/\/127\.0\.0\.1:\d+\/[^>]+> \(\[".+"\]\)$/.test(entry.headers.if ?? ""))).toBe(true);
+  });
+
+  it("Go or rclone (ETags, If answered 412, If-None-Match ignored): no atomic create, no replace, no delete; the files stay and the owner is told", async () => {
+    const { fake, outcome } = await run(GO_LIKE);
+    expect(outcome.observed).toMatchObject({ atomicCreate: false, atomicReplace: false, atomicDelete: false });
+    expect(stepsOf(outcome)).toMatchObject({
+      etag: true, move_create: true, put_create: false, put_conditional: false, move_source_conditional: false, move_conditional: false, delete_conditional: false, cleanup: false,
+    });
+    expect(outcome.cleanup).toBe("left");
+    // Nothing was deleted: no conditional DELETE could be proven, so the probe's own files remain, named by the owner's path.
+    expect(fake.log.filter((entry) => entry.method === "DELETE").every((entry) => entry.headers.if !== undefined)).toBe(true);
+    expect(fake.list().length).toBeGreaterThan(0);
+    expect(fake.list().every((path) => path.startsWith("/" + KEY))).toBe(true);
+  });
+
+  it("a server that ignores If-None-Match: the create is not atomic even when MOVE Overwrite: F is honoured", async () => {
+    const { outcome } = await run({ ifNoneMatch: "ignore" });
+    expect(stepsOf(outcome)).toMatchObject({ move_create: true, put_create: false });
+    expect(outcome.observed).toMatchObject({ atomicCreate: false });
   });
 
   it("a server that takes any condition and writes: nothing conditional is believed, the content is read back after each answer", async () => {
-    const { fake, outcome } = await run({ conditions: "ignore" });
-    expect(outcome.observed).toMatchObject({ atomicCreate: true, atomicReplace: false, atomicDelete: false });
-    expect(stepsOf(outcome)).toMatchObject({ put_conditional: false, move_conditional: false, delete_conditional: false });
-    expect(outcome.cleanup).toBe("removed");
-    expect(fake.list()).toEqual([]);
+    const { outcome } = await run({ conditions: "ignore" });
+    expect(outcome.observed).toMatchObject({ atomicCreate: false, atomicReplace: false, atomicDelete: false });
+    expect(stepsOf(outcome)).toMatchObject({ put_conditional: false, move_source_conditional: false, move_conditional: false, delete_conditional: false });
   });
 
-  it("a server without an ETag: no atomicReplace and no conditional delete, whatever it says about conditions", async () => {
-    const { fake, outcome } = await run({ etag: "none" });
-    expect(outcome.observed).toMatchObject({ etag: null, atomicCreate: true, atomicReplace: false, atomicDelete: false });
+  it("a server without an ETag: no atomic create, no replace and no conditional delete, whatever it says about conditions", async () => {
+    const { outcome } = await run({ etag: "none" });
+    expect(outcome.observed).toMatchObject({ etag: null, atomicCreate: false, atomicReplace: false, atomicDelete: false });
     expect(stepsOf(outcome).etag).toBe(false);
-    expect(outcome.cleanup).toBe("removed");
-    expect(fake.list()).toEqual([]);
   });
 
   it("a server that overwrites on MOVE Overwrite: F has no atomic create: nothing may be written there", async () => {
-    const { fake, outcome } = await run({ ignoreOverwrite: true });
+    const { outcome } = await run({ ignoreOverwrite: true });
     expect(outcome.observed).toMatchObject({ atomicCreate: false });
     expect(stepsOf(outcome).move_create).toBe(false);
-    expect(outcome.cleanup).toBe("removed");
-    expect(fake.list()).toEqual([]);
   });
+
+  it("Apache's ETag is weak for a file changed a moment ago: the probe reads it again until it is strong and then confirms the replace", async () => {
+    const started = Date.now();
+    const { outcome } = await run({ weakEtag: 1500 });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1000);
+    expect(stepsOf(outcome).move_conditional).toBe(true);
+    expect(outcome.observed).toMatchObject({ atomicReplace: true });
+  });
+
+  it("an ETag that stays weak: no replace (a weak tag does not prove the bytes), after a bounded number of reads", async () => {
+    const { fake, outcome } = await run({ weakEtag: true });
+    expect(outcome.observed).toMatchObject({ atomicCreate: true, atomicReplace: false });
+    expect(stepsOf(outcome).move_conditional).toBe(false);
+    // Bounded: 5 looks at most while waiting for a strong tag, not an endless loop.
+    expect(fake.log.filter((entry) => entry.method === "PROPFIND").length).toBeLessThan(80);
+  }, 20_000);
 
   it("a name that is already taken is never overwritten and never removed: the probe stops before any write", async () => {
     const fake = await startFakeDav();
@@ -74,6 +105,18 @@ describe("owner profile_test of a WebDAV profile", () => {
     await expect(createWebdavChecker().probe({ profile, secret: { password: fake.password }, probeKey: KEY, signal: signal() })).rejects.toMatchObject({ code: "already_exists" });
     expect(fake.read("/" + KEY)?.toString()).toBe("somebody-elses-bytes");
     expect(fake.log.filter((entry) => ["PUT", "MOVE", "DELETE", "MKCOL", "PROPPATCH"].includes(entry.method))).toHaveLength(0);
+  });
+
+  it("on a server that ignores If-None-Match a file that takes the probe's name in the same instant is not taken for the probe's own", async () => {
+    const fake = await startFakeDav({ ifNoneMatch: "ignore" });
+    servers.push(fake);
+    const base = await davProfile(fake.port);
+    const profile = { ...base, tlsPin: { sha256: fake.pin, certPem: fake.certPem } } as ConnectionProfile;
+    let armed = true;
+    const checker = createWebdavChecker({ hooks: { beforeRequest: ({ method }) => { if (armed && method === "PUT") { armed = false; fake.write("/" + KEY, "FOREIGN-BYTES"); } } } });
+    // The PUT replaces the foreign file (the server ignored If-None-Match): 204, not 201 — the probe refuses to go on and deletes nothing.
+    await expect(checker.probe({ profile, secret: { password: fake.password }, probeKey: KEY, signal: signal() })).rejects.toMatchObject({ code: "already_exists" });
+    expect(fake.log.filter((entry) => entry.method === "DELETE")).toHaveLength(0);
   });
 
   it("a wrong pin: tls_rejected, no request and no credentials reached the server", async () => {

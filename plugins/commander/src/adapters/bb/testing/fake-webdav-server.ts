@@ -20,8 +20,8 @@ export interface FakeDavOptions {
   ocMtime?: boolean;
   /** PUT with `If-None-Match: *` on an existing name: "honor" answers 412 (default), "ignore" overwrites (Go, rclone). */
   ifNoneMatch?: "honor" | "ignore";
-  /** Serve weak ETags (`W/"…"`), as Apache does. */
-  weakEtag?: boolean;
+  /** Serve weak ETags (`W/"…"`) always (true) or for this many milliseconds after a change, as Apache does (a number). */
+  weakEtag?: boolean | number;
   /** A MOVE gives the moved file another ETag. */
   moveChangesEtag?: boolean;
   /** Rewrites every `href` of a PROPFIND answer (tests of hostile answers). */
@@ -96,25 +96,27 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
   let counter = 1;
 
   const etagOf = (resource: Resource) => etagMode === "none" ? null
-    : `${options.weakEtag ? "W/" : ""}"${createHash("md5").update(resource.data).update(String(resource.version)).digest("hex").slice(0, 16)}"`;
+    : `${options.weakEtag === true || (typeof options.weakEtag === "number" && Date.now() - resource.mtimeMs < options.weakEtag) ? "W/" : ""}"${createHash("md5").update(resource.data).update(String(resource.version)).digest("hex").slice(0, 16)}"`;
   const parentOf = (path: string) => path === "/" ? null : path.replace(/\/[^/]*$/, "") || "/";
   const decode = (raw: string) => decodeURIComponent(raw.split("?")[0]).replace(/(.)\/+$/, "$1");
   const touch = (resource: Resource) => { resource.version = ++counter; resource.mtimeMs = Date.now(); };
 
-  /** `If: <url> ([etag])` or `If: ([etag])` → the etags the request wants; null when there is no If header. */
-  const wanted = (header: string | undefined): string[] | null => {
-    if (header === undefined) return null;
-    return [...header.matchAll(/\[([^\]]*)\]/g)].map((match) => match[1]);
-  };
-
-  /** Does the condition of the request hold for this resource? A 412 answer when not. */
+  /**
+   * Does the `If` header of the request fail? `If: ([e])` is about the request's own resource; `If: <url> ([e]) <url2> ([e2])` has
+   * one list per named resource, and every list must hold for its resource (a tag matches the resource's current ETag).
+   */
   const conditionFails = (request: IncomingMessage, resource: Resource | undefined): boolean => {
-    const asked = wanted(request.headers["if"] as string | undefined);
-    if (asked === null) return false;
+    const header = request.headers["if"] as string | undefined;
+    if (header === undefined) return false;
     if (conditions === "ignore") return false;
     if (conditions === "always412") return true;
-    const current = resource ? etagOf(resource) : null;
-    return !asked.some((tag) => tag === current);
+    const holds = (target: Resource | undefined, list: string) => {
+      const current = target ? etagOf(target) : null;
+      return [...list.matchAll(/\[([^\]]*)\]/g)].some((match) => match[1] === current);
+    };
+    const tagged = [...header.matchAll(/<([^>]+)>\s*\(([^)]*)\)/g)];
+    if (tagged.length === 0) return !holds(resource, header);
+    return tagged.some((group) => !holds(tree.get(decode(new URL(group[1]).pathname)), group[2]));
   };
 
   const server = https.createServer({ key: identity.key, cert: identity.cert }, async (request, response) => {

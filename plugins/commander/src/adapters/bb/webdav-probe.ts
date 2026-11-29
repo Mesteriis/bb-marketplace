@@ -3,22 +3,34 @@ import type { ConnectionProfile, NetworkProtocol } from "../../core/connection-p
 import type { TlsCandidate } from "../../core/wire/rpc.ts";
 import type { ProbeOutcome, ProfileChecker } from "./profile-ops.ts";
 import { fetchCertificate } from "./pinned-tls.ts";
-import { createDavTransport, davRefusal, discard, readBody, type DavHooks, type DavTransport } from "./webdav-client.ts";
+import { createDavTransport, davRefusal, discard, readBody, type DavHooks, type DavReply } from "./webdav-client.ts";
 import { normalizeRoot } from "./webdav-paths.ts";
 import { bindTime } from "./webdav-provider.ts";
 import { parseMultistatus } from "./webdav-xml.ts";
 
 /**
  * The owner's probe of a WebDAV profile (`profile_test`, ADR 0003 §3.1): the one place that writes trial files, and only
- * when the owner asked. Every operation the provider publishes with is probed on its own: `MOVE Overwrite: F` onto an
- * existing name (create), a conditional PUT and a conditional MOVE with a stale and then a fresh ETag of the destination
- * (replace), and a conditional DELETE. After every answer the content is read back, because a server may answer 412 and
- * write anyway, or answer 204 and ignore the condition. The stored result says only what held. The trial file is the
- * exact name the owner confirmed; the helper files carry its name as a prefix; every one holds the probe's own text and is
- * removed only if it still does.
+ * when the owner asked. Every operation the provider publishes with is probed on its own, and after every answer the
+ * content is read back, because a server may answer 412 and write anyway, or answer 2xx and ignore the condition:
+ * - `move_create`: `MOVE Overwrite: F` onto an existing name is refused and the file stays;
+ * - `put_create`: `PUT If-None-Match: *` on an existing name is refused (Go and rclone answer 204 and replace it);
+ * - `put_conditional`: a PUT conditional on the file's version, stale refused and fresh taken;
+ * - `move_source_conditional`: a MOVE conditional on the version of the SOURCE;
+ * - `move_conditional`: a MOVE conditional on the source's and the destination's versions (replace), the destination's
+ *   ETag strong (Apache serves a weak one for a file changed in the last second: it is read again until it is strong);
+ * - `delete_conditional`: a DELETE conditional on the version.
+ * Atomic create is claimed only if the first four held; without them a write needs the owner's check-window consent.
+ * The trial file is the exact name the owner confirmed; the helper files carry its name as a prefix; every one holds the
+ * probe's own text. A file is removed only by a DELETE conditional on the ETag of the answer that showed its body, and only
+ * on a server that was proven to honour that; elsewhere the file stays and the owner is told its path (cleanup "left").
  */
 const NS = "urn:commander:v1";
 const SOURCE_SECONDS = "1700000000";
+/** A strong ETag is awaited this many times, this long apart (a file changed in the last second has a weak one on Apache). */
+const STRONG_ATTEMPTS = 5;
+const STRONG_WAIT_MS = 600;
+
+const isStrong = (tag: string | null): tag is string => tag !== null && !tag.startsWith("W/");
 
 export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChecker {
   return {
@@ -45,36 +57,50 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
       const ours = (body: string | null) => body !== null && body.startsWith(`commander-probe ${probeKey} `);
       const steps: ProbeOutcome["steps"] = [];
       const step = (id: string, ok: boolean) => { steps.push({ id, ok }); return ok; };
-      const helpers = ["t1", "t2", "m"].map((suffix) => `${probeKey}.${suffix}`);
-      const names = [probeKey, ...helpers];
+      const names = [probeKey, ...["t1", "t2", "m", "s", "d"].map((suffix) => `${probeKey}.${suffix}`)];
+      const [, t1, t2, m, s, d] = names;
       const touched = new Set<string>();
       let deleteConditional = false;
 
-      const send = async (method: string, name: string, headers: Record<string, string> = {}, body?: string): Promise<{ status: number; reply: Awaited<ReturnType<DavTransport["request"]>> }> => {
-        const reply = await transport.request({ method, path: urlOf(name), headers, body: body === undefined ? null : Buffer.from(body), signal });
-        return { status: reply.status, reply };
-      };
+      const send = async (method: string, name: string, headers: Record<string, string> = {}, body?: string): Promise<DavReply> =>
+        transport.request({ method, path: urlOf(name), headers, body: body === undefined ? null : Buffer.from(body), signal });
       const status = async (method: string, name: string, headers?: Record<string, string>, body?: string) => {
-        const { status: code, reply } = await send(method, name, headers, body);
+        const reply = await send(method, name, headers, body);
         discard(reply);
-        return code;
+        return reply.status;
       };
-      const content = async (name: string): Promise<string | null> => {
-        const { status: code, reply } = await send("GET", name);
-        if (code === 404) { discard(reply); return null; }
-        if (code !== 200) { discard(reply); throw davRefusal(code); }
-        return (await readBody(reply, 1024 * 1024)).toString("utf8");
+      /** The body of a file with the ETag of the very answer that carried it (the validator of what was read). */
+      const read = async (name: string): Promise<{ body: string; tag: string | null } | null> => {
+        const reply = await send("GET", name);
+        if (reply.status === 404) { discard(reply); return null; }
+        if (reply.status !== 200) { discard(reply); throw davRefusal(reply.status); }
+        const served = reply.headers["etag"];
+        return { body: (await readBody(reply, 1024 * 1024)).toString("utf8"), tag: typeof served === "string" ? served : null };
       };
+      const content = async (name: string) => (await read(name))?.body ?? null;
       const look = async (name: string): Promise<{ etag: string | null; modified: string | null; mtimeNs: string | null } | null> => {
-        const { status: code, reply } = await send("PROPFIND", name, { depth: "0", "content-type": "application/xml" },
+        const reply = await send("PROPFIND", name, { depth: "0", "content-type": "application/xml" },
           `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:c="${NS}"><d:prop><d:getetag/><d:getlastmodified/><c:mtime-ns/></d:prop></d:propfind>`);
-        if (code === 404) { discard(reply); return null; }
-        if (code !== 207) { discard(reply); throw davRefusal(code); }
+        if (reply.status === 404) { discard(reply); return null; }
+        if (reply.status !== 207) { discard(reply); throw davRefusal(reply.status); }
         const item = parseMultistatus((await readBody(reply, 1024 * 1024)).toString("utf8"))[0];
         if (!item) return null;
         return { etag: item.props.etag !== null && item.props.etag.length > 0 ? item.props.etag : null, modified: item.props.modified, mtimeNs: item.props.mtimeNs };
       };
-      /** Create a file that must be new: a name that is taken is somebody's, and a 204 says it was taken after the look. */
+      const exists = async (name: string) => await look(name) !== null;
+      /** The ETag of a file once it is strong, read again for a while (a weak one means "changed a moment ago"). */
+      const strongTag = async (name: string): Promise<string | null> => {
+        for (let attempt = 0; attempt < STRONG_ATTEMPTS; attempt++) {
+          const tag = (await look(name))?.etag ?? null;
+          if (tag === null || isStrong(tag)) return tag;
+          await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(resolve, STRONG_WAIT_MS);
+            signal.addEventListener("abort", () => { clearTimeout(timer); reject(new CommanderError("cancelled", "Cancelled")); }, { once: true });
+          });
+        }
+        return (await look(name))?.etag ?? null;
+      };
+      /** Create a file that must be new: a name that is taken is somebody's, and a 204 or 412 says it was taken after the look. */
       const create = async (name: string, body: string, headers: Record<string, string> = {}) => {
         if (await look(name) !== null) throw new CommanderError("already_exists", "The probe object name is already taken");
         // If-None-Match: * — a server that honours it refuses a file that took the name after the look.
@@ -83,17 +109,18 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
         if ((code >= 200 && code < 300) || code === 412) throw new CommanderError("already_exists", "The probe object name is already taken");
         throw davRefusal(code);
       };
-      const exists = async (name: string) => await look(name) !== null;
+      const ifOf = (...parts: [string, string][]) => parts.map(([name, tag]) => `<${absolute(name)}> ([${tag}])`).join(" ");
+      const ok2 = (code: number) => code >= 200 && code < 300;
+
+      /** The file goes only by a DELETE conditional on the ETag of the answer that showed its body; otherwise it stays. */
       const removeOwn = async (name: string): Promise<"removed" | "left" | "none"> => {
         try {
-          const body = await content(name);
-          if (body === null) return "none";
-          if (!ours(body)) return "left";
-          // Conditional on the version just seen where the server was proven to honour it: a swap in between removes nothing.
-          const seen = await look(name);
+          const seen = await read(name);
           if (seen === null) return "none";
-          const code = await status("DELETE", name, deleteConditional && seen.etag !== null ? { if: `<${absolute(name)}> ([${seen.etag}])` } : {});
-          if (!(code >= 200 && code < 300) && code !== 404) return "left";
+          if (!ours(seen.body)) return "left";
+          if (!deleteConditional || seen.tag === null) return "left";
+          const code = await status("DELETE", name, { if: ifOf([name, seen.tag]) });
+          if (!ok2(code) && code !== 404) return "left";
           return await exists(name) ? "left" : "removed";
         } catch {
           return "left";
@@ -101,79 +128,113 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
       };
       const cleanAll = async (): Promise<ProbeOutcome["cleanup"]> => {
         // Everything the probe wrote is gone, by its own removal or because a step already consumed it.
+        let left = false;
         for (const name of names) {
           if (!touched.has(name)) continue;
-          if (await removeOwn(name) === "left") return "left";
+          if (await removeOwn(name) === "left") left = true;
         }
+        if (left) return "left";
         return touched.size > 0 ? "removed" : "none";
       };
 
       try {
         // The name must be free: a taken one is somebody's file, never overwritten and never removed by this probe.
         await create(probeKey, text(1));
-        const first = await look(probeKey);
-        const hasEtag = step("etag", first?.etag !== null && first?.etag !== undefined);
+        const first = await read(probeKey);
+        // The file that was just written must hold what was written: a name taken in the same instant is not ours.
+        if (first === null || first.body !== text(1)) throw new CommanderError("already_exists", "The probe object name is already taken");
+        const hasEtag = step("etag", first.tag !== null);
         const observed: NonNullable<ProbeOutcome["observed"]> = {
-          server: null, etag: first?.etag ?? null, atomicCreate: false, atomicReplace: false, versioning: null, atomicDelete: false, keepsTime: false,
+          server: null, etag: first.tag, atomicCreate: false, atomicReplace: false, versioning: null, atomicDelete: false, keepsTime: false,
         };
 
-        // Create: MOVE Overwrite: F onto the existing name must be refused and leave the file as it was.
-        await create(helpers[0], text("t1"));
-        const refused = await status("MOVE", helpers[0], { destination: absolute(probeKey), overwrite: "F" });
-        observed.atomicCreate = step("move_create", refused === 412 && await content(probeKey) === text(1));
+        // Create by MOVE: Overwrite: F onto the existing name must be refused and leave the file as it was.
+        await create(t1, text("t1"));
+        const moveCreate = step("move_create", await status("MOVE", t1, { destination: absolute(probeKey), overwrite: "F" }) === 412 && await content(probeKey) === text(1));
+
+        // Create by PUT: If-None-Match: * on the existing name must be refused with the content kept (Go and rclone replace it).
+        const putCreateStatus = await status("PUT", probeKey, { "if-none-match": "*", "content-type": "application/octet-stream" }, text(2));
+        const putCreate = step("put_create", putCreateStatus === 412 && await content(probeKey) === text(1));
 
         // A conditional PUT: a stale tag is refused with the content kept, a fresh one is taken.
-        const staleWrite = await status("PUT", probeKey, { if: `<${absolute(probeKey)}> (["stale"])`, "content-type": "application/octet-stream" }, text(2));
+        const current1 = await read(probeKey);
+        const staleWrite = await status("PUT", probeKey, { if: ifOf([probeKey, '"stale"']), "content-type": "application/octet-stream" }, text(3));
         const afterStale = await content(probeKey);
-        const putStale = staleWrite === 412 && afterStale === text(1);
+        const putStale = staleWrite === 412 && afterStale === current1?.body;
         let putFresh = false;
-        if (putStale && hasEtag && first?.etag) {
-          const code = await status("PUT", probeKey, { if: `<${absolute(probeKey)}> ([${first.etag}])`, "content-type": "application/octet-stream" }, text(3));
-          putFresh = code >= 200 && code < 300 && await content(probeKey) === text(3);
+        if (putStale && hasEtag && current1?.tag) {
+          const code = await status("PUT", probeKey, { if: ifOf([probeKey, current1.tag]), "content-type": "application/octet-stream" }, text(4));
+          putFresh = ok2(code) && await content(probeKey) === text(4);
         }
-        step("put_conditional", putStale && putFresh);
+        const putConditional = step("put_conditional", putStale && putFresh);
 
-        // A conditional MOVE onto the file: the destination's tag decides (Overwrite: T).
+        // A MOVE conditional on the SOURCE's version, onto a free name.
+        await create(s, text("s"));
+        const sourceTag = (await look(s))?.etag ?? null;
+        let sourceStale = false;
+        let sourceFresh = false;
+        if (sourceTag !== null) {
+          const staleCode = await status("MOVE", s, { destination: absolute(d), overwrite: "F", if: ifOf([s, '"stale"']) });
+          sourceStale = staleCode === 412 && await exists(s) && !await exists(d);
+          if (!sourceStale && await exists(d)) touched.add(d);
+          if (sourceStale) {
+            const code = await status("MOVE", s, { destination: absolute(d), overwrite: "F", if: ifOf([s, sourceTag]) });
+            sourceFresh = ok2(code) && await content(d) === text("s") && !await exists(s);
+            if (sourceFresh) touched.add(d);
+          }
+        }
+        const moveSource = step("move_source_conditional", sourceStale && sourceFresh);
+
+        // A MOVE onto the file conditional on both versions (replace). The destination's ETag must be strong.
+        await create(t2, text("t2"));
+        const destTag = hasEtag ? await strongTag(probeKey) : null;
+        // The source's tag is read after the wait: a weak tag of a moment ago would be spelled differently by now.
+        const sourceTag2 = (await look(t2))?.etag ?? null;
         const before = await content(probeKey);
-        const current = await look(probeKey);
-        await create(helpers[1], text("t2"));
-        const staleMove = await status("MOVE", helpers[1], { destination: absolute(probeKey), overwrite: "T", if: `<${absolute(probeKey)}> (["stale"])` });
-        const moveStale = staleMove === 412 && await content(probeKey) === before && await exists(helpers[1]);
-        let moveFresh = false;
-        if (moveStale && hasEtag && current?.etag) {
-          const code = await status("MOVE", helpers[1], { destination: absolute(probeKey), overwrite: "T", if: `<${absolute(probeKey)}> ([${current.etag}])` });
-          moveFresh = code >= 200 && code < 300 && await content(probeKey) === text("t2") && !await exists(helpers[1]);
+        let replaceOk = false;
+        if (sourceTag2 !== null && isStrong(destTag)) {
+          const staleDest = await status("MOVE", t2, { destination: absolute(probeKey), overwrite: "T", if: ifOf([t2, sourceTag2], [probeKey, '"stale"']) });
+          const staleDestRefused = staleDest === 412 && await content(probeKey) === before && await exists(t2);
+          let staleSourceRefused = false;
+          if (staleDestRefused) {
+            const staleSource = await status("MOVE", t2, { destination: absolute(probeKey), overwrite: "T", if: ifOf([t2, '"stale"'], [probeKey, destTag]) });
+            staleSourceRefused = staleSource === 412 && await content(probeKey) === before && await exists(t2);
+          }
+          if (staleDestRefused && staleSourceRefused) {
+            const code = await status("MOVE", t2, { destination: absolute(probeKey), overwrite: "T", if: ifOf([t2, sourceTag2], [probeKey, destTag]) });
+            replaceOk = ok2(code) && await content(probeKey) === text("t2") && !await exists(t2);
+          }
         }
-        // Only a strong validator makes a replacement provable (a weak one says "equivalent", not "the same bytes").
-        observed.atomicReplace = step("move_conditional", hasEtag && !(first?.etag ?? "").startsWith("W/") && moveStale && moveFresh);
+        observed.atomicReplace = step("move_conditional", replaceOk);
 
-        // A conditional DELETE. A stale tag that is honoured keeps the file; one that is ignored has already removed it,
-        // and nothing is deleted a second time: the name may now hold somebody else's file.
-        const last = await look(probeKey);
+        // A conditional DELETE. A stale tag that is honoured keeps the file; one that is ignored has already removed it, and
+        // nothing is deleted a second time: the name may now hold somebody else's file.
+        const last = await read(probeKey);
         let conditionalDelete = false;
-        if (last?.etag) {
-          const stale = await status("DELETE", probeKey, { if: `<${absolute(probeKey)}> (["stale"])` });
+        if (last?.tag) {
+          const stale = await status("DELETE", probeKey, { if: ifOf([probeKey, '"stale"']) });
           const still = await exists(probeKey);
           if (stale === 412 && still) {
-            const code = await status("DELETE", probeKey, { if: `<${absolute(probeKey)}> ([${last.etag}])` });
-            conditionalDelete = code >= 200 && code < 300 && !await exists(probeKey);
+            const code = await status("DELETE", probeKey, { if: ifOf([probeKey, last.tag]) });
+            conditionalDelete = ok2(code) && !await exists(probeKey);
           }
         }
         observed.atomicDelete = step("delete_conditional", conditionalDelete);
         deleteConditional = conditionalDelete;
+        observed.atomicCreate = moveCreate && putCreate && putConditional && moveSource;
 
         // The time of a copy: X-OC-Mtime on the PUT, or the property bound to the version's ETag. Informational: the provider
         // learns from every copy whether the time was kept.
-        await create(helpers[2], text("m"), { "x-oc-mtime": SOURCE_SECONDS });
-        const staged = await look(helpers[2]);
+        await create(m, text("m"), { "x-oc-mtime": SOURCE_SECONDS });
+        const staged = await look(m);
         let kept = staged?.modified !== null && staged?.modified !== undefined && Date.parse(staged.modified) === Number(SOURCE_SECONDS) * 1000;
         if (!kept && staged?.etag) {
-          const { status: code, reply } = await send("PROPPATCH", helpers[2], { "content-type": "application/xml" },
+          const reply = await send("PROPPATCH", m, { "content-type": "application/xml", if: ifOf([m, staged.etag]) },
             `<?xml version="1.0"?><d:propertyupdate xmlns:d="DAV:" xmlns:c="${NS}"><d:set><d:prop><c:mtime-ns>${bindTime(SOURCE_SECONDS + "000000000", staged.etag).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</c:mtime-ns></d:prop></d:set></d:propertyupdate>`);
-          const answer = code === 207 ? (await readBody(reply, 1024 * 1024)).toString("utf8") : (discard(reply), "");
+          const answer = reply.status === 207 ? (await readBody(reply, 1024 * 1024)).toString("utf8") : (discard(reply), "");
           const codes = [...answer.matchAll(/HTTP\/1\.[01]\s+(\d{3})/g)].map((match) => Number(match[1]));
           if (codes.length > 0 && codes.every((value) => value >= 200 && value < 300)) {
-            const bound = await look(helpers[2]);
+            const bound = await look(m);
             kept = bound?.mtimeNs === bindTime(SOURCE_SECONDS + "000000000", staged.etag);
           }
         }
@@ -184,7 +245,7 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
         step("cleanup", cleanup !== "left");
         return { tls: candidate, steps, cleanup, observed };
       } catch (error) {
-        // Whatever failed, what the probe wrote is removed if it is provably its own.
+        // Whatever failed, what the probe wrote is removed if it is provably its own and the server honours a conditional DELETE.
         const cleanup = await cleanAll().catch(() => "left" as const);
         if (cleanup === "left") steps.push({ id: "cleanup", ok: false });
         throw error;
