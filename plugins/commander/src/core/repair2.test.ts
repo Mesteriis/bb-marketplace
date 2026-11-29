@@ -103,7 +103,7 @@ describe("direct recovery touches neither the source nor its provider before the
       const { done, abort, to } = await recover({ kind: "copy", sourceFails, intent: full, target: "abc" });
       expect(done.state).toBe("completed");
       expect(done.items[0]).toMatchObject({ outcome: "done" });
-      expect(abort).toHaveBeenCalledWith(targetPath, "up-1", expect.anything(), tempNameFor(JOB, 0));
+      expect(abort).toHaveBeenCalledWith(targetPath, "up-1", expect.anything(), tempNameFor(JOB, 0), expect.objectContaining({ completeIntent: true }));
       expect([...to.openUploads]).toEqual([]);
     });
   }
@@ -285,7 +285,7 @@ describe("a manual retry judges a direct write by the target first, like a resta
     const result = await runner.retryJob(JOB, { kind: "owner" });
     expect(result.plan).toBeNull();
     expect((await store.get(JOB))!.items[0]).toMatchObject({ outcome: "done" });
-    expect(abort).toHaveBeenCalledWith(targetPath, "up-1", expect.anything(), tempNameFor(JOB, 0));
+    expect(abort).toHaveBeenCalledWith(targetPath, "up-1", expect.anything(), tempNameFor(JOB, 0), expect.objectContaining({ completeIntent: true }));
     expect([...to.openUploads]).toEqual([]);
   });
 });

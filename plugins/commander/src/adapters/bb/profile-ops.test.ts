@@ -85,6 +85,7 @@ function attach(db: Database.Database, options: { clock?: { value: number } } = 
     },
   };
   const invalidated: string[] = [];
+  const secretChanged: string[] = [];
   const logs: string[] = [];
   let changes = 0;
   const ops = createProfileOperations({
@@ -93,10 +94,11 @@ function attach(db: Database.Database, options: { clock?: { value: number } } = 
     uuid: numbered("00000000-0000-4000-8000-", 12),
     generation: numbered("0000000000000000000000000000", 4),
     onInvalidate: async (id) => { invalidated.push(id); },
+    onSecretChanged: async (id) => { secretChanged.push(id); },
     onChange: () => { changes++; },
     log: (message) => logs.push(message),
   });
-  return { db, store, state, vault, grants, ops, checker, checks, outcome, invalidated, logs, clock, changes: () => changes };
+  return { db, store, state, vault, grants, ops, checker, checks, outcome, invalidated, secretChanged, logs, clock, changes: () => changes };
 }
 
 let certs: { selfSigned: TestCertificate; issued: TestCertificate };
@@ -756,4 +758,11 @@ describe("second repair", () => {
     await h.ops.resolveProbe(owner, view.id, key);
     expect(h.store.probeMarks(view.id)).toEqual([]);
   });
+});
+
+test("a replaced secret tells the endpoint layer, so an open connection with the old key is dropped", async () => {
+  const view = await h.ops.create(owner, { protocol: "s3", name: "S", host: "nas.example.test", port: 9000, username: "AKID", bucket: "bucket-a", region: "us-east-1", tls: "required", tlsPin: null, checkWindowConsent: false });
+  await put(owner, view.id, { secretAccessKey: SECRET });
+  await put(owner, view.id, { secretAccessKey: SECRET + "-2" });
+  expect(h.secretChanged).toEqual([ENDPOINT(view.id), ENDPOINT(view.id)]);
 });
