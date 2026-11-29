@@ -1,6 +1,7 @@
 // Browser probe of the line review on stand-beta, run after ci.mjs (whose Ask agent leaves a thread working in beta's
 // copy): an uncommitted change reviewed in Git → Review, a line comment with a severity, Send to agent into that
-// thread, the agent's answer through `bb git-dashboard review` from the thread, and the answer shown as Answered.
+// thread, the agent's answer through `bb git-dashboard review` from the thread once the turn the send starts has begun,
+// and the answer shown as Answered.
 // Last line is PASS or FAIL. Usage: node code-review.mjs <bbUrl> <toolsDir> <chrome> <outDir>   (env STAND)
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -10,7 +11,7 @@ import { join } from "node:path";
 const [url, tools, chrome, out] = process.argv.slice(2);
 const stand = process.env.STAND;
 const facts = Object.fromEntries(readFileSync(join(stand, "facts.env"), "utf8").trim().split("\n").map(line => line.split(/=(.*)/s).slice(0, 2)));
-const bb = (args, threadId) => execFileSync("node", [join(facts.BB_APP, "dist/bb.js"), ...args], {encoding: "utf8", env: {HOME: join(stand, "home"), PATH: process.env.PATH,
+const bb = (args, threadId) => execFileSync("node", [join(facts.BB_APP, "dist/bb.js"), ...args], {encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: {HOME: join(stand, "home"), PATH: process.env.PATH,
   TMPDIR: process.env.TMPDIR ?? "/tmp", BB_TELEMETRY: "false", BB_DATA_DIR: join(stand, "data"), BB_SERVER_URL: url.replace(/\/$/, ""),
   BB_HOST_DAEMON_PORT: facts.DAEMON_PORT, ...(threadId ? {BB_THREAD_ID: threadId} : {})}});
 const { chromium } = createRequire(tools + "/")("playwright-core");
@@ -45,9 +46,16 @@ try {
   const target = form.getByRole("combobox");
   check("the thread working in this copy is offered", await until(async () => (await target.locator("option").count()) > 0));
   const threadId = await target.inputValue();
+  // The answer counts as Answered only from a turn that started after the send (the agent saw the comments). The thread
+  // ci.mjs left may still be in its first turn (the stand's provider retries for a while), so the send waits in its queue:
+  // the answer below waits for the thread's own turn the send starts (a sub-agent's turn carries its tool call).
+  const started = () => JSON.parse(bb(["thread", "log", threadId, "--json", "--all"]))
+    .filter(event => event.type === "turn/started" && event.data?.parentToolCallId === undefined);
+  const sentAfter = Date.now();
   await form.getByRole("button", { name: "Send 1" }).click();
   check("sending marks the comment thread sent", await visible(review.getByText("Sent 1 comment thread to the agent.")) && await visible(thread.getByText("Sent")));
 
+  check("the send starts a turn of the agent's thread", await until(async () => started().some(event => event.createdAt >= sentAfter), 90000));
   const listed = JSON.parse(bb(["git-dashboard", "review", "list", "--json"], threadId));
   check("the agent's thread lists the comment sent to it", listed.length === 1 && listed[0].comments[0].body === "Capitalise this line.", listed.length);
   const answer = Buffer.from("Done: capitalised it.\n").toString("base64");

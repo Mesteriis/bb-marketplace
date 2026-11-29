@@ -104,3 +104,12 @@ test("a truncated or garbled archive is refused, not read in part", () => {
   garbled[148] = garbled[148] === 0x37 ? 0x36 : 0x37;
   assert.throws(() => readTarball(garbled), {message: "SCAFFOLDS_INVALID", detail: "the archive is not a tar archive"});
 });
+
+test("an archive gives the files under modules/ too, and nothing beside common/, templates/ and modules/", () => {
+  const files = readTarball(tar([
+    {name: top + "modules/web/module.json", body: "{\"format\": 2}\n"},
+    {name: top + "modules/web/files/src/frontend/package.json", body: "{}\n"},
+    {name: top + "docs/x.md", body: "# x\n"},
+  ]));
+  assert.deepEqual(files.map(file => file.path), ["modules/web/module.json", "modules/web/files/src/frontend/package.json"]);
+});

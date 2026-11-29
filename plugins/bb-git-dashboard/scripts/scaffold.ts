@@ -34,7 +34,7 @@ const id = rest.shift() ?? fail("name the template");
 const entry = loaded.offered.find(item => item.scaffold.id === id)
   ?? fail("no template " + id + (loaded.rejected.some(item => item.name === id) ? ": " + loaded.rejected.find(item => item.name === id)!.issues.join(" ") : ""));
 if (command === "variants") {
-  for (const values of variants([...commonParams, ...entry.scaffold.params])) process.stdout.write(JSON.stringify(values) + "\n");
+  for (const values of variants(entry.scaffold)) process.stdout.write(JSON.stringify(values) + "\n");
   process.exit(0);
 }
 
