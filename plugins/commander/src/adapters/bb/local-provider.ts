@@ -124,6 +124,7 @@ export function createLocalProvider(
       if (!directory) throw new CommanderError("permission_denied", "Cannot modify a filesystem root");
       const tempPath = join(directory, tempName);
       const { session } = await call("writeOpen", { target, tempName, ...(mtimeNs ? { mtimeNs } : {}) }, signal);
+      let finished = false;
       return {
         kind: "temp" as const,
         tempPath,
@@ -131,13 +132,19 @@ export function createLocalProvider(
           await call("writeChunk", { session, offset: fromBig(offset), b64: Buffer.from(bytes).toString("base64") }, signal);
         },
         async commit(opts, signal) {
-          return fingerprintResult("writeCommit", target, await call("writeCommit", { session, ...opts }, signal));
+          const published = await fingerprintResult("writeCommit", target, await call("writeCommit", { session, ...opts }, signal));
+          finished = true;
+          return published;
         },
         async abort() {
+          if (finished) return;
           const cleanup = await call("writeAbort", { session });
-          await notify("writeAbort", target, cleanup);
-          // The worker could not remove the temp file: the cleanup is not confirmed, so the cancel is not "clean" (the path went to the owner).
-          if (cleanup.orphanedTempPath) throw new CommanderError("outcome_unknown", "Temporary file cleanup could not be confirmed");
+          // A worker that does not know the session (it restarted) cannot say whether the temp file remains: the path goes to the owner.
+          const orphanedTempPath = cleanup.orphanedTempPath ?? (cleanup.unknownSession ? tempPath : undefined);
+          await notify("writeAbort", target, { orphanedTempPath });
+          // The cleanup is not confirmed, so the cancel is not "clean".
+          if (orphanedTempPath) throw new CommanderError("outcome_unknown", "Temporary file cleanup could not be confirmed");
+          finished = true;
         },
       };
     },

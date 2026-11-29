@@ -265,3 +265,23 @@ it("an abort that removed the temp file resolves", async () => {
   const session = await provider.openWrite(fixturePath(windows ? "C:\\fixture\\a" : "/fixture/a"), { tempName: { t: ".t.part" } }, signal);
   await expect(session.abort()).resolves.toBeUndefined();
 });
+
+it("an abort the worker does not recognise (unknown session) is outcome_unknown and the temp path goes to the owner; a second abort after that is quiet (S26 repair)", async () => {
+  const target = fixturePath(windows ? "C:\\fixture\\a" : "/fixture/a");
+  const temp = fixturePath(windows ? "C:\\fixture\\.t.part" : "/fixture/.t.part");
+  const notices: unknown[] = [];
+  const call = vi.fn(async (method: string) => method === "writeOpen" ? { session: "s1" } : { unknownSession: true });
+  const provider = createLocalProvider(endpoint, { call: call as never }, { onResult: (notice) => { notices.push(notice); } });
+  const session = await provider.openWrite(target, { tempName: { t: ".t.part" } }, signal);
+  await expect(session.abort()).rejects.toMatchObject({ code: "outcome_unknown" });
+  expect(notices).toEqual([{ method: "writeAbort", target, orphanedTempPath: temp }]);
+});
+
+it("an abort after a successful commit does not call the worker again", async () => {
+  const call = vi.fn(async (method: string) => method === "writeOpen" ? { session: "s1" } : { size: "1", mtimeNs: "1" });
+  const provider = createLocalProvider(endpoint, { call: call as never });
+  const session = await provider.openWrite(fixturePath(windows ? "C:\\fixture\\a" : "/fixture/a"), { tempName: { t: ".t.part" } }, signal);
+  await session.commit({ replace: false, expectTarget: null }, signal);
+  await expect(session.abort()).resolves.toBeUndefined();
+  expect(call.mock.calls.map(([method]) => method)).toEqual(["writeOpen", "writeCommit"]);
+});

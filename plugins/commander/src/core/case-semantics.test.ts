@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { CommanderError } from "./errors.ts";
 import type { EndpointId } from "./model.ts";
 import { parsePosix, type ResourcePath } from "./path.ts";
 import { buildPlan, revalidate, type PlannerDeps, type PlanRequest } from "./planner.ts";
@@ -119,4 +120,37 @@ test("a case-only rename on an endpoint flagged case-sensitive: proven case-sens
       await expect(buildPlan(rename, deps, signal)).rejects.toMatchObject({ code: "invalid_path" });
     }
   }
+});
+
+test("D/Makefile, D/makefile and d/Makefile: every level where the spellings differ is proven, not only the common root", async () => {
+  const build = async (answer: (dir: string) => boolean | null) => {
+    const ctx = await setup(answer);
+    for (const dir of ["/vol1/src/D", "/vol1/src/d", "/vol1/out/D"]) await ctx.provider.mkdir(parsePosix(dir), signal);
+    ctx.provider.put(parsePosix("/vol1/src/D/Makefile"), Uint8Array.of(1), "1000000000");
+    ctx.provider.put(parsePosix("/vol1/src/D/makefile"), Uint8Array.of(2), "1000000000");
+    ctx.provider.put(parsePosix("/vol1/src/d/Makefile"), Uint8Array.of(3), "1000000000");
+    return ctx;
+  };
+  const sources = ["/vol1/src/D", "/vol1/src/d"];
+  const ok = await build(() => true);
+  const plan = await buildPlan(ok.copy(sources, "/vol1/out"), ok.deps, signal);
+  expect(targetNames(plan).filter((name) => /akefile$/.test(name)).sort()).toEqual(["vol1/out/D/Makefile", "vol1/out/D/makefile", "vol1/out/d/Makefile"]);
+  expect(ok.probed.sort()).toEqual(["vol1/out", "vol1/out/D"]);
+  // The root is case-sensitive, but the existing D inside it is not: the pair inside D is refused.
+  const casefold = await build((dir) => dir !== "vol1/out/D");
+  await expect(buildPlan(casefold.copy(sources, "/vol1/out"), casefold.deps, signal)).rejects.toMatchObject({ code: "invalid_path" });
+  expect(casefold.probed).toContain("vol1/out/D");
+});
+
+test("a failed stat of the directory is unknown, not absent: the plan is refused instead of climbing to the parent", async () => {
+  const { provider, deps, copy, probed } = await setup(() => true, { tree: true });
+  const stat = provider.stat.bind(provider);
+  let seen = 0;
+  provider.stat = async (path, s) => {
+    // The planner stats the target once (absent); the lookup of the directory to ask is the second stat and fails.
+    if (text(path) === "vol1/out/d7" && ++seen > 1) throw new CommanderError("permission_denied", "stat failed");
+    return stat(path, s);
+  };
+  await expect(buildPlan(copy(["/vol1/src/d7"], "/vol1/out"), deps, signal)).rejects.toBeDefined();
+  expect(probed).toEqual([]);
 });

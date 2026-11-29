@@ -27,26 +27,40 @@ export async function directoryCase(provider: FileProvider, dir: ResourcePath, s
 const fold = (name: NameSegment) => "b" in name ? "b:" + name.b : "t:" + name.t.normalize("NFC").toLowerCase();
 const exact = (name: NameSegment) => "b" in name ? "b:" + name.b : "t:" + name.t;
 
-/** The nearest directory at or above `dir` that exists (the plan may be about to create `dir`). */
-async function existingAncestor(provider: FileProvider, dir: ResourcePath, signal: AbortSignal): Promise<ResourcePath> {
+/**
+ * The nearest directory at or above `dir` that exists (the plan may be about to create `dir`), or null when that cannot be
+ * told: we climb only on a confirmed absence (nothing there, or not_found). Any other error, or something that is not a
+ * directory, is "unknown" and counts as possibly case-insensitive.
+ */
+async function existingAncestor(provider: FileProvider, dir: ResourcePath, signal: AbortSignal): Promise<ResourcePath | null> {
   let current: ResourcePath | null = dir;
   while (current) {
     signal.throwIfAborted();
+    const here: ResourcePath = current;
     try {
-      const entry = await provider.stat(current, signal);
-      if (entry?.kind === "dir") return current;
-    } catch {
+      const entry = await provider.stat(here, signal);
+      if (entry === null) {
+        current = parent(here);
+        continue;
+      }
+      return entry.kind === "dir" ? here : null;
+    } catch (error) {
       signal.throwIfAborted();
+      if (error instanceof CommanderError && error.code === "not_found") {
+        current = parent(here);
+        continue;
+      }
+      return null;
     }
-    current = parent(current);
   }
   return { segments: [] };
 }
 
 /**
  * Two targets on one endpoint whose paths fold to one but are not the same spelling can only both exist on a
- * case-sensitive directory. For each such group the directory where the spellings first diverge (its existing ancestor)
- * is asked; anything but a proven "case-sensitive" refuses the plan as a colliding target.
+ * case-sensitive directory. In each such group EVERY directory where the spellings first diverge is asked (D/Makefile,
+ * D/makefile and d/Makefile need the root and D): the existing ancestor of it must be proven case-sensitive; anything else
+ * (not proven, not asked, unreadable) refuses the plan as a colliding target.
  */
 export async function assertCaseCollisionsProven(
   items: readonly PlanItem[], provider: (endpoint: EndpointId) => FileProvider, signal: AbortSignal,
@@ -60,22 +74,36 @@ export async function assertCaseCollisionsProven(
     groups.set(key, group);
   }
   const asked = new Map<string, boolean>();
+  const collision = () => new CommanderError("invalid_path", "Two items would write to the same target");
   for (const { endpoint, paths } of groups.values()) {
     if (paths.length < 2) continue;
-    const first = paths[0].segments.map(exact);
-    if (paths.every((path) => path.segments.map(exact).join("\u0000") === first.join("\u0000"))) continue;
+    const exacts = paths.map((path) => path.segments.map(exact));
+    if (exacts.every((names) => names.join("\u0000") === exacts[0].join("\u0000"))) continue;
     const target = provider(endpoint);
     if (!target.endpoint.caseSensitive || typeof target.caseSensitiveAt !== "function") continue; // the flag decides
-    let common = 0;
-    while (paths.every((path) => path.segments[common] !== undefined && exact(path.segments[common]) === first[common])) common++;
-    const dir = await existingAncestor(target, { segments: paths[0].segments.slice(0, common) }, signal);
-    const key = endpoint + "\u0001" + JSON.stringify(dir.segments);
-    let proven = asked.get(key);
-    if (proven === undefined) {
-      proven = await directoryCase(target, dir, signal);
-      asked.set(key, proven);
+    // Level by level: where the members that share an exact prefix differ in spelling, that prefix directory is asked.
+    const divergent = new Map<string, ResourcePath>();
+    for (let level = 0; level < exacts[0].length; level++) {
+      const byPrefix = new Map<string, Set<string>>();
+      exacts.forEach((names, index) => {
+        const prefix = names.slice(0, level).join("\u0000");
+        const spellings = byPrefix.get(prefix) ?? new Set<string>();
+        spellings.add(names[level]);
+        byPrefix.set(prefix, spellings);
+        if (spellings.size > 1) divergent.set(prefix, { segments: paths[index].segments.slice(0, level) });
+      });
     }
-    if (!proven) throw new CommanderError("invalid_path", "Two items would write to the same target");
+    for (const dir of divergent.values()) {
+      const existing = await existingAncestor(target, dir, signal);
+      if (existing === null) throw collision();
+      const key = endpoint + "\u0001" + JSON.stringify(existing.segments);
+      let proven = asked.get(key);
+      if (proven === undefined) {
+        proven = await directoryCase(target, existing, signal);
+        asked.set(key, proven);
+      }
+      if (!proven) throw collision();
+    }
   }
 }
 
