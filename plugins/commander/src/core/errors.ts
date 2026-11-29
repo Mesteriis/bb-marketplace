@@ -7,7 +7,7 @@ export const ErrorCode = z.enum([
   "permission_denied", "read_only", "no_space", "changed_since_plan",
   "connection_failed", "host_key_rejected", "auth_failed", "consent_required",
   "cancelled", "timeout", "unsupported", "limit_exceeded", "outcome_unknown", "internal",
-  "invalid_archive",
+  "invalid_archive", "extension_failed",
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;
 
@@ -44,13 +44,11 @@ export const ERROR_REASONS = {
   // Task 3c: a directory to remove still holds something; the runner turns exactly this refusal into a conflict.
   is_a_directory: ["not_empty"],
   internal: ["helper_checksum_failed", "helper_version_mismatch", "helper_crashed", "protocol_error"],
+  extension_failed: ["timeout", "crashed", "incompatible", "modified", "protocol_error", "disabled"],
 } as const satisfies Partial<Record<ErrorCode, readonly string[]>>;
 
-export const ErrorReason = z.enum([
-  ...ERROR_REASONS.invalid_archive, ...ERROR_REASONS.limit_exceeded, ...ERROR_REASONS.auth_failed,
-  ...ERROR_REASONS.unsupported, ...ERROR_REASONS.internal, ...ERROR_REASONS.consent_required,
-  ...ERROR_REASONS.connection_failed, ...ERROR_REASONS.changed_since_plan, ...ERROR_REASONS.is_a_directory,
-]);
+type Reason = (typeof ERROR_REASONS)[keyof typeof ERROR_REASONS][number];
+export const ErrorReason = z.enum([...new Set<Reason>(Object.values(ERROR_REASONS).flat())]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
 
 export function reasonAllowed(code: ErrorCode, reason: ErrorReason): boolean {

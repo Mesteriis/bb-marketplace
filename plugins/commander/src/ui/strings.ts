@@ -160,6 +160,7 @@ export const errorText: Record<string, string> = {
   limit_exceeded: "Достигнут предел операции", outcome_unknown: stateText.unknown, internal: ru.unknownError,
   // S14
   invalid_archive: "Архив повреждён или имеет неподдерживаемую структуру",
+  extension_failed: "Ошибка расширения",
 };
 
 // S12: массовое переименование. Строки своего блока; общий словарь ru не меняется.
