@@ -1,7 +1,7 @@
 import { CommanderError, CommanderErrorShape } from "../../core/errors.ts";
 import {
   FRAME_LIMITS, FrameDecoder, ProtocolError, encodeControl, encodeData, encodeSecret, type Frame,
-} from "../../core/wire/archive-protocol.ts";
+} from "../../core/wire/frames.ts";
 import { SMB_PROTOCOL_VERSION, SmbHello } from "../../core/wire/smb-protocol.ts";
 import type { IntegrityResult } from "./archive-helper-integrity.ts";
 
