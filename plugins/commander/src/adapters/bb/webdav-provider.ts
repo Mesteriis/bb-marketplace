@@ -13,6 +13,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { CommanderError } from "../../core/errors.ts";
 import type { ProbeObservation, WriteAccess } from "../../core/connection-profile.ts";
+import { isStrongTag, strongTagOf } from "./webdav-etag.ts";
 import { entryFingerprint, type Capability, type Endpoint, type Entry, type Fingerprint } from "../../core/model.ts";
 import { identityProven, matches } from "../../core/proof.ts";
 import { displayPath, join, parent, type NameSegment, type ResourcePath } from "../../core/path.ts";
@@ -63,13 +64,6 @@ function boundTime(raw: string | null, etag: string | null): string | null {
 const STRONG_TRIES = 4;
 const STRONG_WAIT_MS = 600;
 const SETTLE_MS = 1100;
-/**
- * A strong validator: the only ETag that proves bytes. RFC 9110 §8.8.3: entity-tag = [ weak ] opaque-tag, opaque-tag = DQUOTE *etagc
- * DQUOTE, etagc = %x21 / %x23-7E / obs-text. A weak one (`W/"…"`), an empty string, a text without quotes or one with a stray quote or
- * control character is never a proof (and never goes into an `If`).
- */
-const STRONG_TAG = /^"[\u0021\u0023-\u007e\u0080-\u00ff]*"$/;
-export const isStrongTag = (tag: string | null): tag is string => tag !== null && STRONG_TAG.test(tag);
 const xmlEscape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
@@ -154,9 +148,10 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
     if (props.collection) {
       return { name, kind: "dir", size: "0", mtimeNs: null, mtimePrecision: "unknown", mode: null, linkTarget: null, hidden };
     }
-    const tag = props.etag !== null && props.etag.length > 0 && props.etag.length <= 200 ? props.etag : null;
-    // Only a strong validator is a version. A weak one (Apache's W/"…") says "equivalent", not "the same bytes".
-    const strong = tag !== null && !tag.startsWith("W/");
+    // Only a strong validator is a version (RFC 9110 syntax, webdav-etag.ts). A weak one (Apache's W/"…") says "equivalent", not
+    // "the same bytes"; an invalid one (empty, unquoted) is nothing at all.
+    const tag = strongTagOf(props.etag);
+    const strong = tag !== null;
     const kept = boundTime(props.mtimeNs, tag);
     const modified = props.modified === null ? Number.NaN : Date.parse(props.modified);
     const listed = Number.isFinite(modified) ? nsOf(modified) : null;
@@ -405,7 +400,7 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
     // first second), the PROPFIND of the empty file after a wait. The name is a random 128-bit token, so only a co-writer with write
     // access to the directory could swap it in the gap between the PUT and the PROPFIND (the accepted threat model, ADR 0003 §10).
     // No strong tag at all: nothing more is sent (no PROPPATCH, no MOVE), the staging file stays and is named.
-    let stagedStrong: string | null = isStrongTag(typeof stagedTag === "string" ? stagedTag : null) ? stagedTag as string : null;
+    let stagedStrong: string | null = strongTagOf(stagedTag);
     if (atomic && useSecret && stagedStrong === null) {
       for (let attempt = 0; attempt < STRONG_TRIES && stagedStrong === null; attempt++) {
         if (attempt > 0 || weakFreshSeen) await sleep(attempt === 0 ? SETTLE_MS : STRONG_WAIT_MS, signal);
@@ -517,7 +512,7 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
             if (status === 412) throw new CommanderError("changed_since_plan", "The temporary file changed");
             if (!ok(status)) throw refusal(status);
             const served = reply.headers["etag"];
-            putTag = typeof served === "string" ? served : null;
+            putTag = strongTagOf(served);
           } else {
             const condition: Record<string, string> = atomic ? { if: tagged(tempPath, await reservationTag(commitSignal)) } : {};
             contentStarted = true;
@@ -526,7 +521,7 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
             if (status === 412) throw new CommanderError("changed_since_plan", "The temporary file changed");
             if (!ok(status)) throw refusal(status);
             const served = reply.headers["etag"];
-            putTag = typeof served === "string" ? served : null;
+            putTag = strongTagOf(served);
           }
         } catch (error) {
           fail(error);
@@ -629,7 +624,7 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
             const reply = await stream.end();
             discard(reply);
             const served = reply.headers["etag"];
-            if (ok(reply.status)) putTag = typeof served === "string" ? served : null;
+            if (ok(reply.status)) putTag = strongTagOf(served);
             putEndedAt = Date.now();
           } catch {
             // Unknown: judged below by what stands at the temp name.
@@ -698,6 +693,8 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
       // per chunk. Without a planned version the entry is looked up first (size and time), and a name must be a file.
       let etag: string | undefined = expect?.version;
       const planned = etag !== undefined;
+      // A planned version that is no strong ETag (an old plan, a hand-made one) proves nothing and is never sent: refused before any request.
+      if (planned && !isStrongTag(etag)) throw versionUnproven();
       if (!planned && (expect !== null || length > 0)) {
         const current = await look(path, signal);
         if (expect !== null) {
@@ -713,14 +710,19 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
       if (length > READ_CHUNK_MAX) throw new CommanderError("limit_exceeded", "The read is too large");
       const reply = await call(signal, false, {
         method: "GET", path: here(path),
-        // If-Match compares strongly: a weak ETag (Apache's W/"…") would be refused for a file that did not change.
-        headers: { range: `bytes=${offset}-${offset + BigInt(length) - 1n}`, ...(etag && !etag.startsWith("W/") ? { "if-match": etag } : {}) },
+        // If-Match compares strongly, and only a strong ETag (the only kind an entry carries as its version) is sent.
+        headers: { range: `bytes=${offset}-${offset + BigInt(length) - 1n}`, ...(isStrongTag(etag) ? { "if-match": etag } : {}) },
       });
       if (reply.status === 416) { discard(reply); return new Uint8Array(); }
       if (reply.status === 412 || (planned && reply.status === 404)) { discard(reply); throw new CommanderError("changed_since_plan", "The file changed"); }
       if (reply.status !== 200 && reply.status !== 206) { discard(reply); throw refusal(reply.status); }
-      const servedTag = reply.headers["etag"];
-      if (planned && typeof servedTag === "string" && servedTag !== etag) { reply.body.destroy(); throw new CommanderError("changed_since_plan", "The file changed"); }
+      const servedRaw = reply.headers["etag"];
+      const servedTag = strongTagOf(servedRaw);
+      if (planned && typeof servedRaw === "string") {
+        // A tag that is not a strong one cannot say the file is the planned one (nor that it changed): unknown.
+        if (servedTag === null) { reply.body.destroy(); throw versionUnproven(); }
+        if (servedTag !== etag) { reply.body.destroy(); throw new CommanderError("changed_since_plan", "The file changed"); }
+      }
       const refuseBody = (message: string): never => { reply.body.destroy(); throw new CommanderError("internal", message); };
       const range = reply.headers["content-range"];
       if (reply.status === 200) {
@@ -739,7 +741,7 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
         if (BigInt(bytes.length) !== last - offset + 1n) throw new CommanderError("internal", "The server answered with another length than its range");
       }
       // A server that sent no ETag with the answer cannot vouch for the bytes: the version is looked up now and must still be the planned one.
-      if (planned && typeof servedTag !== "string") {
+      if (planned && typeof servedRaw !== "string") {
         const after = await look(path, signal);
         if (after === null || after.version === undefined || after.version !== etag) throw new CommanderError("changed_since_plan", "The file changed");
       }

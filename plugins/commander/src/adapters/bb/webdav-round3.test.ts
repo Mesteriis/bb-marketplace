@@ -1,6 +1,6 @@
 // Round 3 of the S28 review: the secret of a reservation is taken off before the publication, a server without dead properties
 // gets no staging, a replacement is held to a version that is proven, a rename needs a confirmed source and a strong destination tag.
-import { isStrongTag } from "./webdav-provider.ts";
+import { isStrongTag } from "./webdav-etag.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { CommanderError } from "../../core/errors.ts";
 import type { Fingerprint } from "../../core/model.ts";
@@ -219,6 +219,24 @@ describe("a replacement is held to a version that is proven", () => {
       }
     }
   }, 60_000);
+
+  it("stat and listing never make an invalid or weak ETag a version; a read of an old invalid version is refused before any request", async () => {
+    for (const etag of ["abc", "", 'W/"weak"']) {
+      const fake = await dav();
+      const provider = providerOn(fake, { access: ATOMIC });
+      fake.write("/v.txt", "old");
+      fake.setEtag("/v.txt", etag);
+      const stat = (await provider.stat(at("v.txt"), signal()))!;
+      expect(stat.version, etag).toBeUndefined();
+      const listed = (await provider.list(parsePosix("/"), { cursor: null, limit: 10 }, signal())).entries.find((entry) => "t" in entry.name && entry.name.t === "v.txt")!;
+      expect(listed.version, etag).toBeUndefined();
+      const gets = () => fake.log.filter((item) => item.method === "GET").length;
+      const before = gets();
+      const refused = await failure(provider.read(at("v.txt"), 0n, 3, { size: "3", mtimeNs: stat.mtimeNs, version: etag.length === 0 ? "x" : etag }, signal()));
+      expect([refused.code, refused.reason]).toEqual(["changed_since_plan", "version_unproven"]);
+      expect(gets()).toBe(before);
+    }
+  });
 
   it("a strong ETag is an RFC 9110 opaque tag in quotes and nothing else", () => {
     for (const valid of ['""', '"a"', '"0123abcd"', '"a~b!c#"']) expect(isStrongTag(valid), valid).toBe(true);

@@ -43,6 +43,15 @@ describe("owner profile_test of a WebDAV profile", () => {
     expect(deletes.every((entry) => /^<https:\/\/127\.0\.0\.1:\d+\/[^>]+> \(\[".+"\]\)$/.test(entry.headers.if ?? ""))).toBe(true);
   });
 
+  it("a server whose ETags are no valid entity tags (no quotes, empty): no tag is a strong one, no conditional step is counted, nothing is sent with an If of such a tag", async () => {
+    for (const rawEtag of ["abc", ""]) {
+      const { fake, outcome } = await run({ rawEtag });
+      expect(outcome.observed).toMatchObject({ atomicCreate: false, atomicReplace: false, atomicDelete: false });
+      expect(stepsOf(outcome)).toMatchObject({ etag: false, put_conditional: false, move_source_conditional: false, move_conditional: false, delete_conditional: false });
+      expect(fake.log.filter((entry) => entry.headers.if !== undefined && entry.headers.if.includes(rawEtag === "" ? "([])" : "([abc])"))).toEqual([]);
+    }
+  }, 120_000);
+
   it("Go or rclone (ETags, If answered 412, If-None-Match ignored): no atomic create, no replace, no delete; the files stay and the owner is told", async () => {
     const { fake, outcome } = await run(GO_LIKE);
     expect(outcome.observed).toMatchObject({ atomicCreate: false, atomicReplace: false, atomicDelete: false });

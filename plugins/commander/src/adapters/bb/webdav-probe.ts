@@ -5,6 +5,7 @@ import type { ProbeOutcome, ProfileChecker } from "./profile-ops.ts";
 import { fetchCertificate } from "./pinned-tls.ts";
 import { createDavTransport, davRefusal, discard, readBody, type DavHooks, type DavReply } from "./webdav-client.ts";
 import { normalizeRoot } from "./webdav-paths.ts";
+import { isEntityTag, isStrongTag } from "./webdav-etag.ts";
 import { bindTime } from "./webdav-provider.ts";
 import { parseMultistatus } from "./webdav-xml.ts";
 
@@ -30,7 +31,8 @@ const SOURCE_SECONDS = "1700000000";
 const STRONG_ATTEMPTS = 5;
 const STRONG_WAIT_MS = 600;
 
-const isStrong = (tag: string | null): tag is string => tag !== null && !tag.startsWith("W/");
+// ETags go through webdav-etag.ts: only a well-formed ETag counts at all, and only a strong one goes into a condition.
+const isStrong = isStrongTag;
 
 export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChecker {
   return {
@@ -75,7 +77,7 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
         if (reply.status === 404) { discard(reply); return null; }
         if (reply.status !== 200) { discard(reply); throw davRefusal(reply.status); }
         const served = reply.headers["etag"];
-        return { body: (await readBody(reply, 1024 * 1024)).toString("utf8"), tag: typeof served === "string" ? served : null };
+        return { body: (await readBody(reply, 1024 * 1024)).toString("utf8"), tag: typeof served === "string" && isEntityTag(served) ? served : null };
       };
       const content = async (name: string) => (await read(name))?.body ?? null;
       /** The body and the ETag of the same answer, read again for a while while the tag is weak (a file changed a moment ago). */
@@ -97,7 +99,7 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
         if (reply.status !== 207) { discard(reply); throw davRefusal(reply.status); }
         const item = parseMultistatus((await readBody(reply, 1024 * 1024)).toString("utf8"))[0];
         if (!item) return null;
-        return { etag: item.props.etag !== null && item.props.etag.length > 0 ? item.props.etag : null, modified: item.props.modified, mtimeNs: item.props.mtimeNs };
+        return { etag: isEntityTag(item.props.etag) ? item.props.etag : null, modified: item.props.modified, mtimeNs: item.props.mtimeNs };
       };
       const exists = async (name: string) => await look(name) !== null;
       /** The ETag of a file once it is strong, read again for a while (a weak one means "changed a moment ago"). */
@@ -213,11 +215,11 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
         // A MOVE onto the file conditional on both versions (replace). The destination's ETag must be strong.
         await create(t2, text("t2"));
         const destTag = hasEtag ? await strongTag(probeKey) : null;
-        // The source's tag is read after the wait: a weak tag of a moment ago would be spelled differently by now.
-        const sourceTag2 = (await look(t2))?.etag ?? null;
+        // The source's tag is awaited until it is strong too: a weak tag of a moment ago is no validator for a condition.
+        const sourceTag2 = hasEtag ? await strongTag(t2) : null;
         const before = await content(probeKey);
         let replaceOk = false;
-        if (sourceTag2 !== null && isStrong(destTag)) {
+        if (isStrong(sourceTag2) && isStrong(destTag)) {
           const staleDest = await status("MOVE", t2, { destination: absolute(probeKey), overwrite: "T", if: ifOf([t2, sourceTag2], [probeKey, '"stale"']) });
           const staleDestRefused = staleDest === 412 && await content(probeKey) === before && await exists(t2);
           let staleSourceRefused = false;
@@ -259,7 +261,7 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
         // learns from every copy whether the time was kept.
         const staged = await look(m);
         let kept = staged?.modified !== null && staged?.modified !== undefined && Date.parse(staged.modified) === Number(SOURCE_SECONDS) * 1000;
-        if (!kept && staged?.etag) {
+        if (!kept && staged?.etag && isStrong(staged.etag)) {
           const reply = await send("PROPPATCH", m, { "content-type": "application/xml", if: ifOf([m, staged.etag]) },
             `<?xml version="1.0"?><d:propertyupdate xmlns:d="DAV:" xmlns:c="${NS}"><d:set><d:prop><c:mtime-ns>${bindTime(SOURCE_SECONDS + "000000000", staged.etag).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</c:mtime-ns></d:prop></d:set></d:propertyupdate>`);
           const answer = reply.status === 207 ? (await readBody(reply, 1024 * 1024)).toString("utf8") : (discard(reply), "");
