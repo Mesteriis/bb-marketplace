@@ -50,7 +50,7 @@ function s3Matrix(write: MatrixWrite): CapabilityMatrix {
 function ftpMatrix(write: MatrixWrite): CapabilityMatrix {
   const windowed = (note: string): MatrixCell => (write.write ? conditional("check_window") : no(note));
   const cells: Record<Capability, MatrixCell> = {
-    list: yes(), stat: yes(), read: yes("rest_resume"), seek: yes(), mkdir: yes(),
+    list: yes(), stat: yes(), read: conditional("needs_mdtm"), seek: yes(), mkdir: yes(),
     write: windowed("ftp_consent_needed"), remove: windowed("ftp_consent_needed"), rename: windowed("ftp_consent_needed"),
     atomicReplace: no("ftp_no_atomic"),
     serverSideCopy: no(), checksum: no(), watch: no(), trash: no(), permissions: no(),

@@ -62,6 +62,8 @@ export interface FakeFtpServer {
   put(path: string, data: string | Buffer, mtimeNs?: bigint): void;
   /** Every later `verb` is answered with `reply` (a full line such as "550 Permission denied."); null lifts it. */
   refuse(verb: string, reply: string | null): void;
+  /** After the next successful RNTO, every `verb` is answered with `reply` (the rename went through, what follows does not). */
+  refuseAfterRename(verb: string, reply: string): void;
   /** What `MDTM <time> <file>` does from now on. */
   setMdtmSet(mode: "ok" | "refuse" | "ignore"): void;
   /** Runs after a RETR has sent its data, before the 226. */
@@ -93,6 +95,7 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
   let failArmed = options.uploadFails426After !== undefined;
   let mdtmSetMode = options.mdtmSet ?? "ok";
   const forced = new Map<string, string>();
+  let afterRename: [string, string] | null = null;
   const hooks: { onRetr: (() => void) | null } = { onRetr: null };
   const sockets = new Set<net.Socket>();
   const listeners = new Set<net.Server>();
@@ -403,6 +406,7 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
           // Like rename(2): an existing file is replaced silently.
           nodes.delete(from);
           nodes.set(to, node);
+          if (afterRename) { forced.set(afterRename[0], afterRename[1]); afterRename = null; }
           return reply("250 Rename successful.");
         }
         default: return reply("500 Unknown command.");
@@ -438,6 +442,7 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
     list: () => [...nodes.keys()].filter((path) => path !== "/").sort(),
     put,
     refuse: (verb, text) => { if (text === null) forced.delete(verb.toUpperCase()); else forced.set(verb.toUpperCase(), text); },
+    refuseAfterRename: (verb, text) => { afterRename = [verb.toUpperCase(), text]; },
     setMdtmSet: (mode) => { mdtmSetMode = mode; },
     get onRetr() { return hooks.onRetr; },
     set onRetr(value) { hooks.onRetr = value; },

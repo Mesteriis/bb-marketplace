@@ -133,6 +133,24 @@ test("the temporary-name hint gives each unknown item its own path: root, nested
   expect(tempNameHint(batch(["/a.txt"], ["unknown"]))).toBeNull();
 });
 
+test("a copy or move whose item is unknown names the temporary file beside its TARGET; none for other outcomes, kinds and S3", async () => {
+  const { tempNameHint } = await import("./queue.tsx");
+  const { parsePosix } = await import("../core/path.ts");
+  const id = "323e4567-e89b-42d3-a456-426614174000";
+  const job = (kind: string, outcome: string, endpoint = "ftp:5b568675-f842-4a96-83e0-78ae53d96024") => ({
+    id,
+    plan: { kind, items: [{ source: { endpoint: "host:x", path: parsePosix("/s/a.txt") }, target: { endpoint, path: parsePosix("/media/a.txt") }, kind: "file" }] },
+    items: [{ outcome, error: null }],
+  } as unknown as Parameters<typeof tempNameHint>[0]);
+  expect(tempNameHint(job("copy", "unknown"))).toBe(
+    "Недописанный файл мог остаться под временным именем: /media/.commander-323e4567-e89b-42d3-a456-426614174000-0.part. Проверьте каталог назначения и удалите файл вручную, если он не нужен.",
+  );
+  expect(tempNameHint(job("move", "unknown"))).toContain("/media/.commander-323e4567-e89b-42d3-a456-426614174000-0.part");
+  expect(tempNameHint(job("copy", "done"))).toBeNull();
+  expect(tempNameHint(job("delete", "unknown"))).toBeNull();
+  expect(tempNameHint(job("copy", "unknown", "s3:5b568675-f842-4a96-83e0-78ae53d96024"))).toBeNull();
+});
+
 test("a finished batch with pending items says they were returned, not renamed; a running or single rename does not", async () => {
   const { returnedPendingNote } = await import("./queue.tsx");
   const job = (state: string, outcomes: string[], kind: "rename" | "copy" = "rename", count = outcomes.length) => ({

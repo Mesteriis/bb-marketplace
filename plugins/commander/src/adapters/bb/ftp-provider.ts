@@ -17,7 +17,7 @@ import { Writable } from "node:stream";
 import { CommanderError } from "../../core/errors.ts";
 import type { ProbeObservation, SecretInput, WriteAccess } from "../../core/connection-profile.ts";
 import { entryFingerprint, type Capability, type Endpoint, type Entry, type Fingerprint } from "../../core/model.ts";
-import { identityProven, timeVerdict } from "../../core/proof.ts";
+import { identityProven, isDoubtful, notOlderThanRecorded, timeVerdict } from "../../core/proof.ts";
 import { join, type NameSegment, type ResourcePath } from "../../core/path.ts";
 import type { FileProvider, ListPage, TempWriteSession } from "../../core/provider.ts";
 import { FtpConnection, FtpRefusal, type FtpConfig, type FtpHooks, type Reply } from "./ftp-session.ts";
@@ -81,6 +81,14 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
   // A fact about the server, kept: a time set on a copy of this server was read back equal once (after a publish that went through).
   // A later failure to set a time spoils that one file's time, not the fact.
   let timeProven = false;
+  // Files of this process whose copy time could not be set (or read back): their listed time is the server's write time,
+  // so it is shown with unknown precision and proves no order. Keyed by wire path, valid while size and time are as published.
+  // Memory only: after a restart the mark is gone (the keepsCopyTime fact is then not enough to trust such a file; the owner's
+  // check-window and the sync's own unknown rules are what remain).
+  const unproven = new Map<string, string>();
+  const UNPROVEN_MAX = 10_000;
+  const marked = (entry: Entry, wire: string): Entry =>
+    entry.kind === "file" && unproven.get(wire) === `${entry.size}:${entry.mtimeNs}` ? { ...entry, mtimePrecision: "unknown" } : entry;
   const access = () => deps.access({});
 
   const rootEntry = (): Entry => ({
@@ -218,10 +226,12 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
     const entry = await statFile(live, wirePath(config.root, path), path, signal);
     if (entry === null) return null;
     // No time from MDTM (the server lacks it or refused it): the listing's time is shown, as a time of unknown precision.
+    const wire = wirePath(config.root, path);
     if (entry.kind === "file" && entry.mtimeNs === null) {
-      return (await statViaListing(live, path, signal)) ?? entry;
+      const listed = await statViaListing(live, path, signal);
+      return listed === null ? entry : marked(listed, wire);
     }
-    return entry;
+    return marked(entry, wire);
   }
 
   const stat = (path: ResourcePath, signal: AbortSignal) => use(signal, false, (live) => statOn(live, path, signal));
@@ -266,7 +276,7 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
       const page = rest.slice(0, opts.limit);
       const last = page.at(-1);
       return {
-        entries: await withSeconds(live, path, page, signal),
+        entries: (await withSeconds(live, path, page, signal)).map((entry) => marked(entry, wirePath(config.root, join(path, entry.name)))),
         cursor: rest.length > page.length && last !== undefined ? bytesOf(last.name).toString("base64url") : null,
       };
     });
@@ -278,7 +288,11 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
       const current = await statOn(live, path, signal);
       if (current === null) throw new CommanderError("not_found", "Not found");
       if (current.kind !== "file") throw new CommanderError("is_a_directory", "Not a file");
-      if (expect !== null && !identityProven(current, expect)) throw new CommanderError("changed_since_plan", "The file changed");
+      if (expect !== null && !identityProven(current, expect)) {
+        throw new CommanderError("changed_since_plan", isDoubtful(current)
+          ? "The server gives no exact time for this file (no MDTM), so it cannot be proven unchanged"
+          : "The file changed");
+      }
       const size = BigInt(current.size);
       if (length <= 0 || offset >= size) return new Uint8Array(0);
       const wanted = Number(size - offset < BigInt(length) ? size - offset : BigInt(length));
@@ -332,6 +346,17 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
     const tempWire = wirePath(config.root, tempPath);
     const targetWire = wirePath(config.root, target);
     const sourceTime = opts.mtimeNs ?? null;
+    // What this write made, as the server showed it after the last step that went through: abort removes only that.
+    let own: Fingerprint | null = null;
+    let ownUncertain = false;
+    const recordOwn = async (live: FtpConnection, stop: AbortSignal) => {
+      try {
+        const entry = await statOn(live, tempPath, stop);
+        own = entry === null ? null : entryFingerprint(entry);
+      } catch {
+        ownUncertain = true;
+      }
+    };
     // The check window of the create: the temp name must be free; there is no exclusive create on the wire.
     await use(signal, true, async (live) => {
       if (await statOn(live, tempPath, signal) !== null) throw new CommanderError("already_exists", "The temporary name exists");
@@ -340,6 +365,7 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
       } catch (error) {
         openOutcome(error);
       }
+      await recordOwn(live, signal);
     });
     let written = 0n;
     let finished = false;
@@ -362,6 +388,7 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
             broken = true;
             openOutcome(error);
           }
+          await recordOwn(live, signal);
         });
         written += BigInt(bytes.length);
       },
@@ -377,10 +404,23 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
           if (from.code !== 350) throw refusal(from);
           const to = await live.reply(`RNTO ${targetWire}`, signal);
           if (to.code !== 250) throw refusal(to);
+          // The rename went through: from here an error is not a refusal, the file IS published; the target is to be checked, not published again.
           finished = true;
-          const published = await statOn(live, target, signal);
+          let published: Entry | null;
+          try {
+            published = await statOn(live, target, signal);
+          } catch {
+            throw new CommanderError("outcome_unknown", "The published file could not be confirmed");
+          }
           if (published === null || published.kind !== "file" || BigInt(published.size) !== written) {
             throw new CommanderError("outcome_unknown", "The published file could not be confirmed");
+          }
+          if (sourceTime !== null) {
+            if (timeConfirmed) unproven.delete(targetWire);
+            else {
+              unproven.set(targetWire, `${published.size}:${published.mtimeNs}`);
+              if (unproven.size > UNPROVEN_MAX) unproven.delete(unproven.keys().next().value!);
+            }
           }
           if (timeConfirmed) timeProven = true;
           return entryFingerprint(published);
@@ -395,8 +435,13 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
             const current = await statOn(live, tempPath, stop);
             // Gone already: nothing to remove.
             if (current === null) return;
-            // Only what this write could have made is removed: a file of another size is somebody else's (or changed).
-            if (current.kind !== "file" || BigInt(current.size) < written || BigInt(current.size) > upper) throw unsure();
+            // Only what this write made is removed, and it must be PROVEN to be that: the entry as the last confirmed step left it
+            // (size and time), or, after a step that was cut, one that holds at least that much and is not older. A file of the
+            // same size under another time is somebody else's; too little evidence leaves the file and says so.
+            const proven = current.kind === "file" && own !== null && !ownUncertain && !broken
+              ? identityProven(current, own)
+              : current.kind === "file" && own !== null && BigInt(current.size) >= written && BigInt(current.size) <= upper && notOlderThanRecorded(current, own);
+            if (!proven) throw unsure();
             await live.reply(`DELE ${tempWire}`, stop);
             // The reply code is not trusted: the file must be seen gone.
             if (await statOn(live, tempPath, stop) !== null) throw unsure();

@@ -165,3 +165,73 @@ describe("6. keepsCopyTime is a fact of the server, kept", () => {
     expect(no.provider.keepsCopyTime).toBe(false);
   });
 });
+
+describe("round 2", () => {
+  it("1. a temp of the same size but another time is somebody else's: abort leaves it and says outcome_unknown", async () => {
+    const { fake, provider } = await setup();
+    const session = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".t.part"), size: "3" }, signal());
+    await session.write(0n, bytes("abc"), signal());
+    // the same 3 bytes' size, written an hour ago by somebody else
+    fake.put("/.t.part", "xyz", 1795953600000000000n);
+    expect((await failure(session.abort())).code).toBe("outcome_unknown");
+    expect(fake.read("/.t.part")?.toString()).toBe("xyz");
+  });
+
+  it("1c. after a cut write, a file within the size bounds but older than this write is somebody else's: left", async () => {
+    const { fake, provider } = await setup({ dropUploadAfter: 3 });
+    const session = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".t.part"), size: "10" }, signal());
+    expect((await failure(session.write(0n, bytes("0123456789"), signal()))).code).toBe("outcome_unknown");
+    fake.put("/.t.part", "abcdefghij", 1795953600000000000n);
+    expect((await failure(session.abort())).code).toBe("outcome_unknown");
+    expect(fake.read("/.t.part")?.toString()).toBe("abcdefghij");
+  });
+
+  it("1b. the temp as this write left it (same size, same time) is removed", async () => {
+    const { fake, provider } = await setup();
+    const session = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".t.part"), size: "3" }, signal());
+    await session.write(0n, bytes("abc"), signal());
+    await session.abort();
+    expect(fake.exists("/.t.part")).toBe(false);
+  });
+
+  it("3. the rename went through but the check after it answered 450: outcome_unknown, the file is published, nothing is published twice", async () => {
+    const { fake, provider } = await setup();
+    const session = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".t.part"), size: "3" }, signal());
+    await session.write(0n, bytes("abc"), signal());
+    fake.refuseAfterRename("SIZE", "450 File unavailable.");
+    expect((await failure(session.commit({ replace: false, expectTarget: null }, signal()))).code).toBe("outcome_unknown");
+    expect(fake.read("/a.txt")?.toString()).toBe("abc");
+    expect(fake.commands().filter((command) => command.startsWith("RNTO"))).toHaveLength(1);
+  });
+
+  it("4. A's time was set, B's was refused: a sync with a local copy of both plans no copy of B in either direction, and B is unknown", async () => {
+    const T = "1700000000500000000";
+    const { fake, provider } = await setup();
+    await copy(provider, "/a.txt", "same", T, ".a.part");
+    fake.setMdtmSet("refuse");
+    await copy(provider, "/b.txt", "same", T, ".b.part");
+    expect(provider.keepsCopyTime).toBe(true);
+    const local = new FakeProvider("host:left");
+    (local as { keepsCopyTime?: boolean }).keepsCopyTime = true;
+    local.put(parsePosix("/a.txt"), bytes("same"), T);
+    local.put(parsePosix("/b.txt"), bytes("same"), T);
+    for (const direction of ["left-to-right", "right-to-left", "both"] as const) {
+      const plan = await buildSyncPlan({
+        left: { endpoint: "host:left", path: parsePosix("/") }, right: { endpoint: "host:right", path: parsePosix("/") },
+        direction, by: "size+mtime", includeDeletes: false,
+      }, {
+        provider: (id) => (id === "host:left" ? local : provider), now: NOW, uuid: () => crypto.randomUUID(),
+        protectedPathsFor: () => [], limits: { maxItems: 100, maxDepth: 5 }, initiator: { kind: "owner" },
+      }, signal());
+      expect(plan.copies, direction).toEqual([]);
+      expect(plan.conflicts.map((conflict) => [conflict.left.name, conflict.reason]), direction).toEqual([[{ t: "b.txt" }, direction === "both" ? "differs" : "unknown"]]);
+    }
+  });
+
+  it("5. no MDTM: a read with expect is refused with a text that says why", async () => {
+    const { provider } = await setup({ features: { mdtm: false }, files: { "/a.txt": { data: "abc", mtimeNs: 1795955696000000000n } } });
+    const listed = (await provider.list(parsePosix("/"), { cursor: null, limit: 5 }, signal())).entries[0];
+    const refused = await failure(provider.read(parsePosix("/a.txt"), 0n, 3, { size: "3", mtimeNs: listed.mtimeNs }, signal()));
+    expect([refused.code, refused.message]).toEqual(["changed_since_plan", "The server gives no exact time for this file (no MDTM), so it cannot be proven unchanged"]);
+  });
+});

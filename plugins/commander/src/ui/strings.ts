@@ -179,6 +179,9 @@ export const batchRenameText = {
   returnedPending: "Ожидающие элементы не переименованы",
   tempNames: (paths: string[]) => "Файлы могли остаться под временными именами: " + paths.join(", ")
     + ". Проверьте каталоги: если исходного имени нет, переименуйте файл вручную.",
+  // A copy or move whose result is unknown: the temporary file sits beside the target.
+  copyTempNames: (paths: string[]) => "Недописанный файл мог остаться под временным именем: " + paths.join(", ")
+    + ". Проверьте каталог назначения и удалите файл вручную, если он не нужен.",
   problems: {
     empty: "Имя станет пустым",
     invalid_name: "Недопустимое имя",
