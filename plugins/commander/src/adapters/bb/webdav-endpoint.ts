@@ -1,7 +1,7 @@
 import { writeAccess, type ConnectionProfile, type SecretInput } from "../../core/connection-profile.ts";
 import { CommanderError } from "../../core/errors.ts";
 import type { Endpoint } from "../../core/model.ts";
-import { MATRIX_BUILDERS } from "../../core/capability-matrix.ts";
+import { webdavMatrix } from "../../core/webdav-matrix.ts";
 import type { ProtocolEntry } from "./protocol-registry.ts";
 import { createWebdavChecker } from "./webdav-probe.ts";
 import { createWebdavProvider, type WebdavProvider } from "./webdav-provider.ts";
@@ -48,5 +48,5 @@ export const webdavProtocol: ProtocolEntry = {
     if (profile.protocol !== "webdav") throw new CommanderError("internal", "A profile of another protocol");
     return createWebdavEndpointProvider({ id, uuid, profile, profiles });
   },
-  capabilities: MATRIX_BUILDERS.webdav!,
+  capabilities: webdavMatrix,
 };

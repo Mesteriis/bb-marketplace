@@ -28,6 +28,7 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
       if (secret === null || !("password" in secret)) {
         throw new CommanderError("auth_failed", "The saved secret is missing", false, "credential_missing");
       }
+      if (probeKey === null) throw new CommanderError("internal", "A WebDAV check needs its trial file name");
       const dav = profile as Extract<ConnectionProfile, { protocol: "webdav" }>;
       let candidate: TlsCandidate | null = null;
       try {

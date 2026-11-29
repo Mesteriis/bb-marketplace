@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 // Dates are drawn in local time; the literals below are UTC.
 process.env.TZ = "UTC";
+import { s3Matrix } from "../core/capability-matrix.ts";
 import type { ProfileView } from "../core/connection-profile.ts";
 import type { AgentGrant } from "../core/wire/rpc.ts";
 import { EndpointPicker } from "./endpoint-picker.tsx";
@@ -349,8 +350,9 @@ test("leftover probe objects are listed; closing a mark asks first and sends the
 });
 
 test("the capability matrix of an S3 profile: what the planner will allow, with footnotes; a profile without a provider has none yet", () => {
-  const probed: ProfileView = { ...assets, write: { state: "atomic", write: true, window: false, atomicReplace: true } };
-  page({ profiles: [probed, nas] });
+  const write = { state: "atomic", write: true, window: false, atomicReplace: true } as const;
+  const probed: ProfileView = { ...assets, write, matrix: s3Matrix({ write, probe: { at: "2026-11-28T10:00:00.000Z", fresh: true, keepsTime: true } }) };
+  page({ profiles: [probed, media] });
   const rows = within(screen.getByRole("grid", { name: "Подключения" })).getAllByRole("row").slice(1);
   fireEvent.click(rows[0]);
   fireEvent.click(screen.getByRole("button", { name: /Матрица возможностей/ }));
@@ -362,10 +364,23 @@ test("the capability matrix of an S3 profile: what the planner will allow, with 
   expect(cells["Удаление remove"]).toBe("условно4");
   expect(cells["Атомарная замена atomicReplace"]).toBe("есть5");
   expect(cells["Копия на сервере serverSideCopy"]).toBe("нет");
-  expect(cells["Время после копии"]).toBe("сохраняется в x-amz-meta-mtime");
+  expect(cells["Время после копии"]).toBe("сохраняется в x-amz-meta-mtime · проверено 28.11.2026 10:00");
   expect(screen.getByText(/capability_rename/)).toBeTruthy();
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   fireEvent.click(rows[1]);
   expect(screen.queryByRole("button", { name: /Матрица возможностей/ })).toBeNull();
   expect(screen.getByText("Провайдер этого протокола ещё не подключён: матрица появится вместе с ним.")).toBeTruthy();
+});
+
+test("the matrix screen shows what the server sent for ANY protocol: a second protocol's own rows, and a copy time that was not proven", () => {
+  const ftpMatrix = { rows: [{ capability: "list" as const, cell: { state: "yes" as const, note: null } }, { capability: "write" as const, cell: { state: "conditional" as const, note: "check_window" } }],
+    time: [{ id: "copy_time" as const, value: "not_checked" }] };
+  page({ profiles: [{ ...oldFtp, matrix: ftpMatrix }, { ...assets, matrix: s3Matrix({ write: { state: "unverified", write: false, window: false, atomicReplace: false }, probe: null }) }] });
+  const rows = within(screen.getByRole("grid", { name: "Подключения" })).getAllByRole("row").slice(1);
+  fireEvent.click(rows[0]);
+  fireEvent.click(screen.getByRole("button", { name: /Матрица возможностей/ }));
+  const matrix = within(screen.getByRole("dialog", { name: /Матрица возможностей · old-ftp/ })).getByRole("table", { name: "Матрица возможностей" });
+  expect(within(matrix).getAllByRole("row").map((row) => row.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+    "Возможностьold-ftp", "Список listесть", "Запись writeусловно1", "Сверка и время", "Время после копиине проверено: сверка по времени будет «неизвестно», пока нет проверки подключения",
+  ]);
 });

@@ -1,4 +1,4 @@
-import type { CapabilityMatrix, CellState, MatrixCell, MatrixWrite } from "./capability-matrix.ts";
+import { copyTimeRow, type CellState, type MatrixBuilder, type MatrixCell } from "./capability-matrix.ts";
 import type { Capability } from "./model.ts";
 
 /**
@@ -13,7 +13,7 @@ const ORDER: Capability[] = [
 
 const cell = (state: CellState, note: string | null = null): MatrixCell => ({ state, note });
 
-export function webdavMatrix(write: MatrixWrite): CapabilityMatrix {
+export const webdavMatrix: MatrixBuilder = ({ write, probe }) => {
   const why = write.state === "unconfirmed" ? "server_not_atomic" : "needs_probe";
   const cells: Record<Capability, MatrixCell> = {
     list: cell("yes"), stat: cell("yes"), read: cell("yes"), seek: cell("yes"),
@@ -27,6 +27,6 @@ export function webdavMatrix(write: MatrixWrite): CapabilityMatrix {
   };
   return {
     rows: ORDER.map((capability) => ({ capability, cell: cells[capability] })),
-    time: [{ id: "version", value: "etag" }, { id: "precision", value: "s_or_ns" }, { id: "copy_time", value: write.keepsTime === true ? "kept_dav" : "not_kept" }],
+    time: [{ id: "version", value: "etag" }, { id: "precision", value: "s_or_ns" }, copyTimeRow(probe, "kept_dav")],
   };
-}
+};

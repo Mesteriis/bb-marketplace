@@ -19,6 +19,8 @@ export interface FakeS3Options {
   versioning?: "Enabled" | "Suspended" | null;
   /** A server that does not keep user metadata (x-amz-meta-*): nothing written with an object comes back. */
   dropMetadata?: boolean;
+  /** A server that keeps metadata of a single PutObject but not of an upload in parts. */
+  dropMultipartMetadata?: boolean;
   /** A server that ignores `Range` answers 200 with the whole object. */
   ignoreRange?: boolean;
   /** A server that answers every range with 206 and the first byte, claiming `bytes 0-0/<size>`. */
@@ -196,7 +198,7 @@ export async function startFakeS3(options: FakeS3Options = {}): Promise<FakeS3> 
 
     if (method === "POST" && query.has("uploads")) {
       const id = `upload-${++uploadCounter}`;
-      uploads.set(id, { key, meta: metaOf(raw.headers), parts: new Map(), initiated: new Date() });
+      uploads.set(id, { key, meta: options.dropMultipartMetadata ? {} : metaOf(raw.headers), parts: new Map(), initiated: new Date() });
       end(200, `<InitiateMultipartUploadResult><Bucket>${bucket}</Bucket><Key>${xml(key)}</Key><UploadId>${id}</UploadId></InitiateMultipartUploadResult>`, { "content-type": "application/xml" });
       return;
     }

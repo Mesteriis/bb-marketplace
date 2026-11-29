@@ -26,7 +26,7 @@ describe("owner profile_test of an S3 profile", () => {
     expect(outcome.observed).toMatchObject({ server: "FakeS3/1", atomicCreate: true, atomicReplace: true, versioning: false });
     expect(outcome.steps).toEqual([
       { id: "versioning", ok: true }, { id: "keeps_time", ok: true }, { id: "put_create", ok: true }, { id: "put_replace", ok: true },
-      { id: "complete_create", ok: true }, { id: "complete_replace", ok: true }, { id: "delete_conditional", ok: false }, { id: "cleanup", ok: true },
+      { id: "complete_create", ok: true }, { id: "complete_replace", ok: true }, { id: "keeps_time_parts", ok: true }, { id: "delete_conditional", ok: false }, { id: "cleanup", ok: true },
     ]);
     expect(outcome.cleanup).toBe("removed");
     expect(fake.objects.size).toBe(0);
@@ -37,7 +37,7 @@ describe("owner profile_test of an S3 profile", () => {
   it("a server that ignores conditions (Garage-like): each publishing operation reported on its own, nothing atomic", async () => {
     const { fake, outcome } = await run({ conditions: "ignored" });
     expect(outcome.observed).toMatchObject({ atomicCreate: false, atomicReplace: false });
-    expect(outcome.steps.filter((step) => !["versioning", "cleanup", "delete_conditional", "keeps_time"].includes(step.id))).toEqual([
+    expect(outcome.steps.filter((step) => !["versioning", "cleanup", "delete_conditional", "keeps_time", "keeps_time_parts"].includes(step.id))).toEqual([
       { id: "put_create", ok: false }, { id: "put_replace", ok: false }, { id: "complete_create", ok: false }, { id: "complete_replace", ok: false },
     ]);
     expect(outcome.cleanup).toBe("removed");
@@ -162,5 +162,44 @@ describe("owner profile_test of an S3 profile", () => {
     const profile = { ...base, tlsPin: { sha256: fake.pin, certPem: fake.certPem } } as ConnectionProfile;
     await expect(createS3Checker().probe({ profile, secret: { secretAccessKey: "x" }, probeKey: KEY, signal: signal() })).rejects.toMatchObject({ code: "permission_denied" });
     expect(fake.objects.size).toBe(0);
+  });
+});
+
+describe("the time of a copy must survive both publication paths", () => {
+  it("a server that keeps metadata of a single PutObject but not of an upload in parts: keepsTime is false, and the parts step says so", async () => {
+    const { outcome } = await run({ dropMultipartMetadata: true });
+    expect(outcome.steps).toContainEqual({ id: "keeps_time", ok: true });
+    expect(outcome.steps).toContainEqual({ id: "keeps_time_parts", ok: false });
+    expect(outcome.observed).toMatchObject({ keepsTime: false });
+  });
+
+  it("the part path is read from the conditional publication, never from an extra unconditional one: someone else's object put on the key right before that step stays byte for byte", async () => {
+    let fakeRef: FakeS3 | null = null;
+    let completes = 0;
+    const { fake, outcome } = await run({}, undefined, {
+      hooks: { afterResponse: ({ method, query }) => { if (method === "POST" && query["uploadId"] !== undefined && ++completes === 3) fakeRef?.put(KEY, "somebody-elses-bytes"); } },
+    }, (made) => { fakeRef = made; });
+    expect(fake.body(KEY)).toBe("somebody-elses-bytes");
+    // Exactly three completions were made (create-if-absent, stale, fresh): none for the time check.
+    expect(completes).toBe(3);
+    expect(outcome.cleanup).toBe("left");
+  });
+
+  it("when the conditional publication by parts did not happen (a server that refuses the fresh If-Match), the part path is not checked: keepsTime is absent, not false", async () => {
+    const refusing = await startFakeS3({ intercept: (request) => (request.method === "POST" && request.query.has("uploadId") && request.headers["if-match"] !== undefined && request.headers["if-match"] !== '"stale"'
+      ? { status: 412, body: "<Error><Code>PreconditionFailed</Code></Error>", headers: { "content-type": "application/xml" } } : undefined) });
+    servers.push(refusing);
+    const base = await s3Profile(refusing.port);
+    const profile = { ...base, tlsPin: { sha256: refusing.pin, certPem: refusing.certPem } } as ConnectionProfile;
+    const outcome = await createS3Checker().probe({ profile, secret: { secretAccessKey: "x" }, probeKey: KEY, signal: signal() });
+    expect(outcome.steps.some((step) => step.id === "keeps_time_parts")).toBe(false);
+    expect(outcome.observed).not.toHaveProperty("keepsTime");
+  });
+
+  it("both paths keep it: keepsTime is true; metadata dropped everywhere: false", async () => {
+    const both = await run();
+    expect(both.outcome.steps).toContainEqual({ id: "keeps_time_parts", ok: true });
+    expect(both.outcome.observed).toMatchObject({ keepsTime: true });
+    expect((await run({ dropMetadata: true })).outcome.observed).toMatchObject({ keepsTime: false });
   });
 });
