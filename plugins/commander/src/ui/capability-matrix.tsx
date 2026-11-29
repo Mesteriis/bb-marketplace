@@ -2,6 +2,7 @@ import { Icon } from "@/components/ui/icon";
 import type { ProfileView } from "../core/connection-profile.ts";
 import { capabilityMatrix, type CellState } from "../core/capability-matrix.ts";
 import { Btn, PfModal } from "./profile-ui.tsx";
+import { WEBDAV_NOTE, WEBDAV_TIME_VALUE } from "./webdav-matrix-texts.ts";
 
 const LABEL: Record<string, string> = {
   list: "Список", stat: "Метаданные", read: "Чтение", write: "Запись", mkdir: "Создать каталог", rename: "Переименование", remove: "Удаление",
@@ -18,12 +19,13 @@ const NOTE: Record<string, string> = {
   delete_window: "Удаление не условное: если объект изменили между проверкой и удалением, изменение потеряется.",
   needs_probe: "Нужна проверка подключения, подтвердившая условную запись; до неё возможность не объявляется.",
   server_not_atomic: "Проверка не подтвердила условную запись, а согласия на окно проверки нет — запись отказана.",
+  ...WEBDAV_NOTE,
   move_is_copy: "Пакетное переименование отказывает (capability_rename). Перемещение работает: копия, затем удаление источника после подтверждённой публикации.",
 };
 
 const TIME_LABEL = { version: "Версия цели", precision: "Точность времени", copy_time: "Время после копии" } as const;
 const TIME_VALUE: Record<string, string> = {
-  etag: "ETag объекта", s_or_ns: "1 с; время, сохранённое при копии, — до наносекунд", kept_in_metadata: "сохраняется в x-amz-meta-mtime",
+  etag: "ETag объекта", s_or_ns: "1 с; время, сохранённое при копии, — до наносекунд", kept_in_metadata: "сохраняется в x-amz-meta-mtime", ...WEBDAV_TIME_VALUE,
 };
 const CELL: Record<CellState, { icon: string; text: string }> = {
   yes: { icon: "Check", text: "есть" }, conditional: { icon: "AlertTriangle", text: "условно" }, no: { icon: "Minus", text: "нет" },

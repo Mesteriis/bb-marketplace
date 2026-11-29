@@ -250,7 +250,9 @@ describe("time of a copy", () => {
 
   it("kept in the property mtime-ns bound to the ETag: the copy has the source's time at ns precision, and a foreign rewrite drops it", async () => {
     const fake = await dav();
-    const provider = providerOn(fake);
+    // keepsCopyTime is a fact of the owner's probe (keepsTime), not of the last commit.
+    const provider = providerOn(fake, { access: { ...ATOMIC, keepsTime: true } });
+    expect(providerOn(fake).keepsCopyTime).toBe(false);
     await put(provider, at("k.txt"), "abc", ".k.part", SOURCE_TIME);
     const entry = (await provider.stat(at("k.txt"), signal()))!;
     expect([entry.mtimeNs, entry.mtimePrecision]).toEqual([SOURCE_TIME, "ns"]);
@@ -274,7 +276,7 @@ describe("time of a copy", () => {
 
   it("X-OC-Mtime alone (rclone, Nextcloud) keeps the time at second precision", async () => {
     const fake = await dav({ deadProperties: false, ocMtime: true });
-    const provider = providerOn(fake);
+    const provider = providerOn(fake, { access: { ...ATOMIC, keepsTime: true } });
     await put(provider, at("o.txt"), "abc", ".o.part", SOURCE_TIME);
     const entry = (await provider.stat(at("o.txt"), signal()))!;
     expect([entry.mtimeNs, entry.mtimePrecision]).toEqual(["1700000000000000000", "s"]);

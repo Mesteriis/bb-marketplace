@@ -1,9 +1,8 @@
-import { X509Certificate } from "node:crypto";
-import tls from "node:tls";
 import { CommanderError } from "../../core/errors.ts";
 import type { ConnectionProfile, NetworkProtocol } from "../../core/connection-profile.ts";
 import type { TlsCandidate } from "../../core/wire/rpc.ts";
 import type { ProbeOutcome, ProfileChecker } from "./profile-ops.ts";
+import { fetchCertificate } from "./pinned-tls.ts";
 import { createDavTransport, davRefusal, discard, readBody, type DavHooks, type DavTransport } from "./webdav-client.ts";
 import { normalizeRoot } from "./webdav-paths.ts";
 import { bindTime } from "./webdav-provider.ts";
@@ -21,33 +20,6 @@ import { parseMultistatus } from "./webdav-xml.ts";
 const NS = "urn:commander:v1";
 const SOURCE_SECONDS = "1700000000";
 
-async function certificateOf(host: string, port: number, signal: AbortSignal): Promise<TlsCandidate> {
-  const name = host.replace(/^\[|\]$/g, "");
-  return new Promise<TlsCandidate>((resolve, reject) => {
-    // No application data: the handshake only, so nothing but the hello leaves this machine.
-    const socket = tls.connect({ host: name, port, servername: /^[\d.:]+$/.test(name) ? undefined : name, rejectUnauthorized: false });
-    const stop = () => { socket.destroy(); reject(new CommanderError("cancelled", "Cancelled")); };
-    if (signal.aborted) { stop(); return; }
-    signal.addEventListener("abort", stop, { once: true });
-    socket.once("error", () => { signal.removeEventListener("abort", stop); reject(new CommanderError("connection_failed", "The connection to the server failed", true)); });
-    socket.once("secureConnect", () => {
-      signal.removeEventListener("abort", stop);
-      const leaf = socket.getPeerCertificate(true);
-      socket.destroy();
-      try {
-        const certificate = new X509Certificate(leaf.raw);
-        const selfSigned = certificate.subject === certificate.issuer && certificate.verify(certificate.publicKey);
-        resolve({
-          sha256: certificate.fingerprint256.replaceAll(":", "").toLowerCase(), subject: certificate.subject.replaceAll("\n", ", ").slice(0, 300),
-          notAfter: certificate.validTo.slice(0, 40), selfSigned, certPem: certificate.toString(),
-        });
-      } catch {
-        reject(new CommanderError("connection_failed", "The server's certificate could not be read", false));
-      }
-    });
-  });
-}
-
 export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChecker {
   return {
     supports: (protocol: NetworkProtocol) => protocol === "webdav",
@@ -59,7 +31,7 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
       const dav = profile as Extract<ConnectionProfile, { protocol: "webdav" }>;
       let candidate: TlsCandidate | null = null;
       try {
-        candidate = await certificateOf(dav.host, dav.port, signal);
+        candidate = await fetchCertificate(dav.host, dav.port, signal);
       } catch (error) {
         if (error instanceof CommanderError && error.code === "cancelled") throw error;
         candidate = null;
@@ -136,7 +108,7 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
         const first = await look(probeKey);
         const hasEtag = step("etag", first?.etag !== null && first?.etag !== undefined);
         const observed: NonNullable<ProbeOutcome["observed"]> = {
-          server: null, etag: first?.etag ?? null, atomicCreate: false, atomicReplace: false, versioning: null, atomicDelete: false,
+          server: null, etag: first?.etag ?? null, atomicCreate: false, atomicReplace: false, versioning: null, atomicDelete: false, keepsTime: false,
         };
 
         // Create: MOVE Overwrite: F onto the existing name must be refused and leave the file as it was.
@@ -197,7 +169,7 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
             kept = bound?.mtimeNs === bindTime(SOURCE_SECONDS + "000000000", staged.etag);
           }
         }
-        step("mtime_kept", kept);
+        observed.keepsTime = step("mtime_kept", kept);
 
         observed.server = transport.server() ?? null;
         const cleanup = await cleanAll();

@@ -1,6 +1,9 @@
 import { writeAccess, type ConnectionProfile, type SecretInput } from "../../core/connection-profile.ts";
 import { CommanderError } from "../../core/errors.ts";
 import type { Endpoint } from "../../core/model.ts";
+import { MATRIX_BUILDERS } from "../../core/capability-matrix.ts";
+import type { ProtocolEntry } from "./protocol-registry.ts";
+import { createWebdavChecker } from "./webdav-probe.ts";
 import { createWebdavProvider, type WebdavProvider } from "./webdav-provider.ts";
 
 /**
@@ -15,11 +18,10 @@ export function createWebdavEndpointProvider(input: {
   profiles: { profile(uuid: string): ConnectionProfile | null; secret(uuid: string, signal: AbortSignal): Promise<SecretInput> };
 }): WebdavProvider {
   const { id, uuid, profile, profiles } = input;
-  // "webdav" joins ProviderKind in the shared protocol registry; the cast goes away with it.
-  const endpoint = {
-    id, provider: "webdav", label: profile.name.slice(0, 200), machine: `${profile.host}:${profile.port}`.slice(0, 200),
+  const endpoint: Endpoint = {
+    id: id as Endpoint["id"], provider: "webdav", label: profile.name.slice(0, 200), machine: `${profile.host}:${profile.port}`.slice(0, 200),
     hostId: null, readOnly: false, caseSensitive: true,
-  } as unknown as Endpoint;
+  };
   return createWebdavProvider({
     endpoint,
     config: { host: profile.host, port: profile.port, root: profile.root, username: profile.username, tlsPin: profile.tlsPin },
@@ -37,3 +39,14 @@ export function createWebdavEndpointProvider(input: {
     },
   });
 }
+
+/** The WebDAV protocol as one registry entry. */
+export const webdavProtocol: ProtocolEntry = {
+  kind: "webdav",
+  checker: createWebdavChecker(),
+  createProvider({ id, uuid, profile, profiles }) {
+    if (profile.protocol !== "webdav") throw new CommanderError("internal", "A profile of another protocol");
+    return createWebdavEndpointProvider({ id, uuid, profile, profiles });
+  },
+  capabilities: MATRIX_BUILDERS.webdav!,
+};

@@ -1,5 +1,6 @@
 import type { NetworkProtocol, WriteAccess } from "./connection-profile.ts";
 import type { Capability } from "./model.ts";
+import { webdavMatrix } from "./webdav-matrix.ts";
 
 /**
  * The capability matrix of a profile (the `capabilities` screen of the stage-2b design): what Commander will allow on the
@@ -21,7 +22,7 @@ const yes = (note: string | null = null): MatrixCell => ({ state: "yes", note })
 const conditional = (note: string): MatrixCell => ({ state: "conditional", note });
 const no = (note: string | null = null): MatrixCell => ({ state: "no", note });
 
-export type MatrixWrite = Pick<WriteAccess, "state" | "write" | "window" | "atomicReplace" | "conditionalDelete">;
+export type MatrixWrite = Pick<WriteAccess, "state" | "write" | "window" | "atomicReplace" | "conditionalDelete" | "keepsTime">;
 /** What a protocol's matrix is made from: the profile's own write access (the value its provider declares capabilities from). */
 export type MatrixBuilder = (write: MatrixWrite) => CapabilityMatrix;
 
@@ -44,7 +45,7 @@ function s3Matrix(write: MatrixWrite): CapabilityMatrix {
 }
 
 /** One entry per protocol that has a provider (the adapters' protocol registry holds the same builder). */
-export const MATRIX_BUILDERS: Readonly<Partial<Record<NetworkProtocol, MatrixBuilder>>> = { s3: s3Matrix };
+export const MATRIX_BUILDERS: Readonly<Partial<Record<NetworkProtocol, MatrixBuilder>>> = { s3: s3Matrix, webdav: webdavMatrix };
 
 /** `null` for a protocol whose provider is not registered yet. */
 export function capabilityMatrix(profile: { protocol: string; write: MatrixWrite }): CapabilityMatrix | null {

@@ -1,5 +1,4 @@
-import type { WriteAccess } from "./connection-profile.ts";
-import type { CapabilityMatrix, CellState, MatrixCell } from "./capability-matrix.ts";
+import type { CapabilityMatrix, CellState, MatrixCell, MatrixWrite } from "./capability-matrix.ts";
 import type { Capability } from "./model.ts";
 
 /**
@@ -14,7 +13,7 @@ const ORDER: Capability[] = [
 
 const cell = (state: CellState, note: string | null = null): MatrixCell => ({ state, note });
 
-export function webdavMatrix(write: Pick<WriteAccess, "state" | "write" | "window" | "atomicReplace" | "conditionalDelete"> & { keepsTime?: boolean }): CapabilityMatrix {
+export function webdavMatrix(write: MatrixWrite): CapabilityMatrix {
   const why = write.state === "unconfirmed" ? "server_not_atomic" : "needs_probe";
   const cells: Record<Capability, MatrixCell> = {
     list: cell("yes"), stat: cell("yes"), read: cell("yes"), seek: cell("yes"),

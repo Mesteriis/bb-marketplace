@@ -5,10 +5,9 @@ import { createWebdavProvider, type WebdavProvider } from "../webdav-provider.ts
 import type { FakeDav } from "./fake-webdav-server.ts";
 
 /** Shared pieces of the WebDAV tests: an endpoint, write-access presets and a provider on a fake or a real server. */
-// "webdav" joins ProviderKind in the shared protocol-registry commit; until then the tests name it through a cast.
-export const DAV_ENDPOINT = {
+export const DAV_ENDPOINT: Endpoint = {
   id: "webdav:5b568675-f842-4a96-83e0-78ae53d96024", provider: "webdav", label: "dav", machine: "127.0.0.1:0", hostId: null, readOnly: false, caseSensitive: true,
-} as unknown as Endpoint;
+};
 
 /** A fresh probe proved atomic create (MOVE Overwrite: F) and atomic replace (a conditional MOVE). */
 export const ATOMIC: WriteAccess = { state: "atomic", write: true, window: false, atomicReplace: true };

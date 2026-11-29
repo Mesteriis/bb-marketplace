@@ -13,7 +13,7 @@
 import { CommanderError } from "../../core/errors.ts";
 import type { ProbeObservation, WriteAccess } from "../../core/connection-profile.ts";
 import { entryFingerprint, type Capability, type Endpoint, type Entry } from "../../core/model.ts";
-import { identityProven, timeVerdict } from "../../core/proof.ts";
+import { identityProven } from "../../core/proof.ts";
 import { join, parent, type NameSegment, type ResourcePath } from "../../core/path.ts";
 import { READ_CHUNK_MAX, type FileProvider, type ListPage, type TempWriteSession } from "../../core/provider.ts";
 import {
@@ -70,8 +70,6 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
   let transportNow: DavTransport | null = null;
   // A closed provider (its profile changed or was removed) is not usable again: no secret is read and nothing is sent.
   let shutDown = false;
-  // Did the last copy that carried a time show that time on the server? Learned from what the server answered, never assumed.
-  let timeKept = false;
   const unavailable = () => new CommanderError("not_found", "Endpoint is unavailable");
 
   const observed = (): ProbeObservation => {
@@ -361,7 +359,6 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
           throw new CommanderError("outcome_unknown", "The write was published but could not be read back");
         }
         if (published === null) throw new CommanderError("outcome_unknown", "The write was published but could not be read back");
-        if (requested !== null) timeKept = timeVerdict(published, { mtimeNs: requested, mtimePrecision: published.mtimePrecision }) === "equal";
         return entryFingerprint(published);
       },
       async abort() {
@@ -378,7 +375,8 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
   const provider: WebdavProvider = {
     endpoint,
     writeKind: "temp",
-    get keepsCopyTime() { return timeKept; },
+    // A stable fact of the owner's probe (the server keeps a copy's time), never what the last commit happened to show.
+    get keepsCopyTime(): boolean { return access().keepsTime === true; },
     get capabilities(): ReadonlySet<Capability> {
       const granted = access();
       const set = new Set<Capability>(["list", "stat", "read", "seek"]);
