@@ -33,8 +33,19 @@ test("записи RPC и агента доступны после повтор�
   try {
     host.rpc.add({ text: "Баг", projectId: "alpha" });
     const personal = JSON.parse(host.tools.notes_add({ text: "Аниме" }));
+    const attachment = JSON.parse(
+      host.tools.notes_attach({
+        id: personal.id,
+        name: "trace.txt",
+        mime: "text/plain",
+        data: "dHJhY2U=",
+      }),
+    );
     host.db.close();
     host = open();
+    expect(
+      JSON.parse(host.tools.notes_file({ id: attachment.id })),
+    ).toMatchObject({ data: "dHJhY2U=", size: 5 });
     expect(host.rpc.list({}).map((n: { text: string }) => n.text)).toEqual([
       "Аниме",
       "Баг",

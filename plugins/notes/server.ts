@@ -1,8 +1,30 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { project, add, list, update, note } from "./src/core/contracts";
+import {
+  project,
+  add,
+  list,
+  update,
+  note,
+  countGroup,
+} from "./src/core/contracts";
 import { Notes } from "./src/adapters/bb/notes";
+import { Materials } from "./src/adapters/bb/materials";
+import {
+  byId,
+  pair,
+  upload,
+  attachment,
+  details,
+  contents,
+} from "./src/core/materials";
 export const rpcContract = defineRpcContract({
+  details: { input: byId, output: details },
+  file: { input: byId, output: contents },
+  attach: { input: upload, output: attachment },
+  connect: { input: pair, output: z.boolean() },
+  read: { input: byId, output: note },
+  counts: { input: z.object({}), output: countGroup.array() },
   projects: { input: z.object({}), output: project.array() },
   list: { input: list, output: note.array() },
   add: { input: add, output: note },
@@ -10,6 +32,10 @@ export const rpcContract = defineRpcContract({
 });
 export default function plugin(bb: BbPluginApi) {
   const db = bb.storage.database();
+  const materials = new Materials({
+    exec: (sql) => db.exec(sql),
+    prepare: (sql) => db.prepare<(string | number)[]>(sql),
+  });
   const store = new Notes({
     exec: (sql) => db.exec(sql),
     prepare: (sql) => db.prepare<(string | number | null)[]>(sql),
@@ -19,6 +45,20 @@ export default function plugin(bb: BbPluginApi) {
     return value;
   };
   const handlers = {
+    read: ({ id }: { id: string }) => store.read(id),
+    details: ({ id }: { id: string }) => materials.details(id),
+    file: ({ id }: { id: string }) => materials.file(id),
+    attach: (v: z.input<typeof upload>) => {
+      const file = materials.attach(v);
+      bb.realtime.publish("notes-changed", { id: v.id });
+      return file;
+    },
+    connect: ({ id, other }: z.input<typeof pair>) => {
+      materials.connect(id, other);
+      bb.realtime.publish("notes-changed", { id });
+      return true;
+    },
+    counts: () => store.counts(),
     projects: async () =>
       (await bb.sdk.projects.list({ includePersonal: true })).map(
         ({ id, name }) => ({ id, name }),
@@ -27,6 +67,42 @@ export default function plugin(bb: BbPluginApi) {
     add: (v: Parameters<typeof store.add>[0]) => changed(store.add(v)),
     update: (v: Parameters<typeof store.update>[0]) => changed(store.update(v)),
   };
+  bb.agents.registerTool({
+    name: "notes_details",
+    description: "Вложения и связанные заметки по id.",
+    parameters: byId,
+    execute: (v) => JSON.stringify(handlers.details(v)),
+  });
+  bb.agents.registerTool({
+    name: "notes_connect",
+    description: "Связать две заметки в обе стороны.",
+    parameters: pair,
+    execute: (v) => String(handlers.connect(v)),
+  });
+  bb.agents.registerTool({
+    name: "notes_attach",
+    description: "Прикрепить к заметке файл до 4 МиБ в base64.",
+    parameters: upload,
+    execute: (v) => JSON.stringify(handlers.attach(v)),
+  });
+  bb.agents.registerTool({
+    name: "notes_file",
+    description:
+      "Прочитать вложение по id из notes_details. Возвращает до 12 КиБ в base64 за вызов. Для продолжения передайте nextOffset в байтах.",
+    parameters: byId.extend({
+      offset: z.number().int().nonnegative().optional(),
+    }),
+    execute: ({ id, offset = 0 }) => {
+      const { data, ...meta } = materials.file(id);
+      const bytes = Buffer.from(data, "base64");
+      const end = Math.min(bytes.length, offset + 12 * 1024);
+      return JSON.stringify({
+        ...meta,
+        data: bytes.subarray(offset, end).toString("base64"),
+        nextOffset: end < bytes.length ? end : null,
+      });
+    },
+  });
   bb.rpc.register(rpcContract, handlers);
   bb.agents.registerTool({
     name: "notes_projects",
