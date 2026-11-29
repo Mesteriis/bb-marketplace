@@ -228,6 +228,7 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
         Bucket: bucket, Prefix: prefix, Delimiter: "/", MaxKeys: Math.min(limit, 1000), ...(token ? { ContinuationToken: token } : {}),
       }), options));
       const prefixes = (out.CommonPrefixes ?? []).flatMap((item) => (item.Prefix === undefined ? [] : [item.Prefix]));
+      const prefixSet = new Set(prefixes);
       const objects = (out.Contents ?? []).flatMap((item) => (item.Key === undefined ? [] : [item]));
       const next = out.IsTruncated ? out.NextContinuationToken ?? null : null;
       // The object x sorts before the prefix x/: one that is the last of the page may meet its prefix on the next page.
@@ -237,7 +238,7 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
       for (const item of objects) {
         const key = item.Key!;
         if (key === prefix) continue;
-        if (prefixes.includes(key + "/")) colliding.add(key);
+        if (prefixSet.has(key + "/")) colliding.add(key);
         else if (next !== null && last !== undefined && compare(key + "/", last) > 0) {
           if (await populated(key + "/", signal)) colliding.add(key);
         }

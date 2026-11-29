@@ -25,7 +25,7 @@ runProviderConformance("SMB (Samba, signing mandatory, encryption required)", as
     gate: { hold() { let release!: () => void; counting.gates.push(new Promise<void>((resolve) => { release = resolve; })); return release; } },
     close: () => provider.close(),
   };
-}, { caps: ["list", "stat", "read", "seek", "write", "mkdir", "rename", "remove", "atomicReplace"], caseSensitive: false, tls: false, preservesMtime: true });
+}, { caps: ["list", "stat", "read", "seek", "write", "mkdir", "rename", "remove", "atomicReplace"], caseSensitive: false, tls: false, preservesMtime: true, fullListing: true });
 
 import { CommanderError } from "../../../src/core/errors.ts";
 import { createSmbProvider } from "../../../src/adapters/bb/smb-provider.ts";

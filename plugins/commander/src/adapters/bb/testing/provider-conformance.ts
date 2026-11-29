@@ -39,6 +39,12 @@ export interface ConformanceOptions {
    * fingerprint is refused as changed_since_plan, which is the safe answer, instead of replacing it.
    */
   freshVersionUnproven?: boolean;
+  /**
+   * Also run the full page case: 1005 entries, at most LIST_PAGE_MAX a page. It costs about 1.4 s of CPU alone on the
+   * in-memory S3 server (measured 2026-11-29), so the ordinary suite pages with a small limit and the full case runs in
+   * the heavy project (provider-listing-full.test.ts) and on the Docker stands.
+   */
+  fullListing?: boolean;
 }
 
 export interface ConformanceEnv {
@@ -113,6 +119,34 @@ async function endSession(env: ConformanceEnv, session: WriteSession, options: C
   return false;
 }
 
+/** Fills the root with `total` directories, then pages through it with `limit`: each page within the limit, every entry once. */
+async function pagesExactlyOnce(env: ConformanceEnv, total: number, limit: number, minPages: number): Promise<void> {
+  for (let index = 0; index < total; index++) await env.provider.mkdir(at(env.root, `d${String(index).padStart(4, "0")}`), signal());
+  const names: string[] = [];
+  let cursor: string | null = null;
+  let pages = 0;
+  do {
+    const page: { entries: Entry[]; cursor: string | null } = await env.provider.list(env.root, { cursor, limit }, signal());
+    expect(page.entries.length).toBeLessThanOrEqual(limit);
+    for (const entry of page.entries) names.push("t" in entry.name ? entry.name.t : entry.name.b);
+    cursor = page.cursor;
+    pages++;
+    expect(pages).toBeLessThan(Math.ceil(total / limit) + 5);
+  } while (cursor !== null);
+  expect(pages).toBeGreaterThanOrEqual(minPages);
+  expect(names).toHaveLength(total);
+  expect(new Set(names).size).toBe(total);
+}
+
+/** The full page case (option fullListing): heavy, see ConformanceOptions.fullListing. */
+const fullListingCase: ConformanceCase = {
+  name: "lists page by page: at most 1000 entries a page, a cursor, every entry exactly once",
+  applies: (options) => has(options, "list") && has(options, "mkdir") && options.fullListing === true,
+  async run(env) {
+    await pagesExactlyOnce(env, LIST_PAGE_MAX + 5, LIST_PAGE_MAX, 2);
+  },
+};
+
 export const conformanceCases: ConformanceCase[] = [
   {
     name: "declares exactly the expected capabilities",
@@ -124,27 +158,13 @@ export const conformanceCases: ConformanceCase[] = [
     },
   },
   {
-    name: "lists page by page: at most 1000 entries a page, a cursor, every entry exactly once",
+    name: "lists page by page with a small limit: at most the limit a page, a cursor, every entry exactly once",
     applies: (options) => has(options, "list") && has(options, "mkdir"),
     async run(env) {
-      const total = LIST_PAGE_MAX + 5;
-      for (let index = 0; index < total; index++) await env.provider.mkdir(at(env.root, `d${String(index).padStart(4, "0")}`), signal());
-      const names: string[] = [];
-      let cursor: string | null = null;
-      let pages = 0;
-      do {
-        const page: { entries: Entry[]; cursor: string | null } = await env.provider.list(env.root, { cursor, limit: LIST_PAGE_MAX }, signal());
-        expect(page.entries.length).toBeLessThanOrEqual(LIST_PAGE_MAX);
-        for (const entry of page.entries) names.push("t" in entry.name ? entry.name.t : entry.name.b);
-        cursor = page.cursor;
-        pages++;
-        expect(pages).toBeLessThan(10);
-      } while (cursor !== null);
-      expect(pages).toBeGreaterThanOrEqual(2);
-      expect(names).toHaveLength(total);
-      expect(new Set(names).size).toBe(total);
+      await pagesExactlyOnce(env, 11, 4, 3);
     },
   },
+  fullListingCase,
   {
     name: "stat of an entry that does not exist is null",
     applies: (options) => has(options, "stat"),
@@ -429,5 +449,23 @@ export function runProviderConformance(name: string, make: MakeProvider, options
         }
       });
     }
+  });
+}
+
+/**
+ * Only the full 1005-entry paging case, for the heavy project (provider-listing-full.test.ts): the ordinary suite pages
+ * with a small limit, so the costly case runs once a provider, one file at a time.
+ */
+export function runFullListing(name: string, make: MakeProvider): void {
+  describe(`provider conformance, full paging: ${name}`, () => {
+    let env: ConformanceEnv | null = null;
+    afterEach(async () => {
+      await env?.close?.();
+      env = null;
+    });
+    it(fullListingCase.name, async () => {
+      env = await make();
+      await fullListingCase.run(env, { caps: ["list", "mkdir"], caseSensitive: true, tls: false, fullListing: true });
+    });
   });
 }

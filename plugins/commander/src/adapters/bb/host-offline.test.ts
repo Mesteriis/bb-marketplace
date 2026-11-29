@@ -65,16 +65,23 @@ async function setup(failingMethod: "writeCommit" | "writeChunk") {
   const plan = { ...unsigned, digest: await planDigest(unsigned) };
   const store = new MemoryJobStore();
   let counter = 0;
+  // The runner reports each persisted change of a job; a wait for a final state reads the store, then sleeps until the
+  // next report — no time limit of its own, so a loaded machine only makes it slower.
+  let changed = Promise.withResolvers<void>();
   const runner = new JobRunner({
     store, provider: (id) => providers[id as keyof typeof providers], now: () => NOW,
     uuid: () => "223e4567-e89b-42d3-a456-" + String(++counter).padStart(12, "0"),
-    chunkBytes: 1024 * 1024, retryDelay: vi.fn(async () => {}), onEvent: () => {},
+    chunkBytes: 1024 * 1024, retryDelay: vi.fn(async () => {}),
+    onEvent: () => { changed.resolve(); changed = Promise.withResolvers<void>(); },
   });
-  const finished = (id: string) => vi.waitFor(async () => {
-    const job = (await store.get(id)) as OperationJob;
-    expect(["completed", "failed", "unknown"]).toContain(job.state);
-    return job;
-  });
+  const finished = async (id: string) => {
+    for (;;) {
+      const next = changed.promise;
+      const job = (await store.get(id)) as OperationJob;
+      if (["completed", "failed", "unknown"].includes(job.state)) return job;
+      await next;
+    }
+  };
   const dstNames = async () => (await readdir(join(base, "dst"))).sort();
   return { base, state, runner, plan, finished, dstNames, store };
 }
