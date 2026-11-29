@@ -13,7 +13,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { CommanderError } from "../../core/errors.ts";
 import type { ProbeObservation, WriteAccess } from "../../core/connection-profile.ts";
-import { entryFingerprint, type Capability, type Endpoint, type Entry } from "../../core/model.ts";
+import { entryFingerprint, type Capability, type Endpoint, type Entry, type Fingerprint } from "../../core/model.ts";
 import { identityProven, matches } from "../../core/proof.ts";
 import { displayPath, join, parent, type NameSegment, type ResourcePath } from "../../core/path.ts";
 import { READ_CHUNK_MAX, type FileProvider, type ListPage, type TempWriteSession } from "../../core/provider.ts";
@@ -339,6 +339,27 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
   // Learned from the server: its ETag is weak for a moment after a change (Apache: one second). Proofs then wait that long.
   let weakFreshSeen = false;
 
+  const versionUnproven = () => new CommanderError("changed_since_plan", "The target cannot be proven to be the planned file", false, "version_unproven");
+
+  /**
+   * The strong tag a replacement of `path` is conditional on, or a refusal. `proof` says how the runner proved the target against
+   * the plan; it must be backed by the expectation itself: "version" needs the expectation's version (and the target must still
+   * carry it), "sha" needs its SHA-256 and a read of the target that matches it (the tag is that read's own).
+   */
+  async function provenTag(path: ResourcePath, expected: Fingerprint | null, proof: string | undefined, present: Entry, signal: AbortSignal): Promise<string> {
+    if (expected === null || (proof !== "version" && proof !== "sha")) throw versionUnproven();
+    if (proof === "version") {
+      if (expected.version === undefined || !isStrongTag(expected.version)) throw versionUnproven();
+      if (!identityProven(present, expected) || tagOf(present) !== expected.version) throw new CommanderError("changed_since_plan", "The target changed");
+      return expected.version;
+    }
+    if (expected.sha256 === undefined) throw versionUnproven();
+    const read = await readProof(path, BigInt(expected.size), signal);
+    if (read === null || read.sha256 !== expected.sha256 || read.size !== BigInt(expected.size)) throw new CommanderError("changed_since_plan", "The target changed");
+    if (!isStrongTag(read.tag)) throw versionUnproven();
+    return read.tag!;
+  }
+
   async function openWrite(
     target: ResourcePath, opts: { tempName: NameSegment; size?: string; mtimeNs?: string | null }, signal: AbortSignal,
   ): Promise<TempWriteSession> {
@@ -559,26 +580,11 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
           } else {
             if (present.kind !== "file") throw new CommanderError("changed_since_plan", "The target changed");
             const expected = commitOpts.expectTarget;
-            // Replacing an existing file needs an explicit proof that it is the planned one: "version" (the plan held the version) or
-            // "sha" (the planned content's hash matched). A missing proof, "none" and an absent expectation (null) are all refused
-            // before the MOVE: the runner never sends such a replacement, and a fresh tag alone proves nothing about the plan.
-            const stated = commitOpts.expectTargetProof;
-            if (expected === null || (stated !== "version" && stated !== "sha")) throw new CommanderError("changed_since_plan", "The target cannot be proven to be the planned file");
-            const unproven = expected.version === undefined;
-            const byHash = unproven && expected.sha256 !== undefined;
-            if (!byHash && !identityProven(present, expected)) throw new CommanderError("changed_since_plan", "The target changed");
-            let presentTag: string | null;
-            if (!unproven) {
-              presentTag = expected.version ?? null;
-            } else {
-              // A plan without a version: size and time are no proof (proof.ts). The planned content's SHA-256 and a strong tag of the
-              // SAME GET are, or the replacement is refused before the MOVE.
-              if (expected.sha256 === undefined) throw new CommanderError("changed_since_plan", "The target cannot be proven to be the planned file");
-              const proof = await readProof(target, BigInt(expected.size), commitSignal);
-              if (proof === null || proof.sha256 !== expected.sha256 || proof.size !== BigInt(expected.size)) throw new CommanderError("changed_since_plan", "The target changed");
-              presentTag = proof.tag;
-            }
-            if (!isStrongTag(presentTag)) throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
+            // Replacing an existing file needs an explicit proof that it is the planned one, and the proof must be in the expectation:
+            // "version" only with the planned version (the If names it), "sha" only with the planned hash that a read of the target
+            // confirmed (the If names the tag of that same read). A missing proof, "none", null, or a proof the expectation cannot back
+            // is refused before the MOVE: the runner never sends such a replacement, and a fresh tag alone proves nothing about the plan.
+            const presentTag = await provenTag(target, expected, commitOpts.expectTargetProof, present, commitSignal);
             condition = { overwrite: "T", if: [...sourceCondition, tagged(target, presentTag)].join(" ") };
           }
         }
@@ -764,12 +770,9 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
           if (opts.expectTarget !== undefined && opts.expectTarget !== "absent") throw new CommanderError("changed_since_plan", "The target changed");
         } else {
           if (opts.expectTarget === "absent") throw new CommanderError("changed_since_plan", "The target changed");
-          // Replacing an existing file needs an explicit proof ("version" or "sha"), whatever the expectation: a rename has no content to
-          // hash, so a missing proof, "none" and an absent expectation are refused before the MOVE (the runner never sends them).
-          if (opts.expectTarget === undefined || (opts.expectTargetProof !== "version" && opts.expectTargetProof !== "sha")) throw new CommanderError("changed_since_plan", "The target cannot be proven to be the planned file");
-          if (!identityProven(present, opts.expectTarget)) throw new CommanderError("changed_since_plan", "The target changed");
-          const presentTag = tagOf(present);
-          if (!isStrongTag(presentTag)) throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
+          // The same rule as a commit: an explicit proof that the expectation backs ("version" with its version, "sha" with its hash
+          // confirmed by a read of the target), or a refusal before the MOVE.
+          const presentTag = await provenTag(to, opts.expectTarget ?? null, opts.expectTargetProof, present, signal);
           condition = { overwrite: "T", if: [...sourceCondition, tagged(to, presentTag)].join(" ") };
         }
       } else if (opts.expectTarget !== undefined && opts.expectTarget !== "absent") {

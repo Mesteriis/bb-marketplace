@@ -30,7 +30,10 @@ it("has a line for every allowed code and reason pair, and none for a pair the s
       expect(archiveReasonText(code, reason), `${code}+${reason}`).toEqual(expect.any(String));
     }
   }
-  expect(pairs).toBe(64);
+  expect(pairs).toBe(65);
+  // The one pair under changed_since_plan: a version that could not be confirmed.
+  expect(archiveReasonText("changed_since_plan", "version_unproven")).toBe("Не удалось подтвердить версию назначения");
+  expect(archiveReasonText("changed_since_plan", "nope")).toBeNull();
   expect(archiveReasonText("invalid_archive", "ratio")).toBeNull();
   expect(archiveReasonText("limit_exceeded", "nope")).toBeNull();
 });
@@ -54,6 +57,10 @@ it("says in plain words which capability an endpoint lacks and that a TLS certif
     .toBe("Эта точка доступа не умеет атомарно заменять файлы");
   expect(problemOf(host("connection_failed", "tls_rejected")).message)
     .toBe("Сертификат сервера отклонён: отпечаток не совпал с закреплённым");
+});
+
+it("says that the version of the target could not be confirmed, not that it changed", () => {
+  expect(problemOf(host("changed_since_plan", "version_unproven")).message).toBe("Не удалось подтвердить версию назначения");
 });
 
 it("tells the owner when the secret store is unavailable or the secret is missing", () => {

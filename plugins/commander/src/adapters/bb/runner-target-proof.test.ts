@@ -69,7 +69,8 @@ describe("WebDAV under the runner", () => {
     const stat = (await provider.stat(parsePosix("/d/a.bin"), signal()))!;
     const { runner, at } = world(provider);
     const { id } = await runner.submit(await planOf(DAV_ENDPOINT.id, { size: stat.size, mtimeNs: stat.mtimeNs }, "overwrite", "323e4567-e89b-42d3-a456-426614174301"));
-    expect((await at(id, "awaiting_decision")).pendingConflict?.reason).toBe("target_changed");
+    const conflict = (await at(id, "awaiting_decision")).pendingConflict;
+    expect([conflict?.reason, conflict?.detail]).toEqual(["target_changed", "version_unproven"]);
     expect(fake.read("/d/a.bin")?.toString()).toBe("old");
     expect(publishingMoves(fake)).toEqual([]);
     provider.close();

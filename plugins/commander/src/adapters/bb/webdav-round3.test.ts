@@ -155,6 +155,35 @@ describe("a replacement is held to a version that is proven", () => {
     expect(fake.read("/u.txt")?.toString()).toBe("old");
   });
 
+  it("a proof the expectation cannot back is refused before the MOVE, as version_unproven: \"version\" without a version, \"sha\" without a hash, on a strong current tag", async () => {
+    const fake = await dav();
+    const provider = providerOn(fake, { access: ATOMIC });
+    fake.write("/p.txt", "old");
+    fake.write("/pf.txt", "A");
+    const entry = (await provider.stat(at("p.txt"), signal()))!;
+    expect(entry.version).toMatch(/^"/);
+    const bare: Fingerprint = { size: entry.size, mtimeNs: entry.mtimeNs };
+    for (const proof of ["version", "sha"] as const) {
+      const commit = await failure(write(provider, "p.txt", "new", `.p${proof}.part`, true, bare, undefined, proof));
+      expect([commit.code, commit.reason]).toEqual(["changed_since_plan", "version_unproven"]);
+      const rename = await failure(provider.rename(at("pf.txt"), at("p.txt"), { replace: true, expectTarget: bare, expectTargetProof: proof }, signal()));
+      expect([rename.code, rename.reason]).toEqual(["changed_since_plan", "version_unproven"]);
+    }
+    expect(fake.read("/p.txt")?.toString()).toBe("old");
+    expect(fake.log.filter((item) => item.method === "MOVE" && item.headers.destination?.endsWith("/p.txt"))).toEqual([]);
+  });
+
+  it("proof sha with the planned hash: the If names the tag of the read that confirmed it; a rename proves the same way", async () => {
+    const fake = await dav();
+    const provider = providerOn(fake, { access: ATOMIC });
+    fake.write("/q.txt", "old");
+    fake.write("/qf.txt", "A");
+    const entry = (await provider.stat(at("q.txt"), signal()))!;
+    const planned: Fingerprint = { size: entry.size, mtimeNs: entry.mtimeNs, sha256: sha("old") };
+    await provider.rename(at("qf.txt"), at("q.txt"), { replace: true, expectTarget: planned, expectTargetProof: "sha" }, signal());
+    expect(fake.read("/q.txt")?.toString()).toBe("A");
+  });
+
   it("proof none with a SHA-256 observed at execution (a self-confirmation, even a matching one) and a version: refused before the MOVE, the target stays", async () => {
     const fake = await dav();
     const provider = providerOn(fake, { access: ATOMIC });

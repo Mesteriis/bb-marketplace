@@ -67,7 +67,10 @@ type ItemContext = VerifyContext & {
 };
 
 class ItemConflict extends Error {
-  constructor(readonly reason: Conflict["reason"], readonly source: Fingerprint | null, readonly target: Fingerprint | null) {
+  constructor(
+    readonly reason: Conflict["reason"], readonly source: Fingerprint | null, readonly target: Fingerprint | null,
+    readonly detail?: Conflict["detail"],
+  ) {
     super(reason);
   }
 }
@@ -95,6 +98,11 @@ function isBatchRename(plan: OperationPlan): boolean {
 /** The code and the closed reason of an item's error, when it has a reason (S14). */
 function pairOf(error: CommanderError): { code: CommanderError["code"]; reason: NonNullable<CommanderError["reason"]> } | Record<string, never> {
   return error.reason === undefined ? {} : { code: error.code, reason: error.reason };
+}
+
+/** The conflict detail a provider's refusal carries: its version could not be confirmed (not that it changed). */
+function detailOf(error: unknown): Conflict["detail"] {
+  return isCommanderError(error) && error.code === "changed_since_plan" && error.reason === "version_unproven" ? "version_unproven" : undefined;
 }
 
 function safeError(error: unknown): CommanderError {
@@ -1416,6 +1424,7 @@ export class JobRunner {
     return {
       id: this.deps.uuid(), jobId: job.id, itemIndex: index, reason: conflict.reason,
       source: conflict.source, target: conflict.target, allowedResolutions,
+      ...(conflict.detail === undefined ? {} : { detail: conflict.detail }),
     };
   }
 
@@ -1575,7 +1584,7 @@ export class JobRunner {
                 throw new ItemConflict("source_changed", fingerprint(await observe(source, context, Boolean(sourceFingerprint?.sha256))), null);
               }
               if (code === "changed_since_plan" || code === "already_exists") {
-                throw new ItemConflict("target_changed", sourceFingerprint, fingerprint(await observe(destination, context)));
+                throw new ItemConflict("target_changed", sourceFingerprint, fingerprint(await observe(destination, context)), detailOf(error));
               }
               if (job.plan.kind !== "move" || code !== "unsupported") throw error;
             }
@@ -1755,7 +1764,7 @@ export class JobRunner {
       } catch (error) {
         const code = safeError(error).code;
         if (code === "changed_since_plan" || code === "already_exists") {
-          throw new ItemConflict("target_changed", expected, fingerprint(await observe(target, context)));
+          throw new ItemConflict("target_changed", expected, fingerprint(await observe(target, context)), detailOf(error));
         }
         throw error;
       }
