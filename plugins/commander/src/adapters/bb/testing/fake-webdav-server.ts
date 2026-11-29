@@ -28,6 +28,8 @@ export interface FakeDavOptions {
   hrefMap?: (href: string) => string;
   /** The answer to a PUT carries an ETag (default true); Apache's does not. */
   putEtag?: boolean;
+  /** A file's PROPFIND answer has no getcontentlength (an entry that is neither a file nor a directory to the provider). */
+  omitLength?: boolean;
   /** Pads every PROPFIND answer with this many bytes of an XML comment. */
   padPropfind?: number;
   /** A GET sends its headers and three bytes, then the body stalls for good. */
@@ -74,8 +76,8 @@ export interface FakeDav {
   replaceWithEmpty(path: string): void;
   /** The ETag the server serves for a path now, as written on the wire, or null. */
   etag(path: string): string | null;
-  /** The dead property `mtime-ns` of a path, or null. */
-  prop(path: string): string | null;
+  /** A dead property (`mtime-ns` by default) of a path, or null. */
+  prop(path: string, name?: string): string | null;
   /** Replaces the entry at the path by an empty directory that holds this child file (a swap behind the client's back). */
   swapForDirectory(path: string, child: string): void;
   /** The next PUT body is cut after this many bytes and the connection is dropped. */
@@ -160,7 +162,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
       const tag = etagOf(item);
       return `<D:response><D:href>${esc((options.hrefMap ?? ((value: string) => value))(href.split("/").map(encodeURIComponent).join("/") || "/"))}</D:href><D:propstat><D:prop>`
         + `<D:resourcetype>${item.kind === "dir" ? "<D:collection/>" : ""}</D:resourcetype>`
-        + (item.kind === "file" ? `<D:getcontentlength>${item.data.length}</D:getcontentlength>` : "")
+        + (item.kind === "file" && !options.omitLength ? `<D:getcontentlength>${item.data.length}</D:getcontentlength>` : "")
         + `<D:getlastmodified>${RFC1123(item.mtimeMs)}</D:getlastmodified>${tag ? `<D:getetag>${tag}</D:getetag>` : ""}${dead}`
         + `</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
     };
@@ -183,10 +185,15 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
       }
       case "PROPPATCH": {
         if (!resource) { finish(404); return; }
-        const sets = [...body.toString().matchAll(/<(?:\w+:)?(mtime-ns|secret)[^>]*>([^<]*)<\/(?:\w+:)?\1>/g)];
-        if (!options.deadProperties || sets.length === 0) { finish(403); return; }
+        const text = body.toString();
+        const setPart = /<(?:\w+:)?set>([\s\S]*?)<\/(?:\w+:)?set>/.exec(text)?.[1] ?? "";
+        const removePart = /<(?:\w+:)?remove>([\s\S]*?)<\/(?:\w+:)?remove>/.exec(text)?.[1] ?? "";
+        const sets = [...setPart.matchAll(/<(?:\w+:)?(mtime-ns|secret)[^>]*>([^<]*)<\/(?:\w+:)?\1>/g)];
+        const removes = [...removePart.matchAll(/<(?:\w+:)?(mtime-ns|secret)\b/g)];
+        if (!options.deadProperties || (sets.length === 0 && removes.length === 0)) { finish(403); return; }
         if (conditionFails(request, resource)) { finish(412); return; }
         for (const found of sets) resource.props.set(found[1], found[2]);
+        for (const found of removes) resource.props.delete(found[1]);
         finish(207, { "content-type": "application/xml" }, `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>${esc(path)}</D:href><D:propstat><D:prop><c:mtime-ns xmlns:c="urn:commander:v1"/></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`);
         return;
       }
@@ -277,7 +284,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
       tree.set(path, item);
     },
     list: () => [...tree.keys()].filter((key) => key !== "/").sort(),
-    prop: (path) => tree.get(path)?.props.get("mtime-ns") ?? null,
+    prop: (path, name = "mtime-ns") => tree.get(path)?.props.get(name) ?? null,
     replaceWithEmpty(path) { tree.set(path, { kind: "file", data: Buffer.alloc(0), mtimeMs: Date.now(), version: ++counter, props: new Map() }); },
     etag: (path) => { const item = tree.get(path); return item ? etagOf(item) : null; },
     swapForDirectory(path, child) {

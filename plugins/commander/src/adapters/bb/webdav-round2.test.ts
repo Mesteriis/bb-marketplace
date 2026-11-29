@@ -45,12 +45,15 @@ describe("1: the version of the reservation comes only from the answer that show
     expect(fake.log.filter((entry) => entry.method === "PUT" && entry.path === "/.a.part")).toHaveLength(0);
   });
 
-  it("a server that keeps no dead property cannot prove a reservation: the atomic mode refuses before the content PUT", async () => {
+  it("a server that keeps no dead property cannot prove a reservation: the atomic mode sends no reservation MOVE and names the staging file", async () => {
     const fake = await dav({ deadProperties: false });
     const provider = providerOn(fake, { access: ATOMIC });
-    const session = await provider.openWrite(at("b.bin"), { tempName: seg(".b.part"), size: "3" }, signal());
-    expect((await failure(session.write(0n, bytes("abc"), signal()))).reason).toBe("capability_write");
-    expect(fake.log.filter((entry) => entry.method === "PUT" && entry.path === "/.b.part")).toHaveLength(0);
+    const refused = await failure(provider.openWrite(at("b.bin"), { tempName: seg(".b.part"), size: "3" }, signal()));
+    expect(refused.code).toBe("outcome_unknown");
+    expect(refused.message).toMatch(/^The staging file \/\.commander-stage-[0-9a-f-]{36} was left/);
+    expect(fake.log.filter((entry) => entry.method === "MOVE")).toHaveLength(0);
+    expect(fake.list().filter((path) => path.startsWith("/.commander-stage-"))).toHaveLength(1);
+    expect(fake.exists("/.b.part")).toBe(false);
   });
 });
 

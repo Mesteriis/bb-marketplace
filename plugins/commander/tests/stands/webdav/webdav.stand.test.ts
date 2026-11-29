@@ -212,6 +212,15 @@ for (const name of NAMES) {
       expect(createHash("sha256").update(read).digest("hex")).toBe(createHash("sha256").update(content).digest("hex"));
       const names = (await provider.list(dir, { cursor: null, limit: 100 }, signal())).entries.map((entry) => ("t" in entry.name ? entry.name.t : "?"));
       expect(names).toEqual(["a.bin"]);
+      if (name === "apache") {
+        // The reservation's secret (a dead property) is taken off before the MOVE: the published file does not carry it.
+        const auth = "Basic " + Buffer.from(`${server.user}:${server.password}`).toString("base64");
+        const shown = await fetch(`http://127.0.0.1:${server.plainPort}/copy-${name}/a.bin`, {
+          method: "PROPFIND", headers: { authorization: auth, depth: "0", "content-type": "application/xml" },
+          body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:commander:v1"><d:prop><c:secret/></d:prop></d:propfind>',
+        });
+        expect(await shown.text()).not.toMatch(/<[^>]*secret[^>]*>[^<]+</);
+      }
       const diff = await compareDirs(
         { provider: from, path: { segments: [] } }, { provider, path: dir }, { by: "size+mtime", limit: 100, mtimeToleranceMs: 0 }, signal(),
       );

@@ -1,0 +1,146 @@
+// Round 3 of the S28 review: the secret of a reservation is taken off before the publication, a server without dead properties
+// gets no staging, a replacement is held to a version that is proven, a rename needs a confirmed source and a strong destination tag.
+import { afterEach, describe, expect, it } from "vitest";
+import { CommanderError } from "../../core/errors.ts";
+import type { Fingerprint } from "../../core/model.ts";
+import { parsePosix, type NameSegment } from "../../core/path.ts";
+import { startFakeDav, type FakeDav, type FakeDavOptions } from "./testing/fake-webdav-server.ts";
+import { ATOMIC, WINDOW, makeDavProvider } from "./testing/webdav-kit.ts";
+import { createHash } from "node:crypto";
+
+const signal = () => new AbortController().signal;
+const bytes = (text: string) => new TextEncoder().encode(text);
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+const seg = (name: string): NameSegment => ({ t: name });
+const at = (...names: string[]) => parsePosix("/" + names.join("/"));
+const open: { close(): Promise<void> }[] = [];
+afterEach(async () => { await Promise.all(open.splice(0).map((item) => item.close())); });
+
+async function dav(options: FakeDavOptions = {}): Promise<FakeDav> {
+  const fake = await startFakeDav({ deadProperties: true, ocMtime: true, ...options });
+  open.push(fake);
+  return fake;
+}
+function providerOn(fake: FakeDav, options: Parameters<typeof makeDavProvider>[1] = {}) {
+  const provider = makeDavProvider(fake, options);
+  open.push({ close: async () => provider.close() });
+  return provider;
+}
+async function failure(promise: Promise<unknown>): Promise<CommanderError> {
+  try { await promise; } catch (error) { expect(error).toBeInstanceOf(CommanderError); return error as CommanderError; }
+  throw new Error("expected a refusal");
+}
+async function write(provider: ReturnType<typeof providerOn>, target: string, text: string, tempName: string, replace = false, expectTarget: Fingerprint | null = null, mtimeNs?: string) {
+  const session = await provider.openWrite(at(target), { tempName: seg(tempName), size: String(bytes(text).length), ...(mtimeNs ? { mtimeNs } : {}) }, signal());
+  await session.write(0n, bytes(text), signal());
+  return session.commit({ replace, expectTarget }, signal());
+}
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe("the reservation's secret", () => {
+  it("is taken off by a conditional PROPPATCH before the MOVE: the published file does not carry it", async () => {
+    const fake = await dav();
+    const provider = providerOn(fake, { access: ATOMIC });
+    await write(provider, "a.bin", "abc", ".a.part");
+    expect(fake.exists("/a.bin")).toBe(true);
+    expect(fake.prop("/a.bin", "secret")).toBeNull();
+    const removal = fake.log.filter((entry) => entry.method === "PROPPATCH" && entry.path === "/.a.part").at(-1)!;
+    expect(removal.headers.if).toMatch(/^<https:\/\/127\.0\.0\.1:\d+\/\.a\.part> \(\[".+"\]\)$/);
+  });
+
+  it("is set with the strong tag of the staging PUT's answer when the server gives one", async () => {
+    const fake = await dav();
+    const provider = providerOn(fake, { access: ATOMIC });
+    await write(provider, "b.bin", "abc", ".b.part");
+    const set = fake.log.find((entry) => entry.method === "PROPPATCH" && entry.path.startsWith("/.commander-stage-"))!;
+    expect(set.headers.if).toMatch(/\(\[".+"\]\)$/);
+  });
+
+  it("is not used in the check window of a server that cannot delete conditionally: no PROPPATCH at all", async () => {
+    const fake = await dav({ deadProperties: false, conditions: "always412", ifNoneMatch: "ignore" });
+    const provider = providerOn(fake, { access: WINDOW });
+    await write(provider, "c.bin", "abc", ".c.part");
+    expect(fake.read("/c.bin")?.toString()).toBe("abc");
+    expect(fake.log.filter((entry) => entry.method === "PROPPATCH")).toHaveLength(0);
+  });
+
+  it("a failed removal does not block the publication", async () => {
+    const fake = await dav();
+    let calls = 0;
+    const provider = providerOn(fake, { access: ATOMIC, hooks: { beforeRequest: ({ method, path }) => { if (method === "PROPPATCH" && path === "/.d.part" && ++calls === 1) fake.loseNextAnswer("PROPPATCH"); } } });
+    await write(provider, "d.bin", "abc", ".d.part");
+    expect(fake.read("/d.bin")?.toString()).toBe("abc");
+  });
+});
+
+describe("a replacement is held to a version that is proven", () => {
+  const KEPT = "1700000000500000000";
+
+  it("no expectation (null): the strong tag seen now is held, and the file is replaced", async () => {
+    const fake = await dav();
+    const provider = providerOn(fake, { access: ATOMIC });
+    fake.write("/r.txt", "old");
+    await sleep(0);
+    await write(provider, "r.txt", "new", ".r.part", true, null);
+    expect(fake.read("/r.txt")?.toString()).toBe("new");
+    const move = fake.log.filter((entry) => entry.method === "MOVE" && entry.headers.destination?.endsWith("/r.txt")).at(-1)!;
+    expect(move.headers.overwrite).toBe("T");
+  });
+
+  it("a plan without a version (only size and a kept time): no SHA-256 → refused before the MOVE, the target stays", async () => {
+    const fake = await dav();
+    const provider = providerOn(fake, { access: { ...ATOMIC, keepsTime: true } });
+    await write(provider, "s.txt", "old", ".o.part", false, null, KEPT);
+    const entry = (await provider.stat(at("s.txt"), signal()))!;
+    expect(entry.mtimePrecision).toBe("ns");
+    const planned: Fingerprint = { size: entry.size, mtimeNs: entry.mtimeNs };
+    const moves = fake.log.filter((item) => item.method === "MOVE").length;
+    expect((await failure(write(provider, "s.txt", "new", ".n.part", true, planned))).code).toBe("changed_since_plan");
+    expect(fake.read("/s.txt")?.toString()).toBe("old");
+    expect(fake.log.filter((item) => item.method === "MOVE").length).toBe(moves + 1);
+  });
+
+  it("with the planned content's SHA-256: the target is read, its hash and a strong tag of the same GET decide; another content is refused", async () => {
+    const fake = await dav();
+    const provider = providerOn(fake, { access: { ...ATOMIC, keepsTime: true } });
+    await write(provider, "t.txt", "old", ".o.part", false, null, KEPT);
+    const entry = (await provider.stat(at("t.txt"), signal()))!;
+    const wrong: Fingerprint = { size: entry.size, mtimeNs: entry.mtimeNs, sha256: sha("zzz") };
+    expect((await failure(write(provider, "t.txt", "new", ".w.part", true, wrong))).code).toBe("changed_since_plan");
+    expect(fake.read("/t.txt")?.toString()).toBe("old");
+    await sleep(1100);
+    const right: Fingerprint = { size: entry.size, mtimeNs: entry.mtimeNs, sha256: sha("old") };
+    await write(provider, "t.txt", "new", ".x.part", true, right);
+    expect(fake.read("/t.txt")?.toString()).toBe("new");
+  });
+});
+
+describe("an atomic rename", () => {
+  it("of a source that is gone is refused before any MOVE", async () => {
+    const fake = await dav();
+    const provider = providerOn(fake, { access: ATOMIC });
+    expect((await failure(provider.rename(at("nothing"), at("else"), { replace: false, expectTarget: "absent" }, signal()))).code).toBe("not_found");
+    expect(fake.log.filter((entry) => entry.method === "MOVE")).toHaveLength(0);
+  });
+
+  it("of an entry that is neither a file nor a directory is refused before any MOVE", async () => {
+    const fake = await dav({ omitLength: true });
+    const provider = providerOn(fake, { access: ATOMIC });
+    fake.write("/odd", "x");
+    const refused = await failure(provider.rename(at("odd"), at("odder"), { replace: false, expectTarget: "absent" }, signal()));
+    expect([refused.code, refused.reason]).toEqual(["unsupported", "capability_write"]);
+    expect(fake.log.filter((entry) => entry.method === "MOVE")).toHaveLength(0);
+  });
+
+  it("onto a destination with a weak tag is refused as capability_atomicReplace before any MOVE", async () => {
+    const fake = await dav({ weakEtag: 1500 });
+    const provider = providerOn(fake, { access: ATOMIC });
+    fake.write("/from.txt", "A");
+    await sleep(1700);
+    fake.write("/to.txt", "B");
+    const refused = await failure(provider.rename(at("from.txt"), at("to.txt"), { replace: true }, signal()));
+    expect([refused.code, refused.reason]).toEqual(["unsupported", "capability_atomicReplace"]);
+    expect(fake.log.filter((entry) => entry.method === "MOVE")).toHaveLength(0);
+    expect(fake.read("/to.txt")?.toString()).toBe("B");
+  });
+});

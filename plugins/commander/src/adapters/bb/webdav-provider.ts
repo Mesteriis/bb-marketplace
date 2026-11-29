@@ -255,10 +255,12 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
   const tagged = (path: ResourcePath, etag: string) => `<${absolute(path)}> ([${etag}])`;
 
   /** A dead property of the provider's own, set without a condition on a name only this session holds (a random staging name). */
-  async function setProperty(path: ResourcePath, name: string, value: string, signal: AbortSignal): Promise<boolean> {
+  async function setProperty(path: ResourcePath, name: string, value: string, signal: AbortSignal, tag: string | null = null): Promise<boolean> {
     const body = `<?xml version="1.0" encoding="utf-8"?><d:propertyupdate xmlns:d="DAV:" xmlns:c="${PROP_NS}"><d:set><d:prop><c:${name}>${xmlEscape(value)}</c:${name}></d:prop></d:set></d:propertyupdate>`;
     try {
-      const reply = await call(signal, false, { method: "PROPPATCH", path: here(path), headers: { "content-type": 'application/xml; charset="utf-8"' }, body: Buffer.from(body) });
+      const reply = await call(signal, false, {
+        method: "PROPPATCH", path: here(path), headers: { "content-type": 'application/xml; charset="utf-8"', ...(tag === null ? {} : { if: tagged(path, tag) }) }, body: Buffer.from(body),
+      });
       if (reply.status !== 207) { discard(reply); return false; }
       const text = (await readBody(reply, 1024 * 1024)).toString("utf8");
       const statuses = [...text.matchAll(/HTTP\/1\.[01]\s+(\d{3})/g)].map((match) => Number(match[1]));
@@ -269,9 +271,16 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
     }
   }
 
-  /** Time of the source, bound to the version it was set on; the PROPPATCH is conditional on that very version. */
-  async function setKeptTime(path: ResourcePath, ns: string, tag: string, signal: AbortSignal): Promise<boolean> {
-    const body = `<?xml version="1.0" encoding="utf-8"?><d:propertyupdate xmlns:d="DAV:" xmlns:c="${PROP_NS}"><d:set><d:prop><c:mtime-ns>${xmlEscape(bindTime(ns, tag))}</c:mtime-ns></d:prop></d:set></d:propertyupdate>`;
+  /**
+   * One PROPPATCH, conditional on the strong tag that proved the temp ours, before the MOVE: it binds the time of the source to
+   * that version (the property travels with the file), and it removes the reservation's secret, which would otherwise be moved
+   * onto the published file. A failure blocks nothing (the file is published without the time, or with the secret left on it).
+   */
+  async function updateProperties(path: ResourcePath, tag: string, change: { time: string | null; removeSecret: boolean }, signal: AbortSignal): Promise<boolean> {
+    const set = change.time === null ? "" : `<d:set><d:prop><c:mtime-ns>${xmlEscape(bindTime(change.time, tag))}</c:mtime-ns></d:prop></d:set>`;
+    const remove = change.removeSecret ? "<d:remove><d:prop><c:secret/></d:prop></d:remove>" : "";
+    if (set === "" && remove === "") return true;
+    const body = `<?xml version="1.0" encoding="utf-8"?><d:propertyupdate xmlns:d="DAV:" xmlns:c="${PROP_NS}">${set}${remove}</d:propertyupdate>`;
     try {
       const reply = await call(signal, false, {
         method: "PROPPATCH", path: here(path), headers: { "content-type": 'application/xml; charset="utf-8"', if: tagged(path, tag) }, body: Buffer.from(body),
@@ -357,7 +366,16 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
     const staging = await call(signal, true, { method: "PUT", path: here(stagePath), headers: { "content-type": "application/octet-stream", "if-none-match": "*" }, body: new Uint8Array() });
     const stageStatus = finish(staging);
     if (stageStatus !== 201) throw ok(stageStatus) ? new CommanderError("internal", "The staging name was taken") : refusal(stageStatus);
-    const secretSet = await setProperty(stagePath, "secret", secret, signal);
+    // The secret is needed where something is proven by it: always in the atomic mode (which the probe granted only for a server
+    // whose dead properties round-trip), and in the check window only where a conditional DELETE could use the proof. The PROPPATCH
+    // names the strong tag of the staging PUT's answer when the server gives one; the name is random, nobody else holds it.
+    const useSecret = atomic || access().conditionalDelete === true;
+    const stagedTag = staging.headers["etag"];
+    const secretSet = useSecret && await setProperty(stagePath, "secret", secret, signal, isStrongTag(typeof stagedTag === "string" ? stagedTag : null) ? stagedTag as string : null);
+    // Without the secret the atomic mode proves nothing: the reservation MOVE is not sent, the staging file stays and is named.
+    if (atomic && !secretSet) {
+      throw new CommanderError("outcome_unknown", `The staging file ${displayPath(stagePath)} was left: the server did not keep the reservation's secret`);
+    }
     let reserved = false;
     try {
       const moved = await call(signal, true, { method: "MOVE", path: here(stagePath), headers: { destination: absolute(tempPath), overwrite: "F" } });
@@ -510,9 +528,10 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
         }
         if (atomic && sourceTag === null) throw new CommanderError("unsupported", "The endpoint does not support write", false, "capability_write");
 
-        // The time of the source goes onto the temp before it is published, so the target has it at once. The PROPPATCH is
-        // conditional on the proven strong tag and never repeated on the target (an ETag that changed there proves nothing).
-        if (requested !== null && sourceTag !== null) await setKeptTime(tempPath, requested, sourceTag, commitSignal);
+        // The time of the source goes onto the temp before it is published, so the target has it at once, and the reservation's
+        // secret comes off, so the published file does not carry it. One PROPPATCH, conditional on the proven strong tag, never
+        // repeated on the target (an ETag that changed there proves nothing); if it fails the file is published all the same.
+        if (sourceTag !== null) await updateProperties(tempPath, sourceTag, { time: requested, removeSecret: secretSet }, commitSignal);
 
         // Atomic mode: the MOVE is conditional on the source's proven tag, and for a replacement on the destination's planned one.
         const sourceCondition = atomic ? [tagged(tempPath, sourceTag!)] : [];
@@ -523,9 +542,25 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
             if (commitOpts.expectTarget !== null) throw new CommanderError("changed_since_plan", "The target changed");
           } else {
             if (present.kind !== "file") throw new CommanderError("changed_since_plan", "The target changed");
-            if (commitOpts.expectTarget !== null && !identityProven(present, commitOpts.expectTarget)) throw new CommanderError("changed_since_plan", "The target changed");
-            // The destination is held to the version the plan recorded (strong); a plan without one is held to the version seen now.
-            const presentTag = commitOpts.expectTarget?.version ?? tagOf(present);
+            const expected = commitOpts.expectTarget;
+            // A plan that carries the planned content's hash and no version is proven by that hash below (a listing has no hash to compare).
+            const byHash = expected !== null && expected.version === undefined && expected.sha256 !== undefined;
+            if (expected !== null && !byHash && !identityProven(present, expected)) throw new CommanderError("changed_since_plan", "The target changed");
+            let presentTag: string | null;
+            if (expected === null) {
+              // No expectation: the owner allowed replacing whatever stands there (the runner passes a version whenever it replaces a
+              // planned file), so the strong tag seen now is the version held.
+              presentTag = tagOf(present);
+            } else if (expected.version !== undefined) {
+              presentTag = expected.version;
+            } else {
+              // A plan without a version: size and time are no proof (proof.ts). The planned content's SHA-256 and a strong tag of the
+              // SAME GET are, or the replacement is refused before the MOVE.
+              if (expected.sha256 === undefined) throw new CommanderError("changed_since_plan", "The target cannot be proven to be the planned file");
+              const proof = await readProof(target, BigInt(expected.size), commitSignal);
+              if (proof === null || proof.sha256 !== expected.sha256 || proof.size !== BigInt(expected.size)) throw new CommanderError("changed_since_plan", "The target changed");
+              presentTag = proof.tag;
+            }
             if (!isStrongTag(presentTag)) throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
             condition = { overwrite: "T", if: [...sourceCondition, tagged(target, presentTag)].join(" ") };
           }
@@ -696,6 +731,11 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
       // Atomic mode: the MOVE is conditional on the source's version (a file; a collection has no ETag). The check window sends none.
       // A file without a strong tag cannot be named by a condition: the rename is refused before any MOVE (a collection has no tag).
       const fromEntry = granted.window ? null : await look(from, signal);
+      if (!granted.window) {
+        // Atomic: the source must be there and be a file or a collection; only a confirmed collection goes without a condition.
+        if (fromEntry === null) throw new CommanderError("not_found", "Not found");
+        if (fromEntry.kind !== "file" && fromEntry.kind !== "dir") throw new CommanderError("unsupported", "The endpoint does not support write", false, "capability_write");
+      }
       const fromTag = tagOf(fromEntry);
       if (fromEntry?.kind === "file" && !isStrongTag(fromTag)) throw new CommanderError("unsupported", "The endpoint does not support write", false, "capability_write");
       const sourceCondition = fromEntry?.kind === "file" && isStrongTag(fromTag) ? [tagged(from, fromTag)] : [];
@@ -709,7 +749,7 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
           if (opts.expectTarget === "absent") throw new CommanderError("changed_since_plan", "The target changed");
           if (opts.expectTarget !== undefined && !identityProven(present, opts.expectTarget)) throw new CommanderError("changed_since_plan", "The target changed");
           const presentTag = tagOf(present);
-          if (presentTag === null) throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
+          if (!isStrongTag(presentTag)) throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
           condition = { overwrite: "T", if: [...sourceCondition, tagged(to, presentTag)].join(" ") };
         }
       } else if (opts.expectTarget !== undefined && opts.expectTarget !== "absent") {
