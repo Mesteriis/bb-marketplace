@@ -1,7 +1,7 @@
 Makosh Commander is an experimental two-pane file manager for BB. It works
 with files on every connected BB host, on SFTP servers reached through
 Remote Hub, where your SSH profiles and secrets stay, and on S3-compatible
-storage (MinIO, Garage and the like) through connection profiles you keep in
+storage (MinIO, Garage and the like) and FTP/FTPS servers through connection profiles you keep in
 Commander, with the secret in Credential Vault.
 
 ## What you get
@@ -36,9 +36,10 @@ Commander, with the secret in Credential Vault.
   when that check proved the server honours conditional writes, or when you
   accept a check window yourself. Large files go up in parts and are verified
   by SHA-256. S3 has no rename: a batch rename is refused, a move is a copy and
-  then a removal of the source. The "Capability matrix" of a profile shows what
-  is allowed and why.
-- SMB 3 shares (signed): atomic renames, a write check you run first; details in docs/security.md.
+  then a removal of the source. The "Capability matrix" shows what is
+  allowed and why.
+- SMB 3 (signed) and FTP/FTPS (certificate pinned on both channels):
+  writes need a probe or your check-window consent; see docs/security.md.
 - A thread tab, a `bb makosh-commander` CLI (endpoints, ls, plan, pack,
   extract, run, jobs, cancel) and agent tools. An agent works only within
   the paths and rights you grant to its thread and sees text or hex rather

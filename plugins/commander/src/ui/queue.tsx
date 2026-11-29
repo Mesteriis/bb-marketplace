@@ -16,16 +16,23 @@ export function returnedPendingNote(job: OperationJob): boolean {
 }
 
 /**
- * Owner-only: where an unconfirmed batch item may still hold its temporary name. Only
- * unknown items get a hint, and only batch renames (a single rename has no temporary names).
+ * Owner-only: where an unconfirmed item may still hold its temporary name. Only unknown items get a hint: batch renames
+ * (a single rename has no temporary names), and copies and moves, whose temporary file lives beside the target (a provider that
+ * writes straight to the object, S3, has none).
  */
 export function tempNameHint(job: OperationJob): string | null {
-  if (job.plan.kind !== "rename" || job.plan.items.length < 2) return null;
+  const renames = job.plan.kind === "rename" && job.plan.items.length > 1;
+  const writes = job.plan.kind === "copy" || job.plan.kind === "move";
+  if (!renames && !writes) return null;
   const paths = job.items.flatMap((item, index) => {
-    const dir = parent(job.plan.items[index].source!.path);
-    return item.outcome === "unknown" && dir ? [displayPath(join(dir, tempNameFor(job.id, index)))] : [];
+    const planned = job.plan.items[index];
+    if (item.outcome !== "unknown" || !planned) return [];
+    if (writes && (planned.target === null || planned.target.endpoint.startsWith("s3:"))) return [];
+    const dir = parent(renames ? planned.source!.path : planned.target!.path);
+    return dir ? [displayPath(join(dir, tempNameFor(job.id, index)))] : [];
   });
-  return paths.length ? batchRenameText.tempNames(paths) : null;
+  if (paths.length === 0) return null;
+  return writes ? batchRenameText.copyTempNames(paths) : batchRenameText.tempNames(paths);
 }
 
 /**

@@ -29,7 +29,8 @@ COMMANDER_STAND=s3 npx vitest run --project stand
 | SFTP | **Remote Hub mock, not Docker sshd**: the helper that checks host keys belongs to the Remote Hub plugin and cannot be started by a plain test run | green on the mock; the live Docker run is for task 13 |
 | S3 | MinIO and Garage in Docker (`tests/stands/s3/compose.yml`, images by digest, TLS proxy with a pinned self-signed certificate) | green on both, `COMMANDER_STAND=s3` (35 passed, 1 skipped: `x` + `x/y` on MinIO); also on an in-memory server, `src/adapters/bb/s3-provider.conformance.test.ts` |
 | SMB | Samba 4.17 in Docker (Debian 12 by digest), `tests/stands/smb/`, `COMMANDER_STAND=smb`; a TCP proxy (`smb-proxy.ts`) strips signatures and loses answers | suite green on the encryption-required Samba, plus the refusal and interrupted-write cases |
-| WebDAV, FTP/FTPS | tasks 10 and 12 add `tests/stands/<proto>/` | not yet |
+| FTP/FTPS | vsftpd 3.0.3 in Docker (`tests/stands/ftp/compose.yml`: explicit TLS, implicit TLS, plain, no MDTM, foreign PASV; base image `debian@sha256:268fb24c…` by full digest, built locally; self-signed leaf pinned). The container keeps its own restart loop: vsftpd 3.0.3 exits after a TLS session | green, `COMMANDER_STAND=ftp` (21 tests); also on an in-memory FTPS server, `src/adapters/bb/ftp-provider.conformance.test.ts` |
+| WebDAV | task 10 adds `tests/stands/webdav/` | not yet |
 
 ## SFTP on a live stand (prepared, not run)
 

@@ -1,0 +1,31 @@
+# FTP/FTPS stands for task 12 (S30): vsftpd 3.0.3 with explicit TLS, implicit TLS, without TLS (the owner's opt-in), without
+# MDTM (a listing with minutes only) and with a foreign PASV address. 127.0.0.1 only, no host directory mounted. Control and
+# passive ports are the same inside and outside (vsftpd tells the client its passive port), chosen free by stand.ts.
+# Started and removed by stand.ts.
+name: commander-s30-stand
+x-vsftpd: &vsftpd
+  build: { context: . }
+  image: commander-s30-vsftpd:stand
+  restart: unless-stopped
+  labels: ["commander-s30-stand=1"]
+services:
+  explicit:
+    <<: *vsftpd
+    environment: { FTP_PASS: "${FTP_STAND_PASS:?set by stand.ts}", FTP_MODE: explicit, CTRL_PORT: "${EXPLICIT_PORT:?}", PASV_MIN: "${EXPLICIT_PASV_MIN:?}", PASV_MAX: "${EXPLICIT_PASV_MAX:?}" }
+    ports: ["127.0.0.1:${EXPLICIT_PORT}:${EXPLICIT_PORT}", "127.0.0.1:${EXPLICIT_PASV_MIN}-${EXPLICIT_PASV_MAX}:${EXPLICIT_PASV_MIN}-${EXPLICIT_PASV_MAX}"]
+  implicit:
+    <<: *vsftpd
+    environment: { FTP_PASS: "${FTP_STAND_PASS:?}", FTP_MODE: implicit, CTRL_PORT: "${IMPLICIT_PORT:?}", PASV_MIN: "${IMPLICIT_PASV_MIN:?}", PASV_MAX: "${IMPLICIT_PASV_MAX:?}" }
+    ports: ["127.0.0.1:${IMPLICIT_PORT}:${IMPLICIT_PORT}", "127.0.0.1:${IMPLICIT_PASV_MIN}-${IMPLICIT_PASV_MAX}:${IMPLICIT_PASV_MIN}-${IMPLICIT_PASV_MAX}"]
+  plain:
+    <<: *vsftpd
+    environment: { FTP_PASS: "${FTP_STAND_PASS:?}", FTP_MODE: plain, CTRL_PORT: "${PLAIN_PORT:?}", PASV_MIN: "${PLAIN_PASV_MIN:?}", PASV_MAX: "${PLAIN_PASV_MAX:?}" }
+    ports: ["127.0.0.1:${PLAIN_PORT}:${PLAIN_PORT}", "127.0.0.1:${PLAIN_PASV_MIN}-${PLAIN_PASV_MAX}:${PLAIN_PASV_MIN}-${PLAIN_PASV_MAX}"]
+  nomdtm:
+    <<: *vsftpd
+    environment: { FTP_PASS: "${FTP_STAND_PASS:?}", FTP_MODE: explicit, VSFTPD_EXTRA: "cmds_denied=MDTM", CTRL_PORT: "${NOMDTM_PORT:?}", PASV_MIN: "${NOMDTM_PASV_MIN:?}", PASV_MAX: "${NOMDTM_PASV_MAX:?}" }
+    ports: ["127.0.0.1:${NOMDTM_PORT}:${NOMDTM_PORT}", "127.0.0.1:${NOMDTM_PASV_MIN}-${NOMDTM_PASV_MAX}:${NOMDTM_PASV_MIN}-${NOMDTM_PASV_MAX}"]
+  foreign:
+    <<: *vsftpd
+    environment: { FTP_PASS: "${FTP_STAND_PASS:?}", FTP_MODE: plain, PASV_ADDR: 203.0.113.9, CTRL_PORT: "${FOREIGN_PORT:?}", PASV_MIN: "${FOREIGN_PASV_MIN:?}", PASV_MAX: "${FOREIGN_PASV_MAX:?}" }
+    ports: ["127.0.0.1:${FOREIGN_PORT}:${FOREIGN_PORT}", "127.0.0.1:${FOREIGN_PASV_MIN}-${FOREIGN_PASV_MAX}:${FOREIGN_PASV_MIN}-${FOREIGN_PASV_MAX}"]
