@@ -33,7 +33,7 @@ export interface FtpProviderDeps {
   access(observed: ProbeObservation): WriteAccess;
   hooks?: FtpHooks;
   now?: () => Date;
-  /** The key of the lock the providers of one target share (the target digest); default host:port and root. */
+  /** The key of the lock the providers of one SERVER share (host and port, whatever their roots); default the same. */
   lockKey?: string;
   lockTimeoutMs?: number;
   /**
@@ -68,24 +68,37 @@ export interface FtpProvider extends FileProvider {
  * a mark and its rename. Reads (stat, listing) never take it. It is held for one operation only: a wait that exceeds `timeoutMs`
  * (or is cancelled) is a refusal BEFORE the rename (retryable), never a partial action. Other FTP clients are outside this model.
  */
-const targetLocks = new Map<string, Promise<void>>();
+interface TargetLock { held: boolean; waiters: { grant(): void }[] }
+const targetLocks = new Map<string, TargetLock>();
 async function underTargetLock<T>(key: string, timeoutMs: number, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
-  const previous = targetLocks.get(key) ?? Promise.resolve();
-  let release!: () => void;
-  const mine = new Promise<void>((resolve) => { release = resolve; });
-  const tail = previous.then(() => mine);
-  targetLocks.set(key, tail);
-  try {
+  let lock = targetLocks.get(key);
+  if (!lock) { lock = { held: false, waiters: [] }; targetLocks.set(key, lock); }
+  const mine = lock;
+  if (mine.held) {
+    // An explicit queue: a waiter that gives up (timeout, cancel) only takes itself out of it; the holder and the others are not touched.
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new CommanderError("connection_failed", "Another change of this server is in progress; nothing was changed", true)), timeoutMs);
-      const onAbort = () => reject(new CommanderError("cancelled", "Cancelled"));
+      const waiter = { grant: () => { clearTimeout(timer); signal.removeEventListener("abort", onAbort); resolve(); } };
+      const leave = (error: CommanderError) => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        mine.waiters.splice(mine.waiters.indexOf(waiter), 1);
+        reject(error);
+      };
+      const timer = setTimeout(() => leave(new CommanderError("connection_failed", "Another change of this server is in progress; nothing was changed", true)), timeoutMs);
+      const onAbort = () => leave(new CommanderError("cancelled", "Cancelled"));
       signal.addEventListener("abort", onAbort, { once: true });
-      previous.then(() => { clearTimeout(timer); signal.removeEventListener("abort", onAbort); resolve(); });
+      mine.waiters.push(waiter);
     });
+  } else {
+    mine.held = true;
+  }
+  try {
     return await work();
   } finally {
-    release();
-    if (targetLocks.get(key) === tail) targetLocks.delete(key);
+    // The lock passes straight to the next waiter (it stays held); with none left it is free and the key goes away.
+    const next = mine.waiters.shift();
+    if (next) next.grant();
+    else { mine.held = false; if (targetLocks.get(key) === mine) targetLocks.delete(key); }
   }
 }
 
@@ -158,7 +171,7 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
     entry.kind === "file" && await marks.has(sha(wire), sha(fingerprintOf(entry))) ? { ...entry, mtimePrecision: "unknown" } : entry;
   /** Adds a mark; a failure is the caller's to turn into a refusal BEFORE the rename that needs it. */
   const addMark = (wire: string, fingerprint: string) => marks.add(sha(wire), sha(fingerprint), encodeMark(wire, fingerprint));
-  const lockKey = deps.lockKey ?? `${config.host}:${config.port}${config.root}`;
+  const lockKey = deps.lockKey ?? `${config.host.toLowerCase()}:${config.port}`;
   const underLock = <T>(signal: AbortSignal, work: () => Promise<T>) => underTargetLock(lockKey, deps.lockTimeoutMs ?? 30_000, signal, work);
   const access = () => deps.access({});
 
@@ -471,9 +484,10 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
         if (opts.replace) throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
         return use(signal, true, async (live) => {
           const timeConfirmed = sourceTime !== null && await setTime(live, tempWire, sourceTime, signal);
-          // The check window of the publish: RNTO replaces a file silently, so the absence of the target is looked at first.
-          if (await statOn(live, target, signal) !== null) throw new CommanderError("already_exists", "The target exists");
           await underLock(signal, async () => {
+            // The check window of the publish: RNTO replaces a file silently, so the absence of the target is looked at first, UNDER the
+            // lock and right before the rename: two publications of one name cannot both pass.
+            if (await statOn(live, target, signal) !== null) throw new CommanderError("already_exists", "The target exists");
             // The mark of an unconfirmed time goes in BEFORE the rename: once RNTO has been sent its outcome may be unknown, and a
             // restart must already find the mark. If it cannot be stored nothing is renamed.
             if (sourceTime !== null && !timeConfirmed) {
@@ -537,14 +551,15 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
     requireWindowWrite("rename");
     if (opts.replace) throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
     return use(signal, true, async (live) => {
-      if (await statOn(live, from, signal) === null) throw new CommanderError("not_found", "Not found");
-      // The check window: RNTO replaces silently, so the absence of the target is looked at first.
-      if (await statOn(live, to, signal) !== null) {
-        throw opts.expectTarget === "absent" ? new CommanderError("changed_since_plan", "The target appeared")
-          : new CommanderError("already_exists", "The target exists");
-      }
-      if (opts.expectTarget !== undefined && opts.expectTarget !== "absent") throw new CommanderError("changed_since_plan", "The target is gone");
       await underLock(signal, async () => {
+        // The checks are made under the lock, right before the rename: the source is there and the target is not (RNTO replaces silently).
+        if (await statOn(live, from, signal) === null) throw new CommanderError("not_found", "Not found");
+        // The check window: RNTO replaces silently, so the absence of the target is looked at first.
+        if (await statOn(live, to, signal) !== null) {
+          throw opts.expectTarget === "absent" ? new CommanderError("changed_since_plan", "The target appeared")
+            : new CommanderError("already_exists", "The target exists");
+        }
+        if (opts.expectTarget !== undefined && opts.expectTarget !== "absent") throw new CommanderError("changed_since_plan", "The target is gone");
         // The marks that belong to what is being renamed move with it, and they are written BEFORE the rename (a rename whose
         // outcome is unknown must already have them at the new path). A mark that cannot be stored refuses the rename: nothing changed.
         const fromWire = wirePath(config.root, from);
@@ -568,7 +583,6 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
         if (first.code !== 350) throw refusal(first);
         const second = await live.reply(`RNTO ${toWire}`, signal);
         if (second.code !== 250) throw refusal(second);
-
       });
     });
   }

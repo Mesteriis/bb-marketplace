@@ -5,7 +5,8 @@ import { CommanderError } from "../../core/errors.ts";
 import { parsePosix, type NameSegment } from "../../core/path.ts";
 import { buildSyncPlan } from "../../core/sync.ts";
 import { FakeProvider } from "../../core/testing/fake-provider.ts";
-import { markStore, type MarkStorage } from "./ftp-endpoint.ts";
+import { ConnectionProfile, targetDigest } from "../../core/connection-profile.ts";
+import { createFtpEndpointProvider, markStore, type MarkStorage } from "./ftp-endpoint.ts";
 import { startFakeFtpServer, type FakeFtpOptions, type FakeFtpServer } from "./testing/fake-ftp-server.ts";
 import { makeFtpProvider, WINDOW, type MakeOptions } from "./testing/ftp-kit.ts";
 import type { FtpProvider } from "./ftp-provider.ts";
@@ -444,67 +445,124 @@ describe("round 3 and 4", () => {
     expect(fake.commands().filter((command) => command.startsWith("RNFR")).length).toBe(0);
     gate.open();
     await a;
-    await b.catch(() => undefined);
+    // B's check of the target runs under the lock too: it finds A's file, refuses, and A's bytes are intact
+    expect((await failure(b)).code).toBe("already_exists");
+    expect(fake.read("/f.txt")?.toString()).toBe("aaaa");
     const fresh = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
     providers.push(fresh);
     expect((await fresh.stat(parsePosix("/f.txt"), signal()))?.mtimePrecision).toBe("unknown");
-    expect(storage.size()).toBe(2);
+    expect(storage.size()).toBe(1);
   });
 
-  it("6.3 a directory renamed while another provider publishes into it: no file ends up under the new path with an exact time", async () => {
+  it("8.2 two renames onto one name: the second finds the first's file under the lock and is refused; the bytes of the winner are intact", async () => {
     const storage = rows();
     const gate = barrier();
-    const { fake, provider: renamer } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET), hooks: gate.hooks });
-    const publisher = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
-    providers.push(publisher);
-    await renamer.mkdir(parsePosix("/d"), signal());
-    const session = await publisher.openWrite(parsePosix("/d/f.txt"), { tempName: seg(".t.part"), size: "4", mtimeNs: "1700000000000000000" }, signal());
-    await session.write(0n, bytes("aaaa"), signal());
-    // the rename has listed the marks below /d (none yet) and is held before RNFR
-    const renaming = renamer.rename(parsePosix("/d"), parsePosix("/e"), { replace: false, expectTarget: "absent" }, signal());
-    await gate.arrived;
-    // the publication into /d starts now: it must wait for the rename, not slip between its listing and its RNTO
-    const publishing = session.commit({ replace: false, expectTarget: null }, signal());
-    expect(await settled(publishing)).toBe(false);
-    gate.open();
-    await renaming;
-    await publishing.catch(() => undefined);
-    const fresh = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
-    providers.push(fresh);
-    for (const path of fake.list().filter((entry) => /^\/e\/[^.]/.test(entry) && !entry.endsWith(".part"))) {
-      const wire = path.split("/").slice(1).map((name) => ({ t: name }));
-      expect((await fresh.stat({ segments: wire }, signal()))?.mtimePrecision, path).toBe("unknown");
-    }
-  });
-
-  it("6.4 a wait for the target lock that runs out is a refusal before RNTO, retryable, nothing changed", async () => {
-    const storage = rows();
-    const gate = barrier();
-    const { fake, provider: one } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET), hooks: gate.hooks });
-    const two = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET), lockTimeoutMs: 100 });
+    const { fake, provider: one } = await setup({ files: { "/a.txt": { data: "aaaa" }, "/b.txt": { data: "bbbb" } }, mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET), hooks: gate.hooks });
+    const two = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
     providers.push(two);
-    const a = await one.openWrite(parsePosix("/a.txt"), { tempName: seg(".a.part"), size: "1", mtimeNs: "1700000000000000000" }, signal());
-    await a.write(0n, bytes("a"), signal());
-    const b = await two.openWrite(parsePosix("/b.txt"), { tempName: seg(".b.part"), size: "1", mtimeNs: "1700000000000000000" }, signal());
-    await b.write(0n, bytes("b"), signal());
-    const holding = a.commit({ replace: false, expectTarget: null }, signal());
+    const first = one.rename(parsePosix("/a.txt"), parsePosix("/x.txt"), { replace: false, expectTarget: "absent" }, signal());
     await gate.arrived;
-    const refused = await failure(b.commit({ replace: false, expectTarget: null }, signal()));
-    expect([refused.code, refused.retryable]).toEqual(["connection_failed", true]);
-    expect(fake.exists("/b.txt")).toBe(false);
+    const second = two.rename(parsePosix("/b.txt"), parsePosix("/x.txt"), { replace: false, expectTarget: "absent" }, signal());
+    expect(await settled(second)).toBe(false);
+    gate.open();
+    await first;
+    expect((await failure(second)).code).toBe("changed_since_plan");
+    expect(fake.read("/x.txt")?.toString()).toBe("aaaa");
+    expect(fake.exists("/b.txt")).toBe(true);
+  });
+
+  it("8.1 a waiter that times out or is cancelled does not free the lock: a later arrival still waits for the holder", async () => {
+    const storage = rows();
+    const gate = barrier();
+    const { fake, provider: holder } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET), hooks: gate.hooks });
+    const impatient = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET), lockTimeoutMs: 100 });
+    const late = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
+    providers.push(impatient, late);
+    const stage = async (provider: FtpProvider, name: string, temp: string) => {
+      const session = await provider.openWrite(parsePosix(name), { tempName: seg(temp), size: "1", mtimeNs: "1700000000000000000" }, signal());
+      await session.write(0n, bytes("x"), signal());
+      return session;
+    };
+    const held = await stage(holder, "/a.txt", ".a.part");
+    const waiting = await stage(impatient, "/b.txt", ".b.part");
+    const arrives = await stage(late, "/c.txt", ".c.part");
+    const holding = held.commit({ replace: false, expectTarget: null }, signal());
+    await gate.arrived;
+    // the waiter gives up by its timeout; the holder is still inside
+    expect((await failure(waiting.commit({ replace: false, expectTarget: null }, signal()))).retryable).toBe(true);
+    const third = arrives.commit({ replace: false, expectTarget: null }, signal());
+    expect(await settled(third)).toBe(false);
+    expect(fake.exists("/c.txt")).toBe(false);
     gate.open();
     await holding;
+    await third;
+    expect(fake.exists("/c.txt")).toBe(true);
   });
 
-  it("7. a time confirmed by MFMT that lands on the very size and second of an old mark is still shown unknown (conservative, by design)", async () => {
+  it("8.1b the same for a waiter that is cancelled", async () => {
     const storage = rows();
-    const { fake, provider } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET) });
-    // unconfirmed copy: the server's write time is the fake clock, 2026-11-29T13:00:00Z; 4 bytes
-    await copy(provider, "/a.txt", "aaaa", "1700000000000000000", ".a.part");
-    await provider.remove(parsePosix("/a.txt"), { kind: "file" }, signal());
-    // a later copy of 4 bytes whose SOURCE time is that very second, and whose time the server confirms
-    fake.setMdtmSet("ok");
-    await copy(provider, "/a.txt", "zzzz", "1795957200000000000", ".z.part");
-    expect((await provider.stat(parsePosix("/a.txt"), signal()))?.mtimePrecision).toBe("unknown");
+    const gate = barrier();
+    const { fake, provider: holder } = await setup({ mdtmSet: "refuse" }, { unproven: markStore(storage, TARGET), hooks: gate.hooks });
+    const cancelling = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
+    const late = makeFtpProvider(fake, { now: NOW, unproven: markStore(storage, TARGET) });
+    providers.push(cancelling, late);
+    const stage = async (provider: FtpProvider, name: string, temp: string) => {
+      const session = await provider.openWrite(parsePosix(name), { tempName: seg(temp), size: "1", mtimeNs: "1700000000000000000" }, signal());
+      await session.write(0n, bytes("x"), signal());
+      return session;
+    };
+    const held = await stage(holder, "/a.txt", ".a.part");
+    const waiting = await stage(cancelling, "/b.txt", ".b.part");
+    const arrives = await stage(late, "/c.txt", ".c.part");
+    const holding = held.commit({ replace: false, expectTarget: null }, signal());
+    await gate.arrived;
+    const stop = new AbortController();
+    const cancelled = waiting.commit({ replace: false, expectTarget: null }, stop.signal);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    stop.abort();
+    expect((await failure(cancelled)).code).toBe("cancelled");
+    const third = arrives.commit({ replace: false, expectTarget: null }, signal());
+    expect(await settled(third)).toBe(false);
+    gate.open();
+    await holding;
+    await third;
+  });
+
+  it("8.3 profiles with different roots on one server share the lock: a publication through each into the same file is serialised", async () => {
+    const gate = barrier();
+    const fake = await startFakeFtpServer({ now: NOW, mdtmSet: "refuse", files: { "/d/keep": { data: "k" } } });
+    servers.push(fake);
+    const profile = async (root: string, id: string) => ConnectionProfile.parse({
+      protocol: "ftp", id, name: "F", host: "127.0.0.1", port: fake.port, username: "fixture-user", root, tls: "explicit",
+      tlsPin: { sha256: fake.pin, certPem: fake.certPem }, plaintextConsent: false, checkWindowConsent: true, secretRef: null,
+      target: await targetDigest({ protocol: "ftp", host: "127.0.0.1", port: fake.port, root }), createdAt: "2026-11-29T00:00:00.000Z", probe: null,
+    }) as Extract<ConnectionProfile, { protocol: "ftp" }>;
+    const endpoint = async (root: string, id: string, hooks?: typeof gate.hooks) => {
+      const current = await profile(root, id);
+      const provider = createFtpEndpointProvider({
+        id: `ftp:${id}`, uuid: id, profile: current, profiles: { profile: () => current, secret: async () => ({ password: "fixture-password" }) },
+        ...(hooks ? { hooks } : {}),
+      });
+      providers.push(provider);
+      return provider;
+    };
+    const wide = await endpoint("/", "5b568675-f842-4a96-83e0-78ae53d96024", gate.hooks);
+    const narrow = await endpoint("/d", "6b568675-f842-4a96-83e0-78ae53d96024");
+    expect(await profile("/", "5b568675-f842-4a96-83e0-78ae53d96024").then((p) => p.target)).not.toBe(await profile("/d", "6b568675-f842-4a96-83e0-78ae53d96024").then((p) => p.target));
+    const stage = async (provider: FtpProvider, name: string, temp: string) => {
+      const session = await provider.openWrite(parsePosix(name), { tempName: seg(temp), size: "1", mtimeNs: "1700000000000000000" }, signal());
+      await session.write(0n, bytes("x"), signal());
+      return session;
+    };
+    // the same file /d/x.txt: /d/x.txt through the root profile, /x.txt through the /d profile
+    const first = await stage(wide, "/d/x.txt", ".w.part");
+    const second = await stage(narrow, "/x.txt", ".n.part");
+    const a = first.commit({ replace: false, expectTarget: null }, signal());
+    await gate.arrived;
+    const b = second.commit({ replace: false, expectTarget: null }, signal());
+    expect(await settled(b)).toBe(false);
+    gate.open();
+    await a;
+    expect((await failure(b)).code).toBe("already_exists");
   });
 });

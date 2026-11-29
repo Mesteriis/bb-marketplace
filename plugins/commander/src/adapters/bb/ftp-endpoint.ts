@@ -3,6 +3,7 @@ import { ftpMatrix } from "../../core/ftp-matrix.ts";
 import { CommanderError } from "../../core/errors.ts";
 import type { Endpoint } from "../../core/model.ts";
 import { createFtpChecker, ftpConfigOf } from "./ftp-probe.ts";
+import type { FtpHooks } from "./ftp-session.ts";
 import { createFtpProvider, type FtpProvider, type UnprovenStore } from "./ftp-provider.ts";
 import type { ProtocolEntry } from "./protocol-registry.ts";
 
@@ -17,6 +18,8 @@ export function createFtpEndpointProvider(input: {
   profile: Extract<ConnectionProfile, { protocol: "ftp" }>;
   profiles: { profile(uuid: string): ConnectionProfile | null; secret(uuid: string, signal: AbortSignal): Promise<SecretInput> };
   unproven?: UnprovenStore;
+  /** Test seam: passed to the provider. */
+  hooks?: FtpHooks;
 }): FtpProvider {
   const { id, uuid, profile, profiles } = input;
   const endpoint: Endpoint = {
@@ -26,8 +29,10 @@ export function createFtpEndpointProvider(input: {
   return createFtpProvider({
     endpoint,
     config: ftpConfigOf(profile),
-    lockKey: profile.target,
+    // One lock per SERVER: profiles with different roots on it can reach the same files.
+    lockKey: `${profile.host.toLowerCase()}:${profile.port}`,
     ...(input.unproven ? { unproven: input.unproven } : {}),
+    ...(input.hooks ? { hooks: input.hooks } : {}),
     async secret(signal) {
       // This provider was made for one target. If the profile now points elsewhere (or is gone), its old reference must not
       // open a connection with the new address's password: refused before the secret is read.
