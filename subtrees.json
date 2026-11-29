@@ -302,6 +302,30 @@
       "upstreamRemote": "upstream-docker"
     },
     {
+      "id": "dockside",
+      "prefix": "plugins/dockside",
+      "upstream": "https://github.com/MateoCerquetella/bb-plugins.git",
+      "upstreamSubdir": "plugins/dockside",
+      "upstreamRevision": "e8736f3858d0a544b70573ddbc92db0291faed53",
+      "fork": "https://github.com/Mesteriis/mateocerquetella-bb-plugins.git",
+      "branch": "marketplace/dockside",
+      "commit": "31ce0de76eb113b442c358ee45166f6bbc987c8d",
+      "remote": "plugin-dockside",
+      "upstreamRemote": "upstream-dockside"
+    },
+    {
+      "id": "fast-split",
+      "prefix": "plugins/fast-split",
+      "upstream": "https://github.com/dmitriikapustin/bb-plugins-by-kapustin.git",
+      "upstreamSubdir": "plugins/fast-split",
+      "upstreamRevision": "d862257ba1fafc9b400c06ad9bf6e6b7b9c5f40c",
+      "fork": "https://github.com/Mesteriis/dmitriikapustin-bb-plugins-by-kapustin.git",
+      "branch": "marketplace/fast-split",
+      "commit": "61eddaf973c6243a7db92015021822ec9ff3c6a7",
+      "remote": "plugin-fast-split",
+      "upstreamRemote": "upstream-fast-split"
+    },
+    {
       "id": "file-gateway",
       "prefix": "plugins/file-gateway",
       "upstream": "https://github.com/VKirill/bb-plugin-file-gateway.git",

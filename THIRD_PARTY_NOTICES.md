@@ -585,3 +585,11 @@ Copyright remains with the respective crate authors; each license text is availa
 - Path: `plugins/commander/src/adapters/bb/archive-helper-integrity.ts` and its
   test, ported from `plugins/remote-hub/src/adapters/bb/helper-integrity.ts`
   in this repository (same owner, same license) with the helper name changed.
+
+## Dockside
+
+Imported from https://github.com/MateoCerquetella/bb-plugins.git at `e8736f3858d0a544b70573ddbc92db0291faed53` into `plugins/dockside` under its MIT license.
+
+## Fast Split
+
+Imported from https://github.com/dmitriikapustin/bb-plugins-by-kapustin.git at `d862257ba1fafc9b400c06ad9bf6e6b7b9c5f40c` into `plugins/fast-split` under its MIT license.

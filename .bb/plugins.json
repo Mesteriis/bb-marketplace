@@ -68,6 +68,10 @@
       "source": "./plugins/beautiful-chat"
     },
     {
+      "name": "chertog",
+      "source": "./plugins/chertog"
+    },
+    {
       "name": "codex-realtime",
       "source": "./plugins/codex-realtime"
     },
@@ -84,8 +88,16 @@
       "source": "./plugins/copy-session-id"
     },
     {
+      "name": "credential-vault",
+      "source": "./plugins/credential-vault"
+    },
+    {
       "name": "cua-driver",
       "source": "./plugins/cua-driver"
+    },
+    {
+      "name": "design-canvas",
+      "source": "./plugins/design-canvas"
     },
     {
       "name": "desktop-browser-agent",
@@ -106,6 +118,14 @@
     {
       "name": "docker",
       "source": "./plugins/docker"
+    },
+    {
+      "name": "dockside",
+      "source": "./plugins/dockside"
+    },
+    {
+      "name": "fast-split",
+      "source": "./plugins/fast-split"
     },
     {
       "name": "file-gateway",
@@ -192,6 +212,10 @@
       "source": "./plugins/mcp-hub"
     },
     {
+      "name": "meetings",
+      "source": "./plugins/meetings"
+    },
+    {
       "name": "memory-explorer",
       "source": "./plugins/memory-explorer"
     },
@@ -200,12 +224,20 @@
       "source": "./plugins/model-pricing"
     },
     {
+      "name": "navigation",
+      "source": "./plugins/navigation"
+    },
+    {
       "name": "next-prompt",
       "source": "./plugins/next-prompt"
     },
     {
       "name": "next-step",
       "source": "./plugins/next-step"
+    },
+    {
+      "name": "notes",
+      "source": "./plugins/notes"
     },
     {
       "name": "notifications-pro",
@@ -244,12 +276,20 @@
       "source": "./plugins/scott-secrets"
     },
     {
+      "name": "secrets-guard",
+      "source": "./plugins/secrets-guard"
+    },
+    {
       "name": "session-history",
       "source": "./plugins/session-history"
     },
     {
       "name": "sidebar",
       "source": "./plugins/sidebar"
+    },
+    {
+      "name": "skill-library",
+      "source": "./plugins/skill-library"
     },
     {
       "name": "skills",
@@ -292,10 +332,6 @@
       "source": "./plugins/telegram"
     },
     {
-      "name": "zoom",
-      "source": "./plugins/zoom"
-    },
-    {
       "name": "terminal-jobs",
       "source": "./plugins/terminal-jobs"
     },
@@ -310,6 +346,10 @@
     {
       "name": "tokenomics",
       "source": "./plugins/tokenomics"
+    },
+    {
+      "name": "treadchat",
+      "source": "./plugins/treadchat"
     },
     {
       "name": "ultragoal",
@@ -344,40 +384,8 @@
       "source": "./plugins/worktree-ports"
     },
     {
-      "name": "meetings",
-      "source": "./plugins/meetings"
-    },
-    {
-      "name": "navigation",
-      "source": "./plugins/navigation"
-    },
-    {
-      "name": "credential-vault",
-      "source": "./plugins/credential-vault"
-    },
-    {
-      "name": "chertog",
-      "source": "./plugins/chertog"
-    },
-    {
-      "name": "treadchat",
-      "source": "./plugins/treadchat"
-    },
-    {
-      "name": "skill-library",
-      "source": "./plugins/skill-library"
-    },
-    {
-      "name": "design-canvas",
-      "source": "./plugins/design-canvas"
-    },
-    {
-      "name": "secrets-guard",
-      "source": "./plugins/secrets-guard"
-    },
-    {
-      "name": "notes",
-      "source": "./plugins/notes"
+      "name": "zoom",
+      "source": "./plugins/zoom"
     }
   ]
 }
