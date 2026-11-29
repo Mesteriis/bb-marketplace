@@ -179,10 +179,10 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
       }
       case "PROPPATCH": {
         if (!resource) { finish(404); return; }
-        const set = /<(?:\w+:)?mtime-ns[^>]*>([^<]*)</.exec(body.toString());
-        if (!options.deadProperties || !set) { finish(403); return; }
+        const sets = [...body.toString().matchAll(/<(?:\w+:)?(mtime-ns|secret)[^>]*>([^<]*)<\/(?:\w+:)?\1>/g)];
+        if (!options.deadProperties || sets.length === 0) { finish(403); return; }
         if (conditionFails(request, resource)) { finish(412); return; }
-        resource.props.set("mtime-ns", set[1]);
+        for (const found of sets) resource.props.set(found[1], found[2]);
         finish(207, { "content-type": "application/xml" }, `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>${esc(path)}</D:href><D:propstat><D:prop><c:mtime-ns xmlns:c="urn:commander:v1"/></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`);
         return;
       }

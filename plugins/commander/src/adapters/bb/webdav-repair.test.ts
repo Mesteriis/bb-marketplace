@@ -87,7 +87,8 @@ describe("2: abort removes only the proven version of its own write", () => {
     const fake = await dav();
     const provider = providerOn(fake, { access: ATOMIC });
     const session = await ready(provider, fake, "b.bin", "abc", ".b.part");
-    fake.loseNextAnswer("PROPFIND");
+    // The proof of the temp is a GET: its answer is lost, so nothing is known and nothing is deleted.
+    fake.loseNextAnswer("GET");
     expect((await failure(session.abort())).code).toBe("outcome_unknown");
     expect(fake.log.filter((entry) => entry.method === "DELETE")).toHaveLength(0);
     expect(fake.exists("/.b.part")).toBe(true);
@@ -155,13 +156,14 @@ describe("5: the time of a copy is bound only to a version that was proven to be
   it("the PROPPATCH carries the version: a temp swapped before it gets no time, and is not published", async () => {
     const fake = await dav();
     let armed = true;
-    const provider = providerOn(fake, { access: { ...ATOMIC, keepsTime: true }, hooks: { beforeRequest: ({ method }) => { if (armed && method === "PROPPATCH") { armed = false; fake.write("/.p.part", "FOREIGN"); } } } });
+    const provider = providerOn(fake, { access: { ...ATOMIC, keepsTime: true }, hooks: { beforeRequest: ({ method, path }) => { if (armed && method === "PROPPATCH" && path === "/.p.part") { armed = false; fake.write("/.p.part", "FOREIGN"); } } } });
     const session = await provider.openWrite(at("p.bin"), { tempName: seg(".p.part"), size: "3", mtimeNs: "1700000000500000000" }, signal());
     await session.write(0n, bytes("abc"), signal());
-    expect((await failure(session.commit({ replace: false, expectTarget: null }, signal()))).code).toBe("outcome_unknown");
-    expect(fake.prop("/.p.part")).toBeNull();
+    // The temp changed after its proof: the MOVE is conditional on the proven tag, so nothing foreign is published.
+    expect((await failure(session.commit({ replace: false, expectTarget: null }, signal()))).code).toBe("changed_since_plan");
+    expect(fake.read("/.p.part")?.toString()).toBe("FOREIGN");
     expect(fake.exists("/p.bin")).toBe(false);
-    const patch = fake.log.find((entry) => entry.method === "PROPPATCH")!;
+    const patch = fake.log.find((entry) => entry.method === "PROPPATCH" && entry.path === "/.p.part")!;
     expect(patch.headers.if).toMatch(/^<https:\/\/127\.0\.0\.1:\d+\/\.p\.part> \(\[.+\]\)$/);
   });
 
@@ -171,7 +173,7 @@ describe("5: the time of a copy is bound only to a version that was proven to be
     const session = await provider.openWrite(at("q.bin"), { tempName: seg(".q.part"), size: "3", mtimeNs: "1700000000500000000" }, signal());
     await session.write(0n, bytes("abc"), signal());
     await session.commit({ replace: false, expectTarget: null }, signal());
-    expect(fake.log.filter((entry) => entry.method === "PROPPATCH").map((entry) => entry.path)).toEqual(["/.q.part"]);
+    expect(fake.log.filter((entry) => entry.method === "PROPPATCH" && entry.path === "/.q.part").map((entry) => entry.path)).toEqual(["/.q.part"]);
     const entry = (await provider.stat(at("q.bin"), signal()))!;
     expect(entry.mtimePrecision).not.toBe("ns");
   });

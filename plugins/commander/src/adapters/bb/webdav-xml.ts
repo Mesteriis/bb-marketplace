@@ -13,6 +13,8 @@ export interface DavProps {
   etag: string | null;
   /** The raw text of the property `mtime-ns` (the provider's own), or null. */
   mtimeNs: string | null;
+  /** The raw text of the property `secret` (the secret of a temp reservation, the provider's own), or null. */
+  secret: string | null;
 }
 export interface DavItem { href: string; props: DavProps }
 
@@ -42,7 +44,7 @@ export function parseMultistatus(xml: string): DavItem[] {
   for (const response of (root.response ?? []) as Record<string, unknown>[]) {
     const href = text(response["href"]);
     if (href === null) continue;
-    const props: DavProps = { collection: false, length: null, modified: null, etag: null, mtimeNs: null };
+    const props: DavProps = { collection: false, length: null, modified: null, etag: null, mtimeNs: null, secret: null };
     for (const propstat of (response["propstat"] ?? []) as Record<string, unknown>[]) {
       // Only the properties the server confirmed (200); a 404 propstat lists the ones it does not have.
       if (!/\s200\s/.test(` ${text(propstat["status"]) ?? ""} `)) continue;
@@ -55,6 +57,7 @@ export function parseMultistatus(xml: string): DavItem[] {
       props.modified = text(p["getlastmodified"]) ?? props.modified;
       props.etag = text(p["getetag"]) ?? props.etag;
       props.mtimeNs = text(p["mtime-ns"]) ?? props.mtimeNs;
+      props.secret = text(p["secret"]) ?? props.secret;
     }
     items.push({ href, props });
   }

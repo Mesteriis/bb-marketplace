@@ -84,7 +84,7 @@ describe("copy then sync", () => {
 
   it("a server that keeps no time: the copy is written, the pair is not equal, and the provider says the time is not kept (sync: unknown)", async () => {
     const fake = await start({ deadProperties: false, ocMtime: false });
-    const provider = makeDavProvider(fake, { access: ATOMIC });
+    const provider = makeDavProvider(fake, { access: WINDOW });
     await provider.mkdir(parsePosix("/d"), signal());
     const { from, run } = setup(provider, bytes("abc"));
     expect((await run(await copyPlan(3, MTIME, "123e4567-e89b-42d3-a456-426614174202"))).state).toBe("completed");

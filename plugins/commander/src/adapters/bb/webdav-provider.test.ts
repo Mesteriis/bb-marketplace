@@ -142,7 +142,7 @@ describe("create and replace", () => {
     expect(fake.log.filter((entry) => entry.method === "MOVE" && entry.headers.if !== undefined)).toHaveLength(0);
     // No conditional DELETE was proven: the temp stays, and the abort says so with its path.
     const left = await failure(session.abort());
-    expect([left.code, left.message]).toEqual(["outcome_unknown", "The temporary file /.s.part was left: this server cannot remove it safely"]);
+    expect([left.code, left.message]).toEqual(["outcome_unknown", "The temporary file /.s.part was left: it could not be proven this write's, or this server cannot remove it safely"]);
     expect(fake.list()).toEqual(["/.s.part", "/s.txt"]);
   });
 });
@@ -268,7 +268,7 @@ describe("time of a copy", () => {
 
   it("a server that keeps neither the property nor X-OC-Mtime: the time is not kept and the provider says so", async () => {
     const fake = await dav({ deadProperties: false, ocMtime: false });
-    const provider = providerOn(fake);
+    const provider = providerOn(fake, { access: WINDOW });
     await put(provider, at("w.txt"), "abc", ".w.part", SOURCE_TIME);
     const entry = (await provider.stat(at("w.txt"), signal()))!;
     expect(entry.mtimePrecision).toBe("s");
@@ -278,7 +278,7 @@ describe("time of a copy", () => {
 
   it("X-OC-Mtime alone (rclone, Nextcloud) keeps the time at second precision", async () => {
     const fake = await dav({ deadProperties: false, ocMtime: true });
-    const provider = providerOn(fake, { access: { ...ATOMIC, keepsTime: true } });
+    const provider = providerOn(fake, { access: { ...WINDOW, keepsTime: true } });
     await put(provider, at("o.txt"), "abc", ".o.part", SOURCE_TIME);
     const entry = (await provider.stat(at("o.txt"), signal()))!;
     expect([entry.mtimeNs, entry.mtimePrecision]).toEqual(["1700000000000000000", "s"]);
