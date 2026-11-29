@@ -3,7 +3,9 @@ import type { ExtensionEntry } from "./manifest.ts";
 export const COMMANDER_EXTENSION_API = 1;
 
 const VERSION = /^(0|[1-9]\d*)(?:\.(0|[1-9]\d*)(?:\.(0|[1-9]\d*)(?:-([\da-z-]+(?:\.[\da-z-]+)*))?(?:\+[\da-z-]+(?:\.[\da-z-]+)*)?)?)?$/i;
-const COMPARATOR = /^(\^|~|>=|<)?(\S+)$/;
+const COMPARATOR = /^(\^|~|>=|<=|>|<|=)?(\S+)$/;
+const RANGE_PART = /^(?:0|[1-9]\d*|[xX*])$/;
+const WILDCARD = /^[xX*]$/;
 
 function parseVersion(value: string) {
   const match = VERSION.exec(value);
@@ -19,12 +21,26 @@ export function isPackageVersion(value: string): boolean {
   return parseVersion(value)?.full === true;
 }
 
+function parseRangeVersion(value: string) {
+  const exact = parseVersion(value);
+  if (exact) return exact;
+
+  const parts = value.split(".");
+  if (parts.length > 3 || !parts.every((part) => RANGE_PART.test(part))) return null;
+  const wildcard = parts.findIndex((part) => WILDCARD.test(part));
+  if (wildcard < 0) return null;
+
+  // A wildcard covers everything from its position onward.
+  const [major, minor] = parts.slice(0, wildcard);
+  return { major: major === undefined ? null : Number(major), minor: Number(minor ?? 0), patch: 0, prerelease: undefined };
+}
+
 function parseRange(range: string) {
   const comparators = [];
   for (const token of range.trim().split(/\s+/)) {
     const match = COMPARATOR.exec(token);
     if (!match) return null;
-    const version = parseVersion(match[2]);
+    const version = parseRangeVersion(match[2]);
     if (!version) return null;
     comparators.push({ operator: match[1], version });
   }
@@ -46,9 +62,12 @@ export function negotiateApi(
 
   // The host offers a stable major only, interpreted as major.0.0.
   const compatible = comparators.every(({ operator, version }) => {
+    if (version.major === null) return operator !== ">" && operator !== "<";
     const order = offered - version.major || -version.minor || -version.patch || (version.prerelease ? 1 : 0);
     switch (operator) {
       case ">=": return order >= 0;
+      case "<=": return order <= 0;
+      case ">": return order > 0;
       case "<": return order < 0;
       // Every caret or tilde range ends at or below the next major.
       case "^":
