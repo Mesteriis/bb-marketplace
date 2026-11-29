@@ -41,5 +41,6 @@ if [[ "$first" != "$second" ]]; then
   printf 'Helper hashes differ:\n%s\n%s\n' "$first" "$second" >&2
   exit 1
 fi
-(cd "$scratch/first/bin" && shasum -a 256 -c "$root/bin/SHA256SUMS")
+# bin/SHA256SUMS lists every helper; this build made one of them.
+grep -E "  $helper\$" "$root/bin/SHA256SUMS" | (cd "$scratch/first/bin" && shasum -a 256 -c -)
 printf '%s\n' "$first"

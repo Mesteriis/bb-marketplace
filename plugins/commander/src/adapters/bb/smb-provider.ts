@@ -127,12 +127,18 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
     }
   }
 
-  const wire = (path: ResourcePath): SmbSegment[] => path.segments.map(segmentToWire);
+  /** The path for the helper. A name with a lone surrogate is refused here, before any request (and before the helper exists). */
+  const wire = (path: ResourcePath): SmbSegment[] => {
+    const segments = path.segments.map(segmentToWire);
+    if (pathNeedsLoneSurrogate(segments)) {
+      throw new CommanderError("unsupported", "The name cannot be used for this operation", false, "name_not_representable" as ErrorReason);
+    }
+    return segments;
+  };
   const nameOf = (path: ResourcePath): NameSegment => path.segments.at(-1) ?? { t: profile.share };
 
   async function statEntry(path: ResourcePath, signal: AbortSignal): Promise<Entry | null> {
     const segments = wire(path);
-    if (pathNeedsLoneSurrogate(segments)) throw new CommanderError("unsupported", "The name cannot be used for this operation", false, "name_not_representable" as ErrorReason);
     const reply = SmbStatReply.parse((await call({ t: "stat", path: segments }, signal)).json);
     return reply.found ? toEntry(nameOf(path), reply.entry) : null;
   }
@@ -215,7 +221,6 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
 
     async read(path, offset, length, expect, signal) {
       const segments = wire(path);
-      if (pathNeedsLoneSurrogate(segments)) throw new CommanderError("unsupported", "The name cannot be used for this operation", false, "name_not_representable" as ErrorReason);
       const parts: Uint8Array[] = [];
       let total = 0;
       let position = offset;

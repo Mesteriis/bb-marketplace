@@ -26,6 +26,7 @@
     "test": "vitest run",
     "check": "npm run typecheck && npm run test",
     "build:helper": "bash scripts/build-helper.sh",
+    "build:smb-helper": "bash scripts/build-smb-helper.sh",
     "helper:sums": "node scripts/helper-sums.mjs",
     "check:notices": "node scripts/check-notices.mjs",
     "check:build": "node --experimental-strip-types scripts/check-build-output.mjs --release && node scripts/check-notices.mjs && node ../../scripts/check-manifests.mjs"

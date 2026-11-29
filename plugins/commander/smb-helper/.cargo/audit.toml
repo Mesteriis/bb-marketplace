@@ -1,0 +1,9 @@
+# `cargo audit` is run from this directory (S29, ADR 0003 §2). One advisory is accepted, with its reason, so that the run
+# is green only when nothing NEW appears:
+#
+# RUSTSEC-2023-0071 (rsa, Marvin attack: timing side channel in RSA PRIVATE-key operations). `rsa` 0.10.0-rc.18 is linked
+# through sspi → picky and the fix exists only in the final 0.10.0, which sspi 0.21.3 does not allow. The helper never does an
+# RSA private-key operation: it signs in with NTLM only (Kerberos, PKINIT and CredSSP are off: auth_methods.kerberos = false,
+# the `kerberos` feature of smb is not built). Revisit when `smb` moves to a sspi with a final `rsa`.
+[advisories]
+ignore = ["RUSTSEC-2023-0071"]

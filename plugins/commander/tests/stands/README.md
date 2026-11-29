@@ -27,7 +27,8 @@ COMMANDER_STAND=s3 npx vitest run --project stand
 | BB hosts (`local`) | real files through the host harness | green, `src/adapters/bb/provider-conformance.test.ts` |
 | SFTP | **Remote Hub mock, not Docker sshd**: the helper that checks host keys belongs to the Remote Hub plugin and cannot be started by a plain test run | green on the mock; the live Docker run is for task 13 |
 | S3 | MinIO and Garage in Docker (`tests/stands/s3/compose.yml`, images by digest, TLS proxy with a pinned self-signed certificate) | green on both, `COMMANDER_STAND=s3` (35 passed, 1 skipped: `x` + `x/y` on MinIO); also on an in-memory server, `src/adapters/bb/s3-provider.conformance.test.ts` |
-| WebDAV, SMB, FTP/FTPS | tasks 10–12 add `tests/stands/<proto>/` | not yet |
+| SMB | Samba 4.17 in Docker (Debian 12 by digest), `tests/stands/smb/`, `COMMANDER_STAND=smb`; a TCP proxy (`smb-proxy.ts`) strips signatures and loses answers | suite green on the encryption-required Samba, plus the refusal and interrupted-write cases |
+| WebDAV, FTP/FTPS | tasks 10 and 12 add `tests/stands/<proto>/` | not yet |
 
 ## SFTP on a live stand (prepared, not run)
 
