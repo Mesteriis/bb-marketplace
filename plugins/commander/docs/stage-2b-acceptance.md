@@ -10,12 +10,12 @@
 
 В клетке после значения — ссылка на файл теста (путь) и имя набора или теста в кавычках; `№N` — номер случая общего набора `runProviderConformance` (таблица ниже). Каждая клетка «вживую» опирается на случай, который набор для этого протокола запускает: список запускаемых случаев вычислен по `planConformance(options)` каждого набора на этой ревизии.
 
-**Ждёт владельца или решено владельцем** (не делаются в этом срезе):
+**Живая часть со словом владельца и решения владельца:**
 
 | Что | Статус |
 |---|---|
-| SFTP на Docker sshd: набор через Commander стенда BB, `tests/stands/sftp/live-conformance.mjs` | ждёт владельца; результат — тред Commander |
-| Живая проверка BB: пишет ли BB тела RPC `profile_set_secret` в свои журналы ([S24](slices/S24-profiles-notes.md)) | ждёт владельца; результат — тред Commander |
+| SFTP на Docker sshd: набор через Commander стенда BB, `tests/stands/sftp/live-conformance.mjs` | проверено вживую 2026-11-29 (тред Commander, слово владельца): 10 PASS, 7 MOCK-ONLY, 0 FAIL — раздел «SFTP на Docker sshd» |
+| Живая проверка BB: пишет ли BB тела RPC `profile_set_secret` в свои журналы ([S24](slices/S24-profiles-notes.md)) | проверено вживую 2026-11-29 на стенде-BB (тред Commander): значение не найдено — раздел «Журналы BB и profile_set_secret» |
 | Реальное хранилище владельца (S3 или NAS) | не проверено (решение владельца 2026-11-29) |
 | SMB на Windows или NAS | не проверяется (решение владельца 2026-11-29), известное ограничение релиза |
 
@@ -81,20 +81,20 @@
 
 | Возможность | Значение и свидетельство |
 |---|---|
-| list: страницы ≤ 1000, курсор, каждая запись ровно один раз (№1, №2) | на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №1, №2 |
-| stat: отсутствующая запись — null (№3) | на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №3 |
-| read, чтение с середины (seek), устаревший `expect` → changed_since_plan (№4) | на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №4 |
+| list: страницы ≤ 1000, курсор, каждая запись ровно один раз (№1, №2) | проверено вживую · [live-conformance.mjs](../tests/stands/sftp/live-conformance.mjs) «lists 1005 entries page by page…» (№2); №1 — на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №1, №2 |
+| stat: отсутствующая запись — null (№3) | проверено вживую · [live-conformance.mjs](../tests/stands/sftp/live-conformance.mjs) «stat of an entry that does not exist is null»; на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №3 |
+| read, чтение с середины (seek), устаревший `expect` → changed_since_plan (№4) | проверено вживую · [live-conformance.mjs](../tests/stands/sftp/live-conformance.mjs) «read with a stale expect is refused…»; на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №4 |
 | write: эксклюзивное создание temp, запись, публикация (№5, №18) | на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №5 (№18 не применим: нет atomicReplace) |
-| замена цели: атомарна или отказ `unsupported/capability_atomicReplace` до касания цели (№16) | на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №16 |
+| замена цели: атомарна или отказ `unsupported/capability_atomicReplace` до касания цели (№16) | проверено вживую · [live-conformance.mjs](../tests/stands/sftp/live-conformance.mjs) «the first replacement on SFTP passes…» (атомарная замена, temp не остаётся); ветка отказа — на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №16 |
 | mkdir (создаёт каталоги в №1, №2; без возможности — №13) | на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №1 |
-| rename с проверкой `expectTarget` (№6; без возможности — №14) | на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №6 |
-| remove файла (№8; без возможности — №15) | на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №8 |
+| rename с проверкой `expectTarget` (№6; без возможности — №14) | проверено вживую · [live-conformance.mjs](../tests/stands/sftp/live-conformance.mjs) «rename onto an existing name is a conflict…»; устаревший отпечаток `expectTarget` — на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №6 |
+| remove файла (№8; без возможности — №15) | проверено вживую · [live-conformance.mjs](../tests/stands/sftp/live-conformance.mjs) «a directory with children is deleted children first and nothing is left»; на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №8 |
 | remove каталога: непустой отказан, ничего не удалено (№7) | на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №7 |
-| имена: NFD и 255 байт (№9); байты вне UTF-8 | на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №9 |
+| имена: NFD и 255 байт (№9); байты вне UTF-8 | проверено вживую (NFD, 255 байт) · [live-conformance.mjs](../tests/stands/sftp/live-conformance.mjs) «keeps Unicode in NFD form and a 255-byte name exactly»; байты вне UTF-8 — на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №9 |
 | отмена: после отмены вызовы отказаны, запрос в полёте не плодит запросов (№10, №11) | на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №10, №11 |
 | сохранение времени при копии (№17) | на моке · [sftp-provider.test.ts](../src/adapters/bb/sftp-provider.test.ts) (не сохраняется: в контракте Remote Hub нет setstat; «копия → sync» даёт `unknown`) |
 | условная запись и версии: цель не перезаписывается молча (№18, №4, проба профиля) | на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №4 (версия — размер и время) |
-| TLS и закрепление отпечатка самоподписанного листа | не проверено (не применимо: ключ хоста SSH проверяет Remote Hub; результат — тред Commander) |
+| TLS и закрепление отпечатка самоподписанного листа | не проверено (не применимо: ключ хоста SSH проверяет Remote Hub) |
 | неверный отпечаток → отказ до учётных данных и до байтов файла | не проверено (не применимо; host key — Remote Hub) |
 | обрыв или потеря ответа при записи → `outcome_unknown`, повтор даёт одну копию, temp и незавершённые загрузки убраны | проверено вживую · 2a: `docker pause` при передаче 256 МиБ → `unknown/outcome_unknown`, повтор — одна копия ([stage-2a-acceptance.md](stage-2a-acceptance.md), «Зависание передачи и таймаут SFTP»); в 2b на Docker sshd не повторялся |
 | листинг > 1000 записей при параллельной записи | не проверено |
@@ -102,7 +102,7 @@
 | объявление возможностей по пробе профиля (`ProviderCaps`; №0, №12–№15) | на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №0 |
 | `serverSideCopy`, `checksum` | на моке · [provider-conformance.test.ts](../src/adapters/bb/provider-conformance.test.ts) «SftpProvider (Remote Hub mock, not Docker sshd)» №0 (не объявляются) |
 
-1 ГиБ в обе стороны: **на моке** (дисковый мок Remote Hub, SHA-256 совпал, [stage-2a-acceptance.md](stage-2a-acceptance.md), «Сквозные проверки ТЗ», «Большие файлы»). Живой прогон 2a по реальному sshd: local → SFTP 49,2 с, SFTP → local 134,7 с ([plans/stage-2b.md](plans/stage-2b.md), задача 3), SHA-256 этого прогона в репозитории не записан. Прогон на Docker sshd в 2b — **ждёт владельца; результат — тред Commander**.
+1 ГиБ в обе стороны: **на моке** (дисковый мок Remote Hub, SHA-256 совпал, [stage-2a-acceptance.md](stage-2a-acceptance.md), «Сквозные проверки ТЗ», «Большие файлы»). Живой прогон 2a по реальному sshd: local → SFTP 49,2 с, SFTP → local 134,7 с ([plans/stage-2b.md](plans/stage-2b.md), задача 3), SHA-256 этого прогона в репозитории не записан. В 2b на Docker sshd прогнан только набор инвариантов (ниже), 1 ГиБ — **не проверено** в 2b.
 
 ### BB-хосты
 
@@ -306,6 +306,33 @@ node scripts/panel-probe/probe.mjs     # панель, 3 прогона; PROBE_L
 
 Без `COMMANDER_STAND_HEAVY=1` тяжёлые файлы пропущены целиком (стенд даже не поднимается), обычный `COMMANDER_STAND=<proto>` 1 ГиБ не гоняет.
 
+## SFTP на Docker sshd (тред Commander, 2026-11-29)
+
+С «открой секреты» владельца в треде Commander. Стенд: изолированный BB 0.50.1 (свой HOME и каталог данных), Commander с ветки
+этапа `337e5a01`, Remote Hub — сборка приёмки 2a, Docker sshd на `127.0.0.1`; harness S22 (`RUN-V`).
+
+- `node tests/stands/sftp/live-conformance.mjs <стенд>`: код 0; **10 PASS, 7 MOCK-ONLY, 0 FAIL**. Среди PASS — «a directory with
+  children is deleted children first and nothing is left» (задача 3c на настоящем sshd). MOCK-ONLY — инварианты уровня провайдера,
+  которых не видно через RPC Commander; они покрыты `provider-conformance.test.ts` на моке Remote Hub.
+- 1 ГиБ на Docker sshd в 2b не прогонялся (живой замер 2a и S22 — в [stage-2a-acceptance.md](stage-2a-acceptance.md)).
+- `known_hosts`: перед записью — копия; добавлена одна строка ключа тестового sshd; после прогона удалена ровно она, файл совпал с
+  копией (diff пуст), строк для порта стенда 0 (и в `known_hosts.old`), копия удалена. Значения ключей в журналы не выводились.
+- Уборка: грант записи отозван; порты BB закрыты, процессов стенда нет (`ps` вне песочницы); контейнер и образ sshd удалены;
+  каталог стенда с HOME, данными BB и ключом клиента удалён.
+
+## Журналы BB и `profile_set_secret` (тред Commander, 2026-11-29)
+
+Метод — [`slices/S24-profiles-notes.md`](slices/S24-profiles-notes.md), на стенде-BB (BB 0.50.1, свой HOME и каталог данных), рабочий
+BB не затрагивался. Credential Vault хранит мастер-ключ в Keychain, поэтому на стенде его заменял подставной плагин с тем же id
+`makosh-credential-vault` (те же RPC, записи в памяти, без Keychain и диска); системных окон не было.
+
+- Через RPC владельца создан пробный профиль FTP (`127.0.0.1`), введён синтетический пароль `s3cr3t-fixture-<24 hex>`; в Vault — 1 запись.
+- Поиск значения по всему стенду (3180 файлов: `data/bb.db*`, база Commander `data/plugins/makosh-commander/data.db-wal`, `bb.log`,
+  HOME, tmp) — **0 находок**; в системном журнале macOS за 20 минут — **0**; строк `bb.log` с именем метода `profile_set_secret` — 0.
+- Контроль охвата: имя пробного профиля найдено в `data.db-wal` Commander — поиск доходит до базы плагина.
+- Профиль удалён, записей в Vault 0; значение после удаления не найдено. Стенд с тестовым секретом удалён.
+- Не проверено: настоящий Credential Vault (шифрованная запись в его SQLite) — на стенде он заменён; для журналов BB это не важно.
+
 ## Не проверено
 
 Собрано по срезам S20–S30 (документы `docs/slices/`, [ADR 0003](adr/0003-stage-2b-providers.md) §6–§8, [`PLUGIN_OVERVIEW.md`](../PLUGIN_OVERVIEW.md), [план 2b](plans/stage-2b.md)) и по столбцам таблиц выше. Каждая строка: что именно, почему не проверено, что нужно для проверки.
@@ -314,8 +341,6 @@ node scripts/panel-probe/probe.mjs     # панель, 3 прогона; PROBE_L
 
 | Что именно | Почему не проверено | Что нужно для проверки |
 |---|---|---|
-| **SFTP на Docker sshd**: набор общих инвариантов через Commander живого стенда BB (`tests/stands/sftp/live-conformance.mjs`) — строки известных хостов (`known_hosts`), `hub_sftp_*` | Ждёт слова владельца: нужен живой стенд BB с Remote Hub и тестовый sshd, правка `known_hosts` на стенде. Результат — тред Commander | Слово владельца; каталог стенда с файлом `host-confirmed` (см. `tests/stands/README.md`, «SFTP on a live stand») |
-| **Журналы BB и `profile_set_secret`**: пишет ли BB тела RPC в свои журналы | Ждёт слова владельца: нужен живой BB, а чтение журналов владельца без его слова запрещено. Результат — тред Commander | Слово владельца; метод — [`slices/S24-profiles-notes.md`](slices/S24-profiles-notes.md), раздел «Проверка … на живом BB» |
 | **Реальное хранилище владельца (S3 или NAS)**: листинг, загрузка 16 МиБ, скачивание, SHA-256, удаление, листинг до и после | Решение владельца 2026-11-29: не делать | Только новое решение владельца; тестовый префикс или каталог |
 | **SMB на Windows или NAS** | Решение владельца 2026-11-29: не проверяется; **известное ограничение релиза**, внесено в `PLUGIN_OVERVIEW.md` и в план. Проверена только Samba 4.17 в Docker (Debian 12) | Windows Server с SMB 3 или NAS с подписью и шифрованием SMB3; стенд вне Docker |
 
