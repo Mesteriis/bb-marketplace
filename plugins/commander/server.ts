@@ -45,7 +45,7 @@ export default function activate(bb: BbPluginApi) {
   let archives: ArchiveRuntime | null = null;
   const kv = bb.storage.kv;
   const grants = createAgentGrants(kv);
-  // S24: connection profiles. S3 has its provider and checker (S27); a protocol without one answers `unsupported`.
+  // S24: connection profiles; the protocols with a provider are registered below.
   let invalidateEndpoint: (id: string) => Promise<void> = async () => {};
   // The protocols that have a provider: one entry each (stage 2b); anything not listed answers `unsupported`.
   const protocols = createProtocolRegistry([s3Protocol, createSmbProtocol(createSmbHost(bb)), createFtpProtocol(kv), webdavProtocol]);

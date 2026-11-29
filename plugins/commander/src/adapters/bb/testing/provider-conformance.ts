@@ -327,7 +327,7 @@ export const conformanceCases: ConformanceCase[] = [
       let gone = true;
       try {
         // The plan here is the observation itself, so its version (when the provider has one) is the proof against the plan.
-        await session.commit({ replace: true, expectTarget: fingerprint(before), expectTargetProof: before.version === undefined ? "none" : "version" }, signal());
+        await session.commit({ replace: true, expectTarget: fingerprint(before), expectTargetProof: before?.version === undefined ? "none" : "version" }, signal());
         // A provider that certainly lacks atomicReplace must not replace at all.
         expect(mayReplace).toBe(true);
         expect(await read(env, target)).toEqual(bytes("new"));
