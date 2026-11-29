@@ -6,7 +6,7 @@ import { parsePosix, type NameSegment } from "../../core/path.ts";
 import { buildSyncPlan } from "../../core/sync.ts";
 import { FakeProvider } from "../../core/testing/fake-provider.ts";
 import { ConnectionProfile, targetDigest } from "../../core/connection-profile.ts";
-import { createFtpEndpointProvider, markStore, type MarkStorage } from "./ftp-endpoint.ts";
+import { createFtpEndpointProvider, createFtpProtocol, markStore, type MarkStorage } from "./ftp-endpoint.ts";
 import { startFakeFtpServer, type FakeFtpOptions, type FakeFtpServer } from "./testing/fake-ftp-server.ts";
 import { makeFtpProvider, WINDOW, type MakeOptions } from "./testing/ftp-kit.ts";
 import type { FtpProvider } from "./ftp-provider.ts";
@@ -564,5 +564,47 @@ describe("round 3 and 4", () => {
     gate.open();
     await a;
     expect((await failure(b)).code).toBe("already_exists");
+  });
+});
+
+describe("round 9: marks are per server and full server paths", () => {
+  async function twoProfiles(storage: MarkStorage) {
+    const fake = await startFakeFtpServer({ now: NOW, mdtmSet: "refuse" });
+    servers.push(fake);
+    const entry = createFtpProtocol(storage);
+    const profile = async (root: string, id: string) => ConnectionProfile.parse({
+      protocol: "ftp", id, name: "F", host: "127.0.0.1", port: fake.port, username: "fixture-user", root, tls: "explicit",
+      tlsPin: { sha256: fake.pin, certPem: fake.certPem }, plaintextConsent: false, checkWindowConsent: true, secretRef: null,
+      target: await targetDigest({ protocol: "ftp", host: "127.0.0.1", port: fake.port, root }), createdAt: "2026-11-29T00:00:00.000Z", probe: null,
+    }) as Extract<ConnectionProfile, { protocol: "ftp" }>;
+    const open = async (root: string, id: string) => {
+      const current = await profile(root, id);
+      const provider = entry.createProvider({
+        id: `ftp:${id}`, uuid: id, profile: current, profiles: { profile: () => current, secret: async () => ({ password: "fixture-password" }) },
+      }) as unknown as FtpProvider;
+      providers.push(provider);
+      return provider;
+    };
+    return { fake, wide: await open("/", "5b568675-f842-4a96-83e0-78ae53d96024"), narrow: await open("/d", "6b568675-f842-4a96-83e0-78ae53d96024") };
+  }
+
+  it("9.1 a file written through the /d profile without a confirmed time is unknown through the / profile (as /d/x.txt), and the other way round", async () => {
+    const { fake, wide, narrow } = await twoProfiles(rows());
+    await wide.mkdir(parsePosix("/d"), signal());
+    await copy(narrow, "/x.txt", "aaaa", "1700000000000000000", ".n.part");
+    await copy(wide, "/d/y.txt", "bbbbbb", "1700000000000000000", ".w.part");
+    expect((await wide.stat(parsePosix("/d/x.txt"), signal()))?.mtimePrecision).toBe("unknown");
+    expect((await narrow.stat(parsePosix("/y.txt"), signal()))?.mtimePrecision).toBe("unknown");
+    expect(fake.exists("/d/x.txt") && fake.exists("/d/y.txt")).toBe(true);
+  });
+
+  it("9.2 a directory renamed through one profile carries the mark that the other profile sees", async () => {
+    const { wide, narrow } = await twoProfiles(rows());
+    await wide.mkdir(parsePosix("/d"), signal());
+    await narrow.mkdir(parsePosix("/sub"), signal());
+    await copy(narrow, "/sub/f.txt", "aaaa", "1700000000000000000", ".f.part");
+    await wide.rename(parsePosix("/d/sub"), parsePosix("/d/sub2"), { replace: false, expectTarget: "absent" }, signal());
+    expect((await narrow.stat(parsePosix("/sub2/f.txt"), signal()))?.mtimePrecision).toBe("unknown");
+    expect((await wide.stat(parsePosix("/d/sub2/f.txt"), signal()))?.mtimePrecision).toBe("unknown");
   });
 });

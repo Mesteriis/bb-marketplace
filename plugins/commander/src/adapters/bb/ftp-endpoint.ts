@@ -30,7 +30,7 @@ export function createFtpEndpointProvider(input: {
     endpoint,
     config: ftpConfigOf(profile),
     // One lock per SERVER: profiles with different roots on it can reach the same files.
-    lockKey: `${profile.host.toLowerCase()}:${profile.port}`,
+    lockKey: serverKey(profile),
     ...(input.unproven ? { unproven: input.unproven } : {}),
     ...(input.hooks ? { hooks: input.hooks } : {}),
     async secret(signal) {
@@ -48,6 +48,9 @@ export function createFtpEndpointProvider(input: {
   });
 }
 
+/** One name for a SERVER, whatever the profile's root: the lock and the marks are shared by every profile that can reach the same files. */
+export const serverKey = (profile: { host: string; port: number }) => `${profile.host.toLowerCase()}:${profile.port}`;
+
 /** The key-value storage of the plugin (the part the marks need): rows by key, listed by prefix (marks are never deleted). */
 export interface MarkStorage {
   get(key: string): Promise<unknown>;
@@ -57,7 +60,7 @@ export interface MarkStorage {
 
 /**
  * The marks of unconfirmed copy times of one target: one row per path AND fingerprint, `ftp-unproven:<target>:<path>:<fingerprint>`.
- * A provider only ever adds a row, so none can replace or erase another's, and a path can carry several.
+ * The paths in the rows are FULL server paths (root and relative path), so profiles with other roots on the same server see the same marks. A provider only ever adds a row, so none can replace or erase another's, and a path can carry several.
  */
 export function markStore(storage: MarkStorage, target: string): UnprovenStore {
   const prefix = `ftp-unproven:${target}:`;
@@ -86,7 +89,7 @@ export function createFtpProtocol(storage?: MarkStorage): ProtocolEntry {
     writesTrial: false,
     createProvider({ id, uuid, profile, profiles }) {
       if (profile.protocol !== "ftp") throw new CommanderError("internal", "A profile of another protocol");
-      return createFtpEndpointProvider({ id, uuid, profile, profiles, ...(storage ? { unproven: markStore(storage, profile.target) } : {}) });
+      return createFtpEndpointProvider({ id, uuid, profile, profiles, ...(storage ? { unproven: markStore(storage, serverKey(profile)) } : {}) });
     },
     capabilities: ftpMatrix,
   };
