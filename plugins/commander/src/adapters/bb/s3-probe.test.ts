@@ -276,6 +276,32 @@ describe("keepsTime: false only when both checks ran; the time is read from our 
     expect(outcome.observed).toMatchObject({ keepsTime: true });
   });
 
+  it("a swap right after the FIRST PutObject, before any lookup: the time check is skipped (no step, no field); a lookup of the version would read the swapper's", async () => {
+    swapAt = 0;
+    let fakeRef: FakeS3 | null = null;
+    let putSeen = false;
+    let swapped = false;
+    const { outcome } = await runWith({
+      onFake: (made) => { fakeRef = made; },
+      intercept: (request) => {
+        // The first PUT of the probe's key has been answered: the next request of any kind finds somebody else's object (other ETag, other time).
+        if (putSeen && !swapped) { swapped = true; fakeRef!.put(KEY, "somebody-else", { mtime: "1" }); }
+        if (request.method === "PUT" && !request.query.has("uploadId")) putSeen = true;
+        return undefined;
+      },
+    });
+    expect(swapped).toBe(true);
+    expect(outcome.steps.some((step) => step.id === "keeps_time")).toBe(false);
+    expect(outcome.observed).not.toHaveProperty("keepsTime");
+  });
+
+  it("a PutObject answer without an ETag: no keeps_time step and no keepsTime (the version is not looked up afterwards)", async () => {
+    swapAt = 0;
+    const { outcome } = await runWith({ omitPutEtag: true });
+    expect(outcome.steps.some((step) => step.id === "keeps_time")).toBe(false);
+    expect(outcome.observed).not.toHaveProperty("keepsTime");
+  });
+
   it("both checks ran on our own publications: true when both keep it, false when either lost it", async () => {
     swapAt = 0;
     expect((await runWith({})).outcome.observed).toMatchObject({ keepsTime: true });
