@@ -10,6 +10,8 @@ import { once } from "node:events";
 export const STREAM_FIXTURE_SHA256: Readonly<Record<number, string>> = {
   1: "c8922f26ab048ab87a2e79511a25103d914cd9b6f3270c67a127ee6df16e5236",
   64: "7c232225f429c63e32465fd1473e7a6c48e8d0e6006b0a5dce6250ba9f33802a",
+  // S31: 1 GiB; computed with python3 hashlib over the same recipe (tests/stands/heavy.ts uses it on the provider stands).
+  1024: "adb6bb991f29cbc9e9257ce8e574a2534bcb36a13cddd19c835efccf2a107c92",
 };
 
 const BLOCKS_PER_MIB = 32768;

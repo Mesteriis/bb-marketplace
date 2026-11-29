@@ -18,3 +18,9 @@ it("64 MiB of the stream has the SHA-256 the stand checks against", () => {
   expect(sha256Of(64)).toBe("7c232225f429c63e32465fd1473e7a6c48e8d0e6006b0a5dce6250ba9f33802a");
   expect(STREAM_FIXTURE_SHA256[64]).toBe("7c232225f429c63e32465fd1473e7a6c48e8d0e6006b0a5dce6250ba9f33802a");
 }, 120_000);
+
+// S31: the 1 GiB literal of the provider stands. Node needs minutes for 4 million hashes: only on a heavy run.
+it.skipIf(process.env.COMMANDER_STAND_HEAVY !== "1")("1 GiB of the stream has the SHA-256 computed independently by python3", () => {
+  expect(sha256Of(1024)).toBe("adb6bb991f29cbc9e9257ce8e574a2534bcb36a13cddd19c835efccf2a107c92");
+  expect(STREAM_FIXTURE_SHA256[1024]).toBe("adb6bb991f29cbc9e9257ce8e574a2534bcb36a13cddd19c835efccf2a107c92");
+}, 600_000);
