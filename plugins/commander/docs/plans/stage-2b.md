@@ -534,13 +534,20 @@ SFTP — в контракте Remote Hub нет setstat/utimes, Remote Hub не
 "preferred"` данные могут идти открыто, а NTLM не доказывает подлинность
 сервера — остаточный риск записывается в ADR 0003 и показывается в UI.
 
-- [ ] Test `server offering only SMB1 → unsupported/smb1, no auth sent`
-- [ ] Test `proxy that strips the SMB3 signature (Samba signs even with server signing = disabled) → refused before any file operation`
-- [ ] Test `encryption "preferred" without encryptionConsent → refused before connect`
-- [ ] Test `DFS referral to other server → refused, 0 connections and 0 credentials there`
-- [ ] Test `write interrupted → outcome_unknown; retry → one file`
-- [ ] Test `name with a lone UTF-16 surrogate round-trips through list and rename surrogate-exact`
-- [ ] commit
+- [x] Test `server offering only SMB1 → unsupported/smb1, no auth sent`
+- [x] Test `proxy that strips the SMB3 signature (Samba signs even with server signing = disabled) → refused before any file operation`
+- [x] Test `encryption "preferred" without encryptionConsent → refused before connect`
+- [x] Test `DFS link → refused, not followed: one TCP connection, no referral request on the wire` (было: «DFS referral to other server → 0 connections and 0 credentials there»; чужой адрес от основного не отличить, см. ADR 0003 «Итоги S29»)
+- [x] Test `write interrupted → outcome_unknown; retry → one file` (и потерянный ответ на commit)
+- [x] Test (заменён решением координатора 2026-11-29 вместо «round-trips through list and rename surrogate-exact») `list keeps the UTF-16 units of a lone-surrogate name exactly ({b} WTF-8); any operation on such a name → unsupported/name_not_representable with 0 requests (not even a helper); neighbouring names work` — ADR 0003 §2, поправка
+- [x] commit
+
+**Решения исполнителя S29 (согласованы с тредом Commander).** Имена с одиночным суррогатом — по поправке ADR 0003 §2 (крейт открывает имя
+только через `&str`). Возможности записи SMB, как у остальных сетевых профилей, берутся из пробы `profile_test` (`probeWrite`: создать без
+замены на существующее имя должно быть отказано, замена — состояться; метки пробы пишутся до первого запроса); без пробы — только
+`list`/`stat`/`read`/`seek`. `keepsCopyTime` — истина (время источника ставится на temp до rename), точность `ns`. Стенд — Samba 4.17
+(Debian 12 по digest), `COMMANDER_STAND=smb`. Новые причины ошибок (`smb1`, `name_not_representable`, `signature_required`,
+`encryption_consent`) вносит общий коммит; до него провайдер ставит их приведением типа.
 
 ### Задача 12 (S30): FTP/FTPS
 

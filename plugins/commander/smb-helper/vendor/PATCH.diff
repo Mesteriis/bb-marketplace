@@ -1,0 +1,240 @@
+Only in smb: .claude
+diff -ru pristine/src/connection.rs smb/src/connection.rs
+--- pristine/src/connection.rs	2006-07-24 03:21:28
++++ smb/src/connection.rs	2026-11-29 06:37:45
+@@ -568,6 +568,52 @@
+ }
+ 
+ impl ConnectionMessageHandler {
++    /// Commander patch (see vendor/PATCHES.md): the first half of `recvo`, up to but NOT including the status match, so that a
++    /// session can verify signature and encryption of a response before it learns, from an error status, that it is a failure.
++    #[maybe_async]
++    pub(crate) async fn recvo_unmatched(&self, options: &ReceiveOptions<'_>) -> crate::Result<IncomingMessage> {
++        let msg = self.worker.get().unwrap().receive(options).await?;
++
++        // Command matching (if needed).
++        if let Some(cmd) = options.cmd
++            && msg.message.header.command != cmd
++        {
++            return Err(Error::UnexpectedMessageCommand(msg.message.header.command));
++        }
++
++        // Direction matching.
++        if !msg.message.header.flags.server_to_redir() {
++            return Err(Error::InvalidMessage(
++                "Expected server-to-redir message".into(),
++            ));
++        }
++
++        self.process_sequence_incoming(&msg).await?;
++        Ok(msg)
++    }
++
++    /// Expected status matching. Error if no match.
++    pub(crate) fn match_status(
++        options: &ReceiveOptions<'_>,
++        msg: IncomingMessage,
++    ) -> crate::Result<IncomingMessage> {
++        if !options
++            .status
++            .iter()
++            .any(|s| msg.message.header.status == *s as u32)
++        {
++            if let ResponseContent::Error(error_res) = msg.message.content {
++                return Err(Error::ReceivedErrorMessage(
++                    msg.message.header.status,
++                    error_res,
++                ));
++            }
++            return Err(Error::UnexpectedMessageStatus(msg.message.header.status));
++        }
++
++        Ok(msg)
++    }
++
+     fn new(client_guid: Guid, credits_backlog: Option<u16>) -> ConnectionMessageHandler {
+         ConnectionMessageHandler {
+             client_guid,
+@@ -785,40 +831,8 @@
+ 
+     #[maybe_async]
+     async fn recvo(&self, options: ReceiveOptions<'_>) -> crate::Result<IncomingMessage> {
+-        let msg = self.worker.get().unwrap().receive(&options).await?;
+-
+-        // Command matching (if needed).
+-        if let Some(cmd) = options.cmd
+-            && msg.message.header.command != cmd
+-        {
+-            return Err(Error::UnexpectedMessageCommand(msg.message.header.command));
+-        }
+-
+-        // Direction matching.
+-        if !msg.message.header.flags.server_to_redir() {
+-            return Err(Error::InvalidMessage(
+-                "Expected server-to-redir message".into(),
+-            ));
+-        }
+-
+-        self.process_sequence_incoming(&msg).await?;
+-
+-        // Expected status matching. Error if no match.
+-        if !options
+-            .status
+-            .iter()
+-            .any(|s| msg.message.header.status == *s as u32)
+-        {
+-            if let ResponseContent::Error(error_res) = msg.message.content {
+-                return Err(Error::ReceivedErrorMessage(
+-                    msg.message.header.status,
+-                    error_res,
+-                ));
+-            }
+-            return Err(Error::UnexpectedMessageStatus(msg.message.header.status));
+-        }
+-
+-        Ok(msg)
++        let msg = self.recvo_unmatched(&options).await?;
++        Self::match_status(&options, msg)
+     }
+ 
+     #[maybe_async]
+diff -ru pristine/src/resource.rs smb/src/resource.rs
+--- pristine/src/resource.rs	2006-07-24 03:21:28
++++ smb/src/resource.rs	2026-11-29 06:37:45
+@@ -37,6 +37,9 @@
+     pub attributes: FileAttributes,
+     pub options: CreateOptions,
+     pub desired_access: FileAccessMask,
++    /// Commander patch: what OTHER opens of the file may do while this one is open. `None` = read, write and delete (the crate's
++    /// behaviour so far); the owner's probe cleanup uses read-only sharing so nobody can write between its check and its delete.
++    pub share_access: Option<ShareAccessFlags>,
+ }
+ 
+ impl FileCreateArgs {
+@@ -46,6 +49,7 @@
+             attributes: FileAttributes::new(),
+             options: CreateOptions::new(),
+             desired_access: access,
++            share_access: None,
+         }
+     }
+ 
+@@ -57,6 +61,7 @@
+             attributes,
+             options,
+             desired_access: FileAccessMask::new().with_generic_all(true),
++            share_access: None,
+         }
+     }
+ 
+@@ -69,6 +74,7 @@
+             attributes,
+             options,
+             desired_access: FileAccessMask::new().with_generic_all(true),
++            share_access: None,
+         }
+     }
+ 
+@@ -81,6 +87,7 @@
+             desired_access: FileAccessMask::new()
+                 .with_generic_read(true)
+                 .with_generic_write(true),
++            share_access: None,
+         }
+     }
+ }
+@@ -103,10 +110,12 @@
+         is_dfs: bool,
+     ) -> crate::Result<Resource> {
+         let share_access = if share_type == ShareType::Disk {
+-            ShareAccessFlags::new()
+-                .with_read(true)
+-                .with_write(true)
+-                .with_delete(true)
++            create_args.share_access.unwrap_or_else(|| {
++                ShareAccessFlags::new()
++                    .with_read(true)
++                    .with_write(true)
++                    .with_delete(true)
++            })
+         } else {
+             ShareAccessFlags::new()
+         };
+diff -ru pristine/src/session/channel.rs smb/src/session/channel.rs
+--- pristine/src/session/channel.rs	2006-07-24 03:21:28
++++ smb/src/session/channel.rs	2026-11-29 06:37:45
+@@ -153,10 +153,20 @@
+         options: ReceiveOptions<'_>,
+         skip_security_validation: bool,
+     ) -> crate::Result<IncomingMessage> {
+-        let incoming = self.upstream.recvo(options).await?;
++        // Commander patch: security is verified BEFORE the status is looked at, so an unsigned or unencrypted error answer is
++        // refused like any other unprotected answer instead of being taken for the server's word.
++        let incoming = self.upstream.recvo_unmatched(&options).await?;
+ 
+         if !skip_security_validation {
+-            self._verify_incoming(&incoming).await?;
++            if let Err(verify_error) = self._verify_incoming(&incoming).await {
++                // Commander patch: a FAILED session setup (wrong password, account refused) is answered without a signature: there is
++                // no key for the attempt that failed. Its status is reported as it was before the patch; an answer that claims
++                // success without protection stays refused.
++                return match ConnectionMessageHandler::match_status(&options, incoming) {
++                    Err(status_error) => Err(status_error),
++                    Ok(_) => Err(verify_error),
++                };
++            }
+         } else {
+             // Note: this is performed here for extra security,
+             // while we could have just checked the session state, let's require
+@@ -169,7 +179,7 @@
+             );
+         }
+ 
+-        Ok(incoming)
++        ConnectionMessageHandler::match_status(&options, incoming)
+     }
+ 
+     /// (Internal)
+@@ -232,11 +242,20 @@
+     }
+ 
+     async fn recvo(&self, options: ReceiveOptions<'_>) -> crate::Result<IncomingMessage> {
+-        let incoming = self.upstream.recvo(options).await?;
++        // Commander patch: verify first, then match the status (see recvo_internal).
++        let incoming = self.upstream.recvo_unmatched(&options).await?;
+ 
+-        self._verify_incoming(&incoming).await?;
++        if let Err(verify_error) = self._verify_incoming(&incoming).await {
++            // Commander patch: a server may not sign "session expired / deleted" (the session key is gone on its side). Such an
++            // unverified answer is taken as "the connection is lost", never as data: the caller reconnects or, for a write that
++            // was in flight, reports an unknown outcome. Any other unprotected answer stays refused.
++            const SESSION_EXPIRED: u32 = 0xC000_035C;
++            const USER_SESSION_DELETED: u32 = 0xC000_0203;
++            let status = incoming.message.header.status;
++            return Err(if status == SESSION_EXPIRED || status == USER_SESSION_DELETED { Error::ConnectionStopped } else { verify_error });
++        }
+ 
+-        Ok(incoming)
++        ConnectionMessageHandler::match_status(&options, incoming)
+     }
+ 
+     async fn notify(&self, msg: IncomingMessage) -> crate::Result<()> {
+diff -ru pristine/src/tree.rs smb/src/tree.rs
+--- pristine/src/tree.rs	2006-07-24 03:21:28
++++ smb/src/tree.rs	2026-11-29 06:37:45
+@@ -152,6 +152,7 @@
+                 options: CreateOptions::new(),
+                 desired_access,
+                 attributes: FileAttributes::new(),
++                share_access: None,
+             },
+         )
+         .await
+@@ -172,6 +173,7 @@
+                 options: CreateOptions::new().with_directory_file(true),
+                 desired_access,
+                 attributes: FileAttributes::new().with_directory(true),
++                share_access: None,
+             },
+         )
+         .await

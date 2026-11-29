@@ -33,7 +33,7 @@ export function formFromProfile(profile: ProfileView): FormState {
   switch (profile.protocol) {
     case "s3": return { ...form, bucket: profile.bucket, region: profile.region, pin: profile.tlsPin, checkWindowConsent: profile.checkWindowConsent };
     case "webdav": return { ...form, root: profile.root, pin: profile.tlsPin };
-    case "smb": return { ...form, share: profile.share, domain: profile.domain ?? "", encryption: profile.encryption, encryptionConsent: profile.encryptionConsent };
+    case "smb": return { ...form, share: profile.share, domain: profile.domain ?? "", encryption: profile.encryption, encryptionConsent: profile.encryptionConsent, checkWindowConsent: profile.checkWindowConsent };
     case "ftp": return { ...form, root: profile.root, ftpTls: profile.tls, pin: profile.tlsPin, plaintextConsent: profile.plaintextConsent, checkWindowConsent: profile.checkWindowConsent };
   }
 }
@@ -51,7 +51,7 @@ export function draftOf(form: FormState): { ok: true; draft: ProfileDraft } | { 
     : form.protocol === "webdav"
       ? { protocol: "webdav", ...common, root: form.root.trim(), tls: "required", tlsPin: form.pin }
       : form.protocol === "smb"
-        ? { protocol: "smb", ...common, domain: form.domain.trim() || null, share: form.share.trim(), signing: "required", encryption: form.encryption, encryptionConsent: form.encryptionConsent }
+        ? { protocol: "smb", ...common, domain: form.domain.trim() || null, share: form.share.trim(), signing: "required", encryption: form.encryption, encryptionConsent: form.encryptionConsent, checkWindowConsent: form.checkWindowConsent }
         : { protocol: "ftp", ...common, root: form.root.trim(), tls: form.ftpTls, tlsPin: form.ftpTls === "none" ? null : form.pin, plaintextConsent: form.plaintextConsent, checkWindowConsent: form.checkWindowConsent };
   const parsed = ProfileDraft.safeParse(candidate);
   if (parsed.success) return { ok: true, draft: parsed.data };

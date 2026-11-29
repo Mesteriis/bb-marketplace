@@ -66,3 +66,21 @@ export const s3Matrix: MatrixBuilder = ({ write, probe }) => {
     time: [{ id: "version", value: "etag" }, { id: "precision", value: "s_or_ns" }, copyTimeRow(probe, "kept_in_metadata")],
   };
 };
+
+export const smbMatrix: MatrixBuilder = ({ write, probe }) => {
+  const why = write.state === "unconfirmed" ? "server_not_atomic" : "needs_probe";
+  const cells: Record<Capability, MatrixCell> = {
+    list: yes(), stat: yes(), read: yes(), seek: yes(),
+    write: write.write ? yes("temp_rename") : no(why),
+    mkdir: write.write ? yes() : no(why),
+    rename: write.write ? yes("rename_atomic") : no(why),
+    remove: write.write ? yes("remove_window") : no(why),
+    // No conditional rename exists on SMB: a replacement that checks the target's version has a window, so it needs the owner's consent.
+    atomicReplace: write.write && write.atomicReplace ? conditional("replace_window") : no(write.write ? "replace_needs_consent" : "needs_probe"),
+    serverSideCopy: no("no_server_copy"), checksum: no(), watch: no(), trash: no(), permissions: no(),
+  };
+  return {
+    rows: ORDER.map((capability) => ({ capability, cell: cells[capability] })),
+    time: [{ id: "version", value: "time_size" }, { id: "precision", value: "ns_100" }, copyTimeRow(probe, "kept_set_before_rename")],
+  };
+};

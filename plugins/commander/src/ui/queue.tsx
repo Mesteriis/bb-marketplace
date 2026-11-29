@@ -28,6 +28,20 @@ export function tempNameHint(job: OperationJob): string | null {
   return paths.length ? batchRenameText.tempNames(paths) : null;
 }
 
+/**
+ * Owner-only: a copy or move to SMB whose result is unknown may have left its temporary file beside the target. SMB cannot prove
+ * after a lost connection that a temp file is the one this job wrote, so it is never removed for you: the hint names it.
+ */
+export function smbTempHint(job: OperationJob): string | null {
+  if (job.plan.kind !== "copy" && job.plan.kind !== "move") return null;
+  const paths = job.items.flatMap((item, index) => {
+    const target = job.plan.items[index]?.target;
+    const dir = target && target.endpoint.startsWith("smb:") ? parent(target.path) : null;
+    return item.outcome === "unknown" && dir ? [displayPath(join(dir, tempNameFor(job.id, index)))] : [];
+  });
+  return paths.length ? batchRenameText.smbTempNames(paths) : null;
+}
+
 const plurals = new Intl.PluralRules("ru");
 const pluralIndex = { one: 0, few: 1, many: 2, other: 2, two: 2, zero: 2 } as const;
 const cancellable = new Set(["pending", "running", "awaiting_decision", "interrupted"]);
@@ -99,6 +113,7 @@ function JobCard({ job, endpoints, compact, onInspect, onSkip, onCancel, onRetry
     {job.error && <ProblemLine problem={{ code: job.error.code, message: (job.error.reason && archiveReasonText(job.error.code, job.error.reason)) || "" }} />}
     <ItemProblems job={job} />
     {tempNameHint(job) && <div className="cm-meta" role="note">{tempNameHint(job)}</div>}
+    {smbTempHint(job) && <div className="cm-meta" role="note">{smbTempHint(job)}</div>}
     {returnedPendingNote(job) && <div className="cm-meta" role="note">{batchRenameText.returnedPending}</div>}
     {retryNotes?.[job.id] && <div className="cm-meta">{retryNotes[job.id].kind === "nothing"
       ? ru.retryNothing : ru.retryWaitsForCheck((retryNotes[job.id] as { count: number }).count)}</div>}

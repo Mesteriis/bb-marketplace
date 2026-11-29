@@ -4,3 +4,5 @@ research/upstream/
 research/spikes/**/node_modules/
 research/spikes/**/target/
 helper/target/
+
+smb-helper/target/
