@@ -4,6 +4,12 @@
 `PATCH.diff` (two files: `src/connection.rs`, `src/session/channel.rs`). `smb-helper/Cargo.toml` selects it with
 `[patch.crates-io] smb = { path = "vendor/smb" }`; the `Cargo.toml` of the crate itself is the published one.
 
+## License
+
+The published crate archive has no license file (only `license = "MIT"` in `Cargo.toml`), so `vendor/smb/LICENSE.md` is the upstream file
+`LICENSE.md` at tag `v0.12.1` of <https://github.com/afiffon/smb-rs> (Copyright 2025 AVIV N, the full MIT text; SHA-256
+`b1ae904b7ae199a3cce5c5b8ca5b3fa323b98c51ac4d30e40775af11e9967788`), added unchanged. It stays with every copy of the vendored crate.
+
 ## What and why
 
 In 0.12.1 a response whose status is not the expected one never reaches the session's security check. `Connection::recvo` turns it

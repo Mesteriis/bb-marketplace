@@ -590,8 +590,9 @@ Copyright remains with the respective crate authors; each license text is availa
 - Direct dependencies: `smb` 0.12.1 (MIT; features `async`, `sign`, `encrypt`
   only: no compression, no Kerberos, no QUIC, no RDMA). `smb` is vendored with a
   small patch in `plugins/commander/smb-helper/vendor/smb` (`vendor/PATCH.diff`,
-  `vendor/PATCHES.md`; the crate is MIT, Copyright (c) its authors, the crate's
-  own license declaration is kept in its `Cargo.toml`). Every other crate is used
+  `vendor/PATCHES.md`; the crate is MIT, Copyright 2025 AVIV N; the full license
+  text is `plugins/commander/smb-helper/vendor/smb/LICENSE.md`, taken unchanged from
+  tag `v0.12.1` of https://github.com/afiffon/smb-rs). Every other crate is used
   unmodified from crates.io, `tokio`,
   `futures-util`, `serde_json`, `zeroize`.
 - `ring` (ISC, with parts under the OpenSSL and SSLeay licenses) is named in
