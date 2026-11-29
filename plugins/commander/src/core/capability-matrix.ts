@@ -1,4 +1,4 @@
-import type { WriteAccess } from "./connection-profile.ts";
+import type { NetworkProtocol, WriteAccess } from "./connection-profile.ts";
 import type { Capability } from "./model.ts";
 
 /**
@@ -21,10 +21,11 @@ const yes = (note: string | null = null): MatrixCell => ({ state: "yes", note })
 const conditional = (note: string): MatrixCell => ({ state: "conditional", note });
 const no = (note: string | null = null): MatrixCell => ({ state: "no", note });
 
-/** `null` for a protocol whose provider is not there yet. */
-export function capabilityMatrix(profile: { protocol: string; write: Pick<WriteAccess, "state" | "write" | "window" | "atomicReplace" | "conditionalDelete"> }): CapabilityMatrix | null {
-  if (profile.protocol !== "s3") return null;
-  const { write } = profile;
+export type MatrixWrite = Pick<WriteAccess, "state" | "write" | "window" | "atomicReplace" | "conditionalDelete">;
+/** What a protocol's matrix is made from: the profile's own write access (the value its provider declares capabilities from). */
+export type MatrixBuilder = (write: MatrixWrite) => CapabilityMatrix;
+
+function s3Matrix(write: MatrixWrite): CapabilityMatrix {
   const why = write.state === "unconfirmed" ? "server_not_atomic" : "needs_probe";
   const cells: Record<Capability, MatrixCell> = {
     list: yes(), stat: yes(), read: yes(), seek: yes(),
@@ -40,4 +41,12 @@ export function capabilityMatrix(profile: { protocol: string; write: Pick<WriteA
     rows: ORDER.map((capability) => ({ capability, cell: cells[capability] })),
     time: [{ id: "version", value: "etag" }, { id: "precision", value: "s_or_ns" }, { id: "copy_time", value: "kept_in_metadata" }],
   };
+}
+
+/** One entry per protocol that has a provider (the adapters' protocol registry holds the same builder). */
+export const MATRIX_BUILDERS: Readonly<Partial<Record<NetworkProtocol, MatrixBuilder>>> = { s3: s3Matrix };
+
+/** `null` for a protocol whose provider is not registered yet. */
+export function capabilityMatrix(profile: { protocol: string; write: MatrixWrite }): CapabilityMatrix | null {
+  return Object.hasOwn(MATRIX_BUILDERS, profile.protocol) ? MATRIX_BUILDERS[profile.protocol as NetworkProtocol]!(profile.write) : null;
 }

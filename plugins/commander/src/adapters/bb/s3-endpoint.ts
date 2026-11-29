@@ -1,6 +1,9 @@
 import { writeAccess, type ConnectionProfile, type SecretInput } from "../../core/connection-profile.ts";
 import { CommanderError } from "../../core/errors.ts";
 import type { Endpoint } from "../../core/model.ts";
+import { MATRIX_BUILDERS } from "../../core/capability-matrix.ts";
+import type { ProtocolEntry } from "./protocol-registry.ts";
+import { createS3Checker } from "./s3-probe.ts";
 import { createS3Provider, type S3Provider } from "./s3-provider.ts";
 
 /**
@@ -36,3 +39,14 @@ export function createS3EndpointProvider(input: {
     },
   });
 }
+
+/** The S3 protocol as one registry entry. */
+export const s3Protocol: ProtocolEntry = {
+  kind: "s3",
+  checker: createS3Checker(),
+  createProvider({ id, uuid, profile, profiles }) {
+    if (profile.protocol !== "s3") throw new CommanderError("internal", "A profile of another protocol");
+    return createS3EndpointProvider({ id, uuid, profile, profiles });
+  },
+  capabilities: MATRIX_BUILDERS.s3!,
+};

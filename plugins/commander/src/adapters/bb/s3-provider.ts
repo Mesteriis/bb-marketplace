@@ -450,7 +450,8 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
   const provider: S3Provider = {
     endpoint,
     writeKind: "direct",
-    keepsCopyTime: true,
+    // Only what the owner's fresh probe proved: the server gave back the time written with an object.
+    get keepsCopyTime(): boolean { return access().keepsTime === true; },
     get capabilities(): ReadonlySet<Capability> {
       const granted = access();
       const set = new Set<Capability>(["list", "stat", "read", "seek"]);
