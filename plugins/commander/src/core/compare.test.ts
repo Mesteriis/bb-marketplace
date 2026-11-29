@@ -72,3 +72,49 @@ test.each([["size", "same"], ["sha256", "different"], ["bytes", "different"]] as
     await expect(compareFiles({ provider: left, path }, { provider: right, path }, mode, signal)).resolves.toBe(expected);
   },
 );
+
+// S26 repair 2: the endpoint flags said "case-insensitive" but the right directory holds both a and A (a false flag,
+// e.g. another volume than the one that was probed). Names that fold to one key must never be merged into one entry.
+function falseFlagPair() {
+  const left = new FakeProvider("host:left", false);
+  const right = new FakeProvider("host:right");
+  // The files are made on the real (case-sensitive) provider; only then does the endpoint claim the opposite.
+  const claimInsensitive = () => { (right.endpoint as { caseSensitive: boolean }).caseSensitive = false; };
+  return { left, right, claimInsensitive };
+}
+const opts = { by: "size+mtime", mtimeToleranceMs: 0, limit: 10 } as const;
+const root = parsePosix("/");
+
+test("two names that differ only in case on one side are listed separately, not merged into one key (only on the right)", async () => {
+  const { left, right, claimInsensitive } = falseFlagPair();
+  right.put(parsePosix("/a"), Uint8Array.of(1), "1000");
+  right.put(parsePosix("/A"), Uint8Array.of(2), "2000");
+  claimInsensitive();
+  const result = await compareDirs({ provider: left, path: root }, { provider: right, path: root }, opts, signal);
+  expect(result.onlyRight.map((entry) => "t" in entry.name && entry.name.t).sort()).toEqual(["A", "a"]);
+  expect(result).toMatchObject({ onlyLeft: [], differ: [], same: 0 });
+});
+
+test("a left name facing a and A on the right is an explicit conflict with both, never a pairing with one of them", async () => {
+  const { left, right, claimInsensitive } = falseFlagPair();
+  left.put(parsePosix("/a"), Uint8Array.of(1), "1000");
+  right.put(parsePosix("/a"), Uint8Array.of(1), "1000");
+  right.put(parsePosix("/A"), Uint8Array.of(2), "2000");
+  claimInsensitive();
+  const result = await compareDirs({ provider: left, path: root }, { provider: right, path: root }, opts, signal);
+  expect(result.same).toBe(0);
+  expect(result.onlyLeft).toEqual([]);
+  expect(result.onlyRight).toEqual([]);
+  expect(result.differ.map(([l, r]) => [("t" in l.name && l.name.t), ("t" in r.name && r.name.t)]).sort()).toEqual([["a", "A"], ["a", "a"]]);
+  expect(result.ambiguous).toHaveLength(2);
+});
+
+test("with both sides really case-insensitive and one name each, a and A still pair (nothing changed for the ordinary case)", async () => {
+  const left = new FakeProvider("host:left", false);
+  const right = new FakeProvider("host:right", false);
+  left.put(parsePosix("/a"), Uint8Array.of(1), "1000");
+  right.put(parsePosix("/A"), Uint8Array.of(1), "1000");
+  const result = await compareDirs({ provider: left, path: root }, { provider: right, path: root }, opts, signal);
+  expect(result).toMatchObject({ same: 1, onlyLeft: [], onlyRight: [], differ: [] });
+  expect(result.ambiguous ?? []).toEqual([]);
+});

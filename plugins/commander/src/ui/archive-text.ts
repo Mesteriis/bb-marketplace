@@ -45,6 +45,7 @@ for (const [capability, text] of Object.entries(missing)) {
 }
 lines["auth_failed/credential_unavailable"] = "Хранилище секретов недоступно: повторите позже";
 lines["auth_failed/credential_missing"] = "Секрет профиля не найден: введите его заново";
+lines["connection_failed/host_offline"] = "Хост сейчас не в сети: задание ждёт его возвращения";
 lines["connection_failed/tls_rejected"] = "Сертификат сервера отклонён: отпечаток не совпал с закреплённым";
 for (const reason of ERROR_REASONS.invalid_archive) lines["invalid_archive/" + reason] ??= structure;
 
