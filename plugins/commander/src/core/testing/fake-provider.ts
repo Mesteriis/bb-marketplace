@@ -35,6 +35,7 @@ export class FakeProvider implements FileProvider {
   private readonly entries = new Set<StoredEntry>();
   /** The endpoint root always exists as a directory; no operation may replace or remove it. */
   private readonly root: StoredEntry = { path: { segments: [] }, kind: "dir", bytes: new Uint8Array(), mtimeNs: "1" };
+  caseSensitiveAt?: FileProvider["caseSensitiveAt"];
   copyWithin?: FileProvider["copyWithin"];
   sha256?: FileProvider["sha256"];
   finishRead?: FileProvider["finishRead"];

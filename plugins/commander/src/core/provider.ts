@@ -77,6 +77,12 @@ export interface FileProvider {
    */
   readonly capabilitiesPending?: ReadonlySet<Capability>;
   /**
+   * S26: whether names that differ only in case are different names on the volume of this directory: true, false, or
+   * null when it could not be told. Optional: without it the endpoint's `caseSensitive` is final. The planner treats
+   * anything but true as possibly case-insensitive (see case-semantics.ts).
+   */
+  caseSensitiveAt?(dir: ResourcePath, signal: AbortSignal): Promise<boolean | null>;
+  /**
    * How writes are published, declared up front (default "temp"). A "direct" provider also implements abortDirect:
    * the runner saves {kind: "direct", target, uploadId: null} before openWrite, so a lost open can be found and aborted.
    */

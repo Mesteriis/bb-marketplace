@@ -47,8 +47,13 @@ async function start(remote = new RemoteHubMock(), primaryHostId: string | null 
   type Call = (input: unknown, context: unknown) => Promise<unknown>;
   let handlers: Record<string, Call> = {};
   let background: Promise<void> | undefined;
-  let sweepStarted = false;
+  // The startup sweep is a host call; the tests wait for its start and its reply, not for a time.
+  const sweepStarted = Promise.withResolvers<void>();
+  const sweepDone = Promise.withResolvers<void>();
   const snapshotRead = Promise.withResolvers<void>();
+  // The runner publishes {kind: "job", id} after each persisted change of a job. A wait for a job state checks the
+  // store, then sleeps until the next such event — no time limit of its own, so a loaded machine only makes it slower.
+  let jobEvents = Promise.withResolvers<void>();
   const handlersOfWorker = worker.handlers as Record<string, Call>;
   activate({
     storage: {
@@ -80,7 +85,7 @@ async function start(remote = new RemoteHubMock(), primaryHostId: string | null 
       experimental_client: () => ({
         async call(method: string, data: unknown, ctx: { signal?: AbortSignal }) {
           if (method === "home") return { path: parsePosix(folder), caseSensitive: options.caseSensitive ?? true };
-          if (method === "editSweep") sweepStarted = true;
+          if (method === "editSweep") sweepStarted.resolve();
           if (method === "editSourceIdentity" && options.identity) {
             return options.identity((data as { path: ReturnType<typeof parsePosix> }).path);
           }
@@ -92,6 +97,7 @@ async function start(remote = new RemoteHubMock(), primaryHostId: string | null 
           }
           const result = await handlersOfWorker[method]!(data, { signal: ctx.signal ?? signal.signal, experimental_paths: { dataDir: privateData } });
           if (options.loseChunkReply && method === "editWriteChunk") throw new Error("Host response lost");
+          if (method === "editSweep") sweepDone.resolve();
           return result;
         },
       }),
@@ -102,7 +108,11 @@ async function start(remote = new RemoteHubMock(), primaryHostId: string | null 
     } },
     onDispose: (callback: () => Promise<void>) => callbacks.push(callback),
     log: { error() {} },
-    realtime: { publish() {} },
+    realtime: { publish(_channel: string, event: { kind: string }) {
+      if (event.kind !== "job") return;
+      jobEvents.resolve();
+      jobEvents = Promise.withResolvers<void>();
+    } },
     rpc: { register: (_contract: unknown, registered: typeof handlers) => { handlers = registered; } },
     agents: { registerTool: (item: { name: string; execute: (input: unknown, ctx: unknown) => Promise<{ content: { text: string }[] }> }) =>
       tools.set(item.name, item.execute) },
@@ -118,10 +128,10 @@ async function start(remote = new RemoteHubMock(), primaryHostId: string | null 
     db.close();
   }
   cleanups.push(close);
-  if (primaryHostId) await expect.poll(() => sweepStarted).toBe(true);
+  if (primaryHostId) await sweepStarted.promise;
   else await new Promise<void>((resolve) => setImmediate(resolve));
   return {
-    close, db, tools, snapshotRead: snapshotRead.promise,
+    close, db, tools, snapshotRead: snapshotRead.promise, sweepDone: sweepDone.promise,
     async tool(name: string, input: unknown) {
       const reply = await tools.get("commander_" + name)!(input, {
         threadId: "thread-edit", signal: signal.signal,
@@ -136,8 +146,13 @@ async function start(remote = new RemoteHubMock(), primaryHostId: string | null 
       return handlers.edit_save!({ sessionId, baseRevision, offset: 0, bytes: Buffer.from(text).toString("base64"), final: true, sha256 }, client);
     },
     async completed(jobId: string) {
-      await expect.poll(async () => OperationJob.parse(await handlers.job_get!({ jobId }, client)).state).toBe("completed");
-      return OperationJob.parse(await handlers.job_get!({ jobId }, client));
+      for (;;) {
+        const next = jobEvents.promise;
+        const job = OperationJob.parse(await handlers.job_get!({ jobId }, client));
+        if (job.state === "completed") return job;
+        if (["failed", "cancelled", "unknown", "interrupted"].includes(job.state)) throw new Error("Job ended " + job.state);
+        await next;
+      }
     },
   };
 }
@@ -240,7 +255,8 @@ it("removes orphan copies at startup without removing an open revision", async (
   await writeFile(join(orphan, "revision-0"), "orphan");
   await bb.close();
   bb = await start();
-  await expect.poll(async () => (await readdir(join(privateData, EDIT_DIRECTORY))).length).toBe(1);
+  await bb.sweepDone;
+  expect((await readdir(join(privateData, EDIT_DIRECTORY))).length).toBe(1);
   expect(await readFile(opener.path, "utf8")).toBe("abc");
 });
 

@@ -1,3 +1,4 @@
+import { withDirectoryCase } from "./case-semantics.ts";
 import { compareDirs, orderVerdict, type DirDiff } from "./compare.ts";
 import { CommanderError } from "./errors.ts";
 import { OperationPlan, entryFingerprint, planDigest, type Entry, type Fingerprint, type Initiator, type ResourceRef } from "./model.ts";
@@ -32,6 +33,8 @@ export async function buildSyncPlan(
   signal = new AbortController().signal,
 ): Promise<SyncPlan> {
   const { left, right, direction, by, includeDeletes, filters } = structuredClone(req);
+  // S26: the case rules of the two directories themselves, not of their hosts.
+  deps = await withDirectoryCase(deps, [left, right], signal);
   const leftProvider = deps.provider(left.endpoint);
   const rightProvider = deps.provider(right.endpoint);
   const caseSensitive = leftProvider.endpoint.caseSensitive && rightProvider.endpoint.caseSensitive;
@@ -61,8 +64,14 @@ export async function buildSyncPlan(
   const onlyRight = diff.onlyRight.filter(wanted);
   const updates: [Entry, Entry][] = [];
 
+  const ambiguous = new Set((diff.ambiguous ?? []).map(([a, b]) => a.name === undefined ? "" : JSON.stringify([a.name, b.name])));
   for (const [a, b] of diff.differ) {
     if (!wanted(a) || !wanted(b)) continue;
+    // S26: several spellings of one name on a side (a and A): an explicit conflict, never an update.
+    if (ambiguous.has(JSON.stringify([a.name, b.name]))) {
+      conflicts.push({ left: a, right: b, reason: "unknown" });
+      continue;
+    }
     const [source, target] = direction === "right-to-left" ? [b, a] : [a, b];
     // A pair of equal size, listed by size and time, whose providers do not both keep the time of a copy: the later time of
     // one side may be only the time our own copy was written, so it settles nothing, and nothing is read to settle it (reading

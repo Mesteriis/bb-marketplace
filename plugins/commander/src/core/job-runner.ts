@@ -570,7 +570,7 @@ export class JobRunner {
         if (job.awaitsOwner) return;
         // S14a: a job over an archive whose copy is gone waits, still pending, until the owner confirms a new copy.
         if (await this.holdForArchive(job)) return;
-        if (job.error?.reason === "archive_copy") {
+        if (job.error?.reason === "archive_copy" || job.error?.reason === "host_offline") {
           await this.patch(job, { error: null }, "progress");
           continue;
         }
@@ -594,8 +594,8 @@ export class JobRunner {
         && (await this.store.lastCheckpoint(job.id, job.currentItem))?.commitIntent !== undefined;
       if (!cancelling) {
         if (!intentSaved && await this.holdForArchive(job)) return;
-        if (job.error?.reason === "archive_copy") {
-          // The copy is back: the wait's error does not stay on the job.
+        if (job.error?.reason === "archive_copy" || job.error?.reason === "host_offline") {
+          // The copy or the host is back: the wait's error does not stay on the job.
           await this.patch(job, { error: null }, "progress");
           continue;
         }
@@ -666,11 +666,12 @@ export class JobRunner {
       if (item.target) endpoints.add(item.target.endpoint);
     }
     for (const endpoint of endpoints) {
-      if (!endpoint.startsWith("archive:")) continue;
       try {
         this.deps.provider(endpoint as EndpointId);
       } catch (error) {
-        if (isCommanderError(error) && error.code === "consent_required") return error;
+        if (endpoint.startsWith("archive:") && isCommanderError(error) && error.code === "consent_required") return error;
+        // S26: a host that is known but offline: the job waits (still interrupted, checkpoint kept), it is not an unknown outcome.
+        if (isCommanderError(error) && error.code === "connection_failed" && error.reason === "host_offline") return error;
         // Anything else (an unknown archive) is left to the normal path, which reports it per item.
       }
     }
