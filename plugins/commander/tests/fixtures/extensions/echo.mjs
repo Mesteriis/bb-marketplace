@@ -16,12 +16,23 @@ peer({
         process.stderr.write(item.value + "\n");
       } else {
         if (item.value === 120) process.stderr.write("received fixture value\n");
-        reply(item.id, { byteLength: 0 });
+        if (item.method === "provider.probe") {
+          reply(item.id, { capabilities: { read: item.value === 120 ? "yes" : "no" } });
+        } else {
+          reply(item.id, { byteLength: 0 });
+        }
       }
       return;
     }
     if (message.method === "viewer.close") {
       if (message.params.docId === "stderr") process.stderr.write("123456789abcdef\n");
+      if (message.params.docId === "env") {
+        process.stderr.write(JSON.stringify({
+          keys: Object.keys(process.env).sort(),
+          markerAbsent: !Object.hasOwn(process.env, "S35_TEST_PARENT_MARKER"),
+          path: process.env.PATH,
+        }) + "\n");
+      }
       reply(message.id);
     }
     const reverseId = message.id + 100;
@@ -29,10 +40,10 @@ peer({
       callbacks.set(reverseId, { id: message.id, method: message.method, value: "refused" });
       send({ type: "request", id: reverseId, method: "host.read", params: { fileHandle: "file", offset: "3", length: 2 } });
     }
-    if (message.method === "provider.read") {
+    if (message.method === "provider.read" || message.method === "provider.probe") {
       callbacks.set(reverseId, { id: message.id, method: message.method });
       send({ type: "request", id: reverseId, method: "host.secret", params: {
-        profileHandle: message.params.provider.profileHandle,
+        profileHandle: message.params.provider.config.askHandle ?? message.params.provider.profileHandle,
       } });
     }
   },

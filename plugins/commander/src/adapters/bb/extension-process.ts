@@ -25,8 +25,8 @@ export interface HostServe {
 
 export type ExtensionFailure = (typeof ERROR_REASONS.extension_failed)[number];
 
-export function extensionFailed(reason: ExtensionFailure) {
-  return new CommanderError("extension_failed", "Extension request failed", false, reason);
+export function extensionFailed(reason: ExtensionFailure, message = "Extension request failed") {
+  return new CommanderError("extension_failed", message, false, reason);
 }
 
 export function cancelled() {
@@ -41,7 +41,6 @@ interface Pending {
   reject(error: CommanderError): void;
   detachAbort(): void;
   clearTimer(): void;
-  callbacks: AbortController;
   phase: "queued" | "sent" | "timeout" | "cancelled";
   bytes: number;
 }
@@ -60,7 +59,7 @@ export class ExtensionProcess {
   readonly closed: Promise<void>;
   private readonly decoder = new FrameDecoder("from-helper");
   private readonly pending = new Map<number, Pending>();
-  private readonly serving = new Map<number, AbortController>();
+  private readonly serving = new Map<number, { request: HostRead | HostSecret; abort: AbortController }>();
   private nextId = 0;
   private ready = false;
   private kinds: readonly string[] = [];
@@ -80,6 +79,8 @@ export class ExtensionProcess {
       if (!this.stopping) this.fail("crashed", false);
       resolve();
     }));
+    // Descendants can keep stdio open after the extension exits.
+    child.once("exit", () => { if (!this.stopping) this.killGroup(); });
     child.on("error", () => this.fail("crashed"));
     child.stdin.on("error", () => this.fail("crashed"));
     child.stdout.on("error", () => this.fail("crashed"));
@@ -112,7 +113,7 @@ export class ExtensionProcess {
     return new Promise((resolve, reject) => {
       const abort = () => this.cancel(id, "cancelled");
       const pending: Pending = {
-        message, wire, options, resolve, reject, bytes: 0, phase: "queued", callbacks: new AbortController(),
+        message, wire, options, resolve, reject, bytes: 0, phase: "queued",
         clearTimer: this.clock.after(this.limits.requestMs, () => this.cancel(id, "timeout")),
         detachAbort: () => signal.removeEventListener("abort", abort),
       };
@@ -126,7 +127,23 @@ export class ExtensionProcess {
   stop() {
     if (this.stopping) return;
     this.stopped = true;
-    this.child.kill("SIGKILL");
+    if (!this.killGroup()) this.child.kill("SIGKILL");
+  }
+
+  shutdown() {
+    this.stop();
+    this.rejectPending(cancelled());
+  }
+
+  private killGroup(): boolean {
+    const { pid } = this.child;
+    if (process.platform === "win32" || !pid) return false;
+    try {
+      return process.kill(-pid, "SIGKILL");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+      throw error;
+    }
   }
 
   private cancel(id: number, phase: "timeout" | "cancelled") {
@@ -140,14 +157,17 @@ export class ExtensionProcess {
     }
     pending.phase = phase;
     pending.clearTimer();
-    pending.callbacks.abort();
+    this.revokeCallbacks();
     if (phase === "cancelled") pending.reject(cancelled());
     if (queued && phase === "cancelled") {
       this.finish(pending);
       return;
     }
     // A process stuck in hello gets the same grace window as a dispatched request.
-    pending.clearTimer = this.clock.after(this.limits.cancelGraceMs, () => this.fail("timeout"));
+    pending.clearTimer = this.clock.after(this.limits.cancelGraceMs, () => {
+      if (phase === "timeout") this.fail("timeout");
+      else this.fail("crashed", true, "процесс расширения остановлен: не ответил на отмену");
+    });
     if (!queued) this.send({ type: "cancel", id });
   }
 
@@ -155,18 +175,22 @@ export class ExtensionProcess {
     this.pending.delete(pending.message.id);
     pending.clearTimer();
     pending.detachAbort();
-    pending.callbacks.abort();
+    this.revokeCallbacks();
     if (!this.busy && !this.stopping) this.hooks.idle();
   }
 
-  private fail(reason: ExtensionFailure, kill = true) {
+  private fail(reason: ExtensionFailure, kill = true, message?: string) {
     if (this.stopping) return;
     if (kill) this.stop();
     else this.stopped = true;
     this.hooks.failed(reason);
+    this.rejectPending(extensionFailed(reason, message));
+  }
+
+  private rejectPending(error: CommanderError) {
     for (const pending of this.pending.values()) {
       this.finish(pending);
-      pending.reject(extensionFailed(reason));
+      pending.reject(error);
     }
   }
 
@@ -258,7 +282,7 @@ export class ExtensionProcess {
         this.serve(message as HostRead | HostSecret);
         return;
       case "cancel":
-        this.serving.get(message.id)?.abort();
+        this.serving.get(message.id)?.abort.abort();
         return;
       case "response":
       case "event": {
@@ -300,31 +324,40 @@ export class ExtensionProcess {
 
   private serve(request: HostRead | HostSecret) {
     if (this.serving.has(request.id)) throw new ProtocolError("Duplicate callback id");
-    const matches = [...this.pending.values()].filter((pending) => matchesHandle(pending, request));
-    const owner = matches.length === 1 ? matches[0] : undefined;
-    if (!owner || !owner.options.serve || !this.kinds.includes(request.method === "host.read" ? "viewer" : "provider")) {
+    const grant = this.grantFor(request);
+    if (!grant || !this.kinds.includes(request.method === "host.read" ? "viewer" : "provider")
+      || this.serving.size >= this.pending.size) {
       this.deny(request.id);
       return;
     }
-    // One callback per live operation at a time. Grants are never shared across calls.
-    if (this.serving.size >= this.pending.size) {
-      this.deny(request.id);
-      return;
+    void this.serveGranted(request, grant);
+  }
+
+  private grantFor(request: HostRead | HostSecret): HostServe | undefined {
+    if (this.stopping) return undefined;
+    for (const pending of this.pending.values()) {
+      const grant = pending.options.serve;
+      if ((request.method === "host.read" ? grant?.read : grant?.secret) && matchesHandle(pending, request)) {
+        return grant;
+      }
     }
-    void this.serveOwned(request, owner);
+    return undefined;
+  }
+
+  private revokeCallbacks() {
+    for (const { request, abort } of this.serving.values()) {
+      if (!this.grantFor(request)) abort.abort();
+    }
   }
 
   private deny(id: number) {
     this.send({ type: "response", id, error: { code: "permission_denied", message: "Host request refused" } });
   }
 
-  private async serveOwned(request: HostRead | HostSecret, owner: Pending) {
+  private async serveGranted(request: HostRead | HostSecret, serve: HostServe) {
     const callback = new AbortController();
-    const abort = () => callback.abort();
-    this.serving.set(request.id, callback);
-    owner.callbacks.signal.addEventListener("abort", abort, { once: true });
+    this.serving.set(request.id, { request, abort: callback });
     try {
-      const serve = owner.options.serve!;
       const bytes = request.method === "host.read"
         ? await serve.read?.(request.params, callback.signal)
         : await serve.secret?.(request.params, callback.signal);
@@ -350,7 +383,6 @@ export class ExtensionProcess {
     } catch {
       if (!callback.signal.aborted) this.deny(request.id);
     } finally {
-      owner.callbacks.signal.removeEventListener("abort", abort);
       this.serving.delete(request.id);
     }
   }

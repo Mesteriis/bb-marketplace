@@ -1,6 +1,7 @@
 import { spawn as spawnLocal, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import * as processSdk from "@get-bb/plugin-sdk/process";
 import { pickBinary } from "../../core/extension/api-version.ts";
 import type { ExtensionManifest } from "../../core/extension/manifest.ts";
 import { cancelled, ExtensionProcess, extensionFailed, type ExtensionFailure, type HostServe } from "./extension-process.ts";
@@ -42,13 +43,33 @@ export const DEFAULT_HOST_LIMITS: HostLimits = {
   stderrBytes: 32 * 1024,
 };
 
+/** A POSIX spawn must make the child a process-group leader. */
 export type SpawnFn = (
   command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv },
 ) => ChildProcessWithoutNullStreams;
 
-/** Direct local fallback: the BB SDK toolchain augments env, while extensions require an exact allowlist. */
+/** Commander owns the child's environment and the lifetime of its POSIX process group. */
 export const spawnExtensionProcess: SpawnFn = (command, args, options) =>
-  spawnLocal(command, args, { ...options, windowsHide: true, stdio: "pipe" });
+  spawnLocal(command, args, { ...options, detached: process.platform !== "win32", windowsHide: true, stdio: "pipe" });
+
+interface Toolchain {
+  environment?(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
+  node?(): string;
+}
+
+/** Select paths through BB without copying any other toolchain environment entries. */
+export function resolveExtensionToolchain(
+  toolchain: Toolchain | undefined = processSdk.experimental_hostToolchain,
+  fallback: Pick<NodeJS.Process, "env" | "execPath"> = process,
+): { path: string | undefined; nodePath: string } {
+  let path: string | undefined;
+  let nodePath: string | undefined;
+  try { path = toolchain?.environment?.({}).PATH; }
+  catch { /* The server's own PATH is still available. */ }
+  try { nodePath = toolchain?.node?.(); }
+  catch { /* The server's own Node executable is still available. */ }
+  return { path: path || fallback.env.PATH, nodePath: nodePath || fallback.execPath };
+}
 
 export const extensionClock: Clock = {
   after(ms, run) {
@@ -74,6 +95,9 @@ export interface ExtensionHost {
   call(ref: ExtensionRef, method: string, params: unknown, signal: AbortSignal, opts?: CallOptions): Promise<unknown>;
   state(id: string, version: string): ExtensionProcessState;
   drain(id: string, version: string): Promise<void>;
+  /** Allow a drained or crashed version to start again once its old process has closed. */
+  reset(id: string, version: string): boolean;
+  shutdown(): Promise<void>;
   journal(id: string): JournalLine[];
 }
 
@@ -81,6 +105,7 @@ interface HostDeps {
   spawn: SpawnFn;
   clock: Clock;
   nodePath: string;
+  path?: string | undefined;
   limits: HostLimits;
 }
 
@@ -166,7 +191,8 @@ class ExtensionSlot {
   state: ExtensionProcessState = "stopped";
   private session?: ExtensionProcess;
   private crashes = 0;
-  private backoff?: Promise<void>;
+  private backoff?: { ready: Promise<void>; clear(): void };
+  private closed = false;
   private clearIdle?: () => void;
   private drained?: Promise<void>;
   private resolveDrain?: () => void;
@@ -174,20 +200,20 @@ class ExtensionSlot {
 
   constructor(private readonly deps: HostDeps, private readonly journal: ExtensionJournal, private readonly version: string) {}
 
-  async call(ref: ExtensionRef, method: string, params: unknown, signal: AbortSignal, opts: CallOptions) {
+  async call(ref: ExtensionRef, method: string, params: unknown, signal: AbortSignal, opts: CallOptions, shutdown: AbortSignal) {
     if (this.drained) throw extensionFailed("disabled");
     this.admitted++;
     try {
       while (true) {
-        if (signal.aborted) throw cancelled();
+        if (signal.aborted || shutdown.aborted) throw cancelled();
         if (this.state === "incompatible") throw extensionFailed("incompatible");
         if (this.crashes >= this.deps.limits.crashThreshold) throw extensionFailed("crashed");
         if (this.session?.stopping) {
-          await waitFor(this.session.closed, signal);
+          await waitFor(this.session.closed, AbortSignal.any([signal, shutdown]));
           continue;
         }
         if (this.backoff) {
-          await waitFor(this.backoff, signal);
+          await waitFor(this.backoff.ready, AbortSignal.any([signal, shutdown]));
           continue;
         }
         this.clearIdle?.();
@@ -210,13 +236,34 @@ class ExtensionSlot {
     return this.drained;
   }
 
+  reset(): boolean {
+    if (this.closed || this.session || this.admitted) return false;
+    this.backoff?.clear();
+    this.crashes = 0;
+    this.drained = undefined;
+    this.resolveDrain = undefined;
+    this.state = "stopped";
+    return true;
+  }
+
+  async shutdown(): Promise<void> {
+    this.closed = true;
+    this.clearIdle?.();
+    this.backoff?.clear();
+    const session = this.session;
+    session?.shutdown();
+    await session?.closed;
+    this.state = "stopped";
+    this.idle();
+  }
+
   private idle() {
     this.clearIdle?.();
     if (this.admitted || this.session?.busy || this.session?.stopping) return;
     if (this.drained) {
       if (this.session) this.session.stop();
       else this.resolveDrain?.();
-    } else if (this.session) {
+    } else if (this.session && !this.closed) {
       this.clearIdle = this.deps.clock.after(this.deps.limits.idleMs, () => this.session?.stop());
     }
   }
@@ -231,7 +278,7 @@ class ExtensionSlot {
     }
     const cwd = resolve(ref.dir);
     const path = packageEntry(cwd, main);
-    const env = { PATH: process.env.PATH, HOME: process.env.HOME };
+    const env = { PATH: this.deps.path ?? process.env.PATH, HOME: process.env.HOME };
     let child: ChildProcessWithoutNullStreams;
     try {
       child = entry.kind === "node" ? spawn(nodePath, [path], { cwd, env }) : spawn(path, [], { cwd, env });
@@ -265,16 +312,26 @@ class ExtensionSlot {
     const { crashThreshold, restartBackoffMs } = this.deps.limits;
     const index = this.crashes++;
     this.state = reason === "timeout" || this.crashes >= crashThreshold ? "crashed" : "stopped";
-    if (this.crashes >= crashThreshold || this.drained) return;
+    if (this.crashes >= crashThreshold || this.drained || this.closed) return;
     const delay = restartBackoffMs[Math.min(index, restartBackoffMs.length - 1)] ?? 0;
-    this.backoff = new Promise((resolve) => this.deps.clock.after(delay, () => {
-      this.backoff = undefined;
-      resolve();
-    }));
+    let clear: () => void = () => {};
+    const ready = new Promise<void>((resolve) => {
+      const expire = () => {
+        this.backoff = undefined;
+        resolve();
+      };
+      const cancelTimer = this.deps.clock.after(delay, expire);
+      clear = () => {
+        cancelTimer();
+        expire();
+      };
+    });
+    this.backoff = { ready, clear };
   }
 }
 
 function waitFor(ready: Promise<void>, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(cancelled());
   return new Promise((resolve, reject) => {
     const abort = () => {
       signal.removeEventListener("abort", abort);
@@ -291,6 +348,8 @@ function waitFor(ready: Promise<void>, signal: AbortSignal): Promise<void> {
 export function createExtensionHost(deps: HostDeps): ExtensionHost {
   const versions = new Map<string, Map<string, ExtensionSlot>>();
   const journals = new Map<string, ExtensionJournal>();
+  const shutdown = new AbortController();
+  let closing: Promise<void> | undefined;
   function slot(id: string, version: string): ExtensionSlot {
     let byVersion = versions.get(id);
     if (!byVersion) {
@@ -311,9 +370,20 @@ export function createExtensionHost(deps: HostDeps): ExtensionHost {
   }
 
   return {
-    call: (ref, method, params, signal, opts = {}) => slot(ref.id, ref.version).call(ref, method, params, signal, opts),
+    call: (ref, method, params, signal, opts = {}) => closing
+      ? Promise.reject(extensionFailed("disabled"))
+      : slot(ref.id, ref.version).call(ref, method, params, signal, opts, shutdown.signal),
     state: (id, version) => versions.get(id)?.get(version)?.state ?? "stopped",
-    drain: (id, version) => slot(id, version).drain(),
+    drain: (id, version) => closing ?? slot(id, version).drain(),
+    reset: (id, version) => !closing && (versions.get(id)?.get(version)?.reset() ?? true),
+    shutdown() {
+      closing ??= Promise.resolve().then(async () => {
+        shutdown.abort();
+        const slots = [...versions.values()].flatMap((group) => [...group.values()]);
+        await Promise.all(slots.map((entry) => entry.shutdown()));
+      });
+      return closing;
+    },
     journal: (id) => journals.get(id)?.lines() ?? [],
   };
 }

@@ -10,13 +10,25 @@ const dir = resolve("tests/fixtures/extensions");
 const children: { process: ChildProcessWithoutNullStreams; closed: Promise<unknown> }[] = [];
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   for (const child of children.splice(0)) {
-    child.process.kill("SIGKILL");
+    const { pid, exitCode, signalCode } = child.process;
+    if (exitCode === null && signalCode === null) {
+      if (process.platform !== "win32" && pid) {
+        try { process.kill(-pid, "SIGKILL"); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+          child.process.kill("SIGKILL");
+        }
+      } else {
+        child.process.kill("SIGKILL");
+      }
+    }
     await child.closed;
   }
 });
 
-function setup(stderrBytes = 1024) {
+function setup(stderrBytes = 1024, runtime = {}) {
   let now = 0;
   const timers = new Map<symbol, { at: number; run(): void }>();
   const launch = vi.fn((command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) => {
@@ -34,6 +46,7 @@ function setup(stderrBytes = 1024) {
       },
     },
     limits: { requestMs: 100, cancelGraceMs: 20, idleMs: 200, restartBackoffMs: [30, 60], crashThreshold: 3, stderrBytes },
+    ...runtime,
   });
   const advance = (ms: number) => {
     const until = now + ms;
@@ -232,4 +245,131 @@ it.skipIf(process.platform === "win32")("executes the platform entry directly an
   } finally {
     await rm(packageDir, { recursive: true, force: true });
   }
+});
+
+it("shuts down every slot, cancels in-flight and backoff requests, and rejects new calls", async () => {
+  const { host, launch, stderr } = setup();
+  await close(host, ref("echo"));
+  await expect(close(host, ref("crash"))).rejects.toMatchObject({ code: "extension_failed", reason: "crashed" });
+  const backoff = close(host, ref("crash")).catch((error: unknown) => error);
+  const active = close(host, ref("hang")).catch((error: unknown) => error);
+  await vi.waitFor(() => expect(stderr("hang")).toBe("waiting\n"));
+
+  const done = host.shutdown();
+  const again = host.shutdown();
+  await expect(close(host, ref("other"))).rejects.toMatchObject({ code: "extension_failed", reason: "disabled" });
+  await Promise.all([done, again]);
+  expect(await active).toMatchObject({ code: "cancelled" });
+  expect(await backoff).toMatchObject({ code: "cancelled" });
+  expect(children.map(({ process }) => process.exitCode ?? process.signalCode)).toEqual(["SIGKILL", 17, "SIGKILL"]);
+  expect(launch).toHaveBeenCalledTimes(3);
+});
+
+it.skipIf(process.platform === "win32").each(["timeout", "shutdown"])(
+  "stops the process group including the grandchild on %s",
+  async (stop) => {
+    const { host, advance, stderr } = setup();
+    const active = close(host, ref("hang-tree")).catch((error: unknown) => error);
+    let grandchild: number | undefined;
+    try {
+      await vi.waitFor(() => {
+        const match = /^grandchild (\d+)\n/.exec(stderr("hang-tree"));
+        expect(match).not.toBeNull();
+        grandchild = Number(match![1]);
+      });
+      expect(process.kill(grandchild!, 0)).toBe(true);
+      if (stop === "timeout") {
+        advance(120);
+        expect(await active).toMatchObject({ code: "extension_failed", reason: "timeout" });
+      } else {
+        await host.shutdown();
+        expect(await active).toMatchObject({ code: "cancelled" });
+      }
+      await children[0].closed;
+      await vi.waitFor(() => expect(() => process.kill(grandchild!, 0)).toThrow(/ESRCH/));
+    } finally {
+      // Clean up even when running against a broken implementation during TDD.
+      if (grandchild !== undefined) {
+        try { process.kill(grandchild, "SIGKILL"); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
+      }
+    }
+  },
+);
+
+it("resets a drained version only after the old child closes", async () => {
+  const { host, launch } = setup();
+  const old = ref("echo");
+  const active = close(host, old);
+  const drained = host.drain(old.id, old.version);
+  expect(host.reset(old.id, old.version)).toBe(false);
+  await expect(active).resolves.toEqual({});
+  await drained;
+  expect(host.reset(old.id, old.version)).toBe(true);
+  await expect(close(host, old)).resolves.toEqual({});
+  expect(launch).toHaveBeenCalledTimes(2);
+});
+
+it("clears a version's crash threshold on reset", async () => {
+  const { host, launch, advance } = setup();
+  const crash = ref("crash", "recovered");
+  const start = () => close(host, crash).catch((error: unknown) => error);
+  expect(await start()).toMatchObject({ code: "extension_failed", reason: "crashed" });
+  const second = start();
+  advance(30);
+  expect(await second).toMatchObject({ code: "extension_failed", reason: "crashed" });
+  const third = start();
+  advance(60);
+  expect(await third).toMatchObject({ code: "extension_failed", reason: "crashed" });
+  expect(host.state("recovered", "1.0.0")).toBe("crashed");
+  expect(host.reset("recovered", "1.0.0")).toBe(true);
+  expect(host.state("recovered", "1.0.0")).toBe("stopped");
+  await expect(close(host, ref("echo", "recovered"))).resolves.toEqual({});
+  expect(launch).toHaveBeenCalledTimes(4);
+});
+
+it("serves two concurrent probes sharing a profile handle and refuses a foreign handle", async () => {
+  const { host } = setup();
+  const secret = vi.fn(() => new Uint8Array([120]));
+  const probe = (askHandle: string) => host.call(ref("echo"), "provider.probe", {
+    provider: { kind: "fixture", profileHandle: "shared", config: { askHandle } },
+  }, new AbortController().signal, { serve: { secret } });
+
+  await expect(Promise.all([probe("shared"), probe("shared"), probe("foreign")])).resolves.toEqual([
+    { capabilities: { read: "yes" } },
+    { capabilities: { read: "yes" } },
+    { capabilities: { read: "no" } },
+  ]);
+  expect(secret.mock.calls).toEqual([
+    [{ profileHandle: "shared" }, expect.any(AbortSignal)],
+    [{ profileHandle: "shared" }, expect.any(AbortSignal)],
+  ]);
+});
+
+it("passes the chosen PATH and only the allowed environment keys inside the child", async () => {
+  vi.stubEnv("S35_TEST_PARENT_MARKER", "fixture-only");
+  const { host, stderr } = setup(1024, { path: "/opt/homebrew/bin:/usr/bin:/bin" });
+  await close(host, ref("echo"), "env");
+  await vi.waitFor(() => expect(stderr("echo")).not.toBe(""));
+  expect(JSON.parse(stderr("echo"))).toEqual({
+    keys: process.platform === "darwin" ? ["HOME", "PATH", "__CF_USER_TEXT_ENCODING"] : ["HOME", "PATH"],
+    markerAbsent: true,
+    path: "/opt/homebrew/bin:/usr/bin:/bin",
+  });
+});
+
+it("reports a crash to neighboring calls when a user cancellation expires", async () => {
+  const { host, advance, stderr } = setup();
+  const controller = new AbortController();
+  const result = close(host, ref("ignore-cancel"), "doc", controller.signal).catch((error: unknown) => error);
+  const neighbor = close(host, ref("ignore-cancel")).catch((error: unknown) => error);
+  await vi.waitFor(() => expect(stderr("ignore-cancel")).toBe("waiting\nwaiting\n"));
+  controller.abort();
+  expect(await result).toMatchObject({ code: "cancelled" });
+  await vi.waitFor(() => expect(stderr("ignore-cancel")).toBe("waiting\nwaiting\ncancel 1\nignoring\n"));
+  advance(20);
+  expect(await neighbor).toMatchObject({
+    code: "extension_failed", reason: "crashed", message: "процесс расширения остановлен: не ответил на отмену",
+  });
+  await children[0].closed;
 });
