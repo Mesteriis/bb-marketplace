@@ -310,26 +310,6 @@
       }
     },
     {
-      "id": "chertog",
-      "displayName": "Chertog [Experimental]",
-      "description": "Thread tiles, subthread blocks, embedded views, previews, layouts, handoff, chertog.open.v1; switches for workspace, navigation, thread list",
-      "icon": {
-        "url": "./plugins/chertog/assets/icon.svg"
-      },
-      "author": {
-        "name": "Mesteriis",
-        "github": "Mesteriis",
-        "url": "https://github.com/Mesteriis"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/chertog",
-          "ref": "main"
-        }
-      }
-    },
-    {
       "id": "codex-realtime",
       "displayName": "ChatGPT Realtime Connection",
       "description": "Run Voice Mode on your ChatGPT subscription instead of an OpenAI API key, using the sign-in `codex login` already keeps on this Mac.",
@@ -343,6 +323,64 @@
         "git": {
           "url": "https://github.com/Mesteriis/bb-marketplace.git",
           "subdir": "plugins/codex-realtime",
+          "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "dockside",
+      "displayName": "Dockside",
+      "description": "Project-first threads, inline agents, and mobile active-thread navigation.",
+      "icon": {
+        "url": "./plugins/dockside/assets/icon.svg"
+      },
+      "author": {
+        "name": "MateoCerquetella",
+        "github": "MateoCerquetella",
+        "url": "https://github.com/MateoCerquetella"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/dockside",
+          "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "fast-split",
+      "displayName": "Fast Split",
+      "description": "Open a neighboring New thread pane with one click in the sidebar footer.",
+      "icon": "Columns2",
+      "author": {
+        "name": "dmitriikapustin",
+        "github": "dmitriikapustin",
+        "url": "https://github.com/dmitriikapustin"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/fast-split",
+          "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "makosh-commander",
+      "displayName": "Makosh Commander [Experimental]",
+      "description": "Two-pane file manager for local files and SFTP: copy, sync, search, batch rename, archive extract, F4 edit, job queue, CLI and agent tools.",
+      "icon": {
+        "url": "./plugins/commander/assets/icon.svg"
+      },
+      "author": {
+        "name": "Mesteriis",
+        "github": "Mesteriis",
+        "url": "https://github.com/Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/commander",
           "ref": "main"
         }
       }
@@ -401,24 +439,6 @@
         "git": {
           "url": "https://github.com/Mesteriis/bb-marketplace.git",
           "subdir": "plugins/cua-driver",
-          "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "design-canvas",
-      "displayName": "Design Canvas",
-      "description": "Where humans and agents design together: HTML artboards you move, edit, tune and comment on.",
-      "icon": "Palette",
-      "author": {
-        "name": "anh-chu",
-        "github": "anh-chu",
-        "url": "https://github.com/anh-chu"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/design-canvas",
           "ref": "main"
         }
       }
@@ -513,44 +533,6 @@
         "git": {
           "url": "https://github.com/Mesteriis/bb-marketplace.git",
           "subdir": "plugins/docker",
-          "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "dockside",
-      "displayName": "Dockside",
-      "description": "Project-first threads, inline agents, and mobile active-thread navigation.",
-      "icon": {
-        "url": "./plugins/dockside/assets/icon.svg"
-      },
-      "author": {
-        "name": "MateoCerquetella",
-        "github": "MateoCerquetella",
-        "url": "https://github.com/MateoCerquetella"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/dockside",
-          "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "fast-split",
-      "displayName": "Fast Split",
-      "description": "Open a neighboring New thread pane with one click in the sidebar footer.",
-      "icon": "Columns2",
-      "author": {
-        "name": "dmitriikapustin",
-        "github": "dmitriikapustin",
-        "url": "https://github.com/dmitriikapustin"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/fast-split",
           "ref": "main"
         }
       }
@@ -862,61 +844,6 @@
       }
     },
     {
-      "id": "makosh-ai",
-      "displayName": "Makosh AI [Experimental]",
-      "description": "Streams Claude Messages and Codex Responses to BB plugins through the existing Account Pooler and installs its Account Pooler bridge when missing.",
-      "icon": "Sparkles",
-      "author": {
-        "name": "Mesteriis",
-        "github": "Mesteriis",
-        "url": "https://github.com/Mesteriis"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/makosh-ai",
-          "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "makosh-commander",
-      "displayName": "Makosh Commander [Experimental]",
-      "description": "Two-pane file manager for local files and SFTP: copy, sync, search, batch rename, archive extract, F4 edit, job queue, CLI and agent tools.",
-      "icon": {
-        "url": "./plugins/commander/assets/icon.svg"
-      },
-      "author": {
-        "name": "Mesteriis",
-        "github": "Mesteriis",
-        "url": "https://github.com/Mesteriis"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/commander",
-          "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "makosh-credential-vault",
-      "displayName": "Credential Vault",
-      "description": "Encrypted password storage on macOS for BB plugins, with imports from Keychain and 1Password.",
-      "icon": "Lock",
-      "author": {
-        "name": "Mesteriis",
-        "github": "Mesteriis"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/credential-vault",
-          "ref": "main"
-        }
-      }
-    },
-    {
       "id": "makosh-mail",
       "displayName": "Makosh Mail [Experimental]",
       "description": "Reads, searches, files and sends iCloud, Gmail and IMAP mail; sender warnings; AI on click or opt-in; mail to BB threads, tasks; agent log.",
@@ -932,78 +859,6 @@
         "git": {
           "url": "https://github.com/Mesteriis/bb-marketplace.git",
           "subdir": "plugins/mail",
-          "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "makosh-mcp-catalog",
-      "displayName": "MCP Каталог",
-      "description": "MCP-серверы поверх моста Agent Plugins: поиск в реестре, проверка агентом, коллекция в git, установка только принятого.",
-      "icon": "Plug",
-      "author": {
-        "name": "Mesteriis",
-        "github": "Mesteriis",
-        "url": "https://github.com/Mesteriis"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/mcp-catalog",
-          "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "makosh-navigation",
-      "displayName": "Makosh Navigation",
-      "description": "Customizable BB navigation with nested groups, icons, separators and a settings editor with autosave.",
-      "icon": "Layers",
-      "author": {
-        "name": "Mesteriis",
-        "github": "Mesteriis",
-        "url": "https://github.com/Mesteriis"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/navigation",
-          "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "makosh-notes",
-      "displayName": "Заметки",
-      "description": "Личные и проектные заметки с вложениями, двусторонними связями, быстрым вводом из палитры и доступом для агента.",
-      "icon": "ListTodo",
-      "author": {
-        "name": "Mesteriis"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "ref": "main",
-          "subdir": "plugins/notes"
-        }
-      }
-    },
-    {
-      "id": "makosh-remote-hub",
-      "displayName": "Remote Hub [Experimental]",
-      "description": "SSH, RDP and Proxmox VE sessions through a Rust helper, saved credentials in Credential Vault, SFTP for other plugins by your grant.",
-      "icon": {
-        "url": "./plugins/remote-hub/assets/icon.svg"
-      },
-      "author": {
-        "name": "Mesteriis",
-        "github": "Mesteriis",
-        "url": "https://github.com/Mesteriis"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/remote-hub",
           "ref": "main"
         }
       }
@@ -1029,29 +884,11 @@
       }
     },
     {
-      "id": "makosh-sidebar",
-      "displayName": "Makosh Sidebar [Experimental]",
-      "description": "Task-focused sidebar with subthread status, plan progress and a project notes tab for Makosh Notes.",
-      "icon": "FolderGit",
-      "author": {
-        "name": "Mesteriis",
-        "github": "Mesteriis",
-        "url": "https://github.com/Mesteriis"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/sidebar",
-          "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "makosh-taskboard",
-      "displayName": "Makosh Taskboard [Experimental]",
-      "description": "Assigned tasks in List, real Jira project Kanban boards, development threads, worklogs and agent time-tracking tools.",
+      "id": "makosh-remote-hub",
+      "displayName": "Remote Hub [Experimental]",
+      "description": "SSH, RDP and Proxmox VE sessions through a Rust helper, saved credentials in Credential Vault, SFTP for other plugins by your grant.",
       "icon": {
-        "url": "./plugins/taskboard/assets/icon.svg"
+        "url": "./plugins/remote-hub/assets/icon.svg"
       },
       "author": {
         "name": "Mesteriis",
@@ -1061,16 +898,16 @@
       "source": {
         "git": {
           "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/taskboard",
+          "subdir": "plugins/remote-hub",
           "ref": "main"
         }
       }
     },
     {
-      "id": "makosh-telegram",
-      "displayName": "Makosh Telegram [Experimental]",
-      "description": "Telegram via TDLib on macOS. QR sign-in, chats and media. AI reads enabled chats. Agent sends require BB confirmation.",
-      "icon": "MessagesSquare",
+      "id": "makosh-ai",
+      "displayName": "Makosh AI [Experimental]",
+      "description": "Streams Claude Messages and Codex Responses to BB plugins through the existing Account Pooler and installs its Account Pooler bridge when missing.",
+      "icon": "Sparkles",
       "author": {
         "name": "Mesteriis",
         "github": "Mesteriis",
@@ -1079,45 +916,7 @@
       "source": {
         "git": {
           "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/telegram",
-          "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "makosh-treadchat",
-      "displayName": "Makosh TreadChat",
-      "description": "Open a dedicated BB thread workspace with activity, conversation, and context.",
-      "icon": "MessagesSquare",
-      "author": {
-        "name": "Mesteriis",
-        "github": "Mesteriis",
-        "url": "https://github.com/Mesteriis"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/treadchat",
-          "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "makosh-zoom",
-      "displayName": "Makosh Zoom [Experimental]",
-      "description": "Zoom client: a calendar of your Zoom meetings, scheduling and instant meetings, and joining a call inside BB.",
-      "icon": {
-        "url": "./plugins/zoom/assets/icon.svg"
-      },
-      "author": {
-        "name": "Mesteriis",
-        "github": "Mesteriis",
-        "url": "https://github.com/Mesteriis"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/zoom",
+          "subdir": "plugins/makosh-ai",
           "ref": "main"
         }
       }
@@ -1156,24 +955,6 @@
         "git": {
           "url": "https://github.com/Mesteriis/bb-marketplace.git",
           "subdir": "plugins/mcp-hub",
-          "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "meetings",
-      "displayName": "Meetings",
-      "description": "Record Zoom, Google Meet, Telemost and Jitsi (bot on Linux, or local recording on macOS Apple silicon) with local transcription, summary templates, action items and MCP.",
-      "icon": "Puzzle",
-      "author": {
-        "name": "AiXenix",
-        "github": "AiXenix",
-        "url": "https://github.com/AiXenix"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/meetings",
           "ref": "main"
         }
       }
@@ -1419,19 +1200,19 @@
       }
     },
     {
-      "id": "skill-library",
-      "displayName": "Skill Library",
-      "description": "Browse, edit, create, and install agent skills from the sidebar.",
-      "icon": "BookOpen",
+      "id": "makosh-sidebar",
+      "displayName": "Makosh Sidebar [Experimental]",
+      "description": "Task-focused sidebar with subthread status, plan progress and a project notes tab for Makosh Notes.",
+      "icon": "FolderGit",
       "author": {
-        "name": "Ayan-M-Dev",
-        "github": "Ayan-M-Dev",
-        "url": "https://github.com/Ayan-M-Dev"
+        "name": "Mesteriis",
+        "github": "Mesteriis",
+        "url": "https://github.com/Mesteriis"
       },
       "source": {
         "git": {
           "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/skill-library",
+          "subdir": "plugins/sidebar",
           "ref": "main"
         }
       }
@@ -1571,6 +1352,26 @@
       }
     },
     {
+      "id": "makosh-taskboard",
+      "displayName": "Makosh Taskboard [Experimental]",
+      "description": "Assigned tasks in List, real Jira project Kanban boards, development threads, worklogs and agent time-tracking tools.",
+      "icon": {
+        "url": "./plugins/taskboard/assets/icon.svg"
+      },
+      "author": {
+        "name": "Mesteriis",
+        "github": "Mesteriis",
+        "url": "https://github.com/Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/taskboard",
+          "ref": "main"
+        }
+      }
+    },
+    {
       "id": "team",
       "displayName": "Team",
       "description": "Agent teams with a shared task tracker, reusable roles, safe session handoffs, review gates and finite execution budgets.",
@@ -1586,6 +1387,44 @@
         "git": {
           "url": "https://github.com/Mesteriis/bb-marketplace.git",
           "subdir": "plugins/team",
+          "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "makosh-telegram",
+      "displayName": "Makosh Telegram [Experimental]",
+      "description": "Telegram via TDLib on macOS. QR sign-in, chats and media. AI reads enabled chats. Agent sends require BB confirmation.",
+      "icon": "MessagesSquare",
+      "author": {
+        "name": "Mesteriis",
+        "github": "Mesteriis",
+        "url": "https://github.com/Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/telegram",
+          "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "makosh-zoom",
+      "displayName": "Makosh Zoom [Experimental]",
+      "description": "Zoom client: a calendar of your Zoom meetings, scheduling and instant meetings, and joining a call inside BB.",
+      "icon": {
+        "url": "./plugins/zoom/assets/icon.svg"
+      },
+      "author": {
+        "name": "Mesteriis",
+        "github": "Mesteriis",
+        "url": "https://github.com/Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/zoom",
           "ref": "main"
         }
       }
@@ -1817,6 +1656,167 @@
           "url": "https://github.com/Mesteriis/bb-marketplace.git",
           "subdir": "plugins/worktree-ports",
           "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "meetings",
+      "displayName": "Meetings",
+      "description": "Record Zoom, Google Meet, Telemost and Jitsi (bot on Linux, or local recording on macOS Apple silicon) with local transcription, summary templates, action items and MCP.",
+      "icon": "Puzzle",
+      "author": {
+        "name": "AiXenix",
+        "github": "AiXenix",
+        "url": "https://github.com/AiXenix"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/meetings",
+          "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "makosh-mcp-catalog",
+      "displayName": "MCP Каталог",
+      "description": "MCP-серверы поверх моста Agent Plugins: поиск в реестре, проверка агентом, коллекция в git, установка только принятого.",
+      "icon": "Plug",
+      "author": {
+        "name": "Mesteriis",
+        "github": "Mesteriis",
+        "url": "https://github.com/Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/mcp-catalog",
+          "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "makosh-navigation",
+      "displayName": "Makosh Navigation",
+      "description": "Customizable BB navigation with nested groups, icons, separators and a settings editor with autosave.",
+      "icon": "Layers",
+      "author": {
+        "name": "Mesteriis",
+        "github": "Mesteriis",
+        "url": "https://github.com/Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/navigation",
+          "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "makosh-credential-vault",
+      "displayName": "Credential Vault",
+      "description": "Encrypted password storage on macOS for BB plugins, with imports from Keychain and 1Password.",
+      "icon": "Lock",
+      "author": {
+        "name": "Mesteriis",
+        "github": "Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/credential-vault",
+          "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "chertog",
+      "displayName": "Chertog [Experimental]",
+      "description": "Thread tiles, subthread blocks, embedded views, previews, layouts, handoff, chertog.open.v1; switches for workspace, navigation, thread list",
+      "icon": {
+        "url": "./plugins/chertog/assets/icon.svg"
+      },
+      "author": {
+        "name": "Mesteriis",
+        "github": "Mesteriis",
+        "url": "https://github.com/Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/chertog",
+          "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "makosh-treadchat",
+      "displayName": "Makosh TreadChat",
+      "description": "Open a dedicated BB thread workspace with activity, conversation, and context.",
+      "icon": "MessagesSquare",
+      "author": {
+        "name": "Mesteriis",
+        "github": "Mesteriis",
+        "url": "https://github.com/Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/treadchat",
+          "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "skill-library",
+      "displayName": "Skill Library",
+      "description": "Browse, edit, create, and install agent skills from the sidebar.",
+      "icon": "BookOpen",
+      "author": {
+        "name": "Ayan-M-Dev",
+        "github": "Ayan-M-Dev",
+        "url": "https://github.com/Ayan-M-Dev"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/skill-library",
+          "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "design-canvas",
+      "displayName": "Design Canvas",
+      "description": "Where humans and agents design together: HTML artboards you move, edit, tune and comment on.",
+      "icon": "Palette",
+      "author": {
+        "name": "anh-chu",
+        "github": "anh-chu",
+        "url": "https://github.com/anh-chu"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/design-canvas",
+          "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "makosh-notes",
+      "displayName": "Заметки",
+      "description": "Личные и проектные заметки с вложениями, двусторонними связями, быстрым вводом из палитры и доступом для агента.",
+      "icon": "ListTodo",
+      "author": {
+        "name": "Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "ref": "main",
+          "subdir": "plugins/notes"
         }
       }
     }
