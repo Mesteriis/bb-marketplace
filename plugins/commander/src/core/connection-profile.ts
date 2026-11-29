@@ -71,6 +71,7 @@ const webdavFields = {
   root: rootPath,
   tls: z.literal("required"),
   tlsPin: TlsPin.nullable(),
+  checkWindowConsent: z.boolean(),
 };
 const smbFields = {
   protocol: z.literal("smb"),

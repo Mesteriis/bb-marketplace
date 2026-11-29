@@ -24,7 +24,7 @@ const smb = {
 } as const;
 const webdav = {
   id: ID, protocol: "webdav", name: "DAV", host: "dav.example.test", port: 443, username: "user", secretRef: null, target: TARGET,
-  createdAt: AT, probe: null, root: "/files", tls: "required", tlsPin: null,
+  createdAt: AT, probe: null, root: "/files", tls: "required", tlsPin: null, checkWindowConsent: false,
 } as const;
 
 describe("ConnectionProfile", () => {

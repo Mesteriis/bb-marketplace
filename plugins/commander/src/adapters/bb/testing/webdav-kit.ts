@@ -42,7 +42,7 @@ export function makeDavProvider(fake: Pick<FakeDav, "port" | "certPem" | "pin" |
 }
 
 /** A stored webdav profile for the pure write-access rules and the probe, with an optional probe result. */
-export async function davProfile(port: number, over: { root?: string; probe?: Partial<ProbeResult> | null; pin?: { sha256: string; certPem: string } | null } = {}): Promise<ConnectionProfile> {
+export async function davProfile(port: number, over: { root?: string; probe?: Partial<ProbeResult> | null; pin?: { sha256: string; certPem: string } | null; consent?: boolean } = {}): Promise<ConnectionProfile> {
   const root = over.root ?? "/";
   const target = await targetDigest({ protocol: "webdav", host: "127.0.0.1", port, root });
   const probe = over.probe === null || over.probe === undefined ? null : {
@@ -50,6 +50,6 @@ export async function davProfile(port: number, over: { root?: string; probe?: Pa
   };
   return ConnectionProfile.parse({
     protocol: "webdav", id: "5b568675-f842-4a96-83e0-78ae53d96024", name: "Fixture", host: "127.0.0.1", port, username: "dav-user", root,
-    tls: "required", tlsPin: over.pin ?? null, secretRef: null, target, createdAt: "2026-11-29T00:00:00.000Z", probe,
+    tls: "required", tlsPin: over.pin ?? null, checkWindowConsent: over.consent ?? false, secretRef: null, target, createdAt: "2026-11-29T00:00:00.000Z", probe,
   });
 }

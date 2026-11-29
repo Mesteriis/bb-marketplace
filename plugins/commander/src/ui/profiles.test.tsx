@@ -24,7 +24,7 @@ const base = {
 };
 const assets: ProfileView = { ...base, id: "00000000-0000-4000-8000-000000000001", protocol: "s3", name: "assets-prod", host: "s3.example.test", port: 443, username: "commander-sync", bucket: "site-assets", region: "eu-central-1", tls: "required", tlsPin: null, checkWindowConsent: false };
 const oldFtp: ProfileView = { ...base, id: "00000000-0000-4000-8000-000000000002", protocol: "ftp", name: "old-ftp", host: "ftp.example.test", port: 21, username: "legacy", root: "/", tls: "none", tlsPin: null, plaintextConsent: true, checkWindowConsent: false, warnings: ["ftp_plaintext"] };
-const media: ProfileView = { ...base, id: "00000000-0000-4000-8000-000000000003", hasSecret: false, protocol: "webdav", name: "docs-webdav", host: "dav.example.test", port: 443, username: "alex", root: "/files/alex/docs", tls: "required", tlsPin: null };
+const media: ProfileView = { ...base, id: "00000000-0000-4000-8000-000000000003", hasSecret: false, protocol: "webdav", name: "docs-webdav", host: "dav.example.test", port: 443, username: "alex", root: "/files/alex/docs", tls: "required", tlsPin: null, checkWindowConsent: false };
 const nas: ProfileView = { ...base, id: "00000000-0000-4000-8000-000000000004", protocol: "smb", name: "nas-share", host: "nas.example.test", port: 445, username: "backup-rw", domain: "WORKGROUP", share: "backup", signing: "required", encryption: "required", encryptionConsent: false, warnings: ["smb_ntlm_unauthenticated"] };
 
 function actions(overrides: Partial<ProfilesActions> = {}): ProfilesActions & { [K in keyof ProfilesActions]: ReturnType<typeof vi.fn> } {
