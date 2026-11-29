@@ -20,7 +20,7 @@ export interface ProbeOutcome {
   tls: TlsCandidate | null;
   steps: { id: string; ok: boolean }[];
   cleanup: "removed" | "left" | "none";
-  observed: Pick<ProbeResult, "server" | "etag" | "atomicCreate" | "atomicReplace" | "versioning"> | null;
+  observed: Pick<ProbeResult, "server" | "etag" | "atomicCreate" | "atomicReplace" | "versioning" | "atomicDelete"> | null;
 }
 
 /** The port the protocol providers implement (tasks 9–12); the core never writes a probe on its own. */
@@ -75,6 +75,8 @@ export function createProfileOperations(deps: {
   generation(): string;
   /** The endpoint's target or existence changed: stop the jobs that use it. */
   onInvalidate(endpointId: string): Promise<void>;
+  /** The secret of an endpoint was replaced: a connection opened with the old one must not be used again. */
+  onSecretChanged?(endpointId: string): void | Promise<void>;
   /** The set of endpoints changed. */
   onChange(): void;
   /** Fixed text only: nothing from a secret, an address or an error cause. */
@@ -214,6 +216,7 @@ export function createProfileOperations(deps: {
         store.addIntent(ref, at);
         await vault.put(ref, { v: 1, target: profile.target, secret: secret.data }, signal);
         store.save({ ...profile, secretRef: ref }, { secretAt: at, deleteRefs: profile.secretRef ? [profile.secretRef] : [], dropIntents: [ref], at });
+        await deps.onSecretChanged?.(profileEndpointId(profile));
         deps.onChange();
         return {};
       });
@@ -273,6 +276,11 @@ export function createProfileOperations(deps: {
       } finally {
         probing.delete(id);
       }
+    },
+
+    /** The stored profile (internal: it carries the secret reference and the target digest, so it never reaches an RPC reply). */
+    profile(id: string): ConnectionProfile | null {
+      return store.get(id);
     },
 
     /** The secret a provider sends: of the current target only. Never reaches an RPC reply. */
