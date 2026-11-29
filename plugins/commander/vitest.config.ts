@@ -15,10 +15,13 @@ const heavy = [
   "src/core/preview.test.ts",
   "tests/file-read.test.ts",
   "app.test.tsx",
-  // The suite lists 1005 entries on each provider: LocalProvider does it through the host harness, one RPC per entry.
+  // The whole shared suite on LocalProvider runs through the host harness, one RPC per call.
   "src/adapters/bb/provider-conformance.test.ts",
-  // The same 1005 directories through S3 requests, and the multipart runs of 17 and 40 MiB.
+  // The shared suite through S3 requests to the in-memory server.
   "src/adapters/bb/s3-provider.conformance.test.ts",
+  // The full paging case of the suite (1005 directories one by one) on LocalProvider, S3 and FTP: 0.14–1.4 s of CPU
+  // alone each (measured 2026-11-29); the ordinary suite pages with a small limit.
+  "src/adapters/bb/provider-listing-full.test.ts",
   "src/adapters/bb/s3-provider-runner.test.ts",
   // The archive flow renders the whole App in jsdom as well: about 0.2 s alone, but under the same
   // load its findBy waits (1 s each) ran out. Running it one file at a time removes that contention.

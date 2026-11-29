@@ -15,14 +15,14 @@ test.each([
   { leftover: "staging", state: "unknown" },
   { leftover: "destination", state: "unknown" },
 ])("reconciles a cancelled local copy with $leftover left on disk", async ({ leftover, state }) => {
-  const { openStage, release } = pauseAfterWrite();
+  const { openStage, release, written } = pauseAfterWrite();
   const stand = await localStand({
     openStage,
     ...(leftover === "staging" ? { unlink: async () => { throw new Error("Cannot unlink staging"); }, onOrphan: () => {} } : {}),
   });
   try {
     const jobId = await startCopy(stand);
-    const names = await waitForPart(stand.out, 3);
+    const names = await waitForPart(written, stand.out, 3);
     if (leftover === "destination") await writeFile(join(stand.out, "a.txt"), "external");
     const cancellation = stand.rpc("job_cancel", { jobId });
     try { await waitForJob(stand.rpc, jobId, { state: "cancel_requested" }); }
@@ -91,11 +91,11 @@ test("fails the job cleanly when a staged write hits ENOSPC", async () => {
 });
 
 test("disposal interrupts a staged copy and the next activation recovers the same job from SQLite", async () => {
-  const { openStage, release } = pauseAfterWrite();
+  const { openStage, release, written } = pauseAfterWrite();
   const stand = await localStand({ openStage });
   try {
     const jobId = await startCopy(stand);
-    await waitForPart(stand.out, 3);
+    await waitForPart(written, stand.out, 3);
     const disabled = stand.disable();
     try { await vi.waitFor(() => expect(stand.workerSignal.aborted).toBe(true)); }
     finally { release(); await disabled; }
@@ -136,12 +136,12 @@ test("a cancellation before staging cannot certify an existing target", async ()
 });
 
 test("an early transport abort waits for the worker to confirm staging cleanup", async () => {
-  const { openStage, release } = pauseAfterWrite();
+  const { openStage, release, written } = pauseAfterWrite();
   const receipt = Promise.withResolvers<void>();
   const stand = await localStand({ openStage }, { earlyAbort: true, onReceipt: receipt.resolve });
   try {
     const jobId = await startCopy(stand);
-    await waitForPart(stand.out, 3);
+    await waitForPart(written, stand.out, 3);
     const cancellation = stand.rpc("job_cancel", { jobId });
     try { await receipt.promise; }
     finally { release(); await cancellation; }
@@ -157,11 +157,11 @@ test.each([
   { appeared: false, state: "completed", contents: "abc" },
   { appeared: true, state: "unknown", contents: "external" },
 ])("checks the checkpoint when preparing a replacement worker and the target appeared=$appeared", async ({ appeared, state, contents }) => {
-  const { openStage, release } = pauseAfterWrite();
+  const { openStage, release, written } = pauseAfterWrite();
   const stand = await localStand({ openStage });
   try {
     const jobId = await startCopy(stand);
-    await waitForPart(stand.out, 3);
+    await waitForPart(written, stand.out, 3);
     const stopped = stand.stopWorker();
     try { expect(stand.workerSignal.aborted).toBe(true); }
     finally { release(); await stopped; }

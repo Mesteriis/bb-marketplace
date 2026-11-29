@@ -97,7 +97,7 @@ for (const name of ["minio", "garage"] as const) {
   };
   runProviderConformance(`S3Provider on ${name}`, make, {
     caps: name === "minio" ? ["list", "stat", "read", "write", "mkdir", "remove", "atomicReplace", "seek"] : ["list", "stat", "read", "write", "mkdir", "remove", "seek"],
-    caseSensitive: true, tls: true, preservesMtime: true,
+    caseSensitive: true, tls: true, preservesMtime: true, fullListing: true,
   });
 
   describe(`${name}: what the stand shows beyond the shared suite`, () => {

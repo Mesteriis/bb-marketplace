@@ -4,7 +4,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { experimental_defineHostEntry, type BbPluginApi, type ExperimentalHostClient } from "@get-bb/plugin-sdk";
 import { experimental_createHostEntryHarness } from "@get-bb/plugin-sdk/testing/host";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import activate from "../server.ts";
 import { createHostFs } from "../src/adapters/bb/host-fs/index.ts";
 import { HostFsContract } from "../src/core/wire/host-fs.ts";
@@ -76,7 +76,7 @@ export async function localStand(options?: Parameters<typeof createHostFs>[0], t
       rpc: { register: (_contract: unknown, registered: typeof handlers) => { handlers = registered; } },
       background: { service: (_name: string, task: { start(signal: AbortSignal): Promise<void> }) => { service = task.start(controller.signal); } },
       onDispose: (hook: () => Promise<void>) => hooks.push(hook),
-      realtime: { publish() {} },
+      realtime: { publish },
       log: { warn() {}, error() {} },
       agents: { registerTool() {} },
       cli: { register() {} },
@@ -131,32 +131,54 @@ export async function localStand(options?: Parameters<typeof createHostFs>[0], t
   };
 }
 
+// Every stand server publishes {kind: "job"} after each persisted change of a job (server.ts onEvent, and the
+// cancellation path). A wait for a job reads it, then sleeps until the next such event: no time limit of its own, so a
+// loaded machine only makes it slower; the test's own limit still bounds it.
+let jobEvents = Promise.withResolvers<void>();
+function publish(_channel: string, event: { kind: string }) {
+  if (event.kind !== "job") return;
+  jobEvents.resolve();
+  jobEvents = Promise.withResolvers<void>();
+}
+
 export async function waitForJob(rpc: Awaited<ReturnType<typeof localStand>>["rpc"], jobId: string, expected: object) {
-  await vi.waitFor(async () => expect(await rpc("job_get", { jobId })).toMatchObject(expected));
+  for (;;) {
+    const next = jobEvents.promise;
+    const job = await rpc("job_get", { jobId });
+    try {
+      expect(job).toMatchObject(expected);
+      return;
+    } catch {
+      await next;
+    }
+  }
 }
 
 // Hold a real staging file after its first write so cancellation and unmount
 // occur before publication regardless of filesystem speed.
+// `written` resolves once the first write has reached the file, before the write waits for `release`.
 export function pauseAfterWrite() {
   const release = Promise.withResolvers<void>();
+  const written = Promise.withResolvers<void>();
   const openStage: typeof open = async (...args) => {
     const file = await open(...args);
     const write = file.write.bind(file);
     file.write = (async (...args: [Buffer, number, number, number]) => {
       const result = await write(...args);
+      written.resolve();
       await release.promise;
       return result;
     }) as typeof file.write;
     return file;
   };
-  return { openStage, release: release.resolve };
+  return { openStage, release: release.resolve, written: written.promise };
 }
 
-export async function waitForPart(directory: string, size: number) {
-  return vi.waitFor(async () => {
-    const names = await readdir(directory);
-    expect(names).toEqual([expect.stringMatching(/\.part$/)]);
-    expect((await lstat(join(directory, names[0]!))).size).toBe(size);
-    return names;
-  });
+/** After `written` (pauseAfterWrite): the target directory holds exactly one .part of `size` bytes. */
+export async function waitForPart(written: Promise<void>, directory: string, size: number) {
+  await written;
+  const names = await readdir(directory);
+  expect(names).toEqual([expect.stringMatching(/\.part$/)]);
+  expect((await lstat(join(directory, names[0]!))).size).toBe(size);
+  return names;
 }

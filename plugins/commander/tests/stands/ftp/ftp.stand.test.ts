@@ -67,7 +67,7 @@ describe("vsftpd explicit TLS", () => {
   // The suite is registered inside a describe, but its stand starts in the outer beforeAll.
   runProviderConformance("FtpProvider (vsftpd 3.0.3, explicit TLS)", make, {
     caps: ["list", "stat", "read", "write", "mkdir", "rename", "remove", "seek"],
-    caseSensitive: true, tls: true, tlsKind: "ftps", preservesMtime: true,
+    caseSensitive: true, tls: true, tlsKind: "ftps", preservesMtime: true, fullListing: true,
   });
 });
 
