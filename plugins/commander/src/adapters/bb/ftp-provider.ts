@@ -110,7 +110,10 @@ function bytesOf(name: NameSegment): Buffer {
 }
 
 /** The reasons a server refuses an operation, from its reply: only what is certain. */
-const DENIED = /permission|denied|not allowed|access/i;
+/** A server's word that the operation is forbidden (vsftpd, proftpd, pure-ftpd and others word it differently). */
+const DENIED = /permission|permitted|denied|not allowed|access/i;
+/** A server's word that a directory is not empty (proftpd, pure-ftpd: "Directory not empty"). */
+const NOT_EMPTY = /not empty/i;
 
 function refusal(reply: Reply | FtpRefusal): CommanderError {
   const code = reply instanceof FtpRefusal ? reply.code : reply.code;
@@ -601,10 +604,11 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
         if (current.kind !== "dir") throw new CommanderError("not_a_directory", "Not a directory");
         const answer = await live.reply(`RMD ${wire}`, signal);
         if (answer.code === 250) return;
-        // Task 3c: FTP has no "not empty" status of its own. A plain 550 (not one that says access was denied) on a directory
-        // that holds something right after it is taken as not empty; RMD itself is atomic on the server. Every other refusal
-        // stays what it is.
-        if (answer.code === 550 && !DENIED.test(answer.message) && (await listAll(live, path, signal)).length > 0) {
+        // Task 3c: FTP has no "not empty" status of its own; RMD itself is atomic on the server. A 550 whose text forbids the
+        // operation is a refusal and nothing else, decided before any look. Otherwise a 550 is not empty only when its text
+        // says so, or when the directory read right after holds something. Every other refusal stays what it is.
+        if (answer.code === 550 && !DENIED.test(answer.message)
+          && (NOT_EMPTY.test(answer.message) || (await listAll(live, path, signal)).length > 0)) {
           throw new CommanderError("is_a_directory", "Directory is not empty", false, "not_empty");
         }
         throw refusal(answer);

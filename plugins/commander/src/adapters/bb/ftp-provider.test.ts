@@ -390,6 +390,12 @@ describe("writes", () => {
 
   it.each([
     ["550 Permission denied.", "permission_denied"],
+    ["550 Operation not permitted.", "permission_denied"],
+    ["550 /d: Operation not permitted", "permission_denied"], // proftpd
+    ["550 /d: Permission denied", "permission_denied"], // proftpd
+    ["550 Can't remove directory: Permission denied", "permission_denied"], // pure-ftpd
+    ["550 Access denied.", "permission_denied"],
+    ["550 RMD not allowed.", "permission_denied"],
     ["553 Requested action not taken.", "permission_denied"],
     ["530 Not logged in.", "auth_failed"],
   ])("RMD refused with %s on a non-empty directory stays that refusal, not not_empty (task 3c)", async (reply, code) => {
@@ -398,6 +404,32 @@ describe("writes", () => {
     const error = await failure(provider.remove(parsePosix("/d"), { kind: "dir" }, signal()));
     expect({ code: error.code, reason: error.reason }).toEqual({ code, reason: undefined });
     expect(fake.exists("/d/x.txt")).toBe(true);
+  });
+
+  it.each([
+    "550 /d: Directory not empty", // proftpd
+    "550 Can't remove directory: Directory not empty", // pure-ftpd
+    "550 Remove directory operation failed.", // vsftpd: no reason in the text, the directory read again holds a file
+  ])("RMD refused with %s on a non-empty directory is not_empty (task 3c)", async (reply) => {
+    const { fake, provider } = await setup({ files: { "/d/x.txt": { data: "x" } } });
+    fake.refuse("RMD", reply);
+    expect(await failure(provider.remove(parsePosix("/d"), { kind: "dir" }, signal()))).toMatchObject({ code: "is_a_directory", reason: "not_empty" });
+    expect(fake.exists("/d/x.txt")).toBe(true);
+  });
+
+  it("a 550 that says the directory is not empty is not_empty even when it is empty again by the next look (task 3c)", async () => {
+    const { fake, provider } = await setup({ files: { "/d/x.txt": { data: "x" } } });
+    fake.refuse("RMD", "550 /d: Directory not empty");
+    await provider.remove(parsePosix("/d/x.txt"), { kind: "file" }, signal());
+    expect(await failure(provider.remove(parsePosix("/d"), { kind: "dir" }, signal()))).toMatchObject({ code: "is_a_directory", reason: "not_empty" });
+  });
+
+  it("a plain 550 on an empty directory stays a refusal, not not_empty (task 3c)", async () => {
+    const { fake, provider } = await setup({ files: { "/d/x.txt": { data: "x" } } });
+    fake.refuse("RMD", "550 Remove directory operation failed.");
+    await provider.remove(parsePosix("/d/x.txt"), { kind: "file" }, signal());
+    const error = await failure(provider.remove(parsePosix("/d"), { kind: "dir" }, signal()));
+    expect({ code: error.code, reason: error.reason }).toEqual({ code: "permission_denied", reason: undefined });
   });
 
   it("rename onto an existing name is refused and both stay", async () => {
