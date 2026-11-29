@@ -78,7 +78,7 @@ describe("extension manifest", () => {
   });
 
   it.each([{ extensions: [".ts"] }, { extensions: ["TS"] }, { signatures: ["7F454C46"] },
-    { signatures: ["7f4"] }, { signatures: ["7g"] }])("rejects non-canonical viewer match %j", (match) => {
+    { signatures: ["7f4"] }, { signatures: ["7g"] }, { mime: ["Text/Plain"] }])("rejects non-canonical viewer match %j", (match) => {
     const contributes = { viewers: [{ id: "source", title: "Source", match, priority: 10 }] };
     expect(parseManifest({ ...nodeManifest, contributes })).toMatchObject({ ok: false, reason: "schema" });
   });
@@ -92,6 +92,11 @@ describe("extension manifest", () => {
         .toMatchObject({ ok: false, reason: "schema" });
     },
   );
+
+  it.each([[64, true], [65, false]])("validates a viewer signature of %i bytes", (length, success) => {
+    const contributes = { viewers: [{ id: "source", title: "Source", match: { signatures: ["ff".repeat(length)] }, priority: 10 }] };
+    expect(ExtensionManifest.safeParse({ ...nodeManifest, contributes }).success).toBe(success);
+  });
 
   it("refuses an empty native binary table", () => {
     const input = { ...nodeManifest, entry: { kind: "native", binaries: {} } };

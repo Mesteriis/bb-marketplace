@@ -5,7 +5,7 @@ import { Entry, Fingerprint } from "../model.ts";
 import { ResourcePath } from "../path.ts";
 import { LIST_PAGE_MAX } from "../provider.ts";
 import { Size } from "../size.ts";
-import { encodeControl, FRAME_LIMITS } from "./frames.ts";
+import { encodeControl, FRAME_LIMITS, ProtocolError } from "./frames.ts";
 
 export const EXT_PROTOCOL_VERSION = 1;
 
@@ -117,12 +117,47 @@ export const ExtMessage = z.union([
 ]);
 export type ExtMessage = z.infer<typeof ExtMessage>;
 
+function parseIncoming(json: unknown, direction: "to-extension" | "to-host"): ExtMessage {
+  const message = ExtMessage.parse(json);
+  if (message.type === "request" && ExtMethods[message.method].direction !== direction) {
+    throw new ProtocolError("Request method is invalid for this direction");
+  }
+  return message;
+}
+
+export function parseFromExtension(json: unknown): ExtMessage {
+  return parseIncoming(json, "to-host");
+}
+
+export function parseFromHost(json: unknown): ExtMessage {
+  return parseIncoming(json, "to-extension");
+}
+
 /** Validate a response against the method recorded for its request id. */
 export function parseExtResponse<M extends ExtMethod>(method: M, json: unknown):
   z.infer<typeof ResponseError> | { type: "response"; id: number; result: z.output<(typeof ExtMethods)[M]["result"]> } {
   const response = Response.parse(json);
   if ("error" in response) return response;
   return { ...response, result: ExtMethods[method].result.parse(response.result) as z.output<(typeof ExtMethods)[M]["result"]> };
+}
+
+type WindowRequest = z.infer<typeof ExtMethods["viewer.window"]["request"]>["params"];
+
+/** Validate a window against the original request params and any previously known block count. */
+export function parseWindowResponse(req: WindowRequest, known: number | undefined, json: unknown) {
+  const response = parseExtResponse("viewer.window", json);
+  if ("error" in response) return response;
+  const { docId, total, blocks } = response.result;
+  if (docId !== req.docId) throw new ProtocolError("Window document id mismatch");
+  if (blocks.length > req.count) throw new ProtocolError("Requested window count exceeded");
+  if (known !== undefined && total !== undefined && known !== total) throw new ProtocolError("Window total changed");
+
+  const end = known ?? total;
+  if (end !== undefined) {
+    if (blocks.length === 0 && req.from < end) throw new ProtocolError("Empty window before document end");
+    if (blocks.length > 0 && blocks.length > end - req.from) throw new ProtocolError("Window extends past document end");
+  }
+  return response;
 }
 
 export function encodeExtMessage(message: unknown): Uint8Array {

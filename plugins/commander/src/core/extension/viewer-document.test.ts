@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ViewerBlock, ViewerDocument } from "./viewer-document.ts";
+import { checkDocumentAgainstFile, ViewerBlock, ViewerDocument } from "./viewer-document.ts";
 
 const message = { kind: "message", tone: "info", text: "<script>" };
 
@@ -17,8 +17,8 @@ describe("ViewerDocument", () => {
     expect(ViewerDocument.safeParse({ docId: "doc", blocks: Array(count).fill(message) }).success).toBe(success);
   });
 
-  it.each([[262144, true], [262145, false]])("checks the hex byte count %i", (count, success) => {
-    expect(ViewerBlock.safeParse({ kind: "hex", offset: 0, bytes: Array(count).fill(255), labels: [] }).success).toBe(success);
+  it("rejects a base64 block with 131073 decoded bytes", () => {
+    expect(ViewerBlock.safeParse({ kind: "hex", offset: 0, bytes: "/".repeat(174764), labels: [] }).success).toBe(false);
   });
 
   it("limits non-hex blocks by UTF-8 bytes", () => {
@@ -42,4 +42,37 @@ describe("ViewerDocument", () => {
   ])("validates structured block %j", (block, success) => {
     expect(ViewerBlock.safeParse(block).success).toBe(success);
   });
+});
+
+it.each([
+  [[{ line: 0, from: 1, to: 2, class: "keyword" }], false],
+  [[{ line: 0, from: 0, to: 3, class: "keyword" }, { line: 0, from: 1, to: 4, class: "string" }], false],
+  [[{ line: 0, from: 3, to: 4, class: "string" }, { line: 0, from: 1, to: 3, class: "keyword" }], true],
+])("validates Unicode boundaries and overlap for %j", (tokens, success) => {
+  expect(ViewerBlock.safeParse({ kind: "text", firstLine: 1, lines: ["A😀B"], tokens }).success).toBe(success);
+});
+
+it("rejects an empty source range", () => {
+  expect(ViewerBlock.safeParse({ ...message, range: { offset: 8, length: 0 } }).success).toBe(false);
+});
+
+it.each([
+  [{ offset: 1, length: 1, text: "Last byte" }, true],
+  [{ offset: 0, length: 0, text: "Empty" }, false],
+  [{ offset: 1, length: 2, text: "Outside" }, false],
+])("validates hex labels relative to the block start %j", (label, success) => {
+  expect(ViewerBlock.safeParse({ kind: "hex", offset: 8, bytes: "AP8=", labels: [label] }).success).toBe(success);
+});
+
+it("rejects a document block whose range extends past the file size", () => {
+  expect(() => checkDocumentAgainstFile([{ kind: "message", tone: "info", text: "Outside", range: { offset: 8, length: 4 } }], 10))
+    .toThrow("Viewer block range exceeds file size");
+  expect(() => checkDocumentAgainstFile([{ kind: "message", tone: "info", text: "Inside", range: { offset: 8, length: 2 } }], 10))
+    .not.toThrow();
+});
+
+it("rejects JSON arrays for hex bytes", () => {
+  expect(ViewerBlock.safeParse({
+    kind: "hex", offset: 8, bytes: [0, 255], labels: [],
+  }).success).toBe(false);
 });

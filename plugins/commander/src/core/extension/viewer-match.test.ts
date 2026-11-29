@@ -23,14 +23,34 @@ describe("matchViewers", () => {
     expect(matchViewers({ name: "a.bin", size: 123, head: Uint8Array.of(0x7f, 0x45) }, viewers)).toEqual([]);
   });
 
-  it("matches Makefile only by signature", () => {
+  it("matches Makefile by signature or MIME, with no suffix match", () => {
     const file = { name: "Makefile", size: 123, head: Uint8Array.of(0x23, 0x20), mime: "text/plain" };
     const byName = contribution("dev.code", "make", { extensions: ["makefile"] });
     const byMime = contribution("dev.code", "plain", { mime: ["text/plain"] });
     const bySignature = contribution("dev.code", "hash", { signatures: ["2320"] });
     expect(matchViewers(file, [byName])).toEqual([]);
-    expect(matchViewers(file, [byName, byMime])).toEqual([]);
-    expect(matchViewers(file, [byName, byMime, bySignature])).toMatchObject([{ extensionId: "dev.code", viewerId: "hash" }]);
+    expect(matchViewers(file, [byName, byMime, bySignature])).toMatchObject([
+      { extensionId: "dev.code", viewerId: "hash" },
+      { extensionId: "dev.code", viewerId: "plain" },
+    ]);
+  });
+
+  it("matches README by MIME regardless of case and parameters", () => {
+    expect(matchViewers({ ...source, name: "README", mime: "Text/Plain; charset=utf-8" }, [
+      contribution("dev.code", "plain", { mime: ["text/plain"] }),
+    ])).toMatchObject([{ extensionId: "dev.code", viewerId: "plain" }]);
+  });
+
+  it("matches both gz and tar.gz suffixes", () => {
+    expect(matchViewers({ ...source, name: "x.TAR.GZ" }, [
+      contribution("dev.bin", "tar", { extensions: ["tar.gz"] }),
+      contribution("dev.bin", "gz", { extensions: ["gz"] }),
+    ])).toMatchObject([{ extensionId: "dev.bin", viewerId: "gz" }, { extensionId: "dev.bin", viewerId: "tar" }]);
+  });
+
+  it("matches .bashrc by suffix", () => {
+    expect(matchViewers({ ...source, name: ".bashrc" }, [contribution("dev.code", "shell", { extensions: ["bashrc"] })]))
+      .toMatchObject([{ extensionId: "dev.code", viewerId: "shell" }]);
   });
 
   it("uses MIME only when file metadata supplies it", () => {

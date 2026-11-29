@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { negotiateApi } from "../extension/api-version.ts";
 import { encodeData, FrameDecoder } from "./frames.ts";
-import { encodeExtMessage, ExtMessage, ExtMethods, parseExtResponse } from "./extension-protocol.ts";
+import { encodeExtMessage, ExtMessage, ExtMethods, parseExtResponse, parseFromExtension, parseFromHost, parseWindowResponse } from "./extension-protocol.ts";
 
 const windowRequest = { type: "request", id: 17, method: "viewer.window", params: { docId: "doc", from: 0, count: 500 } };
 const provider = { kind: "fixture-ro", profileHandle: "profile", config: {} };
@@ -92,4 +92,63 @@ describe("extension protocol", () => {
     expect(decoder.push(encodeData(17, Uint8Array.of(0, 255))))
       .toEqual([{ kind: "data", reqId: 17, bytes: Uint8Array.of(0, 255) }]);
   });
+});
+
+describe("window responses", () => {
+  const req = { docId: "doc", from: 0, count: 1 };
+  const block = { kind: "message", tone: "info", text: "Ready" };
+  const response = { type: "response", id: 17, result: { docId: "doc", blocks: [] } };
+
+  it.each([
+    [{ docId: "doc", blocks: [block, block] }, undefined, "Requested window count exceeded"],
+    [{ docId: "doc", blocks: [] }, 9, "Empty window before document end"],
+    [{ docId: "doc", total: 9, blocks: [] }, undefined, "Empty window before document end"],
+    [{ docId: "other", blocks: [block] }, undefined, "Window document id mismatch"],
+    [{ docId: "doc", total: 2, blocks: [block] }, 9, "Window total changed"],
+  ])("rejects an inconsistent response %j", (result, known, reason) => {
+    expect(() => parseWindowResponse(req, known, { ...response, result })).toThrow(reason);
+  });
+
+  it("accepts EOF when total is unknown or from reaches known total", () => {
+    const expected = { type: "response", id: 17, result: { docId: "doc", blocks: [] } };
+    expect(parseWindowResponse(req, undefined, response)).toEqual(expected);
+    expect(parseWindowResponse({ docId: "doc", from: 9, count: 1 }, 9, response)).toEqual(expected);
+  });
+
+  it("keeps a viewer error as an error", () => {
+    const error = { type: "response", id: 17, error: { code: "read_failed", message: "Read failed" } };
+    expect(parseWindowResponse(req, 9, error))
+      .toEqual({ type: "response", id: 17, error: { code: "read_failed", message: "Read failed" } });
+  });
+});
+
+describe("message direction", () => {
+  const open = {
+    type: "request", id: 17, method: "viewer.open",
+    params: { viewerId: "viewer", file: { fileHandle: "file", name: "a.rs", size: "12", endpoint: "host:local" } },
+  };
+  const read = { type: "request", id: 17, method: "host.read", params: { fileHandle: "file", offset: "0", length: 2 } };
+
+  it("rejects viewer.open from an extension", () => {
+    expect(() => parseFromExtension(open)).toThrow("Request method is invalid for this direction");
+    expect(parseFromHost(open)).toMatchObject({ type: "request", id: 17, method: "viewer.open" });
+  });
+
+  it("rejects host.read from Commander", () => {
+    expect(() => parseFromHost(read)).toThrow("Request method is invalid for this direction");
+    expect(parseFromExtension(read)).toMatchObject({ type: "request", id: 17, method: "host.read" });
+  });
+});
+
+it("round-trips a 131072-byte all-FF hex block through the shared control frame", () => {
+  const bytes = "/".repeat(174762) + "8=";
+  const result = { docId: "doc", total: 1, blocks: [{ kind: "hex", offset: 0, bytes, labels: [] }] };
+  const decoder = new FrameDecoder("from-helper");
+  const [frame] = decoder.push(encodeExtMessage({ type: "response", id: 17, result }));
+  if (frame?.kind !== "control") throw new Error("Expected a control frame");
+  expect(parseExtResponse("viewer.open", frame.json)).toEqual({
+    type: "response", id: 17,
+    result: { docId: "doc", total: 1, blocks: [{ kind: "hex", offset: 0, bytes, labels: [] }] },
+  });
+  expect(atob(bytes).length).toBe(131072);
 });
