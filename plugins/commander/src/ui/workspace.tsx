@@ -16,7 +16,7 @@ import { BatchRenameDialog } from "./batch-rename.tsx";
 import type { RenamePattern } from "../core/rename-pattern.ts";
 import { chord, findShortcut, shortcuts, shortcutText, type KeyBindings, type Shortcut } from "./keyboard.ts";
 import { activeTab, bytes, currentRef, keyOf, nameOf, nativePath, otherSide, problemOf, selectionInfo, shortPath, sides, mergeVisible, visibleEntries,
-  type Directory, type EndpointView, type PlanCheck, type PlanRequest, type Problem, type Side, type Tab } from "./model.ts";
+  isRemoteEndpoint, type Directory, type EndpointView, type PlanCheck, type PlanRequest, type Problem, type Side, type Tab } from "./model.ts";
 import { Pane, ProblemLine, rowHeight, upKey } from "./pane.tsx";
 import { PackDialog } from "./pack-dialog.tsx";
 import { Queue, type QueueProps, type RetryNote } from "./queue.tsx";
@@ -726,7 +726,7 @@ export function Workspace(props: WorkspaceProps) {
     retryNotes={props.retryNotes} />;
 
   return <div ref={root} className="cm-workspace" data-compact={compact} onKeyDown={onKeyDown}>
-    {dialog?.kind === "scan" ? <CompareView subject={dialog.subject} api={props.scans} saved={savedScan(state, dialog.subject)}
+    {dialog?.kind === "scan" ? <CompareView subject={dialog.subject} api={props.scans} remote={(id) => isRemoteEndpoint(endpoints, id)} saved={savedScan(state, dialog.subject)}
       pending={props.startingScans.has(dialog.subject.kind)} close={() => {
         focusScanPanel.current = true;
         close();
@@ -897,7 +897,7 @@ export function Workspace(props: WorkspaceProps) {
         <Button size="sm" variant="outline" onClick={close}>{ru.close}</Button>
       </div>
     </Modal>}
-    {dialog?.kind === "sync" && props.sync && <SyncDialog paths={dialog.paths} labels={dialog.labels} api={props.sync} close={close} />}
+    {dialog?.kind === "sync" && props.sync && <SyncDialog paths={dialog.paths} labels={dialog.labels} api={props.sync} remote={(id) => isRemoteEndpoint(endpoints, id)} close={close} />}
     {/* S16 */}
     {dialog?.kind === "edit-consent" && <Modal title={ru.editFlow.remote} close={close} busy={busy}
       description={ru.search.remoteRead + " " + dialog.bytesPlanned + " " + ru.bytes}>
