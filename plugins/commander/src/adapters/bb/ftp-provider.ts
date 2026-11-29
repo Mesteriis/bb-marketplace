@@ -117,18 +117,24 @@ const NOT_EMPTY = /not empty/i;
 const notEmpty = () => new CommanderError("is_a_directory", "Directory is not empty", false, "not_empty");
 
 /**
- * A reply's text without the path we sent: absolute, without its leading slash, under the root, and the last name. Each is
- * cut only as a whole token (between the start, a space or a quote and the end, a space, a quote or punctuation), so a
- * short name never eats letters of a word.
+ * A reply's text without the echo of the path we sent. vsftpd, proftpd and pure-ftpd put it at the head: the code, the
+ * path (absolute, relative, under the root or the last name; quoted or bare), then a colon. Only that head is cut; the
+ * rest is the server's reason and stays whole, so a name such as "empty" never removes a word of it.
  */
 function withoutPath(message: string, wire: string, path: ResourcePath): string {
   const names = wire.split("/").filter((name) => name !== "");
-  const forms = [wire, names.join("/"), names.slice(-path.segments.length).join("/"), names.at(-1) ?? ""]
-    .filter((form) => form !== "")
-    .sort((a, b) => b.length - a.length);
-  const escape = (form: string) => form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return forms.reduce((text, form) =>
-    text.replace(new RegExp(`(^|[\\s"'\`(\\[])\\/?${escape(form)}\\/?(?=$|[\\s"'\`:;,.)\\]])`, "g"), "$1"), message);
+  const forms = new Set([wire, names.join("/"), names.slice(-path.segments.length).join("/"), names.at(-1) ?? ""]);
+  const head = /^(\d{3}[ -])?\s*/.exec(message)![0];
+  const rest = message.slice(head.length);
+  for (const form of [...forms].filter((form) => form !== "").sort((a, b) => b.length - a.length)) {
+    for (const quote of ['"', "'", ""]) {
+      for (const slash of form.startsWith("/") ? [""] : ["", "/"]) {
+        const echo = `${quote}${slash}${form}${quote}:`;
+        if (rest.startsWith(echo)) return head + rest.slice(echo.length);
+      }
+    }
+  }
+  return message;
 }
 
 function refusal(reply: Reply | FtpRefusal): CommanderError {

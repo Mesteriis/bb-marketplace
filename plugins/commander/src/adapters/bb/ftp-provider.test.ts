@@ -437,6 +437,11 @@ describe("writes", () => {
     // A name that says "not empty" must not turn a forbidding answer into not_empty.
     ["/not empty", "550 /not empty: Permission denied", false, "permission_denied", undefined],
     ["/not empty", "550 \"not empty\": Permission denied", true, "permission_denied", undefined],
+    // Only the echo of the path at the head of the text is cut; the server's reason after it stays whole.
+    ["/empty", "550 /empty: Directory not empty", false, "is_a_directory", "not_empty"],
+    ["/not/empty", "550 /not/empty: Permission denied", true, "permission_denied", undefined],
+    ["/a b", "550 \"/a b\": Directory not empty", false, "is_a_directory", "not_empty"],
+    ["/mit", "550 /mit: Operation not permitted", true, "permission_denied", undefined],
     // Both kinds of words: "not empty" is checked first (the directory may be empty again by the next look).
     ["/d", "550 Directory not empty, access refused", false, "is_a_directory", "not_empty"],
   ])("only the server's own words decide: RMD %s answered %s (task 3c)", async (dir, reply, full, code, reason) => {
