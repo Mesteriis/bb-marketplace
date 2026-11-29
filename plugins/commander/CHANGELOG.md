@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 — 2026-11-29
+
+- Fixed the install from the marketplace: `@radix-ui/react-slot`, `@radix-ui/react-checkbox` and `@get-bb/plugin-sdk` are runtime dependencies, because a Git install omits devDependencies and the frontend and server bundles failed to build.
+
 ## 0.2.0 — 2026-11-29
 
 - Added the S3-compatible storage provider (stage 2b): profiles with a Vault secret and a pinned certificate, the owner's connection check, direct and multipart writes, the capability matrix.
