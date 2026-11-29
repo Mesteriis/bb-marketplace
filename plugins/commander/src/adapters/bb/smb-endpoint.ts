@@ -1,5 +1,5 @@
 import { writeAccess, type ConnectionProfile, type SecretInput } from "../../core/connection-profile.ts";
-import { MATRIX_BUILDERS } from "../../core/capability-matrix.ts";
+import { smbMatrix } from "../../core/capability-matrix.ts";
 import { CommanderError } from "../../core/errors.ts";
 import type { Endpoint } from "../../core/model.ts";
 import { checkHelperIntegrity } from "./archive-helper-integrity.ts";
@@ -77,6 +77,8 @@ export function createSmbChecker(host: SmbHost): ProfileChecker {
     supports: (protocol) => protocol === "smb",
     async probe({ profile, secret, probeKey, signal }): Promise<ProbeOutcome> {
       if (profile.protocol !== "smb") throw new CommanderError("unsupported", "The server cannot do this operation");
+      // The SMB check always writes trial files: the key is the mark the owner confirmed first.
+      if (probeKey === null) throw new CommanderError("internal", "The SMB check needs a probe name");
       if (secret === null || !("password" in secret)) throw new CommanderError("auth_failed", "The saved secret is missing", false, "credential_missing");
       const provider = createSmbProvider({
         endpoint: { id: `smb:${profile.id}` as Endpoint["id"], provider: "smb", label: "probe", machine: "probe", hostId: null, readOnly: false, caseSensitive: false },
@@ -108,6 +110,6 @@ export function createSmbProtocol(host: SmbHost): ProtocolEntry {
       if (profile.protocol !== "smb") throw new CommanderError("internal", "A profile of another protocol");
       return createSmbEndpointProvider(host, { id, uuid, profile, profiles });
     },
-    capabilities: MATRIX_BUILDERS.smb!,
+    capabilities: smbMatrix,
   };
 }

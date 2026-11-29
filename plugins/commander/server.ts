@@ -50,6 +50,7 @@ export default function activate(bb: BbPluginApi) {
   let endpointsRef: { forget(id: string): void } | null = null;
   const profiles = createProfileOperations({
     store: createProfileStore(db), vault: createVaultClient({ callRpc: (call) => bb.sdk.plugins.callRpc(call) }), grants, checker: protocols.checker,
+    matrixFor: (protocol) => protocols.get(protocol)?.capabilities,
     now: () => new Date(), uuid: randomUUID, generation: () => randomUUID().replaceAll("-", ""),
     onInvalidate: (id) => invalidateEndpoint(id),
     onSecretChanged: (id) => endpointsRef?.forget(id),

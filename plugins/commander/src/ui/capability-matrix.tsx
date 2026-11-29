@@ -1,6 +1,7 @@
 import { Icon } from "@/components/ui/icon";
 import type { ProfileView } from "../core/connection-profile.ts";
-import { capabilityMatrix, type CellState } from "../core/capability-matrix.ts";
+import type { CellState } from "../core/capability-matrix.ts";
+import { when } from "./profile-actions.ts";
 import { Btn, PfModal } from "./profile-ui.tsx";
 
 const LABEL: Record<string, string> = {
@@ -30,7 +31,9 @@ const NOTE: Record<string, string> = {
 const TIME_LABEL = { version: "Версия цели", precision: "Точность времени", copy_time: "Время после копии" } as const;
 const TIME_VALUE: Record<string, string> = {
   time_size: "нет: размер и время", ns_100: "100 нс", kept_set_before_rename: "время источника ставится до публикации",
-  etag: "ETag объекта", s_or_ns: "1 с; время, сохранённое при копии, — до наносекунд", kept_in_metadata: "сохраняется в x-amz-meta-mtime",
+  etag: "ETag объекта", s_or_ns: "1 с; время, сохранённое при копии, — до наносекунд",
+  kept_in_metadata: "сохраняется в x-amz-meta-mtime", not_kept: "не сохраняется: копия получит время записи",
+  not_checked: "не проверено: сверка по времени будет «неизвестно», пока нет проверки подключения",
 };
 const CELL: Record<CellState, { icon: string; text: string }> = {
   yes: { icon: "Check", text: "есть" }, conditional: { icon: "AlertTriangle", text: "условно" }, no: { icon: "Minus", text: "нет" },
@@ -38,7 +41,7 @@ const CELL: Record<CellState, { icon: string; text: string }> = {
 
 /** The capability matrix of one profile: what the planner will allow on this endpoint. */
 export function CapabilityDialog({ profile, close }: { profile: ProfileView; close: () => void }) {
-  const matrix = capabilityMatrix(profile);
+  const matrix = profile.matrix ?? null;
   const notes: string[] = [];
   const mark = (note: string | null) => {
     if (note === null) return null;
@@ -57,7 +60,7 @@ export function CapabilityDialog({ profile, close }: { profile: ProfileView; clo
             <td><span className="pf-cap" data-state={cell.state}><Icon name={CELL[cell.state].icon} />{CELL[cell.state].text}{mark(cell.note)}</span></td>
           </tr>)}
           <tr className="pf-matrix-sep"><th colSpan={2}>Сверка и время</th></tr>
-          {matrix.time.map((row) => <tr key={row.id}><td>{TIME_LABEL[row.id]}</td><td>{TIME_VALUE[row.value]}</td></tr>)}
+          {matrix.time.map((row) => <tr key={row.id}><td>{TIME_LABEL[row.id]}</td><td>{TIME_VALUE[row.value] ?? row.value}{row.at ? ` · проверено ${when(row.at)}` : ""}</td></tr>)}
         </tbody>
       </table>
       <ol className="pf-footnotes">{notes.map((note) => <li key={note}>{NOTE[note]}</li>)}</ol>

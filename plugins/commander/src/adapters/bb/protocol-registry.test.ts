@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MATRIX_BUILDERS, capabilityMatrix } from "../../core/capability-matrix.ts";
+import { s3Matrix } from "../../core/capability-matrix.ts";
 import { ConnectionProfile } from "../../core/connection-profile.ts";
 import { createEndpoints } from "./endpoints.ts";
 import { createProtocolRegistry, type ProtocolEntry } from "./protocol-registry.ts";
@@ -98,12 +98,16 @@ describe("protocol registry", () => {
     expect(() => createProtocolRegistry([s3Protocol, s3Protocol])).toThrowError(expect.objectContaining({ code: "internal" }));
   });
 
-  it("the entry's capabilities are the core's matrix for that protocol, and a protocol without one has no matrix", () => {
-    expect(s3Protocol.capabilities).toBe(MATRIX_BUILDERS.s3);
-    const write = { state: "atomic", write: true, window: false, atomicReplace: true } as const;
-    expect(capabilityMatrix({ protocol: "s3", write })).not.toBeNull();
-    expect(capabilityMatrix({ protocol: "ftp", write })).toBeNull();
-    expect(capabilityMatrix({ protocol: "constructor", write })).toBeNull();
+  it("the entry carries its own matrix builder: S3's is the core's s3Matrix", () => {
+    expect(s3Protocol.capabilities).toBe(s3Matrix);
+    expect(createProtocolRegistry([s3Protocol]).get("s3")?.capabilities).toBe(s3Matrix);
+    expect(createProtocolRegistry([s3Protocol]).get("ftp")).toBeUndefined();
+  });
+
+  it("the checker of the registry says whether a check writes a trial object, per protocol", () => {
+    const registry = createProtocolRegistry([s3Protocol, { ...readOnlyProtocol([]), writesTrial: false }]);
+    expect(registry.checker.writesTrial?.("s3")).toBe(true);
+    expect(registry.checker.writesTrial?.("ftp")).toBe(false);
   });
 
   it("every network protocol is a provider kind", () => {
