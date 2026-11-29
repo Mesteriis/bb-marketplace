@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CommanderError } from "./errors.ts";
 import { assertArchiveTargetNames } from "./archive-guard.ts";
+import { assertCaseCollisionsProven, directoryCase } from "./case-semantics.ts";
 import { packEntryNames, packFormatOf } from "./pack-names.ts";
 import {
   assertNoSourceOverlap,
@@ -292,6 +293,14 @@ export async function buildPlan(
   deps: PlannerDeps,
   signal: AbortSignal,
 ): Promise<OperationPlan> {
+  return buildPlanForDirs(rawRequest, deps, signal);
+}
+
+async function buildPlanForDirs(
+  rawRequest: PlanRequest,
+  deps: PlannerDeps,
+  signal: AbortSignal,
+): Promise<OperationPlan> {
   // Checked before the schema so a huge selection is refused as a limit, not as a schema error.
   if (Array.isArray(rawRequest.sources) && rawRequest.sources.length > SCHEMA_MAX_ITEMS) {
     throw new CommanderError("limit_exceeded", "The selection has too many sources");
@@ -422,6 +431,14 @@ export async function buildPlan(
       target,
       caseOf,
     );
+    // S26: a case-only rename on an endpoint flagged case-sensitive is two distinct names only if this directory is proven
+    // case-sensitive. Otherwise the same entry may be meant, which the run cannot treat as a case change here: refused.
+    const from = source.path.segments.at(-1)!;
+    const to = req.newName!;
+    if (!targetIsSource && "t" in from && "t" in to && from.t !== to.t && from.t.normalize("NFC").toLowerCase() === to.t.normalize("NFC").toLowerCase()
+        && provider.endpoint.caseSensitive && !await directoryCase(provider, sourceParent, signal)) {
+      throw new CommanderError("invalid_path", "The directory is not proven case-sensitive: a case-only rename could name the same entry");
+    }
     items.push({
       source: { endpoint: source.endpoint, path: source.path },
       target,
@@ -474,6 +491,8 @@ export async function buildPlan(
     }
   }
   checkTargets(items, caseOf, req.kind);
+  // S26: a pair that differs in case alone needs a proof that its directory is case-sensitive (asked lazily).
+  if (req.kind !== "pack") await assertCaseCollisionsProven(items, deps.provider, signal);
   requireItemCapabilities(req, items, targetEndpoint, deps);
 
   const unsigned = {
@@ -677,6 +696,14 @@ export async function revalidate(
   deps: PlannerDeps,
   signal: AbortSignal,
 ): Promise<{ ok: true; plan: OperationPlan } | { ok: false; changed: ChangedItem[] }> {
+  return revalidateForDirs(structuredClone(plan), deps, signal);
+}
+
+async function revalidateForDirs(
+  plan: OperationPlan,
+  deps: PlannerDeps,
+  signal: AbortSignal,
+): Promise<{ ok: true; plan: OperationPlan } | { ok: false; changed: ChangedItem[] }> {
   const parsed = OperationPlan.safeParse(structuredClone(plan));
   if (!parsed.success) throw new CommanderError("internal", "The plan does not match its schema");
   const snapshot = parsed.data;
@@ -691,6 +718,7 @@ export async function revalidate(
   // them now, so the target overlap rules run again under the current rules.
   const caseOf = (id: EndpointId) => deps.provider(id).endpoint.caseSensitive;
   checkTargets(snapshot.items, caseOf, snapshot.kind);
+  if (snapshot.kind !== "pack") await assertCaseCollisionsProven(snapshot.items, deps.provider, signal);
   const changed: ChangedItem[] = [];
   for (const [index, item] of snapshot.items.entries()) {
     signal.throwIfAborted();
