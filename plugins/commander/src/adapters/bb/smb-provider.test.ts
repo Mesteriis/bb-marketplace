@@ -477,6 +477,19 @@ describe("the owner's probe", () => {
     expect(new Set(seen).size).toBe(4);
   });
 
+  it("an already_exists on the OPEN of the second temp (a taken .part) proves nothing: atomicCreate stays false; only the commit's refusal proves it", async () => {
+    const { files, handler } = fakeServer(false);
+    let opens = 0;
+    const { provider } = setup((body, data, port) => {
+      if (body.t === "open_write" && ++opens === 2) throw new CommanderError("already_exists", "Already exists");
+      return handler(body, data, port);
+    }, { profile: profile({}, null) });
+    const outcome = await provider.probeWrite({ probeKey: ".commander-probe-o" }, signal());
+    expect(outcome.atomicCreate).toBe(false);
+    expect(outcome.atomicReplace).toBe(false);
+    expect(files.size).toBe(0);
+  });
+
   it("a lost answer to the open of the temp (the second publication): when the server did create it the probe reports it as left, when not it does not", async () => {
     for (const created of [true, false]) {
       const { files, handler } = fakeServer(false);

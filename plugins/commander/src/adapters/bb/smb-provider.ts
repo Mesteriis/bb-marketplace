@@ -351,11 +351,14 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
       const second = new TextEncoder().encode(token());
       let keyOwned = false;
       let tempMaybe = false;
+      /** Which step of the last publication refused: only a refusal of the COMMIT onto an existing target proves an atomic create. */
+      let failedAt: "open" | "write" | "commit" | null = null;
       let written: Uint8Array | null = null;
       const publish = async (bytes: Uint8Array, replace: boolean, mtimeNs?: string): Promise<void> => {
         // The temp may exist from the moment the open is sent: a lost answer leaves that open. Only a definite "it exists already"
         // means the name is somebody else's. An existing temp name is refused by the exclusive open and nothing of theirs is touched.
         tempMaybe = true;
+        failedAt = "open";
         let session: TempWriteSession;
         try {
           session = await openSession(key, { tempName: { t: tempName }, ...(mtimeNs ? { mtimeNs } : {}) }, signal, false);
@@ -364,8 +367,11 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
           throw error;
         }
         try {
+          failedAt = "write";
           await session.write(0n, bytes, signal);
+          failedAt = "commit";
           await session.commit({ replace, expectTarget: null }, signal);
+          failedAt = null;
           tempMaybe = false;
         } catch (error) {
           await session.abort().then(() => { tempMaybe = false; }, () => undefined);
@@ -392,7 +398,7 @@ export function createSmbProvider(options: SmbProviderOptions): SmbProvider {
           written = second;
         } catch (error) {
           // The second create must be refused by the server and must leave the first content as it was.
-          atomicCreate = error instanceof CommanderError && error.code === "already_exists" && (await holds(first));
+          atomicCreate = failedAt === "commit" && error instanceof CommanderError && error.code === "already_exists" && (await holds(first));
         }
         if (atomicCreate) {
           try {
