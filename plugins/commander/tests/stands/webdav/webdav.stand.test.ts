@@ -105,6 +105,7 @@ for (const name of NAMES) {
     caps: name === "apache" ? [...base, "atomicReplace"] : base.filter((capability) => capability !== "remove"),
     // Without a conditional DELETE a temp that is aborted stays on the server, and the abort says so.
     leavesTemp: name !== "apache",
+    fullListing: true,
     // Apache's ETag is weak for a second after a change: replacing a file written a moment ago is refused, not done.
     freshVersionUnproven: name === "apache",
     caseSensitive: true, tls: true, preservesMtime: name !== "go",

@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { JobRunner } from "../../core/job-runner.ts";
 import { planDigest, type Fingerprint, type JobState, type OperationJob, type OperationPlan } from "../../core/model.ts";
 import { parsePosix } from "../../core/path.ts";
+import { tempNameFor } from "../../core/reconcile.ts";
+import { createHash } from "node:crypto";
 import type { FileProvider } from "../../core/provider.ts";
 import { FakeProvider } from "../../core/testing/fake-provider.ts";
 import { MemoryJobStore } from "../../core/testing/memory-job-store.ts";
@@ -139,6 +141,33 @@ describe("WebDAV under the runner", () => {
     expect((await at(id, "awaiting_decision")).pendingConflict?.reason).toBe("target_changed");
     expect(fake.read("/d/a.bin")?.toString()).toBe("old");
     expect(publishingMoves(fake)).toEqual([]);
+    provider.close();
+  });
+
+  it("a checkpoint written before the proof existed (a lost commit answer, a saved ETag, no proof column): recovery works the proof out from the plan, the replacement is refused", async () => {
+    const { fake, provider } = await dav();
+    fake.write("/d/a.bin", "old");
+    const stat = (await provider.stat(parsePosix("/d/a.bin"), signal()))!;
+    const { runner, newRunner, store } = world(provider);
+    const plan = await planOf(DAV_ENDPOINT.id, { size: stat.size, mtimeNs: stat.mtimeNs }, "overwrite", "323e4567-e89b-42d3-a456-426614174308");
+    const { id } = await runner.submit(plan, { awaitsOwner: true });
+    await store.update(id, { state: "running", awaitsOwner: false, currentItem: 0, items: [{ outcome: "pending", error: null }],
+      progress: { itemsDone: 0, itemsTotal: 1, bytesDone: "3", bytesTotal: "3" } }, "pending");
+    // The temp the earlier run left, with the content it meant to publish.
+    const tempName = tempNameFor(id, 0) as { t: string };
+    fake.write(`/d/${tempName.t}`, "new");
+    const tempPath = { segments: [...parsePosix("/d").segments, tempName] };
+    const tempStat = (await provider.stat(tempPath, signal()))!;
+    await store.checkpoint({
+      jobId: id, itemIndex: 0, phase: "copying", bytesDone: "3", tempPath, tempFingerprint: { size: tempStat.size, mtimeNs: tempStat.mtimeNs, ...(tempStat.version ? { version: tempStat.version } : {}) },
+      targetPath: parsePosix("/d/a.bin"), expectTarget: { size: stat.size, mtimeNs: stat.mtimeNs, version: stat.version }, verified: null,
+      commitIntent: { size: "3", sha256: createHash("sha256").update("new").digest("hex"), tempFingerprint: { size: tempStat.size, mtimeNs: tempStat.mtimeNs, ...(tempStat.version ? { version: tempStat.version } : {}) } },
+    });
+    await newRunner().recover();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(fake.read("/d/a.bin")?.toString()).toBe("old");
+    expect(publishingMoves(fake)).toEqual([]);
+    expect((await store.get(id))?.state).not.toBe("completed");
     provider.close();
   });
 

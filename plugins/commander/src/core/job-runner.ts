@@ -16,7 +16,7 @@ import { orderVerdict, type Observation } from "./proof.ts";
 import { READ_WINDOW_MAX, readWindowed } from "./read-window.ts";
 import { READ_CHUNK_MAX, assertProviderContract, capabilityState, requireCapability, type ExpectTargetProof, type FileProvider, type WriteSession } from "./provider.ts";
 import {
-  confirmVerified, fingerprint, isCaseOnlyPair, matches, nameSpelling, matchesTarget, observe, reconcileItem, removeStagedTemp, tempNameFor, createTransferHash, verifyCopy,
+  confirmVerified, expectTargetProofOf, fingerprint, isCaseOnlyPair, matches, nameSpelling, matchesTarget, observe, reconcileItem, removeStagedTemp, tempNameFor, createTransferHash, verifyCopy,
   type Location, type VerifyContext,
 } from "./reconcile.ts";
 import { parentSkipNote } from "./retry-note.ts";
@@ -1523,9 +1523,7 @@ export class JobRunner {
     // a decision (the same version, or the planned content's SHA-256), or only agrees in size and time.
     // The base is the PLAN's expectation or the conflict's target, never the one a checkpoint saved (that one is an observation).
     const proofBase = decision ? decision.conflict.target : item.expectTarget !== "absent" ? item.expectTarget : null;
-    const computedProof: ExpectTargetProof | undefined = caseOnly || expectTarget === "absent" ? undefined : !proofBase ? "none"
-      : proofBase.version !== undefined && proofBase.version === expectTarget.version ? "version"
-      : proofBase.sha256 !== undefined && proofBase.sha256 === expectTarget.sha256 ? "sha" : "none";
+    const computedProof: ExpectTargetProof | undefined = caseOnly || expectTarget === "absent" ? undefined : expectTargetProofOf(proofBase, expectTarget);
     // A resumed item keeps the proof its checkpoint saved: where the two differ the stricter one ("none") wins.
     // A case-only rename names its own source (the current file is renamed), so it carries no proof.
     const expectTargetProof: ExpectTargetProof | undefined = computedProof === undefined ? undefined

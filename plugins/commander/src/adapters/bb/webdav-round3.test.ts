@@ -145,6 +145,16 @@ describe("a replacement is held to a version that is proven", () => {
     expect(fake.log.filter((item) => item.method === "MOVE").length).toBe(moves + 1);
   });
 
+  it("no proof stated by the caller is taken as none: a replacement without an explicit version or sha is refused before the MOVE", async () => {
+    const fake = await dav();
+    const provider = providerOn(fake, { access: ATOMIC });
+    fake.write("/u.txt", "old");
+    const entry = (await provider.stat(at("u.txt"), signal()))!;
+    const planned: Fingerprint = { size: entry.size, mtimeNs: entry.mtimeNs, version: entry.version };
+    expect((await failure(write(provider, "u.txt", "new", ".u.part", true, planned))).code).toBe("changed_since_plan");
+    expect(fake.read("/u.txt")?.toString()).toBe("old");
+  });
+
   it("proof none with a SHA-256 observed at execution (a self-confirmation, even a matching one) and a version: refused before the MOVE, the target stays", async () => {
     const fake = await dav();
     const provider = providerOn(fake, { access: ATOMIC });
@@ -167,11 +177,11 @@ describe("a replacement is held to a version that is proven", () => {
     await write(provider, "t.txt", "old", ".o.part", false, null, KEPT);
     const entry = (await provider.stat(at("t.txt"), signal()))!;
     const wrong: Fingerprint = { size: entry.size, mtimeNs: entry.mtimeNs, sha256: sha("zzz") };
-    expect((await failure(write(provider, "t.txt", "new", ".w.part", true, wrong))).code).toBe("changed_since_plan");
+    expect((await failure(write(provider, "t.txt", "new", ".w.part", true, wrong, undefined, "sha"))).code).toBe("changed_since_plan");
     expect(fake.read("/t.txt")?.toString()).toBe("old");
     await sleep(1100);
     const right: Fingerprint = { size: entry.size, mtimeNs: entry.mtimeNs, sha256: sha("old") };
-    await write(provider, "t.txt", "new", ".x.part", true, right);
+    await write(provider, "t.txt", "new", ".x.part", true, right, undefined, "sha");
     expect(fake.read("/t.txt")?.toString()).toBe("new");
   });
 });

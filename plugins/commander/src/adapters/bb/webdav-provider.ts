@@ -565,7 +565,8 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
             // "none": the observed state agreed with the plan in size and time only, and a hash observed at execution only confirms
             // itself, so there is no way to prove the planned file: refused before the MOVE. Without a proof (a caller that does not
             // say) a plan without a version is proven by the hash it carries.
-            if (expected !== null && commitOpts.expectTargetProof === "none") throw new CommanderError("changed_since_plan", "The target cannot be proven to be the planned file");
+            // A caller that does not say how the target was proven is taken as "none": a replacement needs an explicit "version" or "sha".
+            if (expected !== null && (commitOpts.expectTargetProof ?? "none") === "none") throw new CommanderError("changed_since_plan", "The target cannot be proven to be the planned file");
             const unproven = expected !== null && expected.version === undefined;
             const byHash = unproven && expected.sha256 !== undefined;
             if (expected !== null && !byHash && !identityProven(present, expected)) throw new CommanderError("changed_since_plan", "The target changed");
@@ -772,7 +773,7 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
           if (opts.expectTarget === "absent") throw new CommanderError("changed_since_plan", "The target changed");
           if (opts.expectTarget !== undefined && !identityProven(present, opts.expectTarget)) throw new CommanderError("changed_since_plan", "The target changed");
           // Only size and time agreed with the plan: a rename has no content to hash, so the target is not proven to be the planned one.
-          if (opts.expectTarget !== undefined && opts.expectTargetProof === "none") throw new CommanderError("changed_since_plan", "The target cannot be proven to be the planned file");
+          if (opts.expectTarget !== undefined && (opts.expectTargetProof ?? "none") === "none") throw new CommanderError("changed_since_plan", "The target cannot be proven to be the planned file");
           const presentTag = tagOf(present);
           if (!isStrongTag(presentTag)) throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
           condition = { overwrite: "T", if: [...sourceCondition, tagged(to, presentTag)].join(" ") };

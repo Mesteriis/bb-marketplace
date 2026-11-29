@@ -76,3 +76,46 @@ it("a plan with the same version: the version is passed, with proof version", as
   expect(job.state).toBe("completed");
   expect(commits).toEqual([{ replace: true, expectTarget: { size: "2", mtimeNs: "1732665500000000000", version: "\"fresh-tag\"" }, expectTargetProof: "version" }]);
 });
+
+// The same for a rename over an existing target (same endpoint): the runner states the proof on every replacing rename, so a provider
+// that treats a missing proof as "none" (WebDAV) does not refuse ordinary replacements.
+async function renameRun(plannedVersion: boolean) {
+  const provider = new FakeProvider("host:one");
+  provider.put(parsePosix("/a.bin"), Uint8Array.of(1, 2, 3), "1732665600000000000");
+  provider.put(parsePosix("/b.bin"), Uint8Array.of(9, 9), "1732665500000000000", "\"v1\"");
+  const renames: { replace: boolean; expectTarget?: unknown; expectTargetProof?: string }[] = [];
+  const original = provider.rename.bind(provider);
+  provider.rename = (from, to, options, signal) => { renames.push(options); return original(from, to, options, signal); };
+  const stat = (await provider.stat(parsePosix("/b.bin"), new AbortController().signal))!;
+  const unsigned: Omit<OperationPlan, "digest"> = {
+    id: "123e4567-e89b-42d3-a456-426614174778", createdAt: date, initiator: { kind: "owner" }, kind: "move",
+    sourceEndpoint: "host:one", targetEndpoint: "host:one", targetDir: { endpoint: "host:one", path: parsePosix("/") },
+    items: [{
+      source: { endpoint: "host:one", path: parsePosix("/a.bin") }, target: { endpoint: "host:one", path: parsePosix("/b.bin") },
+      kind: "file", fingerprint: { size: "3", mtimeNs: "1732665600000000000" },
+      expectTarget: { size: stat.size, mtimeNs: stat.mtimeNs, ...(plannedVersion ? { version: stat.version! } : {}) },
+    }],
+    route: "same-endpoint", conflictPolicy: "overwrite", verify: "size", totalBytes: "3",
+  };
+  const store = new MemoryJobStore();
+  const runner = new JobRunner({
+    store, provider: () => provider, now: () => new Date(date), uuid: () => "223e4567-e89b-42d3-a456-000000000002",
+    chunkBytes: 1024, retryDelay: vi.fn(async () => {}), onEvent: () => {},
+  });
+  const { id } = await runner.submit({ ...unsigned, digest: await planDigest(unsigned) });
+  const job = await vi.waitFor(async () => {
+    const found = (await store.get(id))!;
+    expect(["completed", "failed", "unknown"]).toContain(found.state);
+    return found;
+  }, { timeout: 10_000, interval: 20 });
+  return { job, renames };
+}
+
+it("a replacing rename always states its proof: version when the plan held the version, none when it did not", async () => {
+  const withVersion = await renameRun(true);
+  expect(withVersion.job.state).toBe("completed");
+  expect(withVersion.renames.map(({ replace, expectTargetProof }) => [replace, expectTargetProof])).toEqual([[true, "version"]]);
+  const without = await renameRun(false);
+  expect(without.job.state).toBe("completed");
+  expect(without.renames.map(({ replace, expectTargetProof }) => [replace, expectTargetProof])).toEqual([[true, "none"]]);
+});

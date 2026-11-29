@@ -94,7 +94,7 @@ describe("create and replace", () => {
     const before = fingerprint(await provider.stat(at("r.txt"), signal()))!;
     const session = await provider.openWrite(at("r.txt"), { tempName: seg(".r.part"), size: "3" }, signal());
     await session.write(0n, bytes("new"), signal());
-    await session.commit({ replace: true, expectTarget: before }, signal());
+    await session.commit({ replace: true, expectTarget: before, expectTargetProof: "version" }, signal());
     expect(fake.read("/r.txt")?.toString()).toBe("new");
     const move = fake.log.filter((entry) => entry.method === "MOVE").at(-1)!;
     expect(move.headers.overwrite).toBe("T");
@@ -110,7 +110,7 @@ describe("create and replace", () => {
     fake.write("/c.txt", "FOREIGN");
     const session = await provider.openWrite(at("c.txt"), { tempName: seg(".c.part"), size: "3" }, signal());
     await session.write(0n, bytes("new"), signal());
-    expect((await failure(session.commit({ replace: true, expectTarget: planned }, signal()))).code).toBe("changed_since_plan");
+    expect((await failure(session.commit({ replace: true, expectTarget: planned, expectTargetProof: "version" }, signal()))).code).toBe("changed_since_plan");
     expect(fake.read("/c.txt")?.toString()).toBe("FOREIGN");
     await session.abort();
   });
@@ -124,7 +124,7 @@ describe("create and replace", () => {
     const session = await provider.openWrite(at("w.txt"), { tempName: seg(".w.part"), size: "3" }, signal());
     await session.write(0n, bytes("new"), signal());
     tamper = () => fake.write("/w.txt", "LATE-FOREIGN");
-    expect((await failure(session.commit({ replace: true, expectTarget: planned }, signal()))).code).toBe("changed_since_plan");
+    expect((await failure(session.commit({ replace: true, expectTarget: planned, expectTargetProof: "version" }, signal()))).code).toBe("changed_since_plan");
     expect(fake.read("/w.txt")?.toString()).toBe("LATE-FOREIGN");
     await session.abort();
   });
@@ -136,7 +136,7 @@ describe("create and replace", () => {
     const planned = fingerprint(await provider.stat(at("s.txt"), signal()))!;
     const session = await provider.openWrite(at("s.txt"), { tempName: seg(".s.part"), size: "3" }, signal());
     await session.write(0n, bytes("new"), signal());
-    const refused = await failure(session.commit({ replace: true, expectTarget: planned }, signal()));
+    const refused = await failure(session.commit({ replace: true, expectTarget: planned, expectTargetProof: "version" }, signal()));
     expect([refused.code, refused.reason]).toEqual(["unsupported", "capability_atomicReplace"]);
     expect(fake.read("/s.txt")?.toString()).toBe("old");
     expect(fake.log.filter((entry) => entry.method === "MOVE" && entry.headers.if !== undefined)).toHaveLength(0);

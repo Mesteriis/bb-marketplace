@@ -3,7 +3,7 @@ import { type Checkpoint, type DirectCommitIntent, type TempCommitIntent } from 
 import { identityProven, isDoubtful, matches, notOlderThanRecorded, orderVerdict, type Observation } from "./proof.ts";
 import { entryFingerprint, type Entry, type Fingerprint, type OperationPlan, type PlanItem, type ResourceRef } from "./model.ts";
 import { join, NameSegment, parent, samePath } from "./path.ts";
-import { LIST_PAGE_MAX, type FileProvider } from "./provider.ts";
+import { LIST_PAGE_MAX, type ExpectTargetProof, type FileProvider } from "./provider.ts";
 import { fromBig, toBig } from "./size.ts";
 
 export interface Location {
@@ -184,6 +184,17 @@ export async function observe(location: Location, context: VerifyContext, withHa
   const entry = await context.call(() => provider.stat(path, context.signal));
   if (withHash && entry?.kind === "file") return { ...entry, sha256: await digest(location, entry, context) };
   return entry;
+}
+
+/**
+ * How an observed target is proven against the PLAN's expectation (or the conflict's target after a decision): the same version,
+ * or the planned content's SHA-256, or neither. The base is never the expectation a checkpoint saved: that one is an observation.
+ */
+export function expectTargetProofOf(base: Fingerprint | "absent" | null | undefined, observed: Fingerprint): ExpectTargetProof {
+  if (!base || base === "absent") return "none";
+  if (base.version !== undefined && base.version === observed.version) return "version";
+  if (base.sha256 !== undefined && base.sha256 === observed.sha256) return "sha";
+  return "none";
 }
 
 export function matchesTarget(entry: Observation | null, expected: Checkpoint["expectTarget"]): boolean {
@@ -423,7 +434,9 @@ async function reconcileCommitIntent(
   const replace = expectTarget !== "absent";
   if (replace && (!replacementProven(plan, sourceNow, published) || !provider.capabilities.has("atomicReplace"))) throw unknown();
   try {
-    await provider.rename(tempPath, path, { replace, expectTarget, ...(checkpoint.expectTargetProof === undefined ? {} : { expectTargetProof: checkpoint.expectTargetProof }) }, context.signal);
+    // A checkpoint written before the proof existed has none: it is worked out from the plan, as the runner does.
+    const proof = replace ? checkpoint.expectTargetProof ?? expectTargetProofOf(item.expectTarget, expectTarget) : undefined;
+    await provider.rename(tempPath, path, { replace, expectTarget, ...(proof === undefined ? {} : { expectTargetProof: proof }) }, context.signal);
   } catch {
     throw unknown();
   }
