@@ -214,6 +214,18 @@ S14 `thr_c6npqvkrkw`. Начинается после задачи 2; правк
   «a directory emptied by removing its child is removed with its current fingerprint» (кроме WebDAV: `removesDirectories: false`)
 - [x] commit
 
+Правки по ревью, круг 1:
+
+- [x] Явная причина `is_a_directory/not_empty` у каждого провайдера (local `ENOTEMPTY`, SFTP — `not_empty` Remote Hub, FTP —
+  `550` без отказа доступа и непустой каталог, SMB `STATUS_DIRECTORY_NOT_EMPTY`, S3 — объекты под префиксом, FakeProvider);
+  раннер поднимает конфликт только по ней, без повторного `list`. Tests: гонка «опустел после отказа» → конфликт;
+  `unsupported/capability_remove` и `permission_denied` на непустом → исходная ошибка; случай набора проверок требует причину
+- [x] sync с `includeDeletes`: дерево удаляется без ложного конфликта; чужой файл → конфликт, файл цел
+  (`src/core/sync.test.ts`, `tests/delete-tree.test.ts`)
+- [x] S3: после удаления маркера префикс перечитывается: объекты есть → `not_empty`, перечитать не удалось → `outcome_unknown`
+- [x] SMB helper: ошибка или потеря ответа `CLOSE` после пометки на удаление → `outcome_unknown` (`remove_outcome`); helper пересобран
+- [x] ADR 0003 §11: таблица отказов по провайдерам, S3 не атомарен, sync, move сверяет текущий отпечаток
+
 ## Волна 0 — основа провайдеров
 
 ### Задача 4 (S23): Аудит протоколов и ADR 0003

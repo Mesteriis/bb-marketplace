@@ -700,9 +700,20 @@ describe("writes", () => {
     const { mock, provider } = setup();
     await provider.mkdir(at("d"), signal());
     mock.seedFile("/d/x", "x");
-    await expectCode(provider.remove(at("d"), { kind: "dir" }, signal()), "is_a_directory");
-    await expectCode(provider.remove(at("d"), { kind: "file" }, signal()), "permission_denied");
+    expect((await expectCode(provider.remove(at("d"), { kind: "dir" }, signal()), "is_a_directory")).reason).toBe("not_empty");
+    expect((await expectCode(provider.remove(at("d"), { kind: "file" }, signal()), "permission_denied")).reason).toBeUndefined();
     expect(mock.exists("/d")).toBe(true);
+  });
+
+  it("only the server's not_empty refusal carries the reason not_empty (task 3c)", async () => {
+    for (const code of ["permission_denied", "unsupported", "failure"] as const) {
+      const { mock, provider } = setup({ failNext: code });
+      mock.seedDir("/d");
+      mock.seedFile("/d/x", "x");
+      const error = await failureOf(provider.remove(at("d"), { kind: "dir" }, signal()));
+      expect(error.reason).toBeUndefined();
+      expect(mock.exists("/d/x")).toBe(true);
+    }
   });
 });
 

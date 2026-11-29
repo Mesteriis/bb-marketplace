@@ -355,8 +355,15 @@ export function createHostFs(options: WriteOptions & { platform?: NamePlatform }
         requireVersion(current, expect, hashed);
         if (current && (!stats || !sameNode(current, stats) || entryKind(current) !== kind)) throw changed();
         signal.throwIfAborted();
-        if (kind === "dir") await rmdir(full);
-        else await unlink(full);
+        if (kind === "dir") {
+          // Task 3c: rmdir refuses a directory that holds anything, atomically (POSIX allows EEXIST for it as well).
+          await rmdir(full).catch((error: unknown) => {
+            if (hasErrno(error, "ENOTEMPTY") || hasErrno(error, "EEXIST")) {
+              throw new CommanderError("is_a_directory", "Directory is not empty", false, "not_empty");
+            }
+            throw error;
+          });
+        } else await unlink(full);
         return {};
       });
     }),

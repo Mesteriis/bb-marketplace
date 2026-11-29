@@ -298,7 +298,7 @@ export class FakeProvider implements FileProvider {
     if (entry.kind === "dir" && [...this.entries].some((child) => {
       const dir = parent(child.path);
       return dir && this.same(dir, path);
-    })) throw new CommanderError("permission_denied", "Directory is not empty");
+    })) throw new CommanderError("is_a_directory", "Directory is not empty", false, "not_empty");
     this.entries.delete(entry);
   }
 

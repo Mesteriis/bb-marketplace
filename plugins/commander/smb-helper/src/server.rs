@@ -439,12 +439,28 @@ async fn remove(conn: &Connected, request: &Value) -> Result<Reply, HelperError>
         ..FileCreateArgs::make_open_existing(FileAccessMask::new().with_delete(true).with_file_read_attributes(true))
     };
     let resource = conn.open(&path, &args).await?;
-    let result = match handle_of(&resource) {
+    let marked = match handle_of(&resource) {
         Some(handle) => handle.set_info(FileDispositionInformation::default()).await.map_err(|e| from_smb(&e)),
         None => Err(HelperError::new("internal", None, "Not a file")),
     };
-    close_resource(&resource).await;
-    result.map(|_| Reply::new())
+    let closed = close_checked(&resource).await.map_err(|e| from_smb(&e));
+    remove_outcome(marked, closed)?;
+    Ok(Reply::new())
+}
+
+/// The delete happens at CLOSE of the handle marked for deletion. A refused mark removed nothing, whatever the close said; a
+/// mark whose close failed or got no answer is not confirmed removed (task 3c, as abort_write).
+pub fn remove_outcome(marked: Result<(), HelperError>, closed: Result<(), HelperError>) -> Result<(), HelperError> {
+    marked?;
+    closed.map_err(|_| HelperError::new("outcome_unknown", None, "The removal was not confirmed"))
+}
+
+async fn close_checked(resource: &Resource) -> Result<(), smb::Error> {
+    match resource {
+        Resource::File(f) => f.close().await,
+        Resource::Directory(d) => d.close().await,
+        Resource::Pipe(p) => p.close().await,
+    }
 }
 
 async fn open_write(state: &mut State, request: &Value) -> Result<Reply, HelperError> {
@@ -616,6 +632,17 @@ async fn release(state: &mut State, request: &Value) -> Result<Reply, HelperErro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_removal_is_confirmed_only_when_the_mark_and_the_close_both_succeed() {
+        let lost = || Err(HelperError::new("connection_failed", None, "The connection failed"));
+        let refused = || Err(HelperError::new("is_a_directory", Some("not_empty"), "The directory is not empty"));
+        assert_eq!(remove_outcome(Ok(()), Ok(())), Ok(()));
+        let unknown = remove_outcome(Ok(()), lost()).unwrap_err();
+        assert_eq!((unknown.code, unknown.reason), ("outcome_unknown", None));
+        let kept = remove_outcome(refused(), lost()).unwrap_err();
+        assert_eq!((kept.code, kept.reason), ("is_a_directory", Some("not_empty")));
+    }
 
     #[test]
     fn a_failed_flush_publishes_nothing_and_is_outcome_unknown() {

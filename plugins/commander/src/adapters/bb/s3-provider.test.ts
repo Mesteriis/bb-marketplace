@@ -486,6 +486,37 @@ describe("repair 2: closing while Vault answers, ranges, markers, listing versio
     }
   });
 
+  it("a directory with a child is refused with the reason not_empty (task 3c)", async () => {
+    fake.put("d/", "");
+    fake.put("d/x.txt", "x");
+    const provider = makeS3Provider(fake);
+    await expect(provider.remove(at("d"), { kind: "dir" }, signal())).rejects.toMatchObject({ code: "is_a_directory", reason: "not_empty" });
+    expect([...fake.objects.keys()].sort()).toEqual(["d/", "d/x.txt"]);
+  });
+
+  it("a child that appears before the marker's DELETE is never removed and the removal is reported refused (task 3c)", async () => {
+    fake.put("d/", "");
+    const provider = makeS3Provider(fake, {
+      hooks: { beforeRequest: ({ method }) => { if (method === "DELETE") fake.put("d/late.txt", "late"); } },
+    });
+    await expect(provider.remove(at("d"), { kind: "dir" }, signal())).rejects.toMatchObject({ code: "is_a_directory", reason: "not_empty" });
+    expect([...fake.objects.keys()]).toEqual(["d/late.txt"]);
+    expect(fake.body("d/late.txt")).toBe("late");
+  });
+
+  it("a failed look after the marker's DELETE leaves the outcome unknown, not done (task 3c)", async () => {
+    fake.put("d/", "");
+    let deleted = false;
+    const provider = makeS3Provider(fake, {
+      hooks: { beforeRequest: ({ method }) => {
+        if (method === "DELETE") deleted = true;
+        else if (deleted) throw new Error("connection reset");
+      } },
+    });
+    await expect(provider.remove(at("d"), { kind: "dir" }, signal())).rejects.toMatchObject({ code: "outcome_unknown" });
+    expect([...fake.objects.keys()]).toEqual([]);
+  });
+
   it("a listed file whose HEAD answers with another ETag keeps its listed time and nothing is cached", async () => {
     fake.put("f.txt", "abc", { mtime: "1732665600123456789" });
     const provider = makeS3Provider(fake);

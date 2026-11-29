@@ -47,6 +47,7 @@ export interface S3Provider extends FileProvider {
 }
 
 const cancelled = () => new CommanderError("cancelled", "Cancelled");
+const notEmpty = () => new CommanderError("is_a_directory", "Directory is not empty", false, "not_empty");
 const nsOf = (date: Date) => (BigInt(date.getTime()) * 1_000_000n).toString();
 const sha256Hex = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const sha256Base64 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("base64");
@@ -589,12 +590,19 @@ export function createS3Provider(deps: S3ProviderDeps): S3Provider {
         if (keys.length === 0) throw new CommanderError("not_found", "Directory not found");
         // A marker that carries content is an object somebody stored, shown as a read-only other: never removed as a directory.
         if ((listed.Contents ?? []).some((item) => item.Key === prefix && (item.Size ?? 0) > 0)) throw new CommanderError("unsupported", "This entry is read-only");
-        if (keys.some((key) => key !== prefix)) throw new CommanderError("is_a_directory", "Directory is not empty");
+        if (keys.some((key) => key !== prefix)) throw notEmpty();
         // Only the marker goes; an object of the same name beside it stays. Conditional on the very marker that was just seen
         // empty where the probe proved DELETE conditions: a replacement of it in between is not lost.
         const marker = (listed.Contents ?? []).find((item) => item.Key === prefix);
         const guard = access().conditionalDelete === true && marker?.ETag ? { IfMatch: marker.ETag } : {};
         await call(signal, true, (client, options) => client.send(new DeleteObjectCommand({ Bucket: bucket, Key: prefix, ...guard }), options));
+        // Task 3c: S3 has no atomic "remove if empty". A child stored between the listing and the DELETE keeps the directory
+        // (its prefix) alive; only the empty marker went, the child is never touched. Look again and report the refusal.
+        // The marker is already gone: a failed look leaves the outcome open, not refused nor done.
+        const after = await call(signal, false, (client, options) =>
+          client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, MaxKeys: 1 }), options))
+          .catch(() => { throw new CommanderError("outcome_unknown", "The directory marker was removed; its contents are unconfirmed"); });
+        if ((after.Contents ?? []).length > 0) throw notEmpty();
         return;
       }
       if (place.leaf.kind === "prefix") throw new CommanderError("unsupported", "This entry is read-only");

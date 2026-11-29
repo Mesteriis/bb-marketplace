@@ -23,7 +23,8 @@ fn from_status(status: u32) -> HelperError {
         s if NOT_FOUND.contains(&s) => e("not_found", None, "Not found"),
         0xC000_0035 => e("already_exists", None, "Already exists"),
         0xC000_0022 | 0xC000_0043 | 0xC000_00D5 => e("permission_denied", None, "Permission denied"),
-        0xC000_0101 => e("invalid_path", None, "The directory is not empty"),
+        // STATUS_DIRECTORY_NOT_EMPTY: the one refusal that says a directory holds something (task 3c).
+        0xC000_0101 => e("is_a_directory", Some("not_empty"), "The directory is not empty"),
         0xC000_0103 => e("not_a_directory", None, "Not a directory"),
         0xC000_00BA => e("is_a_directory", None, "Is a directory"),
         0xC000_007F | 0xC000_0044 => e("no_space", None, "No space left"),
@@ -81,11 +82,21 @@ mod tests {
     fn statuses_map_to_the_closed_codes() {
         for (status, code) in [
             (0xC000_0034u32, "not_found"), (0xC000_0035, "already_exists"), (0xC000_0022, "permission_denied"),
-            (0xC000_0101, "invalid_path"), (0xC000_006D, "auth_failed"), (0xC000_007F, "no_space"),
+            (0xC000_0101, "is_a_directory"), (0xC000_006D, "auth_failed"), (0xC000_007F, "no_space"),
             (0xC000_00BB, "unsupported"), (0xC000_0257, "unsupported"),
         ] {
             assert_eq!(from_smb(&Error::UnexpectedMessageStatus(status)).code, code, "{status:#x}");
         }
+    }
+
+    #[test]
+    fn only_directory_not_empty_carries_the_reason_not_empty() {
+        let e = from_smb(&Error::UnexpectedMessageStatus(0xC000_0101));
+        assert_eq!((e.code, e.reason), ("is_a_directory", Some("not_empty")));
+        let e = from_smb(&Error::UnexpectedMessageStatus(0xC000_0022));
+        assert_eq!((e.code, e.reason), ("permission_denied", None));
+        let e = from_smb(&Error::UnexpectedMessageStatus(0xC000_00BA));
+        assert_eq!((e.code, e.reason), ("is_a_directory", None));
     }
 
     #[test]

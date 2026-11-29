@@ -166,8 +166,9 @@ it("refuses a symlink introduced after writeOpen", async () => {
 it("preserves a nonempty directory on remove", async () => {
   await mkdir(join(root, "directory"));
   await writeFile(join(root, "directory", "child"), "keep");
+  // Task 3c: the one refusal the runner turns into a conflict (ADR 0003 §11).
   await expect(fs.handlers.remove({ path: at("directory"), kind: "dir" }, ctx)).rejects.toMatchObject({
-    code: "already_exists",
+    code: "is_a_directory", reason: "not_empty",
   });
   expect(await readFile(join(root, "directory", "child"), "utf8")).toBe("keep");
 });

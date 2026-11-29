@@ -110,6 +110,8 @@ function bytesOf(name: NameSegment): Buffer {
 }
 
 /** The reasons a server refuses an operation, from its reply: only what is certain. */
+const DENIED = /permission|denied|not allowed|access/i;
+
 function refusal(reply: Reply | FtpRefusal): CommanderError {
   const code = reply instanceof FtpRefusal ? reply.code : reply.code;
   const text = reply instanceof FtpRefusal ? "" : reply.message;
@@ -117,7 +119,7 @@ function refusal(reply: Reply | FtpRefusal): CommanderError {
   // The server dropped the connection or the transfer part-way: what was applied is not known.
   if (code === 421 || code === 426 || code === 451) return new CommanderError("outcome_unknown", "The outcome of the operation is unknown");
   if (code === 452 || code === 552) return new CommanderError("no_space", "The server has no space");
-  if (/permission|denied|not allowed|access/i.test(text)) return new CommanderError("permission_denied", "The server denied access");
+  if (DENIED.test(text)) return new CommanderError("permission_denied", "The server denied access");
   return new CommanderError("permission_denied", "The server refused the operation");
 }
 
@@ -599,7 +601,12 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
         if (current.kind !== "dir") throw new CommanderError("not_a_directory", "Not a directory");
         const answer = await live.reply(`RMD ${wire}`, signal);
         if (answer.code === 250) return;
-        if ((await listAll(live, path, signal)).length > 0) throw new CommanderError("is_a_directory", "Directory is not empty");
+        // Task 3c: FTP has no "not empty" status of its own. A plain 550 (not one that says access was denied) on a directory
+        // that holds something right after it is taken as not empty; RMD itself is atomic on the server. Every other refusal
+        // stays what it is.
+        if (answer.code === 550 && !DENIED.test(answer.message) && (await listAll(live, path, signal)).length > 0) {
+          throw new CommanderError("is_a_directory", "Directory is not empty", false, "not_empty");
+        }
         throw refusal(answer);
       }
       if (current.kind === "dir") throw new CommanderError("is_a_directory", "Is a directory");

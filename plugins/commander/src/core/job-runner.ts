@@ -1484,7 +1484,8 @@ export class JobRunner {
       throw new CommanderError("invalid_path", "Destination overlaps source");
     }
     // Task 3c: a directory the delete removes is checked by kind only (see stillTheDirectoryToRemove); its children are
-    // checked as items, and a foreign child makes the provider refuse the removal (removeSource turns that into a conflict).
+    // checked as items, and a foreign child makes the provider refuse the removal with not_empty (removeSource turns exactly
+    // that into a conflict). A sync's delete plan is included on purpose (ADR 0003 §11).
     const removesDirectory = job.plan.kind === "delete" && item.kind === "dir";
     const sourceChanged = source && (removesDirectory ? !stillTheDirectoryToRemove(oldSource)
       : !oldSource || oldSource.kind !== item.kind || !matches(sourceFingerprint, item.fingerprint));
@@ -1943,15 +1944,11 @@ export class JobRunner {
     } catch (error) {
       const code = safeError(error).code;
       if (code === "changed_since_plan" || (target && signal.aborted && code === "cancelled")) return false;
-      // Task 3c: providers refuse a non-empty directory with different codes (already_exists from rmdir's ENOTEMPTY,
-      // is_a_directory, a server status). Whatever the code, a directory that is still there and holds something is a
-      // change by someone else: a conflict on this directory, with nothing of it removed.
-      if (kind === "dir" && code !== "cancelled" && code !== "outcome_unknown") {
-        const now = await observe(source, context).catch(() => null);
-        if (now?.kind === "dir") {
-          const inside = await source.provider.list(source.path, { cursor: null, limit: 1 }, signal).catch(() => null);
-          if (inside && inside.entries.length > 0) throw new ItemConflict("source_changed", fingerprint(now), null);
-        }
+      // Task 3c: a provider says a directory to remove is not empty with the reason not_empty. Exactly that refusal is a
+      // change by someone else (a child the plan does not hold): a conflict on this directory, nothing of it removed. The
+      // runner does not guess from a second look; every other refusal stays what it is.
+      if (kind === "dir" && code === "is_a_directory" && safeError(error).reason === "not_empty") {
+        throw new ItemConflict("source_changed", expect, null);
       }
       throw error;
     }

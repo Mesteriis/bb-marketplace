@@ -36,7 +36,7 @@ export function translateHostFsError(method: HostFsMethod, error: unknown, signa
       }
       const shape = CommanderErrorShape.safeParse(reply);
       if (shape.success && (shape.data.code !== "cancelled" || !mutations.has(method))) {
-        return new CommanderError(shape.data.code, shape.data.message, shape.data.retryable);
+        return new CommanderError(shape.data.code, shape.data.message, shape.data.retryable, shape.data.reason);
       }
     } catch {
       // Transport failures may carry arbitrary diagnostics; keep them out of Commander.

@@ -154,6 +154,10 @@ async function guard<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
+    // Task 3c: the server's own "directory not empty" status is the one refusal that says so; it carries the reason.
+    if (error instanceof SftpRefusal && error.code === "not_empty") {
+      throw new CommanderError("is_a_directory", "Directory is not empty", false, "not_empty");
+    }
     if (error instanceof SftpRefusal) throw commanderError(ERROR_CODE[error.code]);
     if (error instanceof CommanderError) throw error;
     throw commanderError("internal");

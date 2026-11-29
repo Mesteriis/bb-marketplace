@@ -148,3 +148,45 @@ test("a file someone adds to the moved d stops the move at d before anything is 
     await stand.close();
   }
 });
+
+// Task 3c, sync: the deleting part of a sync with includeDeletes is a delete plan and takes the same light check of a
+// directory (ADR 0003 §11). It removes a tree without a false conflict; a foreign child stops it at the directory.
+async function planSyncDeletes(stand: Stand) {
+  await mkdir(join(stand.root, "L"));
+  await mkdir(join(stand.root, "R", "d", "e"), { recursive: true });
+  await writeFile(join(stand.root, "R", "d", "e", "f.txt"), "abc");
+  const sync = await stand.rpc("sync_create", {
+    left: stand.ref("L"), right: stand.ref("R"), direction: "left-to-right", by: "size+mtime", includeDeletes: true,
+  }) as { deletes: unknown };
+  return OperationPlan.parse(sync.deletes);
+}
+
+test("sync with includeDeletes removes a tree only the target holds, with no false conflict", async () => {
+  const stand = await localStand();
+  try {
+    const plan = await planSyncDeletes(stand);
+    expect(plan.items.map((item) => item.kind)).toEqual(["file", "dir", "dir"]);
+    const job = await settled(stand, await run(stand, plan));
+    expect({ state: job.state, conflict: job.pendingConflict }).toEqual({ state: "completed", conflict: null });
+    expect(await readdir(join(stand.root, "R"))).toEqual([]);
+  } finally {
+    await stand.close();
+  }
+});
+
+test("sync with includeDeletes stops at a directory that got a foreign file before the run, and nothing is removed", async () => {
+  const stand = await localStand();
+  try {
+    const plan = await planSyncDeletes(stand);
+    await writeFile(join(stand.root, "R", "d", "x.txt"), "foreign");
+    const job = await settled(stand, await run(stand, plan));
+    expect({ state: job.state, reason: job.pendingConflict?.reason }).toEqual({ state: "awaiting_decision", reason: "source_changed" });
+    // plan_run of a sync plan checks every item again with its full fingerprint before the first remove (planner
+    // revalidate): the foreign file is caught there, so the planned tree is still whole.
+    expect(job.items.map((item) => item.outcome)).toEqual(["pending", "pending", "pending"]);
+    expect(await readFile(join(stand.root, "R", "d", "x.txt"), "utf8")).toBe("foreign");
+    expect(await readFile(join(stand.root, "R", "d", "e", "f.txt"), "utf8")).toBe("abc");
+  } finally {
+    await stand.close();
+  }
+});

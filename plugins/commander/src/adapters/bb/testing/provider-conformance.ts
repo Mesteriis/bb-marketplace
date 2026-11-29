@@ -234,11 +234,15 @@ export const conformanceCases: ConformanceCase[] = [
   {
     name: "removing a non-empty directory is refused and removes nothing",
     applies: (options) => has(options, "remove") && has(options, "mkdir") && has(options, "write"),
-    async run(env) {
+    async run(env, options) {
       const dir = at(env.root, "full");
       await env.provider.mkdir(dir, signal());
       await put(env, at(dir, "inner.txt"), "x");
-      await failure(env.provider.remove(dir, { kind: "dir" }, signal()));
+      const refused = await failure(env.provider.remove(dir, { kind: "dir" }, signal()));
+      // Task 3c: a provider that removes directories says why with the one reason the runner turns into a conflict.
+      if (options.removesDirectories !== false) {
+        expect({ code: refused.code, reason: refused.reason }).toEqual({ code: "is_a_directory", reason: "not_empty" });
+      }
       expect((await env.provider.stat(dir, signal()))?.kind).toBe("dir");
       expect(await read(env, at(dir, "inner.txt"))).toEqual(bytes("x"));
     },

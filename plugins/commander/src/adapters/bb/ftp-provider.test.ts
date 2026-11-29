@@ -384,7 +384,19 @@ describe("writes", () => {
 
   it("remove of a non-empty directory is refused and removes nothing", async () => {
     const { fake, provider } = await setup({ files: { "/d/x.txt": { data: "x" } } });
-    expect((await failure(provider.remove(parsePosix("/d"), { kind: "dir" }, signal()))).code).toBe("is_a_directory");
+    expect(await failure(provider.remove(parsePosix("/d"), { kind: "dir" }, signal()))).toMatchObject({ code: "is_a_directory", reason: "not_empty" });
+    expect(fake.exists("/d/x.txt")).toBe(true);
+  });
+
+  it.each([
+    ["550 Permission denied.", "permission_denied"],
+    ["553 Requested action not taken.", "permission_denied"],
+    ["530 Not logged in.", "auth_failed"],
+  ])("RMD refused with %s on a non-empty directory stays that refusal, not not_empty (task 3c)", async (reply, code) => {
+    const { fake, provider } = await setup({ files: { "/d/x.txt": { data: "x" } } });
+    fake.refuse("RMD", reply);
+    const error = await failure(provider.remove(parsePosix("/d"), { kind: "dir" }, signal()));
+    expect({ code: error.code, reason: error.reason }).toEqual({ code, reason: undefined });
     expect(fake.exists("/d/x.txt")).toBe(true);
   });
 

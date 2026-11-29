@@ -51,6 +51,7 @@ lines["connection_failed/signature_required"] = "Ответ сервера бе�
 lines["consent_required/encryption_consent"] = "Шифрование «если возможно» требует вашего согласия в профиле";
 lines["connection_failed/host_offline"] = "Хост сейчас не в сети: задание ждёт его возвращения";
 lines["changed_since_plan/version_unproven"] = "Не удалось подтвердить версию назначения";
+lines["is_a_directory/not_empty"] = "Каталог не пуст: в нём появилось что-то, чего нет в плане";
 lines["connection_failed/tls_rejected"] = "Сертификат сервера отклонён: отпечаток не совпал с закреплённым";
 for (const reason of ERROR_REASONS.invalid_archive) lines["invalid_archive/" + reason] ??= structure;
 
