@@ -177,11 +177,19 @@ describe("round 2", () => {
     expect(fake.read("/.t.part")?.toString()).toBe("xyz");
   });
 
-  it("1c. after a cut write, a file within the size bounds but older than this write is somebody else's: left", async () => {
+  it("1c. after a cut write, nothing proves the temp is ours: it stays, even the partial one", async () => {
     const { fake, provider } = await setup({ dropUploadAfter: 3 });
     const session = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".t.part"), size: "10" }, signal());
     expect((await failure(session.write(0n, bytes("0123456789"), signal()))).code).toBe("outcome_unknown");
-    fake.put("/.t.part", "abcdefghij", 1795953600000000000n);
+    expect((await failure(session.abort())).code).toBe("outcome_unknown");
+    expect(fake.exists("/.t.part")).toBe(true);
+  });
+
+  it("2. after a cut write another writer's .part of the same size and NEWER time is not removed either", async () => {
+    const { fake, provider } = await setup({ dropUploadAfter: 3 });
+    const session = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".t.part"), size: "10" }, signal());
+    await failure(session.write(0n, bytes("0123456789"), signal()));
+    fake.put("/.t.part", "abcdefghij", 1795960000000000000n);
     expect((await failure(session.abort())).code).toBe("outcome_unknown");
     expect(fake.read("/.t.part")?.toString()).toBe("abcdefghij");
   });
@@ -233,5 +241,41 @@ describe("round 2", () => {
     const listed = (await provider.list(parsePosix("/"), { cursor: null, limit: 5 }, signal())).entries[0];
     const refused = await failure(provider.read(parsePosix("/a.txt"), 0n, 3, { size: "3", mtimeNs: listed.mtimeNs }, signal()));
     expect([refused.code, refused.message]).toEqual(["changed_since_plan", "The server gives no exact time for this file (no MDTM), so it cannot be proven unchanged"]);
+  });
+});
+
+describe("round 3", () => {
+  it("1. OLD written to FTP without a confirmed time, NEW newer locally: after the provider is recreated (a restart) sync still says unknown and copies nothing", async () => {
+    const stored: Record<string, Record<string, string>> = {};
+    const store = (key: string) => ({ load: async () => ({ ...(stored[key] ?? {}) }), save: async (marks: Record<string, string>) => { stored[key] = { ...marks }; } });
+    const { fake, provider } = await setup({ mdtmSet: "refuse" }, { unproven: store("t") });
+    // OLD content, the source's time 2023; the server keeps its own write time (2026-11-29T13:00Z) because the set is refused
+    await copy(provider, "/f.txt", "old content", "1700000000000000000", ".o.part");
+    provider.close();
+    // the restart: a new provider on the same server and the same stored marks
+    const restarted = makeFtpProvider(fake, { now: NOW, unproven: store("t") });
+    providers.push(restarted);
+    const local = new FakeProvider("host:left");
+    // NEW: newer than the source's time of OLD, older than the server's write time
+    local.put(parsePosix("/f.txt"), bytes("newer"), "1700003600000000000");
+    const plan = await buildSyncPlan({
+      left: { endpoint: "host:left", path: parsePosix("/") }, right: { endpoint: "host:right", path: parsePosix("/") },
+      direction: "right-to-left", by: "size+mtime", includeDeletes: false,
+    }, {
+      provider: (id) => (id === "host:left" ? local : restarted), now: NOW, uuid: () => crypto.randomUUID(),
+      protectedPathsFor: () => [], limits: { maxItems: 100, maxDepth: 5 }, initiator: { kind: "owner" },
+    }, signal());
+    expect(plan.copies).toEqual([]);
+    expect(plan.conflicts.map((conflict) => conflict.reason)).toEqual(["unknown"]);
+  });
+
+  it("1b. the same restart WITHOUT the stored marks would let the server's write time pass (the reason for storing them)", async () => {
+    const { fake, provider } = await setup({ mdtmSet: "refuse" });
+    await copy(provider, "/f.txt", "old content", "1700000000000000000", ".o.part");
+    provider.close();
+    const restarted = makeFtpProvider(fake, { now: NOW });
+    providers.push(restarted);
+    const entry = await restarted.stat(parsePosix("/f.txt"), signal());
+    expect(entry?.mtimePrecision).toBe("s");
   });
 });

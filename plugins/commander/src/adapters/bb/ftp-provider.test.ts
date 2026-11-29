@@ -332,17 +332,17 @@ describe("writes", () => {
     expect(fingerprint).toEqual({ size: "5", mtimeNs: "1700000000000000000" });
   });
 
-  it("STOR interrupted → outcome_unknown, the partial temp is removed on abort, the retry gives one file", async () => {
+  it("STOR interrupted → outcome_unknown, the partial temp is NOT removed (no proof it is ours), abort says so, the retry gives one file", async () => {
     const { fake, provider } = await setup({ dropUploadAfter: 3 });
     const first = await provider.openWrite(parsePosix("/a.txt"), { tempName: seg(".try1.part"), size: "10" }, signal());
     const interrupted = await failure(first.write(0n, bytes("0123456789"), signal()));
     expect(interrupted.code).toBe("outcome_unknown");
     expect(fake.exists("/a.txt")).toBe(false);
-    await first.abort();
-    expect(fake.list()).toEqual([]);
+    expect((await failure(first.abort())).code).toBe("outcome_unknown");
+    expect(fake.list()).toEqual(["/.try1.part"]);
     // the retry, as the queue makes it: a new temp name, the whole content
     await copy(provider, "/a.txt", bytes("0123456789"), null, ".try2.part");
-    expect(fake.list()).toEqual(["/a.txt"]);
+    expect(fake.list()).toEqual(["/.try1.part", "/a.txt"]);
     expect(fake.read("/a.txt")?.toString()).toBe("0123456789");
   });
 

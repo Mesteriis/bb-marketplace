@@ -17,7 +17,7 @@ import { Writable } from "node:stream";
 import { CommanderError } from "../../core/errors.ts";
 import type { ProbeObservation, SecretInput, WriteAccess } from "../../core/connection-profile.ts";
 import { entryFingerprint, type Capability, type Endpoint, type Entry, type Fingerprint } from "../../core/model.ts";
-import { identityProven, isDoubtful, notOlderThanRecorded, timeVerdict } from "../../core/proof.ts";
+import { identityProven, isDoubtful, timeVerdict } from "../../core/proof.ts";
 import { join, type NameSegment, type ResourcePath } from "../../core/path.ts";
 import type { FileProvider, ListPage, TempWriteSession } from "../../core/provider.ts";
 import { FtpConnection, FtpRefusal, type FtpConfig, type FtpHooks, type Reply } from "./ftp-session.ts";
@@ -32,6 +32,17 @@ export interface FtpProviderDeps {
   access(observed: ProbeObservation): WriteAccess;
   hooks?: FtpHooks;
   now?: () => Date;
+  /**
+   * Where the marks of files whose copy time was not confirmed are kept between runs (Commander's storage, per target). A time
+   * the server made up at upload is not the source's: without the mark a restart would take it for one and sync could
+   * overwrite newer content with older. Absent: kept in memory only (tests).
+   */
+  unproven?: UnprovenStore;
+}
+
+export interface UnprovenStore {
+  load(): Promise<Record<string, string>>;
+  save(marks: Record<string, string>): Promise<void>;
 }
 
 export interface FtpProvider extends FileProvider {
@@ -87,6 +98,10 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
   // check-window and the sync's own unknown rules are what remain).
   const unproven = new Map<string, string>();
   const UNPROVEN_MAX = 10_000;
+  let marksLoaded: Promise<void> | null = null;
+  const loadMarks = () => (marksLoaded ??= (deps.unproven?.load() ?? Promise.resolve<Record<string, string>>({})).then(
+    (stored) => { for (const [key, value] of Object.entries(stored)) if (!unproven.has(key)) unproven.set(key, value); },
+    (error: unknown) => { marksLoaded = null; throw error; }));
   const marked = (entry: Entry, wire: string): Entry =>
     entry.kind === "file" && unproven.get(wire) === `${entry.size}:${entry.mtimeNs}` ? { ...entry, mtimePrecision: "unknown" } : entry;
   const access = () => deps.access({});
@@ -142,6 +157,8 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
         throw new CommanderError("consent_required", "FTP without TLS needs the owner's consent");
       }
       if (signal.aborted) throw cancelled();
+      // The marks are read before anything is shown: a listing without them could pass a made-up time for the source's.
+      await loadMarks();
       const live = await ensure(signal);
       const onAbort = () => { live.poisoned = true; live.close(); };
       signal.addEventListener("abort", onAbort, { once: true });
@@ -370,8 +387,6 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
     let written = 0n;
     let finished = false;
     let broken = false;
-    // The most the temp can hold: what was acknowledged plus the chunk in flight (an interrupted chunk may have partly arrived).
-    let upper = 0n;
 
     const session: TempWriteSession = {
       kind: "temp",
@@ -380,7 +395,6 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
         if (finished || broken) throw new CommanderError("internal", "The write session is closed");
         if (offset !== written) throw new CommanderError("internal", "Writes must arrive in order without gaps");
         if (bytes.length === 0) return;
-        upper = written + BigInt(bytes.length);
         await use(signal, true, async (live) => {
           try {
             await live.upload(Buffer.from(bytes), tempWire, true, signal);
@@ -421,6 +435,12 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
               unproven.set(targetWire, `${published.size}:${published.mtimeNs}`);
               if (unproven.size > UNPROVEN_MAX) unproven.delete(unproven.keys().next().value!);
             }
+            // Stored before the answer: a mark that cannot be kept leaves the file's time in doubt after a restart.
+            try {
+              await deps.unproven?.save(Object.fromEntries(unproven));
+            } catch {
+              throw new CommanderError("outcome_unknown", "The mark of an unconfirmed time could not be stored");
+            }
           }
           if (timeConfirmed) timeProven = true;
           return entryFingerprint(published);
@@ -435,12 +455,10 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
             const current = await statOn(live, tempPath, stop);
             // Gone already: nothing to remove.
             if (current === null) return;
-            // Only what this write made is removed, and it must be PROVEN to be that: the entry as the last confirmed step left it
-            // (size and time), or, after a step that was cut, one that holds at least that much and is not older. A file of the
-            // same size under another time is somebody else's; too little evidence leaves the file and says so.
-            const proven = current.kind === "file" && own !== null && !ownUncertain && !broken
-              ? identityProven(current, own)
-              : current.kind === "file" && own !== null && BigInt(current.size) >= written && BigInt(current.size) <= upper && notOlderThanRecorded(current, own);
+            // Only what this write made is removed, and it must be PROVEN to be that: the entry exactly as the last confirmed step
+            // left it (size and time, by the one rule of proof.ts). After a step that was cut there is no such proof ("not older"
+            // is none: another writer's newer file of the same size passes it), so the file stays and the owner is told.
+            const proven = current.kind === "file" && own !== null && !ownUncertain && !broken && identityProven(current, own);
             if (!proven) throw unsure();
             await live.reply(`DELE ${tempWire}`, stop);
             // The reply code is not trusted: the file must be seen gone.

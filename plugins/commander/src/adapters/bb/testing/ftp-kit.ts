@@ -1,6 +1,6 @@
 import type { WriteAccess } from "../../../core/connection-profile.ts";
 import type { Endpoint } from "../../../core/model.ts";
-import { createFtpProvider, type FtpProvider } from "../ftp-provider.ts";
+import { createFtpProvider, type FtpProvider, type UnprovenStore } from "../ftp-provider.ts";
 import type { FtpHooks } from "../ftp-session.ts";
 import type { FakeFtpServer } from "./fake-ftp-server.ts";
 
@@ -24,6 +24,7 @@ export interface MakeOptions {
   password?: string;
   root?: string;
   now?: () => Date;
+  unproven?: UnprovenStore;
 }
 
 export function makeFtpProvider(fake: Pick<FakeFtpServer, "port" | "certPem" | "pin">, options: MakeOptions = {}): FtpProvider {
@@ -38,5 +39,6 @@ export function makeFtpProvider(fake: Pick<FakeFtpServer, "port" | "certPem" | "
     access: () => options.access ?? WINDOW,
     hooks: options.hooks,
     now: options.now,
+    ...(options.unproven ? { unproven: options.unproven } : {}),
   });
 }

@@ -3,7 +3,7 @@ import { MATRIX_BUILDERS } from "../../core/capability-matrix.ts";
 import { CommanderError } from "../../core/errors.ts";
 import type { Endpoint } from "../../core/model.ts";
 import { createFtpChecker, ftpConfigOf } from "./ftp-probe.ts";
-import { createFtpProvider, type FtpProvider } from "./ftp-provider.ts";
+import { createFtpProvider, type FtpProvider, type UnprovenStore } from "./ftp-provider.ts";
 import type { ProtocolEntry } from "./protocol-registry.ts";
 
 /**
@@ -16,6 +16,7 @@ export function createFtpEndpointProvider(input: {
   uuid: string;
   profile: Extract<ConnectionProfile, { protocol: "ftp" }>;
   profiles: { profile(uuid: string): ConnectionProfile | null; secret(uuid: string, signal: AbortSignal): Promise<SecretInput> };
+  unproven?: UnprovenStore;
 }): FtpProvider {
   const { id, uuid, profile, profiles } = input;
   const endpoint: Endpoint = {
@@ -25,6 +26,7 @@ export function createFtpEndpointProvider(input: {
   return createFtpProvider({
     endpoint,
     config: ftpConfigOf(profile),
+    ...(input.unproven ? { unproven: input.unproven } : {}),
     async secret(signal) {
       // This provider was made for one target. If the profile now points elsewhere (or is gone), its old reference must not
       // open a connection with the new address's password: refused before the secret is read.
@@ -40,13 +42,37 @@ export function createFtpEndpointProvider(input: {
   });
 }
 
-/** The FTP protocol as one registry entry. */
-export const ftpProtocol: ProtocolEntry = {
-  kind: "ftp",
-  checker: createFtpChecker(),
-  createProvider({ id, uuid, profile, profiles }) {
-    if (profile.protocol !== "ftp") throw new CommanderError("internal", "A profile of another protocol");
-    return createFtpEndpointProvider({ id, uuid, profile, profiles });
-  },
-  capabilities: MATRIX_BUILDERS.ftp!,
-};
+/** The key-value storage of the plugin (the part the marks need). */
+export interface MarkStorage {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown): Promise<void>;
+}
+
+/** The marks of unconfirmed copy times of one target, kept in the plugin's storage so that a restart does not lose them. */
+export function markStore(storage: MarkStorage, target: string): UnprovenStore {
+  const key = `ftp-unproven:${target}`;
+  return {
+    async load() {
+      const stored = await storage.get(key);
+      return stored !== null && typeof stored === "object" && !Array.isArray(stored)
+        ? Object.fromEntries(Object.entries(stored as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+        : {};
+    },
+    save: (marks) => storage.set(key, marks),
+  };
+}
+
+/** The FTP protocol as one registry entry; `storage` keeps the marks of unconfirmed times between runs. */
+export function createFtpProtocol(storage?: MarkStorage): ProtocolEntry {
+  return {
+    kind: "ftp",
+    checker: createFtpChecker(),
+    createProvider({ id, uuid, profile, profiles }) {
+      if (profile.protocol !== "ftp") throw new CommanderError("internal", "A profile of another protocol");
+      return createFtpEndpointProvider({ id, uuid, profile, profiles, ...(storage ? { unproven: markStore(storage, profile.target) } : {}) });
+    },
+    capabilities: MATRIX_BUILDERS.ftp!,
+  };
+}
+
+export const ftpProtocol: ProtocolEntry = createFtpProtocol();
