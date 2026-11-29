@@ -562,7 +562,11 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
             // A plan that carries the planned content's hash and no version is proven by that hash below (a listing has no hash to compare).
             // The runner's proof says whether the observed state is proven against the PLAN: "none" means only size and time agreed,
             // so a fresh version in `expected` proves nothing about the planned file; the hash of the planned content decides, or refusal.
-            const unproven = expected !== null && (commitOpts.expectTargetProof === "none" || expected.version === undefined);
+            // "none": the observed state agreed with the plan in size and time only, and a hash observed at execution only confirms
+            // itself, so there is no way to prove the planned file: refused before the MOVE. Without a proof (a caller that does not
+            // say) a plan without a version is proven by the hash it carries.
+            if (expected !== null && commitOpts.expectTargetProof === "none") throw new CommanderError("changed_since_plan", "The target cannot be proven to be the planned file");
+            const unproven = expected !== null && expected.version === undefined;
             const byHash = unproven && expected.sha256 !== undefined;
             if (expected !== null && !byHash && !identityProven(present, expected)) throw new CommanderError("changed_since_plan", "The target changed");
             let presentTag: string | null;

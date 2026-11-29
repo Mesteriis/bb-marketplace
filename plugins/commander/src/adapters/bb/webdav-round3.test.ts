@@ -30,10 +30,10 @@ async function failure(promise: Promise<unknown>): Promise<CommanderError> {
   try { await promise; } catch (error) { expect(error).toBeInstanceOf(CommanderError); return error as CommanderError; }
   throw new Error("expected a refusal");
 }
-async function write(provider: ReturnType<typeof providerOn>, target: string, text: string, tempName: string, replace = false, expectTarget: Fingerprint | null = null, mtimeNs?: string) {
+async function write(provider: ReturnType<typeof providerOn>, target: string, text: string, tempName: string, replace = false, expectTarget: Fingerprint | null = null, mtimeNs?: string, expectTargetProof?: "version" | "sha" | "none") {
   const session = await provider.openWrite(at(target), { tempName: seg(tempName), size: String(bytes(text).length), ...(mtimeNs ? { mtimeNs } : {}) }, signal());
   await session.write(0n, bytes(text), signal());
-  return session.commit({ replace, expectTarget }, signal());
+  return session.commit({ replace, expectTarget, ...(expectTargetProof ? { expectTargetProof } : {}) }, signal());
 }
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -143,6 +143,22 @@ describe("a replacement is held to a version that is proven", () => {
     expect(reads()).toBe(before);
     expect(fake.read("/s.txt")?.toString()).toBe("old");
     expect(fake.log.filter((item) => item.method === "MOVE").length).toBe(moves + 1);
+  });
+
+  it("proof none with a SHA-256 observed at execution (a self-confirmation, even a matching one) and a version: refused before the MOVE, the target stays", async () => {
+    const fake = await dav();
+    const provider = providerOn(fake, { access: ATOMIC });
+    fake.write("/n.txt", "old");
+    const entry = (await provider.stat(at("n.txt"), signal()))!;
+    const sha = "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"; // SHA-256 of "old"
+    const planned: Fingerprint = { size: entry.size, mtimeNs: entry.mtimeNs, version: entry.version, sha256: sha };
+    const moves = fake.log.filter((item) => item.method === "MOVE").length;
+    expect((await failure(write(provider, "n.txt", "new", ".nn.part", true, planned, undefined, "none"))).code).toBe("changed_since_plan");
+    expect(fake.read("/n.txt")?.toString()).toBe("old");
+    expect(fake.log.filter((item) => item.method === "MOVE").length).toBe(moves + 1);
+    // The same state with proof "version" goes through.
+    await write(provider, "n.txt", "new", ".nm.part", true, planned, undefined, "version");
+    expect(fake.read("/n.txt")?.toString()).toBe("new");
   });
 
   it("with the planned content's SHA-256: the target is read, its hash and a strong tag of the same GET decide; another content is refused", async () => {

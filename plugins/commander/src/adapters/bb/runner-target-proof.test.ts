@@ -37,17 +37,18 @@ function world(target: FileProvider) {
   from.put(parsePosix("/a.bin"), bytes("new"), MTIME);
   const store = new MemoryJobStore();
   let counter = 0;
-  const runner = new JobRunner({
+  const newRunner = () => new JobRunner({
     store, provider: (id) => (id === "host:from" ? from : target), now: () => new Date(date),
     uuid: () => "323e4567-e89b-42d3-a456-" + String(++counter).padStart(12, "0"), chunkBytes: 1024 * 1024,
     retryDelay: vi.fn(async () => {}), onEvent: () => {},
   });
+  const runner = newRunner();
   const at = (id: string, state: JobState): Promise<OperationJob> => vi.waitFor(async () => {
     const job = (await store.get(id))!;
     expect(job.state).toBe(state);
     return job;
   }, { timeout: 30_000, interval: 50 });
-  return { runner, at };
+  return { runner, newRunner, store, at };
 }
 
 async function dav(options: FakeDavOptions = {}): Promise<{ fake: FakeDav; provider: ReturnType<typeof makeDavProvider> }> {
@@ -97,6 +98,47 @@ describe("WebDAV under the runner", () => {
     await runner.decide(id, { conflictId: conflict.id, action: "overwrite", applyTo: "this" });
     expect((await at(id, "completed")).state).toBe("completed");
     expect(fake.read("/d/a.bin")?.toString()).toBe("new");
+    provider.close();
+  });
+
+  it("interrupted after prepared and resumed: the checkpoint's observed version is no proof against the plan, the replacement is refused", async () => {
+    const { fake, provider } = await dav();
+    fake.write("/d/a.bin", "old");
+    const stat = (await provider.stat(parsePosix("/d/a.bin"), signal()))!;
+    const { runner, newRunner, store, at } = world(provider);
+    const plan = await planOf(DAV_ENDPOINT.id, { size: stat.size, mtimeNs: stat.mtimeNs }, "overwrite", "323e4567-e89b-42d3-a456-426614174306");
+    const { id } = await runner.submit(plan, { awaitsOwner: true });
+    await store.update(id, { state: "running", awaitsOwner: false, currentItem: 0, items: [{ outcome: "pending", error: null }],
+      progress: { itemsDone: 0, itemsTotal: 1, bytesDone: "0", bytesTotal: "3" } }, "pending");
+    // What an earlier run saved after "prepared": the target as observed then, with its ETag, and no proof.
+    await store.checkpoint({
+      jobId: id, itemIndex: 0, phase: "prepared", bytesDone: "0", tempPath: null, targetPath: parsePosix("/d/a.bin"),
+      expectTarget: { size: stat.size, mtimeNs: stat.mtimeNs, version: stat.version }, verified: null,
+    });
+    await newRunner().recover();
+    expect((await at(id, "awaiting_decision")).pendingConflict?.reason).toBe("target_changed");
+    expect(fake.read("/d/a.bin")?.toString()).toBe("old");
+    expect(publishingMoves(fake)).toEqual([]);
+    provider.close();
+  });
+
+  it("resumed with a saved proof none while the plan now agrees on the version: the stricter proof wins, the replacement is refused", async () => {
+    const { fake, provider } = await dav();
+    fake.write("/d/a.bin", "old");
+    const stat = (await provider.stat(parsePosix("/d/a.bin"), signal()))!;
+    const { runner, newRunner, store, at } = world(provider);
+    const plan = await planOf(DAV_ENDPOINT.id, { size: stat.size, mtimeNs: stat.mtimeNs, version: stat.version }, "overwrite", "323e4567-e89b-42d3-a456-426614174307");
+    const { id } = await runner.submit(plan, { awaitsOwner: true });
+    await store.update(id, { state: "running", awaitsOwner: false, currentItem: 0, items: [{ outcome: "pending", error: null }],
+      progress: { itemsDone: 0, itemsTotal: 1, bytesDone: "0", bytesTotal: "3" } }, "pending");
+    await store.checkpoint({
+      jobId: id, itemIndex: 0, phase: "prepared", bytesDone: "0", tempPath: null, targetPath: parsePosix("/d/a.bin"),
+      expectTarget: { size: stat.size, mtimeNs: stat.mtimeNs, version: stat.version }, expectTargetProof: "none", verified: null,
+    });
+    await newRunner().recover();
+    expect((await at(id, "awaiting_decision")).pendingConflict?.reason).toBe("target_changed");
+    expect(fake.read("/d/a.bin")?.toString()).toBe("old");
+    expect(publishingMoves(fake)).toEqual([]);
     provider.close();
   });
 

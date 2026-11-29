@@ -107,4 +107,7 @@ export const MIGRATIONS: string[] = [
       created_at TEXT NOT NULL
     );
   `,
+  `
+    ALTER TABLE checkpoints ADD COLUMN expect_target_proof TEXT CHECK (expect_target_proof IN ('version', 'sha', 'none'));
+  `,
 ];

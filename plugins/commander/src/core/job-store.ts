@@ -16,6 +16,8 @@ export interface Checkpoint {
   via?: "rename" | "copy";
   targetPath: ResourcePath | null;
   expectTarget: Fingerprint | "absent" | null;
+  /** How `expectTarget` was proven against the plan or the conflict (see ExpectTargetProof); absent for a checkpoint that predates it. */
+  expectTargetProof?: "version" | "sha" | "none";
   verified: { size: Size; sha256?: string } | null;
   /** Fingerprint returned by commit, retained through later phases. */
   committed?: Fingerprint;

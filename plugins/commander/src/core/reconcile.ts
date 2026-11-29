@@ -423,7 +423,7 @@ async function reconcileCommitIntent(
   const replace = expectTarget !== "absent";
   if (replace && (!replacementProven(plan, sourceNow, published) || !provider.capabilities.has("atomicReplace"))) throw unknown();
   try {
-    await provider.rename(tempPath, path, { replace, expectTarget }, context.signal);
+    await provider.rename(tempPath, path, { replace, expectTarget, ...(checkpoint.expectTargetProof === undefined ? {} : { expectTargetProof: checkpoint.expectTargetProof }) }, context.signal);
   } catch {
     throw unknown();
   }

@@ -176,6 +176,16 @@ test("returns a damaged job as unknown without hiding healthy jobs", async () =>
   expect(await store.update(job.id, { state: "running" }, "pending")).toBe(false);
 });
 
+test("keeps the proof of the expected target across reopening, and replaces it on upsert", async () => {
+  await store.create(job);
+  await store.checkpoint({ ...checkpoint, itemIndex: 0, expectTargetProof: "none" });
+  expect((await store.lastCheckpoint(job.id, 0))?.expectTargetProof).toBe("none");
+  await store.checkpoint({ ...checkpoint, itemIndex: 0, expectTargetProof: "version" });
+  expect((await store.lastCheckpoint(job.id, 0))?.expectTargetProof).toBe("version");
+  await store.checkpoint({ ...checkpoint, itemIndex: 0 });
+  expect(await store.lastCheckpoint(job.id, 0)).not.toHaveProperty("expectTargetProof");
+});
+
 test("reopens every checkpoint field and replaces nullable and optional fields on upsert", async () => {
   await store.create(job);
   expect(await store.lastCheckpoint(job.id, 0)).toBeNull();
@@ -510,6 +520,7 @@ test("the SDK creates tables in a clean database and the second migrate preserve
       { id: 8, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
       { id: 9, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
       { id: 10, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      { id: 11, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
     ]);
 
     bb.storage.migrate(cleanDb, MIGRATIONS);
@@ -535,7 +546,7 @@ test.each([1, 2, 3])("upgrades a v%i checkpoint without inventing recovery metad
     `).run(job.id, date, job.id, date);
 
     bb.storage.migrate(legacyDb, MIGRATIONS);
-    expect(legacyDb.prepare("SELECT id FROM _bb_migrations ORDER BY id").pluck().all()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(legacyDb.prepare("SELECT id FROM _bb_migrations ORDER BY id").pluck().all()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     expect(journal.all(version)).toStrictEqual(originalEntries);
 
     const migrated = createSqliteJobStore(legacyDb);

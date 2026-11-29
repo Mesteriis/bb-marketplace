@@ -1521,17 +1521,21 @@ export class JobRunner {
     // Two guarantees, kept apart: the expectation handed to the provider is the state observed now (the target did not change since
     // this execution began); the proof says whether that state is also proven against the PLAN, or against the conflict's target after
     // a decision (the same version, or the planned content's SHA-256), or only agrees in size and time.
-    const proofBase = decision ? decision.conflict.target : expectedTarget !== "absent" ? expectedTarget : null;
-    // A case-only rename names its own source (the current file is renamed), so it carries no proof.
-    const expectTargetProof: ExpectTargetProof | undefined = caseOnly || expectTarget === "absent" ? undefined : !proofBase ? "none"
+    // The base is the PLAN's expectation or the conflict's target, never the one a checkpoint saved (that one is an observation).
+    const proofBase = decision ? decision.conflict.target : item.expectTarget !== "absent" ? item.expectTarget : null;
+    const computedProof: ExpectTargetProof | undefined = caseOnly || expectTarget === "absent" ? undefined : !proofBase ? "none"
       : proofBase.version !== undefined && proofBase.version === expectTarget.version ? "version"
       : proofBase.sha256 !== undefined && proofBase.sha256 === expectTarget.sha256 ? "sha" : "none";
+    // A resumed item keeps the proof its checkpoint saved: where the two differ the stricter one ("none") wins.
+    // A case-only rename names its own source (the current file is renamed), so it carries no proof.
+    const expectTargetProof: ExpectTargetProof | undefined = computedProof === undefined ? undefined
+      : saved?.expectTargetProof === "none" ? "none" : computedProof;
     // A replacement needs atomicReplace; a capability learned at runtime passes and the provider refuses on commit.
     if (replace && target && item.kind === "file" && job.plan.kind !== "delete") requireCapability(target.provider, "atomicReplace");
     if (source && !oldSource) throw new CommanderError("not_found", "Source is missing");
     if (oldSource && oldSource.kind !== item.kind) throw new CommanderError("changed_since_plan", "Source type changed");
     const destination = target;
-    await context.mark("prepared", { targetPath: destination?.path ?? null, expectTarget: destination ? expectTarget : null });
+    await context.mark("prepared", { targetPath: destination?.path ?? null, expectTarget: destination ? expectTarget : null, ...(destination && expectTargetProof !== undefined ? { expectTargetProof } : {}) });
     const unchanged = caseOnly && source && destination
       ? async (proof: VerifyContext) => await nameSpelling(source, destination, proof) === "source"
         && matches(fingerprint(await observe(source, proof)), sourceFingerprint)
