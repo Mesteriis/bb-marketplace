@@ -1,0 +1,451 @@
+// FileProvider for FTP and FTPS (stage 2b, ADR 0003, task 12). One control connection, used one request at a time; data
+// connections are the library's passive ones (see ftp-session.ts for what is guaranteed about TLS and addresses).
+//
+// What FTP cannot do, and what this provider does about it:
+// - There is no "create if absent" and no conditional write: STOR and RNTO replace silently. So every write, rename and
+//   removal has a CHECK WINDOW (look, then act; a concurrent writer in between is lost) and is declared only with the owner's
+//   `checkWindowConsent` (WriteAccess). Without it the planner answers unsupported/capability_write before the first byte.
+//   `atomicReplace` is never declared: a replacement is refused as unsupported/capability_atomicReplace before it touches anything.
+// - A write goes to a temporary name beside the target (STOR, then APPE per chunk) and is published by RNTO. An interrupted
+//   transfer leaves the temp; the runner's reconciliation removes it. A failure whose outcome is not certain is outcome_unknown.
+// - Times: MLSD gives seconds or better, LIST gives minutes and, for old entries, no time at all; MDTM gives seconds. LIST
+//   times carry no zone: they are read as UTC (a server in another zone is wrong by its offset, which is why MDTM refines
+//   every listed file when the server has it). A copy's time is set with MFMT or `MDTM <time> <file>` and read back; only a
+//   confirmed set makes `keepsCopyTime` true (vsftpd has no MFMT; it does the MDTM set).
+// - Names are bytes. A name that is not UTF-8 is a raw-bytes name; names with CR, LF or NUL are refused (they would split a command).
+import { Writable } from "node:stream";
+import { CommanderError } from "../../core/errors.ts";
+import type { ProbeObservation, SecretInput, WriteAccess } from "../../core/connection-profile.ts";
+import { entryFingerprint, type Capability, type Endpoint, type Entry, type Fingerprint } from "../../core/model.ts";
+import { identityProven, timeVerdict } from "../../core/proof.ts";
+import { join, type NameSegment, type ResourcePath } from "../../core/path.ts";
+import type { FileProvider, ListPage, TempWriteSession } from "../../core/provider.ts";
+import { FtpConnection, FtpRefusal, type FtpConfig, type FtpHooks, type Reply } from "./ftp-session.ts";
+import { formatMdtm, parseListing, parseMdtm, wirePath } from "./ftp-wire.ts";
+
+export interface FtpProviderDeps {
+  endpoint: Endpoint;
+  config: FtpConfig;
+  /** The password of the profile's current target; read once per connection, when it is opened. Never logged. */
+  secret(signal: AbortSignal): Promise<Extract<SecretInput, { password: string }>>;
+  /** What the profile allows now. Re-read at every use, so the owner's consent takes effect without a restart. */
+  access(observed: ProbeObservation): WriteAccess;
+  hooks?: FtpHooks;
+  now?: () => Date;
+}
+
+export interface FtpProvider extends FileProvider {
+  requests(): number;
+  close(): void;
+}
+
+const cancelled = () => new CommanderError("cancelled", "Cancelled");
+const unavailable = () => new CommanderError("not_found", "Endpoint is unavailable");
+
+function bytesOf(name: NameSegment): Buffer {
+  return "t" in name ? Buffer.from(name.t, "utf8") : Buffer.from(name.b, "base64");
+}
+
+/** The reasons a server refuses an operation, from its reply: only what is certain. */
+function refusal(reply: Reply | FtpRefusal): CommanderError {
+  const code = reply instanceof FtpRefusal ? reply.code : reply.code;
+  const text = reply instanceof FtpRefusal ? "" : reply.message;
+  if (code === 530 || code === 532) return new CommanderError("auth_failed", "The server rejected the credentials");
+  if (code === 421) return new CommanderError("connection_failed", "The server is not ready", true);
+  if (code === 452 || code === 552) return new CommanderError("no_space", "The server has no space");
+  if (/permission|denied|not allowed|access/i.test(text)) return new CommanderError("permission_denied", "The server denied access");
+  return new CommanderError("permission_denied", "The server refused the operation");
+}
+
+/** A collector that stops asking for more once it holds enough. */
+class Collector extends Writable {
+  readonly chunks: Buffer[] = [];
+  total = 0;
+  constructor(private readonly limit: number, private readonly full: () => void) { super(); }
+  override _write(chunk: Buffer, _encoding: BufferEncoding, done: (error?: Error | null) => void) {
+    const take = Math.min(chunk.length, this.limit - this.total);
+    if (take > 0) { this.chunks.push(chunk.subarray(0, take)); this.total += take; }
+    if (this.total >= this.limit && chunk.length >= take) this.full();
+    done();
+  }
+}
+
+export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
+  const { config, endpoint } = deps;
+  const now = deps.now ?? (() => new Date());
+  let connection: FtpConnection | null = null;
+  let shutDown = false;
+  let requestsBefore = 0;
+  let tail: Promise<void> = Promise.resolve();
+  // The latest fact about setting a time on a copy: true only after a set that was read back equal.
+  let timeKept = false;
+  const access = () => deps.access({});
+
+  const rootEntry = (): Entry => ({
+    name: { t: config.host.slice(0, 200) }, kind: "dir", size: "0", mtimeNs: null, mtimePrecision: "unknown", mode: null, linkTarget: null, hidden: false,
+  });
+
+  /** One request at a time on the one control connection; a waiting call that is cancelled leaves the line without sending anything. */
+  async function exclusive<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+    if (signal.aborted) throw cancelled();
+    const previous = tail;
+    let release!: () => void;
+    tail = new Promise<void>((resolve) => { release = resolve; });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = () => reject(cancelled());
+        signal.addEventListener("abort", onAbort, { once: true });
+        previous.then(() => { signal.removeEventListener("abort", onAbort); resolve(); });
+      });
+    } catch (error) {
+      void previous.then(release);
+      throw error;
+    }
+    try {
+      return await work();
+    } finally {
+      release();
+    }
+  }
+
+  async function ensure(signal: AbortSignal): Promise<FtpConnection> {
+    if (connection && !connection.closed) return connection;
+    if (connection) { requestsBefore += connection.requests(); connection = null; }
+    const secret = await deps.secret(signal);
+    // Closed while the secret was being fetched: it is not used for a connection.
+    if (shutDown) throw unavailable();
+    signal.throwIfAborted();
+    const opened = await FtpConnection.open(config, secret.password, deps.hooks ?? {}, signal);
+    if (shutDown) { opened.close(); throw unavailable(); }
+    return (connection = opened);
+  }
+
+  /**
+   * Runs `work` on the connection. A mutation whose answer did not arrive is `outcome_unknown`; a refusal the server
+   * answered (FtpRefusal) is a definite failure. A connection that broke is dropped and reopened by the next call.
+   */
+  async function use<T>(signal: AbortSignal, mutation: boolean, work: (live: FtpConnection) => Promise<T>): Promise<T> {
+    return exclusive(signal, async () => {
+      if (shutDown) throw unavailable();
+      // Without consent a plaintext connection is refused before any connect.
+      if (config.tls === "none" && !config.plaintextConsent) {
+        throw new CommanderError("consent_required", "FTP without TLS needs the owner's consent");
+      }
+      if (signal.aborted) throw cancelled();
+      const live = await ensure(signal);
+      const onAbort = () => { live.poisoned = true; live.close(); };
+      signal.addEventListener("abort", onAbort, { once: true });
+      try {
+        return await work(live);
+      } catch (error) {
+        if (signal.aborted) throw cancelled();
+        if (error instanceof CommanderError) {
+          if (error.code === "connection_failed") live.poisoned = true;
+          throw error;
+        }
+        if (error instanceof FtpRefusal) throw refusal(error);
+        live.poisoned = true;
+        throw mutation
+          ? new CommanderError("outcome_unknown", "The outcome of the write is unknown")
+          : new CommanderError("connection_failed", "The connection to the server failed", true);
+      } finally {
+        signal.removeEventListener("abort", onAbort);
+      }
+    });
+  }
+
+  /** A mutation that failed with a transport error after the data may have left: its outcome is open. */
+  function openOutcome(error: unknown): never {
+    // A rejected certificate stops the data channel before any byte of content: that is certain, not open.
+    if (error instanceof CommanderError && error.code === "connection_failed" && error.reason !== "tls_rejected") {
+      throw new CommanderError("outcome_unknown", "The outcome of the write is unknown");
+    }
+    throw error;
+  }
+
+  const modifiedOf = (live: FtpConnection, reply: Reply) => (live.features.has("MDTM") ? parseMdtm(reply.message.replace(/^\d{3}\s*/, "")) : null);
+
+  async function statFile(live: FtpConnection, wire: string, name: NameSegment, signal: AbortSignal): Promise<Entry | null> {
+    const size = await live.reply(`SIZE ${wire}`, signal);
+    if (size.code !== 213) {
+      const dir = await live.reply(`CWD ${wire}`, signal);
+      if (dir.code !== 250) return null;
+      return { name, kind: "dir", size: "0", mtimeNs: null, mtimePrecision: "unknown", mode: null, linkTarget: null, hidden: "t" in name && name.t.startsWith(".") };
+    }
+    const bytes = Number(/^\d{3}\s+(\d+)/.exec(size.message)?.[1]);
+    let mtimeNs: string | null = null;
+    let precision: Entry["mtimePrecision"] = "unknown";
+    if (live.features.has("MDTM")) {
+      const reply = await live.reply(`MDTM ${wire}`, signal);
+      const time = reply.code === 213 ? modifiedOf(live, reply) : null;
+      if (time) { mtimeNs = time.ns; precision = time.precision; }
+    }
+    return {
+      name, kind: "file", size: String(bytes), mtimeNs, mtimePrecision: precision, mode: null, linkTarget: null,
+      hidden: "t" in name && name.t.startsWith("."),
+    };
+  }
+
+  /** Without MDTM a file's time is what its parent's listing shows (minutes at best). */
+  async function statViaListing(live: FtpConnection, path: ResourcePath, signal: AbortSignal): Promise<Entry | null> {
+    const leaf = path.segments.at(-1)!;
+    const parent = { segments: path.segments.slice(0, -1) };
+    const raw = await live.list(wirePath(config.root, parent), signal).catch((error: unknown) => {
+      if (error instanceof CommanderError && error.code === "not_found") return "";
+      throw error;
+    });
+    const wanted = bytesOf(leaf);
+    return parseListing(raw, now()).find((entry) => bytesOf(entry.name).equals(wanted)) ?? null;
+  }
+
+  async function statOn(live: FtpConnection, path: ResourcePath, signal: AbortSignal): Promise<Entry | null> {
+    if (path.segments.length === 0) return rootEntry();
+    const name = path.segments.at(-1)!;
+    const entry = await statFile(live, wirePath(config.root, path), name, signal);
+    if (entry === null) return null;
+    if (entry.kind === "file" && entry.mtimeNs === null && !live.features.has("MDTM")) {
+      return (await statViaListing(live, path, signal)) ?? entry;
+    }
+    return entry;
+  }
+
+  const stat = (path: ResourcePath, signal: AbortSignal) => use(signal, false, (live) => statOn(live, path, signal));
+
+  async function listAll(live: FtpConnection, path: ResourcePath, signal: AbortSignal): Promise<Entry[]> {
+    const wire = wirePath(config.root, path);
+    const raw = await live.list(wire, signal);
+    const seen = new Set<string>();
+    const entries: Entry[] = [];
+    for (const listed of parseListing(raw, now())) {
+      const key = bytesOf(listed.name).toString("hex");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      entries.push(listed);
+    }
+    entries.sort((a, b) => Buffer.compare(bytesOf(a.name), bytesOf(b.name)));
+    return entries;
+  }
+
+  /** MDTM refines the listed time of a file to seconds, for the files of the page only. */
+  async function withSeconds(live: FtpConnection, parent: ResourcePath, page: Entry[], signal: AbortSignal): Promise<Entry[]> {
+    if (!live.features.has("MDTM")) return page;
+    const refined: Entry[] = [];
+    for (const entry of page) {
+      if (entry.kind !== "file" || entry.mtimePrecision === "s" || entry.mtimePrecision === "ms" || entry.mtimePrecision === "us" || entry.mtimePrecision === "ns") {
+        refined.push(entry);
+        continue;
+      }
+      const reply = await live.reply(`MDTM ${wirePath(config.root, join(parent, entry.name))}`, signal);
+      const time = reply.code === 213 ? modifiedOf(live, reply) : null;
+      refined.push(time ? { ...entry, mtimeNs: time.ns, mtimePrecision: time.precision } : entry);
+    }
+    return refined;
+  }
+
+  async function list(path: ResourcePath, opts: { cursor: string | null; limit: number }, signal: AbortSignal): Promise<ListPage> {
+    return use(signal, false, async (live) => {
+      const all = await listAll(live, path, signal);
+      // A page resumes after the last name it returned, so names added while paging cannot shift one out or in twice.
+      const after = opts.cursor === null ? null : Buffer.from(opts.cursor, "base64url");
+      const rest = after === null ? all : all.filter((entry) => Buffer.compare(bytesOf(entry.name), after) > 0);
+      const page = rest.slice(0, opts.limit);
+      const last = page.at(-1);
+      return {
+        entries: await withSeconds(live, path, page, signal),
+        cursor: rest.length > page.length && last !== undefined ? bytesOf(last.name).toString("base64url") : null,
+      };
+    });
+  }
+
+  async function read(path: ResourcePath, offset: bigint, length: number, expect: Fingerprint | null, signal: AbortSignal): Promise<Uint8Array> {
+    return use(signal, false, async (live) => {
+      const wire = wirePath(config.root, path);
+      const current = await statOn(live, path, signal);
+      if (current === null) throw new CommanderError("not_found", "Not found");
+      if (current.kind !== "file") throw new CommanderError("is_a_directory", "Not a file");
+      if (expect !== null && !identityProven(current, expect)) throw new CommanderError("changed_since_plan", "The file changed");
+      const size = BigInt(current.size);
+      if (length <= 0 || offset >= size) return new Uint8Array(0);
+      const wanted = Number(size - offset < BigInt(length) ? size - offset : BigInt(length));
+      const reachesEnd = offset + BigInt(wanted) >= size;
+      const sink = new Collector(wanted, () => {
+        // Enough bytes, and the file goes on: the transfer cannot be stopped cleanly, so this connection is given up.
+        if (!reachesEnd) { live.poisoned = true; live.close(); }
+      });
+      try {
+        await live.download(sink, wire, Number(offset), signal);
+      } catch (error) {
+        if (!(sink.total >= wanted && !reachesEnd)) throw error;
+      }
+      if (sink.total < wanted) throw new CommanderError("connection_failed", "The server ended the transfer early", true);
+      const bytes = Buffer.concat(sink.chunks);
+      if (expect !== null && !live.closed) {
+        const after = await statOn(live, path, signal);
+        if (after === null || !identityProven(after, expect)) throw new CommanderError("changed_since_plan", "The file changed while it was read");
+      }
+      return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length);
+    });
+  }
+
+  /** Sets a copy's time and reads it back: true only when the server shows the same second. */
+  async function setTime(live: FtpConnection, wire: string, mtimeNs: string, signal: AbortSignal): Promise<boolean> {
+    const stamp = formatMdtm(mtimeNs);
+    if (live.features.has("MFMT")) {
+      const set = await live.reply(`MFMT ${stamp} ${wire}`, signal);
+      if (set.code !== 213 && set.code !== 200 && set.code !== 250) return false;
+    } else if (live.features.has("MDTM")) {
+      const set = await live.reply(`MDTM ${stamp} ${wire}`, signal);
+      if (set.code < 200 || set.code >= 300) return false;
+    } else {
+      return false;
+    }
+    const back = await live.reply(`MDTM ${wire}`, signal);
+    const time = back.code === 213 ? modifiedOf(live, back) : null;
+    return time !== null && timeVerdict({ mtimeNs: time.ns, mtimePrecision: time.precision }, { mtimeNs, mtimePrecision: "s" }) === "equal";
+  }
+
+  function requireWindowWrite(capability: "write" | "rename" | "remove"): void {
+    if (!access().write) throw new CommanderError("unsupported", `The endpoint does not support ${capability}`, false, `capability_${capability}`);
+  }
+
+  async function openWrite(target: ResourcePath, opts: { tempName: NameSegment; size?: string; mtimeNs?: string | null }, signal: AbortSignal) {
+    requireWindowWrite("write");
+    const parent = { segments: target.segments.slice(0, -1) };
+    const tempPath = join(parent, opts.tempName);
+    const tempWire = wirePath(config.root, tempPath);
+    const targetWire = wirePath(config.root, target);
+    const sourceTime = opts.mtimeNs ?? null;
+    // The check window of the create: the temp name must be free; there is no exclusive create on the wire.
+    await use(signal, true, async (live) => {
+      if (await statOn(live, tempPath, signal) !== null) throw new CommanderError("already_exists", "The temporary name exists");
+      try {
+        await live.upload(Buffer.alloc(0), tempWire, false, signal);
+      } catch (error) {
+        openOutcome(error);
+      }
+    });
+    let written = 0n;
+    let finished = false;
+    let broken = false;
+
+    const session: TempWriteSession = {
+      kind: "temp",
+      tempPath,
+      async write(offset, bytes, signal) {
+        if (finished || broken) throw new CommanderError("internal", "The write session is closed");
+        if (offset !== written) throw new CommanderError("internal", "Writes must arrive in order without gaps");
+        if (bytes.length === 0) return;
+        await use(signal, true, async (live) => {
+          try {
+            await live.upload(Buffer.from(bytes), tempWire, true, signal);
+          } catch (error) {
+            broken = true;
+            openOutcome(error);
+          }
+        });
+        written += BigInt(bytes.length);
+      },
+      async commit(opts, signal) {
+        if (finished || broken) throw new CommanderError("internal", "The write session is closed");
+        // FTP has no atomic replacement: refused before the target is touched. The temp stays for abort().
+        if (opts.replace) throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
+        return use(signal, true, async (live) => {
+          if (sourceTime !== null) timeKept = await setTime(live, tempWire, sourceTime, signal);
+          // The check window of the publish: RNTO replaces a file silently, so the absence of the target is looked at first.
+          if (await statOn(live, target, signal) !== null) throw new CommanderError("already_exists", "The target exists");
+          const from = await live.reply(`RNFR ${tempWire}`, signal);
+          if (from.code !== 350) throw refusal(from);
+          const to = await live.reply(`RNTO ${targetWire}`, signal);
+          if (to.code !== 250) throw refusal(to);
+          finished = true;
+          const published = await statOn(live, target, signal);
+          if (published === null || published.kind !== "file" || BigInt(published.size) !== written) {
+            throw new CommanderError("outcome_unknown", "The published file could not be confirmed");
+          }
+          return entryFingerprint(published);
+        });
+      },
+      async abort() {
+        if (finished) return;
+        finished = true;
+        // Best effort and safe to repeat: the temp may already be gone, and the connection may be.
+        await use(AbortSignal.timeout(15_000), true, async (live) => {
+          await live.reply(`DELE ${tempWire}`, AbortSignal.timeout(15_000));
+        }).catch(() => undefined);
+      },
+    };
+    return session;
+  }
+
+  async function rename(from: ResourcePath, to: ResourcePath,
+    opts: { replace: boolean; expectTarget?: Fingerprint | "absent" }, signal: AbortSignal): Promise<void> {
+    requireWindowWrite("rename");
+    if (opts.replace) throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
+    return use(signal, true, async (live) => {
+      if (await statOn(live, from, signal) === null) throw new CommanderError("not_found", "Not found");
+      // The check window: RNTO replaces silently, so the absence of the target is looked at first.
+      if (await statOn(live, to, signal) !== null) {
+        throw opts.expectTarget === "absent" ? new CommanderError("changed_since_plan", "The target appeared")
+          : new CommanderError("already_exists", "The target exists");
+      }
+      if (opts.expectTarget !== undefined && opts.expectTarget !== "absent") throw new CommanderError("changed_since_plan", "The target is gone");
+      const first = await live.reply(`RNFR ${wirePath(config.root, from)}`, signal);
+      if (first.code !== 350) throw refusal(first);
+      const second = await live.reply(`RNTO ${wirePath(config.root, to)}`, signal);
+      if (second.code !== 250) throw refusal(second);
+    });
+  }
+
+  async function remove(path: ResourcePath, opts: { kind: Entry["kind"]; expect?: Fingerprint }, signal: AbortSignal): Promise<void> {
+    requireWindowWrite("remove");
+    return use(signal, true, async (live) => {
+      const current = await statOn(live, path, signal);
+      if (current === null) throw new CommanderError("not_found", "Not found");
+      // The check window: DELE has no condition, so the version is looked at right before it.
+      if (opts.expect !== undefined && !identityProven(current, opts.expect)) throw new CommanderError("changed_since_plan", "The entry changed");
+      const wire = wirePath(config.root, path);
+      if (opts.kind === "dir") {
+        if (current.kind !== "dir") throw new CommanderError("not_a_directory", "Not a directory");
+        const answer = await live.reply(`RMD ${wire}`, signal);
+        if (answer.code === 250) return;
+        if ((await listAll(live, path, signal)).length > 0) throw new CommanderError("is_a_directory", "Directory is not empty");
+        throw refusal(answer);
+      }
+      if (current.kind === "dir") throw new CommanderError("is_a_directory", "Is a directory");
+      const answer = await live.reply(`DELE ${wire}`, signal);
+      if (answer.code !== 250) throw refusal(answer);
+    });
+  }
+
+  async function mkdir(path: ResourcePath, signal: AbortSignal): Promise<void> {
+    return use(signal, true, async (live) => {
+      const answer = await live.reply(`MKD ${wirePath(config.root, path)}`, signal);
+      if (answer.code === 257 || answer.code === 250) return;
+      if (await statOn(live, path, signal) !== null) throw new CommanderError("already_exists", "Already exists");
+      const parent = { segments: path.segments.slice(0, -1) };
+      if (await statOn(live, parent, signal) === null) throw new CommanderError("not_found", "The parent directory is missing");
+      throw refusal(answer);
+    });
+  }
+
+  const provider: FtpProvider = {
+    endpoint,
+    get keepsCopyTime() { return timeKept; },
+    get capabilities(): ReadonlySet<Capability> {
+      const set = new Set<Capability>(["list", "stat", "read", "seek", "mkdir"]);
+      // Write, removal and rename all have a check window: they need the owner's consent (or a probe that proved atomicity).
+      if (access().write) for (const capability of ["write", "remove", "rename"] as const) set.add(capability);
+      return set;
+    },
+    list,
+    stat,
+    read,
+    openWrite: (target, opts, signal) => openWrite(target, opts, signal),
+    rename,
+    remove,
+    mkdir,
+    requests: () => requestsBefore + (connection?.requests() ?? 0),
+    close() { shutDown = true; connection?.close(); },
+  };
+  return provider;
+}

@@ -23,12 +23,14 @@ export interface FakeFtpOptions {
   dataCertificate?: "same" | "other";
   /** require_ssl_reuse: a data connection that does not resume the control session is closed. */
   requireSessionReuse?: boolean;
-  /** Kill the whole connection after this many bytes of a STOR or APPE data stream. */
+  /** Kill the whole connection after this many bytes of a STOR or APPE data stream (once: the next upload goes through). */
   dropUploadAfter?: number;
   /** Files at start: latin1 path → content. Directories are made as needed. */
   files?: Record<string, { data: string | Buffer; mtimeNs?: bigint }>;
   /** The password the server accepts. */
   password?: string;
+  /** The clock the listings are formatted against (recent entries show a time, old ones a year). */
+  now?: () => Date;
 }
 
 interface Node { kind: "file" | "dir"; data: Buffer; mtimeNs: bigint }
@@ -79,11 +81,13 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
   const nodes = new Map<string, Node>([["/", { kind: "dir", data: Buffer.alloc(0), mtimeNs: 0n }]]);
   const counters = { credentials: 0, logins: 0, connections: 0, data: 0, resumed: 0, full: 0, content: 0 };
   const log: string[] = [];
+  let dropArmed = options.dropUploadAfter !== undefined;
   const sockets = new Set<net.Socket>();
   const listeners = new Set<net.Server>();
 
   const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
-  const nowNs = () => BigInt(Date.now()) * 1_000_000n;
+  const clock = options.now ?? (() => new Date());
+  const nowNs = () => BigInt(clock().getTime()) * 1_000_000n;
   function put(path: string, data: string | Buffer, mtimeNs = nowNs()) {
     let at = parentOf(path);
     const chain: string[] = [];
@@ -100,7 +104,7 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
 
   function listLine(path: string, node: Node): string {
     const date = new Date(Number(node.mtimeNs / 1_000_000n));
-    const recent = Date.now() - date.getTime() < 150 * 86_400_000;
+    const recent = clock().getTime() - date.getTime() < 150 * 86_400_000;
     const when = recent ? `${MONTHS[date.getUTCMonth()]} ${String(date.getUTCDate()).padStart(2, " ")} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`
       : `${MONTHS[date.getUTCMonth()]} ${String(date.getUTCDate()).padStart(2, " ")}  ${date.getUTCFullYear()}`;
     return `${node.kind === "dir" ? "drwxr-xr-x" : "-rw-r--r--"}    1 1000     1000     ${String(node.kind === "dir" ? 4096 : node.data.length).padStart(10, " ")} ${when} ${nameOf(path)}`;
@@ -192,8 +196,9 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
           counters.content += chunk.length;
           total += chunk.length;
           chunks.push(chunk);
-          if (options.dropUploadAfter !== undefined && total >= options.dropUploadAfter && !dropped) {
+          if (dropArmed && total >= options.dropUploadAfter! && !dropped) {
             dropped = true;
+            dropArmed = false;
             // The part that arrived is kept (a real server keeps what it received), then the line dies silently.
             const existing = append ? (nodes.get(path)?.data ?? Buffer.alloc(0)) : Buffer.alloc(0);
             put(path, Buffer.concat([existing, ...chunks]));
@@ -204,6 +209,8 @@ export async function startFakeFtpServer(options: FakeFtpOptions = {}): Promise<
         });
         socket.on("end", () => done());
         socket.on("close", () => done());
+        // The peer may have finished before this listener existed.
+        if (socket.readableEnded || socket.destroyed) done();
       });
       closeListener();
       if (dropped) return false;
