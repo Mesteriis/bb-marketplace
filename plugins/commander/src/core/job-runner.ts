@@ -14,7 +14,7 @@ import { isAncestorOrSelf, join, parent, samePath, type ResourcePath } from "./p
 import type { ChangedItem } from "./planner.ts";
 import { orderVerdict, type Observation } from "./proof.ts";
 import { READ_WINDOW_MAX, readWindowed } from "./read-window.ts";
-import { READ_CHUNK_MAX, assertProviderContract, capabilityState, requireCapability, type FileProvider, type WriteSession } from "./provider.ts";
+import { READ_CHUNK_MAX, assertProviderContract, capabilityState, requireCapability, type ExpectTargetProof, type FileProvider, type WriteSession } from "./provider.ts";
 import {
   confirmVerified, fingerprint, isCaseOnlyPair, matches, nameSpelling, matchesTarget, observe, reconcileItem, removeStagedTemp, tempNameFor, createTransferHash, verifyCopy,
   type Location, type VerifyContext,
@@ -1518,12 +1518,14 @@ export class JobRunner {
       replace = true;
       expectTarget = sourceFingerprint;
     }
-    // The version handed to the provider is proven against the PLAN: a plan that held no version is not upgraded to the one the
-    // target has now (size and time that agree are not proof of the same bytes); the provider then proves it by the hash or refuses.
-    if (!decision && !caseOnly && expectTarget !== "absent" && expectedTarget && expectedTarget !== "absent" && expectedTarget.version === undefined && expectTarget.version !== undefined) {
-      const { version: _fresh, ...unversioned } = expectTarget;
-      expectTarget = unversioned;
-    }
+    // Two guarantees, kept apart: the expectation handed to the provider is the state observed now (the target did not change since
+    // this execution began); the proof says whether that state is also proven against the PLAN, or against the conflict's target after
+    // a decision (the same version, or the planned content's SHA-256), or only agrees in size and time.
+    const proofBase = decision ? decision.conflict.target : expectedTarget !== "absent" ? expectedTarget : null;
+    // A case-only rename names its own source (the current file is renamed), so it carries no proof.
+    const expectTargetProof: ExpectTargetProof | undefined = caseOnly || expectTarget === "absent" ? undefined : !proofBase ? "none"
+      : proofBase.version !== undefined && proofBase.version === expectTarget.version ? "version"
+      : proofBase.sha256 !== undefined && proofBase.sha256 === expectTarget.sha256 ? "sha" : "none";
     // A replacement needs atomicReplace; a capability learned at runtime passes and the provider refuses on commit.
     if (replace && target && item.kind === "file" && job.plan.kind !== "delete") requireCapability(target.provider, "atomicReplace");
     if (source && !oldSource) throw new CommanderError("not_found", "Source is missing");
@@ -1557,7 +1559,7 @@ export class JobRunner {
           await context.mark("prepared", { via: "rename" });
           let renamed = false;
           try {
-            await mutate(() => source.provider.rename(source.path, destination.path, { replace, expectTarget }, signal), unchanged);
+            await mutate(() => source.provider.rename(source.path, destination.path, { replace, expectTarget, expectTargetProof }, signal), unchanged);
             renamed = true;
           } catch (error) {
             const code = safeError(error).code;
@@ -1603,12 +1605,12 @@ export class JobRunner {
           await context.mark("verified", { committed, verified: { size: committed.size } });
           return { source, target: destination };
         }
-        await this.copy(item, source, destination, sourceFingerprint, replace, expectTarget, job.plan, context, unchanged);
+        await this.copy(item, source, destination, sourceFingerprint, replace, expectTarget, expectTargetProof, job.plan, context, unchanged);
         const result = await this.finishMove(source, destination, sourceFingerprint, context);
         return result === "removed" ? "done" : result;
       case "copy":
         if (!source || !destination || !sourceFingerprint) break;
-        await this.copy(item, source, destination, sourceFingerprint, replace, expectTarget, job.plan, context, unchanged);
+        await this.copy(item, source, destination, sourceFingerprint, replace, expectTarget, expectTargetProof, job.plan, context, unchanged);
         return "done";
     }
     throw new CommanderError("invalid_path", "Plan item is missing an endpoint");
@@ -1722,7 +1724,7 @@ export class JobRunner {
 
   private async copy(
     item: PlanItem, source: Location, target: Location, expected: Fingerprint,
-    replace: boolean, expectTarget: Fingerprint | "absent", plan: OperationPlan, context: ItemContext,
+    replace: boolean, expectTarget: Fingerprint | "absent", expectTargetProof: ExpectTargetProof | undefined, plan: OperationPlan, context: ItemContext,
     unchanged: (proof: VerifyContext) => Promise<boolean>,
   ): Promise<void> {
     const { signal, call, mark, mutate } = context;
@@ -1761,7 +1763,7 @@ export class JobRunner {
     const verify = expected.sha256 ? "sha256" : plan.verify;
     if (source.provider.endpoint.id === provider.endpoint.id && provider.copyWithin) {
       try {
-        committed = await commitTarget(() => provider.copyWithin!(source.path, path, { replace, expectTarget }, signal));
+        committed = await commitTarget(() => provider.copyWithin!(source.path, path, { replace, expectTarget, expectTargetProof }, signal));
       } catch (error) {
         if (!signal.aborted && safeError(error).code === "cancelled") {
           throw new CopyInterrupted("Host interrupted the copy", { cause: error });
@@ -1878,7 +1880,7 @@ export class JobRunner {
           if (!tempFingerprint || !sourceHash) throw new CommanderError("outcome_unknown", "Temporary file proof is missing before commit");
           await mark("copying", { commitIntent: { kind: "temp", size: expected.size, sha256: sourceHash, tempFingerprint } });
         }
-        committed = await commitTarget(() => session.commit({ replace, expectTarget: expectTarget === "absent" ? null : expectTarget }, signal));
+        committed = await commitTarget(() => session.commit({ replace, expectTarget: expectTarget === "absent" ? null : expectTarget, expectTargetProof }, signal));
       } catch (error) {
         if (this.stopping.signal.aborted) throw shutdownError;
         if (safeError(error).code === "outcome_unknown") throw error;

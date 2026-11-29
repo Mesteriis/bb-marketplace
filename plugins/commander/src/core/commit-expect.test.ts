@@ -16,12 +16,12 @@ async function run(targetExists: boolean, plannedVersion: boolean | "none" = "no
   from.put(parsePosix("/a.bin"), Uint8Array.of(1, 2, 3), "1732665600000000000");
   if (targetExists) to.put(parsePosix("/d/a.bin"), Uint8Array.of(9, 9), "1732665500000000000", targetVersion);
   else to.put(parsePosix("/d"), new Uint8Array(), "1732665500000000000");
-  const commits: { replace: boolean; expectTarget: Fingerprint | null }[] = [];
+  const commits: { replace: boolean; expectTarget: Fingerprint | null; expectTargetProof?: string }[] = [];
   const opened = to.openWrite.bind(to);
   to.openWrite = async (path, opts, signal) => {
     const session: WriteSession = await opened(path, opts, signal);
     const commit = session.commit.bind(session);
-    session.commit = (options, commitSignal) => { commits.push({ replace: options.replace, expectTarget: options.expectTarget }); return commit(options, commitSignal); };
+    session.commit = (options, commitSignal) => { commits.push({ replace: options.replace, expectTarget: options.expectTarget, ...(options.expectTargetProof === undefined ? {} : { expectTargetProof: options.expectTargetProof }) }); return commit(options, commitSignal); };
     return session;
   };
   const targetStat = targetExists ? await to.stat(parsePosix("/d/a.bin"), new AbortController().signal) : null;
@@ -63,16 +63,16 @@ it("a new file commits with replace false and null (the target was absent)", asy
   expect(commits).toEqual([{ replace: false, expectTarget: null }]);
 });
 
-// The version handed to a provider must be proven against the PLAN: a plan without a version (and without a hash) is not upgraded
-// to the version the target happens to have at execution time, or a change with the same size and time would pass as the planned file.
-it("a plan without a version: the fresh version of the target is not passed as the expected one", async () => {
+// The expectation handed to a provider is the state observed at execution (a fresh version included: the target did not change since
+// this execution began); `expectTargetProof` says whether that state is proven against the PLAN.
+it("a plan without a version: the observed version is passed, with proof none", async () => {
   const { job, commits } = await run(true, "none", "\"fresh-tag\"");
   expect(job.state).toBe("completed");
-  expect(commits).toEqual([{ replace: true, expectTarget: { size: "2", mtimeNs: "1732665500000000000" } }]);
+  expect(commits).toEqual([{ replace: true, expectTarget: { size: "2", mtimeNs: "1732665500000000000", version: "\"fresh-tag\"" }, expectTargetProof: "none" }]);
 });
 
-it("a plan with the version: the same version is passed, as before", async () => {
+it("a plan with the same version: the version is passed, with proof version", async () => {
   const { job, commits } = await run(true, true, "\"fresh-tag\"");
   expect(job.state).toBe("completed");
-  expect(commits).toEqual([{ replace: true, expectTarget: { size: "2", mtimeNs: "1732665500000000000", version: "\"fresh-tag\"" } }]);
+  expect(commits).toEqual([{ replace: true, expectTarget: { size: "2", mtimeNs: "1732665500000000000", version: "\"fresh-tag\"" }, expectTargetProof: "version" }]);
 });

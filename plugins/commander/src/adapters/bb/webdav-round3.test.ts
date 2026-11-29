@@ -90,6 +90,13 @@ describe("the reservation's secret", () => {
     expect(fake.log.filter((entry) => entry.method === "PROPPATCH" || entry.method === "MOVE")).toEqual([]);
   }, 30_000);
 
+  it("in the check window with a conditional DELETE but no strong tag from the PUT: no PROPPATCH at all (never one without an If)", async () => {
+    const fake = await dav({ putEtag: false });
+    const provider = providerOn(fake, { access: { state: "window", write: true, window: true, atomicReplace: false, conditionalDelete: true } });
+    await write(provider, "q.bin", "abc", ".q.part");
+    expect(fake.log.filter((entry) => entry.method === "PROPPATCH" && entry.path.startsWith("/.commander-stage-"))).toEqual([]);
+  });
+
   it("is not used in the check window of a server that cannot delete conditionally: no PROPPATCH at all", async () => {
     const fake = await dav({ deadProperties: false, conditions: "always412", ifNoneMatch: "ignore" });
     const provider = providerOn(fake, { access: WINDOW });
