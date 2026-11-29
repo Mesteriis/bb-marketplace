@@ -1,7 +1,7 @@
 import { SearchConsentError } from "../../core/search.ts";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { isCommanderError } from "../../core/errors.ts";
+import { AGENT_REASON_TEXT, isCommanderError } from "../../core/errors.ts";
 import { MAX_RESPONSE_BYTES } from "../../core/preview.ts";
 import type { Entry, Initiator } from "../../core/model.ts";
 import { ChecksumScan, CompareScan, SearchScan, rpcSchemas, threadId } from "../../core/wire/rpc.ts";
@@ -39,7 +39,8 @@ export function registerAgentTools(agents: BbPluginApi["agents"], ops: Operation
             }) }] };
           }
           const { code } = error instanceof SearchConsentError ? error : publicError(error);
-          return { isError: true, content: [{ type: "text", text: JSON.stringify({ code, message: "Commander refused the request" }) }] };
+          const said = isCommanderError(error) && error.reason !== undefined ? AGENT_REASON_TEXT[error.code + "/" + error.reason] : undefined;
+          return { isError: true, content: [{ type: "text", text: JSON.stringify({ code, message: said ?? "Commander refused the request" }) }] };
         }
       },
     });

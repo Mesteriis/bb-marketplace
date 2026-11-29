@@ -2,12 +2,11 @@ import {
   AbortMultipartUploadCommand, CompleteMultipartUploadCommand, CreateMultipartUploadCommand, DeleteObjectCommand,
   GetBucketVersioningCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, UploadPartCommand,
 } from "@aws-sdk/client-s3";
-import { X509Certificate } from "node:crypto";
-import tls from "node:tls";
 import { CommanderError } from "../../core/errors.ts";
 import type { ConnectionProfile, NetworkProtocol } from "../../core/connection-profile.ts";
 import type { TlsCandidate } from "../../core/wire/rpc.ts";
 import type { ProbeOutcome, ProfileChecker } from "./profile-ops.ts";
+import { fetchCertificate } from "./pinned-tls.ts";
 import { createS3Transport, translateS3Error, type TransportHooks } from "./s3-client.ts";
 
 /**
@@ -21,32 +20,6 @@ import { createS3Transport, translateS3Error, type TransportHooks } from "./s3-c
 const LABEL = "commander-probe";
 const V = (n: number) => `probe-${n}`;
 
-async function certificateOf(host: string, port: number, signal: AbortSignal): Promise<TlsCandidate> {
-  return new Promise<TlsCandidate>((resolve, reject) => {
-    // No application data: the handshake only, so nothing but the hello leaves this machine.
-    const socket = tls.connect({ host, port, servername: /^[\d.:]+$/.test(host) ? undefined : host, rejectUnauthorized: false });
-    const stop = () => { socket.destroy(); reject(new CommanderError("cancelled", "Cancelled")); };
-    if (signal.aborted) { stop(); return; }
-    signal.addEventListener("abort", stop, { once: true });
-    socket.once("error", () => { signal.removeEventListener("abort", stop); reject(new CommanderError("connection_failed", "The connection to the server failed", true)); });
-    socket.once("secureConnect", () => {
-      signal.removeEventListener("abort", stop);
-      const leaf = socket.getPeerCertificate(true);
-      socket.destroy();
-      try {
-        const certificate = new X509Certificate(leaf.raw);
-        const selfSigned = certificate.subject === certificate.issuer && certificate.verify(certificate.publicKey);
-        resolve({
-          sha256: certificate.fingerprint256.replaceAll(":", "").toLowerCase(), subject: certificate.subject.replaceAll("\n", ", ").slice(0, 300),
-          notAfter: certificate.validTo.slice(0, 40), selfSigned, certPem: certificate.toString(),
-        });
-      } catch {
-        reject(new CommanderError("connection_failed", "The server's certificate could not be read", false));
-      }
-    });
-  });
-}
-
 export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileChecker {
   return {
     supports: (protocol: NetworkProtocol) => protocol === "s3",
@@ -58,7 +31,7 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
       const s3 = profile as Extract<ConnectionProfile, { protocol: "s3" }>;
       let candidate: TlsCandidate | null = null;
       try {
-        candidate = await certificateOf(s3.host, s3.port, signal);
+        candidate = await fetchCertificate(s3.host, s3.port, signal);
       } catch (error) {
         if (error instanceof CommanderError && error.code === "cancelled") throw error;
         candidate = null;
@@ -93,7 +66,8 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
       };
       const body = async () => Buffer.from(await (await send(() => client.send(new GetObjectCommand({ Bucket: bucket, Key: probeKey }), options))).Body!.transformToByteArray()).toString();
       const etag = async () => (await send(() => client.send(new HeadObjectCommand({ Bucket: bucket, Key: probeKey }), options))).ETag ?? null;
-      const metadata = { [LABEL]: probeKey, commander: "1" };
+      const SET_MTIME = "1700000000500000000";
+      const metadata = { [LABEL]: probeKey, commander: "1", mtime: SET_MTIME };
       const complete = async (content: string, condition: { IfNoneMatch?: string; IfMatch?: string }) => {
         const started = await send(() => client.send(new CreateMultipartUploadCommand({ Bucket: bucket, Key: probeKey, Metadata: metadata }), options));
         const uploadId = started.UploadId!;
@@ -124,6 +98,9 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
         }
         created = true;
         const first = await etag();
+        // Does the server give back the time that was written with the object? That is what a copy relies on.
+        const keptTime = (await send(() => client.send(new HeadObjectCommand({ Bucket: bucket, Key: probeKey }), options))).Metadata?.["mtime"] === SET_MTIME;
+        step("keeps_time", keptTime);
         // PutObject: create if absent on an existing key; then a stale and a fresh If-Match.
         const putCreate = await refused(() => client.send(new PutObjectCommand({ Bucket: bucket, Key: probeKey, Body: V(2), IfNoneMatch: "*", Metadata: metadata }), options)) && await body() === V(1);
         step("put_create", putCreate);
@@ -158,7 +135,7 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
         const final = await etag();
         const server = transport.server() ?? null;
         const observed: NonNullable<ProbeOutcome["observed"]> = {
-          server, etag: final, atomicCreate: putCreate && completeCreate, atomicReplace: putStale && putFresh && completeStale && completeFresh, versioning,
+          server, etag: final, atomicCreate: putCreate && completeCreate, atomicReplace: putStale && putFresh && completeStale && completeFresh, versioning, keepsTime: keptTime,
         };
         // Cleanup: the uploads this probe opened, then the trial object, only if it still carries this probe's label. The removal
         // is also the probe of conditional DELETE: a stale If-Match must be refused with the object kept, a fresh one must delete.

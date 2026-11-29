@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import type { ConnectionProfile } from "../../core/connection-profile.ts";
 import { parsePosix } from "../../core/path.ts";
 import { createEndpoints } from "./endpoints.ts";
-import { createS3EndpointProvider } from "./s3-endpoint.ts";
+import { createProtocolRegistry } from "./protocol-registry.ts";
+import { createS3EndpointProvider, s3Protocol } from "./s3-endpoint.ts";
 import { startFakeS3, type FakeS3 } from "./testing/fake-s3-server.ts";
 import { s3Profile } from "./testing/s3-kit.ts";
 
@@ -39,7 +40,7 @@ function endpointsFor(state: { profile: Extract<ConnectionProfile, { protocol: "
   };
   return createEndpoints(bb as never, () => null, {
     views: () => [{ id: "s3:" + UUID, provider: "s3", hostId: null, label: "S", machine: "127.0.0.1", readOnly: false, caseSensitive: true }],
-    has: () => true,
+    has: () => true, registry: createProtocolRegistry([s3Protocol]),
     profile: () => state.profile,
     secret: async () => { state.reads.push(state.profile.secretRef ?? "none"); return { secretAccessKey: "k" }; },
   });

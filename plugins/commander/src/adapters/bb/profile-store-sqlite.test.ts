@@ -1,7 +1,7 @@
 import { runPluginStorageMigrations } from "@get-bb/plugin-sdk/internal/host-policy";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { ConnectionProfile } from "../../core/connection-profile.ts";
+import { ConnectionProfile, writeAccess } from "../../core/connection-profile.ts";
 import { OperationJob } from "../../core/model.ts";
 import { createSqliteJobStore } from "./job-store-sqlite.ts";
 import { MIGRATIONS } from "./migrations.ts";
@@ -32,6 +32,16 @@ test("migration 11 is the eleventh and adds connection_profiles and credential_d
   expect(tables).toContain("credential_deletions");
   const columns = (table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
   expect(columns("credential_deletions")).toEqual(["ref", "created_at"]);
+});
+
+test("after a restart the proof that the server keeps the time of a copy is read from the stored fresh probe", () => {
+  const probe = { at: AT, target: "a".repeat(64), server: "MinIO", etag: null, atomicCreate: true, atomicReplace: true, versioning: false, keepsTime: true };
+  createProfileStore(db).insert(profile({ probe }));
+  // A new store over the same database: nothing is kept in memory.
+  const reopened = createProfileStore(db).get(ID)!;
+  expect(writeAccess(reopened).keepsTime).toBe(true);
+  // The owner moved the profile to another target: the probe goes with it, and so does the proof.
+  expect(writeAccess({ ...reopened, target: "b".repeat(64) }).keepsTime).toBeUndefined();
 });
 
 test("insert, get and list return the stored profile", () => {

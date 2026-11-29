@@ -25,7 +25,7 @@ describe("owner profile_test of an S3 profile", () => {
     const { fake, outcome } = await run();
     expect(outcome.observed).toMatchObject({ server: "FakeS3/1", atomicCreate: true, atomicReplace: true, versioning: false });
     expect(outcome.steps).toEqual([
-      { id: "versioning", ok: true }, { id: "put_create", ok: true }, { id: "put_replace", ok: true },
+      { id: "versioning", ok: true }, { id: "keeps_time", ok: true }, { id: "put_create", ok: true }, { id: "put_replace", ok: true },
       { id: "complete_create", ok: true }, { id: "complete_replace", ok: true }, { id: "delete_conditional", ok: false }, { id: "cleanup", ok: true },
     ]);
     expect(outcome.cleanup).toBe("removed");
@@ -37,12 +37,22 @@ describe("owner profile_test of an S3 profile", () => {
   it("a server that ignores conditions (Garage-like): each publishing operation reported on its own, nothing atomic", async () => {
     const { fake, outcome } = await run({ conditions: "ignored" });
     expect(outcome.observed).toMatchObject({ atomicCreate: false, atomicReplace: false });
-    expect(outcome.steps.filter((step) => !["versioning", "cleanup", "delete_conditional"].includes(step.id))).toEqual([
+    expect(outcome.steps.filter((step) => !["versioning", "cleanup", "delete_conditional", "keeps_time"].includes(step.id))).toEqual([
       { id: "put_create", ok: false }, { id: "put_replace", ok: false }, { id: "complete_create", ok: false }, { id: "complete_replace", ok: false },
     ]);
     expect(outcome.cleanup).toBe("removed");
     expect(fake.objects.size).toBe(0);
     expect(fake.uploads.size).toBe(0);
+  });
+
+  it("the probe records whether the server gives back the time written with an object", async () => {
+    const kept = await run();
+    expect(kept.outcome.observed).toMatchObject({ keepsTime: true });
+    expect(kept.outcome.steps).toContainEqual({ id: "keeps_time", ok: true });
+    // A server that drops user metadata cannot keep the time of a copy: the probe says so and still cleans up its own object.
+    const dropped = await run({ dropMetadata: true });
+    expect(dropped.outcome.observed).toMatchObject({ keepsTime: false });
+    expect(dropped.outcome.steps).toContainEqual({ id: "keeps_time", ok: false });
   });
 
   it("conditional DELETE is probed on its own: a server that honours it (AWS-like) is recorded, one that ignores it is not", async () => {

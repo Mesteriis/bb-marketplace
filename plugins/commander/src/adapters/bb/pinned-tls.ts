@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
+import { createHash, X509Certificate } from "node:crypto";
 import type { Duplex } from "node:stream";
 import https from "node:https";
 import tls from "node:tls";
 import { CommanderError } from "../../core/errors.ts";
 import type { TlsPin } from "../../core/connection-profile.ts";
+import type { TlsCandidate } from "../../core/wire/rpc.ts";
 
 /**
  * An HTTPS agent that hands a socket to the HTTP client only after the server's certificate was checked (ADR 0003 §6).
@@ -70,4 +71,42 @@ export function createPinnedAgent(pin: TlsPin | null, extra: { maxSockets?: numb
   }
   // An idle connection is dropped after 10 s, before a server's own idle limit can close it under a waiting request.
   return new PinnedAgent({ keepAlive: true, maxSockets: extra.maxSockets ?? 8, timeout: 10_000 });
+}
+
+/**
+ * The certificate a server presents, for the owner to compare and pin (`profile_test`). The handshake only: no byte of
+ * application data and no credential is sent, and nothing is trusted (the certificate is read, not verified). The one
+ * implementation for every TLS protocol; a protocol that starts TLS inside its own dialogue (explicit FTPS) does its
+ * handshake after its own plaintext greeting and uses `describeCertificate` on the peer certificate instead.
+ */
+export function fetchCertificate(host: string, port: number, signal: AbortSignal): Promise<TlsCandidate> {
+  return new Promise<TlsCandidate>((resolve, reject) => {
+    // No application data: the handshake only, so nothing but the hello leaves this machine.
+    const socket = tls.connect({ host, port, servername: /^[\d.:]+$/.test(host) ? undefined : host, rejectUnauthorized: false });
+    const stop = () => { socket.destroy(); reject(new CommanderError("cancelled", "Cancelled")); };
+    if (signal.aborted) { stop(); return; }
+    signal.addEventListener("abort", stop, { once: true });
+    socket.once("error", () => { signal.removeEventListener("abort", stop); reject(new CommanderError("connection_failed", "The connection to the server failed", true)); });
+    socket.once("secureConnect", () => {
+      signal.removeEventListener("abort", stop);
+      const leaf = socket.getPeerCertificate(true);
+      socket.destroy();
+      try {
+        resolve(describeCertificate(leaf.raw));
+      } catch {
+        reject(new CommanderError("connection_failed", "The server's certificate could not be read", false));
+      }
+    });
+  });
+}
+
+
+/** A peer certificate (DER) as the owner's candidate: fingerprint, subject, expiry, whether it is self-signed. */
+export function describeCertificate(der: Buffer): TlsCandidate {
+  const certificate = new X509Certificate(der);
+  const selfSigned = certificate.subject === certificate.issuer && certificate.verify(certificate.publicKey);
+  return {
+    sha256: certificate.fingerprint256.replaceAll(":", "").toLowerCase(), subject: certificate.subject.replaceAll("\n", ", ").slice(0, 300),
+    notAfter: certificate.validTo.slice(0, 40), selfSigned, certPem: certificate.toString(),
+  };
 }

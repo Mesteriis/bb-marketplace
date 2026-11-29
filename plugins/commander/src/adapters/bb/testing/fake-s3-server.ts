@@ -17,6 +17,8 @@ export interface FakeS3Options {
   conditions?: "honored" | "ignored";
   server?: string;
   versioning?: "Enabled" | "Suspended" | null;
+  /** A server that does not keep user metadata (x-amz-meta-*): nothing written with an object comes back. */
+  dropMetadata?: boolean;
   /** A server that ignores `Range` answers 200 with the whole object. */
   ignoreRange?: boolean;
   /** A server that answers every range with 206 and the first byte, claiming `bytes 0-0/<size>`. */
@@ -76,6 +78,7 @@ export async function startFakeS3(options: FakeS3Options = {}): Promise<FakeS3> 
 
   function metaOf(headers: http.IncomingHttpHeaders): Record<string, string> {
     const meta: Record<string, string> = {};
+    if (options.dropMetadata) return meta;
     for (const [name, value] of Object.entries(headers)) {
       if (name.startsWith("x-amz-meta-") && typeof value === "string") meta[name.slice("x-amz-meta-".length)] = value;
     }
