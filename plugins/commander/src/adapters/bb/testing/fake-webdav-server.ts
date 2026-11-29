@@ -24,6 +24,10 @@ export interface FakeDavOptions {
   weakEtag?: boolean | number;
   /** Every ETag is this exact text (an invalid one: empty, unquoted), whatever the content. */
   rawEtag?: string | null;
+  /** Setting a property gives the file another ETag (a server whose ETag covers its properties). */
+  proppatchChangesEtag?: boolean;
+  /** What the PROPFIND of `path` says as its ETag the `nth` time (1-based) the path is looked at; undefined: the usual one. */
+  propfindEtag?: (path: string, nth: number) => string | null | undefined;
   /** A MOVE gives the moved file another ETag. */
   moveChangesEtag?: boolean;
   /** Rewrites every `href` of a PROPFIND answer (tests of hostile answers). */
@@ -108,6 +112,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
   let dropPut: number | null = null;
   let loseAnswer: string | null = null;
   let counter = 1;
+  const propfindCount = new Map<string, number>();
 
   // `options` is read live: a test may switch the ETag (weak, raw, none) after the staging and before the commit.
   const etagOf = (resource: Resource) => resource.etagOverride !== undefined ? resource.etagOverride : etagMode === "none" || options.rawEtag === null ? null : options.rawEtag !== undefined ? options.rawEtag
@@ -165,8 +170,11 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
     const etagHeader = (item: Resource): Record<string, string> => { const tag = etagOf(item); return tag === null ? {} : { etag: tag }; };
 
     const propResponse = (href: string, item: Resource) => {
+      const looked = (propfindCount.get(href) ?? 0) + 1;
+      propfindCount.set(href, looked);
       const dead = options.deadProperties ? [...item.props].map(([name, value]) => `<c:${name} xmlns:c="urn:commander:v1">${esc(value)}</c:${name}>`).join("") : "";
-      const tag = etagOf(item);
+      const said = options.propfindEtag?.(href.replace(/\/$/, ""), looked);
+      const tag = said !== undefined ? said : etagOf(item);
       return `<D:response><D:href>${esc((options.hrefMap ?? ((value: string) => value))(href.split("/").map(encodeURIComponent).join("/") || "/"))}</D:href><D:propstat><D:prop>`
         + `<D:resourcetype>${item.kind === "dir" ? "<D:collection/>" : ""}</D:resourcetype>`
         + (item.kind === "file" && !options.omitLength ? `<D:getcontentlength>${item.data.length}</D:getcontentlength>` : "")
@@ -201,6 +209,7 @@ export async function startFakeDav(options: FakeDavOptions = {}): Promise<FakeDa
         if (conditionFails(request, resource)) { finish(412); return; }
         for (const found of sets) resource.props.set(found[1], found[2]);
         for (const found of removes) resource.props.delete(found[1]);
+        if (options.proppatchChangesEtag) touch(resource);
         finish(207, { "content-type": "application/xml" }, `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>${esc(path)}</D:href><D:propstat><D:prop><c:mtime-ns xmlns:c="urn:commander:v1"/></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`);
         return;
       }

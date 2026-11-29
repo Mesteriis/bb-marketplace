@@ -50,6 +50,27 @@ describe("owner profile_test of a WebDAV profile", () => {
     expect(fake.log.filter((entry) => entry.method === "PROPPATCH" && entry.headers.if !== undefined).every((entry) => !/\(\[W\//.test(entry.headers.if!))).toBe(true);
   }, 120_000);
 
+  it("the source of the replacement keeps a weak tag for good while the destination is strong: move_conditional is not counted and no MOVE leaves t2", async () => {
+    const { fake, outcome } = await run({ propfindEtag: (path) => path.endsWith(`${KEY}.t2`) ? 'W/"always-weak"' : undefined });
+    expect(stepsOf(outcome)).toMatchObject({ move_conditional: false });
+    expect(outcome.observed).toMatchObject({ atomicReplace: false });
+    expect(fake.log.filter((entry) => entry.method === "MOVE" && entry.path.endsWith(`${KEY}.t2`))).toEqual([]);
+  }, 120_000);
+
+  it("an invalid ETag at the first PROPFIND of a file is taken as none and is not waited out (invalid is not weak: it does not turn valid), so no condition is built on it", async () => {
+    // The destination's first looks answer a tag without quotes, the later ones a strong tag. A weak tag would be re-read until strong;
+    // an invalid one is "no tag": strongTag() answers null at once and move_conditional is not counted.
+    const { fake, outcome } = await run({ propfindEtag: (path, nth) => path.endsWith(KEY) && nth <= 3 ? "abc" : undefined });
+    expect(stepsOf(outcome)).toMatchObject({ move_conditional: false });
+    expect(fake.log.filter((entry) => entry.headers.if?.includes("([abc])"))).toEqual([]);
+  }, 120_000);
+
+  it("a server whose ETag moves with a property it was just given: the property is no binding the provider would accept, keepsTime is not true", async () => {
+    const { outcome } = await run({ ocMtime: false, proppatchChangesEtag: true });
+    expect(stepsOf(outcome)).toMatchObject({ mtime_kept: false });
+    expect(outcome.observed).toMatchObject({ keepsTime: false });
+  }, 120_000);
+
   it("a server whose ETags are no valid entity tags (no quotes, empty): no tag is a strong one, no conditional step is counted, nothing is sent with an If of such a tag", async () => {
     for (const rawEtag of ["abc", ""]) {
       const { fake, outcome } = await run({ rawEtag });

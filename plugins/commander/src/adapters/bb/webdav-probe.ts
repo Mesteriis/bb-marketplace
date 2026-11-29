@@ -112,7 +112,9 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
             signal.addEventListener("abort", () => { clearTimeout(timer); reject(new CommanderError("cancelled", "Cancelled")); }, { once: true });
           });
         }
-        return (await look(name))?.etag ?? null;
+        // Exhausted: a tag that is still weak is no strong tag.
+        const last = (await look(name))?.etag ?? null;
+        return isStrong(last) ? last : null;
       };
       /** Create a file that must be new: a name that is taken is somebody's, and a 204 or 412 says it was taken after the look. */
       const create = async (name: string, body: string, headers: Record<string, string> = {}) => {
@@ -271,8 +273,10 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
             const answer = reply.status === 207 ? (await readBody(reply, 1024 * 1024)).toString("utf8") : (discard(reply), "");
             const codes = [...answer.matchAll(/HTTP\/1\.[01]\s+(\d{3})/g)].map((match) => Number(match[1]));
             if (codes.length > 0 && codes.every((value) => value >= 200 && value < 300)) {
+              // The property counts only if the ETag the same answer shows is still the one it was bound to: a server whose ETag moves
+              // with the property would have the provider reject this binding.
               const bound = await look(m);
-              kept = bound?.mtimeNs === bindTime(SOURCE_SECONDS + "000000000", stagedTag);
+              kept = bound?.mtimeNs === bindTime(SOURCE_SECONDS + "000000000", stagedTag) && bound.etag === stagedTag;
             }
           }
         }
