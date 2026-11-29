@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.1 — 2026-11-29
+
+Small fixes after 0.17.0.
+
+- A template's constant that is not one word is refused with the rule in words ("one word is needed — up to 100 Latin letters, digits or . _ / @ + -, the first a letter, a digit or _"), not with the pattern in lower case.
+- A templates folder's loaded templates are reused only for the very same tree: the files are compared, not only their hash, so two trees with one hash never share templates.
+- New project: the template picker gives way to its source chip ("from the repository"), which stayed outside the form's column and covered the file list, in Russian most of all. The stand's format 2 probe checks the chip's place.
+- The stand's code-review probe answers only once the turn its send starts has begun. The thread Ask agent opened is still in its first turn there (the stand's provider now retries for a while), so the send waited in the queue behind it, and the probe answered before the new turn: an answer the plugin, rightly, does not count as Answered. The probe failed on 0.16.4 too; the plugin's rule is unchanged.
+
 ## 0.17.0 — 2026-11-28
 
 Templates of format 2: modules, constants, computed flags and flags that require another.

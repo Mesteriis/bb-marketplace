@@ -50,8 +50,10 @@
 .git-ws .git-np-field { display: grid; gap: 6px; font-weight: 500; min-width: 0; }
 .git-ws .git-np-field > .g-seg { justify-self: start; }
 .git-ws .git-np-wrap { flex-wrap: wrap; }
-.git-ws .git-np-pick { display: flex; align-items: center; gap: 8px; }
-.git-ws .git-np-pick select { flex: 1 1 auto; }
+.git-ws .git-np-pick { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* A select is as wide as its longest option unless told otherwise: it gives way, so the chip stays in the column. */
+.git-ws .git-np-pick select { flex: 1 1 auto; min-width: 0; }
+.git-ws .git-np-pick .g-chip { flex: none; white-space: nowrap; }
 .git-ws .git-np-check { display: flex; align-items: center; gap: 8px; }
 .git-ws .git-np-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .git-ws .git-np-group { margin: 6px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted-foreground); }

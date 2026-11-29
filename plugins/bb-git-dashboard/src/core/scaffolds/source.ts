@@ -58,11 +58,14 @@ const templateFields = {
 /** Format 1, as it always was: a template without modules. */
 const manifest1 = z.object({format: z.literal(1), ...templateFields}).strict();
 const paramName = z.string().regex(/^[a-z][A-Za-z0-9]{0,39}$/);
+/** A constant is substituted like a text value, so it is one word; the reason says so in words, not as the pattern. */
+const constant = z.string().refine(value => word.safeParse(value).success,
+  {message: "one word is needed — up to 100 Latin letters, digits or . _ / @ + -, the first a letter, a digit or _"});
 /** Format 2: format 1, the modules it takes and the values the form does not ask for. */
 const manifest2 = z.object({format: z.literal(2), ...templateFields,
   modules: z.array(z.object({id, when: z.union([condition, z.array(condition).min(1).max(10)]).optional(),
     except: z.array(glob).max(100).optional()}).strict()).max(30).optional(),
-  constants: z.record(paramName, word).optional(),
+  constants: z.record(paramName, constant).optional(),
   computed: z.record(paramName, z.union([z.object({any: z.array(paramName).min(1).max(10)}).strict(),
     z.object({all: z.array(paramName).min(1).max(10)}).strict()])).optional(),
   requires: z.record(paramName, condition).optional(),
@@ -92,7 +95,8 @@ function globRegex(pattern: string) {
 /** Why a manifest does not fit its schema, in a line. */
 function described(error: z.ZodError) {
   return error.issues.map(issue => issue.code === "unrecognized_keys" ? "unknown field " + issue.keys.join(", ")
-    : (issue.path.length ? issue.path.join(".") + ": " : "") + issue.message.toLowerCase()).join("; ");
+    // Only the first letter is lowered: a rule's own words (a name such as Latin) keep their case.
+    : (issue.path.length ? issue.path.join(".") + ": " : "") + issue.message.charAt(0).toLowerCase() + issue.message.slice(1)).join("; ");
 }
 
 /** Reads a manifest: its JSON, its format, then its schema; the reason when one fails. */
@@ -229,17 +233,24 @@ function treeKey(tree: TreeFile[]) {
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return tree.length + ":" + (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
 }
-const loads = new Map<string, ReturnType<typeof loadRepository>>();
+const loads = new Map<string, {tree: TreeFile[]; loaded: ReturnType<typeof loadRepository>}>();
+/** Two trees are the same when every file has the same path, text and modes, in the same order. */
+const sameTree = (a: TreeFile[], b: TreeFile[]) => a.length === b.length && a.every((file, index) => {
+  const other = b[index]!;
+  return file.path === other.path && file.text === other.text && !!file.executable === !!other.executable && !!file.base64 === !!other.base64;
+});
 /**
  * loadRepository once per tree: a templates folder is read on each view and preview, and checking every variant of
- * every template is the costly part. The last few trees are kept.
+ * every template is the costly part. The last few trees are kept, each with a copy of its files to compare.
  */
-export function loadRepositoryOnce(tree: TreeFile[], source: ScaffoldSource): ReturnType<typeof loadRepository> {
-  const key = source + ":" + treeKey(tree);
+export function loadRepositoryOnce(tree: TreeFile[], source: ScaffoldSource, keyOf: (tree: TreeFile[]) => string = treeKey): ReturnType<typeof loadRepository> {
+  const key = source + ":" + keyOf(tree);
+  // The key is a quick hash; the tree itself is compared, so two trees with one key never share templates.
   const held = loads.get(key);
-  if (held) return held;
+  if (held && sameTree(held.tree, tree)) return held.loaded;
   const loaded = loadRepository(tree, source);
-  loads.set(key, loaded);
+  loads.delete(key);
+  loads.set(key, {tree: tree.map(file => ({...file})), loaded});
   if (loads.size > 4) loads.delete(loads.keys().next().value!);
   return loaded;
 }

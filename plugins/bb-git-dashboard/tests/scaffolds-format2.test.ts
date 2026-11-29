@@ -180,7 +180,8 @@ test("too many files with the modules, or a condition too long, is refused with 
 
 test("a constant must be one word, said in the manifest's reason", () => {
   const [[, issues]] = rejected([app({constants: {greeting: "hello world"}}, []), file("templates/app/files/README.md", "x\n")]) as [string, string[]][];
-  assert.match(issues![0]!, /^templates\/app\/template\.json does not match the template format: constants\.greeting/);
+  assert.deepEqual(issues, ["templates/app/template.json does not match the template format: constants.greeting: "
+    + "one word is needed — up to 100 Latin letters, digits or . _ / @ + -, the first a letter, a digit or _."]);
 });
 
 test("a project over 400 files at the defaults is refused when loaded, not only at the preview", () => {
@@ -188,4 +189,15 @@ test("a project over 400 files at the defaults is refused when loaded, not only 
   const own = Array.from({length: 300}, (_, index) => file("templates/app/files/t" + index + ".txt", "t\n"));
   assert.deepEqual(rejected([...common, app({}, []), ...own]),
     [["app", ["The scaffold does not render: the project has 401 files; at most 400 are written."]]]);
+});
+
+test("the loaded templates are reused only for the same tree, even when two trees share the key", () => {
+  const one = [app({}, []), file("templates/app/files/a.md", "one\n")];
+  const two = [app({}, []), file("templates/app/files/a.md", "two\n")];
+  const sameKey = () => "collision";
+  const first = loadRepositoryOnce(one, "folder", sameKey);
+  const second = loadRepositoryOnce(two, "folder", sameKey);
+  assert.notEqual(second, first);
+  assert.equal(buildScaffold(second.offered[0]!.scaffold, {}, {}).files[0]!.text, "two\n");
+  assert.equal(loadRepositoryOnce(two.map(item => ({...item})), "folder", sameKey), second);
 });

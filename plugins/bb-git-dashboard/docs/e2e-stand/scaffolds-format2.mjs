@@ -42,6 +42,21 @@ try {
     const web = form.getByLabel(w.web, { exact: true });
     const client = form.getByLabel(w.client, { exact: true });
     await form.getByLabel(language === "ru" ? "Имя папки" : "Folder name").fill("demo-two");
+    // The source chip beside the picker stays inside the form's column (its padding left out), whatever the language's
+    // titles, at full width and in the narrower layouts too.
+    const chipInside = async () => {
+      const chip = await section.locator(".git-np-pick .g-chip").boundingBox();
+      const column = await form.boundingBox();
+      const padding = await form.evaluate(element => parseFloat(getComputedStyle(element).paddingRight));
+      return {ok: !!chip && !!column && chip.x + chip.width <= column.x + column.width - padding + 1, chip, column, padding};
+    };
+    for (const width of [1440, 1180, 900]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.waitForTimeout(200);
+      const place = await chipInside();
+      check(tag + ": the source chip beside the template picker stays inside the form's column at " + width + " px", place.ok, place);
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
 
     check(tag + ": with the web frontend on, the API client is offered and ticked, and its file is written",
       await visible(client) && await client.isChecked() && await visible(file("src/frontend/api/client.ts")) && await visible(file("src/frontend/package.json")));

@@ -59,7 +59,8 @@ S=$(docs/e2e-stand/prepare.sh "$PWD") && docs/e2e-stand/run.sh "$S" "$PWD/docs/e
 - `scaffolds-format2.mjs` — with `SCAFFOLDS_REPO` holding a template of format 2 `zz-format2-demo` (a web module under
   `frontend`, `apiClient` that requires it, the constant `apiPort`, the computed flag `web`): turning the web frontend off
   hides the API client's checkbox and takes the module's files and its ignore line away; on again, the checkbox is back as
-  it was; the server's preview counts the files the form shows, and nothing is written; light, dark and Russian.
+  it was; the server's preview counts the files the form shows, and nothing is written; the source chip beside the
+  template picker stays inside the form's column at 1440, 1180 and 900 px; light, dark and Russian.
 - `catalog-shots.mjs` — after `catalog.mjs` and `scaffolds.mjs`: the Catalog's two tables (the branch read on opening),
   the clone dialog (closed, nothing cloned), New project, Connections with Check of the Gitea account, the connection
   wizard's first and last step (the check only reads; nothing is saved) and the plugin's settings section, where the
@@ -71,7 +72,8 @@ S=$(docs/e2e-stand/prepare.sh "$PWD") && docs/e2e-stand/run.sh "$S" "$PWD/docs/e
   request); layout at 768 px.
 
 - `code-review.mjs` — line review of `stand-beta`'s uncommitted change: a line comment with a severity, Send to agent
-  into the thread Ask agent opened, the answer through `bb git-dashboard review` from that thread, shown Answered.
+  into the thread Ask agent opened (queued behind its first turn while the stand's provider retries), the answer through
+  `bb git-dashboard review` from that thread once the turn the send starts has begun, shown Answered.
 
 - `code-review-runs.mjs` — after `code-review.mjs`: the AI review dialog and BB's picker, a review run started with
   a focus, its thread commenting through `bb git-dashboard review comment` (a line off the diff is refused with the
