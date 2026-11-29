@@ -559,24 +559,17 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
           } else {
             if (present.kind !== "file") throw new CommanderError("changed_since_plan", "The target changed");
             const expected = commitOpts.expectTarget;
-            // A plan that carries the planned content's hash and no version is proven by that hash below (a listing has no hash to compare).
-            // The runner's proof says whether the observed state is proven against the PLAN: "none" means only size and time agreed,
-            // so a fresh version in `expected` proves nothing about the planned file; the hash of the planned content decides, or refusal.
-            // "none": the observed state agreed with the plan in size and time only, and a hash observed at execution only confirms
-            // itself, so there is no way to prove the planned file: refused before the MOVE. Without a proof (a caller that does not
-            // say) a plan without a version is proven by the hash it carries.
-            // A caller that does not say how the target was proven is taken as "none": a replacement needs an explicit "version" or "sha".
-            if (expected !== null && (commitOpts.expectTargetProof ?? "none") === "none") throw new CommanderError("changed_since_plan", "The target cannot be proven to be the planned file");
-            const unproven = expected !== null && expected.version === undefined;
+            // Replacing an existing file needs an explicit proof that it is the planned one: "version" (the plan held the version) or
+            // "sha" (the planned content's hash matched). A missing proof, "none" and an absent expectation (null) are all refused
+            // before the MOVE: the runner never sends such a replacement, and a fresh tag alone proves nothing about the plan.
+            const stated = commitOpts.expectTargetProof;
+            if (expected === null || (stated !== "version" && stated !== "sha")) throw new CommanderError("changed_since_plan", "The target cannot be proven to be the planned file");
+            const unproven = expected.version === undefined;
             const byHash = unproven && expected.sha256 !== undefined;
-            if (expected !== null && !byHash && !identityProven(present, expected)) throw new CommanderError("changed_since_plan", "The target changed");
+            if (!byHash && !identityProven(present, expected)) throw new CommanderError("changed_since_plan", "The target changed");
             let presentTag: string | null;
-            if (expected === null) {
-              // No expectation (null): the target was absent when planned and a file stands there now only because the owner's policy
-              // allowed replacing it; the strong tag seen now is the version held.
-              presentTag = tagOf(present);
-            } else if (!unproven && expected.version !== undefined) {
-              presentTag = expected.version;
+            if (!unproven) {
+              presentTag = expected.version ?? null;
             } else {
               // A plan without a version: size and time are no proof (proof.ts). The planned content's SHA-256 and a strong tag of the
               // SAME GET are, or the replacement is refused before the MOVE.
@@ -771,9 +764,10 @@ export function createWebdavProvider(deps: WebdavProviderDeps): WebdavProvider {
           if (opts.expectTarget !== undefined && opts.expectTarget !== "absent") throw new CommanderError("changed_since_plan", "The target changed");
         } else {
           if (opts.expectTarget === "absent") throw new CommanderError("changed_since_plan", "The target changed");
-          if (opts.expectTarget !== undefined && !identityProven(present, opts.expectTarget)) throw new CommanderError("changed_since_plan", "The target changed");
-          // Only size and time agreed with the plan: a rename has no content to hash, so the target is not proven to be the planned one.
-          if (opts.expectTarget !== undefined && (opts.expectTargetProof ?? "none") === "none") throw new CommanderError("changed_since_plan", "The target cannot be proven to be the planned file");
+          // Replacing an existing file needs an explicit proof ("version" or "sha"), whatever the expectation: a rename has no content to
+          // hash, so a missing proof, "none" and an absent expectation are refused before the MOVE (the runner never sends them).
+          if (opts.expectTarget === undefined || (opts.expectTargetProof !== "version" && opts.expectTargetProof !== "sha")) throw new CommanderError("changed_since_plan", "The target cannot be proven to be the planned file");
+          if (!identityProven(present, opts.expectTarget)) throw new CommanderError("changed_since_plan", "The target changed");
           const presentTag = tagOf(present);
           if (!isStrongTag(presentTag)) throw new CommanderError("unsupported", "The endpoint does not support atomicReplace", false, "capability_atomicReplace");
           condition = { overwrite: "T", if: [...sourceCondition, tagged(to, presentTag)].join(" ") };

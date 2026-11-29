@@ -117,15 +117,15 @@ describe("the reservation's secret", () => {
 describe("a replacement is held to a version that is proven", () => {
   const KEPT = "1700000000500000000";
 
-  it("no expectation (null): the strong tag seen now is held, and the file is replaced", async () => {
+  it("no expectation (null) over an existing file is refused before the MOVE, with any proof: the bytes stay, no publishing MOVE", async () => {
     const fake = await dav();
     const provider = providerOn(fake, { access: ATOMIC });
     fake.write("/r.txt", "old");
-    await sleep(0);
-    await write(provider, "r.txt", "new", ".r.part", true, null);
-    expect(fake.read("/r.txt")?.toString()).toBe("new");
-    const move = fake.log.filter((entry) => entry.method === "MOVE" && entry.headers.destination?.endsWith("/r.txt")).at(-1)!;
-    expect(move.headers.overwrite).toBe("T");
+    for (const proof of [undefined, "none", "version", "sha"] as const) {
+      expect((await failure(write(provider, "r.txt", "new", `.r${proof ?? "x"}.part`, true, null, undefined, proof))).code).toBe("changed_since_plan");
+    }
+    expect(fake.read("/r.txt")?.toString()).toBe("old");
+    expect(fake.log.filter((entry) => entry.method === "MOVE" && entry.headers.destination?.endsWith("/r.txt"))).toEqual([]);
   });
 
   it("a plan without a version (only size and a kept time): no SHA-256 → refused before the MOVE, the target stays", async () => {
@@ -187,6 +187,22 @@ describe("a replacement is held to a version that is proven", () => {
 });
 
 describe("an atomic rename", () => {
+  it("onto an existing file without an expectation or without an explicit version/sha proof is refused before any MOVE: the bytes stay", async () => {
+    const fake = await dav();
+    const provider = providerOn(fake, { access: ATOMIC });
+    fake.write("/rf.txt", "A");
+    fake.write("/rt.txt", "B");
+    const present = (await provider.stat(at("rt.txt"), signal()))!;
+    const stated = { size: present.size, mtimeNs: present.mtimeNs, version: present.version };
+    for (const options of [{ replace: true }, { replace: true, expectTarget: stated }, { replace: true, expectTarget: stated, expectTargetProof: "none" as const }]) {
+      expect((await failure(provider.rename(at("rf.txt"), at("rt.txt"), options, signal()))).code).toBe("changed_since_plan");
+    }
+    expect(fake.read("/rt.txt")?.toString()).toBe("B");
+    expect(fake.log.filter((entry) => entry.method === "MOVE")).toEqual([]);
+    await provider.rename(at("rf.txt"), at("rt.txt"), { replace: true, expectTarget: stated, expectTargetProof: "version" }, signal());
+    expect(fake.read("/rt.txt")?.toString()).toBe("A");
+  });
+
   it("of a source that is gone is refused before any MOVE", async () => {
     const fake = await dav();
     const provider = providerOn(fake, { access: ATOMIC });
@@ -203,14 +219,15 @@ describe("an atomic rename", () => {
     expect(fake.log.filter((entry) => entry.method === "MOVE")).toHaveLength(0);
   });
 
-  it("onto a destination with a weak tag is refused as capability_atomicReplace before any MOVE", async () => {
+  it("onto a destination that has only a weak tag (no version to prove) is refused before any MOVE: the bytes stay", async () => {
     const fake = await dav({ weakEtag: 1500 });
     const provider = providerOn(fake, { access: ATOMIC });
     fake.write("/from.txt", "A");
     await sleep(1700);
     fake.write("/to.txt", "B");
-    const refused = await failure(provider.rename(at("from.txt"), at("to.txt"), { replace: true }, signal()));
-    expect([refused.code, refused.reason]).toEqual(["unsupported", "capability_atomicReplace"]);
+    const present = (await provider.stat(at("to.txt"), signal()))!;
+    const refused = await failure(provider.rename(at("from.txt"), at("to.txt"), { replace: true, expectTarget: { size: present.size, mtimeNs: present.mtimeNs }, expectTargetProof: "version" }, signal()));
+    expect(refused.code).toBe("changed_since_plan");
     expect(fake.log.filter((entry) => entry.method === "MOVE")).toHaveLength(0);
     expect(fake.read("/to.txt")?.toString()).toBe("B");
   });
