@@ -102,7 +102,6 @@ describe("protocol registry", () => {
     expect(s3Protocol.capabilities).toBe(MATRIX_BUILDERS.s3);
     const write = { state: "atomic", write: true, window: false, atomicReplace: true } as const;
     expect(capabilityMatrix({ protocol: "s3", write })).not.toBeNull();
-    expect(capabilityMatrix({ protocol: "ftp", write })).toBeNull();
     expect(capabilityMatrix({ protocol: "constructor", write })).toBeNull();
   });
 

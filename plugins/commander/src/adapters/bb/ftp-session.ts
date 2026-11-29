@@ -59,6 +59,8 @@ export class FtpConnection {
   features = new Map<string, string>();
   private pinFailed = false;
   private requestCount = 0;
+  /** The server's greeting line (the 220 text), for the owner's probe. */
+  banner = "";
   /** True when the TLS connection is protected on the control and data channels. */
   secure = false;
   /** Set when something happened that leaves the connection in an unknown state (a transfer cut short): do not reuse it. */
@@ -223,8 +225,10 @@ export class FtpConnection {
         // been sent yet, so the connect is tried again a few times, never after a certificate was rejected.
         for (let attempt = 0; ; attempt++) {
           try {
-            if (config.tls === "implicit") await client.connectImplicitTLS(config.host, config.port, connection.tlsOptions());
-            else await client.connect(config.host, config.port);
+            const greeting = config.tls === "implicit"
+              ? await client.connectImplicitTLS(config.host, config.port, connection.tlsOptions())
+              : await client.connect(config.host, config.port);
+            connection.banner = greeting.message.replace(/^\d{3}[ -]/, "").split("\n")[0].slice(0, 200);
             break;
           } catch (error) {
             const translated = translateTransportError(error, () => connection.pinFailed);

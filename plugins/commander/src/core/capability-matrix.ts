@@ -43,8 +43,26 @@ function s3Matrix(write: MatrixWrite): CapabilityMatrix {
   };
 }
 
+/**
+ * FTP and FTPS (S30). Everything that changes the server has a check window (STOR and RNTO replace silently, DELE has no
+ * condition), so it is declared only with the owner's consent; a replacement is never declared.
+ */
+function ftpMatrix(write: MatrixWrite): CapabilityMatrix {
+  const windowed = (note: string): MatrixCell => (write.write ? conditional("check_window") : no(note));
+  const cells: Record<Capability, MatrixCell> = {
+    list: yes(), stat: yes(), read: yes("rest_resume"), seek: yes(), mkdir: yes(),
+    write: windowed("ftp_consent_needed"), remove: windowed("ftp_consent_needed"), rename: windowed("ftp_consent_needed"),
+    atomicReplace: no("ftp_no_atomic"),
+    serverSideCopy: no(), checksum: no(), watch: no(), trash: no(), permissions: no(),
+  };
+  return {
+    rows: ORDER.map((capability) => ({ capability, cell: cells[capability] })),
+    time: [{ id: "version", value: "none" }, { id: "precision", value: "min_or_s" }, { id: "copy_time", value: "kept_by_mdtm" }],
+  };
+}
+
 /** One entry per protocol that has a provider (the adapters' protocol registry holds the same builder). */
-export const MATRIX_BUILDERS: Readonly<Partial<Record<NetworkProtocol, MatrixBuilder>>> = { s3: s3Matrix };
+export const MATRIX_BUILDERS: Readonly<Partial<Record<NetworkProtocol, MatrixBuilder>>> = { s3: s3Matrix, ftp: ftpMatrix };
 
 /** `null` for a protocol whose provider is not registered yet. */
 export function capabilityMatrix(profile: { protocol: string; write: MatrixWrite }): CapabilityMatrix | null {

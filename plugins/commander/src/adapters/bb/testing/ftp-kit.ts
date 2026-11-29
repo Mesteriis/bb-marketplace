@@ -5,10 +5,9 @@ import type { FtpHooks } from "../ftp-session.ts";
 import type { FakeFtpServer } from "./fake-ftp-server.ts";
 
 /** Shared pieces of the FTP tests: an endpoint, write-access presets and a provider on a fake or a real server. */
-// The ProviderKind of the model does not name "ftp" until the protocol registry lands; a test endpoint says it anyway.
-export const FTP_ENDPOINT = {
+export const FTP_ENDPOINT: Endpoint = {
   id: "ftp:5b568675-f842-4a96-83e0-78ae53d96024", provider: "ftp", label: "fixture", machine: "127.0.0.1:0", hostId: null, readOnly: false, caseSensitive: true,
-} as unknown as Endpoint;
+};
 
 /** The owner's check-window consent. */
 export const WINDOW: WriteAccess = { state: "window", write: true, window: true, atomicReplace: false };

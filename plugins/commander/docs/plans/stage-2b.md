@@ -529,19 +529,28 @@ SFTP — в контракте Remote Hub нет setstat/utimes, Remote Hub не
 
 Стенд vsftpd 3.0.3 (явный и неявный TLS; отдельный контейнер без TLS для opt-in). У vsftpd нет `MLSD` и `MFMT`: точность `min` даёт `LIST`, секунды и запись времени — `MDTM` (`MDTM <время> <файл>` с контрольным чтением). Запись — только с `checkWindowConsent` (`STOR` и `RNTO` заменяют молча).
 
-- [ ] Test `no MDTM, minute LIST → mtimePrecision "min"; sync marks such pairs unknown`
-- [ ] Test `copy, then the target time confirmed by MDTM (MFMT or MDTM-set followed by a control read) → sync gives equal`
-- [ ] Test `no way confirmed the target time (no MFMT, MDTM-set failed or read back differently) → sync gives unknown, never newer, never overwrite`
-- [ ] Test `plaintext profile without consent → refused before connect`
-- [ ] Test `FTPS data channel without PROT P → refused`
-- [ ] Test `PASV/EPSV reply with foreign address → refused, 0 connections to the foreign address (fake server; the provider never forces enterPassiveModeIPv4, never overrides prepareTransfer, never sets allowSeparateTransferHost)`
-- [ ] Test (обязательный) `FTPS data channel: correct control certificate, a different leaf only on the data channel, full handshake (require_ssl_reuse=NO) → tls_rejected, 0 file bytes accepted`
-- [ ] Test `FTPS data channel: session resumption only from the verified control session of this profile and pin`
-- [ ] Test `write without checkWindowConsent → unsupported/capability_write`
-- [ ] Test `pinned TLS fingerprint differs → tls_rejected before USER/PASS`
-- [ ] Test `STOR interrupted → outcome_unknown; retry → one file`
-- [ ] Test `non-UTF-8 LIST name shown as bytes, download keeps bytes`
-- [ ] commit
+- [x] Test `no MDTM, minute LIST → mtimePrecision "min"; sync marks such pairs unknown`
+- [x] Test `copy, then the target time confirmed by MDTM (MFMT or MDTM-set followed by a control read) → sync gives equal`
+- [x] Test `no way confirmed the target time (no MFMT, MDTM-set failed or read back differently) → sync gives unknown, never newer, never overwrite`
+- [x] Test `plaintext profile without consent → refused before connect`
+- [x] Test `FTPS data channel without PROT P → refused`
+- [x] Test `PASV/EPSV reply with foreign address → refused, 0 connections to the foreign address (fake server; the provider never forces enterPassiveModeIPv4, never overrides prepareTransfer, never sets allowSeparateTransferHost)`
+- [x] Test (обязательный) `FTPS data channel: correct control certificate, a different leaf only on the data channel, full handshake (require_ssl_reuse=NO) → tls_rejected, 0 file bytes accepted`
+- [x] Test `FTPS data channel: session resumption only from the verified control session of this profile and pin`
+- [x] Test `write without checkWindowConsent → unsupported/capability_write`
+- [x] Test `pinned TLS fingerprint differs → tls_rejected before USER/PASS`
+- [x] Test `STOR interrupted → outcome_unknown; retry → one file`
+- [x] Test `non-UTF-8 LIST name shown as bytes, download keeps bytes`
+- [x] commit
+
+**Сделано в S30 (2026-11-29).** `ftp-session.ts` (соединение: пин SHA-256 листа до `USER`/`PASS`, `PBSZ 0`/`PROT P` обязательны, EPSV/PASV только библиотечные, вежливый `QUIT`, повтор подключения), `ftp-provider.ts`, `ftp-wire.ts` (имена байтами, LIST/MLSD, MDTM), `ftp-probe.ts` (проверка профиля **без записи**), `ftp-endpoint.ts` (запись реестра), матрица в `capability-matrix.ts`; стенд `tests/stands/ftp` (vsftpd 3.0.3, 21 тест зелёный), подменный FTPS-сервер `testing/fake-ftp-server.ts`.
+
+- Запись, переименование и удаление — только с `checkWindowConsent` (окно проверки); `mkdir` и чтение — без. `atomicReplace` не объявляется: замена → `unsupported/capability_atomicReplace` до касания цели.
+- Запись: временное имя рядом (`STOR`, затем `APPE` по куску), публикация `RNTO`; пустая временная создаётся при открытии (раннер требует файл). Обрыв — `outcome_unknown`, `abort` убирает временную.
+- Время: `LIST` — `min` (зона не передаётся, читается как UTC), старые записи без времени — `unknown`; `MDTM` уточняет до секунды. Время копии ставится `MFMT` или `MDTM <время> <файл>` с контрольным чтением; `keepsCopyTime` истинно только после подтверждённой установки (по факту, на этом соединении). На vsftpd установка подтверждается. Без подтверждения sync даёт `unknown` (правило S27 «размер+время без чтений»).
+- Чтение с середины: `REST` + `RETR`; если файл продолжается, после нужного числа байт соединение сбрасывается (передачу нельзя остановить чисто).
+- Листинг постраничный: курсор — последнее имя, каждый запрос заново листит каталог.
+- Не проверено вживую: обрыв `STOR` на реальном сервере (на подменном), PASV с чужим адресом на реальном (vsftpd отвечает EPSV — подключения к чужому нет), 1 ГиБ (задача 13).
 
 ## Волна 3 — приёмка
 

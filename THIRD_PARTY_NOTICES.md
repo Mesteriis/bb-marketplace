@@ -623,3 +623,10 @@ Copyright remains with the respective crate authors; each license text is availa
 | @smithy/types | 4.20.0 | Apache-2.0 |
 | bowser | 2.15.1 | MIT |
 | tslib | 2.9.1 | 0BSD |
+
+## Commander FTP/FTPS provider (npm package)
+
+- Used by: `plugins/commander/src/adapters/bb/ftp-session.ts`, `ftp-provider.ts`, `ftp-probe.ts`; declared in
+  `plugins/commander/package.json` (`basic-ftp` 6.2.6) and locked in `plugins/commander/package-lock.json`. Not copied: it is
+  installed as a dependency and bundled by `bb plugin build`. It has no dependencies of its own.
+- License: MIT, Copyright (c) 2019 Patrick Juchli (the full text is `LICENSE.txt` in the package).
