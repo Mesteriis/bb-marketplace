@@ -32,6 +32,20 @@ COMMANDER_STAND=s3 npx vitest run --project stand
 | WebDAV | Apache 2.4.71 mod_dav, Go x/net/webdav (hacdias/webdav) and rclone 1.76.0 in Docker (`tests/stands/webdav/compose.yml`, images by full digest, TLS proxy with a pinned self-signed certificate) | green on all three, `COMMANDER_STAND=webdav` (52 passed, 2 skipped); also on an in-memory server, `src/adapters/bb/webdav-provider.conformance.test.ts` |
 | FTP/FTPS | vsftpd 3.0.3 in Docker (`tests/stands/ftp/compose.yml`: explicit TLS, implicit TLS, plain, no MDTM, foreign PASV; base image `debian@sha256:268fb24c…` by full digest, built locally; self-signed leaf pinned). The container keeps its own restart loop: vsftpd 3.0.3 exits after a TLS session | green, `COMMANDER_STAND=ftp` (21 tests); also on an in-memory FTPS server, `src/adapters/bb/ftp-provider.conformance.test.ts` |
 
+## Heavy runs (S31)
+
+`tests/stands/*/*-heavy.stand.test.ts` move 1 GiB both ways (S3 MinIO and Garage, WebDAV Apache, Go and rclone, SMB, FTPS) and,
+on Apache, 100 files of 64 KiB in one plan. They are skipped as a whole (the stand is not even started) unless
+`COMMANDER_STAND_HEAVY=1` is set on top of `COMMANDER_STAND=<proto>`, so an ordinary `COMMANDER_STAND=<proto>` run never moves a
+gibibyte. The data is the deterministic stream of `src/adapters/bb/testing/stream-fixture.ts` and its SHA-256 is a literal
+(`STREAM_FIXTURE_SHA256[1024]`); `COMMANDER_HEAVY_LOG=<file>` appends one JSON line per result (times, load average, leftovers).
+
+```sh
+COMMANDER_STAND=s3 COMMANDER_STAND_HEAVY=1 COMMANDER_HEAVY_LOG=heavy.jsonl npx vitest run --project stand s3-heavy
+```
+
+Results and the panel probe (`scripts/panel-probe/probe.mjs`): `docs/stage-2b-acceptance.md`.
+
 ## SFTP on a live stand (prepared, not run)
 
 `tests/stands/sftp/live-conformance.mjs` checks the shared invariants that are visible from outside against a real

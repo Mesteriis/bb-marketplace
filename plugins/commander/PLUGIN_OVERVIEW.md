@@ -58,6 +58,8 @@ Commander, with the secret in Credential Vault.
   `AbortIncompleteMultipartUpload`.
 
 - Experimental. The archive helper ships for macOS on Apple silicon only.
+- SMB is verified only against Samba 4.17 in Docker (SMB 3 with mandatory signing and required encryption). A Windows server or a NAS has not been tried and is not covered by the release checks.
+- The release is not verified against the owner's real S3 or NAS storage, and SFTP has not run against a Docker sshd in 2b; see `docs/stage-2b-acceptance.md`, "Не проверено".
 - Symbolic links are listed, never followed when writing.
 - Case is proven per directory; unproven means collision. An offline BB host: jobs wait.
 - A copy to a BB host keeps the source's modification time; a copy to SFTP does not, so a sync of such a pair says "unknown".
