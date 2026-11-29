@@ -60,5 +60,5 @@ Commander, with the secret in Credential Vault.
 - SMB is verified only on Samba in Docker; Windows and NAS are untried, as is real S3 or NAS storage. See docs/stage-2b-acceptance.md.
 - Symbolic links are listed, never followed when writing.
 - Case is proven per directory; unproven means collision. An offline BB host: jobs wait.
-- A copy keeps the source's modification time on BB hosts but not on SFTP, so a sync of such a pair says "unknown".
+- A copy keeps the modification time where the server can store it, not on SFTP, some WebDAV or FTP; then sync says "unknown".
 - An archive that expands more than 100 times is refused once it passes 16 MiB.

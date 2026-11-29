@@ -613,8 +613,8 @@ SFTP — в контракте Remote Hub нет setstat/utimes, Remote Hub не
 
 ### Задача 14: Релиз 2b
 
-- [ ] `npm run check` ×3, `npm run build`, `check-build-output --release`, `check-manifests` на ветке этапа
-- [ ] `bb.description`, `PLUGIN_OVERVIEW.md`, `marketplace.json` — новое поведение и матрицы
+- [x] `npm run check` ×3, `npm run build`, `check-build-output --release`, `check-manifests` на ветке этапа (9a517728, 2026-11-29; изолированная копия из `git archive` тоже зелёная)
+- [x] `bb.description`, `PLUGIN_OVERVIEW.md`, `marketplace.json` — сверены с приёмкой; в обзоре исправлена строка о сохранении времени копии
 - [ ] Слияние в `main`; push и `bb plugin install|update` — с «да» владельца
 
 ## Порядок
