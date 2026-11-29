@@ -219,7 +219,9 @@ for (const name of NAMES) {
           method: "PROPFIND", headers: { authorization: auth, depth: "0", "content-type": "application/xml" },
           body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:commander:v1"><d:prop><c:secret/></d:prop></d:propfind>',
         });
-        expect(await shown.text()).not.toMatch(/<[^>]*secret[^>]*>[^<]+</);
+        const answer = await shown.text();
+        expect(answer).toMatch(/404 Not Found/);
+        expect(answer).not.toMatch(/200 OK/);
       }
       const diff = await compareDirs(
         { provider: from, path: { segments: [] } }, { provider, path: dir }, { by: "size+mtime", limit: 100, mtimeToleranceMs: 0 }, signal(),
