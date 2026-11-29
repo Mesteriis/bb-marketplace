@@ -1,3 +1,4 @@
+import {ProjectNotes} from './src/adapters/bb/project-notes';
 import { useEffect, useMemo, useState } from 'react';
 import { definePluginApp, experimental_useSidebarThreads as useThreads, useSettings, useRpc, useBbNavigate, experimental_ThreadActionsContextMenu as ThreadMenu, experimental_ThreadActionsMenu as ActionsMenu, type PluginThreadListProps, type PluginSidebarThread } from '@get-bb/plugin-sdk/app';
 import { toast } from 'sonner';
@@ -33,6 +34,11 @@ function change(kind: 'catalogProjects' | 'threads', id: string) {
 }
 export default definePluginApp(app => {
     registerPlanningApp(app);
+    app.slots.experimental_tab({
+        id: 'project-notes', title: 'Заметки проекта', icon: 'ListTodo',
+        context: {kind: 'nav-panel', panelId: 'project-info'}, availability: 'fixed',
+        component: ProjectNotes, useVisible: props => Boolean(props.subPath),
+    });
     app.slots.navPanel({id: 'project-info', path: projectInfoPath, title: 'Свойства проекта',
         icon: 'FolderGit', component: ProjectInfoPanel});
     app.slots.experimental_threadList({ id: 'tree', title: 'Makosh Sidebar', component: props=><ProgressProvider><Sidebar {...props}/></ProgressProvider> });

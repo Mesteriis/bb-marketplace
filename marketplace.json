@@ -1164,7 +1164,7 @@
     {
       "id": "makosh-sidebar",
       "displayName": "Makosh Sidebar [Experimental]",
-      "description": "Task-focused sidebar with subthread status badges, live stages and animated progress; includes the independent plan_progress engine.",
+      "description": "Task-focused sidebar with subthread status, plan progress and a project notes tab for Makosh Notes.",
       "icon": "FolderGit",
       "author": {
         "name": "Mesteriis",
