@@ -20,7 +20,7 @@ const ftp = {
 } as const;
 const smb = {
   id: ID, protocol: "smb", name: "NAS", host: "nas.example.test", port: 445, username: "user", domain: null, secretRef: null,
-  target: TARGET, createdAt: AT, probe: null, share: "data", signing: "required", encryption: "required", encryptionConsent: false,
+  target: TARGET, createdAt: AT, probe: null, share: "data", signing: "required", encryption: "required", encryptionConsent: false, checkWindowConsent: false,
 } as const;
 const webdav = {
   id: ID, protocol: "webdav", name: "DAV", host: "dav.example.test", port: 443, username: "user", secretRef: null, target: TARGET,
@@ -200,5 +200,24 @@ describe("secret input and envelope", () => {
     expect(parseSecretRef("cmdr:v1:smb:" + ID + ":" + GENERATION)).toEqual({ protocol: "smb", profileId: ID, generation: GENERATION });
     expect(parseSecretRef("cmdr:v2:smb:" + ID + ":" + GENERATION)).toBeNull();
     expect(parseSecretRef("sftp-profile")).toBeNull();
+  });
+});
+
+describe("SMB write access (S29)", () => {
+  const probe = { at: AT, target: TARGET, server: null, etag: null, atomicCreate: true, atomicReplace: true, versioning: null };
+  const profile = (over: Record<string, unknown>) => ConnectionProfile.parse({ ...smb, ...over });
+  test("never declared without a fresh probe that proved the atomic create; consent does not grant a write", () => {
+    for (const over of [{}, { checkWindowConsent: true }, { probe: { ...probe, atomicCreate: false }, checkWindowConsent: true }, { probe: { ...probe, target: "b".repeat(64) }, checkWindowConsent: true }]) {
+      expect(writeAccess(profile(over)).write).toBe(false);
+    }
+  });
+  test("with the probe: write yes; atomicReplace only with the owner's checkWindowConsent AND a probe that proved the replace", () => {
+    expect(writeAccess(profile({ probe }))).toEqual({ state: "atomic", write: true, window: false, atomicReplace: false });
+    expect(writeAccess(profile({ probe, checkWindowConsent: true }))).toEqual({ state: "atomic", write: true, window: false, atomicReplace: true });
+    expect(writeAccess(profile({ probe: { ...probe, atomicReplace: false }, checkWindowConsent: true })).atomicReplace).toBe(false);
+  });
+  test("a stored smb profile without the field reads as false; a draft without it too", () => {
+    const { checkWindowConsent: _omit, ...old } = smb;
+    expect((ConnectionProfile.parse(old) as { checkWindowConsent: boolean }).checkWindowConsent).toBe(false);
   });
 });

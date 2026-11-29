@@ -1,0 +1,32 @@
+[package]
+name = "commander-smb-helper"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "SMB 3 client helper for BB Commander (macOS arm64); a separate binary from the archive helper (ADR 0003)"
+
+[[bin]]
+name = "commander-smb-helper"
+path = "src/main.rs"
+
+[lib]
+name = "smb_helper"
+path = "src/lib.rs"
+
+[dependencies]
+smb = { version = "=0.12.1", default-features = false, features = ["async", "sign", "encrypt"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "io-util"] }
+futures-util = "0.3"
+serde_json = "1"
+zeroize = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Commander's patched copy of smb 0.12.1 (vendor/PATCHES.md): a response is verified (signature, encryption) before its status is read.
+[patch.crates-io]
+smb = { path = "vendor/smb" }

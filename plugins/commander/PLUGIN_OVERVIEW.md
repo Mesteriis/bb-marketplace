@@ -1,23 +1,21 @@
 Makosh Commander is an experimental two-pane file manager for BB. It works
 with files on every connected BB host, on SFTP servers reached through
-Remote Hub, where your SSH profiles and secrets stay, and on S3-compatible
-storage (MinIO, Garage and the like) through connection profiles you keep in
+Remote Hub, where your SSH profiles and secrets stay, and on S3-compatible,
+SMB and FTP/FTPS storage through connection profiles you keep in
 Commander, with the secret in Credential Vault.
 
 ## What you get
 
 - Two panes with tabs, keyboard control (F3 view, F4 edit, F5 copy, F6
-  move, F7 directory, F8 delete) and a virtual list that shows the first
-  page of a large directory at once and keeps the cursor while the rest
-  loads.
+  move, F7 directory, F8 delete) and a virtual list that shows a large
+  directory's first page at once and keeps the cursor while the rest loads.
 - Plans before changes: copy, move, delete, rename and directory creation
   show a plan you confirm. Jobs run in a queue that survives a reload or a
   BB restart, asks you about conflicts, and can retry unfinished items.
 - Compare directories by size and time or by SHA-256, and compute a file's
   SHA-256.
 - Sync two directories left to right, right to left or both ways. Newer
-  files on the target are kept; deletions are a separate plan you confirm
-  on its own.
+  files on the target are kept; deletions are a separate plan you confirm.
 - Search by name, mask, a safe regex subset, metadata or content.
 - Batch rename by template and counter or by find and replace.
 - View text, hex and images (F3). Edit a file (F4) and write it back; a
@@ -27,8 +25,7 @@ Commander, with the secret in Credential Vault.
   and directories; it is built privately on the server and published under
   its name in one step, so a half-written archive never appears.
 - SFTP through Remote Hub: you grant Commander read or write access per
-  profile in Remote Hub. Remote reads that cost a lot ask you to confirm
-  the size first.
+  profile in Remote Hub.
 - S3-compatible storage: directories are key prefixes. You enter the access
   key and secret in the profile, pin a self-signed certificate by its
   SHA-256 if you need to, and run "Check connection": it writes one trial
@@ -36,13 +33,17 @@ Commander, with the secret in Credential Vault.
   when that check proved the server honours conditional writes, or when you
   accept a check window yourself. Large files go up in parts and are verified
   by SHA-256. S3 has no rename: a batch rename is refused, a move is a copy and
-  then a removal of the source. The "Capability matrix" of a profile shows what
-  is allowed and why.
-- WebDAV (Apache, Go, rclone): writes need a proven check or your consent to a check window; directories are never deleted.
+  then a removal of the source. The "Capability matrix" shows what is allowed
+  and why.
+- SMB 3 (signed): writes after a passed check, replace only with your
+  check-window consent. FTP/FTPS:
+  writes only with that consent.
+- WebDAV: writes are atomic only after a passed probe of
+  the server; otherwise only with your check-window consent. Directories are
+  never deleted.
 - A thread tab, a `bb makosh-commander` CLI (endpoints, ls, plan, pack,
   extract, run, jobs, cancel) and agent tools. An agent works only within
-  the paths and rights you grant to its thread and sees text or hex rather
-  than images. It opens an archive only with read access to the archive
+  the paths and rights you grant to its thread. It opens an archive only with read access to the archive
   file (never an encrypted one that needs a password), extracts only into a
   directory it may write, and sees refused archive entries as a code and a
   count, never as names.

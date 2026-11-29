@@ -21,6 +21,11 @@ export interface ProbeOutcome {
   tls: TlsCandidate | null;
   steps: { id: string; ok: boolean }[];
   cleanup: "removed" | "left" | "none";
+  /**
+   * The exact names (the main `probeKey` and the extra ones `probeNames` gave) the cleanup could NOT confirm removed. When given, every
+   * other mark is dropped and each listed one stays; when absent, `cleanup: "left"` keeps the main mark and nothing else is left.
+   */
+  left?: string[];
   observed: Pick<ProbeResult, "server" | "etag" | "atomicCreate" | "atomicReplace" | "versioning" | "atomicDelete" | "keepsTime"> | null;
 }
 
@@ -33,6 +38,11 @@ export interface ProfileChecker {
    * has no path to confirm and leaves no mark in the database, so a run of failed sign-ins cannot block later checks.
    */
   writesTrial?(protocol: NetworkProtocol): boolean;
+  /**
+   * The other names the trial writes, derived from `probeKey` (SMB: the temp `<probeKey>.part`). They are marked before the first
+   * request exactly like the main name, and each mark is dropped only when the probe's cleanup confirmed that object removed.
+   */
+  probeNames?(protocol: NetworkProtocol, probeKey: string): string[];
   /** `probeKey` is null exactly when the check writes no trial object. */
   probe(input: { profile: ConnectionProfile; secret: SecretEnvelope["secret"] | null; probeKey: string | null; signal: AbortSignal }): Promise<ProbeOutcome>;
 }
@@ -296,9 +306,11 @@ export function createProfileOperations(deps: {
           const profile = existing(id);
           if (generationOf(id) !== shown.generation) throw new CommanderError("changed_since_plan", "The connection target changed since the check was confirmed");
           const secret = profile.secretRef === null ? null : await secretOf(profile, signal);
-          if (store.probeMarks(id).length >= MAX_PROBE_MARKS) throw refuse("conflict", "Too many unresolved probe objects; remove them and clear the marks first");
-          store.addProbeMark(id, { key: key.data, owner: "owner", profileId: id, at: deps.now().toISOString() });
-          return { profile, secret };
+          const names = [key.data, ...(checker.probeNames?.(profile.protocol, key.data) ?? []).filter((name) => ProbeKey.safeParse(name).success)];
+          // Every name the trial will write is reserved first; if they do not all fit, the probe does not start.
+          if (store.probeMarks(id).length + names.length > MAX_PROBE_MARKS) throw refuse("conflict", "Too many unresolved probe objects; remove them and clear the marks first");
+          for (const name of names) store.addProbeMark(id, { key: name, owner: "owner", profileId: id, at: deps.now().toISOString() });
+          return { profile, secret, extras: names.slice(1) };
         });
         const outcome = await checker.probe({ profile: started.profile, secret: started.secret, probeKey: key.data, signal });
         return await serial(async () => {
@@ -311,7 +323,8 @@ export function createProfileOperations(deps: {
             store.save(profile, {});
           }
           // Only this probe's own mark is cleared; an older unresolved probe keeps its mark.
-          if (outcome.cleanup !== "left") store.removeProbeMark(id, key.data);
+          const stays = outcome.left ?? (outcome.cleanup === "left" ? [key.data] : []);
+          for (const name of [key.data, ...started.extras]) if (!stays.includes(name)) store.removeProbeMark(id, name);
           deps.onChange();
           return { kind: "result" as const, profile: view(profile), tls: outcome.tls, steps: outcome.steps, cleanup: outcome.cleanup, probe };
         });

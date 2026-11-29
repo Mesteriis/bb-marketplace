@@ -330,7 +330,7 @@
     {
       "id": "makosh-commander",
       "displayName": "Makosh Commander [Experimental]",
-      "description": "Two-pane file manager for BB hosts, SFTP, S3-compatible storage and WebDAV: copy, sync, search, rename, ZIP/TAR, F4, queue, CLI, agents.",
+      "description": "Two-pane file manager for BB hosts, SFTP, SMB, FTP, S3 and WebDAV: copy, sync, search, rename, ZIP/TAR, F4, queue, agents.",
       "icon": {
         "url": "./plugins/commander/assets/icon.svg"
       },

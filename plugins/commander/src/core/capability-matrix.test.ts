@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CapabilityMatrix, s3Matrix } from "./capability-matrix.ts";
+import { CapabilityMatrix, s3Matrix, smbMatrix } from "./capability-matrix.ts";
 import type { WriteAccess } from "./connection-profile.ts";
 
 const atomic: WriteAccess = { state: "atomic", write: true, window: false, atomicReplace: true };
@@ -62,4 +62,21 @@ describe("the S3 capability matrix of a profile", () => {
     expect(CapabilityMatrix.safeParse(matrix(atomic, { at, fresh: true, keepsTime: true })).success).toBe(true);
     expect(CapabilityMatrix.safeParse({ rows: [{ capability: "teleport", cell: { state: "yes", note: null } }], time: [] }).success).toBe(false);
   });
+});
+
+it("the SMB matrix: reads always, writes only with a proven write, rename and replace atomic, no server-side copy (S29)", () => {
+  const confirmed = smbMatrix({ write: { state: "atomic", write: true, window: false, atomicReplace: true }, probe: null });
+  const state = (name: string) => confirmed.rows.find((row) => row.capability === name)!.cell.state;
+  expect(["list", "stat", "read", "seek", "write", "mkdir", "rename", "remove"].map(state)).toEqual(new Array(8).fill("yes"));
+  expect([state("atomicReplace"), confirmed.rows.find((row) => row.capability === "atomicReplace")!.cell.note]).toEqual(["conditional", "replace_window"]);
+  const noConsent = smbMatrix({ write: { state: "atomic", write: true, window: false, atomicReplace: false }, probe: null });
+  expect(noConsent.rows.find((row) => row.capability === "atomicReplace")!.cell).toEqual({ state: "no", note: "replace_needs_consent" });
+  expect(["serverSideCopy", "checksum"].map(state)).toEqual(["no", "no"]);
+  expect(confirmed.time).toEqual([{ id: "version", value: "time_size" }, { id: "precision", value: "ns_100" }, { id: "copy_time", value: "not_checked" }]);
+  const proven = smbMatrix({ write: { state: "atomic", write: true, window: false, atomicReplace: true }, probe: { at: "2026-11-29T00:00:00.000Z", fresh: true, keepsTime: true } });
+  expect(proven.time.at(-1)).toEqual({ id: "copy_time", value: "kept_set_before_rename", at: "2026-11-29T00:00:00.000Z" });
+  expect(smbMatrix({ write: { state: "atomic", write: true, window: false, atomicReplace: false }, probe: { at: "2026-11-29T00:00:00.000Z", fresh: true, keepsTime: false } }).time.at(-1)).toEqual({ id: "copy_time", value: "not_kept" });
+  const unconfirmed = smbMatrix({ write: { state: "unverified", write: false, window: false, atomicReplace: false }, probe: null });
+  expect(unconfirmed.rows.filter((row) => ["write", "mkdir", "rename", "remove", "atomicReplace"].includes(row.capability)).map((row) => [row.cell.state, row.cell.note]))
+    .toEqual([["no", "needs_probe"], ["no", "needs_probe"], ["no", "needs_probe"], ["no", "needs_probe"], ["no", "needs_probe"]]);
 });

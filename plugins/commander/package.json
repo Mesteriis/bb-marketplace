@@ -9,7 +9,7 @@
   },
   "bb": {
     "name": "Makosh Commander [Experimental]",
-    "description": "Two-pane file manager for BB hosts, SFTP, S3-compatible storage and WebDAV: copy, sync, search, rename, ZIP/TAR, F4, queue, CLI, agents.",
+    "description": "Two-pane file manager for BB hosts, SFTP, SMB, FTP, S3 and WebDAV: copy, sync, search, rename, ZIP/TAR, F4, queue, agents.",
     "branding": {
       "icon": "./assets/icon.svg"
     },
@@ -26,6 +26,7 @@
     "test": "vitest run",
     "check": "npm run typecheck && npm run test",
     "build:helper": "bash scripts/build-helper.sh",
+    "build:smb-helper": "bash scripts/build-smb-helper.sh",
     "helper:sums": "node scripts/helper-sums.mjs",
     "check:notices": "node scripts/check-notices.mjs",
     "check:build": "node --experimental-strip-types scripts/check-build-output.mjs --release && node scripts/check-notices.mjs && node ../../scripts/check-manifests.mjs"
@@ -33,6 +34,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "3.1179.0",
     "@smithy/node-http-handler": "4.14.2",
+    "basic-ftp": "6.2.6",
     "fast-xml-parser": "5.12.1",
     "zod": "^4.6.5"
   },
@@ -57,7 +59,7 @@
     "typescript": "^5.7.0",
     "vitest": "^5.1.0"
   },
-  "description": "Two-pane file manager for BB hosts, SFTP, S3-compatible storage and WebDAV: copy, sync, search, rename, ZIP/TAR, F4, queue, CLI, agents.",
+  "description": "Two-pane file manager for BB hosts, SFTP, SMB, FTP, S3 and WebDAV: copy, sync, search, rename, ZIP/TAR, F4, queue, agents.",
   "license": "MIT",
   "repository": {
     "type": "git",

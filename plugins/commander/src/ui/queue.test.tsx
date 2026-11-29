@@ -133,6 +133,37 @@ test("the temporary-name hint gives each unknown item its own path: root, nested
   expect(tempNameHint(batch(["/a.txt"], ["unknown"]))).toBeNull();
 });
 
+test("a copy or move whose item is unknown names the temporary file beside its TARGET; none for other outcomes, kinds and S3", async () => {
+  const { tempNameHint } = await import("./queue.tsx");
+  const { parsePosix } = await import("../core/path.ts");
+  const id = "323e4567-e89b-42d3-a456-426614174000";
+  const job = (kind: string, outcome: string, endpoint = "ftp:5b568675-f842-4a96-83e0-78ae53d96024") => ({
+    id,
+    plan: { kind, items: [{ source: { endpoint: "host:x", path: parsePosix("/s/a.txt") }, target: { endpoint, path: parsePosix("/media/a.txt") }, kind: "file" }] },
+    items: [{ outcome, error: null }],
+  } as unknown as Parameters<typeof tempNameHint>[0]);
+  expect(tempNameHint(job("copy", "unknown"))).toBe(
+    "Недописанный файл мог остаться под временным именем: /media/.commander-323e4567-e89b-42d3-a456-426614174000-0.part. Проверьте каталог назначения и удалите файл вручную, если он не нужен.",
+  );
+  expect(tempNameHint(job("move", "unknown"))).toContain("/media/.commander-323e4567-e89b-42d3-a456-426614174000-0.part");
+  expect(tempNameHint(job("copy", "done"))).toBeNull();
+  expect(tempNameHint(job("delete", "unknown"))).toBeNull();
+  expect(tempNameHint(job("copy", "unknown", "s3:5b568675-f842-4a96-83e0-78ae53d96024"))).toBeNull();
+});
+
+test("an unknown copy to SMB names its temporary file once, in the SMB note, not also in the general one", async () => {
+  const { tempNameHint, smbTempHint } = await import("./queue.tsx");
+  const { parsePosix } = await import("../core/path.ts");
+  const job = {
+    id: "323e4567-e89b-42d3-a456-426614174000",
+    plan: { kind: "copy", items: [{ source: { endpoint: "host:x", path: parsePosix("/s/a.txt") },
+      target: { endpoint: "smb:11111111-1111-4111-8111-111111111111", path: parsePosix("/media/a.txt") }, kind: "file" }] },
+    items: [{ outcome: "unknown", error: null }],
+  } as unknown as Parameters<typeof tempNameHint>[0];
+  expect(tempNameHint(job)).toBeNull();
+  expect(smbTempHint(job)).toContain("/media/.commander-323e4567-e89b-42d3-a456-426614174000-0.part");
+});
+
 test("a finished batch with pending items says they were returned, not renamed; a running or single rename does not", async () => {
   const { returnedPendingNote } = await import("./queue.tsx");
   const job = (state: string, outcomes: string[], kind: "rename" | "copy" = "rename", count = outcomes.length) => ({
@@ -216,4 +247,21 @@ test("exactly 50 refused items show no «ещё» line", () => {
   } as unknown as JobView;
   render(<Queue {...queueProps} jobs={[jobView]} />);
   expect(screen.queryByText(/^ещё /)).toBeNull();
+});
+
+test("an unknown copy or move to SMB names the temporary file beside the target; other endpoints and outcomes get no hint", async () => {
+  const { smbTempHint } = await import("./queue.tsx");
+  const { parsePosix } = await import("../core/path.ts");
+  const id = "323e4567-e89b-42d3-a456-426614174000";
+  const job = (kind: string, endpoint: string, outcomes: string[]) => ({
+    id,
+    plan: { kind, items: outcomes.map((_o, index) => ({ source: { endpoint: "host:x", path: parsePosix("/s" + index) }, target: { endpoint, path: parsePosix(index === 0 ? "/t0" : "/d/t1") }, kind: "file" })) },
+    items: outcomes.map((outcome) => ({ outcome, error: null })),
+  } as unknown as Parameters<typeof smbTempHint>[0]);
+  const smb = "smb:11111111-1111-4111-8111-111111111111";
+  expect(smbTempHint(job("copy", smb, ["unknown", "done"]))).toContain("/.commander-323e4567-e89b-42d3-a456-426614174000-0.part");
+  expect(smbTempHint(job("move", smb, ["done", "unknown"]))).toContain("/d/.commander-323e4567-e89b-42d3-a456-426614174000-1.part");
+  expect(smbTempHint(job("copy", smb, ["done", "failed"]))).toBeNull();
+  expect(smbTempHint(job("copy", "host:x", ["unknown"]))).toBeNull();
+  expect(smbTempHint(job("rename", smb, ["unknown"]))).toBeNull();
 });

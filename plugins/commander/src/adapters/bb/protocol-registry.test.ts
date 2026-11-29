@@ -114,3 +114,11 @@ describe("protocol registry", () => {
     for (const kind of ["s3", "webdav", "smb", "ftp"]) expect(ProviderKind.options).toContain(kind);
   });
 });
+
+it("the multiplexed checker forwards the extra probe names of a protocol and answers none for the others", () => {
+  const registry = createProtocolRegistry([
+    { kind: "smb", checker: { probe: async () => { throw new Error("n/a"); }, probeNames: (_protocol: string, key: string) => [key + ".part"] }, createProvider: () => { throw new Error("n/a"); }, capabilities: (() => { throw new Error("n/a"); }) as never },
+  ] as never);
+  expect(registry.checker.probeNames?.("smb", ".commander-probe-x")).toEqual([".commander-probe-x.part"]);
+  expect(registry.checker.probeNames?.("s3", ".commander-probe-x")).toEqual([]);
+});

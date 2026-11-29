@@ -16,16 +16,38 @@ export function returnedPendingNote(job: OperationJob): boolean {
 }
 
 /**
- * Owner-only: where an unconfirmed batch item may still hold its temporary name. Only
- * unknown items get a hint, and only batch renames (a single rename has no temporary names).
+ * Owner-only: where an unconfirmed item may still hold its temporary name. Only unknown items get a hint: batch renames
+ * (a single rename has no temporary names), and copies and moves, whose temporary file lives beside the target (a provider that
+ * writes straight to the object, S3, has none; SMB is named by smbTempHint instead).
  */
 export function tempNameHint(job: OperationJob): string | null {
-  if (job.plan.kind !== "rename" || job.plan.items.length < 2) return null;
+  const renames = job.plan.kind === "rename" && job.plan.items.length > 1;
+  const writes = job.plan.kind === "copy" || job.plan.kind === "move";
+  if (!renames && !writes) return null;
   const paths = job.items.flatMap((item, index) => {
-    const dir = parent(job.plan.items[index].source!.path);
+    const planned = job.plan.items[index];
+    if (item.outcome !== "unknown" || !planned) return [];
+    // S3 writes straight to the object (no temporary file); SMB has its own note (smbTempHint), so it is named once.
+    if (writes && (planned.target === null || planned.target.endpoint.startsWith("s3:") || planned.target.endpoint.startsWith("smb:"))) return [];
+    const dir = parent(renames ? planned.source!.path : planned.target!.path);
+    return dir ? [displayPath(join(dir, tempNameFor(job.id, index)))] : [];
+  });
+  if (paths.length === 0) return null;
+  return writes ? batchRenameText.copyTempNames(paths) : batchRenameText.tempNames(paths);
+}
+
+/**
+ * Owner-only: a copy or move to SMB whose result is unknown may have left its temporary file beside the target. SMB cannot prove
+ * after a lost connection that a temp file is the one this job wrote, so it is never removed for you: the hint names it.
+ */
+export function smbTempHint(job: OperationJob): string | null {
+  if (job.plan.kind !== "copy" && job.plan.kind !== "move") return null;
+  const paths = job.items.flatMap((item, index) => {
+    const target = job.plan.items[index]?.target;
+    const dir = target && target.endpoint.startsWith("smb:") ? parent(target.path) : null;
     return item.outcome === "unknown" && dir ? [displayPath(join(dir, tempNameFor(job.id, index)))] : [];
   });
-  return paths.length ? batchRenameText.tempNames(paths) : null;
+  return paths.length ? batchRenameText.smbTempNames(paths) : null;
 }
 
 const plurals = new Intl.PluralRules("ru");
@@ -99,6 +121,7 @@ function JobCard({ job, endpoints, compact, onInspect, onSkip, onCancel, onRetry
     {job.error && <ProblemLine problem={{ code: job.error.code, message: (job.error.reason && archiveReasonText(job.error.code, job.error.reason)) || "" }} />}
     <ItemProblems job={job} />
     {tempNameHint(job) && <div className="cm-meta" role="note">{tempNameHint(job)}</div>}
+    {smbTempHint(job) && <div className="cm-meta" role="note">{smbTempHint(job)}</div>}
     {returnedPendingNote(job) && <div className="cm-meta" role="note">{batchRenameText.returnedPending}</div>}
     {retryNotes?.[job.id] && <div className="cm-meta">{retryNotes[job.id].kind === "nothing"
       ? ru.retryNothing : ru.retryWaitsForCheck((retryNotes[job.id] as { count: number }).count)}</div>}

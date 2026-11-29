@@ -25,7 +25,7 @@ export function parseSecretRef(ref: string): { protocol: NetworkProtocol; profil
 const SecretRef = z.string().max(200).regex(REF_PATTERN);
 
 /** The exact name of a probe object in the profile's root; the owner confirms this path before the probe. */
-export const ProbeKey = z.string().regex(/^\.commander-probe-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+export const ProbeKey = z.string().regex(/^\.commander-probe-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.part)?$/);
 
 export const TlsPin = z.strictObject({ sha256: hex64, certPem: z.string().min(1).max(16_384) });
 export type TlsPin = z.infer<typeof TlsPin>;
@@ -81,6 +81,11 @@ const smbFields = {
   signing: z.literal("required"),
   encryption: z.enum(["required", "preferred"]),
   encryptionConsent: z.boolean(),
+  /**
+   * SMB has no conditional rename: a replacement that checks the target's version does it with a stat just before the
+   * rename (a check window). Declared only with this flag of the owner; without it `atomicReplace` is not declared.
+   */
+  checkWindowConsent: z.boolean().default(false),
 };
 const ftpFields = {
   protocol: z.literal("ftp"),
@@ -232,6 +237,15 @@ export type WriteAccess = {
  */
 export function writeAccess(profile: ConnectionProfile, observed?: ProbeObservation): WriteAccess {
   const consent = "checkWindowConsent" in profile && profile.checkWindowConsent;
+  if (profile.protocol === "smb") {
+    // SMB creates atomically (rename without replace) once the probe proved it, and never has a "write with a window": the
+    // consent only allows a REPLACEMENT with a version check that has a window (no conditional rename exists).
+    const unproven = (state: WriteAccess["state"]): WriteAccess => ({ state, write: false, window: false, atomicReplace: false });
+    if (!profile.probe) return unproven("unverified");
+    if (!probeFresh(profile, observed)) return unproven("stale");
+    if (!profile.probe.atomicCreate) return unproven("unconfirmed");
+    return { state: "atomic", write: true, window: false, atomicReplace: profile.probe.atomicReplace && consent, ...(profile.probe.keepsTime ? { keepsTime: true as const } : {}) };
+  }
   const windowed = (state: WriteAccess["state"]): WriteAccess => ({ state, write: consent, window: consent, atomicReplace: false });
   if (!profile.probe) return consent ? windowed("window") : { state: "unverified", write: false, window: false, atomicReplace: false };
   if (!probeFresh(profile, observed)) return consent ? windowed("stale") : { state: "stale", write: false, window: false, atomicReplace: false };

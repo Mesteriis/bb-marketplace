@@ -11,7 +11,7 @@ const base = {
 };
 const s3: ProfileView = { ...base, protocol: "s3", bucket: "site-assets", region: "eu-central-1", tls: "required", tlsPin: null, checkWindowConsent: false };
 const ftp: ProfileView = { ...base, protocol: "ftp", name: "old-ftp", host: "ftp.example.test", port: 21, root: "/", tls: "none", tlsPin: null, plaintextConsent: true, checkWindowConsent: false, warnings: ["ftp_plaintext"] };
-const smb: ProfileView = { ...base, protocol: "smb", name: "nas", host: "nas.example.test", port: 445, domain: "WORKGROUP", share: "backup", signing: "required", encryption: "preferred", encryptionConsent: true, warnings: ["smb_encryption_preferred", "smb_ntlm_unauthenticated"] };
+const smb: ProfileView = { ...base, protocol: "smb", name: "nas", host: "nas.example.test", port: 445, domain: "WORKGROUP", share: "backup", signing: "required", encryption: "preferred", encryptionConsent: true, checkWindowConsent: false, warnings: ["smb_encryption_preferred", "smb_ntlm_unauthenticated"] };
 
 describe("form and draft", () => {
   test("a blank form has the protocol's default port, root and region", () => {

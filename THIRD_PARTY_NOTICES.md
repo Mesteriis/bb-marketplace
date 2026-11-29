@@ -580,6 +580,247 @@ SOFTWARE.
 
 Copyright remains with the respective crate authors; each license text is available in the crate source on crates.io.
 
+## Commander SMB helper (Rust crates)
+
+- Paths: `plugins/commander/smb-helper/` (source, `Cargo.lock`) and the built
+  `plugins/commander/bin/commander-smb-helper`, a binary separate from the
+  archive helper (ADR 0003 §2). It statically links the crates below (macOS
+  arm64, `cargo build --release --locked`). The helper source is our own; the
+  crates are used unmodified from crates.io.
+- Direct dependencies: `smb` 0.12.1 (MIT; features `async`, `sign`, `encrypt`
+  only: no compression, no Kerberos, no QUIC, no RDMA). `smb` is vendored with a
+  small patch in `plugins/commander/smb-helper/vendor/smb` (`vendor/PATCH.diff`,
+  `vendor/PATCHES.md`; the crate is MIT, Copyright 2025 AVIV N; the full license
+  text is `plugins/commander/smb-helper/vendor/smb/LICENSE.md`, taken unchanged from
+  tag `v0.12.1` of https://github.com/afiffon/smb-rs). Every other crate is used
+  unmodified from crates.io, `tokio`,
+  `futures-util`, `serde_json`, `zeroize`.
+- `ring` (ISC, with parts under the OpenSSL and SSLeay licenses) is named in
+  `Cargo.lock` because optional features of `smb` and `sspi` list it, but it is
+  NOT in the dependency graph of this build (`cargo tree --target
+  aarch64-apple-darwin -i ring` prints nothing) and is not linked; if a later
+  feature change brings it in, its ISC license text and the OpenSSL/SSLeay
+  notices must be added here in the same change.
+- Where the table says `MIT/Apache-2.0` it is the crate's own declaration of a
+  dual license; `r-efi` and the other crates that offer a choice are used under
+  MIT (or Apache-2.0 where MIT is not offered).
+- List generated with `cargo tree --locked -e normal --target
+  aarch64-apple-darwin` (crates linked into the helper);
+  `scripts/check-notices.mjs` fails the build when this table and `Cargo.lock`
+  disagree.
+
+| Crate | Version | License (SPDX, as declared) |
+| --- | --- | --- |
+| addchain | 0.2.2 | MIT OR Apache-2.0 |
+| aead | 0.6.1 | MIT OR Apache-2.0 |
+| aes | 0.9.4 | MIT OR Apache-2.0 |
+| aes-gcm | 0.11.1 | Apache-2.0 OR MIT |
+| array-init | 2.1.0 | MIT OR Apache-2.0 |
+| async-dnssd | 0.5.1 | MIT |
+| async-recursion | 1.2.0 | MIT OR Apache-2.0 |
+| base16ct | 1.0.0 | Apache-2.0 OR MIT |
+| base64 | 0.22.1 | MIT OR Apache-2.0 |
+| base64 | 0.23.1 | MIT OR Apache-2.0 |
+| base64ct | 1.8.3 | Apache-2.0 OR MIT |
+| binrw | 0.15.2 | MIT |
+| binrw_derive | 0.15.2 | MIT |
+| bitflags | 1.3.2 | MIT/Apache-2.0 |
+| bitflags | 2.13.2 | MIT OR Apache-2.0 |
+| bitvec | 1.1.1 | MIT |
+| block-buffer | 0.10.4 | MIT OR Apache-2.0 |
+| block-buffer | 0.12.1 | MIT OR Apache-2.0 |
+| block-padding | 0.4.2 | MIT OR Apache-2.0 |
+| bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT |
+| byteorder | 1.5.0 | Unlicense OR MIT |
+| bytes | 1.12.2 | MIT |
+| cbc | 0.2.1 | MIT OR Apache-2.0 |
+| ccm | 0.6.1 | Apache-2.0 OR MIT |
+| cfg-if | 1.0.5 | MIT OR Apache-2.0 |
+| chacha20 | 0.10.2 | MIT OR Apache-2.0 |
+| cipher | 0.5.2 | MIT OR Apache-2.0 |
+| cmac | 0.8.0 | MIT OR Apache-2.0 |
+| cmov | 0.5.4 | Apache-2.0 OR MIT |
+| const-oid | 0.10.3 | Apache-2.0 OR MIT |
+| cpubits | 0.1.1 | MIT OR Apache-2.0 |
+| cpufeatures | 0.3.1 | MIT OR Apache-2.0 |
+| crypto-bigint | 0.7.11 | Apache-2.0 OR MIT |
+| crypto-common | 0.1.7 | MIT OR Apache-2.0 |
+| crypto-common | 0.2.2 | MIT OR Apache-2.0 |
+| crypto-mac | 0.11.0 | MIT OR Apache-2.0 |
+| crypto-primes | 0.7.2 | Apache-2.0 OR MIT |
+| ctr | 0.10.1 | MIT OR Apache-2.0 |
+| ctutils | 0.4.8 | Apache-2.0 OR MIT |
+| curve25519-dalek | 5.0.0-rc.1 | BSD-3-Clause |
+| dbl | 0.5.0 | MIT OR Apache-2.0 |
+| der | 0.8.3 | Apache-2.0 OR MIT |
+| deranged | 0.5.9 | MIT OR Apache-2.0 |
+| des | 0.9.0 | MIT OR Apache-2.0 |
+| digest | 0.10.7 | MIT OR Apache-2.0 |
+| digest | 0.11.3 | MIT OR Apache-2.0 |
+| displaydoc | 0.2.7 | MIT OR Apache-2.0 |
+| ecdsa | 0.17.0-rc.22 | Apache-2.0 OR MIT |
+| ed25519 | 3.0.0 | Apache-2.0 OR MIT |
+| ed25519-dalek | 3.0.0-rc.1 | BSD-3-Clause |
+| either | 1.19.0 | MIT OR Apache-2.0 |
+| elliptic-curve | 0.14.3 | Apache-2.0 OR MIT |
+| ff | 0.14.0 | MIT/Apache-2.0 |
+| form_urlencoded | 1.2.3 | MIT OR Apache-2.0 |
+| funty | 2.0.0 | MIT |
+| futures | 0.3.34 | MIT OR Apache-2.0 |
+| futures-channel | 0.3.34 | MIT OR Apache-2.0 |
+| futures-core | 0.3.34 | MIT OR Apache-2.0 |
+| futures-executor | 0.3.34 | MIT OR Apache-2.0 |
+| futures-io | 0.3.34 | MIT OR Apache-2.0 |
+| futures-macro | 0.3.34 | MIT OR Apache-2.0 |
+| futures-sink | 0.3.34 | MIT OR Apache-2.0 |
+| futures-task | 0.3.34 | MIT OR Apache-2.0 |
+| futures-util | 0.3.34 | MIT OR Apache-2.0 |
+| generic-array | 0.14.7 | MIT |
+| getrandom | 0.2.17 | MIT OR Apache-2.0 |
+| getrandom | 0.3.4 | MIT OR Apache-2.0 |
+| getrandom | 0.4.3 | MIT OR Apache-2.0 |
+| ghash | 0.6.0 | Apache-2.0 OR MIT |
+| group | 0.14.0 | MIT/Apache-2.0 |
+| hex | 0.4.3 | MIT OR Apache-2.0 |
+| hkdf | 0.13.0 | MIT OR Apache-2.0 |
+| hmac | 0.13.0 | MIT OR Apache-2.0 |
+| hybrid-array | 0.4.15 | MIT OR Apache-2.0 |
+| icu_collections | 2.4.0 | Unicode-3.0 |
+| icu_locale_core | 2.4.0 | Unicode-3.0 |
+| icu_normalizer | 2.4.0 | Unicode-3.0 |
+| icu_normalizer_data | 2.4.0 | Unicode-3.0 |
+| icu_properties | 2.4.0 | Unicode-3.0 |
+| icu_properties_data | 2.4.0 | Unicode-3.0 |
+| icu_provider | 2.4.0 | Unicode-3.0 |
+| idna | 1.1.0 | MIT OR Apache-2.0 |
+| idna_adapter | 1.2.2 | Apache-2.0 OR MIT |
+| inout | 0.2.6 | MIT OR Apache-2.0 |
+| itoa | 1.0.19 | MIT OR Apache-2.0 |
+| kbkdf | 0.1.0-rc.1 | MIT OR Apache-2.0 |
+| keccak | 0.2.2 | Apache-2.0 OR MIT |
+| libc | 0.2.191 | MIT OR Apache-2.0 |
+| litemap | 0.8.3 | Unicode-3.0 |
+| log | 0.4.35 | MIT OR Apache-2.0 |
+| maybe-async | 0.2.11 | MIT |
+| md-5 | 0.11.0 | MIT OR Apache-2.0 |
+| md4 | 0.10.2 | MIT OR Apache-2.0 |
+| memchr | 2.8.3 | Unlicense OR MIT |
+| mio | 1.2.5 | MIT |
+| modular-bitfield | 0.11.2 | MIT/Apache-2.0 |
+| modular-bitfield-impl | 0.11.2 | MIT/Apache-2.0 |
+| num-bigint | 0.3.3 | MIT OR Apache-2.0 |
+| num-conv | 0.2.2 | MIT OR Apache-2.0 |
+| num-derive | 0.4.2 | MIT OR Apache-2.0 |
+| num-integer | 0.1.47 | MIT OR Apache-2.0 |
+| num-traits | 0.2.19 | MIT OR Apache-2.0 |
+| oid | 0.2.1 | MIT OR Apache-2.0 |
+| once_cell | 1.21.4 | MIT OR Apache-2.0 |
+| owo-colors | 4.4.2 | MIT |
+| p256 | 0.14.0-rc.14 | Apache-2.0 OR MIT |
+| p384 | 0.14.0-rc.14 | Apache-2.0 OR MIT |
+| p521 | 0.14.0-rc.14 | Apache-2.0 OR MIT |
+| pastey | 0.1.1 | MIT OR Apache-2.0 |
+| pbkdf2 | 0.13.0 | MIT OR Apache-2.0 |
+| pem-rfc7468 | 1.0.0 | Apache-2.0 OR MIT |
+| percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
+| picky | 7.0.0-rc.25 | MIT OR Apache-2.0 |
+| picky-asn1 | 0.10.2 | MIT OR Apache-2.0 |
+| picky-asn1-der | 0.5.7 | MIT OR Apache-2.0 |
+| picky-asn1-x509 | 0.15.6 | MIT OR Apache-2.0 |
+| picky-krb | 0.12.4 | MIT OR Apache-2.0 |
+| pin-project-lite | 0.2.18 | Apache-2.0 OR MIT |
+| pin-utils | 0.1.1 | MIT OR Apache-2.0 |
+| pkcs1 | 0.8.0-rc.4 | Apache-2.0 OR MIT |
+| pkcs8 | 0.11.0 | Apache-2.0 OR MIT |
+| polyval | 0.7.3 | Apache-2.0 OR MIT |
+| potential_utf | 0.1.6 | Unicode-3.0 |
+| powerfmt | 0.2.1 | MIT OR Apache-2.0 |
+| ppv-lite86 | 0.2.21 | MIT OR Apache-2.0 |
+| primefield | 0.14.0 | Apache-2.0 OR MIT |
+| primeorder | 0.14.0-rc.14 | Apache-2.0 OR MIT |
+| proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
+| quote | 1.0.47 | MIT OR Apache-2.0 |
+| radium | 0.7.0 | MIT |
+| rand | 0.10.4 | MIT OR Apache-2.0 |
+| rand | 0.8.8 | MIT OR Apache-2.0 |
+| rand_chacha | 0.3.1 | MIT OR Apache-2.0 |
+| rand_core | 0.10.1 | MIT OR Apache-2.0 |
+| rand_core | 0.6.4 | MIT OR Apache-2.0 |
+| rfc6979 | 0.6.0-pre.0 | Apache-2.0 OR MIT |
+| rsa | 0.10.0-rc.18 | MIT OR Apache-2.0 |
+| rustcrypto-ff | 0.14.0-rc.1 | MIT/Apache-2.0 |
+| rustcrypto-ff_derive | 0.14.0-rc.0 | MIT/Apache-2.0 |
+| rustcrypto-group | 0.14.0-rc.1 | MIT/Apache-2.0 |
+| sec1 | 0.8.1 | Apache-2.0 OR MIT |
+| serde | 1.0.229 | MIT OR Apache-2.0 |
+| serde_bytes | 0.11.19 | MIT OR Apache-2.0 |
+| serde_core | 1.0.229 | MIT OR Apache-2.0 |
+| serde_derive | 1.0.229 | MIT OR Apache-2.0 |
+| serde_json | 1.0.154 | MIT OR Apache-2.0 |
+| sha1 | 0.11.0 | MIT OR Apache-2.0 |
+| sha2 | 0.11.2 | MIT OR Apache-2.0 |
+| sha3 | 0.12.0 | MIT OR Apache-2.0 |
+| signature | 3.0.0 | Apache-2.0 OR MIT |
+| slab | 0.4.12 | MIT |
+| smallvec | 1.16.6 | MIT OR Apache-2.0 |
+| smb | 0.12.1 | MIT |
+| smb-dtyp | 0.12.1 | MIT |
+| smb-dtyp-derive | 0.12.1 | MIT |
+| smb-fscc | 0.12.1 | MIT |
+| smb-msg | 0.12.1 | MIT |
+| smb-msg-derive | 0.12.1 | MIT |
+| smb-rpc | 0.12.1 | MIT |
+| smb-transport | 0.12.1 | MIT |
+| socket2 | 0.6.5 | MIT OR Apache-2.0 |
+| spki | 0.8.1 | Apache-2.0 OR MIT |
+| sponge-cursor | 0.1.0 | MIT OR Apache-2.0 |
+| sspi | 0.21.3 | MIT OR Apache-2.0 |
+| stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 |
+| static_assertions | 1.1.0 | MIT OR Apache-2.0 |
+| subtle | 2.6.1 | BSD-3-Clause |
+| syn | 1.0.109 | MIT OR Apache-2.0 |
+| syn | 2.0.119 | MIT OR Apache-2.0 |
+| syn | 3.0.10 | MIT OR Apache-2.0 |
+| synstructure | 0.14.0 | MIT |
+| tap | 1.0.1 | MIT |
+| thiserror | 2.0.21 | MIT OR Apache-2.0 |
+| thiserror-impl | 2.0.21 | MIT OR Apache-2.0 |
+| time | 0.3.55 | MIT OR Apache-2.0 |
+| time-core | 0.1.9 | MIT OR Apache-2.0 |
+| time-macros | 0.2.32 | MIT OR Apache-2.0 |
+| tinystr | 0.8.5 | Unicode-3.0 |
+| tokio | 1.54.1 | MIT |
+| tokio-macros | 2.7.2 | MIT |
+| tokio-stream | 0.1.19 | MIT |
+| tokio-util | 0.7.20 | MIT |
+| tracing | 0.1.44 | MIT |
+| tracing-attributes | 0.1.31 | MIT |
+| tracing-core | 0.1.36 | MIT |
+| typenum | 1.20.1 | MIT OR Apache-2.0 |
+| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
+| universal-hash | 0.6.1 | MIT OR Apache-2.0 |
+| url | 2.5.9 | MIT OR Apache-2.0 |
+| utf8_iter | 1.1.0 | Apache-2.0 OR MIT |
+| utf_types | 1.0.0 | Apache-2.0 OR MIT |
+| uuid | 1.29.3 | Apache-2.0 OR MIT |
+| widestring | 1.2.1 | MIT OR Apache-2.0 |
+| writeable | 0.6.4 | Unicode-3.0 |
+| wyz | 0.5.1 | MIT |
+| x25519-dalek | 3.0.0-rc.1 | BSD-3-Clause |
+| yoke | 0.8.4 | Unicode-3.0 |
+| yoke-derive | 0.8.4 | Unicode-3.0 |
+| zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
+| zerofrom | 0.1.8 | Unicode-3.0 |
+| zerofrom-derive | 0.1.8 | Unicode-3.0 |
+| zeroize | 1.9.2 | Apache-2.0 OR MIT |
+| zeroize_derive | 1.5.0 | Apache-2.0 OR MIT |
+| zerotrie | 0.2.5 | Unicode-3.0 |
+| zerovec | 0.11.9 | Unicode-3.0 |
+| zerovec-derive | 0.11.7 | Unicode-3.0 |
+| zmij | 1.0.23 | MIT |
+
+Copyright remains with the respective crate authors; each license text is available in the crate source on crates.io.
+
 ## Commander archive helper checksum check
 
 - Path: `plugins/commander/src/adapters/bb/archive-helper-integrity.ts` and its
@@ -623,6 +864,13 @@ Copyright remains with the respective crate authors; each license text is availa
 | @smithy/types | 4.20.0 | Apache-2.0 |
 | bowser | 2.15.1 | MIT |
 | tslib | 2.9.1 | 0BSD |
+
+## Commander FTP/FTPS provider (npm package)
+
+- Used by: `plugins/commander/src/adapters/bb/ftp-session.ts`, `ftp-provider.ts`, `ftp-probe.ts`; declared in
+  `plugins/commander/package.json` (`basic-ftp` 6.2.6) and locked in `plugins/commander/package-lock.json`. Not copied: it is
+  installed as a dependency and bundled by `bb plugin build`. It has no dependencies of its own.
+- License: MIT, Copyright (c) 2019 Patrick Juchli (the full text is `LICENSE.txt` in the package).
 
 ## Commander WebDAV provider (npm packages)
 
