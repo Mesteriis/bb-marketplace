@@ -386,22 +386,22 @@ export function createOperations(deps: {
   }
 
   /**
-   * Does reading these endpoints cost the network (and so need the owner's confirmed estimate)? A property of the endpoint's
-   * provider kind, not of its id: every listed provider that is not a BB host or an archive copy is remote. An endpoint that
-   * is not listed cannot be read at all (preparing it fails with not_found before any read), so it needs no estimate.
+   * Does reading these endpoints cost the network (and so need the owner's confirmed estimate)? Decided by the provider that
+   * was prepared for each endpoint (its kind: BB hosts and archive copies are local, every other kind is remote), never by
+   * the endpoint list or the id: the list can come back empty when Remote Hub does not answer, and the id says nothing.
+   * Call it after `prepare`; an endpoint that has no provider is refused here, before anything is read.
    */
-  async function anyRemote(ids: readonly string[], signal: AbortSignal): Promise<boolean> {
-    const views = await endpoints.list(signal);
+  function anyRemote(ids: readonly string[]): boolean {
     return ids.some((id) => {
-      const view = views.find((candidate) => candidate.id === id);
-      return view !== undefined && view.provider !== "local" && view.provider !== "archive";
+      const kind = endpoints.provider(id).endpoint.provider;
+      return kind !== "local" && kind !== "archive";
     });
   }
 
   // S11: use the same metadata digest and single-use estimate as S10.
   async function prepareSearch(input: RpcInput<"scan_start"> & { kind: "search" }, signal: AbortSignal, initiator: Initiator) {
     const provider = readProvider(initiator, input.root.endpoint);
-    const remote = await anyRemote([input.root.endpoint], signal);
+    const remote = anyRemote([input.root.endpoint]);
     const query: SearchQuery = {
       ...input,
       minSize: input.minSize === undefined ? undefined : toBig(input.minSize),
@@ -601,7 +601,9 @@ export function createOperations(deps: {
     const ids = [...new Set(paths.map(({ endpoint }) => endpoint))];
     await checkScanRead(initiator, paths);
     await deps.ready();
-    const remote = await anyRemote(ids, signal);
+    // Preparing a connection reads no file content; the kind of what was prepared decides whether an estimate is needed.
+    await endpoints.prepare(ids, signal);
+    const remote = anyRemote(ids);
     const { estimateId, estimateOnly, ...scan } = input;
     const request = JSON.stringify(estimateScope ? { scope: estimateScope, scan } : scan);
     if (!estimateOnly && remote && !estimateId && input.kind === "search" && input.content) {
@@ -611,7 +613,6 @@ export function createOperations(deps: {
       throw refusal("forbidden", "A remote scan requires a confirmed estimate");
     }
     if (!estimateOnly && estimateId) requireScanEstimate(estimateId, initiator, request);
-    await endpoints.prepare(ids, signal);
     const { planned, snapshot, work } = await prepareScan(input, signal, initiator);
     const bytes = planned.reduce((total, count) => total + count, 0n);
     // S16: the checksum preflight only measures the prospective editor copy.
@@ -755,7 +756,7 @@ export function createOperations(deps: {
       await deps.ready();
       const generations = deps.profiles?.snapshot({ ids });
       await endpoints.prepare(ids, signal);
-      const compared = request.by === "sha256" && await anyRemote(ids, signal)
+      const compared = request.by === "sha256" && anyRemote(ids)
         ? await this.scanTool({
           kind: "dirs", left: request.left, right: request.right, by: request.by,
           mtimeToleranceMs: 0, limit: LIST_PAGE_MAX, estimateId,
