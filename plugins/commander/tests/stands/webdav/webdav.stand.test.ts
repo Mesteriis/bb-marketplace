@@ -144,7 +144,7 @@ for (const name of NAMES) {
       const write = async (text: string, tempName: string, replace: boolean, expectTarget: Fingerprint | null) => {
         const session = await provider.openWrite(target, { tempName: { t: tempName }, size: String(text.length) }, signal());
         await session.write(0n, new TextEncoder().encode(text), signal());
-        await session.commit({ replace, expectTarget }, signal());
+        await session.commit({ replace, expectTarget, ...(replace ? { expectTargetProof: "version" as const } : {}) }, signal());
       };
       await write("old", ".r1.part", false, null);
       await new Promise((resolve) => setTimeout(resolve, 1500));
