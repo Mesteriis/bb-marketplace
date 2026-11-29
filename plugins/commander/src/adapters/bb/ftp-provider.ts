@@ -114,6 +114,22 @@ function bytesOf(name: NameSegment): Buffer {
 const DENIED = /permission|permitted|denied|not allowed|access/i;
 /** A server's word that a directory is not empty (proftpd, pure-ftpd: "Directory not empty"). */
 const NOT_EMPTY = /not empty/i;
+const notEmpty = () => new CommanderError("is_a_directory", "Directory is not empty", false, "not_empty");
+
+/**
+ * A reply's text without the path we sent: absolute, without its leading slash, under the root, and the last name. Each is
+ * cut only as a whole token (between the start, a space or a quote and the end, a space, a quote or punctuation), so a
+ * short name never eats letters of a word.
+ */
+function withoutPath(message: string, wire: string, path: ResourcePath): string {
+  const names = wire.split("/").filter((name) => name !== "");
+  const forms = [wire, names.join("/"), names.slice(-path.segments.length).join("/"), names.at(-1) ?? ""]
+    .filter((form) => form !== "")
+    .sort((a, b) => b.length - a.length);
+  const escape = (form: string) => form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return forms.reduce((text, form) =>
+    text.replace(new RegExp(`(^|[\\s"'\`(\\[])\\/?${escape(form)}\\/?(?=$|[\\s"'\`:;,.)\\]])`, "g"), "$1"), message);
+}
 
 function refusal(reply: Reply | FtpRefusal): CommanderError {
   const code = reply instanceof FtpRefusal ? reply.code : reply.code;
@@ -607,9 +623,13 @@ export function createFtpProvider(deps: FtpProviderDeps): FtpProvider {
         // Task 3c: FTP has no "not empty" status of its own; RMD itself is atomic on the server. A 550 whose text forbids the
         // operation is a refusal and nothing else, decided before any look. Otherwise a 550 is not empty only when its text
         // says so, or when the directory read right after holds something. Every other refusal stays what it is.
-        if (answer.code === 550 && !DENIED.test(answer.message)
-          && (NOT_EMPTY.test(answer.message) || (await listAll(live, path, signal)).length > 0)) {
-          throw new CommanderError("is_a_directory", "Directory is not empty", false, "not_empty");
+        // The server often repeats the path in its text; a name such as "access" must not read as a reason, so the path we
+        // sent is cut out first. Then "not empty" wins over a forbidding word.
+        if (answer.code === 550) {
+          const text = withoutPath(answer.message, wire, path);
+          if (NOT_EMPTY.test(text)) throw notEmpty();
+          if (DENIED.test(text)) throw new CommanderError("permission_denied", "The server denied access");
+          if ((await listAll(live, path, signal)).length > 0) throw notEmpty();
         }
         throw refusal(answer);
       }

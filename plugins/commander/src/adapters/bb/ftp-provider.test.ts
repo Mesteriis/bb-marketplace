@@ -417,6 +417,36 @@ describe("writes", () => {
     expect(fake.exists("/d/x.txt")).toBe(true);
   });
 
+  it.each([
+    ["/access", "550 /access: Directory not empty", "is_a_directory", "not_empty"],
+    ["/access", "550 access: Directory not empty", "is_a_directory", "not_empty"],
+    ["/permitted", "550 \"/permitted\": Directory not empty", "is_a_directory", "not_empty"],
+    ["/denied/x", "550 /denied/x: Permission denied", "permission_denied", undefined],
+    ["/access", "550 /access: Operation not permitted", "permission_denied", undefined],
+  ])("the path we sent is not read as a reason: RMD %s answered %s (task 3c)", async (dir, reply, code, reason) => {
+    const { fake, provider } = await setup({ files: { [`${dir}/x.txt`]: { data: "x" } } });
+    await provider.remove(parsePosix(`${dir}/x.txt`), { kind: "file" }, signal());
+    fake.refuse("RMD", reply);
+    const error = await failure(provider.remove(parsePosix(dir), { kind: "dir" }, signal()));
+    expect({ code: error.code, reason: error.reason }).toEqual({ code, reason });
+  });
+
+  it.each([
+    // vsftpd gives no reason; the name "access" must not turn a non-empty directory into permission_denied.
+    ["/access", "550 /access: Remove directory operation failed.", true, "is_a_directory", "not_empty"],
+    // A name that says "not empty" must not turn a forbidding answer into not_empty.
+    ["/not empty", "550 /not empty: Permission denied", false, "permission_denied", undefined],
+    ["/not empty", "550 \"not empty\": Permission denied", true, "permission_denied", undefined],
+    // Both kinds of words: "not empty" is checked first (the directory may be empty again by the next look).
+    ["/d", "550 Directory not empty, access refused", false, "is_a_directory", "not_empty"],
+  ])("only the server's own words decide: RMD %s answered %s (task 3c)", async (dir, reply, full, code, reason) => {
+    const { fake, provider } = await setup({ files: { [`${dir}/x.txt`]: { data: "x" } } });
+    if (!full) await provider.remove(parsePosix(`${dir}/x.txt`), { kind: "file" }, signal());
+    fake.refuse("RMD", reply);
+    const error = await failure(provider.remove(parsePosix(dir), { kind: "dir" }, signal()));
+    expect({ code: error.code, reason: error.reason }).toEqual({ code, reason });
+  });
+
   it("a 550 that says the directory is not empty is not_empty even when it is empty again by the next look (task 3c)", async () => {
     const { fake, provider } = await setup({ files: { "/d/x.txt": { data: "x" } } });
     fake.refuse("RMD", "550 /d: Directory not empty");

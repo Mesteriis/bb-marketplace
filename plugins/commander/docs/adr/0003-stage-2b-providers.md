@@ -536,7 +536,7 @@ FTP: `STOR` и `RNTO` заменяют молча), запись идёт чер
 | --- | --- | --- |
 | local, host-fs | `rmdir` → `ENOTEMPTY` (или `EEXIST`, POSIX допускает) | атомарно в ядре |
 | SFTP (Remote Hub) | Remote Hub отдаёт `not_empty`: `RMDIR` вернул `SSH_FX_FAILURE`, а каталог после этого не пуст | `RMDIR` атомарен на сервере |
-| FTP | `RMD` → `550`, в тексте нет запрета (`permission`, `permitted`, `denied`, `access`, `not allowed` — тогда `permission_denied` без перечитывания), и либо текст говорит `not empty`, либо каталог, перечитанный сразу после, не пуст | `RMD` атомарен на сервере |
+| FTP | `RMD` → `550`; из текста сначала вырезается отправленный путь (целиком как токен: абсолютный, относительный, в кавычках). Затем `not empty` → `not_empty`; иначе запретное слово (`permission`, `permitted`, `denied`, `access`, `not allowed`) → `permission_denied` без перечитывания; иначе `not_empty`, если каталог, перечитанный сразу после, не пуст | `RMD` атомарен на сервере |
 | SMB | `STATUS_DIRECTORY_NOT_EMPTY` (`0xC0000101`) при пометке на удаление | на сервере; удаление происходит при `CLOSE`, ошибка или потеря ответа `CLOSE` после пометки — `outcome_unknown` |
 | S3 | под префиксом есть объекты другие, чем маркер `prefix/` | **не атомарно**, см. ниже |
 | WebDAV | каталоги не удаляет совсем (`DELETE` коллекции рекурсивен): `unsupported/capability_remove` до запроса | не применимо |
