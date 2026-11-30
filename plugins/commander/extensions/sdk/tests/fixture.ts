@@ -1,8 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { writeSync } from "node:fs";
+import { fstatSync, writeSync } from "node:fs";
 import { defineExtension, type Entry } from "@makosh/commander-extension-sdk";
 
 if (process.argv.includes("--live-test-timer")) setInterval(() => {}, 60_000);
+const initialProtocol = (() => {
+  try { return fstatSync(3); } catch { return undefined; }
+})();
 const contents = { "one.txt": "abcdef", "two.txt": "uvwxyz" };
 function entry(name: string): Entry {
   return { name: { t: name }, kind: "file", size: "6", mtimeNs: null, mtimePrecision: "unknown",
@@ -17,6 +20,18 @@ defineExtension({
         console.log("fixture open " + file.name);
         process.stdout.write("fixture stdout " + file.name + "\n");
         if (file.name === "raw") writeSync(1, "fixture raw stdout\n");
+        if (file.name === "fd-inheritance") {
+          let current;
+          try {
+            current = fstatSync(3);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "EBADF") throw error;
+          }
+          const stillOriginal = current?.dev === initialProtocol?.dev && current?.ino === initialProtocol?.ino;
+          console.log(stillOriginal ? "protocol remains on fd 3" : "protocol moved off fd 3");
+          const child = spawnSync("/bin/sh", ["-c", "if ( : >&3 ) 2>/dev/null; then echo protocol-inherited; else echo fd-not-inherited; fi"], { stdio: "inherit" });
+          if (child.status !== 0) throw new Error("fixture fd probe failed");
+        }
         if (file.name === "child") {
           const child = spawnSync(process.execPath, ["-e", "console.log('fixture child stdout')"], { stdio: "inherit" });
           if (child.status !== 0) throw new Error("fixture child failed");

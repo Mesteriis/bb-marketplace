@@ -126,7 +126,7 @@
   - `ExtensionHost.state(id, version): ExtensionProcessState`, где `ExtensionProcessState = "stopped" | "starting" | "ready" | "crashed" | "incompatible"`.
   - `ExtensionHost.drain(id, version): Promise<void>` — не принимает новых запросов, ждёт текущие, останавливает процесс.
   - `ExtensionHost.journal(id): JournalLine[]`.
-  - `HostLimits {requestMs, cancelGraceMs, idleMs, restartBackoffMs: number[], crashThreshold, stderrBytes}`.
+  - `HostLimits {requestMs, cancelGraceMs, idleMs, restartBackoffMs: number[], crashThreshold, journalBytes}`.
   - `HostServe` — обработчик обратных запросов `host.read`/`host.secret`.
 
 - [ ] **Шаг 1:** Тесты с фикстурами, `clock` поддельный.
@@ -136,7 +136,7 @@
   - `noisy-stdout` остаётся готов после вывода в stdout. Мусор и сверхлимит в fd 3 останавливают процесс с `extension_failed/protocol_error` (фокус ревью 1).
   - `api-2` → `incompatible`, процесс остановлен после рукопожатия.
   - Простой `idleMs` → процесс остановлен.
-  - stdout и stderr разделены метками в журнале и вместе обрезаются до `stderrBytes`.
+  - stdout и stderr разделены метками в журнале и вместе обрезаются до `journalBytes`.
 - [ ] **Шаг 2–4:** Красные → реализация → зелёные.
   - `entry.kind === "node"` запускается как `spawn(nodePath, [main])`; `native` — `spawn(pickBinary(...))`.
   - Окружение процесса — пустое, кроме `PATH` и `HOME` (секреты окружения Commander не передаются).

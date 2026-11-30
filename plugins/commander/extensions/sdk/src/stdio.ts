@@ -1,4 +1,4 @@
-import { createWriteStream, fstatSync, writeSync } from "node:fs";
+import { closeSync, createWriteStream, fstatSync, openSync, writeSync } from "node:fs";
 import { COMMANDER_EXTENSION_API, negotiateApi } from "../../../src/core/extension/api-version.ts";
 import {
   encodeExtMessage, parseExtResponse, parseFromHost, parseWindowResponse, type ExtMessage,
@@ -20,6 +20,7 @@ function contribution<T>(impls: Record<string, T> | undefined, key: string): T {
 
 class MissingContribution extends Error {}
 class ClosedDocument extends Error {}
+class IncompatibleHost extends ProtocolError {}
 
 interface Callback {
   method: HostRequest["method"];
@@ -71,11 +72,11 @@ class StdioPeer {
     const message = parseFromHost(frame.json);
     if (!this.ready) {
       if (message.type !== "hello") throw new ProtocolError("Expected hello");
-      if (!negotiateApi(message.api).ok) throw new ProtocolError("Incompatible host API");
       const kinds: ("viewer" | "provider")[] = [];
       if (Object.keys(this.implementation.viewers ?? {}).length) kinds.push("viewer");
       if (Object.keys(this.implementation.providers ?? {}).length) kinds.push("provider");
       this.send({ type: "hello", api: String(COMMANDER_EXTENSION_API), kinds });
+      if (!negotiateApi(message.api).ok) throw new IncompatibleHost("Incompatible host API");
       this.ready = true;
       return;
     }
@@ -285,34 +286,48 @@ let started = false;
 export function runStdio(implementation: ExtensionImplementation): void {
   if (started) throw new Error("The extension stdio loop is already running");
   started = true;
+  let protocolFd = 3;
   try {
     const fd = fstatSync(3);
     if (!fd.isSocket() && !fd.isFIFO()) throw new Error("Expected protocol pipe");
     // Node may allocate its own read-only descriptor at 3 when not launched by Commander.
     writeSync(3, new Uint8Array(0));
+    if (process.platform === "darwin") {
+      // Node opens the duplicate with CLOEXEC. Linux cannot reopen a socket via /dev/fd;
+      // the Node executable marks inherited descriptors non-inheritable at startup.
+      protocolFd = openSync("/dev/fd/3", "w");
+      closeSync(3);
+    }
   } catch {
     exitWithDiagnostic("Extension protocol requires writable fd 3");
   }
-  const output = createWriteStream("", { fd: 3 });
+  const output = createWriteStream("", { fd: protocolFd });
   const peer = new StdioPeer(implementation, (bytes) => output.write(bytes));
   const decoder = new FrameDecoder("from-adapter");
 
-  const stop = () => {
+  const stopReading = () => {
     peer.stop();
     process.stdin.off("data", receive);
     process.stdin.pause();
-    output.end();
   };
   const fail = (reason: string) => exitWithDiagnostic("Extension stdio protocol failed: " + reason);
   const receive = (chunk: Buffer) => {
     try {
       for (const frame of decoder.push(chunk)) peer.frame(frame);
     } catch (error) {
+      if (error instanceof IncompatibleHost) {
+        stopReading();
+        output.end(() => fail(error.message));
+        return;
+      }
       fail(error instanceof ProtocolError ? error.message : "Invalid message");
     }
   };
   process.stdin.on("data", receive);
-  process.stdin.once("end", stop);
+  process.stdin.once("end", () => {
+    stopReading();
+    output.end();
+  });
   process.stdin.once("error", () => fail("Unable to read stdin"));
   output.once("error", () => fail("Unable to write fd 3"));
 }

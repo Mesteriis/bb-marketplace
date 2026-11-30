@@ -53,6 +53,7 @@ interface Hooks {
   output(source: "stdout" | "stderr", chunk: Buffer): void;
 }
 
+const PROTOCOL_EOF_GRACE_MS = 20;
 const MAX_PENDING_WRITES = 8 * 1024 * 1024;
 
 export class ExtensionProcess {
@@ -91,6 +92,16 @@ export class ExtensionProcess {
     if (protocol) {
       protocol.on("data", (chunk: Buffer) => this.receive(chunk));
       protocol.on("error", () => this.fail("crashed"));
+      let eof: ReturnType<typeof setTimeout> | undefined;
+      const protocolEnded = () => {
+        if (eof || this.stopping || child.exitCode !== null || child.signalCode !== null) return;
+        // The pipe can report EOF before Node publishes a simultaneous child exit.
+        eof = setTimeout(() => this.fail("protocol_error"), PROTOCOL_EOF_GRACE_MS);
+      };
+      child.once("exit", () => clearTimeout(eof));
+      child.once("close", () => clearTimeout(eof));
+      protocol.once("end", protocolEnded);
+      protocol.once("close", protocolEnded);
     } else {
       // An injected spawner must provide all four channels.
       queueMicrotask(() => this.fail("crashed"));

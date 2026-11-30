@@ -26,7 +26,7 @@ export interface HostLimits {
   idleMs: number;
   restartBackoffMs: number[];
   crashThreshold: number;
-  stderrBytes: number;
+  journalBytes: number;
 }
 
 /**
@@ -40,7 +40,7 @@ export const DEFAULT_HOST_LIMITS: HostLimits = {
   idleMs: 60_000,
   restartBackoffMs: [250, 1_000, 4_000],
   crashThreshold: 4,
-  stderrBytes: 32 * 1024,
+  journalBytes: 32 * 1024,
 };
 
 /** A POSIX spawn must make the child a process-group leader. */
@@ -362,7 +362,7 @@ export function createExtensionHost(deps: HostDeps): ExtensionHost {
     if (!entry) {
       let journal = journals.get(id);
       if (!journal) {
-        journal = new ExtensionJournal(deps.limits.stderrBytes);
+        journal = new ExtensionJournal(deps.limits.journalBytes);
         journals.set(id, journal);
       }
       entry = new ExtensionSlot(deps, journal, version);

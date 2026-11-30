@@ -5,8 +5,9 @@ import {
   createExtensionHost, DEFAULT_HOST_LIMITS, extensionClock, spawnExtensionProcess, type ExtensionRef,
 } from "../src/adapters/bb/extension-host.ts";
 
+const launch = vi.fn(spawnExtensionProcess);
 const host = createExtensionHost({
-  spawn: spawnExtensionProcess, nodePath: process.execPath, clock: extensionClock,
+  spawn: launch, nodePath: process.execPath, clock: extensionClock,
   limits: DEFAULT_HOST_LIMITS,
 });
 let ref: ExtensionRef;
@@ -62,6 +63,35 @@ it.each([
   await vi.waitFor(() => expect(host.journal(ref.id).filter((line) => line.source === "stdout")
     .map((line) => line.text).join("")).toContain(message));
   expect(host.state(ref.id, ref.version)).toBe("ready");
+});
+
+it.skipIf(process.platform !== "darwin")("relocates fd 3 and keeps it closed in descendants using inherit", async () => {
+  await expect(open("fd-inheritance")).resolves.toMatchObject({ total: 2 });
+  await vi.waitFor(() => {
+    expect(stdout()).toContain("protocol moved off fd 3");
+    expect(stdout()).toContain("fd-not-inherited");
+  });
+  expect(host.state(ref.id, ref.version)).toBe("ready");
+});
+
+it("marks an incompatible SDK hello without respawning the process", async () => {
+  const dir = await bundleFixture("fixture", 2);
+  const pkg = { ...ref, id: "test.sdk-future", dir };
+  try {
+    for (let i = 0; i < 3; i++) {
+      await expect(open("ready", signal(), "demo", pkg)).rejects.toMatchObject({
+        code: "extension_failed", reason: "incompatible",
+      });
+    }
+    expect(host.state(pkg.id, pkg.version)).toBe("incompatible");
+    expect(launch.mock.calls.filter(([, , options]) => options.cwd === dir)).toHaveLength(1);
+    expect(host.journal(pkg.id).filter(({ source }) => source === "host")).toEqual([
+      { source: "host", version: "1.0.0", text: "incompatible" },
+    ]);
+  } finally {
+    await host.drain(pkg.id, pkg.version);
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 it("evicts the oldest of 65 open documents and keeps the newest", async () => {

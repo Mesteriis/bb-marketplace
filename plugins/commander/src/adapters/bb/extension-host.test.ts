@@ -6,6 +6,11 @@ import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { createExtensionHost, spawnExtensionProcess, type ExtensionRef } from "./extension-host.ts";
 
+it("names the shared output limit journalBytes", async () => {
+  const { DEFAULT_HOST_LIMITS } = await import("./extension-host.ts");
+  expect(DEFAULT_HOST_LIMITS).toMatchObject({ journalBytes: 32768 });
+});
+
 const dir = resolve("tests/fixtures/extensions");
 const children: { process: ChildProcessWithoutNullStreams; closed: Promise<unknown> }[] = [];
 
@@ -28,7 +33,7 @@ afterEach(async () => {
   }
 });
 
-function setup(stderrBytes = 1024, runtime = {}) {
+function setup(journalBytes = 1024, runtime = {}) {
   let now = 0;
   const timers = new Map<symbol, { at: number; run(): void }>();
   const launch = vi.fn((command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) => {
@@ -45,7 +50,7 @@ function setup(stderrBytes = 1024, runtime = {}) {
         return () => { timers.delete(id); };
       },
     },
-    limits: { requestMs: 100, cancelGraceMs: 20, idleMs: 200, restartBackoffMs: [30, 60], crashThreshold: 3, stderrBytes },
+    limits: { requestMs: 100, cancelGraceMs: 20, idleMs: 200, restartBackoffMs: [30, 60], crashThreshold: 3, journalBytes },
     ...runtime,
   });
   const advance = (ms: number) => {
@@ -149,6 +154,28 @@ it.each(["garbage", "oversized"])("isolates %s on fd 3", async (docId) => {
   });
   await children[0].closed;
   await expect(close(host, ref("echo"))).resolves.toEqual({});
+});
+
+it("fails every pending request when a live extension closes fd 3", async () => {
+  const { host } = setup();
+  const pending = Promise.allSettled([
+    close(host, ref("closed-protocol")),
+    close(host, ref("closed-protocol")),
+  ]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<"host hung">((resolve) => { timer = setTimeout(() => resolve("host hung"), 1500); });
+  try {
+    const results = await Promise.race([pending, expired]);
+    expect(results).toMatchObject([
+      { status: "rejected", reason: { code: "extension_failed", reason: "protocol_error" } },
+      { status: "rejected", reason: { code: "extension_failed", reason: "protocol_error" } },
+    ]);
+    await children[0].closed;
+    expect(children[0].process.signalCode).toBe("SIGKILL");
+  } finally {
+    clearTimeout(timer);
+    await host.shutdown();
+  }
 });
 
 it("rejects future API versions after hello and remembers the refusal", async () => {
