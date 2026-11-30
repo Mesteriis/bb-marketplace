@@ -11,3 +11,7 @@ Maintained fork: https://github.com/Mesteriis/smsunarto-bb-plugins
 Branch: `marketplace/genui`
 
 Imported into `bb-marketplace/plugins/genui` with git subtree. Original branding and licenses are retained.
+
+When Source Control is absent, Changes reads the reply thread's working tree
+through Makosh Git's read-only threadChanges RPC. The file list, scoped
+filters and snapshot use the same Changes view as the primary provider.

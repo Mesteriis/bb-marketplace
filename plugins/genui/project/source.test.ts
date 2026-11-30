@@ -501,3 +501,15 @@ describe("PullRequest refs: when to read again", () => {
     expect(view.ok && view.rows.map(({ read }) => read.ok && read.settling)).toEqual([false, true]);
   });
 });
+
+it("shows a Makosh Git patch when Source Control is absent", async () => {
+  const {source} = fakeBb({plugins: pluginReads({
+    "source-control.checkoutStatus": () => { throw new Error('HTTP 404: unknown plugin "source-control"'); },
+    "bb-git-dashboard.threadChanges": () => ({ok:true, branch:"main", head:"abc1234", base:"main",
+      value:{truncated:false, files:[{path:"hello.txt",previousPath:null,changeKind:"added",additions:1,
+        deletions:0,binary:false,untracked:true,patch:"+hello",tooLarge:false}]}}),
+  })});
+  expect(await source.changes("thr_mine00", {kind:"uncommitted"}, null, null)).toMatchObject({
+    ok:true, files:[{path:"hello.txt",kind:"added",diff:"inline"}], patches:[{path:"hello.txt",patch:"+hello"}],
+  });
+});

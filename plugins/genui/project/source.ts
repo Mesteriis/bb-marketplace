@@ -4,6 +4,7 @@
 // for one thread id: Changes, Commits and PullRequest read that thread's
 // environment; Threads lists only threads of that thread's project, and any
 // other id is "not found". Environments has its own source (environments.ts).
+import { makoshChanges } from "./makosh-changes";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import {
   matchesPathFilter,
@@ -410,7 +411,14 @@ export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = 
   }
 
   async function liveChanges(threadId: string, target: ChangesTarget, filter: readonly string[] | null, keep: boolean): Promise<ChangesResult> {
-    const resolved = await resolveDiff(threadId, target);
+    let resolved;
+    try {
+      resolved = await resolveDiff(threadId, target);
+    } catch (cause) {
+      if (!/unknown plugin ["']source-control["']/i.test(errorMessage(cause))) throw cause;
+      const view = await makoshChanges(sdk, threadId, target, filter);
+      return keep && view.ok ? fitChanges(view, view.patches) : view;
+    }
     if (!resolved.ok) return resolved;
     const { environmentId, query, scope } = resolved;
     const answer = await checkoutFiles(sdk, environmentId, query);
