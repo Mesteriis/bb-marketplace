@@ -24,6 +24,12 @@ export default async function plugin(bb: BbPluginApi) {
       options: [...CHIP_STYLES],
       default: "surface",
     },
+    groupCommands: {
+      type: "boolean",
+      label: "Fold routine command groups",
+      description: "Fold BB’s groups of consecutive commands during a turn. Expand the group to inspect it; errors stay visible.",
+      default: true,
+    },
     workRows: {
       type: "boolean",
       label: "Compact work rows",

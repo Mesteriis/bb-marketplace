@@ -14,6 +14,7 @@ export const TOGGLES = {
   userBubbles: "bubbles",
   codeChips: "code",
   messageActions: "actions",
+  groupCommands: "command-groups",
   workRows: "rows",
   shimmer: "shimmer",
   streamingCaret: "caret",

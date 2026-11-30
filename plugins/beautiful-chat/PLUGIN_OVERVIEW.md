@@ -12,6 +12,7 @@ BB's own composer, messages and work rows, in place.
 - **Work rows.** "Worked for…", "Explored…", commands and reasoning become
   compact pills sized to their label, with monospace durations. Rows in an
   expanded group are indented under their header and joined by tree lines.
+- **Command groups.** During a turn, routine command groups fold behind BB’s own count. Click a group to keep it expanded. A group folded by the plugin reopens when its header reports an error.
 - **Tool calls.** A filled chip, a hairline outline, or a plain row.
 - **Loading.** Pending labels shimmer and the pending row's icon becomes a
   pixel loader, in one of five variants including a ring of tumbling coins. A
@@ -24,7 +25,7 @@ BB's own composer, messages and work rows, in place.
 
 ## Choosing what you get
 
-Every item above is a separate setting: thirteen on/off switches plus two
+Every item above is a separate setting: fourteen on/off switches plus two
 multi-choice settings for the loading animation and the tool call style. Turn
 off what you do not want. Disabling or removing the plugin reverts everything.
 

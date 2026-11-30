@@ -114,3 +114,10 @@ workaround in the meantime.
 Design reference: [BeautifulUI](https://www.beautifului.dev) (MIT, © 2026 Shane
 Levine). The `coins` loader follows Originkit's Coin Loader. No third-party
 source is bundled.
+
+### Routine command groups
+
+The **Fold routine command groups** setting initially folds BB's command-only
+work summaries. Use the existing summary button (click, Enter or Space) to
+see its commands. Error counts, messages, approvals and mixed activity stay
+with their native BB presentation.

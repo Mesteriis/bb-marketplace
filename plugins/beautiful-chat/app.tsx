@@ -7,6 +7,7 @@ import { definePluginApp, useSettings } from "@get-bb/plugin-sdk/app";
 import { rootAttributes } from "./settings";
 import { registerCoinsWorklet } from "./coins-worklet";
 import { mountSpatialTooltips } from "./spatial-tooltip";
+import { mountCommandGroups } from "./command-groups";
 import { mountPhaseSync } from "./phase-sync";
 
 const ROOT_ATTRIBUTES = ["data-bui-loader", "data-bui-chips", "data-bui-off"];
@@ -27,6 +28,9 @@ function BeautifulChatStyles() {
   }, [isLoading, loader, chips, offList]);
 
   useEffect(() => mountPhaseSync(), []);
+
+  const groupCommands = !isLoading && !off.includes("command-groups");
+  useEffect(() => groupCommands ? mountCommandGroups() : undefined, [groupCommands]);
 
   const tooltips = !off.includes("actions");
   useEffect(() => (tooltips ? mountSpatialTooltips() : undefined), [tooltips]);
