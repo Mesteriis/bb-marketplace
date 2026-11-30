@@ -83,3 +83,40 @@ test("the real server uses the selected toolchain and disposes the extension pro
     await vi.waitFor(() => expect(() => process.kill(grandchild, 0)).toThrow(/ESRCH/));
   }
 });
+
+test("extension_journal returns both stdout and stderr lines through the owner RPC and the contract", async () => {
+  const { join } = await import("node:path");
+  const { writeFileSync } = await import("node:fs");
+  const { vi } = await import("vitest");
+  const { extensionRpcSchemas } = await import("../../core/wire/rpc.ts");
+  const { root, db, data, host } = extensionFixture();
+  const { createExtensionStore } = await import("./extension-store.ts");
+  const { createExtensionRpc } = await import("./extension-rpc.ts");
+  const { writePackage } = await import("./testing/extension-package.ts");
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const handlers = createExtensionRpc(store, host);
+  const owner = { kind: "owner" } as const;
+  const signal = new AbortController().signal;
+  const source = writePackage(join(root, "package"));
+  writeFileSync(join(source.path, "s36-echo.mjs"), [
+    'import { peer } from "./peer.mjs";',
+    'process.stdout.write("journal-out\\n");',
+    'process.stderr.write("journal-err\\n");',
+    "peer({ onRequest({ id }, reply) { reply(id); } });",
+    "",
+  ].join("\n"));
+  await handlers.extension_install({ source } as never, owner, signal);
+  await handlers.extension_enable({ id: "owner.echo" } as never, owner, signal);
+  const installed = store.active("owner.echo");
+  if (!installed) throw new Error("Extension is not active");
+  await host.call(installed, "viewer.close", { docId: "doc" }, signal);
+  await vi.waitFor(async () => {
+    const journal = extensionRpcSchemas.extension_journal.output.parse(
+      await handlers.extension_journal({ id: "owner.echo" } as never, owner, signal),
+    );
+    expect(journal.lines.filter((line) => line.source !== "host")).toEqual(expect.arrayContaining([
+      { version: "1.0.0", source: "stdout", text: "journal-out\n" },
+      { version: "1.0.0", source: "stderr", text: "journal-err\n" },
+    ]));
+  });
+});

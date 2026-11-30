@@ -97,6 +97,20 @@ describe("import scanner", () => {
 });
 
 describe("host-agnostic layers", () => {
+  it("src does not import extensions", () => {
+    const extensions = resolve(pluginRoot, "extensions");
+    const imports = sourceFiles(resolve(pluginRoot, "src")).flatMap((file) =>
+      importSpecifiers(readFileSync(file, "utf8")).filter((specifier) => {
+        if (specifier.startsWith("./") || specifier.startsWith("../")) {
+          return isInside(extensions, resolve(dirname(file), specifier));
+        }
+        if (specifier.startsWith("@/")) return isInside(extensions, resolve(pluginRoot, specifier.slice(2)));
+        return specifier === "@makosh/commander-extension-sdk" || specifier.startsWith("@makosh/commander-extension-sdk/");
+      }).map((specifier) => `${relative(pluginRoot, file)} imports "${specifier}"`),
+    );
+    expect(imports).toEqual([]);
+  });
+
   it.each([core, ui])("$directory has source files to check", (layer) => {
     expect(sourceFiles(resolve(pluginRoot, layer.directory)).length).toBeGreaterThan(0);
   });

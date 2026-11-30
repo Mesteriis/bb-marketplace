@@ -27,13 +27,13 @@ export interface HostLimits {
   idleMs: number;
   restartBackoffMs: number[];
   crashThreshold: number;
-  stderrBytes: number;
+  journalBytes: number;
 }
 
 /**
  * Requests get 30 s for reads over slow links and 1 s for cancellation cleanup.
  * Keep a warm process for 60 s between calls. Back off after successive failures
- * and stop retrying after four. Retain the latest 32 KiB of stderr per extension.
+ * and stop retrying after four. Retain the latest 32 KiB of stdout and stderr per extension.
  */
 export const DEFAULT_HOST_LIMITS: HostLimits = {
   requestMs: 30_000,
@@ -41,7 +41,7 @@ export const DEFAULT_HOST_LIMITS: HostLimits = {
   idleMs: 60_000,
   restartBackoffMs: [250, 1_000, 4_000],
   crashThreshold: 4,
-  stderrBytes: 32 * 1024,
+  journalBytes: 32 * 1024,
 };
 
 /** A POSIX spawn must make the child a process-group leader. */
@@ -51,7 +51,7 @@ export type SpawnFn = (
 
 /** Commander owns the child's environment and the lifetime of its POSIX process group. */
 export const spawnExtensionProcess: SpawnFn = (command, args, options) =>
-  spawnLocal(command, args, { ...options, detached: process.platform !== "win32", windowsHide: true, stdio: "pipe" });
+  spawnLocal(command, args, { ...options, detached: process.platform !== "win32", windowsHide: true, stdio: ["pipe", "pipe", "pipe", "pipe"] });
 
 interface Toolchain {
   environment?(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
@@ -88,7 +88,7 @@ export type ExtensionProcessState = "stopped" | "starting" | "ready" | "crashed"
 
 export interface JournalLine {
   version: string;
-  source: "host" | "stderr";
+  source: "host" | "stdout" | "stderr";
   text: string;
 }
 
@@ -113,31 +113,31 @@ interface HostDeps {
 }
 
 type JournalEntry = { version: string } & (
-  { source: "stderr"; bytes: Buffer } | { source: "host"; text: ExtensionFailure }
+  { source: "stdout" | "stderr"; bytes: Buffer } | { source: "host"; text: ExtensionFailure }
 );
 
 class ExtensionJournal {
   private readonly entries: JournalEntry[] = [];
-  private stderrSize = 0;
+  private outputSize = 0;
 
   constructor(private readonly limit: number) {}
 
-  stderr(version: string, chunk: Buffer) {
+  output(version: string, source: "stdout" | "stderr", chunk: Buffer) {
     if (this.limit === 0 || chunk.length === 0) return;
     const bytes = Buffer.from(chunk.subarray(-this.limit));
-    this.entries.push({ version, source: "stderr", bytes });
-    this.stderrSize += bytes.length;
-    while (this.stderrSize > this.limit) {
-      const at = this.entries.findIndex((line) => line.source === "stderr");
+    this.entries.push({ version, source, bytes });
+    this.outputSize += bytes.length;
+    while (this.outputSize > this.limit) {
+      const at = this.entries.findIndex((line) => line.source !== "host");
       const oldest = this.entries[at];
-      if (oldest.source !== "stderr") throw new Error("Missing stderr entry");
-      const excess = this.stderrSize - this.limit;
+      if (oldest.source === "host") throw new Error("Missing process output entry");
+      const excess = this.outputSize - this.limit;
       if (oldest.bytes.length <= excess) {
         this.entries.splice(at, 1);
-        this.stderrSize -= oldest.bytes.length;
+        this.outputSize -= oldest.bytes.length;
       } else {
         oldest.bytes = Buffer.from(oldest.bytes.subarray(excess));
-        this.stderrSize -= excess;
+        this.outputSize -= excess;
       }
     }
   }
@@ -153,8 +153,9 @@ class ExtensionJournal {
     const lines: JournalLine[] = [];
     let chunks: Buffer[] = [];
     let version = "";
+    let source: "stdout" | "stderr" = "stderr";
     const flush = () => {
-      if (chunks.length) lines.push({ version, source: "stderr", text: Buffer.concat(chunks).toString("utf8") });
+      if (chunks.length) lines.push({ version, source, text: Buffer.concat(chunks).toString("utf8") });
       chunks = [];
     };
     for (const entry of this.entries) {
@@ -162,7 +163,8 @@ class ExtensionJournal {
         flush();
         lines.push({ ...entry });
       } else {
-        if (entry.version !== version) flush();
+        if (entry.version !== version || entry.source !== source) flush();
+        source = entry.source;
         version = entry.version;
         chunks.push(entry.bytes);
       }
@@ -308,7 +310,7 @@ class ExtensionSlot {
       success: () => { this.crashes = 0; },
       idle: () => this.idle(),
       failed: (reason) => this.failed(reason),
-      stderr: (chunk) => this.journal.stderr(this.version, chunk),
+      output: (source, chunk) => this.journal.output(this.version, source, chunk),
     });
     this.session = session;
     this.state = "starting";
@@ -377,7 +379,7 @@ export function createExtensionHost(deps: HostDeps): ExtensionHost {
     if (!entry) {
       let journal = journals.get(id);
       if (!journal) {
-        journal = new ExtensionJournal(deps.limits.stderrBytes);
+        journal = new ExtensionJournal(deps.limits.journalBytes);
         journals.set(id, journal);
       }
       entry = new ExtensionSlot(deps, journal, version);

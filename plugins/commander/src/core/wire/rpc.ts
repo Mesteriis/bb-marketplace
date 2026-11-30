@@ -263,7 +263,7 @@ export const extensionRpcSchemas = {
   extension_journal: {
     input: extensionId,
     output: z.strictObject({ lines: z.array(z.strictObject({
-      version: ExtensionManifest.shape.version, source: z.enum(["host", "stderr"]), text: z.string(),
+      version: ExtensionManifest.shape.version, source: z.enum(["host", "stdout", "stderr"]), text: z.string(),
     })), recovery: ExtensionRecoveryStatus }),
   },
   extension_retry_recovery: { input: empty, output: z.strictObject({ recovery: ExtensionRecoveryStatus }) },

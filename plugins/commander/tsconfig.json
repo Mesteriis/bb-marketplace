@@ -30,6 +30,7 @@
     "app.test.tsx",
     "src",
     "tests",
+    "extensions/sdk",
     "components",
     "lib",
     "hooks"
