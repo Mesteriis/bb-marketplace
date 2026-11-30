@@ -22,7 +22,9 @@ export class Repository {
         LC_ALL: "C",
       },
     };
-    this.baseArgs = ["-C", path, "--no-pager", "-c", "core.hooksPath=/dev/null"];
+    this.baseArgs = [
+      "-C", path, "--no-pager", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+    ];
   }
 
   async run(...args: string[]): Promise<Buffer> {

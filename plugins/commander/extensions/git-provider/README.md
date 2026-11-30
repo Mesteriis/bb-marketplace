@@ -11,6 +11,10 @@ Read operations use blob contents from Git's object store. Working-tree
 changes are ignored. Symlinks and submodules appear in listings and are
 not followed.
 
+Each read at a nonzero offset streams the blob from the beginning and
+discards the bytes before that offset. Repeated reads at large offsets
+therefore process the same prefix again and can be slow on large blobs.
+
 From `plugins/commander` after installing the plugin's build dependencies:
 
 ```sh
