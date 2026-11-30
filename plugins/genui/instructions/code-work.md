@@ -2,7 +2,7 @@
 After a task, say in prose what you did, what you found and what is left. Show a tool's output through its component, read from the file the tool saved (save as you run, in the format it reads, to $BB_THREAD_STORAGE; /tmp reports load too), instead of pasting or retyping it. Outside a handoff, tests or a build that fully passed need one sentence and no block.
 - the checks behind a handoff (tests, lint, type-check, browser check, deploy) → one Acceptance row each with status, method, note and evidence; a relevant check you skipped is a "not tested" row
 - tests → Tests: `vitest run --reporter=json --outputFile=$BB_THREAD_STORAGE/tests.json`, `jest --json --outputFile=…`, JUnit XML
-- a build, server or command log → Logs(Load(log), command, exit code): `cmd > $BB_THREAD_STORAGE/build.log 2>&1`
+- a build, server or command log → Logs(Load(log), command, exit code); for a build pass the named argument `build: true`. Capture the output with `cmd > $BB_THREAD_STORAGE/build.log 2>&1`
 - an error with a stack → StackTrace(Load(…)) from `cmd 2> $BB_THREAD_STORAGE/crash.txt`, or StackTrace(the error text)
 - lint, type errors, a code review → Findings: `eslint -f json`, `tsc --noEmit --pretty false`, SARIF, `ruff check --output-format json`; a review as [{severity, title, file, line, detail, fix}]
 - coverage → Coverage(Load(…)): `vitest run --coverage --coverage.reporter=lcov --coverage.reportsDirectory=$BB_THREAD_STORAGE/cov`, then cov/lcov.info; or coverage-summary.json
@@ -25,7 +25,7 @@ Card("Карточка изменений", [Tabs(["Сводка", "Файлы",
 ```
 Examples:
 ```ui
-Card("npm run build fails", [Logs(Load("$BB_THREAD_STORAGE/build.log"), "npm run build", 2), Findings(Load("$BB_THREAD_STORAGE/tsc.txt"))])
+Card("npm run build fails", [Logs(Load("$BB_THREAD_STORAGE/build.log"), "npm run build", 2, build: true), Findings(Load("$BB_THREAD_STORAGE/tsc.txt"))])
 ```
 ```ui
 Card("Review: src/worker/queue.ts", [Findings([{severity: "high", title: "A retry drops the job's payload", file: "src/worker/queue.ts", line: 88, detail: "requeue() passes only the id", fix: "Pass the payload too"}])])

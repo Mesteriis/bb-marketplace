@@ -535,8 +535,9 @@ export const COMPONENTS = {
       { name: "output", kind: "any" },
       { name: "command", kind: "string", optional: true },
       { name: "exit", kind: "number", optional: true },
+      { name: "build", kind: "boolean", optional: true },
     ],
-    summary: "Load a log or command output; exit: its exit code",
+    summary: "Load log output with its exit code; build: true for a compact failed build",
   },
   StackTrace: {
     group: "Dev",

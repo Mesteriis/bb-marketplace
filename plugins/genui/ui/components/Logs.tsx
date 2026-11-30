@@ -5,7 +5,8 @@
 // earlier lines a click away, and `file:line` locations opening in BB. Reads
 // text, lists of lines and JSON log records (core/logs.ts).
 import { useContext, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { toast } from "sonner";
+import { LinkText } from "./log-link";
+import { BuildFailure, isBuildCommand } from "./build-failure";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import {
@@ -17,11 +18,10 @@ import {
   readLogs,
   type LogLevel,
   type LogLine,
-  type LogLink,
   type LogOutput,
   type LogRow,
 } from "../../core/logs";
-import { workspacePath, type AnsiColor } from "../../core/test-results";
+import { type AnsiColor } from "../../core/test-results";
 import { CardDepthContext, useUiRuntime } from "../runtime";
 import { propsKey, usePersistedState } from "../usePersistedState";
 import { finiteNumber, formatNumber, optionalText, type Props } from "../values";
@@ -93,30 +93,6 @@ function acceptRange(stored: unknown): Range | null {
 
 // ---------------------------------------------------------------------------
 // One line
-
-function LinkText({ link, text, root }: { link: LogLink; text: string; root: string | null }) {
-  const { openFile } = useUiRuntime();
-  const target = workspacePath(link.path, root);
-  if (openFile === null || target === null) return <>{text}</>;
-  return (
-    <button
-      type="button"
-      title={`Open ${target}:${link.line}`}
-      onClick={async () => {
-        let opened = false;
-        try {
-          opened = await openFile(target, link.line);
-        } catch {
-          opened = false;
-        }
-        if (!opened) toast.error(`Couldn't open ${target}`);
-      }}
-      className={cn("inline cursor-pointer rounded-sm text-left underline decoration-current/40 underline-offset-2 hover:decoration-current", FOCUS_RING)}
-    >
-      {text}
-    </button>
-  );
-}
 
 function Line({
   line,
@@ -519,7 +495,11 @@ export function Logs({ props }: { props: Props }) {
   const exit = finiteNumber(props.exit);
   const id = useMemo(() => propsKey([props.output, command, exit]), [props.output, command, exit]);
   if (!result.ok) return <ErrorLine message={result.error} />;
-  const body = <LogView output={result.output} command={command} exit={exit} id={`logs:${id}`} />;
+  const log = <LogView output={result.output} command={command} exit={exit} id={`logs:${id}`} />;
+  const build = props.build === true || (props.build !== false && isBuildCommand(command));
+  const body = build && exit !== null && exit !== 0
+    ? <BuildFailure key={id} command={command} exit={exit} output={result.output}>{log}</BuildFailure>
+    : log;
   return (
     <ReportFrame depth={depth} label={command === null ? "Log" : `Output of ${command}`}>
       {depth > 0 ? body : <CardDepthContext value={1}>{body}</CardDepthContext>}
