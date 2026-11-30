@@ -15,6 +15,9 @@ fn check_executable(
     symbol: &str,
 ) {
     let blocks = blocks(bytes);
+    assert_eq!(blocks[0]["kind"], "tree");
+    assert_eq!(blocks[1]["kind"], "hex");
+    assert_eq!(blocks[2]["kind"], "fields");
     let range = json!({"offset": offset, "length": length});
     assert!(
         blocks

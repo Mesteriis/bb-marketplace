@@ -191,12 +191,13 @@ fn document<'a>(
     );
     let mut nodes = vec![json!({"depth": 0, "label": "Секции"})];
     let mut rows = Vec::new();
-    let mut hex_blocks = vec![hex(
+    let header_hex = hex(
         offset,
         data.read_bytes_at(offset, length as u64)
             .map_err(|_| invalid())?,
         format,
-    )];
+    );
+    let mut hex_blocks = Vec::new();
     for (section, header_offset) in file.sections().zip(offsets).take(MAX_SECTIONS) {
         let label = name(section.name_bytes().unwrap_or_default());
         if label.is_empty() {
@@ -237,8 +238,9 @@ fn document<'a>(
     let symbols_limited = symbols.len() > MAX_SYMBOLS;
     symbols.truncate(MAX_SYMBOLS);
     let mut blocks = vec![
-        fields,
         json!({"kind": "tree", "title": "Секции", "nodes": nodes}),
+        header_hex,
+        fields,
         table(
             "Секции",
             &["Имя", "Адрес", "Размер", "Смещение данных"],

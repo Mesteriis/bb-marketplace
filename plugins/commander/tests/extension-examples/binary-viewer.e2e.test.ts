@@ -90,9 +90,13 @@ native.each(["dir", "archive"] as const)("устанавливает %s, чит�
   await install(store, kind, kind === "dir" ? built : archive);
 
   await withFile(store, join(example, "tests/fixtures/tiny.elf"), async (doc, _, window) => {
-    const tree = doc.blocks.find((block) => block.kind === "tree");
-    expect(tree?.nodes).toContainEqual({ depth: 1, label: ".text", range: { offset: 128, length: 64 } });
-    expect((await window(1, 1)).blocks).toEqual([tree]);
+    const [tree, header] = doc.blocks;
+    expect(tree?.kind).toBe("tree");
+    expect(header?.kind).toBe("hex");
+    if (tree?.kind !== "tree") throw new Error("ELF tree expected");
+    expect(tree.nodes).toContainEqual({ depth: 1, label: ".text", range: { offset: 128, length: 64 } });
+    expect((await window(0, 1)).blocks).toEqual([tree]);
+    expect((await window(1, 1)).blocks).toEqual([header]);
   });
   await withFile(store, join(example, "tests/fixtures/tiny.sqlite"), async (doc) => {
     expect(doc.blocks.find((block) => block.kind === "table")).toMatchObject({

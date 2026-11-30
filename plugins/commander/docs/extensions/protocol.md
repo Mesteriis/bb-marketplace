@@ -40,6 +40,18 @@ API несовместим. Хост проверяет диапазон пер�
   идентификатором запроса, затем успешный ответ с суммой байтов в
   `result.byteLength`.
 
+Коды `error.code` определены перечислением [ErrorCode](../../src/core/errors.ts):
+
+- `invalid_path`, `invalid_name`, `not_found`, `already_exists`,
+  `not_a_directory`, `is_a_directory`, `permission_denied`, `read_only`,
+  `no_space`, `changed_since_plan`
+- `connection_failed`, `host_key_rejected`, `auth_failed`, `consent_required`
+- `cancelled`, `timeout`, `unsupported`, `limit_exceeded`,
+  `outcome_unknown`, `internal`, `invalid_archive`, `extension_failed`
+
+Неизвестный код в ответе расширения на запрос хоста возвращается вызывающей
+операции как `extension_failed/protocol_error`.
+
 Обычный срок запроса — 30 секунд, включая ожидание рукопожатия. На
 обработку отмены отводится ещё секунда. Если процесс не отвечает на
 отмену, хост завершает процесс и прерывает другие запросы в нём.
