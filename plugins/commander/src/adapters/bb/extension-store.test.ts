@@ -451,3 +451,108 @@ test("an enable completes while inspection is still staging its source", async (
     stage.mockRestore();
   }
 });
+
+async function gateInspectionStaging() {
+  const installer = await import("./extension-install.ts");
+  const { vi } = await import("vitest");
+  const original = installer.stageExtensionPackage;
+  const entered = Array.from({ length: 5 }, () => Promise.withResolvers<void>());
+  const release = Array.from({ length: 5 }, () => Promise.withResolvers<void>());
+  let count = 0;
+  const spy = vi.spyOn(installer, "stageExtensionPackage").mockImplementation(async (...args) => {
+    const index = count++;
+    const stageSignal = args[2];
+    const interrupted = Promise.withResolvers<void>();
+    const onAbort = () => interrupted.reject(stageSignal.reason);
+    stageSignal.addEventListener("abort", onAbort, { once: true });
+    try {
+      entered[index].resolve();
+      await Promise.race([release[index].promise, interrupted.promise]);
+      return await original(...args);
+    } finally {
+      stageSignal.removeEventListener("abort", onAbort);
+    }
+  });
+  return {
+    entered: (index: number) => entered[index].promise,
+    release: (index: number) => release[index].resolve(),
+    restore: () => {
+      release.forEach((gate) => gate.resolve());
+      spy.mockRestore();
+    },
+  };
+}
+
+test("four in-flight inspections reserve staging and the fifth can retry after one is ready", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const { extensionRpcSchemas } = await import("../../core/wire/rpc.ts");
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const source = writePackage(join(root, "source"));
+  const barrier = await gateInspectionStaging();
+  const stages = () => readdirSync(data).filter((name) => name.startsWith(".extensions-stage-"));
+  const pending = Array.from({ length: 5 }, () => store.inspect(source, signal));
+  try {
+    await barrier.entered(3);
+    expect(stages()).toHaveLength(4);
+    const fifth = await pending[4];
+    expect(extensionRpcSchemas.extension_inspect.output.parse(fifth)).toEqual({
+      status: "refused",
+      refusal: {
+        code: "limit_exceeded", reason: "too_many_extension_inspections", retryable: true,
+        message: "Уже готовятся четыре проверки расширений. Повторите после завершения одной из них.",
+      },
+    });
+    barrier.release(0);
+    const first = await pending[0];
+    if (first.status !== "ready") throw new Error("Expected ready stage");
+
+    const retry = store.inspect(source, signal);
+    pending.push(retry);
+    await barrier.entered(4);
+    expect(stages()).toHaveLength(4);
+    await expect(store.install({ token: first.token }, signal)).rejects.toMatchObject({ code: "not_found" });
+    barrier.release(4);
+    await expect(retry).resolves.toMatchObject({ status: "ready" });
+  } finally {
+    barrier.restore();
+    await Promise.allSettled(pending);
+    await store.shutdown();
+  }
+});
+
+test("aborting a gated inspection releases its reservation and staging", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const source = writePackage(join(root, "source"));
+  const controller = new AbortController();
+  const barrier = await gateInspectionStaging();
+  const stages = () => readdirSync(data).filter((name) => name.startsWith(".extensions-stage-"));
+  const pending = [store.inspect(source, controller.signal), ...Array.from({ length: 3 }, () => store.inspect(source, signal))];
+  try {
+    await barrier.entered(3);
+    const overflow = store.inspect(source, signal);
+    pending.push(overflow);
+    const nextTurn = new Promise<string>((resolve) => setImmediate(() => resolve("staging started")));
+    await expect(Promise.race([overflow, nextTurn])).resolves.toMatchObject({ status: "refused" });
+    expect(stages()).toHaveLength(4);
+
+    const cancelled = expect(pending[0]).rejects.toMatchObject({ name: "AbortError" });
+    controller.abort();
+    await cancelled;
+    expect(stages()).toHaveLength(3);
+    expect(db.prepare("SELECT COUNT(*) AS count FROM extension_staging").get()).toEqual({ count: 3 });
+
+    const retry = store.inspect(source, signal);
+    pending.push(retry);
+    await barrier.entered(4);
+    expect(stages()).toHaveLength(4);
+    barrier.release(4);
+    await expect(retry).resolves.toMatchObject({ status: "ready" });
+  } finally {
+    barrier.restore();
+    await Promise.allSettled(pending);
+    await store.shutdown();
+  }
+});

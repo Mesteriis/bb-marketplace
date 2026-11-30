@@ -30,7 +30,9 @@ it("has a line for every allowed code and reason pair, and none for a pair the s
       expect(archiveReasonText(code, reason), `${code}+${reason}`).toEqual(expect.any(String));
     }
   }
-  expect(pairs).toBe(73);
+  expect(pairs).toBe(74);
+  expect(archiveReasonText("limit_exceeded", "too_many_extension_inspections"))
+    .toBe("Уже готовятся четыре проверки расширений. Повторите после завершения одной из них.");
   // Task 3c: a provider refuses to remove a directory that still holds something.
   expect(archiveReasonText("is_a_directory", "not_empty")).toBe("Каталог не пуст: в нём появилось что-то, чего нет в плане");
   // The one pair under changed_since_plan: a version that could not be confirmed.

@@ -14,8 +14,9 @@ import { describeFileChanges, stagingDigest, type ExtensionFileRow } from "./ext
 
 /** Time from successful inspection to the last moment an owner may claim its staged package. */
 const INSPECTION_TTL_MS = 10 * 60 * 1000;
-/** Keep at most four completed previews awaiting the owner. */
-const UNCLAIMED_INSPECTION_LIMIT = 4;
+/** Bound the number of packages preparing or awaiting the owner. */
+const INSPECTION_LIMIT = 4;
+const INSPECTION_PREFIX = ".extensions-stage-inspect-";
 
 type InstallInput = ExtensionSource | { token: string };
 type StagingLease = { dir: string; pid: number; expires_at: number | null };
@@ -123,11 +124,13 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
   const registerStaging = db.prepare("INSERT INTO extension_staging (dir, pid, started_at) VALUES (?, ?, ?)");
   const saveInspection = db.prepare(`UPDATE extension_staging SET expires_at = ?, token_hash = ?, package_hash = ?, source_json = ?
     WHERE dir = ?`);
-  const unclaimedInspections = db.prepare<[], { dir: string }>(`SELECT dir FROM extension_staging
-    WHERE token_hash IS NOT NULL ORDER BY expires_at, rowid`);
+  // A stage is preparing if it has the inspection prefix and no package hash.
+  // A ready stage has a token. Claiming clears the token but retains the hash until cleanup.
+  const unclaimedInspections = db.prepare<[string], StagingLease>(`SELECT dir, pid, expires_at FROM extension_staging
+    WHERE token_hash IS NOT NULL OR (dir GLOB ? AND package_hash IS NULL) ORDER BY expires_at, rowid`);
   const inspectionByToken = db.prepare<[string], InspectedLease>("SELECT * FROM extension_staging WHERE token_hash = ?");
   const claimInspection = db.prepare(`UPDATE extension_staging SET pid = ?, started_at = ?, expires_at = NULL, token_hash = NULL,
-    package_hash = NULL, source_json = NULL WHERE dir = ?`);
+    source_json = NULL WHERE dir = ?`);
   const forgetStaging = db.prepare("DELETE FROM extension_staging WHERE dir = ?");
 
   // The shared SQLite write reservation covers filesystem decisions as well as the catalog.
@@ -153,7 +156,7 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
     expiryTimer.unref();
   }
 
-  const createStaging = db.transaction((storage: string, prefix: ".extensions-stage-" | ".extensions-remove-") => {
+  const createStaging = db.transaction((storage: string, prefix: ".extensions-stage-" | ".extensions-remove-" | typeof INSPECTION_PREFIX) => {
     const staging = mkdtempSync(join(realpathSync(dirname(storage)), prefix));
     try {
       registerStaging.run(basename(staging), process.pid, new Date(now()).toISOString());
@@ -169,14 +172,29 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
     forgetStaging.run(basename(staging));
   });
 
+  const reserveInspection = db.transaction((storage: string) => {
+    const parent = realpathSync(dirname(storage));
+    const time = now();
+    const live: StagingLease[] = [];
+    for (const lease of unclaimedInspections.all(INSPECTION_PREFIX + "*")) {
+      const valid = lease.expires_at === null ? processIsAlive(lease.pid) : lease.expires_at > time;
+      if (valid) live.push(lease);
+      else cleanStaging(join(parent, lease.dir));
+    }
+    let count = live.length;
+    for (const lease of live) {
+      if (count < INSPECTION_LIMIT) break;
+      if (lease.expires_at === null) continue;
+      cleanStaging(join(parent, lease.dir));
+      count--;
+    }
+    return count < INSPECTION_LIMIT ? createStaging(storage, INSPECTION_PREFIX) : null;
+  });
+
   const retainInspection = db.transaction((staging: string, token: string, staged: Awaited<ReturnType<typeof stageExtensionPackage>>) => {
     assertProviderKinds(staged.manifest);
     if (versionRow.get(staged.manifest.id, staged.manifest.version)) {
       throw new CommanderError("already_exists", "Extension version is already installed");
-    }
-    const unclaimed = unclaimedInspections.all();
-    for (const { dir } of unclaimed.slice(0, Math.max(0, unclaimed.length - UNCLAIMED_INSPECTION_LIMIT + 1))) {
-      cleanStaging(join(dirname(staging), dir));
     }
     saveInspection.run(now() + INSPECTION_TTL_MS, tokenHash(token), stagingDigest(staged.hashes),
       JSON.stringify(staged.source), basename(staging));
@@ -426,10 +444,17 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
       const storage = packageRoot();
       const abort = AbortSignal.any([signal, lifecycle.signal]);
       abort.throwIfAborted();
-      const staging = createStaging.immediate(storage, ".extensions-stage-");
+      let staging: string | undefined;
       let keep = false;
       let details: ReturnType<typeof inspectionDetails> | undefined;
       try {
+        const reserved = reserveInspection.immediate(storage);
+        if (!reserved) {
+          throw new CommanderError("limit_exceeded",
+            "Уже готовятся четыре проверки расширений. Повторите после завершения одной из них.",
+            true, "too_many_extension_inspections");
+        }
+        staging = reserved;
         const staged = await stageExtensionPackage(source, staging, abort);
         abort.throwIfAborted();
         details = inspectionDetails(staged.manifest, true);
@@ -446,7 +471,7 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
           : new CommanderError("internal", "Extension package could not be inspected");
         return { status: "refused", ...details, refusal: refusal.toShape() };
       } finally {
-        if (!keep) cleanStaging.immediate(staging);
+        if (staging && !keep) cleanStaging.immediate(staging);
       }
     });
     pendingInspections.add(pending);
