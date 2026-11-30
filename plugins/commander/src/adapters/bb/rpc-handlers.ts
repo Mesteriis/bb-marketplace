@@ -20,7 +20,7 @@ import { authorize, REQUIRED } from "../../core/permissions.ts";
 import { buildPlan, revalidate, type PlannerDeps } from "../../core/planner.ts";
 import { LIST_PAGE_MAX } from "../../core/provider.ts";
 import { buildSyncPlan } from "../../core/sync.ts";
-import { UiState, rpcSchemas, type AgentGrant, type DamagedJob, type GrantKey, type RpcInput, type ScanEstimateView, type ScanJobView, type ScanResult } from "../../core/wire/rpc.ts";
+import { UiState, rpcSchemas, type extensionRpcSchemas, type AgentGrant, type DamagedJob, type GrantKey, type RpcInput, type ScanEstimateView, type ScanJobView, type ScanResult } from "../../core/wire/rpc.ts";
 import { SFTP_REFUSALS, SftpRefusal } from "../../core/wire/remote-hub-sftp.ts";
 import { covers, coversEndpoint, type EffectiveGrant, type createAgentGrants } from "./agent-grants.ts";
 import type { Endpoints } from "./endpoints.ts";
@@ -1136,8 +1136,10 @@ function changedRefusal(error: unknown): never {
   throw error;
 }
 
-export function createRpcHandlers(ops: Operations): ExperimentalPluginRpcHandlersWithContext<typeof rpcSchemas> {
-  const handlers: ExperimentalPluginRpcHandlersWithContext<typeof rpcSchemas> = {
+type BaseRpcHandlers = ExperimentalPluginRpcHandlersWithContext<Omit<typeof rpcSchemas, keyof typeof extensionRpcSchemas>>;
+
+export function createRpcHandlers(ops: Operations): BaseRpcHandlers {
+  const handlers: BaseRpcHandlers = {
     // S16: the wrapper below admits only owner clients for every editor method.
     edit_estimate: (input, ctx) => ops.editEstimate(input, ctx.experimental_signal),
     edit_open: (input, ctx) => ops.editOpen(input, ctx.experimental_signal),

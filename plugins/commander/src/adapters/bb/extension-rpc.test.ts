@@ -1,0 +1,85 @@
+import { expect, test } from "vitest";
+import { extensionFixture } from "./testing/extension-package.ts";
+
+test("all ten management methods refuse an agent before accessing the store", async () => {
+  const { db, data, host } = extensionFixture();
+  const { createExtensionStore } = await import("./extension-store.ts");
+  const { createExtensionRpc } = await import("./extension-rpc.ts");
+  const handlers = createExtensionRpc(createExtensionStore({ db, dataDir: data, host }), host);
+  expect(Object.keys(handlers)).toEqual([
+    "extension_list", "extension_install", "extension_enable", "extension_disable",
+    "extension_remove", "extension_update", "extension_rollback", "extension_confirm_modified", "extension_journal",
+    "extension_retry_recovery",
+  ]);
+  for (const handler of Object.values(handlers)) {
+    await expect(handler({} as never, { kind: "agent", threadId: "thread-a" }, new AbortController().signal))
+      .rejects.toMatchObject({ code: "forbidden" });
+  }
+});
+
+test("the real server uses the selected toolchain and disposes the extension process group", async () => {
+  const { default: Database } = await import("better-sqlite3");
+  const { default: activate } = await import("../../../server.ts");
+  const runtime = await import("./extension-host.ts");
+  const { mkdtempSync, copyFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { writePackage } = await import("./testing/extension-package.ts");
+  const { onTestFinished, vi } = await import("vitest");
+  const sourceRoot = mkdtempSync(join(tmpdir(), "commander-s36-dispose-"));
+  const db = new Database(join(sourceRoot, "data.db"));
+  const shutdown: (() => Promise<void>)[] = [];
+  let handlers: Record<string, (input: unknown, ctx: unknown) => Promise<unknown>> = {};
+  const bb = {
+    storage: {
+      database: () => db,
+      migrate: (_db: unknown, statements: string[]) => db.exec(statements.join("\n")),
+      kv: {},
+    },
+    rpc: { register: (_contract: unknown, methods: typeof handlers) => { handlers = methods; } },
+    hosts: { experimental_client: () => ({}) }, realtime: { publish() {} }, log: { error() {}, warn() {} },
+
+    agents: { registerTool() {} }, cli: { register() {} }, background: { service() {} },
+    onDispose: (hook: () => Promise<void>) => shutdown.push(hook),
+  } as unknown as import("@get-bb/plugin-sdk").BbPluginApi;
+  const signal = new AbortController().signal;
+  const rpc = (method: string, input: unknown, kind = "client") => handlers[method](input, {
+    experimental_caller: { kind }, experimental_signal: signal,
+  });
+  const capture = vi.spyOn(runtime, "createExtensionHost");
+  onTestFinished(async () => {
+    try { await capture.mock.results[0]?.value?.shutdown(); }
+    finally {
+      capture.mockRestore();
+      db.close();
+      rmSync(sourceRoot, { recursive: true, force: true });
+    }
+  });
+  const toolchain = () => runtime.resolveExtensionToolchain({
+    environment: () => ({ PATH: "/commander-s36-toolchain" }),
+    node: () => process.execPath,
+  });
+  const source = writePackage(join(sourceRoot, "package"));
+  copyFileSync("tests/fixtures/extensions/hang-tree.mjs", join(source.path, "s36-echo.mjs"));
+  copyFileSync("tests/fixtures/extensions/group-grandchild.mjs", join(source.path, "group-grandchild.mjs"));
+
+  activate(bb, toolchain);
+  expect(capture).toHaveBeenCalledWith(expect.objectContaining({ path: "/commander-s36-toolchain", nodePath: process.execPath }));
+  const host: import("./extension-host.ts").ExtensionHost = capture.mock.results[0].value;
+  const installed = await rpc("extension_install", { source }) as import("./extension-host.ts").ExtensionRef;
+  await expect(rpc("extension_enable", { id: "owner.echo" }, "agent")).rejects.toMatchObject({ code: "forbidden" });
+  await rpc("extension_enable", { id: "owner.echo" });
+  const pending = host.call(installed, "viewer.close", { docId: "doc" }, new AbortController().signal).catch((error: unknown) => error);
+  let grandchild = 0;
+  await vi.waitFor(() => {
+    const line = host.journal("owner.echo").find((entry) => entry.source === "stderr");
+    expect(line?.text).toMatch(/^grandchild \d+\n$/);
+    grandchild = Number(line?.text.trim().split(" ")[1]);
+  });
+  for (const hook of shutdown) await hook();
+  expect(host.state("owner.echo", "1.0.0")).toBe("stopped");
+  expect(await pending).toMatchObject({ code: "cancelled" });
+  if (process.platform !== "win32") {
+    await vi.waitFor(() => expect(() => process.kill(grandchild, 0)).toThrow(/ESRCH/));
+  }
+});

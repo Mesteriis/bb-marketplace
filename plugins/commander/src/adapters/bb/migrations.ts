@@ -110,4 +110,40 @@ export const MIGRATIONS: string[] = [
   `
     ALTER TABLE checkpoints ADD COLUMN expect_target_proof TEXT CHECK (expect_target_proof IN ('version', 'sha', 'none'));
   `,
+  // S36: packages and per-file integrity records. Existing jobs and profiles keep their migrations.
+  `
+    CREATE TABLE extensions (
+      id TEXT NOT NULL,
+      version TEXT NOT NULL,
+      dir TEXT NOT NULL,
+      source TEXT NOT NULL,
+      sha256_manifest TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('enabled', 'disabled', 'modified', 'incompatible')),
+      installed_at TEXT NOT NULL,
+      active INTEGER NOT NULL CHECK (active IN (0, 1)),
+      previous_version TEXT,
+      manifest_json TEXT NOT NULL,
+      PRIMARY KEY (id, version)
+    );
+    CREATE UNIQUE INDEX extensions_active ON extensions (id) WHERE active = 1;
+    CREATE TABLE extension_files (
+      id TEXT NOT NULL,
+      version TEXT NOT NULL,
+      path TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('file', 'symlink')),
+      sha256 TEXT NOT NULL,
+      executable INTEGER NOT NULL CHECK (executable IN (0, 1)),
+      PRIMARY KEY (id, version, path),
+      FOREIGN KEY (id, version) REFERENCES extensions (id, version) ON DELETE CASCADE
+    );
+  `,
+  // S36 review: older installations get a full integrity pass before refreshing file metadata.
+  `ALTER TABLE extension_files ADD COLUMN stamp TEXT;`,
+  `
+    CREATE TABLE extension_staging (
+      dir TEXT PRIMARY KEY NOT NULL,
+      pid INTEGER NOT NULL CHECK (pid > 0),
+      started_at TEXT NOT NULL
+    );
+  `,
 ];

@@ -13,6 +13,7 @@ export interface ExtensionRef {
   version: string;
   dir: string;
   manifest: ExtensionManifest;
+  verifyBeforeSpawn?(): void;
 }
 
 export interface Clock {
@@ -94,6 +95,8 @@ export interface JournalLine {
 export interface ExtensionHost {
   call(ref: ExtensionRef, method: string, params: unknown, signal: AbortSignal, opts?: CallOptions): Promise<unknown>;
   state(id: string, version: string): ExtensionProcessState;
+  /** Keep a version warm while a document or a multi-call job is open. */
+  retain(id: string, version: string): () => void;
   drain(id: string, version: string): Promise<void>;
   /** Allow a drained or crashed version to start again once its old process has closed. */
   reset(id: string, version: string): boolean;
@@ -197,6 +200,7 @@ class ExtensionSlot {
   private drained?: Promise<void>;
   private resolveDrain?: () => void;
   private admitted = 0;
+  private retained = 0;
 
   constructor(private readonly deps: HostDeps, private readonly journal: ExtensionJournal, private readonly version: string) {}
 
@@ -227,6 +231,18 @@ class ExtensionSlot {
       this.admitted--;
       this.idle();
     }
+  }
+
+  retain(): () => void {
+    this.retained++;
+    this.clearIdle?.();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.retained--;
+      this.idle();
+    };
   }
 
   drain(): Promise<void> {
@@ -263,12 +279,13 @@ class ExtensionSlot {
     if (this.drained) {
       if (this.session) this.session.stop();
       else this.resolveDrain?.();
-    } else if (this.session && !this.closed) {
+    } else if (this.session && !this.closed && !this.retained) {
       this.clearIdle = this.deps.clock.after(this.deps.limits.idleMs, () => this.session?.stop());
     }
   }
 
   private start(ref: ExtensionRef): ExtensionProcess {
+    ref.verifyBeforeSpawn?.();
     const { spawn, nodePath, clock, limits } = this.deps;
     const { entry } = ref.manifest;
     const main = entry.kind === "node" ? entry.main : pickBinary(entry, process.platform, process.arch);
@@ -374,6 +391,10 @@ export function createExtensionHost(deps: HostDeps): ExtensionHost {
       ? Promise.reject(extensionFailed("disabled"))
       : slot(ref.id, ref.version).call(ref, method, params, signal, opts, shutdown.signal),
     state: (id, version) => versions.get(id)?.get(version)?.state ?? "stopped",
+    retain: (id, version) => {
+      if (closing) throw extensionFailed("disabled");
+      return slot(id, version).retain();
+    },
     drain: (id, version) => closing ?? slot(id, version).drain(),
     reset: (id, version) => !closing && (versions.get(id)?.get(version)?.reset() ?? true),
     shutdown() {

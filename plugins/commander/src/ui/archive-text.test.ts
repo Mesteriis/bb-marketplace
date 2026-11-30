@@ -30,7 +30,7 @@ it("has a line for every allowed code and reason pair, and none for a pair the s
       expect(archiveReasonText(code, reason), `${code}+${reason}`).toEqual(expect.any(String));
     }
   }
-  expect(pairs).toBe(72);
+  expect(pairs).toBe(73);
   // Task 3c: a provider refuses to remove a directory that still holds something.
   expect(archiveReasonText("is_a_directory", "not_empty")).toBe("Каталог не пуст: в нём появилось что-то, чего нет в плане");
   // The one pair under changed_since_plan: a version that could not be confirmed.
@@ -76,6 +76,7 @@ it.each([
   ["incompatible", "Расширение несовместимо с этой версией Commander или платформой"],
   ["modified", "Файлы расширения изменились. Проверьте пакет в менеджере расширений"],
   ["protocol_error", "Расширение нарушило протокол обмена"],
+  ["store_busy", "Хранилище расширений ещё не проверено. Проверьте состояние восстановления в менеджере расширений"],
   ["disabled", "Расширение отключено"],
 ])("shows the Russian extension error for %s", (reason, message) => {
   expect(problemOf(host("extension_failed", reason))).toEqual({ code: "extension_failed", message });

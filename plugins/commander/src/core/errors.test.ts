@@ -79,7 +79,7 @@ it("accepts every documented reason under its own code", () => {
     consent_required: "archive_copy",
     unsupported: "link_not_supported link_escapes encryption_unsupported v7_tar pax_size unsupported_format unsupported_compression archives_unavailable",
     internal: "helper_checksum_failed helper_version_mismatch helper_crashed protocol_error",
-    extension_failed: "timeout crashed incompatible modified protocol_error disabled",
+    extension_failed: "timeout crashed incompatible modified protocol_error disabled store_busy",
   };
   let total = 0;
   for (const [code, list] of Object.entries(sets)) {
@@ -88,7 +88,7 @@ it("accepts every documented reason under its own code", () => {
       expect(CommanderErrorShape.safeParse(shape(code, reason)).success, `${code}+${reason}`).toBe(true);
     }
   }
-  expect(total).toBe(47);
+  expect(total).toBe(48);
 });
 
 it("accepts capability_* under unsupported for every capability, and tls_rejected under connection_failed", () => {

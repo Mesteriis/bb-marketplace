@@ -1,3 +1,8 @@
+import { dirname } from "node:path";
+import { createExtensionHost, DEFAULT_HOST_LIMITS, extensionClock, resolveExtensionToolchain, spawnExtensionProcess } from "./src/adapters/bb/extension-host.ts";
+import type { RecoveryClock } from "./src/adapters/bb/extension-recovery.ts";
+import { createExtensionStore } from "./src/adapters/bb/extension-store.ts";
+import { createExtensionRpc, createExtensionRpcHandlers } from "./src/adapters/bb/extension-rpc.ts";
 // S16
 import { EDIT_SNAPSHOT_ENDPOINT } from "./src/core/edit-session.ts";
 import { createEditHostClient } from "./src/adapters/bb/edit-host-client.ts";
@@ -32,10 +37,22 @@ import { ScanRunner } from "./src/core/scan-job.ts";
 import { rpcSchemas } from "./src/core/wire/rpc.ts";
 
 export const rpcContract = defineRpcContract(rpcSchemas);
-export default function activate(bb: BbPluginApi) {
+export default function activate(
+  bb: BbPluginApi,
+  toolchain: typeof resolveExtensionToolchain = resolveExtensionToolchain,
+  recoveryClock?: RecoveryClock,
+) {
   installNativeSha256();
   const db = bb.storage.database();
   bb.storage.migrate(db, MIGRATIONS);
+  const extensionHost = createExtensionHost({
+    ...toolchain(), spawn: spawnExtensionProcess, clock: extensionClock, limits: DEFAULT_HOST_LIMITS,
+  });
+  // The SDK locates its database inside this plugin's data directory.
+  const extensions = createExtensionStore({
+    db, dataDir: db.memory ? null : dirname(db.name), host: extensionHost, recoveryClock,
+    onRecoveryFailure: (reason) => bb.log.warn(`Commander extension storage recovery failed: ${reason}`),
+  });
   // S16: recover durable edit sessions and receive queue receipts in the same database.
   const editStore = createEditStore(db);
   const store = createSqliteJobStore(db, editStore);
@@ -199,9 +216,11 @@ export default function activate(bb: BbPluginApi) {
   });
   bb.onDispose(async () => {
     disposed = true;
+    const extensionShutdown = Promise.all([extensionHost.shutdown(), extensions.shutdown()]);
     // S16
     clearInterval(editSweep);
     editShutdown.abort();
+    await extensionShutdown;
     await edit.shutdown();
     await scans.shutdown();
     await runner.shutdown();
@@ -209,7 +228,9 @@ export default function activate(bb: BbPluginApi) {
     await endpoints.close();
   });
 
-  bb.rpc.register(rpcContract, createRpcHandlers(ops));
+  bb.rpc.register(rpcContract, {
+    ...createRpcHandlers(ops), ...createExtensionRpcHandlers(createExtensionRpc(extensions, extensionHost)),
+  });
   registerAgentTools(bb.agents, ops);
   registerCli(bb.cli, ops);
 }

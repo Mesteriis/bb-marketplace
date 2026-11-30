@@ -1,0 +1,54 @@
+import type { ExperimentalPluginRpcHandlersWithContext } from "@get-bb/plugin-sdk";
+import type { z } from "zod";
+import type { Initiator } from "../../core/model.ts";
+import { extensionRpcSchemas } from "../../core/wire/rpc.ts";
+import type { ExtensionHost } from "./extension-host.ts";
+import type { ExtensionStore } from "./extension-store.ts";
+import { publicError, refusal } from "./rpc-handlers.ts";
+
+function ownerOnly<Input, Result>(handle: (input: Input, signal: AbortSignal) => Result) {
+  return async (input: Input, initiator: Initiator, signal: AbortSignal): Promise<Awaited<Result>> => {
+    if (initiator.kind !== "owner") throw refusal("forbidden", "Команда доступна только владельцу");
+    signal.throwIfAborted();
+    return await handle(input, signal);
+  };
+}
+
+export function createExtensionRpc(store: ExtensionStore, host: ExtensionHost) {
+  return {
+    extension_list: ownerOnly(() => ({ extensions: store.list(), recovery: store.recoveryStatus() })),
+    extension_install: ownerOnly(({ source }: { source: Parameters<ExtensionStore["install"]>[0] }, signal) => store.install(source, signal)),
+    extension_enable: ownerOnly(({ id }: { id: string }) => store.enable(id)),
+    extension_disable: ownerOnly(({ id }: { id: string }) => store.disable(id)),
+    extension_remove: ownerOnly(async ({ id }: { id: string }) => {
+      await store.remove(id);
+      return {};
+    }),
+    extension_update: ownerOnly(({ id, source }: { id: string; source: Parameters<ExtensionStore["update"]>[1] }, signal) => store.update(id, source, signal)),
+    extension_rollback: ownerOnly(({ id }: { id: string }) => store.rollback(id)),
+    extension_confirm_modified: ownerOnly(({ id }: { id: string }) => store.confirmModified(id)),
+    extension_journal: ownerOnly(({ id }: { id: string }) => ({ lines: host.journal(id), recovery: store.recoveryStatus() })),
+    extension_retry_recovery: ownerOnly(() => ({ recovery: store.retryRecovery() })),
+  };
+}
+
+type Schemas = typeof extensionRpcSchemas;
+type Handlers = ExperimentalPluginRpcHandlersWithContext<Schemas>;
+
+export function createExtensionRpcHandlers(rpc: ReturnType<typeof createExtensionRpc>): Handlers {
+  const wrap = <M extends keyof Schemas>(method: M) => {
+    const handle = rpc[method] as (input: z.output<Schemas[M]["input"]>, initiator: Initiator, signal: AbortSignal) => Promise<unknown>;
+    return async (input: unknown, ctx: Parameters<Handlers[M]>[1]) => {
+      // BB's client caller is the same transport boundary as S24 (profile RPC).
+      if (ctx?.experimental_caller?.kind !== "client") throw refusal("forbidden", "Commander RPC requires an owner client");
+      try {
+        const parsed = extensionRpcSchemas[method].input.safeParse(input);
+        if (!parsed.success) throw refusal("invalid", "Invalid Commander request");
+        return await handle(parsed.data as z.output<Schemas[M]["input"]>, { kind: "owner" }, ctx.experimental_signal);
+      } catch (error) {
+        throw publicError(error);
+      }
+    };
+  };
+  return Object.fromEntries(Object.keys(rpc).map((method) => [method, wrap(method as keyof Schemas)])) as Handlers;
+}
