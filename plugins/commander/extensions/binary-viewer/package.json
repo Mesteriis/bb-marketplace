@@ -1,0 +1,10 @@
+{
+  "name": "@makosh/commander-binary-viewer",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "bash scripts/build.sh",
+    "test": "cargo test --locked"
+  }
+}
