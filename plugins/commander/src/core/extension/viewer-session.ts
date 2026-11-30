@@ -56,7 +56,11 @@ export class ViewerSession {
       this.totalLines ??= totalLines;
       rememberWindow(this.cache, from, count, blocks);
     }
-    return { from, total: this.total, ...(this.totalLines === undefined ? {} : { totalLines: this.totalLines }), window: blocks };
+    return {
+      from, window: blocks,
+      ...(this.total === undefined ? {} : { total: this.total }),
+      ...(this.totalLines === undefined ? {} : { totalLines: this.totalLines }),
+    };
   }
 }
 

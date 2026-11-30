@@ -122,6 +122,8 @@ native("читает paged.sqlite через бюджет host.read Commander", 
   );
   expect(opened.kind).toBe("extension");
   if (opened.kind !== "extension") throw new Error("Extension document expected");
+  // BB rejects an RPC response with own properties whose values are undefined.
+  expect(opened).not.toHaveProperty("totalLines");
   const rows = opened.window.flatMap((block) => block.kind === "table" ? block.rows : []);
   expect(rows).toHaveLength(14);
   expect(rows[0]?.[0]).toBe("books");
