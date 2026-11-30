@@ -44,7 +44,7 @@ export const ERROR_REASONS = {
   // Task 3c: a directory to remove still holds something; the runner turns exactly this refusal into a conflict.
   is_a_directory: ["not_empty"],
   internal: ["helper_checksum_failed", "helper_version_mismatch", "helper_crashed", "protocol_error"],
-  extension_failed: ["timeout", "crashed", "incompatible", "modified", "protocol_error", "disabled"],
+  extension_failed: ["timeout", "crashed", "incompatible", "modified", "protocol_error", "disabled", "store_busy"],
 } as const satisfies Partial<Record<ErrorCode, readonly string[]>>;
 
 type Reason = (typeof ERROR_REASONS)[keyof typeof ERROR_REASONS][number];

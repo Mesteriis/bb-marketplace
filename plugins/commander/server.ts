@@ -1,5 +1,6 @@
 import { dirname } from "node:path";
 import { createExtensionHost, DEFAULT_HOST_LIMITS, extensionClock, resolveExtensionToolchain, spawnExtensionProcess } from "./src/adapters/bb/extension-host.ts";
+import type { RecoveryClock } from "./src/adapters/bb/extension-recovery.ts";
 import { createExtensionStore } from "./src/adapters/bb/extension-store.ts";
 import { createExtensionRpc, createExtensionRpcHandlers } from "./src/adapters/bb/extension-rpc.ts";
 // S16
@@ -36,7 +37,11 @@ import { ScanRunner } from "./src/core/scan-job.ts";
 import { rpcSchemas } from "./src/core/wire/rpc.ts";
 
 export const rpcContract = defineRpcContract(rpcSchemas);
-export default function activate(bb: BbPluginApi, toolchain: typeof resolveExtensionToolchain = resolveExtensionToolchain) {
+export default function activate(
+  bb: BbPluginApi,
+  toolchain: typeof resolveExtensionToolchain = resolveExtensionToolchain,
+  recoveryClock?: RecoveryClock,
+) {
   installNativeSha256();
   const db = bb.storage.database();
   bb.storage.migrate(db, MIGRATIONS);
@@ -44,7 +49,10 @@ export default function activate(bb: BbPluginApi, toolchain: typeof resolveExten
     ...toolchain(), spawn: spawnExtensionProcess, clock: extensionClock, limits: DEFAULT_HOST_LIMITS,
   });
   // The SDK locates its database inside this plugin's data directory.
-  const extensions = createExtensionStore({ db, dataDir: db.memory ? null : dirname(db.name), host: extensionHost });
+  const extensions = createExtensionStore({
+    db, dataDir: db.memory ? null : dirname(db.name), host: extensionHost, recoveryClock,
+    onRecoveryFailure: (reason) => bb.log.warn(`Commander extension storage recovery failed: ${reason}`),
+  });
   // S16: recover durable edit sessions and receive queue receipts in the same database.
   const editStore = createEditStore(db);
   const store = createSqliteJobStore(db, editStore);

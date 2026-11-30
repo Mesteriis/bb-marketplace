@@ -6,12 +6,15 @@ import { onTestFinished } from "vitest";
 import { createExtensionHost, DEFAULT_HOST_LIMITS, extensionClock, spawnExtensionProcess } from "../extension-host.ts";
 import { MIGRATIONS } from "../migrations.ts";
 
-export function extensionFixture(idleMs = 60_000) {
+export function extensionFixture(
+  idleMs = 60_000,
+  migrate = (db: Database.Database, migrations: string[]) => { db.exec(migrations.join("\n")); },
+) {
   const root = mkdtempSync(join(tmpdir(), "commander-s36-"));
   const data = join(root, "data");
   mkdirSync(data);
   const db = new Database(join(data, "data.db"));
-  db.exec(MIGRATIONS.join("\n"));
+  migrate(db, MIGRATIONS);
   const host = createExtensionHost({
     clock: extensionClock, spawn: spawnExtensionProcess, nodePath: process.execPath, limits: { ...DEFAULT_HOST_LIMITS, idleMs },
   });

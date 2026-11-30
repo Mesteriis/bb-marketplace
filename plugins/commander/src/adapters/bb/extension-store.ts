@@ -8,6 +8,7 @@ import { InstalledExtensionSource, type ExtensionSource, type InstalledExtension
 import type { CallOptions, ExtensionHost, ExtensionRef } from "./extension-host.ts";
 import { extensionFileStamps, inspectExtensionPackage, stageExtensionPackage } from "./extension-install.ts";
 import { extensionFailed } from "./extension-process.ts";
+import { createExtensionRecovery } from "./extension-recovery.ts";
 
 function processIsAlive(pid: number): boolean {
   try {
@@ -60,10 +61,12 @@ function removeEmpty(path: string) {
 }
 
 /** Back up the plugin data directory to include data.db and all installed versions under extensions/. */
-export function createExtensionStore({ db, dataDir, host }: {
+export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecoveryFailure }: {
   db: Database.Database;
   dataDir: string | null;
   host: ExtensionHost;
+  recoveryClock?: Parameters<typeof createExtensionRecovery>[1];
+  onRecoveryFailure?: Parameters<typeof createExtensionRecovery>[2];
 }) {
   const root = dataDir === null ? null : resolve(dataDir, "extensions");
   const lifecycle = new AbortController();
@@ -91,7 +94,14 @@ export function createExtensionStore({ db, dataDir, host }: {
 
   // The shared SQLite write reservation covers filesystem decisions as well as the catalog.
   // Reserve it before observing directories, so another process cannot promote an uncommitted version.
-  if (root) db.transaction(recoverPackageDirectories).immediate(root);
+  const sweep = db.transaction(recoverPackageDirectories);
+  const recovery = createExtensionRecovery(root ? () => {
+    // This synchronous attempt must not wait inside SQLite on the server event loop.
+    const timeout = db.pragma("busy_timeout", { simple: true }) as number;
+    db.pragma("busy_timeout = 0");
+    try { sweep.immediate(root); }
+    finally { db.pragma(`busy_timeout = ${timeout}`); }
+  } : null, recoveryClock, onRecoveryFailure);
 
   const createStaging = db.transaction((storage: string, prefix: ".extensions-stage-" | ".extensions-remove-") => {
     const staging = mkdtempSync(join(realpathSync(dirname(storage)), prefix));
@@ -170,8 +180,8 @@ export function createExtensionStore({ db, dataDir, host }: {
     return row;
   }
 
-  function view(row: Row): InstalledExtension {
-    const runtime = host.state(row.id, row.version);
+  function view(row: Row, checked = true): InstalledExtension {
+    const runtime = checked ? host.state(row.id, row.version) : "stopped";
     const state = row.state === "enabled" && (runtime === "crashed" || runtime === "incompatible") ? runtime : row.state;
     return {
       id: row.id, version: row.version, dir: versionDir(row.id, row.version),
@@ -185,6 +195,7 @@ export function createExtensionStore({ db, dataDir, host }: {
   function mutate<T>(operation: () => T | Promise<T>): Promise<T> {
     const next = queue.then(() => {
       lifecycle.signal.throwIfAborted();
+      recovery.requireReady();
       return operation();
     });
     queue = next.then(() => {}, () => {});
@@ -270,6 +281,7 @@ export function createExtensionStore({ db, dataDir, host }: {
   }
 
   function ensureCallable(row: Row, full = false) {
+    recovery.requireReady();
     if (lifecycle.signal.aborted) throw extensionFailed("disabled");
     if (verifyRow(row, full) === "modified") throw extensionFailed("modified");
     if (row.state !== "enabled") throw extensionFailed(row.state);
@@ -482,6 +494,7 @@ export function createExtensionStore({ db, dataDir, host }: {
 
   /** Hold a version for a multi-call viewer or job. All calls still check integrity and enablement. */
   function acquire(id: string) {
+    recovery.requireReady();
     const row = required(id);
     ensureCallable(row);
     const slot = key(row);
@@ -507,18 +520,30 @@ export function createExtensionStore({ db, dataDir, host }: {
 
   return {
     install, enable, disable, remove, update, rollback, confirmModified, acquire,
-    list: () => installedRows.all().map((row) =>
-      view(verifyRow(row, false) === "modified" ? { ...row, state: "modified" } : row)),
-    verify: (id: string) => verifyRow(required(id)),
+    list() {
+      const checked = recovery.status().status === "ready";
+      return installedRows.all().map((row) => {
+        const modified = checked && verifyRow(row, false) === "modified";
+        return view(modified ? { ...row, state: "modified" } : row, checked);
+      });
+    },
+    recoveryStatus: recovery.status,
+    retryRecovery: recovery.retry,
+    verify(id: string) {
+      recovery.requireReady();
+      return verifyRow(required(id));
+    },
     active: (id: string) => {
       const row = activeRow.get(id);
       return row ? view(row) : null;
     },
     async call(id: string, method: string, params: unknown, signal: AbortSignal, options?: CallOptions) {
+      recovery.requireReady();
       return callVersion(id, required(id).version, method, params, signal, options);
     },
     async shutdown() {
       lifecycle.abort();
+      recovery.stop();
       await queue;
     },
   };

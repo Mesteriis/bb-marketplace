@@ -129,6 +129,7 @@ test("startup removes an uncommitted promotion and keeps the previous version ac
   renameSync(writePackage(join(root, "crashed"), "2.0.0").path, join(data, "extensions/owner.echo/2.0.0"));
   await store.shutdown();
   const recovered = createExtensionStore({ db, dataDir: data, host });
+  await Promise.resolve();
   expect(readdirSync(data).sort()).toEqual(["data.db", "extensions"]);
   expect(readdirSync(join(data, "extensions/owner.echo"))).toEqual(["1.0.0"]);
   expect(recovered.active("owner.echo")?.version).toBe("1.0.0");
@@ -206,6 +207,7 @@ test("startup restores a quarantined removal when its SQLite rows survived", asy
   renameSync(join(data, "extensions/owner.echo"), join(quarantine, "package"));
   await store.shutdown();
   const recovered = createExtensionStore({ db, dataDir: data, host });
+  await Promise.resolve();
   expect(recovered.verify("owner.echo")).toBe("ok");
   expect(readdirSync(data).sort()).toEqual(["data.db", "extensions"]);
 });

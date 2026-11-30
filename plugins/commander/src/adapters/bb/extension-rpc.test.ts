@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { extensionFixture } from "./testing/extension-package.ts";
 
-test("all nine management methods refuse an agent before accessing the store", async () => {
+test("all ten management methods refuse an agent before accessing the store", async () => {
   const { db, data, host } = extensionFixture();
   const { createExtensionStore } = await import("./extension-store.ts");
   const { createExtensionRpc } = await import("./extension-rpc.ts");
@@ -9,6 +9,7 @@ test("all nine management methods refuse an agent before accessing the store", a
   expect(Object.keys(handlers)).toEqual([
     "extension_list", "extension_install", "extension_enable", "extension_disable",
     "extension_remove", "extension_update", "extension_rollback", "extension_confirm_modified", "extension_journal",
+    "extension_retry_recovery",
   ]);
   for (const handler of Object.values(handlers)) {
     await expect(handler({} as never, { kind: "agent", threadId: "thread-a" }, new AbortController().signal))

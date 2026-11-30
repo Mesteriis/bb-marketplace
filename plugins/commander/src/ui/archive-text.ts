@@ -1,4 +1,5 @@
 import { ERROR_REASONS } from "../core/errors.ts";
+import { extensionStoreBusyText } from "./strings.ts";
 
 /** Russian lines for the archive error pairs (S14 spec §10). The host's own message is never shown. */
 const structure = "Архив повреждён или имеет неподдерживаемую структуру";
@@ -36,6 +37,7 @@ const lines: Record<string, string> = {
   "extension_failed/modified": "Файлы расширения изменились. Проверьте пакет в менеджере расширений",
   "extension_failed/protocol_error": "Расширение нарушило протокол обмена",
   "extension_failed/disabled": "Расширение отключено",
+  "extension_failed/store_busy": extensionStoreBusyText,
 };
 // Stage 2b: what an endpoint cannot do (unsupported/capability_*), and a rejected TLS certificate.
 const missing: Record<string, string> = {

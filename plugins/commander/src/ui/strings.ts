@@ -146,6 +146,7 @@ export function conflictText(conflict: { reason: keyof typeof reasonText; detail
   return (conflict.detail !== undefined && conflictDetailText[conflict.detail]) || reasonText[conflict.reason];
 }
 export const approvalState = "Ждёт разрешения";
+export const extensionStoreBusyText = "Хранилище расширений ещё не проверено. Проверьте состояние восстановления в менеджере расширений";
 export const errorText: Record<string, string> = {
   // S11
   content_search_needs_consent: "Подтвердите оценку чтения по сети.",

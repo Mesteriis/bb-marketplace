@@ -244,8 +244,15 @@ export const InstalledExtension = z.strictObject({
 });
 export type InstalledExtension = z.infer<typeof InstalledExtension>;
 
+export const ExtensionRecoveryStatus = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("pending") }),
+  z.strictObject({ status: z.literal("ready") }),
+  z.strictObject({ status: z.literal("failed"), reason: z.enum(["busy_timeout", "storage_error"]) }),
+]);
+export type ExtensionRecoveryStatus = z.infer<typeof ExtensionRecoveryStatus>;
+
 export const extensionRpcSchemas = {
-  extension_list: { input: empty, output: z.strictObject({ extensions: z.array(InstalledExtension) }) },
+  extension_list: { input: empty, output: z.strictObject({ extensions: z.array(InstalledExtension), recovery: ExtensionRecoveryStatus }) },
   extension_install: { input: z.strictObject({ source: ExtensionSource }), output: InstalledExtension },
   extension_enable: { input: extensionId, output: InstalledExtension },
   extension_disable: { input: extensionId, output: InstalledExtension },
@@ -257,8 +264,9 @@ export const extensionRpcSchemas = {
     input: extensionId,
     output: z.strictObject({ lines: z.array(z.strictObject({
       version: ExtensionManifest.shape.version, source: z.enum(["host", "stderr"]), text: z.string(),
-    })) }),
+    })), recovery: ExtensionRecoveryStatus }),
   },
+  extension_retry_recovery: { input: empty, output: z.strictObject({ recovery: ExtensionRecoveryStatus }) },
 };
 
 export const rpcSchemas = {

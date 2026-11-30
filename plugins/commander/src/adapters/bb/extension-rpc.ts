@@ -16,7 +16,7 @@ function ownerOnly<Input, Result>(handle: (input: Input, signal: AbortSignal) =>
 
 export function createExtensionRpc(store: ExtensionStore, host: ExtensionHost) {
   return {
-    extension_list: ownerOnly(() => ({ extensions: store.list() })),
+    extension_list: ownerOnly(() => ({ extensions: store.list(), recovery: store.recoveryStatus() })),
     extension_install: ownerOnly(({ source }: { source: Parameters<ExtensionStore["install"]>[0] }, signal) => store.install(source, signal)),
     extension_enable: ownerOnly(({ id }: { id: string }) => store.enable(id)),
     extension_disable: ownerOnly(({ id }: { id: string }) => store.disable(id)),
@@ -27,7 +27,8 @@ export function createExtensionRpc(store: ExtensionStore, host: ExtensionHost) {
     extension_update: ownerOnly(({ id, source }: { id: string; source: Parameters<ExtensionStore["update"]>[1] }, signal) => store.update(id, source, signal)),
     extension_rollback: ownerOnly(({ id }: { id: string }) => store.rollback(id)),
     extension_confirm_modified: ownerOnly(({ id }: { id: string }) => store.confirmModified(id)),
-    extension_journal: ownerOnly(({ id }: { id: string }) => ({ lines: host.journal(id) })),
+    extension_journal: ownerOnly(({ id }: { id: string }) => ({ lines: host.journal(id), recovery: store.recoveryStatus() })),
+    extension_retry_recovery: ownerOnly(() => ({ recovery: store.retryRecovery() })),
   };
 }
 

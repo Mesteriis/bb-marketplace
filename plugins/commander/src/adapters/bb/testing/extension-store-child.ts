@@ -56,13 +56,23 @@ const host = createExtensionHost({
   clock: extensionClock, spawn: spawnExtensionProcess, nodePath: process.execPath, limits: DEFAULT_HOST_LIMITS,
 });
 try {
-  const store = createExtensionStore({ db, dataDir, host });
-  if (mode === "recover") report({ phase: "recovered" });
-  else {
-    const installed = await store.install({ kind: "dir", path: source }, new AbortController().signal);
-    report({ phase: "installed", active: installed.active, onDisk: fs.existsSync(installed.dir) });
+  if (mode === "hold-lock") {
+    db.exec("BEGIN IMMEDIATE");
+    report({ phase: "locked" });
+    await once(process, "message");
+    db.exec("COMMIT");
+    report({ phase: "unlocked" });
+  } else {
+    const store = createExtensionStore({ db, dataDir, host });
+    if (mode === "recover") {
+      await Promise.resolve();
+      report({ phase: store.recoveryStatus().status === "ready" ? "recovered" : "deferred" });
+    } else {
+      const installed = await store.install({ kind: "dir", path: source }, new AbortController().signal);
+      report({ phase: "installed", active: installed.active, onDisk: fs.existsSync(installed.dir) });
+    }
+    await store.shutdown();
   }
-  await store.shutdown();
 } catch (error) {
   report({ phase: "error", code: (error as NodeJS.ErrnoException).code ?? "fixture_error" });
 } finally {
