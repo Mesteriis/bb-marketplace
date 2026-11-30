@@ -287,3 +287,26 @@ it("показывает результат обновления, даже ко�
   fireEvent.click(screen.getByRole("button", { name: "Готово" }));
   expect(screen.getByText("Список расширений недоступен")).toBeTruthy();
 });
+
+it("показывает несовместимый API у изменённого пакета", async () => {
+  const api = fixture([{ ...modified, manifest: { ...modified.manifest, api: "2.x" } }]);
+  render(<Page actions={api} onBack={() => {}} />);
+  const card = within(await screen.findByRole("complementary", { name: "Разбор бинарников" }));
+  expect(card.getByText("Несовместимо")).toBeTruthy();
+  expect(card.getByText("Требуется API 2.x")).toBeTruthy();
+  expect(card.queryByText("Совместимо")).toBeNull();
+  expect(card.queryByRole("button", { name: "Включить" })).toBeNull();
+});
+
+it.each([
+  ["unsafe_package", "В пакете есть небезопасные файлы или пути. Устраните причину и повторите сверку или удалите расширение."],
+  ["read_failed", "Commander не смог прочитать все файлы. Повторите сверку или удалите расширение."],
+] as const)("предлагает удалить расширение при незавершённой сверке %s", async (reason, hint) => {
+  const api = fixture([{ ...modified, modified: { status: "incomplete", reason, files: [], remaining: 0 } }]);
+  render(<Page actions={api} onBack={() => {}} />);
+  expect(await screen.findByRole("button", { name: "Удалить…" })).toHaveProperty("disabled", false);
+  fireEvent.click(screen.getByRole("button", { name: "Проверить изменения" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText(hint)).toBeTruthy();
+  expect(dialog.queryByRole("button", { name: "Подтвердить изменения" })).toBeNull();
+});

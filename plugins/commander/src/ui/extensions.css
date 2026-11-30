@@ -126,6 +126,7 @@
 .cm-ext-owner { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .cm-ext-card-head { display: flex; flex-direction: column; gap: 8px; padding: 16px 16px 12px; }
 .cm-ext-card-head .cm-ext-list-back { align-self: flex-start; border: 1px solid var(--border); margin: 0; padding: 4px 8px; }
+.cm-ext-back-arrow { width: 14px; height: 14px; flex: none; }
 .cm-ext-loading p { display: flex; align-items: center; gap: 8px; }
 .cm-ext-spinner {
   display: inline-block;

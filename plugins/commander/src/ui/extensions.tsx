@@ -43,11 +43,13 @@ function PackageDetails({ item }: { item: InstalledExtension }) {
         <dt>{t.api}</dt><dd><code>{manifest.api}</code></dd>
         <dt>{t.hostApi}</dt><dd><code>{hostApi}</code></dd>
       </dl>
-      {state === "incompatible"
-        ? <Notice tone="warn" icon="AlertTriangle" title={apiCompatible ? t.states.incompatible : t.needsApi(manifest.api)}>
-          {apiCompatible ? t.handshake : t.supportedApi(hostApi)}
-        </Notice>
-        : <Tag tone="ok" icon="Check">{t.compatible}</Tag>}
+      {apiCompatible
+        ? <Tag tone="ok" icon="Check">{t.compatible}</Tag>
+        : <Notice tone="warn" icon="AlertTriangle" title={t.states.incompatible}>
+          <span>{t.needsApi(manifest.api)}</span>{". "}{t.supportedApi(hostApi)}
+        </Notice>}
+      {apiCompatible && state === "incompatible" &&
+        <Notice tone="warn" icon="AlertTriangle" title={t.handshake} />}
     </Section>
     <Section title={t.rights}>
       <p>{manifest.permissions.length ? manifest.permissions.map((permission) => t.permissions[permission]).join(", ") : t.none}</p>
@@ -263,7 +265,9 @@ export function ExtensionsPage({ actions, onBack, onConnections }: {
         </section>
         {current && <aside className="cm-ext-inspector" aria-label={current.manifest.name}>
           <header className="cm-ext-card-head">
-            <button type="button" className="pf-detail-back cm-ext-list-back" onClick={backToList}><Icon name="ArrowLeft" />{t.back}</button>
+            <button type="button" className="pf-detail-back cm-ext-list-back" onClick={backToList}>
+              <Icon name="ArrowLeft" fallback="ChevronLeft" className="cm-ext-back-arrow" aria-hidden="true" />{t.back}
+            </button>
             <h2 ref={title} tabIndex={-1}>{current.manifest.name} <StateTag state={current.state} /></h2>
             <span className="pf-mono pf-hint">{current.id}</span>
           </header>
