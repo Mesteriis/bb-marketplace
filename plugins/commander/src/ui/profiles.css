@@ -37,6 +37,8 @@
 .pf-search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--foreground); font: inherit; }
 .pf-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex: none; }
 .pf-seg button { background: none; border: 0; border-right: 1px solid var(--border); color: var(--muted-foreground); padding: 5px 11px; font: inherit; cursor: pointer; }
+.pf-tools .pf-seg { max-width: 65%; overflow-x: auto; }
+.pf-tools .pf-seg button { flex: none; max-width: 20ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-seg button:last-child { border-right: 0; }
 .pf-seg button[aria-pressed="true"], .pf-seg button[aria-checked="true"] { background: var(--accent); color: var(--foreground); }
 .pf-seg button[data-tone="bad"][aria-checked="true"] { background: color-mix(in oklch, var(--pf-bad) 22%, var(--background)); color: var(--pf-bad); }

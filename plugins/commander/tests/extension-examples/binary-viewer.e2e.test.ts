@@ -1,12 +1,15 @@
 import { execFile } from "node:child_process";
-import { cp, mkdtemp, open, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { createExtensionStore } from "../../src/adapters/bb/extension-store.ts";
 import { extensionFixture } from "../../src/adapters/bb/testing/extension-package.ts";
+import { createViewerOperations } from "../../src/adapters/bb/viewer-operations.ts";
+import { parsePosix } from "../../src/core/path.ts";
+import { FakeProvider } from "../../src/core/testing/fake-provider.ts";
 import { ViewerDocument } from "../../src/core/extension/viewer-document.ts";
 
 const run = promisify(execFile);
@@ -87,9 +90,13 @@ native.each(["dir", "archive"] as const)("устанавливает %s, чит�
   await install(store, kind, kind === "dir" ? built : archive);
 
   await withFile(store, join(example, "tests/fixtures/tiny.elf"), async (doc, _, window) => {
-    const tree = doc.blocks.find((block) => block.kind === "tree");
-    expect(tree?.nodes).toContainEqual({ depth: 1, label: ".text", range: { offset: 128, length: 64 } });
-    expect((await window(1, 1)).blocks).toEqual([tree]);
+    const [tree, header] = doc.blocks;
+    expect(tree?.kind).toBe("tree");
+    expect(header?.kind).toBe("hex");
+    if (tree?.kind !== "tree") throw new Error("ELF tree expected");
+    expect(tree.nodes).toContainEqual({ depth: 1, label: ".text", range: { offset: 128, length: 64 } });
+    expect((await window(0, 1)).blocks).toEqual([tree]);
+    expect((await window(1, 1)).blocks).toEqual([header]);
   });
   await withFile(store, join(example, "tests/fixtures/tiny.sqlite"), async (doc) => {
     expect(doc.blocks.find((block) => block.kind === "table")).toMatchObject({
@@ -102,6 +109,33 @@ native.each(["dir", "archive"] as const)("устанавливает %s, чит�
   await store.disable(id);
   await expect(store.call(id, "viewer.close", { docId: "closed" }, signal))
     .rejects.toMatchObject({ code: "extension_failed", reason: "disabled" });
+});
+
+native("читает paged.sqlite через бюджет host.read Commander", async () => {
+  const { store } = setup();
+  await install(store, "dir", join(output, "package"));
+  const provider = new FakeProvider("host:test");
+  const path = parsePosix("/paged.sqlite");
+  provider.put(path, await readFile(join(example, "tests/fixtures/paged.sqlite")), "1");
+  const reads = vi.spyOn(provider, "read");
+  const viewers = createViewerOperations(store);
+  onTestFinished(() => viewers.shutdown());
+  const opened = await viewers.openViewer(
+    { endpoint: "host:test", path, viewerId: "makosh.binary-viewer/binary" },
+    provider, async () => {}, "agent", signal,
+  );
+  expect(opened.kind).toBe("extension");
+  if (opened.kind !== "extension") throw new Error("Extension document expected");
+  // BB rejects an RPC response with own properties whose values are undefined.
+  expect(opened).not.toHaveProperty("totalLines");
+  const rows = opened.window.flatMap((block) => block.kind === "table" ? block.rows : []);
+  expect(rows).toHaveLength(14);
+  expect(rows[0]?.[0]).toBe("books");
+  expect(rows[0]?.[1]).toMatch(/xxxx \*\/\)$/);
+  expect(rows[13]).toEqual(["catalog_11", "CREATE TABLE catalog_11 (id INTEGER PRIMARY KEY, name TEXT)"]);
+  const callbacks = reads.mock.calls.slice(1);
+  expect(callbacks.length).toBeGreaterThan(1);
+  expect(callbacks.reduce((total, [, , count]) => total + count, 0)).toBeLessThanOrEqual(1_048_576);
 });
 
 native("ограничивает чтение разреженного ELF размером 5 ГиБ", async () => {

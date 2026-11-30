@@ -174,6 +174,9 @@ it("treats EPERM from killing an exited process group as gone and still fails th
       code: "extension_failed", reason: "protocol_error",
     });
     await children[0].closed;
+    expect(host.journal("noisy-stdout")).toContainEqual({
+      version: "1.0.0", source: "host", text: "группа процессов не принимает сигнал",
+    });
     expect(spy.mock.calls.some(([pid]) => (pid as number) < 0)).toBe(true);
     await expect(close(host, ref("echo"))).resolves.toEqual({});
   } finally { spy.mockRestore(); }

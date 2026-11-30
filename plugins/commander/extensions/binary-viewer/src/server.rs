@@ -6,6 +6,7 @@ use commander_binary_viewer::inspect;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::thread;
 
@@ -188,6 +189,15 @@ impl<W: Write> Server<W> {
     }
 
     fn open(&mut self, request: u32, params: &Value) -> io::Result<()> {
+        self.open_with(request, params, inspect)
+    }
+
+    fn open_with(
+        &mut self,
+        request: u32,
+        params: &Value,
+        inspect: fn(&mut Remote, u64) -> io::Result<Vec<Value>>,
+    ) -> io::Result<()> {
         if self.opens.contains_key(&request) {
             return Err(wire::invalid());
         }
@@ -209,7 +219,8 @@ impl<W: Write> Server<W> {
         let events = self.events.clone();
         thread::Builder::new().spawn(move || {
             let mut remote = Remote::new(request, size, events.clone());
-            let result = inspect(&mut remote, size);
+            let result = catch_unwind(AssertUnwindSafe(|| inspect(&mut remote, size)))
+                .unwrap_or_else(|_| Err(io::Error::other("binary parser panicked")));
             let _ = events.send(Event::Opened { request, result });
         })?;
         self.opens.insert(request, Opening { handle, read: None });
@@ -311,5 +322,40 @@ impl<W: Write> Server<W> {
             self.send(wire::error(id, "cancelled", "Запрос отменён"))?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn parser_panic_replies_before_request_deadline() {
+        let (events, queue) = sync_channel(1);
+        let mut server = Server {
+            output: Vec::new(),
+            events,
+            opens: HashMap::new(),
+            documents: VecDeque::new(),
+            last_read: 0,
+            last_doc: 0,
+        };
+        let params = json!({"viewerId": "binary", "file": {"fileHandle": "broken", "size": "64"}});
+        server
+            .open_with(1, &params, |_, _| panic!("fixture parser panic"))
+            .unwrap();
+        let Event::Opened { request, result } = queue.recv_timeout(Duration::from_secs(2)).unwrap()
+        else {
+            panic!("expected completion");
+        };
+        server.opened(request, result).unwrap();
+        let Some(Frame::Control(response)) = wire::read(&mut server.output.as_slice()).unwrap()
+        else {
+            panic!("expected an error response");
+        };
+        assert_eq!(response["id"], 1);
+        assert_eq!(response["error"]["code"], "invalid_name");
+        assert!(server.opens.is_empty());
     }
 }

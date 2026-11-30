@@ -32,8 +32,8 @@ test("an unknown total accepts short windows up to the empty end window", async 
   const session = new ViewerSession({ docId: "view", blocks: [] }, "1000");
   await expect(session.window(0, 500, async () => ({
     docId: "view", blocks: [{ kind: "message", tone: "info", text: "line" }],
-  }))).resolves.toEqual({ from: 0, total: undefined, window: [{ kind: "message", tone: "info", text: "line" }] });
+  }))).resolves.toStrictEqual({ from: 0, window: [{ kind: "message", tone: "info", text: "line" }] });
   await expect(session.window(1, 500, async () => ({
     docId: "view", blocks: [],
-  }))).resolves.toEqual({ from: 1, total: undefined, window: [] });
+  }))).resolves.toStrictEqual({ from: 1, window: [] });
 });

@@ -1,8 +1,7 @@
 Makosh Commander is an experimental two-pane file manager for BB. It works
-with files on every connected BB host, on SFTP servers reached through
-Remote Hub, where your SSH profiles and secrets stay, and on S3-compatible,
-SMB, FTP/FTPS and WebDAV storage through connection profiles you keep in
-Commander, with the secret in Credential Vault.
+with connected BB hosts, SFTP through Remote Hub, and S3-compatible, SMB,
+FTP/FTPS and WebDAV storage. Commander connection profiles keep their
+secrets in Credential Vault.
 
 ## What you get
 
@@ -39,7 +38,8 @@ Commander, with the secret in Credential Vault.
   otherwise only with your check-window consent. Directories are never deleted.
 - Trusted extensions, owner-managed (checked install, update, toggle,
   rollback; permissions, file changes, journal). Their viewers open files on
-  any endpoint; agents with read access use them and can list them.
+  any endpoint. Agents with read access can use a viewer and list extensions.
+  Extensions can also add read-only providers, such as a Git commit tree.
 - A thread tab, a `bb makosh-commander` CLI (endpoints, ls, plan, pack,
   extract, run, jobs, cancel) and agent tools. An agent works only within
   the paths and rights you grant to its thread and sees text or hex rather

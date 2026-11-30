@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 — 2026-11-30
+
+- Added trusted extensions for viewers and read-only providers. Each extension version runs in a separate process on the Commander server.
+- Added an owner-only extension manager to inspect and install packages from a directory, ZIP/TGZ or Git ref, enable and disable them, update or roll back, review changed files and read process logs.
+- Added paged viewer documents in F3 and viewer selection in `commander_read`. `commander_extensions` lists installed extensions and their state.
+- Added the TypeScript extension SDK, provider conformance command and three separate example packages for source code, binary and SQLite structure, and read-only Git trees.
+- Documented the extension protocol, manifest and package authoring in docs/extensions. Acceptance is recorded in docs/stage-3-acceptance.md.
+
 ## 0.2.1 — 2026-11-29
 
 - Fixed the install from the marketplace: `@radix-ui/react-slot`, `@radix-ui/react-checkbox` and `@get-bb/plugin-sdk` are runtime dependencies, because a Git install omits devDependencies and the frontend and server bundles failed to build.

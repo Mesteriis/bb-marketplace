@@ -48,7 +48,7 @@ it("показывает источник, версию, состояние, с�
   expect(screen.getByText("Изменяемый ref (ветка)")).toBeTruthy();
   expect(screen.getByText("Чтение через host.read, сеть")).toBeTruthy();
   expect(screen.getByText("Доверенное: Commander не ограничивает его код")).toBeTruthy();
-  expect(screen.getByText("Совместимо")).toBeTruthy();
+  expect(screen.getByText("API манифеста совместим")).toBeTruthy();
 });
 
 it("показывает причину несовместимости и скрывает включение", async () => {
@@ -294,7 +294,7 @@ it("показывает несовместимый API у изменённог�
   const card = within(await screen.findByRole("complementary", { name: "Разбор бинарников" }));
   expect(card.getByText("Несовместимо")).toBeTruthy();
   expect(card.getByText("Требуется API 2.x")).toBeTruthy();
-  expect(card.queryByText("Совместимо")).toBeNull();
+  expect(card.queryByText("API манифеста совместим")).toBeNull();
   expect(card.queryByRole("button", { name: "Включить" })).toBeNull();
 });
 

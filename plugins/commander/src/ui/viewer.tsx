@@ -127,7 +127,7 @@ function windowCaption(page: ReaderWindow) {
 export function FileViewer({ file, api, close }: { file: ResourceRef; api: ViewerApi; close: () => void }) {
   const labels = ru.extensionViewer;
   const name = entryName(file.path);
-  const [request, setRequest] = useState<{ viewerId?: string; from: number; estimateId?: string }>({ from: 0 });
+  const [request, setRequest] = useState<{ viewerId?: string; from: number; estimateId?: string; history?: number[] }>({ from: 0 });
   const [opened, setOpened] = useState<ViewerOpened>();
   const [pageData, setWindow] = useState<ReaderWindow>();
   const [builtIn, setBuiltin] = useState<ViewResult>();
@@ -141,7 +141,8 @@ export function FileViewer({ file, api, close }: { file: ResourceRef; api: Viewe
   const scroll = useRef<HTMLDivElement>(null);
   const openWith = useRef<HTMLButtonElement>(null);
   const active = useRef<ActiveDocument>(null);
-  const retryFrom = useRef(0);
+  const history = useRef<number[]>([]);
+  const retryPage = useRef<{ from: number; history: number[] }>({ from: 0, history: [] });
   const closeRef = useRef(close);
   closeRef.current = close;
   const apiRef = useRef(api);
@@ -202,7 +203,8 @@ export function FileViewer({ file, api, close }: { file: ResourceRef; api: Viewe
     const transport = apiRef.current;
     const cycle = { cancelled: false } as ActiveDocument;
     active.current = cycle;
-    retryFrom.current = request.from;
+    history.current = request.history ?? [];
+    retryPage.current = { from: request.from, history: history.current };
     setFailure(undefined);
     setProblem(undefined);
     setConsent(undefined);
@@ -247,14 +249,15 @@ export function FileViewer({ file, api, close }: { file: ResourceRef; api: Viewe
 
   useEffect(() => { scroll.current?.focus(); }, []);
 
-  async function page(from: number) {
+  async function page(from: number, previous: number[]) {
     const cycle = active.current;
     if (!cycle?.docId || !selected || paging) return;
-    retryFrom.current = from;
+    retryPage.current = { from, history: previous };
     setPaging(true);
     try {
       const result = await fetchPage(cycle, selected.key, from, apiRef.current);
       if (cycle.cancelled || !result) return;
+      history.current = previous;
       setWindow(result);
       if (scroll.current) scroll.current.scrollTop = 0;
     } catch (error) {
@@ -277,7 +280,7 @@ export function FileViewer({ file, api, close }: { file: ResourceRef; api: Viewe
 
   function retry(estimateId?: string) {
     const viewerId = builtinRequested ? BUILTIN_VIEWER : request.viewerId ?? selected?.key;
-    setRequest({ ...(viewerId ? { viewerId } : {}), from: retryFrom.current, ...(estimateId ? { estimateId } : {}) });
+    setRequest({ ...(viewerId ? { viewerId } : {}), ...retryPage.current, ...(estimateId ? { estimateId } : {}) });
   }
 
   const title = builtinRequested ? labels.builtin : selected ? `${selected.title} · ${selected.version}` : "";
@@ -324,9 +327,9 @@ export function FileViewer({ file, api, close }: { file: ResourceRef; api: Viewe
         <span>{opened && <>{viewerBytes(opened.size)} · </>}{labels.readOnly}</span>
         {pageData && !failure && !problem && !consent && <div className="cm-ext-pages">
           <span aria-live="polite">{paging ? labels.loading : windowCaption(pageData)}</span>
-          <Button size="sm" variant="outline" disabled={paging || pageData.from === 0}
-            onClick={() => void page(Math.max(0, pageData.from - MAX_WINDOW_BLOCKS))}>{labels.previous}</Button>
-          <Button size="sm" variant="outline" disabled={paging || !canNext} onClick={() => void page(end)}>{labels.next}</Button>
+          <Button size="sm" variant="outline" disabled={paging || history.current.length === 0}
+            onClick={() => void page(history.current.at(-1)!, history.current.slice(0, -1))}>{labels.previous}</Button>
+          <Button size="sm" variant="outline" disabled={paging || !canNext} onClick={() => void page(end, [...history.current, pageData.from])}>{labels.next}</Button>
         </div>}
       </footer>
     </section>

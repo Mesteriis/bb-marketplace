@@ -260,7 +260,7 @@ export const extensionText = {
   branch: "Изменяемый ref (ветка)",
   api: "API расширения",
   hostApi: "API Commander",
-  compatible: "Совместимо",
+  compatible: "API манифеста совместим",
   needsApi: (range: string) => `Требуется API ${range}`,
   handshake: "Процесс расширения не согласовал версию API с Commander.",
   supportedApi: (api: string) => `Commander поддерживает API ${api}. Установите совместимую версию расширения.`,

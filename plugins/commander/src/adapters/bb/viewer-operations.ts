@@ -215,7 +215,12 @@ export function createViewerOperations(store: ExtensionStore) {
       };
       documents.set(docId, document);
       keepAlive(docId, document);
-      return { kind: "extension" as const, docId, ...(document.ownerBudget ? { canResume: true as const } : {}), total: initial.total, totalLines: initial.totalLines, window: initial.blocks, selected, ...info };
+      return {
+        kind: "extension" as const, docId, ...(document.ownerBudget ? { canResume: true as const } : {}),
+        ...(initial.total === undefined ? {} : { total: initial.total }),
+        ...(initial.totalLines === undefined ? {} : { totalLines: initial.totalLines }),
+        window: initial.blocks, selected, ...info,
+      };
     } catch (error) {
       await dispose();
       if (error instanceof ViewerReadConsentError && error.estimate) {
