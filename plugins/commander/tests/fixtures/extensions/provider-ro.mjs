@@ -1,4 +1,4 @@
-import { createWriteStream } from "node:fs";
+import { createWriteStream, writeSync } from "node:fs";
 import { peer } from "./peer.mjs";
 
 const files = new Map([["alpha.txt", "abcdef"], ["beta.txt", "second"]]);
@@ -33,6 +33,15 @@ peer({
       profileHandle: provider.config.foreignHandle ?? provider.profileHandle,
       tlsLeafSha256: String(provider.config.leaf ?? "a").repeat(64), tlsAuthorized: provider.config.authorized ?? true,
     };
+    if (method === "provider.list" && provider.config.listSecret === true) {
+      const callback = next++;
+      callbacks.set(callback, (got) => {
+        if (got?.token === "fixture-vault-token") serveFile();
+        else send({ type: "response", id, error: { code: "auth_failed", message: "fixture credential check failed" } });
+      });
+      send({ type: "request", id: callback, method: "host.secret", params: transport });
+      return;
+    }
     if (provider.config.tls === "required" && provider.config.attest !== false && !(method === "provider.probe" && provider.config.testSecret === true)) {
       const callback = next++;
       callbacks.set(callback, (_got, ok) => {
@@ -45,10 +54,32 @@ peer({
     serveFile();
     function serveFile() {
     if (method === "provider.probe") {
+      if (provider.config.journalMode === "split") {
+        const emoji = Buffer.from("😀");
+        writeSync(1, emoji.subarray(0, 2));
+        setTimeout(() => {
+          writeSync(2, "между\n");
+          setTimeout(() => {
+            writeSync(1, emoji.subarray(2));
+            reply(id, { capabilities: { probe: "yes" } });
+          }, 30);
+        }, 30);
+        return;
+      }
       const result = { capabilities: { list: "yes", stat: "yes", read: "yes", seek: "yes", probe: "yes" } };
       if (provider.config.testSecret !== true) return reply(id, result);
       const callback = next++;
       callbacks.set(callback, async (got) => {
+        if (provider.config.journalMode === "filtered" && got) {
+          const length = Buffer.byteLength(JSON.stringify(got));
+          writeSync(1, "😀" + ".".repeat(length - 2));
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          writeSync(2, "между" + ".".repeat(length));
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          writeSync(1, "Ж" + got.token.slice(0, 8));
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          writeSync(1, got.token.slice(8) + "я");
+        }
         if (provider.config.echoSecret && got) {
           process.stdout.write("out=" + got.token.slice(0, 8));
           await new Promise((resolve) => setTimeout(resolve, 30));

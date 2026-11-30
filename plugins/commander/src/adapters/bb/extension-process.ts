@@ -55,7 +55,7 @@ interface Hooks {
   success(): void;
   idle(): void;
   failed(reason: ExtensionFailure): void;
-  output(source: "stdout" | "stderr", chunk: Buffer): void;
+  output(source: "stdout" | "stderr", text: string): void;
 }
 
 const PROTOCOL_EOF_GRACE_MS = 20;
@@ -83,9 +83,12 @@ export class ExtensionProcess {
     private readonly hooks: Hooks,
     private readonly providerRevision?: string,
   ) {
-    this.journal = new ExtensionJournalFilter(hooks.output);
+    const decoders = { stdout: new TextDecoder("utf-8", { ignoreBOM: true }), stderr: new TextDecoder("utf-8", { ignoreBOM: true }) };
+    this.journal = new ExtensionJournalFilter((source, bytes) => hooks.output(source, decoders[source].decode(bytes, { stream: true })));
     this.closed = new Promise((resolve) => child.once("close", () => {
       this.journal.close();
+      hooks.output("stdout", decoders.stdout.decode());
+      hooks.output("stderr", decoders.stderr.decode());
       if (!this.stopping) this.fail("crashed", false);
       resolve();
     }));

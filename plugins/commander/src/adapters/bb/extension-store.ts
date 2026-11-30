@@ -763,13 +763,14 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
   }
 
   /** Hold a version for a multi-call viewer or job. All calls still check integrity and enablement. */
-  function acquire(id: string, expectedRevision?: string) {
+  function acquire(id: string, expectedRevision?: string, lifetime?: "call" | "job") {
     recovery.requireReady();
     const row = required(id);
     ensureCallable(row);
     if (expectedRevision !== undefined && providerRevision(row) !== expectedRevision) throw extensionFailed("disabled");
     const slot = key(row);
-    const releaseIdle = host.retain(id, row.version);
+    const releaseIdle = host.retain(id, row.version, lifetime === "call"
+      ? { callRevision: expectedRevision ?? providerRevision(row) } : undefined);
     const group = leases.get(slot) ?? new Set<() => void>();
     group.add(releaseIdle);
     leases.set(slot, group);

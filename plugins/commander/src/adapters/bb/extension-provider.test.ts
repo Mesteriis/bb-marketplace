@@ -84,11 +84,11 @@ const root = { segments: [] };
 const alpha = { segments: [{ t: "alpha.txt" }] };
 const signal = new AbortController().signal;
 
-async function installedReadOnly() {
+async function installedReadOnly(runtime: { idleMs: number; clock: import("./extension-host.ts").Clock } | undefined = undefined) {
   const { extensionFixture, writeReadOnlyPackage } = await import("./testing/extension-package.ts");
   const { createExtensionStore } = await import("./extension-store.ts");
   const { join } = await import("node:path");
-  const fixture = extensionFixture();
+  const fixture = extensionFixture(runtime?.idleMs, undefined, runtime?.clock);
   const store = createExtensionStore({ db: fixture.db, dataDir: fixture.data, host: fixture.host });
   await store.install(writeReadOnlyPackage(join(fixture.root, "provider")), signal);
   const ext = await store.enable("test.fixture");
@@ -358,4 +358,101 @@ it("does not revive a revoked lease when the same revision is enabled again", as
     await store.enable(installed.id);
     await expect(lease.call("provider.probe", params, signal)).rejects.toMatchObject({ code: "extension_failed", reason: "disabled" });
   } finally { await lease.release(); }
+});
+
+it("stops an idle revision after a job and a list even while its endpoint stays cached", async () => {
+  const { createEndpoints } = await import("./endpoints.ts");
+  const { createProtocolRegistry } = await import("./protocol-registry.ts");
+  const { extensionProtocolEntry } = await import("./extension-provider.ts");
+  const timers = new Map<symbol, { due: number; run(): void }>();
+  let now = 0;
+  const advance = (ms: number) => {
+    now += ms;
+    for (const [key, task] of [...timers]) if (task.due <= now) { timers.delete(key); task.run(); }
+  };
+  const { store, host } = await installedReadOnly({
+    idleMs: 200, clock: { after(ms, run) {
+      const key = Symbol();
+      timers.set(key, { due: now + ms, run });
+      return () => { timers.delete(key); };
+    } },
+  });
+  const installed = store.provider("fixture-ro")!;
+  const entry = extensionProtocolEntry(installed, installed.manifest.contributes.providers![0], {
+    call: (ref, method, params, signal, options) => store.callVersion(ref.id, ref.version, method, params, signal, options),
+    acquire: () => store.acquire(installed.id, installed.providerRevision),
+  });
+  const saved = ConnectionProfile.parse({
+    ...profile, config: {}, id, extensionId: "test.fixture", target: "0".repeat(64), secretRef: null,
+    createdAt: "2026-11-30T00:00:00.000Z", probe: null,
+  });
+  const endpoint = "fixture-ro:00000000-0000-4000-8000-000000000001";
+  const endpoints = createEndpoints({ hosts: { experimental_client: () => ({}) } } as never, undefined, {
+    views: () => [], has: (key) => key === endpoint, profile: () => saved,
+    registry: createProtocolRegistry([entry]), async secret() { throw new Error("Unexpected Vault read"); },
+  });
+  try {
+    const cached = endpoints.provider(endpoint);
+    const list = (provider: ReturnType<typeof endpoints.provider>) => provider.list(root, { cursor: null, limit: 1 }, signal);
+    await expect(list(cached)).resolves.toMatchObject({ cursor: "1" });
+    await endpoints.withConnections(async () => {
+      await expect(list(endpoints.provider(endpoint))).resolves.toMatchObject({ cursor: "1" });
+      advance(200);
+      expect(host.state("test.fixture", "1.0.0")).toBe("ready");
+    });
+    advance(199);
+    expect(host.state("test.fixture", "1.0.0")).toBe("ready");
+    advance(1);
+    await vi.waitFor(() => expect(host.state("test.fixture", "1.0.0")).toBe("stopped"));
+    expect(endpoints.provider(endpoint)).toBe(cached);
+  } finally { await endpoints.close(); }
+});
+
+it("finishes only a list admitted before update on the old revision, including its secret callback", async () => {
+  const { join } = await import("node:path");
+  const { extensionProtocolEntry } = await import("./extension-provider.ts");
+  const { store, host, root: dir, writeReadOnlyPackage } = await installedReadOnly();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let vaultReads = 0;
+  const saved = ConnectionProfile.parse({
+    ...profile, config: { listSecret: true }, id, extensionId: "test.fixture", target: "0".repeat(64),
+    secretRef: "cmdr:v1:fixture-ro:00000000-0000-4000-8000-000000000001:00000000000000000000000000000001",
+    createdAt: "2026-11-30T00:00:00.000Z", probe: null,
+  });
+  const get = () => {
+    const installed = store.provider("fixture-ro")!;
+    return extensionProtocolEntry(installed, installed.manifest.contributes.providers![0], {
+      call: (ref, method, params, signal, options) => store.callVersion(ref.id, ref.version, method, params, signal, options),
+      acquire: () => store.acquire(installed.id, installed.providerRevision),
+    }).createProvider({
+      id: "fixture-ro:00000000-0000-4000-8000-000000000001", uuid: id, profile: saved,
+      profiles: { profile: () => saved, async secret() {
+        if (++vaultReads === 1) { started.resolve(); await release.promise; }
+        return { fields: { token: "fixture-vault-token" } };
+      } },
+    });
+  };
+  const old = get();
+  const pending = old.list(root, { cursor: null, limit: 1 }, signal);
+  void pending.catch(() => {});
+  try {
+    await Promise.race([started.promise, pending]);
+    await store.update("test.fixture", writeReadOnlyPackage(join(dir, "next"), "fixture-ro", "test.fixture", "2.0.0"), signal);
+    const fresh = get();
+    try {
+      await expect(old.list(root, { cursor: null, limit: 1 }, signal)).rejects.toMatchObject({ code: "extension_failed", reason: "disabled" });
+      await expect(fresh.list(root, { cursor: null, limit: 1 }, signal)).resolves.toMatchObject({ cursor: "1" });
+    } finally { fresh.close(); }
+    release.resolve();
+    await expect(pending).resolves.toMatchObject({ cursor: "1" });
+    expect(host.journal("test.fixture").filter(({ text }) => text.includes("provider.list")).map(({ version }) => version))
+      .toEqual(["1.0.0", "2.0.0"]);
+    expect(vaultReads).toBe(2);
+    await vi.waitFor(() => expect(host.state("test.fixture", "1.0.0")).toBe("stopped"));
+  } finally {
+    release.resolve();
+    await pending.catch(() => {});
+    old.close();
+  }
 });

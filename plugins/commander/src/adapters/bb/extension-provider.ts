@@ -8,7 +8,7 @@ import { samePath } from "../../core/path.ts";
 import { ExtMethods, type ExtMethod } from "../../core/wire/extension-protocol.ts";
 import { FRAME_LIMITS } from "../../core/wire/frames.ts";
 import type { InstalledExtension } from "../../core/wire/rpc.ts";
-import type { ExtensionHost } from "./extension-host.ts";
+import type { ExtensionHost, CallOptions } from "./extension-host.ts";
 import { extensionFailed } from "./extension-process.ts";
 import type { ProtocolEntry } from "./protocol-registry.ts";
 
@@ -27,7 +27,16 @@ export function checkExtensionSecretTransport(profile: Transport, evidence: TlsE
   if (!accepted) throw new CommanderError("connection_failed", "The extension did not confirm the profile's TLS requirements", false, "tls_rejected");
 }
 
-export function extensionProtocolEntry(ext: InstalledExtension & { providerRevision?: string }, contribution: ProviderContribution, host: Pick<ExtensionHost, "call"> & { acquire?(): { call(method: string, params: unknown, signal: AbortSignal, options?: Parameters<ExtensionHost["call"]>[4]): Promise<unknown>; release(): Promise<void> } }): ProtocolEntry {
+interface ProviderLease {
+  call(method: string, params: unknown, signal: AbortSignal, options?: CallOptions): Promise<unknown>;
+  release(): Promise<void>;
+}
+
+export function extensionProtocolEntry(
+  ext: InstalledExtension & { providerRevision?: string },
+  contribution: ProviderContribution,
+  host: Pick<ExtensionHost, "call"> & { acquire?(lifetime: "call" | "job"): ProviderLease },
+): ProtocolEntry {
   const { kind } = contribution;
   // Offset reads are tied to the package that actually proved them.
   const revision = ext.providerRevision ?? `${ext.id}:${ext.version}:${ext.sha256Manifest}`;
@@ -36,7 +45,7 @@ export function extensionProtocolEntry(ext: InstalledExtension & { providerRevis
 
   async function call<M extends Extract<ExtMethod, `provider.${string}`>>(
     method: M, profile: ConnectionProfile, params: Record<string, unknown>, signal: AbortSignal,
-    getSecret?: (signal: AbortSignal) => Promise<SecretInput>, onData?: (bytes: Uint8Array) => void, lease?: ReturnType<NonNullable<typeof host.acquire>>,
+    getSecret?: (signal: AbortSignal) => Promise<SecretInput>, onData?: (bytes: Uint8Array) => void, lease?: ProviderLease,
   ) {
     if (ext.state !== "enabled") throw extensionFailed(ext.state);
     if (!("config" in profile) || profile.protocol !== kind || profile.extensionId !== ext.id) throw extensionFailed("disabled");
@@ -62,8 +71,9 @@ export function extensionProtocolEntry(ext: InstalledExtension & { providerRevis
         throw error;
       }
     }
+    const transient = lease ? undefined : host.acquire?.("call");
     try {
-      const invoke = lease?.call ?? ((method: string, params: unknown, signal: AbortSignal, options?: Parameters<ExtensionHost["call"]>[4]) =>
+      const invoke = (lease ?? transient)?.call ?? ((method: string, params: unknown, signal: AbortSignal, options?: CallOptions) =>
         host.call({ ...ext, providerRevision: revision }, method, params, signal, options));
       const result = await invoke(method, { ...params, provider }, signal, {
         onData,
@@ -91,6 +101,8 @@ export function extensionProtocolEntry(ext: InstalledExtension & { providerRevis
       return ExtMethods[method].result.parse(result) as ReturnType<typeof ExtMethods[M]["result"]["parse"]>;
     } catch (error) {
       throw refusal ?? error;
+    } finally {
+      await transient?.release();
     }
   }
 
@@ -126,9 +138,9 @@ export function extensionProtocolEntry(ext: InstalledExtension & { providerRevis
       })),
       time: [],
     }),
-    createProvider({ id, uuid, profile, profiles }) {
+    createProvider({ id, uuid, profile, profiles, lease: lifetime }) {
       const closed = new AbortController();
-      const lease = host.acquire?.();
+      const lease = lifetime === "job" ? host.acquire?.("job") : undefined;
       const getSecret = profile.secretRef ? (signal: AbortSignal) => profiles.secret(uuid, signal, profile.target) : undefined;
       let active = 0;
       let retired = false;

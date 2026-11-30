@@ -24,6 +24,8 @@ export interface ProtocolEnvironment {
   id: string;
   uuid: string;
   profile: ConnectionProfile;
+  /** Retain this extension version for the enclosing job instead of each request. */
+  lease?: "job";
   /** Fresh reads of the profile (the owner's probe, consent and pin take effect without a restart) and of its secret. */
   profiles: { profile(uuid: string): ConnectionProfile | null; secret(uuid: string, signal: AbortSignal, expectedTarget?: string): Promise<SecretInput> };
 }

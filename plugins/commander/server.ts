@@ -73,7 +73,7 @@ export default function activate(
       if (!ext || !contribution) return undefined;
       return extensionProtocolEntry(ext, contribution, {
         call: (ref, method, params, signal, options) => extensions.callVersion(ref.id, ref.version, method, params, signal, options),
-        acquire: () => extensions.acquire(ext.id, ext.providerRevision),
+        acquire: (lifetime) => extensions.acquire(ext.id, ext.providerRevision, lifetime),
       });
     },
     kinds: () => extensions.list().flatMap((ext) => ext.active ? ext.manifest.contributes.providers?.map(({ kind }) => kind) ?? [] : []),

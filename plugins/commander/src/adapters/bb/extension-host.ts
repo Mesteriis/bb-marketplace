@@ -97,7 +97,7 @@ export interface ExtensionHost {
   call(ref: ExtensionRef, method: string, params: unknown, signal: AbortSignal, opts?: CallOptions): Promise<unknown>;
   state(id: string, version: string): ExtensionProcessState;
   /** Keep a version warm while a document or a multi-call job is open. */
-  retain(id: string, version: string): () => void;
+  retain(id: string, version: string, warning?: { callRevision: string }): () => void;
   drain(id: string, version: string): Promise<void>;
   /** Allow a drained or crashed version to start again once its old process has closed. */
   reset(id: string, version: string): boolean;
@@ -114,7 +114,7 @@ interface HostDeps {
 }
 
 type JournalEntry = { version: string } & (
-  { source: "stdout" | "stderr"; bytes: Buffer } | { source: "host"; text: ExtensionFailure }
+  { source: "stdout" | "stderr"; bytes: Buffer } | { source: "host"; text: string }
 );
 
 class ExtensionJournal {
@@ -123,9 +123,11 @@ class ExtensionJournal {
 
   constructor(private readonly limit: number) {}
 
-  output(version: string, source: "stdout" | "stderr", chunk: Buffer) {
-    if (this.limit === 0 || chunk.length === 0) return;
-    const bytes = Buffer.from(chunk.subarray(-this.limit));
+  output(version: string, source: "stdout" | "stderr", text: string) {
+    if (this.limit === 0 || text.length === 0) return;
+    const encoded = Buffer.from(text);
+    const bytes = utf8Suffix(encoded, Math.max(0, encoded.length - this.limit));
+    if (bytes.length === 0) return;
     this.entries.push({ version, source, bytes });
     this.outputSize += bytes.length;
     while (this.outputSize > this.limit) {
@@ -137,17 +139,19 @@ class ExtensionJournal {
         this.entries.splice(at, 1);
         this.outputSize -= oldest.bytes.length;
       } else {
-        oldest.bytes = Buffer.from(oldest.bytes.subarray(excess));
-        this.outputSize -= excess;
+        const remaining = utf8Suffix(oldest.bytes, excess);
+        this.outputSize -= oldest.bytes.length - remaining.length;
+        if (remaining.length) oldest.bytes = remaining;
+        else this.entries.splice(at, 1);
       }
     }
   }
 
-  failure(version: string, reason: ExtensionFailure) {
+  note(version: string, text: string) {
     if (this.entries.filter((line) => line.source === "host").length === 32) {
       this.entries.splice(this.entries.findIndex((line) => line.source === "host"), 1);
     }
-    this.entries.push({ version, source: "host", text: reason });
+    this.entries.push({ version, source: "host", text });
   }
 
   lines(): JournalLine[] {
@@ -174,6 +178,14 @@ class ExtensionJournal {
     return lines;
   }
 }
+
+/** The ring drops whole scalars when a byte limit falls inside a UTF-8 sequence. */
+function utf8Suffix(bytes: Buffer, from: number): Buffer {
+  while (from < bytes.length && (bytes[from] & 0xc0) === 0x80) from++;
+  return Buffer.from(bytes.subarray(from));
+}
+
+const CALL_LEASE_WARNING_MS = 10 * 60_000;
 
 function packageEntry(dir: string, entry: string): string {
   try {
@@ -204,6 +216,7 @@ class ExtensionSlot {
   private resolveDrain?: () => void;
   private admitted = 0;
   private retained = 0;
+  private readonly leaseWarnings = new Set<() => void>();
 
   constructor(private readonly deps: HostDeps, private readonly journal: ExtensionJournal, private readonly version: string) {}
 
@@ -236,13 +249,19 @@ class ExtensionSlot {
     }
   }
 
-  retain(): () => void {
+  retain(warning?: { callRevision: string }): () => void {
     this.retained++;
     this.clearIdle?.();
     let released = false;
+    const cancelWarning = warning && this.deps.clock.after(CALL_LEASE_WARNING_MS, () => {
+      if (cancelWarning) this.leaseWarnings.delete(cancelWarning);
+      if (!released && !this.closed) this.journal.note(this.version, `call lease exceeds 10 minutes: ${warning.callRevision}`);
+    });
+    if (cancelWarning) this.leaseWarnings.add(cancelWarning);
     return () => {
       if (released) return;
       released = true;
+      if (cancelWarning && this.leaseWarnings.delete(cancelWarning)) cancelWarning();
       this.retained--;
       this.idle();
     };
@@ -267,6 +286,8 @@ class ExtensionSlot {
 
   async shutdown(): Promise<void> {
     this.closed = true;
+    for (const cancel of this.leaseWarnings) cancel();
+    this.leaseWarnings.clear();
     this.clearIdle?.();
     this.backoff?.clear();
     const session = this.session;
@@ -324,7 +345,7 @@ class ExtensionSlot {
   }
 
   private failed(reason: ExtensionFailure) {
-    this.journal.failure(this.version, reason);
+    this.journal.note(this.version, reason);
     if (reason === "incompatible") {
       this.state = "incompatible";
       return;
@@ -394,9 +415,9 @@ export function createExtensionHost(deps: HostDeps): ExtensionHost {
       ? Promise.reject(extensionFailed("disabled"))
       : slot(ref.id, ref.version).call(ref, method, params, signal, opts, shutdown.signal),
     state: (id, version) => versions.get(id)?.get(version)?.state ?? "stopped",
-    retain: (id, version) => {
+    retain: (id, version, warning) => {
       if (closing) throw extensionFailed("disabled");
-      return slot(id, version).retain();
+      return slot(id, version).retain(warning);
     },
     drain: (id, version) => closing ?? slot(id, version).drain(),
     reset: (id, version) => !closing && (versions.get(id)?.get(version)?.reset() ?? true),

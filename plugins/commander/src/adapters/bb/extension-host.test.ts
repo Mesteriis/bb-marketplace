@@ -475,3 +475,38 @@ it("keeps issued secrets split across stdout chunks out of the journal after the
   expect(lines.filter(({ source }) => source === "stdout").map(({ text }) => text).join("") === "out=[hidden secret]\n").toBe(true);
   expect(lines.filter(({ source }) => source === "stderr").map(({ text }) => text).join("") === "provider.probe\nerr=[hidden secret]\n").toBe(true);
 });
+
+it.each([
+  ["split", "😀", "provider.probe\nмежду\n"],
+  ["filtered", "😀.............................Ж[hidden secret]я", "provider.probe\nмежду..............................."],
+])("keeps UTF-8 intact across sources and filter tails (%s)", async (journalMode, stdout, stderr) => {
+  const { host } = setup();
+  const provider = { kind: "fixture-ro", profileHandle: "unicode", config: { testSecret: journalMode === "filtered", journalMode } };
+  await host.call(ref("provider-ro"), "provider.probe", { provider }, new AbortController().signal, {
+    serve: { secret: () => new TextEncoder().encode('{"token":"fixture-vault-token"}') },
+  });
+  await host.shutdown();
+  const lines = host.journal("provider-ro");
+  expect(lines.filter(({ source }) => source === "stdout").map(({ text }) => text).join("") === stdout).toBe(true);
+  expect(lines.filter(({ source }) => source === "stderr").map(({ text }) => text).join("")).toBe(stderr);
+});
+
+it("warns once about a call lease older than ten minutes and keeps it until release", async () => {
+  const { host, advance } = setup();
+  const revision = "echo:1.0.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const release = host.retain("echo", "1.0.0", { callRevision: revision });
+  try {
+    await close(host, ref("echo"));
+    advance(599_999);
+    expect(host.journal("echo")).toEqual([]);
+    advance(600_001);
+    expect(host.journal("echo")).toEqual([{
+      version: "1.0.0", source: "host",
+      text: "call lease exceeds 10 minutes: echo:1.0.0:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    }]);
+    expect(host.state("echo", "1.0.0")).toBe("ready");
+  } finally { release(); }
+  advance(200);
+  await children[0].closed;
+  expect(host.state("echo", "1.0.0")).toBe("stopped");
+});

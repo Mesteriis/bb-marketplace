@@ -217,7 +217,7 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
     else current?.provider.close();
     const connection = {
       settings, revision, home: entry.home?.(profile) ?? { segments: [] },
-      provider: entry.createProvider({ id, uuid, profile, profiles: { profile: profiles.profile!, secret: profiles.secret } }),
+      provider: entry.createProvider({ id, uuid, profile, ...(scoped ? { lease: "job" } : {}), profiles: { profile: profiles.profile!, secret: profiles.secret } }),
     };
     cache.set(id, connection);
     return connection;
