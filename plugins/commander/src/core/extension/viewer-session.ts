@@ -1,3 +1,4 @@
+import { ProtocolError } from "../wire/frames.ts";
 import { parseWindowResponse } from "../wire/extension-protocol.ts";
 import { checkDocumentAgainstFile, type ViewerBlock, type ViewerDocument } from "./viewer-document.ts";
 import type { Size } from "../size.ts";
@@ -29,11 +30,13 @@ export class ViewerSession {
   private readonly cache: WindowCache = new Map();
   private readonly docId: string;
   private total: number | undefined;
+  private totalLines: number | undefined;
 
   constructor(initial: ViewerDocument, private readonly fileSize: Size) {
     checkDocumentAgainstFile(initial.blocks, fileSize);
     this.docId = initial.docId;
     this.total = initial.total;
+    this.totalLines = initial.totalLines;
   }
 
   async window(from: number, count: number, fetch: (params: { docId: string; from: number; count: number }) => Promise<unknown>) {
@@ -46,9 +49,14 @@ export class ViewerSession {
       ({ blocks } = response.result);
       checkDocumentAgainstFile(blocks, this.fileSize);
       this.total ??= response.result.total;
+      const { totalLines } = response.result;
+      if (totalLines !== undefined && this.totalLines !== undefined && totalLines !== this.totalLines) {
+        throw new ProtocolError("Window line total changed");
+      }
+      this.totalLines ??= totalLines;
       rememberWindow(this.cache, from, count, blocks);
     }
-    return { from, total: this.total, window: blocks };
+    return { from, total: this.total, ...(this.totalLines === undefined ? {} : { totalLines: this.totalLines }), window: blocks };
   }
 }
 

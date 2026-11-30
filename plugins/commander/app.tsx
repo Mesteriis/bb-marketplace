@@ -464,7 +464,7 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
       (offset, expect) => rpc.call("file_read", { ref, mode: "image", offset: offset.toString(), expect }));
   };
   const viewerApi = useMemo<ComponentProps<typeof FileViewer>["api"]>(() => ({
-    open: (ref, viewerId) => rpc.call("viewer_open", { ...ref, viewerId }),
+    open: (ref, viewerId, estimateId) => rpc.call("viewer_open", { ...ref, viewerId, estimateId }),
     window: (docId, from, count) => rpc.call("viewer_window", { docId, from, count }),
     close: (docId) => rpc.call("viewer_close", { docId }),
     builtin: (ref, mode) => loadView(ref, mode),
@@ -507,7 +507,7 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
       onReload={() => { setProfileRevision((value) => value + 1); void refreshEndpoints(); }} onVault={setVault}
       onBack={() => { setPage({ kind: "files" }); void refreshEndpoints(); }} />;
   }
-  return <><Workspace profiles={profiles ?? undefined} onProfiles={compact ? undefined : (intent) => setPage({ kind: "profiles", startNew: intent === "add" })} search={search} sync={sync} scans={scans} startingScans={startingScans} state={state} update={update} endpoints={endpoints} compact={compact} queue={queue} problem={problem}
+  return <><div className="cm-ext-workspace" hidden={!!viewFile}><Workspace profiles={profiles ?? undefined} onProfiles={compact ? undefined : (intent) => setPage({ kind: "profiles", startNew: intent === "add" })} search={search} sync={sync} scans={scans} startingScans={startingScans} state={state} update={update} endpoints={endpoints} compact={compact} queue={queue} problem={problem}
     directories={{ left: leftDir, right: rightDir }} bindings={bindings}
     onBindings={(value) => {
       setBindings(value);
@@ -571,7 +571,7 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
       },
     }}
     onPreview={preview} onView={(ref, mode) => loadView(ref, mode)} onCompare={(source, target) => Promise.all([readText(source), readText(target)])}
-    onTerminal={terminal} onOpenThread={(id) => navigate.toThread(id)} onOpenPage={() => navigate.toPluginPanel("commander")} />
+    onTerminal={terminal} onOpenThread={(id) => navigate.toThread(id)} onOpenPage={() => navigate.toPluginPanel("commander")} /></div>
     {viewFile && <FileViewer file={viewFile} api={viewerApi} close={closeViewer} />}
   </>;
 }

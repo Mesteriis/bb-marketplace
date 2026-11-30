@@ -6,7 +6,10 @@ export const ru = {
     byteCount: new Intl.NumberFormat("ru-RU", { style: "unit", unit: "byte", unitDisplay: "long" }),
     document: "Документ", source: "Исходный текст", hex: "Байты и смещения", readOnly: "режим чтения",
     loading: "Загружается окно документа", empty: "В этом окне нет блоков", emptyDocument: "Документ пуст",
-    previous: "Назад", next: "Дальше", retry: "Повторить", blocks: "Блоки",
+    previous: "Назад", next: "Дальше", retry: "Повторить", blocks: "Блоки", lines: "Строки",
+    readConsent: "Просмотрщику нужно прочитать больше данных",
+    readQuote: (size: string) => "Оценка объёма чтения — " + size + ".",
+    confirmRead: "Подтвердить чтение",
     failed: "Просмотрщик не открыл документ",
     failures: {
       timeout: "Просмотрщик не ответил вовремя",

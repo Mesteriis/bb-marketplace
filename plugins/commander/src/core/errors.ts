@@ -27,7 +27,7 @@ export const ERROR_REASONS = {
   ],
   limit_exceeded: [
     "meta_too_large", "directory_too_large", "too_many_entries", "name_too_long", "ratio", "total_bytes",
-    "too_many_open_archives", "too_many_streams", "too_many_extension_inspections",
+    "too_many_open_archives", "too_many_streams", "too_many_extension_inspections", "too_many_viewer_sessions",
   ],
   auth_failed: ["password_required", "bad_password", "credential_unavailable", "credential_missing"],
   consent_required: ["archive_copy", "encryption_consent"],
@@ -113,4 +113,5 @@ export const AGENT_REASON_TEXT: Readonly<Record<string, string>> = {
   "connection_failed/tls_rejected": "The server's certificate was rejected",
   "changed_since_plan/version_unproven": "The version of the target could not be confirmed",
   "is_a_directory/not_empty": "The directory is not empty",
+  "limit_exceeded/too_many_viewer_sessions": "Too many open viewer documents",
 };

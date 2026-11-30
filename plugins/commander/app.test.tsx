@@ -963,7 +963,7 @@ async function openViewerOnPng() {
   mount();
   fireEvent.click(await leftFile());
   fireEvent.keyDown(grid(), { key: "F3" });
-  return screen.findByRole("dialog", { name: "пример.txt" });
+  return screen.findByRole("region", { name: "пример.txt" });
 }
 
 test("F3 assembles a 3 MiB image from chunks that all carry the first version", async () => {

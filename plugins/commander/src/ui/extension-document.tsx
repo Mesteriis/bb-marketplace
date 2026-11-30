@@ -3,8 +3,11 @@ import type { ViewerBlock } from "../core/extension/viewer-document.ts";
 import { bytesOf } from "../core/preview.ts";
 import { ru } from "./strings.ts";
 
+const offsetColumn = /(?:смещение|offset)/iu;
+const hexOffset = /^0x[0-9a-f]+$/i;
 const labelOffset = (offset: number) => "0x" + offset.toString(16).padStart(4, "0");
 type Range = NonNullable<ViewerBlock["range"]>;
+type Selection = Range & { label?: string };
 
 function TextBlock({ block }: { block: Extract<ViewerBlock, { kind: "text" }> }) {
   const tokens = new Map<number, NonNullable<typeof block.tokens>>();
@@ -27,7 +30,7 @@ function TextBlock({ block }: { block: Extract<ViewerBlock, { kind: "text" }> })
 }
 
 function HexBlock({ block, active, select }: {
-  block: Extract<ViewerBlock, { kind: "hex" }>; active: Range | null; select: (range: Range) => void;
+  block: Extract<ViewerBlock, { kind: "hex" }>; active: Selection | null; select: (range: Selection) => void;
 }) {
   const bytes = bytesOf(block.bytes);
   return <>
@@ -51,16 +54,21 @@ function HexBlock({ block, active, select }: {
       {block.labels.map(({ offset, length, text }, index) => {
         const start = block.offset + offset;
         return <button key={index} type="button" aria-pressed={active?.offset === start && active.length === length}
-          onClick={() => select({ offset: start, length })}>
+          onClick={() => select({ offset: start, length, label: text })}>
           <span>{text}</span> · {labelOffset(start)}–{labelOffset(start + length - 1)} · {ru.extensionViewer.byteCount.format(length)}
         </button>;
       })}
+      {active?.label && active.offset < block.offset + bytes.length && active.offset + active.length > block.offset
+        && !block.labels.some((label) => block.offset + label.offset === active.offset && label.length === active.length)
+        && <span className="cm-ext-range-caption" aria-live="polite">
+          {active.label} · {labelOffset(active.offset)}–{labelOffset(active.offset + active.length - 1)} · {ru.extensionViewer.byteCount.format(active.length)}
+        </span>}
     </div>
   </>;
 }
 
 export function ExtensionDocument({ blocks }: { blocks: readonly ViewerBlock[] }) {
-  const [range, select] = useState<Range | null>(null);
+  const [range, select] = useState<Selection | null>(null);
   return <div className="cm-ext-document">{blocks.map((block, index) => {
     let contents;
     switch (block.kind) {
@@ -73,11 +81,22 @@ export function ExtensionDocument({ blocks }: { blocks: readonly ViewerBlock[] }
       case "table":
         contents = <table><thead><tr>{block.columns.map((column, position) => <th scope="col" key={position}>{column}</th>)}</tr></thead>
           <tbody>{block.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, column) =>
-            <td key={column}>{cell}</td>)}</tr>)}</tbody></table>;
+            <td key={column}>{offsetColumn.test(block.columns[column] ?? "") || hexOffset.test(cell) ? <code>{cell}</code> : cell}</td>)}</tr>)}</tbody></table>;
         break;
       case "tree":
-        contents = <ul className="cm-ext-tree">{block.nodes.map(({ depth, label }, position) =>
-          <li key={position} style={{ paddingInlineStart: Math.min(depth, 24) * 14 }}>{label}</li>)}</ul>;
+        contents = <ul className="cm-ext-tree" onKeyDown={(event) => {
+          const offset = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+          if (!offset) return;
+          const controls = Array.from(event.currentTarget.querySelectorAll("button"));
+          const current = controls.indexOf(event.target as HTMLButtonElement);
+          if (current === -1) return;
+          event.preventDefault();
+          controls[(current + offset + controls.length) % controls.length]?.focus();
+        }}>{block.nodes.map(({ depth, label, range: nodeRange }, position) =>
+          <li key={position} style={{ paddingInlineStart: Math.min(depth, 24) * 14 }}>
+            {nodeRange ? <button type="button" aria-pressed={range?.offset === nodeRange.offset && range.length === nodeRange.length}
+              onClick={() => select({ ...nodeRange, label })}>{label}</button> : label}
+          </li>)}</ul>;
         break;
       case "fields":
         contents = <dl className="cm-ext-fields">{block.pairs.map(({ name, value }, position) =>
@@ -88,7 +107,7 @@ export function ExtensionDocument({ blocks }: { blocks: readonly ViewerBlock[] }
         break;
     }
     return <section className="cm-ext-block" data-kind={block.kind} key={index}>
-      <h3>{block.kind === "text" && block.lang ? block.lang : ru.extensionViewer.blockTitle[block.kind]}</h3>
+      <h3>{block.title ?? ru.extensionViewer.blockTitle[block.kind]}</h3>
       {block.range && <button type="button" className="cm-ext-range"
         aria-pressed={range?.offset === block.range.offset && range.length === block.range.length}
         onClick={() => block.range && select(block.range)}>

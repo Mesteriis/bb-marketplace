@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { checkDocumentAgainstFile, ViewerBlock, ViewerDocument } from "./viewer-document.ts";
 
 const message = { kind: "message", tone: "info", text: "<script>" };
@@ -75,4 +75,13 @@ it("rejects JSON arrays for hex bytes", () => {
   expect(ViewerBlock.safeParse({
     kind: "hex", offset: 8, bytes: [0, 255], labels: [],
   }).success).toBe(false);
+});
+
+test("titles and source ranges on tree nodes belong to the wire document", () => {
+  const block = { kind: "tree", title: "Заголовок ELF", nodes: [{ depth: 0, label: "ELF", range: { offset: 1, length: 3 } }] };
+  expect(ViewerBlock.parse(block)).toEqual({
+    kind: "tree", title: "Заголовок ELF", nodes: [{ depth: 0, label: "ELF", range: { offset: 1, length: 3 } }],
+  });
+  expect(ViewerBlock.safeParse({ ...block, title: "a".repeat(121) }).success).toBe(false);
+  expect(() => checkDocumentAgainstFile([ViewerBlock.parse(block)], "3")).toThrow("Viewer block range exceeds file size");
 });

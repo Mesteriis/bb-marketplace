@@ -136,3 +136,14 @@ it("reads a profile secret only through the request's reverse host grant", async
     capabilities: { list: "yes", stat: "yes", read: "yes", seek: "yes", probe: "yes" },
   });
 });
+
+it("transmits a block title and the line total on open and window", async () => {
+  const doc = await open("lines") as { docId: string };
+  expect(doc).toEqual({ docId: doc.docId, total: 2, totalLines: 3,
+    blocks: [{ kind: "text", title: "Source", firstLine: 1, lines: ["one", "two"] }] });
+  try {
+    await expect(host.call(ref, "viewer.window", { docId: doc.docId, from: 1, count: 500 }, signal(), { serve }))
+      .resolves.toEqual({ docId: doc.docId, total: 2, totalLines: 3,
+        blocks: [{ kind: "text", title: "Source", firstLine: 3, lines: ["three"] }] });
+  } finally { await host.call(ref, "viewer.close", { docId: doc.docId }, signal()); }
+});

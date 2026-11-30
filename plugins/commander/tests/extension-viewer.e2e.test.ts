@@ -39,6 +39,9 @@ async function rig(granted: boolean) {
   const provider = new FakeProvider(ref.endpoint);
   provider.endpoint.provider = "sftp";
   provider.put(ref.path, new TextEncoder().encode("ABCDEF"), "1");
+  provider.put(parsePosix("/virtual/paged.fx"), Uint8Array.of(65), "1");
+  provider.put(parsePosix("/virtual/budget.fx"), new Uint8Array(2 * 1024 * 1024), "1");
+  provider.put(parsePosix("/virtual/budget-window.fx"), new Uint8Array(2 * 1024 * 1024), "1");
   const reads = vi.spyOn(provider, "read");
 
   const kv = {
@@ -147,4 +150,71 @@ test("a document expires after one minute of inactivity", async () => {
     vi.useRealTimers();
     await bb.ops.shutdownViewers();
   }
+});
+
+
+test("agent reads the second window and closes a million-block document", async () => {
+  const bb = await rig(true);
+  const pagedRef = { ...ref, path: parsePosix("/virtual/paged.fx") };
+  expect(await bb.tool("commander_read", { ref: pagedRef, viewer: "owner.fx-high/fx", from: 500 })).toEqual({
+    total: 1000000, nextFrom: 501, truncated: true, text: "Block 501",
+    window: [{ kind: "message", tone: "info", text: "Block 501" }],
+  });
+  expect(await bb.tool("commander_read", { ref: pagedRef, viewer: "owner.fx-high/fx" })).toEqual({
+    total: 1000000, nextFrom: 1, truncated: true, text: "Block 1",
+    window: [{ kind: "message", tone: "info", text: "Block 1" }],
+  });
+});
+
+test("the third read of the same 512 KiB costs budget and needs owner consent", async () => {
+  const bb = await rig(true);
+  const budgetRef = { ...ref, path: parsePosix("/virtual/budget.fx") };
+  expect(await bb.tool("commander_read", { ref: budgetRef, viewer: "owner.fx-high/fx" })).toMatchObject({
+    code: "consent_required", message: "The viewer read budget requires the owner's consent",
+  });
+  expect(bb.reads.mock.calls.map(([, offset, length]) => [offset, length])).toEqual([
+    [0n, 64], [0n, 524288], [0n, 524288],
+  ]);
+});
+
+test("owner confirms a one-use volume estimate before a viewer reads past 1 MiB", async () => {
+  const bb = await rig(false);
+  const rpc = createRpcHandlers(bb.ops);
+  const context = { experimental_caller: { kind: "client" }, experimental_signal: agent.signal } as const;
+  const input = { ...ref, path: parsePosix("/virtual/budget.fx") };
+  const quote = await rpc.viewer_open(input, context) as unknown as { kind: string; estimateId: string; bytesPlanned: string };
+  expect(quote).toMatchObject({ kind: "consent", bytesPlanned: "2097152" });
+  expect(bb.reads.mock.calls.map(([, , length]) => length)).toEqual([64, 524288, 524288]);
+  const confirm = { ...input, viewerId: "owner.fx-high/fx", estimateId: quote.estimateId };
+  const opened = await rpc.viewer_open(confirm as never, context);
+  expect(opened).toMatchObject({ kind: "extension", window: [{ kind: "message", tone: "info", text: "budget complete" }] });
+  if (opened.kind === "extension") await rpc.viewer_close({ docId: opened.docId }, context);
+  await expect(rpc.viewer_open(confirm as never, context)).rejects.toMatchObject({ code: "forbidden" });
+});
+
+test("the thirty-third open viewer fails with the shared limit code", async () => {
+  const bb = await rig(false);
+  try {
+    for (let index = 0; index < 32; index++) {
+      expect(await bb.ops.openViewer(ref, { kind: "owner" }, agent.signal)).toMatchObject({ kind: "extension" });
+    }
+    await expect(bb.ops.openViewer(ref, { kind: "owner" }, agent.signal)).rejects.toMatchObject({
+      code: "limit_exceeded", reason: "too_many_viewer_sessions", message: "Слишком много открытых документов",
+    });
+  } finally { await bb.ops.shutdownViewers(); }
+});
+
+test("host reads across open and window share one document budget", async () => {
+  const bb = await rig(false);
+  const rpc = createRpcHandlers(bb.ops);
+  const context = { experimental_caller: { kind: "client" }, experimental_signal: agent.signal } as const;
+  const opened = await rpc.viewer_open({ ...ref, path: parsePosix("/virtual/budget-window.fx") }, context);
+  if (opened.kind !== "extension") throw new Error("Extension document expected");
+  try {
+    await expect(rpc.viewer_window({ docId: opened.docId, from: 1, count: 500 }, context))
+      .rejects.toMatchObject({ code: "forbidden", message: expect.stringContaining('"bytesPlanned":"2097152"') });
+    expect(bb.reads.mock.calls.map(([, offset, length]) => [offset, length])).toEqual([
+      [0n, 64], [0n, 524288], [0n, 524288],
+    ]);
+  } finally { await rpc.viewer_close({ docId: opened.docId }, context); }
 });

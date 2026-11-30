@@ -1,5 +1,5 @@
 import type { ExtensionStore } from "./extension-store.ts";
-import { createViewerOperations } from "./viewer-operations.ts";
+import { createViewerOperations, ViewerReadConsentError } from "./viewer-operations.ts";
 import { extensionFailed } from "./extension-process.ts";
 // S16
 import { checkEditSize } from "../../core/edit-source.ts";
@@ -48,6 +48,8 @@ export function refusal(code: experimental_PluginRpcRefusal["code"], message: st
 }
 
 export function publicError(error: unknown) {
+  if (error instanceof ViewerReadConsentError) return refusal("forbidden",
+    error.estimate ? JSON.stringify({ code: "viewer_read_consent", ...error.estimate }) : error.message);
   if (error instanceof SearchConsentError) return refusal("forbidden", JSON.stringify({
     code: error.code, message: error.message,
   }));
@@ -728,7 +730,7 @@ export function createOperations(deps: {
       const authorizeRead = () => checkRead(audience, ref);
       await authorizeRead();
       await endpoints.prepare([endpoint], signal);
-      return requireViewers().openViewer(input, readProvider(audience, endpoint), authorizeRead, signal);
+      return requireViewers().openViewer(input, readProvider(audience, endpoint), authorizeRead, audience.kind, signal);
     },
     viewerWindow: (docId: string, from: number, count: number, signal = new AbortController().signal) =>
       requireViewers().viewerWindow(docId, from, count, signal),
