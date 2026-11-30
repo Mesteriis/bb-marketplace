@@ -129,3 +129,6 @@ Moving a card offers valid Jira transitions to the destination column's statuses
 Local boards retain their own editable Kanban columns.
 
 Kanban project choices exclude projects represented only by cached teammates’ tasks. Host RPC wrapper changes and opening task details do not trigger a remote board reload.
+
+In chat, ask «покажи задачи» to display a collapsed Taskboard card. Expand it to
+load the board, then select a task to read its details. Reopening refreshes it.

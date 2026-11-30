@@ -88,3 +88,20 @@ describe("TaskboardPage", () => {
     expect(notify).toHaveBeenCalledWith("error", "No Jira transition leads to this column");
   });
 });
+
+it("loads a chat board on demand and opens the selected local task", async () => {
+  const { ChatBoard } = await import("./src/ui/chat-board.tsx");
+  const visible = { ...task("t1", "Write tests", "c1"), description: "Acceptance criteria" };
+  const api = fakeApi({ listTasks: vi.fn(async () => ({
+    columns: [column("c1", "Doing", 0)],
+    tasks: [visible, { ...task("t2", "Archived", "c1"), inScope: false }],
+  })) });
+  render(<ChatBoard boardId="b1" api={api} />);
+  expect(api.listTasks).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Taskboard" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Write tests" }));
+  expect(screen.getByText("Acceptance criteria")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "К доске" }));
+  expect(screen.getByRole("button", { name: "Write tests" })).toBeTruthy();
+  expect(screen.queryByText("Archived")).toBeNull();
+});
