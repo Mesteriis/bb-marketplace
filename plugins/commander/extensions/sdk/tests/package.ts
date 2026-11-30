@@ -12,7 +12,7 @@ export const manifest = {
   id: "test.sdk", name: "SDK fixture", version: "1.0.0", api: "1", author: "Tests",
   description: "SDK tests", permissions: ["read"], entry: { kind: "node", main: "fixture.mjs" },
   contributes: {
-    providers: [{ kind: "demo", title: "Demo", profileSchema: {}, capabilities: {} }],
+    providers: [{ kind: "demo", title: "Demo", address: "network", profileSchema: {}, capabilities: {} }],
   },
 } satisfies ExtensionManifest;
 

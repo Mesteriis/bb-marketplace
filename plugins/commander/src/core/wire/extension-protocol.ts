@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ProviderAddress } from "../extension/profile-schema.ts";
 import { isApiRange } from "../extension/api-version.ts";
 import { MAX_WINDOW_BLOCKS, ViewerDocument } from "../extension/viewer-document.ts";
 import { Entry, Fingerprint } from "../model.ts";
@@ -45,6 +46,7 @@ const File = z.strictObject({
 const Provider = z.strictObject({
   kind: z.string().min(1),
   profileHandle: Handle,
+  address: ProviderAddress.optional(),
   // Public settings validated against the contribution's profileSchema by the provider adapter.
   config: JsonObject,
 });

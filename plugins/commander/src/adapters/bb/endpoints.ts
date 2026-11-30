@@ -1,3 +1,4 @@
+import { profileAddress } from "../../core/connection-profile.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 // S16
 import { EDIT_SNAPSHOT_ENDPOINT } from "../../core/edit-session.ts";
@@ -207,6 +208,7 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
       const extension = entry?.extension;
       if (!extension || extension.id !== profile.extensionId) throw extensionFailed("disabled");
       if (extension.state !== "enabled") throw extensionFailed(extension.state);
+      if (profileAddress(profile) !== (extension.address ?? "network")) throw extensionFailed("incompatible");
     }
     if (!entry) throw new CommanderError("not_found", "Endpoint is unavailable");
     const settings = JSON.stringify({ ...profile, probe: null });

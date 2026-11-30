@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isApiRange, isPackageVersion } from "./api-version.ts";
 import { ExtensionProtocol } from "../protocol-kind.ts";
-import { ProfileSchema } from "./profile-schema.ts";
+import { ProfileSchema, ProviderAddress } from "./profile-schema.ts";
 import { VIEWER_HEAD_BYTES } from "./viewer-match.ts";
 
 const NonBlank = z.string().refine((value) => value.trim().length > 0, "Expected non-blank text");
@@ -55,6 +55,7 @@ const Provider = z.strictObject({
   kind: ExtensionProtocol,
   title: NonBlank,
   profileSchema: ProfileSchema,
+  address: ProviderAddress.default("network"),
   capabilities: z.strictObject({ list: Capability, stat: Capability, read: Capability, seek: Capability, probe: Capability }),
 });
 export type ProviderContribution = z.infer<typeof Provider>;

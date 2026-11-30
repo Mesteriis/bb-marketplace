@@ -1,11 +1,11 @@
 import { X509Certificate } from "node:crypto";
 import { experimental_PluginRpcRefusal } from "@get-bb/plugin-sdk";
 import {
-  ConnectionProfile, NetworkProtocol, ProbeKey, ProfileDraft, SecretInput, probeFresh, secretMatches, secretRefFor, targetDigest, toProfileView,
+  ConnectionProfile, NetworkProtocol, ProbeKey, ProfileDraft, SecretInput, probeFresh, profileAddress, profileMachine, secretMatches, secretRefFor, targetDigest, toProfileView,
   writeAccess, type SecretEnvelope, type ProbeResult,
 } from "../../core/connection-profile.ts";
 import { NETWORK_KIND_PATTERN, ExtensionProtocol } from "../../core/protocol-kind.ts";
-import { profileFields } from "../../core/extension/profile-schema.ts";
+import { hasSecretFields, profileFields } from "../../core/extension/profile-schema.ts";
 import { FRAME_LIMITS } from "../../core/wire/frames.ts";
 import { extensionFailed } from "./extension-process.ts";
 import type { ProtocolRegistry } from "./protocol-registry.ts";
@@ -122,10 +122,11 @@ export function createProfileOperations(deps: {
     const extension = deps.protocols?.get(profile.protocol)?.extension;
     return extension && (!profile.extensionId || profile.extensionId === extension.id) ? extension : undefined;
   }
-  function requireExtension(profile: Pick<ConnectionProfile, "protocol" | "extensionId">) {
+  function requireExtension(profile: Pick<ConnectionProfile, "protocol" | "extensionId">, address?: "network" | "none") {
     const extension = extensionFor(profile);
     if (!extension) throw extensionFailed("disabled");
     if (extension.state !== "enabled") throw extensionFailed(extension.state);
+    if (address !== undefined && address !== (extension.address ?? "network")) throw extensionFailed("incompatible");
     return extension;
   }
   function draftOf(input: unknown, old?: ConnectionProfile) {
@@ -133,7 +134,7 @@ export function createProfileOperations(deps: {
     if (!parsed.success) throw refuse("invalid", "Invalid connection profile");
     const draft = parsed.data;
     if (!("config" in draft)) return draft;
-    const extension = requireExtension({ protocol: draft.protocol, extensionId: old?.extensionId });
+    const extension = requireExtension({ protocol: draft.protocol, extensionId: old?.extensionId }, profileAddress(draft));
     if (!profileFields(extension.profileSchema, false).safeParse(draft.config).success) {
       throw refuse("invalid", "Invalid extension profile settings");
     }
@@ -154,13 +155,14 @@ export function createProfileOperations(deps: {
   const view = (profile: ConnectionProfile) => {
     const meta = store.meta(profile.id);
     const extension = "config" in profile ? extensionFor(profile) : undefined;
-    const extensionState = "config" in profile ? extension?.state ?? "disabled" : undefined;
+    const addressMismatch = extension?.state === "enabled" && profileAddress(profile) !== (extension.address ?? "network");
+    const extensionState = addressMismatch ? "incompatible" : "config" in profile ? extension?.state ?? "disabled" : undefined;
     const build = !extensionState || extensionState === "enabled" ? deps.matrixFor?.(profile.protocol) : undefined;
     const matrix = build ? build({
       write: writeAccess(profile),
       probe: profile.probe ? { at: profile.probe.at, fresh: probeFresh(profile), keepsTime: profile.probe.keepsTime ?? null, extensionCapabilities: profile.probe.extensionCapabilities, extensionVersion: profile.probe.extensionVersion } : null,
     }) : null;
-    return toProfileView(profile, { matrix, probeStale: "config" in profile && !!profile.probe && profile.probe.extensionVersion !== extension?.version, extensionState: extensionState === "enabled" ? null : extensionState, probePath: store.probeMarks(profile.id).at(-1)?.key ?? null, probeMarks: store.probeMarks(profile.id).map((mark) => mark.key), targetGeneration: meta?.generation ?? 0, revision: meta?.revision ?? 0, secretAt: meta?.secretAt ?? null });
+    return toProfileView(profile, { matrix, addressMismatch, secretSupported: extension ? hasSecretFields(extension.profileSchema) : undefined, probeStale: "config" in profile && !!profile.probe && profile.probe.extensionVersion !== extension?.version, extensionState: extensionState === "enabled" ? null : extensionState, probePath: store.probeMarks(profile.id).at(-1)?.key ?? null, probeMarks: store.probeMarks(profile.id).map((mark) => mark.key), targetGeneration: meta?.generation ?? 0, revision: meta?.revision ?? 0, secretAt: meta?.secretAt ?? null });
   };
   // One-time confirmations of a probe: bound to the profile, its target generation and the exact path, short-lived.
   const confirmations = new Map<string, { profileId: string; generation: number; probePath: string; expires: number }>();
@@ -200,7 +202,7 @@ export function createProfileOperations(deps: {
       const extensionProtocols = (deps.protocols?.kinds ?? []).flatMap((kind) => {
         if (!ExtensionProtocol.safeParse(kind).success) return [];
         const extension = deps.protocols?.get(kind)?.extension;
-        return extension?.state === "enabled" ? [{ kind, title: extension.title, profileSchema: extension.profileSchema }] : [];
+        return extension?.state === "enabled" ? [{ kind, title: extension.title, address: extension.address ?? "network", profileSchema: extension.profileSchema }] : [];
       });
       return { profiles: store.list().map(view), ...(extensionProtocols.length ? { extensionProtocols } : {}) };
     },
@@ -274,8 +276,8 @@ export function createProfileOperations(deps: {
         const secret = SecretInput.safeParse(input);
         if (!secret.success || !secretMatches(profile.protocol, secret.data)) throw refuse("invalid", "Invalid secret");
         if ("config" in profile) {
-          const extension = requireExtension(profile);
-          if (!("fields" in secret.data) || !profileFields(extension.profileSchema, true).safeParse(secret.data.fields).success
+          const extension = requireExtension(profile, profileAddress(profile));
+          if (!hasSecretFields(extension.profileSchema) || !("fields" in secret.data) || !profileFields(extension.profileSchema, true).safeParse(secret.data.fields).success
             || new TextEncoder().encode(JSON.stringify(secret.data.fields)).length > FRAME_LIMITS.secretMax) {
             throw refuse("invalid", "Invalid extension profile credential");
           }
@@ -298,7 +300,7 @@ export function createProfileOperations(deps: {
     async test(initiator: Initiator, id: string, generation: number, confirm: { probePath: string; token: string } | undefined, signal: AbortSignal) {
       owner(initiator);
       const known = existing(id);
-      if ("config" in known) requireExtension(known);
+      if ("config" in known) requireExtension(known, profileAddress(known));
       if (!checker.supports(known.protocol)) throw new CommanderError("unsupported", "The server cannot do this operation");
       if (checker.writesTrial?.(known.protocol) === false) {
         // A check with no trial object: nothing to confirm, no path, no mark. It runs at once, for the target the dialog was opened for.
@@ -467,7 +469,7 @@ export function createProfileOperations(deps: {
     endpointViews(): ProfileEndpoint[] {
       return store.list().map((profile) => ({
         id: profileEndpointId(profile), provider: profile.protocol, hostId: null, label: profile.name,
-        machine: `${profile.host}:${profile.port}`.slice(0, 200), readOnly: !writeAccess(profile).write,
+        machine: profileMachine(profile), readOnly: !writeAccess(profile).write,
         caseSensitive: profile.protocol !== "smb",
       }));
     },

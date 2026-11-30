@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MAX_WINDOW_BLOCKS, ViewerBlock } from "../extension/viewer-document.ts";
-import { ProfileSchema } from "../extension/profile-schema.ts";
+import { ProfileSchema, ProviderAddress } from "../extension/profile-schema.ts";
 import { ExtensionManifest } from "../extension/manifest.ts";
 import {
   ConflictDecision, ConflictPolicy, Endpoint, EndpointId, Entry, Initiator, JobProgress, JobState,
@@ -270,6 +270,7 @@ export type ExtensionInspection = z.infer<typeof ExtensionInspection>;
 
 export const ExtensionProfileProtocol = z.strictObject({
   kind: NetworkProtocol,
+  address: ProviderAddress.optional(),
   title: z.string(),
   profileSchema: ProfileSchema,
 });

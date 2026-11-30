@@ -1,4 +1,4 @@
-import { ProfileDraft, type NetworkProtocol, type ProfileView, type TlsPin } from "../core/connection-profile.ts";
+import { ProfileDraft, profileAddress, type NetworkProtocol, type ProfileView, type TlsPin } from "../core/connection-profile.ts";
 
 import { ExtensionProtocol } from "../core/protocol-kind.ts";
 
@@ -34,8 +34,10 @@ export function blankForm(protocol: NetworkProtocol): FormState {
 }
 
 export function formFromProfile(profile: ProfileView): FormState {
-  const form: FormState = { ...blankForm(profile.protocol), name: profile.name, host: profile.host, port: String(profile.port), username: profile.username };
-  if ("config" in profile) return { ...form, extensionTls: profile.tls, extensionConfig: profile.config, plaintextConsent: profile.plaintextConsent, pin: profile.tlsPin };
+  const base = { ...blankForm(profile.protocol), name: profile.name };
+  const form = "host" in profile ? { ...base, host: profile.host, port: String(profile.port), username: profile.username } : base;
+  if ("config" in profile) return profile.address === "none" ? { ...form, extensionConfig: profile.config }
+    : { ...form, extensionTls: profile.tls, extensionConfig: profile.config, plaintextConsent: profile.plaintextConsent, pin: profile.tlsPin };
   switch (profile.protocol) {
     case "s3": return { ...form, bucket: profile.bucket, region: profile.region, pin: profile.tlsPin, checkWindowConsent: profile.checkWindowConsent };
     case "webdav": return { ...form, root: profile.root, pin: profile.tlsPin, checkWindowConsent: profile.checkWindowConsent };
@@ -50,10 +52,12 @@ const consentText = "Отметьте согласие, чтобы сохран�
 const invalidText = "Проверьте значение";
 
 /** The draft the server takes, or the problems by field. The secret is not read here. */
-export function draftOf(form: FormState): { ok: true; draft: ProfileDraft } | { ok: false; problems: FormProblems } {
+export function draftOf(form: FormState, address: "network" | "none" = "network"): { ok: true; draft: ProfileDraft } | { ok: false; problems: FormProblems } {
   const common = { name: form.name.trim(), host: form.host.trim(), port: /^\d{1,5}$/.test(form.port.trim()) ? Number(form.port) : 0, username: form.username.trim() };
   const candidate = ExtensionProtocol.safeParse(form.protocol).success
-    ? { protocol: form.protocol, ...common, config: form.extensionConfig, tls: form.extensionTls, plaintextConsent: form.plaintextConsent, tlsPin: form.pin }
+    ? address === "none"
+      ? { protocol: form.protocol, address: "none", name: common.name, config: form.extensionConfig }
+      : { protocol: form.protocol, ...common, config: form.extensionConfig, tls: form.extensionTls, plaintextConsent: form.plaintextConsent, tlsPin: form.pin }
     : form.protocol === "s3"
     ? { protocol: "s3", ...common, bucket: form.bucket.trim(), region: form.region.trim(), tls: "required", tlsPin: form.pin, checkWindowConsent: form.checkWindowConsent }
     : form.protocol === "webdav"
@@ -75,14 +79,19 @@ export function draftOf(form: FormState): { ok: true; draft: ProfileDraft } | { 
 export interface TargetRow { field: "host" | "bucket" | "share" | "root" | "config"; label: string; was: string; now: string; changed: boolean }
 
 /** The address as the owner sees it, before and after: the server and the bucket, share or root. */
-export function targetRows(old: ProfileView, form: FormState): TargetRow[] {
-  const was = `${old.host}:${old.port}`;
-  const now = `${form.host.trim()}:${form.port.trim()}`;
-  const rows: TargetRow[] = [{ field: "host", label: "Сервер", was, now, changed: was.toLowerCase() !== now.toLowerCase() }];
+export function targetRows(old: ProfileView, form: FormState, address: "network" | "none" = "network"): TargetRow[] {
+  const rows: TargetRow[] = [];
+  if (profileAddress(old) === "network" || address === "network") {
+    const was = "host" in old ? `${old.host}:${old.port}` : "Без сетевого адреса";
+    const now = address === "network" ? `${form.host.trim()}:${form.port.trim()}` : "Без сетевого адреса";
+    rows.push({ field: "host", label: "Сервер", was, now, changed: was.toLowerCase() !== now.toLowerCase() });
+  }
   if ("config" in old) {
     const changed = Object.keys(old.config).length !== Object.keys(form.extensionConfig).length
       || Object.entries(old.config).some(([name, value]) => form.extensionConfig[name] !== value)
-      || old.tls !== form.extensionTls || old.tlsPin?.sha256 !== form.pin?.sha256 || old.plaintextConsent !== form.plaintextConsent;
+      || (address === "network" && old.address !== "none" && (
+        old.tls !== form.extensionTls || old.tlsPin?.sha256 !== form.pin?.sha256 || old.plaintextConsent !== form.plaintextConsent
+      ));
     if (changed) rows.push({ field: "config", label: "Настройки подключения", was: "Сохранённые", now: "Изменённые", changed: true });
     return rows;
   }
@@ -97,10 +106,12 @@ export type Tone = "ok" | "info" | "warn" | "bad";
 export function protectionOf(profile: ProfileView): { tone: Tone; text: string } {
   const pinned = "tlsPin" in profile && profile.tlsPin !== null;
   if ("config" in profile) {
+    if (profile.addressMismatch) return { tone: "bad", text: "Изменился формат адреса" };
     if (profile.extensionState) return { tone: "bad", text: {
       disabled: "Расширение отключено", modified: "Пакет расширения изменён",
       incompatible: "Расширение несовместимо", crashed: "Сбой расширения",
     }[profile.extensionState] };
+    if (profile.address === "none") return { tone: "info", text: "Без сетевого адреса" };
     if (profile.tls === "none") return { tone: "bad", text: "Без шифрования" };
     return pinned ? { tone: "info", text: "TLS · отпечаток закреплён" } : { tone: "ok", text: "TLS · системный сертификат" };
   }
@@ -116,12 +127,12 @@ export function protectionOf(profile: ProfileView): { tone: Tone; text: string }
 }
 
 export const needsAttention = (profile: ProfileView) =>
-  !!profile.extensionState || !profile.hasSecret || profile.warnings.includes("ftp_plaintext") || profile.warnings.includes("smb_encryption_preferred");
+  !!profile.extensionState || (profile.secretSupported !== false && !profile.hasSecret) || profile.warnings.includes("ftp_plaintext") || profile.warnings.includes("smb_encryption_preferred");
 export const attentionCount = (profiles: readonly ProfileView[]) => profiles.filter(needsAttention).length;
 
 /** The window title: the list, and how many profiles still need a secret. */
 export function pageTitle(profiles: readonly ProfileView[]): string {
-  const missing = profiles.filter((profile) => !profile.hasSecret).length;
+  const missing = profiles.filter((profile) => profile.secretSupported !== false && !profile.hasSecret).length;
   return missing ? `(${missing}) Подключения: нужен секрет — Commander` : "Подключения — Commander";
 }
 

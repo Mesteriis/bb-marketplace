@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/ui/icon";
-import type { ProfileView } from "../core/connection-profile.ts";
+import { profileMachine, type ProfileView } from "../core/connection-profile.ts";
 import type { ProfileTestOutput, TlsCandidate } from "../core/wire/rpc.ts";
 import { problemOf, type Problem } from "./model.ts";
 import { secretInputOf, secretProblem, when, type ProfilesActions, type VaultState } from "./profile-actions.ts";
@@ -10,6 +10,7 @@ import { Btn, Field, Notice, PfModal, ProblemNotice, Tag } from "./profile-ui.ts
 type Result = Extract<ProfileTestOutput, { kind: "result" }>;
 /** A step the server could not confirm is a warning, not a failure: it only means a capability stays off. */
 const stepText: Record<string, (ok: boolean) => [string, string]> = {
+  connect: (ok) => [ok ? "Провайдер ответил" : "Провайдер не ответил", ""],
   create: (ok) => ok ? ["Файл создан и прочитан", "содержимое совпало"] : ["Файл не создан или не совпал", "проверка записи не прошла"],
   put_if_absent: (ok) => ok ? ["Создание «только если нет»", "условная запись проверена"]
     : ["Создание «только если нет» — не подтверждено", "запись отказана; разрешить окно проверки можно в профиле — флажок «Создание файлов»"],
@@ -104,8 +105,8 @@ function ProbeResultDialog({ result, profile, close, onPin, onOpenProfile }: {
     {result.cleanup !== "left" && !view.probe && (candidate
       ? <Notice tone="info" icon="Lock" title="Получен сертификат сервера">Пробная запись не выполнялась: сначала сверьте и закрепите отпечаток.</Notice>
       : <Notice tone="bad" icon="AlertTriangle" title="Сервер ничего не подтвердил">Проверка не дала результата; профиль не изменён.</Notice>)}
-    {result.cleanup !== "left" && view.probe && unconfirmed && <Notice tone="warn" icon="AlertTriangle" title="Проверка прошла с оговоркой">Создавать новые файлы нельзя: проба не подтвердила атомарное «создать, если нет», а окно проверки владелец не разрешал.</Notice>}
-    <section className="pf-card"><h4 className="pf-h4">Пробная запись · {view.host}</h4>
+    {result.cleanup !== "left" && view.probe && unconfirmed && !("config" in view) && <Notice tone="warn" icon="AlertTriangle" title="Проверка прошла с оговоркой">Создавать новые файлы нельзя: проба не подтвердила атомарное «создать, если нет», а окно проверки владелец не разрешал.</Notice>}
+    <section className="pf-card"><h4 className="pf-h4">{"config" in view ? "Проверка" : "Пробная запись"} · {"host" in view ? view.host : view.name}</h4>
       <ul className="pf-steps">{result.steps.map((step) => {
         const [title, note] = stepText[step.id]?.(step.ok) ?? [step.id, ""];
         return <li key={step.id} data-ok={step.ok}><Icon name={step.ok ? "Check" : "AlertTriangle"} /><div><strong>{title}</strong>{note && <small>{note}</small>}</div></li>;
@@ -151,7 +152,7 @@ export function TlsPinDialog({ profile, candidate, actions, close, onChanged }: 
     }
   }
 
-  if (changed) return <PfModal title="Сертификат сервера изменился" icon="Lock" wide busy={busy} close={close} subtitle={`${profile.name} · ${profile.host}:${profile.port}`}
+  if (changed) return <PfModal title="Сертификат сервера изменился" icon="Lock" wide busy={busy} close={close} subtitle={`${profile.name} · ${profileMachine(profile)}`}
     footer={<><span className="pf-foot-note">Код: <code>tls_rejected</code></span><Btn variant="primary" kbd="Esc" onClick={close}>Закрыть</Btn></>}>
     <Notice tone="bad" icon="Lock" title="Подключение отклонено — пароль не отправлялся">Сертификат сервера не совпал с закреплённым отпечатком. Проверка идёт до логина, поэтому учётные данные остались у вас. Задания по этому подключению остановлены.</Notice>
     <div className="pf-compare">
@@ -177,7 +178,7 @@ export function TlsPinDialog({ profile, candidate, actions, close, onChanged }: 
     </>}>
     <Notice tone="ok" icon="Lock" title="Учётные данные ещё не отправлялись">Отпечаток проверяется до логина: пароль уйдёт на сервер только после вашего подтверждения.</Notice>
     <section className="pf-card"><dl className="pf-dl">
-      <dt>Адрес</dt><dd className="pf-mono">{profile.host}:{profile.port} · {profile.name}</dd>
+      <dt>Адрес</dt><dd className="pf-mono">{profileMachine(profile)} · {profile.name}</dd>
       <dt>Тема</dt><dd className="pf-mono">{candidate.subject}</dd>
       <dt>Действует до</dt><dd className="pf-mono">{candidate.notAfter}</dd>
       <dt>Тип</dt><dd>{candidate.selfSigned ? <Tag tone="warn" icon="AlertTriangle">самоподписанный</Tag> : <Tag tone="bad">выдан центром сертификации</Tag>}</dd>

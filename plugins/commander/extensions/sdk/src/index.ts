@@ -39,9 +39,10 @@ type Params<M extends ProviderMethod> = z.output<(typeof ExtMethods)[M]["request
 type Result<M extends ProviderMethod> = z.output<(typeof ExtMethods)[M]["result"]>;
 type ProviderParams<M extends ProviderMethod> = Omit<Params<M>, "provider"> & {
   provider: Readonly<Params<M>["provider"]> & {
-    /** Host-granted bytes, valid until the current request finishes. */
+    /** Host-granted bytes, valid until the current request finishes.
+     * For address "none", request credentials without TLS evidence. */
     secret(evidence?: TlsLeafEvidence): Promise<Uint8Array>;
-    /** Send this request’s TLS evidence from its live socket. */
+    /** Send this request’s TLS evidence from its live socket. For network profiles only. */
     confirmTls(socket: import("node:tls").TLSSocket): Promise<void>;
   };
 };

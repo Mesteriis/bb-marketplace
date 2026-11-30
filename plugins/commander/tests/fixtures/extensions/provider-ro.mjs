@@ -42,7 +42,7 @@ peer({
       send({ type: "request", id: callback, method: "host.secret", params: transport });
       return;
     }
-    if (provider.config.tls === "required" && provider.config.attest !== false && !(method === "provider.probe" && provider.config.testSecret === true)) {
+    if (provider.config.forceTls === true || (provider.config.tls === "required" && provider.config.attest !== false && !(method === "provider.probe" && provider.config.testSecret === true))) {
       const callback = next++;
       callbacks.set(callback, (_got, ok) => {
         if (ok) serveFile();

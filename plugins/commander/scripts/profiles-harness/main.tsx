@@ -126,6 +126,10 @@ const disabledProfile: ProfileView = {
   probe: null, write: { state: "unconfirmed", write: false, window: false, atomicReplace: false },
 };
 const special: Record<string, JSX.Element> = {
+  "form-addressless": <Page list={[]} startNew="git-ro" extensionProtocols={[{
+    kind: "git-ro", title: "Локальный Git", address: "none",
+    profileSchema: { repository: { type: "string", title: "Репозиторий" }, ref: { type: "string", title: "Ветка, тег или коммит" } },
+  }]} />,
   "form-extension": <Page startNew="fixture-ro" extensionProtocols={[extensionProtocol]} />,
   "extension-disabled": <Page list={[disabledProfile, profiles[0]]} />,
   loading: <Page list={null} vault="unknown" />,

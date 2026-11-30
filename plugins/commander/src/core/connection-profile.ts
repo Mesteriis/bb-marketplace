@@ -61,8 +61,9 @@ export type ProbeResult = z.infer<typeof ProbeResult>;
 
 const host = z.string().min(1).max(255)
   .regex(/^(?:[A-Za-z0-9](?:[A-Za-z0-9._-]{0,253}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])$/);
+const profileName = z.string().trim().min(1).max(120).refine((value) => !/\p{Cc}/u.test(value));
 const common = {
-  name: z.string().trim().min(1).max(120).refine((value) => !/\p{Cc}/u.test(value)),
+  name: profileName,
   host,
   port: z.int().min(1).max(65_535),
   username: z.string().min(1).max(256).refine((value) => !/\p{Cc}/u.test(value)),
@@ -121,16 +122,22 @@ function rules(profile: RuleSubject, ctx: z.RefinementCtx) {
 
 const extensionFields = {
   protocol: ExtensionProtocol,
+  config: PublicProfileFields,
+};
+
+const extensionNetworkFields = {
+  ...extensionFields,
+  address: z.literal("network").optional(),
   tls: z.enum(["required", "none"]),
   tlsPin: TlsPin.nullable(),
   plaintextConsent: z.boolean(),
-  config: PublicProfileFields,
 };
 
 function profileVariants<M extends z.ZodRawShape>(meta: M) {
   return z.union([
     z.discriminatedUnion("protocol", variants(meta)),
-    z.strictObject({ ...meta, ...common, ...extensionFields }).superRefine((profile, ctx) => rules(profile as unknown as RuleSubject, ctx)),
+    z.strictObject({ ...meta, ...common, ...extensionNetworkFields }).superRefine((profile, ctx) => rules(profile as unknown as RuleSubject, ctx)),
+    z.strictObject({ ...meta, ...extensionFields, address: z.literal("none"), name: profileName }),
   ]);
 }
 
@@ -197,15 +204,17 @@ export const ProfileView = profileVariants({
   write: WriteAccessView,
   /** What the protocol's registry entry says Commander allows here; null for a protocol that is not registered. */
   matrix: CapabilityMatrix.nullable().optional(),
+  addressMismatch: z.literal(true).optional(),
+  secretSupported: z.literal(false).optional(),
   extensionState: z.enum(["disabled", "modified", "incompatible", "crashed"]).nullable().optional(),
 });
 export type ProfileView = z.infer<typeof ProfileView>;
 
-export function toProfileView(profile: ConnectionProfile, extra: { probePath?: string | null; probeMarks?: string[]; targetGeneration?: number; revision?: number; secretAt?: string | null; matrix?: CapabilityMatrix | null; probeStale?: boolean; extensionState?: ProfileView["extensionState"] } = {}): ProfileView {
+export function toProfileView(profile: ConnectionProfile, extra: { probePath?: string | null; probeMarks?: string[]; targetGeneration?: number; revision?: number; secretAt?: string | null; matrix?: CapabilityMatrix | null; probeStale?: boolean; addressMismatch?: boolean; secretSupported?: boolean; extensionState?: ProfileView["extensionState"] } = {}): ProfileView {
   const { secretRef, target: _target, extensionId: _extensionId, ...rest } = profile;
   return ProfileView.parse({
     ...rest, hasSecret: secretRef !== null, probeStale: extra.probeStale === true || (profile.probe !== null && !probeFresh(profile)),
-    probePath: extra.probePath ?? null, probeMarks: extra.probeMarks ?? [], targetGeneration: extra.targetGeneration ?? 0, revision: extra.revision ?? 0, secretAt: extra.secretAt ?? null, warnings: profileWarnings(profile), write: writeAccess(profile), matrix: extra.matrix ?? null, ...(extra.extensionState ? { extensionState: extra.extensionState } : {}),
+    probePath: extra.probePath ?? null, probeMarks: extra.probeMarks ?? [], targetGeneration: extra.targetGeneration ?? 0, revision: extra.revision ?? 0, secretAt: extra.secretAt ?? null, warnings: profileWarnings(profile), write: writeAccess(profile), matrix: extra.matrix ?? null, ...(extra.secretSupported === false ? { secretSupported: false } : {}), ...(extra.addressMismatch ? { addressMismatch: true } : {}), ...(extra.extensionState ? { extensionState: extra.extensionState } : {}),
   });
 }
 
@@ -222,7 +231,16 @@ export function profileWarnings(profile: ProfileDraft | ConnectionProfile): Prof
   return warnings;
 }
 
-type TargetInput = { protocol: NetworkProtocol; host: string; port: number; bucket?: string; share?: string; root?: string; config?: Record<string, string | number | boolean>; tls?: string; tlsPin?: TlsPin | null; plaintextConsent?: boolean; extensionId?: string };
+/** Persisted network profiles predate address modes and keep their original shape. */
+export function profileAddress(profile: ProfileDraft | ConnectionProfile | ProfileView): "network" | "none" {
+  return "address" in profile && profile.address === "none" ? "none" : "network";
+}
+
+export function profileMachine(profile: ConnectionProfile | ProfileView): string {
+  return ("host" in profile ? `${profile.host}:${profile.port}` : profile.name).slice(0, 200);
+}
+
+type TargetInput = { protocol: NetworkProtocol; address?: "network" | "none"; host?: string; port?: number; bucket?: string; share?: string; root?: string; config?: Record<string, string | number | boolean>; tls?: string; tlsPin?: TlsPin | null; plaintextConsent?: boolean; extensionId?: string };
 /**
  * Digest of the address a secret is sent to: protocol, host (case-folded), port, and the bucket, share or
  * root. A change of any of them is a new target (ADR 0003 §1); username, region and name are not.
@@ -231,7 +249,9 @@ export async function targetDigest(input: TargetInput): Promise<string> {
   const resource = input.protocol === "s3" ? input.bucket : input.protocol === "smb" ? input.share : input.root;
   const extensionTarget = input.config ? [input.extensionId, input.tls, input.tlsPin?.sha256, input.plaintextConsent,
     Object.entries(input.config).sort(([a], [b]) => a.localeCompare(b, "en"))] : [];
-  const canonical = JSON.stringify([input.protocol, input.host.toLowerCase(), input.port, resource ?? "", ...extensionTarget]);
+  const canonical = JSON.stringify(input.address === "none"
+    ? [input.protocol, "none", input.extensionId, Object.entries(input.config ?? {}).sort(([a], [b]) => a.localeCompare(b, "en"))]
+    : [input.protocol, input.host?.toLowerCase(), input.port, resource ?? "", ...extensionTarget]);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

@@ -423,3 +423,20 @@ test("keeps the profile visible when its extension is disabled", () => {
   const row = screen.getByRole("row", { name: /Пример/ });
   expect(within(row).getByText("Расширение отключено")).toBeTruthy();
 });
+
+test("saves an addressless extension profile with no network inputs", async () => {
+  const { acts } = page({
+    profiles: [], startNew: "git-ro",
+    extensionProtocols: [{ kind: "git-ro", title: "Локальный Git", address: "none", profileSchema: { repository: { type: "string", title: "Репозиторий" } } }],
+  });
+  expect(screen.queryByLabelText("Сервер")).toBeNull();
+  expect(screen.queryByLabelText("Порт")).toBeNull();
+  expect(screen.queryByLabelText("Пользователь")).toBeNull();
+  expect(screen.queryByLabelText("TLS")).toBeNull();
+  type("Название", "Архив");
+  type("Репозиторий", "/fixtures/repo");
+  fireEvent.click(screen.getByRole("button", { name: /Сохранить/ }));
+  await waitFor(() => expect(acts.create).toHaveBeenCalledWith({
+    protocol: "git-ro", name: "Архив", address: "none", config: { repository: "/fixtures/repo" },
+  }));
+});
