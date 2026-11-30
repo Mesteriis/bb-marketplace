@@ -48,8 +48,9 @@ export function refusal(code: experimental_PluginRpcRefusal["code"], message: st
 }
 
 export function publicError(error: unknown) {
-  if (error instanceof ViewerReadConsentError) return refusal("forbidden",
-    error.estimate ? JSON.stringify({ code: "viewer_read_consent", ...error.estimate }) : error.message);
+  if (error instanceof ViewerReadConsentError && error.estimate) {
+    return refusal("forbidden", JSON.stringify({ code: "viewer_read_consent", ...error.estimate }));
+  }
   if (error instanceof SearchConsentError) return refusal("forbidden", JSON.stringify({
     code: error.code, message: error.message,
   }));

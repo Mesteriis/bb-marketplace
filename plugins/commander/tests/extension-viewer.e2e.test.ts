@@ -45,6 +45,8 @@ async function rig(granted: boolean) {
   provider.put(parsePosix("/virtual/handled-budget.fx"), new Uint8Array(2 * 1024 * 1024), "1");
   provider.put(parsePosix("/virtual/small-budget.fx"), new Uint8Array(786432), "1");
   provider.put(parsePosix("/virtual/evicted-budget.fx"), new Uint8Array(2 * 1024 * 1024), "1");
+  provider.put(parsePosix("/virtual/carry-approved.fx"), new Uint8Array(2097152), "1");
+  provider.put(parsePosix("/virtual/carry-base.fx"), new Uint8Array(2097152), "1");
   const reads = vi.spyOn(provider, "read");
 
   const kv = {
@@ -296,4 +298,64 @@ test("extension not_found also leaves the approved document eligible for one res
       from: 1, total: 2, window: [{ kind: "message", tone: "info", text: "resumed window" }],
     });
   } finally { await bb.ops.shutdownViewers(); }
+});
+
+test("reopen spends only the remaining 1 MiB of an approved 2 MiB budget", async () => {
+  const bb = await rig(false);
+  const owner = { kind: "owner" } as const;
+  const input = { ...ref, path: parsePosix("/virtual/carry-approved.fx"), viewerId: "owner.fx-high/fx" };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const quote = await bb.ops.openViewer(input, owner, agent.signal);
+    expect(quote).toMatchObject({ kind: "consent", bytesPlanned: "2097152" });
+    if (quote.kind !== "consent") throw new Error("Expected an estimate");
+    const initial = await bb.ops.openViewer({ ...input, estimateId: quote.estimateId }, owner, agent.signal);
+    if (initial.kind !== "extension") throw new Error("Expected an approved document");
+    expect(bb.reads.mock.calls.map(([, offset, length]) => [offset, length])).toEqual([
+      [0n, 64], [0n, 64], [0n, 1048576],
+    ]);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    const reopened = await bb.ops.openViewer({ ...input, resumeDocId: initial.docId }, owner, agent.signal);
+    if (reopened.kind !== "extension") throw new Error("Expected a reopened document");
+    await expect(bb.ops.viewerWindow(reopened.docId, 1, 500)).resolves.toMatchObject({
+      window: [{ kind: "message", tone: "info", text: "continued" }],
+    });
+    await expect(bb.ops.viewerWindow(reopened.docId, 2, 500)).rejects.toMatchObject({ code: "consent_required" });
+    expect(bb.reads.mock.calls.map(([, offset, length]) => [offset, length])).toEqual([
+      [0n, 64], [0n, 64], [0n, 1048576], [0n, 64], [0n, 1048576],
+    ]);
+  } finally {
+    vi.useRealTimers();
+    await bb.ops.shutdownViewers();
+  }
+});
+
+test("reopen spends only the remaining 512 KiB of the base 1 MiB budget", async () => {
+  const bb = await rig(false);
+  const owner = { kind: "owner" } as const;
+  const input = { ...ref, path: parsePosix("/virtual/carry-base.fx"), viewerId: "owner.fx-high/fx" };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const initial = await bb.ops.openViewer(input, owner, agent.signal);
+    if (initial.kind !== "extension") throw new Error("Expected a document");
+    expect(initial.canResume).toBe(true);
+    expect(bb.reads.mock.calls.map(([, offset, length]) => [offset, length])).toEqual([[0n, 64], [0n, 524288]]);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    const reopened = await bb.ops.openViewer({ ...input, resumeDocId: initial.docId }, owner, agent.signal);
+    if (reopened.kind !== "extension") throw new Error("Expected a reopened document");
+    await expect(bb.ops.viewerWindow(reopened.docId, 1, 500)).resolves.toMatchObject({
+      window: [{ kind: "message", tone: "info", text: "continued" }],
+    });
+    await expect(bb.ops.viewerWindow(reopened.docId, 2, 500)).rejects.toMatchObject({
+      code: "consent_required", estimate: { bytesPlanned: "2097152" },
+    });
+    expect(bb.reads.mock.calls.map(([, offset, length]) => [offset, length])).toEqual([
+      [0n, 64], [0n, 524288], [0n, 64], [0n, 524288],
+    ]);
+  } finally {
+    vi.useRealTimers();
+    await bb.ops.shutdownViewers();
+  }
 });

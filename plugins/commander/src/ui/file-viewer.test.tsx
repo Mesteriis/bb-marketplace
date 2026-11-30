@@ -24,7 +24,10 @@ function setup({ open, window }: Partial<Api> = {}) {
 
 test("вытеснение 65-м документом SDK оставляет запрошенное окно", async () => {
   const api = setup({
-    open: async (_ref, key) => ({ kind: "extension", docId: key === "owner.fx/fx" ? "replacement" : "first", selected: choice, choices: [choice], size: "12288", total: 3, window: [first] }),
+    open: async (_ref, _key, _estimateId, resumeDocId) => ({
+      kind: "extension", docId: resumeDocId === "first" ? "replacement" : "first", canResume: true,
+      selected: choice, choices: [choice], size: "12288", total: 3, window: [first],
+    }),
     window: async (docId, from) => {
       if (docId === "first" && from === 2) throw Object.assign(new Error("Document is closed"), { code: "not_found" });
       return { from, total: 3, window: [from === 1 ? second : third] };
@@ -35,7 +38,7 @@ test("вытеснение 65-м документом SDK оставляет з�
   await screen.findByText("Second");
   fireEvent.click(screen.getByRole("button", { name: "Дальше" }));
   await screen.findByText("Third");
-  expect(api.open.mock.calls[1]?.[1]).toBe("owner.fx/fx");
+  expect(api.open.mock.calls[1]?.slice(1)).toEqual(["owner.fx/fx", undefined, "first"]);
   expect(api.window.mock.calls).toEqual([["first", 1, 500], ["first", 2, 500], ["replacement", 2, 500]]);
 });
 
