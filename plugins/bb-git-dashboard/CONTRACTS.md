@@ -15,3 +15,8 @@ The target installation is BB 0.50.1, Plugin SDK 0.6.157, Git 2.55.0. The matchi
 The compact views use BB's own tab registry. Registering this plugin in a Chertog tile would require a supported integration beyond these slots. The standalone dashboard and thread tab use only BB itself.
 
 Provider references: [GitHub REST pull requests](https://docs.github.com/en/rest/pulls/pulls), [GitHub review requests](https://docs.github.com/en/rest/pulls/review-requests), [Azure Git REST 7.1](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/), [Gitea 1.24 API](https://docs.gitea.com/api/1.24/). Local commands were exercised against system Git. Contents from all providers and local repositories are treated as data.
+
+GenUI may call threadChanges with the reply thread ID and a branch,
+uncommitted or commit target. The server accepts only the host-authenticated
+genui plugin caller and resolves the working directory and host through BB.
+The operation reads the same diff as Review and never attaches a copy.

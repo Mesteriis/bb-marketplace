@@ -41,3 +41,13 @@ test("an agent's call to check an account or to write settings is refused and re
     assert.deepEqual(touched.filter(path => /storage|settings|hosts|sdk|fetch/.test(path)), [], kind);
   }
 });
+
+test("only GenUI can read a thread diff through threadChanges", async () => {
+  const {handlers, touched} = server();
+  for (const caller of [{kind:"client"}, {kind:"plugin",pluginId:"another"}]) {
+    touched.length = 0;
+    const result = await handlers.threadChanges!({threadId:"thr_test",target:{kind:"uncommitted"}}, {experimental_caller:caller}) as {code:string};
+    assert.equal(result.code, "ACCESS_DENIED");
+    assert.deepEqual(touched, []);
+  }
+});

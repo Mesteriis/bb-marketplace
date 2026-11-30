@@ -1,3 +1,4 @@
+import { threadChangesContract } from "./thread-changes.ts";
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { project } from "../../core/project-workspace.ts";
@@ -25,6 +26,7 @@ import { preview, remoteOutcome, remoteRequest, remoteTarget } from "../../core/
 const success = z.object({ok: z.literal(true)});
 const copyResponse = z.discriminatedUnion("ok", [failure, success.extend({value: copy})]);
 export const rpc = defineRpcContract({
+  threadChanges: threadChangesContract,
   ...ciContract,
   ...inboxContract,
   ...reviewContract,

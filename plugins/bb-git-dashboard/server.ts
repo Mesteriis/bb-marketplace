@@ -1,3 +1,4 @@
+import { threadChangesHandler } from "./src/adapters/bb/thread-changes.ts";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { createHash, randomUUID } from "node:crypto";
 import { posix, win32 } from "node:path";
@@ -196,6 +197,7 @@ export default function plugin(bb: BbPluginApi) {
   // The diff highlighter's grammars, one language per request.
   bb.http.route("GET", "/grammar", grammarRoute());
   bb.rpc.register(rpc, {
+    threadChanges: threadChangesHandler(bb),
     ...ci.handlers,
     ...ciTemplates,
     ...scaffolds,
