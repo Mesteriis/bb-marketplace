@@ -74,3 +74,8 @@ fd 3 или неисправимом нарушении протокола SDK �
   ]
 }
 ```
+
+A viewer may set `totalLines` alongside `total` (the number of blocks) so the
+Commander footer can show the source line range. All blocks may set a plain
+text `title` of up to 120 characters. A tree node may set an absolute byte
+`range` to link it to a hex block in the same window.

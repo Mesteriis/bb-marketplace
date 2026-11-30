@@ -37,9 +37,9 @@ Commander, with the secret in Credential Vault.
   writes only with that consent. See docs/security.md.
 - WebDAV: writes are atomic only after a passed probe of the server;
   otherwise only with your check-window consent. Directories are never deleted.
-- The owner can inspect, install, update, disable, enable, remove and roll
-  back trusted extensions. The manager shows their declared permissions,
-  compatibility, file changes and process journal.
+- Trusted extensions, owner-managed (checked install, update, toggle,
+  rollback; permissions, file changes, journal). Their viewers open files on
+  any endpoint; agents with read access use them and can list them.
 - A thread tab, a `bb makosh-commander` CLI (endpoints, ls, plan, pack,
   extract, run, jobs, cancel) and agent tools. An agent works only within
   the paths and rights you grant to its thread and sees text or hex rather

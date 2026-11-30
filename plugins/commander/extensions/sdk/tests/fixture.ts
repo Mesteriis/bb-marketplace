@@ -39,6 +39,11 @@ defineExtension({
         if (file.name === "finish") {
           file.signal.addEventListener("abort", () => console.log("fixture spurious abort"), { once: true });
         }
+        if (file.name === "lines") return {
+          total: 2, totalLines: 3,
+          blocks: [{ kind: "text", title: "Source", firstLine: 1, lines: ["one", "two"] }],
+          async window() { return [{ kind: "text", title: "Source", firstLine: 3, lines: ["three"] }]; },
+        };
         if (file.name === "broken") throw new Error("private fixture error");
         if (file.name === "wait") {
           console.log("fixture waiting");

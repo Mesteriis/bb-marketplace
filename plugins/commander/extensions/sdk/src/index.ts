@@ -20,7 +20,10 @@ export interface FileHandle {
 export interface ViewerDoc {
   /** Prefix, or the entire document when window is omitted. */
   blocks: readonly ViewerBlock[];
+  /** Total blocks, when known. */
   total?: number;
+  /** Total source lines, when known for a text viewer. */
+  totalLines?: number;
   /** The handle is scoped to this window request, including its cancellation signal. */
   window?(from: number, count: number, file: FileHandle): Promise<readonly ViewerBlock[]>;
 }

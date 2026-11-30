@@ -20,6 +20,7 @@ const lines: Record<string, string> = {
   "limit_exceeded/too_many_streams": "Слишком много одновременных чтений архива; повторите чуть позже",
   "limit_exceeded/too_many_open_archives": "Открыто слишком много архивов (максимум 4)",
   "limit_exceeded/too_many_extension_inspections": "Уже готовятся четыре проверки расширений. Повторите после завершения одной из них.",
+  "limit_exceeded/too_many_viewer_sessions": "Слишком много открытых документов",
   "auth_failed/password_required": "Архив зашифрован: введите пароль",
   "auth_failed/bad_password": "Неверный пароль или повреждённые данные",
   "unsupported/link_not_supported": "Ссылки при распаковке не поддерживаются",

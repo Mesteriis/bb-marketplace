@@ -10,6 +10,8 @@ import { assembleImage, type ViewKind, type WireView } from "./src/core/preview.
 import { CommanderError } from "./src/core/errors.ts";
 import { JobState, type ConflictAction, type Entry, type OperationJob, type OperationPlan, type ResourceRef } from "./src/core/model.ts";
 import { rpcSchemas, type AgentGrant, type UiState } from "./src/core/wire/rpc.ts";
+import { FileViewer } from "./src/ui/viewer.tsx";
+import "./src/ui/extension-viewer.css";
 import { Workspace } from "./src/ui/index.ts";
 import type { RetryNote } from "./src/ui/queue.tsx";
 import { activeTab, currentRef, emptyState, nativePath, newTab, problemOf, unloaded,
@@ -333,6 +335,8 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
   const rightDir = useDirectory(rpc, right && currentRef(right), revisions.right);
   const queue = useJobs(rpc, revisions.job);
   // S24: the connections page replaces the two panels until the owner goes back.
+  const [viewFile, setViewFile] = useState<ResourceRef>();
+  const previewTrigger = useRef<HTMLElement | null>(null);
   const [page, setPage] = useState<{ kind: "files" } | { kind: "profiles"; startNew: boolean } | { kind: "extensions" }>({ kind: "files" });
   const [profileRevision, setProfileRevision] = useState(0);
   const [vault, setVault] = useState<VaultState>("unknown");
@@ -412,10 +416,12 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
     return endpoint?.provider === "local" && endpoint.hostId && path !== null ? { hostId: endpoint.hostId, path } : null;
   };
   const preview = (ref: ResourceRef) => {
-    const file = hostPath(ref);
-    if (!file || !navigate.experimental_openFilePreview({ target: { kind: "host", ...file }, location: null })) {
-      throw new CommanderError("unsupported", ru.noPreview);
-    }
+    previewTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setViewFile(ref);
+  };
+  const closeViewer = () => {
+    setViewFile(undefined);
+    requestAnimationFrame(() => previewTrigger.current?.focus());
   };
   const readText = async (ref: ResourceRef) => {
     const file = hostPath(ref);
@@ -459,6 +465,18 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
     return assembleImage(first,
       (offset, expect) => rpc.call("file_read", { ref, mode: "image", offset: offset.toString(), expect }));
   };
+  const viewerApi = useMemo<ComponentProps<typeof FileViewer>["api"]>(() => ({
+    open: (ref, viewerId, estimateId, resumeDocId) => rpc.call("viewer_open", { ...ref, viewerId, estimateId, resumeDocId }),
+    window: (docId, from, count) => rpc.call("viewer_window", { docId, from, count }),
+    close: (docId) => rpc.call("viewer_close", { docId }),
+    builtin: (ref, mode) => loadView(ref, mode),
+    native: (ref) => {
+      const endpoint = endpoints.find((item) => item.id === ref.endpoint);
+      const path = nativePath(ref.path);
+      return !!(endpoint?.provider === "local" && endpoint.hostId && path !== null
+        && navigate.experimental_openFilePreview({ target: { kind: "host", hostId: endpoint.hostId, path }, location: null }));
+    },
+  }), [rpc, endpoints, navigate]);
   const mutate = async (action: Promise<unknown>) => { const result = await action; refresh("job"); return result; };
   const identity = (job: OperationJob) => ({ jobId: job.id, digest: job.plan.digest });
   const retryUnfinished = async (job: OperationJob) => {
@@ -508,7 +526,7 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
       onReload={() => { setProfileRevision((value) => value + 1); void refreshEndpoints(); }} onVault={setVault}
       onBack={() => { setPage({ kind: "files" }); void refreshEndpoints(); }} />;
   }
-  return <Workspace onExtensions={compact ? undefined : () => setPage({ kind: "extensions" })} profiles={profiles ?? undefined} onProfiles={compact ? undefined : (intent) => setPage({ kind: "profiles", startNew: intent === "add" })} search={search} sync={sync} scans={scans} startingScans={startingScans} state={state} update={update} endpoints={endpoints} compact={compact} queue={queue} problem={problem}
+  return <><div className="cm-ext-workspace" hidden={!!viewFile}><Workspace onExtensions={compact ? undefined : () => setPage({ kind: "extensions" })} profiles={profiles ?? undefined} onProfiles={compact ? undefined : (intent) => setPage({ kind: "profiles", startNew: intent === "add" })} search={search} sync={sync} scans={scans} startingScans={startingScans} state={state} update={update} endpoints={endpoints} compact={compact} queue={queue} problem={problem}
     directories={{ left: leftDir, right: rightDir }} bindings={bindings}
     onBindings={(value) => {
       setBindings(value);
@@ -572,7 +590,9 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
       },
     }}
     onPreview={preview} onView={(ref, mode) => loadView(ref, mode)} onCompare={(source, target) => Promise.all([readText(source), readText(target)])}
-    onTerminal={terminal} onOpenThread={(id) => navigate.toThread(id)} onOpenPage={() => navigate.toPluginPanel("commander")} />;
+    onTerminal={terminal} onOpenThread={(id) => navigate.toThread(id)} onOpenPage={() => navigate.toPluginPanel("commander")} /></div>
+    {viewFile && <FileViewer file={viewFile} api={viewerApi} close={closeViewer} />}
+  </>;
 }
 
 function ThreadTab({ threadId, environment }: ExperimentalThreadTabProps) {

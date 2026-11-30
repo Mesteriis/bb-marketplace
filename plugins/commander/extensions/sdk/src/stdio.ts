@@ -211,7 +211,8 @@ class StdioPeer {
         const doc = await viewer.open(this.fileHandle(params.file, signal, callbacks));
         const docId = String(++this.nextDoc);
         const total = doc.total ?? (doc.window ? undefined : doc.blocks.length);
-        reply({ docId, blocks: doc.blocks, ...(total === undefined ? {} : { total }) });
+        reply({ docId, blocks: doc.blocks, ...(total === undefined ? {} : { total }),
+          ...(doc.totalLines === undefined ? {} : { totalLines: doc.totalLines }) });
         this.docs.set(docId, { file: params.file, doc, total });
         if (this.docs.size > MAX_OPEN_DOCUMENTS) {
           const oldest = this.docs.keys().next();
@@ -226,7 +227,8 @@ class StdioPeer {
         const blocks = view.doc.window
           ? await view.doc.window(from, count, this.fileHandle(view.file, signal, callbacks))
           : view.doc.blocks.slice(from, from + count);
-        const result = { docId, blocks, ...(view.total === undefined ? {} : { total: view.total }) };
+        const result = { docId, blocks, ...(view.total === undefined ? {} : { total: view.total }),
+          ...(view.doc.totalLines === undefined ? {} : { totalLines: view.doc.totalLines }) };
         parseWindowResponse(params, view.total, { type: "response", id, result });
         reply(result);
         return;

@@ -9,6 +9,7 @@ export const MAX_HEX_BYTES = 128 * 1024;
 const Index = z.int().nonnegative();
 const Range = z.strictObject({ offset: Index, length: z.int().positive() });
 const range = Range.optional();
+const title = z.string().max(120).optional();
 const Text = z.string().max(MAX_BLOCK_BYTES, { abort: true });
 
 /** A half-open span in UTF-16 code units on a zero-based line within this block. */
@@ -42,7 +43,7 @@ const TextBlock = z.strictObject({
   lines: z.array(Text).max(MAX_BLOCK_BYTES, { abort: true }),
   tokens: z.array(Token).max(MAX_BLOCK_BYTES, { abort: true }).optional(),
   firstLine: z.int().positive(),
-  range,
+  range, title,
 }).refine(({ lines, tokens }) => tokens === undefined || validTokens(lines, tokens),
 "Invalid or overlapping token span");
 
@@ -60,7 +61,7 @@ const HexBlock = z.strictObject({
   bytes: HexBytes,
   // Label offsets are relative to this block, unlike the block's source range.
   labels: z.array(Range.extend({ text: Text })).max(MAX_BLOCK_BYTES, { abort: true }),
-  range,
+  range, title,
 }).refine(({ bytes, labels }) => {
   const length = decodedLength(bytes);
   return labels.every((label) => label.length <= length - label.offset);
@@ -70,28 +71,28 @@ const TableBlock = z.strictObject({
   kind: z.literal("table"),
   columns: z.array(Text).max(MAX_BLOCK_BYTES, { abort: true }),
   rows: z.array(z.array(Text).max(MAX_BLOCK_BYTES, { abort: true })).max(MAX_BLOCK_BYTES, { abort: true }),
-  range,
+  range, title,
 }).refine(({ columns, rows }) => rows.every((row) => row.length === columns.length), "Table row width differs from columns");
 
 const TreeBlock = z.strictObject({
   kind: z.literal("tree"),
   // Flat preorder avoids recursion when decoding an untrusted block.
-  nodes: z.array(z.strictObject({ depth: Index, label: Text })).max(MAX_BLOCK_BYTES, { abort: true }),
-  range,
+  nodes: z.array(z.strictObject({ depth: Index, label: Text, range })).max(MAX_BLOCK_BYTES, { abort: true }),
+  range, title,
 }).refine(({ nodes }) => nodes.every(({ depth }, index) => depth <= (index === 0 ? 0 : nodes[index - 1].depth + 1)),
 "Tree depth skips a parent");
 
 const FieldsBlock = z.strictObject({
   kind: z.literal("fields"),
   pairs: z.array(z.strictObject({ name: Text, value: Text })).max(MAX_BLOCK_BYTES, { abort: true }),
-  range,
+  range, title,
 });
 
 const MessageBlock = z.strictObject({
   kind: z.literal("message"),
   tone: z.enum(["info", "warning", "error"]),
   text: Text,
-  range,
+  range, title,
 });
 
 const utf8 = new TextEncoder();
@@ -116,6 +117,7 @@ export type ViewerBlock = z.infer<typeof ViewerBlock>;
 export const ViewerDocument = z.strictObject({
   docId: z.string().min(1),
   total: Index.optional(),
+  totalLines: Index.optional(),
   blocks: z.array(ViewerBlock).max(MAX_WINDOW_BLOCKS, { abort: true }),
 }).refine(({ total, blocks }) => total === undefined || blocks.length <= total, "Window exceeds total block count");
 export type ViewerDocument = z.infer<typeof ViewerDocument>;
@@ -123,7 +125,11 @@ export type ViewerDocument = z.infer<typeof ViewerDocument>;
 /** Validate all source ranges before handing the window to the renderer. */
 export function checkDocumentAgainstFile(blocks: readonly ViewerBlock[], fileSize: number | Size): void {
   const size = typeof fileSize === "string" ? toBig(fileSize) : BigInt(fileSize);
-  for (const { range } of blocks) {
+  for (const block of blocks) {
+    check(block.range);
+    if (block.kind === "tree") for (const node of block.nodes) check(node.range);
+  }
+  function check(range: z.infer<typeof Range> | undefined) {
     if (range && BigInt(range.offset) + BigInt(range.length) > size) {
       throw new RangeError("Viewer block range exceeds file size");
     }

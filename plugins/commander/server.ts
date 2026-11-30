@@ -162,7 +162,7 @@ export default function activate(
   let recovery: "starting" | "ready" | "failed" = "starting";
   const ops = createOperations({
     endpoints, runner, store, planner, grants, kv, publish: (kind, id) => publish(kind, id),
-    scans,
+    scans, extensions,
     get archives() {
       return archives ?? undefined;
     },
@@ -216,11 +216,12 @@ export default function activate(
   });
   bb.onDispose(async () => {
     disposed = true;
-    const extensionShutdown = Promise.all([extensionHost.shutdown(), extensions.shutdown()]);
+    const viewerShutdown = ops.shutdownViewers();
     // S16
     clearInterval(editSweep);
     editShutdown.abort();
-    await extensionShutdown;
+    // Close documents while their extension processes and version leases still exist.
+    await viewerShutdown.finally(() => Promise.all([extensionHost.shutdown(), extensions.shutdown()]));
     await edit.shutdown();
     await scans.shutdown();
     await runner.shutdown();

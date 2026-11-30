@@ -66,6 +66,7 @@ beforeEach(() => {
         return {};
       case "endpoint_home": return { path: path("дом") };
       case "entry_stat": return entry("пример.txt");
+      case "viewer_open": return { kind: "builtin", size: "16", choices: [] };
       // S16: the editor opens a host-worker copy, with an explicit opener.
       case "edit_open": return {
         sessionId: "65fb3d47-752e-48d8-b4c4-7112e2e4f460", base: { size: "16", mtimeNs: null },
@@ -595,7 +596,7 @@ test("entering a directory places the cursor on the parent and file shortcuts fo
   expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.click(await leftFile());
   fireEvent.keyDown(grid(), { key: "F3" });
-  expect(host.navigate.experimental_openFilePreview).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(host.navigate.experimental_openFilePreview).toHaveBeenCalledTimes(1));
   expect(host.navigate.experimental_openFilePreview).toHaveBeenCalledWith({
     target: { kind: "host", hostId: "fixture", path: "/данные/вложенный/пример.txt" }, location: null,
   });
@@ -949,6 +950,7 @@ function serveOwnerFiles(provider: FakeProvider, file: ReturnType<typeof parsePo
   const base = host.call.getMockImplementation()!;
   const fileReads: Record<string, unknown>[] = [];
   host.call.mockImplementation(async (method: string, input: Record<string, unknown>) => {
+    if (method === "viewer_open") return { kind: "builtin", size: "3145728", choices: [] };
     if (method !== "file_read") return base(method, input);
     fileReads.push(input);
     return serveFileRead(provider, file, input);
@@ -961,7 +963,7 @@ async function openViewerOnPng() {
   mount();
   fireEvent.click(await leftFile());
   fireEvent.keyDown(grid(), { key: "F3" });
-  return screen.findByRole("dialog", { name: "пример.txt" });
+  return screen.findByRole("region", { name: "пример.txt" });
 }
 
 test("F3 assembles a 3 MiB image from chunks that all carry the first version", async () => {
