@@ -1,3 +1,5 @@
+import { profileAddress } from "../../core/connection-profile.ts";
+import { AsyncLocalStorage } from "node:async_hooks";
 // S16
 import { EDIT_SNAPSHOT_ENDPOINT } from "../../core/edit-session.ts";
 import { experimental_PluginRpcCallError, type BbPluginApi } from "@get-bb/plugin-sdk";
@@ -11,6 +13,8 @@ import { SFTP_REFUSALS, SftpRefusal, type RemoteHubPort, type SftpInput, type Sf
 import type { EndpointView } from "../../core/wire/rpc.ts";
 import type { ConnectionProfile, SecretInput } from "../../core/connection-profile.ts";
 import type { ProfileEndpoint } from "./profile-ops.ts";
+import { ExtensionProtocol } from "../../core/protocol-kind.ts";
+import { extensionFailed } from "./extension-process.ts";
 import { createProtocolRegistry, type ProtocolConnection, type ProtocolRegistry } from "./protocol-registry.ts";
 import { createLocalProvider, translateHostFsError } from "./local-provider.ts";
 import { createSftpProvider, type SftpProvider } from "./sftp-provider.ts";
@@ -55,7 +59,7 @@ export interface ProfileEndpoints {
   has(id: string): boolean;
   /** The stored profile by its uuid, and its secret (read only inside the server, when a provider sends its first request). */
   profile?(uuid: string): ConnectionProfile | null;
-  secret?(uuid: string, signal: AbortSignal): Promise<SecretInput>;
+  secret?(uuid: string, signal: AbortSignal, expectedTarget?: string): Promise<SecretInput>;
   /** The protocols that have a provider; none by default. */
   registry?: ProtocolRegistry;
 }
@@ -87,7 +91,8 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
   const loadingSftp = new Map<string, Promise<void>>();
   // Network profiles by endpoint id, each with the settings it was made for (a changed pin, secret or address builds a new one).
   const registry = profiles.registry ?? createProtocolRegistry();
-  const network = new Map<string, { provider: ProtocolConnection; settings: string; home: ResourcePath }>();
+  const network = new Map<string, { provider: ProtocolConnection; settings: string; revision?: string; home: ResourcePath }>();
+  const connections = new AsyncLocalStorage<typeof network>();
   const closing = new AbortController();
   let closed = false;
 
@@ -161,7 +166,7 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
         throw new CommanderError("not_found", "Endpoint is unavailable");
       }
       const { consent, provider, ...rest } = view;
-      if (registry.has(provider)) {
+      if (ExtensionProtocol.safeParse(provider).success || registry.has(provider)) {
         prepareNetwork(id, provider);
         return;
       }
@@ -191,18 +196,33 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
 
   /** No request is made and no secret is read here: the provider reads its secret when its first request goes out. */
   function prepareNetwork(id: string, kind: string) {
+    const scoped = ExtensionProtocol.safeParse(kind).success ? connections.getStore() : undefined;
+    const retained = scoped?.get(id);
+    if (retained) return retained;
+    const cache = scoped ?? network;
     const uuid = id.slice(kind.length + 1);
     const profile = profiles.profile?.(uuid);
     const entry = registry.get(kind);
-    if (!entry || !profile || profile.protocol !== kind || !profiles.secret) throw new CommanderError("not_found", "Endpoint is unavailable");
+    if (!profile || profile.protocol !== kind || !profiles.secret) throw new CommanderError("not_found", "Endpoint is unavailable");
+    if ("config" in profile) {
+      const extension = entry?.extension;
+      if (!extension || extension.id !== profile.extensionId) throw extensionFailed("disabled");
+      if (extension.state !== "enabled") throw extensionFailed(extension.state);
+      if (profileAddress(profile) !== (extension.address ?? "network")) throw extensionFailed("incompatible");
+    }
+    if (!entry) throw new CommanderError("not_found", "Endpoint is unavailable");
     const settings = JSON.stringify({ ...profile, probe: null });
-    const current = network.get(id);
-    if (current?.settings === settings) return;
-    current?.provider.close();
-    network.set(id, {
-      settings, home: entry.home?.(profile) ?? { segments: [] },
-      provider: entry.createProvider({ id, uuid, profile, profiles: { profile: profiles.profile!, secret: profiles.secret } }),
-    });
+    const revision = entry.extension?.version;
+    const current = cache.get(id);
+    if (current?.settings === settings && current.revision === revision) return current;
+    if (current?.settings === settings && current.provider.retire) current.provider.retire();
+    else current?.provider.close();
+    const connection = {
+      settings, revision, home: entry.home?.(profile) ?? { segments: [] },
+      provider: entry.createProvider({ id, uuid, profile, ...(scoped ? { lease: "job" } : {}), profiles: { profile: profiles.profile!, secret: profiles.secret } }),
+    };
+    cache.set(id, connection);
+    return connection;
   }
 
   async function prepareSftp(endpoint: Endpoint, signal: AbortSignal) {
@@ -270,6 +290,25 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
 
   return {
     list, prepare, remote,
+    async withConnections(run: () => Promise<void>) {
+      const scope: typeof network = new Map();
+      try { await connections.run(scope, run); }
+      finally {
+        for (const { provider } of scope.values()) provider.close();
+        scope.clear();
+      }
+    },
+    refreshExtensionConnections() {
+      for (const [id, entry] of network) {
+        const kind = id.split(":", 1)[0];
+        if (!ExtensionProtocol.safeParse(kind).success) continue;
+        try { prepareNetwork(id, kind); }
+        catch {
+          entry.provider.close();
+          network.delete(id);
+        }
+      }
+    },
     home: (id: string): ResourcePath => id.startsWith("archive:") ? { segments: [] } : (network.get(id) ?? hosts.get(id) ?? sftp.get(id))!.home,
     /** A profile endpoint's connection is gone (its target changed or it was removed): drop its provider. */
     forget(id: string) {
@@ -285,6 +324,8 @@ export function createEndpoints(bb: BbPluginApi, archives: () => ArchiveManager 
       if (id.startsWith("archive:")) return archives()?.provider(id.slice("archive:".length)) ?? (() => {
         throw new CommanderError("not_found", "Archive is not open");
       })();
+      const kind = id.split(":", 1)[0];
+      if (ExtensionProtocol.safeParse(kind).success && profiles.has(id)) return prepareNetwork(id, kind).provider;
       const provider = hosts.get(id)?.provider ?? sftp.get(id)?.provider ?? network.get(id)?.provider;
       if (!provider && offline.has(id)) throw hostOffline();
       // A profile that exists but has no provider yet is unsupported; one that is gone is not found.

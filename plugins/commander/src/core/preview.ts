@@ -371,3 +371,9 @@ export async function assembleImage(
   if (!mime) throw new CommanderError("unsupported", "Not an image");
   return { model: { kind: "image", mime, bytes, truncated: false }, modes: first.modes, version: first.version };
 }
+
+export const BUILTIN_VIEWER = "builtin";
+
+export function extensionViewerKey(choice: { extensionId: string; viewerId: string }): string {
+  return `${choice.extensionId}/${choice.viewerId}`;
+}

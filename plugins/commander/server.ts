@@ -1,3 +1,9 @@
+import { dirname } from "node:path";
+import { createExtensionHost, DEFAULT_HOST_LIMITS, extensionClock, resolveExtensionToolchain, spawnExtensionProcess } from "./src/adapters/bb/extension-host.ts";
+import type { RecoveryClock } from "./src/adapters/bb/extension-recovery.ts";
+import { extensionProtocolEntry } from "./src/adapters/bb/extension-provider.ts";
+import { createExtensionStore } from "./src/adapters/bb/extension-store.ts";
+import { createExtensionRpc, createExtensionRpcHandlers } from "./src/adapters/bb/extension-rpc.ts";
 // S16
 import { EDIT_SNAPSHOT_ENDPOINT } from "./src/core/edit-session.ts";
 import { createEditHostClient } from "./src/adapters/bb/edit-host-client.ts";
@@ -32,10 +38,22 @@ import { ScanRunner } from "./src/core/scan-job.ts";
 import { rpcSchemas } from "./src/core/wire/rpc.ts";
 
 export const rpcContract = defineRpcContract(rpcSchemas);
-export default function activate(bb: BbPluginApi) {
+export default function activate(
+  bb: BbPluginApi,
+  toolchain: typeof resolveExtensionToolchain = resolveExtensionToolchain,
+  recoveryClock?: RecoveryClock,
+) {
   installNativeSha256();
   const db = bb.storage.database();
   bb.storage.migrate(db, MIGRATIONS);
+  const extensionHost = createExtensionHost({
+    ...toolchain(), spawn: spawnExtensionProcess, clock: extensionClock, limits: DEFAULT_HOST_LIMITS,
+  });
+  // The SDK locates its database inside this plugin's data directory.
+  const extensions = createExtensionStore({
+    db, dataDir: db.memory ? null : dirname(db.name), host: extensionHost, recoveryClock,
+    onRecoveryFailure: (reason) => bb.log.warn(`Commander extension storage recovery failed: ${reason}`),
+  });
   // S16: recover durable edit sessions and receive queue receipts in the same database.
   const editStore = createEditStore(db);
   const store = createSqliteJobStore(db, editStore);
@@ -48,10 +66,21 @@ export default function activate(bb: BbPluginApi) {
   // S24: connection profiles; the protocols with a provider are registered below.
   let invalidateEndpoint: (id: string) => Promise<void> = async () => {};
   // The protocols that have a provider: one entry each (stage 2b); anything not listed answers `unsupported`.
-  const protocols = createProtocolRegistry([s3Protocol, createSmbProtocol(createSmbHost(bb)), createFtpProtocol(kv), webdavProtocol]);
+  const protocols = createProtocolRegistry([s3Protocol, createSmbProtocol(createSmbHost(bb)), createFtpProtocol(kv), webdavProtocol], {
+    get(kind) {
+      const ext = extensions.provider(kind);
+      const contribution = ext?.manifest.contributes.providers?.find((item) => item.kind === kind);
+      if (!ext || !contribution) return undefined;
+      return extensionProtocolEntry(ext, contribution, {
+        call: (ref, method, params, signal, options) => extensions.callVersion(ref.id, ref.version, method, params, signal, options),
+        acquire: (lifetime) => extensions.acquire(ext.id, ext.providerRevision, lifetime),
+      });
+    },
+    kinds: () => extensions.list().flatMap((ext) => ext.active ? ext.manifest.contributes.providers?.map(({ kind }) => kind) ?? [] : []),
+  });
   let endpointsRef: { forget(id: string): void } | null = null;
   const profiles = createProfileOperations({
-    store: createProfileStore(db), vault: createVaultClient({ callRpc: (call) => bb.sdk.plugins.callRpc(call) }), grants, checker: protocols.checker,
+    store: createProfileStore(db), vault: createVaultClient({ callRpc: (call) => bb.sdk.plugins.callRpc(call) }), grants, checker: protocols.checker, protocols,
     matrixFor: (protocol) => protocols.get(protocol)?.capabilities,
     now: () => new Date(), uuid: randomUUID, generation: () => randomUUID().replaceAll("-", ""),
     onInvalidate: (id) => invalidateEndpoint(id),
@@ -109,6 +138,7 @@ export default function activate(bb: BbPluginApi) {
   const runner = new JobRunner({
     ...queuePlanner,
     store: runnerStore,
+    withConnections: endpoints.withConnections,
     // S24: a plan on a profile whose target changed (or that is gone) never runs.
     revalidate: async (plan, signal, context) => {
       profiles.gate(plan, context?.stamps);
@@ -145,7 +175,7 @@ export default function activate(bb: BbPluginApi) {
   let recovery: "starting" | "ready" | "failed" = "starting";
   const ops = createOperations({
     endpoints, runner, store, planner, grants, kv, publish: (kind, id) => publish(kind, id),
-    scans,
+    scans, extensions,
     get archives() {
       return archives ?? undefined;
     },
@@ -199,9 +229,12 @@ export default function activate(bb: BbPluginApi) {
   });
   bb.onDispose(async () => {
     disposed = true;
+    const viewerShutdown = ops.shutdownViewers();
     // S16
     clearInterval(editSweep);
     editShutdown.abort();
+    // Close documents while their extension processes and version leases still exist.
+    await viewerShutdown.finally(() => Promise.all([extensionHost.shutdown(), extensions.shutdown()]));
     await edit.shutdown();
     await scans.shutdown();
     await runner.shutdown();
@@ -209,7 +242,9 @@ export default function activate(bb: BbPluginApi) {
     await endpoints.close();
   });
 
-  bb.rpc.register(rpcContract, createRpcHandlers(ops));
+  bb.rpc.register(rpcContract, {
+    ...createRpcHandlers(ops), ...createExtensionRpcHandlers(createExtensionRpc(extensions, extensionHost, () => { endpoints.refreshExtensionConnections(); publish("endpoints", "profiles"); })),
+  });
   registerAgentTools(bb.agents, ops);
   registerCli(bb.cli, ops);
 }

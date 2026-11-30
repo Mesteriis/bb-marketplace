@@ -88,7 +88,7 @@ export function createFtpProtocol(storage?: MarkStorage): ProtocolEntry {
     // The check connects, signs in and lists: no trial object, so no confirmed path and no probe mark.
     writesTrial: false,
     createProvider({ id, uuid, profile, profiles }) {
-      if (profile.protocol !== "ftp") throw new CommanderError("internal", "A profile of another protocol");
+      if ("config" in profile || profile.protocol !== "ftp") throw new CommanderError("internal", "A profile of another protocol");
       return createFtpEndpointProvider({ id, uuid, profile, profiles, ...(storage ? { unproven: markStore(storage, serverKey(profile)) } : {}) });
     },
     capabilities: ftpMatrix,

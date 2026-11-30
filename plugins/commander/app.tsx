@@ -1,3 +1,4 @@
+import type { ExtensionProfileProtocol } from "./src/core/wire/rpc.ts";
 // S16
 import { CommanderEditOpener, waitForEdit } from "./src/adapters/bb/edit-app.tsx";
 import { EDIT_OPENER } from "./src/core/wire/edit.ts";
@@ -10,6 +11,8 @@ import { assembleImage, type ViewKind, type WireView } from "./src/core/preview.
 import { CommanderError } from "./src/core/errors.ts";
 import { JobState, type ConflictAction, type Entry, type OperationJob, type OperationPlan, type ResourceRef } from "./src/core/model.ts";
 import { rpcSchemas, type AgentGrant, type UiState } from "./src/core/wire/rpc.ts";
+import { FileViewer } from "./src/ui/viewer.tsx";
+import "./src/ui/extension-viewer.css";
 import { Workspace } from "./src/ui/index.ts";
 import type { RetryNote } from "./src/ui/queue.tsx";
 import { activeTab, currentRef, emptyState, nativePath, newTab, problemOf, unloaded,
@@ -19,6 +22,8 @@ import type { ScanActions } from "./src/ui/compare-view.tsx";
 import { ru } from "./src/ui/strings.ts";
 import "./src/ui/workspace.css";
 import type { ProfileView } from "./src/core/connection-profile.ts";
+import { ExtensionsPage } from "./src/ui/extensions.tsx";
+import type { ExtensionActions } from "./src/ui/extension-actions.ts";
 import { ProfilesPage } from "./src/ui/profiles.tsx";
 import type { ProfilesActions, VaultState } from "./src/ui/profile-actions.ts";
 import { endpointIdOf } from "./src/ui/profile-model.ts";
@@ -268,14 +273,15 @@ function useJobs(rpc: Rpc, revision: number) {
 // S24: the owner's connection profiles. The list is read once, and again after a change or an "endpoints" event.
 function useProfiles(rpc: Rpc, revision: number) {
   const [profiles, setProfiles] = useState<ProfileView[] | null>(null);
+  const [extensionProtocols, setExtensionProtocols] = useState<ExtensionProfileProtocol[]>([]);
   const [error, setError] = useState<Problem | null>(null);
   useEffect(() => {
     let live = true;
-    rpc.call("profile_list", {}).then((reply) => { if (live) { setProfiles(reply.profiles); setError(null); } },
+    rpc.call("profile_list", {}).then((reply) => { if (live) { setProfiles(reply.profiles); setExtensionProtocols(reply.extensionProtocols ?? []); setError(null); } },
       (failure) => { if (live) setError(problemOf(failure)); });
     return () => { live = false; };
   }, [rpc, revision]);
-  return { profiles, error };
+  return { profiles, error, extensionProtocols };
 }
 
 function CommanderPage({ compact = false, environment, threadId }: { compact?: boolean; environment?: string; threadId?: string }) {
@@ -331,11 +337,13 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
   const rightDir = useDirectory(rpc, right && currentRef(right), revisions.right);
   const queue = useJobs(rpc, revisions.job);
   // S24: the connections page replaces the two panels until the owner goes back.
-  const [page, setPage] = useState<{ kind: "files" } | { kind: "profiles"; startNew: boolean }>({ kind: "files" });
+  const [viewFile, setViewFile] = useState<ResourceRef>();
+  const previewTrigger = useRef<HTMLElement | null>(null);
+  const [page, setPage] = useState<{ kind: "files" } | { kind: "profiles"; startNew: boolean } | { kind: "extensions" }>({ kind: "files" });
   const [profileRevision, setProfileRevision] = useState(0);
   const [vault, setVault] = useState<VaultState>("unknown");
   const [grants, setGrants] = useState<AgentGrant[]>([]);
-  const { profiles, error: profilesError } = useProfiles(rpc, profileRevision);
+  const { profiles, error: profilesError, extensionProtocols } = useProfiles(rpc, profileRevision);
   useEffect(() => {
     if (page.kind !== "profiles") return;
     let live = true;
@@ -410,10 +418,12 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
     return endpoint?.provider === "local" && endpoint.hostId && path !== null ? { hostId: endpoint.hostId, path } : null;
   };
   const preview = (ref: ResourceRef) => {
-    const file = hostPath(ref);
-    if (!file || !navigate.experimental_openFilePreview({ target: { kind: "host", ...file }, location: null })) {
-      throw new CommanderError("unsupported", ru.noPreview);
-    }
+    previewTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setViewFile(ref);
+  };
+  const closeViewer = () => {
+    setViewFile(undefined);
+    requestAnimationFrame(() => previewTrigger.current?.focus());
   };
   const readText = async (ref: ResourceRef) => {
     const file = hostPath(ref);
@@ -457,6 +467,18 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
     return assembleImage(first,
       (offset, expect) => rpc.call("file_read", { ref, mode: "image", offset: offset.toString(), expect }));
   };
+  const viewerApi = useMemo<ComponentProps<typeof FileViewer>["api"]>(() => ({
+    open: (ref, viewerId, estimateId, resumeDocId) => rpc.call("viewer_open", { ...ref, viewerId, estimateId, resumeDocId }),
+    window: (docId, from, count) => rpc.call("viewer_window", { docId, from, count }),
+    close: (docId) => rpc.call("viewer_close", { docId }),
+    builtin: (ref, mode) => loadView(ref, mode),
+    native: (ref) => {
+      const endpoint = endpoints.find((item) => item.id === ref.endpoint);
+      const path = nativePath(ref.path);
+      return !!(endpoint?.provider === "local" && endpoint.hostId && path !== null
+        && navigate.experimental_openFilePreview({ target: { kind: "host", hostId: endpoint.hostId, path }, location: null }));
+    },
+  }), [rpc, endpoints, navigate]);
   const mutate = async (action: Promise<unknown>) => { const result = await action; refresh("job"); return result; };
   const identity = (job: OperationJob) => ({ jobId: job.id, digest: job.plan.digest });
   const retryUnfinished = async (job: OperationJob) => {
@@ -484,12 +506,29 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
     create: (request, estimateId) => rpc.call("sync_create", { ...request, estimateId }),
     run: (plan) => mutate(rpc.call("plan_run", { planId: plan.id, digest: plan.digest })),
   };
+  const extensionActions = useMemo<ExtensionActions>(() => ({
+    list: () => rpc.call("extension_list", {}),
+    inspectSource: (source) => rpc.call("extension_inspect", { source }),
+    install: (token) => rpc.call("extension_install", { token }),
+    update: (id, token) => rpc.call("extension_update", { id, token }),
+    confirmModified: (id, reviewDigest) => rpc.call("extension_confirm_modified", { id, reviewDigest }),
+    enable: (id) => rpc.call("extension_enable", { id }),
+    disable: (id) => rpc.call("extension_disable", { id }),
+    remove: (id) => rpc.call("extension_remove", { id }),
+    rollback: (id) => rpc.call("extension_rollback", { id }),
+    journal: (id) => rpc.call("extension_journal", { id }),
+    retryRecovery: () => rpc.call("extension_retry_recovery", {}),
+  }), [rpc]);
+  if (page.kind === "extensions") {
+    return <ExtensionsPage actions={extensionActions} onBack={() => setPage({ kind: "files" })}
+      onConnections={() => { setProfileRevision((value) => value + 1); setPage({ kind: "profiles", startNew: false }); }} />;
+  }
   if (page.kind === "profiles") {
-    return <ProfilesPage profiles={profiles} error={profilesError} vault={vault} grants={grants} actions={profileActions} startNew={page.startNew}
+    return <ProfilesPage profiles={profiles} extensionProtocols={extensionProtocols} error={profilesError} vault={vault} grants={grants} actions={profileActions} startNew={page.startNew}
       onReload={() => { setProfileRevision((value) => value + 1); void refreshEndpoints(); }} onVault={setVault}
       onBack={() => { setPage({ kind: "files" }); void refreshEndpoints(); }} />;
   }
-  return <Workspace profiles={profiles ?? undefined} onProfiles={compact ? undefined : (intent) => setPage({ kind: "profiles", startNew: intent === "add" })} search={search} sync={sync} scans={scans} startingScans={startingScans} state={state} update={update} endpoints={endpoints} compact={compact} queue={queue} problem={problem}
+  return <><div className="cm-ext-workspace" hidden={!!viewFile}><Workspace onExtensions={compact ? undefined : () => setPage({ kind: "extensions" })} profiles={profiles ?? undefined} onProfiles={compact ? undefined : (intent) => setPage({ kind: "profiles", startNew: intent === "add" })} search={search} sync={sync} scans={scans} startingScans={startingScans} state={state} update={update} endpoints={endpoints} compact={compact} queue={queue} problem={problem}
     directories={{ left: leftDir, right: rightDir }} bindings={bindings}
     onBindings={(value) => {
       setBindings(value);
@@ -553,7 +592,9 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
       },
     }}
     onPreview={preview} onView={(ref, mode) => loadView(ref, mode)} onCompare={(source, target) => Promise.all([readText(source), readText(target)])}
-    onTerminal={terminal} onOpenThread={(id) => navigate.toThread(id)} onOpenPage={() => navigate.toPluginPanel("commander")} />;
+    onTerminal={terminal} onOpenThread={(id) => navigate.toThread(id)} onOpenPage={() => navigate.toPluginPanel("commander")} /></div>
+    {viewFile && <FileViewer file={viewFile} api={viewerApi} close={closeViewer} />}
+  </>;
 }
 
 function ThreadTab({ threadId, environment }: ExperimentalThreadTabProps) {

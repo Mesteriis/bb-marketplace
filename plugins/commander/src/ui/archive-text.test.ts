@@ -30,7 +30,10 @@ it("has a line for every allowed code and reason pair, and none for a pair the s
       expect(archiveReasonText(code, reason), `${code}+${reason}`).toEqual(expect.any(String));
     }
   }
-  expect(pairs).toBe(66);
+  expect(pairs).toBe(75);
+  expect(archiveReasonText("limit_exceeded", "too_many_viewer_sessions")).toBe("Слишком много открытых документов");
+  expect(archiveReasonText("limit_exceeded", "too_many_extension_inspections"))
+    .toBe("Уже готовятся четыре проверки расширений. Повторите после завершения одной из них.");
   // Task 3c: a provider refuses to remove a directory that still holds something.
   expect(archiveReasonText("is_a_directory", "not_empty")).toBe("Каталог не пуст: в нём появилось что-то, чего нет в плане");
   // The one pair under changed_since_plan: a version that could not be confirmed.
@@ -68,4 +71,22 @@ it("says that the version of the target could not be confirmed, not that it chan
 it("tells the owner when the secret store is unavailable or the secret is missing", () => {
   expect(problemOf(host("auth_failed", "credential_unavailable")).message).toBe("Хранилище секретов недоступно: повторите позже");
   expect(problemOf(host("auth_failed", "credential_missing")).message).toBe("Секрет профиля не найден: введите его заново");
+});
+
+it.each([
+  ["timeout", "Расширение не ответило вовремя"],
+  ["crashed", "Процесс расширения завершился с ошибкой"],
+  ["incompatible", "Расширение несовместимо с этой версией Commander или платформой"],
+  ["modified", "Файлы расширения изменились. Проверьте пакет в менеджере расширений"],
+  ["protocol_error", "Расширение нарушило протокол обмена"],
+  ["store_busy", "Хранилище расширений ещё не проверено. Проверьте состояние восстановления в менеджере расширений"],
+  ["disabled", "Расширение отключено"],
+])("shows the Russian extension error for %s", (reason, message) => {
+  expect(problemOf(host("extension_failed", reason))).toEqual({ code: "extension_failed", message });
+});
+
+it("has a generic fallback for extension errors without a known reason", () => {
+  expect(problemOf(host("extension_failed", "unknown"))).toEqual({
+    code: "extension_failed", message: "Ошибка расширения",
+  });
 });

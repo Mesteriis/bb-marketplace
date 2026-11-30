@@ -1,7 +1,8 @@
 import { CommanderError, CommanderErrorShape } from "../../core/errors.ts";
+import { HelloMessage, PROTOCOL_VERSION } from "../../core/wire/archive-protocol.ts";
 import {
-  FrameDecoder, HelloMessage, PROTOCOL_VERSION, ProtocolError, encodeControl, encodeData, encodeSecret, type Frame,
-} from "../../core/wire/archive-protocol.ts";
+  FrameDecoder, ProtocolError, encodeControl, encodeData, encodeSecret, type Frame,
+} from "../../core/wire/frames.ts";
 import type { IntegrityResult } from "./archive-helper-integrity.ts";
 
 /** What the client needs from a child process (a Node ChildProcessWithoutNullStreams fits). */

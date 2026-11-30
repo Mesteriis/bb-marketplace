@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 /**
- * The wire contract between the plugin and commander-smb-helper (S29). Frames are the archive helper's
- * (src/core/wire/archive-protocol.ts: control JSON, data, secret); only the control messages differ.
+ * The wire contract between the plugin and commander-smb-helper (S29). Frames are the shared codec
+ * (src/core/wire/frames.ts: control JSON, data, secret); only the control messages differ.
  * A name is {s: text} or {u: [UTF-16 code units]}: the units keep a lone surrogate that text cannot.
  */
 export const SMB_PROTOCOL_VERSION = 1;

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CommanderError } from "../../../core/errors.ts";
 import type { Capability, Entry } from "../../../core/model.ts";
 import { join, type NameSegment, type ResourcePath } from "../../../core/path.ts";
+import type { ProbeResult } from "../../../core/connection-profile.ts";
 import type { FileProvider, WriteSession } from "../../../core/provider.ts";
 import { LIST_PAGE_MAX } from "../../../core/provider.ts";
 import { timeVerdict } from "../../../core/proof.ts";
@@ -13,7 +14,17 @@ import { startFakeTlsServer, type FakeTlsServer } from "./fake-tls-server.ts";
  * cases; each case gets a fresh provider from `make`. Network providers also run it against their own Docker stand
  * (`COMMANDER_STAND=<proto>`, tests/stands/README.md): "ready on a mock" does not count.
  */
+type ProbeCapabilities = NonNullable<ProbeResult["extensionCapabilities"]>;
+export interface ReadOnlyFixture {
+  capabilities: ProbeCapabilities;
+  directories: readonly { path: ResourcePath; entries: readonly Pick<Entry, "name" | "kind" | "size">[] }[];
+  missing: ResourcePath;
+  reads: readonly { path: ResourcePath; offset: string; length: number; base64: string }[];
+}
+
 export interface ConformanceOptions {
+  /** Prepared data, with the same probe, paging, stat and range cases as commander-ext conformance. */
+  readOnlyFixture?: ReadOnlyFixture;
   /** The capabilities the provider must declare, exactly (a capability that is learned at runtime is not listed). */
   caps: readonly Capability[];
   caseSensitive: boolean;
@@ -54,6 +65,7 @@ export interface ConformanceOptions {
 
 export interface ConformanceEnv {
   provider: FileProvider;
+  probe?(signal: AbortSignal): Promise<ProbeCapabilities>;
   /** An empty directory the case may fill. */
   root: ResourcePath;
   /** Requests the provider has started so far, counted when a call begins (before any gate). */
@@ -405,15 +417,67 @@ export const conformanceCases: ConformanceCase[] = [
   },
 ];
 
+const identity = ({ name, kind, size }: Entry) => ({ name, kind, size });
+
+function readOnlyCases(fixture: ReadOnlyFixture): ConformanceCase[] {
+  const tests: [string, ConformanceCase["run"]][] = [
+    ["probe capabilities", async ({ probe }) => {
+      if (!probe) throw new Error("A read-only run needs the provider's probe");
+      expect(await probe(signal())).toEqual(fixture.capabilities);
+    }],
+    ["lists fixture pages and advances the cursor", async ({ provider }) => {
+      for (const directory of fixture.directories) {
+        const remaining = new Map(directory.entries.map((entry) => [JSON.stringify(entry.name), entry]));
+        expect(remaining.size).toBe(directory.entries.length);
+        const cursors = new Set<string>();
+        let cursor: string | null = null;
+        do {
+          const page = await provider.list(directory.path, { cursor, limit: 1 }, signal());
+          expect(page.entries.length).toBeLessThanOrEqual(1);
+          for (const entry of page.entries) {
+            const key = JSON.stringify(entry.name);
+            expect(identity(entry)).toEqual(remaining.get(key));
+            remaining.delete(key);
+          }
+          cursor = page.cursor;
+          if (cursor !== null) {
+            expect(page.entries.length).toBe(1);
+            expect(cursors.has(cursor)).toBe(false);
+            cursors.add(cursor);
+          }
+        } while (cursor !== null);
+        expect(remaining.size).toBe(0);
+      }
+    }],
+    ["stats fixture entries and missing paths", async ({ provider }) => {
+      for (const { path, entries } of fixture.directories) {
+        for (const expected of entries) {
+          const entry = await provider.stat(join(path, expected.name), signal());
+          expect(entry && identity(entry)).toEqual(expected);
+        }
+      }
+      expect(await provider.stat(fixture.missing, signal())).toBeNull();
+    }],
+    ["reads fixture byte ranges", async ({ provider }) => {
+      for (const { path, offset, length, base64 } of fixture.reads) {
+        const result = await provider.read(path, BigInt(offset), length, null, signal());
+        expect(Buffer.from(result).toString("base64")).toBe(base64);
+      }
+    }],
+  ];
+  return tests.map(([name, run]) => ({ name, run, applies: () => true }));
+}
+
 /** The cases that apply, split into those that run and those the options declare unreachable. */
 export function planConformance(options: ConformanceOptions): { run: ConformanceCase[]; unreachable: { name: string; reason: string }[] } {
-  const known = new Set(conformanceCases.map(({ name }) => name));
+  const cases = options.readOnlyFixture ? readOnlyCases(options.readOnlyFixture) : conformanceCases;
+  const known = new Set(cases.map(({ name }) => name));
   for (const name of Object.keys(options.unreachable ?? {})) {
     if (!known.has(name)) throw new Error(`unreachable names no conformance case: ${name}`);
   }
   const run: ConformanceCase[] = [];
   const unreachable: { name: string; reason: string }[] = [];
-  for (const conformance of conformanceCases) {
+  for (const conformance of cases) {
     if (!conformance.applies(options)) continue;
     const reason = options.unreachable?.[conformance.name];
     if (reason === undefined) run.push(conformance);
@@ -440,7 +504,7 @@ export function runProviderConformance(name: string, make: MakeProvider, options
         await conformance.run(env, options);
       });
     }
-    if (options.tls) {
+    if (options.tls && !options.readOnlyFixture) {
       it("a pinned fingerprint that differs → tls_rejected before any credentials or content", async () => {
         {
           const server = await startFakeTlsServer(options.tlsKind ?? "https");

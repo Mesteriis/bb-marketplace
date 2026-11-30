@@ -1,0 +1,24 @@
+{
+  "id": "makosh.git-provider",
+  "name": "Git tree",
+  "version": "0.1.0",
+  "description": "Read files from a commit in a Git repository on the Commander server.",
+  "author": "Makosh",
+  "api": "1",
+  "entry": { "kind": "node", "main": "dist/index.mjs" },
+  "contributes": {
+    "providers": [
+      {
+        "kind": "git-ro",
+        "address": "none",
+        "title": "Git tree",
+        "profileSchema": {
+          "repository": { "type": "string", "title": "Absolute repository path" },
+          "ref": { "type": "string", "title": "Git ref or commit" }
+        },
+        "capabilities": { "list": "yes", "stat": "yes", "read": "yes", "seek": "yes", "probe": "yes" }
+      }
+    ]
+  },
+  "permissions": ["read", "spawn"]
+}

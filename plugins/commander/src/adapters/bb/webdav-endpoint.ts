@@ -45,7 +45,7 @@ export const webdavProtocol: ProtocolEntry = {
   kind: "webdav",
   checker: createWebdavChecker(),
   createProvider({ id, uuid, profile, profiles }) {
-    if (profile.protocol !== "webdav") throw new CommanderError("internal", "A profile of another protocol");
+    if ("config" in profile || profile.protocol !== "webdav") throw new CommanderError("internal", "A profile of another protocol");
     return createWebdavEndpointProvider({ id, uuid, profile, profiles });
   },
   capabilities: webdavMatrix,

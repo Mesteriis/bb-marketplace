@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { PublicProfileFields, SecretProfileFields } from "./extension/profile-schema.ts";
+import { BuiltinNetworkProtocol, ExtensionProtocol, NETWORK_KIND_PATTERN, type NetworkProtocol } from "./protocol-kind.ts";
 import { CapabilityMatrix } from "./capability-matrix.ts";
 
 /**
@@ -7,20 +9,26 @@ import { CapabilityMatrix } from "./capability-matrix.ts";
  * `secretRef`. Everything here is pure; storage, Vault and the network are adapters.
  */
 
-export const NetworkProtocol = z.enum(["s3", "webdav", "smb", "ftp"]);
-export type NetworkProtocol = z.infer<typeof NetworkProtocol>;
+export { NetworkProtocol } from "./protocol-kind.ts";
+
+export interface ProtocolKinds {
+  has(kind: string): boolean;
+}
 
 const hex64 = z.string().regex(/^[0-9a-f]{64}$/);
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const REF_PATTERN = new RegExp(`^cmdr:v1:(s3|webdav|smb|ftp):(${UUID}):([0-9a-f]{32})$`);
+const REF_PATTERN = new RegExp(`^cmdr:v1:(${NETWORK_KIND_PATTERN}):(${UUID}):([0-9a-f]{32})$`);
 
 /** `cmdr:v1:<protocol>:<profileUuid>:<generation>`; a new generation is issued per secret and per target. */
-export function secretRefFor(protocol: NetworkProtocol, profileId: string, generation: string): string {
-  return `cmdr:v1:${protocol}:${profileId}:${generation}`;
+export function secretRefFor(protocol: NetworkProtocol, profileId: string, generation: string, kinds?: ProtocolKinds): string {
+  const ref = `cmdr:v1:${protocol}:${profileId}:${generation}`;
+  if (!parseSecretRef(ref, kinds)) throw new Error("Invalid profile secret reference");
+  return ref;
 }
-export function parseSecretRef(ref: string): { protocol: NetworkProtocol; profileId: string; generation: string } | null {
+export function parseSecretRef(ref: string, kinds?: ProtocolKinds): { protocol: NetworkProtocol; profileId: string; generation: string } | null {
   const match = REF_PATTERN.exec(ref);
-  return match ? { protocol: match[1] as NetworkProtocol, profileId: match[2], generation: match[3] } : null;
+  return match && (BuiltinNetworkProtocol.safeParse(match[1]).success || ExtensionProtocol.safeParse(match[1]).success)
+    && (!kinds || kinds.has(match[1])) ? { protocol: match[1], profileId: match[2], generation: match[3] } : null;
 }
 const SecretRef = z.string().max(200).regex(REF_PATTERN);
 
@@ -46,13 +54,16 @@ export const ProbeResult = z.strictObject({
   /** The server kept the time of a copy (the probe wrote one and read it back); absent in results stored before, read as false. */
   keepsTime: z.boolean().optional(),
   versioning: z.boolean().nullable(),
+  extensionCapabilities: z.partialRecord(z.enum(["list", "stat", "read", "seek", "probe"]), z.enum(["yes", "no", "runtime"])).optional(),
+  extensionVersion: z.string().optional(),
 });
 export type ProbeResult = z.infer<typeof ProbeResult>;
 
 const host = z.string().min(1).max(255)
   .regex(/^(?:[A-Za-z0-9](?:[A-Za-z0-9._-]{0,253}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])$/);
+const profileName = z.string().trim().min(1).max(120).refine((value) => !/\p{Cc}/u.test(value));
 const common = {
-  name: z.string().trim().min(1).max(120).refine((value) => !/\p{Cc}/u.test(value)),
+  name: profileName,
   host,
   port: z.int().min(1).max(65_535),
   username: z.string().min(1).max(256).refine((value) => !/\p{Cc}/u.test(value)),
@@ -100,13 +111,34 @@ const ftpFields = {
 type RuleSubject = { protocol: NetworkProtocol; tls?: string; tlsPin?: TlsPin | null; plaintextConsent?: boolean; encryption?: string; encryptionConsent?: boolean };
 /** Cross-field rules shared by drafts and stored profiles. */
 function rules(profile: RuleSubject, ctx: z.RefinementCtx) {
-  if (profile.protocol === "ftp" && profile.tls === "none") {
+  if ((profile.protocol === "ftp" || ExtensionProtocol.safeParse(profile.protocol).success) && profile.tls === "none") {
     if (profile.plaintextConsent !== true) ctx.addIssue({ code: "custom", path: ["plaintextConsent"], message: "FTP without TLS needs the owner's plaintextConsent" });
     if (profile.tlsPin) ctx.addIssue({ code: "custom", path: ["tlsPin"], message: "A TLS pin needs TLS" });
   }
   if (profile.protocol === "smb" && profile.encryption === "preferred" && profile.encryptionConsent !== true) {
     ctx.addIssue({ code: "custom", path: ["encryptionConsent"], message: "SMB encryption \"preferred\" needs the owner's encryptionConsent" });
   }
+}
+
+const extensionFields = {
+  protocol: ExtensionProtocol,
+  config: PublicProfileFields,
+};
+
+const extensionNetworkFields = {
+  ...extensionFields,
+  address: z.literal("network").optional(),
+  tls: z.enum(["required", "none"]),
+  tlsPin: TlsPin.nullable(),
+  plaintextConsent: z.boolean(),
+};
+
+function profileVariants<M extends z.ZodRawShape>(meta: M) {
+  return z.union([
+    z.discriminatedUnion("protocol", variants(meta)),
+    z.strictObject({ ...meta, ...common, ...extensionNetworkFields }).superRefine((profile, ctx) => rules(profile as unknown as RuleSubject, ctx)),
+    z.strictObject({ ...meta, ...extensionFields, address: z.literal("none"), name: profileName }),
+  ]);
 }
 
 function variants<M extends z.ZodRawShape>(meta: M) {
@@ -119,7 +151,7 @@ function variants<M extends z.ZodRawShape>(meta: M) {
 }
 
 /** What the owner enters. No id, no secret, no reference, no probe: those are Commander's. */
-export const ProfileDraft = z.discriminatedUnion("protocol", variants({}));
+export const ProfileDraft = profileVariants({});
 export type ProfileDraft = z.infer<typeof ProfileDraft>;
 
 const stored = {
@@ -128,8 +160,12 @@ const stored = {
   target: hex64,
   createdAt: z.iso.datetime(),
   probe: ProbeResult.nullable(),
+  extensionId: z.string().optional(),
 };
-export const ConnectionProfile = z.discriminatedUnion("protocol", variants(stored)).superRefine((profile, ctx) => {
+export const ConnectionProfile = profileVariants(stored).superRefine((profile, ctx) => {
+  if (("config" in profile) !== (profile.extensionId !== undefined)) {
+    ctx.addIssue({ code: "custom", path: ["extensionId"], message: "An extension profile must identify its owning extension" });
+  }
   if (profile.secretRef === null) return;
   const parts = parseSecretRef(profile.secretRef);
   if (!parts || parts.protocol !== profile.protocol || parts.profileId !== profile.id) {
@@ -150,7 +186,7 @@ export type ProfileWarning = z.infer<typeof ProfileWarning>;
  * whether a secret is saved), plus what follows from the owner's decisions and the last probe. The path of an
  * unfinished probe object is shown so the owner can remove it if Commander could not.
  */
-export const ProfileView = z.discriminatedUnion("protocol", variants({
+export const ProfileView = profileVariants({
   id: z.uuid(),
   createdAt: z.iso.datetime(),
   hasSecret: z.boolean(),
@@ -168,22 +204,25 @@ export const ProfileView = z.discriminatedUnion("protocol", variants({
   write: WriteAccessView,
   /** What the protocol's registry entry says Commander allows here; null for a protocol that is not registered. */
   matrix: CapabilityMatrix.nullable().optional(),
-}));
+  addressMismatch: z.literal(true).optional(),
+  secretSupported: z.literal(false).optional(),
+  extensionState: z.enum(["disabled", "modified", "incompatible", "crashed"]).nullable().optional(),
+});
 export type ProfileView = z.infer<typeof ProfileView>;
 
-export function toProfileView(profile: ConnectionProfile, extra: { probePath?: string | null; probeMarks?: string[]; targetGeneration?: number; revision?: number; secretAt?: string | null; matrix?: CapabilityMatrix | null } = {}): ProfileView {
-  const { secretRef, target: _target, ...rest } = profile;
+export function toProfileView(profile: ConnectionProfile, extra: { probePath?: string | null; probeMarks?: string[]; targetGeneration?: number; revision?: number; secretAt?: string | null; matrix?: CapabilityMatrix | null; probeStale?: boolean; addressMismatch?: boolean; secretSupported?: boolean; extensionState?: ProfileView["extensionState"] } = {}): ProfileView {
+  const { secretRef, target: _target, extensionId: _extensionId, ...rest } = profile;
   return ProfileView.parse({
-    ...rest, hasSecret: secretRef !== null, probeStale: profile.probe !== null && !probeFresh(profile),
-    probePath: extra.probePath ?? null, probeMarks: extra.probeMarks ?? [], targetGeneration: extra.targetGeneration ?? 0, revision: extra.revision ?? 0, secretAt: extra.secretAt ?? null, warnings: profileWarnings(profile), write: writeAccess(profile), matrix: extra.matrix ?? null,
+    ...rest, hasSecret: secretRef !== null, probeStale: extra.probeStale === true || (profile.probe !== null && !probeFresh(profile)),
+    probePath: extra.probePath ?? null, probeMarks: extra.probeMarks ?? [], targetGeneration: extra.targetGeneration ?? 0, revision: extra.revision ?? 0, secretAt: extra.secretAt ?? null, warnings: profileWarnings(profile), write: writeAccess(profile), matrix: extra.matrix ?? null, ...(extra.secretSupported === false ? { secretSupported: false } : {}), ...(extra.addressMismatch ? { addressMismatch: true } : {}), ...(extra.extensionState ? { extensionState: extra.extensionState } : {}),
   });
 }
 
 /** Warnings the profile view shows next to the owner's own decisions. */
 export function profileWarnings(profile: ProfileDraft | ConnectionProfile): ProfileWarning[] {
   const warnings: ProfileWarning[] = [];
-  if (profile.protocol === "ftp" && profile.tls === "none") warnings.push("ftp_plaintext");
-  if (profile.protocol === "smb") {
+  if ((profile.protocol === "ftp" || ExtensionProtocol.safeParse(profile.protocol).success) && "tls" in profile && profile.tls === "none") warnings.push("ftp_plaintext");
+  if (!("config" in profile) && profile.protocol === "smb") {
     if (profile.encryption === "preferred") warnings.push("smb_encryption_preferred");
     warnings.push("smb_ntlm_unauthenticated");
   }
@@ -192,14 +231,27 @@ export function profileWarnings(profile: ProfileDraft | ConnectionProfile): Prof
   return warnings;
 }
 
-type TargetInput = { protocol: NetworkProtocol; host: string; port: number; bucket?: string; share?: string; root?: string };
+/** Persisted network profiles predate address modes and keep their original shape. */
+export function profileAddress(profile: ProfileDraft | ConnectionProfile | ProfileView): "network" | "none" {
+  return "address" in profile && profile.address === "none" ? "none" : "network";
+}
+
+export function profileMachine(profile: ConnectionProfile | ProfileView): string {
+  return ("host" in profile ? `${profile.host}:${profile.port}` : profile.name).slice(0, 200);
+}
+
+type TargetInput = { protocol: NetworkProtocol; address?: "network" | "none"; host?: string; port?: number; bucket?: string; share?: string; root?: string; config?: Record<string, string | number | boolean>; tls?: string; tlsPin?: TlsPin | null; plaintextConsent?: boolean; extensionId?: string };
 /**
  * Digest of the address a secret is sent to: protocol, host (case-folded), port, and the bucket, share or
  * root. A change of any of them is a new target (ADR 0003 §1); username, region and name are not.
  */
 export async function targetDigest(input: TargetInput): Promise<string> {
   const resource = input.protocol === "s3" ? input.bucket : input.protocol === "smb" ? input.share : input.root;
-  const canonical = JSON.stringify([input.protocol, input.host.toLowerCase(), input.port, resource ?? ""]);
+  const extensionTarget = input.config ? [input.extensionId, input.tls, input.tlsPin?.sha256, input.plaintextConsent,
+    Object.entries(input.config).sort(([a], [b]) => a.localeCompare(b, "en"))] : [];
+  const canonical = JSON.stringify(input.address === "none"
+    ? [input.protocol, "none", input.extensionId, Object.entries(input.config ?? {}).sort(([a], [b]) => a.localeCompare(b, "en"))]
+    : [input.protocol, input.host?.toLowerCase(), input.port, resource ?? "", ...extensionTarget]);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -236,8 +288,9 @@ export type WriteAccess = {
  * and always drops `atomicReplace` until the owner runs `profile_test` again.
  */
 export function writeAccess(profile: ConnectionProfile, observed?: ProbeObservation): WriteAccess {
+  if ("config" in profile) return { state: "unconfirmed", write: false, window: false, atomicReplace: false };
   const consent = "checkWindowConsent" in profile && profile.checkWindowConsent;
-  if (profile.protocol === "smb") {
+  if (!("config" in profile) && profile.protocol === "smb") {
     // SMB creates atomically (rename without replace) once the probe proved it, and never has a "write with a window": the
     // consent only allows a REPLACEMENT with a version check that has a window (no conditional rename exists).
     const unproven = (state: WriteAccess["state"]): WriteAccess => ({ state, write: false, window: false, atomicReplace: false });
@@ -262,6 +315,7 @@ export function writeAccess(profile: ConnectionProfile, observed?: ProbeObservat
 export const SecretInput = z.union([
   z.strictObject({ secretAccessKey: z.string().min(1).max(4096), sessionToken: z.string().min(1).max(16_384).optional() }),
   z.strictObject({ password: z.string().min(1).max(1024) }),
+  z.strictObject({ fields: SecretProfileFields }),
 ]);
 export type SecretInput = z.infer<typeof SecretInput>;
 
@@ -271,5 +325,5 @@ export type SecretEnvelope = z.infer<typeof SecretEnvelope>;
 
 /** Does this secret shape belong to the protocol? S3 takes a key pair, the others a password. */
 export function secretMatches(protocol: NetworkProtocol, secret: SecretInput): boolean {
-  return protocol === "s3" ? "secretAccessKey" in secret : "password" in secret;
+  return protocol === "s3" ? "secretAccessKey" in secret : BuiltinNetworkProtocol.safeParse(protocol).success ? "password" in secret : "fields" in secret;
 }

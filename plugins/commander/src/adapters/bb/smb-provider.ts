@@ -17,7 +17,7 @@ import { identityProven, type Observation } from "../../core/proof.ts";
 import { LIST_PAGE_MAX, READ_CHUNK_MAX, type FileProvider, type ListPage, type TempWriteSession } from "../../core/provider.ts";
 import type { Size } from "../../core/size.ts";
 import { pathNeedsLoneSurrogate, segmentFromWire, segmentToWire } from "../../core/smb-names.ts";
-import { FRAME_LIMITS } from "../../core/wire/archive-protocol.ts";
+import { FRAME_LIMITS } from "../../core/wire/frames.ts";
 import {
   SmbClaimReply, SmbCommitReply, SmbListReply, SmbOpenWriteReply, SmbReadReply, SmbStatReply, type SmbEntryInfo, type SmbSegment,
 } from "../../core/wire/smb-protocol.ts";

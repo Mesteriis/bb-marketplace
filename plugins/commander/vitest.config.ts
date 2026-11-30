@@ -30,6 +30,12 @@ const heavy = [
   "app-archive.test.tsx",
 ];
 
+// The publish/recovery case starts three Node processes. On 2026-11-30 each used
+// about 0.62 s of CPU before reporting its phase. The 5 s limit gives about 2.7×
+// that combined CPU budget, but concurrent unit files exhausted it before the
+// IPC gates let startup overlap. Keep this file in its own group with the 5 s limit.
+const processTests = "src/adapters/bb/extension-store-process.test.ts";
+
 // research/upstream holds donor sources (git-ignored); their tests are not ours.
 const exclude = [...configDefaults.exclude, "research/**"];
 
@@ -45,11 +51,15 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: "unit", exclude: [...exclude, ...heavy, "tests/stands/**"] },
+        test: { name: "unit", exclude: [...exclude, ...heavy, processTests, "tests/stands/**"] },
       },
       {
         extends: true,
         test: { name: "heavy", include: heavy, exclude, testTimeout: 30_000, fileParallelism: false },
+      },
+      {
+        extends: true,
+        test: { name: "process", include: [processTests], exclude, testTimeout: 5_000, fileParallelism: false },
       },
       ...(stand ? [{
         extends: true as const,

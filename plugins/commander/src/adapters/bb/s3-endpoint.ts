@@ -45,7 +45,7 @@ export const s3Protocol: ProtocolEntry = {
   kind: "s3",
   checker: createS3Checker(),
   createProvider({ id, uuid, profile, profiles }) {
-    if (profile.protocol !== "s3") throw new CommanderError("internal", "A profile of another protocol");
+    if ("config" in profile || profile.protocol !== "s3") throw new CommanderError("internal", "A profile of another protocol");
     return createS3EndpointProvider({ id, uuid, profile, profiles });
   },
   capabilities: s3Matrix,

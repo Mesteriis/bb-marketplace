@@ -1,11 +1,14 @@
+import { profileFields } from "../core/extension/profile-schema.ts";
+import { ExtensionProtocol } from "../core/protocol-kind.ts";
+import type { ExtensionProfileProtocol } from "../core/wire/rpc.ts";
 import { useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/components/ui/icon";
-import type { ProfileView, SecretInput } from "../core/connection-profile.ts";
+import { profileAddress, type ProfileView, type SecretInput } from "../core/connection-profile.ts";
 import type { NetworkProtocol } from "../core/connection-profile.ts";
 import { problemOf, type Problem } from "./model.ts";
 import { secretInputOf, secretProblem, when, type ProfilesActions, type VaultState } from "./profile-actions.ts";
 import {
-  PROTOCOLS, blankForm, defaultPort, draftOf, formFromProfile, protocolName, targetRows, type FormProblems, type FormState, type FtpTls, type TargetRow,
+  PROTOCOLS, blankForm, defaultPort, draftOf, formFromProfile, protectionOf, protocolName, targetRows, type FormProblems, type FormState, type FtpTls, type TargetRow,
 } from "./profile-model.ts";
 import { Btn, Field, Notice, PfModal, ProblemNotice, Segmented } from "./profile-ui.tsx";
 
@@ -14,6 +17,7 @@ const loginLabel = (protocol: NetworkProtocol) => protocol === "s3" ? "Access ke
 const secretOf = (form: FormState): SecretInput => secretInputOf(form.protocol, form.secret);
 
 export interface FormProps {
+  extensionProtocols?: ExtensionProfileProtocol[];
   mode: "create" | "edit";
   profile?: ProfileView;
   initialProtocol?: NetworkProtocol;
@@ -42,18 +46,26 @@ export function ProfileForm(props: FormProps) {
   const submitted = useRef(false);
   const editing = saved !== undefined;
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((previous) => ({ ...previous, [key]: value }));
-  const consentMissing = (form.protocol === "ftp" && form.ftpTls === "none" && !form.plaintextConsent)
+  const isExtension = ExtensionProtocol.safeParse(form.protocol).success;
+  const extension = props.extensionProtocols?.find(({ kind }) => kind === form.protocol);
+  const address = extension ? extension.address ?? "network" : saved ? profileAddress(saved) : "network";
+  const hasNetwork = address === "network";
+  const fields = Object.entries(extension?.profileSchema ?? {});
+  const hasExtensionSecrets = fields.some(([, field]) => field.type === "secret");
+  const hasNewSecret = isExtension ? Object.keys(form.extensionSecrets).length > 0 : form.secret.length > 0;
+  const unavailable = isExtension && (!extension || (!!saved?.extensionState && !saved.addressMismatch));
+  const consentMissing = (isExtension && hasNetwork && form.extensionTls === "none" && !form.plaintextConsent) || (form.protocol === "ftp" && form.ftpTls === "none" && !form.plaintextConsent)
     || (form.protocol === "smb" && form.encryption === "preferred" && !form.encryptionConsent);
   const secretShown = !editing || !saved.hasSecret || replacing;
 
   async function writeSecret(profile: ProfileView): Promise<boolean> {
-    if (!form.secret) return true;
+    if (!hasNewSecret) return true;
     try {
-      await actions.setSecret(profile.id, secretOf(form), profile.targetGeneration);
+      await actions.setSecret(profile.id, isExtension ? { fields: form.extensionSecrets } : secretOf(form), profile.targetGeneration);
       props.onVault("ok");
       setSecretError(null);
       setSaved((previous) => previous && { ...previous, revision: previous.revision + 1, hasSecret: true });
-      setForm((previous) => ({ ...previous, secret: "" }));
+      setForm((previous) => ({ ...previous, secret: "", extensionSecrets: {} }));
       return true;
     } catch (failure) {
       const problem = secretProblem(failure);
@@ -65,12 +77,22 @@ export function ProfileForm(props: FormProps) {
 
   async function save(confirmedRetarget = false) {
     submitted.current = true;
-    const draft = draftOf(form);
+    if (unavailable) return;
+    const extensionConfig = { ...form.extensionConfig };
+    for (const [name, field] of fields) {
+      if (field.type === "boolean" && field.required !== false && extensionConfig[name] === undefined) extensionConfig[name] = false;
+    }
+    if (extension && (!profileFields(extension.profileSchema, false).safeParse(extensionConfig).success
+      || (hasNewSecret && !profileFields(extension.profileSchema, true).safeParse(form.extensionSecrets).success))) {
+      setProblems({ extensionConfig: "Проверьте обязательные поля расширения" });
+      return;
+    }
+    const draft = draftOf({ ...form, extensionConfig }, address);
     if (!draft.ok) { setProblems(draft.problems); return; }
     setProblems({});
     setError(null);
     if (editing && !confirmedRetarget) {
-      const rows = targetRows(saved, form);
+      const rows = targetRows(saved, { ...form, extensionConfig }, address);
       if (rows.some((row) => row.changed)) {
         setBusy(true);
         try {
@@ -99,7 +121,7 @@ export function ProfileForm(props: FormProps) {
       if (retargeted) setWasReset(true);
       const stored = await writeSecret(profile);
       if (!stored) return;
-      if (retargeted && !form.secret) return;
+      if (retargeted && (!isExtension || hasExtensionSecrets) && !hasNewSecret) return;
       if (wantPin && !form.pin) { props.close(); props.onPin(profile); return; }
       props.close();
     } catch (failure) {
@@ -108,24 +130,24 @@ export function ProfileForm(props: FormProps) {
     } finally { setBusy(false); }
   }
 
-  const submit = (event: FormEvent) => { event.preventDefault(); if (!busy && !consentMissing) void save(); };
+  const submit = (event: FormEvent) => { event.preventDefault(); if (!busy && !consentMissing && !unavailable) void save(); };
   const when_ = saved?.probe ? when(saved.probe.at) : null;
 
   return <>
     <PfModal title={editing ? `Подключение ${saved.name}` : "Новое подключение"} icon="Folder" wide busy={busy} close={props.close}
-      subtitle="Адрес и настройки хранятся в Commander. Секрет — только в Credential Vault."
+      subtitle={hasNetwork ? "Адрес и настройки хранятся в Commander. Секрет — только в Credential Vault." : undefined}
       footer={<>
         <div className="pf-foot-left">
-          {editing && <Btn icon="ArrowReloadHorizontal" disabled={busy} kbd="⌘T" onClick={() => props.onTest(saved)}>Проверить подключение</Btn>}
+          {editing && <Btn icon="ArrowReloadHorizontal" disabled={busy || unavailable || !!saved.addressMismatch} kbd="⌘T" onClick={() => props.onTest(saved)}>Проверить подключение</Btn>}
           {consentMissing
             ? <span className="pf-foot-note" data-tone="warn"><Icon name="AlertTriangle" />Отметьте согласие, чтобы сохранить</span>
             : <span className="pf-foot-note">{when_ ? `Проверено ${when_}` : editing ? "Проверка не выполнялась" : "Проверить можно после сохранения"}</span>}
         </div>
         <Btn disabled={busy} kbd="Esc" onClick={props.close}>Отмена</Btn>
-        <Btn variant="primary" kbd="↵" disabled={busy || consentMissing} onClick={() => void save()}>{wasReset && !form.secret ? "Готово" : "Сохранить"}</Btn>
+        <Btn variant="primary" kbd="↵" disabled={busy || consentMissing || unavailable} onClick={() => void save()}>{wasReset && !hasNewSecret ? "Готово" : "Сохранить"}</Btn>
       </>}>
       <form className="pf-form" onSubmit={submit} onKeyDown={(event) => {
-        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "t" && editing) { event.preventDefault(); props.onTest(saved); }
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "t" && editing && !unavailable && !saved.addressMismatch) { event.preventDefault(); props.onTest(saved); }
       }} noValidate>
         <div className="pf-row">
           <Field label="Название" grow hint="Видно вам и в панелях. Агенту имя профиля не передаётся." error={problems.name}>
@@ -133,13 +155,25 @@ export function ProfileForm(props: FormProps) {
           </Field>
           <div className="pf-field">
             <span className="pf-label">Протокол</span>
-            <Segmented label="Протокол" value={form.protocol} disabled={editing}
+            {props.extensionProtocols?.length || isExtension ? <select aria-label="Протокол" value={form.protocol} disabled={editing}
+              onChange={(event) => {
+                const protocol = event.currentTarget.value;
+                setForm((previous) => ({ ...blankForm(protocol), name: previous.name, host: previous.host, username: previous.username }));
+              }}>
+              {PROTOCOLS.map((value) => <option key={value} value={value}>{protocolName[value]}</option>)}
+              {props.extensionProtocols?.map(({ kind, title }) => <option key={kind} value={kind}>{title}</option>)}
+              {isExtension && !extension && <option value={form.protocol}>{form.protocol}</option>}
+            </select> : <Segmented label="Протокол" value={form.protocol} disabled={editing}
               options={PROTOCOLS.map((value) => ({ value, label: protocolName[value] }))}
-              onChange={(protocol) => setForm((previous) => ({ ...blankForm(protocol), name: previous.name, host: previous.host, username: previous.username }))} />
+              onChange={(protocol) => setForm((previous) => ({ ...blankForm(protocol), name: previous.name, host: previous.host, username: previous.username }))} />}
           </div>
         </div>
 
-        <section className="pf-section"><h3><Icon name="Folder" />Адресат</h3>
+        {unavailable && <Notice tone="bad" icon="AlertTriangle" title={saved ? protectionOf(saved).text : "Расширение отключено"}>Подключение доступно после включения расширения.</Notice>}
+        {saved?.addressMismatch && <Notice tone="warn" icon="AlertTriangle" title="Изменился формат адреса">
+          Проверьте поля профиля и сохраните его для новой версии расширения.
+        </Notice>}
+        {hasNetwork && <section className="pf-section"><h3><Icon name="Folder" />Адресат</h3>
           <div className="pf-row">
             <Field label="Сервер" grow error={problems.host}>{(id, note) => <input id={id} aria-describedby={note} className="pf-mono" value={form.host} onChange={(event) => set("host", event.currentTarget.value)} spellCheck={false} />}</Field>
             <Field label="Порт" error={problems.port}>{(id, note) => <input id={id} aria-describedby={note} className="pf-mono pf-port" inputMode="numeric" value={form.port} onChange={(event) => set("port", event.currentTarget.value)} />}</Field>
@@ -154,7 +188,7 @@ export function ProfileForm(props: FormProps) {
             <Field label="Share" grow hint="Имя общего ресурса, без пути." error={problems.share}>{(id, note) => <input id={id} aria-describedby={note} className="pf-mono" value={form.share} onChange={(event) => set("share", event.currentTarget.value)} spellCheck={false} />}</Field>
             <Field label="Домен" grow hint="Необязательно. Не секрет: хранится в профиле.">{(id, note) => <input id={id} aria-describedby={note} className="pf-mono" value={form.domain} onChange={(event) => set("domain", event.currentTarget.value)} spellCheck={false} />}</Field>
           </div>}
-        </section>
+        </section>}
 
         {form.protocol === "ftp" && <section className="pf-section"><h3><Icon name="Lock" />Шифрование</h3>
           <Field label="TLS" hint="Явный — порт 21 переходит на TLS командой; неявный — TLS с первого байта, обычно порт 990. Канал данных шифруется так же.">
@@ -205,10 +239,54 @@ export function ProfileForm(props: FormProps) {
           </Field>
         </section>}
 
-        <section className="pf-section"><h3><Icon name="Key" />Доступ</h3>
+        {isExtension && hasNetwork && <section className="pf-section"><h3><Icon name="Lock" />Защита соединения</h3>
+          <Segmented label="TLS" value={form.extensionTls} disabled={unavailable}
+            options={[{ value: "required", label: "Обязателен" }, { value: "none", label: "Открытый канал" }]}
+            onChange={(tls) => setForm((previous) => ({ ...previous, extensionTls: tls, plaintextConsent: false, pin: tls === "none" ? null : previous.pin }))} />
+          {form.extensionTls === "none"
+            ? <label className="pf-check"><input type="checkbox" checked={form.plaintextConsent} onChange={(event) => set("plaintextConsent", event.currentTarget.checked)} />Согласен на открытый канал</label>
+            : <details className="pf-extension-pin" open={form.pin ? true : undefined}>
+              <summary>Закрепить самоподписанный сертификат</summary>
+              <Field label="Сертификат (PEM)">{(id) => <textarea id={id} value={form.pin?.certPem ?? ""} onChange={(event) => {
+                const certPem = event.currentTarget.value;
+                set("pin", certPem ? { certPem, sha256: form.pin?.sha256 ?? "" } : null);
+              }} />}</Field>
+              {form.pin && <Field label="SHA-256 сертификата" error={problems.pin}>{(id) => <input id={id} value={form.pin?.sha256 ?? ""}
+                onChange={(event) => form.pin && set("pin", { ...form.pin, sha256: event.currentTarget.value.trim().toLowerCase() })} />}</Field>}
+            </details>}
+        </section>}
+
+        {extension && <section className="pf-section"><h3><Icon name="Folder" />{extension.title}</h3>
+          {fields.filter(([, field]) => field.type !== "secret").map(([name, field]) => field.type === "boolean"
+            ? <label className="pf-check" key={name}><input type="checkbox" checked={form.extensionConfig[name] === true}
+              onChange={(event) => set("extensionConfig", { ...form.extensionConfig, [name]: event.currentTarget.checked })} />{field.title ?? name}</label>
+            : <Field key={name} label={field.title ?? name}>
+              {(id) => <input id={id} type={field.type === "number" ? "number" : "text"} step={field.type === "number" ? "any" : undefined}
+                value={String(form.extensionConfig[name] ?? "")} onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  const config = { ...form.extensionConfig };
+                  if (!value) delete config[name];
+                  else config[name] = field.type === "number" ? Number(value) : value;
+                  set("extensionConfig", config);
+                }} />}
+            </Field>)}
+          {problems.extensionConfig && <p className="pf-hint" role="alert">{problems.extensionConfig}</p>}
+        </section>}
+
+        {(hasNetwork || hasExtensionSecrets) && <section className="pf-section"><h3><Icon name="Key" />Доступ</h3>
           <div className="pf-row">
-            <Field label={loginLabel(form.protocol)} grow hint="Не секрет: в профиле." error={problems.username}>{(id, note) => <input id={id} aria-describedby={note} className="pf-mono" value={form.username} onChange={(event) => set("username", event.currentTarget.value)} spellCheck={false} />}</Field>
-            {secretShown
+            {hasNetwork && <Field label={loginLabel(form.protocol)} grow hint="Не секрет: в профиле." error={problems.username}>{(id, note) => <input id={id} aria-describedby={note} className="pf-mono" value={form.username} onChange={(event) => set("username", event.currentTarget.value)} spellCheck={false} />}</Field>}
+            {isExtension ? (hasExtensionSecrets && (secretShown
+              ? fields.filter(([, field]) => field.type === "secret").map(([name, field]) => <Field key={name} label={field.title ?? name} grow>
+                {(id) => <input id={id} type="password" autoComplete="off" data-secret="true" value={form.extensionSecrets[name] ?? ""}
+                  onChange={(event) => {
+                    const secrets = { ...form.extensionSecrets };
+                    if (event.currentTarget.value) secrets[name] = event.currentTarget.value;
+                    else delete secrets[name];
+                    set("extensionSecrets", secrets);
+                  }} />}
+              </Field>)
+              : <Btn onClick={() => setReplacing(true)}>Заменить секрет…</Btn>)) : secretShown
               ? <Field label={secretLabel(form.protocol)} grow hint={form.secret ? `${form.secret.length} символов. Значение скрыто целиком — ни начала, ни конца не показываем.` : "Уходит в Credential Vault, обратно не показывается."}>
                 {(id, note) => <input id={id} aria-describedby={note} type="password" autoComplete="off" spellCheck={false} data-secret="true" disabled={busy}
                   placeholder="Вставьте секрет" value={form.secret} onChange={(event) => { set("secret", event.currentTarget.value); setSecretError(null); }} />}
@@ -217,14 +295,14 @@ export function ProfileForm(props: FormProps) {
                 <div className="pf-secret-set"><Icon name="Key" /><div><strong>Секрет задан</strong><small>Хранится в Credential Vault. Значение не показывается.</small></div>
                   <Btn onClick={() => setReplacing(true)}>Заменить…</Btn></div></div>}
           </div>
-          {wasReset && !saved?.hasSecret && !form.secret && <Notice tone="warn" icon="Key" title="Секрет сброшен">Адресат профиля изменён. Прежний секрет не будет отправлен на новый адрес — введите его заново.</Notice>}
-          {editing && !saved.hasSecret && !wasReset && !form.secret && <Notice tone="warn" icon="Key" title="Секрет не задан">Без секрета подключиться нельзя. Введите его выше.</Notice>}
+          {wasReset && (!isExtension || hasExtensionSecrets) && !saved?.hasSecret && !hasNewSecret && <Notice tone="warn" icon="Key" title="Секрет сброшен">Адресат профиля изменён. Прежний секрет не будет отправлен на новый адрес — введите его заново.</Notice>}
+          {editing && (!isExtension || hasExtensionSecrets) && !saved.hasSecret && !wasReset && !hasNewSecret && <Notice tone="warn" icon="Key" title="Секрет не задан">Без секрета подключиться нельзя. Введите его выше.</Notice>}
           {secretError && <Notice tone="bad" icon="AlertTriangle" title="Секрет не сохранён">{secretError.message}</Notice>}
-        </section>
+        </section>}
 
-        <section className="pf-section"><h3><Icon name="AlertTriangle" />Создание файлов</h3>
+        {!isExtension && <section className="pf-section"><h3><Icon name="AlertTriangle" />Создание файлов</h3>
           <WriteSection profile={saved} form={form} onConsent={(value) => set("checkWindowConsent", value)} />
-        </section>
+        </section>}
         {error && <ProblemNotice problem={error} />}
       </form>
     </PfModal>

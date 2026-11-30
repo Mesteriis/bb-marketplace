@@ -20,7 +20,7 @@ import { activeTab, bytes, currentRef, keyOf, nameOf, nativePath, otherSide, pro
 import { Pane, ProblemLine, rowHeight, upKey } from "./pane.tsx";
 import { PackDialog } from "./pack-dialog.tsx";
 import { Queue, type QueueProps, type RetryNote } from "./queue.tsx";
-import { ru } from "./strings.ts";
+import { extensionText, ru } from "./strings.ts";
 import { SyncDialog, type SyncActions } from "./sync-dialog.tsx";
 import { Viewer } from "./viewer.tsx";
 
@@ -59,6 +59,7 @@ export interface WorkspaceProps {
   // S24: connection profiles in the endpoint choice (add, manage); omitted in the compact thread tab.
   profiles?: ProfileView[];
   onProfiles?: (intent: "add" | "manage") => void;
+  onExtensions?: () => void;
   onRefresh: (side: Side) => void;
   onAccess: (endpoint: EndpointView) => Promise<void>;
   onCreate: (input: PlanRequest) => Promise<OperationPlan>;
@@ -764,6 +765,10 @@ export function Workspace(props: WorkspaceProps) {
           ref: { endpoint: tab.endpoint, path: join(tab.path, current.name) }, label: endpoint?.label ?? tab.endpoint, readOnly: endpoint?.readOnly,
         } } });
       }}><Icon name="Hash" /><span>SHA-256</span></Button>
+      {props.onExtensions && <nav className="cm-section-nav" aria-label="Commander">
+        <Button size="sm" variant="ghost" onClick={() => props.onProfiles?.("manage")}>{extensionText.connections}</Button>
+        <Button size="sm" variant="ghost" onClick={props.onExtensions}>{extensionText.title}</Button>
+      </nav>}
       <Button ref={queueToggle} size="sm" variant="ghost" className="cm-queue-toggle" aria-label={ru.queue} aria-expanded={queueOpen}
         aria-controls={queueId} data-queue-open={queueOpen} onClick={toggleQueue}>
         <Icon name="ListTodo" /><span className="cm-count">{props.queue.jobs.length}</span></Button>

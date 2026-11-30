@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { writeReadOnlyPackage } from "./testing/extension-package.ts";
 import Database from "better-sqlite3";
 import { expect, test, vi } from "vitest";
 import type { BbPluginApi, PluginAgentToolContext } from "@get-bb/plugin-sdk";
@@ -18,8 +22,8 @@ const s3 = {
 } as const;
 
 /** The real activation with a fake BB: Vault is a Map behind callRpc; every other call and every host call is counted. */
-async function backend(options: { primaryHost?: boolean } = {}) {
-  const db = new Database(":memory:");
+async function backend(options: { primaryHost?: boolean; database?: string } = {}) {
+  const db = new Database(options.database ?? ":memory:");
   const vault = new Map<string, string>();
   const calls = { vault: [] as string[], other: [] as string[], host: [] as string[] };
   const logs: string[] = [];
@@ -373,4 +377,129 @@ test("Remote Hub's list is empty on one call and complete on the next: a SHA-256
     await expect(bb.rpc("scan_start", { kind: "checksum", ref })).rejects.toMatchObject({ message: expect.stringContaining("estimate") });
     expect(bb.hub.ops.filter((op) => op !== "realpath")).toEqual([]);
   } finally { await bb.dispose(); }
+});
+
+test("extension profiles use Vault, expose probe capabilities and survive disable and removal", async () => {
+  const temp = mkdtempSync(join(tmpdir(), "commander-s38-"));
+  const bb = await backend({ database: join(temp, "db.sqlite") });
+  try {
+    const source = writeReadOnlyPackage(join(temp, "source"));
+    const inspection = await bb.rpc("extension_inspect", { source }) as { token: string };
+    await bb.rpc("extension_install", { token: inspection.token });
+    await bb.rpc("extension_enable", { id: "test.fixture" });
+    expect(await bb.rpc("profile_list", {})).toMatchObject({ extensionProtocols: [{ kind: "fixture-ro", title: "Fixture" }] });
+    const { id, endpoint } = await endpointOf(bb, {
+      protocol: "fixture-ro", name: "Fixture", host: "fixture.test", port: 443, username: "reader",
+      tls: "required", tlsPin: null, plaintextConsent: false, config: { testSecret: true, echoSecret: true },
+    });
+    await bb.rpc("profile_set_secret", { id, generation: 0, secret: { fields: { token: "fixture-vault-token" } } });
+    expect(bb.calls.vault).toEqual(["experimental_put"]);
+    const row = bb.db.prepare("SELECT json FROM connection_profiles WHERE id = ?").get(id) as { json: string };
+    expect(JSON.parse(row.json)).toMatchObject({ protocol: "fixture-ro", extensionId: "test.fixture", config: { testSecret: true, echoSecret: true } });
+    expect(row.json.includes("fixture-vault-token")).toBe(false);
+    await expect(bb.rpc("profile_test", { id, generation: 0 })).resolves.toMatchObject({
+      kind: "result", cleanup: "none", profile: { matrix: { rows: expect.arrayContaining([
+        { capability: "write", cell: { state: "no", note: null } },
+        { capability: "seek", cell: { state: "yes", note: null } },
+      ]) } },
+    });
+    expect(bb.calls.vault).toEqual(["experimental_put", "experimental_get"]);
+    const list = { ref: { endpoint, path: { segments: [] } }, cursor: null, limit: 1 };
+    await expect(bb.rpc("dir_list", list)).resolves.toMatchObject({ entries: [{ name: { t: "alpha.txt" } }], cursor: "1" });
+    const journal = await bb.rpc("extension_journal", { id: "test.fixture" });
+    await expect(bb.rpc("plan_create", {
+      kind: "mkdir", sources: [], targetDir: list.ref, newName: { t: "denied" }, conflictPolicy: "ask", verify: "size",
+    })).rejects.toThrow(/read.only|только.*чтени/i);
+    expect(await bb.rpc("extension_journal", { id: "test.fixture" })).toEqual(journal);
+    const next = await bb.rpc("extension_inspect", { source: writeReadOnlyPackage(join(temp, "next"), "next-ro", "test.fixture", "2.0.0") }) as { token: string };
+    await bb.rpc("extension_update", { id: "test.fixture", token: next.token });
+    await expect(bb.rpc("profile_list", {})).resolves.toMatchObject({
+      profiles: [{ id, extensionState: "disabled", hasSecret: true }], extensionProtocols: [{ kind: "next-ro" }],
+    });
+    await bb.rpc("extension_rollback", { id: "test.fixture" });
+    await expect(bb.rpc("dir_list", list)).resolves.toMatchObject({ cursor: "1" });
+    await bb.rpc("extension_disable", { id: "test.fixture" });
+    const filteredJournal = JSON.stringify(await bb.rpc("extension_journal", { id: "test.fixture" }));
+    expect(filteredJournal.includes("fixture-vault-token")).toBe(false);
+    expect(filteredJournal.includes("out=[hidden secret]")).toBe(true);
+    await expect(bb.rpc("profile_list", {})).resolves.toMatchObject({ profiles: [{ id, extensionState: "disabled", hasSecret: true }] });
+    const failure = await bb.rpc("dir_list", list).catch((error: Error) => JSON.parse(error.message));
+    expect(failure).toMatchObject({ code: "extension_failed", reason: "disabled" });
+    await bb.rpc("extension_remove", { id: "test.fixture" });
+    await expect(bb.rpc("profile_list", {})).resolves.toMatchObject({ profiles: [{ id, extensionState: "disabled", hasSecret: true }] });
+  } finally {
+    await bb.dispose();
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("runs a profile without a network address and rejects host.tls for that profile", async () => {
+  const temp = mkdtempSync(join(tmpdir(), "commander-s38b-"));
+  const bb = await backend({ database: join(temp, "db.sqlite") });
+  const draft = { protocol: "fixture-ro", name: "Локальный каталог", address: "none", config: {} };
+  try {
+    const source = writeReadOnlyPackage(join(temp, "local"), "fixture-ro", "test.fixture", "1.0.0", "none");
+    const inspection = await bb.rpc("extension_inspect", { source }) as { token: string };
+    await bb.rpc("extension_install", { token: inspection.token });
+    await bb.rpc("extension_enable", { id: "test.fixture" });
+    await expect(bb.rpc("profile_create", { ...draft, host: "fixture.test" })).rejects.toMatchObject({ code: "invalid" });
+    const { id, endpoint } = await endpointOf(bb, draft);
+    await expect(bb.rpc("profile_list", {})).resolves.toMatchObject({
+      profiles: [{ id, address: "none" }], extensionProtocols: [{ kind: "fixture-ro", address: "none" }],
+    });
+    await expect(bb.rpc("endpoints_list", {})).resolves.toMatchObject({
+      endpoints: expect.arrayContaining([expect.objectContaining({ id: endpoint, machine: "Локальный каталог" })]),
+    });
+    const list = { ref: { endpoint, path: root }, cursor: null, limit: 1 };
+    await expect(bb.rpc("dir_list", list)).resolves.toMatchObject({ entries: [{ name: { t: "alpha.txt" } }], cursor: "1" });
+    const secretOnly = await endpointOf(bb, { ...draft, config: { testSecret: true } });
+    await bb.rpc("profile_set_secret", { id: secretOnly.id, generation: 0, secret: { fields: { token: "fixture-vault-token" } } });
+    await expect(bb.rpc("profile_test", { id: secretOnly.id, generation: 0 })).resolves.toMatchObject({ kind: "result" });
+    expect(bb.calls.vault).toEqual(["experimental_put", "experimental_get"]);
+    const wrong = await endpointOf(bb, { ...draft, config: { forceTls: true } });
+    const failure = await bb.rpc("dir_list", { ...list, ref: { ...list.ref, endpoint: wrong.endpoint } })
+      .catch((error: Error) => JSON.parse(error.message));
+    expect(failure).toMatchObject({ code: "extension_failed", reason: "protocol_error" });
+  } finally {
+    await bb.dispose();
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("keeps incompatible address profiles across update and rollback until the owner repairs the draft", async () => {
+  const temp = mkdtempSync(join(tmpdir(), "commander-s38b-update-"));
+  const bb = await backend({ database: join(temp, "db.sqlite") });
+  const local = { protocol: "fixture-ro", name: "Fixture", address: "none", config: {} };
+  const network = {
+    protocol: "fixture-ro", name: "Fixture", host: "fixture.test", port: 443, username: "reader",
+    tls: "required", tlsPin: null, plaintextConsent: false, config: {},
+  };
+  const inspect = async (source: ReturnType<typeof writeReadOnlyPackage>) => (await bb.rpc("extension_inspect", { source }) as { token: string }).token;
+  const list = (endpoint: string) => bb.rpc("dir_list", { ref: { endpoint, path: root }, cursor: null, limit: 1 });
+  const failureOf = (promise: Promise<unknown>) => promise.catch((error: Error) => JSON.parse(error.message));
+  try {
+    const first = writeReadOnlyPackage(join(temp, "local"), "fixture-ro", "test.fixture", "1.0.0", "none", false);
+    await bb.rpc("extension_install", { token: await inspect(first) });
+    await bb.rpc("extension_enable", { id: "test.fixture" });
+    const oldLocal = await endpointOf(bb, local);
+    await expect(bb.rpc("profile_set_secret", { id: oldLocal.id, generation: 0, secret: { fields: {} } })).rejects.toMatchObject({ code: "invalid" });
+    expect(bb.calls.vault).toEqual([]);
+    const next = writeReadOnlyPackage(join(temp, "network"), "fixture-ro", "test.fixture", "2.0.0", "network", false);
+    await bb.rpc("extension_update", { id: "test.fixture", token: await inspect(next) });
+    expect(await failureOf(list(oldLocal.endpoint))).toMatchObject({ code: "extension_failed", reason: "incompatible" });
+    await expect(bb.rpc("profile_list", {})).resolves.toMatchObject({
+      profiles: [{ id: oldLocal.id, address: "none", extensionState: "incompatible", addressMismatch: true }],
+    });
+    const newNetwork = await endpointOf(bb, network);
+    await bb.rpc("extension_rollback", { id: "test.fixture" });
+    expect(await failureOf(list(newNetwork.endpoint))).toMatchObject({ code: "extension_failed", reason: "incompatible" });
+    await expect(list(oldLocal.endpoint)).resolves.toMatchObject({ cursor: "1" });
+    await expect(bb.rpc("profile_update", { id: newNetwork.id, revision: 0, profile: local })).resolves.toMatchObject({
+      retargeted: true, profile: { id: newNetwork.id, address: "none", targetGeneration: 1 },
+    });
+    await expect(list(newNetwork.endpoint)).resolves.toMatchObject({ cursor: "1" });
+  } finally {
+    await bb.dispose();
+    rmSync(temp, { recursive: true, force: true });
+  }
 });

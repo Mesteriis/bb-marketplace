@@ -2,6 +2,7 @@
 import { createRoot } from "react-dom/client";
 import { useState } from "react";
 import type { ProfileView } from "../../src/core/connection-profile.ts";
+import type { ExtensionProfileProtocol } from "../../src/core/wire/rpc.ts";
 import { EndpointPicker } from "../../src/ui/endpoint-picker.tsx";
 import type { ProfilesActions, VaultState } from "../../src/ui/profile-actions.ts";
 import { ProfilesPage } from "../../src/ui/profiles.tsx";
@@ -57,9 +58,9 @@ const actions = (overrides: Partial<ProfilesActions> = {}): ProfilesActions => (
   ...overrides,
 });
 
-function Page(props: { list?: ProfileView[] | null; error?: boolean; vault?: VaultState; startNew?: boolean; acts?: ProfilesActions }) {
+function Page(props: { list?: ProfileView[] | null; error?: boolean; vault?: VaultState; startNew?: boolean | string; acts?: ProfilesActions; extensionProtocols?: ExtensionProfileProtocol[] }) {
   const [vault, setVault] = useState<VaultState>(props.vault ?? "ok");
-  return <div style={{ height: "100vh" }}><ProfilesPage profiles={props.list === undefined ? profiles : props.list} error={props.error ? { code: "internal", message: "x" } : null} vault={vault}
+  return <div style={{ height: "100vh" }}><ProfilesPage extensionProtocols={props.extensionProtocols} profiles={props.list === undefined ? profiles : props.list} error={props.error ? { code: "internal", message: "x" } : null} vault={vault}
     grants={[{ threadId: "t1", endpoint: ("s3:" + profiles[0].id) as never, scope: { segments: [] }, permissions: ["read"] }, { threadId: "t2", endpoint: ("s3:" + profiles[0].id) as never, scope: { segments: [] }, permissions: ["read"] },
       { threadId: "t3", endpoint: ("webdav:" + profiles[2].id) as never, scope: { segments: [] }, permissions: ["read"] }]}
     actions={props.acts ?? actions()} onReload={() => undefined} onVault={setVault} startNew={props.startNew} /></div>;
@@ -114,7 +115,23 @@ const safeDrive = (scene: string) => drive(scene).catch((error: unknown) => {
 const params = new URLSearchParams(location.search);
 const scene = params.get("scene") ?? "list";
 const root = createRoot(document.getElementById("root")!);
+const extensionProtocol: ExtensionProfileProtocol = { kind: "fixture-ro", title: "Файлы каталога", profileSchema: {
+  repository: { type: "string", title: "Репозиторий" }, depth: { type: "number", title: "Глубина" },
+  hidden: { type: "boolean", title: "Показывать скрытые файлы" }, token: { type: "secret", title: "Токен доступа" },
+} };
+const disabledProfile: ProfileView = {
+  ...base, id: "00000000-0000-4000-8000-00000000000a", protocol: "fixture-ro", name: "Каталог отчётов",
+  host: "catalog.example.test", port: 443, username: "reader", tls: "required", tlsPin: null,
+  plaintextConsent: false, config: { repository: "reports", depth: 2, hidden: false }, extensionState: "disabled",
+  probe: null, write: { state: "unconfirmed", write: false, window: false, atomicReplace: false },
+};
 const special: Record<string, JSX.Element> = {
+  "form-addressless": <Page list={[]} startNew="git-ro" extensionProtocols={[{
+    kind: "git-ro", title: "Локальный Git", address: "none",
+    profileSchema: { repository: { type: "string", title: "Репозиторий" }, ref: { type: "string", title: "Ветка, тег или коммит" } },
+  }]} />,
+  "form-extension": <Page startNew="fixture-ro" extensionProtocols={[extensionProtocol]} />,
+  "extension-disabled": <Page list={[disabledProfile, profiles[0]]} />,
   loading: <Page list={null} vault="unknown" />,
   empty: <Page list={[]} />,
   error: <Page list={null} error vault="unknown" />,

@@ -902,3 +902,112 @@ Imported from https://github.com/SawyerHood/sawyer-plugins at `8b535729dd2251ceb
 | path-expression-matcher | 1.6.2 | MIT |
 | strnum | 2.5.1 | MIT |
 | xml-naming | 0.3.1 | MIT |
+
+## Commander extension package installer (npm packages)
+
+- Used by `plugins/commander/src/adapters/bb/extension-install.ts` to read package archives.
+  Direct dependencies are declared in `plugins/commander/package.json` and the closure is locked in
+  `plugins/commander/package-lock.json`. License texts are distributed with the upstream packages.
+
+| Package | Version | License |
+|---|---|---|
+| yauzl | 3.4.0 | MIT |
+| tar-stream | 3.3.0 | MIT |
+| @types/yauzl | 3.4.0 | MIT |
+| @types/tar-stream | 3.1.5 | MIT |
+| pend | 1.2.0 | MIT |
+| fast-fifo | 1.3.2 | MIT |
+| streamx | 2.28.1 | MIT |
+| teex | 1.0.1 | MIT |
+| b4a | 1.9.0 | Apache-2.0 |
+| bare-buffer | 3.7.3 | Apache-2.0 |
+| bare-events | 2.9.2 | Apache-2.0 |
+| bare-fs | 4.8.7 | Apache-2.0 |
+| bare-path | 3.1.3 | Apache-2.0 |
+| bare-stream | 2.13.4 | Apache-2.0 |
+| bare-url | 2.5.8 | Apache-2.0 |
+| events-universal | 1.0.1 | Apache-2.0 |
+| text-decoder | 1.2.7 | Apache-2.0 |
+
+## Commander Extension SDK (TypeScript)
+
+The SDK bundles [Zod](https://github.com/colinhacks/zod) under the MIT license.
+
+MIT License
+
+Copyright (c) 2025 Colin McDonnell
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Commander source viewer (TypeScript)
+
+The example vendors the core and selected grammars of [PrismJS 1.30.0](https://github.com/PrismJS/prism/tree/v1.30.0) from its npm distribution (MIT). The Node bundle also includes Zod (MIT), whose full license is in the Commander Extension SDK section above.
+
+MIT LICENSE
+
+Copyright (c) 2012 Lea Verou
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+## Commander Binary Viewer (Rust crates)
+
+Зависимости отдельного примера `plugins/commander/extensions/binary-viewer`.
+Сборка добавляет полные тексты лицензий в `THIRD_PARTY_NOTICES` пакета.
+Тестовые файлы созданы для этого репозитория и распространяются по его лицензии MIT.
+
+| Crate | Version | License |
+| --- | --- | --- |
+| base64 | 0.22.1 | MIT OR Apache-2.0 |
+| itoa | 1.0.19 | MIT OR Apache-2.0 |
+| libc | 0.2.191 | MIT OR Apache-2.0 |
+| memchr | 2.8.3 | Unlicense OR MIT |
+| object | 0.39.1 | Apache-2.0 OR MIT |
+| proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
+| quote | 1.0.47 | MIT OR Apache-2.0 |
+| serde | 1.0.229 | MIT OR Apache-2.0 |
+| serde_core | 1.0.229 | MIT OR Apache-2.0 |
+| serde_derive | 1.0.229 | MIT OR Apache-2.0 |
+| serde_json | 1.0.154 | MIT OR Apache-2.0 |
+| syn | 3.0.10 | MIT OR Apache-2.0 |
+| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
+| zmij | 1.0.23 | MIT |
+
+## Commander Git provider example
+
+`plugins/commander/extensions/git-provider` bundles the in-repository Commander
+Extension SDK and Zod (MIT, full text in the SDK section above and in
+`dist/THIRD_PARTY_NOTICES` beside the example bundle). The build uses
+Commander's existing Rolldown development dependency (MIT). The package calls
+the host's Git executable as a separate process and does not distribute Git.

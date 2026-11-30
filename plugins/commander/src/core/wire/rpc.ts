@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { MAX_WINDOW_BLOCKS, ViewerBlock } from "../extension/viewer-document.ts";
+import { ProfileSchema, ProviderAddress } from "../extension/profile-schema.ts";
+import { ExtensionManifest } from "../extension/manifest.ts";
 import {
   ConflictDecision, ConflictPolicy, Endpoint, EndpointId, Entry, Initiator, JobProgress, JobState,
   OperationJob, OperationKind, OperationPlan, Permission, ProviderKind, ResourceRef, Verify, Fingerprint,
@@ -212,7 +215,144 @@ export const SyncResult = z.strictObject({
 // S16: UI-only session and editor methods.
 import { editRpcSchemas } from "./edit.ts";
 
+const extensionId = z.strictObject({ id: ExtensionManifest.shape.id });
+const sourcePath = z.string().min(1).max(4096);
+const GitExtensionSource = z.strictObject({ kind: z.literal("git"), url: z.url().max(4096), ref: z.string().min(1).max(1024) });
+export const ExtensionSource = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("dir"), path: sourcePath }),
+  z.strictObject({ kind: z.literal("archive"), path: sourcePath }),
+  GitExtensionSource,
+]);
+export type ExtensionSource = z.infer<typeof ExtensionSource>;
+
+// Older S36 records can omit provenance. New Git installs record the resolved commit and ref kind.
+export const InstalledExtensionSource = GitExtensionSource.extend({
+  commit: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+  refType: z.enum(["branch", "tag", "commit"]),
+  mutable: z.boolean(),
+}).or(ExtensionSource);
+export type InstalledExtensionSource = z.infer<typeof InstalledExtensionSource>;
+
+const extensionFilePath = z.string().refine((path) =>
+  !/[\\:\u0000-\u001f\u007f]/.test(path)
+  && path.split("/").every((part) => part && part !== "." && part !== ".."));
+export const EXTENSION_MODIFIED_FILE_LIMIT = 20;
+const modifiedFiles = z.strictObject({
+  files: z.array(z.strictObject({
+    path: extensionFilePath,
+    kind: z.enum(["added", "removed", "changed"]),
+    expected: digest.optional(),
+    actual: digest.optional(),
+  })).min(1).max(EXTENSION_MODIFIED_FILE_LIMIT),
+  remaining: z.int().nonnegative(),
+});
+const emptyModifiedFiles = { files: z.tuple([]), remaining: z.literal(0) };
+export const ExtensionModified = z.discriminatedUnion("status", [
+  modifiedFiles.extend({ status: z.literal("differences"), reviewDigest: digest }),
+  z.strictObject({ ...emptyModifiedFiles, status: z.literal("matches_after_change"), reviewDigest: digest }),
+  z.strictObject({ ...emptyModifiedFiles, status: z.literal("incomplete"), reason: z.enum(["unsafe_package", "read_failed"]) }),
+]);
+export type ExtensionModified = z.infer<typeof ExtensionModified>;
+
+const extensionToken = z.string().regex(/^[0-9a-f]{64}$/);
+const inspectionDetails = z.strictObject({
+  manifest: ExtensionManifest,
+  permissions: ExtensionManifest.shape.permissions,
+  contributes: ExtensionManifest.shape.contributes,
+  platform: z.strictObject({ platform: z.string(), arch: z.string(), available: z.boolean() }),
+  apiCompatible: z.boolean(),
+});
+const ExtensionInspection = z.discriminatedUnion("status", [
+  inspectionDetails.extend({ status: z.literal("ready"), token: extensionToken }),
+  inspectionDetails.partial().extend({ status: z.literal("refused"), refusal: CommanderErrorShape }),
+]);
+export type ExtensionInspection = z.infer<typeof ExtensionInspection>;
+
+export const ExtensionProfileProtocol = z.strictObject({
+  kind: NetworkProtocol,
+  address: ProviderAddress.optional(),
+  title: z.string(),
+  profileSchema: ProfileSchema,
+});
+export type ExtensionProfileProtocol = z.infer<typeof ExtensionProfileProtocol>;
+
+export const InstalledExtension = z.strictObject({
+  ...extensionId.shape,
+  version: ExtensionManifest.shape.version,
+  dir: z.string(),
+  source: InstalledExtensionSource,
+  sha256Manifest: digest,
+  state: z.enum(["enabled", "disabled", "incompatible", "crashed", "modified"]),
+  installedAt: z.iso.datetime(),
+  active: z.boolean(),
+  manifest: ExtensionManifest,
+  modified: ExtensionModified.optional(),
+});
+export type InstalledExtension = z.infer<typeof InstalledExtension>;
+
+export const ExtensionRecoveryStatus = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("pending") }),
+  z.strictObject({ status: z.literal("ready") }),
+  z.strictObject({ status: z.literal("failed"), reason: z.enum(["busy_timeout", "storage_error"]) }),
+]);
+export type ExtensionRecoveryStatus = z.infer<typeof ExtensionRecoveryStatus>;
+
+export const extensionRpcSchemas = {
+  extension_list: { input: empty, output: z.strictObject({ extensions: z.array(InstalledExtension), recovery: ExtensionRecoveryStatus }) },
+  extension_inspect: { input: z.strictObject({ source: ExtensionSource }), output: ExtensionInspection },
+  extension_install: { input: z.strictObject({ token: extensionToken }), output: InstalledExtension },
+  extension_enable: { input: extensionId, output: InstalledExtension },
+  extension_disable: { input: extensionId, output: InstalledExtension },
+  extension_remove: { input: extensionId, output: empty },
+  extension_update: { input: extensionId.extend({ token: extensionToken }), output: InstalledExtension },
+  extension_rollback: { input: extensionId, output: InstalledExtension },
+  extension_confirm_modified: { input: extensionId.extend({ reviewDigest: digest }), output: InstalledExtension },
+  extension_journal: {
+    input: extensionId,
+    output: z.strictObject({ lines: z.array(z.strictObject({
+      version: ExtensionManifest.shape.version, source: z.enum(["host", "stdout", "stderr"]), text: z.string(),
+    })), recovery: ExtensionRecoveryStatus }),
+  },
+  extension_retry_recovery: { input: empty, output: z.strictObject({ recovery: ExtensionRecoveryStatus }) },
+};
+
+export const ViewerKey = z.string().min(1);
+const viewerDocId = z.uuid();
+const viewerIndex = z.int().nonnegative();
+const viewerWindow = {
+  total: viewerIndex.optional(),
+  totalLines: viewerIndex.optional(),
+  window: z.array(ViewerBlock).max(MAX_WINDOW_BLOCKS),
+};
+const viewerChoice = z.strictObject({
+  key: ViewerKey, extensionId: z.string(), viewerId: z.string(), title: z.string(),
+  version: z.string(), priority: z.int(),
+});
+const viewerInfo = { size: Size, choices: z.array(viewerChoice) };
+export const ViewerReadEstimate = z.strictObject({ estimateId: z.uuid(), bytesPlanned: Size });
+export type ViewerReadEstimate = z.infer<typeof ViewerReadEstimate>;
+export const ViewerConsent = ViewerReadEstimate.extend({ code: z.literal("viewer_read_consent") });
+const viewerOpened = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("builtin"), ...viewerInfo }),
+  z.strictObject({ kind: z.literal("extension"), docId: viewerDocId, canResume: z.literal(true).optional(), selected: viewerChoice, ...viewerInfo, ...viewerWindow }),
+  ViewerReadEstimate.extend({ kind: z.literal("consent"), selected: viewerChoice, ...viewerInfo }),
+  z.strictObject({ kind: z.literal("failure"), selected: viewerChoice, error: CommanderErrorShape, ...viewerInfo }),
+]);
+export type ViewerOpened = z.infer<typeof viewerOpened>;
+
 export const rpcSchemas = {
+  ...extensionRpcSchemas,
+  viewer_open: {
+    input: ResourceRef.extend({
+      viewerId: ViewerKey.optional(), estimateId: z.uuid().optional(), resumeDocId: viewerDocId.optional(),
+    }).refine(({ estimateId, resumeDocId }) => !estimateId || !resumeDocId),
+    output: viewerOpened,
+  },
+  viewer_window: {
+    input: z.strictObject({ docId: viewerDocId, from: viewerIndex, count: z.int().min(1).max(MAX_WINDOW_BLOCKS) }),
+    output: z.strictObject({ from: viewerIndex, ...viewerWindow }),
+  },
+  viewer_close: { input: z.strictObject({ docId: viewerDocId }), output: empty },
   ...editRpcSchemas,
   sync_create: { input: SyncInput, output: SyncResult },
   endpoints_list: { input: empty, output: z.strictObject({ endpoints: z.array(EndpointView) }) },
@@ -331,7 +471,7 @@ export const rpcSchemas = {
   archive_password_cancel: { input: z.strictObject({ archiveId: z.uuid() }), output: empty },
   scan_cancel: { input: z.union([scanId, searchRequestId]), output: empty },
   // S24: connection profiles are the owner's. An agent has no profile method, only grants on a profile endpoint.
-  profile_list: { input: empty, output: z.strictObject({ profiles: z.array(ProfileView).max(256) }) },
+  profile_list: { input: empty, output: z.strictObject({ profiles: z.array(ProfileView).max(256), extensionProtocols: z.array(ExtensionProfileProtocol).optional() }) },
   profile_create: { input: ProfileDraft, output: ProfileView },
   profile_update: {
     input: z.strictObject({ id: z.uuid(), profile: ProfileDraft, revision: z.int().min(0) }),

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
-import type { NetworkProtocol, ProfileView } from "../core/connection-profile.ts";
-import type { AgentGrant, TlsCandidate } from "../core/wire/rpc.ts";
+import { profileMachine, type NetworkProtocol, type ProfileView } from "../core/connection-profile.ts";
+import type { AgentGrant, ExtensionProfileProtocol, TlsCandidate } from "../core/wire/rpc.ts";
 import type { Problem } from "./model.ts";
 import { day, when, type ProfilesActions, type VaultState } from "./profile-actions.ts";
 import { CapabilityDialog } from "./capability-matrix.tsx";
@@ -13,6 +13,7 @@ import "./profiles.css";
 
 export interface ProfilesPageProps {
   profiles: ProfileView[] | null;
+  extensionProtocols?: ExtensionProfileProtocol[];
   error: Problem | null;
   vault: VaultState;
   grants: AgentGrant[];
@@ -42,15 +43,20 @@ export function ProfilesPage(props: ProfilesPageProps) {
   const { profiles, actions } = props;
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState(false);
-  const [filter, setFilter] = useState<"all" | NetworkProtocol>("all");
+  const [filter, setFilter] = useState<NetworkProtocol | null>(null);
   const [query, setQuery] = useState("");
   const [dialog, setDialog] = useState<Dialog | null>(() => props.startNew ? { kind: "form", mode: "create", protocol: typeof props.startNew === "string" ? props.startNew : undefined } : null);
   const search = useRef<HTMLInputElement>(null);
   const page = useRef<HTMLDivElement>(null);
   usePageTitle(pageTitle(profiles ?? []));
 
-  const shown = useMemo(() => (profiles ?? []).filter((profile) => (filter === "all" || profile.protocol === filter)
-    && (query.trim() === "" || (profile.name + " " + profile.host).toLowerCase().includes(query.trim().toLowerCase()))), [profiles, filter, query]);
+  const extensionKinds = new Map(profiles?.flatMap((profile) => "config" in profile
+    ? [[profile.protocol, profile.protocol] as const] : []));
+  for (const { kind, title } of props.extensionProtocols ?? []) extensionKinds.set(kind, title);
+  const activeFilter = filter !== null && !PROTOCOLS.includes(filter) && !extensionKinds.has(filter) ? null : filter;
+
+  const shown = useMemo(() => (profiles ?? []).filter((profile) => (activeFilter === null || profile.protocol === activeFilter)
+    && (query.trim() === "" || (profile.name + " " + ("host" in profile ? profile.host : "")).toLowerCase().includes(query.trim().toLowerCase()))), [profiles, activeFilter, query]);
   const current = shown.find((profile) => profile.id === selected) ?? shown[0] ?? null;
 
   function move(delta: number) {
@@ -100,8 +106,9 @@ export function ProfilesPage(props: ProfilesPageProps) {
           <label className="pf-search"><Icon name="Search" /><span className="pf-sr">Найти подключение</span>
             <input ref={search} placeholder="Найти подключение" value={query} onChange={(event) => setQuery(event.currentTarget.value)} /></label>
           <div className="pf-seg" role="group" aria-label="Протокол">
-            {(["all", ...PROTOCOLS] as const).map((value) => <button key={value} type="button" aria-pressed={filter === value}
-              onClick={() => setFilter(value)}>{value === "all" ? "Все" : protocolName[value]}</button>)}
+            <button type="button" aria-pressed={activeFilter === null} onClick={() => setFilter(null)}>Все</button>
+            {[...PROTOCOLS, ...extensionKinds.keys()].map((value) => <button key={value} type="button" aria-pressed={activeFilter === value}
+              onClick={() => setFilter(value)}>{extensionKinds.get(value) ?? protocolName[value]}</button>)}
           </div>
         </div>
 
@@ -118,12 +125,12 @@ export function ProfilesPage(props: ProfilesPageProps) {
             const agents = agentsOf(props.grants, profile);
             return <tr key={profile.id} aria-selected={profile.id === current?.id} data-selected={profile.id === current?.id || undefined}
               onClick={() => { setSelected(profile.id); setDetail(true); }} onDoubleClick={() => setDialog({ kind: "form", mode: "edit", profile })}>
-              <td className="pf-name"><span className="pf-type pf-narrow-type">{protocolBadge[profile.protocol]}</span>{profile.name}</td>
-              <td className="pf-col-type"><span className="pf-type">{protocolBadge[profile.protocol]}</span></td>
-              <td className="pf-addr"><span className="pf-mono">{profile.host}{profile.port === 443 && profile.protocol !== "ftp" && profile.protocol !== "smb" ? ":443" : ":" + profile.port}</span>
+              <td className="pf-name"><span className="pf-type pf-narrow-type">{protocolBadge[profile.protocol] ?? profile.protocol}</span>{profile.name}</td>
+              <td className="pf-col-type"><span className="pf-type">{protocolBadge[profile.protocol] ?? profile.protocol}</span></td>
+              <td className="pf-addr"><span className="pf-mono">{profileMachine(profile)}</span>
                 <span className="pf-resource"> {resourceOf(profile)}</span></td>
               <td><Tag tone={protection.tone} icon={protection.tone === "info" ? "Hash" : protection.tone === "ok" ? "Lock" : protection.tone === "bad" ? "Lock" : "AlertTriangle"}>{protection.text}</Tag></td>
-              <td className="pf-col-secret">{props.vault === "unavailable" ? <Tag tone="warn" icon="Key">секрет: ?</Tag>
+              <td className="pf-col-secret">{profile.secretSupported === false ? "—" : props.vault === "unavailable" ? <Tag tone="warn" icon="Key">секрет: ?</Tag>
                 : profile.hasSecret ? <span className="pf-secret"><Icon name="Key" />задан</span> : <Tag tone="warn" icon="Key">нужен секрет</Tag>}</td>
               <td className="pf-col-agents">{agents || "—"}</td></tr>;
           })}</tbody></table>}
@@ -139,13 +146,13 @@ export function ProfilesPage(props: ProfilesPageProps) {
         {current && <Inspector profile={current} grants={agentsOf(props.grants, current)} wildcard={props.grants.some((grant) => grant.endpoint === "*")} vault={props.vault}
           onEdit={() => setDialog({ kind: "form", mode: "edit", profile: current })}
           onTest={() => setDialog({ kind: "probe", profile: current })} onRemove={() => setDialog({ kind: "remove", profile: current })}
-          onSecret={() => setDialog({ kind: "secret", profile: current })} onCapabilities={() => setDialog({ kind: "capabilities", profile: current })}
+          onSecret={() => setDialog("config" in current ? { kind: "form", mode: "edit", profile: current } : { kind: "secret", profile: current })} onCapabilities={() => setDialog({ kind: "capabilities", profile: current })}
           onResolve={(path) => setDialog({ kind: "resolve", profile: current, path })} />}
       </aside>
     </div>
 
     {dialog?.kind === "form" && <ProfileForm key={dialog.mode === "edit" ? dialog.profile.id : "new"} mode={dialog.mode} profile={dialog.mode === "edit" ? dialog.profile : undefined}
-      initialProtocol={dialog.mode === "create" ? dialog.protocol : undefined} actions={actions} onChanged={changed} onVault={props.onVault} close={close}
+      extensionProtocols={props.extensionProtocols} initialProtocol={dialog.mode === "create" ? dialog.protocol : undefined} actions={actions} onChanged={changed} onVault={props.onVault} close={close}
       onTest={(profile) => setDialog({ kind: "probe", profile })} onPin={(profile) => setDialog({ kind: "probe", profile })} />}
     {dialog?.kind === "probe" && <ProbeDialog profile={dialog.profile} actions={actions} close={close} onChanged={changed} onVault={props.onVault}
       onPin={(profile, candidate) => setDialog({ kind: "pin", profile, candidate })} onOpenProfile={(profile) => setDialog({ kind: "form", mode: "edit", profile })} />}
@@ -159,7 +166,7 @@ export function ProfilesPage(props: ProfilesPageProps) {
 }
 
 function resourceOf(profile: ProfileView): string {
-  return profile.protocol === "s3" ? "бакет " + profile.bucket : profile.protocol === "smb" ? "share " + profile.share : profile.root;
+  return "config" in profile ? profile.protocol : profile.protocol === "s3" ? "бакет " + profile.bucket : profile.protocol === "smb" ? "share " + profile.share : profile.root;
 }
 
 function Skeleton() {
@@ -185,56 +192,57 @@ function Inspector({ profile, grants, wildcard, vault, onEdit, onTest, onRemove,
 }) {
   const probe = profile.probe;
   const write = profile.write;
+  const isExtension = "config" in profile;
   const protection = protectionOf(profile);
   return <div className="pf-inspect">
     <div className="pf-ibody">
-            <h2><span className="pf-type">{protocolBadge[profile.protocol]}</span>{profile.name}</h2>
-      <p className="pf-hint pf-mono">{profile.host}:{profile.port} · {resourceOf(profile)}</p>
-      <Section icon="Folder" title="Адресат">
+            <h2><span className="pf-type">{protocolBadge[profile.protocol] ?? profile.protocol}</span>{profile.name}</h2>
+      <p className="pf-hint pf-mono">{profileMachine(profile)} · {resourceOf(profile)}</p>
+      {"host" in profile && <Section icon="Folder" title="Адресат">
         <Row label="Сервер">{profile.host}:{profile.port}</Row>
-        {profile.protocol === "s3" && <><Row label="Бакет">{profile.bucket}</Row><Row label="Регион">{profile.region}</Row></>}
-        {profile.protocol === "smb" && <><Row label="Share">{profile.share}</Row><Row label="Домен">{profile.domain ?? "—"}</Row></>}
-        {(profile.protocol === "webdav" || profile.protocol === "ftp") && <Row label="Корень">{profile.root}</Row>}
+        {!("config" in profile) && profile.protocol === "s3" && <><Row label="Бакет">{profile.bucket}</Row><Row label="Регион">{profile.region}</Row></>}
+        {!("config" in profile) && profile.protocol === "smb" && <><Row label="Share">{profile.share}</Row><Row label="Домен">{profile.domain ?? "—"}</Row></>}
+        {!("config" in profile) && (profile.protocol === "webdav" || profile.protocol === "ftp") && <Row label="Корень">{profile.root}</Row>}
         <Row label="Пользователь">{profile.username}</Row>
-      </Section>
+      </Section>}
       <Section icon="Lock" title="Защита">
-        {profile.protocol === "smb" ? <>
+        {!("host" in profile) ? <Row label="Адрес">Без сетевого адреса</Row> : !("config" in profile) && profile.protocol === "smb" ? <>
           <Row label="Подпись">обязательна</Row>
           <Row label="Шифрование">{profile.encryption === "required" ? "обязательное" : "желательное — данные могут идти открыто"}</Row>
           {profile.encryption === "preferred" && <Notice tone="warn" icon="AlertTriangle" title="Шифрование не обязательно">Данные могут идти открыто, а NTLM не доказывает подлинность сервера. Согласие владельца дано; лучше включить «обязательное».</Notice>}
         </> : <>
-          <Row label="TLS">{profile.protocol === "ftp" ? profile.tls === "none" ? "нет" : profile.tls === "implicit" ? "неявный" : "явный (STARTTLS)" : "обязателен"}</Row>
+          <Row label="TLS">{"config" in profile && profile.tls === "none" ? "нет" : profile.protocol === "ftp" ? profile.tls === "none" ? "нет" : profile.tls === "implicit" ? "неявный" : "явный (STARTTLS)" : "обязателен"}</Row>
           <Row label="Сертификат">{"tlsPin" in profile && profile.tlsPin ? `самоподписанный, отпечаток листа закреплён` : protection.tone === "bad" ? "—" : "системный, доверенный"}</Row>
           {profile.protocol === "ftp" && profile.tls === "none" && <Notice tone="bad" icon="Lock" title="Без шифрования">Логин, пароль и файлы идут открытым текстом. Согласие владельца дано.</Notice>}
         </>}
-        <Row label="Создание файлов">{write.state === "atomic" && probe ? `атомарно, подтверждено ${day(probe.at)}`
+        <Row label="Создание файлов">{isExtension ? "Только чтение" : write.state === "atomic" && probe ? `атомарно, подтверждено ${day(probe.at)}`
           : write.state === "window" ? "с окном проверки — по согласию владельца"
             : probe ? `не подтверждено (проба ${day(probe.at)}) — запись отказана` : "не проверено — запись отказана"}</Row>
       </Section>
-      <Section icon="Key" title="Секрет">
+      {profile.secretSupported !== false && <Section icon="Key" title="Секрет">
         {profile.hasSecret ? <div className="pf-secret-set"><Icon name="Key" /><div><strong>Секрет задан</strong><small>Хранится в Credential Vault{profile.secretAt ? ` · введён ${when(profile.secretAt)}` : ""}. Значение не показывается.</small></div></div>
           : <div className="pf-secret-set" data-missing><Icon name="Key" /><div><strong>Секрет не задан</strong><small>Без секрета подключиться нельзя.</small></div></div>}
-        <Btn onClick={onSecret}>{profile.hasSecret ? "Заменить…" : "Ввести секрет…"}</Btn>
+        <Btn disabled={!!profile.extensionState} onClick={onSecret}>{profile.hasSecret ? "Заменить…" : "Ввести секрет…"}</Btn>
         {vault === "unavailable" && <p className="pf-hint">Credential Vault недоступен — секрет сейчас не сохранится.</p>}
-      </Section>
+      </Section>}
       <Section icon="Folder" title="Доступ агентов">
         <p className="pf-hint">{grants ? `Грантов на профиль: ${grants}. Агент видит профиль только по гранту.` : "Грантов нет — агенты профиль не видят."}{wildcard && !grants ? " Грант «все endpoints» не распространяется на профиль, пока вы не выдадите его заново." : ""}</p>
       </Section>
       <Section icon="ArrowReloadHorizontal" title="Проверка">
-        {probe ? <p className="pf-probe">{profile.probeStale ? <Tag tone="warn">устарела</Tag> : write.state === "unconfirmed" ? <Tag tone="warn">с оговоркой</Tag> : <Tag tone="ok" icon="Check">успешно</Tag>} <span className="pf-hint">{when(probe.at)} · пробная запись удалена</span></p>
+        {probe ? <p className="pf-probe">{profile.probeStale ? <Tag tone="warn">устарела</Tag> : !isExtension && write.state === "unconfirmed" ? <Tag tone="warn">с оговоркой</Tag> : <Tag tone="ok" icon="Check">успешно</Tag>} <span className="pf-hint">{when(probe.at)}{!isExtension && " · пробная запись удалена"}</span></p>
           : <p className="pf-hint">Проверка не выполнялась.</p>}
         {profile.probeMarks.length > 0 && <div className="pf-leftover"><p className="pf-hint">Пробные объекты, которые могли остаться на сервере (удалите вручную):</p>
           {profile.probeMarks.map((path) => <div key={path} className="pf-leftover-row"><code className="pf-mono">{path}</code><Btn onClick={() => onResolve(path)}>Убрано вручную…</Btn></div>)}</div>}
       </Section>
       <Section icon="ListTodo" title="Возможности">
         {!profile.matrix
-          ? <p className="pf-hint">Провайдер этого протокола ещё не подключён: матрица появится вместе с ним.</p>
-          : <><p className="pf-hint">{write.write ? (write.window ? "Запись с окном проверки — по согласию владельца." : "Запись атомарна, подтверждено проверкой.") : "Запись отказана до проверки подключения."}</p>
+          ? <p className="pf-hint">{profile.extensionState ? protection.text : "Провайдер этого протокола ещё не подключён: матрица появится вместе с ним."}</p>
+          : <><p className="pf-hint">{isExtension ? "Только чтение." : write.write ? (write.window ? "Запись с окном проверки — по согласию владельца." : "Запись атомарна, подтверждено проверкой.") : "Запись отказана до проверки подключения."}</p>
             <Btn icon="ListTodo" onClick={onCapabilities}>Матрица возможностей…</Btn></>}
       </Section>
     </div>
     <div className="pf-iactions">
-      <Btn icon="ArrowReloadHorizontal" kbd="T" onClick={onTest}>Проверить</Btn>
+      <Btn icon="ArrowReloadHorizontal" kbd="T" disabled={!!profile.extensionState} onClick={onTest}>Проверить</Btn>
       <Btn icon="Edit" kbd="↵" onClick={onEdit}>Изменить</Btn>
       <span className="pf-fill" />
       <Btn variant="danger" icon="Trash2" onClick={onRemove}>Удалить</Btn>
