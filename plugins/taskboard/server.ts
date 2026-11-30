@@ -193,6 +193,6 @@ export default async function plugin(bb: BbPluginApi) {
 
   bb.agents.configure((context) => {
     const hasRun = typeof context.pluginMetadata.runId === "string";
-    return { tools: hasRun ? [...worklogTools, "finish_work"] : worklogTools, skills: [] };
+    return { tools: hasRun ? [...worklogTools, "finish_work"] : worklogTools, instructions: 'When the user asks «покажи задачи» or asks to show a Taskboard kanban, call boards_list. For the requested board (or the only board), render ::taskboard{board="ID"} on its own line using its actual ID. If several boards match, ask which board. If there are none, say so.', skills: [] };
   });
 }

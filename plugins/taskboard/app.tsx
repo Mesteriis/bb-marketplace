@@ -1,3 +1,4 @@
+import { ChatBoard } from "./src/ui/chat-board.tsx";
 import { useTaskboardApi } from "./src/adapters/bb/use-taskboard-api.ts";
 // Makosh Taskboard — BB frontend entry.
 //
@@ -6,7 +7,7 @@ import { useTaskboardApi } from "./src/adapters/bb/use-taskboard-api.ts";
 // is the BB adapter: it binds RPC into a plain TaskboardApi and hands it to
 // the host-agnostic page in src/ui, which never calls the host.
 import { useMemo } from "react";
-import { definePluginApp, useBbNavigate, useRpc, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
+import { definePluginApp, useBbNavigate, useRpc, type PluginMessageDirectiveProps, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import type { rpcContract } from "./server.ts";
 import type { Notify } from "./src/ui/api.ts";
@@ -27,7 +28,13 @@ function TaskboardPanel(_props: PluginNavPanelProps) {
   return <TaskboardPage api={api} notify={notify} openThread={(threadId) => navigate.toThread(threadId)} />;
 }
 
+function TaskboardDirective({ attributes }: PluginMessageDirectiveProps) {
+  const api = useTaskboardApi(useRpc<typeof rpcContract>());
+  return attributes.board ? <ChatBoard key={attributes.board} boardId={attributes.board} api={api} /> : <p>Доска не указана.</p>;
+}
+
 export default definePluginApp((app) => {
+  app.slots.messageDirective({ id: "taskboard", component: TaskboardDirective });
   app.slots.navPanel({
     id: "taskboard",
     title: "Taskboard",
