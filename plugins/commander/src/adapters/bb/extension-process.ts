@@ -172,7 +172,10 @@ export class ExtensionProcess {
     try {
       return process.kill(-pid, "SIGKILL");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+      // ESRCH: the group is gone. EPERM: macOS answers so when the group holds only zombies (the
+      // extension already exited). Both mean nothing is left to kill; the caller falls back to the child.
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ESRCH" || code === "EPERM") return false;
       throw error;
     }
   }
