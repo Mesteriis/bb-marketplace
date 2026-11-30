@@ -980,3 +980,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+## Commander Git provider example
+
+`plugins/commander/extensions/git-provider` bundles the in-repository Commander
+Extension SDK and Zod (MIT, full text in the SDK section above and in
+`dist/THIRD_PARTY_NOTICES` beside the example bundle). The build uses
+Commander's existing Rolldown development dependency (MIT). The package calls
+the host's Git executable as a separate process and does not distribute Git.
