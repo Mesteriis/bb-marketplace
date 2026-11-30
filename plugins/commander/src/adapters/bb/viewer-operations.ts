@@ -5,9 +5,9 @@ import { ViewerDocument } from "../../core/extension/viewer-document.ts";
 import { matchViewers, VIEWER_HEAD_BYTES } from "../../core/extension/viewer-match.ts";
 import { ViewerSession } from "../../core/extension/viewer-session.ts";
 import { displayPath } from "../../core/path.ts";
-import { entryFingerprint, type Fingerprint, type ResourceRef } from "../../core/model.ts";
+import { entryFingerprint, type Fingerprint } from "../../core/model.ts";
 import { BUILTIN_VIEWER, entryName, extensionViewerKey, MAX_VIEW_BYTES, mimeFor } from "../../core/preview.ts";
-import type { ViewerReadEstimate } from "../../core/wire/rpc.ts";
+import type { RpcInput, ViewerReadEstimate } from "../../core/wire/rpc.ts";
 import { ProtocolError } from "../../core/wire/frames.ts";
 import { matches } from "../../core/proof.ts";
 import type { FileProvider } from "../../core/provider.ts";
@@ -25,7 +25,11 @@ export class ViewerReadConsentError extends Error {
   }
 }
 
+type Approval = { key: string; version: Fingerprint; bytes: bigint };
+type PendingApproval = Approval & { expires: number };
+
 type Document = {
+  approval: Approval | undefined;
   session: ViewerSession;
   dispose(): Promise<void>;
   cancelIdle?: () => void;
@@ -39,38 +43,51 @@ export function createViewerOperations(store: ExtensionStore) {
   const documents = new Map<string, Document>();
   const lifetime = new AbortController();
   const opening = new Set<Promise<unknown>>();
-  const estimates = new Map<string, { key: string; version: Fingerprint; bytes: bigint; expires: number }>();
+  const estimates = new Map<string, PendingApproval>();
+  const resumptions = new Map<string, PendingApproval>();
+  const closing = new Set<Promise<void>>();
+
+  function remember(pool: Map<string, PendingApproval>, id: string, approval: Approval) {
+    const now = Date.now();
+    for (const [id, entry] of pool) if (entry.expires <= now) pool.delete(id);
+    if (pool.size >= MAX_VIEWER_SESSIONS) {
+      const oldest = pool.keys().next().value;
+      if (oldest !== undefined) pool.delete(oldest);
+    }
+    pool.set(id, { ...approval, expires: now + ESTIMATE_TTL_MS });
+  }
 
   function quote(key: string, version: Fingerprint, bytes: bigint): ViewerReadEstimate {
-    const now = Date.now();
-    for (const [id, entry] of estimates) if (entry.expires <= now) estimates.delete(id);
-    if (estimates.size >= MAX_VIEWER_SESSIONS) {
-      const oldest = estimates.keys().next().value;
-      if (oldest !== undefined) estimates.delete(oldest);
-    }
     const estimateId = randomUUID();
-    estimates.set(estimateId, { key, version, bytes, expires: now + ESTIMATE_TTL_MS });
+    remember(estimates, estimateId, { key, version, bytes });
     return { estimateId, bytesPlanned: bytes.toString() };
   }
 
-  async function closeViewer(docId: string) {
+  async function closeDocument(docId: string, expired: boolean) {
+    if (!expired) resumptions.delete(docId);
     const document = documents.get(docId);
     if (!document) return;
     documents.delete(docId);
     document.cancelIdle?.();
-    await document.queue;
-    await document.dispose();
+    // An explicit close ends the logical document. Expiry only drops its
+    // extension instance, leaving one bounded, single-use resumption.
+    if (expired && document.approval && !lifetime.signal.aborted) remember(resumptions, docId, document.approval);
+    const work = document.queue.then(document.dispose);
+    closing.add(work);
+    try { await work; } finally { closing.delete(work); }
   }
+
+  const closeViewer = (docId: string) => closeDocument(docId, false);
 
   function keepAlive(docId: string, document: Document) {
     document.cancelIdle?.();
-    const timer = setTimeout(() => { void closeViewer(docId); }, VIEWER_IDLE_MS);
+    const timer = setTimeout(() => { void closeDocument(docId, true); }, VIEWER_IDLE_MS);
     timer.unref();
     document.cancelIdle = () => clearTimeout(timer);
   }
 
   async function openDocument(
-    input: ResourceRef & { viewerId?: string | undefined; estimateId?: string | undefined },
+    input: RpcInput<"viewer_open">,
     provider: FileProvider,
     checkRead: () => Promise<void>,
     audience: "owner" | "agent",
@@ -78,8 +95,10 @@ export function createViewerOperations(store: ExtensionStore) {
   ) {
     signal = AbortSignal.any([signal, lifetime.signal]);
     signal.throwIfAborted();
-    const approval = input.estimateId === undefined ? undefined : estimates.get(input.estimateId);
-    if (input.estimateId !== undefined && (audience !== "owner" || !approval || approval.expires <= Date.now())) {
+    const approvalPool = input.resumeDocId ? resumptions : estimates;
+    const approvalId = input.resumeDocId ?? input.estimateId;
+    const approval = approvalId === undefined ? undefined : approvalPool.get(approvalId);
+    if (approvalId !== undefined && (audience !== "owner" || !approval || approval.expires <= Date.now())) {
       throw new CommanderError("permission_denied", "Viewer estimate is missing or expired");
     }
     const last = input.path.segments.at(-1);
@@ -127,14 +146,15 @@ export function createViewerOperations(store: ExtensionStore) {
     const live = store.active(selected.extensionId);
     if (live?.version !== selected.version) throw extensionFailed("store_busy");
     const key = JSON.stringify([input.endpoint, input.path, selected.key, selected.version]);
-    if (approval && (approval.key !== key || !matches(version, approval.version)
-      || !estimates.delete(input.estimateId!))) {
+    if (approvalId !== undefined && (!approval || approval.key !== key || !matches(version, approval.version)
+      || approval.expires <= Date.now() || approvalPool.get(approvalId) !== approval)) {
       throw new CommanderError("permission_denied", "Viewer estimate does not match this file and viewer");
     }
+    if (approvalId !== undefined) approvalPool.delete(approvalId);
     const docId = randomUUID();
     const budget = approval?.bytes ?? BigInt(MAX_VIEW_BYTES);
     let requested = 0n;
-    let denied: ViewerReadConsentError | undefined;
+    let denied: ViewerReadConsentError | CommanderError | undefined;
     const serve: HostServe = {
       fileHandle: docId,
       read: ({ offset, length }, readSignal) => {
@@ -143,8 +163,9 @@ export function createViewerOperations(store: ExtensionStore) {
         if (denied) throw denied;
         const next = requested + BigInt(length);
         if (next > budget) {
-          denied = new ViewerReadConsentError(audience === "owner"
-            ? quote(key, version, fileBytes > next ? fileBytes : next) : undefined);
+          denied = audience === "agent" ? new ViewerReadConsentError(undefined)
+            : next <= fileBytes ? new ViewerReadConsentError(quote(key, version, fileBytes))
+              : new CommanderError("limit_exceeded", "Бюджет чтения просмотрщика ограничен размером файла");
           throw denied;
         }
         requested = next;
@@ -162,7 +183,7 @@ export function createViewerOperations(store: ExtensionStore) {
     let lease: ReturnType<ExtensionStore["acquire"]> | undefined;
     async function dispose() {
       try {
-        if (extensionDocId && !lifetime.signal.aborted) {
+        if (extensionDocId) {
           await lease?.call("viewer.close", { docId: extensionDocId }, AbortSignal.timeout(2_000));
         }
       } catch {
@@ -173,16 +194,18 @@ export function createViewerOperations(store: ExtensionStore) {
     }
     try {
       const held = lease = store.acquire(selected.extensionId);
-      const result = await call(held.call("viewer.open", {
+      const result = await held.call("viewer.open", {
         file: { fileHandle: docId, name, size: entry.size, endpoint: input.endpoint, ...(mime ? { mime } : {}) },
         viewerId: selected.viewerId,
-      }, signal, { serve }));
+      }, signal, { serve }).catch((error: unknown) => { throw denied ?? error; });
       const initial = ViewerDocument.parse(result);
+      // Even a document returned after a handled host.read denial must be closed.
       extensionDocId = initial.docId;
+      if (denied) throw denied;
       signal.throwIfAborted();
       const session = new ViewerSession(initial, entry.size);
       const document: Document = {
-        session, dispose, queue: Promise.resolve(), checkRead,
+        approval, session, dispose, queue: Promise.resolve(), checkRead,
         checkVersion() {
           const version = store.list().find((item) => item.id === selected.extensionId && item.version === selected.version);
           if (!version) throw extensionFailed("disabled");
@@ -192,7 +215,7 @@ export function createViewerOperations(store: ExtensionStore) {
       };
       documents.set(docId, document);
       keepAlive(docId, document);
-      return { kind: "extension" as const, docId, total: initial.total, totalLines: initial.totalLines, window: initial.blocks, selected, ...info };
+      return { kind: "extension" as const, docId, ...(approval ? { canResume: true as const } : {}), total: initial.total, totalLines: initial.totalLines, window: initial.blocks, selected, ...info };
     } catch (error) {
       await dispose();
       if (error instanceof ViewerReadConsentError && error.estimate) {
@@ -239,6 +262,11 @@ export function createViewerOperations(store: ExtensionStore) {
     document.queue = work.then(() => {}, () => {});
     try {
       return await work;
+    } catch (error) {
+      if (isCommanderError(error) && error.code === "not_found" && documents.get(docId) === document) {
+        await closeDocument(docId, true);
+      }
+      throw error;
     } finally {
       if (documents.has(docId)) keepAlive(docId, document);
     }
@@ -246,9 +274,10 @@ export function createViewerOperations(store: ExtensionStore) {
 
   async function shutdown() {
     lifetime.abort();
-    estimates.clear();
     await Promise.allSettled(opening);
-    await Promise.all([...documents.keys()].map(closeViewer));
+    estimates.clear();
+    resumptions.clear();
+    await Promise.all([...closing, ...[...documents.keys()].map(closeViewer)]);
   }
 
   return { openViewer, viewerWindow, closeViewer, shutdown, list: () => store.list() };

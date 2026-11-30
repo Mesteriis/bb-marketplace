@@ -464,7 +464,7 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
       (offset, expect) => rpc.call("file_read", { ref, mode: "image", offset: offset.toString(), expect }));
   };
   const viewerApi = useMemo<ComponentProps<typeof FileViewer>["api"]>(() => ({
-    open: (ref, viewerId, estimateId) => rpc.call("viewer_open", { ...ref, viewerId, estimateId }),
+    open: (ref, viewerId, estimateId, resumeDocId) => rpc.call("viewer_open", { ...ref, viewerId, estimateId, resumeDocId }),
     window: (docId, from, count) => rpc.call("viewer_window", { docId, from, count }),
     close: (docId) => rpc.call("viewer_close", { docId }),
     builtin: (ref, mode) => loadView(ref, mode),

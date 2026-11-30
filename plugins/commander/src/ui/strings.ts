@@ -8,7 +8,7 @@ export const ru = {
     loading: "Загружается окно документа", empty: "В этом окне нет блоков", emptyDocument: "Документ пуст",
     previous: "Назад", next: "Дальше", retry: "Повторить", blocks: "Блоки", lines: "Строки",
     readConsent: "Просмотрщику нужно прочитать больше данных",
-    readQuote: (size: string) => "Оценка объёма чтения — " + size + ".",
+    readQuote: (size: string) => "Прочитать сверх 1 МиБ, до размера файла " + size + ".",
     confirmRead: "Подтвердить чтение",
     failed: "Просмотрщик не открыл документ",
     failures: {

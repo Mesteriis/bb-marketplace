@@ -217,11 +217,11 @@ export default function activate(
   bb.onDispose(async () => {
     disposed = true;
     const viewerShutdown = ops.shutdownViewers();
-    const extensionShutdown = Promise.all([extensionHost.shutdown(), extensions.shutdown()]);
     // S16
     clearInterval(editSweep);
     editShutdown.abort();
-    await Promise.all([viewerShutdown, extensionShutdown]);
+    // Close documents while their extension processes and version leases still exist.
+    await viewerShutdown.finally(() => Promise.all([extensionHost.shutdown(), extensions.shutdown()]));
     await edit.shutdown();
     await scans.shutdown();
     await runner.shutdown();

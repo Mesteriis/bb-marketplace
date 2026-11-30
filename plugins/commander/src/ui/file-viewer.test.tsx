@@ -22,12 +22,11 @@ function setup({ open, window }: Partial<Api> = {}) {
   return api;
 }
 
-test.each(["65-й документ SDK", "простой 60 с"] as const)("переоткрывает тот же просмотрщик после not_found (%s)", async () => {
-  let attempts = 0;
+test("вытеснение 65-м документом SDK оставляет запрошенное окно", async () => {
   const api = setup({
     open: async (_ref, key) => ({ kind: "extension", docId: key === "owner.fx/fx" ? "replacement" : "first", selected: choice, choices: [choice], size: "12288", total: 3, window: [first] }),
     window: async (docId, from) => {
-      if (docId === "first" && from === 2 && attempts++ === 0) throw Object.assign(new Error("Expired"), { code: "not_found" });
+      if (docId === "first" && from === 2) throw Object.assign(new Error("Document is closed"), { code: "not_found" });
       return { from, total: 3, window: [from === 1 ? second : third] };
     },
   });
@@ -38,6 +37,33 @@ test.each(["65-й документ SDK", "простой 60 с"] as const)("пе
   await screen.findByText("Third");
   expect(api.open.mock.calls[1]?.[1]).toBe("owner.fx/fx");
   expect(api.window.mock.calls).toEqual([["first", 1, 500], ["first", 2, 500], ["replacement", 2, 500]]);
+});
+
+test("простой 60 с переоткрывает подтверждённый документ с его бюджетом", async () => {
+  const estimateId = "a50735ff-68e4-41b8-b39c-820b8f6f5ecf";
+  const api = setup({
+    open: async (...args) => {
+      if (args[2] || args.at(3) === "approved") return {
+        kind: "extension", docId: args[2] ? "approved" : "resumed", selected: choice,
+        choices: [choice], size: "2097152", total: 3, window: [first], canResume: true,
+      };
+      return { kind: "consent", selected: choice, choices: [choice], size: "2097152", estimateId, bytesPlanned: "2097152" };
+    },
+    window: async (docId, from) => {
+      if (docId === "approved") throw Object.assign(new Error(JSON.stringify({
+        code: "not_found", message: "Viewer document expired", retryable: false,
+      })), { code: "not_found" });
+      return { from, total: 3, window: [second] };
+    },
+  });
+  await screen.findByRole("button", { name: "Подтвердить чтение" });
+  fireEvent.click(screen.getByRole("button", { name: "Подтвердить чтение" }));
+  await screen.findByText("First");
+  fireEvent.click(screen.getByRole("button", { name: "Дальше" }));
+  await screen.findByText("Second");
+  expect(api.open.mock.calls[2]?.slice(1)).toEqual(["owner.fx/fx", undefined, "approved"]);
+  expect(api.window.mock.calls).toEqual([["approved", 1, 500], ["resumed", 1, 500]]);
+  expect(api.close).not.toHaveBeenCalledWith("approved");
 });
 
 test("повторный not_found оставляет кнопку Повторить и не зацикливает переоткрытие", async () => {
@@ -98,7 +124,7 @@ test("подтверждение отправляет оценку только 
       ? { kind: "extension", docId: "confirmed", size: "2097152", selected: choice, choices: [choice], total: 3, window: [first] }
       : { kind: "consent", selected: choice, choices: [choice], size: "2097152", estimateId, bytesPlanned: "2097152" },
   });
-  expect(await screen.findByText("Оценка объёма чтения — 2 МиБ.")).toBeDefined();
+  expect(await screen.findByText("Прочитать сверх 1 МиБ, до размера файла 2 МиБ.")).toBeDefined();
   expect(api.open).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "Подтвердить чтение" }));
   await screen.findByText("First");

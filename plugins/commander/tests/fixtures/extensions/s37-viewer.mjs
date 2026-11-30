@@ -3,6 +3,9 @@ import { peer } from "./peer.mjs";
 const requests = new Map();
 const paged = new Set();
 const budgetWindows = new Set();
+const handledBudgetDenials = new Set();
+const sdkDocuments = new Set();
+let evictedSdkDocument = false;
 peer({
   onBytes(kind, id, bytes) {
     if (kind === 2) requests.get(id)?.chunks.push(bytes);
@@ -12,12 +15,19 @@ peer({
       const request = requests.get(message.id);
       if (!request) return;
       requests.delete(message.id);
-      if (message.error) return send({ type: "response", id: request.id, error: message.error });
+      if (message.error) {
+        if (request.name === "handled-budget.fx") {
+          handledBudgetDenials.add(request.fileHandle);
+          return reply(request.id, { docId: request.fileHandle, total: 0, blocks: [] });
+        }
+        return send({ type: "response", id: request.id, error: message.error });
+      }
       if (request.budget !== undefined) {
         if (request.budget === 1) {
           if (request.name === "budget-window.fx") budgetWindows.add(request.fileHandle);
+          if (request.name === "evicted-budget.fx") sdkDocuments.add(request.fileHandle);
           return reply(request.id, {
-            docId: request.fileHandle, total: request.name === "budget-window.fx" || request.window ? 2 : 1,
+            docId: request.fileHandle, total: request.name === "budget-window.fx" || request.name === "evicted-budget.fx" || request.window ? 2 : 1,
             blocks: [{ kind: "message", tone: "info", text: request.window ? "window complete" : "budget complete" }],
           });
         }
@@ -46,10 +56,20 @@ peer({
     if (message.method === "viewer.close") {
       paged.delete(message.params.docId);
       budgetWindows.delete(message.params.docId);
+      sdkDocuments.delete(message.params.docId);
+      if (handledBudgetDenials.delete(message.params.docId)) process.stderr.write("closed after denied read\n");
       return reply(message.id);
     }
     if (message.method === "viewer.window") {
       const { docId, from } = message.params;
+      if (sdkDocuments.has(docId)) {
+        if (!evictedSdkDocument) {
+          evictedSdkDocument = true;
+          sdkDocuments.delete(docId);
+          return send({ type: "response", id: message.id, error: { code: "not_found", message: "Document is closed" } });
+        }
+        return reply(message.id, { docId, total: 2, blocks: [{ kind: "message", tone: "info", text: "resumed window" }] });
+      }
       if (budgetWindows.has(docId)) {
         const id = message.id + 100;
         requests.set(id, { id: message.id, fileHandle: docId, chunks: [], budget: 1, window: true });
@@ -67,7 +87,7 @@ peer({
         return reply(message.id, { docId: fileHandle, total: 1000000, blocks: [] });
       }
       const id = message.id + 100;
-      if (name === "budget.fx" || name === "budget-window.fx") {
+      if (name === "budget.fx" || name === "budget-window.fx" || name === "handled-budget.fx" || name === "small-budget.fx" || name === "evicted-budget.fx") {
         requests.set(id, { id: message.id, fileHandle, name, chunks: [], budget: name === "budget-window.fx" ? 2 : 3 });
         return send({ type: "request", id, method: "host.read", params: { fileHandle, offset: "0", length: 524288 } });
       }

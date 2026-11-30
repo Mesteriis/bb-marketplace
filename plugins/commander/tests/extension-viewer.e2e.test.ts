@@ -42,6 +42,9 @@ async function rig(granted: boolean) {
   provider.put(parsePosix("/virtual/paged.fx"), Uint8Array.of(65), "1");
   provider.put(parsePosix("/virtual/budget.fx"), new Uint8Array(2 * 1024 * 1024), "1");
   provider.put(parsePosix("/virtual/budget-window.fx"), new Uint8Array(2 * 1024 * 1024), "1");
+  provider.put(parsePosix("/virtual/handled-budget.fx"), new Uint8Array(2 * 1024 * 1024), "1");
+  provider.put(parsePosix("/virtual/small-budget.fx"), new Uint8Array(786432), "1");
+  provider.put(parsePosix("/virtual/evicted-budget.fx"), new Uint8Array(2 * 1024 * 1024), "1");
   const reads = vi.spyOn(provider, "read");
 
   const kv = {
@@ -217,4 +220,80 @@ test("host reads across open and window share one document budget", async () => 
       [0n, 64], [0n, 524288], [0n, 524288],
     ]);
   } finally { await rpc.viewer_close({ docId: opened.docId }, context); }
+});
+
+test("two successful extension replies after host.read denials each receive viewer.close", async () => {
+  const bb = await rig(false);
+  const journal = () => bb.host.journal("owner.fx-high").filter(({ source }) => source === "stderr").map(({ text }) => text).join("");
+  const input = { ...ref, path: parsePosix("/virtual/handled-budget.fx") };
+  await expect(bb.ops.openViewer(input, { kind: "owner" }, agent.signal)).resolves.toMatchObject({ kind: "consent" });
+  await expect(bb.ops.openViewer(input, { kind: "owner" }, agent.signal)).resolves.toMatchObject({ kind: "consent" });
+  await bb.ops.shutdownViewers();
+  await vi.waitFor(() => expect(journal().match(/closed after denied read/g)).toEqual([
+    "closed after denied read", "closed after denied read",
+  ]));
+});
+
+test("expired approved viewer resumes once with its budget and keeps confirmations bound to the document", async () => {
+  const bb = await rig(false);
+  const rpc = createRpcHandlers(bb.ops);
+  const ctx = { experimental_caller: { kind: "client" }, experimental_signal: agent.signal } as const;
+  const input = { ...ref, path: parsePosix("/virtual/budget.fx"), viewerId: "owner.fx-high/fx" };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const quote = await rpc.viewer_open(input, ctx);
+    if (quote.kind !== "consent") throw new Error("Expected an estimate");
+    const first = await rpc.viewer_open({ ...input, estimateId: quote.estimateId }, ctx);
+    if (first.kind !== "extension") throw new Error("Expected a document");
+    const resume = { ...input, resumeDocId: first.docId };
+    await expect(rpc.viewer_open(resume, ctx)).rejects.toMatchObject({ code: "forbidden" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(rpc.viewer_window({ docId: first.docId, from: 1, count: 500 }, ctx)).rejects.toMatchObject({ code: "not_found" });
+    await expect(rpc.viewer_open({ ...resume, viewerId: "owner.fx-low/fx" }, ctx))
+      .rejects.toMatchObject({ code: "forbidden" });
+    const second = await rpc.viewer_open(resume, ctx);
+    expect(second).toMatchObject({ kind: "extension", window: [{ kind: "message", tone: "info", text: "budget complete" }] });
+    if (second.kind !== "extension") throw new Error("Expected a resumed document");
+    await expect(rpc.viewer_open(resume, ctx)).rejects.toMatchObject({ code: "forbidden" });
+    await rpc.viewer_close({ docId: second.docId }, ctx);
+    await expect(rpc.viewer_open({ ...input, resumeDocId: second.docId }, ctx)).rejects.toMatchObject({ code: "forbidden" });
+  } finally {
+    vi.useRealTimers();
+    await bb.ops.shutdownViewers();
+  }
+});
+
+test("viewer shutdown closes an active extension document before releasing its process", async () => {
+  const bb = await rig(false);
+  const calls = vi.spyOn(bb.host, "call");
+  await expect(bb.ops.openViewer(ref, { kind: "owner" }, agent.signal)).resolves.toMatchObject({ kind: "extension" });
+  await bb.ops.shutdownViewers();
+  expect(calls.mock.calls.map(([, method]) => method)).toEqual(["viewer.open", "viewer.close"]);
+});
+
+test("owner confirmation cannot promise a byte budget larger than the file", async () => {
+  const bb = await rig(false);
+  await expect(bb.ops.openViewer({ ...ref, path: parsePosix("/virtual/small-budget.fx") }, { kind: "owner" }, agent.signal))
+    .rejects.toMatchObject({ code: "limit_exceeded", message: "Бюджет чтения просмотрщика ограничен размером файла" });
+});
+
+test("extension not_found also leaves the approved document eligible for one resumption", async () => {
+  const bb = await rig(false);
+  const rpc = createRpcHandlers(bb.ops);
+  const ctx = { experimental_caller: { kind: "client" }, experimental_signal: agent.signal } as const;
+  const input = { ...ref, path: parsePosix("/virtual/evicted-budget.fx"), viewerId: "owner.fx-high/fx" };
+  try {
+    const quote = await rpc.viewer_open(input, ctx);
+    if (quote.kind !== "consent") throw new Error("Expected an estimate");
+    const initial = await rpc.viewer_open({ ...input, estimateId: quote.estimateId }, ctx);
+    if (initial.kind !== "extension") throw new Error("Expected a document");
+    expect(initial.canResume).toBe(true);
+    await expect(rpc.viewer_window({ docId: initial.docId, from: 1, count: 500 }, ctx))
+      .rejects.toMatchObject({ code: "not_found" });
+    const reopened = await rpc.viewer_open({ ...input, resumeDocId: initial.docId }, ctx);
+    if (reopened.kind !== "extension") throw new Error("Expected a resumed document");
+    await expect(rpc.viewer_window({ docId: reopened.docId, from: 1, count: 500 }, ctx)).resolves.toEqual({
+      from: 1, total: 2, window: [{ kind: "message", tone: "info", text: "resumed window" }],
+    });
+  } finally { await bb.ops.shutdownViewers(); }
 });

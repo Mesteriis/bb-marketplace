@@ -67,7 +67,7 @@ function ImageView({ name, mime, bytes }: { name: string; mime: string; bytes: U
 }
 
 type ViewerApi = {
-  open(ref: ResourceRef, viewerId?: string, estimateId?: string): Promise<ViewerOpened>;
+  open(ref: ResourceRef, viewerId?: string, estimateId?: string, resumeDocId?: string): Promise<ViewerOpened>;
   window(docId: string, from: number, count: number): Promise<{ from: number; total?: number | undefined; totalLines?: number | undefined; window: ViewerBlock[] }>;
   close(docId: string): Promise<unknown>;
   builtin(ref: ResourceRef, mode: ViewKind | "auto"): Promise<ViewResult>;
@@ -91,6 +91,7 @@ function extensionProblem(error: unknown): CommanderErrorShape | undefined {
 
 type ActiveDocument = {
   docId?: string | undefined;
+  canResume?: boolean | undefined;
   cancelled: boolean;
 };
 
@@ -162,11 +163,17 @@ export function FileViewer({ file, api, close }: { file: ResourceRef; api: Viewe
   async function release(cycle: ActiveDocument, transport: ViewerApi) {
     const id = cycle.docId;
     cycle.docId = undefined;
+    cycle.canResume = undefined;
     if (id) await transport.close(id).catch(() => {});
   }
 
   async function acceptOpen(result: ViewerOpened, cycle: ActiveDocument, transport: ViewerApi) {
-    if (result.kind === "extension") cycle.docId = result.docId;
+    if (result.kind === "extension") {
+      cycle.docId = result.docId;
+      cycle.canResume = result.canResume;
+    } else {
+      await release(cycle, transport);
+    }
     if (cycle.cancelled) { await release(cycle, transport); return false; }
     setOpened(result);
     if (result.kind === "consent") setConsent(result);
@@ -180,9 +187,12 @@ export function FileViewer({ file, api, close }: { file: ResourceRef; api: Viewe
       return await transport.window(cycle.docId, from, MAX_WINDOW_BLOCKS);
     } catch (error) {
       if (cycle.cancelled || problemOf(error).code !== "not_found") throw error;
-      await release(cycle, transport);
+      const resumeDocId = cycle.canResume ? cycle.docId : undefined;
+      if (!resumeDocId) await release(cycle, transport);
       if (cycle.cancelled) return;
-      const replacement = await transport.open(file, key);
+      const replacement = resumeDocId
+        ? await transport.open(file, key, undefined, resumeDocId)
+        : await transport.open(file, key);
       if (!await acceptOpen(replacement, cycle, transport) || cycle.cancelled || !cycle.docId) return;
       return transport.window(cycle.docId, from, MAX_WINDOW_BLOCKS);
     }
