@@ -59,3 +59,6 @@
 
 .makosh-sidebar .plan-history-toggle{flex:none;width:22px;min-height:24px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--muted-foreground)}
 .makosh-sidebar .plan-history-toggle:hover,.makosh-sidebar .plan-history-toggle:focus-visible{background:var(--accent);color:var(--foreground)}
+
+.sidebar-snooze-form {display:grid;gap:.6rem;background:var(--background,Canvas);color:var(--foreground,CanvasText);padding:1rem;border:1px solid currentColor;border-radius:.6rem}
+.sidebar-snooze-form label {display:grid;gap:.4rem}

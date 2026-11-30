@@ -9,6 +9,7 @@ import {readProjectActivity} from './src/adapters/bb/project-activity-read';
 import {projectOverviewSchema} from './src/core/project-overview';
 import {readProjectOverview} from './src/adapters/bb/project-overview-read';
 export const contract = defineRpcContract({
+    quota_reset: {input:z.object({threadId:z.string().min(1)}),output:z.number().nullable()},
     project_activity: {input: z.object({projectId: z.string().min(1).max(200)}), output: projectActivitySchema},
     project_overview: {input: z.object({projectId: z.string().min(1).max(200)}), output: projectOverviewSchema},
     paths: { input: z.null(), output: z.array(z.object({ id: z.string(), name: z.string(), path: z.string().nullable() })) },
@@ -20,6 +21,15 @@ export const contract = defineRpcContract({
 export default async function plugin(bb: BbPluginApi) {
     const planning=await registerPlanning(bb);
     bb.rpc.register(contract, {
+        quota_reset: async ({threadId})=>{
+            const thread=await bb.sdk.threads.get({threadId});
+            const env=thread.environmentId?await bb.sdk.environments.get({environmentId:thread.environmentId}):null;
+            const usage=await bb.sdk.system.usageLimits({providerId:thread.providerId,hostId:env?.hostId});
+            const provider=usage[thread.providerId];
+            if(provider?.status!=='ok')return null;
+            const times=provider.windows.map(w=>Date.parse(w.resetsAt??'')).filter(time=>time>Date.now());
+            return times.length?Math.min(...times):null;
+        },
         project_activity: ({projectId}) => readProjectActivity(bb.sdk, projectId),
         project_overview: ({projectId}) => readProjectOverview(bb.sdk, projectId),
         attention:()=>planning.attention(),

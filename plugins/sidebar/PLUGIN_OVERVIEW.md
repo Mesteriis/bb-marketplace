@@ -1,4 +1,4 @@
-Task-focused sidebar with separate Today and Projects tabs, subthread badges and live animated progress; includes the independent plan_progress engine.
+Task-focused sidebar with Today, Projects and Snoozed tabs, subthread badges and live animated progress; includes the independent plan_progress engine.
 
 ## Панель работы
 

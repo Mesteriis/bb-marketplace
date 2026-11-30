@@ -1222,7 +1222,7 @@
     {
       "id": "makosh-sidebar",
       "displayName": "Makosh Sidebar [Experimental]",
-      "description": "Task-focused sidebar with subthread status, plan progress and a project notes tab for Makosh Notes.",
+      "description": "Task-focused sidebar with branch snoozing, subthread status, plan progress and a project notes tab for Makosh Notes.",
       "icon": "FolderGit",
       "author": {
         "name": "Mesteriis",

@@ -1,3 +1,5 @@
+import {branchDeadlines} from './src/core/snooze';
+import {chooseSnooze,useSnoozes} from './src/adapters/bb/snooze';
 import {ProjectNotes} from './src/adapters/bb/project-notes';
 import { useEffect, useMemo, useState } from 'react';
 import { definePluginApp, experimental_useSidebarThreads as useThreads, useSettings, useRpc, useBbNavigate, experimental_ThreadActionsContextMenu as ThreadMenu, experimental_ThreadActionsMenu as ActionsMenu, type PluginThreadListProps, type PluginSidebarThread } from '@get-bb/plugin-sdk/app';
@@ -42,6 +44,13 @@ export default definePluginApp(app => {
     app.slots.navPanel({id: 'project-info', path: projectInfoPath, title: 'Свойства проекта',
         icon: 'FolderGit', component: ProjectInfoPanel});
     app.slots.experimental_threadList({ id: 'tree', title: 'Makosh Sidebar', component: props=><ProgressProvider><Sidebar {...props}/></ProgressProvider> });
+    app.slots.experimental_threadAction({id:'snooze',title:'Отложить',icon:'Clock',group:'organize',
+        useData:()=>({saved:useSnoozes(),rpc:useRpc<typeof contract>()}),item:({thread,data})=>({label:'Отложить',icon:'Clock',choices:{items:[
+            ...[6,12,24,36].map(h=>({id:String(h),label:h+' ч'})),
+            {id:'hours',label:'Своё количество часов…'},{id:'weekend',label:'До субботы, 09:00'},
+            {id:'date',label:'К дате события…'},{id:'quota',label:'До ближайшего сброса квоты'},
+            ...(data.saved[thread.id]>Date.now()?[{id:'resume',label:'Вернуть сейчас'}]:[])]},
+            run:({value})=>chooseSnooze(thread.id,value,()=>data.rpc.call('quota_reset',{threadId:thread.id}))})});
     app.slots.experimental_threadAction({ id: 'hide', title: 'Скрыть / вернуть', icon: 'Eye', group: 'organize',
         useData: () => useHidden(), item: ({ thread, data }) => ({ label: data.threads.includes(thread.id) ? 'Вернуть' : 'Скрыть', icon: 'Eye', run: () => change('threads', thread.id) }) });
 });
@@ -82,20 +91,26 @@ function Sidebar({ activeThreadId, activeProjectId, onNavigate }: PluginThreadLi
             threads, rootPath, catalogHidden);
     }, [tab, projects, paths, threads, rootPath, catalogHidden]);
     const [, refreshToday] = useState(0);
-    const {recent, withAncestors, nextExpiry} = todayScope(threadsWithAttention, Date.now());
+    const saved=useSnoozes();
+    const deadlines=useMemo(()=>branchDeadlines(threadsWithAttention,saved),[threadsWithAttention,saved]);
+    const now=Date.now();
+    const deferred=threadsWithAttention.filter(t=>(deadlines.get(t.id)??0)>now&&!t.isHidden&&!t.isArchived);
+    const available=threadsWithAttention.filter(t=>(deadlines.get(t.id)??0)<=now);
+    const {recent,withAncestors,nextExpiry:todayExpiry}=todayScope(available,now,deadlines);
+    const nextExpiry=deferred.reduce((next,t)=>Math.min(next,deadlines.get(t.id)!),todayExpiry);
     const today = withBranchActivity(withAncestors);
     const recentIds = new Set(recent.map(thread => thread.id));
     const recentRows = today.filter(thread => recentIds.has(thread.id));
     useEffect(() => {
-        if (tab !== 'now' || !Number.isFinite(nextExpiry)) return;
-        const timer = setTimeout(() => refreshToday(value => value + 1), Math.max(0, nextExpiry - Date.now()));
+        if (!Number.isFinite(nextExpiry)) return;
+        const timer = setTimeout(() => refreshToday(value => value + 1), Math.min(2147483647,Math.max(0, nextExpiry - Date.now())));
         return () => clearTimeout(timer);
-    }, [tab, nextExpiry]);
+    }, [tab, nextExpiry,now]);
     const todayRows = todayThreads(today,filter,recentIds);
     const attentionRows=attentionThreads(recentRows);
-    const byId = new Map(today.map(t => [t.id, t]));
+    const byId = new Map((tab==='snoozed'?deferred:today).map(t => [t.id, t]));
     const childrenByParent=new Map<string,PluginSidebarThread[]>();
-    for(const thread of today)if(thread.parentThreadId){const bucket=childrenByParent.get(thread.parentThreadId)??[];bucket.push(thread);childrenByParent.set(thread.parentThreadId,bucket);}
+    for(const thread of byId.values())if(thread.parentThreadId){const bucket=childrenByParent.get(thread.parentThreadId)??[];bucket.push(thread);childrenByParent.set(thread.parentThreadId,bucket);}
     const renderRow = (item: ThreadNode['thread'], depth: number, toggleControl: React.ReactNode,node?:ThreadNode) => {
         const thread = byId.get(item.id);
         if (!thread) return null;
@@ -117,6 +132,7 @@ function Sidebar({ activeThreadId, activeProjectId, onNavigate }: PluginThreadLi
   <ProgressStyles/>
   <ProgressLifecycle threadId={activeThreadId}/>
   {!headerAttached?<SidebarTabs tab={tab} onChange={setTab} onCompose={()=>{navigate.toCompose({});onNavigate();}}/>:null}
+  {headerAttached&&(deferred.length>0||tab==='snoozed')?<button id="makosh-sidebar-tab-snoozed" onClick={()=>setTab('snoozed')}>Отложенные</button>:null}
   <ProgressNotice/>
   {error ? <p role="alert">Не удалось загрузить пути проектов. <button onClick={() => setRetry(x => x + 1)}>Повторить</button></p> : null}
   {status === 'loading' ? <p role="status">Загрузка…</p> : status === 'error' ? <p role="alert">Не удалось загрузить список.</p> : <>
@@ -130,7 +146,10 @@ function Sidebar({ activeThreadId, activeProjectId, onNavigate }: PluginThreadLi
     {attentionRows.length?<section className="attention-inbox" aria-label="Требует внимания"><div className="attention-heading">Требует внимания <span>{attentionRows.length}</span></div>{(allAttention?attentionRows:attentionRows.slice(0,8)).map(thread=><AttentionRow key={thread.id} thread={thread} onNavigate={onNavigate}/>)}{attentionRows.length>8?<button className="attention-more" onClick={()=>setAllAttention(!allAttention)}>{allAttention?'Свернуть':`Ещё ${attentionRows.length-8}`}</button>:null}</section>:null}
     {todayRows.map(node=><ThreadBranch key={node.thread.id} node={node} depth={0} renderRow={renderRow} initialCollapsed/>)}
     {!todayRows.length?<p className="empty-activity">{filter==='running'?'Нет работающих тредов':filter==='unread'?'Нет новых ответов':filter==='attention'?'Нет тредов, требующих внимания':'Нет тредов за последние 24 часа'}</p>:null}
-   </section></div>:<div role="tabpanel" id="makosh-sidebar-panel-projects" aria-labelledby="makosh-sidebar-tab-projects">
+   </section></div>:tab==='snoozed'?<div role="tabpanel" id="makosh-sidebar-panel-snoozed" aria-labelledby="makosh-sidebar-tab-snoozed">
+    {todayThreads(deferred).map(node=><div key={node.thread.id}><small>До {new Date(deadlines.get(node.thread.id)!).toLocaleString('ru-RU')}</small><ThreadBranch node={node} depth={0} renderRow={renderRow} initialCollapsed/></div>)}
+    {!deferred.length?<p>Нет отложенных тредов</p>:null}
+   </div>:<div role="tabpanel" id="makosh-sidebar-panel-projects" aria-labelledby="makosh-sidebar-tab-projects">
     <ProjectCatalog rows={catalog} activeProjectId={activeProjectId} activeThreadId={activeThreadId}
         projectless={projectless}
         onOpenThread={(id, split) => {

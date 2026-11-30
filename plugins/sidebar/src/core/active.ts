@@ -4,12 +4,13 @@ import {requiresAttention} from './work-status';
 export const TODAY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /** Keep the visible ancestry of recent threads, without bringing along older siblings. */
-export function todayScope<T extends {id:string;parentThreadId:string|null;createdAt:number;updatedAt:number;isArchived:boolean;isHidden:boolean}>(threads:readonly T[],now:number) {
+export function todayScope<T extends {id:string;parentThreadId:string|null;createdAt:number;updatedAt:number;isArchived:boolean;isHidden:boolean}>(threads:readonly T[],now:number,wakeTimes?:ReadonlyMap<string,number>) {
  const eligible=threads.filter(thread=>!thread.isArchived&&!thread.isHidden);
  const recent:T[]=[];
  let nextExpiry=Infinity;
  for(const thread of eligible) {
   const latest=Math.max(
+   wakeTimes?.get(thread.id)??-Infinity,
    thread.createdAt<=now?thread.createdAt:-Infinity,
    thread.updatedAt<=now?thread.updatedAt:-Infinity,
   );

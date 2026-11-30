@@ -536,3 +536,23 @@ test('idle threads keep plans behind disclosure and leave blockers visible', asy
  expect(today.queryByRole('progressbar')).toBeNull();
  slot.lifecycle.unmount();
 });
+
+test('отложенная ветка возвращается в Сегодня после 36 часов даже без активности',async()=>{
+ vi.useFakeTimers({now:1732147200000});
+ const definition=await loadPluginApp(()=>Promise.resolve({default:app}));
+ localStorage.setItem('makosh-sidebar:snooze:v1','{"parent":1732276800000}');
+ const slot=renderSlot(definition.threadLists[0]!,{activeThreadId:null,activeProjectId:null,isCompactViewport:false,onNavigate:()=>{},searchQuery:''},{
+  sidebarThreads:{status:'ready',projects:[],sections:[],threads:[make('parent','p','idle'),{...make('child','p','active'),parentThreadId:'parent'}]},
+  rpc:{paths:()=>[],attention:()=>({entries:[],incomplete:false}),progress:()=>({availability:'ready',entries:[],failedThreadIds:[]})},
+ });
+ try{
+  expect(slot.queryByRole('link',{name:/parent/})).toBeNull();
+  expect(slot.getByRole('button',{name:'В работе 0'})).toBeTruthy();
+  fireEvent.click(slot.getByRole('tab',{name:'Отложенные'}));
+  expect(slot.getByRole('link',{name:/parent/})).toBeTruthy();
+  await act(async()=>vi.advanceTimersByTimeAsync(129600000));
+  expect(slot.getByText('Нет отложенных тредов')).toBeTruthy();
+  fireEvent.click(slot.getByRole('tab',{name:'Сегодня'}));
+  expect(slot.getByRole('link',{name:/parent/})).toBeTruthy();
+ }finally{slot.lifecycle.unmount();vi.useRealTimers()}
+});
