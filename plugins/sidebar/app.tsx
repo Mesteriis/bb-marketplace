@@ -132,7 +132,6 @@ function Sidebar({ activeThreadId, activeProjectId, onNavigate }: PluginThreadLi
   <ProgressStyles/>
   <ProgressLifecycle threadId={activeThreadId}/>
   {!headerAttached?<SidebarTabs tab={tab} onChange={setTab} onCompose={()=>{navigate.toCompose({});onNavigate();}}/>:null}
-  {headerAttached&&(deferred.length>0||tab==='snoozed')?<button id="makosh-sidebar-tab-snoozed" onClick={()=>setTab('snoozed')}>Отложенные</button>:null}
   <ProgressNotice/>
   {error ? <p role="alert">Не удалось загрузить пути проектов. <button onClick={() => setRetry(x => x + 1)}>Повторить</button></p> : null}
   {status === 'loading' ? <p role="status">Загрузка…</p> : status === 'error' ? <p role="alert">Не удалось загрузить список.</p> : <>

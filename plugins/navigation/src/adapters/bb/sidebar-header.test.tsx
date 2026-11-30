@@ -4,7 +4,7 @@ import {act,cleanup,fireEvent,render} from '@testing-library/react';
 import {useSidebarHeaderControls} from './sidebar-header';
 import {CompactSidebarHeader} from '../../ui/compact-sidebar-header';
 afterEach(cleanup);
-function Header({width=240}:{width?:number}){const {tab,select}=useSidebarHeaderControls(width>=90);return <CompactSidebarHeader tab={tab} onSelect={select} onCompose={()=>{}} width={width} controlSize={24}/>;}
+function Header({width=240}:{width?:number}){const {tab,select,snoozing}=useSidebarHeaderControls(width>=90);return <CompactSidebarHeader snoozing={snoozing} tab={tab} onSelect={select} onCompose={()=>{}} width={width} controlSize={24}/>;}
 test('header opts in only when Sidebar is mounted, exchanges selection and returns to the normal new-chat button',()=>{
  const events:unknown[]=[];
  const receive=(e:Event)=>events.push((e as CustomEvent).detail);
@@ -28,4 +28,11 @@ test('a header too narrow for controls refuses ownership so Sidebar can show its
   act(()=>window.dispatchEvent(new CustomEvent('makosh-sidebar:v1:state',{detail:{tab:'projects'}})));
   expect(presence.at(-1)).toEqual({ready:false});expect(slot.queryByRole('tablist')).toBeNull();
  } finally {window.removeEventListener('makosh-sidebar:v1:header',receive);}
+});
+
+test('отложенные идут сразу после проектов в общей шапке',()=>{
+ const slot=render(<Header width={360}/>);
+ act(()=>window.dispatchEvent(new CustomEvent('makosh-sidebar:v1:state',{detail:{tab:'snoozed',snoozing:true}})));
+ expect(slot.getAllByRole('tab').map(el=>el.getAttribute('aria-label'))).toEqual(['Сегодня','Проекты','Отложенные']);
+ expect(slot.getByRole('tab',{name:'Отложенные'}).getAttribute('aria-selected')).toBe('true');
 });
