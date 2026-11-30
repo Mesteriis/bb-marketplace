@@ -162,7 +162,7 @@ export default function activate(
   let recovery: "starting" | "ready" | "failed" = "starting";
   const ops = createOperations({
     endpoints, runner, store, planner, grants, kv, publish: (kind, id) => publish(kind, id),
-    scans,
+    scans, extensions,
     get archives() {
       return archives ?? undefined;
     },
@@ -216,11 +216,12 @@ export default function activate(
   });
   bb.onDispose(async () => {
     disposed = true;
+    const viewerShutdown = ops.shutdownViewers();
     const extensionShutdown = Promise.all([extensionHost.shutdown(), extensions.shutdown()]);
     // S16
     clearInterval(editSweep);
     editShutdown.abort();
-    await extensionShutdown;
+    await Promise.all([viewerShutdown, extensionShutdown]);
     await edit.shutdown();
     await scans.shutdown();
     await runner.shutdown();

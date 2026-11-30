@@ -1,3 +1,6 @@
+import type { ExtensionStore } from "./extension-store.ts";
+import { createViewerOperations } from "./viewer-operations.ts";
+import { extensionFailed } from "./extension-process.ts";
 // S16
 import { checkEditSize } from "../../core/edit-source.ts";
 import { EDIT_SNAPSHOT_ENDPOINT } from "../../core/edit-session.ts";
@@ -144,8 +147,14 @@ export function createOperations(deps: {
   edit?: EditOperations;
   // S24: the owner's connection profiles; the drain repeats queued Vault removals after each profile call.
   profiles?: ProfileOperations;
+  extensions?: ExtensionStore;
 }) {
   const { endpoints, runner, store, planner, grants, kv, publish } = deps;
+  const viewers = deps.extensions && createViewerOperations(deps.extensions);
+  const requireViewers = () => {
+    if (!viewers) throw extensionFailed("store_busy");
+    return viewers;
+  };
   const plans = new Map<string, { plan: OperationPlan; bytes: number; created: number }>();
   const archiveEstimates = new Map<string, { request: string; version: Fingerprint; expires: number }>();
   const scanEstimates = new Map<string, {
@@ -713,6 +722,19 @@ export function createOperations(deps: {
       await endpoints.prepare([ref.endpoint], signal);
       return readProvider(initiator, ref.endpoint).stat(ref.path, signal);
     },
+    async openViewer(input: RpcInput<"viewer_open">, audience: Initiator, signal: AbortSignal) {
+      const { endpoint, path } = input;
+      const ref = { endpoint, path };
+      const authorizeRead = () => checkRead(audience, ref);
+      await authorizeRead();
+      await endpoints.prepare([endpoint], signal);
+      return requireViewers().openViewer(input, readProvider(audience, endpoint), authorizeRead, signal);
+    },
+    viewerWindow: (docId: string, from: number, count: number, signal = new AbortController().signal) =>
+      requireViewers().viewerWindow(docId, from, count, signal),
+    closeViewer: async (docId: string) => { await viewers?.closeViewer(docId); },
+    shutdownViewers: async () => { await viewers?.shutdown(); },
+    listExtensions: () => (viewers?.list() ?? []).map(({ id, version, state }) => ({ id, version, state })),
     async read(input: RpcInput<"file_read">, initiator: Initiator, signal: AbortSignal) {
       const { ref, offset, length, mode, expect } = input;
       await checkRead(initiator, ref);
@@ -1155,6 +1177,9 @@ export function createRpcHandlers(ops: Operations): BaseRpcHandlers {
     endpoint_home: ({ endpoint }, ctx) => ops.home(endpoint, ctx.experimental_signal),
     dir_list: (input, ctx) => ops.list(input, owner, ctx.experimental_signal),
     entry_stat: ({ ref }, ctx) => ops.stat(ref, owner, ctx.experimental_signal),
+    viewer_open: (input, ctx) => ops.openViewer(input, owner, ctx.experimental_signal),
+    viewer_window: ({ docId, from, count }, ctx) => ops.viewerWindow(docId, from, count, ctx.experimental_signal),
+    viewer_close: async ({ docId }) => { await ops.closeViewer(docId); return {}; },
     file_read: (input, ctx) => ops.read(input, owner, ctx.experimental_signal).catch(changedRefusal),
     sync_create: (input, ctx) => ops.createSync(input, owner, ctx.experimental_signal),
     plan_create: (input, ctx) => ops.createPlan(input, owner, ctx.experimental_signal),

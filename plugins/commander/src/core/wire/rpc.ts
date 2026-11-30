@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_WINDOW_BLOCKS, ViewerBlock } from "../extension/viewer-document.ts";
 import { ExtensionManifest } from "../extension/manifest.ts";
 import {
   ConflictDecision, ConflictPolicy, Endpoint, EndpointId, Entry, Initiator, JobProgress, JobState,
@@ -269,8 +270,35 @@ export const extensionRpcSchemas = {
   extension_retry_recovery: { input: empty, output: z.strictObject({ recovery: ExtensionRecoveryStatus }) },
 };
 
+export const ViewerKey = z.string().min(1);
+const viewerDocId = z.uuid();
+const viewerIndex = z.int().nonnegative();
+const viewerWindow = {
+  total: viewerIndex.optional(),
+  window: z.array(ViewerBlock).max(MAX_WINDOW_BLOCKS),
+};
+const viewerChoice = z.strictObject({
+  key: ViewerKey, extensionId: z.string(), viewerId: z.string(), title: z.string(),
+  version: z.string(), priority: z.int(),
+});
+const viewerInfo = { size: Size, choices: z.array(viewerChoice) };
+const viewerOpened = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("builtin"), ...viewerInfo }),
+  z.strictObject({ kind: z.literal("extension"), docId: viewerDocId, selected: viewerChoice, ...viewerInfo, ...viewerWindow }),
+  z.strictObject({ kind: z.literal("failure"), selected: viewerChoice, error: CommanderErrorShape, ...viewerInfo }),
+]);
+export type ViewerOpened = z.infer<typeof viewerOpened>;
+
 export const rpcSchemas = {
   ...extensionRpcSchemas,
+  viewer_open: {
+    input: ResourceRef.extend({ viewerId: ViewerKey.optional() }), output: viewerOpened,
+  },
+  viewer_window: {
+    input: z.strictObject({ docId: viewerDocId, from: viewerIndex, count: z.int().min(1).max(MAX_WINDOW_BLOCKS) }),
+    output: z.strictObject({ from: viewerIndex, ...viewerWindow }),
+  },
+  viewer_close: { input: z.strictObject({ docId: viewerDocId }), output: empty },
   ...editRpcSchemas,
   sync_create: { input: SyncInput, output: SyncResult },
   endpoints_list: { input: empty, output: z.strictObject({ endpoints: z.array(EndpointView) }) },
