@@ -77,7 +77,7 @@ export function createSmbChecker(host: SmbHost): ProfileChecker {
     supports: (protocol) => protocol === "smb",
     probeNames: (_protocol, probeKey) => [`${probeKey}.part`],
     async probe({ profile, secret, probeKey, signal }): Promise<ProbeOutcome> {
-      if (profile.protocol !== "smb") throw new CommanderError("unsupported", "The server cannot do this operation");
+      if ("config" in profile || profile.protocol !== "smb") throw new CommanderError("unsupported", "The server cannot do this operation");
       // The SMB check always writes trial files: the key is the mark the owner confirmed first.
       if (probeKey === null) throw new CommanderError("internal", "The SMB check needs a probe name");
       if (secret === null || !("password" in secret)) throw new CommanderError("auth_failed", "The saved secret is missing", false, "credential_missing");
@@ -108,7 +108,7 @@ export function createSmbProtocol(host: SmbHost): ProtocolEntry {
     kind: "smb",
     checker: createSmbChecker(host),
     createProvider({ id, uuid, profile, profiles }) {
-      if (profile.protocol !== "smb") throw new CommanderError("internal", "A profile of another protocol");
+      if ("config" in profile || profile.protocol !== "smb") throw new CommanderError("internal", "A profile of another protocol");
       return createSmbEndpointProvider(host, { id, uuid, profile, profiles });
     },
     capabilities: smbMatrix,

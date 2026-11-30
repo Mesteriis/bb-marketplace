@@ -1,3 +1,4 @@
+import type { ExtensionProfileProtocol } from "./src/core/wire/rpc.ts";
 // S16
 import { CommanderEditOpener, waitForEdit } from "./src/adapters/bb/edit-app.tsx";
 import { EDIT_OPENER } from "./src/core/wire/edit.ts";
@@ -270,14 +271,15 @@ function useJobs(rpc: Rpc, revision: number) {
 // S24: the owner's connection profiles. The list is read once, and again after a change or an "endpoints" event.
 function useProfiles(rpc: Rpc, revision: number) {
   const [profiles, setProfiles] = useState<ProfileView[] | null>(null);
+  const [extensionProtocols, setExtensionProtocols] = useState<ExtensionProfileProtocol[]>([]);
   const [error, setError] = useState<Problem | null>(null);
   useEffect(() => {
     let live = true;
-    rpc.call("profile_list", {}).then((reply) => { if (live) { setProfiles(reply.profiles); setError(null); } },
+    rpc.call("profile_list", {}).then((reply) => { if (live) { setProfiles(reply.profiles); setExtensionProtocols(reply.extensionProtocols ?? []); setError(null); } },
       (failure) => { if (live) setError(problemOf(failure)); });
     return () => { live = false; };
   }, [rpc, revision]);
-  return { profiles, error };
+  return { profiles, error, extensionProtocols };
 }
 
 function CommanderPage({ compact = false, environment, threadId }: { compact?: boolean; environment?: string; threadId?: string }) {
@@ -337,7 +339,7 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
   const [profileRevision, setProfileRevision] = useState(0);
   const [vault, setVault] = useState<VaultState>("unknown");
   const [grants, setGrants] = useState<AgentGrant[]>([]);
-  const { profiles, error: profilesError } = useProfiles(rpc, profileRevision);
+  const { profiles, error: profilesError, extensionProtocols } = useProfiles(rpc, profileRevision);
   useEffect(() => {
     if (page.kind !== "profiles") return;
     let live = true;
@@ -501,10 +503,10 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
   }), [rpc]);
   if (page.kind === "extensions") {
     return <ExtensionsPage actions={extensionActions} onBack={() => setPage({ kind: "files" })}
-      onConnections={() => setPage({ kind: "profiles", startNew: false })} />;
+      onConnections={() => { setProfileRevision((value) => value + 1); setPage({ kind: "profiles", startNew: false }); }} />;
   }
   if (page.kind === "profiles") {
-    return <ProfilesPage profiles={profiles} error={profilesError} vault={vault} grants={grants} actions={profileActions} startNew={page.startNew}
+    return <ProfilesPage profiles={profiles} extensionProtocols={extensionProtocols} error={profilesError} vault={vault} grants={grants} actions={profileActions} startNew={page.startNew}
       onReload={() => { setProfileRevision((value) => value + 1); void refreshEndpoints(); }} onVault={setVault}
       onBack={() => { setPage({ kind: "files" }); void refreshEndpoints(); }} />;
   }

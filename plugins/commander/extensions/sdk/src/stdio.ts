@@ -243,9 +243,9 @@ class StdioPeer {
         let secret: Promise<Uint8Array> | undefined;
         const provider = {
           ...params.provider,
-          secret: () => {
+          secret: (evidence?: import("./tls.ts").TlsLeafEvidence) => {
             callbacks.throwIfAborted();
-            return secret ??= this.callback("host.secret", { profileHandle: params.provider.profileHandle }, callbacks)
+            return secret ??= this.callback("host.secret", { ...evidence, profileHandle: params.provider.profileHandle }, callbacks)
               .then((bytes) => {
                 if (callbacks.aborted) {
                   bytes.fill(0);

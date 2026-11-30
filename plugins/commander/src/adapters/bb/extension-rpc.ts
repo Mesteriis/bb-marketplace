@@ -14,22 +14,27 @@ function ownerOnly<Input, Result>(handle: (input: Input, signal: AbortSignal) =>
   };
 }
 
-export function createExtensionRpc(store: ExtensionStore, host: ExtensionHost) {
+export function createExtensionRpc(store: ExtensionStore, host: ExtensionHost, onChange?: () => void) {
+  async function changed<T>(operation: Promise<T>): Promise<T> {
+    const result = await operation;
+    onChange?.();
+    return result;
+  }
   return {
     extension_list: ownerOnly(() => ({ extensions: store.list(), recovery: store.recoveryStatus() })),
     extension_inspect: ownerOnly(({ source }: z.output<Schemas["extension_inspect"]["input"]>, signal) => store.inspect(source, signal)),
-    extension_install: ownerOnly((input: z.output<Schemas["extension_install"]["input"]>, signal) => store.install(input, signal)),
-    extension_enable: ownerOnly(({ id }: { id: string }) => store.enable(id)),
-    extension_disable: ownerOnly(({ id }: { id: string }) => store.disable(id)),
+    extension_install: ownerOnly((input: z.output<Schemas["extension_install"]["input"]>, signal) => changed(store.install(input, signal))),
+    extension_enable: ownerOnly(({ id }: { id: string }) => changed(store.enable(id))),
+    extension_disable: ownerOnly(({ id }: { id: string }) => changed(store.disable(id))),
     extension_remove: ownerOnly(async ({ id }: { id: string }) => {
-      await store.remove(id);
+      await changed(store.remove(id));
       return {};
     }),
     extension_update: ownerOnly(({ id, token }: z.output<Schemas["extension_update"]["input"]>, signal) =>
-      store.update(id, { token }, signal)),
-    extension_rollback: ownerOnly(({ id }: { id: string }) => store.rollback(id)),
+      changed(store.update(id, { token }, signal))),
+    extension_rollback: ownerOnly(({ id }: { id: string }) => changed(store.rollback(id))),
     extension_confirm_modified: ownerOnly(({ id, reviewDigest }: z.output<Schemas["extension_confirm_modified"]["input"]>) =>
-      store.confirmModified(id, reviewDigest)),
+      changed(store.confirmModified(id, reviewDigest))),
     extension_journal: ownerOnly(({ id }: { id: string }) => ({ lines: host.journal(id), recovery: store.recoveryStatus() })),
     extension_retry_recovery: ownerOnly(() => ({ recovery: store.retryRecovery() })),
   };

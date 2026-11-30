@@ -155,4 +155,21 @@ export const MIGRATIONS: string[] = [
     CREATE UNIQUE INDEX extension_staging_token ON extension_staging (token_hash) WHERE token_hash IS NOT NULL;
     ALTER TABLE extensions ADD COLUMN modified_json TEXT;
   `,
+  `
+    CREATE TABLE connection_profiles_v2 (
+      id TEXT PRIMARY KEY NOT NULL,
+      protocol TEXT NOT NULL,
+      json TEXT NOT NULL,
+      target_generation INTEGER NOT NULL DEFAULT 0,
+      revision INTEGER NOT NULL DEFAULT 0,
+      secret_at TEXT,
+      probe_marks_json TEXT,
+      created_at TEXT NOT NULL
+    );
+    INSERT INTO connection_profiles_v2
+      SELECT id, protocol, json, target_generation, revision, secret_at, probe_marks_json, created_at
+      FROM connection_profiles;
+    DROP TABLE connection_profiles;
+    ALTER TABLE connection_profiles_v2 RENAME TO connection_profiles;
+  `,
 ];

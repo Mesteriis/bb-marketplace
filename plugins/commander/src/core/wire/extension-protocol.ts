@@ -91,7 +91,11 @@ export const ExtMethods = {
   "host.read": method("host.read", "to-host",
     z.strictObject({ fileHandle: Handle, offset: Size, length: ByteLength }), ReadResult),
   "host.secret": method("host.secret", "to-host",
-    z.strictObject({ profileHandle: Handle }), Empty),
+    z.strictObject({
+      profileHandle: Handle,
+      tlsLeafSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+      tlsAuthorized: z.boolean().optional(),
+    }), Empty),
 };
 export type ExtMethod = keyof typeof ExtMethods;
 

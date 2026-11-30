@@ -105,6 +105,10 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
   const drains = new Map<string, Promise<void>>();
 
   const installedRows = db.prepare<[], Row>("SELECT * FROM extensions ORDER BY id, active DESC, installed_at DESC, version");
+  const providerRow = db.prepare<[string], Row>(`
+    SELECT extensions.* FROM extensions, json_each(extensions.manifest_json, '$.contributes.providers') AS item
+    WHERE active = 1 AND json_extract(item.value, '$.kind') = ?
+  `);
   const rowsById = db.prepare<[string], Row>("SELECT * FROM extensions WHERE id = ?");
   const activeRow = db.prepare<[string], Row>("SELECT * FROM extensions WHERE id = ? AND active = 1");
   const versionRow = db.prepare<[string, string], Row>("SELECT * FROM extensions WHERE id = ? AND version = ?");
@@ -741,7 +745,16 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
   }
 
   return {
-    inspect, install, enable, disable, remove, update, rollback, confirmModified, acquire,
+    inspect, install, enable, disable, remove, update, rollback, confirmModified, acquire, callVersion,
+    provider(kind: string) {
+      const row = providerRow.get(kind);
+      if (!row || recovery.status().status !== "ready") return null;
+      const current = verifyRow(row, false) === "modified" ? versionRow.get(row.id, row.version) ?? row : row;
+      const hashes = fileRows.all(row.id, row.version).map(({ path, sha256, kind, executable }) => [path, sha256, kind, executable]);
+      hashes.sort(([a], [b]) => String(a).localeCompare(String(b), "en"));
+      const digest = createHash("sha256").update(JSON.stringify(hashes)).digest("hex");
+      return { ...view(current), providerRevision: `${row.version}:${digest}` };
+    },
     list() {
       const checked = recovery.status().status === "ready";
       return installedRows.all().flatMap((row) => {

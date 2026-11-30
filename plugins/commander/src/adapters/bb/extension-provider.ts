@@ -1,0 +1,164 @@
+import { randomUUID } from "node:crypto";
+import { CAPABILITY_NAMES, CommanderError, type ErrorReason } from "../../core/errors.ts";
+import { probeFresh, type ConnectionProfile, type SecretInput, type TlsPin } from "../../core/connection-profile.ts";
+import type { ProviderContribution } from "../../core/extension/manifest.ts";
+import { profileFields } from "../../core/extension/profile-schema.ts";
+import type { Capability } from "../../core/model.ts";
+import { samePath } from "../../core/path.ts";
+import { ExtMethods, type ExtMethod } from "../../core/wire/extension-protocol.ts";
+import { FRAME_LIMITS } from "../../core/wire/frames.ts";
+import type { InstalledExtension } from "../../core/wire/rpc.ts";
+import type { ExtensionHost } from "./extension-host.ts";
+import { extensionFailed } from "./extension-process.ts";
+import type { ProtocolEntry } from "./protocol-registry.ts";
+
+type Transport = { tls: "required" | "none"; tlsPin: TlsPin | null; plaintextConsent: boolean };
+type TlsEvidence = { tlsLeafSha256?: string | undefined; tlsAuthorized?: boolean | undefined };
+type ReadCapability = "list" | "stat" | "read" | "seek";
+const readable = new Set<string>(["list", "stat", "read", "seek"]);
+const unsupported = (capability: Capability) => new CommanderError(
+  "unsupported", "The server cannot do this operation", false, `capability_${capability}` as ErrorReason,
+);
+
+export function checkExtensionSecretTransport(profile: Transport, evidence: TlsEvidence): void {
+  const accepted = profile.tls === "none" ? profile.plaintextConsent
+    : evidence.tlsLeafSha256 !== undefined
+      && (profile.tlsPin ? evidence.tlsLeafSha256 === profile.tlsPin.sha256 : evidence.tlsAuthorized === true);
+  if (!accepted) throw new CommanderError("connection_failed", "The extension did not confirm the profile's TLS requirements", false, "tls_rejected");
+}
+
+export function extensionProtocolEntry(ext: InstalledExtension & { providerRevision?: string }, contribution: ProviderContribution, host: Pick<ExtensionHost, "call">): ProtocolEntry {
+  const { kind } = contribution;
+  // Offset reads are tied to the package that actually proved them.
+  const revision = ext.providerRevision ?? `${ext.version}:${ext.sha256Manifest}`;
+  const configSchema = profileFields(contribution.profileSchema, false);
+  const secretSchema = profileFields(contribution.profileSchema, true);
+
+  async function call<M extends Extract<ExtMethod, `provider.${string}`>>(
+    method: M, profile: ConnectionProfile, params: Record<string, unknown>, signal: AbortSignal,
+    getSecret?: (signal: AbortSignal) => Promise<SecretInput>, onData?: (bytes: Uint8Array) => void,
+  ) {
+    if (ext.state !== "enabled") throw extensionFailed(ext.state);
+    if (!("config" in profile) || profile.protocol !== kind || profile.extensionId !== ext.id) throw extensionFailed("disabled");
+    const config = configSchema.safeParse(profile.config);
+    if (!config.success) throw new CommanderError("invalid_name", "Invalid extension profile settings");
+
+    const profileHandle = randomUUID();
+    const provider = { kind, profileHandle, config: {
+      ...config.data, host: profile.host, port: profile.port, username: profile.username,
+      tls: profile.tls, tlsPin: profile.tlsPin, plaintextConsent: profile.plaintextConsent,
+    } };
+    let refusal: CommanderError | undefined;
+    try {
+      const result = await host.call(ext, method, { ...params, provider }, signal, {
+        onData,
+        ...(getSecret ? { serve: { async secret(request, callbackSignal) {
+          if (request.profileHandle !== profileHandle) throw new Error("Invalid profile handle");
+          try {
+            checkExtensionSecretTransport(profile, request);
+            const secret = await getSecret(callbackSignal);
+            callbackSignal.throwIfAborted();
+            if (!("fields" in secret) || !secretSchema.safeParse(secret.fields).success) {
+              throw new CommanderError("auth_failed", "Invalid extension profile credential");
+            }
+            return new TextEncoder().encode(JSON.stringify(secret.fields));
+          } catch (error) {
+            if (error instanceof CommanderError) refusal = error;
+            throw error;
+          }
+        } } } : {}),
+      });
+      if (refusal) throw refusal;
+      return ExtMethods[method].result.parse(result) as ReturnType<typeof ExtMethods[M]["result"]["parse"]>;
+    } catch (error) {
+      throw refusal ?? error;
+    }
+  }
+
+  function state(capability: Capability, observed: Partial<Record<ReadCapability, string>> | undefined) {
+    if (!readable.has(capability)) return "no";
+    const name = capability as ReadCapability;
+    const declared = contribution.capabilities[name];
+    if (declared === "no") return "no";
+    if (observed) return observed[name] === "yes" ? "yes" : "no";
+    if (name !== "seek" && declared === "yes") return "yes";
+    return "conditional";
+  }
+
+  return {
+    kind,
+    extension: { id: ext.id, version: revision, kind, title: contribution.title, profileSchema: contribution.profileSchema, state: ext.state },
+    writesTrial: false,
+    checker: {
+      async probe({ profile, signal, getSecret }) {
+        if (contribution.capabilities.probe === "no") throw new CommanderError("unsupported", "The extension does not support a profile check");
+        const result = await call("provider.probe", profile, {}, signal, getSecret);
+        return {
+          tls: null, cleanup: "none", steps: [{ id: "connect", ok: true }],
+          observed: { server: null, etag: null, atomicCreate: false, atomicReplace: false, versioning: null,
+            extensionCapabilities: result.capabilities, extensionVersion: revision },
+        };
+      },
+    },
+    capabilities: ({ probe }) => ({
+      rows: CAPABILITY_NAMES.map((capability) => ({
+        capability,
+        cell: { state: state(capability, probe?.fresh && probe.extensionVersion === revision ? probe.extensionCapabilities : undefined), note: null },
+      })),
+      time: [],
+    }),
+    createProvider({ id, uuid, profile, profiles }) {
+      const closed = new AbortController();
+      const getSecret = profile.secretRef ? (signal: AbortSignal) => profiles.secret(uuid, signal, profile.target) : undefined;
+      const signalFor = (signal: AbortSignal) => AbortSignal.any([signal, closed.signal]);
+      function observed() {
+        const current = profiles.profile(uuid);
+        if (current?.target === profile.target && current.probe?.extensionVersion === revision && probeFresh(current)) return current.probe?.extensionCapabilities;
+      }
+      function requireCapability(capability: ReadCapability) {
+        const status = state(capability, observed());
+        if (status === "no" || (capability === "seek" && status !== "yes")) throw unsupported(capability);
+      }
+      return {
+        endpoint: { id, provider: kind, label: profile.name, machine: `${profile.host}:${profile.port}`.slice(0, 200), hostId: null, readOnly: true, caseSensitive: true },
+        get capabilities() {
+          const latest = observed();
+          return new Set(CAPABILITY_NAMES.filter((cap) => state(cap, latest) === "yes"));
+        },
+        get capabilitiesPending() {
+          const latest = observed();
+          return new Set(CAPABILITY_NAMES.filter((cap) => cap !== "seek" && state(cap, latest) === "conditional"));
+        },
+        async list(path, params, signal) {
+          requireCapability("list");
+          const page = await call("provider.list", profile, { path, ...params }, signalFor(signal), getSecret);
+          if (page.entries.length > params.limit) throw extensionFailed("protocol_error");
+          return page;
+        },
+        async stat(path, signal) {
+          requireCapability("stat");
+          const { entry } = await call("provider.stat", profile, { path }, signalFor(signal), getSecret);
+          const requested = path.segments.at(-1);
+          if (entry && requested && !samePath({ segments: [entry.name] }, { segments: [requested] }, true)) throw extensionFailed("protocol_error");
+          return entry;
+        },
+        async read(path, offset, length, expect, signal) {
+          requireCapability("read");
+          if (offset > 0n) requireCapability("seek");
+          const bytes = new Uint8Array(Math.min(length, FRAME_LIMITS.dataMax));
+          let received = 0;
+          await call("provider.read", profile, { path, offset: offset.toString(), length: bytes.length, expect }, signalFor(signal), getSecret, (chunk) => {
+            bytes.set(chunk, received);
+            received += chunk.length;
+          });
+          return bytes.subarray(0, received);
+        },
+        async openWrite() { throw unsupported("write"); },
+        async mkdir() { throw unsupported("mkdir"); },
+        async rename() { throw unsupported("rename"); },
+        async remove() { throw unsupported("remove"); },
+        close() { closed.abort(); },
+      };
+    },
+  };
+}

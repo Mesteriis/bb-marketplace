@@ -38,3 +38,19 @@ export function writePackage(path: string, version = "1.0.0", id = "owner.echo",
   writeFileSync(join(path, "value.txt"), "abc");
   return { kind: "dir", path } as const;
 }
+
+export function writeReadOnlyPackage(path: string, kind = "fixture-ro", id = "test.fixture", version = "1.0.0") {
+  mkdirSync(path);
+  writeFileSync(join(path, "commander-extension.json"), JSON.stringify({
+    id, version, name: "Fixture", description: "Read-only fixture", author: "Tests",
+    api: "1", entry: { kind: "node", main: "provider-ro.mjs" }, permissions: [],
+    contributes: { providers: [{ kind, title: "Fixture", profileSchema: {
+      token: { type: "secret" }, testSecret: { type: "boolean", required: false },
+      foreignHandle: { type: "string", required: false }, authorized: { type: "boolean", required: false },
+    }, capabilities: { list: "yes", stat: "yes", read: "yes", seek: "runtime", probe: "yes" } }] },
+  }));
+  for (const file of ["provider-ro.mjs", "peer.mjs"]) {
+    writeFileSync(join(path, file), readFileSync(join("tests/fixtures/extensions", file)));
+  }
+  return { kind: "dir", path } as const;
+}

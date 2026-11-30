@@ -74,3 +74,20 @@ fd 3 или неисправимом нарушении протокола SDK �
   ]
 }
 ```
+
+A network provider starts TLS and waits for the socket's `secureConnect`
+event before asking for credentials. Use the helper on the socket that will
+receive the credentials:
+
+```ts
+import { tlsLeafEvidence } from "@makosh/commander-extension-sdk";
+
+const secret = await params.provider.secret(tlsLeafEvidence(socket));
+```
+
+The bytes contain a UTF-8 JSON object keyed by the `secret` fields in
+`profileSchema`. With a pin, Commander compares the reported leaf digest to
+the saved pin. Without a pin, Commander requires a reported successful TLS
+authorization. The extension is responsible for verifying and using the same
+socket. For a profile with explicit consent to an open channel, call
+`params.provider.secret()` without TLS evidence.

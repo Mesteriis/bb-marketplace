@@ -384,3 +384,42 @@ test("the matrix screen shows what the server sent for ANY protocol: a second pr
     "Возможностьold-ftp", "Список listесть", "Запись writeусловно1", "Сверка и время", "Время после копиине проверено: сверка по времени будет «неизвестно», пока нет проверки подключения",
   ]);
 });
+
+test("creates an extension profile with public fields and saves its credential separately", async () => {
+  const { acts } = page({ startNew: "fixture-ro", extensionProtocols: [{
+    kind: "fixture-ro", title: "Fixture", profileSchema: {
+      repository: { type: "string", title: "Репозиторий" },
+      depth: { type: "number", title: "Глубина" },
+      hidden: { type: "boolean", title: "Скрытые" },
+      token: { type: "secret", title: "Токен" },
+    },
+  }] });
+  expect(screen.getByLabelText("Репозиторий").getAttribute("type")).toBe("text");
+  expect(screen.getByLabelText("Глубина").getAttribute("type")).toBe("number");
+  expect(screen.getByLabelText("Скрытые").getAttribute("type")).toBe("checkbox");
+  expect(screen.getByLabelText("Токен").getAttribute("type")).toBe("password");
+  type("Название", "Мой каталог");
+  type("Сервер", "fixture.test");
+  type("Пользователь", "reader");
+  type("Репозиторий", "test-fixture");
+  type("Глубина", "3");
+  type("Токен", "fixture-only");
+  fireEvent.click(screen.getByRole("button", { name: /Сохранить/ }));
+  await waitFor(() => expect(acts.create).toHaveBeenCalledWith({
+    protocol: "fixture-ro", name: "Мой каталог", host: "fixture.test", port: 443, username: "reader",
+    tls: "required", tlsPin: null, plaintextConsent: false, config: { repository: "test-fixture", depth: 3, hidden: false },
+  }));
+  await waitFor(() => expect(acts.setSecret).toHaveBeenCalledWith(
+    "00000000-0000-4000-8000-0000000000aa", { fields: { token: "fixture-only" } }, 0,
+  ));
+});
+
+test("keeps the profile visible when its extension is disabled", () => {
+  page({ profiles: [{
+    ...base, id: "00000000-0000-4000-8000-00000000000a", name: "Пример", protocol: "fixture-ro",
+    host: "fixture.test", port: 443, username: "reader", tls: "required", tlsPin: null,
+    plaintextConsent: false, config: {}, extensionState: "disabled",
+  }] });
+  const row = screen.getByRole("row", { name: /Пример/ });
+  expect(within(row).getByText("Расширение отключено")).toBeTruthy();
+});

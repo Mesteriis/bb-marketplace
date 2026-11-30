@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ProfileSchema } from "../extension/profile-schema.ts";
 import { ExtensionManifest } from "../extension/manifest.ts";
 import {
   ConflictDecision, ConflictPolicy, Endpoint, EndpointId, Entry, Initiator, JobProgress, JobState,
@@ -266,6 +267,13 @@ const ExtensionInspection = z.discriminatedUnion("status", [
 ]);
 export type ExtensionInspection = z.infer<typeof ExtensionInspection>;
 
+export const ExtensionProfileProtocol = z.strictObject({
+  kind: NetworkProtocol,
+  title: z.string(),
+  profileSchema: ProfileSchema,
+});
+export type ExtensionProfileProtocol = z.infer<typeof ExtensionProfileProtocol>;
+
 export const InstalledExtension = z.strictObject({
   ...extensionId.shape,
   version: ExtensionManifest.shape.version,
@@ -426,7 +434,7 @@ export const rpcSchemas = {
   archive_password_cancel: { input: z.strictObject({ archiveId: z.uuid() }), output: empty },
   scan_cancel: { input: z.union([scanId, searchRequestId]), output: empty },
   // S24: connection profiles are the owner's. An agent has no profile method, only grants on a profile endpoint.
-  profile_list: { input: empty, output: z.strictObject({ profiles: z.array(ProfileView).max(256) }) },
+  profile_list: { input: empty, output: z.strictObject({ profiles: z.array(ProfileView).max(256), extensionProtocols: z.array(ExtensionProfileProtocol).optional() }) },
   profile_create: { input: ProfileDraft, output: ProfileView },
   profile_update: {
     input: z.strictObject({ id: z.uuid(), profile: ProfileDraft, revision: z.int().min(0) }),
