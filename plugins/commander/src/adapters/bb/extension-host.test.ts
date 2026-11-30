@@ -161,6 +161,24 @@ it.each(["garbage", "oversized"])("isolates %s on fd 3", async (docId) => {
   await expect(close(host, ref("echo"))).resolves.toEqual({});
 });
 
+it("treats EPERM from killing an exited process group as gone and still fails the call", async () => {
+  // macOS answers kill(-pgid) with EPERM when the group holds only zombies (the extension already exited).
+  const kill = process.kill.bind(process);
+  const spy = vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: string | number) => {
+    if (pid < 0) throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+    return kill(pid, signal);
+  }) as typeof process.kill);
+  try {
+    const { host } = setup();
+    await expect(close(host, ref("noisy-stdout"), "garbage")).rejects.toMatchObject({
+      code: "extension_failed", reason: "protocol_error",
+    });
+    await children[0].closed;
+    expect(spy.mock.calls.some(([pid]) => (pid as number) < 0)).toBe(true);
+    await expect(close(host, ref("echo"))).resolves.toEqual({});
+  } finally { spy.mockRestore(); }
+});
+
 it("fails every pending request when a live extension closes fd 3", async () => {
   const { host } = setup();
   const pending = Promise.allSettled([
