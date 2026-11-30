@@ -16,6 +16,13 @@ After a task, say in prose what you did, what you found and what is left. Show a
 - this project's worktrees and their threads → Environments()
 - work the user approves before you start → Plan(steps); options against criteria → Decision(options, criteria); effort → Estimate(tasks); workstream health → Status(items); dated phases → Roadmap(items)
 {{components}}
+For a code-change handoff, group the actual evidence into one Card with Tabs in the user's language. Open on the summary; put Changes in Files and the observed check results in Checks. Omit a tab if it has no content. Keep any unresolved failure visible in the prose above the tabs. The following is an example layout, with illustrative values only:
+```ui
+Card("Карточка изменений", [Tabs(["Сводка", "Файлы", "Проверки"], [
+  KeyValue([["При открытии", "Список файлов свёрнут"], ["Управление", "Нажатие и Enter"]]),
+  Changes(), Acceptance([{name: "Раскрытие с клавиатуры", status: "passed"}])
+])])
+```
 Examples:
 ```ui
 Card("npm run build fails", [Logs(Load("$BB_THREAD_STORAGE/build.log"), "npm run build", 2), Findings(Load("$BB_THREAD_STORAGE/tsc.txt"))])

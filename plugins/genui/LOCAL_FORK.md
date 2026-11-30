@@ -15,3 +15,5 @@ Imported into `bb-marketplace/plugins/genui` with git subtree. Original branding
 When Source Control is absent, Changes reads the reply thread's working tree
 through Makosh Git's read-only threadChanges RPC. The file list, scoped
 filters and snapshot use the same Changes view as the primary provider.
+
+Reply blocks group source and clipboard actions under one disclosure. The code-work instructions group handoffs into summary, files and checks tabs, and ask agents to report findings and failures during the turn. BB renders native command rows.

@@ -1,5 +1,5 @@
 // What sits under a rendered UI (see Frame in LiveUi.tsx). A chat reply keeps
-// a Source toggle that shows only on hover, so replies read quiet; the
+// an actions disclosure for Source and Markdown; the
 // gallery names each example in a footer with Source, Copy and Open. Both
 // open the same source panel: the spec with numbered lines in BB's code
 // viewer, the files it reads, and its diagnostics. A ```ui block also gets
@@ -193,19 +193,12 @@ function GalleryMarkdownCopy({ markdown }: { markdown: () => string }) {
   );
 }
 
-/** The reply's quiet actions under a UI: hidden at rest, shown while the reply is hovered or the action focused. */
+/** Secondary actions under a reply share one keyboard-accessible disclosure. */
 const REPLY_ACTION = cn(
-  "inline-flex cursor-pointer items-center gap-1 rounded-sm text-[11px] text-subtle-foreground transition-opacity duration-150 hover:text-foreground focus-visible:opacity-100 group-hover/genui:opacity-100 [@media(hover:none)]:opacity-100",
-  // Fork: on a phone a pseudo-element gives the 18px text a 38px tap area without moving it.
-  "relative max-md:pointer-coarse:after:absolute max-md:pointer-coarse:after:-inset-x-1.5 max-md:pointer-coarse:after:-inset-y-2.5",
+  "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-state-hover hover:text-foreground",
   FOCUS,
 );
 
-/**
- * A reply's Source toggle, and for ```ui blocks a "Copy as markdown" action
- * beside it: hidden until the reply is hovered or one is focused, then the
- * source panel under them.
- */
 export function ReplySource({
   source,
   language,
@@ -221,24 +214,36 @@ export function ReplySource({
   markdown?: () => string;
 }) {
   const [open, setOpen] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const actionsId = useId();
+  const closeActions = () => {
+    setActionsOpen(false);
+    trigger.current?.focus();
+  };
   const panelId = useId();
   const { copied, copy } = useCopy(() => source, SOURCE_COPY);
   const lines = source.replace(/\n$/, "").split("\n").length;
   return (
     <>
-      <div className="-mt-2 flex justify-end gap-3">
-        {markdown === undefined ? null : <ReplyMarkdownCopy markdown={markdown} shown={open} />}
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={() => setOpen((shown) => !shown)}
-          // Quiet at rest; once open, the way to close it stays in view.
-          className={cn(REPLY_ACTION, open ? "opacity-100" : "opacity-0")}
-        >
-          <Icon name="Code" aria-hidden className="size-3" />
-          {open ? "Hide source" : "Source"}
+      <div className="-mt-2 flex flex-wrap items-center justify-end gap-1"
+        onKeyDown={event => { if (event.key === "Escape" && actionsOpen) closeActions(); }}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setActionsOpen(false); }}>
+        <button type="button" ref={trigger} aria-label="Действия блока" title="Действия блока"
+          aria-expanded={actionsOpen} aria-controls={actionsId} className={REPLY_ACTION}
+          onClick={() => setActionsOpen(value => !value)}>
+          <Icon name="Ellipsis" aria-hidden className="size-4" />
         </button>
+        <div id={actionsId} hidden={!actionsOpen}>
+          <div className="flex flex-wrap gap-1 rounded-md border border-border">
+            {markdown && <ReplyMarkdownCopy markdown={markdown} onDone={closeActions} />}
+            <button type="button" aria-expanded={open} aria-controls={panelId} className={REPLY_ACTION}
+              onClick={() => { setOpen(value => !value); closeActions(); }}>
+              <Icon name="Code" aria-hidden className="size-3" />
+              {open ? "Hide source" : "Source"}
+            </button>
+          </div>
+        </div>
       </div>
       {open ? (
         <div className="-mt-1 overflow-hidden rounded-lg border border-border bg-background">
@@ -279,17 +284,11 @@ export function ReplySource({
   );
 }
 
-/** The reply's "Copy as markdown" action; `shown` keeps it in view while the source panel is open. */
-function ReplyMarkdownCopy({ markdown, shown }: { markdown: () => string; shown: boolean }) {
-  const { copied, copy } = useCopy(markdown, MARKDOWN_COPY);
+function ReplyMarkdownCopy({ markdown, onDone }: { markdown: () => string; onDone: () => void }) {
+  const { copy } = useCopy(markdown, MARKDOWN_COPY);
   return (
-    <button
-      type="button"
-      title="Copy this UI as markdown, with the values as they are now"
-      onClick={copy}
-      className={cn(REPLY_ACTION, shown || copied ? "opacity-100" : "opacity-0")}
-    >
-      <Icon name={copied ? "Check" : "FileText"} aria-hidden className="size-3" />
+    <button type="button" className={REPLY_ACTION} onClick={() => { copy(); onDone(); }}>
+      <Icon name="FileText" aria-hidden className="size-3" />
       Copy as markdown
     </button>
   );

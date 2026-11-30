@@ -65,6 +65,8 @@ describe("copying a ui block as markdown", () => {
   it("copies the block as it reads now, with the user's picks", async () => {
     const block = mountUi(FORM("[]"));
     fireEvent.click(within(block).getByRole("checkbox", { name: "JSON" }));
+    expect(within(block).queryByRole("button", { name: "Copy as markdown" })).toBeNull();
+    fireEvent.click(within(block).getByRole("button", { name: "Действия блока" }));
     await act(async () => {
       fireEvent.click(within(block).getByRole("button", { name: "Copy as markdown" }));
     });
@@ -78,6 +80,8 @@ describe("copying a ui block as markdown", () => {
   it("says so when the clipboard refuses", async () => {
     writeText.mockRejectedValueOnce(new Error("Write permission denied."));
     const block = mountUi(FORM("[]"));
+    expect(within(block).queryByRole("button", { name: "Copy as markdown" })).toBeNull();
+    fireEvent.click(within(block).getByRole("button", { name: "Действия блока" }));
     await act(async () => {
       fireEvent.click(within(block).getByRole("button", { name: "Copy as markdown" }));
     });
@@ -91,6 +95,7 @@ describe("copying a ui block as markdown", () => {
         <p>app</p>
       </Frame>,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Действия блока" }));
     expect(screen.getByRole("button", { name: "Source" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Copy as markdown" })).toBeNull();
   });
