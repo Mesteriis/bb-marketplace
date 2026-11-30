@@ -43,7 +43,7 @@ export function ProfilesPage(props: ProfilesPageProps) {
   const { profiles, actions } = props;
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState(false);
-  const [filter, setFilter] = useState<"all" | NetworkProtocol>("all");
+  const [filter, setFilter] = useState<NetworkProtocol | null>(null);
   const [query, setQuery] = useState("");
   const [dialog, setDialog] = useState<Dialog | null>(() => props.startNew ? { kind: "form", mode: "create", protocol: typeof props.startNew === "string" ? props.startNew : undefined } : null);
   const search = useRef<HTMLInputElement>(null);
@@ -53,9 +53,9 @@ export function ProfilesPage(props: ProfilesPageProps) {
   const extensionKinds = new Map(profiles?.flatMap((profile) => "config" in profile
     ? [[profile.protocol, profile.protocol] as const] : []));
   for (const { kind, title } of props.extensionProtocols ?? []) extensionKinds.set(kind, title);
-  const activeFilter = filter !== "all" && !PROTOCOLS.includes(filter) && !extensionKinds.has(filter) ? "all" : filter;
+  const activeFilter = filter !== null && !PROTOCOLS.includes(filter) && !extensionKinds.has(filter) ? null : filter;
 
-  const shown = useMemo(() => (profiles ?? []).filter((profile) => (activeFilter === "all" || profile.protocol === activeFilter)
+  const shown = useMemo(() => (profiles ?? []).filter((profile) => (activeFilter === null || profile.protocol === activeFilter)
     && (query.trim() === "" || (profile.name + " " + ("host" in profile ? profile.host : "")).toLowerCase().includes(query.trim().toLowerCase()))), [profiles, activeFilter, query]);
   const current = shown.find((profile) => profile.id === selected) ?? shown[0] ?? null;
 
@@ -106,8 +106,9 @@ export function ProfilesPage(props: ProfilesPageProps) {
           <label className="pf-search"><Icon name="Search" /><span className="pf-sr">Найти подключение</span>
             <input ref={search} placeholder="Найти подключение" value={query} onChange={(event) => setQuery(event.currentTarget.value)} /></label>
           <div className="pf-seg" role="group" aria-label="Протокол">
-            {(["all", ...PROTOCOLS, ...extensionKinds.keys()] as const).map((value) => <button key={value} type="button" aria-pressed={activeFilter === value}
-              onClick={() => setFilter(value)}>{value === "all" ? "Все" : extensionKinds.get(value) ?? protocolName[value]}</button>)}
+            <button type="button" aria-pressed={activeFilter === null} onClick={() => setFilter(null)}>Все</button>
+            {[...PROTOCOLS, ...extensionKinds.keys()].map((value) => <button key={value} type="button" aria-pressed={activeFilter === value}
+              onClick={() => setFilter(value)}>{extensionKinds.get(value) ?? protocolName[value]}</button>)}
           </div>
         </div>
 

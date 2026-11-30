@@ -424,15 +424,17 @@ test("keeps the profile visible when its extension is disabled", () => {
   expect(within(row).getByText("Расширение отключено")).toBeTruthy();
 });
 
-test("filters profiles by extension kind, including disabled extensions", () => {
+test.each(["git-ro", "all"])("filters profiles of extension kind %s, including disabled extensions", (protocol) => {
   page({ profiles: [assets, {
-    ...base, id: "00000000-0000-4000-8000-00000000000a", name: "Архив", protocol: "git-ro",
+    ...base, id: "00000000-0000-4000-8000-00000000000a", name: "Архив", protocol,
     address: "none", config: { repository: "/fixtures/repo" }, extensionState: "disabled",
   }] });
   const filter = within(screen.getByRole("group", { name: "Протокол" }));
-  fireEvent.click(filter.getByRole("button", { name: "git-ro" }));
+  fireEvent.click(filter.getByRole("button", { name: protocol }));
   expect(screen.getByRole("row", { name: /Архив/ })).toBeTruthy();
   expect(screen.queryByRole("row", { name: /assets-prod/ })).toBeNull();
+  fireEvent.click(filter.getByRole("button", { name: "Все" }));
+  expect(screen.getByRole("row", { name: /assets-prod/ })).toBeTruthy();
 });
 
 test("saves an addressless extension profile with no network inputs", async () => {
