@@ -1,10 +1,11 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { PassThrough } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
-import { createExtensionHost, spawnExtensionProcess, type ExtensionRef } from "./extension-host.ts";
+import { createExtensionHost, spawnExtensionProcess, type ExtensionRef, type SpawnFn } from "./extension-host.ts";
 
 it("names the shared output limit journalBytes", async () => {
   const { DEFAULT_HOST_LIMITS } = await import("./extension-host.ts");
@@ -12,6 +13,7 @@ it("names the shared output limit journalBytes", async () => {
 });
 
 const dir = resolve("tests/fixtures/extensions");
+const racingExitFailure = { code: "extension_failed", reason: expect.stringMatching(/^(crashed|protocol_error)$/) };
 const children: { process: ChildProcessWithoutNullStreams; closed: Promise<unknown> }[] = [];
 
 afterEach(async () => {
@@ -121,18 +123,21 @@ it.each(["hang", "ignore-cancel"])("kills %s only after cancellation grace, fail
 it("backs off between consecutive crashes and stops retrying at the threshold", async () => {
   const { host, launch, advance } = setup();
   const fail = () => close(host, ref("crash")).catch((error: unknown) => error);
-  expect(await fail()).toMatchObject({ code: "extension_failed", reason: "crashed" });
+  expect(await fail()).toMatchObject(racingExitFailure);
+  await children[0].closed;
   expect(host.state("crash", "1.0.0")).toBe("stopped");
   const second = fail();
   advance(29);
   expect(launch).toHaveBeenCalledTimes(1);
   advance(1);
-  expect(await second).toMatchObject({ code: "extension_failed", reason: "crashed" });
+  expect(await second).toMatchObject(racingExitFailure);
+  await children[1].closed;
   const third = fail();
   advance(59);
   expect(launch).toHaveBeenCalledTimes(2);
   advance(1);
-  expect(await third).toMatchObject({ code: "extension_failed", reason: "crashed" });
+  expect(await third).toMatchObject(racingExitFailure);
+  await children[2].closed;
   expect(host.state("crash", "1.0.0")).toBe("crashed");
   expect(await fail()).toMatchObject({ code: "extension_failed", reason: "crashed" });
   expect(launch).toHaveBeenCalledTimes(3);
@@ -175,6 +180,51 @@ it("fails every pending request when a live extension closes fd 3", async () => 
   } finally {
     clearTimeout(timer);
     await host.shutdown();
+  }
+});
+
+it.each([
+  { scenario: "exit before EOF", exitAt: 0, reason: "crashed", killed: false },
+  { scenario: "exit 19 ms after EOF", exitAt: 19, reason: "crashed", killed: false },
+  { scenario: "no exit by 20 ms after EOF", exitAt: null, reason: "protocol_error", killed: true },
+] as const)("classifies $scenario with deterministic protocol events", async ({ exitAt, reason, killed }) => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const stdio = [new PassThrough(), new PassThrough(), new PassThrough(), new PassThrough()] as const;
+  const fake = Object.assign(new EventEmitter(), {
+    stdin: stdio[0], stdout: stdio[1], stderr: stdio[2], stdio,
+    exitCode: null as number | null,
+    signalCode: null,
+    kill: vi.fn(() => true),
+  });
+  // The host receives just the ChildProcess surface it uses. No pid means no OS signals.
+  const spawn: SpawnFn = () => fake as unknown as ChildProcessWithoutNullStreams;
+  const { host } = setup(1024, { spawn });
+  const outcome = close(host, ref("crash")).catch((error: unknown) => error);
+  const emitExit = () => {
+    fake.exitCode = 17;
+    fake.emit("exit", 17, null);
+  };
+  try {
+    if (exitAt === 0) emitExit();
+    stdio[3].emit("end");
+    stdio[3].emit("close");
+
+    await vi.advanceTimersByTimeAsync(19);
+    expect(host.journal("crash")).toEqual([]);
+    expect(fake.kill).toHaveBeenCalledTimes(0);
+    if (exitAt === 19) emitExit();
+
+    await vi.advanceTimersByTimeAsync(1);
+    if (killed) expect(fake.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL");
+    else expect(fake.kill).toHaveBeenCalledTimes(0);
+
+    fake.emit("close");
+    await expect(outcome).resolves.toMatchObject({ code: "extension_failed", reason });
+    expect(host.journal("crash")).toEqual([{ version: "1.0.0", source: "host", text: reason }]);
+  } finally {
+    fake.emit("close");
+    await host.shutdown();
+    vi.useRealTimers();
   }
 });
 
@@ -286,7 +336,8 @@ it.skipIf(process.platform === "win32")("executes the platform entry directly an
 it("shuts down every slot, cancels in-flight and backoff requests, and rejects new calls", async () => {
   const { host, launch, stderr } = setup();
   await close(host, ref("echo"));
-  await expect(close(host, ref("crash"))).rejects.toMatchObject({ code: "extension_failed", reason: "crashed" });
+  await expect(close(host, ref("crash"))).rejects.toMatchObject(racingExitFailure);
+  await children[1].closed;
   const backoff = close(host, ref("crash")).catch((error: unknown) => error);
   const active = close(host, ref("hang")).catch((error: unknown) => error);
   await vi.waitFor(() => expect(stderr("hang")).toBe("waiting\n"));
@@ -350,13 +401,16 @@ it("clears a version's crash threshold on reset", async () => {
   const { host, launch, advance } = setup();
   const crash = ref("crash", "recovered");
   const start = () => close(host, crash).catch((error: unknown) => error);
-  expect(await start()).toMatchObject({ code: "extension_failed", reason: "crashed" });
+  expect(await start()).toMatchObject(racingExitFailure);
+  await children[0].closed;
   const second = start();
   advance(30);
-  expect(await second).toMatchObject({ code: "extension_failed", reason: "crashed" });
+  expect(await second).toMatchObject(racingExitFailure);
+  await children[1].closed;
   const third = start();
   advance(60);
-  expect(await third).toMatchObject({ code: "extension_failed", reason: "crashed" });
+  expect(await third).toMatchObject(racingExitFailure);
+  await children[2].closed;
   expect(host.state("recovered", "1.0.0")).toBe("crashed");
   expect(host.reset("recovered", "1.0.0")).toBe(true);
   expect(host.state("recovered", "1.0.0")).toBe("stopped");
