@@ -518,3 +518,5 @@
 .cm-pick-foot span { flex: none; }
 .cm-pick-foot kbd { margin-left: auto; font-family: ui-monospace, Menlo, monospace; font-size: 11px; border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; }
 .cm-picker-pop .pf-tag { --pf-ok: var(--success, oklch(74% .15 155)); --pf-warn: var(--warning, oklch(75% .16 50)); --pf-bad: var(--destructive, oklch(65% .16 22)); --pf-info: var(--info, oklch(72% .11 245)); }
+
+.cm-section-nav { display: flex; flex: none; align-items: center; gap: 4px; }
