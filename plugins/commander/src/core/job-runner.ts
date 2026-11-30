@@ -25,6 +25,7 @@ import { fromBig, toBig } from "./size.ts";
 export interface RunnerDeps {
   store: JobStore;
   provider(endpoint: EndpointId): FileProvider;
+  withConnections?(run: () => Promise<void>): Promise<void>;
   now(): Date;
   uuid(): string;
   chunkBytes?: number;
@@ -786,8 +787,9 @@ export class JobRunner {
     this.stopping.signal.throwIfAborted();
     if (this.active.has(id)) return;
     const controller = new AbortController();
+    const execute = () => this.execute(id, AbortSignal.any([controller.signal, this.stopping.signal]), snapshot);
     const done = Promise.resolve()
-      .then(() => this.execute(id, AbortSignal.any([controller.signal, this.stopping.signal]), snapshot))
+      .then(() => this.deps.withConnections ? this.deps.withConnections(execute) : execute())
       .catch(async (error: unknown) => {
         if (this.stopping.signal.aborted) return;
         const job = await this.requireJob(id);

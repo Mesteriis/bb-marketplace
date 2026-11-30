@@ -1,3 +1,4 @@
+import { startFakeTlsServer } from "../src/adapters/bb/testing/fake-tls-server.ts";
 import { rm } from "node:fs/promises";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { bundleFixture, manifest } from "../extensions/sdk/tests/package.ts";
@@ -146,4 +147,21 @@ it("transmits a block title and the line total on open and window", async () => 
       .resolves.toEqual({ docId: doc.docId, total: 2, totalLines: 3,
         blocks: [{ kind: "text", title: "Source", firstLine: 3, lines: ["three"] }] });
   } finally { await host.call(ref, "viewer.close", { docId: doc.docId }, signal()); }
+});
+
+it("attests a live TLS socket on each SDK provider request", async () => {
+  const server = await startFakeTlsServer("https");
+  const seen: string[] = [];
+  try {
+    for (const profileHandle of ["one", "two"]) {
+      await expect(host.call(ref, "provider.probe", { provider: {
+        kind: "demo", profileHandle, config: { tlsPort: server.port },
+      } }, signal(), { serve: { tls(evidence) {
+        expect(evidence.tlsLeafSha256 === server.pin).toBe(true);
+        expect(evidence.tlsAuthorized).toBe(false);
+        seen.push(evidence.profileHandle);
+      } } })).resolves.toMatchObject({ capabilities: { probe: "yes" } });
+    }
+    expect(seen).toEqual(["one", "two"]);
+  } finally { await server.close(); }
 });

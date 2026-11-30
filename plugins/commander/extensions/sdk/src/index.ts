@@ -1,8 +1,10 @@
 import type { z } from "zod";
 import type { ViewerBlock } from "../../../src/core/extension/viewer-document.ts";
 import type { ExtMethods } from "../../../src/core/wire/extension-protocol.ts";
+import type { TlsLeafEvidence } from "./tls.ts";
 import { runStdio } from "./stdio.ts";
 
+export { tlsLeafEvidence, type TlsLeafEvidence } from "./tls.ts";
 export type { ViewerBlock, ViewerDocument } from "../../../src/core/extension/viewer-document.ts";
 export type { Entry, Fingerprint } from "../../../src/core/model.ts";
 export type { NameSegment, ResourcePath } from "../../../src/core/path.ts";
@@ -38,7 +40,9 @@ type Result<M extends ProviderMethod> = z.output<(typeof ExtMethods)[M]["result"
 type ProviderParams<M extends ProviderMethod> = Omit<Params<M>, "provider"> & {
   provider: Readonly<Params<M>["provider"]> & {
     /** Host-granted bytes, valid until the current request finishes. */
-    secret(): Promise<Uint8Array>;
+    secret(evidence?: TlsLeafEvidence): Promise<Uint8Array>;
+    /** Send this request’s TLS evidence from its live socket. */
+    confirmTls(socket: import("node:tls").TLSSocket): Promise<void>;
   };
 };
 

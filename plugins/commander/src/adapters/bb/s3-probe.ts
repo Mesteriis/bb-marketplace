@@ -24,7 +24,7 @@ export function createS3Checker(deps: { hooks?: TransportHooks } = {}): ProfileC
   return {
     supports: (protocol: NetworkProtocol) => protocol === "s3",
     async probe({ profile, secret, probeKey, signal }): Promise<ProbeOutcome> {
-      if (profile.protocol !== "s3") throw new CommanderError("unsupported", "The server cannot do this operation");
+      if ("config" in profile || profile.protocol !== "s3") throw new CommanderError("unsupported", "The server cannot do this operation");
       if (probeKey === null) throw new CommanderError("internal", "An S3 check needs its trial object name");
       if (secret === null || !("secretAccessKey" in secret)) {
         throw new CommanderError("auth_failed", "The saved secret is missing", false, "credential_missing");

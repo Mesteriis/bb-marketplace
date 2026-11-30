@@ -24,7 +24,7 @@ test("stage-one job and checkpoint rows load after all current migrations, with 
     expect(before.map((row) => row.id)).toEqual([0, 1, 2, 3, 4, 5]);
     runPluginStorageMigrations(db, MIGRATIONS);
     const after = journal();
-    expect(after.map((row) => row.id)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+    expect(after.map((row) => row.id)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
     expect(after.slice(0, 6)).toEqual(before);
 
     const store = createSqliteJobStore(db);

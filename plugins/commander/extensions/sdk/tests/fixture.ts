@@ -1,3 +1,5 @@
+import { connect } from "node:tls";
+import { once } from "node:events";
 import { spawnSync } from "node:child_process";
 import { fstatSync, writeSync } from "node:fs";
 import { defineExtension, type Entry } from "@makosh/commander-extension-sdk";
@@ -68,6 +70,13 @@ defineExtension({
   providers: {
     demo: {
       async probe({ provider }) {
+        if (typeof provider.config.tlsPort === "number") {
+          const socket = connect({ host: "127.0.0.1", port: provider.config.tlsPort, rejectUnauthorized: false });
+          try {
+            await once(socket, "secureConnect");
+            await provider.confirmTls(socket);
+          } finally { socket.destroy(); }
+        }
         const fault = provider.config.fault;
         if (fault) process.stderr.write("OLD-PREFIX" + "x".repeat(4100) + " fixture fault " + fault + "\n");
         if (fault === "probe") return { capabilities: { read: "no" } };

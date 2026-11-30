@@ -4,6 +4,11 @@ import {
   ConnectionProfile, NetworkProtocol, ProbeKey, ProfileDraft, SecretInput, probeFresh, secretMatches, secretRefFor, targetDigest, toProfileView,
   writeAccess, type SecretEnvelope, type ProbeResult,
 } from "../../core/connection-profile.ts";
+import { NETWORK_KIND_PATTERN, ExtensionProtocol } from "../../core/protocol-kind.ts";
+import { profileFields } from "../../core/extension/profile-schema.ts";
+import { FRAME_LIMITS } from "../../core/wire/frames.ts";
+import { extensionFailed } from "./extension-process.ts";
+import type { ProtocolRegistry } from "./protocol-registry.ts";
 import type { MatrixBuilder } from "../../core/capability-matrix.ts";
 import { CommanderError } from "../../core/errors.ts";
 import type { Initiator } from "../../core/model.ts";
@@ -26,7 +31,7 @@ export interface ProbeOutcome {
    * other mark is dropped and each listed one stays; when absent, `cleanup: "left"` keeps the main mark and nothing else is left.
    */
   left?: string[];
-  observed: Pick<ProbeResult, "server" | "etag" | "atomicCreate" | "atomicReplace" | "versioning" | "atomicDelete" | "keepsTime"> | null;
+  observed: Pick<ProbeResult, "server" | "etag" | "atomicCreate" | "atomicReplace" | "versioning" | "atomicDelete" | "keepsTime" | "extensionCapabilities" | "extensionVersion"> | null;
 }
 
 /** The port the protocol providers implement (tasks 9–12); the core never writes a probe on its own. */
@@ -44,7 +49,7 @@ export interface ProfileChecker {
    */
   probeNames?(protocol: NetworkProtocol, probeKey: string): string[];
   /** `probeKey` is null exactly when the check writes no trial object. */
-  probe(input: { profile: ConnectionProfile; secret: SecretEnvelope["secret"] | null; probeKey: string | null; signal: AbortSignal }): Promise<ProbeOutcome>;
+  probe(input: { profile: ConnectionProfile; secret: SecretEnvelope["secret"] | null; getSecret?: (signal: AbortSignal) => Promise<SecretInput>; probeKey: string | null; signal: AbortSignal }): Promise<ProbeOutcome>;
 }
 
 /** Until a protocol has a provider, a probe is an honest `unsupported`. */
@@ -55,11 +60,11 @@ export const unsupportedChecker: ProfileChecker = {
   },
 };
 
-const ENDPOINT_PATTERN = /^(s3|webdav|smb|ftp):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const ENDPOINT_PATTERN = new RegExp(`^(${NETWORK_KIND_PATTERN}):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`);
 export const profileEndpointId = (profile: { protocol: NetworkProtocol; id: string }) => `${profile.protocol}:${profile.id}`;
 export function parseProfileEndpoint(id: string): { protocol: NetworkProtocol; profileId: string } | null {
   const match = ENDPOINT_PATTERN.exec(id);
-  return match ? { protocol: match[1] as NetworkProtocol, profileId: match[2] } : null;
+  return match && !["host", "local", "archive", "sftp"].includes(match[1]) ? { protocol: match[1] as NetworkProtocol, profileId: match[2] } : null;
 }
 
 const MAX_PROFILES = 256;
@@ -89,6 +94,7 @@ export function createProfileOperations(deps: {
   now(): Date;
   uuid(): string;
   /** The matrix builder of a protocol, from its registry entry; none for a protocol that is not registered. */
+  protocols?: ProtocolRegistry;
   matrixFor?(protocol: NetworkProtocol): MatrixBuilder | undefined;
   /** A fresh random generation for a secret reference: 32 lowercase hex characters. */
   generation(): string;
@@ -112,10 +118,26 @@ export function createProfileOperations(deps: {
   function owner(initiator: Initiator) {
     if (initiator.kind !== "owner") throw refuse("forbidden", "Connection profiles belong to the owner");
   }
-  function draftOf(input: unknown): ProfileDraft {
+  function extensionFor(profile: Pick<ConnectionProfile, "protocol" | "extensionId">) {
+    const extension = deps.protocols?.get(profile.protocol)?.extension;
+    return extension && (!profile.extensionId || profile.extensionId === extension.id) ? extension : undefined;
+  }
+  function requireExtension(profile: Pick<ConnectionProfile, "protocol" | "extensionId">) {
+    const extension = extensionFor(profile);
+    if (!extension) throw extensionFailed("disabled");
+    if (extension.state !== "enabled") throw extensionFailed(extension.state);
+    return extension;
+  }
+  function draftOf(input: unknown, old?: ConnectionProfile) {
     const parsed = ProfileDraft.safeParse(input);
     if (!parsed.success) throw refuse("invalid", "Invalid connection profile");
-    return parsed.data;
+    const draft = parsed.data;
+    if (!("config" in draft)) return draft;
+    const extension = requireExtension({ protocol: draft.protocol, extensionId: old?.extensionId });
+    if (!profileFields(extension.profileSchema, false).safeParse(draft.config).success) {
+      throw refuse("invalid", "Invalid extension profile settings");
+    }
+    return { ...draft, extensionId: extension.id };
   }
   function pinnable(draft: ProfileDraft) {
     if (!("tlsPin" in draft) || !draft.tlsPin) return;
@@ -131,12 +153,14 @@ export function createProfileOperations(deps: {
   }
   const view = (profile: ConnectionProfile) => {
     const meta = store.meta(profile.id);
-    const build = deps.matrixFor?.(profile.protocol);
+    const extension = "config" in profile ? extensionFor(profile) : undefined;
+    const extensionState = "config" in profile ? extension?.state ?? "disabled" : undefined;
+    const build = !extensionState || extensionState === "enabled" ? deps.matrixFor?.(profile.protocol) : undefined;
     const matrix = build ? build({
       write: writeAccess(profile),
-      probe: profile.probe ? { at: profile.probe.at, fresh: probeFresh(profile), keepsTime: profile.probe.keepsTime ?? null } : null,
+      probe: profile.probe ? { at: profile.probe.at, fresh: probeFresh(profile), keepsTime: profile.probe.keepsTime ?? null, extensionCapabilities: profile.probe.extensionCapabilities, extensionVersion: profile.probe.extensionVersion } : null,
     }) : null;
-    return toProfileView(profile, { matrix, probePath: store.probeMarks(profile.id).at(-1)?.key ?? null, probeMarks: store.probeMarks(profile.id).map((mark) => mark.key), targetGeneration: meta?.generation ?? 0, revision: meta?.revision ?? 0, secretAt: meta?.secretAt ?? null });
+    return toProfileView(profile, { matrix, probeStale: "config" in profile && !!profile.probe && profile.probe.extensionVersion !== extension?.version, extensionState: extensionState === "enabled" ? null : extensionState, probePath: store.probeMarks(profile.id).at(-1)?.key ?? null, probeMarks: store.probeMarks(profile.id).map((mark) => mark.key), targetGeneration: meta?.generation ?? 0, revision: meta?.revision ?? 0, secretAt: meta?.secretAt ?? null });
   };
   // One-time confirmations of a probe: bound to the profile, its target generation and the exact path, short-lived.
   const confirmations = new Map<string, { profileId: string; generation: number; probePath: string; expires: number }>();
@@ -161,10 +185,24 @@ export function createProfileOperations(deps: {
     return envelope.secret;
   }
 
+  /** A profile-scoped Vault read, guarded against other concurrent profile edits. */
+  async function secretFor(id: string, signal: AbortSignal, expectedTarget?: string) {
+    const profile = existing(id);
+    if (expectedTarget !== undefined && profile.target !== expectedTarget) throw new VaultError("credential_missing");
+    const secret = await secretOf(profile, signal);
+    if (expectedTarget !== undefined && existing(id).secretRef !== profile.secretRef) throw new VaultError("credential_missing");
+    return secret;
+  }
+
   return {
     async list(initiator: Initiator) {
       owner(initiator);
-      return { profiles: store.list().map(view) };
+      const extensionProtocols = (deps.protocols?.kinds ?? []).flatMap((kind) => {
+        if (!ExtensionProtocol.safeParse(kind).success) return [];
+        const extension = deps.protocols?.get(kind)?.extension;
+        return extension?.state === "enabled" ? [{ kind, title: extension.title, profileSchema: extension.profileSchema }] : [];
+      });
+      return { profiles: store.list().map(view), ...(extensionProtocols.length ? { extensionProtocols } : {}) };
     },
 
     create(initiator: Initiator, input: unknown) {
@@ -185,8 +223,8 @@ export function createProfileOperations(deps: {
     update(initiator: Initiator, id: string, input: unknown, revision: number) {
       return serial(async () => {
         owner(initiator);
-        const draft = draftOf(input);
         const old = existing(id);
+        const draft = draftOf(input, old);
         // A stale form (another tab changed the profile) changes nothing, and revokes nothing.
         if (store.meta(id)?.revision !== revision) throw new CommanderError("changed_since_plan", "The profile changed since this form was opened");
         if (draft.protocol !== old.protocol) throw refuse("invalid", "The protocol of a profile cannot change");
@@ -235,7 +273,14 @@ export function createProfileOperations(deps: {
         if (generationOf(id) !== generation) throw new CommanderError("changed_since_plan", "The connection target changed since this dialog was opened");
         const secret = SecretInput.safeParse(input);
         if (!secret.success || !secretMatches(profile.protocol, secret.data)) throw refuse("invalid", "Invalid secret");
-        const ref = secretRefFor(profile.protocol, profile.id, deps.generation());
+        if ("config" in profile) {
+          const extension = requireExtension(profile);
+          if (!("fields" in secret.data) || !profileFields(extension.profileSchema, true).safeParse(secret.data.fields).success
+            || new TextEncoder().encode(JSON.stringify(secret.data.fields)).length > FRAME_LIMITS.secretMax) {
+            throw refuse("invalid", "Invalid extension profile credential");
+          }
+        }
+        const ref = secretRefFor(profile.protocol, profile.id, deps.generation(), "config" in profile ? deps.protocols : undefined);
         const at = deps.now().toISOString();
         store.addIntent(ref, at);
         await vault.put(ref, { v: 1, target: profile.target, secret: secret.data }, signal);
@@ -253,6 +298,7 @@ export function createProfileOperations(deps: {
     async test(initiator: Initiator, id: string, generation: number, confirm: { probePath: string; token: string } | undefined, signal: AbortSignal) {
       owner(initiator);
       const known = existing(id);
+      if ("config" in known) requireExtension(known);
       if (!checker.supports(known.protocol)) throw new CommanderError("unsupported", "The server cannot do this operation");
       if (checker.writesTrial?.(known.protocol) === false) {
         // A check with no trial object: nothing to confirm, no path, no mark. It runs at once, for the target the dialog was opened for.
@@ -263,9 +309,13 @@ export function createProfileOperations(deps: {
           const started = await serial(async () => {
             const profile = existing(id);
             if (generationOf(id) !== generation) throw new CommanderError("changed_since_plan", "The connection target changed since the check was started");
-            return { profile, secret: profile.secretRef === null ? null : await secretOf(profile, signal) };
+            return { profile, secret: profile.secretRef === null || "config" in profile ? null : await secretOf(profile, signal) };
           });
-          const outcome = await checker.probe({ profile: started.profile, secret: started.secret, probeKey: null, signal });
+          const outcome = await checker.probe({
+            profile: started.profile, secret: started.secret, probeKey: null, signal,
+            ...("config" in started.profile && started.profile.secretRef !== null
+              ? { getSecret: (callbackSignal: AbortSignal) => secretFor(started.profile.id, callbackSignal, started.profile.target) } : {}),
+          });
           return await serial(async () => {
             let profile = existing(id);
             if (profile.target !== started.profile.target || generationOf(id) !== generation) throw refuse("conflict", "The profile changed during the check");
@@ -338,10 +388,7 @@ export function createProfileOperations(deps: {
       return store.get(id);
     },
 
-    /** The secret a provider sends: of the current target only. Never reaches an RPC reply. */
-    async secretFor(id: string, signal: AbortSignal) {
-      return secretOf(existing(id), signal);
-    },
+    secretFor,
 
     /** The target generation of each profile endpoint, read before planning starts. */
     snapshot(plan: Pick<PlanRefs, "sourceEndpoint" | "targetEndpoint" | "items"> | { ids: readonly string[] }): Map<string, number> {
@@ -413,7 +460,7 @@ export function createProfileOperations(deps: {
 
     has: (endpointId: string) => {
       const parsed = parseProfileEndpoint(endpointId);
-      return parsed !== null && store.meta(parsed.profileId) !== null;
+      return parsed !== null && store.get(parsed.profileId)?.protocol === parsed.protocol;
     },
 
     /** The profiles as endpoints for the owner's list. Host and port are the owner's to see. */

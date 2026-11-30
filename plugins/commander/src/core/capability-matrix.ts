@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CAPABILITY_NAMES } from "./errors.ts";
-import type { WriteAccess } from "./connection-profile.ts";
+import type { ProbeResult, WriteAccess } from "./connection-profile.ts";
 import type { Capability } from "./model.ts";
 
 /**
@@ -40,7 +40,7 @@ export type MatrixWrite = Pick<WriteAccess, "state" | "write" | "window" | "atom
  * What a protocol's matrix is made from: the profile's own write access (the value its provider declares capabilities from)
  * and the last probe, if any: when it was made, whether it still holds, and whether it proved that a copy keeps its time.
  */
-export interface MatrixInput { write: MatrixWrite; probe: { at: string; fresh: boolean; /** null: the probe did not record it (an older result, or the part path was not checked). */ keepsTime: boolean | null } | null }
+export interface MatrixInput { write: MatrixWrite; probe: { at: string; fresh: boolean; /** null: the probe did not record it (an older result, or the part path was not checked). */ keepsTime: boolean | null; extensionCapabilities?: ProbeResult["extensionCapabilities"]; extensionVersion?: string } | null }
 export type MatrixBuilder = (input: MatrixInput) => CapabilityMatrix;
 
 /** "Does a copy keep its time on this server?" as the screen shows it: not checked, not kept, or kept (and when it was proven). */

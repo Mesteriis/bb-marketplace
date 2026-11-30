@@ -70,7 +70,7 @@ export function createFtpChecker(deps: { hooks?: FtpHooks } = {}): ProfileChecke
   return {
     supports: (protocol) => protocol === "ftp",
     async probe({ profile, secret, signal }): Promise<ProbeOutcome> {
-      if (profile.protocol !== "ftp") throw new CommanderError("unsupported", "The server cannot do this operation");
+      if ("config" in profile || profile.protocol !== "ftp") throw new CommanderError("unsupported", "The server cannot do this operation");
       if (secret === null || !("password" in secret)) throw new CommanderError("auth_failed", "The saved secret is missing", false, "credential_missing");
       const config = ftpConfigOf(profile);
       let candidate: TlsCandidate | null = null;

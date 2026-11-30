@@ -48,7 +48,7 @@ export function ProbeDialog(props: {
     }, (failure) => { if (live) setPhase({ kind: "failed", problem: problemOf(failure) }); });
     return () => { live = false; };
   }, [actions, profile.id]);
-  const root = profile.protocol === "s3" ? profile.bucket : profile.protocol === "smb" ? profile.share : profile.root;
+  const root = "config" in profile ? "/" : profile.protocol === "s3" ? profile.bucket : profile.protocol === "smb" ? profile.share : profile.root;
 
   async function run(path: string, token: string) {
     setPhase({ kind: "running" });

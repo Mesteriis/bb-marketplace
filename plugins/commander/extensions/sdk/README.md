@@ -79,3 +79,31 @@ A viewer may set `totalLines` alongside `total` (the number of blocks) so the
 Commander footer can show the source line range. All blocks may set a plain
 text `title` of up to 120 characters. A tree node may set an absolute byte
 `range` to link it to a hex block in the same window.
+
+A network provider starts TLS and waits for the socket's `secureConnect`
+event before asking for credentials. Use the helper on the socket that will
+receive the credentials:
+
+```ts
+import { tlsLeafEvidence } from "@makosh/commander-extension-sdk";
+
+const secret = await params.provider.secret(tlsLeafEvidence(socket));
+```
+
+The bytes contain a UTF-8 JSON object keyed by the `secret` fields in
+`profileSchema`. With a pin, Commander compares the reported leaf digest to
+the saved pin. Without a pin, Commander requires a reported successful TLS
+authorization. The extension is responsible for verifying and using the same
+socket. For a profile with explicit consent to an open channel, call
+`params.provider.secret()` without TLS evidence.
+
+For requests that do not fetch a credential, attest the socket before returning
+a result. Call this for each operation, including when reusing a socket:
+
+```ts
+await params.provider.confirmTls(socket);
+```
+
+The SDK reads the current TLS evidence and sends `host.tls` for this request's
+handle. The host rejects a missing or invalid attestation. Passing evidence to
+`params.provider.secret(...)` satisfies the same check when fetching a secret.

@@ -35,7 +35,10 @@ const server = createServer((request, response) => { response.setHeader("content
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
-const scenes = {
+const scenes = process.argv.includes("--extension") ? {
+  1440: ["form-extension", "extension-disabled"],
+  768: ["form-extension", "extension-disabled"],
+} : {
   1440: ["list", "form-s3", "form-ftp", "secret", "retarget", "tls-first", "tls-changed", "probe-confirm", "probe-result", "picker", "loading", "empty", "error", "vault", "help", "remove", "capabilities"],
   768: ["list", "detail", "form-ftp", "retarget", "tls-first", "tls-changed", "probe-result", "capabilities"],
 };
@@ -52,6 +55,9 @@ try {
       await page.waitForFunction("window.__ready === true", null, { timeout: 15000 });
       await page.waitForTimeout(150);
       await page.screenshot({ path: join(out, `${name}${width === "768" ? "-768" : ""}.png`) });
+      const hasOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+      if (hasOverflow) errors.push("Horizontal page overflow");
+      if (errors.length && process.argv.includes("--extension")) throw new Error(`${name} ${width}: ${errors.join(", ")}`);
       if (errors.length) console.error(name, width, errors);
       await page.close();
     }

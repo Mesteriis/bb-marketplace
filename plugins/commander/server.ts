@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import { createExtensionHost, DEFAULT_HOST_LIMITS, extensionClock, resolveExtensionToolchain, spawnExtensionProcess } from "./src/adapters/bb/extension-host.ts";
 import type { RecoveryClock } from "./src/adapters/bb/extension-recovery.ts";
+import { extensionProtocolEntry } from "./src/adapters/bb/extension-provider.ts";
 import { createExtensionStore } from "./src/adapters/bb/extension-store.ts";
 import { createExtensionRpc, createExtensionRpcHandlers } from "./src/adapters/bb/extension-rpc.ts";
 // S16
@@ -65,10 +66,21 @@ export default function activate(
   // S24: connection profiles; the protocols with a provider are registered below.
   let invalidateEndpoint: (id: string) => Promise<void> = async () => {};
   // The protocols that have a provider: one entry each (stage 2b); anything not listed answers `unsupported`.
-  const protocols = createProtocolRegistry([s3Protocol, createSmbProtocol(createSmbHost(bb)), createFtpProtocol(kv), webdavProtocol]);
+  const protocols = createProtocolRegistry([s3Protocol, createSmbProtocol(createSmbHost(bb)), createFtpProtocol(kv), webdavProtocol], {
+    get(kind) {
+      const ext = extensions.provider(kind);
+      const contribution = ext?.manifest.contributes.providers?.find((item) => item.kind === kind);
+      if (!ext || !contribution) return undefined;
+      return extensionProtocolEntry(ext, contribution, {
+        call: (ref, method, params, signal, options) => extensions.callVersion(ref.id, ref.version, method, params, signal, options),
+        acquire: (lifetime) => extensions.acquire(ext.id, ext.providerRevision, lifetime),
+      });
+    },
+    kinds: () => extensions.list().flatMap((ext) => ext.active ? ext.manifest.contributes.providers?.map(({ kind }) => kind) ?? [] : []),
+  });
   let endpointsRef: { forget(id: string): void } | null = null;
   const profiles = createProfileOperations({
-    store: createProfileStore(db), vault: createVaultClient({ callRpc: (call) => bb.sdk.plugins.callRpc(call) }), grants, checker: protocols.checker,
+    store: createProfileStore(db), vault: createVaultClient({ callRpc: (call) => bb.sdk.plugins.callRpc(call) }), grants, checker: protocols.checker, protocols,
     matrixFor: (protocol) => protocols.get(protocol)?.capabilities,
     now: () => new Date(), uuid: randomUUID, generation: () => randomUUID().replaceAll("-", ""),
     onInvalidate: (id) => invalidateEndpoint(id),
@@ -126,6 +138,7 @@ export default function activate(
   const runner = new JobRunner({
     ...queuePlanner,
     store: runnerStore,
+    withConnections: endpoints.withConnections,
     // S24: a plan on a profile whose target changed (or that is gone) never runs.
     revalidate: async (plan, signal, context) => {
       profiles.gate(plan, context?.stamps);
@@ -230,7 +243,7 @@ export default function activate(
   });
 
   bb.rpc.register(rpcContract, {
-    ...createRpcHandlers(ops), ...createExtensionRpcHandlers(createExtensionRpc(extensions, extensionHost)),
+    ...createRpcHandlers(ops), ...createExtensionRpcHandlers(createExtensionRpc(extensions, extensionHost, () => { endpoints.refreshExtensionConnections(); publish("endpoints", "profiles"); })),
   });
   registerAgentTools(bb.agents, ops);
   registerCli(bb.cli, ops);

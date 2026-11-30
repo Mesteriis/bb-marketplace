@@ -38,7 +38,7 @@ export function createWebdavChecker(deps: { hooks?: DavHooks } = {}): ProfileChe
   return {
     supports: (protocol: NetworkProtocol) => protocol === "webdav",
     async probe({ profile, secret, probeKey, signal }): Promise<ProbeOutcome> {
-      if (profile.protocol !== "webdav") throw new CommanderError("unsupported", "The server cannot do this operation");
+      if ("config" in profile || profile.protocol !== "webdav") throw new CommanderError("unsupported", "The server cannot do this operation");
       if (secret === null || !("password" in secret)) {
         throw new CommanderError("auth_failed", "The saved secret is missing", false, "credential_missing");
       }

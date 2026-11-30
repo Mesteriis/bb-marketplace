@@ -1,4 +1,5 @@
 import type { ConnectionProfile, NetworkProtocol, SecretInput } from "../../core/connection-profile.ts";
+import type { ExtensionProfileProtocol, InstalledExtension } from "../../core/wire/rpc.ts";
 import type { MatrixBuilder } from "../../core/capability-matrix.ts";
 import { CommanderError } from "../../core/errors.ts";
 import type { ResourcePath } from "../../core/path.ts";
@@ -14,6 +15,8 @@ import type { ProfileChecker } from "./profile-ops.ts";
 export interface ProtocolConnection extends FileProvider {
   /** Drops what the connection holds; the provider refuses every later call. */
   close(): void;
+  /** Stop admitting calls, releasing the connection after the calls already admitted have finished. */
+  retire?(): void;
 }
 
 export interface ProtocolEnvironment {
@@ -21,12 +24,15 @@ export interface ProtocolEnvironment {
   id: string;
   uuid: string;
   profile: ConnectionProfile;
+  /** Retain this extension version for the enclosing job instead of each request. */
+  lease?: "job";
   /** Fresh reads of the profile (the owner's probe, consent and pin take effect without a restart) and of its secret. */
-  profiles: { profile(uuid: string): ConnectionProfile | null; secret(uuid: string, signal: AbortSignal): Promise<SecretInput> };
+  profiles: { profile(uuid: string): ConnectionProfile | null; secret(uuid: string, signal: AbortSignal, expectedTarget?: string): Promise<SecretInput> };
 }
 
 export interface ProtocolEntry {
   kind: NetworkProtocol;
+  extension?: ExtensionProfileProtocol & Pick<InstalledExtension, "id" | "version" | "state">;
   /**
    * The owner's check of a profile (`profile_test`). It may write a trial object (S3, WebDAV) or none at all (FTP: connect,
    * pin on both channels, sign in, FEAT/MDTM/MFMT/EPSV, list the root); the outcome says what was and was not proven, and a
@@ -52,22 +58,30 @@ export interface ProtocolRegistry {
 
 const unsupported = () => new CommanderError("unsupported", "The server cannot do this operation");
 
-export function createProtocolRegistry(entries: readonly ProtocolEntry[] = []): ProtocolRegistry {
+export function createProtocolRegistry(
+  entries: readonly ProtocolEntry[] = [],
+  extensions?: { get(kind: string): ProtocolEntry | undefined; kinds(): string[] },
+): ProtocolRegistry {
   const byKind = new Map<string, ProtocolEntry>();
   for (const entry of entries) {
     if (byKind.has(entry.kind)) throw new CommanderError("internal", "A protocol is registered twice");
     byKind.set(entry.kind, entry);
   }
+  const get = (kind: string) => byKind.get(kind) ?? extensions?.get(kind);
+  const has = (kind: string) => {
+    const entry = get(kind);
+    return !!entry && (!entry.extension || entry.extension.state === "enabled");
+  };
   return {
-    has: (kind) => byKind.has(kind),
-    get: (kind) => byKind.get(kind),
-    kinds: [...byKind.keys()] as NetworkProtocol[],
+    has,
+    get,
+    get kinds() { return [...byKind.keys(), ...(extensions?.kinds() ?? []).filter((kind) => !byKind.has(kind) && has(kind))]; },
     checker: {
-      supports: (protocol) => byKind.has(protocol),
-      writesTrial: (protocol) => byKind.get(protocol)?.writesTrial !== false,
-      probeNames: (protocol, probeKey) => byKind.get(protocol)?.checker.probeNames?.(protocol, probeKey) ?? [],
+      supports: has,
+      writesTrial: (protocol) => get(protocol)?.writesTrial !== false,
+      probeNames: (protocol, probeKey) => get(protocol)?.checker.probeNames?.(protocol, probeKey) ?? [],
       async probe(input) {
-        const entry = byKind.get(input.profile.protocol);
+        const entry = get(input.profile.protocol);
         if (!entry) throw unsupported();
         return entry.checker.probe(input);
       },
