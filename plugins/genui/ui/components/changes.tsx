@@ -266,10 +266,15 @@ function emptySentence(view: ChangesView): string {
 
 function FileList({ threadId, target, view }: { threadId: string; target: ChangesTarget; view: ChangesView }) {
   const [expanded, setExpanded] = useState(false);
+  const [search, setSearch] = useState("");
   const { outer, inner } = useSmoothHeight<HTMLDivElement, HTMLDivElement>();
   if (view.files.length === 0) return <QuietLine className="px-3 py-2.5">{emptySentence(view)}</QuietLine>;
-  const collapsed = !expanded && view.files.length >= COLLAPSE_FROM;
-  const shown = collapsed ? view.files.slice(0, COLLAPSED_FILES) : view.files;
+  const query = search.trim().toLowerCase();
+  const matches = query ? view.files.filter(file =>
+    file.path.toLowerCase().includes(query) || file.previousPath?.toLowerCase().includes(query)
+  ) : view.files;
+  const collapsed = !expanded && matches.length >= COLLAPSE_FROM;
+  const shown = collapsed ? matches.slice(0, COLLAPSED_FILES) : matches;
   const patches = new Map(view.patches.map((patch) => [patch.path, patch]));
   return (
     <div ref={outer} className={cn("min-w-0", SMOOTH_HEIGHT_CLASS)}>
@@ -279,6 +284,14 @@ function FileList({ threadId, target, view }: { threadId: string; target: Change
             Only {view.filter.join(", ")}
           </QuietLine>
         )}
+        {view.files.length > 1 || search ? (
+          <div className="border-b border-border/60 px-3 py-1.5">
+            <input type="search" aria-label="Find file by path" placeholder="Find file by path…"
+              value={search} onChange={event => setSearch(event.target.value)}
+              className={cn("w-full rounded-sm bg-transparent px-1 py-1 text-xs", FOCUS_RING)} />
+          </div>
+        ) : null}
+        {matches.length === 0 && <QuietLine className="px-3 py-2">No matching files</QuietLine>}
         <ul aria-label="Changed files" className="m-0 flex min-w-0 list-none flex-col p-0">
           {shown.map((file) => (
             <FileRow
@@ -292,7 +305,7 @@ function FileList({ threadId, target, view }: { threadId: string; target: Change
             />
           ))}
         </ul>
-        {collapsed ? <ShowAll count={view.files.length} noun="files" onClick={() => setExpanded(true)} /> : null}
+        {collapsed ? <ShowAll count={matches.length} noun="files" onClick={() => setExpanded(true)} /> : null}
         {view.listTruncated ? (
           <QuietLine icon="Info" className="border-t border-border/60 px-3 py-2">
             {view.stored ? "BB listed, or this snapshot kept, only part of the changed files." : "BB listed only part of the changed files."}
