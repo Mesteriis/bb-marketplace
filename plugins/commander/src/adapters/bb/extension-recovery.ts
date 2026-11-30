@@ -67,6 +67,7 @@ export function createExtensionRecovery(
   if (sweep) begin(sweep);
   return {
     status: () => status,
+    refresh: () => sweep && status.status === "ready" ? begin(sweep) : status,
     retry: () => sweep && status.status === "failed" ? begin(sweep) : status,
     requireReady() {
       if (status.status !== "ready") {
