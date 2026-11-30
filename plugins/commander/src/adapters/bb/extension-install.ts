@@ -25,7 +25,7 @@ const MANIFEST = "commander-extension.json";
 
 type Kind = "file" | "directory" | "symlink";
 type Entry = { path: string; kind: Kind; size: number; mode: number; target?: string; stamp?: string };
-type Digest = { kind: "file" | "symlink"; sha256: string; executable: boolean; stamp: string };
+export type ExtensionFileDigest = { kind: "file" | "symlink"; sha256: string; executable: boolean; stamp: string };
 
 function fail(message: string, reason?: ErrorReason): never {
   throw new CommanderError("invalid_archive", message, false, reason);
@@ -52,6 +52,8 @@ function checkLink(path: string, target: string): void {
 const portableKey = (path: string) => path.normalize("NFC").toLowerCase();
 
 class PackageIndex {
+  constructor(private readonly validateTargets = true) {}
+
   readonly entries = new Map<string, Entry>();
   private readonly paths = new Map<string, { path: string; kind: Kind }>();
   private files = 0;
@@ -80,7 +82,7 @@ class PackageIndex {
     if (!Number.isSafeInteger(size) || size < 0) fail("Invalid extension package size");
     this.bytes += size;
     if (this.bytes > MAX_EXTENSION_BYTES) fail("Extension byte limit exceeded");
-    if (target !== undefined) checkLink(path, target);
+    if (target !== undefined && this.validateTargets) checkLink(path, target);
     this.entries.set(path, entry);
   }
 
@@ -125,9 +127,9 @@ class PackageIndex {
   }
 }
 
-function readDirectory(root: string, signal?: AbortSignal, excludeGit = false): PackageIndex {
+function readDirectory(root: string, signal?: AbortSignal, excludeGit = false, validateTargets = true): PackageIndex {
   if (!lstatSync(root).isDirectory()) fail("Extension source is not a directory");
-  const index = new PackageIndex();
+  const index = new PackageIndex(validateTargets);
   const directories = [""];
   for (const dir of directories) {
     signal?.throwIfAborted();
@@ -207,6 +209,12 @@ async function collect(stream: Readable, expected: number, signal: AbortSignal):
   return Buffer.concat(chunks, size);
 }
 
+export class ExtensionPlatformUnavailable extends CommanderError {
+  constructor(readonly manifest: ExtensionManifest) {
+    super("invalid_archive", "Extension package has no binary for this platform");
+  }
+}
+
 function manifestFrom(bytes: Buffer, index: PackageIndex): ExtensionManifest {
   let json: unknown;
   try { json = JSON.parse(bytes.toString("utf8")); }
@@ -215,7 +223,7 @@ function manifestFrom(bytes: Buffer, index: PackageIndex): ExtensionManifest {
   if (!parsed.ok) fail(`Invalid extension manifest: ${parsed.detail}`);
   const { manifest } = parsed;
   const selected = manifest.entry.kind === "node" ? manifest.entry.main : pickBinary(manifest.entry, process.platform, process.arch);
-  if (!selected) fail("Extension package has no binary for this platform");
+  if (!selected) throw new ExtensionPlatformUnavailable(manifest);
   const entry = index.executable(posix.normalize(selected.replaceAll("\\", "/")));
   if (manifest.entry.kind === "native" && process.platform !== "win32" && !(entry.mode & 0o111)) {
     fail("Extension binary is not executable");
@@ -337,7 +345,7 @@ async function stageZip(path: string, dest: string, signal: AbortSignal): Promis
 }
 
 export function extensionFileStamps(dir: string): Map<string, string> {
-  const { index } = installedIndex(dir);
+  const { index } = auditIndex(dir);
   const stamps = new Map<string, string>();
   for (const entry of index.entries.values()) {
     if (entry.kind !== "directory") stamps.set(entry.path, entry.stamp!);
@@ -355,7 +363,25 @@ function installedIndex(dir: string, signal?: AbortSignal) {
 
 export function inspectExtensionPackage(dir: string, signal?: AbortSignal) {
   const { index, root } = installedIndex(dir, signal);
-  const hashes = new Map<string, Digest>();
+  const { hashes, bytes } = hashPackageFiles(root, index, signal);
+  if (!bytes) fail("Extension manifest is missing");
+  return { manifest: manifestFrom(bytes, index), hashes, manifestSha256: hashes.get(MANIFEST)!.sha256 };
+}
+
+function auditIndex(dir: string) {
+  if (!lstatSync(dir).isDirectory()) fail("Extension package is not a directory");
+  const root = realpathSync(dir);
+  return { root, index: readDirectory(root, undefined, false, false) };
+}
+
+/** Hash link text and regular file contents even when the installed manifest or links are broken. */
+export function auditExtensionFiles(dir: string) {
+  const { root, index } = auditIndex(dir);
+  return hashPackageFiles(root, index, undefined, false).hashes;
+}
+
+function hashPackageFiles(root: string, index: PackageIndex, signal?: AbortSignal, validate = true) {
+  const hashes = new Map<string, ExtensionFileDigest>();
   const buffer = Buffer.allocUnsafe(64 * 1024);
   let bytes: Buffer | undefined;
   for (const entry of index.entries.values()) {
@@ -364,13 +390,15 @@ export function inspectExtensionPackage(dir: string, signal?: AbortSignal) {
     const path = filePath(root, entry);
     const hash = createHash("sha256");
     if (entry.kind === "symlink") {
-      const target = relative(root, realpathSync(path));
-      if (target === ".." || target.startsWith(".." + sep) || isAbsolute(target)) fail("Extension symlink leaves the package");
-      hash.update(entry.target!);
+      if (validate) {
+        const target = relative(root, realpathSync(path));
+        if (target === ".." || target.startsWith(".." + sep) || isAbsolute(target)) fail("Extension symlink leaves the package");
+      }
+      hash.update(readlinkSync(path, { encoding: "buffer" }));
     } else {
       const fd = openRegular(path, entry.size);
       try {
-        const manifestBytes = entry.path === MANIFEST ? Buffer.allocUnsafe(entry.size) : undefined;
+        const manifestBytes = validate && entry.path === MANIFEST ? Buffer.allocUnsafe(entry.size) : undefined;
         let offset = 0;
         while (offset < entry.size) {
           signal?.throwIfAborted();
@@ -389,8 +417,7 @@ export function inspectExtensionPackage(dir: string, signal?: AbortSignal) {
     }
     hashes.set(entry.path, { kind: entry.kind, sha256: hash.digest("hex"), executable: !!(entry.mode & 0o111), stamp: entry.stamp! });
   }
-  if (!bytes) fail("Extension manifest is missing");
-  return { manifest: manifestFrom(bytes, index), hashes, manifestSha256: hashes.get(MANIFEST)!.sha256 };
+  return { hashes, bytes };
 }
 
 /** Populate a private staging directory; the caller owns promotion and cleanup. */

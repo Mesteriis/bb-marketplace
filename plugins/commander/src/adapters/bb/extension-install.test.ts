@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, openSync, closeSync, readdirSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, closeSync, readdirSync, renameSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "vitest";
@@ -235,4 +235,20 @@ test("Git failures preserve a bounded diagnostic without echoing the URL", async
   const error = await store.install({ kind: "git", url, ref: "missing-fixture-branch" }, signal).catch((error: unknown) => error);
   expect(error).toMatchObject({ code: "connection_failed", message: expect.stringContaining("missing-fixture-branch") });
   expect(String(error)).not.toContain(url);
+});
+
+
+test("installing an inspected Git package does not fetch its source again", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const { url, ref } = barePackage(root);
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const staged = await store.inspect({ kind: "git", url, ref }, signal);
+  if (staged.status !== "ready") throw new Error("Expected ready Git stage");
+  renameSync(join(root, "bare.git"), join(root, "unavailable.git"));
+  await expect(store.install({ token: staged.token }, signal)).resolves.toMatchObject({
+    id: "owner.echo", version: "1.0.0", source: { kind: "git", ref: "fixture-branch", refType: "branch", mutable: true },
+  });
+  expect(readdirSync(data).sort()).toEqual(["data.db", "extensions"]);
+  await store.shutdown();
 });

@@ -146,4 +146,13 @@ export const MIGRATIONS: string[] = [
       started_at TEXT NOT NULL
     );
   `,
+  // S36b: transient preview leases and persisted integrity reports.
+  `
+    ALTER TABLE extension_staging ADD COLUMN expires_at INTEGER;
+    ALTER TABLE extension_staging ADD COLUMN token_hash TEXT;
+    ALTER TABLE extension_staging ADD COLUMN package_hash TEXT;
+    ALTER TABLE extension_staging ADD COLUMN source_json TEXT;
+    CREATE UNIQUE INDEX extension_staging_token ON extension_staging (token_hash) WHERE token_hash IS NOT NULL;
+    ALTER TABLE extensions ADD COLUMN modified_json TEXT;
+  `,
 ];
