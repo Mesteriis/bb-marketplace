@@ -19,6 +19,8 @@ import type { ScanActions } from "./src/ui/compare-view.tsx";
 import { ru } from "./src/ui/strings.ts";
 import "./src/ui/workspace.css";
 import type { ProfileView } from "./src/core/connection-profile.ts";
+import { ExtensionsPage } from "./src/ui/extensions.tsx";
+import type { ExtensionActions } from "./src/ui/extension-actions.ts";
 import { ProfilesPage } from "./src/ui/profiles.tsx";
 import type { ProfilesActions, VaultState } from "./src/ui/profile-actions.ts";
 import { endpointIdOf } from "./src/ui/profile-model.ts";
@@ -331,7 +333,7 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
   const rightDir = useDirectory(rpc, right && currentRef(right), revisions.right);
   const queue = useJobs(rpc, revisions.job);
   // S24: the connections page replaces the two panels until the owner goes back.
-  const [page, setPage] = useState<{ kind: "files" } | { kind: "profiles"; startNew: boolean }>({ kind: "files" });
+  const [page, setPage] = useState<{ kind: "files" } | { kind: "profiles"; startNew: boolean } | { kind: "extensions" }>({ kind: "files" });
   const [profileRevision, setProfileRevision] = useState(0);
   const [vault, setVault] = useState<VaultState>("unknown");
   const [grants, setGrants] = useState<AgentGrant[]>([]);
@@ -484,12 +486,29 @@ function CommanderPage({ compact = false, environment, threadId }: { compact?: b
     create: (request, estimateId) => rpc.call("sync_create", { ...request, estimateId }),
     run: (plan) => mutate(rpc.call("plan_run", { planId: plan.id, digest: plan.digest })),
   };
+  const extensionActions = useMemo<ExtensionActions>(() => ({
+    list: () => rpc.call("extension_list", {}),
+    inspectSource: (source) => rpc.call("extension_inspect", { source }),
+    install: (token) => rpc.call("extension_install", { token }),
+    update: (id, token) => rpc.call("extension_update", { id, token }),
+    confirmModified: (id, reviewDigest) => rpc.call("extension_confirm_modified", { id, reviewDigest }),
+    enable: (id) => rpc.call("extension_enable", { id }),
+    disable: (id) => rpc.call("extension_disable", { id }),
+    remove: (id) => rpc.call("extension_remove", { id }),
+    rollback: (id) => rpc.call("extension_rollback", { id }),
+    journal: (id) => rpc.call("extension_journal", { id }),
+    retryRecovery: () => rpc.call("extension_retry_recovery", {}),
+  }), [rpc]);
+  if (page.kind === "extensions") {
+    return <ExtensionsPage actions={extensionActions} onBack={() => setPage({ kind: "files" })}
+      onConnections={() => setPage({ kind: "profiles", startNew: false })} />;
+  }
   if (page.kind === "profiles") {
     return <ProfilesPage profiles={profiles} error={profilesError} vault={vault} grants={grants} actions={profileActions} startNew={page.startNew}
       onReload={() => { setProfileRevision((value) => value + 1); void refreshEndpoints(); }} onVault={setVault}
       onBack={() => { setPage({ kind: "files" }); void refreshEndpoints(); }} />;
   }
-  return <Workspace profiles={profiles ?? undefined} onProfiles={compact ? undefined : (intent) => setPage({ kind: "profiles", startNew: intent === "add" })} search={search} sync={sync} scans={scans} startingScans={startingScans} state={state} update={update} endpoints={endpoints} compact={compact} queue={queue} problem={problem}
+  return <Workspace onExtensions={compact ? undefined : () => setPage({ kind: "extensions" })} profiles={profiles ?? undefined} onProfiles={compact ? undefined : (intent) => setPage({ kind: "profiles", startNew: intent === "add" })} search={search} sync={sync} scans={scans} startingScans={startingScans} state={state} update={update} endpoints={endpoints} compact={compact} queue={queue} problem={problem}
     directories={{ left: leftDir, right: rightDir }} bindings={bindings}
     onBindings={(value) => {
       setBindings(value);

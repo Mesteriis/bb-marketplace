@@ -9,7 +9,7 @@
   },
   "bb": {
     "name": "Makosh Commander [Experimental]",
-    "description": "Two-pane file manager for BB hosts, SFTP, SMB, FTP/FTPS, S3 and WebDAV: copy, sync, search, rename, ZIP/TAR, F4, queue, CLI, agents.",
+    "description": "Two-pane file manager for BB hosts, SFTP, SMB, FTP/FTPS, S3 and WebDAV. Sync, search, archives, CLI, agents and an extension manager.",
     "branding": {
       "icon": "./assets/icon.svg"
     },
@@ -64,7 +64,7 @@
     "typescript": "^5.7.0",
     "vitest": "^5.1.0"
   },
-  "description": "Two-pane file manager for BB hosts, SFTP, SMB, FTP/FTPS, S3 and WebDAV: copy, sync, search, rename, ZIP/TAR, F4, queue, CLI, agents.",
+  "description": "Two-pane file manager for BB hosts, SFTP, SMB, FTP/FTPS, S3 and WebDAV. Sync, search, archives, CLI, agents and an extension manager.",
   "license": "MIT",
   "repository": {
     "type": "git",

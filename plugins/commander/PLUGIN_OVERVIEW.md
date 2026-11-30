@@ -19,7 +19,7 @@ Commander, with the secret in Credential Vault.
 - Search by name, mask, safe regex subset, metadata or content.
 - Batch rename by template and counter or by find and replace.
 - View text, hex and images (F3). Edit local and SFTP files (F4);
-  a file changed meanwhile is a conflict: save beside it.
+  save beside a file that changed.
 - Open ZIP and TAR archives as a panel and extract them, including
   encrypted ZIP with a password you enter. Create a ZIP or TAR from files
   and directories; it is built privately and published in one step, so a
@@ -27,18 +27,19 @@ Commander, with the secret in Credential Vault.
 - SFTP through Remote Hub: you grant Commander read or write access per
   profile in Remote Hub. Remote reads that cost a lot ask you to confirm
   the size first.
-- S3-compatible storage: directories are key prefixes. You enter the key
-  and secret, pin a self-signed certificate if needed, and run "Check connection": it writes one trial
-  object, shows its name first and removes it. Writes are offered only
-  when that check proved the server honours conditional writes, or when you
-  accept a check window yourself. Large files go up in parts and are verified
-  by SHA-256. S3 has no rename: a batch rename is refused and a move is copy then
-  removal. The "Capability matrix" shows what is allowed.
+- S3-compatible storage: directories are key prefixes. "Check connection"
+  shows the name of a trial object before writing it, then removes it.
+  Writes require a passed conditional-write check or your check-window
+  consent. Large files use multipart uploads verified by SHA-256. A move
+  copies and then removes the source. S3 has no batch rename.
 - SMB 3 (signed): writes after a passed check, replace only with your
   check-window consent. FTP/FTPS (certificate pinned on both channels):
   writes only with that consent. See docs/security.md.
 - WebDAV: writes are atomic only after a passed probe of the server;
   otherwise only with your check-window consent. Directories are never deleted.
+- The owner can inspect, install, update, disable, enable, remove and roll
+  back trusted extensions. The manager shows their declared permissions,
+  compatibility, file changes and process journal.
 - A thread tab, a `bb makosh-commander` CLI (endpoints, ls, plan, pack,
   extract, run, jobs, cancel) and agent tools. An agent works only within
   the paths and rights you grant to its thread and sees text or hex rather
