@@ -51,6 +51,11 @@ if (mode === "publish") {
 syncBuiltinESMExports();
 
 const { createExtensionStore } = await import("../extension-store.ts");
+if (mode === "recover-gated") {
+  const resume = once(process, "message");
+  report({ phase: "ready" });
+  await resume;
+}
 const db = new Database(join(dataDir, "data.db"), { timeout: 0 });
 const host = createExtensionHost({
   clock: extensionClock, spawn: spawnExtensionProcess, nodePath: process.execPath, limits: DEFAULT_HOST_LIMITS,
@@ -64,7 +69,7 @@ try {
     report({ phase: "unlocked" });
   } else {
     const store = createExtensionStore({ db, dataDir, host });
-    if (mode === "recover") {
+    if (mode === "recover" || mode === "recover-gated") {
       await Promise.resolve();
       report({ phase: store.recoveryStatus().status === "ready" ? "recovered" : "deferred" });
     } else {

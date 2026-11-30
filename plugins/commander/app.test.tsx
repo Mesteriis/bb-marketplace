@@ -962,8 +962,11 @@ async function openViewerOnPng() {
   host.navigate.experimental_openFilePreview.mockReturnValue(false);
   mount();
   fireEvent.click(await leftFile());
-  fireEvent.keyDown(grid(), { key: "F3" });
-  return screen.findByRole("region", { name: "пример.txt" });
+  // Reads from FakeProvider resolve in memory. Flush the effects and their
+  // updates without racing Testing Library's polling deadline.
+  await act(async () => { fireEvent.keyDown(grid(), { key: "F3" }); });
+  // The built-in viewer nests its own region with the same file name.
+  return screen.getAllByRole("region", { name: "пример.txt" })[0]!;
 }
 
 test("F3 assembles a 3 MiB image from chunks that all carry the first version", async () => {
@@ -977,7 +980,7 @@ test("F3 assembles a 3 MiB image from chunks that all carry the first version", 
 
   const dialog = await openViewerOnPng();
 
-  await waitFor(() => expect(within(dialog).getByRole("img", { name: "пример.txt" }).getAttribute("src")).toBe("blob:commander/assembled"));
+  expect(within(dialog).getByRole("img", { name: "пример.txt" }).getAttribute("src")).toBe("blob:commander/assembled");
   const blob = createObjectURL.mock.calls[0]![0];
   expect(blob.size).toBe(3145728);
   expect(blob.type).toBe("image/png");
@@ -1005,7 +1008,7 @@ test("F3 reports the file changed between two chunks of one image", async () => 
 
   const dialog = await openViewerOnPng();
 
-  expect(await within(dialog).findByText("Файл изменился во время просмотра")).toBeDefined();
+  expect(within(dialog).getByText("Файл изменился во время просмотра")).toBeDefined();
   expect(within(dialog).queryByRole("img")).toBeNull();
   expect(fileReads.length).toBe(3);
 });
