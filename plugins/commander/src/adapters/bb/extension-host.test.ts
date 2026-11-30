@@ -463,3 +463,15 @@ it("reports a crash to neighboring calls when a user cancellation expires", asyn
   });
   await children[0].closed;
 });
+
+it("keeps issued secrets split across stdout chunks out of the journal after the process closes", async () => {
+  const { host } = setup();
+  const provider = { kind: "fixture-ro", profileHandle: "logs", config: { testSecret: true, echoSecret: true } };
+  await host.call(ref("provider-ro"), "provider.probe", { provider }, new AbortController().signal, {
+    serve: { secret: () => new TextEncoder().encode('{"token":"fixture-vault-token","extra":"another-fixture-value"}') },
+  });
+  await host.shutdown();
+  const lines = host.journal("provider-ro");
+  expect(lines.filter(({ source }) => source === "stdout").map(({ text }) => text).join("") === "out=[hidden secret]\n").toBe(true);
+  expect(lines.filter(({ source }) => source === "stderr").map(({ text }) => text).join("") === "provider.probe\nerr=[hidden secret]\n").toBe(true);
+});

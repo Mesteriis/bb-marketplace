@@ -15,6 +15,8 @@ import type { ProfileChecker } from "./profile-ops.ts";
 export interface ProtocolConnection extends FileProvider {
   /** Drops what the connection holds; the provider refuses every later call. */
   close(): void;
+  /** Stop admitting calls, releasing the connection after the calls already admitted have finished. */
+  retire?(): void;
 }
 
 export interface ProtocolEnvironment {

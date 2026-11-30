@@ -103,6 +103,7 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
   const modifiedStamps = new Map<string, { json: string; stamps: Map<string, string> }>();
   const leases = new Map<string, Set<() => void>>();
   const drains = new Map<string, Promise<void>>();
+  const invalidations = new Map<string, AbortController>();
 
   const installedRows = db.prepare<[], Row>("SELECT * FROM extensions ORDER BY id, active DESC, installed_at DESC, version");
   const providerRow = db.prepare<[string], Row>(`
@@ -308,6 +309,22 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
 
   const key = (row: Pick<Row, "id" | "version">) => row.id + "@" + row.version;
 
+  function providerRevision(row: Row) {
+    const hashes = fileRows.all(row.id, row.version).map(({ path, sha256, kind, executable }) => [path, sha256, kind, executable]);
+    hashes.sort(([a], [b]) => String(a).localeCompare(String(b), "en"));
+    return `${row.id}:${row.version}:${createHash("sha256").update(JSON.stringify(hashes)).digest("hex")}`;
+  }
+
+  function invalidate(row: Row) {
+    const slot = key(row);
+    invalidations.get(slot)?.abort();
+    invalidations.delete(slot);
+    const group = leases.get(slot);
+    for (const release of group ?? []) release();
+    group?.clear();
+    leases.delete(slot);
+  }
+
   function drain(row: Row): Promise<void> {
     const slot = key(row);
     const pending = drains.get(slot);
@@ -400,7 +417,13 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
       }
     }
     persistReport(row, report, hashes);
-    if (row.state !== "modified") void drain(row);
+    if (row.state !== "modified") {
+      const affected = row.active ? rowsById.all(row.id) : [row];
+      for (const version of affected) {
+        invalidate(version);
+        void drain(version);
+      }
+    }
     return "modified";
   }
 
@@ -418,6 +441,8 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
   function ensureCallable(row: Row, full = false) {
     recovery.requireReady();
     if (lifecycle.signal.aborted) throw extensionFailed("disabled");
+    const active = !row.active ? activeRow.get(row.id) : row;
+    if (active && !row.active && verifyRow(active, false) === "modified") throw extensionFailed("modified");
     if (verifyRow(row, full) === "modified") throw extensionFailed("modified");
     if (row.state !== "enabled") throw extensionFailed(row.state);
   }
@@ -579,6 +604,7 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
   async function disableVersions(id: string) {
     const rows = rowsById.all(id);
     db.prepare("UPDATE extensions SET state = 'disabled' WHERE id = ? AND state = 'enabled'").run(id);
+    for (const row of rows) invalidate(row);
     await Promise.all(rows.map(drain));
     return rows;
   }
@@ -622,10 +648,6 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
       }
       for (const row of rows) {
         const slot = key(row);
-        const group = leases.get(slot);
-        for (const release of group ?? []) release();
-        group?.clear();
-        leases.delete(slot);
         modifiedStamps.delete(slot);
         if (host.reset(row.id, row.version)) drains.delete(slot);
       }
@@ -703,26 +725,49 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
     });
   }
 
-  async function callVersion(id: string, version: string, method: string, params: unknown, signal: AbortSignal, options?: CallOptions) {
-    const row = versionRow.get(id, version);
-    if (!row) throw extensionFailed("disabled");
-    ensureCallable(row);
-    const ref: ExtensionRef = {
-      ...view(row),
-      verifyBeforeSpawn() {
-        const current = versionRow.get(id, version);
-        if (!current) throw extensionFailed("disabled");
-        ensureCallable(current, true);
-      },
+  async function callVersion(id: string, version: string, method: string, params: unknown, signal: AbortSignal, options?: CallOptions, authorize?: () => Row) {
+    const current = () => {
+      if (authorize) return authorize();
+      const row = versionRow.get(id, version);
+      if (!row || !row.active) throw extensionFailed("disabled");
+      ensureCallable(row);
+      return row;
     };
-    return host.call(ref, method, params, signal, options);
+    const row = current();
+    const slot = key(row);
+    let invalidation = invalidations.get(slot);
+    if (!invalidation) {
+      invalidation = new AbortController();
+      invalidations.set(slot, invalidation);
+    }
+    const ref: ExtensionRef = {
+      ...view(row), providerRevision: providerRevision(row),
+      verifyBeforeSpawn() { ensureCallable(current(), true); },
+    };
+    const serve = options?.serve;
+    const secret = serve?.secret;
+    const guarded = secret ? { ...options, serve: { ...serve, async secret(...args: Parameters<typeof secret>) {
+      current();
+      const bytes = await secret(...args);
+      try { current(); return bytes; }
+      catch (error) { bytes.fill(0); throw error; }
+    } } } : options;
+    try {
+      const result = await host.call(ref, method, params, AbortSignal.any([signal, invalidation.signal]), guarded);
+      current();
+      return result;
+    } catch (error) {
+      current();
+      throw error;
+    }
   }
 
   /** Hold a version for a multi-call viewer or job. All calls still check integrity and enablement. */
-  function acquire(id: string) {
+  function acquire(id: string, expectedRevision?: string) {
     recovery.requireReady();
     const row = required(id);
     ensureCallable(row);
+    if (expectedRevision !== undefined && providerRevision(row) !== expectedRevision) throw extensionFailed("disabled");
     const slot = key(row);
     const releaseIdle = host.retain(id, row.version);
     const group = leases.get(slot) ?? new Set<() => void>();
@@ -730,8 +775,15 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
     leases.set(slot, group);
     return {
       async call(method: string, params: unknown, signal: AbortSignal, options?: CallOptions) {
-        if (!group.has(releaseIdle)) throw extensionFailed("disabled");
-        return callVersion(id, row.version, method, params, signal, options);
+        const authorize = () => {
+          const current = versionRow.get(id, row.version);
+          if (!current) throw extensionFailed("disabled");
+          ensureCallable(current);
+          if (!group.has(releaseIdle)) throw extensionFailed("disabled");
+          if (expectedRevision !== undefined && providerRevision(current) !== expectedRevision) throw extensionFailed("disabled");
+          return current;
+        };
+        return callVersion(id, row.version, method, params, signal, options, authorize);
       },
       async release() {
         if (!group.delete(releaseIdle)) return;
@@ -750,10 +802,7 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
       const row = providerRow.get(kind);
       if (!row || recovery.status().status !== "ready") return null;
       const current = verifyRow(row, false) === "modified" ? versionRow.get(row.id, row.version) ?? row : row;
-      const hashes = fileRows.all(row.id, row.version).map(({ path, sha256, kind, executable }) => [path, sha256, kind, executable]);
-      hashes.sort(([a], [b]) => String(a).localeCompare(String(b), "en"));
-      const digest = createHash("sha256").update(JSON.stringify(hashes)).digest("hex");
-      return { ...view(current), providerRevision: `${row.version}:${digest}` };
+      return { ...view(current), providerRevision: providerRevision(current) };
     },
     list() {
       const checked = recovery.status().status === "ready";

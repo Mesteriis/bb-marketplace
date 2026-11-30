@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ConnectionProfile, ProfileDraft, parseSecretRef } from "../../core/connection-profile.ts";
 import { ExtensionManifest } from "../../core/extension/manifest.ts";
 import { ExtMethods } from "../../core/wire/extension-protocol.ts";
@@ -203,4 +203,159 @@ it.each([
   if (secretReads === 1) await expect(result).resolves.toMatchObject({ observed: { extensionCapabilities: { seek: "yes" } } });
   else await expect(result).rejects.toMatchObject({ code: "connection_failed", reason: "tls_rejected" });
   expect(reads).toBe(secretReads);
+});
+
+it.each([
+  { name: "missing TLS evidence", config: { attest: false }, pin: "a", tls: "required", accepted: false },
+  { name: "wrong leaf", config: { leaf: "b" }, pin: "a", tls: "required", accepted: false },
+  { name: "matching leaf", config: { authorized: false }, pin: "a", tls: "required", accepted: true },
+  { name: "untrusted chain", config: { authorized: false }, pin: null, tls: "required", accepted: false },
+  { name: "plaintext with no consent", config: {}, pin: null, tls: "none", accepted: false },
+] as const)("enforces $name even when no secret is requested", async ({ config, pin, tls, accepted }) => {
+  const { ext, host } = await installedReadOnly();
+  const { extensionProtocolEntry } = await import("./extension-provider.ts");
+  const entry = extensionProtocolEntry(ext, ext.manifest.contributes.providers![0], host);
+  const registered = ConnectionProfile.parse({
+    ...profile, config, id, extensionId: "test.fixture", target: "0".repeat(64),
+    secretRef: null, createdAt: "2026-11-30T00:00:00.000Z", probe: null,
+    tlsPin: pin ? { certPem: "fixture", sha256: pin.repeat(64) } : null,
+  });
+  if (!("config" in registered)) throw new Error("expected extension profile");
+  const connection = entry.createProvider({
+    uuid: id, id: "fixture-ro:00000000-0000-4000-8000-000000000001",
+    profile: { ...registered, tls }, profiles: { profile: () => registered, async secret() { throw new Error("Unexpected Vault read"); } },
+  });
+  try {
+    const result = connection.list(root, { cursor: null, limit: 1 }, signal);
+    if (accepted) await expect(result).resolves.toMatchObject({ entries: [{ name: { t: "alpha.txt" } }], cursor: "1" });
+    else await expect(result).rejects.toMatchObject({ code: "connection_failed", reason: "tls_rejected" });
+  } finally { connection.close(); }
+});
+
+it("binds a lease to the installed revision and refuses it after release", async () => {
+  const { root: dir, store, writeReadOnlyPackage } = await installedReadOnly();
+  const { join } = await import("node:path");
+  const old = store.provider("fixture-ro")!;
+  const lease = store.acquire(old.id, old.providerRevision);
+  try {
+    await store.update(old.id, writeReadOnlyPackage(join(dir, "next"), "fixture-ro", old.id, "2.0.0"), signal);
+    expect(() => store.acquire(old.id, old.providerRevision)).toThrow(/Extension request failed/);
+  } finally { await lease.release(); }
+  await expect(lease.call("provider.probe", {}, signal)).rejects.toMatchObject({ code: "extension_failed", reason: "disabled" });
+});
+
+it.each(["update", "rollback", "disable"] as const)("holds the running copy's provider during %s", async (change) => {
+  const { randomUUID } = await import("node:crypto");
+  const { join } = await import("node:path");
+  const { createEndpoints } = await import("./endpoints.ts");
+  const { createProtocolRegistry } = await import("./protocol-registry.ts");
+  const { extensionProtocolEntry } = await import("./extension-provider.ts");
+  const { JobRunner } = await import("../../core/job-runner.ts");
+  const { buildPlan } = await import("../../core/planner.ts");
+  const { MemoryJobStore } = await import("../../core/testing/memory-job-store.ts");
+  const { FakeProvider } = await import("../../core/testing/fake-provider.ts");
+  const { root: dir, host, store, writeReadOnlyPackage } = await installedReadOnly();
+  const registered = ConnectionProfile.parse({
+    ...profile, config: {}, id, extensionId: "test.fixture", target: "0".repeat(64), secretRef: null,
+    createdAt: "2026-11-30T00:00:00.000Z", probe: null,
+  });
+  const endpoint = "fixture-ro:00000000-0000-4000-8000-000000000001";
+  const entered = Promise.withResolvers<void>(), continueRead = Promise.withResolvers<void>();
+  const registry = createProtocolRegistry([], {
+    kinds: () => ["fixture-ro"],
+    get() {
+      const ext = store.provider("fixture-ro")!;
+      const entry = extensionProtocolEntry(ext, ext.manifest.contributes.providers![0], {
+        call: (ref, method, params, signal, options) => store.callVersion(ref.id, ref.version, method, params, signal, options),
+        acquire: () => store.acquire(ext.id, ext.providerRevision),
+      });
+      const create = entry.createProvider;
+      entry.createProvider = (env) => {
+        const provider = create(env);
+        const read = provider.read;
+        provider.read = async (...args) => { entered.resolve(); await continueRead.promise; return read(...args); };
+        return provider;
+      };
+      return entry;
+    },
+  });
+  const endpoints = createEndpoints({ hosts: { experimental_client: () => ({}) } } as never, undefined, {
+    views: () => [], has: (key) => key === endpoint, profile: () => registered, registry,
+    async secret() { throw new Error("Unexpected Vault read"); },
+  });
+  const target = new FakeProvider("host:target");
+  const jobs = new MemoryJobStore();
+  const deps = {
+    provider: (key: string) => key === endpoint ? endpoints.provider(key) : target,
+    protectedPathsFor: () => [], limits: { maxItems: 10, maxDepth: 10 },
+    now: () => new Date("2026-11-30T00:00:00.000Z"), uuid: randomUUID,
+  };
+  const runner = new JobRunner({
+    ...deps, store: jobs, onEvent() {},
+    withConnections: (action: () => Promise<void>) => endpoints.withConnections ? endpoints.withConnections(action) : action(),
+  });
+  try {
+    if (change === "rollback") await store.update("test.fixture", writeReadOnlyPackage(join(dir, "next"), "fixture-ro", "test.fixture", "2.0.0"), signal);
+    const plan = await buildPlan({
+      kind: "copy", sources: [{ endpoint, path: alpha }], targetDir: { endpoint: "host:target", path: root },
+      newName: null, conflictPolicy: "ask", verify: "size", initiator: { kind: "owner" },
+    }, deps, signal);
+    const job = await runner.submit(plan);
+    await entered.promise;
+    if (change === "update") await store.update("test.fixture", writeReadOnlyPackage(join(dir, "next"), "fixture-ro", "test.fixture", "2.0.0"), signal);
+    else if (change === "rollback") await store.rollback("test.fixture");
+    else await store.disable("test.fixture");
+    if (change !== "disable") await endpoints.provider(endpoint).stat(alpha, signal);
+    continueRead.resolve();
+    if (change === "disable") {
+      await vi.waitFor(async () => expect(await jobs.get(job.id)).toMatchObject({
+        state: "failed", items: [{ outcome: "failed", code: "extension_failed", reason: "disabled" }],
+      }));
+      return;
+    }
+    await vi.waitFor(async () => expect((await jobs.get(job.id))?.state).toBe("completed"));
+    const lines = host.journal("test.fixture");
+    const [oldVersion, newVersion] = change === "rollback" ? ["2.0.0", "1.0.0"] : ["1.0.0", "2.0.0"];
+    expect(lines.some(({ version, text }) => version === oldVersion && text.includes("provider.read"))).toBe(true);
+    expect(lines.some(({ version, text }) => version === newVersion && text.includes("provider.stat"))).toBe(true);
+    await vi.waitFor(() => expect(host.state("test.fixture", oldVersion)).toBe("stopped"));
+  } finally {
+    continueRead.resolve();
+    await runner.shutdown();
+    await endpoints.close();
+  }
+});
+
+it("accepts a secret callback only on its leased package revision during update", async () => {
+  const { root: dir, store, writeReadOnlyPackage } = await installedReadOnly();
+  const { join } = await import("node:path");
+  const old = store.provider("fixture-ro")!;
+  const lease = store.acquire(old.id, old.providerRevision);
+  const getSecret = vi.fn(() => new TextEncoder().encode(JSON.stringify({ token: "fixture-vault-token" })));
+  const params = { provider: { kind: "fixture-ro", profileHandle: "same-handle", config: { testSecret: true } } };
+  const options = { serve: { providerRevision: old.providerRevision, secret: getSecret } };
+  try {
+    await store.update(old.id, writeReadOnlyPackage(join(dir, "next"), "fixture-ro", old.id, "2.0.0"), signal);
+    const next = store.provider("fixture-ro")!;
+    await expect(store.callVersion(next.id, next.version, "provider.probe", params, signal, options))
+      .rejects.toMatchObject({ code: "auth_failed" });
+    expect(getSecret).not.toHaveBeenCalled();
+    await expect(lease.call("provider.probe", params, signal, options))
+      .resolves.toMatchObject({ capabilities: { seek: "yes" } });
+    expect(getSecret).toHaveBeenCalledTimes(1);
+  } finally { await lease.release(); }
+  await expect(lease.call("provider.probe", params, signal, options)).rejects.toMatchObject({ code: "extension_failed", reason: "disabled" });
+  expect(getSecret).toHaveBeenCalledTimes(1);
+});
+
+it("does not revive a revoked lease when the same revision is enabled again", async () => {
+  const { store } = await installedReadOnly();
+  const installed = store.provider("fixture-ro")!;
+  const lease = store.acquire(installed.id, installed.providerRevision);
+  const params = { provider: { kind: "fixture-ro", profileHandle: "old", config: {} } };
+  try {
+    await store.disable(installed.id);
+    await store.enable(installed.id);
+    await expect(lease.call("provider.probe", params, signal)).rejects.toMatchObject({ code: "extension_failed", reason: "disabled" });
+  } finally { await lease.release(); }
 });

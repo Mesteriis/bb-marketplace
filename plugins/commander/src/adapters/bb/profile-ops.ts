@@ -188,11 +188,9 @@ export function createProfileOperations(deps: {
   /** A profile-scoped Vault read, guarded against other concurrent profile edits. */
   async function secretFor(id: string, signal: AbortSignal, expectedTarget?: string) {
     const profile = existing(id);
-    if ("config" in profile) requireExtension(profile);
     if (expectedTarget !== undefined && profile.target !== expectedTarget) throw new VaultError("credential_missing");
     const secret = await secretOf(profile, signal);
     if (expectedTarget !== undefined && existing(id).secretRef !== profile.secretRef) throw new VaultError("credential_missing");
-    if ("config" in profile) requireExtension(profile);
     return secret;
   }
 

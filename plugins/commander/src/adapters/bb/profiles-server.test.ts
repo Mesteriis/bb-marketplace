@@ -390,12 +390,12 @@ test("extension profiles use Vault, expose probe capabilities and survive disabl
     expect(await bb.rpc("profile_list", {})).toMatchObject({ extensionProtocols: [{ kind: "fixture-ro", title: "Fixture" }] });
     const { id, endpoint } = await endpointOf(bb, {
       protocol: "fixture-ro", name: "Fixture", host: "fixture.test", port: 443, username: "reader",
-      tls: "required", tlsPin: null, plaintextConsent: false, config: { testSecret: true },
+      tls: "required", tlsPin: null, plaintextConsent: false, config: { testSecret: true, echoSecret: true },
     });
     await bb.rpc("profile_set_secret", { id, generation: 0, secret: { fields: { token: "fixture-vault-token" } } });
     expect(bb.calls.vault).toEqual(["experimental_put"]);
     const row = bb.db.prepare("SELECT json FROM connection_profiles WHERE id = ?").get(id) as { json: string };
-    expect(JSON.parse(row.json)).toMatchObject({ protocol: "fixture-ro", extensionId: "test.fixture", config: { testSecret: true } });
+    expect(JSON.parse(row.json)).toMatchObject({ protocol: "fixture-ro", extensionId: "test.fixture", config: { testSecret: true, echoSecret: true } });
     expect(row.json.includes("fixture-vault-token")).toBe(false);
     await expect(bb.rpc("profile_test", { id, generation: 0 })).resolves.toMatchObject({
       kind: "result", cleanup: "none", profile: { matrix: { rows: expect.arrayContaining([
@@ -419,6 +419,9 @@ test("extension profiles use Vault, expose probe capabilities and survive disabl
     await bb.rpc("extension_rollback", { id: "test.fixture" });
     await expect(bb.rpc("dir_list", list)).resolves.toMatchObject({ cursor: "1" });
     await bb.rpc("extension_disable", { id: "test.fixture" });
+    const filteredJournal = JSON.stringify(await bb.rpc("extension_journal", { id: "test.fixture" }));
+    expect(filteredJournal.includes("fixture-vault-token")).toBe(false);
+    expect(filteredJournal.includes("out=[hidden secret]")).toBe(true);
     await expect(bb.rpc("profile_list", {})).resolves.toMatchObject({ profiles: [{ id, extensionState: "disabled", hasSecret: true }] });
     const failure = await bb.rpc("dir_list", list).catch((error: Error) => JSON.parse(error.message));
     expect(failure).toMatchObject({ code: "extension_failed", reason: "disabled" });

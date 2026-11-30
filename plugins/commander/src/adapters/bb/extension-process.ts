@@ -7,14 +7,19 @@ import {
   type ExtMessage, type ExtMethod,
 } from "../../core/wire/extension-protocol.ts";
 import { encodeData, encodeSecret, FrameDecoder, ProtocolError, type Frame } from "../../core/wire/frames.ts";
+import { ExtensionJournalFilter } from "./extension-journal-filter.ts";
 import type { CallOptions, Clock, HostLimits } from "./extension-host.ts";
 
 type Request = Extract<ExtMessage, { type: "request" }>;
 type HostRead = z.infer<typeof ExtMethods["host.read"]["request"]>;
 type HostSecret = z.infer<typeof ExtMethods["host.secret"]["request"]>;
+type HostTls = z.infer<typeof ExtMethods["host.tls"]["request"]>;
+type HostCallback = HostRead | HostSecret | HostTls;
 type Response = Extract<ExtMessage, { type: "response" }>;
 
 export interface HostServe {
+  providerRevision?: string;
+  tls?(params: HostTls["params"], signal: AbortSignal): void | Promise<void>;
   /** The open document's file handle, required when a viewer.window call needs host.read. */
   fileHandle?: string;
   /** Authorize the file handle and return at most length bytes, starting at offset. */
@@ -58,9 +63,10 @@ const MAX_PENDING_WRITES = 8 * 1024 * 1024;
 
 export class ExtensionProcess {
   readonly closed: Promise<void>;
+  private readonly journal: ExtensionJournalFilter;
   private readonly decoder = new FrameDecoder("from-helper");
   private readonly pending = new Map<number, Pending>();
-  private readonly serving = new Map<number, { request: HostRead | HostSecret; abort: AbortController }>();
+  private readonly serving = new Map<number, { request: HostCallback; abort: AbortController }>();
   private nextId = 0;
   private ready = false;
   private kinds: readonly string[] = [];
@@ -75,8 +81,11 @@ export class ExtensionProcess {
     private readonly clock: Clock,
     private readonly limits: HostLimits,
     private readonly hooks: Hooks,
+    private readonly providerRevision?: string,
   ) {
+    this.journal = new ExtensionJournalFilter(hooks.output);
     this.closed = new Promise((resolve) => child.once("close", () => {
+      this.journal.close();
       if (!this.stopping) this.fail("crashed", false);
       resolve();
     }));
@@ -86,8 +95,8 @@ export class ExtensionProcess {
     child.stdin.on("error", () => this.fail("crashed"));
     child.stdout.on("error", () => this.fail("crashed"));
     child.stderr.on("error", () => this.fail("crashed"));
-    child.stdout.on("data", (chunk: Buffer) => hooks.output("stdout", chunk));
-    child.stderr.on("data", (chunk: Buffer) => hooks.output("stderr", chunk));
+    child.stdout.on("data", (chunk: Buffer) => this.journal.write("stdout", chunk));
+    child.stderr.on("data", (chunk: Buffer) => this.journal.write("stderr", chunk));
     const protocol = child.stdio[3];
     if (protocol) {
       protocol.on("data", (chunk: Buffer) => this.receive(chunk));
@@ -297,8 +306,8 @@ export class ExtensionProcess {
     }
     switch (message.type) {
       case "request":
-        if (message.method !== "host.read" && message.method !== "host.secret") throw new ProtocolError("Unexpected request");
-        this.serve(message as HostRead | HostSecret);
+        if (message.method !== "host.read" && message.method !== "host.secret" && message.method !== "host.tls") throw new ProtocolError("Unexpected request");
+        this.serve(message);
         return;
       case "cancel":
         this.serving.get(message.id)?.abort.abort();
@@ -341,7 +350,7 @@ export class ExtensionProcess {
     }
   }
 
-  private serve(request: HostRead | HostSecret) {
+  private serve(request: HostCallback) {
     if (this.serving.has(request.id)) throw new ProtocolError("Duplicate callback id");
     const grant = this.grantFor(request);
     if (!grant || !this.kinds.includes(request.method === "host.read" ? "viewer" : "provider")
@@ -352,11 +361,12 @@ export class ExtensionProcess {
     void this.serveGranted(request, grant);
   }
 
-  private grantFor(request: HostRead | HostSecret): HostServe | undefined {
+  private grantFor(request: HostCallback): HostServe | undefined {
     if (this.stopping) return undefined;
     for (const pending of this.pending.values()) {
       const grant = pending.options.serve;
-      if ((request.method === "host.read" ? grant?.read : grant?.secret) && matchesHandle(pending, request)) {
+      if (request.method !== "host.read" && grant?.providerRevision !== this.providerRevision) continue;
+      if ((request.method === "host.read" ? grant?.read : request.method === "host.tls" ? grant?.tls : grant?.secret) && matchesHandle(pending, request)) {
         return grant;
       }
     }
@@ -373,10 +383,15 @@ export class ExtensionProcess {
     this.send({ type: "response", id, error: { code: "permission_denied", message: "Host request refused" } });
   }
 
-  private async serveGranted(request: HostRead | HostSecret, serve: HostServe) {
+  private async serveGranted(request: HostCallback, serve: HostServe) {
     const callback = new AbortController();
     this.serving.set(request.id, { request, abort: callback });
     try {
+      if (request.method === "host.tls") {
+        await serve.tls?.(request.params, callback.signal);
+        if (!callback.signal.aborted) this.send({ type: "response", id: request.id, result: {} });
+        return;
+      }
       const bytes = request.method === "host.read"
         ? await serve.read?.(request.params, callback.signal)
         : await serve.secret?.(request.params, callback.signal);
@@ -384,6 +399,7 @@ export class ExtensionProcess {
         try {
           if (bytes && !callback.signal.aborted) {
             const wire = encodeSecret(request.id, bytes);
+            this.journal.remember(bytes);
             // The stream retains the frame until its write callback.
             if (this.write(wire, () => wire.fill(0))) {
               this.send({ type: "response", id: request.id, result: {} });
@@ -410,7 +426,7 @@ export class ExtensionProcess {
 type ReadParams = z.infer<typeof ExtMethods["provider.read"]["request"]>["params"];
 type WindowParams = z.infer<typeof ExtMethods["viewer.window"]["request"]>["params"];
 
-function matchesHandle(pending: Pending, request: HostRead | HostSecret): boolean {
+function matchesHandle(pending: Pending, request: HostCallback): boolean {
   if (pending.phase !== "sent") return false;
   const { method, params } = pending.message;
   if (request.method === "host.read") {

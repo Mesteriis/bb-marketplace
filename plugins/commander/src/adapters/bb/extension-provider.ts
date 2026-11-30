@@ -27,16 +27,16 @@ export function checkExtensionSecretTransport(profile: Transport, evidence: TlsE
   if (!accepted) throw new CommanderError("connection_failed", "The extension did not confirm the profile's TLS requirements", false, "tls_rejected");
 }
 
-export function extensionProtocolEntry(ext: InstalledExtension & { providerRevision?: string }, contribution: ProviderContribution, host: Pick<ExtensionHost, "call">): ProtocolEntry {
+export function extensionProtocolEntry(ext: InstalledExtension & { providerRevision?: string }, contribution: ProviderContribution, host: Pick<ExtensionHost, "call"> & { acquire?(): { call(method: string, params: unknown, signal: AbortSignal, options?: Parameters<ExtensionHost["call"]>[4]): Promise<unknown>; release(): Promise<void> } }): ProtocolEntry {
   const { kind } = contribution;
   // Offset reads are tied to the package that actually proved them.
-  const revision = ext.providerRevision ?? `${ext.version}:${ext.sha256Manifest}`;
+  const revision = ext.providerRevision ?? `${ext.id}:${ext.version}:${ext.sha256Manifest}`;
   const configSchema = profileFields(contribution.profileSchema, false);
   const secretSchema = profileFields(contribution.profileSchema, true);
 
   async function call<M extends Extract<ExtMethod, `provider.${string}`>>(
     method: M, profile: ConnectionProfile, params: Record<string, unknown>, signal: AbortSignal,
-    getSecret?: (signal: AbortSignal) => Promise<SecretInput>, onData?: (bytes: Uint8Array) => void,
+    getSecret?: (signal: AbortSignal) => Promise<SecretInput>, onData?: (bytes: Uint8Array) => void, lease?: ReturnType<NonNullable<typeof host.acquire>>,
   ) {
     if (ext.state !== "enabled") throw extensionFailed(ext.state);
     if (!("config" in profile) || profile.protocol !== kind || profile.extensionId !== ext.id) throw extensionFailed("disabled");
@@ -48,27 +48,46 @@ export function extensionProtocolEntry(ext: InstalledExtension & { providerRevis
       ...config.data, host: profile.host, port: profile.port, username: profile.username,
       tls: profile.tls, tlsPin: profile.tlsPin, plaintextConsent: profile.plaintextConsent,
     } };
+    const transport: Transport = profile;
     let refusal: CommanderError | undefined;
+    let attested = profile.tls === "none";
+    if (attested) checkExtensionSecretTransport(transport, {});
+    function confirm(request: TlsEvidence & { profileHandle: string }) {
+      if (request.profileHandle !== profileHandle) throw new Error("Invalid profile handle");
+      try {
+        checkExtensionSecretTransport(transport, request);
+        attested = true;
+      } catch (error) {
+        if (error instanceof CommanderError) refusal = error;
+        throw error;
+      }
+    }
     try {
-      const result = await host.call(ext, method, { ...params, provider }, signal, {
+      const invoke = lease?.call ?? ((method: string, params: unknown, signal: AbortSignal, options?: Parameters<ExtensionHost["call"]>[4]) =>
+        host.call({ ...ext, providerRevision: revision }, method, params, signal, options));
+      const result = await invoke(method, { ...params, provider }, signal, {
         onData,
-        ...(getSecret ? { serve: { async secret(request, callbackSignal) {
-          if (request.profileHandle !== profileHandle) throw new Error("Invalid profile handle");
-          try {
-            checkExtensionSecretTransport(profile, request);
-            const secret = await getSecret(callbackSignal);
-            callbackSignal.throwIfAborted();
-            if (!("fields" in secret) || !secretSchema.safeParse(secret.fields).success) {
-              throw new CommanderError("auth_failed", "Invalid extension profile credential");
+        serve: {
+          providerRevision: revision,
+          tls: confirm,
+          ...(getSecret ? { async secret(request, callbackSignal) {
+            confirm(request);
+            try {
+              const secret = await getSecret(callbackSignal);
+              callbackSignal.throwIfAborted();
+              if (!("fields" in secret) || !secretSchema.safeParse(secret.fields).success) {
+                throw new CommanderError("auth_failed", "Invalid extension profile credential");
+              }
+              return new TextEncoder().encode(JSON.stringify(secret.fields));
+            } catch (error) {
+              if (error instanceof CommanderError) refusal = error;
+              throw error;
             }
-            return new TextEncoder().encode(JSON.stringify(secret.fields));
-          } catch (error) {
-            if (error instanceof CommanderError) refusal = error;
-            throw error;
-          }
-        } } } : {}),
+          } } : {}),
+        },
       });
       if (refusal) throw refusal;
+      if (!attested) checkExtensionSecretTransport(transport, {});
       return ExtMethods[method].result.parse(result) as ReturnType<typeof ExtMethods[M]["result"]["parse"]>;
     } catch (error) {
       throw refusal ?? error;
@@ -109,11 +128,29 @@ export function extensionProtocolEntry(ext: InstalledExtension & { providerRevis
     }),
     createProvider({ id, uuid, profile, profiles }) {
       const closed = new AbortController();
+      const lease = host.acquire?.();
       const getSecret = profile.secretRef ? (signal: AbortSignal) => profiles.secret(uuid, signal, profile.target) : undefined;
-      const signalFor = (signal: AbortSignal) => AbortSignal.any([signal, closed.signal]);
+      let active = 0;
+      let retired = false;
+      function close() {
+        if (closed.signal.aborted) return;
+        closed.abort();
+        void lease?.release();
+      }
+      async function run<T>(signal: AbortSignal, action: (combined: AbortSignal) => Promise<T>): Promise<T> {
+        if (retired || closed.signal.aborted) throw extensionFailed("disabled");
+        active++;
+        try { return await action(AbortSignal.any([signal, closed.signal])); }
+        finally {
+          active--;
+          if (retired && !active) close();
+        }
+      }
       function observed() {
         const current = profiles.profile(uuid);
-        if (current?.target === profile.target && current.probe?.extensionVersion === revision && probeFresh(current)) return current.probe?.extensionCapabilities;
+        if (current?.target !== profile.target) return undefined;
+        const evidence = current.probe?.extensionVersion === revision ? current : profile;
+        if (evidence.probe?.extensionVersion === revision && probeFresh(evidence)) return evidence.probe.extensionCapabilities;
       }
       function requireCapability(capability: ReadCapability) {
         const status = state(capability, observed());
@@ -131,13 +168,13 @@ export function extensionProtocolEntry(ext: InstalledExtension & { providerRevis
         },
         async list(path, params, signal) {
           requireCapability("list");
-          const page = await call("provider.list", profile, { path, ...params }, signalFor(signal), getSecret);
+          const page = await run(signal, (combined) => call("provider.list", profile, { path, ...params }, combined, getSecret, undefined, lease));
           if (page.entries.length > params.limit) throw extensionFailed("protocol_error");
           return page;
         },
         async stat(path, signal) {
           requireCapability("stat");
-          const { entry } = await call("provider.stat", profile, { path }, signalFor(signal), getSecret);
+          const { entry } = await run(signal, (combined) => call("provider.stat", profile, { path }, combined, getSecret, undefined, lease));
           const requested = path.segments.at(-1);
           if (entry && requested && !samePath({ segments: [entry.name] }, { segments: [requested] }, true)) throw extensionFailed("protocol_error");
           return entry;
@@ -147,17 +184,21 @@ export function extensionProtocolEntry(ext: InstalledExtension & { providerRevis
           if (offset > 0n) requireCapability("seek");
           const bytes = new Uint8Array(Math.min(length, FRAME_LIMITS.dataMax));
           let received = 0;
-          await call("provider.read", profile, { path, offset: offset.toString(), length: bytes.length, expect }, signalFor(signal), getSecret, (chunk) => {
+          await run(signal, (combined) => call("provider.read", profile, { path, offset: offset.toString(), length: bytes.length, expect }, combined, getSecret, (chunk) => {
             bytes.set(chunk, received);
             received += chunk.length;
-          });
+          }, lease));
           return bytes.subarray(0, received);
         },
         async openWrite() { throw unsupported("write"); },
         async mkdir() { throw unsupported("mkdir"); },
         async rename() { throw unsupported("rename"); },
         async remove() { throw unsupported("remove"); },
-        close() { closed.abort(); },
+        close,
+        retire() {
+          retired = true;
+          if (!active) close();
+        },
       };
     },
   };

@@ -73,6 +73,7 @@ export default function activate(
       if (!ext || !contribution) return undefined;
       return extensionProtocolEntry(ext, contribution, {
         call: (ref, method, params, signal, options) => extensions.callVersion(ref.id, ref.version, method, params, signal, options),
+        acquire: () => extensions.acquire(ext.id, ext.providerRevision),
       });
     },
     kinds: () => extensions.list().flatMap((ext) => ext.active ? ext.manifest.contributes.providers?.map(({ kind }) => kind) ?? [] : []),
@@ -137,6 +138,7 @@ export default function activate(
   const runner = new JobRunner({
     ...queuePlanner,
     store: runnerStore,
+    withConnections: endpoints.withConnections,
     // S24: a plan on a profile whose target changed (or that is gone) never runs.
     revalidate: async (plan, signal, context) => {
       profiles.gate(plan, context?.stamps);
@@ -240,7 +242,7 @@ export default function activate(
   });
 
   bb.rpc.register(rpcContract, {
-    ...createRpcHandlers(ops), ...createExtensionRpcHandlers(createExtensionRpc(extensions, extensionHost, () => publish("endpoints", "profiles"))),
+    ...createRpcHandlers(ops), ...createExtensionRpcHandlers(createExtensionRpc(extensions, extensionHost, () => { endpoints.refreshExtensionConnections(); publish("endpoints", "profiles"); })),
   });
   registerAgentTools(bb.agents, ops);
   registerCli(bb.cli, ops);

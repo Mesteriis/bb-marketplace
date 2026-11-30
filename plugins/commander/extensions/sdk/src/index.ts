@@ -38,6 +38,8 @@ type ProviderParams<M extends ProviderMethod> = Omit<Params<M>, "provider"> & {
   provider: Readonly<Params<M>["provider"]> & {
     /** Host-granted bytes, valid until the current request finishes. */
     secret(evidence?: TlsLeafEvidence): Promise<Uint8Array>;
+    /** Send this request’s TLS evidence from its live socket. */
+    confirmTls(socket: import("node:tls").TLSSocket): Promise<void>;
   };
 };
 

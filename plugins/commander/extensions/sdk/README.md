@@ -91,3 +91,14 @@ the saved pin. Without a pin, Commander requires a reported successful TLS
 authorization. The extension is responsible for verifying and using the same
 socket. For a profile with explicit consent to an open channel, call
 `params.provider.secret()` without TLS evidence.
+
+For requests that do not fetch a credential, attest the socket before returning
+a result. Call this for each operation, including when reusing a socket:
+
+```ts
+await params.provider.confirmTls(socket);
+```
+
+The SDK reads the current TLS evidence and sends `host.tls` for this request's
+handle. The host rejects a missing or invalid attestation. Passing evidence to
+`params.provider.secret(...)` satisfies the same check when fetching a secret.

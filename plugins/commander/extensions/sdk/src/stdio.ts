@@ -6,10 +6,12 @@ import {
 import { encodeData, FrameDecoder, ProtocolError, type Frame } from "../../../src/core/wire/frames.ts";
 import type { ExtensionImplementation, FileHandle, ViewerDoc } from "./index.ts";
 
+import { tlsLeafEvidence } from "./tls.ts";
+
 const MAX_OPEN_DOCUMENTS = 64;
 
 type Request = Extract<ExtMessage, { type: "request" }>;
-type HostRequest = Extract<Request, { method: "host.read" | "host.secret" }>;
+type HostRequest = Extract<Request, { method: "host.read" | "host.secret" | "host.tls" }>;
 type File = Extract<Request, { method: "viewer.open" }>["params"]["file"];
 type Response = Extract<ExtMessage, { type: "response" }>;
 
@@ -62,7 +64,7 @@ class StdioPeer {
         this.checkCallbackId(frame.reqId);
         return;
       }
-      if ((frame.kind === "secret") !== (callback.method === "host.secret")) {
+      if ((frame.kind === "secret") !== (callback.method === "host.secret") || callback.method === "host.tls") {
         throw new ProtocolError("Unexpected callback data");
       }
       callback.receive(bytes);
@@ -114,6 +116,8 @@ class StdioPeer {
     const response = parseExtResponse(callback.method, message);
     if ("error" in response) {
       callback.reject(new Error("Host refused the callback"));
+    } else if (callback.method === "host.tls") {
+      callback.resolve(new Uint8Array());
     } else if (callback.method === "host.secret") {
       if (callback.chunks.length !== 1) throw new ProtocolError("Missing secret data");
       callback.resolve(callback.chunks.pop()!);
@@ -130,6 +134,9 @@ class StdioPeer {
   ): Promise<Uint8Array>;
   private callback(
     method: "host.secret", params: Extract<HostRequest, { method: "host.secret" }>["params"], signal: AbortSignal,
+  ): Promise<Uint8Array>;
+  private callback(
+    method: "host.tls", params: Extract<HostRequest, { method: "host.tls" }>["params"], signal: AbortSignal,
   ): Promise<Uint8Array>;
   private async callback(method: HostRequest["method"], params: HostRequest["params"], signal: AbortSignal): Promise<Uint8Array> {
     signal.throwIfAborted();
@@ -237,12 +244,16 @@ class StdioPeer {
         return;
       case "host.read":
       case "host.secret":
+      case "host.tls":
         throw new ProtocolError("Unexpected host request");
       default: {
         const impl = contribution(this.implementation.providers, params.provider.kind);
         let secret: Promise<Uint8Array> | undefined;
         const provider = {
           ...params.provider,
+          confirmTls: async (socket: import("node:tls").TLSSocket) => {
+            await this.callback("host.tls", { ...tlsLeafEvidence(socket), profileHandle: params.provider.profileHandle }, callbacks);
+          },
           secret: (evidence?: import("./tls.ts").TlsLeafEvidence) => {
             callbacks.throwIfAborted();
             return secret ??= this.callback("host.secret", { ...evidence, profileHandle: params.provider.profileHandle }, callbacks)

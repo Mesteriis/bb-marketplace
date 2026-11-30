@@ -46,7 +46,7 @@ export function writeReadOnlyPackage(path: string, kind = "fixture-ro", id = "te
     api: "1", entry: { kind: "node", main: "provider-ro.mjs" }, permissions: [],
     contributes: { providers: [{ kind, title: "Fixture", profileSchema: {
       token: { type: "secret" }, testSecret: { type: "boolean", required: false },
-      foreignHandle: { type: "string", required: false }, authorized: { type: "boolean", required: false },
+      foreignHandle: { type: "string", required: false }, authorized: { type: "boolean", required: false }, attest: { type: "boolean", required: false }, leaf: { type: "string", required: false }, echoSecret: { type: "boolean", required: false },
     }, capabilities: { list: "yes", stat: "yes", read: "yes", seek: "runtime", probe: "yes" } }] },
   }));
   for (const file of ["provider-ro.mjs", "peer.mjs"]) {

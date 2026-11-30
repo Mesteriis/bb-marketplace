@@ -13,7 +13,7 @@ let next = 1000;
 peer({
   onBytes(kind, id, bytes) {
     if (kind === 3) {
-      try { received.set(id, JSON.parse(bytes.toString("utf8")).token === "fixture-vault-token"); }
+      try { received.set(id, JSON.parse(bytes.toString("utf8"))); }
       finally { bytes.fill(0); }
     }
   },
@@ -21,26 +21,44 @@ peer({
     if (message.type === "response") {
       const done = callbacks.get(message.id);
       callbacks.delete(message.id);
-      const got = received.get(message.id) === true;
+      const got = received.get(message.id);
       received.delete(message.id);
-      done?.(got && !message.error);
+      void done?.(message.error ? undefined : got, !message.error);
       return;
     }
     const { id, method, params } = message;
     process.stderr.write(method + "\n");
     const { provider } = params;
+    const transport = {
+      profileHandle: provider.config.foreignHandle ?? provider.profileHandle,
+      tlsLeafSha256: String(provider.config.leaf ?? "a").repeat(64), tlsAuthorized: provider.config.authorized ?? true,
+    };
+    if (provider.config.tls === "required" && provider.config.attest !== false && !(method === "provider.probe" && provider.config.testSecret === true)) {
+      const callback = next++;
+      callbacks.set(callback, (_got, ok) => {
+        if (ok) serveFile();
+        else send({ type: "response", id, error: { code: "connection_failed", message: "fixture transport refused" } });
+      });
+      send({ type: "request", id: callback, method: "host.tls", params: transport });
+      return;
+    }
+    serveFile();
+    function serveFile() {
     if (method === "provider.probe") {
       const result = { capabilities: { list: "yes", stat: "yes", read: "yes", seek: "yes", probe: "yes" } };
       if (provider.config.testSecret !== true) return reply(id, result);
       const callback = next++;
-      callbacks.set(callback, (got) => {
-        if (provider.config.foreignHandle ? !got : got) reply(id, result);
+      callbacks.set(callback, async (got) => {
+        if (provider.config.echoSecret && got) {
+          process.stdout.write("out=" + got.token.slice(0, 8));
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          process.stdout.write(got.token.slice(8) + "\n");
+          process.stderr.write("err=" + got.extra + "\n");
+        }
+        if (provider.config.foreignHandle ? !got : got?.token === "fixture-vault-token") reply(id, result);
         else send({ type: "response", id, error: { code: "auth_failed", message: "fixture credential check failed" } });
       });
-      send({ type: "request", id: callback, method: "host.secret", params: {
-        profileHandle: provider.config.foreignHandle ?? provider.profileHandle,
-        tlsLeafSha256: "a".repeat(64), tlsAuthorized: provider.config.authorized ?? true,
-      } });
+      send({ type: "request", id: callback, method: "host.secret", params: transport });
       return;
     }
     if (method === "provider.list") {
@@ -59,6 +77,7 @@ peer({
       header.writeUInt32LE(id, 5);
       protocol.write(Buffer.concat([header, bytes]));
       return reply(id, { byteLength: bytes.length });
+    }
     }
   },
 });

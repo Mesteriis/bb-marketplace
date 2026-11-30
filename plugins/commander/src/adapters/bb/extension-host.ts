@@ -9,6 +9,7 @@ import { cancelled, ExtensionProcess, extensionFailed, type ExtensionFailure, ty
 export type { HostServe } from "./extension-process.ts";
 
 export interface ExtensionRef {
+  providerRevision?: string;
   id: string;
   version: string;
   dir: string;
@@ -311,7 +312,7 @@ class ExtensionSlot {
       idle: () => this.idle(),
       failed: (reason) => this.failed(reason),
       output: (source, chunk) => this.journal.output(this.version, source, chunk),
-    });
+    }, ref.providerRevision);
     this.session = session;
     this.state = "starting";
     void session.closed.then(() => {
