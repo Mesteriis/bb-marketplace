@@ -1003,3 +1003,11 @@ THE SOFTWARE.
 | syn | 3.0.10 | MIT OR Apache-2.0 |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | zmij | 1.0.23 | MIT |
+
+## Commander Git provider example
+
+`plugins/commander/extensions/git-provider` bundles the in-repository Commander
+Extension SDK and Zod (MIT, full text in the SDK section above and in
+`dist/THIRD_PARTY_NOTICES` beside the example bundle). The build uses
+Commander's existing Rolldown development dependency (MIT). The package calls
+the host's Git executable as a separate process and does not distribute Git.
