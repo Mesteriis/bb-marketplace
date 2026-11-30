@@ -1,0 +1,18 @@
+{
+  "id": "makosh.source-viewer",
+  "name": "Source Viewer",
+  "version": "0.1.0",
+  "description": "Source code with syntax highlighting and line numbers.",
+  "author": "Makosh",
+  "api": "1",
+  "entry": { "kind": "node", "main": "dist/index.mjs" },
+  "contributes": {
+    "viewers": [{
+      "id": "source",
+      "title": "Source code",
+      "match": { "extensions": ["rs", "ts", "tsx", "js", "jsx", "py", "go", "md", "json", "toml", "yaml", "yml", "sh", "bash"] },
+      "priority": 10
+    }]
+  },
+  "permissions": ["read"]
+}
