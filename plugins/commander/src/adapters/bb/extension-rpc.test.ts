@@ -1,13 +1,13 @@
 import { expect, test } from "vitest";
 import { extensionFixture } from "./testing/extension-package.ts";
 
-test("all ten management methods refuse an agent before accessing the store", async () => {
+test("all eleven management methods refuse an agent before accessing the store", async () => {
   const { db, data, host } = extensionFixture();
   const { createExtensionStore } = await import("./extension-store.ts");
   const { createExtensionRpc } = await import("./extension-rpc.ts");
   const handlers = createExtensionRpc(createExtensionStore({ db, dataDir: data, host }), host);
   expect(Object.keys(handlers)).toEqual([
-    "extension_list", "extension_install", "extension_enable", "extension_disable",
+    "extension_list", "extension_inspect", "extension_install", "extension_enable", "extension_disable",
     "extension_remove", "extension_update", "extension_rollback", "extension_confirm_modified", "extension_journal",
     "extension_retry_recovery",
   ]);
@@ -119,4 +119,58 @@ test("extension_journal returns both stdout and stderr lines through the owner R
       { version: "1.0.0", source: "stderr", text: "journal-err\n" },
     ]));
   });
+});
+
+test("inspect and token update pass through the owner contracts", async () => {
+  const { join } = await import("node:path");
+  const { extensionRpcSchemas } = await import("../../core/wire/rpc.ts");
+  const { root, db, data, host } = extensionFixture();
+  const { createExtensionStore } = await import("./extension-store.ts");
+  const { createExtensionRpc, createExtensionRpcHandlers } = await import("./extension-rpc.ts");
+  const { writePackage } = await import("./testing/extension-package.ts");
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const owner = { experimental_caller: { kind: "client" }, experimental_signal: new AbortController().signal } as const;
+  const rpc = createExtensionRpcHandlers(createExtensionRpc(store, host));
+  const source = writePackage(join(root, "package"), "1.0.0", "owner.echo", "test-kind");
+  const staged = extensionRpcSchemas.extension_inspect.output.parse(await rpc.extension_inspect({ source }, owner));
+  expect(staged).toMatchObject({
+    status: "ready", manifest: { id: "owner.echo", version: "1.0.0" }, permissions: [],
+    contributes: { providers: [{ kind: "test-kind" }] },
+    platform: { available: true },
+  });
+  if (staged.status !== "ready") throw new Error("Expected ready stage");
+  await rpc.extension_install({ token: staged.token }, owner);
+  const next = extensionRpcSchemas.extension_inspect.output.parse(await rpc.extension_inspect({
+    source: writePackage(join(root, "next"), "2.0.0", "owner.echo", "test-kind"),
+  }, owner));
+  if (next.status !== "ready") throw new Error("Expected update stage");
+  const installed = extensionRpcSchemas.extension_update.output.parse(await rpc.extension_update({
+    id: "owner.echo", token: next.token,
+  }, owner));
+  expect(installed).toMatchObject({ id: "owner.echo", version: "2.0.0", state: "disabled" });
+});
+
+test("inspect returns the native manifest and refusal when the platform has no binary", async () => {
+  const { join } = await import("node:path");
+  const { readFileSync, writeFileSync } = await import("node:fs");
+  const { extensionRpcSchemas } = await import("../../core/wire/rpc.ts");
+  const { root, db, data, host } = extensionFixture();
+  const { createExtensionStore } = await import("./extension-store.ts");
+  const { createExtensionRpc } = await import("./extension-rpc.ts");
+  const { writePackage } = await import("./testing/extension-package.ts");
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const source = writePackage(join(root, "package"));
+  const path = join(source.path, "commander-extension.json");
+  const manifest = JSON.parse(readFileSync(path, "utf8"));
+  const otherPlatform = process.platform === "win32" ? "darwin-arm64" : "win32-arm64";
+  manifest.entry = { kind: "native", binaries: { [otherPlatform]: "s36-echo.mjs" } };
+  writeFileSync(path, JSON.stringify(manifest));
+  const result = extensionRpcSchemas.extension_inspect.output.parse(
+    await createExtensionRpc(store, host).extension_inspect({ source }, { kind: "owner" }, new AbortController().signal),
+  );
+  expect(result).toMatchObject({
+    status: "refused", manifest: { id: "owner.echo" }, platform: { available: false },
+    refusal: { code: "invalid_archive" },
+  });
+  expect(result).not.toHaveProperty("token");
 });

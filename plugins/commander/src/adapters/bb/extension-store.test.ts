@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { extensionFixture, writePackage } from "./testing/extension-package.ts";
@@ -145,19 +145,19 @@ test("a hundred calls hash once at spawn and catch a same-size edit", async () =
   const store = createExtensionStore({ db, dataDir: data, host });
   const installed = await store.install(writePackage(join(root, "source")), signal);
   await store.enable("owner.echo");
-  const inspect = vi.spyOn(installer, "inspectExtensionPackage");
+  const audit = vi.spyOn(installer, "auditExtensionFiles");
   try {
     for (let i = 0; i < 100; i++) {
       await expect(store.call("owner.echo", "viewer.close", { docId: "doc" }, signal)).resolves.toEqual({});
     }
-    expect(inspect).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledTimes(1);
     const file = join(installed.dir, "value.txt");
     writeFileSync(file, "def");
     utimesSync(file, 1_600_000_000, 1_600_000_000);
     await expect(store.call("owner.echo", "viewer.close", { docId: "doc" }, signal))
       .rejects.toMatchObject({ code: "extension_failed", reason: "modified" });
-    expect(inspect).toHaveBeenCalledTimes(2);
-  } finally { inspect.mockRestore(); }
+    expect(audit).toHaveBeenCalledTimes(2);
+  } finally { audit.mockRestore(); }
 });
 
 test("list reports a same-size edit before any call or explicit verification", async () => {
@@ -210,4 +210,134 @@ test("startup restores a quarantined removal when its SQLite rows survived", asy
   await Promise.resolve();
   expect(recovered.verify("owner.echo")).toBe("ok");
   expect(readdirSync(data).sort()).toEqual(["data.db", "extensions"]);
+});
+
+test("inspect token expires at ten minutes and its stage is removed", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  let time = 1_800_000_000_000;
+  const store = createExtensionStore({ db, dataDir: data, host, now: () => time });
+  const staged = await store.inspect(writePackage(join(root, "source")), signal);
+  expect(staged.status).toBe("ready");
+  if (staged.status !== "ready") throw new Error("Expected ready stage");
+  time = 1_800_000_600_000;
+  await expect(store.install({ token: staged.token }, signal)).rejects.toMatchObject({ code: "not_found" });
+  expect(readdirSync(data).filter((name) => name.startsWith(".extensions-stage-"))).toEqual([]);
+  expect(store.list()).toEqual([]);
+});
+
+test("token publication rejects a changed stage and removes it", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const staged = await store.inspect(writePackage(join(root, "source")), signal);
+  if (staged.status !== "ready") throw new Error("Expected ready stage");
+  const stage = readdirSync(data).find((name) => name.startsWith(".extensions-stage-"))!;
+  writeFileSync(join(data, stage, "package", "value.txt"), "tampered");
+  await expect(store.install({ token: staged.token }, signal)).rejects.toMatchObject({ code: "extension_failed", reason: "modified" });
+  expect(store.list()).toEqual([]);
+  expect(existsSync(join(data, stage))).toBe(false);
+  expect(existsSync(join(data, "extensions"))).toBe(false);
+});
+
+test("token publishes the inspected copy once even after the source disappears", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const source = writePackage(join(root, "source"));
+  const staged = await store.inspect(source, signal);
+  if (staged.status !== "ready") throw new Error("Expected ready stage");
+  rmSync(source.path, { recursive: true });
+  const installed = await store.install({ token: staged.token }, signal);
+  expect(installed.version).toBe("1.0.0");
+  expect(JSON.stringify(installed).includes(staged.token)).toBe(false);
+  await expect(store.install({ token: staged.token }, signal)).rejects.toMatchObject({ code: "not_found" });
+});
+
+test("update refuses a token for a different extension id", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const store = createExtensionStore({ db, dataDir: data, host });
+  await store.install(writePackage(join(root, "first")), signal);
+  const staged = await store.inspect(writePackage(join(root, "foreign"), "2.0.0", "owner.other"), signal);
+  if (staged.status !== "ready") throw new Error("Expected ready stage");
+  await expect(store.update("owner.echo", { token: staged.token }, signal)).rejects.toMatchObject({ code: "invalid_name" });
+  expect(store.active("owner.echo")?.version).toBe("1.0.0");
+});
+
+test("modified stores added, removed and changed file digests and list reads the saved report", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const { extensionRpcSchemas } = await import("../../core/wire/rpc.ts");
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const source = writePackage(join(root, "source"));
+  writeFileSync(join(source.path, "removed.txt"), "abc");
+  const installed = await store.install(source, signal);
+  writeFileSync(join(installed.dir, "added.txt"), "abc");
+  unlinkSync(join(installed.dir, "removed.txt"));
+  writeFileSync(join(installed.dir, "value.txt"), "");
+  expect(store.verify("owner.echo")).toBe("modified");
+  unlinkSync(join(installed.dir, "added.txt"));
+  const { extensions } = extensionRpcSchemas.extension_list.output.parse({ extensions: store.list(), recovery: { status: "ready" } });
+  expect(extensions[0].modified).toEqual({
+    files: [
+      { path: "added.txt", kind: "added", actual: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
+      { path: "removed.txt", kind: "removed", expected: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
+      { path: "value.txt", kind: "changed", expected: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", actual: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
+    ],
+    remaining: 0,
+  });
+});
+
+test("modified limits the file list to 20 paths and counts the other five", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const installed = await store.install(writePackage(join(root, "source")), signal);
+  for (let n = 10; n < 35; n++) writeFileSync(join(installed.dir, `file-${n}.txt`), "");
+  expect(store.verify("owner.echo")).toBe("modified");
+  const modified = store.active("owner.echo")?.modified;
+  expect(modified?.files).toHaveLength(20);
+  expect(modified?.files[0]).toMatchObject({ path: "file-10.txt", kind: "added" });
+  expect(modified?.files[19]).toMatchObject({ path: "file-29.txt", kind: "added" });
+  expect(modified?.remaining).toBe(5);
+});
+
+test("reload schedules cleanup of an unclaimed token even without any subsequent request", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const { vi } = await import("vitest");
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  let store = createExtensionStore({ db, dataDir: data, host });
+  try {
+    const result = await store.inspect(writePackage(join(root, "source")), signal);
+    expect(result.status).toBe("ready");
+    await store.shutdown();
+    store = createExtensionStore({ db, dataDir: data, host });
+    await Promise.resolve();
+    const stages = () => readdirSync(data).filter((name) => name.startsWith(".extensions-stage-"));
+    await vi.advanceTimersByTimeAsync(599_999);
+    expect(stages()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(stages()).toEqual([]);
+  } finally {
+    await store.shutdown();
+    vi.useRealTimers();
+  }
+});
+
+
+test.skipIf(process.platform === "win32")("integrity reports an outside symlink by its package path and hashes only link text", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const installed = await store.install(writePackage(join(root, "source")), signal);
+  writeFileSync(join(root, "abc"), "");
+  const link = join(installed.dir, "link.txt");
+  symlinkSync("../../../../abc", link);
+  expect(store.verify("owner.echo")).toBe("modified");
+  expect(store.active("owner.echo")?.modified).toEqual({
+    files: [{ path: "link.txt", kind: "added", actual: "310b4c2b4e98add0a843146649e151e0d07ef9c75de5cc529b41582bc22dc005" }],
+    remaining: 0,
+  });
 });

@@ -224,3 +224,28 @@ test("recovery reaches a bounded deadline and only an owner retry restarts it", 
   await expect(server.rpc("extension_list", {})).resolves.toEqual({ recovery: { status: "ready" }, extensions: [] });
   await expect(server.rpc("extension_retry_recovery", {})).resolves.toEqual({ recovery: { status: "ready" } });
 });
+
+test("cross-process recovery removes expired inspection staging and preserves a live token", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await import("./extension-store.ts");
+  const source = writePackage(join(root, "source"));
+  let now = Date.now() - 900_000;
+  const store = createExtensionStore({ db, dataDir: data, host, now: () => now });
+  const signal = new AbortController().signal;
+  const expired = await store.inspect(source, signal);
+  expect(expired.status).toBe("ready");
+  const stages = () => readdirSync(data).filter((name) => name.startsWith(".extensions-stage-"));
+  const stale = stages()[0];
+  now = Date.now() - 450_000;
+  const live = await store.inspect(source, signal);
+  if (live.status !== "ready") throw new Error("Expected live stage");
+  const active = stages().find((name) => name !== stale);
+  expect(stages()).toHaveLength(2);
+
+  const recovery = launch("recover", data);
+  expect(await recovery.next()).toEqual({ phase: "recovered" });
+  expect(await recovery.closed).toEqual([0, null]);
+  expect(stages()).toEqual([active]);
+  await expect(store.install({ token: live.token }, signal)).resolves.toMatchObject({ id: "owner.echo" });
+  await store.shutdown();
+});
