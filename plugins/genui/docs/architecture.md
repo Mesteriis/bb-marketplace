@@ -392,7 +392,9 @@ the instructions list it.
   Source Control's `pullRequestsByRef` (one read per repository, as the bb
   server's GitHub account and then the thread's host's), each row answering
   for itself. Tests renders a list, a vitest/jest JSON report or a JUnit XML
-  report (`Load` reads `.xml` as JUnit), Json any value as a collapsible tree.
+  report (`Load` reads `.xml` as JUnit). A failed run starts as a collapsed
+  verdict. Expand it for assertion messages and source links, then expand a
+  failure report for its full trace. Json renders any value as a collapsible tree.
 - Dev: the agent saves what a tool printed to `$BB_THREAD_STORAGE` and
   Loads it; each component knows that tool's exact format.
   - Logs: a log or command output (ANSI, levels from any common format,

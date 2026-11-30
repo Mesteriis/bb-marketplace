@@ -18,6 +18,7 @@ import {
   readTestRun,
   libraryFrame,
   stripAnsi,
+  stackFrame,
   workspacePath,
   type AnsiColor,
   type AnsiSegment,
@@ -389,11 +390,24 @@ function Detail({ detail }: { detail: string | null }) {
   );
 }
 
+/** Keep the assertion and the first application frame above the complete runner output. */
+function failurePreview(message: string) {
+  const lines = stripAnsi(message).trim().split("\n");
+  const trace = lines.findIndex(line => stackFrame(line) !== null);
+  const assertion = lines.slice(0, trace < 0 ? 8 : Math.min(8, trace)).join("\n").trim();
+  return { assertion, frame: firstAppFrame(lines) };
+}
+
 function Failure({ test }: { test: TestCase }) {
   const rise = useEntrance<HTMLLIElement>(RISE);
   const { run } = useUiRuntime();
   const { root, common } = useContext(PathsContext);
   const suite = test.suite !== null && test.suite !== test.file ? test.suite : null;
+  const preview = useMemo(() => test.message ? failurePreview(test.message) : null, [test.message]);
+  const frame = preview?.frame;
+  const linkedFrame = frame?.linkable && workspacePath(frame.path, root) !== null ? frame : null;
+  const sourcePath = linkedFrame?.path ?? test.file;
+  const sourceLine = linkedFrame?.line ?? test.line;
   const copy = () => {
     const where = test.file === null ? "" : `\n${displayPath(test.file, root, common)}${test.line === null ? "" : `:${test.line}`}`;
     const message = test.message === null ? "" : `\n\n${stripAnsi(test.message)}`;
@@ -425,7 +439,7 @@ function Failure({ test }: { test: TestCase }) {
             <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
               <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-5">
                 {suite === null ? null : <span className="min-w-0 truncate">{suite}</span>}
-                {test.file === null ? null : <FileLink path={test.file} line={test.line} />}
+                {sourcePath === null ? null : <FileLink path={sourcePath} line={sourceLine} />}
               </span>
               <button type="button" title="Copy failure" aria-label={`Copy the failure of ${test.name}`} onClick={copy} className={ICON_BUTTON}>
                 <Icon name="Copy" className="size-3.5" />
@@ -434,7 +448,12 @@ function Failure({ test }: { test: TestCase }) {
             {test.message === null ? (
               <p className="m-0 text-xs text-muted-foreground">No message was reported.</p>
             ) : (
-              <Message text={test.message} />
+              <>
+                {preview?.assertion && <pre className="m-0 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{preview.assertion}</pre>}
+                <Disclosure defaultOpen={false} header={open => <><Chevron open={open} /><span className="text-xs">Full failure report</span></>}>
+                  {() => <Message text={test.message!} />}
+                </Disclosure>
+              </>
             )}
             {test.output === null ? null : (
               <Disclosure
@@ -579,17 +598,21 @@ function Groups({ groups, heading }: { groups: readonly TestGroup[]; heading: st
 // ---------------------------------------------------------------------------
 // Header
 
-function Summary({ run, title }: { run: TestRun; title: string | null }) {
-  const fade = useEntrance<HTMLDivElement>(FADE);
-  const grow = useEntrance<HTMLDivElement>(GROW_X);
+function runVerdict(run: TestRun): string {
   const { passed, failed, skipped } = run.counts;
   const total = passed + failed + skipped;
-  const verdict =
-    failed > 0
+  return failed > 0
       ? `${formatNumber(failed)} of ${formatNumber(total)} ${total === 1 ? "test" : "tests"} failed`
       : passed === 0
         ? `${formatNumber(skipped)} skipped, none ran`
         : `${passed === total ? "All " : ""}${formatNumber(passed)} ${passed === 1 ? "test" : "tests"} passed`;
+}
+
+function Summary({ run, title }: { run: TestRun; title: string | null }) {
+  const fade = useEntrance<HTMLDivElement>(FADE);
+  const grow = useEntrance<HTMLDivElement>(GROW_X);
+  const { passed, failed, skipped } = run.counts;
+  const verdict = runVerdict(run);
   const parts = [
     { status: "failed" as const, count: failed, label: "failed", fill: "bg-destructive", ink: "text-destructive" },
     { status: "passed" as const, count: passed, label: "passed", fill: "bg-success", ink: "text-success" },
@@ -676,10 +699,19 @@ export function Tests({ props }: { props: Props }) {
     ) : (
       <PathsContext value={paths}>
         <div className="flex min-w-0 flex-col gap-4">
-          <Summary run={run} title={title} />
-          {failures.length > 0 ? <Failures failures={failures} /> : null}
-          {groups.length > 0 ? (
-            <Groups groups={groups} heading={failures.length > 0 ? "Passed and skipped" : run.counts.skipped > 0 ? "By file" : "Passed"} />
+          {failures.length === 0 ? <Summary run={run} title={title} /> : (
+            <Disclosure defaultOpen={false} header={open => <>
+              <Chevron open={open} /><StatusMark status="failed" />
+              <span className="text-sm font-medium">{title ? title + " · " : ""}{runVerdict(run)}</span>
+            </>}>
+              {() => <div className="flex min-w-0 flex-col gap-3 pt-2">
+                <Failures failures={failures} />
+                {groups.length > 0 && <Groups groups={groups} heading="Passed and skipped" />}
+              </div>}
+            </Disclosure>
+          )}
+          {failures.length === 0 && groups.length > 0 ? (
+            <Groups groups={groups} heading={run.counts.skipped > 0 ? "By file" : "Passed"} />
           ) : null}
         </div>
       </PathsContext>
