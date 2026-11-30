@@ -965,8 +965,8 @@ async function openViewerOnPng() {
   // Reads from FakeProvider resolve in memory. Flush the effects and their
   // updates without racing Testing Library's polling deadline.
   await act(async () => { fireEvent.keyDown(grid(), { key: "F3" }); });
-  // The built-in viewer nests its own region with the same file name.
-  return screen.getAllByRole("region", { name: "пример.txt" })[0]!;
+  const viewer = screen.getByRole("main", { name: "Просмотр" });
+  return within(viewer).getAllByRole("region", { name: "пример.txt" }).find((region) => region.parentElement === viewer)!;
 }
 
 test("F3 assembles a 3 MiB image from chunks that all carry the first version", async () => {

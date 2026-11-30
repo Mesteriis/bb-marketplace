@@ -460,10 +460,13 @@ it("finishes only a list admitted before update on the old revision, including i
     } finally { fresh.close(); }
     release.resolve();
     await expect(pending).resolves.toMatchObject({ cursor: "1" });
-    expect(host.journal("test.fixture").filter(({ text }) => text.includes("provider.list")).map(({ version }) => version))
-      .toEqual(["1.0.0", "2.0.0"]);
     expect(vaultReads).toBe(2);
     await vi.waitFor(() => expect(host.state("test.fixture", "1.0.0")).toBe("stopped"));
+    // fd 3 replies can arrive before stderr. Closing both processes also
+    // flushes any bytes still buffered by the secret filter.
+    await host.shutdown();
+    expect(host.journal("test.fixture").filter(({ text }) => text.includes("provider.list")).map(({ version }) => version).sort())
+      .toEqual(["1.0.0", "2.0.0"]);
   } finally {
     release.resolve();
     await pending.catch(() => {});

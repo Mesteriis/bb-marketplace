@@ -55,6 +55,7 @@ interface Hooks {
   success(): void;
   idle(): void;
   failed(reason: ExtensionFailure): void;
+  note(text: string): void;
   output(source: "stdout" | "stderr", text: string): void;
 }
 
@@ -172,9 +173,8 @@ export class ExtensionProcess {
     try {
       return process.kill(-pid, "SIGKILL");
     } catch (error) {
-      // ESRCH: the group is gone. EPERM: macOS answers so when the group holds only zombies (the
-      // extension already exited). Both mean nothing is left to kill; the caller falls back to the child.
       const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EPERM") this.hooks.note("группа процессов не принимает сигнал");
       if (code === "ESRCH" || code === "EPERM") return false;
       throw error;
     }

@@ -98,7 +98,7 @@ test("просмотр занимает страницу, диалог откр�
   expect(screen.getByRole("dialog", { name: "Открыть с помощью" })).toBeDefined();
 });
 
-test("Назад запрашивает 500 блоков с from минус 500 после короткого окна", async () => {
+test("Назад возвращается к началу предыдущего короткого окна", async () => {
   const api = setup({
     open: async () => ({ kind: "extension", docId: "short", selected: choice, choices: [choice], size: "12288", total: 1000, window: [first, first, first] }),
     window: async (_docId, from) => ({ from, total: 1000, window: [from === 3 ? second : third] }),
@@ -109,7 +109,8 @@ test("Назад запрашивает 500 блоков с from минус 500 
   fireEvent.click(screen.getByRole("button", { name: "Дальше" }));
   await screen.findByText("Third");
   fireEvent.click(screen.getByRole("button", { name: "Назад" }));
-  await waitFor(() => expect(api.window.mock.calls).toEqual([["short", 3, 500], ["short", 4, 500], ["short", 0, 500]]));
+  await waitFor(() => expect(api.window.mock.calls).toEqual([["short", 3, 500], ["short", 4, 500], ["short", 3, 500]]));
+  await screen.findByText("Second");
 });
 
 test("счётчик различает строки и блоки", async () => {

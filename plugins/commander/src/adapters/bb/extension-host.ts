@@ -332,6 +332,7 @@ class ExtensionSlot {
       success: () => { this.crashes = 0; },
       idle: () => this.idle(),
       failed: (reason) => this.failed(reason),
+      note: (text) => this.journal.note(this.version, text),
       output: (source, chunk) => this.journal.output(this.version, source, chunk),
     }, ref.providerRevision);
     this.session = session;

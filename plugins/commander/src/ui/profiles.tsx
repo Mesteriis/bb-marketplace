@@ -50,8 +50,13 @@ export function ProfilesPage(props: ProfilesPageProps) {
   const page = useRef<HTMLDivElement>(null);
   usePageTitle(pageTitle(profiles ?? []));
 
-  const shown = useMemo(() => (profiles ?? []).filter((profile) => (filter === "all" || profile.protocol === filter)
-    && (query.trim() === "" || (profile.name + " " + ("host" in profile ? profile.host : "")).toLowerCase().includes(query.trim().toLowerCase()))), [profiles, filter, query]);
+  const extensionKinds = new Map(profiles?.flatMap((profile) => "config" in profile
+    ? [[profile.protocol, profile.protocol] as const] : []));
+  for (const { kind, title } of props.extensionProtocols ?? []) extensionKinds.set(kind, title);
+  const activeFilter = filter !== "all" && !PROTOCOLS.includes(filter) && !extensionKinds.has(filter) ? "all" : filter;
+
+  const shown = useMemo(() => (profiles ?? []).filter((profile) => (activeFilter === "all" || profile.protocol === activeFilter)
+    && (query.trim() === "" || (profile.name + " " + ("host" in profile ? profile.host : "")).toLowerCase().includes(query.trim().toLowerCase()))), [profiles, activeFilter, query]);
   const current = shown.find((profile) => profile.id === selected) ?? shown[0] ?? null;
 
   function move(delta: number) {
@@ -101,8 +106,8 @@ export function ProfilesPage(props: ProfilesPageProps) {
           <label className="pf-search"><Icon name="Search" /><span className="pf-sr">Найти подключение</span>
             <input ref={search} placeholder="Найти подключение" value={query} onChange={(event) => setQuery(event.currentTarget.value)} /></label>
           <div className="pf-seg" role="group" aria-label="Протокол">
-            {(["all", ...PROTOCOLS] as const).map((value) => <button key={value} type="button" aria-pressed={filter === value}
-              onClick={() => setFilter(value)}>{value === "all" ? "Все" : protocolName[value]}</button>)}
+            {(["all", ...PROTOCOLS, ...extensionKinds.keys()] as const).map((value) => <button key={value} type="button" aria-pressed={activeFilter === value}
+              onClick={() => setFilter(value)}>{value === "all" ? "Все" : extensionKinds.get(value) ?? protocolName[value]}</button>)}
           </div>
         </div>
 
