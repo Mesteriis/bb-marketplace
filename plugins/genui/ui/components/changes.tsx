@@ -101,6 +101,8 @@ function ChangesPanel({
   paths: readonly string[] | null;
 }) {
   const { query, refresh } = useChanges(threadId, blockKey, target, paths);
+  const [expanded, setExpanded] = useState(false);
+  const bodyId = useId();
   const now = useNow();
   const answer = query.status === "ready" ? query.answer : null;
   const view = answer?.ok ? answer : null;
@@ -109,21 +111,32 @@ function ChangesPanel({
       label="Changes"
       header={
         <>
-          {view === null ? <TargetHeading target={target} /> : <ScopeHeading scope={view.scope} />}
-          {view === null ? null : <Totals view={view} />}
-          {view === null || view.scope.kind === "commit" ? null : (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={bodyId}
+            onClick={() => setExpanded(open => !open)}
+            className={cn("flex min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-sm text-left hover:text-foreground", FOCUS_RING)}
+          >
+            <Icon name={expanded ? "ChevronDown" : "ChevronRight"} aria-hidden className="size-3.5 shrink-0" />
+            {view === null ? <TargetHeading target={target} /> : <ScopeHeading scope={view.scope} />}
+            {view === null ? null : <Totals view={view} />}
+          </button>
+          {!expanded || view === null || view.scope.kind === "commit" ? null : (
             <Freshness at={view.takenAt} stored={view.stored} refreshing={query.status === "ready" && query.refreshing} onRefresh={refresh} now={now} />
           )}
         </>
       }
     >
-      {answer === null ? (
-        <LoadingRows label="Loading changes" />
-      ) : !answer.ok ? (
-        <FailureLine failure={answer} />
-      ) : (
-        <FileList threadId={threadId} target={target} view={answer} />
-      )}
+      <div id={bodyId} hidden={!expanded}>
+        {!expanded ? null : answer === null ? (
+          <LoadingRows label="Loading changes" />
+        ) : !answer.ok ? (
+          <FailureLine failure={answer} />
+        ) : (
+          <FileList threadId={threadId} target={target} view={answer} />
+        )}
+      </div>
     </Panel>
   );
 }
