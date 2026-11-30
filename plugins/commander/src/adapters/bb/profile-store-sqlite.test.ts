@@ -26,7 +26,7 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 test("migration 11 is the eleventh and adds connection_profiles and credential_deletions", () => {
-  expect(MIGRATIONS).toHaveLength(14);
+  expect(MIGRATIONS).toHaveLength(15);
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").pluck().all();
   expect(tables).toContain("connection_profiles");
   expect(tables).toContain("credential_deletions");
@@ -165,7 +165,7 @@ test("stage-two-a job rows written at ten migrations load after migration 11", a
     await store.create(job);
     expect(old.prepare("SELECT id FROM _bb_migrations ORDER BY id").pluck().all()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     runPluginStorageMigrations(old, MIGRATIONS);
-    expect(old.prepare("SELECT id FROM _bb_migrations ORDER BY id").pluck().all()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(old.prepare("SELECT id FROM _bb_migrations ORDER BY id").pluck().all()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
     expect(await createSqliteJobStore(old).get(job.id)).toEqual(job);
   } finally {
     old.close();

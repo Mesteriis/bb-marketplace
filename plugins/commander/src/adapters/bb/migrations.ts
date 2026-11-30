@@ -139,4 +139,11 @@ export const MIGRATIONS: string[] = [
   `,
   // S36 review: older installations get a full integrity pass before refreshing file metadata.
   `ALTER TABLE extension_files ADD COLUMN stamp TEXT;`,
+  `
+    CREATE TABLE extension_staging (
+      dir TEXT PRIMARY KEY NOT NULL,
+      pid INTEGER NOT NULL CHECK (pid > 0),
+      started_at TEXT NOT NULL
+    );
+  `,
 ];

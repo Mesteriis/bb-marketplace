@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { CommanderError } from "../../core/errors.ts";
 import { isPackageVersion, negotiateApi } from "../../core/extension/api-version.ts";
 import { ExtensionManifest } from "../../core/extension/manifest.ts";
@@ -9,10 +9,15 @@ import type { CallOptions, ExtensionHost, ExtensionRef } from "./extension-host.
 import { extensionFileStamps, inspectExtensionPackage, stageExtensionPackage } from "./extension-install.ts";
 import { extensionFailed } from "./extension-process.ts";
 
-// BB may activate a replacement before disposing the previous plugin instance.
-const stagingKey = Symbol.for("makosh-commander.extension-staging");
-const runtime = globalThis as typeof globalThis & { [stagingKey]?: Set<string> };
-const liveStaging = runtime[stagingKey] ??= new Set<string>();
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM means the process exists; an uncertain check must preserve its stage.
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
 
 type StoredState = Exclude<InstalledExtension["state"], "crashed">;
 type Row = {
@@ -80,13 +85,40 @@ export function createExtensionStore({ db, dataDir, host }: {
     (id, version, dir, source, sha256_manifest, state, installed_at, active, previous_version, manifest_json)
     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`);
 
-  if (root) recoverPackageDirectories(root);
+  const stagingRows = db.prepare<[], { dir: string; pid: number }>("SELECT dir, pid FROM extension_staging");
+  const registerStaging = db.prepare("INSERT INTO extension_staging (dir, pid, started_at) VALUES (?, ?, ?)");
+  const forgetStaging = db.prepare("DELETE FROM extension_staging WHERE dir = ?");
+
+  // The shared SQLite write reservation covers filesystem decisions as well as the catalog.
+  // Reserve it before observing directories, so another process cannot promote an uncommitted version.
+  if (root) db.transaction(recoverPackageDirectories).immediate(root);
+
+  const createStaging = db.transaction((storage: string, prefix: ".extensions-stage-" | ".extensions-remove-") => {
+    const staging = mkdtempSync(join(realpathSync(dirname(storage)), prefix));
+    try {
+      registerStaging.run(basename(staging), process.pid, new Date().toISOString());
+      return staging;
+    } catch (error) {
+      rmSync(staging, { recursive: true, force: true });
+      throw error;
+    }
+  });
+
+  const cleanStaging = db.transaction((staging: string) => {
+    rmSync(staging, { recursive: true, force: true });
+    forgetStaging.run(basename(staging));
+  });
 
   function recoverPackageDirectories(storage: string) {
     const parent = realpathSync(dirname(storage));
+    const live = new Set<string>();
+    for (const { dir, pid } of stagingRows.all()) {
+      if (processIsAlive(pid)) live.add(dir);
+      else forgetStaging.run(dir);
+    }
     for (const name of readdirSync(parent)) {
       const staging = join(parent, name);
-      if (liveStaging.has(staging)) continue;
+      if (live.has(name)) continue;
       if (name.startsWith(".extensions-stage-")) {
         rmSync(staging, { recursive: true, force: true });
       } else if (name.startsWith(".extensions-remove-")) {
@@ -266,29 +298,30 @@ export function createExtensionStore({ db, dataDir, host }: {
     const storage = packageRoot();
     const abort = AbortSignal.any([signal, lifecycle.signal]);
     abort.throwIfAborted();
-    const staging = mkdtempSync(join(realpathSync(dirname(storage)), ".extensions-stage-"));
-    liveStaging.add(staging);
+    const staging = createStaging.immediate(storage, ".extensions-stage-");
     try {
       const staged = await stageExtensionPackage(source, staging, abort);
       const { manifest, hashes, manifestSha256 } = staged;
       const { id, version } = manifest;
-      const previous = updateId === undefined ? undefined : required(updateId);
-      if (updateId !== undefined && updateId !== id) throw new CommanderError("invalid_name", "Update package id differs from installed extension");
-      if (previous ? versionRow.get(id, version) : activeRow.get(id)) {
-        throw new CommanderError("already_exists", `Extension ${id} is already installed`);
-      }
-      assertProviderKinds(manifest);
-      const state = !negotiateApi(manifest.api).ok ? "incompatible"
-        : previous && verifyRow(previous) === "ok" && previous.state === "enabled" ? "enabled" : "disabled";
-      abort.throwIfAborted();
-
       const dest = versionDir(id, version);
       const family = join(storage, id);
-      let promoted = false;
-      try {
-        directory(storage, true);
-        directory(family, true);
-        db.transaction(() => {
+      const published = db.transaction(() => {
+        abort.throwIfAborted();
+        const previous = updateId === undefined ? undefined : required(updateId);
+        if (updateId !== undefined && updateId !== id) {
+          throw new CommanderError("invalid_name", "Update package id differs from installed extension");
+        }
+        if (previous ? versionRow.get(id, version) : activeRow.get(id)) {
+          throw new CommanderError("already_exists", `Extension ${id} is already installed`);
+        }
+        assertProviderKinds(manifest);
+        const state = !negotiateApi(manifest.api).ok ? "incompatible"
+          : previous && verifyRow(previous) === "ok" && previous.state === "enabled" ? "enabled" : "disabled";
+
+        let promoted = false;
+        try {
+          directory(storage, true);
+          directory(family, true);
           if (lstatSync(dest, { throwIfNoEntry: false })) {
             throw new CommanderError("already_exists", `Extension ${id} version directory already exists`);
           }
@@ -298,18 +331,18 @@ export function createExtensionStore({ db, dataDir, host }: {
           insert.run(id, version, dest, JSON.stringify(staged.source), manifestSha256, state,
             new Date().toISOString(), previous?.version ?? null, JSON.stringify(manifest));
           saveHashes(id, version, hashes);
-        }).immediate();
-      } catch (error) {
-        if (promoted) rmSync(dest, { recursive: true, force: true });
-        removeEmpty(family);
-        removeEmpty(storage);
-        throw error;
-      }
-      if (previous) retire(previous);
-      return view(required(id));
+          return { previous, installed: view(required(id)) };
+        } catch (error) {
+          if (promoted) rmSync(dest, { recursive: true, force: true });
+          removeEmpty(family);
+          removeEmpty(storage);
+          throw error;
+        }
+      }).immediate();
+      if (published.previous) retire(published.previous);
+      return published.installed;
     } finally {
-      liveStaging.delete(staging);
-      rmSync(staging, { recursive: true, force: true });
+      cleanStaging.immediate(staging);
     }
   }
 
@@ -356,22 +389,27 @@ export function createExtensionStore({ db, dataDir, host }: {
       const rows = await disableVersions(id);
       const storage = packageRoot();
       const family = join(storage, id);
-      const staging = mkdtempSync(join(resolve(storage, ".."), ".extensions-remove-"));
+      const staging = createStaging.immediate(storage, ".extensions-remove-");
       const removed = join(staging, "package");
-      let moved = false;
       try {
         writeFileSync(join(staging, "id"), id, { flag: "wx", mode: 0o600 });
         db.transaction(() => {
-          if (directory(storage) && lstatSync(family, { throwIfNoEntry: false })) {
-            renameSync(family, removed);
-            moved = true;
+          let moved = false;
+          try {
+            if (directory(storage) && lstatSync(family, { throwIfNoEntry: false })) {
+              renameSync(family, removed);
+              moved = true;
+            }
+            db.prepare("DELETE FROM extension_files WHERE id = ?").run(id);
+            db.prepare("DELETE FROM extensions WHERE id = ?").run(id);
+          } catch (error) {
+            if (moved) renameSync(removed, family);
+            throw error;
           }
-          db.prepare("DELETE FROM extension_files WHERE id = ?").run(id);
-          db.prepare("DELETE FROM extensions WHERE id = ?").run(id);
         }).immediate();
       } catch (error) {
-        if (moved) renameSync(removed, family);
-        rmSync(staging, { recursive: true, force: true });
+        // Keep a quarantine if the filesystem move cannot be restored under the lock.
+        if (!lstatSync(removed, { throwIfNoEntry: false })) cleanStaging.immediate(staging);
         throw error;
       }
       for (const row of rows) {
@@ -382,7 +420,7 @@ export function createExtensionStore({ db, dataDir, host }: {
         leases.delete(slot);
         if (host.reset(row.id, row.version)) drains.delete(slot);
       }
-      rmSync(staging, { recursive: true, force: true });
+      cleanStaging.immediate(staging);
     });
   }
 

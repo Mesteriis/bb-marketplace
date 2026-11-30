@@ -510,7 +510,7 @@ test("the SDK creates tables in a clean database and the second migrate preserve
     bb.storage.migrate(cleanDb, MIGRATIONS);
     expect(tables.all()).toStrictEqual([
       "_bb_migrations", "archives", "checkpoints", "commander_owner_approvals", "connection_profiles", "credential_deletions",
-      "edit_sessions", "edit_writebacks", "extension_files", "extensions", "jobs", "plan_stamps", "scan_jobs",
+      "edit_sessions", "edit_writebacks", "extension_files", "extension_staging", "extensions", "jobs", "plan_stamps", "scan_jobs",
     ]);
     const entries = journal.all();
     expect(entries.slice(0, 12)).toStrictEqual(before);
@@ -529,6 +529,7 @@ test("the SDK creates tables in a clean database and the second migrate preserve
       { id: 11, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
       { id: 12, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
       { id: 13, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      { id: 14, applied_at: expect.any(Number), statement_hash: expect.stringMatching(/^[a-f0-9]{64}$/) },
     ]);
 
     bb.storage.migrate(cleanDb, MIGRATIONS);
@@ -554,7 +555,7 @@ test.each([1, 2, 3])("upgrades a v%i checkpoint without inventing recovery metad
     `).run(job.id, date, job.id, date);
 
     bb.storage.migrate(legacyDb, MIGRATIONS);
-    expect(legacyDb.prepare("SELECT id FROM _bb_migrations ORDER BY id").pluck().all()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(legacyDb.prepare("SELECT id FROM _bb_migrations ORDER BY id").pluck().all()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
     expect(journal.all(version)).toStrictEqual(originalEntries);
 
     const migrated = createSqliteJobStore(legacyDb);
