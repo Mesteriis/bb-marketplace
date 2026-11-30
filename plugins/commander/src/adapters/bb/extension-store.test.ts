@@ -24,7 +24,9 @@ test("records the installed files and blocks calls after a package changes", asy
   expect(store.verify("owner.echo")).toBe("modified");
   await expect(store.call("owner.echo", "viewer.close", { docId: "doc" }, signal))
     .rejects.toMatchObject({ code: "extension_failed", reason: "modified" });
-  await store.confirmModified("owner.echo");
+  const review = store.list()[0].modified;
+  if (review?.status !== "differences") throw new Error("Expected a complete report");
+  await store.confirmModified("owner.echo", review.reviewDigest);
   expect(store.verify("owner.echo")).toBe("ok");
   await expect(store.call("owner.echo", "viewer.close", { docId: "doc" }, signal))
     .rejects.toMatchObject({ code: "extension_failed", reason: "disabled" });
@@ -277,9 +279,9 @@ test("modified stores added, removed and changed file digests and list reads the
   unlinkSync(join(installed.dir, "removed.txt"));
   writeFileSync(join(installed.dir, "value.txt"), "");
   expect(store.verify("owner.echo")).toBe("modified");
-  unlinkSync(join(installed.dir, "added.txt"));
   const { extensions } = extensionRpcSchemas.extension_list.output.parse({ extensions: store.list(), recovery: { status: "ready" } });
   expect(extensions[0].modified).toEqual({
+    status: "differences", reviewDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
     files: [
       { path: "added.txt", kind: "added", actual: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
       { path: "removed.txt", kind: "removed", expected: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
@@ -337,7 +339,115 @@ test.skipIf(process.platform === "win32")("integrity reports an outside symlink 
   symlinkSync("../../../../abc", link);
   expect(store.verify("owner.echo")).toBe("modified");
   expect(store.active("owner.echo")?.modified).toEqual({
+    status: "differences", reviewDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
     files: [{ path: "link.txt", kind: "added", actual: "310b4c2b4e98add0a843146649e151e0d07ef9c75de5cc529b41582bc22dc005" }],
     remaining: 0,
   });
+});
+
+test("confirmation refuses a stale digest even when only the 25th difference changes", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const { extensionRpcSchemas } = await import("../../core/wire/rpc.ts");
+  const { createExtensionRpc, createExtensionRpcHandlers } = await import("./extension-rpc.ts");
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const owner = { experimental_caller: { kind: "client" }, experimental_signal: signal } as const;
+  const rpc = createExtensionRpcHandlers(createExtensionRpc(store, host));
+  const installed = await store.install(writePackage(join(root, "source")), signal);
+  for (let n = 10; n < 35; n++) writeFileSync(join(installed.dir, `file-${n}.txt`), "");
+  const shown = () => extensionRpcSchemas.extension_list.output.parse({
+    extensions: store.list(), recovery: { status: "ready" },
+  }).extensions[0].modified;
+  const first = shown();
+  expect(first).toMatchObject({ status: "differences", reviewDigest: expect.stringMatching(/^[0-9a-f]{64}$/), remaining: 5 });
+  if (first?.status !== "differences") throw new Error("Expected a complete report");
+  writeFileSync(join(installed.dir, "file-34.txt"), "abc");
+  await expect(rpc.extension_confirm_modified({ id: "owner.echo", reviewDigest: first.reviewDigest }, owner))
+    .rejects.toMatchObject({ code: "invalid", message: expect.stringContaining('"reason":"modified"') });
+  const second = store.active("owner.echo")?.modified;
+  expect(second).toMatchObject({ status: "differences", remaining: 5 });
+  if (second?.status !== "differences") throw new Error("Expected a new report");
+  expect(second.files).toHaveLength(20);
+  expect(second.files[19]).toMatchObject({ path: "file-29.txt", kind: "added" });
+  expect(second.reviewDigest === first.reviewDigest).toBe(false);
+  expect(store.verify("owner.echo")).toBe("modified");
+  await expect(rpc.extension_confirm_modified({ id: "owner.echo", reviewDigest: second.reviewDigest }, owner))
+    .resolves.toMatchObject({ state: "disabled" });
+  expect(store.verify("owner.echo")).toBe("ok");
+});
+
+test.skipIf(process.platform === "win32")("list distinguishes differences, failed scans, and a restored package", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const installer = await import("./extension-install.ts");
+  const { vi } = await import("vitest");
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const installed = await store.install(writePackage(join(root, "source")), signal);
+  const value = join(installed.dir, "value.txt");
+  const unsafe = join(installed.dir, "bad:name");
+  const audit = vi.spyOn(installer, "auditExtensionFiles");
+  try {
+    writeFileSync(value, "");
+    const changed = store.list()[0].modified;
+    expect(changed).toMatchObject({ status: "differences", remaining: 0 });
+    if (changed?.status !== "differences") throw new Error("Expected a complete report");
+    expect(store.list()[0].modified?.status).toBe("differences");
+    expect(audit).toHaveBeenCalledTimes(1);
+    writeFileSync(unsafe, "");
+    expect(store.list()[0].modified).toEqual({ status: "incomplete", reason: "unsafe_package", files: [], remaining: 0 });
+    await expect(store.confirmModified("owner.echo", changed.reviewDigest))
+      .rejects.toMatchObject({ code: "extension_failed", reason: "modified" });
+    unlinkSync(unsafe);
+    writeFileSync(value, "abc");
+    const restored = store.list()[0];
+    expect(restored).toMatchObject({
+      state: "modified", modified: { status: "matches_after_change", files: [], remaining: 0 },
+    });
+    if (restored.modified?.status !== "matches_after_change") throw new Error("Expected restored package report");
+    await expect(store.confirmModified("owner.echo", restored.modified.reviewDigest)).resolves.toMatchObject({ state: "disabled" });
+  } finally { audit.mockRestore(); }
+});
+
+test("a fifth inspection evicts the oldest token and removes its staging directory", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const source = writePackage(join(root, "source"));
+  const stages = () => readdirSync(data).filter((name) => name.startsWith(".extensions-stage-"));
+  const first = await store.inspect(source, signal);
+  if (first.status !== "ready") throw new Error("Expected initial stage");
+  const oldest = stages()[0];
+  for (let n = 0; n < 4; n++) expect((await store.inspect(source, signal)).status).toBe("ready");
+  expect(stages()).toHaveLength(4);
+  expect(existsSync(join(data, oldest))).toBe(false);
+  await expect(store.install({ token: first.token }, signal)).rejects.toMatchObject({ code: "not_found" });
+});
+
+test("an enable completes while inspection is still staging its source", async () => {
+  const { root, data, db, host } = extensionFixture();
+  const { createExtensionStore } = await load();
+  const installer = await import("./extension-install.ts");
+  const { vi } = await import("vitest");
+  const store = createExtensionStore({ db, dataDir: data, host });
+  await store.install(writePackage(join(root, "installed")), signal);
+  const original = installer.stageExtensionPackage;
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const stage = vi.spyOn(installer, "stageExtensionPackage").mockImplementation(async (...args) => {
+    entered.resolve();
+    await release.promise;
+    return original(...args);
+  });
+  const pending = store.inspect(writePackage(join(root, "preview"), "2.0.0"), signal);
+  try {
+    await entered.promise;
+    const enabled = store.enable("owner.echo");
+    const marker = new Promise<string>((resolve) => setImmediate(() => resolve("still waiting")));
+    await expect(Promise.race([enabled, marker])).resolves.toMatchObject({ state: "enabled" });
+  } finally {
+    release.resolve();
+    await pending;
+    await store.shutdown();
+    stage.mockRestore();
+  }
 });

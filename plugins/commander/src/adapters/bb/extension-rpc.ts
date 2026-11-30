@@ -18,18 +18,18 @@ export function createExtensionRpc(store: ExtensionStore, host: ExtensionHost) {
   return {
     extension_list: ownerOnly(() => ({ extensions: store.list(), recovery: store.recoveryStatus() })),
     extension_inspect: ownerOnly(({ source }: z.output<Schemas["extension_inspect"]["input"]>, signal) => store.inspect(source, signal)),
-    extension_install: ownerOnly((input: z.output<Schemas["extension_install"]["input"]>, signal) =>
-      store.install("source" in input ? input.source : input, signal)),
+    extension_install: ownerOnly((input: z.output<Schemas["extension_install"]["input"]>, signal) => store.install(input, signal)),
     extension_enable: ownerOnly(({ id }: { id: string }) => store.enable(id)),
     extension_disable: ownerOnly(({ id }: { id: string }) => store.disable(id)),
     extension_remove: ownerOnly(async ({ id }: { id: string }) => {
       await store.remove(id);
       return {};
     }),
-    extension_update: ownerOnly(({ id, ...input }: z.output<Schemas["extension_update"]["input"]>, signal) =>
-      store.update(id, "source" in input ? input.source : input, signal)),
+    extension_update: ownerOnly(({ id, token }: z.output<Schemas["extension_update"]["input"]>, signal) =>
+      store.update(id, { token }, signal)),
     extension_rollback: ownerOnly(({ id }: { id: string }) => store.rollback(id)),
-    extension_confirm_modified: ownerOnly(({ id }: { id: string }) => store.confirmModified(id)),
+    extension_confirm_modified: ownerOnly(({ id, reviewDigest }: z.output<Schemas["extension_confirm_modified"]["input"]>) =>
+      store.confirmModified(id, reviewDigest)),
     extension_journal: ownerOnly(({ id }: { id: string }) => ({ lines: host.journal(id), recovery: store.recoveryStatus() })),
     extension_retry_recovery: ownerOnly(() => ({ recovery: store.retryRecovery() })),
   };

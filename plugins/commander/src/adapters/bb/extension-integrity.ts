@@ -18,25 +18,25 @@ export function stagingDigest(hashes: ReadonlyMap<string, ExtensionFileDigest>) 
   return createHash("sha256").update(JSON.stringify(files)).digest("hex");
 }
 
-export function describeFileChanges(saved: readonly ExtensionFileRow[], hashes: ReadonlyMap<string, ExtensionFileDigest>): ExtensionModified {
+export function describeFileChanges(
+  id: string, version: string, saved: readonly ExtensionFileRow[], hashes: ReadonlyMap<string, ExtensionFileDigest>,
+): Exclude<ExtensionModified, { status: "incomplete" }> {
   const baseline = new Map(saved.map((file) => [file.path, file]));
   const paths = [...new Set([...baseline.keys(), ...hashes.keys()])].sort();
-  const files: ExtensionModified["files"] = [];
-  let remaining = 0;
+  const changes: ExtensionModified["files"][number][] = [];
   for (const path of paths) {
     const expected = baseline.get(path);
     const actual = hashes.get(path);
     if (expected && actual && expected.sha256 === actual.sha256
       && expected.kind === actual.kind && !!expected.executable === actual.executable) continue;
-    if (files.length === EXTENSION_MODIFIED_FILE_LIMIT) {
-      remaining++;
-      continue;
-    }
-    files.push({
+    changes.push({
       path, kind: !expected ? "added" : !actual ? "removed" : "changed",
       ...(expected && { expected: expected.sha256 }),
       ...(actual && { actual: actual.sha256 }),
     });
   }
-  return { files, remaining };
+  const reviewDigest = createHash("sha256").update(JSON.stringify([id, version, changes, stagingDigest(hashes)])).digest("hex");
+  if (!changes.length) return { status: "matches_after_change", files: [], remaining: 0, reviewDigest };
+  const files = changes.slice(0, EXTENSION_MODIFIED_FILE_LIMIT);
+  return { status: "differences", files, remaining: changes.length - files.length, reviewDigest };
 }

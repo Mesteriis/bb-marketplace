@@ -235,15 +235,21 @@ const extensionFilePath = z.string().refine((path) =>
   !/[\\:\u0000-\u001f\u007f]/.test(path)
   && path.split("/").every((part) => part && part !== "." && part !== ".."));
 export const EXTENSION_MODIFIED_FILE_LIMIT = 20;
-export const ExtensionModified = z.strictObject({
+const modifiedFiles = z.strictObject({
   files: z.array(z.strictObject({
     path: extensionFilePath,
     kind: z.enum(["added", "removed", "changed"]),
     expected: digest.optional(),
     actual: digest.optional(),
-  })).max(EXTENSION_MODIFIED_FILE_LIMIT),
+  })).min(1).max(EXTENSION_MODIFIED_FILE_LIMIT),
   remaining: z.int().nonnegative(),
 });
+const emptyModifiedFiles = { files: z.tuple([]), remaining: z.literal(0) };
+export const ExtensionModified = z.discriminatedUnion("status", [
+  modifiedFiles.extend({ status: z.literal("differences"), reviewDigest: digest }),
+  z.strictObject({ ...emptyModifiedFiles, status: z.literal("matches_after_change"), reviewDigest: digest }),
+  z.strictObject({ ...emptyModifiedFiles, status: z.literal("incomplete"), reason: z.enum(["unsafe_package", "read_failed"]) }),
+]);
 export type ExtensionModified = z.infer<typeof ExtensionModified>;
 
 const extensionToken = z.string().regex(/^[0-9a-f]{64}$/);
@@ -284,19 +290,13 @@ export type ExtensionRecoveryStatus = z.infer<typeof ExtensionRecoveryStatus>;
 export const extensionRpcSchemas = {
   extension_list: { input: empty, output: z.strictObject({ extensions: z.array(InstalledExtension), recovery: ExtensionRecoveryStatus }) },
   extension_inspect: { input: z.strictObject({ source: ExtensionSource }), output: ExtensionInspection },
-  extension_install: {
-    input: z.union([z.strictObject({ source: ExtensionSource }), z.strictObject({ token: extensionToken })]),
-    output: InstalledExtension,
-  },
+  extension_install: { input: z.strictObject({ token: extensionToken }), output: InstalledExtension },
   extension_enable: { input: extensionId, output: InstalledExtension },
   extension_disable: { input: extensionId, output: InstalledExtension },
   extension_remove: { input: extensionId, output: empty },
-  extension_update: {
-    input: z.union([extensionId.extend({ source: ExtensionSource }), extensionId.extend({ token: extensionToken })]),
-    output: InstalledExtension,
-  },
+  extension_update: { input: extensionId.extend({ token: extensionToken }), output: InstalledExtension },
   extension_rollback: { input: extensionId, output: InstalledExtension },
-  extension_confirm_modified: { input: extensionId, output: InstalledExtension },
+  extension_confirm_modified: { input: extensionId.extend({ reviewDigest: digest }), output: InstalledExtension },
   extension_journal: {
     input: extensionId,
     output: z.strictObject({ lines: z.array(z.strictObject({

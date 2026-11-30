@@ -66,7 +66,10 @@ test("the real server uses the selected toolchain and disposes the extension pro
   activate(bb, toolchain);
   expect(capture).toHaveBeenCalledWith(expect.objectContaining({ path: "/commander-s36-toolchain", nodePath: process.execPath }));
   const host: import("./extension-host.ts").ExtensionHost = capture.mock.results[0].value;
-  const installed = await rpc("extension_install", { source }) as import("./extension-host.ts").ExtensionRef;
+  const { extensionRpcSchemas } = await import("../../core/wire/rpc.ts");
+  const inspected = extensionRpcSchemas.extension_inspect.output.parse(await rpc("extension_inspect", { source }));
+  if (inspected.status !== "ready") throw new Error("Expected ready stage");
+  const installed = await rpc("extension_install", { token: inspected.token }) as import("./extension-host.ts").ExtensionRef;
   await expect(rpc("extension_enable", { id: "owner.echo" }, "agent")).rejects.toMatchObject({ code: "forbidden" });
   await rpc("extension_enable", { id: "owner.echo" });
   const pending = host.call(installed, "viewer.close", { docId: "doc" }, new AbortController().signal).catch((error: unknown) => error);
@@ -105,7 +108,9 @@ test("extension_journal returns both stdout and stderr lines through the owner R
     "peer({ onRequest({ id }, reply) { reply(id); } });",
     "",
   ].join("\n"));
-  await handlers.extension_install({ source } as never, owner, signal);
+  const inspected = await handlers.extension_inspect({ source }, owner, signal);
+  if (inspected.status !== "ready") throw new Error("Expected ready stage");
+  await handlers.extension_install({ token: inspected.token }, owner, signal);
   await handlers.extension_enable({ id: "owner.echo" } as never, owner, signal);
   const installed = store.active("owner.echo");
   if (!installed) throw new Error("Extension is not active");
@@ -173,4 +178,39 @@ test("inspect returns the native manifest and refusal when the platform has no b
     refusal: { code: "invalid_archive" },
   });
   expect(result).not.toHaveProperty("token");
+});
+
+test("public install and update reject source-only requests", async () => {
+  const { join } = await import("node:path");
+  const { root, db, data, host } = extensionFixture();
+  const { createExtensionStore } = await import("./extension-store.ts");
+  const { createExtensionRpc, createExtensionRpcHandlers } = await import("./extension-rpc.ts");
+  const { writePackage } = await import("./testing/extension-package.ts");
+  const store = createExtensionStore({ db, dataDir: data, host });
+  const owner = { experimental_caller: { kind: "client" }, experimental_signal: new AbortController().signal } as const;
+  const rpc = createExtensionRpcHandlers(createExtensionRpc(store, host));
+  await store.install(writePackage(join(root, "installed")), owner.experimental_signal);
+  await store.enable("owner.echo");
+  await expect(rpc.extension_install({ source: writePackage(join(root, "another"), "1.0.0", "other.echo") } as never, owner))
+    .rejects.toMatchObject({ code: "invalid" });
+  await expect(rpc.extension_update({ id: "owner.echo", source: writePackage(join(root, "update"), "2.0.0") } as never, owner))
+    .rejects.toMatchObject({ code: "invalid" });
+  expect(store.list().map(({ id, version, state }) => ({ id, version, state })))
+    .toEqual([{ id: "owner.echo", version: "1.0.0", state: "enabled" }]);
+});
+
+test("a different owner client can redeem the token and the security guide states its scope", async () => {
+  const { join } = await import("node:path");
+  const { readFileSync } = await import("node:fs");
+  const { root, db, data, host } = extensionFixture();
+  const { createExtensionStore } = await import("./extension-store.ts");
+  const { createExtensionRpc, createExtensionRpcHandlers } = await import("./extension-rpc.ts");
+  const { writePackage } = await import("./testing/extension-package.ts");
+  const rpc = createExtensionRpcHandlers(createExtensionRpc(createExtensionStore({ db, dataDir: data, host }), host));
+  const client = () => ({ experimental_caller: { kind: "client" }, experimental_signal: new AbortController().signal }) as const;
+  const inspected = await rpc.extension_inspect({ source: writePackage(join(root, "package")) }, client());
+  if (inspected.status !== "ready") throw new Error("Expected ready stage");
+  await expect(rpc.extension_install({ token: inspected.token }, client())).resolves.toMatchObject({ id: "owner.echo" });
+  expect(readFileSync(new URL("../../../docs/security.md", import.meta.url), "utf8"))
+    .toContain("Токен действует для владельца хранилища во всех клиентских RPC и не привязан к конкретному окну.");
 });

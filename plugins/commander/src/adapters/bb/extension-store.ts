@@ -14,6 +14,8 @@ import { describeFileChanges, stagingDigest, type ExtensionFileRow } from "./ext
 
 /** Time from successful inspection to the last moment an owner may claim its staged package. */
 const INSPECTION_TTL_MS = 10 * 60 * 1000;
+/** Keep at most four completed previews awaiting the owner. */
+const UNCLAIMED_INSPECTION_LIMIT = 4;
 
 type InstallInput = ExtensionSource | { token: string };
 type StagingLease = { dir: string; pid: number; expires_at: number | null };
@@ -96,6 +98,8 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
   const lifecycle = new AbortController();
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
   let queue = Promise.resolve();
+  const pendingInspections = new Set<Promise<ExtensionInspection>>();
+  const modifiedStamps = new Map<string, { json: string; stamps: Map<string, string> }>();
   const leases = new Map<string, Set<() => void>>();
   const drains = new Map<string, Promise<void>>();
 
@@ -119,6 +123,8 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
   const registerStaging = db.prepare("INSERT INTO extension_staging (dir, pid, started_at) VALUES (?, ?, ?)");
   const saveInspection = db.prepare(`UPDATE extension_staging SET expires_at = ?, token_hash = ?, package_hash = ?, source_json = ?
     WHERE dir = ?`);
+  const unclaimedInspections = db.prepare<[], { dir: string }>(`SELECT dir FROM extension_staging
+    WHERE token_hash IS NOT NULL ORDER BY expires_at, rowid`);
   const inspectionByToken = db.prepare<[string], InspectedLease>("SELECT * FROM extension_staging WHERE token_hash = ?");
   const claimInspection = db.prepare(`UPDATE extension_staging SET pid = ?, started_at = ?, expires_at = NULL, token_hash = NULL,
     package_hash = NULL, source_json = NULL WHERE dir = ?`);
@@ -161,6 +167,19 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
   const cleanStaging = db.transaction((staging: string) => {
     rmSync(staging, { recursive: true, force: true });
     forgetStaging.run(basename(staging));
+  });
+
+  const retainInspection = db.transaction((staging: string, token: string, staged: Awaited<ReturnType<typeof stageExtensionPackage>>) => {
+    assertProviderKinds(staged.manifest);
+    if (versionRow.get(staged.manifest.id, staged.manifest.version)) {
+      throw new CommanderError("already_exists", "Extension version is already installed");
+    }
+    const unclaimed = unclaimedInspections.all();
+    for (const { dir } of unclaimed.slice(0, Math.max(0, unclaimed.length - UNCLAIMED_INSPECTION_LIMIT + 1))) {
+      cleanStaging(join(dirname(staging), dir));
+    }
+    saveInspection.run(now() + INSPECTION_TTL_MS, tokenHash(token), stagingDigest(staged.hashes),
+      JSON.stringify(staged.source), basename(staging));
   });
 
   // The owner is a single principal per Commander store. Only the owner RPC can reach this claim.
@@ -243,14 +262,15 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
   function view(row: Row, checked = true): InstalledExtension {
     const runtime = checked ? host.state(row.id, row.version) : "stopped";
     const state = row.state === "enabled" && (runtime === "crashed" || runtime === "incompatible") ? runtime : row.state;
+    const modified = state === "modified" && row.modified_json !== null
+      ? ExtensionModified.safeParse(JSON.parse(row.modified_json)) : undefined;
     return {
       id: row.id, version: row.version, dir: versionDir(row.id, row.version),
       source: InstalledExtensionSource.parse(JSON.parse(row.source)), sha256Manifest: row.sha256_manifest,
       state,
       installedAt: row.installed_at, active: row.active === 1,
       manifest: ExtensionManifest.parse(JSON.parse(row.manifest_json)),
-      ...(state === "modified" && row.modified_json !== null
-        ? { modified: ExtensionModified.parse(JSON.parse(row.modified_json)) } : {}),
+      ...(modified?.success && { modified: modified.data }),
     };
   }
 
@@ -312,39 +332,65 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
     }
   });
 
-  function integrityReport(row: Row, full: boolean): ExtensionModified | null {
+  function verifyRow(row: Row, full = true): "ok" | "modified" {
     const saved = fileRows.all(row.id, row.version);
+    const slot = key(row);
+    const previous = modifiedStamps.get(slot);
     if (!full) {
       try {
         const stamps = extensionFileStamps(checkedVersionDir(row));
-        if (saved.length === stamps.size && saved.every(({ path, stamp }) => stamp === stamps.get(path))) return null;
+        if (row.state === "modified") {
+          if (previous?.json === row.modified_json && previous.stamps.size === stamps.size
+            && [...previous.stamps].every(([path, stamp]) => stamp === stamps.get(path))) return "modified";
+        } else if (saved.length === stamps.size && saved.every(({ path, stamp }) => stamp === stamps.get(path))) {
+          modifiedStamps.delete(slot);
+          return "ok";
+        }
       } catch {
-        // A broken manifest or link can still be reported by the full file scan.
+        // The full scan distinguishes a missing package from an incomplete check.
       }
     }
-    let hashes: Inspection["hashes"];
+    let hashes: Inspection["hashes"] | undefined;
+    let report: ExtensionModified;
     try {
-      hashes = auditExtensionFiles(checkedVersionDir(row));
+      const dir = checkedVersionDir(row);
+      hashes = directory(dir) ? auditExtensionFiles(dir) : new Map();
+      report = describeFileChanges(row.id, row.version, saved, hashes);
     } catch (error) {
-      if (!missing(error) && !(error instanceof CommanderError && error.code === "not_found")) {
-        return { files: [], remaining: 0 };
+      if (error instanceof CommanderError && error.code === "not_found") {
+        hashes = new Map();
+        report = describeFileChanges(row.id, row.version, saved, hashes);
+      } else {
+        report = {
+          status: "incomplete", reason: error instanceof CommanderError ? "unsafe_package" : "read_failed",
+          files: [], remaining: 0,
+        };
       }
-      hashes = new Map();
     }
-    const report = describeFileChanges(saved, hashes);
-    if (report.files.length || row.sha256_manifest !== hashes.get("commander-extension.json")?.sha256) return report;
-    refreshStamps(row, hashes, saved);
-    return null;
-  }
 
-  function verifyRow(row: Row, full = true): "ok" | "modified" {
-    if (row.state === "modified" && !full && row.modified_json !== null) return "modified";
-    const report = integrityReport(row, full);
-    if (!report && row.state !== "modified") return "ok";
-    const json = JSON.stringify(report ?? { files: [], remaining: 0 });
-    if (row.modified_json !== json) saveModified.run(json, row.id, row.version);
+    if (report.status === "matches_after_change") {
+      if (row.sha256_manifest !== hashes!.get("commander-extension.json")?.sha256) {
+        report = { status: "incomplete", reason: "unsafe_package", files: [], remaining: 0 };
+      } else if (row.state !== "modified") {
+        refreshStamps(row, hashes!, saved);
+        modifiedStamps.delete(slot);
+        return "ok";
+      }
+    }
+    persistReport(row, report, hashes);
     if (row.state !== "modified") void drain(row);
     return "modified";
+  }
+
+  function persistReport(row: Row, report: ExtensionModified, hashes?: Inspection["hashes"]) {
+    const json = JSON.stringify(report);
+    if (row.modified_json !== json) saveModified.run(json, row.id, row.version);
+    const slot = key(row);
+    if (report.status !== "incomplete" && hashes) {
+      modifiedStamps.set(slot, { json, stamps: new Map([...hashes].map(([path, { stamp }]) => [path, stamp])) });
+    } else {
+      modifiedStamps.delete(slot);
+    }
   }
 
   function ensureCallable(row: Row, full = false) {
@@ -374,25 +420,21 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
   }
 
   function inspect(source: ExtensionSource, signal: AbortSignal) {
-    return mutate(async (): Promise<ExtensionInspection> => {
+    const pending = Promise.resolve().then(async (): Promise<ExtensionInspection> => {
+      lifecycle.signal.throwIfAborted();
+      recovery.requireReady();
       const storage = packageRoot();
       const abort = AbortSignal.any([signal, lifecycle.signal]);
       abort.throwIfAborted();
       const staging = createStaging.immediate(storage, ".extensions-stage-");
-      const name = basename(staging);
       let keep = false;
       let details: ReturnType<typeof inspectionDetails> | undefined;
       try {
         const staged = await stageExtensionPackage(source, staging, abort);
         abort.throwIfAborted();
         details = inspectionDetails(staged.manifest, true);
-        assertProviderKinds(staged.manifest);
-        if (versionRow.get(staged.manifest.id, staged.manifest.version)) {
-          throw new CommanderError("already_exists", "Extension version is already installed");
-        }
         const token = randomBytes(32).toString("hex");
-        saveInspection.run(now() + INSPECTION_TTL_MS, tokenHash(token), stagingDigest(staged.hashes),
-          JSON.stringify(staged.source), name);
+        retainInspection.immediate(staging, token, staged);
         scheduleExpiry();
         keep = true;
         return { status: "ready", ...details, token };
@@ -407,6 +449,10 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
         if (!keep) cleanStaging.immediate(staging);
       }
     });
+    pendingInspections.add(pending);
+    const settled = () => { pendingInspections.delete(pending); };
+    void pending.then(settled, settled);
+    return pending;
   }
 
   function readClaimedPackage(staging: string, lease: InspectedLease, signal: AbortSignal) {
@@ -551,6 +597,7 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
         for (const release of group ?? []) release();
         group?.clear();
         leases.delete(slot);
+        modifiedStamps.delete(slot);
         if (host.reset(row.id, row.version)) drains.delete(slot);
       }
       cleanStaging.immediate(staging);
@@ -580,21 +627,50 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
     });
   }
 
-  function confirmModified(id: string) {
+  function confirmModified(id: string, reviewDigest: string) {
     return mutate(async () => {
+      const changed = () => extensionFailed("modified", "Пакет изменился после показа");
       const row = required(id);
-      if (verifyRow(row) !== "modified") return view(row);
+      if (row.state !== "modified" && verifyRow(row) !== "modified") throw changed();
       await drain(row);
-      const inspected = inspectInstalled(row);
-      assertProviderKinds(inspected.manifest);
-      const state = negotiateApi(inspected.manifest.api).ok ? "disabled" : "incompatible";
-      db.transaction(() => {
-        clearFiles.run(id, row.version);
-        saveHashes(id, row.version, inspected.hashes);
+      const result = db.transaction(() => {
+        const current = required(id);
+        if (current.version !== row.version || current.state !== "modified") return null;
+        verifyRow(current);
+        const checked = required(id);
+        const matchesReview = (row: Row) => {
+          const report = ExtensionModified.parse(JSON.parse(row.modified_json!));
+          return report.status !== "incomplete" && report.reviewDigest === reviewDigest;
+        };
+        if (!matchesReview(checked)) return null;
+
+        let inspected: Inspection;
+        try {
+          inspected = inspectInstalled(current);
+        } catch (error) {
+          // Persist a check of the current files even if strict package validation fails.
+          verifyRow(checked);
+          return matchesReview(required(id)) ? { error } : null;
+        }
+        // Use the hashes from strict validation when replacing the baseline.
+        const checkedPackage = describeFileChanges(id, current.version, fileRows.all(id, current.version), inspected.hashes);
+        if (checkedPackage.reviewDigest !== reviewDigest) {
+          persistReport(checked, checkedPackage, inspected.hashes);
+          return null;
+        }
+
+        assertProviderKinds(inspected.manifest);
+        const state = negotiateApi(inspected.manifest.api).ok ? "disabled" : "incompatible";
+        clearFiles.run(id, current.version);
+        saveHashes(id, current.version, inspected.hashes);
         db.prepare("UPDATE extensions SET sha256_manifest = ?, manifest_json = ?, state = ?, modified_json = NULL WHERE id = ? AND version = ?")
-          .run(inspected.manifestSha256, JSON.stringify(inspected.manifest), state, id, row.version);
+          .run(inspected.manifestSha256, JSON.stringify(inspected.manifest), state, id, current.version);
+        modifiedStamps.delete(key(current));
+        return { installed: view(required(id)) };
       }).immediate();
-      return view(required(id));
+      if (!result) throw changed();
+      if ("error" in result) throw result.error;
+      return result.installed;
     });
   }
 
@@ -645,7 +721,7 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
       const checked = recovery.status().status === "ready";
       return installedRows.all().flatMap((row) => {
         const modified = checked && verifyRow(row, false) === "modified";
-        const current = modified && row.modified_json === null ? versionRow.get(row.id, row.version) : row;
+        const current = modified ? versionRow.get(row.id, row.version) : row;
         return current ? [view(current, checked)] : [];
       });
     },
@@ -667,7 +743,7 @@ export function createExtensionStore({ db, dataDir, host, recoveryClock, onRecov
       lifecycle.abort();
       recovery.stop();
       clearTimeout(expiryTimer);
-      await queue;
+      await Promise.all([queue, Promise.allSettled(pendingInspections)]);
     },
   };
 }

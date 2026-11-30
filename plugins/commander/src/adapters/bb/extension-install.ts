@@ -345,7 +345,7 @@ async function stageZip(path: string, dest: string, signal: AbortSignal): Promis
 }
 
 export function extensionFileStamps(dir: string): Map<string, string> {
-  const { index } = installedIndex(dir);
+  const { index } = auditIndex(dir);
   const stamps = new Map<string, string>();
   for (const entry of index.entries.values()) {
     if (entry.kind !== "directory") stamps.set(entry.path, entry.stamp!);
@@ -368,11 +368,16 @@ export function inspectExtensionPackage(dir: string, signal?: AbortSignal) {
   return { manifest: manifestFrom(bytes, index), hashes, manifestSha256: hashes.get(MANIFEST)!.sha256 };
 }
 
-/** Hash link text and regular file contents even when the installed manifest or links are broken. */
-export function auditExtensionFiles(dir: string) {
+function auditIndex(dir: string) {
   if (!lstatSync(dir).isDirectory()) fail("Extension package is not a directory");
   const root = realpathSync(dir);
-  return hashPackageFiles(root, readDirectory(root, undefined, false, false), undefined, false).hashes;
+  return { root, index: readDirectory(root, undefined, false, false) };
+}
+
+/** Hash link text and regular file contents even when the installed manifest or links are broken. */
+export function auditExtensionFiles(dir: string) {
+  const { root, index } = auditIndex(dir);
+  return hashPackageFiles(root, index, undefined, false).hashes;
 }
 
 function hashPackageFiles(root: string, index: PackageIndex, signal?: AbortSignal, validate = true) {
