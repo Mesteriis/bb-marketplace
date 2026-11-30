@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
-import type { NetworkProtocol, ProfileView } from "../core/connection-profile.ts";
+import { profileMachine, type NetworkProtocol, type ProfileView } from "../core/connection-profile.ts";
 import type { AgentGrant, ExtensionProfileProtocol, TlsCandidate } from "../core/wire/rpc.ts";
 import type { Problem } from "./model.ts";
 import { day, when, type ProfilesActions, type VaultState } from "./profile-actions.ts";
@@ -51,7 +51,7 @@ export function ProfilesPage(props: ProfilesPageProps) {
   usePageTitle(pageTitle(profiles ?? []));
 
   const shown = useMemo(() => (profiles ?? []).filter((profile) => (filter === "all" || profile.protocol === filter)
-    && (query.trim() === "" || (profile.name + " " + profile.host).toLowerCase().includes(query.trim().toLowerCase()))), [profiles, filter, query]);
+    && (query.trim() === "" || (profile.name + " " + ("host" in profile ? profile.host : "")).toLowerCase().includes(query.trim().toLowerCase()))), [profiles, filter, query]);
   const current = shown.find((profile) => profile.id === selected) ?? shown[0] ?? null;
 
   function move(delta: number) {
@@ -121,10 +121,10 @@ export function ProfilesPage(props: ProfilesPageProps) {
               onClick={() => { setSelected(profile.id); setDetail(true); }} onDoubleClick={() => setDialog({ kind: "form", mode: "edit", profile })}>
               <td className="pf-name"><span className="pf-type pf-narrow-type">{protocolBadge[profile.protocol] ?? profile.protocol}</span>{profile.name}</td>
               <td className="pf-col-type"><span className="pf-type">{protocolBadge[profile.protocol] ?? profile.protocol}</span></td>
-              <td className="pf-addr"><span className="pf-mono">{profile.host}{profile.port === 443 && profile.protocol !== "ftp" && profile.protocol !== "smb" ? ":443" : ":" + profile.port}</span>
+              <td className="pf-addr"><span className="pf-mono">{profileMachine(profile)}</span>
                 <span className="pf-resource"> {resourceOf(profile)}</span></td>
               <td><Tag tone={protection.tone} icon={protection.tone === "info" ? "Hash" : protection.tone === "ok" ? "Lock" : protection.tone === "bad" ? "Lock" : "AlertTriangle"}>{protection.text}</Tag></td>
-              <td className="pf-col-secret">{props.vault === "unavailable" ? <Tag tone="warn" icon="Key">секрет: ?</Tag>
+              <td className="pf-col-secret">{profile.secretSupported === false ? "—" : props.vault === "unavailable" ? <Tag tone="warn" icon="Key">секрет: ?</Tag>
                 : profile.hasSecret ? <span className="pf-secret"><Icon name="Key" />задан</span> : <Tag tone="warn" icon="Key">нужен секрет</Tag>}</td>
               <td className="pf-col-agents">{agents || "—"}</td></tr>;
           })}</tbody></table>}
@@ -191,16 +191,16 @@ function Inspector({ profile, grants, wildcard, vault, onEdit, onTest, onRemove,
   return <div className="pf-inspect">
     <div className="pf-ibody">
             <h2><span className="pf-type">{protocolBadge[profile.protocol] ?? profile.protocol}</span>{profile.name}</h2>
-      <p className="pf-hint pf-mono">{profile.host}:{profile.port} · {resourceOf(profile)}</p>
-      <Section icon="Folder" title="Адресат">
+      <p className="pf-hint pf-mono">{profileMachine(profile)} · {resourceOf(profile)}</p>
+      {"host" in profile && <Section icon="Folder" title="Адресат">
         <Row label="Сервер">{profile.host}:{profile.port}</Row>
         {!("config" in profile) && profile.protocol === "s3" && <><Row label="Бакет">{profile.bucket}</Row><Row label="Регион">{profile.region}</Row></>}
         {!("config" in profile) && profile.protocol === "smb" && <><Row label="Share">{profile.share}</Row><Row label="Домен">{profile.domain ?? "—"}</Row></>}
         {!("config" in profile) && (profile.protocol === "webdav" || profile.protocol === "ftp") && <Row label="Корень">{profile.root}</Row>}
         <Row label="Пользователь">{profile.username}</Row>
-      </Section>
+      </Section>}
       <Section icon="Lock" title="Защита">
-        {!("config" in profile) && profile.protocol === "smb" ? <>
+        {!("host" in profile) ? <Row label="Адрес">Без сетевого адреса</Row> : !("config" in profile) && profile.protocol === "smb" ? <>
           <Row label="Подпись">обязательна</Row>
           <Row label="Шифрование">{profile.encryption === "required" ? "обязательное" : "желательное — данные могут идти открыто"}</Row>
           {profile.encryption === "preferred" && <Notice tone="warn" icon="AlertTriangle" title="Шифрование не обязательно">Данные могут идти открыто, а NTLM не доказывает подлинность сервера. Согласие владельца дано; лучше включить «обязательное».</Notice>}
@@ -213,12 +213,12 @@ function Inspector({ profile, grants, wildcard, vault, onEdit, onTest, onRemove,
           : write.state === "window" ? "с окном проверки — по согласию владельца"
             : probe ? `не подтверждено (проба ${day(probe.at)}) — запись отказана` : "не проверено — запись отказана"}</Row>
       </Section>
-      <Section icon="Key" title="Секрет">
+      {profile.secretSupported !== false && <Section icon="Key" title="Секрет">
         {profile.hasSecret ? <div className="pf-secret-set"><Icon name="Key" /><div><strong>Секрет задан</strong><small>Хранится в Credential Vault{profile.secretAt ? ` · введён ${when(profile.secretAt)}` : ""}. Значение не показывается.</small></div></div>
           : <div className="pf-secret-set" data-missing><Icon name="Key" /><div><strong>Секрет не задан</strong><small>Без секрета подключиться нельзя.</small></div></div>}
         <Btn disabled={!!profile.extensionState} onClick={onSecret}>{profile.hasSecret ? "Заменить…" : "Ввести секрет…"}</Btn>
         {vault === "unavailable" && <p className="pf-hint">Credential Vault недоступен — секрет сейчас не сохранится.</p>}
-      </Section>
+      </Section>}
       <Section icon="Folder" title="Доступ агентов">
         <p className="pf-hint">{grants ? `Грантов на профиль: ${grants}. Агент видит профиль только по гранту.` : "Грантов нет — агенты профиль не видят."}{wildcard && !grants ? " Грант «все endpoints» не распространяется на профиль, пока вы не выдадите его заново." : ""}</p>
       </Section>

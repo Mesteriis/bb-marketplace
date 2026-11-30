@@ -35,6 +35,7 @@ describe("extension manifest", () => {
         providers: [{
           kind: "git-ro",
           title: "Git",
+          address: "none",
           profileSchema: { repository: { type: "string" } },
           capabilities: { list: "yes", stat: "yes", read: "yes", seek: "runtime", probe: "yes" },
         }],

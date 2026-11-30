@@ -107,3 +107,12 @@ await params.provider.confirmTls(socket);
 The SDK reads the current TLS evidence and sends `host.tls` for this request's
 handle. The host rejects a missing or invalid attestation. Passing evidence to
 `params.provider.secret(...)` satisfies the same check when fetching a secret.
+
+A provider contribution can declare `"address": "none"` in its manifest.
+Omitting the field selects `"network"`. For `address: "none"`, provider
+requests carry `provider.address === "none"` and `provider.config` contains
+only the declared public fields, such as a repository path and a commit ref.
+The profile has no host, port, username or TLS settings. Do not call
+`confirmTls` for it. If its schema declares secret fields, call
+`provider.secret()` without TLS evidence. Connections made by the extension
+itself are outside Commander's checks in this mode.

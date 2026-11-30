@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { CAPABILITY_NAMES, CommanderError, type ErrorReason } from "../../core/errors.ts";
-import { probeFresh, type ConnectionProfile, type SecretInput, type TlsPin } from "../../core/connection-profile.ts";
+import { probeFresh, profileMachine, type ConnectionProfile, type SecretInput, type TlsPin } from "../../core/connection-profile.ts";
 import type { ProviderContribution } from "../../core/extension/manifest.ts";
-import { profileFields } from "../../core/extension/profile-schema.ts";
+import { hasSecretFields, profileFields } from "../../core/extension/profile-schema.ts";
 import type { Capability } from "../../core/model.ts";
 import { samePath } from "../../core/path.ts";
 import { ExtMethods, type ExtMethod } from "../../core/wire/extension-protocol.ts";
@@ -37,7 +37,7 @@ export function extensionProtocolEntry(
   contribution: ProviderContribution,
   host: Pick<ExtensionHost, "call"> & { acquire?(lifetime: "call" | "job"): ProviderLease },
 ): ProtocolEntry {
-  const { kind } = contribution;
+  const { kind, address } = contribution;
   // Offset reads are tied to the package that actually proved them.
   const revision = ext.providerRevision ?? `${ext.id}:${ext.version}:${ext.sha256Manifest}`;
   const configSchema = profileFields(contribution.profileSchema, false);
@@ -49,22 +49,25 @@ export function extensionProtocolEntry(
   ) {
     if (ext.state !== "enabled") throw extensionFailed(ext.state);
     if (!("config" in profile) || profile.protocol !== kind || profile.extensionId !== ext.id) throw extensionFailed("disabled");
+    if ((profile.address ?? "network") !== address) throw extensionFailed("incompatible");
     const config = configSchema.safeParse(profile.config);
     if (!config.success) throw new CommanderError("invalid_name", "Invalid extension profile settings");
 
     const profileHandle = randomUUID();
-    const provider = { kind, profileHandle, config: {
-      ...config.data, host: profile.host, port: profile.port, username: profile.username,
-      tls: profile.tls, tlsPin: profile.tlsPin, plaintextConsent: profile.plaintextConsent,
-    } };
-    const transport: Transport = profile;
+    const transport: Transport | null = profile.address === "none" ? null : profile;
+    const provider = { kind, profileHandle, ...(transport ? {} : { address: "none" }), config: transport && "host" in profile
+      ? { ...config.data, host: profile.host, port: profile.port, username: profile.username,
+        tls: transport.tls, tlsPin: transport.tlsPin, plaintextConsent: transport.plaintextConsent }
+      : config.data };
     let refusal: CommanderError | undefined;
-    let attested = profile.tls === "none";
-    if (attested) checkExtensionSecretTransport(transport, {});
-    function confirm(request: TlsEvidence & { profileHandle: string }) {
-      if (request.profileHandle !== profileHandle) throw new Error("Invalid profile handle");
+    let attested = !transport || transport.tls === "none";
+    if (transport && attested) checkExtensionSecretTransport(transport, {});
+    function confirm(request: TlsEvidence & { profileHandle: string }, channel: "tls" | "secret") {
+      if (refusal) throw refusal;
+      if (request.profileHandle !== profileHandle) throw extensionFailed("protocol_error");
       try {
-        checkExtensionSecretTransport(transport, request);
+        if (!transport && channel === "tls") throw extensionFailed("protocol_error");
+        if (transport) checkExtensionSecretTransport(transport, request);
         attested = true;
       } catch (error) {
         if (error instanceof CommanderError) refusal = error;
@@ -79,9 +82,9 @@ export function extensionProtocolEntry(
         onData,
         serve: {
           providerRevision: revision,
-          tls: confirm,
-          ...(getSecret ? { async secret(request, callbackSignal) {
-            confirm(request);
+          tls: (request) => confirm(request, "tls"),
+          ...(getSecret && hasSecretFields(contribution.profileSchema) ? { async secret(request, callbackSignal) {
+            confirm(request, "secret");
             try {
               const secret = await getSecret(callbackSignal);
               callbackSignal.throwIfAborted();
@@ -97,7 +100,7 @@ export function extensionProtocolEntry(
         },
       });
       if (refusal) throw refusal;
-      if (!attested) checkExtensionSecretTransport(transport, {});
+      if (transport && !attested) checkExtensionSecretTransport(transport, {});
       return ExtMethods[method].result.parse(result) as ReturnType<typeof ExtMethods[M]["result"]["parse"]>;
     } catch (error) {
       throw refusal ?? error;
@@ -118,7 +121,7 @@ export function extensionProtocolEntry(
 
   return {
     kind,
-    extension: { id: ext.id, version: revision, kind, title: contribution.title, profileSchema: contribution.profileSchema, state: ext.state },
+    extension: { id: ext.id, version: revision, kind, address, title: contribution.title, profileSchema: contribution.profileSchema, state: ext.state },
     writesTrial: false,
     checker: {
       async probe({ profile, signal, getSecret }) {
@@ -169,7 +172,7 @@ export function extensionProtocolEntry(
         if (status === "no" || (capability === "seek" && status !== "yes")) throw unsupported(capability);
       }
       return {
-        endpoint: { id, provider: kind, label: profile.name, machine: `${profile.host}:${profile.port}`.slice(0, 200), hostId: null, readOnly: true, caseSensitive: true },
+        endpoint: { id, provider: kind, label: profile.name, machine: profileMachine(profile), hostId: null, readOnly: true, caseSensitive: true },
         get capabilities() {
           const latest = observed();
           return new Set(CAPABILITY_NAMES.filter((cap) => state(cap, latest) === "yes"));

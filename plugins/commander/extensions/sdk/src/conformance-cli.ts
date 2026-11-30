@@ -123,7 +123,8 @@ async function conformance(dir: string, stderrTail: (tail: Buffer) => void, fixt
   check(negotiateApi(manifest.api).ok, "package API is incompatible");
   const providers = manifest.contributes.providers ?? [];
   const kind = fixture.kind ?? (providers.length === 1 ? providers[0].kind : undefined);
-  check(kind && providers.some((provider) => provider.kind === kind), "select a provider kind declared by the package");
+  const contribution = providers.find((provider) => provider.kind === kind);
+  check(contribution, "select a provider kind declared by the package");
 
   const node = manifest.entry.kind === "node";
   const main = manifest.entry.kind === "node" ? manifest.entry.main : pickBinary(manifest.entry, process.platform, process.arch);
@@ -149,7 +150,10 @@ async function conformance(dir: string, stderrTail: (tail: Buffer) => void, fixt
   let passed = false;
   try {
     check(stdin && protocol instanceof Readable, "provider protocol pipe unavailable");
-    const peer = new ProviderPeer(stdin, protocol, { kind, profileHandle: "conformance", config: fixture.config });
+    const peer = new ProviderPeer(stdin, protocol, {
+      kind: contribution.kind, profileHandle: "conformance", config: fixture.config,
+      ...(contribution.address === "none" ? { address: "none" } : {}),
+    });
     await peer.hello();
     const { result } = await peer.call("provider.probe", {});
     check(isDeepStrictEqual(result.capabilities, fixture.capabilities), "probe capabilities differ");
@@ -185,7 +189,7 @@ async function conformance(dir: string, stderrTail: (tail: Buffer) => void, fixt
       check(bytes.toString("base64") === base64, "read bytes differ");
     }
     passed = true;
-    return kind;
+    return contribution.kind;
   } finally {
     clearTimeout(timer);
     stop(child);

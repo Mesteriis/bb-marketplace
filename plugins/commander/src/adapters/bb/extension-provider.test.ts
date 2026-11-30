@@ -32,7 +32,7 @@ describe("extension provider profiles", () => {
     expect(ExtensionManifest.safeParse(value).success).toBe(false);
   });
 
-  it("reopens a legacy database with its profile metadata and admits extension kinds", () => {
+  it("preserves all four built-in profiles and the S38 network shape alongside addressless profiles", () => {
     const db = new Database(":memory:");
     try {
       const legacy = MIGRATIONS.findIndex((migration) => migration.includes("CREATE TABLE IF NOT EXISTS connection_profiles"));
@@ -53,8 +53,22 @@ describe("extension provider profiles", () => {
       const store = createProfileStore(db);
       expect(store.list()).toEqual(legacyProfiles);
       expect(store.meta("00000000-0000-4000-8000-000000000001")).toEqual({ generation: 4, revision: 5, secretAt: null });
-      db.prepare("INSERT INTO connection_profiles (id, protocol, json, created_at) VALUES (?, 'fixture-ro', '{}', '2026-11-30')").run("fixture");
-      expect(store.meta("fixture")).toEqual({ generation: 0, revision: 0, secretAt: null });
+      const prior = {
+        id: "00000000-0000-4000-8000-000000000005", protocol: "fixture-ro", name: "Legacy extension",
+        host: "fixture.test", port: 443, username: "reader", tls: "required", tlsPin: null, plaintextConsent: false,
+        config: {}, extensionId: "test.fixture", secretRef: null, target: "0".repeat(64), probe: null,
+        createdAt: "2026-11-30T00:00:00.000Z",
+      };
+      db.prepare("INSERT INTO connection_profiles (id, protocol, json, created_at) VALUES (?, ?, ?, ?)")
+        .run(prior.id, "fixture-ro", JSON.stringify(prior), "2026-11-30");
+      const local = {
+        id: "00000000-0000-4000-8000-000000000006", protocol: "fixture-ro", name: "Local fixture", address: "none",
+        config: {}, extensionId: "test.fixture", secretRef: null, target: "0".repeat(64), probe: null,
+        createdAt: "2026-11-30T00:00:00.000Z",
+      };
+      store.insert(ConnectionProfile.parse(local));
+      expect(createProfileStore(db).list()).toEqual([...legacyProfiles, prior, local]);
+      expect(store.meta("00000000-0000-4000-8000-000000000006")).toEqual({ generation: 0, revision: 0, secretAt: null });
     } finally { db.close(); }
   });
 
@@ -193,7 +207,7 @@ it.each([
     createdAt: "2026-11-30T00:00:00.000Z", probe: null, secretRef: null,
     config: { testSecret: true, authorized },
   });
-  if (!("config" in base)) throw new Error("expected extension profile");
+  if (!("config" in base) || base.address === "none") throw new Error("expected network extension profile");
   let reads = 0;
   const result = entry.checker.probe({
     profile: { ...base, tls, tlsPin: pin ? { certPem: "fixture", sha256: pin.repeat(64) } : null, plaintextConsent: consent },
@@ -220,7 +234,7 @@ it.each([
     secretRef: null, createdAt: "2026-11-30T00:00:00.000Z", probe: null,
     tlsPin: pin ? { certPem: "fixture", sha256: pin.repeat(64) } : null,
   });
-  if (!("config" in registered)) throw new Error("expected extension profile");
+  if (!("config" in registered) || registered.address === "none") throw new Error("expected network extension profile");
   const connection = entry.createProvider({
     uuid: id, id: "fixture-ro:00000000-0000-4000-8000-000000000001",
     profile: { ...registered, tls }, profiles: { profile: () => registered, async secret() { throw new Error("Unexpected Vault read"); } },
@@ -454,5 +468,19 @@ it("finishes only a list admitted before update on the old revision, including i
     release.resolve();
     await pending.catch(() => {});
     old.close();
+  }
+});
+
+it("reads a provider manifest without address as network", () => {
+  expect(ExtensionManifest.parse(manifest).contributes.providers?.[0]).toMatchObject({ address: "network" });
+});
+
+it("accepts an addressless draft and rejects every network field", () => {
+  const value = { protocol: "fixture-ro", name: "Local fixture", address: "none", config: { repository: "/fixture" } };
+  expect(ProfileDraft.safeParse(value)).toMatchObject({ success: true, data: value });
+  for (const [key, field] of Object.entries({
+    host: "fixture.test", port: 443, username: "reader", tls: "required", tlsPin: null, plaintextConsent: false,
+  })) {
+    expect(ProfileDraft.safeParse({ ...value, [key]: field }).success).toBe(false);
   }
 });

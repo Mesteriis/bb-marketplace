@@ -32,3 +32,11 @@ export const PublicProfileFields = z.record(FieldName, z.union([scalars.string, 
   .refine((fields) => Object.keys(fields).length <= 32);
 export const SecretProfileFields = z.record(FieldName, scalars.secret)
   .refine((fields) => Object.keys(fields).length <= 32);
+
+
+export const ProviderAddress = z.enum(["network", "none"]);
+export type ProviderAddress = z.infer<typeof ProviderAddress>;
+
+export function hasSecretFields(schema: ProfileSchema): boolean {
+  return Object.values(schema).some(({ type }) => type === "secret");
+}

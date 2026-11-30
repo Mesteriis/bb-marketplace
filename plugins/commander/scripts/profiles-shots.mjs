@@ -35,7 +35,10 @@ const server = createServer((request, response) => { response.setHeader("content
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
-const scenes = process.argv.includes("--extension") ? {
+const scenes = process.argv.includes("--addressless") ? {
+  1440: ["form-addressless"],
+  768: ["form-addressless"],
+} : process.argv.includes("--extension") ? {
   1440: ["form-extension", "extension-disabled"],
   768: ["form-extension", "extension-disabled"],
 } : {
@@ -54,10 +57,16 @@ try {
       await page.goto(base + "?scene=" + name);
       await page.waitForFunction("window.__ready === true", null, { timeout: 15000 });
       await page.waitForTimeout(150);
+      if (name === "form-addressless") {
+        await page.getByLabel("Репозиторий").waitFor();
+        for (const label of ["Сервер", "Порт", "Пользователь", "TLS"]) {
+          if (await page.getByLabel(label, { exact: true }).count()) throw new Error(`Unexpected network field: ${label}`);
+        }
+      }
       await page.screenshot({ path: join(out, `${name}${width === "768" ? "-768" : ""}.png`) });
       const hasOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
       if (hasOverflow) errors.push("Horizontal page overflow");
-      if (errors.length && process.argv.includes("--extension")) throw new Error(`${name} ${width}: ${errors.join(", ")}`);
+      if (errors.length && (process.argv.includes("--extension") || process.argv.includes("--addressless"))) throw new Error(`${name} ${width}: ${errors.join(", ")}`);
       if (errors.length) console.error(name, width, errors);
       await page.close();
     }
