@@ -1,3 +1,4 @@
+import { readThreadChanges } from "./src/adapters/bb/read-thread-changes.ts";
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
 import { hostContract } from "./src/adapters/bb/host-contract.ts";
 import { failureFor } from "./src/core/workspace.ts";
@@ -54,6 +55,10 @@ export default experimental_defineHostEntry({
   experimental_signals: hostSignals,
   dispose: async () => { if (sweeper) clearInterval(sweeper); leases?.stopAll(); },
   handlers: {
+    async readThreadChanges({root,target,base},{signal}) {
+      try { return {ok:true as const,...await readThreadChanges(root,target,base,signal)}; }
+      catch (error) { return failureFor(error,"GIT_REJECTED"); }
+    },
     async reviewCommits({root, identity}, {signal}) {
       try {
         await assertWorktree(root, identity, signal);

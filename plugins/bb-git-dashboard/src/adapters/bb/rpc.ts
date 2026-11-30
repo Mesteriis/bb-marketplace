@@ -1,4 +1,4 @@
-import { threadChangesContract } from "./thread-changes.ts";
+import { threadChangesContract } from "./thread-changes-contract.ts";
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { project } from "../../core/project-workspace.ts";

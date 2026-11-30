@@ -182,3 +182,17 @@ test("staging another file does not hide a racily clean edit from later status",
   assert.match(git("status", "--porcelain"), /^MM literal\[1\]\.txt$/m);
   assert.deepEqual((await localGit(root, { kind: "status" })).files?.find(entry => entry.path === file), { path: file, index: "M", worktree: "M" });
 });
+
+test("reads both Changes views with BB metadata and rejects worktree config includes", async () => {
+  git("config","extensions.worktreeConfig","true");
+  git("config","credential.helper","osxkeychain");
+  git("config","--worktree","branch.main.bbowned","true");
+  const {readThreadChanges} = await import("../src/adapters/bb/read-thread-changes.ts");
+  const current = await readThreadChanges(root,{kind:"uncommitted"},"main");
+  assert.equal(current.branch,"main");
+  assert.match(current.value.files[0]!.patch!,/^\+FIRST$/m);
+  const committed = await readThreadChanges(root,{kind:"commit",sha:git("rev-parse","HEAD").trim()},"main");
+  assert.match(committed.value.files[0]!.patch!,/^\+first$/m);
+  git("config","--worktree","include.path","absent");
+  await assert.rejects(readThreadChanges(root,{kind:"uncommitted"},"main"),/UNSUPPORTED_REPOSITORY_CONFIG/);
+});

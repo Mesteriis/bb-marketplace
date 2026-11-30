@@ -1,3 +1,4 @@
+import { changesTarget, threadChangesContract } from "./thread-changes-contract.ts";
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { targetRequestSchema, targetSchema } from "../../core/code-review/model.ts";
 import { reviewDiffSchema } from "../../core/code-review/diff.ts";
@@ -16,6 +17,7 @@ const exchangeAction = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("push"),expected:z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),branch:z.string().max(250)}),
 ]);
 export const hostContract = defineRpcContract({
+  readThreadChanges: {input:z.object({root:path,target:changesTarget,base:z.string().nullable()}),output:threadChangesContract.output},
   trash: {input:z.object({root:path,identity}),output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true)})])},
   validate: {input: z.object({root: path}), output: rootResponse},
   git: {input: z.object({root: path, identity, action: gitAction}), output: gitResponse},
