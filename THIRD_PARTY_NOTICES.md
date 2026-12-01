@@ -1011,3 +1011,7 @@ Extension SDK and Zod (MIT, full text in the SDK section above and in
 `dist/THIRD_PARTY_NOTICES` beside the example bundle). The build uses
 Commander's existing Rolldown development dependency (MIT). The package calls
 the host's Git executable as a separate process and does not distribute Git.
+
+## Open in Window
+
+Chris Sells, csells/bb-plugins, open-in-window/v0.1.0. MIT license: [license text](licenses/csells--bb-plugins/LICENSE).

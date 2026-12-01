@@ -1839,6 +1839,24 @@
           "subdir": "plugins/notes"
         }
       }
+    },
+    {
+      "id": "open-in-window",
+      "displayName": "Open in Window",
+      "description": "Open any thread in its own browser window from the thread's \"...\" menu.",
+      "icon": "AppWindow",
+      "author": {
+        "name": "Chris Sells",
+        "github": "csells",
+        "url": "https://github.com/csells"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "ref": "main",
+          "subdir": "plugins/open-in-window"
+        }
+      }
     }
   ]
 }

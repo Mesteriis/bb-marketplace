@@ -972,6 +972,18 @@
       "commit": "007042b06252063ef8a50c77396c1e19db45c1a1",
       "remote": "plugin-worktree-ports",
       "upstreamRemote": "upstream-worktree-ports"
+    },
+    {
+      "id": "open-in-window",
+      "prefix": "plugins/open-in-window",
+      "upstream": "https://github.com/csells/bb-plugins.git",
+      "upstreamSubdir": "plugins/open-in-window",
+      "upstreamRevision": "1c66e84c37dbd3f4a396d42dc55ac1a1bcf159a7",
+      "fork": "https://github.com/Mesteriis/csells-bb-plugins.git",
+      "branch": "marketplace/open-in-window",
+      "commit": "e84336cf34b129427bb0e9ae891ab9c8395e8ca7",
+      "remote": "plugin-open-in-window",
+      "upstreamRemote": "upstream-open-in-window"
     }
   ]
 }
