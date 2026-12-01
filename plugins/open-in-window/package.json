@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@get-bb/plugin-sdk": "0.6.104",
+    "@testing-library/react": "^16.3.3",
     "@types/better-sqlite3": "^7.6.12",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
