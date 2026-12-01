@@ -390,6 +390,10 @@
     {
       "name": "notes",
       "source": "./plugins/notes"
+    },
+    {
+      "name": "open-in-window",
+      "source": "./plugins/open-in-window"
     }
   ]
 }
