@@ -1,6 +1,7 @@
 // The owner's view of agent access (stage 4a): which connections agents may use and at what level, and what they
 // did. Shows metadata only; the audit never holds terminal text, keystrokes, screenshots or secrets.
 import { useCallback, useEffect, useState } from "react";
+import { bannerHidden, setBannerHidden } from "./banner-pref.ts";
 import type { AgentLevel } from "../core/agent-access.ts";
 import { errorTextFromMessage } from "../core/rdp-texts.ts";
 import type { RdpCertPromptInfo, RdpDecision, SessionHandle } from "../core/rpc.ts";
@@ -101,6 +102,7 @@ export function AgentPanel({ api, profileNames, onClose }: AgentPanelProps) {
   const [busy, setBusy] = useState(false);
   const [requireWatching, setRequireWatching] = useState<boolean | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
+  const [hideBanner, setHideBanner] = useState(() => bannerHidden());
 
   const load = useCallback(async () => {
     try {
@@ -166,6 +168,25 @@ export function AgentPanel({ api, profileNames, onClose }: AgentPanelProps) {
           )}
         </div>
       )}
+      <div data-testid="banner-pref" className="rh-rule">
+        <p>
+          <strong>Плашка агента в углу экрана: {hideBanner ? "ВЫКЛ" : "ВКЛ"}</strong>
+        </p>
+        <p className="rh-hint">
+          {hideBanner
+            ? "Плашка в правом нижнем углу скрыта в этом окне. Сессии агентов по-прежнему видны здесь, в живом виде и в карточке в ответе агента."
+            : "Плашка в правом нижнем углу показывает, что агент открыл сессию или управляет ею."}
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setBannerHidden(!hideBanner);
+            setHideBanner(bannerHidden());
+          }}
+        >
+          {hideBanner ? "Показать плашку" : "Скрыть плашку"}
+        </button>
+      </div>
       <p className="rh-hint">{ACCESS_NOTE}</p>
       {problem !== null && <p className="rh-error" role="alert">{problem}</p>}
       {message !== null && <p role="status" className="rh-hint">{message}</p>}

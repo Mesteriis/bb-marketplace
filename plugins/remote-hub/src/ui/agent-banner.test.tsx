@@ -2,9 +2,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentBanner, type AgentBannerApi, bannerRows } from "./agent-banner.tsx";
+import { setBannerHidden } from "./banner-pref.ts";
 import type { AgentSessionView } from "./agent-panel.tsx";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 const GEN = "a".repeat(32);
 const row = (over: Partial<AgentSessionView>): AgentSessionView =>
   ({
@@ -103,6 +107,16 @@ describe("AgentBanner", () => {
     rows = [row({ controlledBy: "agent", leaseThreadId: "thr_a" })];
     act(() => a.fire());
     await waitFor(() => expect(screen.getByRole("status")).toBeTruthy());
+  });
+
+  it("hidden by the owner it shows nothing, and comes back when the owner shows it again", async () => {
+    setBannerHidden(true);
+    const a = api([row({ controlledBy: "agent", leaseThreadId: "thr_a" })]);
+    const { container } = render(<AgentBanner api={a} />);
+    await waitFor(() => expect(a.sessions).toHaveBeenCalled());
+    expect(container.textContent).toBe("");
+    act(() => setBannerHidden(false));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Агент управляет сессией"));
   });
 
   it("a failing read leaves the banner as it was and shows no error text from the server", async () => {

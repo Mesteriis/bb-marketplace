@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { bannerHidden } from "./banner-pref.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ACCESS_NOTE, AgentPanel, type AgentApi, type AgentAuditView, type AgentGrantView, type AgentSessionView } from "./agent-panel.tsx";
 
@@ -78,6 +79,21 @@ describe("AgentPanel: the watching rule (stage 4c)", () => {
     const list = await screen.findByLabelText("Изменения доступа");
     expect(list.textContent).toContain("Правило наблюдения");
     expect(list.textContent).toContain("off");
+  });
+});
+
+describe("AgentPanel: the corner notice", () => {
+  afterEach(() => localStorage.clear());
+
+  it("is shown by default; Hide hides it everywhere and Show brings it back", async () => {
+    mount(api());
+    const box = await screen.findByTestId("banner-pref");
+    expect(box.textContent).toContain("Плашка агента в углу экрана: ВКЛ");
+    fireEvent.click(screen.getByRole("button", { name: "Скрыть плашку" }));
+    expect(bannerHidden()).toBe(true);
+    expect(box.textContent).toContain("ВЫКЛ");
+    fireEvent.click(screen.getByRole("button", { name: "Показать плашку" }));
+    expect(bannerHidden()).toBe(false);
   });
 });
 

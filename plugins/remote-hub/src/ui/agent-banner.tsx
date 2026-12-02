@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SessionHandle } from "../core/rpc.ts";
 import type { AgentSessionView } from "./agent-panel.tsx";
+import { BANNER_PREF_EVENT, bannerHidden } from "./banner-pref.ts";
 import { agentThreadOf, type SplitOutcome } from "./split-watch.ts";
 
 export interface AgentBannerApi {
@@ -30,6 +31,17 @@ export function AgentBanner({ api }: { api: AgentBannerApi }) {
   const [rows, setRows] = useState<AgentSessionView[]>([]);
   // Sessions whose split could not be made: the way to the thread is a link instead.
   const [noSplit, setNoSplit] = useState<ReadonlySet<string>>(new Set());
+  // The owner may hide this corner notice (Agent activity screen); the screen keeps listing the sessions.
+  const [hidden, setHidden] = useState(() => bannerHidden());
+  useEffect(() => {
+    const follow = () => setHidden(bannerHidden());
+    window.addEventListener(BANNER_PREF_EVENT, follow);
+    window.addEventListener("storage", follow);
+    return () => {
+      window.removeEventListener(BANNER_PREF_EVENT, follow);
+      window.removeEventListener("storage", follow);
+    };
+  }, []);
   const apiRef = useRef(api);
   apiRef.current = api;
   const refresh = useCallback(() => {
@@ -47,7 +59,7 @@ export function AgentBanner({ api }: { api: AgentBannerApi }) {
       clearInterval(timer);
     };
   }, [api, refresh]);
-  if (rows.length === 0) return null;
+  if (hidden || rows.length === 0) return null;
   return (
     <div className="rh-agent-banner" role="region" aria-label="Агенты в удалённых сессиях">
       {rows.map((s) => {
