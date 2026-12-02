@@ -463,3 +463,90 @@ test("мелочи проверки: чужой старый ключ не по�
   env.vault.state.available = true;
   assert.equal(Object.hasOwn(await env.call("workspace.registry", {}) as object, "jiraUnavailable"), false);
 });
+
+async function twoContracts(env: Awaited<ReturnType<typeof world>>) {
+  const storage = env.bb.storage.database();
+  const times = createTimeStore({
+    exec: sql => storage.exec(sql),
+    prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
+  });
+  const selections: Record<string, { contractId: string; month: string; compensations: never[] }> = {};
+  for (const [client, contract, project, account, minor] of [
+    ["alpha", "ac", "pl", "alpha-bank", "6000"], ["beta", "bc", "plb", "beta-bank", "9000"],
+  ] as const) {
+    for (const row of [
+      { kind: "contract", id: contract, clientId: client, reference: contract.toUpperCase(), conversion: { kind: "none" } },
+      { kind: "contractVersion", id: `${contract}-v1`, contractId: contract, version: 1, startsOn: "2026-10-01", source: "Синтетические условия" },
+      { kind: "project", id: project, clientId: client, name: `Локальный ${client}` },
+      { kind: "rate", id: `${contract}-${project}`, contractId: contract, projectId: project, minor, currency: "EUR", unit: "hour",
+        source: "Синтетическая ставка", startsOn: "2026-10-01", endsBefore: null },
+    ]) await env.call("registry.add", row);
+    await env.call("registry.setSettlement", { contractId: contract, clientId: client, contour: "autonomo", currency: "EUR", accountId: account });
+    times.insert({
+      id: `local-${client}`, source: "manual", sourceId: null, state: "submitted", remoteId: null,
+      target: { projectId: project, contractId: contract, taskId: `local-${client}`, jira: null },
+      startedAt: "2026-10-12T08:00:00Z", seconds: 3600, comment: "",
+    });
+    selections[client] = { contractId: contract, month: "2026-10", compensations: [] };
+  }
+  await env.call("jira.connection.save", { connection: alphaConnection, apiToken: "alpha-key-0001" });
+  await env.call("jira.connection.save", { connection: betaConnection, apiToken: "beta-key-0001" });
+  return selections;
+}
+
+const refusedBy = (client: string, instance: string) => `Jira клиента «${client}» (подключение ${instance}) не работает: `
+  + "Jira не приняла почту и ключ. Расчёт и закрытие месяца невозможны, пока подключение не заработает или не будет отключено.";
+
+async function closes(env: Awaited<ReturnType<typeof world>>, selection: object, servicesMinor: string) {
+  const preview = await env.call("billing.preview", selection) as { digest: string; calculation: { servicesMinor: string } };
+  assert.equal(preview.calculation.servicesMinor, servicesMinor);
+  const closed = await env.call("billing.close", { ...selection, expectedDigest: preview.digest, expectedVersion: 0 }) as { version: number };
+  assert.equal(closed.version, 1);
+}
+
+async function refuses(env: Awaited<ReturnType<typeof world>>, selection: object, message: string) {
+  await assert.rejects(env.call("billing.preview", selection), { code: "conflict", message });
+  await assert.rejects(env.call("billing.close", { ...selection, expectedDigest: "0".repeat(64), expectedVersion: 0 }),
+    { code: "conflict", message });
+}
+
+for (const [label, broken] of [
+  ["у клиента А Jira отказывает: договор Б закрывается, договор А — нет", ["alpha"]],
+  ["у клиента Б Jira отказывает: договор А закрывается, договор Б — нет", ["beta"]],
+  ["обе Jira отказывают: оба договора не закрываются", ["alpha", "beta"]],
+] as const) {
+  test(`полнота периода по клиенту: ${label}`, async t => {
+    const failing: readonly string[] = broken;
+    const env = await world(t);
+    fakeJira(t, {
+      [ALPHA]: alphaSite({ worklogs: [], authorization: failing.includes("alpha") ? "Basic другой" : alphaBasic1 }),
+      [BETA]: betaSite({ worklogs: [], authorization: failing.includes("beta") ? "Basic другой" : betaBasic }),
+    });
+    const selections = await twoContracts(env);
+    assert.equal((await env.calendar()).jiraComplete, false);
+    for (const [client, name, instance, minor] of [
+      ["alpha", "Клиент Альфа", "alpha-jira", "6000"], ["beta", "Клиент Бета", "beta-jira", "9000"],
+    ] as const) {
+      if (failing.includes(client)) await refuses(env, selections[client]!, refusedBy(name, instance));
+      else await closes(env, selections[client]!, minor);
+    }
+  });
+}
+
+test("строка, неоднозначная между договорами разных клиентов, требует разбора у обоих", async t => {
+  const env = await world(t);
+  fakeJira(t, { [ALPHA]: alphaSite({ worklogs: [] }), [BETA]: betaSite({ worklogs: [] }) });
+  const selections = await twoContracts(env);
+  const storage = env.bb.storage.database();
+  createTimeStore({
+    exec: sql => storage.exec(sql),
+    prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
+  }).insert({
+    id: "ambiguous", source: "manual", sourceId: null, state: "submitted", remoteId: null,
+    target: { projectId: "pl", contractId: "bc", taskId: "ambiguous", jira: null },
+    startedAt: "2026-10-13T08:00:00Z", seconds: 600, comment: "",
+  });
+  for (const client of ["alpha", "beta"]) {
+    await assert.rejects(env.call("billing.preview", selections[client]!), { code: "conflict", message: "Календарь месяца не готов к закрытию." });
+  }
+});

@@ -77,8 +77,10 @@ export default function plugin(bb: BbPluginApi) {
   const timeZone = ledgerTimeZone(registry, actor);
   const resolveTarget = registryAvailable ? resolveLedgerTarget(registry, actor) : () => [];
   const jiraKeys = vaultJiraKeys(bb.sdk.plugins);
+  const jiraRegistry = registryJiraView(registry, actor, registryAvailable);
+  const jiraProjects = () => jiraRegistry.projects();
   const jira = createJiraGateway({
-    registry: registryJiraView(registry, actor, registryAvailable), keys: jiraKeys, file: config.jira, timeZone,
+    registry: jiraRegistry, keys: jiraKeys, file: config.jira, timeZone,
     warn: message => bb.log.warn(message),
   });
   registerTimeRpc(owner.scoped("time", "time.calendar"), {
@@ -140,7 +142,11 @@ export default function plugin(bb: BbPluginApi) {
     archive: config.archive, resolveActor: requireTime, registry,
     billingCalendar: config.calendar,
     compensationSummary: workspace.compensationSummary,
-    jiraBlocker: signal => jira.blocker(signal),
+    async jiraGate(clientId, incomplete, signal) {
+      const own = new Set(jiraProjects().flatMap(project => project.clientId === clientId && project.jiraInstance ? [project.jiraInstance] : []));
+      if (incomplete && !incomplete.some(instance => own.has(instance))) return { complete: true };
+      return { complete: false, reason: await jira.blocker(clientId, signal) };
+    },
     beforeClose(month, settlement) {
       if (workspace.monthChecks(month, settlement.contractId, settlement).some(check => !check.completed)) {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Завершите открытые проверки месяца." });

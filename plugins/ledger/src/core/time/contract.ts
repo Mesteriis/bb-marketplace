@@ -44,6 +44,8 @@ export const timeSchemas = {
     output: z.object({
       from: day, through: day, entries: z.array(calendarEntry),
       totalSeconds: z.number().int().nonnegative(), readyToClose: z.boolean(), jiraComplete: z.boolean().optional(),
+      /** Jira instances behind `jiraComplete: false`; absent when the cause cannot be attributed to instances. */
+      jiraIncomplete: z.array(id).optional(),
     }).strict(),
   },
 } as const;

@@ -60,5 +60,10 @@ export async function reconcileJira(
     }
     positions.set(key, { status: listUnavailable ? "unknown" : "unchecked" });
   }
-  return { positions, listUnavailable: listUnavailable || unavailable.size > 0 };
+  // Instances whose worklogs could not be confirmed; null when a failed listing cannot be attributed to one.
+  const incomplete = listUnavailable ? null : new Set(unavailable);
+  for (const [key, position] of positions) {
+    if (position.status === "unknown" || position.status === "unchecked") incomplete?.add(JSON.parse(key)[0] as string);
+  }
+  return { positions, listUnavailable: listUnavailable || unavailable.size > 0, incomplete };
 }

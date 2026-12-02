@@ -189,7 +189,7 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
           ? [{ instance: row.target.jira.instance, remoteId: row.remoteId }]
           : [];
       });
-      const { positions, listUnavailable } = await reconcileJira(jira, window, imports, linked, experimental_signal);
+      const { positions, listUnavailable, incomplete } = await reconcileJira(jira, window, imports, linked, experimental_signal);
       const live = [...positions.values()].flatMap(position => position.status === "current" ? [position.worklog] : []);
       const rows = new Map<string, CalendarEntry>();
       const byId = new Map(locals.map(row => [row.id, row]));
@@ -253,7 +253,10 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
         const day = dateOf(row.startedAt);
         if (day < window.from || day > window.through) continue;
         if (key) {
-          if (positions.get(key)?.status === "unconfigured") hasUnconfirmedJira = true;
+          if (positions.get(key)?.status === "unconfigured") {
+            hasUnconfirmedJira = true;
+            if (issue) incomplete?.add(issue.instance);
+          }
           continue;
         }
         const target = uniqueTarget(resolve, { day, taskId: row.target.taskId, jira: issue ?? undefined },
@@ -265,7 +268,8 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
         });
       }
       const summary = summarizeCalendar(window, result);
-      return { ...summary, jiraComplete: !hasUnconfirmedJira, readyToClose: summary.readyToClose && !hasUnconfirmedJira };
+      return { ...summary, jiraComplete: !hasUnconfirmedJira, readyToClose: summary.readyToClose && !hasUnconfirmedJira,
+        ...(hasUnconfirmedJira && incomplete ? { jiraIncomplete: [...incomplete].sort() } : {}) };
     },
   });
 }

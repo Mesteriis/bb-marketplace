@@ -300,9 +300,9 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
     withoutNetwork<T>(work: () => Promise<T>) {
       return offline.run(true, work);
     },
-    /** Why month close must wait: enabled connections that do not work, by client and connection. */
-    async blocker(signal?: AbortSignal) {
-      const failing = (await known(signal)).notices.filter(notice => notice.kind === "failing");
+    /** Why this client's month close must wait: its enabled connections that do not work. */
+    async blocker(clientId: string, signal?: AbortSignal) {
+      const failing = (await known(signal)).notices.filter(notice => notice.kind === "failing" && notice.clientId === clientId);
       if (!failing.length) return null;
       return `${failing.map(notice => `Jira клиента «${notice.clientName}» (подключение ${notice.instance}) не работает: ${notice.reason}`)
         .join("; ")}. Расчёт и закрытие месяца невозможны, пока подключение не заработает или не будет отключено.`;

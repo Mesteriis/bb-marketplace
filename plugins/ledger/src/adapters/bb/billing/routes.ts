@@ -33,8 +33,12 @@ export type BillingDependencies = {
     "compensationEurMinor" | "compensationNeedsConversion">;
   billingCalendar?: (month: string) => BillingCalendar | null;
   readCalendar?: (month: string, signal: AbortSignal) => Promise<CalendarMonth>;
-  /** Why an incomplete Jira period cannot be calculated, naming the client and connection; null when unknown. */
-  jiraBlocker?: (signal: AbortSignal) => Promise<string | null>;
+  /**
+   * Decides an incomplete Jira period for one client's contract: complete when every incomplete instance belongs
+   * to other clients; otherwise the reason naming the client's connection, or null for the calendar's own refusal.
+   */
+  jiraGate?: (clientId: string, incomplete: readonly string[] | undefined, signal: AbortSignal) =>
+    Promise<{ complete: true } | { complete: false; reason: string | null }>;
   readRates?: (month: string, signal: AbortSignal) => Promise<BillingRatesResult>;
   now?: () => Date;
 };
@@ -183,10 +187,11 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     const policy = requirePolicy(key, access);
     if (policy.kind !== initialPolicy.kind) refuse("conflict", staleCalculationMessages.policy);
     const { actor, settlement } = access;
-    const calendarSnapshot = timeSchemas["time.calendar"].output.parse(calendar);
-    if (calendarSnapshot.jiraComplete === false) {
-      const reason = await deps.jiraBlocker?.(signal);
-      if (reason) refuse("conflict", reason);
+    let calendarSnapshot = timeSchemas["time.calendar"].output.parse(calendar);
+    if (calendarSnapshot.jiraComplete === false && deps.jiraGate) {
+      const gate = await deps.jiraGate(settlement.clientId, calendarSnapshot.jiraIncomplete, signal);
+      if (gate.complete) calendarSnapshot = { ...calendarSnapshot, jiraComplete: true };
+      else if (gate.reason) refuse("conflict", gate.reason);
     }
     const rateOn = (query: Parameters<typeof registry.rateOn>[1]) => registry.rateOn(actor, query);
     let confirmationId: string | null = null;
