@@ -26,6 +26,7 @@ export const billingRpc = defineRpcContract(billingSchemas);
 
 export type BillingDependencies = {
   archive: string;
+  registry?: ReturnType<typeof createRegistryStore>;
   resolveActor: (context: ExperimentalPluginRpcHandlerContext) => Actor | null;
   beforeClose?: (month: string, settlement: Settlement) => void;
   compensationSummary?: (month: string, contractId: string) => Pick<z.output<typeof billingSchemas["billing.overview"]["output"]>,
@@ -51,7 +52,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
   };
   id.parse(deps.archive);
-  const registry = createRegistryStore(db);
+  const registry = deps.registry ?? createRegistryStore(db);
   const expenses = openExpenseStore(storage);
   const store = openBillingStore(db);
   const imported = importedInvoices(db, deps.archive);

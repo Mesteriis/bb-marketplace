@@ -37,14 +37,26 @@ export const registryRpcContract = defineRpcContract({
 // Resolve only from trusted host policy. The SDK client caller has no user identity.
 export type ResolveRegistryActor = (context: ExperimentalPluginRpcHandlerContext) => Actor | null;
 
-export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveRegistryActor): void {
+export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveRegistryActor) {
   const storage = bb.storage.database();
   const db: ImportDatabase = {
     exec: sql => storage.exec(sql),
     prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
   };
-  migrateRegistry(db);
-  const registry = createRegistryStore(db);
+  function prepareRegistry() {
+    try {
+      migrateRegistry(db);
+      return { available: true, registryDb: db };
+    } catch {
+      const unavailable = () => {
+        throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Реестр Ledger недоступен." });
+      };
+      return { available: false, registryDb: { exec: unavailable, prepare: unavailable } };
+    }
+  }
+
+  const { available, registryDb } = prepareRegistry();
+  const registry = createRegistryStore(registryDb);
 
   function run<T>(context: ExperimentalPluginRpcHandlerContext, handler: (actor: Actor | null) => T): T {
     try {
@@ -76,4 +88,5 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
     "registry.employment.file": (input, context) => runEmployment(context, actor => registry.employmentFile(actor, input)),
     "registry.journal": (input, context) => run(context, actor => registry.journal(actor, input)),
   }, { experimental_discoverable: false });
+  return { registry, available, registryDb };
 }

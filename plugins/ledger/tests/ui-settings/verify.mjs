@@ -39,6 +39,8 @@ try {
     await call("registry.add", { kind: "contract", id, clientId: id, reference: name });
     await call("registry.setSettlement", { contractId: id, clientId: id, contour, accountId: id, currency: "EUR" });
   }
+  bb.storage.database().prepare("UPDATE ledger_registry_records SET body=? WHERE kind='business' AND id='employee'")
+    .run(JSON.stringify({ kind: "business", id: "employee", name: "Учебный трудовой доход", timeZone: "Mars/Olympus" }));
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(5000);
   const errors = [];
@@ -65,7 +67,7 @@ try {
   assert.equal(await employment.getByLabel("Часовой пояс учёта времени", { exact: true }).count(), 0);
   assert.equal(await zone.evaluate(input => [...input.list.options].some(option => option.value === "Europe/Madrid")), true);
   await own.getByText("Изменение вступит в силу после перезапуска плагина.").waitFor();
-  await own.getByText("Смена пояса меняет дни уже перенесённых списаний на границе суток.").waitFor();
+  await own.getByText("Смена пояса меняет дни перенесённых списаний на границе суток, если у списания известно время начала; остальные остаются в днях московского времени.").waitFor();
   await zone.clear();
   await zone.pressSequentially("Mars/Olympus");
   await save(own).click();
@@ -85,7 +87,7 @@ try {
   assert.deepEqual(writes, [
     { kind: "business", id: "independent", name: "Учебный предприниматель", taxId: "SYN-01", address: "Учебный адрес",
       bankName: "Учебный банк", iban: "SYN-IBAN", bic: "SYN-BIC", timeZone: "Europe/Madrid" },
-    { kind: "business", id: "employee", name: "Учебный трудовой доход", bankName: "Банк трудового контура", timeZone: "UTC" },
+    { kind: "business", id: "employee", name: "Учебный трудовой доход", bankName: "Банк трудового контура", timeZone: "Mars/Olympus" },
   ]);
   await page.reload();
   await zone.waitFor();

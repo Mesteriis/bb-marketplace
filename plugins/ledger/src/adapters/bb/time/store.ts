@@ -62,7 +62,8 @@ export function createTimeStore(db: ImportDatabase) {
       if (!importedTable.get()) return [];
       return db.prepare(`
         SELECT instance, remote_id, issue_key, day, seconds, started_at, updated_at, deleted
-        FROM imported_worklogs WHERE deleted=1 OR day BETWEEN ? AND ?
+        FROM imported_worklogs
+        WHERE deleted=1 OR day BETWEEN date(?, '-1 day') AND date(?, '+1 day')
       `).all(from, through).map(row => importedRow.parse(row));
     },
     assignment(instance: string, remoteId: string) {

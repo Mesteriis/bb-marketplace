@@ -6,7 +6,7 @@ import plugin from "../../server.ts";
 
 const credential = "A".repeat(43);
 
-export async function setup(t: TestContext, dataDir?: string, configPath?: string) {
+export async function setup(t: TestContext, dataDir?: string, configPath?: string, beforeStart?: (bb: ReturnType<typeof createFakePluginHost>["bb"]) => void) {
   const previous = process.env.LEDGER_OWNER_VERIFIER_SHA256;
   const config = process.env.LEDGER_AUTONAME_CONFIG;
   if (configPath === undefined) delete process.env.LEDGER_AUTONAME_CONFIG;
@@ -15,6 +15,7 @@ export async function setup(t: TestContext, dataDir?: string, configPath?: strin
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger", dataDir });
   t.after(() => harness.lifecycle.dispose());
   try {
+    beforeStart?.(bb);
     await plugin(bb);
   } finally {
     if (config === undefined) delete process.env.LEDGER_AUTONAME_CONFIG;

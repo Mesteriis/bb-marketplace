@@ -100,7 +100,7 @@ export function BusinessForm({ showTimeZone = true, ...props }: FormProps<"busin
       {zoneError && <p id={`${zoneId}-error`} className="lw-notice" role="alert">Укажите допустимый часовой пояс.</p>}
       <small id={`${zoneId}-help`}>
         <span>Изменение вступит в силу после перезапуска плагина.</span>{" "}
-        <span>Смена пояса меняет дни уже перенесённых списаний на границе суток.</span>
+        <span>Смена пояса меняет дни перенесённых списаний на границе суток, если у списания известно время начала; остальные остаются в днях московского времени.</span>
       </small>
     </div>}
   </RegistryForm>;

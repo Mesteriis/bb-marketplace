@@ -2,7 +2,7 @@ import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } fr
 import { z } from "zod";
 import { calendarWindow, civilDay, matchesIssue, matchingTargets, summarizeCalendar, uniqueTarget } from "../../../core/time/calendar.ts";
 import { entry, remoteWorklog, timeSchemas } from "../../../core/time/contract.ts";
-import type { CalendarEntry, Entry, JiraTime, ResolveTarget } from "../../../core/time/contract.ts";
+import type { CalendarEntry, Entry, JiraTime, ResolveTarget, Window } from "../../../core/time/contract.ts";
 import { reconcileJira, worklogKey } from "./jira-reconciliation.ts";
 import { createTimeStore } from "./store.ts";
 
@@ -32,6 +32,16 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
     prepare: sql => db.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
   });
   const dateOf = (startedAt: string) => civilDay(new Date(startedAt), timeZone);
+
+  function importedIn(window: Window) {
+    return store.imported(window).flatMap(row => {
+      if (row.deleted || !row.issue_key || !row.day) return [];
+      // MacTower stores seconds since the Unix epoch, with fractions in a REAL column.
+      const started = row.started_at === null ? null : new Date(row.started_at * 1000);
+      const day = started && Number.isFinite(started.getTime()) ? civilDay(started, timeZone) : row.day;
+      return day >= window.from && day <= window.through ? [{ ...row, day, issue_key: row.issue_key }] : [];
+    });
+  }
 
   function get(id: string) {
     return store.get(id) ?? refuse("not_found", "Запись времени не найдена.");
@@ -146,7 +156,7 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
       const { instance, issueKey, remoteId, taskId, projectId, contractId, day } = input;
       const issue = { instance, issueKey };
       const window = { from: day, through: day };
-      const archive = store.imported(window).find(row => !row.deleted && row.day === day && row.instance === instance &&
+      const archive = importedIn(window).find(row => row.instance === instance &&
         row.issue_key === issueKey && row.remote_id === remoteId);
       const { positions } = await reconcileJira(jira, window, archive ? [{ instance, remoteId }] : [], [], experimental_signal);
       const position = positions.get(worklogKey(instance, remoteId));
@@ -169,7 +179,7 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
     },
     "time.calendar": async ({ view, anchor }, { experimental_signal }) => {
       const window = calendarWindow(view, anchor ?? civilDay(now(), timeZone));
-      const imports = store.imported(window).flatMap(row => !row.deleted && row.issue_key && row.day && row.seconds
+      const imports = importedIn(window).flatMap(row => row.seconds
         ? [{ instance: row.instance, remoteId: row.remote_id, issueKey: row.issue_key, day: row.day, seconds: row.seconds }]
         : []);
       const locals = store.all();

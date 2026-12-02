@@ -63,16 +63,16 @@ export default function plugin(bb: BbPluginApi) {
   };
   const directory = join(bb.server.experimental_dataDir, "plugins", "makosh-ledger", "mactower-import");
   const importer = createImporter(db, directory);
-  const registry = createRegistryStore(db);
-  const accounting = accountingContext(db, registry, actor);
+  const { registry, available: registryAvailable, registryDb } =
+    registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"));
+  const accounting = accountingContext(registryDb, registry, actor);
   const bank = createReconciliation(db, { accounting, issuedArchive: config.archive });
   const expenses = openExpenseStore(storage);
   const archive = createTaxArchiveStore(db);
   const billing = issuedBilling(openBillingStore(db), registry, actor, config);
 
-  registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"));
   const timeZone = ledgerTimeZone(registry, actor);
-  const resolveTarget = resolveLedgerTarget(registry, actor);
+  const resolveTarget = registryAvailable ? resolveLedgerTarget(registry, actor) : () => [];
   registerTimeRpc(owner.scoped("time", "time.calendar"), {
     timeZone,
     resolve(query) {
@@ -121,7 +121,7 @@ export default function plugin(bb: BbPluginApi) {
     }
   });
   registerBillingRoutes(owner.scoped("time", "billing.preview"), {
-    archive: config.archive, resolveActor: requireTime,
+    archive: config.archive, resolveActor: requireTime, registry,
     billingCalendar: config.calendar,
     compensationSummary: workspace.compensationSummary,
     beforeClose(month, settlement) {

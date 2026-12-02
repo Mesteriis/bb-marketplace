@@ -80,10 +80,12 @@ export function createRegistryStore(db: ImportDatabase) {
     return row ? decode(row.body) as Rate : null;
   }
 
-  function validateRecord(input: RecordInput) {
+  function validateRecord(input: RecordInput, before?: RegistryRecord) {
     switch (input.kind) {
       case "business":
-        if (input.timeZone !== undefined && !isTimeZone(input.timeZone)) {
+        if (input.timeZone !== undefined &&
+            !(before?.kind === "business" && input.timeZone === before.timeZone) &&
+            !isTimeZone(input.timeZone)) {
           throw new RegistryError("invalid", "Укажите допустимый часовой пояс.");
         }
         break;
@@ -193,7 +195,7 @@ export function createRegistryStore(db: ImportDatabase) {
           || ("clientId" in input && "clientId" in before && input.clientId !== before.clientId)) {
           throw new RegistryError("invalid", "Нельзя менять родительскую запись реестра.");
         }
-        validateRecord(input);
+        validateRecord(input, before);
         db.prepare("UPDATE ledger_registry_records SET body=? WHERE kind=? AND id=?")
           .run(JSON.stringify(input), input.kind, input.id);
         journal(author, "update", input, before);

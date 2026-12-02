@@ -188,9 +188,36 @@ test("registry writes reject an invalid business time zone and can read a legacy
   bb.storage.database().prepare<[string]>("UPDATE ledger_registry_records SET body=? WHERE kind='business' AND id='zone'")
     .run(JSON.stringify(invalid));
   assert.deepEqual(await rpc("registry.list", { token, kind: "business" }), { items: [invalid], next: null });
+  await assert.rejects(rpc("registry.update", { ...invalid, token, timeZone: "Mars/Gale" }), { code: "invalid" });
+  const edited = { ...business, timeZone: "Mars/Olympus", bankName: "Synthetic bank" };
+  assert.deepEqual(await rpc("registry.update", { ...edited, token }), edited);
+  assert.deepEqual(await rpc("registry.list", { token, kind: "business" }), { items: [edited], next: null });
 });
 
 test("workspace time accepts the server's current day by default", async t => {
   const { rpc, unlock } = await setup(t);
   assert.deepEqual(await rpc("workspace.time", { token: await unlock(), taskId: "SYN-1" }), { targets: [] });
+});
+
+test("an unsupported registry schema leaves the time calendar available in Moscow", async t => {
+  const { bb, rpc, unlock } = await setup(t, undefined, undefined, host => {
+    host.storage.database().exec(`
+      CREATE TABLE ledger_registry_schema (version INTEGER PRIMARY KEY) STRICT;
+      INSERT INTO ledger_registry_schema VALUES (2);
+    `);
+  });
+  bb.storage.database().exec(`
+    INSERT INTO imported_worklogs VALUES
+      ('one','known','synthetic',100,0,'1','ITQ-1','synthetic','2026-04-01',600,1774992600);
+  `);
+  const token = await unlock();
+  const unavailable = { code: "conflict", message: "Реестр Ledger недоступен." };
+  await assert.rejects(rpc("registry.list", { token, kind: "business" }), unavailable);
+  await assert.rejects(rpc("registry.add", { token, kind: "business", id: "synthetic", name: "Synthetic business" }), unavailable);
+  await assert.rejects(rpc("workspace.registry", { token }), unavailable);
+  const calendar = await rpc("time.calendar", { token, view: "month", anchor: "2026-04-01" }) as {
+    totalSeconds: number; entries: { day: string; seconds: number }[];
+  };
+  assert.equal(calendar.totalSeconds, 600);
+  assert.deepEqual(calendar.entries.map(({ day, seconds }) => [day, seconds]), [["2026-04-01", 600]]);
 });

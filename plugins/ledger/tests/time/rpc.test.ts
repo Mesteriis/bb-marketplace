@@ -487,3 +487,47 @@ function importedJiraWorklog(t: TestContext, initial: "moved" | "missing" | "off
     restore() { mode = "moved"; },
   };
 }
+
+for (const { timeZone, march, april } of [
+  { timeZone: "Europe/Moscow", march: [0, []], april: [900, [["2026-04-01", 600], ["2026-04-01", 300]]] },
+  { timeZone: "Europe/Madrid", march: [600, [["2026-03-31", 600]]], april: [300, [["2026-04-01", 300]]] },
+]) {
+  test(`archived worklogs at a month boundary in ${timeZone}`, async t => {
+    const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
+    t.after(() => harness.lifecycle.dispose());
+    const db = bb.storage.database();
+    db.exec(`
+      CREATE TABLE imported_worklogs (
+        instance TEXT, remote_id TEXT, issue_key TEXT, day TEXT, seconds INTEGER,
+        started_at REAL, updated_at REAL, deleted INTEGER
+      );
+      INSERT INTO imported_worklogs VALUES
+        ('one','known','ITQ-1','2026-04-01',600,1774992600,100,0),
+        ('one','unknown','ITQ-2','2026-04-01',300,NULL,100,0);
+    `);
+    const snapshot = () => db.prepare("SELECT * FROM imported_worklogs ORDER BY remote_id").all();
+    const before = snapshot();
+    const jira = { instance: "one", issueKey: "ITQ-1" };
+    const target = { taskId: "task-1", projectId: "web", contractId: "contract", jira };
+    registerTimeRpc(bb, {
+      timeZone,
+      resolve: ({ day, jira }) => day === "2026-03-31" && jira?.issueKey === "ITQ-1" ? [target] : [],
+      jira: {
+        list: async () => [],
+        lookup: async () => ({ status: "unconfigured" }),
+        submit: async () => assert.fail("Unexpected Jira write"),
+      },
+    });
+    const call = harness.behavior.callRpc.bind(harness.behavior);
+    for (const [anchor, expected] of [["2026-03-01", march], ["2026-04-01", april]] as const) {
+      const result = await call("time.calendar", { view: "month", anchor }) as Infer<typeof timeSchemas["time.calendar"]["output"]>;
+      assert.deepEqual([result.totalSeconds, result.entries.map(row => [row.day, row.seconds])], expected);
+    }
+    if (timeZone === "Europe/Madrid") {
+      const request = { ...jira, remoteId: "known", taskId: "task-1", projectId: "web", contractId: "contract" };
+      await assert.rejects(call("time.assign", { ...request, day: "2026-04-01" }), { code: "not_found" });
+      assert.deepEqual(await call("time.assign", { ...request, day: "2026-03-31" }), target);
+    }
+    assert.deepEqual(snapshot(), before);
+  });
+}
