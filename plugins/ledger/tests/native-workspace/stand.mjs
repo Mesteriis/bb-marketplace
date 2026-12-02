@@ -58,7 +58,7 @@ const bundle = await build({
   bundle: true, jsx: "automatic", write: false, outdir: "out", nodePaths,
   alias: { react: resolve(nodePaths[0], "react"), "react-dom": resolve(nodePaths[0], "react-dom") },
 });
-export async function openLedger(t, { post, rpc, trusted = false, context = {} }, startPath = workspacePath) {
+export async function openLedger(t, { post, rpc, trusted = false, context = {}, time }, startPath = workspacePath) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, ...context });
@@ -90,6 +90,7 @@ export async function openLedger(t, { post, rpc, trusted = false, context = {} }
     }
     return route.fulfill({ contentType: "text/html", body: hostMarkup });
   });
+  if (time) await page.clock.setFixedTime(new Date(time));
   await page.goto(origin + startPath);
   await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
