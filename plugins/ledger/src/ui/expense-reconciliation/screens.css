@@ -1,0 +1,84 @@
+.ledger-records {
+  display: grid;
+  gap: var(--ledger-gap, 20px);
+  min-width: 0;
+  color: var(--ledger-ink, #242132);
+  font: 15px/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.ledger-record-card {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  padding: clamp(14px, 2vw, 20px);
+  background: var(--ledger-paper, #fff);
+  border: 1px solid var(--ledger-line, #e6e1ea);
+  border-radius: var(--ledger-radius, 16px);
+}
+
+.ledger-record-card :is(h2, p, fieldset) { margin: 0; }
+.ledger-record-card h2 { font-size: 19px; letter-spacing: -.02em; }
+.ledger-record-card :is(form, fieldset, .ledger-record-field, .ledger-source-search, .ledger-search-results) {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ledger-record-card fieldset { border: 0; padding: 0; }
+.ledger-record-card .ledger-record-field { gap: 4px; }
+.ledger-record-card label { font-weight: 650; color: var(--ledger-muted, #655f73); }
+.ledger-record-card :is(input, select, textarea, button) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 6px 9px;
+  font: inherit;
+  color: var(--ledger-ink, #242132);
+  background: var(--ledger-paper, #fff);
+  border: 1px solid #bcb2cb;
+  border-radius: 8px;
+}
+
+.ledger-record-card textarea { resize: vertical; }
+.ledger-record-card button { justify-self: start; font-weight: 650; cursor: pointer; }
+.ledger-record-card button:disabled { opacity: .58; cursor: default; }
+.ledger-record-card button.ledger-record-primary {
+  background: var(--ledger-accent, #5833a5);
+  border-color: transparent;
+  color: #fff;
+}
+
+.ledger-record-card :focus-visible { outline: 3px solid #7952ce; outline-offset: 3px; }
+.ledger-record-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+}
+
+.ledger-record-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--ledger-line, #e6e1ea);
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-record-row small { display: block; color: var(--ledger-muted, #655f73); }
+.ledger-record-card .ledger-empty {
+  padding: 12px;
+  border: 1px dashed #d5c9e2;
+  border-radius: 12px;
+  color: var(--ledger-muted, #655f73);
+}
+
+.ledger-record-card [role="alert"] {
+  padding: 9px 12px;
+  background: #fff2db;
+  color: #654112;
+  border-radius: 9px;
+}

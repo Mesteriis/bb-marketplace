@@ -1,0 +1,270 @@
+import { nonInvoiceReceipt, nonInvoiceReason } from "../../../core/reconciliation/non-invoice.ts";
+import type { AccountingContext, AccountingSelection } from "./accounting.ts";
+import { registryTransaction } from "../registry/migration.ts";
+import { importedInvoice, reconciliationInvoiceCatalog, resolveInvoice, resolvedIssuedInvoice, type InvoiceSource } from "./invoices.ts";
+import { invoiceIndex, migratePaymentNumbers, paymentTable, usesLegacyPaymentNumbers } from "./schema.ts";
+import type { ImportDatabase } from "../import.ts";
+import { sha256 } from "../mactower-snapshot.ts";
+import { parseStatement, validateBankKey, type BankOperation, type OperationKey } from "../../../core/reconciliation/csv.ts";
+import {
+  invoiceBalance, paymentFor, paymentReason, ReconciliationError,
+  type InvoiceKey, type IssuedInvoiceSource, type Payment, type ReconciliationReason,
+} from "../../../core/reconciliation/payment.ts";
+
+type Row = Record<string, unknown>;
+
+function bankOperation(row: Row): BankOperation {
+  return {
+    account: row.account as string,
+    id: row.id as string,
+    date: row.date as string,
+    minor: row.minor as string,
+    currency: row.currency as string,
+    description: row.description as string,
+  };
+}
+
+export function createReconciliation(db: ImportDatabase, accounting?: AccountingContext) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ledger_bank_operations (
+      account TEXT NOT NULL, id TEXT NOT NULL, date TEXT NOT NULL,
+      minor TEXT NOT NULL, currency TEXT NOT NULL, description TEXT NOT NULL,
+      PRIMARY KEY (account, id)
+    ) STRICT;
+    ${paymentTable}
+    CREATE TABLE IF NOT EXISTS ledger_bank_non_invoice (
+      account TEXT NOT NULL, id TEXT NOT NULL, receipt TEXT NOT NULL CHECK(json_valid(receipt)),
+      PRIMARY KEY (account, id),
+      FOREIGN KEY (account, id) REFERENCES ledger_bank_operations (account, id)
+    ) STRICT;
+    ${invoiceIndex}
+  `);
+  if (usesLegacyPaymentNumbers(db)) registryTransaction(db, () => {
+    if (usesLegacyPaymentNumbers(db)) migratePaymentNumbers(db);
+  });
+
+  const findOperation = db.prepare("SELECT * FROM ledger_bank_operations WHERE account=? AND id=?");
+  const storeOperation = db.prepare("INSERT INTO ledger_bank_operations VALUES (?, ?, ?, ?, ?, ?)");
+  const findPayment = db.prepare("SELECT * FROM ledger_bank_payments WHERE account=? AND id=?");
+  const findNonInvoice = db.prepare("SELECT receipt FROM ledger_bank_non_invoice WHERE account=? AND id=?");
+  const storeNonInvoice = db.prepare("INSERT INTO ledger_bank_non_invoice VALUES (?, ?, ?)");
+  const storePayment = db.prepare("INSERT INTO ledger_bank_payments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  const listPayments = db.prepare(`SELECT p.account, p.net_minor, p.fee_minor, p.receipt, b.currency
+    FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id)
+    WHERE p.archive=? AND p.year=? AND p.number=?`);
+  const listUnmatched = db.prepare(`
+    SELECT operation.* FROM ledger_bank_operations AS operation
+    LEFT JOIN ledger_bank_payments AS payment USING (account, id)
+    LEFT JOIN ledger_bank_non_invoice AS non_invoice USING (account, id)
+    WHERE operation.account=? AND payment.id IS NULL AND non_invoice.id IS NULL
+    ORDER BY operation.date, operation.id
+  `);
+
+  function inTransaction<T>(mode: "BEGIN" | "BEGIN IMMEDIATE", run: () => T): T {
+    db.exec(mode);
+    try {
+      const result = run();
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  function accountCurrency(account: string, scope?: AccountingSelection): string | undefined {
+    if (!accounting) return undefined;
+    if (!scope && accounting.legacy(account)) return undefined;
+    const context = scope && accounting.current(scope);
+    if (!context || context.accountId !== account) {
+      throw new ReconciliationError("Расчётный счёт не относится к выбранному договору клиента.");
+    }
+    return context.currency;
+  }
+
+  function checkCurrency(operations: BankOperation[], currency?: string) {
+    if (currency && operations.some(operation => operation.currency !== currency)) {
+      throw new ReconciliationError("Валюта операции не соответствует расчётному счёту.");
+    }
+  }
+
+  function planImport(account: string, operations: BankOperation[], scope?: AccountingSelection) {
+    const currency = accountCurrency(account, scope);
+    checkCurrency(operations, currency);
+    const inserted = new Map<string, BankOperation>();
+    const counts = { insert: 0, same: 0, conflict: 0 };
+    const conflicts: string[] = [];
+    for (const operation of operations) {
+      const stored = findOperation.get(operation.account, operation.id);
+      const current = inserted.get(operation.id) ?? (stored && bankOperation(stored));
+      if (!current) {
+        counts.insert++;
+        inserted.set(operation.id, operation);
+      } else if (JSON.stringify(current) === JSON.stringify(operation)) {
+        counts.same++;
+      } else {
+        counts.conflict++;
+        conflicts.push(operation.id);
+      }
+    }
+    const token = sha256(JSON.stringify(["ledger-bank-csv-v1", operations, ...(scope ? [scope, currency] : [])]));
+    return { inserted, preview: { counts, conflicts, token } };
+  }
+
+  function readInvoice(key: InvoiceKey, scope?: AccountingSelection, account?: string,
+    writing = false, replay?: { issued?: IssuedInvoiceSource }): { invoice: InvoiceSource; payments: Payment[] } {
+    if (accounting && (scope ? accounting.invoiceArchive(scope) !== key.archive : accounting.reservedArchive() === key.archive)) {
+      throw new ReconciliationError("Счёт для сверки не относится к выбранному контуру.");
+    }
+    const settlement = (scope && accounting?.current(scope)) ?? undefined;
+    if (replay?.issued && replay.issued.contractId !== settlement?.contractId) {
+      throw new ReconciliationError("Выданный счёт не относится к выбранному договору.");
+    }
+    const saved = replay
+      ? (replay.issued ? resolvedIssuedInvoice(db, key, replay.issued) : importedInvoice(db, key))
+      : resolveInvoice(db, key, settlement?.contractId);
+    if (!saved) throw new ReconciliationError("Счёт для сверки не найден.");
+    if (settlement && (settlement.currency !== saved.currency || (account && settlement.accountId !== account))) {
+      throw new ReconciliationError("Расчётный счёт или валюта не соответствует счёту для сверки.");
+    }
+    const rows = listPayments.all(key.archive, key.year, key.number);
+    const wantedAccount = account ?? settlement?.accountId;
+    const sameSource = (row: Row) => JSON.stringify(JSON.parse(String(row.receipt)).issued) === JSON.stringify(saved.issued);
+    if (writing && rows.some(row => !sameSource(row))) {
+      throw new ReconciliationError("Под этим номером уже сверялся другой счёт.");
+    }
+    if (accounting && writing && rows.some(row => row.account !== wantedAccount || row.currency !== saved.currency)) {
+      throw new ReconciliationError("Счёт уже сверялся с другим расчётным счётом или валютой.");
+    }
+    if (accounting && wantedAccount === undefined && new Set(rows.map(row => row.account)).size > 1) {
+      throw new ReconciliationError("Для остатка нужен один расчётный счёт.");
+    }
+    const payments = rows.filter(row => sameSource(row) && (!accounting || (
+      row.currency === saved.currency && (wantedAccount === undefined || row.account === wantedAccount) &&
+      (settlement !== undefined || accounting.legacy(String(row.account)))
+    ))).map(row => ({ netMinor: row.net_minor as string, feeMinor: row.fee_minor as string }));
+    return { invoice: saved, payments };
+  }
+
+  function planPayment(key: OperationKey, invoiceKey: InvoiceKey, feeMinor: string, scope?: AccountingSelection) {
+    const currency = accountCurrency(key.account, scope);
+    if (findPayment.get(key.account, key.id)) throw new ReconciliationError("Операция уже сверена.");
+    if (findNonInvoice.get(key.account, key.id)) throw new ReconciliationError("Поступление уже учтено без счёта.");
+    const saved = findOperation.get(key.account, key.id);
+    if (!saved) throw new ReconciliationError("Банковская операция не найдена.");
+    const operation = bankOperation(saved);
+    checkCurrency([operation], currency);
+    const { invoice, payments } = readInvoice(invoiceKey, scope, key.account, true);
+    const { payment, balance } = paymentFor(operation, invoice, payments, feeMinor);
+    const { archive, year, number } = invoiceKey;
+    const token = sha256(JSON.stringify(["ledger-bank-payment-v1", operation, archive, year, number, payment, balance,
+      ...(scope ? [scope.clientId, scope.contractId] : []),
+      ...(invoice.issued ? [invoice.issued] : []),
+    ]));
+    return { operation, invoice: { archive, year, number }, payment, balance, token,
+      ...(scope ? { selection: scope } : {}),
+      ...(invoice.issued ? { issued: invoice.issued } : {}),
+    };
+  }
+
+  return {
+    invoiceCatalog(scope?: AccountingSelection) {
+      const archive = scope && accounting?.invoiceArchive(scope);
+      if (scope && !archive) return { invoices: [], conflicts: [] };
+      const binding = scope && accounting?.current(scope);
+      return reconciliationInvoiceCatalog(db, {
+        archive: archive || undefined,
+        excludedArchive: scope ? undefined : accounting?.reservedArchive() ?? undefined,
+        currency: binding?.currency, issuedContract: binding?.contractId,
+      });
+    },
+    previewImport(account: string, csv: string, scope?: AccountingSelection) {
+      const operations = parseStatement(account, csv);
+      return inTransaction("BEGIN", () => planImport(account, operations, scope).preview);
+    },
+    applyImport(account: string, csv: string, token: string, scope?: AccountingSelection) {
+      const operations = parseStatement(account, csv);
+      return inTransaction("BEGIN IMMEDIATE", () => {
+        const { inserted, preview } = planImport(account, operations, scope);
+        if (preview.token !== token) throw new ReconciliationError("Предпросмотр импорта устарел.");
+        if (preview.counts.conflict) throw new ReconciliationError("В выписке есть конфликт идентификаторов.");
+        for (const row of inserted.values()) {
+          storeOperation.run(row.account, row.id, row.date, row.minor, row.currency, row.description);
+        }
+        return preview;
+      });
+    },
+    unmatched(account: string, scope?: AccountingSelection) {
+      validateBankKey(account);
+      const currency = accountCurrency(account, scope);
+      return listUnmatched.all(account).map(bankOperation).filter(row => !currency || row.currency === currency);
+    },
+    accountNonInvoice(key: OperationKey, reason: string, author: string, scope?: AccountingSelection) {
+      return inTransaction("BEGIN IMMEDIATE", () => {
+        const currency = accountCurrency(key.account, scope);
+        const explanation = nonInvoiceReason.safeParse(reason);
+        if (!explanation.success) throw new ReconciliationError("Укажите причину учёта поступления без счёта.");
+        const saved = findOperation.get(key.account, key.id);
+        if (!saved || BigInt(String(saved.minor)) <= 0n) {
+          throw new ReconciliationError("Учесть без счёта можно только банковское поступление.");
+        }
+        checkCurrency([bankOperation(saved)], currency);
+        if (findPayment.get(key.account, key.id)) throw new ReconciliationError("Операция уже сопоставлена со счётом.");
+        const previous = findNonInvoice.get(key.account, key.id);
+        if (previous) {
+          const receipt = nonInvoiceReceipt.parse(JSON.parse(String(previous.receipt)));
+          if (receipt.reason !== explanation.data || receipt.selection?.clientId !== scope?.clientId ||
+            receipt.selection?.contractId !== scope?.contractId) {
+            throw new ReconciliationError("Операция уже учтена без счёта с другой причиной или принадлежностью.");
+          }
+          return receipt;
+        }
+        const receipt = nonInvoiceReceipt.parse({
+          operation: key, reason: explanation.data, author, recordedAt: new Date().toISOString(),
+          ...(scope ? { selection: scope } : {}),
+        });
+        storeNonInvoice.run(key.account, key.id, JSON.stringify(receipt));
+        return receipt;
+      });
+    },
+    balance(key: InvoiceKey, scope?: AccountingSelection) {
+      return inTransaction("BEGIN", () => {
+        const { invoice, payments } = readInvoice(key, scope);
+        return invoiceBalance(invoice, payments);
+      });
+    },
+    propose(key: OperationKey, invoice: InvoiceKey, feeMinor: string, scope?: AccountingSelection) {
+      return inTransaction("BEGIN", () => planPayment(key, invoice, feeMinor, scope));
+    },
+    confirm(key: OperationKey, invoice: InvoiceKey, feeMinor: string, token: string, reason?: ReconciliationReason, scope?: AccountingSelection) {
+      return inTransaction("BEGIN IMMEDIATE", () => {
+        const currency = accountCurrency(key.account, scope);
+        const prior = findPayment.get(key.account, key.id);
+        if (prior) {
+          if (prior.token !== token || prior.archive !== invoice.archive || prior.year !== invoice.year
+            || prior.number !== invoice.number || prior.fee_minor !== feeMinor) {
+            throw new ReconciliationError("Операция уже сверена.");
+          }
+          const receipt = JSON.parse(prior.receipt as string) as ReturnType<typeof planPayment> & { reason?: ReconciliationReason };
+          readInvoice(invoice, scope, key.account, false, receipt);
+          checkCurrency([receipt.operation], currency);
+          const savedReason = receipt.reason === undefined ? paymentReason(receipt.payment, receipt.balance) : receipt.reason;
+          if (reason !== undefined && reason !== savedReason) {
+            throw new ReconciliationError("Причина расхождения отличается от подтверждённой.");
+          }
+          return { ...receipt, reason: savedReason };
+        }
+        const proposal = planPayment(key, invoice, feeMinor, scope);
+        if (proposal.token !== token) throw new ReconciliationError("Предложение сверки устарело.");
+        const expected = paymentReason(proposal.payment, proposal.balance);
+        if (reason !== undefined && reason !== expected) {
+          throw new ReconciliationError("Причина не соответствует расхождению.");
+        }
+        const receipt = { ...proposal, reason: expected };
+        storePayment.run(key.account, key.id, invoice.archive, invoice.year, invoice.number,
+          proposal.payment.netMinor, feeMinor, token, JSON.stringify(receipt));
+        return receipt;
+      });
+    },
+  };
+}

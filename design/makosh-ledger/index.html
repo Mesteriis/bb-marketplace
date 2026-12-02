@@ -1,0 +1,941 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Макош Расчёты</title>
+<style>
+:root {
+  color-scheme: light;
+  --background:#fafafa; --foreground:#19191d; --card:#fff; --border:#dedee5;
+  --muted:#f0f0f3; --muted-foreground:#555563; --sidebar:#f2f2f5;
+  --sidebar-accent:#e5e5ed; --primary:#4358b6; --primary-foreground:#fff;
+  --accent:#ecedfa; --accent-foreground:#303f87; --ring:#485fc5;
+  --chart-1:#485fc5; --chart-2:#b36a31; --chart-3:#287d61;
+  --success:#176446; --warning:#805114; --destructive:#9c303f;
+  --radius:8px; --gap:14px;
+  font:14px/1.5 system-ui, sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --background:#18191e; --foreground:#efeff5; --card:#22232b; --border:#3c3e4a;
+  --muted:#292b34; --muted-foreground:#b3b5c4; --sidebar:#1d1e25;
+  --sidebar-accent:#303240; --primary:#aeb9ff; --primary-foreground:#171c3a;
+  --accent:#30364f; --accent-foreground:#dce1ff; --ring:#aeb9ff;
+  --chart-1:#aeb9ff; --chart-2:#efaa71; --chart-3:#71cca9;
+  --success:#8edabb; --warning:#ffcd8e; --destructive:#ffadb6;
+}
+* { box-sizing:border-box }
+body { margin:0; color:var(--foreground); background:var(--background) }
+button,select,input { font:inherit }
+button,select { cursor:pointer }
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible { outline:3px solid var(--ring); outline-offset:3px }
+button:disabled { cursor:default; opacity:.58 }
+.skip { position:fixed; z-index:4; inset:12px auto auto 12px; transform:translateY(-160%); padding:12px; background:var(--card) }
+.skip:focus { transform:none }
+[hidden] { display:none !important }
+.shell,.settings-shell { display:grid; min-height:calc(100vh - 45px); grid-template-columns:230px minmax(0,1fr) 284px }
+.settings-shell { grid-template-columns:230px minmax(0,1fr) }
+.settings-shell main { max-width:860px }
+.host-footer { position:fixed; z-index:2; bottom:0; left:0; width:230px; padding:8px 12px; background:var(--sidebar); border-top:1px solid var(--border) }
+.host-footer button { min-height:30px }
+.host-header { position:sticky; top:0; z-index:3; background:var(--sidebar); border-bottom:1px solid var(--border); padding:6px 12px; display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:45px }
+.host-actions { display:flex; gap:6px; flex-wrap:wrap }
+.host-actions button { min-height:30px; padding:3px 8px }
+.host-left,.host-right { padding:12px; background:var(--sidebar); color:var(--foreground) }
+.host-left { border-right:1px solid var(--border); padding-bottom:60px }
+.host-right { border-left:1px solid var(--border) }
+.brand { display:block; font-size:14px; padding:6px 8px; margin-bottom:8px }
+.nav-group { margin:8px 0 }
+.nav-group p { color:var(--muted-foreground); margin:0 8px 3px; font-size:11px }
+nav button,.host-tabs button { border:0; border-radius:6px; color:var(--foreground); background:transparent; padding:5px 8px }
+nav button { width:100%; min-height:30px; text-align:left }
+nav button:hover, nav button[aria-current],.host-tabs button[aria-expanded=true] { background:var(--sidebar-accent) }
+nav button[aria-current] { font-weight:650 }
+.host-tabs { display:flex; flex-wrap:wrap; gap:3px; border-bottom:1px solid var(--border); margin-bottom:12px }
+.host-tabs button { min-height:32px }
+.host-right h2 { font-size:16px; margin:4px 0 12px }
+.mobile { display:none }
+main { min-width:0; padding:22px clamp(14px,2vw,30px) 36px; outline:none }
+h1,h2,h3,p { margin:0 }
+h1 { font-size:clamp(22px,2.1vw,30px); letter-spacing:-.03em; line-height:1.2; margin:7px 0 9px }
+h2 { font-size:19px; letter-spacing:-.02em }
+h3 { font-size:15px }
+.intro { margin-bottom:24px }
+.eyebrow { color:var(--muted-foreground); font-size:11px; text-transform:uppercase; font-weight:800; letter-spacing:.12em }
+.muted, small { color:var(--muted-foreground) }
+.grid { display:grid; gap:var(--gap); grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); align-items:start }
+.metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--gap); margin-bottom:var(--gap) }
+.card { min-width:0; background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:20px }
+.card + .card, .card + .grid, .grid + .card { margin-top:var(--gap) }
+.card.hero + .metrics { margin-top:var(--gap) }
+.grid > .card + .card, .metrics > .card + .card { margin:0 }
+.card-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:12px }
+.card p + p { margin-top:7px }
+.stat { display:block; font-size:clamp(22px,3vw,34px); font-weight:780; letter-spacing:-.04em; font-variant-numeric:tabular-nums }
+.stat.green { color:var(--success) }
+.badge { display:inline-block; padding:3px 9px; border-radius:30px; background:var(--accent); color:var(--accent-foreground); font-size:12px; font-weight:650 }
+.badge.ok { background:var(--muted); color:var(--success) }
+.badge.warn { background:var(--muted); color:var(--warning) }
+.primary,.secondary { border:1px solid transparent; border-radius:9px; padding:7px 12px; min-height:39px; font-weight:650 }
+.primary { background:var(--primary); color:var(--primary-foreground) }
+.secondary { background:var(--card); border-color:var(--border); color:var(--foreground) }
+.secondary:hover { background:var(--accent) }
+.actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px }
+.row { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 0; border-top:1px solid var(--border) }
+.row:first-child { border-top:0 }
+.row > strong:last-child, td:last-child { font-variant-numeric:tabular-nums }
+.row > :first-child { min-width:0; overflow-wrap:anywhere }
+.row small { display:block }
+.table { width:100%; border-collapse:collapse; text-align:left }
+th,td { padding:10px 6px; border-bottom:1px solid var(--border); overflow-wrap:anywhere }
+th { font-size:12px; color:var(--muted-foreground) }
+td:last-child,th:last-child { text-align:right }
+tfoot td { font-weight:750; border-bottom:0 }
+.hero { background:var(--card); color:var(--foreground); margin-bottom:var(--gap); display:flex; align-items:center; justify-content:space-between; gap:18px; padding:23px }
+.hero .muted { color:var(--muted-foreground) }
+.hero .primary { background:var(--primary); color:var(--primary-foreground) }
+.empty { padding:22px 14px; border:1px dashed var(--border); border-radius:12px; text-align:center; color:var(--muted-foreground) }
+.notice { padding:12px 14px; border-radius:10px; margin:13px 0; background:var(--muted); color:var(--warning) }
+fieldset { border:0; padding:0; margin:0; min-width:0 }
+.fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:var(--gap) }
+label { display:grid; gap:4px; color:var(--muted-foreground); font-weight:650 }
+select,input { min-height:40px; min-width:0; max-width:100%; padding:6px 9px; border:1px solid var(--border); border-radius:8px; background:var(--card); color:var(--foreground) }
+.receipt-fields .primary { margin-top:12px }
+dialog { width:min(580px,calc(100% - 24px)); border:1px solid var(--border); border-radius:var(--radius); background:var(--card); color:var(--foreground); padding:20px }
+dialog::backdrop { background:rgb(0 0 0 / 55%) }
+.visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+figure { margin:0 }
+.chart-row { display:grid; grid-template-columns:minmax(105px,1fr) 2fr 9ch; align-items:center; gap:8px; margin:9px 0 }
+.chart-row strong { text-align:right; font-variant-numeric:tabular-nums }
+.track { background:var(--muted); height:8px; border-radius:8px; overflow:hidden }
+.bar { display:block; width:var(--value); height:100%; background:var(--chart-1); border-radius:inherit }
+.bar.expense { background:var(--chart-2) }
+.bar.actual { background:var(--chart-3) }
+.work-context { margin-bottom:var(--gap); padding:0 12px; background:var(--card); border:1px solid var(--border); border-radius:var(--radius) }
+.binding-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.binding-fields select { width:100% }
+#binding-error { color:var(--destructive); margin-top:8px }
+.document-preview { margin:12px 0; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit }
+.document-link,.upload-file { display:inline-flex; align-items:center; text-decoration:none }
+.upload-file { cursor:pointer; position:relative }
+.upload-file:focus-within { outline:2px solid var(--ring); outline-offset:2px }
+[data-dc-id="client-selector"] { margin-bottom:var(--gap) }
+[data-client][aria-pressed=true] { border-color:var(--ring); background:var(--accent); color:var(--accent-foreground) }
+.chart-period { margin-top:12px }
+summary { cursor:pointer; padding:8px 0; font-weight:650 }
+details[open] > :not(summary) { animation:reveal 150ms ease-out }
+@keyframes reveal { from { opacity:0; transform:translateY(-3px) } to { opacity:1; transform:none } }
+@media(prefers-reduced-motion:reduce) { details[open] > :not(summary) { animation:none } }
+@media(max-width:1150px) { .shell { grid-template-columns:200px minmax(0,1fr) 230px } .grid { grid-template-columns:1fr } .host-footer { width:200px } }
+@media(max-width:820px) {
+  .shell,.settings-shell { display:flex; flex-direction:column }
+  .host-left,.host-right { border:0; border-bottom:1px solid var(--border) }
+  .host-right { order:1 }
+  .settings-shell .host-left { padding-bottom:12px }
+  .host-header { display:grid; grid-template-columns:minmax(0,1fr); gap:5px }
+  .host-footer { position:static; width:auto }
+  main { padding-bottom:30px }
+  #right-title { scroll-margin-top:118px }
+  .shell .host-left:not([data-open]),.shell .host-right:not([data-open]) { display:none }
+  .mobile { display:inline-flex }
+  .fields,.metrics,.binding-fields { grid-template-columns:1fr }
+  .hero { display:block }
+  .hero button { margin-top:10px }
+  .card { padding:13px }
+  .chart-row { grid-template-columns:minmax(85px,1fr) 1fr 9ch }
+}
+</style>
+</head>
+<body>
+<a data-dc-id="skip" class="skip" href="#main">К содержимому</a>
+<header class="host-header" data-dc-id="bb-chrome">
+  <div><strong id="host-title">BB · Макош Расчёты</strong> <small>Синтетические данные</small></div>
+  <div class="host-actions">
+    <button class="secondary mobile" id="menu" aria-controls="bb-sidebar" aria-expanded="false" data-dc-id="menu">Панель разделов BB</button>
+    <button class="secondary mobile" id="right-toggle" aria-controls="bb-details" aria-expanded="false" data-dc-id="right-toggle">Вкладки BB</button>
+    <span data-bb-slot="headerContent" id="ledger-header-content" data-dc-id="ledger-header-content">
+      <a class="secondary document-link" href="/settings/plugins/makosh-ledger" id="ledger-settings-link" data-dc-id="ledger-settings-link">Настройки</a>
+    </span>
+    <button class="secondary" id="theme" aria-pressed="false" data-dc-id="bb-theme">Тёмная тема BB</button>
+  </div>
+</header>
+<div class="shell" id="ledger-workspace" data-bb-route="/plugins/makosh-ledger/ledger">
+  <aside class="host-left" id="bb-sidebar" data-bb-slot="experimental_sidebar" data-dc-id="sidebar">
+    <strong class="brand">Макош Расчёты</strong>
+    <nav id="sections" aria-label="Разделы" data-dc-id="sections"></nav>
+  </aside>
+  <main id="main" tabindex="-1" data-dc-id="main"></main>
+  <aside class="host-right" id="bb-details" aria-label="Вкладки BB" data-bb-slot="nav-panel-tab" data-dc-id="bb-details">
+    <div class="host-tabs" aria-label="Контекстные вкладки" role="group" data-dc-id="bb-tabs">
+      <button data-tab="details" aria-controls="tab-body" data-dc-id="tab-details">Детали</button>
+      <button data-tab="reconciliation" aria-controls="tab-body" data-dc-id="tab-reconciliation">Сверка</button>
+    </div>
+    <div id="tab-body" data-dc-id="tab-body"></div>
+  </aside>
+</div>
+<footer class="host-footer" id="bb-global-controls" data-dc-id="bb-global-controls">
+  <button class="secondary" type="button" data-host-page="settings" data-dc-id="bb-settings">Настройки BB</button>
+</footer>
+<div class="settings-shell" id="settings-host" data-bb-route="/settings" hidden>
+  <aside class="host-left" data-dc-id="settings-sidebar">
+    <strong class="brand">Настройки BB</strong>
+    <nav aria-label="Разделы настроек BB">
+      <button type="button" data-host-page="workspace" data-dc-id="host-back">Вернуться в приложение</button>
+      <button type="button" data-host-page="plugins" data-dc-id="host-plugins">Плагины</button>
+    </nav>
+  </aside>
+  <main id="settings-main" tabindex="-1" data-dc-id="settings-main"></main>
+</div>
+<dialog id="details" aria-labelledby="dialog-title" data-dc-id="details">
+  <div class="card-head"><h2 id="dialog-title"></h2><button type="button" class="secondary" data-action="dialog-close" data-dc-id="dialog-close">Закрыть</button></div>
+  <div id="dialog-body"></div>
+</dialog>
+<div id="announcer" class="visually-hidden" role="status"></div>
+<script>
+'use strict';
+const groups = [
+  ['Рабочий стол', [['overview','Обзор'], ['history','История']]],
+  ['Реестр', [['clients','Клиенты']]],
+  ['Операции', [['time','Время и встречи'], ['close','Закрытие месяца']]],
+  ['Документы', [['contracts','Договоры'], ['invoices','Счета'], ['expenses','Расходы и компенсации'], ['bank','Банковская сверка']]],
+  ['Отчётность', [['tax','Налоговое планирование'], ['quarter','Квартальный пакет'], ['archive','Архив AEAT']]],
+  ['Хранение', [['backup','Резервные копии']]]
+];
+const routes = { ...Object.fromEntries(groups.flatMap(([, entries]) => entries)), access:'Доступ к Ledger' };
+const projects = [
+  { title:'Интеграция каталога', rate:5000, hours:24, meeting:0 },
+  { title:'Проверка данных', rate:6000, hours:10, meeting:2 }
+];
+const contractsByRef = {
+  'ITQ-26': { owner:'itq', kind:'employment', type:'Трудовой договор', currency:'RUB', period:'01.10.2026 — бессрочно' },
+  'AUTO-26': { owner:'autoname', kind:'autonomo', type:'Договор autónomo', currency:'EUR', period:'01.10.2026 — 31.12.2026' }
+};
+const accountsById = {
+  'tbank-0421': { bank:'Т‑Банк', mask:'•• 0421', owner:'itq', currency:'RUB' },
+  'bbva-6812': { bank:'BBVA', mask:'•• 6812', owner:'autoname', currency:'EUR' },
+  'bbva-6830': { bank:'BBVA', mask:'•• 6830', owner:'autoname', currency:'EUR' }
+};
+const clientsById = { itq:'ITQ', autoname:'Autoname' };
+const bindings = {
+  itq: { reference:'ITQ-26', kind:'employment', currency:'RUB', accountId:'tbank-0421' },
+  autoname: { reference:'AUTO-26', kind:'autonomo', currency:'EUR', accountId:'bbva-6812' }
+};
+const binding = () => bindings[state.clientId];
+const contract = () => contractsByRef[binding().reference];
+const account = () => accountsById[binding().accountId];
+const employment = () => contract().kind === 'employment';
+const archiveInvoice = { id:'AUTO-2026-10', date:'31.10.2026', amount:360000 };
+const octoberPayrollNet = 97440;
+const octoberPayment = 97000;
+const bankDifference = octoberPayrollNet - octoberPayment;
+const receiptAmount = 24000;
+const state = {
+  route:'overview', clientId:'itq', detailTab:'details', detail:null, detailTrigger:null, cashPeriod:'q4', meeting:false, expense:0, bank:false, reason:'',
+  bindingSaved:false, closed:false, issued:false, packet:false, archived:false, mode:'accrual', period:'q4', scenario:'base',
+  reviews:new Set(), backupCheck:'pending', restored:null, history:[['Рабочий период открыт','Ноябрь 2026']]
+};
+const main = document.querySelector('#main');
+const nav = document.querySelector('#sections');
+const menu = document.querySelector('#menu');
+const dialog = document.querySelector('#details');
+const number = value => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const rub = value => number(value) + ' ₽';
+const euro = cents => number(Math.trunc(cents / 100)) + ',' + String(cents % 100).padStart(2, '0') + ' €';
+const hours = p => p.hours + (state.meeting ? p.meeting : 0);
+const total = () => projects.reduce((sum, p) => sum + hours(p) * p.rate, 0);
+const badge = (text, tone = '') => '<span class="badge ' + tone + '">' + text + '</span>';
+const button = (action, text, { primary = false, go = '', disabled = false } = {}) =>
+  '<button type="button" class="' + (primary ? 'primary' : 'secondary') + '" data-dc-id="' + action + '" ' +
+  (go ? 'data-go="' + go + '"' : 'data-action="' + action + '"') + (disabled ? ' disabled' : '') + '>' + text + '</button>';
+const actions = (...buttons) => '<div class="actions">' + buttons.join('') + '</div>';
+const card = (id, title, body, status = '') => '<section class="card" data-dc-id="' + id + '"><div class="card-head"><h2 data-dc-id="' + id + '-title">' + title + '</h2>' + status + '</div>' + body + '</section>';
+const stat = (id, title, value, note, positive = false) => '<article class="card" data-dc-id="' + id + '"><h3>' + title + '</h3><span class="stat' + (positive ? ' green' : '') + '">' + value + '</span><small>' + note + '</small></article>';
+const row = (id, title, subtitle, right) => '<div class="row" data-dc-id="' + id + '"><div><strong>' + title + '</strong><small>' + subtitle + '</small></div>' + right + '</div>';
+const grid = (left, right) => '<div class="grid">' + left + right + '</div>';
+const metrics = (...cards) => '<div class="metrics">' + cards.join('') + '</div>';
+const empty = text => '<div class="empty">' + text + '</div>';
+const notice = text => '<p class="notice">' + text + '</p>';
+const intro = (context, description) => '<div class="intro" data-dc-id="intro"><p class="eyebrow">' + context + '</p><h1 data-dc-id="screen-title">' + routes[state.route] + '</h1><p class="muted">' + description + '</p></div>';
+const checks = () => [
+  ['time','Учесть встречу Autoname','2 ч · Проверка данных',state.meeting],
+  ['expenses','Подтвердить чек Autoname','Транспорт · ноябрь',state.expense > 0]
+];
+
+function chart(id, label, content) {
+  return '<figure aria-label="' + label + '" data-dc-id="' + id + '">' + content + '</figure>';
+}
+function chartRow(id, label, value, max, tone = '', currency = 'EUR') {
+  return '<div class="chart-row" data-dc-id="' + id + '"><span>' + label + '</span>' +
+    '<span class="track" aria-hidden="true"><span class="bar ' + tone + '" style="--value:' +
+    (Math.max(0,value) / max * 100) + '%"></span></span><strong>' + (currency === 'EUR' ? euro(value) : rub(value / 100)) + '</strong></div>';
+}
+const months = [
+  { id:'oct', label:'Октябрь' }, { id:'nov', label:'Ноябрь' }, { id:'dec', label:'Декабрь' }
+];
+function accountLabel(value) {
+  return value.bank + ' ' + value.mask + ' · ' + value.currency;
+}
+function clientContext() {
+  const name = clientsById[state.clientId];
+  return binding() ? row('client-context',name,contract().type + ' · ' + binding().reference,
+    badge(accountLabel(account()))) : row('client-context',name,'Договор, валюта и счёт',badge('Не настроено','warn'));
+}
+function paymentRows() {
+  if (employment()) return [{ month:'nov', kind:'income', cents:octoberPayment * 100, confirmed:state.bank }];
+  if (binding().accountId !== 'bbva-6812') return [];
+  return [
+    { month:'oct', kind:'income', cents:360000, confirmed:true },
+    { month:'oct', kind:'expense', cents:114000, confirmed:true },
+    { month:'nov', kind:'expense', cents:receiptAmount, confirmed:state.expense === receiptAmount }
+  ];
+}
+function cashFlow() {
+  const periods = state.cashPeriod === 'q4' ? months : months.filter(month => month.id === state.cashPeriod);
+  const transactions = paymentRows();
+  const max = Math.max(1,...transactions.filter(entry => entry.confirmed).map(entry => entry.cents));
+  const relevant = periods.filter(month => transactions.some(entry => entry.month === month.id));
+  const currency = binding().currency;
+  const content = relevant.map(month => {
+    const rows = transactions.filter(entry => entry.month === month.id);
+    const pending = rows.filter(entry => !entry.confirmed).length;
+    return '<div class="chart-period"><h3>' + month.label + '</h3>' +
+      rows.filter(entry => entry.confirmed).map(entry => chartRow(entry.kind + '-' + month.id,
+        entry.kind === 'income' ? 'Поступления подтверждены' : 'Расходы подтверждены',
+        entry.cents,max,entry.kind === 'expense' ? 'expense' : '',currency)).join('') +
+      (pending ? '<p role="status">Ожидают подтверждения: ' + pending + '</p>' : '') + '</div>';
+  }).join('');
+  return card('cash-card','Поступления и расходы',
+    '<label>Период движения денег<select id="cashPeriod" data-dc-id="cash-period">' +
+    [['q4','IV квартал 2026'],...months.map(month => [month.id,month.label])]
+      .map(([id,label]) => '<option value="' + id + '"' + (state.cashPeriod === id ? ' selected' : '') + '>' + label + '</option>').join('') +
+    '</select></label>' + chart('cash-chart','Поступления и расходы',content ||
+      empty(state.cashPeriod === 'dec' ? 'За декабрь нет операций.' : 'За период нет операций.')) +
+    (!transactions.length ? '' : employment() ?
+      row('overview-reconciliation','Банковская сверка','Выписка за ноябрь',state.bank ?
+        badge('Сверено','ok') : button('cash-reconcile','К сверке',{go:'bank'})) :
+      row('overview-reconciliation','Подтверждение расхода','Чек за ноябрь',state.expense ?
+        badge('Подтверждён','ok') : button('cash-receipt','К чеку',{go:'expenses'}))));
+}
+
+function overview() {
+  if (employment()) {
+    return intro('Отчётность','Движение денег по трудовому договору.') + cashFlow() +
+      card('overview-payroll','Зарплата и удержания',row('overview-payroll-net','Октябрь · к выплате',
+        'Расчётный листок',badge(rub(octoberPayrollNet))) +
+        actions(button('overview-payroll-client','К документам клиента',{go:'clients'})));
+  }
+  const open = checks().filter(([, , , done]) => !done);
+  return intro('Отчётность','Движение денег по договору autónomo.') + cashFlow() +
+    metrics(stat('hours','Часы Autoname',projects.reduce((sum,p) => sum + hours(p),0) + ' ч','По двум проектам'),
+      stat('amount','Начисления Autoname',euro(total()),'Сумма по учтённым часам',true),
+      stat('month-status','Закрытие месяца',state.closed ? 'Закрыт' : 'Проверок осталось: ' + open.length,'Ноябрь 2026')) +
+    card('overview-autoname-tax','Налоги autónomo',actions(button('overview-autoname-forecast','К налоговому планированию',{go:'tax'})));
+}
+function history() {
+  return intro('Журнал','Действия в текущем сеансе прототипа.') +
+    card('history-log','События',state.history.map(([title,sub],i) => row('history-' + i,title,sub,'')).join(''));
+}
+const payroll = {
+  'payslip-oct': { title:'Расчётный листок', period:'Октябрь 2026', name:'payslip-2026-10.txt',
+    text:'Расчётный листок · октябрь 2026\nСотрудник: Синтетический пример\nНачислено: 112 000 ₽\nУдержано: 14 560 ₽\nК выплате: 97 440 ₽' },
+  'payslip-nov': { title:'Расчётный листок', period:'Ноябрь 2026', name:'payslip-2026-11.txt',
+    text:'Расчётный листок · ноябрь 2026\nСотрудник: Синтетический пример\nНачислено: 120 000 ₽\nУдержано: 15 600 ₽\nК выплате: 104 400 ₽' },
+  tax: { title:'Справка 2‑НДФЛ', period:'2026 год', name:'2-ndfl-2026.txt',
+    text:'Справка 2‑НДФЛ · 2026 год\nСотрудник: Синтетический пример\nДоход за год: 1 440 000 ₽\nУдержано: 187 200 ₽' }
+};
+const escapeText = text => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+function bindingField(name, label, options) {
+  return '<label>' + label + '<select name="' + name + '" aria-label="' + label + '" data-dc-id="binding-' + name + '">' +
+    '<option value="">Выберите</option>' + options.map(([key,text]) =>
+      '<option value="' + key + '"' + (binding()?.[name] === key ? ' selected' : '') + '>' + text + '</option>').join('') +
+    '</select></label>';
+}
+function clients() {
+  const selectors = Object.entries(clientsById).map(([id,name]) =>
+    '<button type="button" class="secondary" data-client="' + id + '" data-dc-id="select-' + id +
+    '" aria-pressed="' + String(id === state.clientId) + '">' + name + '</button>');
+  const form = '<form id="client-binding" aria-label="Расчётная привязка" data-dc-id="client-binding" novalidate>' +
+    '<div class="binding-fields">' +
+    bindingField('reference','Договор',Object.entries(contractsByRef).map(([id,value]) => [id,id + ' · ' + value.type])) +
+    bindingField('kind','Контур',[['employment','Трудовой'],['autonomo','Autónomo']]) +
+    bindingField('currency','Валюта',[['RUB','RUB'],['EUR','EUR']]) +
+    bindingField('accountId','Расчётный счёт',Object.entries(accountsById).map(([id,value]) => [id,accountLabel(value)])) +
+    '</div><p id="binding-error" role="alert"></p>' +
+    (state.bindingSaved ? '<p role="status">Привязка сохранена.</p>' : '') +
+    '<div class="actions"><button type="submit" class="primary" data-dc-id="save-binding">Сохранить привязку</button>' +
+    (binding() ? button('clear-binding','Снять привязку') : '') + '</div></form>';
+  const details = clientContext() + (binding() ?
+    row('client-reporting','Отчётность',employment() ? 'Зарплата и удержания' : 'Доходы, расходы и налоги autónomo',
+      badge(binding().currency)) + actions(button('client-overview','Открыть отчёт клиента',{go:'overview'})) :
+    empty('Расчётная привязка не настроена.'));
+  const documents = binding() && employment() ?
+    card('client-payroll','Документы трудового договора',Object.entries(payroll).map(([id,doc]) =>
+      row('payroll-' + id,doc.title,doc.period,button('payroll-open-' + id,'Открыть · ' + doc.period))).join('')) : '';
+  return intro('Реестр','Выберите клиента, чтобы открыть его отчётность.') +
+    '<div class="actions" role="group" aria-label="Клиент" data-dc-id="client-selector">' + selectors.join('') + '</div>' +
+    card('client-record',clientsById[state.clientId],details) +
+    card('client-binding-card','Расчётная привязка',form) + documents;
+}
+function clearSelection() {
+  state.detail = null;
+  state.detailTrigger = null;
+  state.detailTab = 'details';
+  state.bindingSaved = false;
+  document.querySelector('#bb-details').removeAttribute('data-open');
+  document.querySelector('#right-toggle').setAttribute('aria-expanded','false');
+}
+main.addEventListener('submit', event => {
+  if (event.target.id !== 'client-binding') return;
+  event.preventDefault();
+  const draft = Object.fromEntries(new FormData(event.target));
+  const error = event.target.querySelector('#binding-error');
+  event.target.querySelector('[role=status]')?.remove();
+  if (Object.values(draft).some(value => !value)) {
+    error.textContent = 'Заполните договор, контур, валюту и счёт.';
+    return;
+  }
+  const selectedContract = contractsByRef[draft.reference];
+  const selectedAccount = accountsById[draft.accountId];
+  if (!selectedContract || !selectedAccount || selectedContract.owner !== state.clientId ||
+      selectedAccount.owner !== state.clientId || selectedContract.kind !== draft.kind ||
+      selectedContract.currency !== draft.currency || selectedAccount.currency !== draft.currency) {
+    error.textContent = 'Контур, валюта или счёт не соответствуют договору выбранного клиента.';
+    return;
+  }
+  bindings[state.clientId] = draft;
+  clearSelection();
+  state.bindingSaved = true;
+  render('client-binding');
+  main.querySelector('[data-dc-id="save-binding"]').focus();
+});
+function payrollDetail(id, trigger) {
+  selectDetail(trigger, () => {
+    const doc = payroll[id];
+    return [doc.title + ' · ' + doc.period,
+      '<p><strong>' + escapeText(doc.name) + '</strong></p>' +
+      '<pre class="document-preview" data-dc-id="payroll-preview">' + escapeText(doc.text) + '</pre>' +
+      '<label class="secondary upload-file">Загрузить синтетический TXT<input class="visually-hidden" type="file" accept=".txt,text/plain" data-payroll-upload="' + id + '" data-dc-id="payroll-upload"></label>' +
+      '<p id="payroll-error" role="alert"></p>' +
+      (window.top === window ?
+        '<a class="secondary document-link" data-dc-id="payroll-download" download="' + escapeText(doc.name) +
+          '" href="data:text/plain;charset=utf-8,' + encodeURIComponent(doc.text) + '">Скачать документ</a>' :
+        '<p class="muted" data-dc-id="payroll-download-info">Для скачивания откройте автономный HTML.</p>')];
+  });
+}
+function settingsSection() {
+  return '<section data-bb-slot="settingsSection" data-dc-id="ledger-settings">' +
+    '<div class="intro"><p class="eyebrow">Плагины / Макош Расчёты</p><h1 data-dc-id="settings-title">Настройки Ledger</h1></div>' +
+    card('settings-access','Доступ владельца',row('settings-session','Сеанс Ledger','Рабочий профиль',badge('Открыт','ok')) +
+      actions(button('settings-lock','Показать экран входа',{go:'access'}))) +
+    card('settings-backup','Резервирование',row('settings-storage','Хранилище копий','Зашифрованные копии в закрытом Git',badge('Git')) +
+      actions(button('settings-backup-open','Открыть резервные копии',{go:'backup'}))) +
+    card('settings-config','Конфигурация Ledger',
+      '<details data-dc-id="settings-config-detail"><summary>Параметры сервера BB</summary>' +
+      row('settings-verifier','Вход владельца','Проверочное значение', '<code>LEDGER_OWNER_VERIFIER_SHA256</code>') +
+      row('settings-autoname','Условия договора autónomo','Закрытый файл конфигурации','<code>LEDGER_AUTONAME_CONFIG</code>') +
+      row('settings-git-dir','Хранилище резервных копий','Локальный репозиторий','<code>LEDGER_BACKUP_GIT_DIR</code>') +
+      row('settings-key','Шифрование копий','Ключ на сервере BB','<code>LEDGER_BACKUP_KEY</code>') + '</details>') +
+    card('settings-profile','Профили данных',row('settings-profile-active','Рабочий профиль','Текущая локальная база',badge('Активен','ok')) +
+      (state.restored ? row('settings-profile-restored','Восстановленная копия','Отдельный профиль',button('settings-restored','Открыть резервные копии',{go:'backup'})) :
+        empty('Восстановленных профилей пока нет.'))) + '</section>';
+}
+const settingsHost = document.querySelector('#settings-host');
+const settingsMain = document.querySelector('#settings-main');
+function showHostPage(page) {
+  const workspace = page === 'workspace';
+  document.querySelector('#ledger-workspace').hidden = !workspace;
+  document.querySelector('#bb-global-controls').hidden = !workspace;
+  settingsHost.hidden = workspace;
+  document.querySelector('#host-title').textContent = workspace ? 'BB · Макош Расчёты' : 'BB · Настройки';
+  document.querySelector('#ledger-header-content').hidden = !workspace;
+  menu.hidden = !workspace;
+  document.querySelector('#right-toggle').hidden = !workspace;
+  if (workspace) {
+    settingsMain.replaceChildren();
+    settingsHost.dataset.bbRoute = '/settings';
+    main.focus();
+    return;
+  }
+  settingsHost.dataset.bbRoute = {
+    settings:'/settings', plugins:'/settings/plugins', ledger:'/settings/plugins/makosh-ledger'
+  }[page];
+  settingsMain.innerHTML = {
+    settings:'<h1>Настройки BB</h1>',
+    plugins:'<h1>Плагины</h1>' + actions('<button class="secondary" type="button" data-host-page="ledger" data-dc-id="host-ledger-plugin">Макош Расчёты</button>'),
+    ledger:settingsSection()
+  }[page];
+  settingsHost.querySelector('[data-host-page="plugins"]').toggleAttribute('aria-current', page !== 'settings');
+  settingsMain.focus();
+}
+function access() {
+  return intro('Доступ','Для открытия рабочего профиля нужен ключ владельца.') +
+    card('access-form','Вход', '<label>Ключ доступа<input type="password" autocomplete="off" disabled data-dc-id="access-key"></label>' +
+      notice('В режиме просмотра макета проверка ключа недоступна.') +
+      actions('<button class="secondary" type="button" data-host-page="ledger" data-dc-id="access-settings">Вернуться к настройкам</button>'));
+}
+function time() {
+  if (employment()) {
+    return intro('Операции','Учёт времени по трудовому договору.') +
+      card('employment-timesheet','Табель рабочего времени',row('employment-nov-hours','Ноябрь 2026','Сотрудник · ITQ',badge('160 ч','ok')) +
+        empty('Встреч для ручного подтверждения нет.'));
+  }
+  return intro('Операции','Подтвердите время встречи и проверьте часы по проектам.') +
+    grid(card('time-projects','Учтённое время Autoname',projects.map((p,i) => row('time-' + i,p.title,'Autoname · ноябрь',badge(hours(p) + ' ч'))).join('')),
+      card('meeting','Встреча Autoname',row('meeting-entry','Проверка данных','26.11.2026 · 2 ч',badge('Встреча')) +
+      (state.meeting ? '<p>Встреча учтена</p>' : actions(button('meeting-done','Учесть встречу',{primary:true})))));
+}
+function close() {
+  if (employment()) {
+    return intro('Операции · ноябрь 2026','Закрытие по трудовому договору.') +
+      card('employment-closing','Расчёт зарплаты',row('employment-nov-net','К выплате','Ноябрь · расчётный листок',badge(rub(104400))) +
+        actions(button('employment-payroll-client','Открыть документы клиента',{go:'clients'})));
+  }
+  const open = checks().filter(([, , , done]) => !done);
+  return intro('Операции · ноябрь 2026','Проверьте часы и документы до фиксации суммы.') +
+    grid(card('billing','Расчёт услуг Autoname', '<table class="table" data-dc-id="billing-table"><thead><tr><th scope="col">Проект</th><th scope="col">Часы × ставка</th><th scope="col">Сумма</th></tr></thead><tbody>' +
+      projects.map((p,i) => '<tr data-dc-id="billing-' + i + '"><td>' + p.title + '</td><td>' + hours(p) + ' ч × ' + euro(p.rate) + '/ч</td><td>' + euro(hours(p) * p.rate) + '</td></tr>').join('') +
+      '</tbody><tfoot><tr><td colspan="2">Итого за ноябрь</td><td>' + euro(total()) + '</td></tr></tfoot></table>',
+      state.closed ? badge('Ноябрь закрыт','ok') : badge('Открыт')),
+      card('close-checks','Готовность к закрытию',open.length ?
+        open.map(([id,title,sub]) => row('close-check-' + id,title,sub,button('close-open-' + id,'Открыть',{go:id}))).join('') :
+        '<p>Все проверки пройдены.</p>') +
+        (state.closed ? '' : actions(button('close-month','Закрыть ноябрь',{primary:true,disabled:open.length > 0}))));
+}
+function contracts() {
+  const value = contract();
+  return intro('Документы','Действующий договор клиента.') + card('contract-record',binding().reference,
+    row('contract-duration',value.type,value.period,badge('Действует','ok')) +
+    actions(button('contract-open','Открыть ' + binding().reference,{primary:true})));
+}
+function invoices() {
+  if (employment()) return intro('Документы','Счета клиента.') + empty('Счета по трудовому договору не выставляются.') +
+    actions(button('invoice-payroll','К расчётным листкам',{go:'clients'}));
+  return intro('Документы','Ноябрьский счёт формируется после закрытия месяца. Сумма за октябрь хранится в архиве счёта.') +
+    grid(card('invoice-current','Ноябрь · Autoname',state.issued ?
+      row('invoice-november','AUTO-2026-11',euro(total()),badge('Выставлен','ok')) +
+      actions(button('original-november','Оригинал исходящего AUTO-2026-11')) :
+      empty('Счёт Autoname ещё не выставлен') + actions(state.closed ?
+        button('issue','Выставить счёт Autoname',{primary:true}) : button('invoice-close','К закрытию месяца',{go:'close'}))),
+      card('invoice-archive','Октябрь · Autoname',row('invoice-october',archiveInvoice.id,'Зафиксированная сумма','<strong>' + euro(archiveInvoice.amount) + '</strong>') +
+        actions(button('original-october','Оригинал исходящего AUTO-2026-10')),badge('Архив'))) +
+    card('invoice-incoming','Входящие счета',row('invoice-travel','TR-2411 · Транспорт','Поездка Autoname','<strong>' + euro(receiptAmount) + '</strong>') +
+      actions(button('original-incoming','Оригинал входящего TR-2411')));
+}
+function expenses() {
+  if (employment()) return intro('Документы','Расходы по выбранному договору.') + empty('Расходов по трудовому договору нет.');
+  return intro('Документы','Сверьте сумму расхода с чеком и подтвердите компенсацию.') +
+    card('receipt','Поездка Autoname',row('receipt-file','Чек за поездку','24.11.2026 · транспорт',badge(euro(receiptAmount))) +
+      (state.expense ? row('receipt-confirmed','Компенсация подтверждена','По сумме чека','<strong>' + euro(state.expense) + '</strong>') :
+        '<div class="receipt-fields" data-dc-id="receipt-form"><label>Сумма по чеку, €<input id="receipt-amount" data-dc-id="receipt-amount" type="number" step="0.01" min="0.01" max="100000" required></label><p id="receipt-error" role="alert"></p><button type="button" class="primary" data-action="receipt-submit" data-dc-id="receipt-submit">Подтвердить чек</button></div>'),
+      state.expense ? badge('Готово','ok') : badge('Нужен чек','warn'));
+}
+function bank() {
+  const heading = intro('Операции','Сопоставление операций по выбранному счёту.');
+  if (binding().accountId === 'bbva-6830') return heading + empty('Выписки для этого счёта пока нет.');
+  if (!employment()) return heading + card('bank-autoname','Выписка BBVA',
+    row('bank-autoname-return','Октябрь · поступление','AUTO-2026-10',badge(euro(archiveInvoice.amount),'ok')) +
+    empty('Операций, ожидающих банковской сверки, нет.'));
+  return heading +
+    card('bank-match','Зарплатное поступление',row('bank-entry','По выписке','05.11.2026 · ITQ','<strong>' + rub(octoberPayment) + '</strong>') +
+      row('bank-invoice','По расчётному листку','Октябрь 2026','<strong>' + rub(octoberPayrollNet) + '</strong>') +
+      (state.bank ? '<p>Операция сверена</p>' : notice('Расхождение ' + rub(bankDifference) + '. Выберите причину перед подтверждением.') +
+        '<label>Причина расхождения<select id="reason" data-dc-id="bank-reason"><option value="">Выберите</option><option value="fee">Комиссия банка</option></select></label>' +
+        actions(button('reconcile','Подтвердить связь',{primary:true,disabled:!state.reason}))),
+      state.bank ? badge('Сверено','ok') : badge('Расхождение','warn'));
+}
+function quarter() {
+  if (employment()) return intro('Отчётность','Пакет для gestoría.') + empty('Квартальный пакет доступен в контуре autónomo.');
+  const body = row('quarter-invoice','Счёт Autoname за ноябрь','Работы по двум проектам',badge(state.issued ? 'Выставлен' : 'Ожидается',state.issued ? 'ok' : 'warn')) +
+    row('quarter-bank','Чек','Ноябрь · транспорт',badge(state.expense ? 'Подтверждён' : 'Ожидается',state.expense ? 'ok' : 'warn'));
+  return intro('Отчётность · IV квартал 2026','Соберите проверенные записи и сохраните контрольную копию.') +
+    card('quarter-package','Состав пакета',body + (state.archived ? actions(button('quarter-archive','Открыть архив',{go:'archive'})) :
+      actions(state.packet ? button('archive-save','Сохранить в архив AEAT',{primary:true}) :
+      button('quarter-build','Собрать пакет',{primary:true,disabled:!state.issued}))),
+      state.archived ? badge('В архиве','ok') : state.packet ? badge('Собран','ok') : badge('Черновик'));
+}
+function archive() {
+  if (employment()) return intro('Отчётность','Архив AEAT.') + empty('Архив AEAT доступен в контуре autónomo.');
+  return intro('Отчётность','Локальные контрольные копии квартальных пакетов.') +
+    card('aeat','Архив пакетов',state.archived ?
+      row('aeat-q4','Пакет IV квартала 2026','Счёт Autoname и подтверждённый чек',button('archive-open','Открыть пакет')) :
+      empty('В архиве пока нет пакетов') + actions(button('archive-quarter','К квартальному пакету',{go:'quarter'})));
+}
+
+const forecasts = {
+  q4:{ period:'IV квартал 2026', date:'20.01.2027', opens:'01.01.2027', debit:'15.01.2027', review:'12.01.2027', reserve:125000, paid:62000, accrual:[168000,210000,147000], cash:[126000,157500,110250] },
+  q1:{ period:'I квартал 2027', date:'20.04.2027', opens:'01.04.2027', debit:'15.04.2027', review:'12.04.2027', reserve:136000, accrual:[192000,240000,168000], cash:[144000,180000,126000] }
+};
+const scenarios = ['base','conservative','optimistic'];
+const reviewKey = () => [state.period,state.mode,state.scenario].join('/');
+function select(id, label, options) {
+  return '<label>' + label + '<select aria-label="' + label + '" id="' + id + '" data-dc-id="tax-' + id + '">' +
+    options.map(([value,text]) => '<option value="' + value + '"' + (state[id] === value ? ' selected' : '') + '>' + text + '</option>').join('') + '</select></label>';
+}
+function tax() {
+  if (employment()) return intro('Отчётность','Налоговое планирование.') + empty('Прогноз AEAT доступен в контуре autónomo.');
+  const period = forecasts[state.period];
+  const forecast = period[state.mode][scenarios.indexOf(state.scenario)];
+  const outstanding = period.paid === undefined ? undefined : Math.max(0,forecast - period.paid);
+  const shortfall = outstanding === undefined ? undefined : Math.max(0,outstanding - period.reserve);
+  const max = Math.max(1,forecast,period.reserve,period.paid ?? 0,outstanding ?? 0);
+  const reviewed = state.reviews.has(reviewKey());
+  return intro('Отчётность','Налоговое планирование в евро по выбранному периоду.') +
+    '<fieldset class="fields" data-dc-id="tax-filters"><legend class="visually-hidden">Параметры прогноза</legend>' +
+    select('mode','Режим',[['accrual','По начислению'],['cash','По оплате']]) +
+    select('period','Период',Object.entries(forecasts).map(([id,p]) => [id,p.period])) +
+    select('scenario','Сценарий',[['base','Базовый'],['conservative','С запасом'],['optimistic','С меньшей нагрузкой']]) + '</fieldset>' +
+    card('tax-balances','Налоговые обязательства',
+      chart('tax-chart','Расчёт, резерв, факт и остаток',
+        chartRow('tax-forecast','Расчёт',forecast,max) +
+        chartRow('tax-reserve','Резерв',period.reserve,max,'expense') +
+        (outstanding === undefined ? empty('Нет подтверждённых оплат. Остаток к уплате требует сверки.') :
+          chartRow('tax-paid','Факт',period.paid,max,'actual') +
+          chartRow('tax-outstanding','Осталось уплатить',outstanding,max))) +
+      (shortfall ? notice('Для покрытия остатка нужно добавить ' + euro(shortfall) + '.') : '') +
+      '<details data-dc-id="tax-compare"><summary role="button">Сравнить сценарии</summary>' +
+      chart('scenario-chart','Сравнение налоговых сценариев',period[state.mode].map((value,index) =>
+        chartRow('scenario-' + scenarios[index],['Базовый','С запасом','С меньшей нагрузкой'][index] +
+          (index === scenarios.indexOf(state.scenario) ? ' · выбран' : ''),value,
+          Math.max(...period[state.mode]),index === scenarios.indexOf(state.scenario) ? 'actual' : '')).join('')) +
+      '</details>') +
+    grid(card('tax-schedule','Сроки и проверка',
+      row('tax-review-date','Проверка с gestoría','Внутренняя дата',badge(period.review)) +
+      row('tax-payment-date','Плановая дата платежа','Дата учебного сценария',badge(period.date)) +
+      '<details data-dc-id="tax-calendar"><summary>Календарь подачи · Modelo 303</summary>' +
+      row('tax-filing-open','Открытие подачи','Учебная дата',badge(period.opens)) +
+      row('tax-filing-debit','Поручение на списание до','Учебная дата',badge(period.debit)) +
+      row('tax-filing-close','Крайний срок подачи','Учебная дата',badge(period.date)) + '</details>' +
+      (reviewed ? '<p>Проверено gestoría</p>' : actions(button('tax-review','Отметить проверку gestoría',{primary:true})))),
+      card('tax-sources','Источники прогноза',
+        row('tax-source-income','Доходы','Учебный реестр в евро',badge(state.mode === 'cash' ? 'Оплаты' : 'Начисления')) +
+        row('tax-source-expenses','Расходы','Учебный реестр расходов',badge(period.period)) +
+        row('tax-source-reserve','Резерв','Учебная ведомость резерва',badge('EUR'))));
+}
+
+// This fixture represents a prior encrypted copy listed by the demo.
+const backupCopy = {
+  ref:'копия-2026-11-30', date:'30.11.2026 · 19:45', encrypted:true,
+  records:[{id:archiveInvoice.id, cents:archiveInvoice.amount, currency:'EUR'}]
+};
+function backup() {
+  const restoreAction = state.restored
+    ? button('restore-open','Открыть восстановленную копию')
+    : button('restore-prepare','Подготовить восстановление',{disabled:state.backupCheck !== 'verified'});
+  return intro('Хранение','Рабочая БД хранится локально. В приватном Git размещаются только зашифрованные копии.') +
+    grid(card('backup-copy','Последняя копия',row('backup-ref',backupCopy.ref,backupCopy.date,badge('Зашифрована','ok')) +
+      actions(button('backup-detail','Детали копии')) + row('backup-location','Место хранения','Приватный Git · учебный репозиторий',badge('Git')) +
+      (state.backupCheck === 'verified' ? row('backup-validation','Проверка пройдена','Учебная копия читается. Формат и состав сверены.',badge('Проверено','ok')) :
+        (state.backupCheck === 'failed' ? notice('Проверка копии не пройдена. Восстановление недоступно.') : '') +
+        actions(button('backup-verify','Проверить копию',{primary:true}))),badge('Учебная копия')),
+    card('backup-restore','Безопасное восстановление',
+      '<p>Откройте копию в отдельном локальном наборе данных. Рабочая БД остаётся доступной.</p>' +
+      (state.restored ? '<p>Отдельная копия готова к просмотру</p>' : '') + actions(restoreAction)));
+}
+const originals = {
+  'original-october': {...archiveInvoice, type:'Исходящий счёт', line:'Архивная сумма октября', amount:euro(archiveInvoice.amount)},
+  'original-november': {id:'AUTO-2026-11', type:'Исходящий счёт', date:'30.11.2026', line:'Autoname · услуги ноября', amount:() => euro(total())},
+  'original-incoming': {id:'TR-2411', type:'Входящий счёт', date:'24.11.2026', line:'Поездка Autoname · транспорт', amount:euro(receiptAmount)}
+};
+function viewOriginal({id,type,date,line,amount}, trigger) {
+  selectDetail(trigger, () => [type + ' ' + id,
+    row('invoice-original-number',id,date,badge(type)) + row('invoice-original-line',line,'Сумма документа',
+      '<strong>' + (typeof amount === 'function' ? amount() : amount) + '</strong>')]);
+}
+const screens = {overview,history,clients,time,close,contracts,invoices,expenses,bank,quarter,archive,tax,backup,access};
+const scopedScreens = new Set(['overview','time','close','contracts','invoices','expenses','bank','quarter','archive','tax']);
+function screenContent() {
+  if (!scopedScreens.has(state.route)) return screens[state.route]();
+  if (!binding()) return intro('Ledger','Клиент ' + clientsById[state.clientId]) +
+    empty('Настройте расчётную привязку в карточке клиента.') +
+    actions(button('setup-client','К карточке клиента',{go:'clients'}));
+  return '<section class="work-context" aria-label="Расчётный контекст">' + clientContext() + '</section>' + screens[state.route]();
+}
+function renderRight() {
+  const sidebar = document.querySelector('#bb-details');
+  sidebar.querySelectorAll('[data-tab]').forEach(tab =>
+    tab.setAttribute('aria-expanded',String(tab.dataset.tab === state.detailTab)));
+  const body = sidebar.querySelector('#tab-body');
+  if (state.detailTab === 'reconciliation') {
+    if (!binding()) {
+      body.innerHTML = '<h2>Сверка</h2>' + empty('Расчётная привязка не настроена.');
+      return;
+    }
+    if (binding().accountId === 'bbva-6830') {
+      body.innerHTML = '<h2>Сверка</h2>' + empty('Выписки для этого счёта пока нет.');
+      return;
+    }
+    if (!employment()) {
+      body.innerHTML = '<h2>Сверка расходов</h2>' +
+        row('right-expense-status',state.expense ? 'Подтверждён' : 'Требуется подтверждение','Чек BBVA · ноябрь',
+          state.expense ? badge(euro(state.expense),'ok') : badge('Ожидает','warn')) +
+        actions(button('right-expense-open','Открыть чек',{go:'expenses'}));
+      return;
+    }
+    body.innerHTML = '<h2>Банковская сверка</h2>' +
+      row('right-bank-status',state.bank ? 'Сверено' : 'Требуется сверка','Платёж за октябрь',
+        badge(rub(bankDifference),state.bank ? 'ok' : 'warn')) +
+      actions(button('right-bank-open','Открыть выписку',{go:'bank'}));
+    return;
+  }
+  if (state.detail) {
+    const [title, content] = state.detail();
+    body.innerHTML = '<header class="card-head"><h2 id="right-title" tabindex="-1">' + title +
+      '</h2>' + button('detail-close','Закрыть детали') + '</header>' + content;
+    return;
+  }
+  if (state.route === 'tax' && binding() && !employment()) {
+    const period = forecasts[state.period];
+    body.innerHTML = '<h2>Детали расчёта</h2>' +
+      row('right-tax-period',period.period,'Плановая дата платежа',badge(period.date)) +
+      row('right-tax-source','Источник факта','Подтверждённые операции',period.paid === undefined ?
+        badge('Нет данных','warn') : badge(euro(period.paid),'ok')) +
+      row('right-tax-reserve','Резерв','Выбранный период',badge(euro(period.reserve)));
+    return;
+  }
+  body.innerHTML = '<h2>Детали</h2>' + empty('Выберите объект в рабочей области.');
+}
+function selectDetail(trigger, renderDetail) {
+  state.detail = renderDetail;
+  state.detailTrigger = trigger.dataset.dcId;
+  state.detailTab = 'details';
+  renderRight();
+  const aside = document.querySelector('#bb-details');
+  aside.setAttribute('data-open','');
+  document.querySelector('#right-toggle').setAttribute('aria-expanded','true');
+  aside.querySelector('#right-title').focus();
+}
+function closeDetail() {
+  const trigger = state.detailTrigger;
+  state.detail = null;
+  state.detailTrigger = null;
+  renderRight();
+  document.querySelector('#bb-details').removeAttribute('data-open');
+  document.querySelector('#right-toggle').setAttribute('aria-expanded','false');
+  (document.querySelector('[data-dc-id="' + trigger + '"]') || main).focus();
+}
+
+function render(focus = '') {
+  nav.innerHTML = groups.map(([name,entries], i) => '<div class="nav-group" data-dc-id="nav-group-' + i + '"><p>' + name + '</p>' +
+    entries.map(([id,title]) => '<button data-go="' + id + '" data-dc-id="nav-' + id + '"' +
+    (state.route === id ? ' aria-current="page"' : '') + '>' + title + '</button>').join('') + '</div>').join('');
+  document.querySelector('#ledger-workspace').dataset.bbRoute = '/plugins/makosh-ledger/ledger/' + state.route;
+  main.innerHTML = screenContent();
+  renderRight();
+  if (focus) (document.querySelector('#' + focus) || main).focus();
+}
+function log(title, detail) {
+  state.history.unshift([title,detail]);
+  document.querySelector('#announcer').textContent = title;
+}
+function showDetails(title, html) {
+  dialog.querySelector('#dialog-title').textContent = title;
+  dialog.querySelector('#dialog-body').innerHTML = html;
+  dialog.showModal();
+}
+const actionsById = {
+  'dialog-close'() { dialog.close(); return false; },
+  'receipt-submit'() {
+    const input = document.querySelector('#receipt-amount');
+    if (!input.reportValidity()) return false;
+    const cents = Math.round(input.valueAsNumber * 100);
+    if (cents !== receiptAmount) {
+      document.querySelector('#receipt-error').textContent = 'Сумма отличается от чека. По чеку ' + euro(receiptAmount) + '.';
+      return false;
+    }
+    state.expense = cents;
+    log('Компенсация подтверждена','Поездка Autoname · ' + euro(cents));
+  },
+  'backup-verify'() {
+    const valid = backupCopy.encrypted && backupCopy.records.length > 0 && backupCopy.records.every(record =>
+      record.id && Number.isSafeInteger(record.cents) && record.cents > 0 && record.currency === 'EUR');
+    state.backupCheck = valid ? 'verified' : 'failed';
+    if (valid) log('Резервная копия проверена',backupCopy.ref);
+  },
+  'restore-prepare'() {
+    if (state.backupCheck !== 'verified') return false;
+    showDetails('Восстановление учебной копии',
+      '<p>Копия будет открыта отдельно. Здесь можно проверить содержимое перед дальнейшими действиями.</p>' +
+      '<label>Восстановить отдельно от рабочей БД<input id="restore-confirm" data-dc-id="restore-confirm" type="checkbox"></label>' +
+      actions(button('restore-run','Восстановить в отдельную копию',{primary:true,disabled:true})));
+    return false;
+  },
+  'restore-run'() {
+    if (state.backupCheck !== 'verified' || !dialog.querySelector('#restore-confirm')?.checked) return false;
+    state.restored = structuredClone(backupCopy.records);
+    dialog.close();
+    log('Отдельная копия восстановлена',backupCopy.ref);
+  },
+  'detail-close'() { closeDetail(); return false; },
+  'backup-detail'(trigger) {
+    selectDetail(trigger, () => ['Резервная копия',
+      row('right-backup-id',backupCopy.ref,backupCopy.date,badge('Зашифрована','ok')) +
+      row('right-backup-verify','Целостность','Контроль содержимого',
+        state.backupCheck === 'verified' ? badge('Проверено','ok') :
+        state.backupCheck === 'failed' ? badge('Ошибка','warn') : badge('Ожидает проверки')) +
+      row('right-backup-records','Записей в копии','Рабочий профиль',badge(backupCopy.records.length))]);
+    return false;
+  },
+  'restore-open'(trigger) {
+    if (!state.restored) return false;
+    selectDetail(trigger, () => ['Отдельная копия · просмотр',state.restored.map((record,i) =>
+      row('restored-record-' + i,'Счёт ' + record.id,'Снимок на 30.11.2026',euro(record.cents))).join('')]);
+    return false;
+  },
+  'clear-binding'() { delete bindings[state.clientId]; clearSelection(); },
+  'meeting-done'() { state.meeting = true; log('Встреча учтена','Autoname · 2 ч'); },
+  'contract-open'(trigger) {
+    const current = contract();
+    const reference = binding().reference;
+    selectDetail(trigger, () => [reference + ' · ' + current.type,
+      row('right-contract-account',clientsById[state.clientId],'Расчётный счёт',badge(accountLabel(account()))) + '<p>Период действия договора: ' + current.period + '</p>' +
+      (current.kind === 'employment' ?
+        row('employment-contract-payroll','Начисление за ноябрь','По расчётному листку',badge(rub(120000))) :
+        projects.map((p,i) => row('contract-rate-' + i,p.title,'Ставка',badge(euro(p.rate) + '/ч'))).join(''))]);
+    return false;
+  },
+  reconcile() { state.bank = true; log('Операция сверена',rub(bankDifference) + ' · комиссия банка'); },
+  'close-month'() { state.closed = true; log('Ноябрь закрыт',euro(total()) + ' · Autoname'); },
+  issue() { state.issued = true; log('Счёт Autoname выставлен','AUTO-2026-11 · ' + euro(total())); },
+  'quarter-build'() { state.packet = true; log('Квартальный пакет собран','IV квартал 2026'); },
+  'archive-save'() { state.archived = true; log('Пакет сохранён в архив AEAT','IV квартал 2026'); },
+  'archive-open'(trigger) {
+    selectDetail(trigger, () => ['Пакет IV квартала 2026',row('archive-detail-invoice','AUTO-2026-11','Счёт за ноябрь','<strong>' + euro(total()) + '</strong>') +
+      row('archive-detail-receipt','Поездка Autoname','Подтверждённый чек','<strong>' + euro(state.expense) + '</strong>')]);
+    return false;
+  },
+  'tax-review'() {
+    state.reviews.add(reviewKey());
+    const labels = ['period','mode','scenario'].map(id => document.querySelector('#' + id).selectedOptions[0].text);
+    log('Проверка прогноза gestoría',labels.join(' · '));
+  }
+};
+function closeMenu() {
+  nav.closest('aside').removeAttribute('data-open');
+  menu.setAttribute('aria-expanded','false');
+}
+menu.addEventListener('click', () => {
+  const open = nav.closest('aside').toggleAttribute('data-open');
+  menu.setAttribute('aria-expanded',String(open));
+  if (open) (nav.querySelector('[aria-current]') || nav.querySelector('button')).focus();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && state.detail && document.querySelector('#bb-details').contains(document.activeElement) && !dialog.open) {
+    closeDetail();
+    return;
+  }
+  if (event.key === 'Escape' && nav.closest('aside').hasAttribute('data-open') && !dialog.open) {
+    closeMenu();
+    menu.focus();
+  }
+});
+document.querySelector('.skip').addEventListener('click', event => {
+  event.preventDefault();
+  (settingsHost.hidden ? main : settingsMain).focus();
+});
+document.addEventListener('click', event => {
+  const link = event.target.closest('#ledger-settings-link');
+  if (link) {
+    event.preventDefault();
+    showHostPage('ledger');
+    return;
+  }
+  const target = event.target.closest('button');
+  if (!target || target.disabled) return;
+  if (target.dataset.hostPage) {
+    showHostPage(target.dataset.hostPage);
+    return;
+  }
+  if (target.dataset.client) {
+    state.clientId = target.dataset.client;
+    clearSelection();
+    render();
+    main.querySelector('[aria-pressed="true"]').focus();
+    return;
+  }
+  if (target.dataset.tab) {
+    state.detailTab = target.dataset.tab;
+    renderRight();
+  }
+  if (target.dataset.go) {
+    if (!settingsHost.hidden) showHostPage('workspace');
+    state.route = target.dataset.go;
+    state.detail = null;
+    state.detailTrigger = null;
+    document.querySelector('#bb-details').removeAttribute('data-open');
+    document.querySelector('#right-toggle').setAttribute('aria-expanded','false');
+    closeMenu();
+    render('main');
+    window.scrollTo(0,0);
+  }
+  const action = target.dataset.action;
+  if (action?.startsWith('payroll-open-')) payrollDetail(action.slice('payroll-open-'.length),target);
+  if (Object.hasOwn(originals, action)) viewOriginal(originals[action],target);
+  if (Object.hasOwn(actionsById, action) && actionsById[action](target) !== false) render('main');
+});
+main.addEventListener('change', event => {
+  const {id,value} = event.target;
+  if (id === 'cashPeriod') {
+    state.cashPeriod = value;
+    render(id);
+  }
+  if (id === 'reason') {
+    state.reason = value;
+    main.querySelector('[data-action="reconcile"]').disabled = !value;
+  }
+  if (['period','mode','scenario'].includes(id)) {
+    const wasComparing = main.querySelector('[data-dc-id=tax-compare]').open;
+    state[id] = value;
+    const period = forecasts[state.period];
+    render(id);
+    main.querySelector('[data-dc-id=tax-compare]').open = wasComparing;
+    document.querySelector('#announcer').textContent = 'Прогноз: ' + euro(period[state.mode][scenarios.indexOf(state.scenario)]);
+  }
+});
+document.querySelector('#bb-details').addEventListener('change', async event => {
+  const input = event.target;
+  const id = input.dataset.payrollUpload;
+  const file = input.files?.[0];
+  if (!id || !file) return;
+  const error = document.querySelector('#payroll-error');
+  if (!file.name.toLowerCase().endsWith('.txt') || file.size === 0 || file.size > 64 * 1024) {
+    error.textContent = 'Выберите синтетический TXT до 64 КБ.';
+    return;
+  }
+  try {
+    const text = await file.text();
+    if (!input.isConnected) return;
+    if (!text.trim()) {
+      error.textContent = 'Документ пуст.';
+      return;
+    }
+    Object.assign(payroll[id], { name:file.name, text });
+    renderRight();
+    document.querySelector('#right-title').focus();
+    document.querySelector('#announcer').textContent = 'Синтетический документ загружен.';
+  } catch {
+    if (input.isConnected) error.textContent = 'Не удалось прочитать файл.';
+  }
+});
+dialog.addEventListener('change', event => {
+  if (event.target.id === 'restore-confirm') dialog.querySelector('[data-action="restore-run"]').disabled = !event.target.checked;
+});
+const hostTheme = matchMedia('(prefers-color-scheme: dark)');
+function applyHostTheme(dark) {
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('#theme').setAttribute('aria-pressed',String(dark));
+}
+applyHostTheme(hostTheme.matches);
+hostTheme.addEventListener('change', event => applyHostTheme(event.matches));
+document.querySelector('#theme').addEventListener('click', () => {
+  const dark = document.documentElement.dataset.theme !== 'dark';
+  applyHostTheme(dark);
+});
+document.querySelector('#right-toggle').addEventListener('click', event => {
+  const open = document.querySelector('#bb-details').toggleAttribute('data-open');
+  event.currentTarget.setAttribute('aria-expanded', String(open));
+});
+render();
+</script>
+</body>
+</html>

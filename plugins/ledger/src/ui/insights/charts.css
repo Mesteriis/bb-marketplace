@@ -1,0 +1,80 @@
+.ledger-chart {
+  min-inline-size: 0;
+  display: grid;
+  gap: .75rem;
+  padding: clamp(.75rem, 3vw, 1rem);
+  border: 1px solid var(--ledger-line);
+  border-radius: .75rem;
+  background: var(--ledger-paper);
+  color: var(--ledger-paper-ink);
+  overflow-wrap: anywhere;
+}
+
+.ledger-chart :is(h2, h3, p, dl, dd) { margin: 0; }
+.ledger-chart h2 { font-size: 1rem; }
+.ledger-chart h3 { font-size: .875rem; }
+.ledger-chart :is(p, dt) { color: var(--ledger-chart-label); }
+.ledger-chart-group { display: grid; gap: .375rem; }
+.ledger-chart dl { display: grid; gap: .5rem; }
+
+.ledger-chart-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  align-items: baseline;
+  gap: .125rem .5rem;
+  font-size: .875rem;
+}
+
+.ledger-chart-value dd {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-chart-track {
+  grid-column: 1 / -1;
+  position: relative;
+  block-size: .375rem;
+  border-radius: .125rem;
+  background: color-mix(in oklab, var(--ledger-chart-grid) 40%, transparent);
+}
+
+.ledger-chart-axis {
+  position: absolute;
+  inset-block: -.125rem;
+  z-index: 1;
+  border-inline-start: 1px solid var(--ledger-chart-label);
+}
+
+.ledger-chart :is(.ledger-chart-bar, .ledger-chart-key)[data-ledger-series] {
+  background: var(--ledger-chart-fill, var(--ledger-series-ink));
+}
+
+.ledger-chart [data-ledger-series][data-ledger-chart-tone="success"] { --ledger-chart-fill: var(--ledger-success-ink); }
+.ledger-chart [data-ledger-series][data-ledger-chart-tone="warning"] { --ledger-chart-fill: var(--ledger-warning-ink); }
+.ledger-chart [data-ledger-series][data-ledger-chart-tone="error"] { --ledger-chart-fill: var(--ledger-error-ink); }
+
+.ledger-chart-bar {
+  position: absolute;
+  inset-block: 0;
+  border-radius: inherit;
+}
+
+.ledger-chart-key {
+  display: inline-block;
+  inline-size: .5rem;
+  block-size: .5rem;
+  margin-inline-end: .375rem;
+  border-radius: .125rem;
+}
+
+.ledger-chart summary { cursor: pointer; }
+.ledger-chart-table { max-inline-size: 100%; overflow: auto; }
+.ledger-chart table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.ledger-chart :is(th, td) { padding: .375rem; text-align: start; border-block-end: 1px solid var(--ledger-line); }
+
+.ledger-overview-insights {
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: .75rem;
+}

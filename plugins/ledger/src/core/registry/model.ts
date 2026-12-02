@@ -1,0 +1,122 @@
+import { z } from "zod";
+import { validateBankKey } from "../reconciliation/csv.ts";
+
+export const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/);
+export const date = z.iso.date();
+const label = z.string().trim().min(1).max(500);
+const currency = z.string().regex(/^[A-Z]{3}$/);
+const minor = z.string().regex(/^[1-9][0-9]{0,29}$/);
+const business = z.strictObject({ kind: z.literal("business"), id, name: label });
+const client = z.strictObject({ kind: z.literal("client"), id, businessId: id, name: label });
+const project = z.strictObject({
+  kind: z.literal("project"), id, clientId: id, name: label,
+  jiraInstance: label, jiraProjectKey: z.string().regex(/^[A-Z][A-Z0-9_]{0,127}$/),
+});
+const contract = z.strictObject({ kind: z.literal("contract"), id, clientId: id, reference: label });
+const accountId = z.string().refine(value => {
+  try {
+    validateBankKey(value);
+    return true;
+  } catch {
+    return false;
+  }
+}, "Некорректный идентификатор расчётного счёта.");
+export const settlementForContract = z.strictObject({ clientId: id, contractId: id });
+export const settlementByAccount = z.strictObject({ accountId });
+/**
+ * Current settlement configuration used by accounting, the client card and documents.
+ * The account ID is the stable key used in statement imports. It is unique across
+ * the current profile. Both registry lookups return null for an unconfigured key.
+ */
+export const settlement = settlementForContract.extend({
+  contour: z.enum(["employment", "autonomo"]), currency, accountId,
+});
+export type Settlement = z.infer<typeof settlement>;
+const settlementRecord = settlement.extend({ kind: z.literal("settlement"), id });
+const contractVersion = z.strictObject({
+  kind: z.literal("contractVersion"), id, contractId: id, version: z.number().int().positive(),
+  startsOn: date, source: label,
+});
+export const rate = z.strictObject({
+  kind: z.literal("rate"), id, contractId: id, projectId: id, minor, currency,
+  unit: z.literal("hour"), source: label, startsOn: date.nullable(), endsBefore: date.nullable(),
+});
+const originalMetadata = z.strictObject({
+  id,
+  name: z.string().min(1).max(255).regex(/^[^/\\\x00-\x1f]+$/),
+  contentType: z.string().max(128).regex(/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i),
+});
+const fileMetadata = originalMetadata.extend({ kind: z.literal("signedFile"), versionId: id, signedOn: date });
+const personalIncome = z.strictObject({
+  kind: z.literal("personalIncome"), id, category: z.enum(["salary", "bonus"]),
+  period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), minor, currency, source: label, receivedOn: date.nullable(),
+});
+const shared = [business, client, project, contract, contractVersion, rate, personalIncome] as const;
+const contentBase64 = z.base64().min(4).max(4 * 1024 * 1024).refine(
+  value => !value.endsWith("=") || (value.endsWith("==") ? /[AQgw]==$/.test(value) : /[AEIMQUYcgkosw048]=$/.test(value)),
+  "Неканоническая кодировка файла.",
+);
+const documentType = z.enum(["payslip", "taxCertificate"]);
+const documentYear = z.int().min(1).max(9999);
+const documentFields = originalMetadata.extend({
+  ...settlementForContract.shape, type: documentType, year: documentYear, month: z.int().min(1).max(12).optional(),
+});
+const validPeriod = ({ type, month }: z.infer<typeof documentFields>) => (type === "payslip") === (month !== undefined);
+const periodError = { path: ["month"], message: "Для расчётного листка нужен месяц, для справки достаточно года." };
+const fileIntegrity = { sha256: z.hash("sha256"), bytes: z.int().positive() };
+export const employmentUpload = documentFields.extend({ contentBase64 }).refine(validPeriod, periodError);
+export const employmentDocument = documentFields.extend({ kind: z.literal("employmentDocument"), ...fileIntegrity })
+  .refine(validPeriod, periodError);
+export const employmentFile = settlementForContract.extend({ id });
+export type EmploymentDocument = z.infer<typeof employmentDocument>;
+export type EmploymentUpload = z.infer<typeof employmentUpload>;
+export const recordInput = z.discriminatedUnion("kind", [...shared, fileMetadata.extend({ contentBase64 })]);
+export const registryRecord = z.discriminatedUnion("kind", [
+  ...shared, settlementRecord, fileMetadata.extend(fileIntegrity), employmentDocument,
+]);
+export type RecordInput = z.infer<typeof recordInput>;
+export type RegistryRecord = z.infer<typeof registryRecord>;
+export type RecordKind = RegistryRecord["kind"];
+export type Rate = z.infer<typeof rate>;
+
+export const recordKind = z.enum([...shared.map(schema => schema.shape.kind.value), "signedFile", "settlement"]);
+export const rateAt = z.strictObject({ contractId: id, projectId: id, on: date });
+export const closeRateInput = z.strictObject({ id, endsBefore: date });
+export const page = z.strictObject({
+  after: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(100).optional(),
+});
+export const employmentList = page.extend({
+  clientId: id, type: documentType.optional(), year: documentYear.optional(),
+});
+export const employmentPage = z.strictObject({ items: employmentDocument.array(), next: z.int().positive().nullable() });
+export const originalResponse = z.strictObject({ contentBase64: z.base64() });
+export const journalEntry = z.strictObject({
+  sequence: z.number().int().positive(), actorId: id, at: z.iso.datetime(), kind: z.enum([...recordKind.options, "employmentDocument"]),
+  recordId: id, action: z.enum(["add", "closeRate", "setSettlement"]), before: registryRecord.nullable(), after: registryRecord,
+});
+export type JournalEntry = z.infer<typeof journalEntry>;
+export type Actor = { id: string; role: "owner" | "editor" | "reader" };
+
+export class RegistryError extends Error {
+  readonly code: "forbidden" | "not_found" | "conflict" | "invalid";
+
+  constructor(code: RegistryError["code"], message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export function requireAccess(actor: Actor | null, kind: RecordKind | "journal", write = false): Actor {
+  if (!actor || !id.safeParse(actor.id).success || !["owner", "editor", "reader"].includes(actor.role)
+    || (actor.role !== "owner" && (kind === "journal" || kind === "signedFile" || kind === "employmentDocument" || kind === "personalIncome"))
+    || (write && actor.role === "reader")) {
+    throw new RegistryError("forbidden", "Недостаточно прав для операции с реестром.");
+  }
+  return actor;
+}
+
+export function validateRatePeriod(rate: Rate) {
+  if (rate.endsBefore && (!rate.startsOn || rate.endsBefore <= rate.startsOn)) {
+    throw new RegistryError("invalid", "Окончание периода должно быть позже известной даты начала.");
+  }
+}

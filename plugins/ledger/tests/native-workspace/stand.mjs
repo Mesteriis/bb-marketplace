@@ -1,0 +1,94 @@
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { experimental_PluginRpcCallError } from "@get-bb/plugin-sdk/app";
+
+const require = createRequire(import.meta.url);
+const nodePaths = (process.env.LEDGER_TEST_MODULES ?? process.env.UI_NODE_MODULES ?? "").split(":");
+const { build } = require(resolve(process.env.ESBUILD ?? resolve(nodePaths[0], "esbuild")));
+const { chromium } = require(resolve(process.env.PLAYWRIGHT_CORE ?? resolve(nodePaths[0], "playwright-core")));
+const origin = "https://ledger.test";
+export const workspacePath = "/plugins/makosh-ledger/ledger";
+export const settingsPath = "/settings/plugins/makosh-ledger";
+const hostMarkup = `<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light; --background: #f7f7f9; --foreground: rgb(25, 30, 35);
+    --card: white; --border: #d7dadf; --sidebar: #f0f0f4; --primary: #424eb3; --primary-foreground: white; }
+  :root.dark { color-scheme: dark; --background: #171922; --foreground: rgb(225, 230, 235);
+    --card: #21242e; --border: #414554; --sidebar: #1c1e28; --primary: #abb6ff; --primary-foreground: #11121a; }
+  body { margin: 0; font: 14px system-ui; background: var(--background); color: var(--foreground); }
+  #host-header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 14px;
+    background: var(--sidebar); border-bottom: 1px solid var(--border); }
+  #host-grid { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; }
+  #left:not(:empty) { width: 220px; background: var(--sidebar); border-right: 1px solid var(--border); }
+  #right:not(:empty) { width: 245px; padding: 12px; border-left: 1px solid var(--border); }
+  #left nav { display: grid; gap: 10px; padding: 10px; background: var(--sidebar); }
+  #left nav p { margin: 4px; font-size: 12px; }
+  #left nav button { display: block; width: 100%; padding: 6px; border: 0; border-radius: 6px;
+    background: transparent; color: inherit; text-align: left; }
+  #left nav button[aria-current="page"] { background: var(--card); font-weight: 650; }
+  #right dl { margin: 0; }
+  #right dd { margin: 0 0 10px; }
+  #toggle-nav { display: none; }
+  @media (max-width: 700px) {
+    #host-grid { display: block; }
+    #left:not(:empty) { display: none; }
+    #left.open:not(:empty), #right:not(:empty) { display: block; width: auto; border: 0; }
+    #toggle-nav:not([hidden]) { display: inline-block; }
+  }
+</style>
+<div id="overlay" data-bb-plugin="makosh-ledger"></div>
+<header id="host-header">
+  <strong>BB · Ledger</strong>
+  <span>Синтетический хост</span>
+  <button id="toggle-nav" aria-controls="left" aria-expanded="false" hidden>Панель разделов BB</button>
+  <span id="header" data-bb-plugin="makosh-ledger"></span>
+  <button id="toggle-details" hidden>Детали</button>
+</header>
+<div id="host-grid">
+  <aside id="left" data-bb-plugin="makosh-ledger"></aside>
+  <div id="body" data-bb-plugin="makosh-ledger"></div>
+  <aside id="right" data-bb-plugin="makosh-ledger"></aside>
+</div>
+</html>`;
+
+const bundle = await build({
+  entryPoints: [fileURLToPath(new URL("./route.jsx", import.meta.url))],
+  bundle: true, jsx: "automatic", write: false, outdir: "out", nodePaths,
+  alias: { react: resolve(nodePaths[0], "react"), "react-dom": resolve(nodePaths[0], "react-dom") },
+});
+export async function openLedger(t, { post, rpc }, startPath = workspacePath) {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.setDefaultTimeout(5000);
+  page.on("pageerror", error => errors.push(error.message));
+  const calls = { unlocks: 0, protected: 0 };
+  await page.route(origin + "/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.includes("/http/owner/")) {
+      const endpoint = path.slice(path.indexOf("/owner/"));
+      if (endpoint === "/owner/unlock") calls.unlocks++;
+      const response = await post(endpoint, request.headers().authorization.slice(7));
+      return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
+    }
+    if (path === "/rpc") {
+      const { method, input } = request.postDataJSON();
+      calls.protected++;
+      try {
+        return route.fulfill({ json: { ok: true, value: await rpc(method, input) } });
+      } catch (error) {
+        if (!(error instanceof experimental_PluginRpcCallError)) throw error;
+        return route.fulfill({ json: { ok: false, error: { code: error.code, message: error.message } } });
+      }
+    }
+    return route.fulfill({ contentType: "text/html", body: hostMarkup });
+  });
+  await page.goto(origin + startPath);
+  await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
+  await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
+  return { page, errors, calls };
+}

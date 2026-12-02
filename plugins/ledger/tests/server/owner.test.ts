@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setup } from "./fixture.ts";
+
+const projectId = "synthetic-project";
+const threadId = "synthetic-thread";
+
+test("production server binds a Telegram result to the issuing owner session", async t => {
+  const { harness, post, unlock, rpc } = await setup(t);
+  harness.sdk.stub("threads.get", async () => ({ id: threadId, projectId }));
+  harness.sdk.stub("threads.send", async () => ({ ok: true }));
+  const token = await unlock();
+  const other = await unlock();
+  for (const session of [token, other]) {
+    await rpc("telegram.bindThread", { token: session, projectId, threadId });
+  }
+  const search = { projectId, threadId, source: "telegram", chatId: "-12345", query: "receipt",
+    dateFrom: "2026-10-01", dateTo: "2026-10-02" };
+  await assert.rejects(rpc("expense_source_search", search), { code: "forbidden" });
+  const result = await rpc("expense_source_search", { ...search, token }) as { requestId: string };
+  const lookup = { projectId, requestId: result.requestId };
+  await assert.rejects(rpc("expense_telegram_search_result", { ...lookup, token: other }), { code: "forbidden" });
+  const report = (requestId: string) => harness.behavior.callAgentTool("ledger_expense_telegram_result", {
+    requestId, result: { messages: [], next: null },
+  }, { projectId, threadId });
+  await report(result.requestId);
+  assert.deepEqual(await rpc("expense_telegram_search_result", { ...lookup, token }), {
+    status: "results", chatId: "-12345", verification: "thread_reported", messages: [], next: null,
+  });
+  const pending = await rpc("expense_source_search", { ...search, token }) as { requestId: string };
+  await post("/owner/revoke", token);
+  await assert.rejects(rpc("expense_telegram_search_result", { ...lookup, token }), { code: "forbidden" });
+  assert.equal((await report(pending.requestId) as { isError: boolean }).isError, true);
+});
+
+test("production bank confirmation atomically persists the validated reason", async t => {
+  const { bb, unlock, rpc } = await setup(t);
+  const token = await unlock();
+  const invoice = { archive: "synthetic-archive", year: 2026, number: 5 };
+  bb.storage.database().prepare<[string, number, number, Uint8Array, Uint8Array]>(`
+    INSERT INTO imported_invoices VALUES (?, ?, ?, '2026-10', 'EUR', '10000', ?, 'record', ?, 'pdf')
+  `).run(invoice.archive, invoice.year, invoice.number, new Uint8Array(), new Uint8Array());
+  const account = "synthetic-bank";
+  const csv = "id,date,amount,currency,description\nop,2026-10-12,59.50,EUR,Synthetic";
+  const batch = await rpc("bank.previewImport", { token, account, csv }) as { token: string };
+  await rpc("bank.applyImport", { token, account, csv, confirmation: batch.token });
+  const payment = { operation: { account, id: "op" }, invoice, feeMinor: "50" };
+  const proposal = await rpc("bank.propose", { token, ...payment }) as { token: string };
+  const confirmation = { token, ...payment, confirmation: proposal.token };
+  await assert.rejects(rpc("bank.confirm", { ...confirmation, reason: "bank_fee" }), { code: "invalid" });
+  assert.equal(bb.storage.database().prepare("SELECT * FROM ledger_bank_payments").all().length, 0);
+  const result = await rpc("bank.confirm", { ...confirmation, reason: "partial_payment_with_fee" });
+  assert.deepEqual(await rpc("bank.confirm", { ...confirmation, reason: "partial_payment_with_fee" }), result);
+  await assert.rejects(rpc("bank.confirm", { ...confirmation, reason: null }), { code: "invalid" });
+  const saved = bb.storage.database().prepare<[], { reason: string }>(
+    "SELECT json_extract(receipt, '$.reason') AS reason FROM ledger_bank_payments",
+  ).get();
+  assert.equal(saved?.reason, "partial_payment_with_fee");
+});
+
+test("production RPC refuses owner methods when a client supplies no session", async t => {
+  const { harness, unlock, rpc } = await setup(t);
+  const { rpcMethods, cli } = harness.registrations;
+  for (const method of [
+    "import.preview", "import.apply", "import.journal", "registry.list", "time.calendar", "expense_list",
+    "bank.balance", "billing.latest", "taxPlanning.profiles", "export.listQuarters", "expenses.confirmCompensation",
+  ]) {
+    assert.ok(rpcMethods.includes(method), method);
+  }
+  for (const method of rpcMethods) {
+    await assert.rejects(rpc(method, {}), { code: "forbidden" }, method);
+  }
+  assert.equal(cli, null);
+  const token = await unlock();
+  assert.deepEqual(await rpc("import.journal", { token }), []);
+  assert.deepEqual(await rpc("expense_list", { token, projectId }), []);
+  assert.deepEqual(await rpc("export.listQuarters", { token, projectId, taxpayerId: "test-tax", year: 2026, quarter: 4 }), []);
+});
+
+test("production confirmation checks the receipt and amount, then reads persisted status", async t => {
+  const { unlock, rpc } = await setup(t);
+  const token = await unlock();
+  const expenseId = "synthetic-expense";
+  await rpc("expense_save", {
+    token, projectId, id: expenseId, supplier: "Учебный поставщик", category: "other",
+    date: "2026-10-12", minor: "2499", currency: "EUR", basis: "Учебный чек",
+  });
+  const { id: receiptId } = await rpc("expense_original_upload", {
+    token, projectId, expenseId, kind: "receipt", name: "test.pdf", source: { kind: "manual" },
+    content: Buffer.from("%PDF-1.7\nSynthetic receipt\n%%EOF\n").toString("base64"),
+  }) as { id: string };
+  const lookup = { token, projectId, expenseId };
+  const input = { ...lookup, receiptId, minor: "2499", currency: "EUR" };
+  const value = { projectId, expenseId, receiptId, minor: "2499", currency: "EUR", receiptName: "test.pdf" };
+  await assert.rejects(rpc("expenses.confirmCompensation", { ...input, minor: "2500" }), { code: "invalid" });
+  assert.deepEqual(await rpc("expenses.compensations", lookup), [{ ...value, status: "pending" }]);
+  assert.deepEqual(await rpc("expenses.confirmCompensation", input), { ...value, status: "confirmed" });
+  assert.deepEqual(await rpc("expenses.compensations", lookup), [{ ...value, status: "confirmed" }]);
+});

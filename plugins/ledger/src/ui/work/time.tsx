@@ -1,0 +1,260 @@
+import { useEffect, useState } from "react";
+import { matchesIssue, summarizeCalendar } from "../../core/time/calendar.ts";
+import { timeSchemas, type CalendarEntry } from "../../core/time/contract.ts";
+import type { RegistryRecord } from "../../core/registry/model.ts";
+import { Card, DateLabel, Empty, Feedback, Form, Row, describeIssue, useMutation, useRequestId, value } from "./primitives.tsx";
+import type { Calendar, TaskChoice, WorkScreensProps } from "./types.ts";
+
+type TimeProps = WorkScreensProps["time"];
+type Project = Extract<RegistryRecord, { kind: "project" }>;
+type Mode = "manual" | "timerStart" | "meeting";
+type Load = { state: "loading" } | { state: "ready"; calendar: Calendar } | { state: "error"; message: string };
+
+const sources = { ledger: "Ledger", jira: "Jira", mactower: "MacTower" };
+const states = { draft: "Черновик", running: "Таймер идёт", submitted: "Списано", unknown: "Требует сверки" };
+
+function duration(seconds: number) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds % 3600 / 60);
+  const remainder = seconds % 60;
+  return [hours && `${hours} ч`, minutes && `${minutes} мин`, remainder && `${remainder} с`]
+    .filter(Boolean).join(" ") || "0 с";
+}
+
+function taskKey(task: TaskChoice) {
+  return JSON.stringify([task.projectId, task.id]);
+}
+
+function TaskField({ tasks, projects }: { tasks: readonly TaskChoice[]; projects: readonly Project[] }) {
+  return <label>Задача<select required name="task">
+    <option value="">Выберите задачу</option>
+    {tasks.map(task => <option key={taskKey(task)} value={taskKey(task)}>
+      {task.label} · {projects.find(project => project.id === task.projectId)?.name ?? task.projectId}
+    </option>)}
+  </select></label>;
+}
+
+function RecordList({ rows, title, time, tasks, projects, refresh }: {
+  rows: CalendarEntry[];
+  title: string;
+  time: TimeProps;
+  tasks: readonly TaskChoice[];
+  projects: readonly Project[];
+  refresh: () => void;
+}) {
+  const mutation = useMutation(refresh);
+  const { operations, canEdit, jiraUnavailable } = time;
+
+  async function post(id: string, method: "submit" | "recover") {
+    await mutation.run(async () => {
+      const row = await operations[method]({ id });
+      if (row.state === "submitted") return;
+      refresh();
+      throw new Error("Списание пока не подтверждено Jira. Проверьте его статус перед повторной отправкой.");
+    }, "Списание подтверждено.");
+  }
+
+  return <Card title={title}>
+    <Feedback mutation={mutation} />
+    {!rows.length && <Empty>За выбранный период записей нет.</Empty>}
+    {rows.map(row => {
+      const id = row.localId;
+      const jira = row.jira;
+      const remoteId = row.remoteId;
+      const task = time.tasks.find(item => item.id === row.target?.taskId && item.projectId === row.target.projectId);
+      const project = projects.find(item => item.id === row.target?.projectId);
+      const assignable = row.needsReview && !row.target && !id && jira && remoteId && row.state === "submitted";
+      const availableTasks = assignable ? tasks.filter(item => matchesIssue(item.jira, jira)) : [];
+      return <div key={id ?? JSON.stringify([jira?.instance, remoteId, row.day])} className="lw-record">
+        <Row title={task?.label ?? jira?.issueKey ?? row.target?.taskId ?? "Запись без привязки"}
+          detail={<><DateLabel date={row.day} /> · {sources[row.origin]}{project && ` · ${project.name}`}
+            {row.seconds !== null && ` · ${duration(row.seconds)}`}</>}>
+          <span className={row.needsReview ? "lw-badge lw-warning" : "lw-badge"}>
+            {!row.target && row.state === "submitted" ? "Без привязки" : states[row.state]}
+          </span>
+        </Row>
+        {canEdit && id && row.state === "draft" &&
+          <button className="lw-primary" disabled={mutation.pending || (!!jira && jiraUnavailable)}
+            onClick={() => void post(id, "submit")}>Списать время</button>}
+        {canEdit && id && row.state === "unknown" &&
+          <button disabled={mutation.pending || jiraUnavailable}
+            onClick={() => void post(id, "recover")}>Проверить списание в Jira</button>}
+        {canEdit && assignable && availableTasks.length > 0 && <details>
+          <summary>Привязать запись</summary>
+          <Form label="Сохранить привязку" pending={mutation.pending} submit={data => mutation.run(async () => {
+            const target = availableTasks.find(task => taskKey(task) === value(data, "task"));
+            if (!target) throw new Error("Выберите задачу для привязки.");
+            await operations.assign({ ...jira, remoteId, day: row.day, projectId: target.projectId, taskId: target.id });
+          }, "Запись привязана.")}>
+            <TaskField tasks={availableTasks} projects={projects} />
+          </Form>
+        </details>}
+        {canEdit && assignable && availableTasks.length === 0 && <small>Для этой записи нет доступной задачи с тем же ключом и экземпляром Jira.</small>}
+      </div>;
+    })}
+  </Card>;
+}
+
+function DraftActions({ time, tasks, projects, canStart, refresh, setTimer }: {
+  time: TimeProps;
+  tasks: readonly TaskChoice[];
+  projects: readonly Project[];
+  canStart: boolean;
+  refresh: () => void;
+  setTimer: (timer: TimeProps["runningTimer"]) => void;
+}) {
+  const mutation = useMutation(refresh);
+  const request = useRequestId();
+
+  async function create(mode: Mode, data: FormData) {
+    const saved = await mutation.run(async () => {
+      const task = tasks.find(item => taskKey(item) === value(data, "task"));
+      if (!task) throw new Error("Выберите задачу для списания.");
+      const base = { projectId: task.projectId, taskId: task.id, comment: value(data, "comment") };
+      if (mode === "manual") {
+        const date = new Date(value(data, "startedAt"));
+        if (!Number.isFinite(date.getTime())) throw new Error("Укажите дату и время начала.");
+        const fields = { ...base, startedAt: date.toISOString(), seconds: Number(value(data, "seconds")) };
+        const input = timeSchemas["time.manual"].input.safeParse({ ...fields, id: request.identify({ mode, ...fields }) });
+        if (!input.success) throw new Error("Укажите длительность от секунды до 365 дней.");
+        await time.operations.manual(input.data);
+      } else if (mode === "meeting") {
+        const meetingId = value(data, "meetingId");
+        if (!time.meetings.some(meeting => meeting.id === meetingId)) throw new Error("Выберите завершённую встречу.");
+        const fields = { ...base, meetingId };
+        await time.operations.meeting({ ...fields, id: request.identify({ mode, ...fields }) });
+      } else {
+        const timer = await time.operations.timerStart({ ...base, id: request.identify({ mode, ...base }) });
+        if (timer.state !== "running") throw new Error("Таймер уже завершён. Обновите период.");
+        setTimer({ id: timer.id, startedAt: timer.startedAt });
+      }
+    }, mode === "timerStart" ? "Таймер запущен." : "Черновик добавлен.");
+    if (saved) request.clear();
+    return saved;
+  }
+
+  const modes = [
+    { mode: "manual", summary: "Записать вручную", submit: "Добавить черновик" },
+    { mode: "timerStart", summary: "Таймер", submit: "Запустить таймер", disabled: !canStart },
+    { mode: "meeting", summary: "Встречи", submit: "Учесть встречу", disabled: !time.meetings.length },
+  ] as const;
+
+  return <Card title="Добавить время">
+    <Feedback mutation={mutation} />
+    {!tasks.length && <Empty>Выберите клиента и проект с доступной задачей.</Empty>}
+    {!!tasks.length && modes.map(({ mode, summary, submit, ...options }) => <details key={mode}>
+      <summary>{summary}</summary>
+      {"disabled" in options && options.disabled
+        ? <p>{mode === "meeting" ? "Завершённых встреч для списания нет." : "Таймер уже запущен."}</p>
+        : <Form label={submit} pending={mutation.pending} submit={data => create(mode, data)}>
+          <TaskField tasks={tasks} projects={projects} />
+          {mode === "manual" && <>
+            <label>Начало (местное время)<input name="startedAt" type="datetime-local" step="1" required /></label>
+            <label>Длительность, секунд<input name="seconds" type="number" min="1" max="31536000" step="1" required /></label>
+          </>}
+          {mode === "meeting" && <label>Встреча<select name="meetingId" required>
+            <option value="">Выберите встречу</option>
+            {time.meetings.map(meeting => <option key={meeting.id} value={meeting.id}>{meeting.title}</option>)}
+          </select></label>}
+          <label>Комментарий<input name="comment" maxLength={4000} /></label>
+        </Form>}
+    </details>)}
+  </Card>;
+}
+
+function ActiveTimer({ timer, time, refresh, stopped }: {
+  timer: NonNullable<TimeProps["runningTimer"]>;
+  time: TimeProps;
+  refresh: () => void;
+  stopped: () => void;
+}) {
+  const [now, setNow] = useState(Date.now);
+  const mutation = useMutation(refresh);
+  useEffect(() => {
+    const interval = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, []);
+  return <Card title="Активный таймер">
+    <p>{duration(Math.max(0, Math.floor((now - Date.parse(timer.startedAt)) / 1000)))}</p>
+    <Feedback mutation={mutation} />
+    {time.canEdit && <button className="lw-primary" disabled={mutation.pending} onClick={() => void mutation.run(async () => {
+      await time.operations.timerStop({ id: timer.id });
+      stopped();
+    }, "Таймер остановлен.")}>Остановить таймер</button>}
+  </Card>;
+}
+
+export function Time({ time, projects, projectIds, allowAssignments }: {
+  time: TimeProps;
+  projects: readonly Project[];
+  projectIds?: ReadonlySet<string>;
+  allowAssignments: boolean;
+}) {
+  const [view, setView] = useState<"today" | "month">("today");
+  const [month, setMonth] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [timer, setTimer] = useState<TimeProps["runningTimer"]>();
+  const [stoppedId, setStoppedId] = useState<string>();
+  const [load, setLoad] = useState<Load>({ state: "loading" });
+  const calendar = time.operations.calendar;
+  const refresh = () => setRevision(previous => previous + 1);
+
+  useEffect(() => {
+    let current = true;
+    const input = view === "month" && month ? { view, anchor: `${month}-01` } : { view };
+    void Promise.resolve().then(() => calendar(input)).then(
+      result => { if (current) setLoad({ state: "ready", calendar: result }); },
+      error => { if (current) setLoad({ state: "error", message: describeIssue(error) }); },
+    );
+    return () => { current = false; };
+  }, [calendar, view, month, revision]);
+
+  const result = load.state === "ready" ? load.calendar : undefined;
+  const rows = result?.entries.filter(row => !projectIds || (row.target && projectIds.has(row.target.projectId))) ?? [];
+  const localRows = rows.filter(row => row.origin === "ledger");
+  const externalRows = rows.filter(row => row.origin !== "ledger" && !row.needsReview);
+  const reviewRows = rows.filter(row => row.origin !== "ledger" && row.needsReview);
+  const tasks = allowAssignments ? time.tasks.filter(task => projectIds?.has(task.projectId)) : [];
+  const active = rows.find(row => row.state === "running" && row.localId && row.startedAt);
+  const loadedTimer = active?.localId && active.startedAt ? { id: active.localId, startedAt: active.startedAt } : undefined;
+  const running = [timer, time.runningTimer, loadedTimer].find(item => item && item.id !== stoppedId);
+
+  return <div className="lw-stack">
+    <div className="lw-actions" role="group" aria-label="Период учёта">
+      <button aria-pressed={view === "today"} onClick={() => { if (view !== "today") { setLoad({ state: "loading" }); setView("today"); } }}>Сегодня</button>
+      <button aria-pressed={view === "month"} onClick={() => { if (view !== "month") { setLoad({ state: "loading" }); setView("month"); } }}>Месяц</button>
+      {view === "month" && <label>Выбрать месяц<input type="month" value={month} onChange={event => {
+        const selected = event.target.value;
+        if (selected !== month && (!selected || /^\d{4}-(0[1-9]|1[0-2])$/.test(selected))) {
+          setLoad({ state: "loading" });
+          setMonth(selected);
+        }
+      }} /></label>}
+      <button onClick={refresh}>Обновить время</button>
+    </div>
+    {!time.canEdit && <p>Доступен просмотр времени.</p>}
+    {time.jiraUnavailable && <p className="lw-notice" role="alert">Jira недоступна. Данные могут быть неполными.</p>}
+    {running && <ActiveTimer key={running.id} timer={running} time={time} refresh={refresh} stopped={() => {
+      setStoppedId(running.id);
+      setTimer(undefined);
+    }} />}
+    {load.state === "loading" && <p role="status">Загружается время…</p>}
+    {load.state === "error" && <p className="lw-notice" role="alert">{load.message}</p>}
+    {result && <Card title="Учтённое время" badge={<span className="lw-badge">{duration(
+      projectIds ? summarizeCalendar(result, rows).totalSeconds : result.totalSeconds)}</span>}>
+      <p><DateLabel date={result.from} />{result.through !== result.from && <> — <DateLabel date={result.through} /></>}</p>
+      {!result.readyToClose && <p>Период требует проверки перед закрытием.</p>}
+    </Card>}
+    <div className="lw-grid">
+      <div className="lw-stack">
+        {result && <>
+          <RecordList title="Записи Ledger" rows={localRows} {...{ time, tasks, projects, refresh }} />
+          <RecordList title="Внешние записи" rows={externalRows} {...{ time, tasks, projects, refresh }} />
+          <RecordList title="Неразобранные записи" rows={reviewRows} {...{ time, tasks, projects, refresh }} />
+        </>}
+      </div>
+      {time.canEdit && <DraftActions key={JSON.stringify([...projectIds ?? []])} time={time} tasks={tasks} projects={projects}
+        canStart={!running} refresh={refresh} setTimer={setTimer} />}
+    </div>
+  </div>;
+}

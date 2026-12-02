@@ -1,0 +1,34 @@
+export const sectionGroups = [
+  { title: "Рабочий стол", items: [
+    { id: "overview", title: "Обзор", symbol: "◈" },
+    { id: "history", title: "История", symbol: "◷" },
+  ] },
+  { title: "Реестр", items: [
+    { id: "clients", title: "Клиенты", symbol: "◇" },
+  ] },
+  { title: "Операции", items: [
+    { id: "migration", title: "Перенос MacTower", symbol: "⇄" },
+    { id: "time", title: "Время и встречи", symbol: "◴" },
+    { id: "close", title: "Закрытие месяца", symbol: "✓" },
+  ] },
+  { title: "Документы", items: [
+    { id: "contracts", title: "Договоры", symbol: "▤" },
+    { id: "invoices", title: "Счета", symbol: "≡" },
+    { id: "expenses", title: "Расходы и компенсации", symbol: "◇" },
+    { id: "bank", title: "Банковская сверка", symbol: "⇆" },
+  ] },
+  { title: "Отчётность", items: [
+    { id: "tax", title: "Налоговое планирование", symbol: "▥" },
+    { id: "quarter", title: "Квартальный пакет", symbol: "▦" },
+    { id: "archive", title: "Архив AEAT", symbol: "□" },
+  ] },
+  { title: "Хранение", items: [
+    { id: "backup", title: "Резервные копии", symbol: "▣" },
+  ] },
+] as const;
+
+export type LedgerSection = (typeof sectionGroups)[number]["items"][number]["id"];
+
+export const sectionTitles = Object.fromEntries(
+  sectionGroups.flatMap(({ items }) => [...items]).map(({ id, title }) => [id, title]),
+) as Record<LedgerSection, string>;

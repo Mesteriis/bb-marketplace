@@ -1,0 +1,208 @@
+{
+  "checked": "2026-12-01",
+  "sources": [
+    {
+      "id": "LIRPF",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-2006-20764",
+      "locator": "Ley 35/2006, ст. 14, 27–31, 80, 96, 101; DA 67 и DT 32",
+      "effective": "С 01.01.2007; DA 67 для 2026 года, DT 32 до 2027 включительно",
+      "excerpt": "Доход от деятельности определяется по применимому методу; связь актива с деятельностью учитывается отдельно. Возможен зачёт налога, уплаченного за рубежом, в пределах ст. 80."
+    },
+    {
+      "id": "RIRPF",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-2007-6820",
+      "locator": "RD 439/2007, ст. 7, 22, 28–35, 68, 109–111",
+      "effective": "С 01.04.2007; для авансов применять редакцию соответствующего упражнения",
+      "excerpt": "Упрощённая прямая оценка обычно ограничена чистым оборотом 600 000 евро за предыдущий год; режимы зависят от отказа, исключения и совместимости. Ст. 109–111 определяют обязанность, сумму и сроки авансов."
+    },
+    {
+      "id": "CHANGE26",
+      "url": "https://www.boe.es/buscar/doc.php?id=BOE-A-2026-24701",
+      "locator": "RDL 43/2026, ст. 2–3, заключительные положения 1 и 4",
+      "effective": "BOE 25.11.2026; отдельные эффекты с 01.01.2026 и 01.01.2027, новая редакция срока SIF с 26.11.2026",
+      "excerpt": "Меняет вычеты и módulos за 2026, правила авансов IRPF с 2027, вводит годовой режим IVA с 2027 и связывает срок SIF для пользователей со второй волной B2B."
+    },
+    {
+      "id": "AEAT-IRPF",
+      "url": "https://sede.agenciatributaria.gob.es/Sede/irpf/novedades-impuesto/novedades-normativa-2026.html",
+      "locator": "Меры RDL 43/2026, разделы о gastos, módulos и pagos fraccionados",
+      "effective": "Разъясняет раздельные эффекты для 2026 и с 01.01.2027",
+      "excerpt": "С 2027 для некоторых плательщиков по прямой оценке предусмотрены освобождение от авансов, сниженный процент и расчёт AEAT по выбору."
+    },
+    {
+      "id": "MODULES26",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-2025-25272",
+      "locator": "Orden HAC/1425/2025, ст. 1–3, приложения I–III, DA 1",
+      "effective": "Упражнение 2026; DA 1 применяется с поправкой RDL 43/2026",
+      "excerpt": "Перечни видов деятельности, отраслевые ограничения, единицы, ставки, поправочные индексы и порядок авансов определяются приказом за год."
+    },
+    {
+      "id": "MODULES27",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-2026-23174",
+      "locator": "Orden HAC/1161/2026, ст. 1–3, приложения I–III",
+      "effective": "Упражнение 2027; количественные пределы проверяются по RDL 43/2026",
+      "excerpt": "Годовые таблицы módulos IRPF и упрощённого IVA зависят от вида деятельности."
+    },
+    {
+      "id": "LIVA",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740",
+      "locator": "Ley 37/1992, ст. 3, 20–25, 68–70, 75, 79–84, 90–99, 101–110, 121–123, 163 nonies.4, 163 bis и далее, DT 13",
+      "effective": "С 01.01.1993; применять редакцию на дату операции или периода, включая переходные нормы",
+      "excerpt": "Место операции, devengo, курс, лицо, обязанное начислить налог, право на вычет, prorrata и регуляризация активов определяются отдельно; общий курс IVA установлен ст. 79.11."
+    },
+    {
+      "id": "RIVA",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-1992-28925",
+      "locator": "RD 1624/1992, ст. 61 septies–61 decies, 62–66, 71, 74 bis, 78–81",
+      "effective": "С 01.01.1993; ст. 74 bis применяется к новым версиям 303 с сентября/III квартала 2024",
+      "excerpt": "Определяет книги IVA, периодичность ликвидации, исправление 303 и содержание, периодичность и сроки 349."
+    },
+    {
+      "id": "LIS",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-2014-12328",
+      "locator": "Ley 27/2014, ст. 10–12, 15, 101–103",
+      "effective": "Периоды с 01.01.2015; применять редакцию упражнения",
+      "excerpt": "Начисление, связь с учётом, ограничения вычетов и правила амортизации входят в расчёт прямой оценки IRPF через отсылку ст. 28 LIRPF."
+    },
+    {
+      "id": "PGC",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-2007-19884",
+      "locator": "RD 1514/2007, часть II, NRV 2, 11",
+      "effective": "С 01.01.2008 для соответствующих упражнений",
+      "excerpt": "Первичная оценка валютной операции по спот-курсу на дату признания. Денежные позиции пересчитываются на закрытие; историческая стоимость неденежного актива сохраняет исходный курс."
+    },
+    {
+      "id": "BOOKS",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-2019-10487",
+      "locator": "Orden HAC/773/2019, ст. 1–5, 8–11, 13–14",
+      "effective": "С 01.01.2020; изменения ст. 12 и 14 с 01.01.2021",
+      "excerpt": "Книги IRPF зависят от режима и характера деятельности; по каждому активу отражаются стоимость, начало использования, амортизация и выбытие."
+    },
+    {
+      "id": "INVOICE",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-2012-14696",
+      "locator": "RD 1619/2012, ст. 6–7, 11–12, 15, 19",
+      "effective": "С 01.01.2013; для B2B учитывать переход RD 238/2026",
+      "excerpt": "Суммы счёта могут быть в иной валюте, начисленный IVA указывается в евро; для rectificativa предусмотрены отдельная серия, причины и идентификация исправляемых документов с оговорёнными исключениями."
+    },
+    {
+      "id": "CAL26",
+      "url": "https://sede.agenciatributaria.gob.es/Sede/ayuda/calendario-contribuyente/calendario-contribuyente-2026.html",
+      "locator": "Календарь AEAT по месяцам и моделям",
+      "effective": "Подачи в календарном 2026 году",
+      "excerpt": "Календарный год подачи включает отчётность за прошлый год; крайние дни сверяются по конкретному периоду и модели."
+    },
+    {
+      "id": "DEBIT26",
+      "url": "https://sede.agenciatributaria.gob.es/Sede/ayuda/calendario-contribuyente/calendario-contribuyente-2026/plazos-presentacion-autoliquidaciones-domiciliacion-bancaria.html",
+      "locator": "AEAT, таблица domiciliación по моделям",
+      "effective": "Календарный 2026 год",
+      "excerpt": "Подача с прямым списанием обычно закрывается раньше общего срока, с опубликованными календарными переносами."
+    },
+    {
+      "id": "AEAT-390",
+      "url": "https://sede.agenciatributaria.gob.es/Sede/ayuda/manuales-videos-folletos/manuales-practicos/manual-gran-empresa/se-declara-volumen-operaciones/obligados-presentar-modelo-303/exonerados-presentacion-modelo-390.html",
+      "locator": "AEAT, раздел 3.1.1",
+      "effective": "Сверено для обычного маршрута 303/390; новые режимы проверять по году",
+      "excerpt": "SII и определённые квартальные плательщики общего налогового режима территории освобождены от 390 и указывают требуемую годовую информацию в последнем 303 при наличии обязанности его подать."
+    },
+    {
+      "id": "AEAT-349",
+      "url": "https://sede.agenciatributaria.gob.es/static_files/Sede/Procedimiento_ayuda/GI28/instr_mod_349.pdf",
+      "locator": "Инструкция AEAT к Modelo 349, периодичность и rectificaciones",
+      "effective": "Применять вместе с действующей редакцией RIVA, ст. 78–81",
+      "excerpt": "Отчитываются по квалифицируемым операциям ЕС с разбивкой по контрагенту и ключу; при исправлении указывают исходный год и период и меняют сведения в предусмотренном блоке."
+    },
+    {
+      "id": "FIX303",
+      "url": "https://sede.agenciatributaria.gob.es/Sede/iva/presentar-declaracion-iva-modelo-303/errores-declaracion.html",
+      "locator": "AEAT, Errores en la declaración",
+      "effective": "Новый маршрут с сентября/III квартала 2024; ранее действует прежний порядок",
+      "excerpt": "Rectificativa через 303 с номером предыдущей подачи; существуют исключения для неправомерно начисленных квот и иных специальных случаев по ст. 74 bis RIVA."
+    },
+    {
+      "id": "FIX100",
+      "url": "https://sede.agenciatributaria.gob.es/Sede/irpf/campana-renta/modificacion-declaracion-renta-2025-presentada.html",
+      "locator": "AEAT, Renta WEB, Modificación de declaración presentada",
+      "effective": "Инструкция по IRPF за 2025 год; переход к rectificativa начался с упражнения 2024",
+      "excerpt": "Через Modelo 100 подают rectificativa ранее поданной декларации за то же упражнение."
+    },
+    {
+      "id": "SIF-BOE",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-2023-24840",
+      "locator": "RD 1007/2023, заключительное положение 4; RRSIF ст. 3–5 и 8–16",
+      "effective": "Регламент с 07.12.2023; срок адаптации пользователей в редакции от 26.11.2026",
+      "excerpt": "Требования к целостности и трассировке записей, alta/anulación, QR, декларации производителя и передаче записей в режиме VERI*FACTU."
+    },
+    {
+      "id": "SIF-AEAT",
+      "url": "https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/nota-informativa-ampliacion-plazo-adaptacion-facturacion.html",
+      "locator": "AEAT, Nota informativa о RDL 43/2026",
+      "effective": "26.11.2026; срок до 06.10.2028",
+      "excerpt": "AEAT подтверждает новую дату адаптации для обязанных пользователей SIF."
+    },
+    {
+      "id": "B2B-BOE",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-2026-7295",
+      "locator": "RD 238/2026, ст. 3–13, DT 2–3, DF 3–4",
+      "effective": "Вступление 20.04.2026; применение 06.10.2027 и 06.10.2028, отдельные статусы 06.10.2029",
+      "excerpt": "Испанский B2B, структурированный обмен, публичная или частная платформа, копия в публичное решение и уведомления о статусе."
+    },
+    {
+      "id": "B2B-ORDER",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-2026-20587",
+      "locator": "Orden HAC/1028/2026, ст. 2–6, DF única, приложение I",
+      "effective": "BOE 05.10.2026, вступление 06.10.2026",
+      "excerpt": "Запускает отсчёт переходных сроков и задаёт публичное решение, UBL и семантическую модель EN 16931."
+    },
+    {
+      "id": "B2B-AEAT",
+      "url": "https://sede.agenciatributaria.gob.es/Sede/iva/factura-electronica/calendario-implantacion.html",
+      "locator": "AEAT, Calendario de implantación",
+      "effective": "Отсчёт с 06.10.2026; волны 2027–2029",
+      "excerpt": "AEAT подтверждает даты выставления и получения электронных счетов, а также отдельные сроки передачи статусов."
+    },
+    {
+      "id": "SIF-TECH",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-2024-22138",
+      "locator": "Orden HAC/1177/2024, requisitos técnicos, contenido, QR y disposición final",
+      "effective": "С 29.10.2024; общий срок предложения адаптированных продуктов исчисляется от этой даты",
+      "excerpt": "Устанавливает цепочку записей, хеш, подпись, журнал событий, форматы и содержание QR."
+    },
+    {
+      "id": "AEAT-ROI",
+      "url": "https://sede.agenciatributaria.gob.es/Sede/iva/iva-operaciones-comercio-exterior/identificacion-realizar-operaciones-otros-empresarios-ue.html",
+      "locator": "AEAT, ROI, VIES, NIF-IVA, modelo 036",
+      "effective": "Правила регистрации и проверки для операций на дату проверки",
+      "excerpt": "Alta в ROI запрашивается через 036; условия для услуг зависят от места, освобождения и субъекта налога."
+    },
+    {
+      "id": "AEAT-IVA",
+      "url": "https://sede.agenciatributaria.gob.es/Sede/iva/novedades-iva/novedades-normativa-2026.html",
+      "locator": "AEAT, меры RDL 43/2026, declaración anual",
+      "effective": "Новый добровольный режим с 01.01.2027",
+      "excerpt": "Годовая ликвидация IVA с тремя авансовыми платежами, как правило по четверти суммы за предыдущий год; для 2027 действует специальное окно выбора в марте."
+    },
+    {
+      "id": "AMORT",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-1998-7200",
+      "locator": "Orden de 27 de marzo de 1998, tabla anexa",
+      "effective": "С 28.03.1998; для действующей estimación directa simplificada применяется через ст. 30 RIRPF",
+      "excerpt": "Линейная амортизация материальных активов по категории, максимальному коэффициенту и максимальному сроку."
+    },
+    {
+      "id": "FORM100",
+      "url": "https://www.boe.es/buscar/act.php?id=BOE-A-2026-7041",
+      "locator": "Orden HAC/277/2026, ст. 7–8, 13 и приложение I",
+      "effective": "IRPF за 2025, кампания 08.04–30.06.2026",
+      "excerpt": "Утверждает Modelo 100 за 2025, сроки подачи и прямого списания."
+    },
+    {
+      "id": "AEAT-FORMS",
+      "url": "https://sede.agenciatributaria.gob.es/Sede/ayuda/manuales-videos-folletos/manuales-practicos/manual-iva-2026/capitulo-08-gestion-iva/autoliquidaciones-iva/modelos.html",
+      "locator": "Manual práctico IVA 2026, гл. 8, таблица периодических форм",
+      "effective": "2026 год; сроки и версия формы сверяются по конкретному периоду",
+      "excerpt": "В общем режиме применяется 303 с квартальной или месячной периодичностью. В специальном режиме групп применяется ежемесячная индивидуальная 322 и сводная 353."
+    }
+  ]
+}

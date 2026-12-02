@@ -1,0 +1,316 @@
+import { reportingSchema } from "./src/adapters/bb/app-shell/reporting-contract.ts";
+import { accountingContext } from "./src/adapters/bb/reconciliation/accounting.ts";
+import { id } from "./src/core/registry/model.ts";
+import { registerWorkspaceActivity } from "./src/adapters/bb/composition/workspace-activity.ts";
+import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
+import { join } from "node:path";
+import { z } from "zod";
+import { registerLedgerAccess, type LedgerScope } from "./src/adapters/bb/access/index.ts";
+import { restoredSnapshot } from "./src/adapters/bb/backup-host/target.ts";
+import { registerBackupRoutes } from "./src/adapters/bb/backup-host/index.ts";
+import { backupHost } from "./src/adapters/bb/backup/host.ts";
+import { registerBank } from "./src/adapters/bb/composition/bank.ts";
+import { createOwnerRpc } from "./src/adapters/bb/composition/owner-rpc.ts";
+import { registerExpenseRoutes } from "./src/adapters/bb/expenses/routes.ts";
+import { createImporter, StaleImport } from "./src/adapters/bb/import.ts";
+import { ImportError, importSource, mappingSchema } from "./src/adapters/bb/mactower-snapshot.ts";
+import { createReconciliation } from "./src/adapters/bb/reconciliation/service.ts";
+import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
+import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.ts";
+
+import { ledgerConfig } from "./src/adapters/bb/composition/config.ts";
+import { guardJira, resolveLedgerTarget } from "./src/adapters/bb/composition/time.ts";
+import { financials, issuedBilling, registerQuarterExports } from "./src/adapters/bb/composition/financials.ts";
+import { registerCompensations } from "./src/adapters/bb/composition/compensations.ts";
+import { openExpenseStore } from "./src/adapters/bb/expenses/store.ts";
+import { openBillingStore } from "./src/adapters/bb/billing/store.ts";
+import { registerBillingRoutes } from "./src/adapters/bb/billing/routes.ts";
+import { createRegistryStore } from "./src/adapters/bb/registry/store.ts";
+import { createQuarterExport } from "./src/adapters/bb/export/service.ts";
+import { createTaxArchiveStore } from "./src/adapters/bb/tax-archive/store.ts";
+import { registerTaxPlanningRoutes } from "./src/adapters/bb/tax-planning/routes.ts";
+import { createTimeStore } from "./src/adapters/bb/time/store.ts";
+import { registerTimeRpc } from "./src/adapters/bb/time/rpc.ts";
+import { createJiraCloudTime } from "./src/adapters/bb/time/jira-cloud.ts";
+import { lastWorkingDate } from "./src/core/billing-fx/calendar.ts";
+import { selection as billingSelection } from "./src/core/billing/contracts.ts";
+import { civilDay } from "./src/core/time/calendar.ts";
+import { timeSchemas } from "./src/core/time/contract.ts";
+
+export default function plugin(bb: BbPluginApi) {
+  const sha256 = process.env.LEDGER_OWNER_VERIFIER_SHA256;
+  const access = registerLedgerAccess(bb, sha256 === undefined ? undefined : {
+    sha256, scopes: ["registry", "expenses", "time", "archive", "telegram", "git-backup"],
+  });
+  const owner = createOwnerRpc(bb, access);
+  const actor = { id: "ledger-owner", role: "owner" as const };
+  function resolveOwner(scope: LedgerScope) {
+    return () => {
+      access.requireScope(owner.token(), scope);
+      return actor;
+    };
+  }
+  const requireTime = resolveOwner("time");
+  const requireExpenses = resolveOwner("expenses");
+  const requireArchive = resolveOwner("archive");
+  const config = ledgerConfig();
+  const storage = bb.storage.database();
+  const db = {
+    exec: (sql: string) => storage.exec(sql),
+    prepare: (sql: string) => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
+  };
+  const directory = join(bb.server.experimental_dataDir, "plugins", "makosh-ledger", "mactower-import");
+  const importer = createImporter(db, directory);
+  const registry = createRegistryStore(db);
+  const accounting = accountingContext(db, registry, actor, config.contractId, config.archive);
+  const bank = createReconciliation(db, accounting);
+  const expenses = openExpenseStore(storage);
+  const archive = createTaxArchiveStore(db);
+  const billing = issuedBilling(openBillingStore(db), registry, actor, config);
+
+  const timeZone = "Europe/Moscow";
+  const resolveTarget = resolveLedgerTarget(registry, actor, config);
+  registerTimeRpc(owner.scoped("time", "time.calendar"), {
+    timeZone,
+    resolve(query) {
+      requireTime();
+      return resolveTarget(query);
+    },
+    jira: guardJira(createJiraCloudTime(config.jira, timeZone), requireTime),
+  });
+  const timeCatalog = z.object({
+    meetings: z.array(z.object({ id: z.string(), title: z.string(), endedAt: z.number().nullable() })),
+  });
+  const timeStore = createTimeStore(db);
+  owner.scoped("time").rpc.register(defineRpcContract({
+    "workspace.time": {
+      input: z.strictObject({ taskId: z.string().max(200).optional(), on: z.iso.date() }), output: z.json(),
+    },
+  }), {
+    async "workspace.time"({ taskId, on }, context) {
+      if (taskId) return { targets: resolveTarget({ day: on, taskId }).map(target => ({ target })) };
+      const calendar = timeSchemas["time.calendar"].output.parse(await owner.invoke(
+        "time.calendar", { view: "month", anchor: on }, context.experimental_signal));
+      const targets = new Map<string, { target: NonNullable<typeof calendar.entries[number]["target"]> }>();
+      for (const row of calendar.entries) {
+        const choices = row.target ? [row.target] : row.jira
+          ? resolveTarget({ day: row.day, jira: row.jira }) : [];
+        for (const target of choices) targets.set(JSON.stringify(target), { target });
+      }
+      const meetings = await Promise.resolve().then(() => bb.sdk.plugins.callRpc({
+        pluginId: "meetings", method: "meetings.list", input: { filter: "past", limit: 50 }, outputSchema: timeCatalog,
+      })).then(response => response.meetings.filter(row => row.endedAt !== null).map(({ id, title }) => ({ id, title })),
+        () => []);
+      requireTime();
+      context.experimental_signal.throwIfAborted();
+      const timer = timeStore.all().find(row => row.state === "running");
+      return { meetings, targets: [...targets.values()], jiraUnavailable: !config.jira.length,
+        ...(timer ? { runningTimer: { id: timer.id, startedAt: timer.startedAt } } : {}) };
+    },
+  });
+  const workspace = registerWorkspaceActivity(owner, db, config.contractId, accounting, scope => {
+    try {
+      access.requireScope(owner.token(), scope);
+      return true;
+    } catch (error) {
+      if (error instanceof experimental_PluginRpcRefusal && error.code === "forbidden") return false;
+      throw error;
+    }
+  });
+  registerBillingRoutes(owner.scoped("time", "billing.preview"), {
+    contractId: config.contractId, archive: config.archive, resolveActor: requireTime,
+    policy: ({ month }) => config.policy(month),
+    billingCalendar: config.calendar,
+    compensationSummary: workspace.compensationSummary,
+    beforeClose(month) {
+      if (workspace.monthChecks(month).some(check => !check.completed)) {
+        throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Завершите открытые проверки месяца." });
+      }
+    },
+    async readCalendar(month, signal) {
+      const input = { view: "month", anchor: `${month}-01` };
+      return timeSchemas["time.calendar"].output.parse(await owner.invoke("time.calendar", input, signal));
+    },
+  });
+  owner.scoped("time").rpc.register(defineRpcContract({
+    "billing.manualRequirement": { input: billingSelection, output: z.object({ required: z.boolean(), date: z.iso.date().nullable() }) },
+  }), {
+    async "billing.manualRequirement"(input, context) {
+      try {
+        await owner.invoke("billing.preview", input, context.experimental_signal);
+        return { required: false, date: null };
+      } catch (error) {
+        if (!(error instanceof experimental_PluginRpcRefusal) || error.code !== "conflict"
+            || error.message !== "Для курса требуется отдельное ручное подтверждение.") throw error;
+        return { required: true, date: lastWorkingDate(input.month, config.calendar(input.month)) ?? null };
+      }
+    },
+  });
+  registerTaxPlanningRoutes(owner.scoped("archive"), {
+    resolveActor: requireArchive, bank, accounting, financials: financials(config, billing),
+    today: () => civilDay(new Date(), "Europe/Madrid"),
+  });
+  registerQuarterExports(owner.scoped("archive"), actor, createQuarterExport(db, {
+    expenses, taxArchive: archive, billing,
+    reconciliation: { unmatched: account => {
+      const current = accounting.billing();
+      return bank.unmatched(account, current?.settlement ? current : undefined);
+    } },
+  }, scope => {
+    const current = accounting.billing();
+    if (scope.projectId !== config.billingProjectId || current?.taxpayerId !== scope.taxpayerId ||
+      (current.settlement && (current.settlement.contour !== "autonomo" || current.settlement.currency !== "EUR"))) return false;
+    const project = db.prepare("SELECT json_extract(body, '$.clientId') AS clientId FROM ledger_registry_records WHERE kind='project' AND id=?")
+      .get(scope.projectId);
+    if ((project && project.clientId !== current.clientId) || (!project && current.settlement)) return false;
+    if (!("accounts" in scope) || !Array.isArray(scope.accounts)) return true;
+    if (scope.accounts.length > 1) return false;
+    return scope.accounts.every(account => {
+      if (!current.settlement) {
+        return accounting.legacy(account) && db.prepare(
+          "SELECT DISTINCT currency FROM ledger_bank_operations WHERE account=? LIMIT 2",
+        ).all(account).length <= 1;
+      }
+      return account === current.settlement.accountId && !db.prepare(
+        `SELECT 1 FROM ledger_bank_operations b LEFT JOIN ledger_bank_payments p USING(account,id)
+          WHERE b.account=? AND (b.currency<>? OR (p.archive IS NOT NULL AND p.archive<>?)) LIMIT 1`,
+      ).get(account, current.settlement.currency, config.archive);
+    });
+  }));
+  registerCompensations(owner.scoped("expenses"), db, expenses);
+
+  registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"));
+  registerExpenseRoutes(owner.scoped("expenses"), () => requireExpenses().role === "owner", {
+    beforeOriginalWrite: requireExpenses,
+    telegramSession: owner.token,
+    authorizeTelegramThread: (scope, token) => access.allowsTelegramThread(token, scope),
+  });
+  registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive);
+  registerBank(owner.scoped("archive"), bank, requireArchive);
+  const backup = backupHost(bb, db);
+  registerBackupRoutes({ owner, access, actor, ...backup });
+  owner.scoped("git-backup").rpc.register(defineRpcContract({
+    "backup.restoredProfile": {
+      input: z.strictObject({}), output: z.object({ targetId: z.uuidv4() }).nullable(),
+    },
+    "backup.readRestored": {
+      input: z.strictObject({ targetId: z.uuidv4(), after: z.int().nonnegative().optional() }),
+      output: z.json(),
+    },
+  }), {
+    async "backup.restoredProfile"(_, context) {
+      const profile = await backup.targets.selected();
+      access.requireScope(owner.token(), "git-backup");
+      context.experimental_signal.throwIfAborted();
+      return profile && z.uuidv4().safeParse(restoredSnapshot(profile.db, profile.id)).success ? { targetId: profile.id } : null;
+    },
+    async "backup.readRestored"({ targetId, after }, context) {
+      const profile = await backup.targets.find(targetId);
+      access.requireScope(owner.token(), "git-backup");
+      context.experimental_signal.throwIfAborted();
+      if (!profile || !z.uuidv4().safeParse(restoredSnapshot(profile.db, targetId)).success) {
+        throw new experimental_PluginRpcRefusal({ code: "not_found", message: "Восстановленный профиль Ledger не найден." });
+      }
+      return { label: profile.label, ...createRegistryStore(profile.db).list(actor, "client", { after, limit: 50 }) };
+    },
+  });
+
+  owner.scoped("registry").rpc.register(defineRpcContract({
+    "workspace.registry": { input: z.strictObject({}), output: z.json() },
+  }), {
+    "workspace.registry"() {
+      const records = (kind: "business" | "client" | "contract" | "project") => {
+        let after: number | undefined;
+        const items = [];
+        do {
+          const page = registry.list(actor, kind, { after, limit: 100 });
+          items.push(...page.items);
+          after = page.next ?? undefined;
+        } while (after !== undefined);
+        return items;
+      };
+      return { businesses: records("business"), clients: records("client"), contracts: records("contract"), projects: records("project"),
+        contractId: config.contractId, archive: config.archive, jiraUnavailable: !config.jira.length };
+    },
+  });
+  owner.scoped("archive").rpc.register(defineRpcContract({
+    "workspace.reporting": {
+      input: z.union([z.strictObject({}), z.strictObject({ clientId: id, contractId: id })]), output: reportingSchema,
+    },
+  }), {
+    "workspace.reporting"(input) {
+      const selection = input.clientId === undefined ? undefined
+        : { clientId: input.clientId, contractId: input.contractId };
+      const owner = selection && accounting.contract(selection.contractId);
+      if (selection && owner?.clientId !== selection.clientId) {
+        throw new experimental_PluginRpcRefusal({ code: "invalid", message: "Договор не относится к выбранному клиенту." });
+      }
+      const current = selection && accounting.current(selection);
+      const taxpayer = selection ? (current?.contour === "autonomo" && owner ? owner.taxpayerId : null) : undefined;
+      const invoiceArchive = selection ? accounting.invoiceArchive(selection) : null;
+      const { invoices, conflicts } = bank.invoiceCatalog(selection);
+      const legacyAccounts = () => db.prepare("SELECT DISTINCT account FROM ledger_bank_operations ORDER BY account").all()
+        .map(row => String(row.account)).filter(accounting.legacy).slice(0, 100);
+      const periods = [];
+      let after: number | undefined;
+      do {
+        const page = archive.list(actor, { kind: "period", after, limit: 100 });
+        periods.push(...page.items.filter(row => row.kind === "period" && (taxpayer === undefined
+          ? accounting.taxSelection(row.taxpayerId) === null
+          : row.taxpayerId === taxpayer && Boolean(accounting.taxSelection(row.taxpayerId, selection?.clientId)))));
+        after = page.next ?? undefined;
+      } while (after !== undefined);
+      return {
+        periods,
+        accounts: selection ? (current ? [current.accountId] : []) : legacyAccounts(),
+        invoices: invoices.slice(0, 100),
+        invoiceConflicts: conflicts.slice(0, 100),
+        taxDates: config.tax.filter(row => taxpayer === undefined ? accounting.taxSelection(row.taxpayerId) === null
+          : row.taxpayerId === taxpayer && Boolean(accounting.taxSelection(row.taxpayerId, selection?.clientId)))
+          .map(row => ({ taxpayerId: row.taxpayerId, on: row.through })),
+        settlement: current ?? null,
+        insights: current ? workspace.confirmedInsights(current, invoiceArchive, invoices, bank.balance) : [],
+      };
+    },
+  });
+
+  const telegram = defineRpcContract({
+    "telegram.bindThread": {
+      input: z.strictObject({ projectId: z.string().min(1).max(256), threadId: z.string().min(1).max(256) }),
+      output: z.boolean(),
+    },
+  });
+  owner.scoped("telegram").rpc.register(telegram, {
+    async "telegram.bindThread"(scope, context) {
+      const thread = await bb.sdk.threads.get({ threadId: scope.threadId });
+      context.experimental_signal.throwIfAborted();
+      if (thread?.projectId !== scope.projectId) {
+        throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Тред не относится к выбранному проекту." });
+      }
+      access.allowTelegramThread(owner.token(), scope);
+      return true;
+    },
+  });
+
+  function importAction<T>(run: () => T) {
+    try {
+      return run();
+    } catch (error) {
+      throw new experimental_PluginRpcRefusal({ code: error instanceof StaleImport ? "conflict" : "invalid", message: error instanceof ImportError
+        ? error.message : "Операция импорта не выполнена." });
+    }
+  }
+
+  const mappingInput = z.strictObject({ mapping: mappingSchema.optional() });
+  owner.scoped("archive").rpc.register(defineRpcContract({
+    "import.source": { input: z.strictObject({}), output: z.json() },
+    "import.preview": { input: mappingInput, output: z.json() },
+    "import.apply": { input: mappingInput.extend({ confirmation: z.hash("sha256") }), output: z.json() },
+    "import.journal": { input: z.strictObject({}), output: z.json() },
+  }), {
+    "import.source": () => importAction(() => importSource(directory, config.archive)),
+    "import.preview": ({ mapping }) => importAction(() => importer.preview(mapping)),
+    "import.apply": ({ confirmation, mapping }) => importAction(() => importer.apply(confirmation, mapping)),
+    "import.journal": () => importAction(importer.journal),
+  });
+}

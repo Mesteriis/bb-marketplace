@@ -1,0 +1,132 @@
+import { z } from "zod";
+import { recordKind, registryRecord, rate, rateAt, settlement, settlementForContract } from "../../../core/registry/model.ts";
+import { timeSchemas, type Target } from "../../../core/time/contract.ts";
+import type { RegistryOperations, TaskChoice, TimeOperations } from "../../../ui/work/types.ts";
+
+export type WorkScreenRights = Readonly<{
+  registry: boolean;
+  registryEdit: boolean;
+  signedFiles: boolean;
+  time: boolean;
+  timeEdit: boolean;
+}>;
+
+type RegistryMethod = "registry.list" | "registry.add" | "registry.closeRate" | "registry.file" | "registry.rateOn"
+  | "registry.settlementForContract" | "registry.setSettlement";
+type Method = RegistryMethod | keyof typeof timeSchemas;
+
+/** Bound to the current authenticated session by the caller. Rejects on RPC refusal. */
+export type WorkScreenRpc = (method: Method, input: object, signal: AbortSignal) => Promise<unknown>;
+export type WorkTarget = { target: Target; label?: string };
+
+const registryPage = z.strictObject({
+  items: z.array(registryRecord),
+  next: z.number().int().positive().nullable(),
+});
+const fileResponse = z.strictObject({ contentBase64: z.base64() });
+
+function forbidden() {
+  return Object.assign(new Error("Недостаточно прав для этой операции Ledger."), { code: "forbidden" });
+}
+
+export function createWorkScreenOperations(
+  rpc: WorkScreenRpc,
+  rights: WorkScreenRights,
+  currentSignal: () => AbortSignal,
+  onRegistryChange?: () => void,
+) {
+  async function invoke<T>(method: Method, input: object, output: z.ZodType<T>, allowed: boolean) {
+    const signal = currentSignal();
+    signal.throwIfAborted();
+    if (!allowed) throw forbidden();
+    const response = await rpc(method, input, signal);
+    signal.throwIfAborted();
+    const result = output.safeParse(response);
+    if (!result.success) throw new Error("Сервер Ledger вернул данные в неожиданном формате.");
+    return result.data;
+  }
+
+  const registry: RegistryOperations = {
+    async add(input) {
+      const result = await invoke("registry.add", input, registryRecord,
+        rights.registry && rights.registryEdit && (input.kind !== "signedFile" || rights.signedFiles));
+      onRegistryChange?.();
+      return result;
+    },
+    async closeRate(input) {
+      const result = await invoke("registry.closeRate", input, rate, rights.registry && rights.registryEdit);
+      onRegistryChange?.();
+      return result;
+    },
+    async rateOn(input) {
+      const query = rateAt.parse(input);
+      const selected = await invoke("registry.rateOn", query, rate.nullable(), rights.registry);
+      if (selected && (selected.contractId !== query.contractId || selected.projectId !== query.projectId ||
+          selected.startsOn === null || selected.startsOn > query.on || (selected.endsBefore && selected.endsBefore <= query.on))) {
+        throw new Error("Ставка не соответствует выбранному договору, проекту или дате.");
+      }
+      return selected;
+    },
+    settlementForContract: input => invoke("registry.settlementForContract", settlementForContract.parse(input),
+      settlement.nullable(), rights.registry),
+    async setSettlement(input) {
+      const request = settlement.parse(input);
+      const saved = await invoke("registry.setSettlement", request, settlement, rights.registry && rights.registryEdit);
+      if (saved.clientId !== request.clientId || saved.contractId !== request.contractId || saved.contour !== request.contour ||
+        saved.currency !== request.currency || saved.accountId !== request.accountId) {
+        throw new Error("Сохранённые настройки расчётов не соответствуют запросу.");
+      }
+      onRegistryChange?.();
+      return saved;
+    },
+    file: input => invoke("registry.file", input, fileResponse, rights.registry && rights.signedFiles),
+  };
+
+  const timeWrite = rights.time && rights.timeEdit;
+  const time: TimeOperations = {
+    calendar: input => invoke("time.calendar", input, timeSchemas["time.calendar"].output, rights.time),
+    manual: input => invoke("time.manual", input, timeSchemas["time.manual"].output, timeWrite),
+    meeting: input => invoke("time.meeting", input, timeSchemas["time.meeting"].output, timeWrite),
+    timerStart: input => invoke("time.timerStart", input, timeSchemas["time.timerStart"].output, timeWrite),
+    timerStop: input => invoke("time.timerStop", input, timeSchemas["time.timerStop"].output, timeWrite),
+    submit: input => invoke("time.submit", input, timeSchemas["time.submit"].output, timeWrite),
+    recover: input => invoke("time.recover", input, timeSchemas["time.recover"].output, timeWrite),
+    assign: input => invoke("time.assign", input, timeSchemas["time.assign"].output, timeWrite),
+  };
+
+  return {
+    registry, time,
+    list: (kind: z.infer<typeof recordKind>, after?: number) => invoke(
+      "registry.list", { kind, ...(after === undefined ? {} : { after }), limit: 100 }, registryPage,
+      rights.registry && (kind !== "signedFile" || rights.signedFiles),
+    ),
+  };
+}
+
+export async function loadRegistry(
+  operations: ReturnType<typeof createWorkScreenOperations>,
+  signedFiles: boolean,
+  signal: AbortSignal,
+) {
+  const kinds = ["client", "project", "contract", "contractVersion", "rate", "signedFile"] as const;
+  const pages = await Promise.all(kinds.filter(kind => kind !== "signedFile" || signedFiles).map(async kind => {
+    const records: z.infer<typeof registryRecord>[] = [];
+    let after: number | undefined;
+    do {
+      signal.throwIfAborted();
+      const { items, next } = await operations.list(kind, after);
+      if (next !== null && next <= (after ?? 0)) throw new Error("Сервер Ledger вернул повторный курсор реестра.");
+      if (items.some(item => item.kind !== kind)) throw new Error("Сервер Ledger вернул записи другого вида.");
+      records.push(...items);
+      after = next ?? undefined;
+    } while (after !== undefined);
+    return records;
+  }));
+  return pages.flat();
+}
+
+export function taskChoices(targets: readonly WorkTarget[]): TaskChoice[] {
+  return targets.map(({ target, label }) => ({
+    id: target.taskId, projectId: target.projectId, label: label ?? target.taskId, jira: target.jira,
+  }));
+}

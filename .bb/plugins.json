@@ -394,6 +394,10 @@
     {
       "name": "open-in-window",
       "source": "./plugins/open-in-window"
+    },
+    {
+      "name": "ledger",
+      "source": "./plugins/ledger"
     }
   ]
 }

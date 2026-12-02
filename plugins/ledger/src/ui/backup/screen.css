@@ -1,0 +1,140 @@
+.ledger-backup {
+  container-type: inline-size;
+  color: var(--ledger-ink, #242132);
+}
+
+.ledger-backup p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ledger-backup .ledger-backup-intro {
+  margin-bottom: var(--ledger-gap, 20px);
+  color: var(--ledger-muted, #655f73);
+}
+
+.ledger-backup-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--ledger-gap, 20px);
+}
+
+.ledger-backup-card,
+.ledger-backup dialog {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--ledger-line, #e6e1ea);
+  border-radius: var(--ledger-radius, 16px);
+  background: var(--ledger-paper, #fff);
+}
+
+.ledger-backup-card > * + *,
+.ledger-backup dialog > * + * {
+  margin-top: 12px;
+}
+
+.ledger-backup h2,
+.ledger-backup h3 {
+  margin: 0;
+  font-size: 19px;
+  letter-spacing: -.02em;
+}
+
+.ledger-backup h3 {
+  font-size: 15px;
+}
+
+.ledger-backup-field {
+  display: grid;
+  gap: 4px;
+  font-weight: 650;
+}
+
+.ledger-backup button,
+.ledger-backup select {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 39px;
+  padding: 7px 12px;
+  border: 1px solid #d9d1e4;
+  border-radius: 9px;
+  background: var(--ledger-paper, #fff);
+  color: inherit;
+  font: inherit;
+}
+
+.ledger-backup button {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.ledger-backup button:disabled {
+  cursor: default;
+  opacity: .58;
+}
+
+.ledger-backup button.ledger-backup-primary {
+  border-color: transparent;
+  background: var(--ledger-accent, #5833a5);
+  color: #fff;
+}
+
+.ledger-backup :focus-visible {
+  outline: 3px solid #7952ce;
+  outline-offset: 3px;
+}
+
+.ledger-backup-badge {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 30px;
+  background: #def1e9;
+  color: #185544;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.ledger-backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ledger-backup-row {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ledger-line, #e6e1ea);
+}
+
+.ledger-backup .ledger-backup-error {
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #fff2db;
+  color: #654112;
+}
+
+.ledger-backup dialog {
+  box-sizing: border-box;
+  width: min(580px, calc(100% - 24px));
+  color: inherit;
+}
+
+.ledger-backup dialog::backdrop {
+  background: #221a3280;
+}
+
+.ledger-backup-confirm {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+
+@container (max-width: 680px) {
+  .ledger-backup-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

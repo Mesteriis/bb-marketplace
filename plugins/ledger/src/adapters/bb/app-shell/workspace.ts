@@ -1,0 +1,118 @@
+import { createElement as h, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { WorkSelection } from "../../../ui/work/index.tsx";
+import { LedgerContentHeading } from "../../../ui/shell/content-heading.ts";
+import { LedgerShell } from "../../../ui/shell/ledger-shell.ts";
+import { sectionTitles, type LedgerSection } from "../../../ui/shell/sections.ts";
+import { LedgerClientError } from "../client/index.ts";
+import { ConnectedWork } from "./work.tsx";
+import { LedgerWorkScreen, type LedgerWorkScreenProps } from "../work-screen/index.tsx";
+import type { LedgerAppShellProps, LedgerContext, LedgerScreenProps, WorkSection } from "./index.ts";
+
+export type WorkspaceWorkOptions = Pick<LedgerWorkScreenProps,
+  "targets" | "meetings" | "jiraUnavailable" | "runningTimer">;
+
+export interface WorkspaceNavigation {
+  section: LedgerSection;
+  context: LedgerContext;
+  setContext: LedgerScreenProps["setContext"];
+  navigate: LedgerScreenProps["navigate"];
+}
+
+interface WorkspaceProps extends LedgerAppShellProps {
+  session: LedgerScreenProps["session"];
+  onLogout: () => void;
+}
+
+function isWorkSection(section: LedgerSection): section is WorkSection {
+  return section === "clients" || section === "contracts" || section === "time";
+}
+
+export function Workspace({ client, session, screens, work, navigation, onLogout }: WorkspaceProps) {
+  const [localSection, selectSection] = useState<LedgerSection>("overview");
+  const [localContext, selectContext] = useState<LedgerContext>({});
+  const section = navigation?.section ?? localSection;
+  const context = navigation?.context ?? localContext;
+  const changeSection = navigation?.navigate ?? selectSection;
+  const changeContext = navigation?.setContext ?? selectContext;
+  const root = useRef<HTMLDivElement>(null);
+  const sessionId = useId();
+
+  useLayoutEffect(() => {
+    root.current?.querySelector("main")?.focus();
+  }, [section]);
+
+  const sessionIsCurrent = useCallback(() => client.getSession() === session, [client, session]);
+  const call: LedgerScreenProps["call"] = useCallback(async (method, input) => {
+    if (!sessionIsCurrent()) throw new LedgerClientError("session_ended");
+    return client.call(method, input);
+  }, [client, sessionIsCurrent]);
+  const navigate = useCallback((next: LedgerSection) => {
+    if (sessionIsCurrent()) changeSection(next);
+  }, [sessionIsCurrent, changeSection]);
+  const setContext = useCallback((next: LedgerContext) => {
+    if (sessionIsCurrent()) changeContext(next);
+  }, [sessionIsCurrent, changeContext]);
+
+  const workRpc: LedgerWorkScreenProps["rpc"] = useCallback(async (method, input, signal) => {
+    signal.throwIfAborted();
+    return call(method, input);
+  }, [call]);
+
+  const employmentCall = useCallback(async (method: string, input: object, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const response = await call(method, input);
+    signal.throwIfAborted();
+    if (!sessionIsCurrent()) throw new LedgerClientError("session_ended");
+    return response;
+  }, [call, sessionIsCurrent]);
+
+  let screen;
+  if (isWorkSection(section)) {
+    const registry = session.scopes.includes("registry");
+    const time = session.scopes.includes("time");
+    const { session: sourceSession, ...options } = work ?? {};
+    const workProps = {
+      screen: section, sessionId, showHeading: false, rpc: workRpc,
+      rights: { registry, registryEdit: registry, signedFiles: registry, time, timeEdit: time },
+    };
+    const workScreen = section === "time" && sourceSession !== session
+      ? h(ConnectedWork, { ...workProps, call, clientSelected: !!context.client })
+      : h(LedgerWorkScreen, { ...(sourceSession === session ? options : undefined), ...workProps });
+    screen = h(WorkSelection.Provider, { value: {
+      employmentCall: registry ? employmentCall : undefined,
+      contractId: context.contract?.id,
+      selectContract: contract => setContext({ ...context, contract: contract && { id: contract.id, label: contract.reference } }),
+      selection: { client: context.client?.id ?? "", project: context.project?.id ?? "" },
+      select: (next, names) => setContext({ ...context,
+        client: names.client ? { id: next.client, label: names.client } : undefined,
+        contract: next.client === context.client?.id ? context.contract : undefined,
+        project: names.project ? { id: next.project, label: names.project } : undefined,
+      }),
+    } }, workScreen);
+  } else {
+    const Screen = screens[section];
+    screen = Screen
+      ? h(Screen, { key: section, session, context, setContext, navigate, call })
+      : h("p", { role: "status" }, "Этот раздел недоступен.");
+  }
+
+  const titleId = sessionId + "-section";
+  const actions = h("div", { key: "session", className: "ledger-session-actions" },
+    h("button", { type: "button", onClick: onLogout }, "Выйти"));
+  const content = h(LedgerContentHeading.Provider, { key: "screen", value: "h2" }, screen);
+
+  if (navigation) return h("div", { ref: root, className: "ledger-app ledger-theme @container min-w-0 bg-background text-foreground" },
+    h("main", { className: "ledger-main", "aria-labelledby": titleId, tabIndex: -1 },
+      h("div", { className: "ledger-intro" }, h("h1", { id: titleId }, sectionTitles[section])),
+      h("div", { className: "ledger-content" }, actions, content),
+    ),
+  );
+
+  return h("div", { ref: root, className: "ledger-app" },
+    h(LedgerShell, {
+      section, onNavigate: navigate, client: context.client?.label ?? "Клиент не выбран",
+      period: context.period?.label ?? "Период не выбран",
+      children: [actions, content],
+    }),
+  );
+}

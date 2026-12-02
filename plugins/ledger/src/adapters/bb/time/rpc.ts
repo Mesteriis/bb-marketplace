@@ -1,0 +1,251 @@
+import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
+import { z } from "zod";
+import { calendarWindow, civilDay, matchesIssue, summarizeCalendar, uniqueTarget } from "../../../core/time/calendar.ts";
+import { entry, remoteWorklog, timeSchemas } from "../../../core/time/contract.ts";
+import type { CalendarEntry, Entry, JiraTime, ResolveTarget } from "../../../core/time/contract.ts";
+import { reconcileJira, worklogKey } from "./jira-reconciliation.ts";
+import { createTimeStore } from "./store.ts";
+
+export const timeRpc = defineRpcContract(timeSchemas);
+
+export type TimeRpcDependencies = {
+  timeZone: string;
+  resolve: ResolveTarget;
+  jira: JiraTime;
+  now?: () => Date;
+};
+
+function refuse(code: "conflict" | "invalid" | "not_found", message: string): never {
+  throw new experimental_PluginRpcRefusal({ code, message });
+}
+
+const meetingResponse = z.object({
+  meeting: z.object({
+    recordingStartedAt: z.number().nullable(), endedAt: z.number().nullable(), durationSec: z.number(),
+  }),
+});
+
+export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now = () => new Date() }: TimeRpcDependencies) {
+  const db = bb.storage.database();
+  const store = createTimeStore({
+    exec: sql => db.exec(sql),
+    prepare: sql => db.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
+  });
+  const dateOf = (startedAt: string) => civilDay(new Date(startedAt), timeZone);
+
+  function get(id: string) {
+    return store.get(id) ?? refuse("not_found", "Запись времени не найдена.");
+  }
+
+  function saveDraft(
+    input: { id: string; taskId: string; projectId?: string; comment: string },
+    source: Entry["source"],
+    startedAt: string,
+    seconds: number | null,
+    sourceId: string | null = null,
+  ) {
+    const existing = store.get(input.id);
+    if (existing) {
+      if (existing.source !== source || existing.target.taskId !== input.taskId ||
+          (input.projectId && existing.target.projectId !== input.projectId) ||
+          existing.comment !== input.comment || existing.sourceId !== sourceId ||
+          (source !== "timer" && (existing.startedAt !== startedAt || existing.seconds !== seconds))) {
+        refuse("conflict", "Идентификатор уже используется другой записью.");
+      }
+      return existing;
+    }
+
+    const target = uniqueTarget(resolve, { day: dateOf(startedAt), taskId: input.taskId }, input.projectId)
+      ?? refuse("conflict", "Для задачи и даты выберите однозначный проект с договором.");
+    if (sourceId && store.meeting(sourceId)) refuse("conflict", "Встреча уже внесена в учёт.");
+    if (source === "timer" && store.running()) refuse("conflict", "Таймер уже запущен.");
+    const value = entry.parse({
+      id: input.id, target, startedAt, seconds, comment: input.comment, source, sourceId,
+      state: source === "timer" ? "running" : "draft", remoteId: null,
+    });
+    store.insert(value);
+    return value;
+  }
+
+  function finalize(value: Entry, worklog: unknown) {
+    const remote = remoteWorklog.parse(worklog);
+    const issue = value.target.jira!;
+    if (remote.correlationId !== value.id || !matchesIssue(issue, remote) ||
+        remote.seconds !== value.seconds || Math.floor(Date.parse(remote.startedAt) / 1000) !== Math.floor(Date.parse(value.startedAt) / 1000)) {
+      refuse("conflict", "Запись Jira не совпадает с исходным списанием.");
+    }
+    const owner = store.remote(issue.instance, remote.remoteId);
+    if (owner && owner.id !== value.id) refuse("conflict", "Запись Jira уже связана с другим списанием.");
+    const updated: Entry = { ...value, state: "submitted", remoteId: remote.remoteId };
+    return store.update(updated, "unknown") ? updated : get(value.id);
+  }
+
+  bb.rpc.register(timeRpc, {
+    "time.manual": input => saveDraft(input, "manual", new Date(input.startedAt).toISOString(), input.seconds),
+    "time.timerStart": input => saveDraft(input, "timer", now().toISOString(), null),
+    "time.timerStop": ({ id }) => {
+      const current = get(id);
+      if (current.source !== "timer") refuse("invalid", "Запись создана без таймера.");
+      if (current.state !== "running") return current;
+      const elapsed = Math.floor((now().getTime() - Date.parse(current.startedAt)) / 1000);
+      if (elapsed < 1 || elapsed > 31_536_000) refuse("invalid", "Длительность таймера должна быть от секунды до 365 дней.");
+      const updated: Entry = { ...current, seconds: elapsed, state: "draft" };
+      return store.update(updated, "running") ? updated : get(id);
+    },
+    "time.meeting": async input => {
+      const { meeting } = await bb.sdk.plugins.callRpc({
+        pluginId: "meetings", method: "meetings.get", input: { id: input.meetingId }, outputSchema: meetingResponse,
+      });
+      const { recordingStartedAt, endedAt, durationSec } = meeting;
+      const seconds = Math.floor(durationSec);
+      if (recordingStartedAt === null || endedAt === null || endedAt <= recordingStartedAt || seconds < 1 || seconds > 31_536_000) {
+        refuse("invalid", "Для списания нужна завершённая встреча с записью.");
+      }
+      return saveDraft(input, "meeting", new Date(recordingStartedAt).toISOString(), seconds, input.meetingId);
+    },
+    "time.submit": async ({ id }, { experimental_signal }) => {
+      const current = get(id);
+      if (current.state !== "draft") return current;
+      const { target, seconds, startedAt, comment } = current;
+      const valid = uniqueTarget(resolve, { day: dateOf(startedAt), taskId: target.taskId }, target.projectId);
+      if (!valid || valid.contractId !== target.contractId ||
+          (valid.jira ? !matchesIssue(target.jira, valid.jira) : target.jira !== null)) {
+        refuse("conflict", "Привязка задачи к проекту, договору или Jira изменилась.");
+      }
+      if (seconds === null) refuse("invalid", "Укажите длительность списания.");
+      if (!target.jira) {
+        const updated: Entry = { ...current, state: "submitted" };
+        return store.update(updated, "draft") ? updated : get(id);
+      }
+
+      // Reserve before crossing the network. A restart after the reservation
+      // leaves an unknown entry, and any subsequent action only reads Jira.
+      const pending: Entry = { ...current, state: "unknown" };
+      if (!store.update(pending, "draft")) return get(id);
+      let result: unknown;
+      try {
+        result = await jira.submit({ id, jira: target.jira, startedAt, seconds, comment }, experimental_signal);
+      } catch {
+        return get(id);
+      }
+      return finalize(pending, result);
+    },
+    "time.recover": async ({ id }, { experimental_signal }) => {
+      const current = get(id);
+      if (current.state !== "unknown" || !current.target.jira) return current;
+      const day = dateOf(current.startedAt);
+      const issues = remoteWorklog.array().parse(await jira.list({ from: day, through: day }, experimental_signal));
+      const issue = current.target.jira;
+      const candidates = new Map(issues.filter(row => row.correlationId === id && matchesIssue(issue, row))
+        .map(row => [row.remoteId, row]));
+      if (candidates.size > 1) refuse("conflict", "В Jira найдено несколько списаний с этим идентификатором.");
+      const candidate = candidates.values().next().value;
+      return candidate ? finalize(current, candidate) : get(id);
+    },
+    "time.assign": async (input, { experimental_signal }) => {
+      const { instance, issueKey, remoteId, taskId, projectId, day } = input;
+      const issue = { instance, issueKey };
+      const window = { from: day, through: day };
+      const archive = store.imported(window).find(row => !row.deleted && row.day === day && row.instance === instance &&
+        row.issue_key === issueKey && row.remote_id === remoteId);
+      const { positions } = await reconcileJira(jira, window, archive ? [{ instance, remoteId }] : [], [], experimental_signal);
+      const position = positions.get(worklogKey(instance, remoteId));
+      if (position?.status === "unknown" || position?.status === "unchecked") {
+        refuse("conflict", "Списание не подтверждено Jira.");
+      }
+      const found = position?.status === "current"
+        ? matchesIssue(issue, position.worklog) && dateOf(position.worklog.startedAt) === day
+        : position?.status === "unconfigured" && archive;
+      if (!found) refuse("not_found", "Списание Jira за указанную дату не найдено.");
+      if (store.remote(instance, remoteId)) refuse("conflict", "Списание уже связано с записью Ledger.");
+      const target = uniqueTarget(resolve, { day, taskId, jira: issue }, projectId)
+        ?? refuse("conflict", "Для списания нет однозначной связи с указанным проектом и договором.");
+      store.assign(instance, remoteId, target);
+      return target;
+    },
+    "time.calendar": async ({ view, anchor }, { experimental_signal }) => {
+      const window = calendarWindow(view, anchor ?? civilDay(now(), timeZone));
+      const imports = store.imported(window).flatMap(row => !row.deleted && row.issue_key && row.day && row.seconds
+        ? [{ instance: row.instance, remoteId: row.remote_id, issueKey: row.issue_key, day: row.day, seconds: row.seconds }]
+        : []);
+      const locals = store.all();
+      const linked = locals.flatMap(row => {
+        const day = dateOf(row.startedAt);
+        return row.target.jira && row.remoteId && day >= window.from && day <= window.through
+          ? [{ instance: row.target.jira.instance, remoteId: row.remoteId }]
+          : [];
+      });
+      const { positions, listUnavailable } = await reconcileJira(jira, window, imports, linked, experimental_signal);
+      const live = [...positions.values()].flatMap(position => position.status === "current" ? [position.worklog] : []);
+      const rows = new Map<string, CalendarEntry>();
+      const byId = new Map(locals.map(row => [row.id, row]));
+      const recognized = new Set<string>();
+      const correlations = new Map<string, Set<string>>();
+      for (const row of live) {
+        if (!row.correlationId) continue;
+        const keys = correlations.get(row.correlationId) ?? new Set<string>();
+        keys.add(worklogKey(row.instance, row.remoteId));
+        correlations.set(row.correlationId, keys);
+      }
+      const localLinks = new Map(locals.flatMap(row => row.target.jira && row.remoteId
+        ? [[worklogKey(row.target.jira.instance, row.remoteId), row] as const] : []));
+      function external(
+        origin: "jira" | "mactower", instance: string, issueKey: string, remoteId: string,
+        day: string, seconds: number | null, startedAt: string | null, correlationId: string | null,
+      ) {
+        const key = worklogKey(instance, remoteId);
+        const issue = { instance, issueKey };
+        const assignment = store.assignment(instance, remoteId);
+        const linked = localLinks.get(key);
+        const pending = correlationId ? byId.get(correlationId) : undefined;
+        const needsRecovery = pending?.state === "unknown" && matchesIssue(pending.target.jira, issue);
+        const recoverable = needsRecovery && correlations.get(pending.id)?.size === 1;
+        if (recoverable) recognized.add(pending.id);
+        const binding = linked?.target ?? (recoverable ? pending.target : assignment);
+        const target = uniqueTarget(resolve, { day, jira: issue, taskId: binding?.taskId }, binding?.projectId);
+        rows.set(key, {
+          day, startedAt, seconds, origin, state: recoverable || seconds === null ? "unknown" : "submitted", target, localId: linked?.id ?? (recoverable ? pending.id : null),
+          remoteId, jira: issue, needsReview: !target || needsRecovery || seconds === null,
+        });
+      }
+      for (const row of imports) {
+        const key = worklogKey(row.instance, row.remoteId);
+        const position = positions.get(key);
+        if (position?.status === "unconfigured" && !localLinks.has(key)) {
+          external("mactower", row.instance, row.issueKey, row.remoteId, row.day, row.seconds, null, null);
+        } else if (position?.status === "unknown") {
+          external("mactower", row.instance, row.issueKey, row.remoteId, row.day, null, null, null);
+        }
+      }
+      for (const row of live) {
+        const day = dateOf(row.startedAt);
+        if (day >= window.from && day <= window.through) {
+          external("jira", row.instance, row.issueKey, row.remoteId, day, row.seconds, row.startedAt, row.correlationId);
+        }
+      }
+
+      const result = [...rows.values()];
+      let hasUnconfirmedJira = listUnavailable || [...positions.values()].some(position =>
+        position.status === "unknown" || position.status === "unchecked");
+      for (const row of locals) {
+        const issue = row.target.jira;
+        const key = issue && row.remoteId ? worklogKey(issue.instance, row.remoteId) : null;
+        if (recognized.has(row.id)) continue;
+        const day = dateOf(row.startedAt);
+        if (day < window.from || day > window.through) continue;
+        if (key) {
+          if (positions.get(key)?.status === "unconfigured") hasUnconfirmedJira = true;
+          continue;
+        }
+        const target = uniqueTarget(resolve, { day, taskId: row.target.taskId, jira: issue ?? undefined }, row.target.projectId);
+        result.push({
+          day, startedAt: row.startedAt, seconds: row.seconds, origin: "ledger",
+          state: row.state, target, localId: row.id, remoteId: row.remoteId, jira: issue,
+          needsReview: !target || row.state !== "submitted",
+        });
+      }
+      const summary = summarizeCalendar(window, result);
+      return { ...summary, readyToClose: summary.readyToClose && !hasUnconfirmedJira };
+    },
+  });
+}

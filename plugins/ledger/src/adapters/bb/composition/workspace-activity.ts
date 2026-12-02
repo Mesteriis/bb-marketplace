@@ -1,0 +1,157 @@
+import type { Settlement } from "../../../core/registry/model.ts";
+import type { InvoiceKey, invoiceBalance } from "../../../core/reconciliation/payment.ts";
+import type { AccountingContext, AccountingSelection } from "../reconciliation/accounting.ts";
+import { defineRpcContract } from "@get-bb/plugin-sdk";
+import { z } from "zod";
+import { month } from "../../../core/billing/contracts.ts";
+import { activityRow, monthCheck } from "../../../core/workspace/activity.ts";
+import type { LedgerScope } from "../access/index.ts";
+import type { ImportDatabase } from "../import.ts";
+import type { createOwnerRpc } from "./owner-rpc.ts";
+
+export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRpc>, db: ImportDatabase,
+  contractId: string, accounting: AccountingContext, permitted: (scope: LedgerScope) => boolean) {
+  const sources = [
+    { scope: "archive", kind: "import", title: "Перенос MacTower", sql: "SELECT token AS id, applied_at AS at, '' AS detail FROM mactower_import_runs" },
+    { scope: "time", kind: "close", title: "Закрытие месяца", sql: `SELECT rowid AS id, json_extract(body, '$.closedAt') AS at,
+      month || ' · версия ' || version AS detail FROM ledger_billing_versions` },
+    { scope: "time", kind: "invoice", title: "Выпуск счёта", sql: `SELECT rowid AS id, json_extract(body, '$.recordedAt') AS at,
+      '№ ' || json_extract(body, '$.number') || ' · ' || month AS detail FROM ledger_billing_documents
+      WHERE json_extract(body, '$.kind')='issued'` },
+    { scope: "time", kind: "meeting", title: "Учтена встреча", sql: `SELECT id, json_extract(payload, '$.startedAt') AS at,
+      json_extract(payload, '$.target.taskId') AS detail FROM ledger_time_entries WHERE meeting_id IS NOT NULL AND state='submitted'` },
+    { scope: "expenses", kind: "expense", title: "Подтверждена компенсация", sql: `SELECT rowid AS id, confirmed_at AS at,
+      expense_id AS detail FROM ledger_confirmed_compensations` },
+    { scope: "archive", kind: "bank", title: "Подтверждена банковская сверка", sql: `SELECT p.rowid AS id, b.date AS at, b.account, b.currency,
+      'Счёт № ' || p.number || ' · дата операции ' || b.date AS detail
+      FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id)` },
+    { scope: "archive", kind: "quarter", title: "Выпуск квартального пакета", sql: `SELECT id, json_extract(metadata, '$.issuedAt') AS at,
+      year || ' · ' || quarter || ' квартал · версия ' || version AS detail FROM ledger_gestoria_exports` },
+    { scope: "archive", kind: "archive", title: "Пакет сохранён в архив AEAT", sql: `SELECT a.id, a.recorded_at AS at,
+      q.year || ' · ' || q.quarter || ' квартал · версия ' || q.version AS detail FROM ledger_tax_archive a
+      JOIN ledger_gestoria_exports q ON q.id=json_extract(a.body, '$.quarterId') WHERE a.kind='quarterExport'` },
+    { scope: "archive", kind: "gestor", title: "Сохранено подтверждение gestoría", sql: `SELECT id,
+      json_extract(body, '$.verification.checkedOn') AS at, taxpayer_id AS detail FROM ledger_tax_planning_profiles
+      WHERE json_type(body, '$.verification')='object'` },
+    { scope: "archive", kind: "tax", title: "Налоговое напоминание отмечено", sql: `SELECT rowid AS id, NULL AS at,
+      taxpayer_id AS detail FROM ledger_tax_planning_ack` },
+  ] as const;
+
+  function receiptChecks(period: string) {
+    return permitted("expenses") ? db.prepare(`SELECT e.project_id, e.id AS expense_id, c.minor, c.currency
+      FROM ledger_expenses e
+      JOIN ledger_registry_records p ON p.kind='project' AND p.id=e.project_id
+      JOIN ledger_registry_records contract ON contract.kind='contract' AND contract.id=?
+        AND json_extract(contract.body, '$.clientId')=json_extract(p.body, '$.clientId')
+      JOIN ledger_expense_originals o ON o.project_id=e.project_id AND o.expense_id=e.id
+        AND json_extract(o.details, '$.kind')='receipt'
+      LEFT JOIN ledger_confirmed_compensations c ON c.project_id=e.project_id AND c.expense_id=e.id AND c.receipt_id=o.id
+      WHERE json_extract(e.details, '$.date') LIKE ?`).all(contractId, `${period}-%`) : null;
+  }
+
+  function monthChecks(period: string): z.output<typeof monthCheck>[] {
+    const time = permitted("time") ? db.prepare(`SELECT 1 FROM ledger_time_entries
+      WHERE json_extract(payload, '$.target.contractId')=? AND state<>'submitted'
+      AND json_extract(payload, '$.startedAt') LIKE ? LIMIT 1`).get(contractId, `${period}-%`) : null;
+    const receipts = receiptChecks(period);
+    const configured = accounting.billing()?.settlement;
+    const bank = permitted("archive") && configured?.contour !== "employment"
+      ? db.prepare(`SELECT DISTINCT b.account, b.currency
+        FROM ledger_bank_operations b LEFT JOIN ledger_bank_payments p USING(account,id)
+        LEFT JOIN ledger_bank_non_invoice ni USING(account,id)
+        WHERE b.date>=date(? || '-01', '-1 month') AND b.date<date(? || '-01', '+1 month')
+        AND b.minor<>'0' AND b.minor NOT LIKE '-%' AND p.id IS NULL AND ni.id IS NULL`).all(period, period)
+        .some(row => configured ? row.account === configured.accountId && row.currency === configured.currency
+          : accounting.legacy(String(row.account)))
+      : false;
+    return [
+      { id: "time", title: "Учесть встречу ITQ", detail: "Встречи и записи времени по расчётному договору", completed: time === undefined },
+      { id: "expenses", title: "Проверить чек", detail: "Чеки по расчётному договору",
+        completed: receipts !== null && receipts.every(row => row.minor !== null) },
+      { id: "bank", title: "Объяснить банковское расхождение", detail: "Входящие платежи за текущий и предыдущий месяц", completed: !bank },
+    ];
+  }
+
+  owner.scoped("archive").rpc.register(defineRpcContract({
+    "workspace.activity": { input: z.strictObject({}), output: activityRow.array() },
+    "workspace.monthChecks": {
+      input: z.strictObject({ month }), output: monthCheck.array(),
+    },
+  }), {
+    "workspace.activity"() {
+      const current = accounting.billing()?.settlement;
+      return sources.filter(source => permitted(source.scope)).flatMap(({ sql, kind, title }) => {
+        if (kind === "bank" && current?.contour === "employment") return [];
+        const rows = kind !== "bank"
+          ? db.prepare(`SELECT * FROM (${sql}) ORDER BY at DESC, id DESC LIMIT 100`).all()
+          : current ? db.prepare(`SELECT * FROM (${sql}) WHERE account=? AND currency=? ORDER BY at DESC, id DESC LIMIT 100`)
+            .all(current.accountId, current.currency)
+            : db.prepare(`SELECT * FROM (${sql}) ORDER BY at DESC, id DESC`).all()
+              .filter(row => accounting.legacy(String(row.account))).slice(0, 100);
+        return rows.map(row => ({
+          id: `${kind}:${row.id}`, title, at: row.at === null ? null : String(row.at), detail: String(row.detail ?? ""),
+        }));
+      }).sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "") || a.id.localeCompare(b.id));
+    },
+    "workspace.monthChecks": input => monthChecks(input.month),
+  });
+  function confirmedInsights(binding: Settlement, invoiceArchive: string | null, invoices: readonly InvoiceKey[],
+    balance: (invoice: InvoiceKey, selection: AccountingSelection) => ReturnType<typeof invoiceBalance>) {
+    const { accountId, clientId, contractId, currency, contour } = binding;
+    const rows = db.prepare(`SELECT substr(b.date, 1, 7) AS period, b.minor
+      FROM ledger_bank_operations b
+      LEFT JOIN ledger_bank_payments p USING(account,id)
+      LEFT JOIN ledger_bank_non_invoice n USING(account,id)
+      LEFT JOIN ledger_tax_planning_bank_matches t ON t.account=b.account AND t.operation_id=b.id
+      WHERE b.account=? AND b.currency=? AND (
+        (p.archive=? AND json_extract(p.receipt, '$.selection.clientId')=? AND json_extract(p.receipt, '$.selection.contractId')=?)
+        OR (json_extract(n.receipt, '$.selection.clientId')=? AND json_extract(n.receipt, '$.selection.contractId')=?)
+        OR (?='autonomo' AND t.account IS NOT NULL))
+      ORDER BY period`).all(accountId, currency, invoiceArchive, clientId, contractId, clientId, contractId, contour);
+    const periods = new Map<string, { received: bigint | null; spent: bigint | null }>();
+    for (const row of rows) {
+      const period = String(row.period);
+      const totals = periods.get(period) ?? { received: null, spent: null };
+      const amount = BigInt(String(row.minor));
+      if (amount > 0n) totals.received = (totals.received ?? 0n) + amount;
+      if (amount < 0n) totals.spent = (totals.spent ?? 0n) - amount;
+      periods.set(period, totals);
+    }
+    const counts = { periodLabel: "Все счета для сверки", paid: 0, partial: 0, unpaid: 0 };
+    for (const invoice of invoices) {
+      const { paidMinor, remainingMinor } = balance(invoice, binding);
+      if (BigInt(remainingMinor) <= 0n) counts.paid++;
+      else if (BigInt(paidMinor) > 0n) counts.partial++;
+      else counts.unpaid++;
+    }
+    return [{ currency,
+      periods: [...periods].map(([id, { received, spent }]) => ({
+        id, label: id, receivedMinor: received?.toString() ?? null, spentMinor: spent?.toString() ?? null,
+      })),
+      payments: invoices.length ? counts : null,
+    }];
+  }
+
+  return {
+    monthChecks, confirmedInsights,
+    compensationSummary(period: string) {
+      const receipts = receiptChecks(period);
+      const confirmed = new Map<string, { minor: string; currency: string }>();
+      let conflict = false;
+      for (const row of receipts ?? []) {
+        if (row.minor === null) continue;
+        const key = JSON.stringify([row.project_id, row.expense_id]);
+        const next = { minor: String(row.minor), currency: String(row.currency) };
+        const prior = confirmed.get(key);
+        if (prior && (prior.minor !== next.minor || prior.currency !== next.currency)) conflict = true;
+        confirmed.set(key, next);
+      }
+      const values = [...confirmed.values()];
+      return {
+        compensationEurMinor: receipts === null || conflict ? null
+          : values.reduce((sum, row) => row.currency === "EUR" ? sum + BigInt(row.minor) : sum, 0n).toString(),
+        compensationNeedsConversion: values.some(row => row.currency !== "EUR"),
+      };
+    },
+  };
+}

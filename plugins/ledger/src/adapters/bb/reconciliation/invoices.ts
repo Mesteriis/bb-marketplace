@@ -1,0 +1,94 @@
+import { document } from "../../../core/billing/contracts.ts";
+import { reconciliationInvoiceNumber, type InvoiceKey, type IssuedInvoiceSource } from "../../../core/reconciliation/invoice.ts";
+import { ReconciliationError, type InvoiceAmount } from "../../../core/reconciliation/payment.ts";
+import { openBillingStore } from "../billing/store.ts";
+import type { ImportDatabase } from "../import.ts";
+
+export type InvoiceSource = InvoiceAmount & { issued?: IssuedInvoiceSource };
+
+function tableExists(db: ImportDatabase, table: string) {
+  return Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name=? AND type='table'").get(table));
+}
+
+export function importedInvoice(db: ImportDatabase, key: InvoiceKey): InvoiceSource | null {
+  if (typeof key.number !== "number" || !tableExists(db, "imported_invoices")) return null;
+  const row = db.prepare("SELECT currency, minor FROM main.imported_invoices WHERE archive=? AND year=? AND number=?")
+    .get(key.archive, key.year, key.number);
+  return row ? { currency: String(row.currency), minor: String(row.minor) } : null;
+}
+
+function identity(metadata: ReturnType<typeof document.parse>) {
+  return { year: Number(metadata.issuedOn.slice(0, 4)), number: reconciliationInvoiceNumber(metadata.number) };
+}
+
+function issuedOriginals(db: ImportDatabase, contractId: string, key?: InvoiceKey) {
+  if (!tableExists(db, "ledger_billing_documents")) return [];
+  const originals = db.prepare(`SELECT d.contract_id, d.month, d.version, d.revision, d.body FROM main.ledger_billing_documents d WHERE d.contract_id=?
+    AND json_extract(d.body, '$.kind')='issued'
+    AND (? IS NULL OR (substr(json_extract(d.body, '$.issuedOn'),1,4)=? AND json_extract(d.body, '$.number')=?))
+    AND d.revision=(SELECT min(r.revision) FROM main.ledger_billing_documents r
+      WHERE r.contract_id=d.contract_id AND r.month=d.month AND r.version=d.version AND json_extract(r.body, '$.kind')='issued')`)
+    .all(contractId, key ? String(key.year).padStart(4, "0") : null,
+      key ? String(key.year).padStart(4, "0") : null, key ? String(key.number) : null);
+  return originals.map(row => {
+    const metadata = document.parse(JSON.parse(String(row.body)));
+    if (metadata.contractId !== row.contract_id || metadata.month !== row.month ||
+        metadata.version !== row.version || metadata.revision !== row.revision) {
+      throw new ReconciliationError("Реквизиты выданного счёта не совпадают с оригиналом.");
+    }
+    return metadata;
+  });
+}
+
+export function resolvedIssuedInvoice(db: ImportDatabase, key: InvoiceKey, issued: IssuedInvoiceSource): InvoiceSource | null {
+  if (!tableExists(db, "ledger_billing_documents")) return null;
+  const billing = openBillingStore(db);
+  const original = billing.readFile(issued);
+  if (!original) return null;
+  const { metadata, bytes } = original;
+  bytes.fill(0);
+  const actual = identity(metadata);
+  if (metadata.kind !== "issued" || metadata.sha256 !== issued.sha256 ||
+      actual.year !== key.year || actual.number !== key.number) return null;
+  const close = billing.version(issued);
+  return close ? { currency: "EUR", minor: close.calculation.totalEurMinor, issued } : null;
+}
+
+export function resolveInvoice(db: ImportDatabase, key: InvoiceKey, contractId?: string): InvoiceSource | null {
+  const imported = importedInvoice(db, key);
+  const originals = contractId ? issuedOriginals(db, contractId, key) : [];
+  if (originals.length + Number(!!imported) > 1) {
+    throw new ReconciliationError("Номер счёта неоднозначен: одному архиву, году и номеру соответствуют несколько счетов.");
+  }
+  if (imported || !originals.length) return imported;
+  const { contractId: issuedContract, month, version, revision, sha256 } = originals[0];
+  return resolvedIssuedInvoice(db, key, { contractId: issuedContract, month, version, revision, sha256 });
+}
+
+export function reconciliationInvoiceCatalog(db: ImportDatabase, options: {
+  archive?: string; excludedArchive?: string; currency?: string; issuedContract?: string;
+}) {
+  const { archive, excludedArchive, currency, issuedContract } = options;
+  const imported = tableExists(db, "imported_invoices") ? db.prepare(`SELECT archive, year, number, currency
+    FROM main.imported_invoices WHERE (? IS NULL OR archive=?) AND (? IS NULL OR archive<>?)`)
+    .all(archive ?? null, archive ?? null, excludedArchive ?? null, excludedArchive ?? null)
+    .map(row => ({ archive: String(row.archive), year: Number(row.year), number: Number(row.number),
+      currency: String(row.currency) })) : [];
+  const issued = archive && issuedContract ? issuedOriginals(db, issuedContract)
+    .map(row => ({ archive, ...identity(row), currency: "EUR" })) : [];
+  const byKey = new Map<string, { key: InvoiceKey; count: number; visible: boolean }>();
+  for (const { currency: actualCurrency, ...key } of [...imported, ...issued]) {
+    const id = JSON.stringify([key.archive, key.year, key.number]);
+    const entry = byKey.get(id) ?? { key, count: 0, visible: false };
+    entry.count++;
+    entry.visible ||= currency === undefined || currency === actualCurrency;
+    byKey.set(id, entry);
+  }
+  const visible = [...byKey.values()].filter(entry => entry.visible).sort(({ key: a }, { key: b }) =>
+    b.year - a.year || String(b.number).localeCompare(String(a.number), "ru", { numeric: true }) ||
+    String(a.number).localeCompare(String(b.number), "ru") || a.archive.localeCompare(b.archive));
+  return {
+    invoices: visible.filter(entry => entry.count === 1).map(entry => entry.key),
+    conflicts: visible.filter(entry => entry.count > 1).map(entry => entry.key),
+  };
+}
