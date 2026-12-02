@@ -248,6 +248,8 @@ try {
     await form.getByRole("button", { name: "Сохранить расход" }).click();
     assert.equal(await generalCurrency.evaluate(input => input.validationMessage), "Укажите поддерживаемый код валюты.");
     assert.equal(await field("База").inputValue(), "70.05");
+    await field("Поставщик").fill("Тестовый поставщик");
+    assert.equal(await generalCurrency.evaluate(input => input.validationMessage), "Укажите поддерживаемый код валюты.");
     assert.deepEqual(await call("expense_list", { projectId: "_general" }), []);
   }
   await generalCurrency.clear();

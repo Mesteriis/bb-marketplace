@@ -89,6 +89,7 @@ function ExpenseProject({ projectId, expenses, compensations, confirmCompensatio
         noValidate: true,
         onInput: (event: SyntheticEvent<HTMLFormElement>) => {
           for (const input of event.currentTarget.querySelectorAll<HTMLInputElement>("input:invalid")) {
+            if (input.name === "currency" && !supportedCurrencies.has(input.value.trim().toUpperCase())) continue;
             if (input.validity.customError) input.setCustomValidity("");
           }
         },

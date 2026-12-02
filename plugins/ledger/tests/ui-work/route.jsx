@@ -30,7 +30,7 @@ const external = [
   { startedAt: instant, day: date, seconds: 300, origin: "jira", state: "submitted", target, localId: null,
     remoteId: "external", jira, needsReview: false },
   { startedAt: instant, day: date, seconds: 600, origin: "jira", state: "submitted", target: null, localId: null,
-    remoteId: "review", jira: { ...jira, issueKey: "TEST-2" }, needsReview: true },
+    remoteId: "review", assignmentTargets: [targets[1]], jira: { ...jira, issueKey: "TEST-2" }, needsReview: true },
   { startedAt: instant, day: date, seconds: 60, origin: "jira", state: "submitted", target: null, localId: null,
     remoteId: "unmatched", jira: { ...jira, issueKey: "TEST-3" }, needsReview: true },
 ];

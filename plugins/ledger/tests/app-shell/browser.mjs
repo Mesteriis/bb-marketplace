@@ -257,6 +257,7 @@ test("подключённые экраны проводят от проверо
   ]) {
     await button(`Открыть задачу «${task}»`).click();
     await heading(destination).waitFor();
+    if (task === "Учесть встречу") await page.getByLabel("Ключ задачи Jira или идентификатор локальной задачи").waitFor();
     await section("Обзор").click();
   }
   await button("К закрытию месяца").click();

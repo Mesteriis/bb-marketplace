@@ -392,15 +392,17 @@ async function verifyExistingScreens() {
   assert.deepEqual((await calls("calendar")).at(-1), { view: "month", anchor: "2026-11-01" });
 
   await select("Проект").selectOption("");
+  await select("Клиент").selectOption("");
+  const unmatched = page.locator(".lw-record").filter({ hasText: "TEST-3" });
+  await unmatched.getByText("Для этой записи нет доступной задачи с тем же ключом и экземпляром Jira.").waitFor();
+  assert.equal(await unmatched.getByText("Привязать запись", { exact: true }).count(), 0);
+  await select("Клиент").selectOption("client");
   const recordToAssign = page.locator(".lw-record").filter({ hasText: "TEST-2" });
   await recordToAssign.getByText("Привязать запись", { exact: true }).click();
   const assignment = select("Задача", recordToAssign);
   assert.deepEqual(await assignment.getByRole("option").allTextContents(), [
     "Выберите задачу", "Задача для привязки · Синтетический проект",
   ], "Assignment must match both the full issue key and the Jira instance");
-  const unmatched = page.locator(".lw-record").filter({ hasText: "TEST-3" });
-  await unmatched.getByText("Для этой записи нет доступной задачи с тем же ключом и экземпляром Jira.").waitFor();
-  assert.equal(await unmatched.getByText("Привязать запись", { exact: true }).count(), 0);
   assert.deepEqual(await calls("assign"), []);
   await assignment.selectOption('["project","task-2"]');
   await button("Сохранить привязку").click();

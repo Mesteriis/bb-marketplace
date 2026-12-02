@@ -34,7 +34,7 @@ export function ConnectedWork({ call, screen, clientSelected, ...props }: Ledger
         setMessage("Не удалось загрузить задачу.");
       }
     }}>
-      <label>Ключ задачи Jira <input name="task" required maxLength={200} /></label>
+      <label>Ключ задачи Jira или идентификатор локальной задачи <input name="task" required maxLength={200} /></label>
       <button type="submit">Найти задачу</button>
       {message && <p role="status">{message}</p>}
     </form>}
