@@ -1,10 +1,10 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { JiraConnection } from "../../../core/registry/model.ts";
 import { id as timeId, type JiraTime, type RemoteWorklog } from "../../../core/time/contract.ts";
 import { createJiraCloudTime, type JiraCloudConnection } from "../time/jira-cloud.ts";
 import { KeyStoreUnavailable, type JiraKeyStore } from "./keys.ts";
+import { OfflineRefusal, isOffline, outbound, withoutNetwork } from "./outbound.ts";
 import { JiraRequestError, jiraFailure, jiraTransport, type JiraFailure, type JiraRequest } from "./transport.ts";
 
 /**
@@ -107,10 +107,13 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
   const accounts = new Map<string, Account>();
   const problems = new Map<string, Problem>();
   const pending = new Map<string, { fingerprint: string; probe: Promise<Account | ConnectionStatus> }>();
-  /** The last successful listing per instance, for screen catalogs that must not ask Jira. */
+  /** The last successful listing per instance and window, for screen loads that must not ask Jira. */
   const listed = new Map<string, { fingerprint?: string; rows: RemoteWorklog[] }>();
-  /** Set while serving a screen catalog: answer from memory, never ask Jira. */
-  const offline = new AsyncLocalStorage<true>();
+  const listingKey = (instance: string, window: { from: string; through: string }) => JSON.stringify([instance, window.from, window.through]);
+  /** The last key-store answer per connection, without the key: a fingerprint or why it cannot be used. */
+  const lastAccess = new Map<string, { fingerprint: string } | { status: ConnectionStatus }>();
+  /** Never runs: inside a screen load `outbound` refuses it; outside one it is not handed out. */
+  const refused: JiraRequest = () => outbound(async () => { throw new OfflineRefusal(); });
 
   function projectKeys(clientId: string, instance: string) {
     return [...new Set(registry.projects().flatMap(project => project.clientId === clientId &&
@@ -118,7 +121,7 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
   }
 
   type Access =
-    | { open: false; status: ConnectionStatus; off: boolean }
+    | { open: false; status: ConnectionStatus; off: boolean; unknown?: boolean }
     | { open: true; fingerprint: string; request: JiraRequest };
 
   async function credential(record: JiraConnection, signal?: AbortSignal): Promise<Access> {
@@ -129,12 +132,25 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
       key = await keys.get(record.id, signal);
     } catch (error) {
       signal?.throwIfAborted();
-      if (error instanceof KeyStoreUnavailable) return { open: false, status: status("vault_unavailable"), off: false };
+      if (error instanceof OfflineRefusal) {
+        // A screen load: answer from the last key-store reading of this connection, if any.
+        const last = lastAccess.get(record.id);
+        if (!last) return { open: false, status: status("unchecked"), off: false, unknown: true };
+        return "status" in last ? { open: false, status: last.status, off: false } : { open: true, fingerprint: last.fingerprint, request: refused };
+      }
+      if (error instanceof KeyStoreUnavailable) {
+        lastAccess.set(record.id, { status: status("vault_unavailable") });
+        return { open: false, status: status("vault_unavailable"), off: false };
+      }
       throw error;
     }
-    if (!key) return { open: false, status: status("missing_key"), off: false };
+    if (!key) {
+      lastAccess.set(record.id, { status: status("missing_key") });
+      return { open: false, status: status("missing_key"), off: false };
+    }
     const fingerprint = createHash("sha256").update(`${record.origin}\n${record.email}\n${key}`).digest("hex");
     const request = jiraTransport(record.origin, `Basic ${Buffer.from(`${record.email}:${key}`).toString("base64")}`, timeoutMs);
+    lastAccess.set(record.id, { fingerprint });
     return { open: true, fingerprint, request };
   }
 
@@ -158,6 +174,8 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
     if (!fresh && cached?.fingerprint === fingerprint) return cached;
     const problem = problems.get(record.id);
     if (!fresh && recent(problem, fingerprint)) return problem.status;
+    // A screen load never probes; `outbound` would refuse anyway, and a refusal must not be shared or remembered.
+    if (isOffline()) return status("unchecked");
     const running = pending.get(record.id);
     if (running?.fingerprint === fingerprint) return waitFor(running.probe, signal);
     // Shared by every concurrent caller, so it runs under the transport deadline only, not one caller's signal.
@@ -169,6 +187,7 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
         clear(record.id);
         return value;
       } catch (error) {
+        if (error instanceof OfflineRefusal) return status("unchecked");
         accounts.delete(record.id);
         const failure = failureStatus(jiraFailure(error));
         fail(record, fingerprint, failure);
@@ -186,16 +205,19 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
     const { clientId } = record;
     const access = await credential(record, signal);
     if (!access.open) {
+      if (access.unknown) return { kind: "unknown", clientId };
       return access.off ? { kind: "off", clientId, status: access.status } : { kind: "unavailable", clientId, status: access.status };
     }
     const cached = accounts.get(record.id);
     let me: Account | ConnectionStatus | undefined = cached?.fingerprint === access.fingerprint ? cached : undefined;
-    if (!me && offline.getStore()) {
+    if (!me && isOffline()) {
       const problem = problems.get(record.id);
       return transient(problem, access.fingerprint) ? { kind: "unavailable", clientId, status: problem.status } : { kind: "unknown", clientId };
     }
     me ??= await account(record, access.fingerprint, access.request, signal);
-    if ("state" in me) return { kind: "unavailable", clientId, status: me };
+    if ("state" in me) {
+      return me.state === "unchecked" ? { kind: "unknown", clientId } : { kind: "unavailable", clientId, status: me };
+    }
     return { kind: "ready", clientId, recordId: record.id, fingerprint: access.fingerprint, cloud: {
       instance: record.instance, projects: projectKeys(clientId, record.instance), accountId: me.accountId, request: access.request,
     } };
@@ -223,18 +245,19 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
     if (resolved.kind !== "ready") return "unavailable" as const;
     if (!resolved.cloud.projects.length) return null;
     const id = resolved.recordId;
-    if (offline.getStore()) {
-      const last = listed.get(instance);
+    if (id && recent(problems.get(id), resolved.fingerprint!)) return "unavailable" as const;
+    if (isOffline()) {
+      const last = listed.get(listingKey(instance, window));
       return last && last.fingerprint === resolved.fingerprint ? last.rows : "unavailable" as const;
     }
-    if (id && recent(problems.get(id), resolved.fingerprint!)) return "unavailable" as const;
     try {
       const rows = await createJiraCloudTime([resolved.cloud], timeZone).list(window, signal);
       if (id) clear(id);
-      listed.set(instance, { fingerprint: resolved.fingerprint, rows });
+      listed.set(listingKey(instance, window), { fingerprint: resolved.fingerprint, rows });
       return rows;
     } catch (error) {
       signal?.throwIfAborted();
+      if (error instanceof OfflineRefusal) return "unavailable" as const;
       const failure = failureStatus(jiraFailure(error));
       const record = id ? registry.connections().find(item => item.id === id) : undefined;
       if (record) fail(record, resolved.fingerprint!, failure);
@@ -261,6 +284,8 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
       return (await listPartial(window, signal)).worklogs;
     },
     async lookup(instance, remoteId, signal) {
+      // A screen load answers "unknown" for every worklog it did not list.
+      if (isOffline()) throw new OfflineRefusal();
       const resolved = await resolveInstance(instance, signal);
       if (resolved?.kind === "unavailable") throw new JiraConnectionError(resolved.status.label);
       if (resolved?.kind === "unknown") throw new JiraConnectionError(labels.unchecked);
@@ -290,7 +315,7 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
 
   /** Known state without asking Jira: one parallel pass over the key store and memory. */
   async function known(signal?: AbortSignal, { unchecked = false } = {}) {
-    const resolved = await offline.run(true, () => snapshot(signal));
+    const resolved = await withoutNetwork(() => snapshot(signal));
     const seen = new Map<string, string>();
     for (const project of registry.projects()) {
       if (project.jiraInstance && project.jiraProjectKey && !seen.has(project.jiraInstance)) {
@@ -325,9 +350,7 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
     find,
     known,
     /** Run `work` (a screen catalog) without Jira requests: unprobed connections count as unavailable. */
-    withoutNetwork<T>(work: () => Promise<T>) {
-      return offline.run(true, work);
-    },
+    withoutNetwork,
     /** Why this client's month close must wait: its enabled connections that do not work. */
     async blocker(clientId: string, signal?: AbortSignal) {
       const failing = (await known(signal)).notices.filter(notice => notice.kind === "failing" && notice.clientId === clientId);

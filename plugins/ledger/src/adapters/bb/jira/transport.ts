@@ -1,3 +1,5 @@
+import { outbound } from "./outbound.ts";
+
 export type JiraFailure = "rejected" | "forbidden" | "missing" | "timeout" | "unreachable";
 
 const messages: Record<JiraFailure, string> = {
@@ -31,7 +33,7 @@ export type JiraRequest = (path: string, init?: RequestInit) => Promise<unknown>
  * request has a 15 second deadline.
  */
 export function jiraTransport(origin: string, authorization: string, timeoutMs = 15_000): JiraRequest {
-  return async (path, init) => {
+  return (path, init) => outbound(async () => {
     const url = new URL(path, origin);
     if (url.origin !== origin || !url.pathname.startsWith("/rest/api/3/")) throw new Error("Недопустимый маршрут Jira.");
     const headers = new Headers(init?.headers);
@@ -57,5 +59,5 @@ export function jiraTransport(origin: string, authorization: string, timeoutMs =
       init?.signal?.throwIfAborted();
       throw new JiraRequestError(timeout.aborted ? "timeout" : "unreachable");
     }
-  };
+  });
 }

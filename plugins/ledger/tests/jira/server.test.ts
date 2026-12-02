@@ -631,3 +631,45 @@ test("закрытие месяца видит неопрошенное подк
   const screen = await env.call("workspace.time", {}) as { jiraNotices: { instance: string }[] };
   assert.deepEqual(screen.jiraNotices.map(notice => notice.instance), ["beta-jira"]);
 });
+
+for (const [label, prepare] of [
+  ["пустой кэш", async () => {}],
+  ["кэш того же окна", async (env: Awaited<ReturnType<typeof world>>) => { await env.calendar(); }],
+  ["кэш другого окна", async (env: Awaited<ReturnType<typeof world>>) => {
+    await env.call("time.calendar", { view: "month", anchor: "2026-09-15" });
+  }],
+  ["недавний отказ", async (env: Awaited<ReturnType<typeof world>>, sites: Record<string, FakeSite>) => {
+    sites[ALPHA]!.status = 503;
+    await env.calendar();
+  }],
+] as const) {
+  test(`загрузка экрана времени не ходит в Jira: ${label}`, async t => {
+    const env = await world(t);
+    const sites: Record<string, FakeSite> = { [ALPHA]: alphaSite(), [BETA]: betaSite() };
+    const requests = fakeJira(t, sites);
+    await env.call("jira.connection.save", { connection: alphaConnection, apiToken: "alpha-key-0001" });
+    await env.call("jira.connection.save", { connection: betaConnection, apiToken: "beta-key-0001" });
+    env.importWorklog("alpha-jira", "900", "AAA-9", 1200);
+    env.importWorklog("beta-jira", "901", "BBB-9", 600);
+    const storage = env.bb.storage.database();
+    createTimeStore({
+      exec: sql => storage.exec(sql),
+      prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
+    }).insert({
+      id: "linked", source: "manual", sourceId: null, state: "submitted", remoteId: "777",
+      target: { projectId: "pa", contractId: "none", taskId: "AAA-7", jira: { instance: "alpha-jira", issueKey: "AAA-7" } },
+      startedAt: "2026-10-14T08:00:00Z", seconds: 900, comment: "",
+    });
+    await prepare(env, sites);
+    const vaultCalls = () => env.harness.sdk.callsTo("plugins.callRpc")
+      .filter(([input]) => (input as { pluginId: string }).pluginId === "makosh-credential-vault").length;
+    const before = requests.length;
+    const vaultBefore = vaultCalls();
+    const started = Date.now();
+    await env.call("workspace.time", { on: "2026-10-12" });
+    await env.call("jira.notices", {});
+    assert.ok(Date.now() - started < 2000);
+    assert.equal(requests.length - before, 0);
+    assert.equal(vaultCalls() - vaultBefore, 0);
+  });
+}

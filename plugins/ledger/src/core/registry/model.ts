@@ -53,8 +53,6 @@ export const jiraConnection = z.strictObject({
   email: z.email("Укажите почту учётной записи Atlassian.").max(254), disabled: z.literal(true).optional(),
 });
 export type JiraConnection = z.infer<typeof jiraConnection>;
-/** A connection as entered: the stored shape with a valid instance name. */
-export const jiraConnectionInput = jiraConnection.extend({ instance: jiraInstanceName });
 const contract = z.strictObject({
   kind: z.literal("contract"), id, clientId: id, reference: label,
   paymentTermDays: z.int().min(0).max(365).optional(),
