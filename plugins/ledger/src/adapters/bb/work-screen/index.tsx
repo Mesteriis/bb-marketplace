@@ -13,6 +13,7 @@ export type LedgerWorkScreenProps = Pick<WorkScreensProps, "screen" | "showHeadi
   rights: WorkScreenRights;
   /** Catalogs supplied by the shell for this session. Ledger has no listing RPC for these. */
   targets?: readonly WorkTarget[];
+  resolveContracts?: WorkScreensProps["time"]["resolveContracts"];
   meetings?: WorkScreensProps["time"]["meetings"];
   jiraUnavailable?: boolean;
   runningTimer?: WorkScreensProps["time"]["runningTimer"];
@@ -24,7 +25,7 @@ const emptyRecords: WorkScreensProps["registry"]["records"] = [];
 
 type RegistryState = Pick<WorkScreensProps["registry"], "records" | "loading" | "error">;
 
-function WorkSession({ screen, showHeading, rpc, rights, targets, meetings, jiraUnavailable, runningTimer }: LedgerWorkScreenProps) {
+function WorkSession({ screen, showHeading, rpc, rights, targets, meetings, resolveContracts, jiraUnavailable, runningTimer }: LedgerWorkScreenProps) {
   const [revision, revise] = useState(0);
   const [data, setData] = useState<RegistryState>({ records: emptyRecords, loading: rights.registry });
   const session = useRef<AbortSignal>(closedSession);
@@ -66,7 +67,7 @@ function WorkSession({ screen, showHeading, rpc, rights, targets, meetings, jira
     canAccessSignedFiles: rights.registry && rights.signedFiles,
     operations: operations.registry,
   }} time={{
-    operations: operations.time,
+    operations: operations.time, resolveContracts,
     tasks,
     meetings: rights.time ? meetings ?? [] : [],
     canEdit: rights.time && rights.timeEdit,

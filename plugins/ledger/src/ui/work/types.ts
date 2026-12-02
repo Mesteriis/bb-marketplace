@@ -24,7 +24,7 @@ export type RegistryOperations = {
 export type WorkIssue = { code?: string; message?: string };
 export type Calendar = TimeOutput<"time.calendar">;
 export type TaskChoice = { contractIds?: string[]; id: string; projectId: string; label: string; jira: JiraIssue | null };
-export type MeetingChoice = { id: string; title: string };
+export type MeetingChoice = { id: string; title: string; startedAt?: string };
 export type WorkScreensProps = {
   screen: "clients" | "contracts" | "time";
   /** Set false when the workspace shell already renders the screen heading. */
@@ -39,6 +39,7 @@ export type WorkScreensProps = {
   };
   time: {
     operations: TimeOperations;
+    resolveContracts?: (taskId: string, projectId: string, startedAt?: string) => Promise<string[]>;
     tasks: readonly TaskChoice[];
     meetings: readonly MeetingChoice[];
     canEdit: boolean;

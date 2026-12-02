@@ -6,7 +6,7 @@ import type { BillingRatesResult } from "../billing-fx/rates.ts";
 import { expense, original, maxOriginalBytes } from "../expenses/contracts.ts";
 
 export const billingChoice = z.object({
-  projectId: id, expenseId: id, receiptId: original.shape.id, receiptName: original.shape.name,
+  projectId: expense.shape.projectId, expenseId: expense.shape.id, receiptId: original.shape.id, receiptName: original.shape.name,
   supplier: expense.shape.supplier, currency: expense.shape.currency, minor: expense.shape.minor, ambiguous: z.boolean(),
 });
 export const month = z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/);

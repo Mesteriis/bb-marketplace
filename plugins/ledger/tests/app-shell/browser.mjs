@@ -165,18 +165,12 @@ test("entry enforces Retry-After, preserves WorkScreens navigation and clears pr
 test("подключённые экраны проводят от проверок месяца до скачивания архивной версии", { timeout: 45_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-31T21:30:00Z") });
   const { quarterFixture, scope } = await import("../server/quarter-fixture.ts");
-  const { bb, rpc, token, post, close, attach, pdf } = await quarterFixture(t);
+  const { bb, harness, rpc, token, post, close, attach, pdf } = await quarterFixture(t);
   await rpc("registry.add", { token, kind: "project", id: scope.projectId, clientId: "customer",
     name: "Synthetic project", jiraInstance: "jira", jiraProjectKey: "TEST" });
   await rpc("registry.add", { token, kind: "business", id: "another-tax", name: "Synthetic other company" });
   await rpc("registry.add", { token, kind: "rate", id: "itq-november", projectId: scope.projectId, contractId: "itq",
     minor: "290000", currency: "RUB", unit: "hour", source: "Synthetic rate", startsOn: "2026-11-01", endsBefore: null });
-  const { createTimeStore } = await import("../../src/adapters/bb/time/store.ts");
-  createTimeStore(bb.storage.database()).insert({
-    id: "open-meeting", source: "meeting", sourceId: "test-meeting", state: "draft", remoteId: null,
-    target: { projectId: scope.projectId, contractId: "itq", taskId: "TEST-1", jira: { instance: "jira", issueKey: "TEST-1" } },
-    startedAt: "2026-11-04T08:00:00Z", seconds: 3600, comment: "",
-  });
   const expenseId = "open-receipt";
   await rpc("expense_save", { token, projectId: scope.projectId, id: expenseId, supplier: "Учебный поставщик",
     category: "other", date: "2026-11-12", minor: "2499", currency: "EUR", basis: "Учебный чек" });
@@ -190,8 +184,26 @@ test("подключённые экраны проводят от проверо
     ["employment", "T-03", "employment", "salary-bank"],
   ]) {
     await rpc("registry.add", { token, kind: "contract", id, clientId: "customer", reference, conversion: { kind: "none" } });
-    await rpc("registry.setSettlement", { token, clientId: "customer", contractId: id, contour, currency: "EUR", accountId });
+    await rpc("registry.setSettlement", { token, clientId: "customer", contractId: id, contour, currency: contour === "employment" ? "RUB" : "EUR", accountId });
   }
+  const octoberMeeting = { id: "past", title: "Октябрьская встреча", recordingStartedAt: Date.parse("2026-10-12T10:00:00Z"),
+    endedAt: Date.parse("2026-10-12T10:01:00Z"), durationSec: 60 };
+  harness.sdk.stub("plugins.callRpc", ({ method }) => {
+    if (method === "meetings.list") return { meetings: [octoberMeeting] };
+    if (method === "meetings.get") return { meeting: octoberMeeting };
+    throw new Error(method);
+  });
+  await rpc("registry.add", { token, kind: "project", id: "local", name: "Local", clientId: "customer" });
+  for (const [contractId, endsBefore] of [["itq", null], ["second", "2026-11-01"]]) {
+    await rpc("registry.add", { token, kind: "rate", id: "local-" + contractId, projectId: "local", contractId,
+      startsOn: "2026-10-01", endsBefore, unit: "hour", currency: "RUB", minor: "100", source: "Реестр" });
+  }
+  await rpc("registry.update", { token, kind: "contract", id: "employment", clientId: "customer", reference: "T-03",
+    conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Договор" } });
+  await rpc("registry.add", { token, kind: "project", id: "past-project", name: "Past project", clientId: "customer",
+    jiraProjectKey: "PAST", jiraInstance: "jira" });
+  await rpc("registry.add", { token, kind: "rate", id: "past-only", projectId: "past-project", contractId: "itq",
+    startsOn: "2026-10-01", endsBefore: "2026-11-01", unit: "hour", currency: "RUB", minor: "100", source: "Реестр" });
   const statement = { token, ...firstContract, account: "test-bank",
     csv: "id,date,amount,currency,description\nop,2026-10-12,59.50,EUR,Synthetic" };
   const batch = await rpc("bank.previewImport", statement);
@@ -249,6 +261,69 @@ test("подключённые экраны проводят от проверо
   await section("Клиенты").click();
   const client = page.getByRole("combobox", { name: "Клиент", exact: true });
   await client.selectOption("customer");
+  await t.test("подсказка EUR следует выбранному контуру", async () => {
+    const profile = page.getByRole("region", { name: "Расчёты по договору" });
+    await profile.getByRole("combobox", { name: "Договор", exact: true }).selectOption("employment");
+    await profile.getByText("Изменить настройки расчётов").click();
+    const hint = profile.getByText("Для пересчёта по курсу ЦБ выберите валюту EUR.");
+    assert.equal(await hint.count(), 0);
+    await profile.getByLabel("Вид учёта").selectOption("autonomo");
+    await hint.waitFor();
+    await profile.getByLabel("Вид учёта").selectOption("employment");
+    assert.equal(await hint.count(), 0);
+  });
+  await t.test("ручная запись и встреча получают договоры дня события", async () => {
+    const current = await rpc("time.calendar", { token, view: "month", anchor: "2026-11-01" });
+    assert.deepEqual(current.entries, []);
+    await section("Время и встречи").click();
+    await page.getByLabel("Ключ задачи Jira или идентификатор локальной задачи").fill("local-task");
+    await button("Найти задачу").click();
+    await page.getByText("Задача добавлена в список выбора.").waitFor();
+    await page.getByText("Записать вручную", { exact: true }).click();
+    const manual = page.locator("form").filter({ has: button("Добавить черновик") });
+    await manual.getByLabel("Задача").selectOption('["local","local-task"]');
+    const start = manual.getByLabel("Начало (местное время)");
+    const binding = manual.getByLabel("Договор");
+    await start.fill("2026-10-12T10:00");
+    await binding.selectOption("second");
+    await start.fill("2026-11-02T10:00");
+    await binding.waitFor({ state: "detached" });
+    await start.fill("2026-10-13T10:00");
+    await binding.waitFor();
+    assert.equal(await binding.inputValue(), "");
+    await binding.selectOption("second");
+    await manual.getByLabel("Длительность, секунд").fill("60");
+    await button("Добавить черновик").click();
+    await page.getByText("Черновик добавлен.", { exact: true }).waitFor();
+    await page.getByText("Встречи", { exact: true }).click();
+    const meeting = page.locator("form").filter({ has: button("Учесть встречу") });
+    await meeting.getByLabel("Задача").selectOption('["local","local-task"]');
+    await meeting.getByLabel("Встреча").selectOption("past");
+    await meeting.getByLabel("Договор").selectOption("itq");
+    const response = page.waitForResponse(r => r.url().endsWith("/rpc") && r.request().postDataJSON().method === "time.meeting");
+    await button("Учесть встречу").click();
+    assert.equal((await (await response).json()).target.contractId, "itq");
+    await page.getByText("Таймер", { exact: true }).click();
+    const timer = page.locator("form").filter({ has: button("Запустить таймер") });
+    const today = page.waitForResponse(r => r.url().endsWith("/rpc") && r.request().postDataJSON().method === "workspace.time");
+    await timer.getByLabel("Задача").selectOption('["local","local-task"]');
+    assert.deepEqual((await (await today).json()).targets.map(row => row.target.contractId), ["itq"]);
+    await timer.getByLabel("Договор").waitFor({ state: "detached" });
+    await page.getByLabel("Ключ задачи Jira или идентификатор локальной задачи").fill("PAST-1");
+    await button("Найти задачу").click();
+    await page.getByLabel("Искать задачу на дату").fill("2026-10-12");
+    await button("Найти задачу").click();
+    await manual.getByLabel("Задача").selectOption('["past-project","PAST-1"]');
+    const past = await rpc("time.calendar", { token, view: "month", anchor: "2026-10-01" });
+    assert.deepEqual(past.entries.filter(row => row.target?.taskId === "local-task").map(row => row.target.contractId), ["itq", "second"]);
+  });
+
+  const { createTimeStore } = await import("../../src/adapters/bb/time/store.ts");
+  createTimeStore(bb.storage.database()).insert({
+    id: "open-meeting", source: "meeting", sourceId: "test-meeting", state: "draft", remoteId: null,
+    target: { projectId: scope.projectId, contractId: "itq", taskId: "TEST-1", jira: { instance: "jira", issueKey: "TEST-1" } },
+    startedAt: "2026-11-04T08:00:00Z", seconds: 3600, comment: "",
+  });
   await section("Обзор").click();
   const contract = page.getByRole("combobox", { name: "Договор", exact: true });
   await contract.selectOption("itq");
@@ -277,7 +352,7 @@ test("подключённые экраны проводят от проверо
   await section("Закрытие месяца").click();
   await page.getByText("Расчёт месяца доступен договорам autónomo.", { exact: true }).waitFor();
   await section("Обзор").click();
-  await page.getByText("Трудовой договор · salary-bank · EUR", { exact: true }).waitFor();
+  await page.getByText("Трудовой договор · salary-bank · RUB", { exact: true }).waitFor();
   await button("Открыть задачу «Проверить чек»").waitFor();
   assert.equal(await page.getByText("Начисления", { exact: true }).count(), 0);
   assert.equal(await button("Выйти").isVisible(), true);

@@ -129,15 +129,58 @@ function RecordList({ rows, title, time, tasks, projects, contracts, projectIds,
   </Card>;
 }
 
-function DraftTarget({ tasks, projects }: { tasks: readonly TaskChoice[]; projects: readonly Project[] }) {
+function ContractField({ ids, prompt = "Выберите договор" }: { ids: readonly string[]; prompt?: string }) {
+  if (ids.length === 1) return null;
+  return <label>Договор<select required name="contract" defaultValue="">
+    <option value="">{prompt}</option>
+    {ids.map(id => <option key={id} value={id}>{id}</option>)}
+  </select></label>;
+}
+
+function DatedContracts({ resolve, task, startedAt }: {
+  resolve: NonNullable<TimeProps["resolveContracts"]>; task: TaskChoice; startedAt?: string;
+}) {
+  const [ids, setIds] = useState<string[]>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let current = true;
+    resolve(task.id, task.projectId, startedAt).then(
+      result => { if (current) setIds(result); },
+      () => { if (current) setFailed(true); },
+    );
+    return () => { current = false; };
+  }, [resolve, task.id, task.projectId, startedAt]);
+  const prompt = failed ? "Не удалось загрузить договоры" : !ids ? "Загрузка договоров…"
+    : !ids.length ? "На эту дату нет ставки" : "Выберите договор";
+  return <ContractField ids={ids ?? []} prompt={prompt} />;
+}
+
+function DraftFields({ tasks, projects, time, mode }: {
+  tasks: readonly TaskChoice[]; projects: readonly Project[]; time: TimeProps; mode: Mode;
+}) {
   const [key, setKey] = useState("");
-  const ids = tasks.find(task => taskKey(task) === key)?.contractIds;
+  const [start, setStart] = useState("");
+  const [meetingId, setMeetingId] = useState("");
+  const task = tasks.find(item => taskKey(item) === key);
+  const localStart = new Date(start);
+  const startedAt = mode === "meeting" ? time.meetings.find(item => item.id === meetingId)?.startedAt
+    : mode === "manual" && Number.isFinite(localStart.getTime()) ? localStart.toISOString() : undefined;
   return <>
     <TaskField tasks={tasks} projects={projects} change={setKey} />
-    {ids && <label>Договор<select key={key} required name="contract">
-      <option value="">Выберите договор</option>
-      {ids.map(id => <option key={id} value={id}>{id}</option>)}
+    {mode === "manual" && <>
+      <label>Начало (местное время)<input name="startedAt" type="datetime-local" step="1" required
+        onChange={event => setStart(event.currentTarget.value)} /></label>
+      <label>Длительность, секунд<input name="seconds" type="number" min="1" max="31536000" step="1" required /></label>
+    </>}
+    {mode === "meeting" && <label>Встреча<select name="meetingId" required
+      onChange={event => setMeetingId(event.currentTarget.value)}>
+      <option value="">Выберите встречу</option>
+      {time.meetings.map(meeting => <option key={meeting.id} value={meeting.id}>{meeting.title}</option>)}
     </select></label>}
+    {task && (time.resolveContracts
+      ? (mode === "timerStart" || startedAt) && <DatedContracts key={JSON.stringify([key, startedAt, meetingId])}
+          resolve={time.resolveContracts} task={task} startedAt={startedAt} />
+      : task.contractIds && <ContractField key={key} ids={task.contractIds} />)}
   </>;
 }
 
@@ -151,13 +194,14 @@ function DraftActions({ time, tasks, projects, canStart, refresh, setTimer }: {
 }) {
   const mutation = useMutation(refresh);
   const request = useRequestId();
+  const [generations, setGenerations] = useState({ manual: 0, meeting: 0, timerStart: 0 });
 
   async function create(mode: Mode, data: FormData) {
     const saved = await mutation.run(async () => {
       const task = tasks.find(item => taskKey(item) === value(data, "task"));
       if (!task) throw new Error("Выберите задачу для списания.");
       const contractId = value(data, "contract");
-      const base = { ...(task.contractIds && { contractId }), projectId: task.projectId, taskId: task.id, comment: value(data, "comment") };
+      const base = { ...(contractId && { contractId }), projectId: task.projectId, taskId: task.id, comment: value(data, "comment") };
       if (mode === "manual") {
         const date = new Date(value(data, "startedAt"));
         if (!Number.isFinite(date.getTime())) throw new Error("Укажите дату и время начала.");
@@ -176,7 +220,10 @@ function DraftActions({ time, tasks, projects, canStart, refresh, setTimer }: {
         setTimer({ id: timer.id, startedAt: timer.startedAt });
       }
     }, mode === "timerStart" ? "Таймер запущен." : "Черновик добавлен.");
-    if (saved) request.clear();
+    if (saved) {
+      request.clear();
+      setGenerations(previous => ({ ...previous, [mode]: previous[mode] + 1 }));
+    }
     return saved;
   }
 
@@ -194,15 +241,7 @@ function DraftActions({ time, tasks, projects, canStart, refresh, setTimer }: {
       {"disabled" in options && options.disabled
         ? <p>{mode === "meeting" ? "Завершённых встреч для списания нет." : "Таймер уже запущен."}</p>
         : <Form label={submit} pending={mutation.pending} submit={data => create(mode, data)}>
-          <DraftTarget tasks={tasks} projects={projects} />
-          {mode === "manual" && <>
-            <label>Начало (местное время)<input name="startedAt" type="datetime-local" step="1" required /></label>
-            <label>Длительность, секунд<input name="seconds" type="number" min="1" max="31536000" step="1" required /></label>
-          </>}
-          {mode === "meeting" && <label>Встреча<select name="meetingId" required>
-            <option value="">Выберите встречу</option>
-            {time.meetings.map(meeting => <option key={meeting.id} value={meeting.id}>{meeting.title}</option>)}
-          </select></label>}
+          <DraftFields key={generations[mode]} {...{ tasks, projects, time, mode }} />
           <label>Комментарий<input name="comment" maxLength={4000} /></label>
         </Form>}
     </details>)}

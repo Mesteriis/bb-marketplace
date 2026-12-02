@@ -36,6 +36,7 @@ async function readSettlement(lookup: Lookup, query: SettlementQuery) {
 
 function SettlementDetails({ clientId, contractId, conversion, lookup, save }: SettlementQuery & { conversion?: Contract["conversion"]; lookup: Lookup; save?: Save }) {
   const [result, setResult] = useState<Result>({ status: "loading" });
+  const [selectedContour, setSelectedContour] = useState<string>();
   const scope = useRef<AbortSignal>(AbortSignal.abort());
   const mutation = useMutation();
 
@@ -81,13 +82,14 @@ function SettlementDetails({ clientId, contractId, conversion, lookup, save }: S
           if (!updated) throw new Error("Реестр не вернул сохранённые настройки расчётов.");
           setResult({ status: "ready", settlement: updated });
         }, "Настройки расчётов сохранены.")}>
-        <label>Вид учёта<select name="contour" required defaultValue={saved?.contour ?? ""}>
+        <label>Вид учёта<select name="contour" required value={selectedContour ?? saved?.contour ?? ""}
+          onChange={event => setSelectedContour(event.currentTarget.value)}>
           <option value="">Выберите вид учёта</option>
           {Object.entries(contours).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select></label>
         <label>Валюта расчётов<input name="currency" defaultValue={saved?.currency}
           pattern="[A-Za-z]{3}" required /></label>
-        {conversion?.kind === "cbr_surcharge" && <small>{conversionCurrencyMessage}</small>}
+        {(selectedContour ?? saved?.contour) === "autonomo" && conversion?.kind === "cbr_surcharge" && <small>{conversionCurrencyMessage}</small>}
         <label>Расчётный счёт<input name="accountId" defaultValue={saved?.accountId} maxLength={256} required /></label>
       </Form>
       <Feedback mutation={mutation} />

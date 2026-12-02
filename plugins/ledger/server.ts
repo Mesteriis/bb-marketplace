@@ -82,18 +82,20 @@ export default function plugin(bb: BbPluginApi) {
     jira: guardJira(createJiraCloudTime(config.jira, timeZone), requireTime),
   });
   const timeCatalog = z.object({
-    meetings: z.array(z.object({ id: z.string(), title: z.string(), endedAt: z.number().nullable() })),
+    meetings: z.array(z.object({ id: z.string(), title: z.string(), endedAt: z.number().nullable(), recordingStartedAt: z.number().nullable() })),
   });
   const timeStore = createTimeStore(db);
   owner.scoped("time").rpc.register(defineRpcContract({
     "workspace.time": {
-      input: z.strictObject({ taskId: z.string().max(200).optional(), on: z.iso.date().optional() }), output: z.json(),
+      input: z.strictObject({ taskId: z.string().max(200).optional(), on: z.iso.date().optional(),
+        startedAt: timeSchemas["time.manual"].input.shape.startedAt.optional() }), output: z.json(),
     },
   }), {
-    async "workspace.time"({ taskId, on = civilDay(new Date(), timeZone) }, context) {
-      if (taskId) return { targets: resolveTarget({ day: on, taskId }).map(target => ({ target })) };
+    async "workspace.time"({ taskId, on, startedAt }, context) {
+      const day = on ?? civilDay(startedAt ? new Date(startedAt) : new Date(), timeZone);
+      if (taskId) return { targets: resolveTarget({ day, taskId }).map(target => ({ target })) };
       const calendar = timeSchemas["time.calendar"].output.parse(await owner.invoke(
-        "time.calendar", { view: "month", anchor: on }, context.experimental_signal));
+        "time.calendar", { view: "month", anchor: day }, context.experimental_signal));
       const targets = new Map<string, { target: NonNullable<typeof calendar.entries[number]["target"]> }>();
       for (const row of calendar.entries) {
         const choices = row.target ? [row.target] : row.jira
@@ -102,7 +104,8 @@ export default function plugin(bb: BbPluginApi) {
       }
       const meetings = await Promise.resolve().then(() => bb.sdk.plugins.callRpc({
         pluginId: "meetings", method: "meetings.list", input: { filter: "past", limit: 50 }, outputSchema: timeCatalog,
-      })).then(response => response.meetings.filter(row => row.endedAt !== null).map(({ id, title }) => ({ id, title })),
+      })).then(response => response.meetings.flatMap(({ id, title, endedAt, recordingStartedAt }) =>
+        endedAt !== null && recordingStartedAt !== null ? [{ id, title, startedAt: new Date(recordingStartedAt).toISOString() }] : []),
         () => []);
       requireTime();
       context.experimental_signal.throwIfAborted();

@@ -192,4 +192,10 @@ test("production billing close does not persist a version after the session is r
   assert.equal(saved.calculation.totalEurMinor, "2499");
   assert.deepEqual(await choices(other.contractId, newToken), []);
   assert.deepEqual(await choices(scope.contractId, newToken), [["synthetic-expense", false]]);
+  await rpc("expense_save", { ...expense, token: newToken, id: "чек 12" });
+  const legacy = await rpc("expense_original_upload", { ...upload, expenseId: "чек 12", token: newToken,
+    source: { kind: "manual" } }) as { id: string };
+  await rpc("expenses.confirmCompensation", { token: newToken, projectId, expenseId: "чек 12",
+    receiptId: legacy.id, minor: "2499", currency: "EUR" });
+  assert.deepEqual((await choices(scope.contractId, newToken)).sort(), [["synthetic-expense", false], ["чек 12", true]]);
 });
