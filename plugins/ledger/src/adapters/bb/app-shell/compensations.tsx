@@ -1,9 +1,7 @@
 import { useState } from "react";
 import type { ComponentProps } from "react";
 import { z } from "zod";
-import { selection } from "../../../core/billing/contracts.ts";
-import { createExpenseReads } from "../operation-screens/expenses.ts";
-import { createOperationCall } from "../operation-screens/session.ts";
+import { billingChoice, selection } from "../../../core/billing/contracts.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import { ClosePanel } from "./close.tsx";
 
@@ -17,20 +15,9 @@ export function CloseWithCompensations({ projects, ...props }: Omit<CloseProps, 
   const allowExpenses = session?.scopes.includes("expenses") && !!projects.length;
   const { data } = useFinanceData(async () => {
     if (!session || !allowExpenses) return [];
-    const call = createOperationCall({
-      getSession: props.client.getSession,
-      call: (method, input = {}) => props.client.call(method, input),
-    }, session);
-    const result = await Promise.all(projects.map(async projectId => {
-      const reads = createExpenseReads(call, projectId);
-      const expenses = await reads.expenses();
-      const eligible = expenses.filter(row => row.date.startsWith(props.month));
-      const claims = await reads.compensations(eligible);
-      return claims.filter(row => row.status === "confirmed").map(claim => ({
-        ...claim, expense: eligible.find(row => row.id === claim.expenseId)!,
-      }));
+    return billingChoice.array().parse(await props.client.call("expenses.billingChoices", {
+      contractId: props.contract.id, month: props.month,
     }));
-    return result.flat();
   });
   const eligible = data.status === "ready" ? data.value : [];
   return <>
@@ -57,7 +44,7 @@ export function CloseWithCompensations({ projects, ...props }: Omit<CloseProps, 
       }}>
         <label>Подтверждённый чек <select name="receipt">
           {eligible.map((row, i) => <option key={row.receiptId} value={i}>
-            {row.expense.supplier} · {row.receiptName} · {row.currency}
+            {row.supplier} · {row.receiptName} · {row.currency}{row.ambiguous ? " · выберите договор" : ""}
           </option>)}
         </select></label>
         <label>Сумма в евроцентах для чека в другой валюте <input name="euro" inputMode="numeric" /></label>

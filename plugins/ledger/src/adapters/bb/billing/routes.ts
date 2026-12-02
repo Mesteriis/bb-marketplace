@@ -16,7 +16,7 @@ import { openExpenseStore } from "../expenses/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { createRegistryStore } from "../registry/store.ts";
-import { expenseMatchesContract } from "./compensations.ts";
+import { expenseEligibility } from "./compensations.ts";
 import { importedInvoices } from "./imported.ts";
 import { billingVersionFor, contractPolicyFor } from "./policy.ts";
 import { prepareInvoicePdf } from "./pdf.ts";
@@ -128,7 +128,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
         after = page.at(-1)?.id ?? "";
       } while (!expense && after && after < expenseId);
       if (!expense) return refuse("not_found", "Расход для компенсации не найден.");
-      if (!expenseMatchesContract(query => registry.rateOn(actor, query), input.contractId, expense)) {
+      if (expenseEligibility(db, input, { projectId, expenseId, date: expense.date }) === "unavailable") {
         refuse("invalid", "Для расхода нет ставки по этому договору на дату расхода.");
       }
       const requested = new Set(originalIds);

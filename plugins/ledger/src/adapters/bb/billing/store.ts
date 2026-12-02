@@ -1,3 +1,4 @@
+import { expenseClaim } from "./compensations.ts";
 import { calculationTotal, issuanceChannel } from "../../../core/billing/calculation.ts";
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
@@ -50,26 +51,8 @@ export function openBillingStore(db: ImportDatabase) {
     ORDER BY v.month
   `);
 
-  const claimedExpense = db.prepare(`
-    SELECT 1
-    FROM ledger_billing_versions v
-    JOIN json_each(v.body, '$.calculation.compensations') expense
-    JOIN json_each(?) requested
-      ON json_extract(expense.value, '$.projectId')=json_extract(requested.value, '$.projectId')
-      AND json_extract(expense.value, '$.expenseId')=json_extract(requested.value, '$.expenseId')
-    WHERE (v.contract_id<>? OR v.month<>?)
-      AND (v.version=(SELECT max(n.version) FROM ledger_billing_versions n
-        WHERE n.contract_id=v.contract_id AND n.month=v.month)
-        OR EXISTS (SELECT 1 FROM ledger_billing_documents d
-          WHERE d.contract_id=v.contract_id AND d.month=v.month AND d.version=v.version
-            AND json_extract(d.body, '$.kind')='issued'))
-    LIMIT 1
-  `);
-
   function assertExpensesAvailable(key: BillingKey, expenses: readonly Pick<Compensation, "projectId" | "expenseId">[]) {
-    if (!expenses.length) return;
-    const keys = expenses.map(({ projectId, expenseId }) => ({ projectId, expenseId }));
-    if (claimedExpense.get(JSON.stringify(keys), key.contractId, key.month)) {
+    if (expenses.some(expense => expenseClaim(db, key, expense) === "other")) {
       throw new BillingError("conflict", "Расход уже включён в другой расчёт.");
     }
   }

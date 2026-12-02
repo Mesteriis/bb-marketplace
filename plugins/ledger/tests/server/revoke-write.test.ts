@@ -155,9 +155,15 @@ test("production billing close does not persist a version after the session is r
     assert.equal(otherSaved.version, 1);
     assert.equal(otherSaved.calculation.totalEurMinor, "3000");
   });
+  await rpc("registry.add", { token, kind: "rate", id: "shared", contractId: other.contractId, projectId,
+    minor: "330000", currency: "RUB", unit: "hour", source: "Synthetic rate", startsOn: "2026-11-12", endsBefore: null });
+  for (const id of [scope.contractId, other.contractId]) {
+    const checks = await rpc("workspace.monthChecks", { token, contractId: id, month: scope.month }) as { id: string; completed: boolean }[];
+    assert.equal(checks.find(row => row.id === "expenses")?.completed, true);
+  }
   await rpc("expenses.confirmCompensation", { token, projectId, expenseId, receiptId: receipt.id, minor: "2499", currency: "EUR" });
   assert.deepEqual(await rpc("billing.overview", { ...scope, token }), {
-    seconds: 0, servicesRubMinor: "0", compensationEurMinor: "2499", compensationNeedsConversion: false,
+    seconds: 0, servicesRubMinor: "0", compensationEurMinor: "0", compensationNeedsConversion: false,
   });
 
   await t.test("сводка второго договора исключает компенсацию первого", async () => {
@@ -166,6 +172,12 @@ test("production billing close does not persist a version after the session is r
     });
   });
 
+  async function choices(id: string, token: string) {
+    const rows = await rpc("expenses.billingChoices", { token, contractId: id, month: scope.month }) as { expenseId: string; ambiguous: boolean }[];
+    return rows.map(row => [row.expenseId, row.ambiguous]);
+  }
+  assert.deepEqual(await choices(scope.contractId, token), [["synthetic-expense", true]]);
+  assert.deepEqual(await choices(other.contractId, token), [["synthetic-expense", true]]);
   pause = true;
   const pending = rpc("billing.close", { ...input, token });
   await Promise.race([started.reached, pending]);
@@ -178,4 +190,6 @@ test("production billing close does not persist a version after the session is r
   const saved = await rpc("billing.close", { ...input, token: newToken }) as { version: number; calculation: { totalEurMinor: string } };
   assert.equal(saved.version, 1);
   assert.equal(saved.calculation.totalEurMinor, "2499");
+  assert.deepEqual(await choices(other.contractId, newToken), []);
+  assert.deepEqual(await choices(scope.contractId, newToken), [["synthetic-expense", false]]);
 });

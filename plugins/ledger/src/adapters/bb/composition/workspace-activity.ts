@@ -1,3 +1,4 @@
+import { billingChoice } from "../../../core/billing/contracts.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { id, type Settlement } from "../../../core/registry/model.ts";
 import type { InvoiceKey, invoiceBalance } from "../../../core/reconciliation/payment.ts";
@@ -6,7 +7,7 @@ import { defineRpcContract, experimental_PluginRpcRefusal } from "@get-bb/plugin
 import { z } from "zod";
 import { month } from "../../../core/billing/contracts.ts";
 import { activityRow, monthCheck } from "../../../core/workspace/activity.ts";
-import { expenseMatchesContract } from "../billing/compensations.ts";
+import { expenseEligibility } from "../billing/compensations.ts";
 import type { LedgerScope } from "../access/index.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { createOwnerRpc } from "./owner-rpc.ts";
@@ -42,7 +43,8 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
   function receiptChecks(period: string, selectedContractId: string, requireRate: boolean) {
     if (!permitted("expenses")) return null;
     const receipts = db.prepare(`SELECT e.project_id, e.id AS expense_id, json_extract(e.details, '$.date') AS date,
-      c.minor, c.currency
+      o.id AS receipt_id, json_extract(o.details, '$.name') AS receipt_name,
+      json_extract(e.details, '$.supplier') AS supplier, c.minor, c.currency
       FROM ledger_expenses e
       JOIN ledger_registry_records p ON p.kind='project' AND p.id=e.project_id
       JOIN ledger_registry_records contract ON contract.kind='contract' AND contract.id=?
@@ -51,10 +53,11 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
         AND json_extract(o.details, '$.kind')='receipt'
       LEFT JOIN ledger_confirmed_compensations c ON c.project_id=e.project_id AND c.expense_id=e.id AND c.receipt_id=o.id
       WHERE json_extract(e.details, '$.date') LIKE ?`).all(selectedContractId, `${period}-%`);
-    if (!requireRate) return receipts;
-    return receipts.filter(row => expenseMatchesContract(accounting.rateOn, selectedContractId, {
-      projectId: String(row.project_id), date: String(row.date),
-    }));
+    return receipts.flatMap(row => {
+      const status = requireRate ? expenseEligibility(db, { contractId: selectedContractId, month: period },
+        { projectId: String(row.project_id), expenseId: String(row.expense_id), date: String(row.date) }) : "assigned";
+      return status === "claimed" || status === "unavailable" ? [] : [Object.assign(row, { ambiguous: status === "ambiguous" })];
+    });
   }
 
   function monthChecks(period: string, selectedContractId: string, configured: Settlement | null): z.output<typeof monthCheck>[] {
@@ -73,11 +76,21 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
     return [
       { id: "time", title: "Учесть встречу", detail: "Встречи и записи времени по расчётному договору", completed: time === false },
       { id: "expenses", title: "Проверить чек", detail: "Чеки по расчётному договору",
-        completed: receipts !== null && receipts.every(row => row.minor !== null) },
+        completed: receipts !== null && receipts.every(row => row.ambiguous || row.minor !== null) },
       { id: "bank", title: "Объяснить банковское расхождение", detail: "Входящие платежи за текущий и предыдущий месяц", completed: !bank },
     ];
   }
 
+  owner.scoped("expenses").rpc.register(defineRpcContract({
+    "expenses.billingChoices": { input: z.strictObject({ contractId: id, month }), output: z.array(billingChoice) },
+  }), {
+    "expenses.billingChoices"({ contractId, month }) {
+      return (receiptChecks(month, contractId, true) ?? []).filter(row => row.minor !== null).map(row => billingChoice.parse({
+        projectId: row.project_id, expenseId: row.expense_id, receiptId: row.receipt_id, receiptName: row.receipt_name,
+        supplier: row.supplier, currency: row.currency, minor: row.minor, ambiguous: row.ambiguous,
+      }));
+    },
+  });
   owner.scoped("archive").rpc.register(defineRpcContract({
     "workspace.activity": { input: z.strictObject({}), output: activityRow.array() },
     "workspace.monthChecks": {
@@ -152,7 +165,7 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       const confirmed = new Map<string, { minor: string; currency: string }>();
       let conflict = false;
       for (const row of receipts ?? []) {
-        if (row.minor === null) continue;
+        if (row.ambiguous || row.minor === null) continue;
         const key = JSON.stringify([row.project_id, row.expense_id]);
         const next = { minor: String(row.minor), currency: String(row.currency) };
         const prior = confirmed.get(key);

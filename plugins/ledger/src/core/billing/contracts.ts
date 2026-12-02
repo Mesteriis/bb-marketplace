@@ -5,6 +5,10 @@ import { calendarEntry, timeSchemas } from "../time/contract.ts";
 import type { BillingRatesResult } from "../billing-fx/rates.ts";
 import { expense, original, maxOriginalBytes } from "../expenses/contracts.ts";
 
+export const billingChoice = z.object({
+  projectId: id, expenseId: id, receiptId: original.shape.id, receiptName: original.shape.name,
+  supplier: expense.shape.supplier, currency: expense.shape.currency, minor: expense.shape.minor, ambiguous: z.boolean(),
+});
 export const month = z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/);
 export const key = z.strictObject({ contractId: id, month });
 const description = z.string().trim().min(1).max(2000);
