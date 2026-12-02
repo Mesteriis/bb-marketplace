@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { createTimeStore } from "../../src/adapters/bb/time/store.ts";
 import { setup } from "./fixture.ts";
 
 const projectId = "synthetic-project";
@@ -72,7 +73,7 @@ function billingConfig(t: TestContext) {
 
 test("production billing close does not persist a version after the session is revoked", async t => {
   const { path, contractId } = billingConfig(t);
-  const { unlock, post, rpc } = await setup(t, undefined, path);
+  const { bb, unlock, post, rpc } = await setup(t, undefined, path);
   const started = checkpoint();
   const resume = checkpoint();
   let pause = false;
@@ -100,13 +101,28 @@ test("production billing close does not persist a version after the session is r
   ]) await rpc("registry.add", { ...row, token });
   await rpc("registry.setSettlement", { token, contractId, clientId: "synthetic-client",
     contour: "autonomo", currency: "EUR", accountId: "synthetic-bank" });
-  await rpc("registry.add", { token, kind: "client", id: "other-client", businessId: "synthetic-business", name: "Other client" });
-  await rpc("registry.add", { token, kind: "contract", id: "other-contract", clientId: "other-client", reference: "Other contract",
+  await rpc("registry.add", { token, kind: "contract", id: "other-contract", clientId: "synthetic-client", reference: "Other contract",
     conversion: { kind: "cbr_surcharge", surcharge: "12", source: "Other contract" } });
   await rpc("registry.add", { token, kind: "contractVersion", id: "other-v1", contractId: "other-contract",
     version: 1, startsOn: "2026-11-30", source: "Other contract" });
-  await rpc("registry.setSettlement", { token, contractId: "other-contract", clientId: "other-client",
+  await rpc("registry.setSettlement", { token, contractId: "other-contract", clientId: "synthetic-client",
     contour: "autonomo", currency: "EUR", accountId: "other-bank" });
+  const otherProject = "other-project";
+  await rpc("registry.add", { token, kind: "project", id: otherProject, clientId: "synthetic-client",
+    name: "Other project", jiraInstance: "synthetic-jira", jiraProjectKey: "OTHER" });
+  for (const [id, project, minor] of [[contractId, projectId, "290000"], ["other-contract", otherProject, "330000"]]) {
+    await rpc("registry.add", { token, kind: "rate", id, contractId: id, projectId: project, minor, currency: "RUB",
+      unit: "hour", source: "Synthetic rate", startsOn: "2026-11-01", endsBefore: null });
+  }
+  const storage = bb.storage.database();
+  createTimeStore({
+    exec: sql => storage.exec(sql),
+    prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
+  }).insert({
+    id: "other-worklog", source: "manual", sourceId: null, state: "submitted", remoteId: null,
+    target: { projectId: otherProject, contractId: "other-contract", taskId: "OTHER-1", jira: null },
+    startedAt: "2026-11-12T08:00:00Z", seconds: 3600, comment: "",
+  });
   await rpc("expense_save", { ...expense, token });
   const receipt = await rpc("expense_original_upload", { ...upload, token, source: { kind: "manual" } }) as { id: string };
   const scope = { contractId, month: "2026-11" };
@@ -117,26 +133,27 @@ test("production billing close does not persist a version after the session is r
 
   await assert.rejects(rpc("billing.close", { ...input, token }), { code: "conflict" });
   assert.equal(await rpc("billing.latest", { ...scope, token }), null);
-  const otherProject = "other-project";
-  await rpc("registry.add", { token, kind: "project", id: otherProject, clientId: "other-client", name: "Other project" });
-  await rpc("expense_save", { ...expense, token, projectId: otherProject, minor: "1200" });
-  const otherReceipt = await rpc("expense_original_upload", { ...upload, token, projectId: otherProject,
-    source: { kind: "manual" } }) as { id: string };
-  await rpc("expenses.confirmCompensation", { token, projectId: otherProject, expenseId,
-    receiptId: otherReceipt.id, minor: "1200", currency: "EUR" });
-  const other = { token, contractId: "other-contract", month: "2026-11", compensations: [{
-    projectId: otherProject, expenseId, eurMinor: "1200", basis: "Other compensation", originalIds: [otherReceipt.id],
-  }] };
+  const other = { token, contractId: "other-contract", month: "2026-11", compensations: [] };
+  await t.test("расход без ставки по второму договору недоступен в его расчёте", async () => {
+    await assert.rejects(rpc("billing.preview", { ...other, compensations: selection.compensations }),
+      { code: "invalid", message: "Для расхода нет ставки по этому договору на дату расхода." });
+  });
   const otherPreview = await rpc("billing.preview", other) as { digest: string };
-  const otherSaved = await rpc("billing.close", { ...other, expectedVersion: 0, expectedDigest: otherPreview.digest }) as { version: number };
-  assert.equal(otherSaved.version, 1);
+  await t.test("незавершённый чек первого договора не блокирует закрытие второго", async () => {
+    const otherSaved = await rpc("billing.close", { ...other, expectedVersion: 0, expectedDigest: otherPreview.digest }) as
+      { version: number; calculation: { totalEurMinor: string } };
+    assert.equal(otherSaved.version, 1);
+    assert.equal(otherSaved.calculation.totalEurMinor, "3000");
+  });
   await rpc("expenses.confirmCompensation", { token, projectId, expenseId, receiptId: receipt.id, minor: "2499", currency: "EUR" });
   assert.deepEqual(await rpc("billing.overview", { ...scope, token }), {
     seconds: 0, servicesRubMinor: "0", compensationEurMinor: "2499", compensationNeedsConversion: false,
   });
 
-  assert.deepEqual(await rpc("billing.overview", { token, contractId: other.contractId, month: other.month }), {
-    seconds: 0, servicesRubMinor: "0", compensationEurMinor: "1200", compensationNeedsConversion: false,
+  await t.test("сводка второго договора исключает компенсацию первого", async () => {
+    assert.deepEqual(await rpc("billing.overview", { token, contractId: other.contractId, month: other.month }), {
+      seconds: 3600, servicesRubMinor: "330000", compensationEurMinor: "0", compensationNeedsConversion: false,
+    });
   });
 
   pause = true;
@@ -148,6 +165,7 @@ test("production billing close does not persist a version after the session is r
   const newToken = await unlock();
   assert.equal(await rpc("billing.latest", { ...scope, token: newToken }), null);
 
-  const saved = await rpc("billing.close", { ...input, token: newToken }) as { version: number };
+  const saved = await rpc("billing.close", { ...input, token: newToken }) as { version: number; calculation: { totalEurMinor: string } };
   assert.equal(saved.version, 1);
+  assert.equal(saved.calculation.totalEurMinor, "2499");
 });

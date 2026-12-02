@@ -271,6 +271,11 @@ test("архив импорта принадлежит одному догово
   await assert.rejects(call("update", { ...priced, paymentTermDays: 366 }), { code: "invalid_input" });
   await assert.rejects(call("update", { ...priced, conversion: { ...priced.conversion, surcharge: "05.25" } }),
     { code: "invalid_input" });
+  for (const source of ["Д".repeat(2001), "   "]) {
+    const conversion = { ...priced.conversion, source };
+    await assert.rejects(add({ ...priced, id: "c3", importedArchive: undefined, conversion }), { code: "invalid_input" });
+    await assert.rejects(call("update", { ...priced, conversion }), { code: "invalid_input" });
+  }
   const noConversion = { ...second, paymentTermDays: 0, conversion: { kind: "none" } };
   assert.deepEqual(await call("update", noConversion), noConversion);
 });

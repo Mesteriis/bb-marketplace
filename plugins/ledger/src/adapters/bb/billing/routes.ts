@@ -15,6 +15,7 @@ import { openExpenseStore } from "../expenses/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { createRegistryStore } from "../registry/store.ts";
+import { expenseMatchesContract } from "./compensations.ts";
 import { importedInvoices } from "./imported.ts";
 import { contractPolicyFor } from "./policy.ts";
 import { prepareInvoicePdf } from "./pdf.ts";
@@ -101,6 +102,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
   }
 
   function collect(input: z.infer<typeof selection>, actor: Actor, clientId: string): Compensation[] {
+    store.assertExpensesAvailable(input.contractId, input.compensations);
     const seen = new Set<string>();
     return input.compensations.map(({ projectId, expenseId, eurMinor, basis, originalIds }) => {
       const project = findProject(actor, projectId);
@@ -117,6 +119,9 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
         after = page.at(-1)?.id ?? "";
       } while (!expense && after && after < expenseId);
       if (!expense) return refuse("not_found", "Расход для компенсации не найден.");
+      if (!expenseMatchesContract(query => registry.rateOn(actor, query), input.contractId, expense)) {
+        refuse("invalid", "Для расхода нет ставки по этому договору на дату расхода.");
+      }
       const requested = new Set(originalIds);
       const originals = [];
       for (const { bytes: _bytes, ...original } of expenses.readOriginals(projectId)) {
@@ -137,13 +142,19 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
       ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
     })));
 
-  async function preview(input: z.infer<typeof selection>, context: ExperimentalPluginRpcHandlerContext) {
+  function requirePolicy(key: BillingKey, actor: Actor) {
+    const policy = contractPolicy.safeParse(contractPolicyFor(registry, actor, key));
+    if (!policy.success) refuse("conflict", "Условия договора не подтверждены.");
+    return policy.data;
+  }
+
+  async function preview(input: z.infer<typeof selection>, context: ExperimentalPluginRpcHandlerContext, initialActor: Actor) {
     const signal = context.experimental_signal;
     const key = { contractId: input.contractId, month: input.month };
+    requirePolicy(key, initialActor);
     const [calendar, exchange] = await Promise.all([readCalendar(input.month, signal), readRates(input.month, signal)]);
     const { actor, settlement } = authorize(key, context);
-    const contract = contractPolicy.safeParse(contractPolicyFor(registry, actor, key));
-    if (!contract.success) refuse("conflict", "Условия договора не подтверждены.");
+    const contract = requirePolicy(key, actor);
     const calendarSnapshot = timeSchemas["time.calendar"].output.parse(calendar);
     const confirmationId = exchange.status === "manual_confirmation_required" ? input.confirmationId ?? null : null;
     const confirmation = confirmationId ? store.confirmation(key, confirmationId) : null;
@@ -152,7 +163,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
       refuse("invalid", "Подтверждение относится к другой дате курса.");
     }
     const value = calculation.parse(calculateItq({
-      month: input.month, contract: contract.data, calendar: calendarSnapshot,
+      month: input.month, contract, calendar: calendarSnapshot,
       fx: confirmation ?? exchange, compensations: collect(input, actor, settlement.clientId),
     }, query => registry.rateOn(actor, query)));
     const digest = sha256(JSON.stringify(value));
@@ -165,8 +176,8 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
   }
 
   bb.rpc.register(billingRpc, {
-    "billing.preview": (input, context) => run(input, context, async () => {
-      const { confirmationId: _confirmationId, ...result } = await preview(input, context);
+    "billing.preview": (input, context) => run(input, context, async ({ actor }) => {
+      const { confirmationId: _confirmationId, ...result } = await preview(input, context, actor);
       return result;
     }),
     "billing.overview": (key, context) => run(key, context, async () => {
@@ -185,8 +196,8 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
       return { seconds, servicesRubMinor, ...(deps.compensationSummary?.(key.month, key.contractId)
         ?? { compensationEurMinor: null, compensationNeedsConversion: false }) };
     }),
-    "billing.close": (input, context) => run(input, context, async () => {
-      const value = await preview(input, context);
+    "billing.close": (input, context) => run(input, context, async ({ actor: initialActor }) => {
+      const value = await preview(input, context, initialActor);
       const { actor, settlement } = authorize(input, context);
       deps.beforeClose?.(input.month, settlement);
       if (value.digest !== input.expectedDigest) refuse("conflict", "Данные изменились после предпросмотра.");

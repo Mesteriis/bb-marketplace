@@ -44,9 +44,20 @@ test("BB-host рассчитывает, закрывает и хранит сч�
   const readRates = (month: string) => readItqOfficialRates(month,
     xml === undefined ? null : month === "2026-10" ? octoberWorkdays : workdays,
     async () => new Response(xml));
+  let calendarUnavailable = false;
+  let calendarReads = 0;
+  let rateReads = 0;
   const billing = registerBillingRoutes(bb, {
     archive: "test", resolveActor: ({ experimental_caller }) => experimental_caller.kind === "client" ? actor : null,
-    readCalendar: calendar, readRates,
+    readCalendar(month) {
+      calendarReads++;
+      if (calendarUnavailable) return Promise.reject(new Error("Календарь недоступен."));
+      return calendar(month);
+    },
+    readRates(month) {
+      rateReads++;
+      return readRates(month);
+    },
     now: () => new Date("2026-12-01T10:00:00Z"),
   });
   async function call<K extends keyof typeof billingSchemas>(method: K, input: unknown): Promise<z.output<(typeof billingSchemas)[K]["output"]>> {
@@ -62,7 +73,7 @@ test("BB-host рассчитывает, закрывает и хранит сч�
   const conversion = { kind: "cbr_surcharge", surcharge: "2", source: "Июльское соглашение" };
   for (const [contractId, contour, terms] of [
     ["itq", "autonomo", conversion],
-    ["second", "autonomo", { kind: "cbr_surcharge", surcharge: "12", source: "Условия второго договора" }],
+    ["second", "autonomo", { kind: "cbr_surcharge", surcharge: "12", source: "И".repeat(2000) }],
     ["job", "employment", conversion],
     ["plain", "autonomo", { kind: "none" }],
     ["legacy", "autonomo", undefined],
@@ -74,7 +85,7 @@ test("BB-host рассчитывает, закрывает и хранит сч�
     });
   }
   await add({ kind: "contractVersion", id: "second-v1", contractId: "second", version: 1,
-    startsOn: "2026-10-31", source: "Второй договор" });
+    startsOn: "2026-10-31", source: "Д".repeat(500) });
   await add({ kind: "contractVersion", id: "v-july", contractId: "itq", version: 1, startsOn: "2026-07-01", source: "Договор ITQ" });
   for (const [id, key, minor] of [["be", "BE", "290000"], ["gold", "GOLD", "320000"]]) {
     await add({ kind: "project", id, clientId: "client", name: key, jiraInstance: "jira", jiraProjectKey: key });
@@ -165,12 +176,21 @@ test("BB-host рассчитывает, закрывает и хранит сч�
   });
   for (const contractId of ["plain", "legacy"]) {
     await t.test(`условия договора ${contractId} требуют подтверждения`, async () => {
-      await assert.rejects(call("billing.preview", { ...scope, contractId, compensations: [] }),
-        { code: "conflict", message: "Условия договора не подтверждены." });
+      calendarReads = 0;
+      rateReads = 0;
+      calendarUnavailable = true;
+      try {
+        await assert.rejects(call("billing.preview", { ...scope, contractId, compensations: [] }),
+          { code: "conflict", message: "Условия договора не подтверждены." });
+        assert.equal(calendarReads, 0);
+        assert.equal(rateReads, 0);
+      } finally {
+        calendarUnavailable = false;
+      }
     });
   }
 
-  await t.test("второй договор рассчитывается по собственной ставке и надбавке", async () => {
+  await t.test("второй договор рассчитывается по собственной ставке и надбавке", async t => {
     const second = { contractId: "second", month: "2026-11" };
     const manual = await call("billing.confirmRates", { ...second, snapshot: {
       date: "2026-11-30", source: "Выписка", calendarSource: "Календарь", baseCurrency: "RUB", reason: "Подтверждение",
@@ -180,12 +200,20 @@ test("BB-host рассчитывает, закрывает и хранит сч�
     const result = await call("billing.preview", input);
     assert.equal(result.calculation.totalEurMinor, "3000");
     assert.equal(result.calculation.contract.versionId, "second-v1");
+    assert.equal(result.calculation.contract.surchargeSource, "И".repeat(2000));
+    assert.equal(result.calculation.contract.source, "Д".repeat(500));
     assert.equal(result.savedVersion, 0);
     const saved = await call("billing.close", { ...input, expectedVersion: 0, expectedDigest: result.digest });
     assert.equal(saved.version, 1);
     assert.equal((await call("billing.latest", scope))?.version, 2);
     assert.deepEqual(await call("billing.overview", second), {
       seconds: 3600, servicesRubMinor: "330000", compensationEurMinor: null, compensationNeedsConversion: false,
+    });
+    await t.test("расход в действующей версии другого договора отклоняется даже при наличии ставки", async () => {
+      await add({ kind: "rate", id: "shared-be", contractId: "second", projectId: "be", minor: "330000", currency: "RUB",
+        unit: "hour", source: "Реестр", startsOn: "2026-11-10", endsBefore: null });
+      await assert.rejects(call("billing.preview", { ...input, compensations: selection.compensations }),
+        { code: "conflict", message: "Расход уже включён в расчёт другого договора." });
     });
   });
 

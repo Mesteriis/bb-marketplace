@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { decimal, id, rate, rateAt } from "../registry/model.ts";
+import { contractSurchargeSource, decimal, id, rate, rateAt } from "../registry/model.ts";
 import type { Rate } from "../registry/model.ts";
 import { calendarEntry, timeSchemas } from "../time/contract.ts";
 import type { BillingRatesResult } from "../billing-fx/rates.ts";
@@ -12,7 +12,7 @@ const amount = z.string().regex(/^(0|[1-9][0-9]{0,29})$/);
 const positiveAmount = amount.refine(value => value !== "0");
 export const contractPolicy = z.strictObject({
   contractId: id, versionId: id, source: description, eurSurcharge: decimal,
-  surchargeSource: description, issuanceChannel: description,
+  surchargeSource: contractSurchargeSource, issuanceChannel: description,
 });
 // XML_daily.asp accepts 1–15 digits on either side of the separator and
 // preserves leading zeros. Integer quotes also cover RUB and manual inputs.

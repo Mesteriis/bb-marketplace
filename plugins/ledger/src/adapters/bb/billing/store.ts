@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import { BillingError, document, manual, saved } from "../../../core/billing/contracts.ts";
-import type { BillingKey, documentKey, upload, versionKey } from "../../../core/billing/contracts.ts";
+import type { BillingKey, Compensation, documentKey, upload, versionKey } from "../../../core/billing/contracts.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
@@ -47,6 +47,27 @@ export function openBillingStore(db: ImportDatabase) {
     ORDER BY v.month
   `);
 
+  const claimedExpense = db.prepare(`
+    SELECT 1
+    FROM ledger_billing_versions v
+    JOIN json_each(v.body, '$.calculation.compensations') expense
+    JOIN json_each(?) requested
+      ON json_extract(expense.value, '$.projectId')=json_extract(requested.value, '$.projectId')
+      AND json_extract(expense.value, '$.expenseId')=json_extract(requested.value, '$.expenseId')
+    WHERE v.contract_id<>?
+      AND v.version=(SELECT max(n.version) FROM ledger_billing_versions n
+        WHERE n.contract_id=v.contract_id AND n.month=v.month)
+    LIMIT 1
+  `);
+
+  function assertExpensesAvailable(contractId: string, expenses: readonly Pick<Compensation, "projectId" | "expenseId">[]) {
+    if (!expenses.length) return;
+    const keys = expenses.map(({ projectId, expenseId }) => ({ projectId, expenseId }));
+    if (claimedExpense.get(JSON.stringify(keys), contractId)) {
+      throw new BillingError("conflict", "Расход уже включён в расчёт другого договора.");
+    }
+  }
+
   function readVersion(row: Record<string, unknown> | undefined, key: BillingKey, version?: number) {
     if (!row) return null;
     const value = saved.parse(JSON.parse(String(row.body)));
@@ -80,7 +101,7 @@ export function openBillingStore(db: ImportDatabase) {
   }
 
   return {
-    current, version, documents, readFile,
+    current, version, documents, readFile, assertExpensesAvailable,
     *readExpected(contractId: string, from: string, until: string) {
       for (const row of pending.all(contractId, from.slice(0, 7), until.slice(0, 7))) {
         const close = readVersion(row, { contractId, month: String(row.month) }, Number(row.version));
@@ -100,6 +121,7 @@ export function openBillingStore(db: ImportDatabase) {
     },
     close(value: Omit<Version, "version">, expectedVersion: number) {
       return registryTransaction(db, () => {
+        assertExpensesAvailable(value.contractId, value.calculation.compensations);
         const previous = current(value);
         if (previous?.digest === value.digest) return previous;
         if ((previous?.version ?? 0) !== expectedVersion) throw new BillingError("conflict", "Появилась другая версия расчёта.");

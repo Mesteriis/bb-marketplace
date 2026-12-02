@@ -157,6 +157,8 @@ test("подключённые экраны проводят от проверо
   await rpc("registry.add", { token, kind: "project", id: scope.projectId, clientId: "customer",
     name: "Synthetic project", jiraInstance: "jira", jiraProjectKey: "TEST" });
   await rpc("registry.add", { token, kind: "business", id: "another-tax", name: "Synthetic other company" });
+  await rpc("registry.add", { token, kind: "rate", id: "itq-november", projectId: scope.projectId, contractId: "itq",
+    minor: "290000", currency: "RUB", unit: "hour", source: "Synthetic rate", startsOn: "2026-11-01", endsBefore: null });
   const { createTimeStore } = await import("../../src/adapters/bb/time/store.ts");
   createTimeStore(bb.storage.database()).insert({
     id: "open-meeting", source: "meeting", sourceId: "test-meeting", state: "draft", remoteId: null,

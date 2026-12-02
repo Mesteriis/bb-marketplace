@@ -3,14 +3,15 @@ import type { InvoiceKey, invoiceBalance } from "../../../core/reconciliation/pa
 import type { AccountingContext, AccountingSelection } from "../reconciliation/accounting.ts";
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { month } from "../../../core/billing/contracts.ts";
+import { month, type RateLookup } from "../../../core/billing/contracts.ts";
 import { activityRow, monthCheck } from "../../../core/workspace/activity.ts";
+import { expenseMatchesContract } from "../billing/compensations.ts";
 import type { LedgerScope } from "../access/index.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { createOwnerRpc } from "./owner-rpc.ts";
 
 export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRpc>, db: ImportDatabase,
-  contractId: string, accounting: AccountingContext, permitted: (scope: LedgerScope) => boolean) {
+  contractId: string, accounting: AccountingContext, rateOn: RateLookup, permitted: (scope: LedgerScope) => boolean) {
   const sources = [
     { scope: "archive", kind: "import", title: "Перенос MacTower", sql: "SELECT token AS id, applied_at AS at, '' AS detail FROM mactower_import_runs" },
     { scope: "time", kind: "close", title: "Закрытие месяца", sql: `SELECT rowid AS id, json_extract(body, '$.closedAt') AS at,
@@ -38,7 +39,9 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
   ] as const;
 
   function receiptChecks(period: string, selectedContractId: string) {
-    return permitted("expenses") ? db.prepare(`SELECT e.project_id, e.id AS expense_id, c.minor, c.currency
+    if (!permitted("expenses")) return null;
+    return db.prepare(`SELECT e.project_id, e.id AS expense_id, json_extract(e.details, '$.date') AS date,
+      c.minor, c.currency
       FROM ledger_expenses e
       JOIN ledger_registry_records p ON p.kind='project' AND p.id=e.project_id
       JOIN ledger_registry_records contract ON contract.kind='contract' AND contract.id=?
@@ -46,7 +49,10 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       JOIN ledger_expense_originals o ON o.project_id=e.project_id AND o.expense_id=e.id
         AND json_extract(o.details, '$.kind')='receipt'
       LEFT JOIN ledger_confirmed_compensations c ON c.project_id=e.project_id AND c.expense_id=e.id AND c.receipt_id=o.id
-      WHERE json_extract(e.details, '$.date') LIKE ?`).all(selectedContractId, `${period}-%`) : null;
+      WHERE json_extract(e.details, '$.date') LIKE ?`).all(selectedContractId, `${period}-%`)
+      .filter(row => expenseMatchesContract(rateOn, selectedContractId, {
+        projectId: String(row.project_id), date: String(row.date),
+      }));
   }
 
   function monthChecks(period: string, settlement?: Settlement): z.output<typeof monthCheck>[] {

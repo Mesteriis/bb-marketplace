@@ -109,7 +109,7 @@ export default function plugin(bb: BbPluginApi) {
         ...(timer ? { runningTimer: { id: timer.id, startedAt: timer.startedAt } } : {}) };
     },
   });
-  const workspace = registerWorkspaceActivity(owner, db, config.contractId, accounting, scope => {
+  const workspace = registerWorkspaceActivity(owner, db, config.contractId, accounting, query => registry.rateOn(actor, query), scope => {
     try {
       access.requireScope(owner.token(), scope);
       return true;

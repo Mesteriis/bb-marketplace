@@ -4,6 +4,7 @@ import { validateBankKey } from "../reconciliation/csv.ts";
 export const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/);
 export const date = z.iso.date();
 const label = z.string().trim().min(1).max(500);
+export const contractSurchargeSource = z.string().trim().min(1).max(2000);
 const currency = z.string().regex(/^[A-Z]{3}$/);
 const minor = z.string().regex(/^[1-9][0-9]{0,29}$/);
 const taxId = z.string().min(1).max(32);
@@ -30,7 +31,7 @@ const contract = z.strictObject({
   importedArchive: id.optional(),
   conversion: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("none") }),
-    z.strictObject({ kind: z.literal("cbr_surcharge"), surcharge: decimal, source: z.string() }),
+    z.strictObject({ kind: z.literal("cbr_surcharge"), surcharge: decimal, source: contractSurchargeSource }),
   ]).optional(),
 });
 export const updateInput = z.discriminatedUnion("kind", [business, client, project, contract]);
