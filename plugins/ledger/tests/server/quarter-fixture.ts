@@ -34,24 +34,24 @@ export async function quarterFixture(t: TestContext, { bindArchive = true } = {}
     prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
   });
   const pdf = Buffer.from("%PDF-1.7\nSynthetic issued invoice\n%%EOF\n");
-  function close(month: string, version: number) {
+  function close(month: string, version: number, contractId = "itq") {
     const day = `${month}-01`;
     const calculation = calculationSchema.parse(calculateItq({
-      month, contract,
+      month, contract: { ...contract, contractId },
       calendar: { ...calendarWindow("month", day), totalSeconds: 3600, readyToClose: true,
         entries: [{
           day, seconds: 3600, startedAt: `${day}T08:00:00Z`, origin: "jira", state: "submitted",
-          target: { projectId: scope.projectId, contractId: "itq", taskId: "TEST-1", jira: null },
+          target: { projectId: scope.projectId, contractId, taskId: "TEST-1", jira: null },
           jira: { instance: "test", issueKey: "TEST-1" }, remoteId: "1", localId: null, needsReview: false,
         }] },
       fx: { status: "official", date: `${month}-28`, source: "Источник", calendarSource: "Календарь",
         baseCurrency: "RUB", rates: { RUB: { nominal: 1, value: "1" }, EUR: { nominal: 1, value: "98" }, USD: { nominal: 1, value: "90" } } },
       compensations: [],
     }, () => ({
-      kind: "rate", id: "rate", contractId: "itq", projectId: scope.projectId, startsOn: day,
+      kind: "rate", id: "rate", contractId, projectId: scope.projectId, startsOn: day,
       endsBefore: null, currency: "RUB", unit: "hour", minor: String(290_000 + version * 100), source: "Ставка",
     })));
-    return billing.close({ contractId: "itq", month, calculation, digest: sha256(JSON.stringify(calculation)),
+    return billing.close({ contractId, month, calculation, digest: sha256(JSON.stringify(calculation)),
       confirmationId: null, closedAt: `${month}-28T00:00:00Z`, closedBy: "ledger-owner" }, version - 1);
   }
   function attach(month: string, version: number, issuedOn: string) {

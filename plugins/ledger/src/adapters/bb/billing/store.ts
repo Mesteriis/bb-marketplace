@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import { BillingError, document, manual, saved } from "../../../core/billing/contracts.ts";
 import type { BillingKey, Compensation, documentKey, upload, versionKey } from "../../../core/billing/contracts.ts";
+import { reconciliationInvoiceNumber } from "../../../core/reconciliation/invoice.ts";
+import { annualInvoiceNumberTaken } from "./number-series.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
@@ -143,6 +145,10 @@ export function openBillingStore(db: ImportDatabase) {
         if ((!issued && value.kind === "signed") || (issued && (
           issued.number !== value.number || issued.issuedOn !== value.issuedOn || issued.reference !== value.reference))) {
           throw new BillingError("conflict", "Сведения о выпуске должны совпадать с зарегистрированным счётом.");
+        }
+        if (!issued && value.kind === "issued" && annualInvoiceNumberTaken(db, value.contractId,
+          Number(value.issuedOn.slice(0, 4)), reconciliationInvoiceNumber(value.number))) {
+          throw new BillingError("conflict", "Счёт с таким номером за этот год уже зарегистрирован.");
         }
         const sha = sha256(bytes);
         const duplicate = history.find(item => item.kind === value.kind && item.name === value.name && item.sha256 === sha);

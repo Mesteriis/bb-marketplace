@@ -2,6 +2,7 @@ import { calculationTotal } from "../../../core/billing/calculation.ts";
 import { document } from "../../../core/billing/contracts.ts";
 import { reconciliationInvoiceNumber, type InvoiceKey, type IssuedInvoiceSource } from "../../../core/reconciliation/invoice.ts";
 import { ReconciliationError, type InvoiceAmount } from "../../../core/reconciliation/payment.ts";
+import { annualInvoiceNumberTaken } from "../billing/number-series.ts";
 import { openBillingStore } from "../billing/store.ts";
 import type { ImportDatabase } from "../import.ts";
 
@@ -61,6 +62,9 @@ export function resolveInvoice(db: ImportDatabase, key: InvoiceKey, allowImporte
   if (originals.length + Number(!!imported) > 1) {
     throw new ReconciliationError("Номер счёта неоднозначен: одному архиву, году и номеру соответствуют несколько счетов.");
   }
+  if (contractId && originals.length && annualInvoiceNumberTaken(db, contractId, key.year, key.number)) {
+    throw new ReconciliationError("Номер счёта неоднозначен: за этот год зарегистрировано несколько счетов.");
+  }
   if (imported || !originals.length) return imported;
   const { contractId: issuedContract, month, version, revision, sha256 } = originals[0];
   return resolvedIssuedInvoice(db, key, { contractId: issuedContract, month, version, revision, sha256 });
@@ -74,7 +78,8 @@ function issuedCatalogEntries(db: ImportDatabase, archive: string, contractId: s
     const close = billing.version(original);
     if (!close) throw new ReconciliationError("Версия расчёта выпущенного счёта не найдена.");
     const { currency } = calculationTotal(close.calculation);
-    return { archive, ...identity(original), currency };
+    const key = identity(original);
+    return { archive, ...key, currency, numberTaken: annualInvoiceNumberTaken(db, contractId, key.year, key.number) };
   });
 }
 
@@ -90,14 +95,15 @@ export function reconciliationInvoiceCatalog(db: ImportDatabase, options: {
         WHERE (? IS NULL OR archive=?) AND archive NOT IN (SELECT value FROM json_each(?))`)
       .all(importedArchive ?? null, importedArchive ?? null, JSON.stringify(excludedArchives))
       .map(row => ({ archive: String(row.archive), year: Number(row.year), number: Number(row.number),
-        currency: String(row.currency) }))
+        currency: String(row.currency), numberTaken: false }))
     : [];
   const originals = issued ? issuedCatalogEntries(db, issued.archive, issued.contractId) : [];
-  const byKey = new Map<string, { key: InvoiceKey; count: number; visible: boolean }>();
-  for (const { currency: actualCurrency, ...key } of [...imported, ...originals]) {
+  const byKey = new Map<string, { key: InvoiceKey; count: number; visible: boolean; numberTaken: boolean }>();
+  for (const { currency: actualCurrency, numberTaken, ...key } of [...imported, ...originals]) {
     const id = JSON.stringify([key.archive, key.year, key.number]);
-    const entry = byKey.get(id) ?? { key, count: 0, visible: false };
+    const entry = byKey.get(id) ?? { key, count: 0, visible: false, numberTaken: false };
     entry.count++;
+    entry.numberTaken ||= numberTaken;
     entry.visible ||= currency === undefined || currency === actualCurrency;
     byKey.set(id, entry);
   }
@@ -105,7 +111,7 @@ export function reconciliationInvoiceCatalog(db: ImportDatabase, options: {
     b.year - a.year || String(b.number).localeCompare(String(a.number), "ru", { numeric: true }) ||
     String(a.number).localeCompare(String(b.number), "ru") || a.archive.localeCompare(b.archive));
   return {
-    invoices: visible.filter(entry => entry.count === 1).map(entry => entry.key),
-    conflicts: visible.filter(entry => entry.count > 1).map(entry => entry.key),
+    invoices: visible.filter(entry => entry.count === 1 && !entry.numberTaken).map(entry => entry.key),
+    conflicts: visible.filter(entry => entry.count > 1 || entry.numberTaken).map(entry => entry.key),
   };
 }

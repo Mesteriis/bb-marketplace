@@ -283,11 +283,11 @@ test("выданный счёт и прежнее сопоставление д�
   await assert.rejects(call("bank.balance", { ...business, archive: "other", year: 2026, number: 6 }), { code: "invalid" });
   await assert.rejects(call("bank.balance", invoice), { code: "invalid" });
 
-  db.exec(`INSERT INTO imported_invoices VALUES ('other',2026,6,'2026-10','EUR','10000',X'00','x',X'00','y')`);
+  db.exec(`INSERT INTO imported_invoices VALUES ('other',2026,7,'2026-10','EUR','10000',X'00','x',X'00','y')`);
   await call("registry.update", { kind: "contract", id: "itq", clientId: "customer", reference: "ITQ", importedArchive: "other" });
   const rebound = await call("workspace.reporting", business) as { invoices: unknown[] };
   assert.deepEqual(rebound.invoices, [
-    { archive: "other", year: 2026, number: 6 },
+    { archive: "other", year: 2026, number: 7 },
     { archive: "test-archive", year: 2026, number: 6 },
   ]);
   assert.deepEqual(await call("bank.confirm", confirmation), prior);
@@ -360,6 +360,66 @@ test("штатно выпущенный счёт доступен для scoped 
   await call("registry.setSettlement", { ...business, accountId: "replacement-rub", currency: "RUB", contour: "autonomo" });
   assert.deepEqual((await call("workspace.reporting", business) as { invoices: unknown[] }).invoices, []);
   await assert.rejects(call("bank.balance", { ...business, ...invoice }), { code: "invalid" });
+});
+
+async function annualSeriesFixture(t: TestContext) {
+  const fixture = await setup(t);
+  const { call, close } = fixture;
+  const second = { clientId: "customer", contractId: "second" };
+  await call("registry.add", { kind: "contract", id: second.contractId, clientId: second.clientId, reference: "Second" });
+  await call("registry.setSettlement", { ...second, accountId: "second-bank", currency: "EUR", contour: "autonomo" });
+  close("2026-11", 1);
+  close("2026-11", 1, second.contractId);
+  const contentBase64 = Buffer.from("%PDF-1.7\nSynthetic invoice\n%%EOF").toString("base64");
+  const document = { month: "2026-11", version: 1, kind: "issued", number: "6",
+    channel: "accounting", reference: "Synthetic issuance", name: "original.pdf", issuedOn: "2026-12-01", contentBase64 };
+  return { ...fixture, second, document };
+}
+
+const annualNumberConflict = { code: "conflict", message: "Счёт с таким номером за этот год уже зарегистрирован." };
+
+test("годовой номер выпущенного счёта занят и для договора с другим счётом", async t => {
+  const { call, document, second } = await annualSeriesFixture(t);
+  await call("billing.attach", { ...document, contractId: "itq" });
+  await assert.rejects(call("billing.attach", { ...document, contractId: second.contractId }), annualNumberConflict);
+  const revision = await call("billing.attach", { ...document, contractId: "itq", name: "replacement.pdf" }) as { revision: number };
+  assert.equal(revision.revision, 2);
+  const signed = await call("billing.attach", { ...document, contractId: "itq", kind: "signed", name: "signed.pdf" }) as { revision: number };
+  assert.equal(signed.revision, 3);
+  assert.deepEqual(await call("billing.documents", { contractId: "second", month: "2026-11", version: 1 }), []);
+});
+
+test("перенесённый счёт из другого архива занимает годовой номер", async t => {
+  const { call, db, document } = await annualSeriesFixture(t);
+  db.exec("INSERT INTO imported_invoices VALUES ('unrelated',2026,42,'2026-10','GBP','10000',X'00','x',X'00','y')");
+  await assert.rejects(call("billing.attach", { ...document, contractId: "itq", number: "42" }), annualNumberConflict);
+  const textual = await call("billing.attach", { ...document, contractId: "itq", number: "0042" }) as { number: string };
+  assert.equal(textual.number, "0042");
+});
+
+test("одинаковый номер допускается в другом году по дате выставления", async t => {
+  const { call, document, second } = await annualSeriesFixture(t);
+  await call("billing.attach", { ...document, contractId: "itq" });
+  const result = await call("billing.attach", { ...document, contractId: second.contractId, issuedOn: "2027-01-02" }) as
+    { number: string; issuedOn: string };
+  assert.deepEqual([result.number, result.issuedOn], ["6", "2027-01-02"]);
+});
+
+test("старые выпущенные дубликаты конфликтуют в обоих каталогах до сверки", async t => {
+  const { call, db, document, business, second } = await annualSeriesFixture(t);
+  await call("billing.attach", { ...document, contractId: "itq" });
+  db.exec(`INSERT INTO ledger_billing_documents
+    SELECT 'second', month, version, revision, json_set(body, '$.contractId', 'second'), pdf
+    FROM ledger_billing_documents WHERE contract_id='itq'`);
+  for (const [selection, expected] of [[business, [{ archive: "test-archive", year: 2026, number: 1 }]], [second, []]] as const) {
+    const { invoices, invoiceConflicts } = await call("workspace.reporting", selection) as { invoices: unknown[]; invoiceConflicts: unknown[] };
+    assert.deepEqual(invoices, expected);
+    assert.deepEqual(invoiceConflicts, [{ archive: "test-archive", year: 2026, number: 6 }]);
+    await assert.rejects(call("bank.balance", { ...selection, archive: "test-archive", year: 2026, number: 6 }), /неоднозначен/u);
+  }
+  const revision = await call("billing.attach", { ...document, contractId: "itq", name: "legacy-revision.pdf" }) as { revision: number };
+  assert.equal(revision.revision, 2);
+  assert.equal(db.prepare<[], { total: number }>("SELECT count(*) AS total FROM ledger_bank_payments").get()?.total, 0);
 });
 
 test("дубли номера и года исключаются из каталога и не подменяют подтверждённый оригинал", async t => {
