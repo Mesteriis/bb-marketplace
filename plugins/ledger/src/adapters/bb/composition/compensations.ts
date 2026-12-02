@@ -1,6 +1,6 @@
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { expense, original } from "../../../core/expenses/contracts.ts";
+import { expense, generalExpenseProject, original } from "../../../core/expenses/contracts.ts";
 import type { openExpenseStore } from "../expenses/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
@@ -9,6 +9,7 @@ const selection = z.strictObject({
   projectId: expense.shape.projectId, expenseId: expense.shape.id, receiptId: original.shape.id,
   minor: expense.shape.minor, currency: expense.shape.currency,
 });
+const amount = z.strictObject({ minor: expense.shape.minor, currency: expense.shape.currency });
 const claim = selection.extend({ receiptName: original.shape.name, status: z.enum(["pending", "confirmed"]) });
 
 export function registerCompensations(bb: BbPluginApi, db: ImportDatabase, expenses: ReturnType<typeof openExpenseStore>) {
@@ -28,7 +29,7 @@ export function registerCompensations(bb: BbPluginApi, db: ImportDatabase, expen
     const source = expense.parse(JSON.parse(String(row.details)));
     const prior = lookup.get(projectId, expenseId, receipt.id);
     // A prior confirmation stays bound to the values confirmed with this receipt.
-    const { minor, currency } = prior ? expense.pick({ minor: true, currency: true }).parse(prior) : source;
+    const { minor, currency } = prior ? amount.parse(prior) : source;
     return claim.parse({ projectId, expenseId, receiptId: receipt.id, receiptName: receipt.name,
       minor, currency, status: prior ? "confirmed" : "pending" });
   }
@@ -38,6 +39,7 @@ export function registerCompensations(bb: BbPluginApi, db: ImportDatabase, expen
     "expenses.confirmCompensation": { input: selection, output: claim },
   }), {
     "expenses.compensations": ({ projectId, expenseId }) => {
+      if (projectId === generalExpenseProject) return [];
       const result = [];
       for (const receipt of expenses.readOriginals(projectId, [expenseId])) {
         if (receipt.kind === "receipt") result.push(compensation(projectId, expenseId, receipt));
@@ -46,6 +48,9 @@ export function registerCompensations(bb: BbPluginApi, db: ImportDatabase, expen
     },
     "expenses.confirmCompensation": input => registryTransaction(db, () => {
       const { projectId, expenseId, receiptId, minor, currency } = input;
+      if (projectId === generalExpenseProject) {
+        throw new experimental_PluginRpcRefusal({ code: "invalid", message: "Общий расход не компенсируется клиентом." });
+      }
       for (const receipt of expenses.readOriginals(projectId, [expenseId])) {
         if (receipt.kind !== "receipt" || receipt.id !== receiptId) continue;
         const current = compensation(projectId, expenseId, receipt);

@@ -30,7 +30,8 @@ const threadId = "test-thread";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jA3sAAAAASUVORK5CYII=", "base64");
 const host = createFakePluginHost({ pluginId: "makosh-ledger" });
 const archive = registerExpenseRoutes(host.bb, ({ projectId: target, context }) =>
-  target === projectId && context.experimental_caller.kind === "client", {
+  [projectId, "_general"].includes(target) && context.experimental_caller.kind === "client", {
+  telegramSession: () => "synthetic-browser-session",
   authorizeTelegramThread: scope => scope.projectId === projectId && scope.threadId === threadId,
 });
 const mailHit = { id: "message-1", accountId: "test-mail", subject: "Тестовое письмо", date: null };
@@ -83,9 +84,16 @@ try {
     assert.deepEqual(original.bytes, png);
     opens.push(id);
   });
+  await page.route("http://localhost/", route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+  await page.goto("http://localhost/");
   await page.setContent('<html lang="ru"><meta charset="utf-8"><div id="root"></div></html>');
   await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
-  await page.addStyleTag({ content: "body {margin:0; background:#f6f4f8} main {display:grid; gap:20px; padding:16px; max-width:1100px; margin:auto}" });
+  await page.addStyleTag({ content: `
+    :root { color-scheme: light dark; background: Canvas; color: CanvasText }
+    body { margin: 0; font: 15px/1.5 system-ui, sans-serif }
+    main { display: grid; gap: 20px; padding: 16px; max-width: 1100px; margin: auto }
+    .project-fixture:not([hidden]) { display: grid; gap: 20px }
+  ` });
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
   const button = name => page.getByRole("button", { name, exact: true });
   const label = name => page.getByLabel(name, { exact: true });
@@ -180,14 +188,20 @@ try {
   await label("Операция выписки").selectOption("bank-1");
   await label("Счёт к оплате").selectOption({ label: "Тестовый счёт" });
   await button("Просмотреть связь").click();
-  await shown("Остаток по счёту: 30,00 EUR");
+  const payment = page.locator("details").filter({ hasText: "Платёж · 2026-11-28" });
+  const remaining = payment.locator("dt").filter({ hasText: "Остаток по счёту" }).locator("+ dd");
+  await payment.locator("summary").click();
+  assert.equal(await remaining.textContent(), "30,00 EUR");
   await shown("Расхождение: 30,00 EUR");
   assert.ok(await button("Подтвердить связь").isDisabled());
   assert.deepEqual(reasons, []);
   await label("Комиссия банка").fill("1.50");
   await button("Просмотреть связь").click();
   await shown("Частичная оплата");
-  await shown("Остаток по счёту: 28,50 EUR");
+  if (await payment.getAttribute("open") === null) {
+    await payment.locator("summary").click();
+  }
+  assert.equal(await remaining.textContent(), "28,50 EUR");
   await shown("Расхождение: 30,00 EUR");
   assert.ok(await button("Подтвердить связь").isDisabled());
   assert.deepEqual(reasons, []);
@@ -203,8 +217,43 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Горизонтальная прокрутка при ширине ${width}`);
     if (process.env.UI_SCREENSHOTS) await page.screenshot({ path: resolve(process.env.UI_SCREENSHOTS, `ledger-${width}.png`), fullPage: true });
   }
+  await button("Общие расходы").click();
+  assert.equal(await button("Общие расходы").getAttribute("aria-pressed"), "true");
+  assert.equal(await page.getByRole("heading", { name: "Компенсации по чекам" }).count(), 0);
+  const form = page.locator("form").filter({ has: page.getByLabel("База", { exact: true }) });
+  const field = name => form.getByLabel(name, { exact: true });
+  await field("Поставщик").fill("Тестовая gestoría");
+  await field("Категория").selectOption("accountant");
+  await field("Дата расхода").fill("2026-10-31");
+  await field("Основание").fill("Абонентская плата");
+  assert.deepEqual(await field("Ставка IVA").locator("option").allTextContents(), ["0 %", "4 %", "10 %", "21 %"]);
+  await field("Ставка IVA").selectOption("10");
+  await field("База").fill("70.05");
+  assert.equal(await field("IVA").inputValue(), "7.01");
+  assert.equal(await field("Сумма").inputValue(), "77.06");
+  await field("IVA").fill("7.00");
+  assert.equal(await field("Сумма").inputValue(), "77.05");
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        `Горизонтальная прокрутка при ширине ${width} и теме ${colorScheme}`);
+      if (process.env.UI_SCREENSHOTS) await page.screenshot({
+        path: resolve(process.env.UI_SCREENSHOTS, `ledger-general-${colorScheme}-${width}.png`), fullPage: true,
+      });
+    }
+  }
+  await form.getByRole("button", { name: "Сохранить расход" }).click();
+  await form.getByRole("status").filter({ hasText: "Расход сохранён." }).waitFor();
+  const [saved] = await call("expense_list", { projectId: "_general" });
+  assert.deepEqual(saved.vat, { baseMinor: "7005", rate: "10", vatMinor: "700" });
+  assert.equal(saved.minor, "7705");
+  assert.equal(await field("База").inputValue(), "");
+  await button("Расходы проекта").click();
+  await page.getByRole("heading", { name: "Компенсации по чекам" }).waitFor();
   assert.deepEqual(errors, []);
-  console.log("PASS Chromium: согласованная компенсация по чеку, обязательная причина расхождения, расход, ручной оригинал, поиск Mail/Telegram и отказ доступа, повтор CSV, конфликт, частичная оплата с комиссией, ширины 1440/390.");
+  console.log("PASS Chromium: согласованная компенсация по чеку, обязательная причина расхождения, расход, ручной оригинал, поиск Mail/Telegram и отказ доступа, повтор CSV, конфликт, частичная оплата с комиссией, общие расходы и редактируемый IVA, ширины 1440/390 в светлой и тёмной темах.");
 } finally {
   await browser.close();
   db.close();

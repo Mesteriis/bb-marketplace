@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { z } from "zod";
 import { registerExpenseRoutes } from "../../src/adapters/bb/expenses/routes.ts";
+import { setup } from "../server/fixture.ts";
 
 const projectId = "project-1";
 const pdf = Buffer.from("%PDF-1.7\nsynthetic invoice\n%%EOF\n");
@@ -194,4 +195,62 @@ test("результат штатного инструмента Telegram воз
   const refusal = await telegram.harness.behavior.callAgentTool(denied.tool, denied.arguments, thread);
   await relay(denied.requestId, JSON.parse(refusal as string));
   assert.deepEqual(await poll(denied.requestId), { status: "unavailable" });
+});
+
+test("владелец сохраняет общий расход с IVA и читает оригинал через RPC", async t => {
+  const { rpc: call, unlock, harness } = await setup(t);
+  const token = await unlock();
+  const pba = { projectId: "_general", id: "pba-26704188", supplier: "Gestoría", category: "accountant",
+    date: "2026-10-31", minor: "8470", currency: "EUR", basis: "Абонентская плата за октябрь",
+    vat: { baseMinor: "7000", rate: "21", vatMinor: "1470" } };
+  await assert.rejects(call("expense_list", { projectId: "_general" }), { code: "forbidden" });
+  assert.deepEqual(await call("expense_save", { token, ...pba }), pba);
+  for (const [minor, vat] of [
+    ["8470", { baseMinor: "7000", rate: "21", vatMinor: "1400" }],
+    ["8470", { baseMinor: "70.00", rate: "21", vatMinor: "1470" }],
+    ["8470", { baseMinor: "7000", rate: "22", vatMinor: "1470" }],
+    ["9007199254740992", { baseMinor: "9007199254740992", rate: "21", vatMinor: "1" }],
+  ] as const) {
+    await assert.rejects(call("expense_save", { token, ...pba, id: "bad", minor, vat }), { code: "invalid" });
+  }
+  assert.deepEqual(await call("expense_list", { token, projectId: "_general" }), [pba]);
+  const zero = { ...pba, id: "zero", minor: "9007199254740993",
+    vat: { baseMinor: "9007199254740993", rate: "0", vatMinor: "0" } };
+  assert.deepEqual(await call("expense_save", { token, ...zero }), zero);
+  assert.deepEqual(await call("expense_save", { token, ...expense }), expense);
+  assert.deepEqual(await call("expense_list", { token, projectId }), [expense]);
+  const selection = { token, projectId: "_general", expenseId: pba.id };
+  const content = pdf.toString("base64");
+  const metadata = await call("expense_original_upload", {
+    ...selection, kind: "receipt", name: "invoice.pdf", content, source: { kind: "manual" },
+  }) as { id: string };
+  assert.deepEqual(await call("expense_original_list", selection), [metadata]);
+  assert.deepEqual(await call("expense_original_get", { ...selection, originalId: metadata.id }),
+    { original: metadata, contentBase64: content });
+  assert.deepEqual(await call("expenses.compensations", selection), []);
+  await assert.rejects(call("expenses.confirmCompensation", { ...selection, receiptId: metadata.id,
+    minor: pba.minor, currency: pba.currency }), { code: "invalid", message: "Общий расход не компенсируется клиентом." });
+
+  const message = { id: "general-mail", accountId: "test-mail", subject: "Учебный счёт", date: null };
+  harness.sdk.stub("plugins.callRpc", async ({ pluginId, method, input, outputSchema }: {
+    pluginId: string; method: string; input: unknown; outputSchema: { parse(value: unknown): unknown };
+  }) => {
+    assert.equal(pluginId, "makosh-mail");
+    if (method === "plugin_messages_search") {
+      assert.deepEqual(input, { accountId: "test-mail", query: "has:attachment gestoría", limit: 20 });
+      return outputSchema.parse({ messages: [message], nextCursor: null });
+    }
+    assert.equal(method, "plugin_message_read");
+    assert.deepEqual(input, { messageId: "general-mail" });
+    return outputSchema.parse({ ...message, attachments: [{ name: "invoice.pdf", size: 33, type: "application/pdf" }] });
+  });
+  const mailbox = { token, projectId: "_general", accountId: "test-mail" };
+  assert.deepEqual(await call("expense_source_search", { ...mailbox, source: "mail", query: "gestoría" }),
+    { status: "results", messages: [message], nextCursor: null });
+  assert.deepEqual(await call("expense_mail_attachments", { ...mailbox, messageId: "general-mail" }),
+    [{ index: 0, name: "invoice.pdf", size: 33, type: "application/pdf" }]);
+  const mailOriginal = await call("expense_original_upload", { ...selection, kind: "invoice", name: "invoice.pdf", content,
+    source: { kind: "mail", accountId: "test-mail", messageId: "general-mail", attachmentIndex: 0 } }) as { id: string };
+  assert.deepEqual(await call("expense_original_get", { ...selection, originalId: mailOriginal.id }),
+    { original: mailOriginal, contentBase64: content });
 });

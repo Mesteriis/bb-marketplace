@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { z } from "zod";
+import { generalExpenseProject } from "../../../core/expenses/contracts.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { quarterRpcSchemas, type QuarterRequest } from "../../../core/export/model.ts";
 import { downloadFinanceFile } from "../finance-screens/resource.ts";
@@ -12,6 +13,7 @@ import { ImportedInvoicesPanel } from "../finance-screens/billing.ts";
 import { OutgoingInvoicesPanel, TaxArchivePanel, TaxPlanningPanel, QuarterExportPanel } from "../finance-screens/index.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import { LedgerOperationScreen } from "../operation-screens/index.ts";
+import { ExpenseScopePicker } from "../../../ui/expense-reconciliation/expenses.ts";
 import { DocumentSources } from "./document-sources.tsx";
 import { CloseWithCompensations } from "./compensations.tsx";
 import { WorkspaceSummary, MonthChecks, ActivityHistory } from "./activity.tsx";
@@ -67,6 +69,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const [taxpayer, setTaxpayer] = useState("");
   const [periodId, setPeriodId] = useState("");
   const [documents, setDocuments] = useState(false);
+  const [general, setGeneral] = useState(false);
   const [formError, setFormError] = useState("");
   const month = context.period?.id ?? civilDay(new Date(), "Europe/Madrid").slice(0, 7);
   const catalog = reporting.status === "ready" ? reporting.value : undefined;
@@ -162,17 +165,21 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
         {session.scopes.includes("registry") && <RegistryHistory call={call} />}
       </>;
       break;
-    case "expenses":
+    case "expenses": {
+      const allowGeneral = session.scopes.includes("expenses") && (!context.client || binding?.contour === "autonomo");
+      const generalExpenses = allowGeneral && general;
       panel = <>
+        <ExpenseScopePicker visible={allowGeneral} general={generalExpenses} onChange={setGeneral} />
         <button type="button" aria-pressed={documents} onClick={() => setDocuments(value => !value)}>
           {documents ? "Показать расходы" : "Открыть входящие документы"}
         </button>
-        {project ? (documents ? <DocumentSources key={project.id} session={session} call={call}>
-          <LedgerOperationScreen {...common} screen="documents" />
-        </DocumentSources> : <LedgerOperationScreen {...common} screen="expenses" />)
+        {project || generalExpenses ? (documents ? <DocumentSources key={generalExpenses ? generalExpenseProject : project?.id} session={session} call={call}>
+          <LedgerOperationScreen {...common} generalExpenses={generalExpenses} screen="documents" />
+        </DocumentSources> : <LedgerOperationScreen {...common} generalExpenses={generalExpenses} screen="expenses" />)
           : unavailable("Добавьте проект в реестре.")}
       </>;
       break;
+    }
     case "bank":
       panel = context.client
         ? (catalog?.settlement && scope

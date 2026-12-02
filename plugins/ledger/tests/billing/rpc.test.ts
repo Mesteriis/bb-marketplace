@@ -117,6 +117,9 @@ test("BB-host рассчитывает, закрывает и хранит сч�
     rates: { RUB: { nominal: 1, value: "1" }, EUR: { nominal: 1, value: "98" }, USD: { nominal: 1, value: "90" } },
   } });
   const confirmed = { ...selection, confirmationId: confirmation.id };
+  await assert.rejects(call("billing.preview", {
+    ...confirmed, compensations: [{ ...selection.compensations[0], projectId: "_general", expenseId: "general" }],
+  }), { code: "invalid", message: "Общий расход не компенсируется клиентом." });
   const preview = await call("billing.preview", confirmed);
   assert.ok(preview.calculation.kind === "calculated");
   assert.equal(preview.calculation.totalEurMinor, "7000");

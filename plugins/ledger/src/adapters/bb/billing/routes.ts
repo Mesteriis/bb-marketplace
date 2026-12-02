@@ -7,6 +7,7 @@ import { BillingError, billingSchemas, calculation, contractPolicy } from "../..
 import type { BillingKey, CalendarMonth, Compensation, selection } from "../../../core/billing/contracts.ts";
 import type { BillingRatesResult } from "../../../core/billing-fx/rates.ts";
 import { lastWorkingDate, type BillingCalendar } from "../../../core/billing-fx/calendar.ts";
+import { generalExpenseProject } from "../../../core/expenses/contracts.ts";
 import { timeSchemas } from "../../../core/time/contract.ts";
 import { id, RegistryError, type Actor, type Settlement } from "../../../core/registry/model.ts";
 import { readItqOfficialRates } from "../billing-fx/cbr.ts";
@@ -159,6 +160,9 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
   async function preview(input: z.infer<typeof selection>, context: ExperimentalPluginRpcHandlerContext, initial: ReturnType<typeof authorize>) {
     const signal = context.experimental_signal;
     const key = { contractId: input.contractId, month: input.month };
+    if (input.compensations.some(row => row.projectId === generalExpenseProject)) {
+      refuse("invalid", "Общий расход не компенсируется клиентом.");
+    }
     const initialPolicy = requirePolicy(key, initial);
     const [calendar, exchange] = await Promise.all([
       readCalendar(input.month, signal),

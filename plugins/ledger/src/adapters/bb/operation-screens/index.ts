@@ -8,7 +8,7 @@ import { BankReconciliation, Documents, Expenses } from "../../../ui/expense-rec
 import type { Compensation, Rows } from "../../../ui/expense-reconciliation/index.ts";
 import { money } from "../../../ui/expense-reconciliation/controls.ts";
 import { billingSchemas, type BillingKey } from "../../../core/billing/contracts.ts";
-import { expense, original, type Original } from "../../../core/expenses/contracts.ts";
+import { expense, generalExpenseProject, original, type Original } from "../../../core/expenses/contracts.ts";
 import type { BankOperation } from "../../../core/reconciliation/csv.ts";
 import type { InvoiceKey } from "../../../core/reconciliation/payment.ts";
 import type { LedgerSession } from "../client/index.ts";
@@ -28,6 +28,7 @@ export type LedgerOperationScreenProps = {
   /** Catalogs contain only contexts selected by the shell for this owner session. */
   projectIds?: readonly string[];
   projectId?: string;
+  generalExpenses?: boolean;
   bankAccounts?: readonly string[];
   bankContext?: AccountingSelection;
   invoiceKeys?: readonly InvoiceKey[];
@@ -49,7 +50,7 @@ export function LedgerOperationScreen(props: LedgerOperationScreenProps) {
     id = ++sessionCount;
     sessionKeys.set(session, id);
   }
-  const key = JSON.stringify([id, screen, projectId, projectIds, bankAccounts, bankContext, invoiceKeys, period]);
+  const key = JSON.stringify([id, screen, props.generalExpenses, projectId, projectIds, bankAccounts, bankContext, invoiceKeys, period]);
   return h(OperationSession, { ...props, session, key });
 }
 
@@ -60,7 +61,7 @@ function unavailable(screen: LedgerOperationScreenProps["screen"]) {
   return h("p", { role: "alert" }, "Недостаточно прав для выбранного раздела Ledger.");
 }
 
-function OperationSession({ client, session, screen, projectId, projectIds = empty, period, navigation, summary,
+function OperationSession({ client, session, screen, projectId, projectIds = empty, generalExpenses, period, navigation, summary,
   bankAccounts = empty, bankContext, invoiceKeys = empty }: LedgerOperationScreenProps & { session: LedgerSession }) {
   const mounted = useRef(false);
   useLayoutEffect(() => {
@@ -82,6 +83,9 @@ function OperationSession({ client, session, screen, projectId, projectIds = emp
       return session.scopes.includes("archive") ? h(Migration, { call, screen }) : unavailable(screen);
     case "expenses":
     case "documents": {
+      if (generalExpenses && session.scopes.includes("expenses")) {
+        return h(ExpenseProject, { call, projectId: generalExpenseProject, active, screen });
+      }
       const selected = projectId ?? (projectIds.length === 1 ? projectIds[0] : undefined);
       return session.scopes.includes("expenses") && selected && projectIds.includes(selected)
         ? h(ExpenseProject, { call, projectId: selected, active, screen }) : unavailable(screen);
@@ -210,7 +214,8 @@ function ExpenseProject({ call, projectId, screen, active }: {
   const reads = useMemo(() => createExpenseReads(call, projectId), [call, projectId]);
   const [expenses, refreshExpenses] = useData(reads.expenses);
   const items = expenses.status === "ready" ? expenses.data : empty;
-  const loadCompensations = useCallback(() => screen === "expenses" ? reads.compensations(items) : Promise.resolve([]), [reads, items, screen]);
+  const loadCompensations = useCallback(() => screen === "expenses" && projectId !== generalExpenseProject
+    ? reads.compensations(items) : Promise.resolve([]), [reads, items, screen, projectId]);
   const loadOriginals = useCallback(() => screen === "documents" ? reads.originals(items) : Promise.resolve([]), [reads, items, screen]);
   const [compensations, refreshCompensations] = useData(loadCompensations);
   const [originals, refreshOriginals] = useData(loadOriginals);

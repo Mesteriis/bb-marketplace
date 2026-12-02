@@ -138,6 +138,16 @@ test("production billing close does not persist a version after the session is r
     await assert.rejects(rpc("billing.preview", { ...other, compensations: selection.compensations }),
       { code: "invalid", message: "Для расхода нет ставки по этому договору на дату расхода." });
   });
+  const general = { token, projectId: "_general", expenseId: "general-receipt" };
+  await rpc("expense_save", { ...expense, token, projectId: general.projectId, id: general.expenseId,
+    minor: "8470", vat: { baseMinor: "7000", rate: "21", vatMinor: "1470" } });
+  const generalReceipt = await rpc("expense_original_upload", { ...upload, ...general, source: { kind: "manual" } }) as { id: string };
+  const checks = await rpc("workspace.monthChecks", { token, contractId: other.contractId, month: other.month }) as
+    { id: string; completed: boolean }[];
+  assert.equal(checks.find(row => row.id === "expenses")?.completed, true);
+  // A stray confirmed receipt in persisted data must not enter any contract overview.
+  storage.prepare(`INSERT INTO ledger_confirmed_compensations VALUES
+    ('_general', 'general-receipt', ?, '8470', 'EUR', '2026-11-30T00:00:00Z')`).run(generalReceipt.id);
   const otherPreview = await rpc("billing.preview", other) as { digest: string };
   await t.test("незавершённый чек первого договора не блокирует закрытие второго", async () => {
     const otherSaved = await rpc("billing.close", { ...other, expectedVersion: 0, expectedDigest: otherPreview.digest }) as

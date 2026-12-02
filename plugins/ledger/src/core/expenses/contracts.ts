@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { telegramChatId, telegramHandoff, telegramMessageId, telegramResult, telegramSearchScope } from "./telegram.ts";
 
+export const generalExpenseProject = "_general";
+export const expenseVatRates = ["0", "4", "10", "21"] as const;
 export const maxOriginalBytes = 5 * 1024 * 1024;
 const id = z.string().min(1).max(256);
 const name = z.string().min(1).max(255).regex(/^[^/\\\x00-\x1f\x7f]+$/u);
@@ -17,14 +19,28 @@ const mailSource = z.strictObject({
   kind: z.literal("mail"), accountId: id, messageId: id, attachmentIndex: z.int().nonnegative(),
 });
 
+const positiveMinor = z.string().regex(/^[1-9][0-9]{0,17}$/);
+
+const expenseVat = z.strictObject({
+  baseMinor: positiveMinor,
+  rate: z.enum(expenseVatRates),
+  vatMinor: z.union([z.literal("0"), positiveMinor]),
+});
+const expenseAmounts = z.object({ minor: positiveMinor, vat: expenseVat.optional() });
+
 export const expense = z.strictObject({
   projectId: id, id,
   supplier: z.string().trim().min(1).max(255),
   category: expenseKind,
   date: z.iso.date(),
-  minor: z.string().regex(/^[1-9][0-9]{0,17}$/),
+  minor: positiveMinor,
   currency: z.string().regex(/^[A-Z]{3}$/),
   basis: z.string().trim().min(1).max(2000),
+  vat: expenseVat.optional(),
+}).refine(({ vat, minor }) => !vat || BigInt(vat.baseMinor) + BigInt(vat.vatMinor) === BigInt(minor), {
+  path: ["vat"],
+  message: "База и IVA должны в сумме совпадать с суммой расхода.",
+  when: ({ value }) => expenseAmounts.safeParse(value).success,
 });
 
 export const source = z.discriminatedUnion("kind", [manualSource, telegramSource, mailSource]);

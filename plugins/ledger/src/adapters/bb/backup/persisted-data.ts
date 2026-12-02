@@ -17,7 +17,7 @@ const summary = totals.extend({
   matched: totals,
   differences: z.array(z.object({ key: z.array(z.union([z.string(), z.int()])), action: z.enum(["stale", "conflict"]) })),
 });
-const compensation = expense.pick({ minor: true, currency: true }).extend({ confirmedAt: z.iso.datetime() });
+const compensation = z.strictObject({ minor: expense.shape.minor, currency: expense.shape.currency, confirmedAt: z.iso.datetime() });
 
 export function verifyPersistedData(db: ImportDatabase) {
   for (const row of db.prepare("SELECT token, summary FROM main.mactower_import_runs").all()) {

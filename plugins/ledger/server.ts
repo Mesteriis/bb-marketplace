@@ -186,6 +186,7 @@ export default function plugin(bb: BbPluginApi) {
   registerCompensations(owner.scoped("expenses"), db, expenses);
 
   registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"));
+  // The expenses scope grants the owner access to project expenses and the reserved general ledger.
   registerExpenseRoutes(owner.scoped("expenses"), () => requireExpenses().role === "owner", {
     beforeOriginalWrite: requireExpenses,
     telegramSession: owner.token,

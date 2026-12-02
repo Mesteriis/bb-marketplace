@@ -69,6 +69,10 @@ function fixture(t: TestContext) {
   expenses.save({ ...equipment, id: "precision-limit", minor: "9007199254740993" });
   expenses.save({ ...equipment, id: "other", supplier: "Gestoría", category: "accountant", currency: "EUR", minor: "5999" });
   expenses.save({ ...equipment, id: "secret", projectId: "different", supplier: "otro proyecto" });
+  expenses.save({ ...equipment, id: "general-expense", projectId: "_general", supplier: "Gasto general",
+    currency: "EUR", minor: "8470", vat: { baseMinor: "7000", rate: "21", vatMinor: "1470" } });
+  expenses.saveOriginal({ projectId: "_general", expenseId: "general-expense", id: hash, sha256: hash, size: 33,
+    kind: "invoice", name: "general.pdf", format: "application/pdf", provenance: { kind: "manual", verification: "manual" } }, pdf);
   expenses.saveOriginal({ projectId: "autoname", expenseId: "pc", id: hash, sha256: hash, size: 33,
     name: "CON.pdf", kind: "invoice", format: "application/pdf", provenance: { kind: "manual", verification: "manual" } }, pdf);
 
@@ -243,7 +247,8 @@ test("пакет квартала фиксирует источники, точ�
   assert.match(sheet(1), /Devengo.*105\.25.*Contrato/);
   assert.match(workbook.read("xl/worksheets/_rels/sheet1.xml.rels").toString(), /Target="originales\/income-/);
   assert.match(sheet(2), /Gestoría/);
-  assert.doesNotMatch(sheet(2), /otro proyecto|Laboratorio/);
+  assert.doesNotMatch(sheet(2), /otro proyecto|Laboratorio|Gasto general/);
+  assert.doesNotMatch(sheet(3), /Gasto general/);
   assert.match(sheet(3), /89999.*82799.*0\.92.*Banco de España.*9007199254740993/);
   assert.match(sheet(4), /322.*12345.*NRC-synthetic/);
   assert.match(sheet(5), /confirmed.*5950.*50/);
