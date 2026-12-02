@@ -159,6 +159,14 @@ from being imported or used again. Do not treat rollback as permanent deletion
 of the original items. New writes go only to the vault. Back up the Vault DB
 with its corresponding Keychain key before removing the legacy backup.
 
+## Временная переадресация RDP
+
+Ретрансляция по умолчанию выключена. Владелец включает её для конкретного авторизованного RDP-сеанса через обычный владельческий RPC. Агентские инструменты переадресацию не открывают. Модель доверия к вызовам RPC от имени владельца описана выше.
+
+Согласованный DVC передаёт ограниченные сообщения и до восьми TCP-потоков. Движок подключается исключительно к `127.0.0.1` и порту, который ввёл владелец. Сохраняется только выбранный порт профиля. Адрес Windows доступен любому локальному процессу на этой машине, поэтому аутентификацию реализует целевой сервис.
+
+Закрытие канала лишает Windows доступа и освобождает сокеты движка. Компонент Windows также завершает работу при закрытии канала или истечении тайм-аута. Повторный запуск требует нового включения в Remote Hub.
+
 ## Proxmox VE (stages 0 and 1)
 
 - The PVE engine (`--pve-engine`) is a separate process like the RDP engine: empty environment, the helper's stdio and stderr

@@ -543,6 +543,7 @@ pub async fn connect_sequence(
             .map_err(|_| RdpClosedReason::NetworkError)?;
         let client_addr = tcp.local_addr().map_err(|_| RdpClosedReason::NetworkError)?;
         let mut connector = ClientConnector::new(connector_config(&params), client_addr);
+        connector.attach_static_channel(super::relay_dvc::client());
         let mut framed = TokioFramed::new(tcp);
         let should_upgrade = connect_begin(&mut framed, &mut connector)
             .await

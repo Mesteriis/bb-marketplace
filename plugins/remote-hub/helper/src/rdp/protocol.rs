@@ -87,6 +87,7 @@ pub enum EngineCommand {
     /// answers `OwnerSet` with this `request`.
     SetOwner { generation: u64, request: u64 },
     Screenshot,
+    Relay { port: Option<std::num::NonZeroU16> },
     /// Mark the whole framebuffer dirty: the next update (immediately, or once
     /// the update in flight is acked) covers the full desktop. A new or lagging
     /// view needs it to resynchronise. Ignored before the first update.
@@ -136,6 +137,7 @@ pub enum InputEvent {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EngineEvent {
     State { state: String },
+    RelayState { state: String, port: Option<u16> },
     CertPrompt {
         host: String,
         port: u16,

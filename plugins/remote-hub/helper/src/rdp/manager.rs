@@ -609,7 +609,7 @@ impl RdpManager {
         // One bound for every command kind that a client can repeat. Decisions
         // and Close are single-shot (a decision needs a pending prompt) and
         // always get through.
-        let bounded = matches!(cmd, EngineCommand::Input { .. } | EngineCommand::Ack { .. } | EngineCommand::Screenshot | EngineCommand::Refresh);
+        let bounded = matches!(cmd, EngineCommand::Input { .. } | EngineCommand::Ack { .. } | EngineCommand::Screenshot | EngineCommand::Refresh | EngineCommand::Relay { .. });
         if bounded && s.write_buf.len() > WRITE_INPUT_SOFT_CAP {
             return Err(EnqueueError::Full);
         }

@@ -3,6 +3,7 @@
 // ("not a JSON value") before the handler runs, so every payload is stripped of
 // undefined-valued keys here; tests drive this bridge through a double that
 // applies the strict check. Host-free: the caller is injected.
+import type { RdpRelayStatus } from "../core/rdp-protocol.ts";
 import type { PluginAccessApi } from "./plugin-access-panel.tsx";
 import { omitUndefined } from "../core/json-wire.ts";
 import type { Profile, ProfileInput } from "../core/profile.ts";
@@ -29,7 +30,7 @@ export interface ConnectBridge {
   pve: PveApi;
   pveConsoles: { attach: PveConsolesApi["attach"]; close: PveConsolesApi["close"]; takeover: NonNullable<PveConsolesApi["takeover"]>; preload: NonNullable<PveConsolesApi["preload"]>; tabs: NonNullable<PveConsolesApi["tabs"]> };
   ssh: Pick<SshPageProps, "onSshOpen" | "onAttach" | "onClose" | "onTakeover">;
-  rdp: Pick<RdpPageProps, "onRdpOpen" | "onAttach" | "onClose" | "onDecision" | "onScreenshot" | "onTakeover">;
+  rdp: Pick<RdpPageProps, "onRdpOpen" | "onAttach" | "onClose" | "onDecision" | "onScreenshot" | "onTakeover" | "onRelay">;
 }
 
 export function createConnectBridge(call: RpcCall, wsUrl: string): ConnectBridge {
@@ -140,6 +141,7 @@ export function createConnectBridge(call: RpcCall, wsUrl: string): ConnectBridge
       onDecision: async (handle: SessionHandle, fingerprint: string, accept: RdpDecision) => {
         await send("rdp_cert_decision", { generation: handle.generation, sessionId: handle.sessionId, fingerprint, accept });
       },
+      onRelay: (handle, port) => send<RdpRelayStatus>("rdp_relay", port === undefined ? handle : { ...handle, port }),
       onScreenshot: (handle) => send<RdpScreenshotResult>("rdp_screenshot", handle),
       onTakeover: async (handle) => {
         await send("agent_control_takeover", handle);

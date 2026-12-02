@@ -187,6 +187,23 @@ export const rdpScreenshotChunkSchema = z.object({
   data: z.string(),
 });
 
+export const relayPortSchema = z.number().int().min(1).max(65535);
+export const rdpRelayStatusSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.enum(["listening", "service_unavailable"]), port: relayPortSchema }),
+  z.object({ state: z.enum(["off", "waiting", "negotiating", "not_ready", "unavailable", "timeout", "disconnected", "protocol_error", "closed"]), port: z.null() }),
+]);
+export type RdpRelayStatus = z.infer<typeof rdpRelayStatusSchema>;
+
+export const rdpRelayRequestSchema = z.object({
+  type: z.literal("rdp.relay"), id: idSchema, sessionId: sessionIdSchema, port: relayPortSchema.nullable(),
+}).strict();
+export const rdpRelayStateSchema = z.object({
+  type: z.literal("rdp.relay_state"),
+  sessionId: sessionIdSchema,
+  state: z.enum(["listening", "service_unavailable", "off", "waiting", "negotiating", "not_ready", "unavailable", "timeout", "disconnected", "protocol_error", "closed"]),
+  port: relayPortSchema.nullable(),
+}).refine((event) => rdpRelayStatusSchema.safeParse(event).success);
+
 export const rdpRequestSchemas = [
   openRdpRequestSchema,
   rdpCertDecisionRequestSchema,
@@ -194,6 +211,7 @@ export const rdpRequestSchemas = [
   rdpScreenshotRequestSchema,
   rdpUpdateAckRequestSchema,
   rdpRefreshRequestSchema,
+  rdpRelayRequestSchema,
 ] as const;
 
 export const rdpResponseSchemas = [
@@ -205,6 +223,7 @@ export const rdpResponseSchemas = [
   rdpDesktopSchema,
   rdpScreenshotSchema,
   rdpScreenshotChunkSchema,
+  rdpRelayStateSchema,
 ] as const;
 
 export type RdpCertPrompt = z.infer<typeof rdpCertPromptSchema>;

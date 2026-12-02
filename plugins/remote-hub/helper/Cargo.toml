@@ -93,6 +93,8 @@ ironrdp-pdu = "=0.11.0"
 ironrdp-graphics = "=0.11.0"
 ironrdp-input = "=0.9.0"
 ironrdp-core = "=0.3.1"
+ironrdp-dvc = "=0.10.0"
+ironrdp-svc = "=0.10.0"
 # Counts the warnings IronRDP logs when it discards an update (already in the tree through ironrdp; MIT).
 tracing-core = "=0.1.36"
 
@@ -128,9 +130,6 @@ core-foundation = "=0.10.1"
 # Test-only: the fake PVE server (tests/common/pve_fake.rs) answers HTTP requests with hyper's server side
 # (rustls and tokio-rustls above serve the fixture certificates and trust the fixture CA).
 hyper = { version = "=1.9.0", default-features = false, features = ["http1", "client", "server"] }
-# Test-only: builds an ActiveStage over quiet streams (already in the tree as a
-# transitive dependency of ironrdp-session).
-ironrdp-svc = "=0.10.0"
 tracing = "=0.1.44"
 
 [[test]]

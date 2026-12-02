@@ -5,6 +5,7 @@
 // the only link to a secret is `credentialRef`, an opaque reference that names
 // the execution host it is valid on (stage 3b resolves it).
 import { z } from "zod";
+import { relayPortSchema } from "./rdp-protocol.ts";
 import { rdpOptionsSchema } from "./rdp-options.ts";
 import { pveProfileTrustSchema } from "./pve-trust.ts";
 import { assertHostToken, assertIdentityPath, assertSshUser } from "./ssh-args.ts";
@@ -95,6 +96,7 @@ export const profileFieldsSchema = z
     rdpHeight: z.number().int().min(1).max(2160).nullable(),
     /** RDP only: compression, colour depth and experience switches. null or absent = the default (Balanced). */
     rdpOptions: rdpOptionsSchema.nullable().optional(),
+    relayPort: relayPortSchema.nullable().optional(),
     /** PVE only: how the API certificate is trusted. null or absent = the system roots. */
     pveTrust: pveProfileTrustSchema.nullable().optional(),
   })
@@ -113,6 +115,7 @@ export const profileFieldsSchema = z
       if (p.domain !== null) issue("domain", "only an RDP profile has a domain");
       if (p.identityFile !== null) issue("identityFile", "a PVE profile has no key file");
       if (p.rdpWidth !== null || p.rdpHeight !== null) issue("rdpWidth", "only an RDP profile has a desktop size");
+      if (p.relayPort != null) issue("relayPort", "only an RDP profile has a relay port");
       if (p.rdpOptions !== null && p.rdpOptions !== undefined) issue("rdpOptions", "only an RDP profile has connection options");
     } else if (p.protocol === "rdp") {
       if (p.username === null) issue("username", "an RDP profile needs a username");
@@ -122,6 +125,7 @@ export const profileFieldsSchema = z
     } else {
       if (p.domain !== null) issue("domain", "only an RDP profile has a domain");
       if (p.rdpWidth !== null || p.rdpHeight !== null) issue("rdpWidth", "only an RDP profile has a desktop size");
+      if (p.relayPort != null) issue("relayPort", "only an RDP profile has a relay port");
       if (p.rdpOptions !== null && p.rdpOptions !== undefined) issue("rdpOptions", "only an RDP profile has connection options");
       if (p.username !== null) {
         try {
@@ -214,6 +218,7 @@ export function profileFieldsOf(p: Profile): ProfileFields {
     rdpWidth: p.rdpWidth,
     rdpHeight: p.rdpHeight,
     rdpOptions: p.rdpOptions ?? null,
+    ...(p.relayPort != null ? { relayPort: p.relayPort } : {}),
     pveTrust: p.pveTrust ?? null,
   };
 }

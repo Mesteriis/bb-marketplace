@@ -313,6 +313,13 @@ pub enum Request {
         #[serde(rename = "sessionId")]
         session_id: u32,
     },
+    #[serde(rename = "rdp.relay")]
+    RdpRelay {
+        id: u64,
+        #[serde(rename = "sessionId")]
+        session_id: u32,
+        port: Option<std::num::NonZeroU16>,
+    },
     /// Resend the whole framebuffer as the next update (a new or lagging view).
     #[serde(rename = "rdp.refresh")]
     RdpRefresh {
@@ -596,6 +603,13 @@ pub enum Response {
         #[serde(rename = "sessionId")]
         session_id: u32,
         state: String,
+    },
+    #[serde(rename = "rdp.relay_state")]
+    RdpRelayState {
+        #[serde(rename = "sessionId")]
+        session_id: u32,
+        state: String,
+        port: Option<u16>,
     },
     #[serde(rename = "rdp.cert_prompt")]
     RdpCertPrompt {

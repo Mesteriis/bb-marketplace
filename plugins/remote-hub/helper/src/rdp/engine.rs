@@ -245,6 +245,9 @@ async fn drive(
     paint: FirstPaint,
 ) -> std::io::Result<()> {
     let mut held: Option<Control> = None;
+    let mut relay = super::relay_dvc::Session::default();
+    let mut relay_tick = tokio::time::interval(super::relay_dvc::POLL_INTERVAL);
+    relay_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     // The counters are flushed on a timer too: after the last PDU the numbers would otherwise never be sent.
     let mut stats_tick = tokio::time::interval(health::STATS_EVERY);
     stats_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -252,7 +255,12 @@ async fn drive(
         if !a.desk.desktop_sent && paint.expired() {
             return report_closed(out, RdpClosedReason::Timeout);
         }
-        let outputs = if let Some(c) = held.take() {
+        let mut commanded_relay = None;
+        let outputs = if let Some(Control::Relay(port)) = held.as_ref() {
+            commanded_relay = Some(*port);
+            held = None;
+            Vec::new()
+        } else if let Some(c) = held.take() {
             handle_control(&mut a, out, c, &mut control, &mut held)?
         } else {
             tokio::select! {
@@ -260,9 +268,11 @@ async fn drive(
                 // Re-checks the first-paint budget while the server is quiet.
                 _ = tokio::time::sleep(super::connect::BUDGET_TICK), if !a.desk.desktop_sent => Vec::new(),
                 _ = stats_tick.tick() => Vec::new(),
+                _ = relay_tick.tick(), if relay.is_active() => Vec::new(),
                 ctl = control.recv() => match ctl {
                     // The helper went away: end the session and exit.
                     None => return Ok(()),
+                    Some(Control::Relay(port)) => { commanded_relay = Some(port); Vec::new() }
                     Some(c) => handle_control(&mut a, out, c, &mut control, &mut held)?,
                 },
                 frame = a.reader.read_pdu() => match frame {
@@ -277,11 +287,47 @@ async fn drive(
                 },
             }
         };
-        if let Some(reason) = handle_outputs(&mut a, out, outputs).await? {
+        if let Some(reason) = relay_write_deadline(relay.is_active(), cancel, handle_outputs(&mut a, out, outputs)).await? {
             return report_closed(out, reason);
         }
-        if let Some(reason) = recover_and_report(&mut a, out).await? {
+        let turn = match commanded_relay {
+            Some(port) if a.desk.desktop_sent || port.is_none() => relay.set_port(&mut a.stage, port),
+            Some(_) => {
+                out.send(&EngineEvent::RelayState { state: "not_ready".to_owned(), port: None })?;
+                relay.poll(&mut a.stage)
+            }
+            None => relay.poll(&mut a.stage),
+        };
+        if let Some(frame) = turn.frame {
+            let send = async {
+                Ok(a.writer.write_all(&frame).await.err().map(|_| RdpClosedReason::NetworkError))
+            };
+            if let Some(reason) = relay_write_deadline(true, cancel, send).await? {
+                return report_closed(out, reason);
+            }
+        }
+        if let Some((state, port)) = turn.state {
+            out.send(&EngineEvent::RelayState { state: state.to_owned(), port })?;
+        }
+        if let Some(reason) = relay_write_deadline(relay.is_active(), cancel, recover_and_report(&mut a, out)).await? {
             return report_closed(out, reason);
+        }
+    }
+}
+
+/// A stalled RDP socket must not leave the relay's loopback streams alive.
+async fn relay_write_deadline(
+    enabled: bool,
+    cancel: &Cancel,
+    write: impl std::future::Future<Output = std::io::Result<Option<RdpClosedReason>>>,
+) -> std::io::Result<Option<RdpClosedReason>> {
+    if !enabled {
+        return write.await;
+    }
+    tokio::select! {
+        reason = cancel.wait() => Ok(Some(reason)),
+        sent = tokio::time::timeout(std::time::Duration::from_secs(8), write) => {
+            sent.unwrap_or(Ok(Some(RdpClosedReason::NetworkError)))
         }
     }
 }
@@ -358,6 +404,7 @@ fn handle_control(
             a.desk.ack(out, frame_id)?;
             Ok(Vec::new())
         }
+        Control::Relay(_) => Ok(Vec::new()),
         Control::Refresh => {
             a.desk.refresh(out)?;
             Ok(Vec::new())
@@ -1045,5 +1092,18 @@ mod tests {
         run(handle_outputs(&mut a, &out, vec![ActiveStageOutput::GraphicsUpdate(region)])).unwrap();
         let s = a.health.snapshot();
         assert_eq!((s.updates, s.pixels), (1, 8), "a 4x2 region covers 8 pixels");
+    }
+}
+
+#[cfg(test)]
+mod relay_write_tests {
+    use super::{relay_write_deadline, Cancel, RdpClosedReason};
+
+    #[tokio::test]
+    async fn relay_writes_end_when_the_session_is_cancelled() {
+        let cancel = Cancel::new();
+        cancel.trigger(RdpClosedReason::KilledByClose);
+        let reason = relay_write_deadline(true, &cancel, std::future::pending()).await.unwrap();
+        assert_eq!(reason, Some(RdpClosedReason::KilledByClose));
     }
 }

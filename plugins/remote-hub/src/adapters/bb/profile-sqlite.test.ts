@@ -92,6 +92,7 @@ describe("sqlite profile store", () => {
         "pve_trust",
         "rdp_height",
         "rdp_options",
+        "rdp_relay_port",
         "rdp_width",
         "recent_errors",
         "tags",
@@ -133,9 +134,9 @@ describe("upgrading a database made by the schema before the needs_config backfi
     const previous = [...PROFILE_MIGRATIONS, ...CREDENTIAL_MIGRATIONS, ...IMPORT_MIGRATIONS, ...PROFILE_LATER_MIGRATIONS, ...RDP_TRUST_MIGRATIONS];
     expect(ALL_MIGRATIONS.slice(0, previous.length)).toEqual(previous);
     const { AGENT_MIGRATIONS } = await import("./agent-sqlite.ts");
-    const { PROFILE_RDP_OPTIONS_MIGRATIONS, PROFILE_PVE_MIGRATIONS } = await import("./profile-sqlite.ts");
+    const { PROFILE_RDP_OPTIONS_MIGRATIONS, PROFILE_PVE_MIGRATIONS, PROFILE_RDP_RELAY_MIGRATIONS } = await import("./profile-sqlite.ts");
     const { PVE_MIGRATIONS } = await import("./pve-sqlite.ts");
-    expect(ALL_MIGRATIONS.slice(previous.length)).toEqual([...NEEDS_CONFIG_BACKFILL, ...AGENT_MIGRATIONS, ...PROFILE_RDP_OPTIONS_MIGRATIONS, ...PROFILE_PVE_MIGRATIONS, ...PVE_MIGRATIONS, ...(await import("./plugin-grants-sqlite.ts")).PLUGIN_GRANT_MIGRATIONS]);
+    expect(ALL_MIGRATIONS.slice(previous.length)).toEqual([...NEEDS_CONFIG_BACKFILL, ...AGENT_MIGRATIONS, ...PROFILE_RDP_OPTIONS_MIGRATIONS, ...PROFILE_PVE_MIGRATIONS, ...PVE_MIGRATIONS, ...(await import("./plugin-grants-sqlite.ts")).PLUGIN_GRANT_MIGRATIONS, ...PROFILE_RDP_RELAY_MIGRATIONS]);
     const db = new Database(":memory:");
     for (const statement of previous) db.exec(statement);
     const profile = (id: string, name: string) =>
@@ -178,9 +179,9 @@ describe("RDP connection options in the profile store (P1)", () => {
 
   it("a database from before the option column: RDP profiles get the VPN/WAN default (Balanced), SSH profiles stay without", async () => {
     const { ALL_MIGRATIONS } = await import("./migrations.ts");
-    const { PROFILE_RDP_OPTIONS_MIGRATIONS, PROFILE_PVE_MIGRATIONS } = await import("./profile-sqlite.ts");
+    const { PROFILE_RDP_OPTIONS_MIGRATIONS, PROFILE_PVE_MIGRATIONS, PROFILE_RDP_RELAY_MIGRATIONS } = await import("./profile-sqlite.ts");
     const { PVE_MIGRATIONS } = await import("./pve-sqlite.ts");
-    const later = [...PROFILE_PVE_MIGRATIONS, ...PVE_MIGRATIONS, ...(await import("./plugin-grants-sqlite.ts")).PLUGIN_GRANT_MIGRATIONS];
+    const later = [...PROFILE_PVE_MIGRATIONS, ...PVE_MIGRATIONS, ...(await import("./plugin-grants-sqlite.ts")).PLUGIN_GRANT_MIGRATIONS, ...PROFILE_RDP_RELAY_MIGRATIONS];
     const previous = ALL_MIGRATIONS.slice(0, ALL_MIGRATIONS.length - PROFILE_RDP_OPTIONS_MIGRATIONS.length - later.length);
     const db = new Database(":memory:");
     for (const statement of previous) db.exec(statement);
@@ -228,16 +229,16 @@ describe("a Proxmox profile in the store", () => {
 describe("the Proxmox migrations", () => {
   it("a database from before them gains the trust column and the guest-link table, and keeps its profiles", async () => {
     const { ALL_MIGRATIONS } = await import("./migrations.ts");
-    const { PROFILE_PVE_MIGRATIONS } = await import("./profile-sqlite.ts");
+    const { PROFILE_PVE_MIGRATIONS, PROFILE_RDP_RELAY_MIGRATIONS } = await import("./profile-sqlite.ts");
     const { PVE_MIGRATIONS } = await import("./pve-sqlite.ts");
-    const previous = ALL_MIGRATIONS.slice(0, ALL_MIGRATIONS.length - PROFILE_PVE_MIGRATIONS.length - PVE_MIGRATIONS.length - (await import("./plugin-grants-sqlite.ts")).PLUGIN_GRANT_MIGRATIONS.length);
+    const previous = ALL_MIGRATIONS.slice(0, ALL_MIGRATIONS.length - PROFILE_PVE_MIGRATIONS.length - PVE_MIGRATIONS.length - (await import("./plugin-grants-sqlite.ts")).PLUGIN_GRANT_MIGRATIONS.length - PROFILE_RDP_RELAY_MIGRATIONS.length);
     const db = new Database(":memory:");
     for (const statement of previous) db.exec(statement);
     db.prepare(
       `INSERT INTO profiles (id, name, protocol, grp, tags, favorite, color, host, port, username, domain, auth_type, identity_file, credential_ref, rdp_width, rdp_height, execution_host_id, origin, created_at, updated_at, last_opened_at, recent_errors, needs_config)
        VALUES ('00000000-0000-4000-8000-000000000009', 'old', 'ssh', NULL, '[]', 0, NULL, 'h.example.test', NULL, NULL, NULL, 'agent', NULL, NULL, NULL, NULL, 'local', 'manual', 'x', 'x', NULL, '[]', 0)`,
     ).run();
-    for (const statement of [...PROFILE_PVE_MIGRATIONS, ...PVE_MIGRATIONS]) db.exec(statement);
+    for (const statement of [...PROFILE_PVE_MIGRATIONS, ...PVE_MIGRATIONS, ...PROFILE_RDP_RELAY_MIGRATIONS]) db.exec(statement);
     const store = createSqliteProfileStore(db);
     expect(store.get("00000000-0000-4000-8000-000000000009")?.name).toBe("old");
     expect(store.get("00000000-0000-4000-8000-000000000009")?.pveTrust ?? null).toBeNull();

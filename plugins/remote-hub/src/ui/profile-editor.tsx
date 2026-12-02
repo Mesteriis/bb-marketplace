@@ -66,6 +66,7 @@ const FIELD_LABELS: Record<string, string> = {
   domain: "Домен",
   identityFile: "Файл ключа",
   rdpWidth: "Ширина рабочего стола",
+  relayPort: "Порт сервиса на ноутбуке",
   authType: "Способ входа",
   color: "Цвет",
   group: "Группа",
@@ -85,6 +86,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
   const [domain, setDomain] = useState(start.domain ?? "");
   const [authType, setAuthType] = useState<ProfileFields["authType"]>(start.authType);
   const [identityFile, setIdentityFile] = useState(start.identityFile ?? "");
+  const [relayPort, setRelayPort] = useState(start.relayPort == null ? "" : String(start.relayPort));
   const [width, setWidth] = useState(start.rdpWidth === null ? "" : String(start.rdpWidth));
   const [height, setHeight] = useState(start.rdpHeight === null ? "" : String(start.rdpHeight));
   // Connection quality (RDP): a profile saved without options shows, and keeps, the default.
@@ -143,6 +145,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
       rdpWidth: rdp ? numberOrNull(width) : null,
       rdpHeight: rdp ? numberOrNull(height) : null,
       rdpOptions: rdp ? rdpOpts : null,
+      ...(rdp && relayPort.trim() !== "" ? { relayPort: numberOrNull(relayPort) } : {}),
       ...(pve ? { pveTrust } : {}),
     };
     const parsed = profileFieldsSchema.safeParse(candidate);
@@ -287,6 +290,10 @@ export function ProfileEditor(props: ProfileEditorProps) {
       {rdp && (
         <fieldset aria-label="RDP">
           <legend>RDP</legend>
+          <label>
+            Порт сервиса на ноутбуке
+            <input type="number" min={1} max={65535} value={relayPort} onChange={(event) => setRelayPort(event.target.value)} />
+          </label>
           <label>
             Ширина рабочего стола
             <input value={width} onChange={(e) => setWidth(e.target.value)} placeholder="1280" />

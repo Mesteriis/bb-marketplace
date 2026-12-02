@@ -397,6 +397,8 @@ export function createRpcHandlers({ service, profiles, credentials, imports, age
     agent_prompt_answer: async (input) => control().agent_prompt_answer(input),
     rdp_trusted_list: () => withHelper(async () => service.rdpTrustedList()),
     rdp_trusted_forget: (input) => withHelper(async () => ({ removed: service.rdpTrustedForget(input.host, input.port, input.fingerprint) })),
+    rdp_relay: (input) =>
+      withHelper(() => service.rdpRelay({ generation: input.generation, sessionId: input.sessionId }, input.port)),
     rdp_screenshot: (input) =>
       withHelper(() => service.rdpScreenshot({ generation: input.generation, sessionId: input.sessionId })),
     session_list: () => withHelper(() => service.sessionList().map((s) => ({ ...s, openedByAgent: openedBy?.(`${s.generation}.${s.sessionId}`) ?? null }))),
