@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { JiraConnection } from "../../../core/registry/model.ts";
-import type { JiraTime, RemoteWorklog } from "../../../core/time/contract.ts";
+import { id as timeId, type JiraTime, type RemoteWorklog } from "../../../core/time/contract.ts";
 import { createJiraCloudTime, type JiraCloudConnection } from "../time/jira-cloud.ts";
 import { KeyStoreUnavailable, type JiraKeyStore } from "./keys.ts";
 import { JiraRequestError, jiraFailure, jiraTransport, type JiraFailure, type JiraRequest } from "./transport.ts";
@@ -15,9 +15,11 @@ import { JiraRequestError, jiraFailure, jiraTransport, type JiraFailure, type Ji
 export const JIRA_FAILURE_MEMORY_MS = 60_000;
 
 export type ConnectionState = "connected" | "unchecked" | "missing_key" | "disabled" | "vault_unavailable"
-  | "rejected" | "unreachable" | "timeout" | "forbidden" | "project_denied";
+  | "rejected" | "unreachable" | "timeout" | "forbidden" | "invalid_instance" | "project_denied";
 export type ConnectionStatus = { state: ConnectionState; label: string };
-export type JiraNotice = { clientId: string; clientName: string; instance: string; kind: "disconnected" | "failing"; reason: string };
+export type JiraNotice = {
+  clientId: string; clientName: string; instance: string; kind: "disconnected" | "failing" | "unchecked"; reason: string;
+};
 /** A `LEDGER_AUTONAME_CONFIG` connection: a fallback for instances without a registry connection. */
 export type FileJiraConnection = JiraCloudConnection & { origin: string };
 
@@ -25,7 +27,25 @@ const labels: Record<Exclude<ConnectionState, "project_denied">, string> = {
   connected: "подключено", unchecked: "не проверено", missing_key: "ключ не задан", disabled: "отключено",
   vault_unavailable: "хранилище ключей недоступно", rejected: "Jira не приняла почту и ключ",
   unreachable: "Jira не отвечает", timeout: "Jira не ответила вовремя", forbidden: "Jira запретила доступ",
+  invalid_instance: "недопустимое имя инстанса",
 };
+
+/** Whether the time contract can carry this instance name unchanged (stored names may predate the format). */
+export function carriesInstance(instance: string) {
+  const parsed = timeId.safeParse(instance);
+  return parsed.success && parsed.data === instance;
+}
+
+/** Wait for a shared promise, but stop waiting when this caller's own signal aborts. */
+function waitFor<T>(shared: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return shared;
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    shared.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
 const status = (state: Exclude<ConnectionState, "project_denied">): ConnectionStatus => ({ state, label: labels[state] });
 const denied = (keys: readonly string[]): ConnectionStatus =>
   ({ state: "project_denied", label: `нет доступа к проекту ${keys.join(", ")}` });
@@ -87,6 +107,8 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
   const accounts = new Map<string, Account>();
   const problems = new Map<string, Problem>();
   const pending = new Map<string, { fingerprint: string; probe: Promise<Account | ConnectionStatus> }>();
+  /** The last successful listing per instance, for screen catalogs that must not ask Jira. */
+  const listed = new Map<string, { fingerprint?: string; rows: RemoteWorklog[] }>();
   /** Set while serving a screen catalog: answer from memory, never ask Jira. */
   const offline = new AsyncLocalStorage<true>();
 
@@ -101,6 +123,7 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
 
   async function credential(record: JiraConnection, signal?: AbortSignal): Promise<Access> {
     if (record.disabled) return { open: false, status: status("disabled"), off: true };
+    if (!carriesInstance(record.instance)) return { open: false, status: status("invalid_instance"), off: false };
     let key: string | null;
     try {
       key = await keys.get(record.id, signal);
@@ -136,16 +159,16 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
     const problem = problems.get(record.id);
     if (!fresh && recent(problem, fingerprint)) return problem.status;
     const running = pending.get(record.id);
-    if (running?.fingerprint === fingerprint) return running.probe;
+    if (running?.fingerprint === fingerprint) return waitFor(running.probe, signal);
+    // Shared by every concurrent caller, so it runs under the transport deadline only, not one caller's signal.
     const probe = (async (): Promise<Account | ConnectionStatus> => {
       try {
-        const me = myself.parse(await request("/rest/api/3/myself", { signal }));
+        const me = myself.parse(await request("/rest/api/3/myself"));
         const value = { fingerprint, accountId: me.accountId, displayName: me.displayName ?? null };
         accounts.set(record.id, value);
         clear(record.id);
         return value;
       } catch (error) {
-        signal?.throwIfAborted();
         accounts.delete(record.id);
         const failure = failureStatus(jiraFailure(error));
         fail(record, fingerprint, failure);
@@ -153,11 +176,10 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
       }
     })();
     pending.set(record.id, { fingerprint, probe });
-    try {
-      return await probe;
-    } finally {
+    void probe.finally(() => {
       if (pending.get(record.id)?.probe === probe) pending.delete(record.id);
-    }
+    });
+    return waitFor(probe, signal);
   }
 
   async function resolveRecord(record: JiraConnection, signal?: AbortSignal): Promise<Resolved> {
@@ -201,10 +223,15 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
     if (resolved.kind !== "ready") return "unavailable" as const;
     if (!resolved.cloud.projects.length) return null;
     const id = resolved.recordId;
-    if (offline.getStore() || (id && recent(problems.get(id), resolved.fingerprint!))) return "unavailable" as const;
+    if (offline.getStore()) {
+      const last = listed.get(instance);
+      return last && last.fingerprint === resolved.fingerprint ? last.rows : "unavailable" as const;
+    }
+    if (id && recent(problems.get(id), resolved.fingerprint!)) return "unavailable" as const;
     try {
       const rows = await createJiraCloudTime([resolved.cloud], timeZone).list(window, signal);
       if (id) clear(id);
+      listed.set(instance, { fingerprint: resolved.fingerprint, rows });
       return rows;
     } catch (error) {
       signal?.throwIfAborted();
@@ -262,7 +289,7 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
   }
 
   /** Known state without asking Jira: one parallel pass over the key store and memory. */
-  async function known(signal?: AbortSignal) {
+  async function known(signal?: AbortSignal, { unchecked = false } = {}) {
     const resolved = await offline.run(true, () => snapshot(signal));
     const seen = new Map<string, string>();
     for (const project of registry.projects()) {
@@ -282,6 +309,7 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
       else if (state.kind === "unavailable") notice("failing", state.status.label);
       else {
         usable = true;
+        if (state.kind === "unknown" && unchecked) notice("unchecked", labels.unchecked);
         const problem = state.kind === "ready" && state.recordId ? problems.get(state.recordId) : undefined;
         if (state.kind === "ready" && transient(problem, state.fingerprint!)) notice("failing", problem.status.label);
       }

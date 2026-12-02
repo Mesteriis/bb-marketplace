@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { z } from "zod";
 import {
-  conversionCurrencyMessage, RegistryError, employmentUpload, registryRecord, requireAccess, settlement, validateRatePeriod,
+  conversionCurrencyMessage, RegistryError, employmentUpload, jiraInstanceName, registryRecord, requireAccess, settlement, validateRatePeriod,
   type Actor, type EmploymentDocument, type EmploymentUpload, type JournalEntry, type Rate, type RecordInput, type RecordKind, type RegistryRecord, type Settlement,
   type updateInput,
 } from "../../../core/registry/model.ts";
@@ -101,6 +101,10 @@ export function createRegistryStore(db: ImportDatabase) {
         break;
       case "project": {
         requireRecord("client", input.clientId);
+        if (input.jiraInstance !== undefined && !(before?.kind === "project" && before.jiraInstance === input.jiraInstance)) {
+          const name = jiraInstanceName.safeParse(input.jiraInstance);
+          if (!name.success) throw new RegistryError("invalid", name.error.issues[0]!.message);
+        }
         if (input.jiraInstance === undefined || input.jiraProjectKey === undefined) break;
         const connection = db.prepare(`SELECT 1 FROM ledger_registry_records WHERE kind='jiraConnection'
           AND json_extract(body, '$.instance')=? AND json_extract(body, '$.clientId')<>? LIMIT 1`)
@@ -114,6 +118,10 @@ export function createRegistryStore(db: ImportDatabase) {
       }
       case "jiraConnection": {
         requireRecord("client", input.clientId);
+        if (!before) {
+          const name = jiraInstanceName.safeParse(input.instance);
+          if (!name.success) throw new RegistryError("invalid", name.error.issues[0]!.message);
+        }
         if (before?.kind === "jiraConnection" && before.instance !== input.instance) {
           throw new RegistryError("invalid", "Имя инстанса подключения не меняется.");
         }

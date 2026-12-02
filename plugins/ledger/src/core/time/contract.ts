@@ -45,7 +45,8 @@ export const timeSchemas = {
       from: day, through: day, entries: z.array(calendarEntry),
       totalSeconds: z.number().int().nonnegative(), readyToClose: z.boolean(), jiraComplete: z.boolean().optional(),
       /** Jira instances behind `jiraComplete: false`; absent when the cause cannot be attributed to instances. */
-      jiraIncomplete: z.array(id).optional(),
+      // Registry labels, not identifiers: a stored instance name outside the identifier format must not break the answer.
+      jiraIncomplete: z.array(z.string().min(1).max(500)).optional(),
     }).strict(),
   },
 } as const;

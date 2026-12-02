@@ -118,7 +118,7 @@ export function registerJiraConnections(registryBb: BbPluginApi, timeBb: BbPlugi
 
   timeBb.rpc.register(jiraProjectsContract, {
     async "jira.notices"({ clientId }, context) {
-      const { notices } = await gateway.known(context.experimental_signal);
+      const { notices } = await gateway.known(context.experimental_signal, { unchecked: true });
       return { notices: notices.filter(notice => clientId === undefined || notice.clientId === clientId) };
     },
     async "jira.projects"({ clientId, instance }, context) {

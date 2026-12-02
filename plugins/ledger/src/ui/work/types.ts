@@ -34,7 +34,9 @@ export type JiraOperations = {
   /** Projects visible to the connection's account; requires the time scope. */
   projects?(clientId: string, instance: string): Promise<{ key: string; name: string }[]>;
 };
-export type JiraNotice = { clientId: string; clientName: string; instance: string; kind: "disconnected" | "failing"; reason: string };
+export type JiraNotice = {
+  clientId: string; clientName: string; instance: string; kind: "disconnected" | "failing" | "unchecked"; reason: string;
+};
 
 export type WorkIssue = { code?: string; message?: string };
 export type Calendar = TimeOutput<"time.calendar">;

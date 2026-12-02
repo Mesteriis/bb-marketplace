@@ -34,6 +34,8 @@ export type FakeSite = {
   status?: number;
   /** Never answers; the request ends only when its signal aborts. */
   hang?: boolean;
+  /** Answers after this many milliseconds. */
+  delayMs?: number;
 };
 
 export type JiraRequest = { origin: string; method: string; path: string; authorization: string | null; body: unknown };
@@ -55,6 +57,15 @@ export function fakeJira(t: TestContext, sites: Record<string, FakeSite>) {
     });
     if (site.hang) {
       return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }));
+    }
+    if (site.delayMs) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, site.delayMs);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(init.signal!.reason);
+        }, { once: true });
+      });
     }
     if (site.status) return json({ errorMessages: ["synthetic"] }, site.status);
     if (headers.get("authorization") !== site.authorization) return json({}, 401);

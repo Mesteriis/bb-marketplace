@@ -10,7 +10,7 @@ export const connectionCheck = z.strictObject({
 });
 export const jiraProjectList = z.strictObject({ projects: z.array(z.strictObject({ key: z.string(), name: z.string() })) });
 export const jiraNotice = z.strictObject({
-  clientId: z.string(), clientName: z.string(), instance: z.string(), kind: z.enum(["disconnected", "failing"]), reason: z.string(),
+  clientId: z.string(), clientName: z.string(), instance: z.string(), kind: z.enum(["disconnected", "failing", "unchecked"]), reason: z.string(),
 });
 
 /** Registry-scope methods for the client card. */

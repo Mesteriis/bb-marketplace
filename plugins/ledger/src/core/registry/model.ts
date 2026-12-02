@@ -1,7 +1,15 @@
 import { z } from "zod";
 import { validateBankKey } from "../reconciliation/csv.ts";
 
-export const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/);
+const idPattern = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+export const id = z.string().regex(idPattern);
+/**
+ * A Jira instance name for new connections and project links. Every such value also passes the time
+ * contract's identifier, so worklogs, targets and calendar answers can carry it. Stored values outside
+ * this format are still read (`label`).
+ */
+export const jiraInstanceName = z.string().regex(idPattern,
+  "Имя инстанса Jira: латинские буквы, цифры и знаки _ . : -, без пробелов, до 128 символов.");
 export const date = z.iso.date();
 const label = z.string().trim().min(1).max(500);
 export const contractSurchargeSource = z.string().trim().min(1).max(2000);
@@ -45,6 +53,8 @@ export const jiraConnection = z.strictObject({
   email: z.email("Укажите почту учётной записи Atlassian.").max(254), disabled: z.literal(true).optional(),
 });
 export type JiraConnection = z.infer<typeof jiraConnection>;
+/** A connection as entered: the stored shape with a valid instance name. */
+export const jiraConnectionInput = jiraConnection.extend({ instance: jiraInstanceName });
 const contract = z.strictObject({
   kind: z.literal("contract"), id, clientId: id, reference: label,
   paymentTermDays: z.int().min(0).max(365).optional(),

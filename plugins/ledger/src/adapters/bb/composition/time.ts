@@ -3,6 +3,7 @@ import { isTimeZone } from "../../../core/time/time-zone.ts";
 import type { Actor, RecordKind } from "../../../core/registry/model.ts";
 import type { JiraTime, ResolveTarget, Target } from "../../../core/time/contract.ts";
 import type { createRegistryStore } from "../registry/store.ts";
+import { carriesInstance } from "../jira/gateway.ts";
 
 function compareIds(left: string, right: string): number {
   if (left < right) return -1;
@@ -50,7 +51,9 @@ export function resolveLedgerTarget(registry: ReturnType<typeof createRegistrySt
     if (jira && !projectKey) return [];
 
     const projects = [...records(registry, actor, "project")].filter(project => project.kind === "project")
-      .filter(project => project.jiraProjectKey === projectKey && (!jira || project.jiraInstance === jira.instance));
+      .filter(project => project.jiraProjectKey === projectKey && (!jira || project.jiraInstance === jira.instance))
+      // A stored instance name the time contract cannot carry gives no target instead of breaking the answer.
+      .filter(project => project.jiraInstance === undefined || carriesInstance(project.jiraInstance));
     if (!projects.length) return [];
     const contracts = [...records(registry, actor, "contract")].filter(contract => contract.kind === "contract");
     const result: Target[] = [];

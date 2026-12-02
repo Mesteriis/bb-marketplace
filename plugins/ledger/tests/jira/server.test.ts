@@ -550,3 +550,84 @@ test("строка, неоднозначная между договорами �
     await assert.rejects(env.call("billing.preview", selections[client]!), { code: "conflict", message: "Календарь месяца не готов к закрытию." });
   }
 });
+
+test("имя инстанса: новые значения в формате идентификатора, сохранённые читаются", async t => {
+  const env = await world(t);
+  fakeJira(t, {});
+  await assert.rejects(env.call("jira.connection.save", { connection: { ...alphaConnection, id: "itq-space", instance: "ITQ Jira" },
+    apiToken: "alpha-key-0001" }), { code: "invalid" });
+  await assert.rejects(env.call("registry.add", { kind: "project", id: "spaced", clientId: "alpha", name: "С пробелом",
+    jiraInstance: "ITQ Jira", jiraProjectKey: "ITQ" }), { message: "Имя инстанса Jira: латинские буквы, цифры и знаки _ . : -, без пробелов, до 128 символов." });
+  const storage = env.bb.storage.database();
+  const stored = { kind: "project", id: "spaced", clientId: "alpha", name: "С пробелом", jiraInstance: "ITQ Jira", jiraProjectKey: "ITQ" };
+  storage.prepare("INSERT INTO ledger_registry_records (kind, id, body) VALUES ('project', 'spaced', ?)").run(JSON.stringify(stored));
+  const renamed = await env.call("registry.update", { record: { ...stored, name: "Переименован" }, expected: stored });
+  assert.deepEqual(renamed, { ...stored, name: "Переименован" });
+});
+
+test("неподходящее имя инстанса, подложенное в базу, не роняет календарь и расчёт другого клиента", async t => {
+  const env = await world(t);
+  const requests = fakeJira(t, { [ALPHA]: alphaSite({ worklogs: [] }), [BETA]: betaSite({ worklogs: [] }) });
+  const selections = await twoContracts(env);
+  const storage = env.bb.storage.database();
+  const long = "x".repeat(300);
+  storage.prepare("UPDATE ledger_registry_records SET body=? WHERE kind='jiraConnection' AND id='alpha-jira'")
+    .run(JSON.stringify({ ...alphaConnection, instance: long }));
+  storage.prepare("UPDATE ledger_registry_records SET body=? WHERE kind='project' AND id='pa'")
+    .run(JSON.stringify({ kind: "project", id: "pa", clientId: "alpha", name: "Альфа", jiraInstance: long, jiraProjectKey: "AAA" }));
+
+  const calendar = await env.calendar();
+  assert.equal(calendar.jiraComplete, false);
+  assert.equal(requests.some(request => request.origin === ALPHA), false);
+  await closes(env, selections.beta!, "9000");
+  await assert.rejects(env.call("billing.preview", selections.alpha!), { code: "conflict",
+    message: `Jira клиента «Клиент Альфа» (подключение ${long}) не работает: недопустимое имя инстанса. `
+      + "Расчёт и закрытие месяца невозможны, пока подключение не заработает или не будет отключено." });
+  const screen = await env.call("workspace.time", {}) as { jiraNotices: { clientId: string; reason: string }[] };
+  assert.deepEqual(screen.jiraNotices.map(notice => [notice.clientId, notice.reason]), [["alpha", "недопустимое имя инстанса"]]);
+});
+
+test("общий /myself не зависит от отмены одного из ожидающих", async t => {
+  const requests = fakeJira(t, { [ALPHA]: alphaSite({ delayMs: 100 }) });
+  const gateway = createJiraGateway({
+    registry: { connections: () => [{ ...alphaConnection, kind: "jiraConnection" as const }],
+      projects: () => [{ clientId: "alpha", jiraInstance: "alpha-jira", jiraProjectKey: "AAA" }], clientName: id => id },
+    keys: { get: async () => "alpha-key-0001", put: async () => {}, remove: async () => {} },
+    file: [], timeZone: "UTC", warn: () => {},
+  });
+  const window = { from: "2026-10-01", through: "2026-10-31" };
+  const first = new AbortController();
+  const cancelled = gateway.time.listPartial!(window, first.signal);
+  const second = gateway.time.listPartial!(window);
+  setTimeout(() => first.abort(), 20);
+  await assert.rejects(cancelled, { name: "AbortError" });
+  assert.deepEqual((await second).worklogs.map(row => row.remoteId), ["101"]);
+  assert.equal(requests.filter(request => request.path === "/rest/api/3/myself").length, 1);
+});
+
+test("подсказки экрана времени берут задачи из последнего прочитанного календаря без запросов", async t => {
+  const env = await world(t);
+  const requests = fakeJira(t, { [ALPHA]: alphaSite(), [BETA]: betaSite({ worklogs: [] }) });
+  await twoContracts(env);
+  await env.call("registry.add", { kind: "rate", id: "ac-pa", contractId: "ac", projectId: "pa", minor: "6000", currency: "EUR",
+    unit: "hour", source: "Синтетическая ставка", startsOn: "2026-10-01", endsBefore: null });
+  const tasks = async () => ((await env.call("workspace.time", { on: "2026-10-12" })) as { targets: { target: { taskId: string } }[] })
+    .targets.map(row => row.target.taskId).sort();
+  assert.deepEqual(await tasks(), ["local-alpha", "local-beta"]);
+  assert.equal(requests.length, 0);
+  await env.calendar();
+  const count = requests.length;
+  assert.deepEqual(await tasks(), ["AAA-1", "local-alpha", "local-beta"]);
+  assert.equal(requests.length, count);
+});
+
+test("закрытие месяца видит неопрошенное подключение как «не проверено», экран времени — нет", async t => {
+  const env = await world(t);
+  fakeJira(t, {});
+  await env.call("jira.connection.save", { connection: alphaConnection, apiToken: "alpha-key-0001" });
+  assert.deepEqual(await env.call("jira.notices", { clientId: "alpha" }), { notices: [
+    { clientId: "alpha", clientName: "Клиент Альфа", instance: "alpha-jira", kind: "unchecked", reason: "не проверено" },
+  ] });
+  const screen = await env.call("workspace.time", {}) as { jiraNotices: { instance: string }[] };
+  assert.deepEqual(screen.jiraNotices.map(notice => notice.instance), ["beta-jira"]);
+});

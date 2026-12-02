@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from "react";
-import { jiraConnection, type JiraConnection } from "../../../core/registry/model.ts";
+import { jiraConnection, jiraInstanceName, type JiraConnection } from "../../../core/registry/model.ts";
 import { describeIssue, Empty, Feedback, Form, Row, useMutation, value as fieldValue } from "../primitives.tsx";
 import { recordId } from "../registry-forms/ids.ts";
 import type { JiraCheck, JiraConnectionItem, JiraOperations } from "../types.ts";
@@ -149,11 +149,17 @@ function ConnectionForm({ clientId, value, items, jira, suggestion, onSaved }: {
 }) {
   const mutation = useMutation();
   const needsKey = !value || !!value.disabled;
+  const instanceHelp = useId();
+  const [instanceError, setInstanceError] = useState<string>();
   const keyHelp = useId();
   return <div className="lw-jira-form">
     <Form label={value ? "Сохранить подключение" : "Добавить подключение Jira"} pending={mutation.pending} resetOnSuccess={false}
-      submit={async data => mutation.run(async () => {
+      submit={async data => {
         const instance = value?.instance ?? fieldValue(data, "instance");
+        const name = value ? null : jiraInstanceName.safeParse(instance);
+        setInstanceError(name && !name.success ? name.error.issues[0]?.message : undefined);
+        if (name && !name.success) return false;
+        return mutation.run(async () => {
         const taken = new Set(items.map(item => item.connection.id));
         const parsed = jiraConnection.safeParse({
           kind: "jiraConnection", id: value?.id ?? recordId(instance, taken), clientId, instance,
@@ -164,10 +170,16 @@ function ConnectionForm({ clientId, value, items, jira, suggestion, onSaved }: {
         if (needsKey && !apiToken) throw new Error("Укажите ключ API Atlassian.");
         const saved = await jira.save!({ connection: parsed.data, ...(value ? { expected: value } : {}), ...(apiToken ? { apiToken } : {}) });
         onSaved(saved.warning ?? (value ? "Подключение сохранено." : "Подключение добавлено."), saved);
-      }, "")}>
+        }, "");
+      }}>
       {value
         ? <label>Имя инстанса<input value={value.instance} readOnly aria-readonly /></label>
-        : <label>Имя инстанса<input name="instance" required maxLength={500} defaultValue={suggestion} /></label>}
+        : <div className="lw-jira-key">
+          <label>Имя инстанса<input name="instance" required maxLength={128} defaultValue={suggestion}
+            aria-invalid={instanceError ? true : undefined} aria-describedby={instanceError ? instanceHelp : undefined}
+            onChange={() => setInstanceError(undefined)} /></label>
+          {instanceError && <small id={instanceHelp} role="alert">{instanceError}</small>}
+        </div>}
       <label>Адрес Jira<input name="origin" type="url" required maxLength={200} placeholder="https://имя.atlassian.net"
         defaultValue={value?.origin} /></label>
       <label>Почта учётной записи Atlassian<input name="email" type="email" required maxLength={254} autoComplete="off"

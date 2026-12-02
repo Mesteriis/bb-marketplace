@@ -128,6 +128,16 @@ try {
   // Add a connection: the instance is suggested from the client's projects; the key field is a password field.
   await button("Добавить подключение").click();
   assert.equal(await page.getByLabel("Имя инстанса", { exact: true }).inputValue(), "alpha-jira");
+  const instanceField = page.getByLabel("Имя инстанса", { exact: true });
+  await instanceField.fill("ITQ Jira");
+  await page.getByLabel("Адрес Jira", { exact: true }).fill("https://alpha.atlassian.net");
+  await page.getByLabel("Почта учётной записи Atlassian", { exact: true }).fill("alpha@example.test");
+  await page.getByLabel("Ключ API Atlassian", { exact: true }).fill(KEY);
+  await button("Добавить подключение Jira").click();
+  await page.getByRole("alert").filter({ hasText: "Имя инстанса Jira: латинские буквы, цифры и знаки _ . : -, без пробелов, до 128 символов." }).waitFor();
+  assert.equal(await instanceField.getAttribute("aria-invalid"), "true");
+  await instanceField.fill("alpha-jira");
+  console.log("PASS Chromium · имя инстанса с пробелом отклонено у поля");
   const keyField = page.getByLabel("Ключ API Atlassian", { exact: true });
   assert.equal(await keyField.getAttribute("type"), "password");
   await page.getByLabel("Адрес Jira", { exact: true }).fill("https://Alpha.Atlassian.NET/");
