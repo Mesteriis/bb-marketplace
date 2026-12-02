@@ -116,7 +116,8 @@ export async function loadRegistry(
   signedFiles: boolean,
   signal: AbortSignal,
 ) {
-  const kinds = ["business", "client", "project", "contract", "contractVersion", "rate", "signedFile"] as const;
+  // Settlements give the business contours that decide, as in Settings, whether the time zone field applies.
+  const kinds = ["business", "client", "project", "contract", "contractVersion", "rate", "signedFile", "settlement"] as const;
   return loadRegistryKinds(operations.list, kinds.filter(kind => kind !== "signedFile" || signedFiles), signal);
 }
 

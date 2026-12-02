@@ -127,6 +127,13 @@ function Route() {
       calls.push(["file", { id }]);
       return { contentBase64: records.find(record => record.id === id).contentBase64 };
     },
+    async setSettlement(input) {
+      calls.push(["setSettlement", input]);
+      // Mirrors the server store: one settlement record per contract, keyed by the contract id.
+      const record = { kind: "settlement", id: input.contractId, ...input };
+      setRegistry(previous => [...previous.filter(item => !(item.kind === "settlement" && item.id === record.id)), record]);
+      return input;
+    },
     async rateOn(query) {
       calls.push(["rateOn", query]);
       return null;
@@ -147,11 +154,10 @@ function Route() {
       <button onClick={() => setOffline(value => !value)}>Сменить доступность Jira</button>
       <button onClick={() => { calendarError = "jira_unavailable"; }}>Ошибка календаря</button>
       <button onClick={() => { addError = "forbidden"; }}>Ошибка сохранения</button>
-      {["autonomo", "employment"].map(contour => <button key={contour} onClick={() => setRegistry(previous => [
-        ...previous.filter(record => record.kind !== "settlement"),
-        { kind: "settlement", id: "settlement", clientId: "testovyy-klient", contractId: "t-02", contour,
-          currency: contour === "employment" ? "RUB" : "EUR", accountId: "synthetic-account" },
-      ])}>Контур {contour}</button>)}
+      {["autonomo", "employment"].map(contour => <button key={contour} onClick={() => void registryOperations.setSettlement({
+        clientId: "testovyy-klient", contractId: "t-02", contour,
+        currency: contour === "employment" ? "RUB" : "EUR", accountId: "synthetic-account",
+      })}>Контур {contour}</button>)}
     </nav>
     <main className={window.ledgerEmptyRegistry ? "ledger-theme" : undefined}>
       <WorkScreens screen={screen} registry={{

@@ -574,3 +574,53 @@ test("Закрытие месяца называет причину ручног
   }
   assert.deepEqual(errors, []);
 });
+
+test("Клиенты показывают пояс учёта только предпринимателю autónomo по данным сервера", { timeout: 30_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-31T21:30:00Z") });
+  const { quarterFixture } = await import("../server/quarter-fixture.ts");
+  const { rpc, token, post } = await quarterFixture(t);
+  await rpc("registry.setSettlement", { token, clientId: "customer", contractId: "itq", contour: "autonomo",
+    currency: "EUR", accountId: "test-bank" });
+  const employee = { kind: "business", id: "employee", name: "Synthetic employee", timeZone: "Europe/Madrid" };
+  await rpc("registry.add", { token, ...employee });
+  await rpc("registry.add", { token, kind: "client", id: "employer", businessId: "employee", name: "Synthetic employer" });
+  await rpc("registry.add", { token, kind: "contract", id: "salary", clientId: "employer", reference: "Salary",
+    conversion: { kind: "none" } });
+  await rpc("registry.setSettlement", { token, clientId: "employer", contractId: "salary", contour: "employment",
+    currency: "RUB", accountId: "salary-bank" });
+
+  const { page, errors, button, section } = await openConnected(t, rpc, post);
+  await section("Клиенты").click();
+  const client = page.getByRole("combobox", { name: "Клиент", exact: true });
+  const zone = page.getByLabel("Часовой пояс учёта времени", { exact: true });
+  const editBusiness = name => page.locator(".lw-row").filter({ hasText: name })
+    .getByRole("button", { name: "Изменить предпринимателя", exact: true });
+
+  await client.selectOption("customer");
+  await editBusiness("Synthetic company").click();
+  await zone.waitFor();
+  await editBusiness("Synthetic company").click();
+
+  await client.selectOption("employer");
+  await editBusiness("Synthetic employee").click();
+  await page.getByLabel("Название", { exact: true }).waitFor();
+  assert.equal(await zone.count(), 0, "У трудового предпринимателя поле пояса не показывается");
+  await page.getByLabel("Название", { exact: true }).fill("Synthetic employee renamed");
+  await button("Сохранить предпринимателя").click();
+  await page.getByText("Synthetic employee renamed", { exact: true }).first().waitFor();
+  const { items } = await rpc("registry.list", { token, kind: "business", limit: 100 });
+  assert.deepEqual(items.find(item => item.id === "employee"), { ...employee, name: "Synthetic employee renamed" });
+
+  // The client registry and the employment documents share one card; both must follow every client switch.
+  const documents = page.getByRole("heading", { name: "Документы по трудовому договору", exact: true });
+  const clientCard = name => page.getByRole("heading", { name, exact: true });
+  for (const [id, name] of [["employer", "Synthetic employer"], ["customer", "Synthetic client"],
+    ["employer", "Synthetic employer"], ["customer", "Synthetic client"], ["employer", "Synthetic employer"]]) {
+    await client.selectOption(id);
+    await clientCard(name).waitFor();
+    await documents.waitFor();
+    assert.equal(await documents.count(), 1, `Блоки трудовых документов у клиента ${id}`);
+    assert.equal(await page.getByRole("button", { name: "Новый проект", exact: true }).count(), 1, `Реестр клиента ${id}`);
+  }
+  assert.deepEqual(errors, []);
+});

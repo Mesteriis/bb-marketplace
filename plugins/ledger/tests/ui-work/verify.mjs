@@ -146,6 +146,8 @@ async function verifyRegistry(width, colorScheme) {
     assert.equal(await field("Часовой пояс учёта времени").count(), 0, "Без контура autónomo пояс не показывается");
     await button("Изменить предпринимателя").click();
     await button("Контур autonomo").click();
+    assert.deepEqual((await inputs("setSettlement")).at(-1), { clientId: "testovyy-klient", contractId: "t-02",
+      contour: "autonomo", currency: "EUR", accountId: "synthetic-account" });
     await button("Изменить предпринимателя").click();
     await field("Часовой пояс учёта времени").fill("Europe/Madrid");
     await field("Название").fill("Предприниматель после правки");

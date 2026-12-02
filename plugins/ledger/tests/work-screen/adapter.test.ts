@@ -27,8 +27,16 @@ test("loads later pages and reads signed files through the authorized Ledger rou
     contentType: "text/plain", signedOn: "2026-01-01", contentBase64: "YWJj",
   });
 
+  await request("registry.add", { kind: "client", id: "settled-client", businessId: "business", name: "Settled" });
+  await request("registry.add", { kind: "contract", id: "settled-contract", clientId: "settled-client", reference: "S-1",
+    conversion: { kind: "none" } });
+  await operations.registry.setSettlement!({ clientId: "settled-client", contractId: "settled-contract",
+    contour: "autonomo", currency: "EUR", accountId: "settled-bank" });
+
   const list = await loadRegistry(operations, true, controller.signal);
-  assert.equal(list.filter(item => item.kind === "client").length, 101);
+  assert.deepEqual(list.filter(item => item.kind === "settlement"), [{ kind: "settlement", id: "settled-contract",
+    clientId: "settled-client", contractId: "settled-contract", contour: "autonomo", currency: "EUR", accountId: "settled-bank" }]);
+  assert.equal(list.filter(item => item.kind === "client").length, 102);
   assert.equal(list.find(item => item.kind === "signedFile")?.id, "signed");
   assert.deepEqual(await operations.registry.file({ id: "signed" }), { contentBase64: "YWJj" });
 
