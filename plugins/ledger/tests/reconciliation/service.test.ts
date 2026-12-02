@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
+import { openBillingStore } from "../../src/adapters/bb/billing/store.ts";
+import { sha256 } from "../../src/adapters/bb/mactower-snapshot.ts";
+import { accountingContext } from "../../src/adapters/bb/reconciliation/accounting.ts";
+import { migrateRegistry } from "../../src/adapters/bb/registry/migration.ts";
+import { createRegistryStore } from "../../src/adapters/bb/registry/store.ts";
+import { calculation } from "../../src/core/billing/contracts.ts";
 import { createImporter } from "../../src/adapters/bb/import.ts";
 import { createReconciliation } from "../../src/adapters/bb/reconciliation/service.ts";
 
@@ -114,4 +120,58 @@ test("предложение сверки пересчитывается пос�
   assert.throws(() => service.confirm(operation, invoice, "0", token), /устарел/);
   assert.equal(service.balance(invoice).remainingMinor, "11000");
   assert.equal(service.unmatched(operation.account).length, 1);
+});
+
+
+test("каталог и остаток выпущенного счёта используют валюту и сумму его закрытой версии", t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  migrateRegistry(db);
+  const registry = createRegistryStore(db);
+  const owner = { id: "owner", role: "owner" as const };
+  const scope = { clientId: "customer", contractId: "contract" };
+  const archive = "test-archive";
+  registry.add(owner, { kind: "business", id: "business", name: "Synthetic company" });
+  registry.add(owner, { kind: "client", id: scope.clientId, businessId: "business", name: "Synthetic client" });
+  registry.add(owner, { kind: "contract", id: scope.contractId, clientId: scope.clientId, reference: "Synthetic contract" });
+  const billing = openBillingStore(db);
+  function close(input: unknown, expectedVersion = 0) {
+    const snapshot = calculation.parse(input);
+    return billing.close({ contractId: scope.contractId, month: snapshot.month, calculation: snapshot,
+      digest: sha256(JSON.stringify(snapshot)), confirmationId: null, closedAt: "2026-12-01T10:00:00Z", closedBy: owner.id,
+    }, expectedVersion);
+  }
+  function issue({ month, version }: { month: string; version: number }, number: string) {
+    billing.attach({ contractId: scope.contractId, month, version, kind: "issued", number, name: "invoice.pdf",
+      issuedOn: "2026-12-01", channel: "Makosh Ledger", reference: "Synthetic invoice",
+    }, Buffer.from("%PDF-1.4\nSynthetic invoice"), owner.id, "2026-12-01T11:00:00Z");
+  }
+
+  const direct = {
+    kind: "calculated_direct", month: "2026-11", contractId: scope.contractId, versionId: "terms",
+    currency: "USD", lines: [], compensations: [], servicesMinor: "4550", compensationMinor: "0", totalMinor: "4550",
+  };
+  issue(close(direct), "7");
+  close({ ...direct, currency: "EUR", servicesMinor: "9900", totalMinor: "9900" }, 1);
+  issue(close({
+    kind: "calculated", month: "2026-10",
+    contract: { contractId: scope.contractId, versionId: "terms", source: "Synthetic contract",
+      eurSurcharge: "2", surchargeSource: "Synthetic terms", issuanceChannel: "Makosh Ledger" },
+    fx: { status: "official", date: "2026-10-30", source: "Synthetic rates", calendarSource: "Synthetic calendar",
+      baseCurrency: "RUB", rates: { RUB: { nominal: 1, value: "1" }, EUR: { nominal: 1, value: "98" }, USD: { nominal: 1, value: "90" } } },
+    effectiveEurRate: { numerator: "100", denominator: "1" },
+    lines: [], compensations: [], servicesRubMinor: "290000", servicesEurMinor: "2900",
+    compensationEurMinor: "350", totalEurMinor: "3250",
+  }), "6");
+
+  const service = createReconciliation(db, accountingContext(db, registry, owner, scope.contractId, archive));
+  for (const [currency, number, totalMinor] of [["USD", 7, "4550"], ["EUR", 6, "3250"]] as const) {
+    registry.setSettlement(owner, { ...scope, contour: "autonomo", currency, accountId: `test-${currency}` });
+    const catalog = service.invoiceCatalog(scope);
+    assert.deepEqual(catalog, { invoices: [{ archive, year: 2026, number }], conflicts: [] });
+    assert.deepEqual(catalog.invoices.map(key => {
+      const balance = service.balance(key, scope);
+      return { currency: balance.currency, totalMinor: balance.totalMinor };
+    }), [{ currency, totalMinor }]);
+  }
 });

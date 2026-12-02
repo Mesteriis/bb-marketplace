@@ -66,6 +66,18 @@ export function resolveInvoice(db: ImportDatabase, key: InvoiceKey, contractId?:
   return resolvedIssuedInvoice(db, key, { contractId: issuedContract, month, version, revision, sha256 });
 }
 
+function issuedCatalogEntries(db: ImportDatabase, archive: string, contractId: string) {
+  const originals = issuedOriginals(db, contractId);
+  if (!originals.length) return [];
+  const billing = openBillingStore(db);
+  return originals.map(original => {
+    const close = billing.version(original);
+    if (!close) throw new ReconciliationError("Версия расчёта выпущенного счёта не найдена.");
+    const { currency } = calculationTotal(close.calculation);
+    return { archive, ...identity(original), currency };
+  });
+}
+
 export function reconciliationInvoiceCatalog(db: ImportDatabase, options: {
   archive?: string; excludedArchive?: string; currency?: string; issuedContract?: string;
 }) {
@@ -75,8 +87,7 @@ export function reconciliationInvoiceCatalog(db: ImportDatabase, options: {
     .all(archive ?? null, archive ?? null, excludedArchive ?? null, excludedArchive ?? null)
     .map(row => ({ archive: String(row.archive), year: Number(row.year), number: Number(row.number),
       currency: String(row.currency) })) : [];
-  const issued = archive && issuedContract ? issuedOriginals(db, issuedContract)
-    .map(row => ({ archive, ...identity(row), currency: "EUR" })) : [];
+  const issued = archive && issuedContract ? issuedCatalogEntries(db, archive, issuedContract) : [];
   const byKey = new Map<string, { key: InvoiceKey; count: number; visible: boolean }>();
   for (const { currency: actualCurrency, ...key } of [...imported, ...issued]) {
     const id = JSON.stringify([key.archive, key.year, key.number]);

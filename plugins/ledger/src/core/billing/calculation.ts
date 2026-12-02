@@ -88,6 +88,12 @@ function orderCompensations(compensations: Compensation[]) {
   return [...compensations].sort((a, b) => a.projectId.localeCompare(b.projectId) || a.expenseId.localeCompare(b.expenseId));
 }
 
+export function assertDirectCompensationsAllowed(currency: string, compensationCount: number) {
+  if (currency !== "EUR" && compensationCount > 0) {
+    invalid("Компенсации доступны только для договора в EUR.");
+  }
+}
+
 export function calculateDirect(input: {
   month: string;
   contractId: string;
@@ -99,9 +105,7 @@ export function calculateDirect(input: {
   const period = month.parse(input.month);
   const { contractId, versionId, currency } = input;
   const window = requireCalendar(period, input.calendar);
-  if (currency !== "EUR" && input.compensations.length) {
-    invalid("Компенсации доступны только для договора в EUR.");
-  }
+  assertDirectCompensationsAllowed(currency, input.compensations.length);
   const { lines, servicesMinor } = calculateProjectWork(contractId, input.calendar.entries, window, currency, rateOn);
   const compensations = orderCompensations(input.compensations);
   const compensationMinor = compensations.reduce((sum, line) => sum + BigInt(line.eurMinor), 0n);

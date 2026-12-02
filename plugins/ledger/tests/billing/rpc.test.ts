@@ -211,6 +211,9 @@ test("BB-host рассчитывает, закрывает и хранит сч�
     }
     const input = { ...scope, contractId: "plain", compensations: [] };
     rateReads = 0;
+    await assert.rejects(call("billing.preview", {
+      ...input, compensations: [{ ...selection.compensations[0], projectId: "missing-project" }],
+    }), { code: "invalid", message: "Компенсации доступны только для договора в EUR." });
     const preview = await call("billing.preview", input);
     const calc = preview.calculation;
     assert.ok(calc.kind === "calculated_direct");

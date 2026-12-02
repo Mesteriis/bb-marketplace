@@ -2,7 +2,7 @@ import {
   defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi, type ExperimentalPluginRpcHandlerContext,
 } from "@get-bb/plugin-sdk";
 import type { z } from "zod";
-import { calculateDirect, calculateItq, calculateProjectWork } from "../../../core/billing/calculation.ts";
+import { assertDirectCompensationsAllowed, calculateDirect, calculateItq, calculateProjectWork } from "../../../core/billing/calculation.ts";
 import { BillingError, billingSchemas, calculation, contractPolicy } from "../../../core/billing/contracts.ts";
 import type { BillingKey, CalendarMonth, Compensation, selection } from "../../../core/billing/contracts.ts";
 import type { BillingRatesResult } from "../../../core/billing-fx/rates.ts";
@@ -174,9 +174,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     const base = { month: input.month, calendar: calendarSnapshot };
     let value;
     if (policy.kind === "none") {
-      if (policy.currency !== "EUR" && input.compensations.length) {
-        refuse("invalid", "Компенсации доступны только для договора в EUR.");
-      }
+      assertDirectCompensationsAllowed(policy.currency, input.compensations.length);
       value = calculateDirect({
         ...base, contractId: input.contractId, versionId: policy.versionId, currency: policy.currency,
         compensations: collect(input, actor, settlement.clientId),
