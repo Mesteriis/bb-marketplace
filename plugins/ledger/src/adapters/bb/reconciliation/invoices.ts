@@ -58,15 +58,13 @@ export function resolvedIssuedInvoice(db: ImportDatabase, key: InvoiceKey, issue
 
 export function resolveInvoice(db: ImportDatabase, key: InvoiceKey, allowImported: boolean, contractId?: string): InvoiceSource | null {
   const imported = allowImported ? importedInvoice(db, key) : null;
-  const originals = contractId ? issuedOriginals(db, contractId, key) : [];
-  if (originals.length + Number(!!imported) > 1) {
-    throw new ReconciliationError("Номер счёта неоднозначен: одному архиву, году и номеру соответствуют несколько счетов.");
-  }
-  if (contractId && originals.length && annualInvoiceNumberTaken(db, contractId, key.year, key.number)) {
+  const original = contractId ? issuedOriginals(db, contractId, key)[0] : undefined;
+  const source = original ?? (imported && key);
+  if (source && annualInvoiceNumberTaken(db, key, source)) {
     throw new ReconciliationError("Номер счёта неоднозначен: за этот год зарегистрировано несколько счетов.");
   }
-  if (imported || !originals.length) return imported;
-  const { contractId: issuedContract, month, version, revision, sha256 } = originals[0];
+  if (!original) return imported;
+  const { contractId: issuedContract, month, version, revision, sha256 } = original;
   return resolvedIssuedInvoice(db, key, { contractId: issuedContract, month, version, revision, sha256 });
 }
 
@@ -79,7 +77,7 @@ function issuedCatalogEntries(db: ImportDatabase, archive: string, contractId: s
     if (!close) throw new ReconciliationError("Версия расчёта выпущенного счёта не найдена.");
     const { currency } = calculationTotal(close.calculation);
     const key = identity(original);
-    return { archive, ...key, currency, numberTaken: annualInvoiceNumberTaken(db, contractId, key.year, key.number) };
+    return { archive, ...key, currency, numberTaken: annualInvoiceNumberTaken(db, key, original) };
   });
 }
 
@@ -94,15 +92,16 @@ export function reconciliationInvoiceCatalog(db: ImportDatabase, options: {
     ? db.prepare(`SELECT archive, year, number, currency FROM main.imported_invoices
         WHERE (? IS NULL OR archive=?) AND archive NOT IN (SELECT value FROM json_each(?))`)
       .all(importedArchive ?? null, importedArchive ?? null, JSON.stringify(excludedArchives))
-      .map(row => ({ archive: String(row.archive), year: Number(row.year), number: Number(row.number),
-        currency: String(row.currency), numberTaken: false }))
+      .map(row => {
+        const key = { archive: String(row.archive), year: Number(row.year), number: Number(row.number) };
+        return { ...key, currency: String(row.currency), numberTaken: annualInvoiceNumberTaken(db, key, key) };
+      })
     : [];
   const originals = issued ? issuedCatalogEntries(db, issued.archive, issued.contractId) : [];
-  const byKey = new Map<string, { key: InvoiceKey; count: number; visible: boolean; numberTaken: boolean }>();
+  const byKey = new Map<string, { key: InvoiceKey; visible: boolean; numberTaken: boolean }>();
   for (const { currency: actualCurrency, numberTaken, ...key } of [...imported, ...originals]) {
     const id = JSON.stringify([key.archive, key.year, key.number]);
-    const entry = byKey.get(id) ?? { key, count: 0, visible: false, numberTaken: false };
-    entry.count++;
+    const entry = byKey.get(id) ?? { key, visible: false, numberTaken: false };
     entry.numberTaken ||= numberTaken;
     entry.visible ||= currency === undefined || currency === actualCurrency;
     byKey.set(id, entry);
@@ -111,7 +110,7 @@ export function reconciliationInvoiceCatalog(db: ImportDatabase, options: {
     b.year - a.year || String(b.number).localeCompare(String(a.number), "ru", { numeric: true }) ||
     String(a.number).localeCompare(String(b.number), "ru") || a.archive.localeCompare(b.archive));
   return {
-    invoices: visible.filter(entry => entry.count === 1 && !entry.numberTaken).map(entry => entry.key),
-    conflicts: visible.filter(entry => entry.count > 1 || entry.numberTaken).map(entry => entry.key),
+    invoices: visible.filter(entry => !entry.numberTaken).map(entry => entry.key),
+    conflicts: visible.filter(entry => entry.numberTaken).map(entry => entry.key),
   };
 }

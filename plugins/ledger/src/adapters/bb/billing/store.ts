@@ -146,8 +146,9 @@ export function openBillingStore(db: ImportDatabase) {
           issued.number !== value.number || issued.issuedOn !== value.issuedOn || issued.reference !== value.reference))) {
           throw new BillingError("conflict", "Сведения о выпуске должны совпадать с зарегистрированным счётом.");
         }
-        if (!issued && value.kind === "issued" && annualInvoiceNumberTaken(db, value.contractId,
-          Number(value.issuedOn.slice(0, 4)), reconciliationInvoiceNumber(value.number))) {
+        if (!issued && value.kind === "issued" && annualInvoiceNumberTaken(db, {
+          year: Number(value.issuedOn.slice(0, 4)), number: reconciliationInvoiceNumber(value.number),
+        }, value)) {
           throw new BillingError("conflict", "Счёт с таким номером за этот год уже зарегистрирован.");
         }
         const sha = sha256(bytes);
