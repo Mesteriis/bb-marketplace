@@ -31,6 +31,8 @@ test("событие, пропавшее из окна до начала, сня
     upcoming("uid-b#2026-11-05T15:00:00.000Z", "2026-11-05T15:00:00Z", "2026-11-05T15:30:00Z"),
     upcoming("gcal:c:ev_20261105T160000Z", "2026-11-05T16:00:00Z", null, "mtg-1"),
   ], first, healthy);
+  store.snapshot([], at("2026-11-05T11:00:00Z"), healthy);
+  assert.equal(store.event("uid-b#2026-11-05T15:00:00.000Z")?.removed, false);
   store.snapshot([], at("2026-11-05T12:00:00Z"), healthy);
   assert.deepEqual(store.events(at("2026-11-01T00:00:00Z"), at("2026-12-01T00:00:00Z")).map(row => [row.key, row.series, row.removed, row.meetingId]), [
     ["uid-a#2026-11-05T09:30:00.000Z", "uid-a", false, null],
@@ -50,7 +52,9 @@ test("усечённый ответ Meetings не снимает события 
     upcoming("uid-a#1", "2026-11-05T10:00:00Z", "2026-11-05T10:30:00Z"),
     upcoming("uid-b#1", "2026-11-05T14:00:00Z", "2026-11-05T14:30:00Z"),
   ], at("2026-11-05T09:00:00Z"), healthy);
-  store.snapshot([upcoming("uid-x#1", "2026-11-05T11:00:00Z", "2026-11-05T11:30:00Z")], at("2026-11-05T09:30:00Z"), { ...healthy, truncated: true });
+  for (const minute of ["30", "40"]) {
+    store.snapshot([upcoming("uid-x#1", "2026-11-05T11:00:00Z", "2026-11-05T11:30:00Z")], at(`2026-11-05T09:${minute}:00Z`), { ...healthy, truncated: true });
+  }
   assert.deepEqual([store.event("uid-a#1")?.removed, store.event("uid-b#1")?.removed], [true, false]);
 });
 
@@ -100,17 +104,45 @@ test("отметка о списании без записи времени вс
   assert.throws(() => capture(source, "2026-11-06T10:00:00Z", 5_000_000), /целостност/u);
 });
 
-test("сбой, ненастроенный календарь или смена лент не снимают события; снятое можно вернуть", t => {
+test("сбой и ненастроенный календарь не снимают события; событие снимается после двух исправных снимков без него", t => {
   const db = memory();
   t.after(() => db.close());
   const store = createMeetingStore(db);
   const key = "uid-a#2026-11-05T15:00:00.000Z";
   store.snapshot([upcoming(key, "2026-11-05T15:00:00Z", "2026-11-05T15:30:00Z")], at("2026-11-05T09:00:00Z"), healthy);
   store.snapshot([], at("2026-11-05T10:00:00Z"), { ...healthy, healthy: false });
-  store.snapshot([], at("2026-11-05T11:00:00Z"), { ...healthy, feeds: 1 });
+  store.snapshot([], at("2026-11-05T11:00:00Z"), healthy);
+  store.snapshot([], at("2026-11-05T11:30:00Z"), { ...healthy, healthy: false });
   assert.equal(store.event(key)?.removed, false);
-  store.snapshot([], at("2026-11-05T12:00:00Z"), { ...healthy, feeds: 1 });
+  store.snapshot([], at("2026-11-05T12:00:00Z"), healthy);
   assert.equal(store.event(key)?.removed, true);
   store.reinstate([key, "mtg-unknown"]);
   assert.equal(store.event(key)?.removed, false);
+});
+
+test("события пропавшей ленты не снимаются ни через один, ни через несколько снимков", t => {
+  const db = memory();
+  t.after(() => db.close());
+  const store = createMeetingStore(db);
+  const key = "uid-a#2026-11-05T15:00:00.000Z";
+  store.snapshot([upcoming(key, "2026-11-05T15:00:00Z", "2026-11-05T15:30:00Z")], at("2026-11-05T09:00:00Z"), healthy);
+  for (const hour of ["10", "11", "12", "13"]) store.snapshot([], at(`2026-11-05T${hour}:00:00Z`), { ...healthy, feeds: 1 });
+  assert.equal(store.event(key)?.removed, false);
+});
+
+test("возврат владельцем действует только на снятые события; неснятый близнец снимается как обычно", t => {
+  const db = memory();
+  t.after(() => db.close());
+  const store = createMeetingStore(db);
+  const gone = "uid-a#2026-11-05T15:00:00.000Z";
+  const twin = "gcal:c:tw_20261105T150000Z";
+  store.snapshot([upcoming(gone, "2026-11-05T15:00:00Z", "2026-11-05T15:30:00Z"), upcoming(twin, "2026-11-05T15:00:00Z", "2026-11-05T15:30:00Z")],
+    at("2026-11-05T09:00:00Z"), healthy);
+  store.snapshot([upcoming(twin, "2026-11-05T15:00:00Z", "2026-11-05T15:30:00Z")], at("2026-11-05T10:00:00Z"), healthy);
+  store.snapshot([upcoming(twin, "2026-11-05T15:00:00Z", "2026-11-05T15:30:00Z")], at("2026-11-05T11:00:00Z"), healthy);
+  assert.deepEqual([store.event(gone)?.removed, store.event(twin)?.removed], [true, false]);
+  store.reinstate([gone, twin]);
+  store.snapshot([], at("2026-11-05T12:00:00Z"), healthy);
+  store.snapshot([], at("2026-11-05T13:00:00Z"), healthy);
+  assert.deepEqual([store.event(gone)?.removed, store.event(twin)?.removed], [false, true]);
 });

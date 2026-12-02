@@ -70,6 +70,7 @@ async function november(t: TestContext) {
   state.upcoming = [];
   state.meetings = [recording("mtg-1", "Синк ABC-123", "2026-11-05T10:01:00Z", 1674, eventA)];
   await queue();
+  await queue();
   return context;
 }
 

@@ -4,6 +4,8 @@ import { registryTransaction } from "../registry/migration.ts";
 import { seriesOf } from "../../../core/meetings/match.ts";
 import type { Recording, SnapshotEvent, StoredBinding } from "../../../core/meetings/queue.ts";
 
+/** Healthy snapshots in a row that must miss a pending event before it counts as taken off. */
+const missesToRemove = 2;
 /** How far ahead Meetings reports calendar events (`calendar.status`). */
 export const calendarAheadMs = 24 * 60 * 60_000;
 
@@ -17,7 +19,8 @@ export function migrateMeetingTables(db: ImportDatabase) {
     CREATE TABLE IF NOT EXISTS ledger_meeting_events (
       key TEXT PRIMARY KEY NOT NULL, series TEXT, title TEXT NOT NULL, starts_at INTEGER NOT NULL, ends_at INTEGER,
       meeting_id TEXT, seen_at INTEGER NOT NULL, removed INTEGER NOT NULL CHECK (removed IN (0, 1)),
-      kept INTEGER NOT NULL DEFAULT 0 CHECK (kept IN (0, 1))
+      kept INTEGER NOT NULL DEFAULT 0 CHECK (kept IN (0, 1)),
+      feeds INTEGER NOT NULL DEFAULT 0, misses INTEGER NOT NULL DEFAULT 0
     ) STRICT;
     CREATE INDEX IF NOT EXISTS ledger_meeting_events_start ON ledger_meeting_events(starts_at);
     CREATE TABLE IF NOT EXISTS ledger_meeting_recordings (
@@ -37,10 +40,6 @@ export function migrateMeetingTables(db: ImportDatabase) {
     ) STRICT;
     CREATE TABLE IF NOT EXISTS ledger_meeting_claims (
       subject TEXT PRIMARY KEY NOT NULL, entry_id TEXT NOT NULL
-    ) STRICT;
-    -- Installation state, not backed up: how many calendars Meetings watched at the last healthy snapshot.
-    CREATE TABLE IF NOT EXISTS ledger_meeting_calendar_state (
-      id INTEGER PRIMARY KEY CHECK (id = 1), feeds INTEGER NOT NULL
     ) STRICT;
   `);
 }
@@ -95,13 +94,14 @@ export type UpcomingEvent = { key: string; title: string; startsAt: number; ends
 export function createMeetingStore(db: ImportDatabase) {
   migrateMeetingTables(db);
   const upsert = db.prepare(`
-    INSERT INTO ledger_meeting_events (key, series, title, starts_at, ends_at, meeting_id, seen_at, removed)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+    INSERT INTO ledger_meeting_events (key, series, title, starts_at, ends_at, meeting_id, seen_at, removed, feeds, misses)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 0)
     ON CONFLICT(key) DO UPDATE SET series=excluded.series, title=excluded.title, starts_at=excluded.starts_at,
-      ends_at=excluded.ends_at, meeting_id=coalesce(excluded.meeting_id, meeting_id), seen_at=excluded.seen_at, removed=0
+      ends_at=excluded.ends_at, meeting_id=coalesce(excluded.meeting_id, meeting_id), seen_at=excluded.seen_at, removed=0,
+      feeds=excluded.feeds, misses=0
   `);
-  const pending = db.prepare("SELECT key FROM ledger_meeting_events WHERE removed=0 AND kept=0 AND starts_at>? AND starts_at<=?");
-  const markRemoved = db.prepare("UPDATE ledger_meeting_events SET removed=1 WHERE key=?");
+  const pending = db.prepare("SELECT key, feeds, misses FROM ledger_meeting_events WHERE removed=0 AND kept=0 AND starts_at>? AND starts_at<=?");
+  const markMissed = db.prepare("UPDATE ledger_meeting_events SET misses=?, removed=? WHERE key=?");
   const selectEvent = db.prepare("SELECT * FROM ledger_meeting_events WHERE key=?");
   const byMeeting = db.prepare("SELECT * FROM ledger_meeting_events WHERE meeting_id=? ORDER BY starts_at LIMIT 1");
   const between = db.prepare("SELECT * FROM ledger_meeting_events WHERE starts_at>=? AND starts_at<? ORDER BY starts_at, key");
@@ -110,9 +110,8 @@ export function createMeetingStore(db: ImportDatabase) {
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(meeting_id) DO UPDATE SET event_key=excluded.event_key,
       started_at=excluded.started_at, ended_at=excluded.ended_at, duration_sec=excluded.duration_sec`);
   const recordingsIn = db.prepare("SELECT * FROM ledger_meeting_recordings WHERE started_at>=? AND started_at<? ORDER BY started_at");
-  const unremove = db.prepare("UPDATE ledger_meeting_events SET removed=0, kept=1 WHERE key=?");
-  const selectFeeds = db.prepare("SELECT feeds FROM ledger_meeting_calendar_state WHERE id=1");
-  const putFeeds = db.prepare("INSERT INTO ledger_meeting_calendar_state (id, feeds) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET feeds=excluded.feeds");
+  const unremove = db.prepare("UPDATE ledger_meeting_events SET removed=0, kept=1 WHERE key=? AND removed=1");
+
   const putBinding = db.prepare(`INSERT INTO ledger_meeting_bindings (scope, subject, task_id, project_id, contract_id)
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(scope, subject) DO UPDATE SET
       task_id=excluded.task_id, project_id=excluded.project_id, contract_id=excluded.contract_id`);
@@ -132,25 +131,26 @@ export function createMeetingStore(db: ImportDatabase) {
 
   return {
     /**
-     * Save what Meetings reports for its window and mark pending events that
-     * vanished before they started. Nothing is marked while the calendar fails,
-     * is not configured, or watches a different number of calendars than at the
-     * last healthy snapshot. Started or finished events stay as they are.
+     * Save what Meetings reports for its window. A pending event is taken off
+     * the calendar when two healthy snapshots in a row miss it before it starts
+     * and Meetings watches as many calendars as when the event was last seen.
+     * Failing or unconfigured calendars count nothing. Replacing one calendar by
+     * another keeps the number, so that case is left to the owner's reinstate.
      */
     snapshot(events: readonly UpcomingEvent[], now: number, { truncated, healthy, feeds }: CalendarHealth) {
       registryTransaction(db, () => {
         for (const event of events) {
-          upsert.run(event.key, seriesOf(event.key), event.title, event.startsAt, event.endsAt, event.meetingId, now);
+          upsert.run(event.key, seriesOf(event.key), event.title, event.startsAt, event.endsAt, event.meetingId, now, feeds);
         }
         if (!healthy) return;
-        const previous = selectFeeds.get();
-        putFeeds.run(feeds);
-        if (!previous || Number(previous.feeds) !== feeds) return;
         const seen = new Set(events.map(event => event.key));
         const horizon = truncated && events.length
           ? Math.max(...events.map(event => event.startsAt)) : now + calendarAheadMs;
         for (const row of pending.all(now, horizon)) {
-          if (!seen.has(String(row.key))) markRemoved.run(String(row.key));
+          // An event last seen with another number of calendars may have left with its calendar: only the owner decides.
+          if (seen.has(String(row.key)) || Number(row.feeds) !== feeds) continue;
+          const misses = Number(row.misses) + 1;
+          markMissed.run(misses, misses >= missesToRemove ? 1 : 0, String(row.key));
         }
       });
     },

@@ -197,3 +197,14 @@ test("событие с записью, которую Meetings не отдал,
   const [failedBot] = buildQueue(sources({ events }));
   assert.deepEqual([failedBot.state, failedBot.minutes], ["needsReview", 30]);
 });
+
+test("события с разными meetingId не склеиваются по времени и названию", () => {
+  const queue = buildQueue(sources({ events: [
+    event(ics, "Синк", "2026-11-10T10:00:00Z", "2026-11-10T10:30:00Z", { meetingId: "mtg-1" }),
+    event(google, "синк", "2026-11-10T10:00:00Z", "2026-11-10T10:30:00Z", { meetingId: "mtg-2" }),
+    event("uid-z#2026-11-10T10:00:00.000Z", "Синк", "2026-11-10T10:00:00Z", "2026-11-10T10:30:00Z"),
+  ] }));
+  assert.deepEqual(queue.map(item => [item.eventKeys, item.meetingId]), [
+    [[google], "mtg-2"], [[ics, "uid-z#2026-11-10T10:00:00.000Z"], "mtg-1"],
+  ]);
+});

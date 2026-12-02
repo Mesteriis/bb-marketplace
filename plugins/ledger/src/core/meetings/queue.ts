@@ -80,20 +80,38 @@ const occurrence = (event: SnapshotEvent) => `${event.startsAt}|${event.endsAt}|
  */
 export function groupMeetings(events: readonly SnapshotEvent[], recordings: readonly Recording[]): MeetingGroup[] {
   const parent = new Map<string, string>();
+  const recordingOf = new Map<string, string | null>();
   const root = (key: string): string => {
     const next = parent.get(key)!;
     return next === key ? key : root(next);
   };
-  const join = (left: string, right: string) => parent.set(root(left), root(right));
-  const firstBy = new Map<string, string>();
+  /** Joins two groups unless they name different recordings. */
+  const join = (left: string, right: string) => {
+    const [a, b] = [root(left), root(right)];
+    const [ma, mb] = [recordingOf.get(a) ?? null, recordingOf.get(b) ?? null];
+    if (a === b || (ma !== null && mb !== null && ma !== mb)) return a === b;
+    parent.set(a, b);
+    recordingOf.set(b, mb ?? ma);
+    return true;
+  };
   for (const event of events) {
     parent.set(event.key, event.key);
-    for (const mark of [event.meetingId && `m:${event.meetingId}`, `o:${occurrence(event)}`]) {
-      if (!mark) continue;
-      const seen = firstBy.get(mark);
+    recordingOf.set(event.key, event.meetingId);
+  }
+  const byMeetingId = new Map<string, string>();
+  const byOccurrence = new Map<string, string[]>();
+  for (const event of events) {
+    if (event.meetingId) {
+      const seen = byMeetingId.get(event.meetingId);
       if (seen) join(event.key, seen);
-      else firstBy.set(mark, event.key);
+      else byMeetingId.set(event.meetingId, event.key);
     }
+  }
+  for (const event of events) {
+    const mark = occurrence(event);
+    const earlier = byOccurrence.get(mark) ?? [];
+    earlier.find(key => join(event.key, key));
+    byOccurrence.set(mark, [...earlier, event.key]);
   }
   const byRoot = new Map<string, MeetingGroup>();
   for (const event of [...events].sort((left, right) => left.key.localeCompare(right.key))) {
