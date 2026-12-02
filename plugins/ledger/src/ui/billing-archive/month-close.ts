@@ -1,3 +1,5 @@
+import { currencyPlaces } from "../../core/money.ts";
+import { calculationTotal } from "../../core/billing/calculation.ts";
 import { createElement as h, useState } from "react";
 import type { z } from "zod";
 import type { billingSchemas } from "../../core/billing/contracts.ts";
@@ -48,28 +50,32 @@ function CalculatedMonth({ selection, preview, latest, projectName, closeAllowed
   const { calculation: calc, savedVersion, changed, digest } = preview;
   const late = savedVersion > 0 && changed;
   const closed = saved !== null || (savedVersion > 0 && !changed);
-  const quote = calc.fx.rates.EUR;
-  const previous = latest?.calculation.totalEurMinor;
+  const direct = calc.kind === "calculated_direct";
+  const { minor: total, currency } = calculationTotal(calc);
+  const workCurrency = direct ? currency : "RUB";
+  const workPlaces = currencyPlaces(workCurrency);
+  const places = currencyPlaces(currency);
+  const previous = latest && calculationTotal(latest.calculation);
   return grid(
-    card(`Расчёт ITQ · ${calc.month}`,
+    card(`Расчёт · ${calc.month}`,
       h("div", { className: "ledger-billing-table" }, h("table", null,
         h("thead", null, h("tr", null,
           ...["Проект", "Время × ставка", "Сумма"].map(label => h("th", { key: label, scope: "col" }, label)))),
         h("tbody", null, calc.lines.map(line => h("tr", { key: line.projectId },
           h("th", { scope: "row" }, projectName(line.projectId)),
           h("td", null, line.rates.map(({ rate, seconds }) => h("div", { key: rate.id },
-            `${duration(seconds)} × ${money(rate.minor, rate.currency)}/ч`))),
-          h("td", null, money(line.rubMinor, "RUB"))))),
-        h("tfoot", null, h("tr", null, h("th", { scope: "row", colSpan: 2 }, "Итого за работы"), h("td", null, money(calc.servicesRubMinor, "RUB")))))),
+            `${duration(seconds)} × ${money(rate.minor, rate.currency, workPlaces)}/ч`))),
+          h("td", null, money("minor" in line ? line.minor : line.rubMinor, workCurrency, workPlaces))))),
+        h("tfoot", null, h("tr", null, h("th", { scope: "row", colSpan: 2 }, "Итого за работы"), h("td", null, money(direct ? calc.servicesMinor : calc.servicesRubMinor, workCurrency, workPlaces)))))),
       !calc.lines.length && h("p", null, "За период нет часов к оплате."),
       details([
-        ["Работы в EUR", money(calc.servicesEurMinor, "EUR")],
-        ["Компенсации", money(calc.compensationEurMinor, "EUR")],
-        ["Сумма к подтверждению", h("strong", null, money(calc.totalEurMinor, "EUR"))],
+        ...(!direct ? [[`Работы в ${currency}`, money(calc.servicesEurMinor, currency, places)] as const] : []),
+        ["Компенсации", money(direct ? calc.compensationMinor : calc.compensationEurMinor, currency, places)],
+        ["Сумма к подтверждению", h("strong", null, money(total, currency, places))],
       ])),
     card("Готовность к закрытию",
-      details([
-        ["Курс EUR", `${quote.value} RUB за ${quote.nominal} EUR`],
+      !direct && details([
+        ["Курс EUR", `${calc.fx.rates.EUR.value} RUB за ${calc.fx.rates.EUR.nominal} EUR`],
         ["Источник курса", `${calc.fx.source} · ${calc.fx.date} · ${calc.fx.calendarSource}`],
         ["Договорная надбавка", `${calc.contract.eurSurcharge} RUB/EUR · ${calc.contract.surchargeSource}`],
         ["Согласованный курс (RUB/EUR)", `${calc.effectiveEurRate.numerator} / ${calc.effectiveEurRate.denominator}`],
@@ -77,7 +83,8 @@ function CalculatedMonth({ selection, preview, latest, projectName, closeAllowed
       ]),
       late && !closed && h("div", { className: "ledger-billing-notice" }, h("h3", null, "Поздние поправки"),
         h("p", null, `Закрытая версия ${savedVersion} сохранится. Подтверждение создаст новую версию.`),
-        previous !== undefined && h("p", null, `Сумма закрытой версии: ${money(previous, "EUR")}. Изменение: ${money((BigInt(calc.totalEurMinor) - BigInt(previous)).toString(), "EUR")}.`)),
+        previous && h("p", null, `Сумма закрытой версии: ${money(previous.minor, previous.currency, currencyPlaces(previous.currency))}.`,
+          previous.currency === currency && ` Изменение: ${money((BigInt(total) - BigInt(previous.minor)).toString(), currency, places)}.`)),
       closed ? h("p", { role: "status" }, `Месяц закрыт · версия ${saved?.version ?? savedVersion}`)
         : h("div", { className: "ledger-billing-actions" },
           !closeAllowed && h("p", null, "Завершите открытые проверки месяца."),

@@ -20,14 +20,18 @@ test("BB-host рассчитывает, закрывает и хранит сч�
   const db = bb.storage.database();
   createImporter({ exec: sql => db.exec(sql), prepare: sql => db.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql) }, ".");
   registerRegistryRoutes(bb, () => actor);
-  let entries: RemoteWorklog[] = ["BE", "GOLD", "ALT"].map(issue => ({
+  let entries: RemoteWorklog[] = ["BE", "GOLD", "ALT", "WEB"].map(issue => ({
     issueKey: `${issue}-1`, instance: "jira", remoteId: issue, correlationId: null,
     updatedAt: 123, startedAt: "2026-11-02T08:00:00Z", seconds: 3600,
   }));
   registerTimeRpc(bb, {
     timeZone: "UTC",
-    resolve: ({ jira }) => jira ? [{ projectId: jira.issueKey.startsWith("BE-") ? "be" : jira.issueKey.startsWith("ALT-") ? "alt" : "gold",
-      contractId: jira.issueKey.startsWith("ALT-") ? "second" : "itq", taskId: jira.issueKey, jira }] : [],
+    resolve: ({ jira }) => {
+      if (!jira) return [];
+      const projectId = jira.issueKey.split("-")[0].toLowerCase();
+      const contractId = projectId === "web" ? "plain" : projectId === "alt" ? "second" : "itq";
+      return [{ projectId, contractId, taskId: jira.issueKey, jira }];
+    },
     jira: { list: async () => entries, submit: async () => { throw new Error("Сценарий только читает Jira"); } },
   });
   const calendar = async (month: string) => timeSchemas["time.calendar"].output.parse(
@@ -77,11 +81,11 @@ test("BB-host рассчитывает, закрывает и хранит сч�
     ["job", "employment", conversion],
     ["plain", "autonomo", { kind: "none" }],
     ["legacy", "autonomo", undefined],
-    ["unconfigured", null, conversion],
+    ["unconfigured", null, { kind: "none" }],
   ] as const) {
     await add({ kind: "contract", id: contractId, clientId: "client", reference: contractId, conversion: terms });
     if (contour) await harness.behavior.callRpc("registry.setSettlement", {
-      contractId, clientId: "client", contour, accountId: `${contractId}-bank`, currency: "EUR",
+      contractId, clientId: "client", contour, accountId: `${contractId}-bank`, currency: contractId === "plain" ? "USD" : "EUR",
     });
   }
   await add({ kind: "contractVersion", id: "second-v1", contractId: "second", version: 1,
@@ -114,9 +118,11 @@ test("BB-host рассчитывает, закрывает и хранит сч�
   } });
   const confirmed = { ...selection, confirmationId: confirmation.id };
   const preview = await call("billing.preview", confirmed);
+  assert.ok(preview.calculation.kind === "calculated");
   assert.equal(preview.calculation.totalEurMinor, "7000");
   assert.equal(preview.calculation.compensations[0].originals[0].sha256, original.sha256);
   const first = await call("billing.close", { ...confirmed, expectedVersion: 0, expectedDigest: preview.digest });
+  assert.ok(first.calculation.kind === "calculated");
   assert.equal(first.calculation.fx.status, "confirmed");
   assert.equal(first.calculation.fx.confirmedBy, "owner");
   const version = { ...scope, version: 1 };
@@ -125,7 +131,7 @@ test("BB-host рассчитывает, закрывает и хранит сч�
   assert.match(draftBytes.toString("ascii"), /^%PDF-/);
   assert.equal(draft.sha256, sha256(draftBytes));
   assert.match(draftBytes.toString("ascii"), /Total: EUR 70.00/u);
-  const actualBytes = Buffer.from(draftBytes.toString("ascii").replace("Invoice draft - ITQ", "Issued invoice  ITQ"));
+  const actualBytes = Buffer.from(draftBytes.toString("ascii").replace("Invoice draft", "Invoice copy!"));
   const actualBase64 = actualBytes.toString("base64");
   assert.notEqual(actualBase64, draft.contentBase64);
   const document = { ...version, name: "actual.pdf", number: "6", channel: "Makosh Ledger",
@@ -141,12 +147,15 @@ test("BB-host рассчитывает, закрывает и хранит сч�
 
   entries = [{ ...entries[0], seconds: 7200 }, ...entries.slice(1)];
   const changed = await call("billing.preview", confirmed);
+  assert.ok(changed.calculation.kind === "calculated");
   assert.equal(changed.calculation.totalEurMinor, "9900");
   assert.equal(changed.savedVersion, 1);
   assert.notEqual(changed.digest, preview.digest);
   await assert.rejects(call("billing.close", { ...confirmed, expectedVersion: 1, expectedDigest: preview.digest }), { code: "conflict" });
   await call("billing.close", { ...confirmed, expectedVersion: 1, expectedDigest: changed.digest });
-  assert.equal((await call("billing.version", version)).calculation.totalEurMinor, "7000");
+  const historical = (await call("billing.version", version)).calculation;
+  assert.ok(historical.kind === "calculated");
+  assert.equal(historical.totalEurMinor, "7000");
 
   const accessDenied = { code: "forbidden", message: "Расчёт месяца доступен только договорам autónomo." };
   for (const [method, input] of [
@@ -174,14 +183,17 @@ test("BB-host рассчитывает, закрывает и хранит сч�
       await assert.rejects(call("billing.latest", { ...scope, contractId }), accessDenied);
     }
   });
-  for (const contractId of ["plain", "legacy"]) {
-    await t.test(`условия договора ${contractId} требуют подтверждения`, async () => {
+  for (const [contractId, message] of [
+    ["plain", "Условия договора не подтверждены."],
+    ["legacy", "В договоре не выбрано правило пересчёта валюты."],
+    ["unconfigured", "В договоре не настроены расчёты."],
+  ]) {
+    await t.test(`договор ${contractId} отклоняется до внешних вызовов`, async () => {
       calendarReads = 0;
       rateReads = 0;
       calendarUnavailable = true;
       try {
-        await assert.rejects(call("billing.preview", { ...scope, contractId, compensations: [] }),
-          { code: "conflict", message: "Условия договора не подтверждены." });
+        await assert.rejects(call("billing.preview", { ...scope, contractId, compensations: [] }), { code: "conflict", message });
         assert.equal(calendarReads, 0);
         assert.equal(rateReads, 0);
       } finally {
@@ -189,6 +201,46 @@ test("BB-host рассчитывает, закрывает и хранит сч�
       }
     });
   }
+
+  await t.test("договор без пересчёта проходит предпросмотр, закрытие, чтение и подготовку PDF без курса", async () => {
+    await add({ kind: "project", id: "web", clientId: "client", name: "WEB", jiraInstance: "jira", jiraProjectKey: "WEB" });
+    await add({ kind: "rate", id: "web", projectId: "web", contractId: "plain", currency: "USD", minor: "4550",
+      unit: "hour", source: "Реестр", startsOn: "2026-11-01", endsBefore: null });
+    for (const [version, startsOn] of [[1, "2026-10-01"], [2, "2026-11-30"], [3, "2026-12-01"]] as const) {
+      await add({ kind: "contractVersion", id: `plain-v${version}`, contractId: "plain", version, startsOn, source: "Договор" });
+    }
+    const input = { ...scope, contractId: "plain", compensations: [] };
+    rateReads = 0;
+    const preview = await call("billing.preview", input);
+    const calc = preview.calculation;
+    assert.ok(calc.kind === "calculated_direct");
+    assert.equal(calc.versionId, "plain-v2");
+    assert.equal(calc.currency, "USD");
+    assert.equal(calc.totalMinor, "4550");
+    assert.equal(calc.lines[0]?.rates[0]?.seconds, 3600);
+    const saved = await call("billing.close", { ...input, expectedVersion: 0, expectedDigest: preview.digest });
+    assert.equal(saved.confirmationId, null);
+    assert.deepEqual(saved.calculation, calc);
+    const key = { contractId: "plain", month: "2026-11", version: 1 };
+    assert.deepEqual(await call("billing.version", key), saved);
+    assert.deepEqual(await call("billing.latest", { contractId: key.contractId, month: key.month }), saved);
+    const draft = await call("billing.preparePdf", key);
+    const pdf = Buffer.from(draft.contentBase64, "base64").toString("ascii");
+    assert.match(pdf, /Invoice draft\)/);
+    assert.match(pdf, /Total: USD 45\.50/);
+    assert.doesNotMatch(pdf, /Rate date|EUR quote|surcharge|ITQ/);
+    const attachment = await call("billing.attach", {
+      ...key, kind: "issued", number: "7", name: "plain.pdf", issuedOn: "2026-12-01",
+      channel: "Makosh Ledger", reference: "Синтетический выпуск", contentBase64: draft.contentBase64,
+    });
+    assert.equal(attachment.revision, 1);
+    assert.deepEqual(await call("billing.documents", key), [attachment]);
+    assert.deepEqual(await call("billing.overview", { contractId: key.contractId, month: key.month }), {
+      seconds: 3600, servicesRubMinor: null, services: { currency: "USD", minor: "4550" },
+      compensationEurMinor: null, compensationNeedsConversion: false,
+    });
+    assert.equal(rateReads, 0);
+  });
 
   await t.test("второй договор рассчитывается по собственной ставке и надбавке", async t => {
     const second = { contractId: "second", month: "2026-11" };
@@ -198,6 +250,7 @@ test("BB-host рассчитывает, закрывает и хранит сч�
     } });
     const input = { ...second, compensations: [], confirmationId: manual.id };
     const result = await call("billing.preview", input);
+    assert.ok(result.calculation.kind === "calculated");
     assert.equal(result.calculation.totalEurMinor, "3000");
     assert.equal(result.calculation.contract.versionId, "second-v1");
     assert.equal(result.calculation.contract.surchargeSource, "И".repeat(2000));
@@ -228,6 +281,7 @@ test("BB-host рассчитывает, закрывает и хранит сч�
     entries = [...entries, { ...entries[0], remoteId: "october-be", startedAt: "2026-10-02T08:00:00Z", seconds: 3600 }];
     try {
       const result = await call("billing.preview", { ...october, compensations: [] });
+      assert.ok(result.calculation.kind === "calculated");
       assert.equal(result.calculation.totalEurMinor, "2900");
     } finally {
       entries = novemberEntries;
@@ -252,6 +306,7 @@ test("BB-host рассчитывает, закрывает и хранит сч�
       await call("billing.close", { ...selection, expectedVersion, expectedDigest: official.digest });
       const saved = await call("billing.latest", scope);
       assert.equal(saved?.version, expectedVersion + 1);
+      assert.ok(saved.calculation.kind === "calculated");
       assert.equal(saved.calculation.fx.status, "official");
       assert.equal(saved.confirmationId, null);
       assert.equal(saved.calculation.fx.rates.EUR.value, savedValue);

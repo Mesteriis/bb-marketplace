@@ -1,3 +1,4 @@
+import { calculationTotal } from "../../../core/billing/calculation.ts";
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { quarterRpcSchemas, type BillingExportPort } from "../../../core/export/model.ts";
 import { type Actor } from "../../../core/registry/model.ts";
@@ -46,8 +47,8 @@ export function issuedBilling(store: ReturnType<typeof openBillingStore>, regist
       if (client.kind !== "client") throw new Error("Клиент для экспорта отсутствует.");
       for (const [key, { issued, originals, number, issuedOn }] of invoices) {
         if (!issued) throw new Error("Расчёт выпущенного счёта отсутствует.");
-        yield { id: key, projectId, number, client: client.name, documentOn: issuedOn, operationOn: issuedOn, currency: "EUR",
-          minor: issued.calculation.totalEurMinor, taxableBaseMinor: null, vatMinor: null, tax: null, contractRate: null, originals };
+        yield { id: key, projectId, number, client: client.name, documentOn: issuedOn, operationOn: issuedOn,
+          ...calculationTotal(issued.calculation), taxableBaseMinor: null, vatMinor: null, tax: null, contractRate: null, originals };
       }
     },
   };

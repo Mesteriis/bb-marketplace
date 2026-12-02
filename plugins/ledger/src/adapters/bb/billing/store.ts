@@ -1,3 +1,4 @@
+import { calculationTotal, issuanceChannel } from "../../../core/billing/calculation.ts";
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import { BillingError, document, manual, saved } from "../../../core/billing/contracts.ts";
@@ -105,7 +106,7 @@ export function openBillingStore(db: ImportDatabase) {
     *readExpected(contractId: string, from: string, until: string) {
       for (const row of pending.all(contractId, from.slice(0, 7), until.slice(0, 7))) {
         const close = readVersion(row, { contractId, month: String(row.month) }, Number(row.version));
-        if (close && BigInt(close.calculation.totalEurMinor) > 0n) {
+        if (close && BigInt(calculationTotal(close.calculation).minor) > 0n) {
           yield { id: `${contractId}:${close.month}:${close.version}`, month: close.month };
         }
       }
@@ -134,7 +135,7 @@ export function openBillingStore(db: ImportDatabase) {
       return registryTransaction(db, () => {
         const closed = version(value);
         if (!closed) throw new BillingError("not_found", "Версия расчёта не найдена.");
-        if (closed.calculation.contract.issuanceChannel !== value.channel) {
+        if (issuanceChannel(closed.calculation) !== value.channel) {
           throw new BillingError("invalid", "Канал выпуска не соответствует договору.");
         }
         const history = documents(value);

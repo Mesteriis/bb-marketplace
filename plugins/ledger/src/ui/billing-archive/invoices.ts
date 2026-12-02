@@ -1,3 +1,5 @@
+import { currencyPlaces } from "../../core/money.ts";
+import { calculationTotal, issuanceChannel } from "../../core/billing/calculation.ts";
 import { createElement as h, useState, type FormEvent } from "react";
 import type { z } from "zod";
 import { billingSchemas } from "../../core/billing/contracts.ts";
@@ -39,9 +41,10 @@ function InvoiceList({ versions, onAttach, onOpenDraft, onOpenOriginal }:
       versions.map(({ close, documents }) => {
         const { contractId, month, version } = close;
         const key = { contractId, month, version };
+        const { minor, currency } = calculationTotal(close.calculation);
         return h("article", { key: JSON.stringify(key), className: "ledger-billing-record" },
           h("h3", null, `${month} · версия расчёта ${version}`),
-          h("p", null, money(close.calculation.totalEurMinor, "EUR")),
+          h("p", null, money(minor, currency, currencyPlaces(currency))),
           button("Открыть черновик", () => void action.run(() => onOpenDraft(key)), action.busy),
           documents.status === "ready" ? documents.value.map(document =>
             h("div", { key: document.revision, className: "ledger-billing-record" },
@@ -56,14 +59,14 @@ function InvoiceList({ versions, onAttach, onOpenDraft, onOpenOriginal }:
             const newest = versions.find(row => row.close.contractId === contractId && row.close.month === month)?.close.version === version;
             if (!issued && !newest) return null;
             return editing === id ? h(InvoiceAttachment, {
-              version: key, channel: close.calculation.contract.issuanceChannel, issued, busy: action.busy,
+              version: key, channel: issuanceChannel(close.calculation), issued, busy: action.busy,
               cancel: () => edit(undefined),
               submit: (makeUpload: () => Promise<Upload>) => void action.run(async () => {
                 await onAttach(await makeUpload());
                 edit(undefined);
                 return issued ? "Подписанный оригинал сохранён." : "Выставленный счёт сохранён.";
               }),
-            }) : button(issued ? "Приложить подписанный PDF" : "Выставить счёт ITQ", () => edit(id), action.busy);
+            }) : button(issued ? "Приложить подписанный PDF" : "Выставить счёт", () => edit(id), action.busy);
           })());
       })),
   ), action.feedback);

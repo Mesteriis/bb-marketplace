@@ -2,7 +2,7 @@ import {
   defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi, type ExperimentalPluginRpcHandlerContext,
 } from "@get-bb/plugin-sdk";
 import type { z } from "zod";
-import { calculateItq, calculateItqWork } from "../../../core/billing/calculation.ts";
+import { calculateDirect, calculateItq, calculateProjectWork } from "../../../core/billing/calculation.ts";
 import { BillingError, billingSchemas, calculation, contractPolicy } from "../../../core/billing/contracts.ts";
 import type { BillingKey, CalendarMonth, Compensation, selection } from "../../../core/billing/contracts.ts";
 import type { BillingRatesResult } from "../../../core/billing-fx/rates.ts";
@@ -17,7 +17,7 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { createRegistryStore } from "../registry/store.ts";
 import { expenseMatchesContract } from "./compensations.ts";
 import { importedInvoices } from "./imported.ts";
-import { contractPolicyFor } from "./policy.ts";
+import { billingVersionFor, contractPolicyFor } from "./policy.ts";
 import { prepareInvoicePdf } from "./pdf.ts";
 import { openBillingStore } from "./store.ts";
 
@@ -65,12 +65,13 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     return actor;
   }
 
-  function authorize(key: BillingKey, context: ExperimentalPluginRpcHandlerContext) {
+  function authorize(key: BillingKey, context: ExperimentalPluginRpcHandlerContext, calculating: boolean) {
     const actor = authorizeOwner(context);
     const contract = registry.contract(actor, key.contractId);
     const settlement = contract && registry.settlementForContract(actor, { clientId: contract.clientId, contractId: contract.id });
-    if (settlement?.contour !== "autonomo") refuse("forbidden", "Расчёт месяца доступен только договорам autónomo.");
-    return { actor, settlement };
+    if (calculating && contract && !settlement) refuse("conflict", "В договоре не настроены расчёты.");
+    if (!contract || settlement?.contour !== "autonomo") refuse("forbidden", "Расчёт месяца доступен только договорам autónomo.");
+    return { actor, contract, settlement };
   }
 
   async function handleBilling<T>(handle: () => T | Promise<T>): Promise<T> {
@@ -85,9 +86,9 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
   }
 
   function run<T>(
-    key: BillingKey, context: ExperimentalPluginRpcHandlerContext, handle: (access: ReturnType<typeof authorize>) => T | Promise<T>,
+    key: BillingKey, context: ExperimentalPluginRpcHandlerContext, handle: (access: ReturnType<typeof authorize>) => T | Promise<T>, calculating = false,
   ): Promise<T> {
-    return handleBilling(() => handle(authorize(key, context)));
+    return handleBilling(() => handle(authorize(key, context, calculating)));
   }
 
   function findProject(actor: Actor, projectId: string) {
@@ -142,33 +143,61 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
       ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
     })));
 
-  function requirePolicy(key: BillingKey, actor: Actor) {
+  function requirePolicy(key: BillingKey, { actor, contract, settlement }: ReturnType<typeof authorize>) {
+    const conversion = contract.conversion;
+    if (!conversion) refuse("conflict", "В договоре не выбрано правило пересчёта валюты.");
+    if (conversion.kind === "none") {
+      const version = billingVersionFor(registry, actor, key);
+      if (!version) refuse("conflict", "Условия договора не подтверждены.");
+      return { kind: conversion.kind, versionId: version.id, currency: settlement.currency };
+    }
     const policy = contractPolicy.safeParse(contractPolicyFor(registry, actor, key));
     if (!policy.success) refuse("conflict", "Условия договора не подтверждены.");
-    return policy.data;
+    return { kind: conversion.kind, contract: policy.data };
   }
 
-  async function preview(input: z.infer<typeof selection>, context: ExperimentalPluginRpcHandlerContext, initialActor: Actor) {
+  async function preview(input: z.infer<typeof selection>, context: ExperimentalPluginRpcHandlerContext, initial: ReturnType<typeof authorize>) {
     const signal = context.experimental_signal;
     const key = { contractId: input.contractId, month: input.month };
-    requirePolicy(key, initialActor);
-    const [calendar, exchange] = await Promise.all([readCalendar(input.month, signal), readRates(input.month, signal)]);
-    const { actor, settlement } = authorize(key, context);
-    const contract = requirePolicy(key, actor);
+    const initialPolicy = requirePolicy(key, initial);
+    const [calendar, exchange] = await Promise.all([
+      readCalendar(input.month, signal),
+      initialPolicy.kind === "cbr_surcharge" ? readRates(input.month, signal) : null,
+    ]);
+    const access = authorize(key, context, true);
+    const policy = requirePolicy(key, access);
+    if (policy.kind !== initialPolicy.kind) refuse("conflict", "Правило пересчёта валюты изменилось во время расчёта.");
+    const { actor, settlement } = access;
     const calendarSnapshot = timeSchemas["time.calendar"].output.parse(calendar);
-    const confirmationId = exchange.status === "manual_confirmation_required" ? input.confirmationId ?? null : null;
-    const confirmation = confirmationId ? store.confirmation(key, confirmationId) : null;
-    if (confirmationId && !confirmation) refuse("not_found", "Подтверждённый снимок курса не найден.");
-    if (confirmation && "date" in exchange && exchange.date !== confirmation.date) {
-      refuse("invalid", "Подтверждение относится к другой дате курса.");
+    const rateOn = (query: Parameters<typeof registry.rateOn>[1]) => registry.rateOn(actor, query);
+    let confirmationId: string | null = null;
+    const base = { month: input.month, calendar: calendarSnapshot };
+    let value;
+    if (policy.kind === "none") {
+      if (policy.currency !== "EUR" && input.compensations.length) {
+        refuse("invalid", "Компенсации доступны только для договора в EUR.");
+      }
+      value = calculateDirect({
+        ...base, contractId: input.contractId, versionId: policy.versionId, currency: policy.currency,
+        compensations: collect(input, actor, settlement.clientId),
+      }, rateOn);
+    } else {
+      if (!exchange) refuse("conflict", "Курс для расчёта отсутствует.");
+      confirmationId = exchange.status === "manual_confirmation_required" ? input.confirmationId ?? null : null;
+      const confirmation = confirmationId ? store.confirmation(key, confirmationId) : null;
+      if (confirmationId && !confirmation) refuse("not_found", "Подтверждённый снимок курса не найден.");
+      if (confirmation && "date" in exchange && exchange.date !== confirmation.date) {
+        refuse("invalid", "Подтверждение относится к другой дате курса.");
+      }
+      value = calculateItq({
+        ...base, contract: policy.contract, fx: confirmation ?? exchange,
+        compensations: collect(input, actor, settlement.clientId),
+      }, rateOn);
     }
-    const value = calculation.parse(calculateItq({
-      month: input.month, contract, calendar: calendarSnapshot,
-      fx: confirmation ?? exchange, compensations: collect(input, actor, settlement.clientId),
-    }, query => registry.rateOn(actor, query)));
-    const digest = sha256(JSON.stringify(value));
+    const snapshot = calculation.parse(value);
+    const digest = sha256(JSON.stringify(snapshot));
     const previous = store.current(key);
-    return { calculation: value, digest, savedVersion: previous?.version ?? 0, changed: previous?.digest !== digest, confirmationId };
+    return { calculation: snapshot, digest, savedVersion: previous?.version ?? 0, changed: previous?.digest !== digest, confirmationId };
   }
 
   function requireVersion(input: Parameters<typeof store.version>[0]) {
@@ -176,36 +205,42 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
   }
 
   bb.rpc.register(billingRpc, {
-    "billing.preview": (input, context) => run(input, context, async ({ actor }) => {
-      const { confirmationId: _confirmationId, ...result } = await preview(input, context, actor);
+    "billing.preview": (input, context) => run(input, context, async access => {
+      const { confirmationId: _confirmationId, ...result } = await preview(input, context, access);
       return result;
-    }),
+    }, true),
     "billing.overview": (key, context) => run(key, context, async () => {
       const calendar = timeSchemas["time.calendar"].output.parse(await readCalendar(key.month, context.experimental_signal));
-      const { actor } = authorize(key, context);
+      const { actor, contract, settlement } = authorize(key, context, true);
       const entries = calendar.entries.filter(row => row.target?.contractId === key.contractId
         && row.state === "submitted" && !row.needsReview);
       const seconds = entries.reduce((sum, row) => sum + (row.seconds ?? 0), 0);
-      let servicesRubMinor: string | null;
+      const direct = contract.conversion?.kind === "none";
+      const currency = direct ? settlement.currency : "RUB";
+      let minor: string | null;
       try {
-        servicesRubMinor = calculateItqWork(key.contractId, entries, calendar, query => registry.rateOn(actor, query)).servicesRubMinor.toString();
+        minor = calculateProjectWork(key.contractId, entries, calendar, currency, query => registry.rateOn(actor, query)).servicesMinor.toString();
       } catch (error) {
         if (!(error instanceof BillingError) || error.code !== "invalid") throw error;
-        servicesRubMinor = null;
+        minor = null;
       }
-      return { seconds, servicesRubMinor, ...(deps.compensationSummary?.(key.month, key.contractId)
-        ?? { compensationEurMinor: null, compensationNeedsConversion: false }) };
-    }),
-    "billing.close": (input, context) => run(input, context, async ({ actor: initialActor }) => {
-      const value = await preview(input, context, initialActor);
-      const { actor, settlement } = authorize(input, context);
+      const compensation = !direct || currency === "EUR" ? deps.compensationSummary?.(key.month, key.contractId) : undefined;
+      return {
+        seconds, servicesRubMinor: direct ? null : minor,
+        ...(direct ? { services: minor === null ? null : { currency, minor } } : {}),
+        ...(compensation ?? { compensationEurMinor: null, compensationNeedsConversion: false }),
+      };
+    }, true),
+    "billing.close": (input, context) => run(input, context, async access => {
+      const value = await preview(input, context, access);
+      const { actor, settlement } = authorize(input, context, true);
       deps.beforeClose?.(input.month, settlement);
       if (value.digest !== input.expectedDigest) refuse("conflict", "Данные изменились после предпросмотра.");
       return store.close({
         contractId: input.contractId, month: input.month, calculation: value.calculation, confirmationId: value.confirmationId,
         digest: value.digest, closedBy: actor.id, closedAt: now().toISOString(),
       }, input.expectedVersion);
-    }),
+    }, true),
     "billing.latest": (input, context) => run(input, context, () => store.current(input)),
     "billing.version": (input, context) => run(input, context, () => requireVersion(input)),
     "billing.confirmRates": (input, context) => run(input, context, ({ actor }) => {

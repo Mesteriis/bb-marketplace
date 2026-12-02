@@ -111,8 +111,8 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await button("Обзор").click();
   await page.getByLabel("Расчётный месяц").fill("2026-11");
   const metric = label => page.locator("article").filter({ has: page.getByRole("heading", { name: label, exact: true }) });
-  await metric("Часы ITQ").getByText("1 ч", { exact: true }).waitFor();
-  await metric("Начисления ITQ").getByText(/1 000,00 RUB/).waitFor();
+  await metric("Часы").getByText("1 ч", { exact: true }).waitFor();
+  await metric("Начисления").getByText(/1 000,00 RUB/).waitFor();
   await metric("Компенсации").getByText("0,00 EUR", { exact: true }).waitFor();
   assert.equal(await rpc("billing.latest", { token, contractId: "itq", month: "2026-11" }), null);
   await text("Все проверки пройдены").waitFor();
@@ -280,7 +280,7 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   assert.equal(await button("Собрать пакет").isDisabled(), true);
   await button("Счета").click();
   await page.getByLabel("Расчётный месяц").fill("2026-11");
-  await button("Выставить счёт ITQ").click({ timeout: 5000 });
+  await button("Выставить счёт").click({ timeout: 5000 });
   await page.getByLabel("Номер счёта").fill("6");
   await page.getByLabel("Дата выставления").fill("2026-12-01");
   await page.getByLabel("Подтверждение выпуска").fill("Синтетический выпуск");

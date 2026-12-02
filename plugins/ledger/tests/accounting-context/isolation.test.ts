@@ -232,6 +232,7 @@ test("снимок до появления отметок восстанавли
 test("штатно выпущенный счёт доступен для scoped сверки и сохраняется при восстановлении", async t => {
   const { call, db, business, employee, close, attach } = await setup(t);
   const closed = close("2026-11", 1);
+  assert.ok(closed.calculation.kind === "calculated");
   assert.equal(closed.calculation.totalEurMinor, "2901");
   const original = await attach("2026-11", 1, "2026-12-01") as { number: string; sha256: string };
   assert.equal(original.number, "6");

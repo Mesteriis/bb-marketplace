@@ -108,6 +108,49 @@ try {
     ["archive", { id: "new-record-3", kind: "request", periodId: "period", documentId: "new-record-2",
       receivedOn: "2026-12-01", dueOn: "2026-12-10", reference: "REQUEST" }],
   ]);
+  await page.addStyleTag({ content: `
+    :root { color-scheme: light dark; background: Canvas; }
+    @media (prefers-color-scheme: light) { :root { --card: #fff; } }
+    @media (prefers-color-scheme: dark) { :root { --card: #121212; } }
+  ` });
+  const matrix = [
+    { direct: false, project: "2\u00a0950,00 RUB", invoice: "60,00 EUR" },
+    { direct: true, project: "12\u00a0639 JPY", invoice: "12\u00a0639 JPY" },
+  ];
+  for (const { direct, project, invoice } of matrix) {
+    if (direct) await button("Сменить вид расчёта").click();
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        const close = page.locator("section").filter({ has: page.getByRole("heading", { name: "Расчёт · 2026-11" }) });
+        const invoices = page.locator("section").filter({
+          has: page.getByRole("heading", { name: "Исходящие счета", exact: true }),
+        });
+        await close.locator("tbody").getByRole("cell", { name: project, exact: true }).waitFor();
+        await invoices.getByText(invoice, { exact: true }).waitFor();
+        assert.equal(await page.getByText("Курс EUR", { exact: true }).count(), direct ? 0 : 1);
+        assert.equal(await page.getByText("Договорная надбавка", { exact: true }).count(), direct ? 0 : 1);
+        assert.equal(await page.getByText(/Расчёт ITQ|Выставить счёт ITQ/).count(), 0);
+        await invoices.getByRole("button", { name: direct ? "Выставить счёт" : "Приложить подписанный PDF" }).waitFor();
+        const layout = await close.evaluate(card => ({
+          background: getComputedStyle(card).backgroundColor,
+          fits: document.documentElement.scrollWidth <= innerWidth,
+          columns: getComputedStyle(card.parentElement).gridTemplateColumns.split(" ").length,
+        }));
+        assert.equal(layout.background, colorScheme === "dark" ? "rgb(18, 18, 18)" : "rgb(255, 255, 255)");
+        assert.equal(layout.fits, true);
+        assert.equal(layout.columns, width === 390 ? 1 : 2);
+        console.log(`PASS ${direct ? "без пересчёта" : "с пересчётом"} · ${width}px · ${colorScheme} · закрытие и счета`);
+      }
+    }
+  }
+  await button("Выставить счёт").click();
+  await page.getByText("Канал выпуска по договору — Makosh Ledger", { exact: true }).waitFor();
+  await label("Подтверждаю сумму расчёта").check();
+  await button("Подтвердить поправки").click();
+  await page.getByText("Месяц закрыт · версия 2", { exact: true }).waitFor();
+  await button("Сменить вид расчёта").click();
   await button("Запретить открытие").click();
   await button("Открыть выпущенный оригинал").click();
   await page.getByText("Доступ к данным Ledger закрыт.").waitFor();

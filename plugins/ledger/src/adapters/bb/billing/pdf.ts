@@ -1,8 +1,10 @@
-import type { Calculation } from "../../../core/billing/calculation.ts";
+import { currencyPlaces } from "../../../core/money.ts";
+import { calculationTotal, type Calculation } from "../../../core/billing/calculation.ts";
 
-function money(minor: string): string {
-  const padded = minor.padStart(3, "0");
-  return `${padded.slice(0, -2)}.${padded.slice(-2)}`;
+function money(minor: string, places: number): string {
+  if (!places) return minor;
+  const padded = minor.padStart(places + 1, "0");
+  return `${padded.slice(0, -places)}.${padded.slice(-places)}`;
 }
 
 function literal(value: string) {
@@ -12,23 +14,29 @@ function literal(value: string) {
 // Uses PDF's standard Helvetica font. Project identifiers are the registry's
 // ASCII identifiers. The full original worklogs and expense details stay in the snapshot.
 export function prepareInvoicePdf(value: Calculation, version: number): Buffer {
+  const direct = value.kind === "calculated_direct";
+  const { currency, minor } = calculationTotal(value);
+  const places = currencyPlaces(currency);
+  const workCurrency = direct ? currency : "RUB";
   const lines = [
-    "Invoice draft - ITQ",
+    "Invoice draft",
     `Period: ${value.month} | Calculation version: ${version}`,
-    `Contract: ${value.contract.contractId}`,
-    `Contract version: ${value.contract.versionId}`,
+    `Contract: ${direct ? value.contractId : value.contract.contractId}`,
+    `Contract version: ${direct ? value.versionId : value.contract.versionId}`,
     "",
     ...value.lines.flatMap(line => [
-      `Project: ${line.projectId}`, `  Services: RUB ${money(line.rubMinor)}`,
-      ...line.rates.map(({ rate, seconds }) => `  ${seconds} sec at RUB ${money(rate.minor)}/h`),
+      `Project: ${line.projectId}`, `  Services: ${workCurrency} ${money("minor" in line ? line.minor : line.rubMinor, places)}`,
+      ...line.rates.map(({ rate, seconds }) => `  ${seconds} sec at ${rate.currency} ${money(rate.minor, places)}/h`),
     ]),
     "",
-    `Rate date: ${value.fx.date} | ${value.fx.status === "official" ? "Official" : "Manually confirmed"}`,
-    `EUR quote: RUB ${value.fx.rates.EUR.value} for EUR ${value.fx.rates.EUR.nominal}`,
-    `Contract surcharge: RUB ${value.contract.eurSurcharge} per EUR`,
-    `Services: EUR ${money(value.servicesEurMinor)}`,
-    `Compensations: EUR ${money(value.compensationEurMinor)}`,
-    `Total: EUR ${money(value.totalEurMinor)}`,
+    ...(!direct ? [
+      `Rate date: ${value.fx.date} | ${value.fx.status === "official" ? "Official" : "Manually confirmed"}`,
+      `EUR quote: RUB ${value.fx.rates.EUR.value} for EUR ${value.fx.rates.EUR.nominal}`,
+      `Contract surcharge: RUB ${value.contract.eurSurcharge} per EUR`,
+    ] : []),
+    `Services: ${currency} ${money(direct ? value.servicesMinor : value.servicesEurMinor, places)}`,
+    `Compensations: ${currency} ${money(direct ? value.compensationMinor : value.compensationEurMinor, places)}`,
+    `Total: ${currency} ${money(minor, places)}`,
   ].flatMap(line => line.match(/.{1,76}/g) ?? [""]);
   const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
   const pages: number[] = [];

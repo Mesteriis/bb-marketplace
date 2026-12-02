@@ -1,3 +1,4 @@
+import { currencyPlaces } from "../../../core/money.ts";
 import "../../../ui/overview-import/overview-import.css";
 import type { AccountingSelection } from "../reconciliation/accounting.ts";
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -146,13 +147,18 @@ function Overview({ call, period, navigation, summary, billing, archive }: {
     const calculation = closed?.calculation;
     const seconds = calculation?.lines.reduce((sum, line) =>
       line.rates.reduce((lineSum, item) => lineSum + item.seconds, sum), 0) ?? estimate?.seconds;
-    const services = calculation?.servicesRubMinor ?? estimate?.servicesRubMinor;
-    const compensation = calculation?.compensationEurMinor ?? estimate?.compensationEurMinor;
+    const direct = calculation?.kind === "calculated_direct" ? calculation : null;
+    const services = direct?.servicesMinor
+      ?? (calculation?.kind === "calculated" ? calculation.servicesRubMinor : estimate?.services?.minor ?? estimate?.servicesRubMinor);
+    const servicesCurrency = direct?.currency ?? estimate?.services?.currency ?? "RUB";
+    const compensationCurrency = direct?.currency ?? "EUR";
+    const compensation = direct?.compensationMinor
+      ?? (calculation?.kind === "calculated" ? calculation.compensationEurMinor : estimate?.compensationEurMinor);
     const metrics = billing && period ? [
-      { label: "Часы ITQ", value: seconds === undefined ? "Недоступно" : formatHours(seconds) },
-      { label: "Начисления ITQ", value: services == null ? "Недоступно" : money(services, "RUB"),
+      { label: "Часы", value: seconds === undefined ? "Недоступно" : formatHours(seconds) },
+      { label: "Начисления", value: services == null ? "Недоступно" : money(services, servicesCurrency, currencyPlaces(servicesCurrency)),
         detail: closed ? "За закрытый месяц" : "По подтверждённым часам" },
-      { label: "Компенсации", value: compensation == null ? "Недоступно" : money(compensation, "EUR"),
+      { label: "Компенсации", value: compensation == null ? "Недоступно" : money(compensation, compensationCurrency, currencyPlaces(compensationCurrency)),
         detail: estimate?.compensationNeedsConversion ? "Для чеков в другой валюте требуется пересчёт" : undefined },
     ] : [];
     const tasks = summary?.tasks ?? (billing && period ? [{

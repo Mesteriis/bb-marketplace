@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { contractSurchargeSource, decimal, id, rate, rateAt } from "../registry/model.ts";
+import { contractSurchargeSource, decimal, id, rate, rateAt, settlement } from "../registry/model.ts";
 import type { Rate } from "../registry/model.ts";
 import { calendarEntry, timeSchemas } from "../time/contract.ts";
 import type { BillingRatesResult } from "../billing-fx/rates.ts";
@@ -64,7 +64,7 @@ export class BillingError extends Error {
 }
 
 const whole = z.string().regex(/^(0|[1-9][0-9]*)$/);
-export const calculation = z.strictObject({
+const convertedCalculation = z.strictObject({
   kind: z.literal("calculated"), month, contract: contractPolicy, fx: z.union([official, manual]),
   effectiveEurRate: z.strictObject({ numerator: whole, denominator: whole }),
   lines: z.array(z.strictObject({
@@ -74,6 +74,13 @@ export const calculation = z.strictObject({
   compensations: z.array(compensation),
   servicesRubMinor: whole, servicesEurMinor: whole, compensationEurMinor: whole, totalEurMinor: whole,
 });
+const directCalculation = z.strictObject({
+  kind: z.literal("calculated_direct"), month, contractId: id, versionId: id, currency: settlement.shape.currency,
+  lines: z.array(convertedCalculation.shape.lines.element.omit({ rubMinor: true }).extend({ minor: whole })),
+  compensations: z.array(compensation),
+  servicesMinor: whole, compensationMinor: whole, totalMinor: whole,
+});
+export const calculation = z.discriminatedUnion("kind", [convertedCalculation, directCalculation]);
 export const saved = versionKey.extend({
   calculation, digest: z.hash("sha256"), closedBy: id, closedAt: z.iso.datetime(), confirmationId: z.uuid().nullable(),
 });
@@ -93,6 +100,7 @@ export const billingSchemas = {
   },
   "billing.overview": { input: key, output: z.strictObject({
     seconds: z.int().nonnegative(), servicesRubMinor: whole.nullable(),
+    services: z.strictObject({ currency: settlement.shape.currency, minor: whole }).nullable().optional(),
     compensationEurMinor: whole.nullable(), compensationNeedsConversion: z.boolean(),
   }) },
   "billing.close": { input: closeInput, output: saved },

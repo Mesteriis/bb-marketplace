@@ -1,3 +1,4 @@
+import { issuanceChannel } from "../../../core/billing/calculation.ts";
 import { createElement as h, useRef } from "react";
 import type { z } from "zod";
 import { billingSchemas as schemas, type BillingKey, type manualInput, type selection } from "../../../core/billing/contracts.ts";
@@ -41,7 +42,8 @@ function CloseData({ rpc, clientId, contract, month, compensations, confirmation
     const selection = schemas["billing.preview"].input.parse({ ...key, compensations, confirmationId: confirmation.current });
     const preview = await rpc("billing.preview", selection, schemas["billing.preview"].output);
     const latest = await rpc("billing.latest", key, schemas["billing.latest"].output);
-    requireSelection(preview.calculation.month === month && preview.calculation.contract.contractId === contract.id
+    requireSelection(preview.calculation.month === month && (preview.calculation.kind === "calculated_direct"
+      ? preview.calculation.contractId : preview.calculation.contract.contractId) === contract.id
       && (latest === null ? preview.savedVersion === 0 : matches(key, latest) && preview.savedVersion === latest.version));
     return { kind: "preview", selection, preview, latest };
   });
@@ -112,7 +114,7 @@ function InvoiceData({ rpc, clientId, contract, months }: Omit<InvoicePanelProps
     async onAttach(input) {
       const version = data.status === "ready" && data.value.versions.find(({ close }) => matches(close, input) && close.version === input.version);
       requireSelection(!!version && version.documents.status === "ready" &&
-        version.close.calculation.contract.issuanceChannel === input.channel);
+        issuanceChannel(version.close.calculation) === input.channel);
       const issued = version.documents.value.find(item => item.kind === "issued");
       requireSelection(input.kind === "issued" ? !issued && data.status === "ready" &&
         data.value.versions.find(({ close }) => matches(close, input))?.close.version === input.version :

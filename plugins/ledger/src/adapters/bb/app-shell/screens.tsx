@@ -191,7 +191,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
       break;
     case "close":
       panel = context.client && !contract
-        ? unavailable("Для выбранного договора нет расчёта ITQ.")
+        ? unavailable("Для выбранного договора нет расчёта.")
         : <MonthChecks key={month} {...props} month={month}>
             {ready => contract
               ? <CloseWithCompensations client={client} clientId={contract.clientId} contract={contract} month={month}

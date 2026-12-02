@@ -1,3 +1,4 @@
+import "../../src/ui/theme/theme.css";
 import { createElement as h, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MonthClose, OutgoingInvoices, TaxArchive } from "../../src/ui/billing-archive/index.ts";
@@ -24,6 +25,13 @@ const calculation = {
 };
 const saved = { ...key, digest: sha256, closedBy: "owner", closedAt: "2026-11-30T12:00:00Z", confirmationId: null,
   calculation: { ...calculation, totalEurMinor: "6000" } };
+const direct = {
+  kind: "calculated_direct", month: key.month, contractId: key.contractId, versionId: "terms", currency: "JPY",
+  lines: [{ projectId: "A", minor: "12639", rates: [{
+    seconds: 10000, rate: { ...calculation.lines[0].rates[0].rate, currency: "JPY", minor: "4550" },
+  }], worklogs: [] }],
+  compensations: [], servicesMinor: "12639", compensationMinor: "0", totalMinor: "12639",
+};
 const documents = [["issued", 1], ["signed", 3]].map(([kind, revision]) => ({
   ...key, kind, revision, sha256, number: "1", name: `${kind}.pdf`, bytes: 42, issuedOn: "2026-11-30",
   channel: "accounting", reference: "test", recordedBy: "owner", recordedAt: "2026-11-30T12:00:00Z",
@@ -53,7 +61,11 @@ function Stand() {
   const [access, setAccess] = useState("allowed");
   const [archive, setArchive] = useState(records);
   const [failOpen, setFailOpen] = useState(false);
-  return h("main", null,
+  const [sameCurrency, setSameCurrency] = useState(false);
+  const previewCalculation = sameCurrency ? direct : calculation;
+  const closed = sameCurrency ? { ...saved, calculation: direct } : saved;
+  return h("main", { className: "ledger-theme" },
+    h("button", { onClick: () => setSameCurrency(current => !current) }, "Сменить вид расчёта"),
     h("button", { onClick: () => setVerified(true) }, "Проверенный курс"),
     h("button", { onClick: async () => {
       await window.revokeArchive();
@@ -66,15 +78,16 @@ function Stand() {
     h(MonthClose, {
       access, projectName: id => id === "A" ? "Проект A" : id,
       data: ready(verified
-        ? { kind: "preview", selection, latest: saved, preview: { calculation, savedVersion: 1, changed: true, digest: "b".repeat(64) } }
+        ? { kind: "preview", selection, latest: closed, preview: { calculation: previewCalculation, savedVersion: 1, changed: true, digest: (sameCurrency ? "c" : "b").repeat(64) } }
         : { kind: "unverified-rate", message: "Требуется подтверждение курса." }),
       onClose: async input => {
         await window.record("close", input);
-        return { ...saved, version: 2, calculation };
+        return { ...closed, version: 2, calculation: previewCalculation };
       },
     }),
     h(OutgoingInvoices, {
-      access, data: ready({ versions: [{ close: saved, documents: ready(documents) }] }),
+      access, data: ready({ versions: [{ close: closed, documents: ready(sameCurrency ? [] : documents) }] }),
+      onAttach: input => window.record("attach", input),
       onOpenDraft: input => window.record("draft", input),
       onOpenOriginal: input => {
         if (failOpen) return Promise.reject({ code: "forbidden" });

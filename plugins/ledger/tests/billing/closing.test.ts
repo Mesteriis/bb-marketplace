@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { calculateItq } from "../../src/core/billing/calculation.ts";
+import { prepareInvoicePdf } from "../../src/adapters/bb/billing/pdf.ts";
+import { calculation } from "../../src/core/billing/contracts.ts";
+import { calculateDirect, calculateItq } from "../../src/core/billing/calculation.ts";
 import type { CalendarEntry } from "../../src/core/time/contract.ts";
 import type { Rate } from "../../src/core/registry/model.ts";
 
@@ -46,4 +48,25 @@ test("закрытие требует подтверждённого курса,
   assert.throws(() => calculateItq({ ...data, fx: { status: "manual_confirmation_required", reason: "unconfirmed_calendar" } }, registry), /подтверждени/u);
   assert.throws(() => calculateItq({ ...data, calendar: { ...data.calendar, readyToClose: false } }, registry), /календар/iu);
   assert.throws(() => calculateItq(data, () => null), /ставк/u);
+});
+
+
+test("схема расчёта читает снимок прежнего формата целиком", () => {
+  const snapshot = {
+    kind: "calculated", month: "2026-11", contract, fx: official,
+    effectiveEurRate: { numerator: "1000", denominator: "10" },
+    lines: [], compensations: [], servicesRubMinor: "0", servicesEurMinor: "0",
+    compensationEurMinor: "900", totalEurMinor: "900",
+  };
+  assert.deepEqual(calculation.parse(JSON.parse(JSON.stringify(snapshot))), snapshot);
+});
+
+test("черновик без пересчёта показывает целые иены для ставки и суммы", () => {
+  const { month, calendar } = input([work("BE", "2026-11-02")]);
+  const result = calculateDirect({
+    month, calendar, contractId: "itq", versionId: "v-july", currency: "JPY", compensations: [],
+  }, query => ({ ...registry(query), currency: "JPY", minor: "4550" }));
+  const pdf = prepareInvoicePdf(result, 1).toString("ascii");
+  assert.match(pdf, /3600 sec at JPY 4550\/h/);
+  assert.match(pdf, /Total: JPY 4550\)/);
 });

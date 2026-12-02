@@ -1,3 +1,4 @@
+import { calculationTotal } from "../../../core/billing/calculation.ts";
 import { document } from "../../../core/billing/contracts.ts";
 import { reconciliationInvoiceNumber, type InvoiceKey, type IssuedInvoiceSource } from "../../../core/reconciliation/invoice.ts";
 import { ReconciliationError, type InvoiceAmount } from "../../../core/reconciliation/payment.ts";
@@ -51,7 +52,7 @@ export function resolvedIssuedInvoice(db: ImportDatabase, key: InvoiceKey, issue
   if (metadata.kind !== "issued" || metadata.sha256 !== issued.sha256 ||
       actual.year !== key.year || actual.number !== key.number) return null;
   const close = billing.version(issued);
-  return close ? { currency: "EUR", minor: close.calculation.totalEurMinor, issued } : null;
+  return close ? { ...calculationTotal(close.calculation), issued } : null;
 }
 
 export function resolveInvoice(db: ImportDatabase, key: InvoiceKey, contractId?: string): InvoiceSource | null {

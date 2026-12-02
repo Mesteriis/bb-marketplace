@@ -1,3 +1,4 @@
+import { currencyPlaces } from "../../core/money.ts";
 import { createElement as h, useState, type SyntheticEvent } from "react";
 import { expense, type Expense, type Original } from "../../core/expenses/contracts.ts";
 import { card, dataValue, field, listState, minorUnits, money, rows, useAction, type Rows } from "./controls.ts";
@@ -28,10 +29,6 @@ const categories: Record<Expense["category"], string> = {
   ai_subscription: "Подписка на ИИ",
   other: "Прочее",
 };
-
-function currencyPlaces(currency: string) {
-  return new Intl.NumberFormat("ru-RU", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
-}
 
 export function Expenses(props: ExpensesProps) {
   return h(ExpenseProject, { ...props, key: props.projectId });

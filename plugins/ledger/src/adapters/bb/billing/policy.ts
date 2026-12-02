@@ -1,3 +1,4 @@
+import { ledgerIssuanceChannel } from "../../../core/billing/calculation.ts";
 import type { BillingKey, ContractPolicy } from "../../../core/billing/contracts.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import { calendarWindow } from "../../../core/time/calendar.ts";
@@ -11,8 +12,7 @@ export function contractPolicyFor(
   const conversion = registry.contract(actor, contractId)?.conversion;
   if (conversion?.kind !== "cbr_surcharge") return null;
 
-  const { through } = calendarWindow("month", `${month}-01`);
-  const version = registry.contractVersionOn(actor, contractId, through);
+  const version = billingVersionFor(registry, actor, { contractId, month });
   if (!version) return null;
 
   return {
@@ -21,6 +21,16 @@ export function contractPolicyFor(
     source: version.source,
     eurSurcharge: conversion.surcharge,
     surchargeSource: conversion.source,
-    issuanceChannel: "Makosh Ledger",
+    issuanceChannel: ledgerIssuanceChannel,
   };
+}
+
+
+export function billingVersionFor(
+  registry: Pick<ReturnType<typeof createRegistryStore>, "contractVersionOn">,
+  actor: Actor,
+  { contractId, month }: BillingKey,
+) {
+  const { through } = calendarWindow("month", `${month}-01`);
+  return registry.contractVersionOn(actor, contractId, through);
 }

@@ -73,7 +73,7 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
           : accounting.legacy(String(row.account)))
       : false;
     return [
-      { id: "time", title: "Учесть встречу ITQ", detail: "Встречи и записи времени по расчётному договору", completed: time === undefined },
+      { id: "time", title: "Учесть встречу", detail: "Встречи и записи времени по расчётному договору", completed: time === undefined },
       { id: "expenses", title: "Проверить чек", detail: "Чеки по расчётному договору",
         completed: receipts !== null && receipts.every(row => row.minor !== null) },
       { id: "bank", title: "Объяснить банковское расхождение", detail: "Входящие платежи за текущий и предыдущий месяц", completed: !bank },
