@@ -38,6 +38,8 @@ export const compensationInput = z.strictObject({
 export const compensation = compensationInput.extend({ expense, originals: z.array(original) }).omit({ originalIds: true });
 export type Compensation = z.infer<typeof compensation>;
 export const selection = key.extend({ compensations: z.array(compensationInput).max(100), confirmationId: z.uuid().optional() });
+/** Output of `billing.manualRequirement`: `date` is the month's last working day, or null while its calendar is unconfirmed. */
+export const manualRequirement = z.object({ required: z.boolean(), date: z.iso.date().nullable() });
 export const closeInput = selection.extend({ expectedVersion: z.int().nonnegative(), expectedDigest: z.hash("sha256") });
 export const versionKey = key.extend({ version: z.int().positive() });
 const documentName = z.string().trim().min(1).max(255).regex(/^[^/\\\x00-\x1f\x7f]+$/u);

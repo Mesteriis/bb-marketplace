@@ -1,12 +1,11 @@
 import { useState } from "react";
 import type { FormEvent, ComponentProps } from "react";
 import { z } from "zod";
-import { billingSchemas } from "../../../core/billing/contracts.ts";
+import { billingSchemas, manualRequirement } from "../../../core/billing/contracts.ts";
 import { MonthClosePanel } from "../finance-screens/index.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 
 type Props = Omit<ComponentProps<typeof MonthClosePanel>, "confirmationId" | "manualRates">;
-const requirement = z.object({ required: z.boolean(), date: z.iso.date().nullable() });
 
 export function ClosePanel(props: Props) {
   const { client, contract, month, compensations } = props;
@@ -15,7 +14,7 @@ export function ClosePanel(props: Props) {
   const [error, setError] = useState("");
   const input = { contractId: contract.id, month, compensations };
   const { data } = useFinanceData(async () =>
-    requirement.parse(await client.call("billing.manualRequirement", input)));
+    manualRequirement.parse(await client.call("billing.manualRequirement", input)));
   const manual = data.status === "ready" && data.value.required ? data.value : null;
 
   async function submit(event: FormEvent<HTMLFormElement>) {

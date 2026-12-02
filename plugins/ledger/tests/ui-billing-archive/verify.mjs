@@ -42,6 +42,8 @@ try {
   const button = name => page.getByRole("button", { name, exact: true });
   const label = name => page.getByLabel(name, { exact: true });
   await page.getByText("Курс не подтверждён", { exact: true }).waitFor();
+  await page.getByText("Курс ЦБ на последний рабочий день месяца нужно подтвердить вручную: "
+    + "производственный календарь за этот месяц не подтверждён.", { exact: true }).waitFor();
   assert.equal(await button("Подтвердить сумму").count(), 0);
   await page.getByRole("heading", { name: "Общий архив MacTower", exact: true }).last().waitFor();
   const archiveRows = page.locator("article").filter({ has: button("Открыть архивный оригинал") });

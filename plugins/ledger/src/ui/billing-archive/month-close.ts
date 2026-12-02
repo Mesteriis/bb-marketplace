@@ -14,7 +14,8 @@ type Saved = z.infer<(typeof billingSchemas)["billing.close"]["output"]>;
 export interface MonthCloseProps {
   access: Access;
   data: Resource<
-    | { kind: "unverified-rate"; message: string }
+    /** `lastWorkingDay` is null while the month's production calendar is unconfirmed. */
+    | { kind: "unverified-rate"; lastWorkingDay: string | null }
     | { kind: "preview"; selection: Selection; preview: Preview; latest: Saved | null }
   >;
   projectName: (id: string) => string;
@@ -26,7 +27,16 @@ export function MonthClose({ access, data, ...props }: MonthCloseProps) {
   if (access !== "allowed") return accessStatus(access);
   if (data.status !== "ready") return resourceStatus(data);
   if (data.value.kind === "unverified-rate") {
-    return card("Готовность к закрытию", h("p", { role: "alert" }, "Курс не подтверждён"), h("p", null, data.value.message));
+    const { lastWorkingDay } = data.value;
+    return card("Готовность к закрытию", h("p", { role: "alert" }, "Курс не подтверждён"),
+      lastWorkingDay === null
+        ? h("p", null, "Курс ЦБ на последний рабочий день месяца нужно подтвердить вручную: "
+          + "производственный календарь за этот месяц не подтверждён.")
+        : h("p", null, `Официальный курс ЦБ на последний рабочий день месяца (${lastWorkingDay}) `
+          + "не получен автоматически или не прошёл проверку."),
+      h("p", null, lastWorkingDay === null
+        ? "Подтвердите курс вручную: укажите последний рабочий день месяца, источник календаря и курс ЦБ на эту дату."
+        : "Подтвердите курс вручную: укажите источник котировок и курс ЦБ на эту дату."));
   }
   const { selection, preview, latest } = data.value;
   return h(CalculatedMonth, {

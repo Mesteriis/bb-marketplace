@@ -534,3 +534,43 @@ test("История читает старый журнал и все виды �
   await journal.getByText("Изменение записи · Клиент · customer", { exact: false }).waitFor();
   await journal.getByText("Добавление записи · Договор · fixed", { exact: false }).waitFor();
 });
+
+test("Закрытие месяца называет причину ручного подтверждения курса", { timeout: 30_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-31T21:30:00Z") });
+  const { quarterFixture, scope } = await import("../server/quarter-fixture.ts");
+  const { rpc, token, post } = await quarterFixture(t);
+  const itq = { kind: "contract", id: "itq", clientId: "customer", reference: "ITQ", importedArchive: "test-archive" };
+  await rpc("registry.update", { token, expected: itq,
+    record: { ...itq, conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Учебный договор" } } });
+  await rpc("registry.setSettlement", { token, clientId: "customer", contractId: "itq", contour: "autonomo",
+    currency: "EUR", accountId: "test-bank" });
+  await rpc("registry.add", { token, kind: "contractVersion", id: "itq-v1", contractId: "itq", version: 1,
+    startsOn: "2026-01-01", source: "Учебный договор" });
+  await rpc("registry.add", { token, kind: "project", id: scope.projectId, clientId: "customer", name: "Synthetic project" });
+  await rpc("registry.add", { token, kind: "rate", id: "itq-november", projectId: scope.projectId, contractId: "itq",
+    minor: "290000", currency: "RUB", unit: "hour", source: "Synthetic rate", startsOn: "2026-11-01", endsBefore: null });
+  await assert.rejects(rpc("billing.preview", { token, contractId: "itq", month: "2026-11", compensations: [] }),
+    { code: "conflict", message: "Для курса требуется отдельное ручное подтверждение." });
+
+  const { page, errors, button, section, heading } = await openConnected(t, rpc, post);
+  await section("Клиенты").click();
+  await page.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("customer");
+  await section("Закрытие месяца").click();
+  await heading("Подтверждение ручного курса").waitFor();
+  await page.getByRole("alert").filter({ hasText: "Курс не подтверждён" }).waitFor();
+  await page.getByText("Курс ЦБ на последний рабочий день месяца нужно подтвердить вручную: "
+    + "производственный календарь за этот месяц не подтверждён.", { exact: true }).waitFor();
+  await page.getByText("Подтвердите курс вручную: укажите последний рабочий день месяца, источник календаря "
+    + "и курс ЦБ на эту дату.", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Данные Ledger изменились", { exact: false }).count(), 0);
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 960 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      if (process.env.LEDGER_SHELL_CAPTURE) await page.screenshot({ fullPage: true,
+        path: resolve(process.env.LEDGER_SHELL_CAPTURE, `month-close-manual-rate-${width}-${colorScheme}.png`) });
+    }
+  }
+  assert.deepEqual(errors, []);
+});

@@ -1,7 +1,7 @@
 import { issuanceChannel } from "../../../core/billing/calculation.ts";
 import { createElement as h, useRef } from "react";
 import type { z } from "zod";
-import { billingSchemas as schemas, type BillingKey, type manualInput, type selection } from "../../../core/billing/contracts.ts";
+import { billingSchemas as schemas, manualRequirement, type BillingKey, type manualInput, type selection } from "../../../core/billing/contracts.ts";
 import { MonthClose, OutgoingInvoices, type MonthCloseProps, type OutgoingInvoicesProps } from "../../../ui/billing-archive/index.ts";
 import { ImportedInvoices } from "../../../ui/billing-archive/imported.ts";
 import { button, useScreenAction } from "../../../ui/billing-archive/controls.ts";
@@ -40,7 +40,16 @@ function CloseData({ rpc, clientId, contract, month, compensations, confirmation
   const { data, refresh } = useFinanceData<Extract<MonthCloseProps["data"], { status: "ready" }>["value"]>(async () => {
     requireSelection(contract.clientId === clientId);
     const selection = schemas["billing.preview"].input.parse({ ...key, compensations, confirmationId: confirmation.current });
-    const preview = await rpc("billing.preview", selection, schemas["billing.preview"].output);
+    let preview;
+    try {
+      preview = await rpc("billing.preview", selection, schemas["billing.preview"].output);
+    } catch (error) {
+      // A conflict hides the server's reason; ask whether it is the rate awaiting manual confirmation.
+      if (!(error instanceof LedgerClientError) || error.code !== "conflict" || confirmation.current) throw error;
+      const manual = await rpc("billing.manualRequirement", { ...key, compensations }, manualRequirement);
+      if (!manual.required) throw error;
+      return { kind: "unverified-rate", lastWorkingDay: manual.date };
+    }
     const latest = await rpc("billing.latest", key, schemas["billing.latest"].output);
     requireSelection(preview.calculation.month === month && (preview.calculation.kind === "calculated_direct"
       ? preview.calculation.contractId : preview.calculation.contract.contractId) === contract.id
@@ -62,7 +71,8 @@ function CloseData({ rpc, clientId, contract, month, compensations, confirmation
         await refresh();
       }
     },
-  }), manualRates && data.status === "error" && contract.clientId === clientId
+  }), manualRates && (data.status === "error" || data.status === "ready" && data.value.kind === "unverified-rate")
+    && contract.clientId === clientId
     && button("Подтвердить ручной курс", () => void action.run(async () => {
       const input = schemas["billing.confirmRates"].input.parse({ ...key, snapshot: manualRates });
       const confirmed = await rpc("billing.confirmRates", input, schemas["billing.confirmRates"].output);
