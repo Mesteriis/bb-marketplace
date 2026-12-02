@@ -153,6 +153,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
       if (!version) refuse("conflict", "Условия договора не подтверждены.");
       return { kind: conversion.kind, versionId: version.id, currency: settlement.currency };
     }
+    if (settlement.currency !== "EUR") refuse("conflict", "Для пересчёта по курсу ЦБ выберите валюту EUR.");
     const policy = contractPolicy.safeParse(contractPolicyFor(registry, actor, key));
     if (!policy.success) refuse("conflict", "Условия договора не подтверждены.");
     return { kind: conversion.kind, contract: policy.data };

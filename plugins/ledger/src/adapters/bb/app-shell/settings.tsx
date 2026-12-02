@@ -17,7 +17,7 @@ function RegistrySettings({ rpc }: { rpc: FinanceRpc }) {
 
   return <BusinessSettings records={data.value} operations={{
     add: input => rpc("registry.add", input, registryRecord),
-    update: input => rpc("registry.update", input, registryRecord),
+    update: (record, expected) => rpc("registry.update", { record, expected }, registryRecord),
   }} onDone={() => void refresh()} />;
 }
 

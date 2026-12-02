@@ -53,8 +53,8 @@ export function createWorkScreenOperations(
       onRegistryChange?.();
       return result;
     },
-    async update(input) {
-      const result = await invoke("registry.update", input, updateInput, rights.registry && rights.registryEdit);
+    async update(input, expected) {
+      const result = await invoke("registry.update", { record: input, expected }, updateInput, rights.registry && rights.registryEdit);
       if (result.kind !== input.kind || result.id !== input.id) {
         throw new Error("Сохранённая запись реестра не соответствует запросу.");
       }

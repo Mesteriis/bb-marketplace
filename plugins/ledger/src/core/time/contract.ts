@@ -43,7 +43,7 @@ export const timeSchemas = {
     input: z.object({ view: z.enum(["today", "month"]), anchor: day.optional() }).strict(),
     output: z.object({
       from: day, through: day, entries: z.array(calendarEntry),
-      totalSeconds: z.number().int().nonnegative(), readyToClose: z.boolean(),
+      totalSeconds: z.number().int().nonnegative(), readyToClose: z.boolean(), jiraComplete: z.boolean().optional(),
     }).strict(),
   },
 } as const;

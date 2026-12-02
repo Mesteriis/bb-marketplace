@@ -76,9 +76,12 @@ export function calculateItqWork(contractId: string, entries: CalendarEntry[],
   };
 }
 
-function requireCalendar(period: string, calendar: CalendarMonth) {
+function requireCalendar(contractId: string, period: string, calendar: CalendarMonth) {
   const window = calendarWindow("month", `${period}-01`);
-  if (!calendar.readyToClose || calendar.from !== window.from || calendar.through !== window.through) {
+  const ready = calendar.jiraComplete === undefined ? calendar.readyToClose : calendar.jiraComplete &&
+    calendar.entries.every(row => !row.needsReview || (row.target ? row.target.contractId !== contractId
+      : !!row.assignmentTargets?.length && row.assignmentTargets.every(target => target.contractId !== contractId)));
+  if (!ready || calendar.from !== window.from || calendar.through !== window.through) {
     throw new BillingError("conflict", "Календарь месяца не готов к закрытию.");
   }
   return window;
@@ -104,7 +107,7 @@ export function calculateDirect(input: {
 }, rateOn: RateLookup) {
   const period = month.parse(input.month);
   const { contractId, versionId, currency } = input;
-  const window = requireCalendar(period, input.calendar);
+  const window = requireCalendar(contractId, period, input.calendar);
   assertDirectCompensationsAllowed(currency, input.compensations.length);
   const { lines, servicesMinor } = calculateProjectWork(contractId, input.calendar.entries, window, currency, rateOn);
   const compensations = orderCompensations(input.compensations);
@@ -126,7 +129,7 @@ export function calculateItq(input: {
 }, rateOn: RateLookup) {
   const period = month.parse(input.month);
   const contract = contractPolicy.parse(input.contract);
-  const { from, through } = requireCalendar(period, input.calendar);
+  const { from, through } = requireCalendar(contract.contractId, period, input.calendar);
   if (input.fx.status === "manual_confirmation_required") {
     throw new BillingError("conflict", "Для курса требуется отдельное ручное подтверждение.");
   }

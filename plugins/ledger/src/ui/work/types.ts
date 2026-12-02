@@ -13,7 +13,7 @@ export type TimeOperations = {
 
 export type RegistryOperations = {
   add: (input: RecordInput) => Promise<RegistryRecord>;
-  update?: (input: typeof updateInput["_output"]) => Promise<RegistryRecord>;
+  update?: (input: typeof updateInput["_output"], expected: typeof updateInput["_output"]) => Promise<RegistryRecord>;
   closeRate: (input: { id: string; endsBefore: string }) => Promise<RegistryRecord>;
   rateOn?: (input: typeof rateAt["_output"]) => Promise<Rate | null>;
   settlementForContract?: (input: typeof settlementForContract["_output"]) => Promise<Settlement | null>;

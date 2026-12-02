@@ -55,7 +55,7 @@ function RegistryForm({ value, operations, onDone, records = [], kind, nameField
         }
         if (value) {
           if (!operations.update) throw new Error("Правка реестра недоступна.");
-          await operations.update(result.data);
+          await operations.update(result.data, value);
         } else {
           await operations.add(result.data);
         }

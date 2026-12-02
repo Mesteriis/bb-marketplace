@@ -81,6 +81,12 @@ export function createRegistryStore(db: ImportDatabase) {
     return row ? decode(row.body) as Rate : null;
   }
 
+  function validateConversion(contract: Extract<RegistryRecord, { kind: "contract" }>, binding: Settlement) {
+    if (binding.contour === "autonomo" && contract.conversion?.kind === "cbr_surcharge" && binding.currency !== "EUR") {
+      throw new RegistryError("invalid", "Для пересчёта по курсу ЦБ выберите валюту EUR.");
+    }
+  }
+
   function validateRecord(input: RecordInput, before?: RegistryRecord) {
     switch (input.kind) {
       case "business":
@@ -104,6 +110,8 @@ export function createRegistryStore(db: ImportDatabase) {
       }
       case "contract": {
         requireRecord("client", input.clientId);
+        const binding = find("settlement", input.id);
+        if (binding?.kind === "settlement") validateConversion(input, binding);
         if (input.importedArchive === undefined) break;
         const duplicate = db.prepare(`SELECT 1 FROM ledger_registry_records WHERE kind='contract'
           AND id<>? AND json_extract(body, '$.importedArchive')=?`).get(input.id, input.importedArchive);
@@ -250,6 +258,7 @@ export function createRegistryStore(db: ImportDatabase) {
         if (contract.clientId !== value.clientId) {
           throw new RegistryError("invalid", "Договор относится к другому клиенту.");
         }
+        validateConversion(contract, value);
         const account = findSettlementByAccount(value.accountId);
         if (account && account.id !== contract.id) {
           throw new RegistryError("conflict", "Расчётный счёт уже связан с другим договором.");

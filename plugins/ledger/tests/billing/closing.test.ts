@@ -70,3 +70,11 @@ test("черновик без пересчёта показывает целые
   assert.match(pdf, /3600 sec at JPY 4550\/h/);
   assert.match(pdf, /Total: JPY 4550\)/);
 });
+
+test("черновик другого договора не блокирует выбранный при полном ответе Jira", () => {
+  const row = work("BE", "2026-11-02");
+  const data = input([row, { ...row, state: "draft", needsReview: true, target: { ...row.target!, contractId: "other" } }]);
+  const calendar = { ...data.calendar, readyToClose: false, jiraComplete: true };
+  assert.equal(calculateItq({ ...data, calendar }, registry).totalEurMinor, "2900");
+  assert.throws(() => calculateItq({ ...data, calendar: { ...calendar, jiraComplete: false } }, registry), /Календарь/);
+});

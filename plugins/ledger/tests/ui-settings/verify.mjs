@@ -84,7 +84,11 @@ try {
   await employment.getByRole("textbox", { name: "Банк", exact: true }).fill("Банк трудового контура");
   await save(employment).click();
   await employment.getByText("Запись сохранена.").waitFor();
-  assert.deepEqual(writes, [
+  assert.deepEqual(writes.map(input => input.expected), [
+    { kind: "business", id: "independent", name: "Учебный предприниматель", timeZone: "UTC" },
+    { kind: "business", id: "employee", name: "Учебный трудовой доход", timeZone: "Mars/Olympus" },
+  ]);
+  assert.deepEqual(writes.map(input => input.record), [
     { kind: "business", id: "independent", name: "Учебный предприниматель", taxId: "SYN-01", address: "Учебный адрес",
       bankName: "Учебный банк", iban: "SYN-IBAN", bic: "SYN-BIC", timeZone: "Europe/Madrid" },
     { kind: "business", id: "employee", name: "Учебный трудовой доход", bankName: "Банк трудового контура", timeZone: "Mars/Olympus" },

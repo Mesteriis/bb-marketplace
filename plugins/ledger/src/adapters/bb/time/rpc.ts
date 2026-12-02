@@ -265,7 +265,7 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
         });
       }
       const summary = summarizeCalendar(window, result);
-      return { ...summary, readyToClose: summary.readyToClose && !hasUnconfirmedJira };
+      return { ...summary, jiraComplete: !hasUnconfirmedJira, readyToClose: summary.readyToClose && !hasUnconfirmedJira };
     },
   });
 }

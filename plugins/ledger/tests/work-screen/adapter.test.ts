@@ -108,7 +108,8 @@ test("updates a complete registry record through RPC and reloads the business pr
   () => controller.signal, () => { changes++; });
   await operations.registry.add({ kind: "business", id: "business", name: "Company", timeZone: "Europe/Madrid" });
   assert.ok(operations.registry.update);
-  await operations.registry.update({ kind: "business", id: "business", name: "Renamed", timeZone: "Europe/Madrid" });
+  await operations.registry.update({ kind: "business", id: "business", name: "Renamed", timeZone: "Europe/Madrid" },
+    { kind: "business", id: "business", name: "Company", timeZone: "Europe/Madrid" });
   assert.deepEqual(methods, ["registry.add", "registry.update"]);
   assert.equal(changes, 2);
   assert.deepEqual((await loadRegistry(operations, false, controller.signal)).find(item => item.kind === "business"),

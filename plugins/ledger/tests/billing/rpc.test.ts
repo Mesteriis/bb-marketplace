@@ -345,4 +345,8 @@ test("BB-host рассчитывает, закрывает и хранит сч�
     });
   }
 
+  await assert.rejects(harness.behavior.callRpc("registry.setSettlement", {
+    clientId: "client", contractId: "itq", currency: "USD", accountId: "itq-bank", contour: "autonomo",
+  }), { code: "invalid", message: "Для пересчёта по курсу ЦБ выберите валюту EUR." });
+
 });
