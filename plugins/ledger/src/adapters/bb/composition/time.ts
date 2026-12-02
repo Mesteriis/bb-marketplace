@@ -72,8 +72,14 @@ export function resolveLedgerTarget(registry: ReturnType<typeof createRegistrySt
 // The time service can write after a Jira await. Check before returning data
 // to that service so a revoked request cannot finalize or assign a worklog.
 export function guardJira(jira: JiraTime, requireSession: () => void): JiraTime {
-  const lookup = jira.lookup;
+  const { lookup, listPartial } = jira;
   return {
+    listPartial: listPartial && (async (window, signal) => {
+      requireSession();
+      const result = await listPartial(window, signal);
+      requireSession();
+      return result;
+    }),
     async list(window, signal) {
       requireSession();
       const result = await jira.list(window, signal);

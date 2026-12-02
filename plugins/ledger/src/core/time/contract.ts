@@ -61,6 +61,11 @@ export type JiraPosition =
 export type JiraTime = {
   /** All active worklogs in the civil date window, including work entered outside BB. */
   list(window: Window, signal?: AbortSignal): Promise<RemoteWorklog[]>;
+  /**
+   * Like `list`, but one failing instance does not hide the others: its
+   * worklogs are absent and the instance is named in `unavailable`.
+   */
+  listPartial?(window: Window, signal?: AbortSignal): Promise<{ worklogs: RemoteWorklog[]; unavailable: string[] }>;
   /** Read a known identity beyond the calendar window. A failed request rejects. */
   lookup?(instance: string, remoteId: string, signal?: AbortSignal): Promise<JiraPosition>;
   /** Persist the correlation ID in Jira with the worklog, in the same write. */

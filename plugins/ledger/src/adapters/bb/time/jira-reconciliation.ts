@@ -17,8 +17,11 @@ export async function reconcileJira(
 ) {
   const positions = new Map<string, Position>();
   let listUnavailable = false;
+  let unavailable = new Set<string>();
   try {
-    const listed = remoteWorklog.array().parse(await jira.list(window, signal));
+    const partial = jira.listPartial ? await jira.listPartial(window, signal) : null;
+    unavailable = new Set(partial?.unavailable);
+    const listed = remoteWorklog.array().parse(partial ? partial.worklogs : await jira.list(window, signal));
     for (const worklog of listed) {
       const key = worklogKey(worklog.instance, worklog.remoteId);
       const previous = positions.get(key);
@@ -34,6 +37,10 @@ export async function reconcileJira(
   for (const { instance, remoteId } of [...imported, ...linked]) {
     const key = worklogKey(instance, remoteId);
     if (positions.has(key)) continue;
+    if (unavailable.has(instance)) {
+      positions.set(key, { status: "unknown" });
+      continue;
+    }
     if (jira.lookup && !listUnavailable) {
       try {
         const position = await jira.lookup(instance, remoteId, signal);
@@ -53,5 +60,5 @@ export async function reconcileJira(
     }
     positions.set(key, { status: listUnavailable ? "unknown" : "unchecked" });
   }
-  return { positions, listUnavailable };
+  return { positions, listUnavailable: listUnavailable || unavailable.size > 0 };
 }

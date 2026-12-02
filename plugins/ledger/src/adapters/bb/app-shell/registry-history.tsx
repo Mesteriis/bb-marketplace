@@ -12,7 +12,7 @@ const changes = {
 const kinds: Record<z.output<typeof journalEntry>["kind"], string> = {
   business: "Организация", client: "Клиент", project: "Проект", contract: "Договор",
   personalIncome: "Личный доход", contractVersion: "Версия договора", rate: "Ставка", signedFile: "Подписанный файл",
-  settlement: "Расчётная настройка", employmentDocument: "Документ по трудовому договору",
+  settlement: "Расчётная настройка", employmentDocument: "Документ по трудовому договору", jiraConnection: "Подключение Jira",
 };
 
 export function RegistryHistory({ call }: Pick<LedgerScreenProps, "call">) {

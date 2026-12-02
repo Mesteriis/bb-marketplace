@@ -102,10 +102,28 @@ export function createRegistryStore(db: ImportDatabase) {
       case "project": {
         requireRecord("client", input.clientId);
         if (input.jiraInstance === undefined || input.jiraProjectKey === undefined) break;
+        const connection = db.prepare(`SELECT 1 FROM ledger_registry_records WHERE kind='jiraConnection'
+          AND json_extract(body, '$.instance')=? AND json_extract(body, '$.clientId')<>? LIMIT 1`)
+          .get(input.jiraInstance, input.clientId);
+        if (connection) throw new RegistryError("invalid", "Проект может ссылаться только на подключение Jira своего клиента.");
         const duplicate = db.prepare(`SELECT 1 FROM ledger_registry_records WHERE kind='project'
           AND id<>? AND json_extract(body, '$.jiraInstance')=? AND json_extract(body, '$.jiraProjectKey')=?`)
           .get(input.id, input.jiraInstance, input.jiraProjectKey);
         if (duplicate) throw new RegistryError("conflict", "Этот проект Jira уже связан с реестром.");
+        break;
+      }
+      case "jiraConnection": {
+        requireRecord("client", input.clientId);
+        if (before?.kind === "jiraConnection" && before.instance !== input.instance) {
+          throw new RegistryError("invalid", "Имя инстанса подключения не меняется.");
+        }
+        const taken = db.prepare(`SELECT 1 FROM ledger_registry_records WHERE kind='jiraConnection'
+          AND id<>? AND json_extract(body, '$.instance')=? LIMIT 1`).get(input.id, input.instance);
+        if (taken) throw new RegistryError("conflict", "Имя инстанса уже занято другим подключением Jira.");
+        const foreign = db.prepare(`SELECT 1 FROM ledger_registry_records WHERE kind='project'
+          AND json_extract(body, '$.jiraInstance')=? AND json_extract(body, '$.clientId')<>? LIMIT 1`)
+          .get(input.instance, input.clientId);
+        if (foreign) throw new RegistryError("conflict", "Инстанс уже используется проектами другого клиента.");
         break;
       }
       case "contract": {

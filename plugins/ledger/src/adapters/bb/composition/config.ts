@@ -3,7 +3,8 @@ import { z } from "zod";
 import { id } from "../../../core/registry/model.ts";
 import { financialSnapshot } from "../../../core/tax-planning/model.ts";
 import { importMacTowerCalendar } from "../../../core/billing-fx/mactower-calendar.ts";
-import type { JiraCloudConnection } from "../time/jira-cloud.ts";
+import type { FileJiraConnection } from "../jira/gateway.ts";
+import { jiraTransport } from "../jira/transport.ts";
 
 const jiraInstance = z.strictObject({
   instance: id, projects: z.array(z.string().regex(/^[A-Z][A-Z0-9_]{0,127}$/)).min(1).max(100),
@@ -54,29 +55,10 @@ export function ledgerConfig(path = process.env.LEDGER_AUTONAME_CONFIG) {
   } catch {
     throw new Error("Проверьте закрытый файл конфигурации Ledger.");
   }
-  const jira: JiraCloudConnection[] = (config?.jira ?? []).map(({ origin, credentialEnv, ...connection }) => {
+  const jira: FileJiraConnection[] = (config?.jira ?? []).map(({ origin, credentialEnv, ...connection }) => {
     const credential = process.env[credentialEnv];
     if (!credential || !/^[A-Za-z0-9+/=]{4,4096}$/.test(credential)) throw new Error("Проверьте серверное полномочие Jira.");
-    return {
-      ...connection,
-      async request(path, init) {
-        const url = new URL(path, origin);
-        if (url.origin !== origin || !url.pathname.startsWith("/rest/api/3/")) throw new Error("Недопустимый маршрут Jira.");
-        const headers = new Headers(init?.headers);
-        headers.set("Authorization", `Basic ${credential}`);
-        headers.set("Accept", "application/json");
-        const timeout = AbortSignal.timeout(15_000);
-        try {
-          const response = await fetch(url, { ...init, headers, redirect: "error",
-            signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
-          if (response.ok) return await response.json() as unknown;
-          await response.body?.cancel();
-        } catch {
-          init?.signal?.throwIfAborted();
-        }
-        throw new Error("Jira не подтвердила операцию.");
-      },
-    };
+    return { ...connection, origin, request: jiraTransport(origin, `Basic ${credential}`) };
   });
 
   return {

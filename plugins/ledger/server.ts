@@ -33,7 +33,10 @@ import { createTaxArchiveStore } from "./src/adapters/bb/tax-archive/store.ts";
 import { registerTaxPlanningRoutes } from "./src/adapters/bb/tax-planning/routes.ts";
 import { createTimeStore } from "./src/adapters/bb/time/store.ts";
 import { registerTimeRpc } from "./src/adapters/bb/time/rpc.ts";
-import { createJiraCloudTime } from "./src/adapters/bb/time/jira-cloud.ts";
+import { createJiraGateway } from "./src/adapters/bb/jira/gateway.ts";
+import { vaultJiraKeys } from "./src/adapters/bb/jira/keys.ts";
+import { registryJiraView } from "./src/adapters/bb/jira/registry-view.ts";
+import { registerJiraConnections } from "./src/adapters/bb/jira/rpc.ts";
 import { lastWorkingDate } from "./src/core/billing-fx/calendar.ts";
 import { manualRateMessage, manualRequirement, selection as billingSelection } from "./src/core/billing/contracts.ts";
 import { civilDay } from "./src/core/time/calendar.ts";
@@ -73,13 +76,21 @@ export default function plugin(bb: BbPluginApi) {
 
   const timeZone = ledgerTimeZone(registry, actor);
   const resolveTarget = registryAvailable ? resolveLedgerTarget(registry, actor) : () => [];
+  const jiraKeys = vaultJiraKeys(bb.sdk.plugins);
+  const jira = createJiraGateway({
+    registry: registryJiraView(registry, actor, registryAvailable), keys: jiraKeys, file: config.jira, timeZone,
+    warn: message => bb.log.warn(message),
+  });
   registerTimeRpc(owner.scoped("time", "time.calendar"), {
     timeZone,
     resolve(query) {
       requireTime();
       return resolveTarget(query);
     },
-    jira: guardJira(createJiraCloudTime(config.jira, timeZone), requireTime),
+    jira: guardJira(jira.time, requireTime),
+  });
+  registerJiraConnections(owner.scoped("registry"), owner.scoped("time"), {
+    registry, keys: jiraKeys, gateway: jira, actor: resolveOwner("registry"),
   });
   const timeCatalog = z.object({
     meetings: z.array(z.object({ id: z.string(), title: z.string(), endedAt: z.number().nullable(), recordingStartedAt: z.number().nullable() })),
@@ -107,10 +118,12 @@ export default function plugin(bb: BbPluginApi) {
       })).then(response => response.meetings.flatMap(({ id, title, endedAt, recordingStartedAt }) =>
         endedAt !== null && recordingStartedAt !== null ? [{ id, title, startedAt: new Date(recordingStartedAt).toISOString() }] : []),
         () => []);
+      const jiraNotices = await jira.notices(context.experimental_signal);
+      const jiraUnavailable = await jira.unusable(context.experimental_signal);
       requireTime();
       context.experimental_signal.throwIfAborted();
       const timer = timeStore.all().find(row => row.state === "running");
-      return { meetings, targets: [...targets.values()], jiraUnavailable: !config.jira.length,
+      return { meetings, targets: [...targets.values()], jiraUnavailable, jiraNotices,
         ...(timer ? { runningTimer: { id: timer.id, startedAt: timer.startedAt } } : {}) };
     },
   });
@@ -248,7 +261,7 @@ export default function plugin(bb: BbPluginApi) {
         return items;
       };
       return { timeZone, businesses: records("business"), clients: records("client"), contracts: records("contract"), projects: records("project"),
-        archive: config.archive, jiraUnavailable: !config.jira.length };
+        archive: config.archive, jiraUnavailable: !jira.configured() };
     },
   });
   owner.scoped("archive").rpc.register(defineRpcContract({

@@ -26,6 +26,25 @@ const project = z.strictObject({
   jiraInstance: label.optional(), jiraProjectKey: z.string().regex(/^[A-Z][A-Z0-9_]{0,127}$/).optional(),
 }).refine(({ jiraInstance, jiraProjectKey }) => (jiraInstance === undefined) === (jiraProjectKey === undefined),
   "Укажите инстанс Jira и ключ проекта вместе.");
+/** An Atlassian Cloud site origin: HTTPS, `<site>.atlassian.net`, no port, path, query or credentials. */
+export const jiraOrigin = z.string().max(200).refine(value => {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && /^[a-z0-9][a-z0-9-]{0,62}\.atlassian\.net$/.test(url.hostname)
+      && url.port === "" && value === url.origin;
+  } catch {
+    return false;
+  }
+}, "Укажите адрес вида https://имя.atlassian.net без пути.");
+/**
+ * A client's Jira Cloud connection. Projects link to it through `jiraInstance`.
+ * The API key is not part of the record: it lives in Credential Vault.
+ */
+export const jiraConnection = z.strictObject({
+  kind: z.literal("jiraConnection"), id, clientId: id, instance: label, origin: jiraOrigin,
+  email: z.email("Укажите почту учётной записи Atlassian.").max(254), disabled: z.literal(true).optional(),
+});
+export type JiraConnection = z.infer<typeof jiraConnection>;
 const contract = z.strictObject({
   kind: z.literal("contract"), id, clientId: id, reference: label,
   paymentTermDays: z.int().min(0).max(365).optional(),
@@ -35,7 +54,7 @@ const contract = z.strictObject({
     z.strictObject({ kind: z.literal("cbr_surcharge"), surcharge: decimal, source: contractSurchargeSource }),
   ]).optional(),
 });
-export const updateInput = z.discriminatedUnion("kind", [business, client, project, contract]);
+export const updateInput = z.discriminatedUnion("kind", [business, client, project, contract, jiraConnection]);
 const accountId = z.string().refine(value => {
   try {
     validateBankKey(value);
@@ -74,7 +93,7 @@ const personalIncome = z.strictObject({
   kind: z.literal("personalIncome"), id, category: z.enum(["salary", "bonus"]),
   period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), minor, currency, source: label, receivedOn: date.nullable(),
 });
-const shared = [business, client, project, contract, contractVersion, rate, personalIncome] as const;
+const shared = [business, client, project, contract, contractVersion, rate, personalIncome, jiraConnection] as const;
 const contentBase64 = z.base64().min(4).max(4 * 1024 * 1024).refine(
   value => !value.endsWith("=") || (value.endsWith("==") ? /[AQgw]==$/.test(value) : /[AEIMQUYcgkosw048]=$/.test(value)),
   "Неканоническая кодировка файла.",

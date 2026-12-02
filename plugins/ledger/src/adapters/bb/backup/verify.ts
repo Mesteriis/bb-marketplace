@@ -62,7 +62,9 @@ function verifyRegistry(db: ImportDatabase) {
   const files = new Set<string>();
   for (const record of records) {
     if (record.kind === "client") requireIntegrity(keys.has(`business:${record.businessId}`));
-    if (record.kind === "project" || record.kind === "contract") requireIntegrity(keys.has(`client:${record.clientId}`));
+    if (record.kind === "project" || record.kind === "contract" || record.kind === "jiraConnection") {
+      requireIntegrity(keys.has(`client:${record.clientId}`));
+    }
     if (record.kind === "contractVersion" || record.kind === "rate") requireIntegrity(keys.has(`contract:${record.contractId}`));
     if (record.kind === "rate") requireIntegrity(keys.has(`project:${record.projectId}`));
     if (record.kind === "signedFile") {
