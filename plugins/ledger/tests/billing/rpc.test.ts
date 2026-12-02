@@ -149,13 +149,14 @@ test("BB-host рассчитывает, закрывает и хранит сч�
   assert.deepEqual([...billing.readOriginals()].map(item => item.metadata.kind), ["issued", "signed"]);
 
   entries = [{ ...entries[0], seconds: 7200 }, ...entries.slice(1)];
-  const changed = await call("billing.preview", confirmed);
+  const revision = { ...confirmed, compensations: [] };
+  const changed = await call("billing.preview", revision);
   assert.ok(changed.calculation.kind === "calculated");
-  assert.equal(changed.calculation.totalEurMinor, "9900");
+  assert.equal(changed.calculation.totalEurMinor, "9000");
   assert.equal(changed.savedVersion, 1);
   assert.notEqual(changed.digest, preview.digest);
-  await assert.rejects(call("billing.close", { ...confirmed, expectedVersion: 1, expectedDigest: preview.digest }), { code: "conflict" });
-  await call("billing.close", { ...confirmed, expectedVersion: 1, expectedDigest: changed.digest });
+  await assert.rejects(call("billing.close", { ...revision, expectedVersion: 1, expectedDigest: preview.digest }), { code: "conflict" });
+  await call("billing.close", { ...revision, expectedVersion: 1, expectedDigest: changed.digest });
   const historical = (await call("billing.version", version)).calculation;
   assert.ok(historical.kind === "calculated");
   assert.equal(historical.totalEurMinor, "7000");
@@ -268,7 +269,7 @@ test("BB-host рассчитывает, закрывает и хранит сч�
     assert.deepEqual(await call("billing.overview", second), {
       seconds: 3600, servicesRubMinor: "330000", compensationEurMinor: null, compensationNeedsConversion: false,
     });
-    await t.test("расход в действующей версии другого договора отклоняется даже при наличии ставки", async () => {
+    await t.test("выставленный расход версии 1 защищён после закрытия версии 2 без него", async () => {
       await add({ kind: "rate", id: "shared-be", contractId: "second", projectId: "be", minor: "330000", currency: "RUB",
         unit: "hour", source: "Реестр", startsOn: "2026-11-10", endsBefore: null });
       await assert.rejects(call("billing.preview", { ...input, compensations: selection.compensations }),
@@ -351,5 +352,31 @@ test("BB-host рассчитывает, закрывает и хранит сч�
 
   await assert.rejects(call("billing.importedList", { contractId: "job" }), { code: "forbidden" });
   assert.deepEqual(await call("billing.importedList", { contractId: "plain" }), []);
+
+  await harness.behavior.callRpc("registry.update", {
+    kind: "contract", id: "plain", reference: "plain", clientId: "client", conversion: { kind: "none" }, importedArchive: "separate",
+  });
+  const archived = Buffer.from("%PDF-synthetic");
+  const record = Buffer.from("{}");
+  db.prepare("INSERT INTO imported_invoices VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run("separate", 2026, 9, "2026-10", "USD", "2500", record, sha256(record), archived, sha256(archived));
+  const listed = await call("billing.importedList", { contractId: "plain" });
+  assert.deepEqual(listed.map(row => [row.archive, row.number, row.minor]), [["separate", 9, "2500"]]);
+  assert.deepEqual(await call("billing.importedList", {}), []);
+  const fileKey = { contractId: "plain", archive: "separate", year: 2026, number: 9 };
+  assert.equal(Buffer.from((await call("billing.importedFile", fileKey)).contentBase64, "base64").toString(), "%PDF-synthetic");
+  await assert.rejects(call("billing.importedFile", { ...fileKey, contractId: "itq" }), { code: "forbidden" });
+  await assert.rejects(harness.behavior.callRpc("registry.update", {
+    kind: "contract", id: "plain", reference: "plain", clientId: "client", conversion,
+  }), { code: "invalid", message: "Для пересчёта по курсу ЦБ выберите валюту EUR." });
+  db.prepare("UPDATE ledger_registry_records SET body=json_set(body, '$.currency', 'USD') WHERE kind='settlement' AND id='itq'").run();
+  assert.ok(await call("billing.version", version));
+  rateReads = 0;
+  for (const [method, input] of [["billing.preview", confirmed], ["billing.close", {
+    ...confirmed, expectedVersion: 5, expectedDigest: withoutExpense.digest,
+  }]] as const) {
+    await assert.rejects(call(method, input), { code: "conflict", message: "Для пересчёта по курсу ЦБ выберите валюту EUR." });
+  }
+  assert.equal(rateReads, 0);
 
 });

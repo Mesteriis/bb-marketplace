@@ -81,6 +81,7 @@ async function verifyRegistry(width, colorScheme) {
     await page.getByText("Для выбранного клиента договоров пока нет.", { exact: true }).waitFor();
     await button("Новый договор").click();
     await select("Правило пересчёта").selectOption("cbr_surcharge");
+    await page.getByText("Для пересчёта по курсу ЦБ выберите валюту EUR.", { exact: true }).waitFor();
     await keyboardForm("Сохранить договор",
       ["Номер договора", "Срок оплаты, дней", "Правило пересчёта", "Надбавка, ₽ за евро", "Основание"], "contract");
     const colors = colorScheme === "dark"
@@ -254,6 +255,23 @@ async function verifyContractAssignment() {
         taskId: "task-2", contractId: "contract-2" },
       { instance: "fake", issueKey: "TEST-1", remoteId: "single", day: "2026-11-02", projectId: "project", taskId: "task" },
     ]);
+    for (const [summary, submit, method] of [
+      ["Записать вручную", "Добавить черновик", "manual"],
+      ["Встречи", "Учесть встречу", "meeting"],
+      ["Таймер", "Запустить таймер", "timerStart"],
+    ]) {
+      await page.getByText(summary, { exact: true }).click();
+      const form = page.locator("form").filter({ has: page.getByRole("button", { name: submit, exact: true }) });
+      await form.getByLabel("Задача").selectOption('["project","task-2"]');
+      await form.getByLabel("Договор").selectOption("contract-2");
+      if (method === "manual") {
+        await form.getByLabel("Начало (местное время)").fill("2026-11-02T10:00");
+        await form.getByLabel("Длительность, секунд").fill("60");
+      }
+      if (method === "meeting") await form.getByLabel("Встреча").selectOption("meeting");
+      await form.getByRole("button", { name: submit }).click();
+      assert.equal(await page.evaluate(method => window.ledgerTestCalls.find(([name]) => name === method)?.[1].contractId, method), "contract-2");
+    }
     console.log("PASS: multiple and single contract assignment");
   } finally {
     await page.close();

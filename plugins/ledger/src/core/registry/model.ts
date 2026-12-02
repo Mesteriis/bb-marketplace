@@ -5,6 +5,7 @@ export const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/);
 export const date = z.iso.date();
 const label = z.string().trim().min(1).max(500);
 export const contractSurchargeSource = z.string().trim().min(1).max(2000);
+export const conversionCurrencyMessage = "Для пересчёта по курсу ЦБ выберите валюту EUR.";
 const currency = z.string().regex(/^[A-Z]{3}$/);
 const minor = z.string().regex(/^[1-9][0-9]{0,29}$/);
 const taxId = z.string().min(1).max(32);

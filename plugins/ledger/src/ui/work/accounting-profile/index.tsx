@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { settlement, type RegistryRecord, type Settlement, type settlementForContract } from "../../../core/registry/model.ts";
+import { conversionCurrencyMessage, settlement, type RegistryRecord, type Settlement, type settlementForContract } from "../../../core/registry/model.ts";
 import { Empty, Feedback, Form, Row, describeIssue, useMutation, value } from "../primitives.tsx";
 
 type Contract = Extract<RegistryRecord, { kind: "contract" }>;
@@ -34,7 +34,7 @@ async function readSettlement(lookup: Lookup, query: SettlementQuery) {
   return saved;
 }
 
-function SettlementDetails({ clientId, contractId, lookup, save }: SettlementQuery & { lookup: Lookup; save?: Save }) {
+function SettlementDetails({ clientId, contractId, conversion, lookup, save }: SettlementQuery & { conversion?: Contract["conversion"]; lookup: Lookup; save?: Save }) {
   const [result, setResult] = useState<Result>({ status: "loading" });
   const scope = useRef<AbortSignal>(AbortSignal.abort());
   const mutation = useMutation();
@@ -71,6 +71,9 @@ function SettlementDetails({ clientId, contractId, lookup, save }: SettlementQue
             currency: value(data, "currency").toUpperCase(), accountId: value(data, "accountId"),
           });
           if (!input.success) throw new Error("Проверьте вид учёта, код валюты и расчётный счёт.");
+          if (conversion?.kind === "cbr_surcharge" && input.data.contour === "autonomo" && input.data.currency !== "EUR") {
+            throw new Error(conversionCurrencyMessage);
+          }
           await save(input.data);
           if (signal.aborted) return;
           const updated = await readSettlement(lookup, { clientId, contractId });
@@ -84,6 +87,7 @@ function SettlementDetails({ clientId, contractId, lookup, save }: SettlementQue
         </select></label>
         <label>Валюта расчётов<input name="currency" defaultValue={saved?.currency}
           pattern="[A-Za-z]{3}" required /></label>
+        {conversion?.kind === "cbr_surcharge" && <small>{conversionCurrencyMessage}</small>}
         <label>Расчётный счёт<input name="accountId" defaultValue={saved?.accountId} maxLength={256} required /></label>
       </Form>
       <Feedback mutation={mutation} />
@@ -111,7 +115,7 @@ function ClientSettlement({ clientId, contracts, settlementForContract, setSettl
       </select>
     </label>}
     {contract ? <SettlementDetails key={contract.id} clientId={clientId} contractId={contract.id}
-      lookup={settlementForContract} save={setSettlement} /> : <Empty>Выберите применимый договор.</Empty>}
+      conversion={contract.conversion} lookup={settlementForContract} save={setSettlement} /> : <Empty>Выберите применимый договор.</Empty>}
   </>;
 }
 

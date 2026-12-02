@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { z } from "zod";
 import {
-  RegistryError, employmentUpload, registryRecord, requireAccess, settlement, validateRatePeriod,
+  conversionCurrencyMessage, RegistryError, employmentUpload, registryRecord, requireAccess, settlement, validateRatePeriod,
   type Actor, type EmploymentDocument, type EmploymentUpload, type JournalEntry, type Rate, type RecordInput, type RecordKind, type RegistryRecord, type Settlement,
   type updateInput,
 } from "../../../core/registry/model.ts";
@@ -83,7 +83,7 @@ export function createRegistryStore(db: ImportDatabase) {
 
   function validateConversion(contract: Extract<RegistryRecord, { kind: "contract" }>, binding: Settlement) {
     if (binding.contour === "autonomo" && contract.conversion?.kind === "cbr_surcharge" && binding.currency !== "EUR") {
-      throw new RegistryError("invalid", "Для пересчёта по курсу ЦБ выберите валюту EUR.");
+      throw new RegistryError("invalid", conversionCurrencyMessage);
     }
   }
 

@@ -36,6 +36,7 @@ const external = [
 ];
 if (location.search === "?assignment") {
   initial.push({ kind: "contract", id: "contract-2", clientId: "client", reference: "T-02" });
+  tasks[1].contractIds = ["contract", "contract-2"];
   targets.push({ ...targets[1], contractId: "contract-2" });
   external[1].assignmentTargets = [targets[1], targets[3]];
   external.push({ ...external[1], remoteId: "single", jira, assignmentTargets: [target] });

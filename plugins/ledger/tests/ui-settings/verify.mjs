@@ -128,6 +128,17 @@ try {
       console.log(`PASS Chromium · ${width}px · ${theme} · обе формы помещаются`);
     }
   }
+  const bank = own.getByRole("textbox", { name: "Банк", exact: true });
+  await bank.fill("Мой новый банк");
+  await call("registry.update", { ...writes[0].record, address: "Новый адрес из другого окна" });
+  await employment.getByRole("textbox", { name: "Банк", exact: true }).fill("Ещё один банк");
+  await save(employment).click();
+  await employment.getByText("Запись сохранена.").waitFor();
+  await save(own).click();
+  await own.getByRole("alert").filter({ hasText: "Запись изменилась" }).waitFor();
+  assert.equal(await bank.inputValue(), "Мой новый банк");
+  const persisted = await call("registry.list", { kind: "business" });
+  assert.equal(persisted.items.find(item => item.id === "independent").address, "Новый адрес из другого окна");
   assert.deepEqual(errors, []);
   console.log("PASS Chromium · подсказки, ошибка у поля, сохранение двух контуров, перезагрузка, серверные переменные");
 } finally {

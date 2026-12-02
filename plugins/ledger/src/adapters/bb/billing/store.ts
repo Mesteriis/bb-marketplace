@@ -90,7 +90,7 @@ export function openBillingStore(db: ImportDatabase) {
   }
 
   return {
-    current, version, documents, readFile, assertExpensesAvailable,
+    current, version, documents, readFile,
     *readExpected(contractId: string, from: string, until: string) {
       for (const row of pending.all(contractId, from.slice(0, 7), until.slice(0, 7))) {
         const close = readVersion(row, { contractId, month: String(row.month) }, Number(row.version));

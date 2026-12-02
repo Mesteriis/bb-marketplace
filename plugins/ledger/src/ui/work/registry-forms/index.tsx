@@ -1,5 +1,5 @@
-import { useId, useState, type ComponentProps, type ReactNode } from "react";
-import { updateInput } from "../../../core/registry/model.ts";
+import { useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { conversionCurrencyMessage, updateInput } from "../../../core/registry/model.ts";
 import { isTimeZone } from "../../../core/time/time-zone.ts";
 import { Feedback, Form, useMutation, value as fieldValue } from "../primitives.tsx";
 import type { RegistryOperations } from "../types.ts";
@@ -40,6 +40,7 @@ function RegistryForm({ value, operations, onDone, records = [], kind, nameField
     children: ReactNode;
   }) {
   const mutation = useMutation(onDone);
+  const expected = useRef(value);
   return <div>
     <Form label={label} pending={mutation.pending} resetOnSuccess={!value} submit={async data => {
       if (validate && !validate(data)) return false;
@@ -55,7 +56,8 @@ function RegistryForm({ value, operations, onDone, records = [], kind, nameField
         }
         if (value) {
           if (!operations.update) throw new Error("Правка реестра недоступна.");
-          await operations.update(result.data, value);
+          const saved = await operations.update(result.data, expected.current ?? value);
+          expected.current = updateInput.parse(saved);
         } else {
           await operations.add(result.data);
         }
@@ -185,6 +187,7 @@ export function ContractForm({ clientId, ...props }: FormProps<"contract"> & { c
       </select>
     </label>
     {conversion === "cbr_surcharge" && <>
+      <small>{conversionCurrencyMessage}</small>
       <TextField label="Надбавка, ₽ за евро" name="surcharge" inputMode="decimal" required
         defaultValue={previous?.kind === "cbr_surcharge" ? previous.surcharge : undefined} />
       <label><span id={sourceLabel}>Основание</span>

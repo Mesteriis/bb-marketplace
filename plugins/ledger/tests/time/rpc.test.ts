@@ -178,6 +178,31 @@ test("time.assign requires an explicit valid contract when two contracts apply",
   assert.deepEqual(result.entries.map(row => [row.target?.contractId, row.needsReview]), [["extra", false]]);
 });
 
+test("локальные записи сохраняют выбранный договор на день события", async t => {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
+  t.after(() => harness.lifecycle.dispose());
+  harness.sdk.stub("plugins.callRpc", () => ({ meeting: { recordingStartedAt: 1791799200000,
+    endedAt: 1791799500000, durationSec: 300 } }));
+  registerTimeRpc(bb, {
+    timeZone: "UTC", now: () => new Date("2026-10-12T10:00:00Z"),
+    resolve: ({ day }) => (day === "2026-10-12" ? ["a", "b"] : ["a"]).map(contractId =>
+      ({ projectId: "p", contractId, taskId: "local", jira: null })),
+    jira: { list: async () => [], submit: async () => assert.fail() },
+  });
+  const base = { projectId: "p", taskId: "local", comment: "", contractId: "b" };
+  for (const [method, input] of [
+    ["time.manual", { id: "manual", startedAt: "2026-10-12T10:00:00Z", seconds: 60 }],
+    ["time.timerStart", { id: "timer" }],
+    ["time.meeting", { id: "meeting", meetingId: "m" }],
+  ] as const) {
+    const saved = await harness.behavior.callRpc(method, { ...base, ...input }) as { target: { contractId: string } };
+    assert.equal(saved.target.contractId, "b");
+    await assert.rejects(harness.behavior.callRpc(method, { ...base, ...input, contractId: "a" }), { code: "conflict" });
+  }
+  await assert.rejects(harness.behavior.callRpc("time.manual", { ...base, id: "late", seconds: 60,
+    startedAt: "2026-10-13T10:00:00Z" }), { code: "conflict" });
+});
+
 test("the calendar flags a Jira worklog with two rated contracts for the same project", async t => {
   const { bb, rpc, unlock } = await setup(t);
   const token = await unlock();

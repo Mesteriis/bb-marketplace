@@ -1,5 +1,7 @@
 import { experimental_PluginRpcCallError } from "@get-bb/plugin-sdk/app";
 
+import { conversionCurrencyMessage } from "../../../core/registry/model.ts";
+
 const messages = {
   session_ended: "Сеанс Ledger завершён.",
   forbidden: "Требуется действующий доступ к Ledger.",
@@ -30,6 +32,11 @@ export class LedgerClientError extends Error {
 
 export function rpcError(error: unknown): LedgerClientError {
   if (!(error instanceof experimental_PluginRpcCallError)) return new LedgerClientError("transport_error");
+  if ((error.code === "invalid" || error.code === "conflict") && error.message === conversionCurrencyMessage) {
+    const refusal = new LedgerClientError(error.code);
+    refusal.message = conversionCurrencyMessage;
+    return refusal;
+  }
   switch (error.code) {
     case "forbidden":
     case "conflict":

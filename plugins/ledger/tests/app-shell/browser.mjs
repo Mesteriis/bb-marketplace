@@ -163,6 +163,7 @@ test("entry enforces Retry-After, preserves WorkScreens navigation and clears pr
 });
 
 test("подключённые экраны проводят от проверок месяца до скачивания архивной версии", { timeout: 45_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-31T21:30:00Z") });
   const { quarterFixture, scope } = await import("../server/quarter-fixture.ts");
   const { bb, rpc, token, post, close, attach, pdf } = await quarterFixture(t);
   await rpc("registry.add", { token, kind: "project", id: scope.projectId, clientId: "customer",
@@ -230,6 +231,7 @@ test("подключённые экраны проводят от проверо
       await route.fulfill({ contentType: "text/html", body: '<html lang="ru"><meta charset="utf-8"><div id="root"></div></html>' });
     }
   });
+  await page.clock.setFixedTime(new Date("2026-10-31T21:30:00Z"));
   await page.goto(origin + "/connected");
   await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
@@ -239,7 +241,7 @@ test("подключённые экраны проводят от проверо
   const month = () => page.getByText("Расчётный месяц", { exact: true }).locator("input");
   await page.getByLabel("Ключ доступа").fill(credential);
   await button("Войти").click();
-  await month().fill("2026-11");
+  assert.equal(await month().inputValue(), "2026-11");
   await page.getByText("Последние события", { exact: true }).waitFor();
   await page.getByText("Выпуск счёта", { exact: true }).waitFor();
   assert.equal(await button("Открыть задачу «Подтвердить перенос MacTower»").count(), 0);

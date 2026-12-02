@@ -9,7 +9,7 @@ import type { BillingRatesResult } from "../../../core/billing-fx/rates.ts";
 import { lastWorkingDate, type BillingCalendar } from "../../../core/billing-fx/calendar.ts";
 import { generalExpenseProject } from "../../../core/expenses/contracts.ts";
 import { timeSchemas } from "../../../core/time/contract.ts";
-import { id, RegistryError, type Actor, type Settlement } from "../../../core/registry/model.ts";
+import { conversionCurrencyMessage, id, RegistryError, type Actor, type Settlement } from "../../../core/registry/model.ts";
 import { readItqOfficialRates } from "../billing-fx/cbr.ts";
 import { decodeOriginal } from "../expenses/original-format.ts";
 import { openExpenseStore } from "../expenses/store.ts";
@@ -111,7 +111,6 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
   }
 
   function collect(input: z.infer<typeof selection>, actor: Actor, clientId: string): Compensation[] {
-    store.assertExpensesAvailable(input, input.compensations);
     const seen = new Set<string>();
     return input.compensations.map(({ projectId, expenseId, eurMinor, basis, originalIds }) => {
       const project = findProject(actor, projectId);
@@ -128,7 +127,9 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
         after = page.at(-1)?.id ?? "";
       } while (!expense && after && after < expenseId);
       if (!expense) return refuse("not_found", "Расход для компенсации не найден.");
-      if (expenseEligibility(db, input, { projectId, expenseId, date: expense.date }) === "unavailable") {
+      const eligibility = expenseEligibility(db, input, { projectId, expenseId, date: expense.date });
+      if (eligibility === "claimed") refuse("conflict", "Расход уже включён в другой расчёт.");
+      if (eligibility === "unavailable") {
         refuse("invalid", "Для расхода нет ставки по этому договору на дату расхода.");
       }
       const requested = new Set(originalIds);
@@ -159,7 +160,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
       if (!version) refuse("conflict", "Условия договора не подтверждены.");
       return { kind: conversion.kind, versionId: version.id, currency: settlement.currency };
     }
-    if (settlement.currency !== "EUR") refuse("conflict", "Для пересчёта по курсу ЦБ выберите валюту EUR.");
+    if (settlement.currency !== "EUR") refuse("conflict", conversionCurrencyMessage);
     const policy = contractPolicy.safeParse(contractPolicyFor(registry, actor, key));
     if (!policy.success) refuse("conflict", "Условия договора не подтверждены.");
     return { kind: conversion.kind, contract: policy.data };
@@ -243,7 +244,9 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     }, true),
     "billing.close": (input, context) => run(input, context, async access => {
       const value = await preview(input, context, access);
-      const { actor, settlement } = authorize(input, context, true);
+      const refreshed = authorize(input, context, true);
+      requirePolicy(input, refreshed);
+      const { actor, settlement } = refreshed;
       deps.beforeClose?.(input.month, settlement);
       if (value.digest !== input.expectedDigest) refuse("conflict", "Данные изменились после предпросмотра.");
       return store.close({
