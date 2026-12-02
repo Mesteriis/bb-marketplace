@@ -9,6 +9,12 @@ import { JiraConnectionError } from "./gateway.ts";
 export const jiraConnectionsContract = defineRpcContract(jiraConnectionSchemas);
 export const jiraProjectsContract = defineRpcContract(jiraProjectSchemas);
 
+function uniqueId(base: string, taken: ReadonlySet<string>) {
+  let id = base;
+  for (let attempt = 2; taken.has(id); attempt++) id = `${base.slice(0, 120)}-${attempt}`;
+  return id;
+}
+
 type Registry = Pick<ReturnType<typeof createRegistryStore>, "add" | "update">;
 
 function refuse(error: unknown): never {
@@ -49,23 +55,35 @@ export function registerJiraConnections(registryBb: BbPluginApi, timeBb: BbPlugi
     },
     async "jira.connection.save"({ connection: input, expected, apiToken }, context) {
       const author = actor();
+      const signal = context.experimental_signal;
+      let candidate = input;
+      if (!expected) {
+        // IDs are unique across the profile, not per client; a new connection never inherits a key left under its reference.
+        candidate = { ...input, id: uniqueId(input.id, new Set(gateway.connections().map(record => record.id))) };
+        try {
+          await keys.remove(candidate.id, signal);
+        } catch (error) {
+          if (error instanceof KeyStoreUnavailable) {
+            throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Хранилище ключей недоступно: подключение не сохранено." });
+          }
+          throw error;
+        }
+      }
       let record: JiraConnection;
       try {
-        record = asConnection(expected ? registry.update(author, input, expected) : registry.add(author, input));
+        record = asConnection(expected ? registry.update(author, candidate, expected) : registry.add(author, candidate));
       } catch (error) {
         refuse(error);
       }
-            try {
-        if (record.disabled) await keys.remove(record.id, context.experimental_signal);
-        else if (apiToken) await keys.put(record.id, apiToken, context.experimental_signal);
+      let warning: string | undefined;
+      try {
+        if (record.disabled) await keys.remove(record.id, signal);
+        else if (apiToken) await keys.put(record.id, apiToken, signal);
       } catch (error) {
-        if (error instanceof KeyStoreUnavailable) {
-          throw new experimental_PluginRpcRefusal({ code: "conflict",
-            message: "Подключение сохранено, но ключ не записан: хранилище ключей недоступно." });
-        }
-        throw error;
+        if (!(error instanceof KeyStoreUnavailable)) throw error;
+        warning = "Подключение сохранено, но ключ не записан: хранилище ключей недоступно. Откройте «Изменить» и введите ключ ещё раз.";
       }
-      return result(record, context.experimental_signal);
+      return { ...await result(record, signal), ...(warning ? { warning } : {}) };
     },
     async "jira.connection.disable"({ id: connectionId, expected }, context) {
       const author = actor();
@@ -99,6 +117,10 @@ export function registerJiraConnections(registryBb: BbPluginApi, timeBb: BbPlugi
   });
 
   timeBb.rpc.register(jiraProjectsContract, {
+    async "jira.notices"({ clientId }, context) {
+      const { notices } = await gateway.known(context.experimental_signal);
+      return { notices: notices.filter(notice => clientId === undefined || notice.clientId === clientId) };
+    },
     async "jira.projects"({ clientId, instance }, context) {
       try {
         return { projects: await gateway.projects(clientId, instance, context.experimental_signal) };

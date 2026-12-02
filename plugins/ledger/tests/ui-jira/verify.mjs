@@ -26,6 +26,7 @@ const sites = {
   "https://alpha2.atlassian.net": { authorization: basic, status: 0, projects: { AAA: "Проект Альфа" } },
 };
 const jiraRequests = [];
+let searchGate = null;
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(input instanceof Request ? input.url : input);
@@ -42,6 +43,7 @@ globalThis.fetch = async (input, init = {}) => {
   const project = /^\/rest\/api\/3\/project\/([A-Z]+)$/.exec(url.pathname);
   if (project) return keys.includes(project[1]) ? json({ key: project[1] }) : json({}, 404);
   if (url.pathname === "/rest/api/3/project/search") {
+    if (searchGate) await searchGate.promise;
     const startAt = Number(url.searchParams.get("startAt"));
     const values = keys.slice(startAt, startAt + 2).map(key => ({ key, name: site.projects[key] }));
     return json({ startAt, total: keys.length, isLast: startAt + 2 >= keys.length, values });
@@ -51,8 +53,10 @@ globalThis.fetch = async (input, init = {}) => {
 
 const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
 const secrets = new Map();
+const vault = { down: false };
 harness.sdk.stub("plugins.callRpc", ({ pluginId, method, input }) => {
   if (pluginId !== "makosh-credential-vault") throw new Error("Плагин недоступен в тесте.");
+  if (vault.down) throw new Error("Credential Vault: locked");
   if (method === "experimental_get") return { secret: secrets.get(input.ref) ?? null };
   if (method === "experimental_put") { secrets.set(input.ref, input.secret); return { stored: true }; }
   if (method === "experimental_remove") return { removed: secrets.delete(input.ref) };
@@ -126,7 +130,7 @@ try {
   assert.equal(await page.getByLabel("Имя инстанса", { exact: true }).inputValue(), "alpha-jira");
   const keyField = page.getByLabel("Ключ API Atlassian", { exact: true });
   assert.equal(await keyField.getAttribute("type"), "password");
-  await page.getByLabel("Адрес Jira", { exact: true }).fill("https://alpha.atlassian.net/");
+  await page.getByLabel("Адрес Jira", { exact: true }).fill("https://Alpha.Atlassian.NET/");
   await page.getByLabel("Почта учётной записи Atlassian", { exact: true }).fill("alpha@example.test");
   await keyField.fill(KEY);
   await button("Добавить подключение Jira").click();
@@ -141,16 +145,22 @@ try {
   await connection("alpha-jira").locator(".lw-badge", { hasText: "подключено" }).waitFor();
   console.log("PASS Chromium · подключение добавлено и проверено");
 
-  // The project form lists the Jira projects (two pages) and saves the chosen key.
+  // The project form lists the Jira projects (two pages) and saves the chosen key; a key typed while
+  // the list loads survives the switch to the list.
+  let release;
+  searchGate = { promise: new Promise(resolve => { release = resolve; }) };
   await button("Изменить проект").click();
+  await page.getByText("Загружается список проектов Jira…").waitFor();
+  await page.getByLabel("Проект в Jira", { exact: true }).fill("AAB");
+  release();
+  searchGate = null;
   assert.deepEqual(await select("Подключение Jira").locator("option").allTextContents(),
     ["Без трекера", "alpha-jira — alpha.atlassian.net"]);
   const jiraProject = select("Проект в Jira");
   await jiraProject.locator("option", { hasText: "AAD — Четвёртый проект" }).waitFor({ state: "attached" });
   assert.deepEqual(await jiraProject.locator("option").allTextContents(),
     ["Выберите проект Jira", "AAA — Проект Альфа", "AAB — Второй проект", "AAD — Четвёртый проект"]);
-  assert.equal(await jiraProject.inputValue(), "AAA");
-  await jiraProject.selectOption("AAB");
+  assert.equal(await jiraProject.inputValue(), "AAB");
   await button("Сохранить проект").click();
   await button("Сохранить проект").waitFor({ state: "detached" });
   assert.equal((await project()).jiraProjectKey, "AAB");
@@ -223,6 +233,14 @@ try {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 
+  vault.down = true;
+  await page.getByLabel("Ключ API Atlassian", { exact: true }).fill("alpha-key-0009");
+  await button("Сохранить подключение").click();
+  await page.getByRole("alert").filter({ hasText: "Подключение сохранено, но ключ не записан: хранилище ключей недоступно. Откройте «Изменить» и введите ключ ещё раз." }).waitFor();
+  await button("Сохранить подключение").waitFor();
+  assert.equal(await page.getByLabel("Ключ API Atlassian", { exact: true }).inputValue(), "");
+  vault.down = false;
+  console.log("PASS Chromium · сбой записи ключа: форма остаётся в режиме правки с объяснением");
   await page.getByLabel("Адрес Jira", { exact: true }).fill("https://alpha2.atlassian.net");
   await button("Сохранить подключение").click();
   await page.getByText("Подключение сохранено.").waitFor();

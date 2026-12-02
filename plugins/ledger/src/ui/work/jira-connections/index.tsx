@@ -22,6 +22,16 @@ export function useJiraConnections(jira: JiraOperations | undefined, clientId: s
   return { items: loaded.items, error: loaded.error, refresh };
 }
 
+/** `https://Name.Atlassian.net/` → `https://name.atlassian.net`; anything unparsable is left for the schema to reject. */
+function normalizedOrigin(value: string) {
+  try {
+    const url = new URL(value);
+    return url.pathname === "/" && !url.search && !url.hash ? url.origin : value;
+  } catch {
+    return value;
+  }
+}
+
 function host(origin: string) {
   try {
     return new URL(origin).host;
@@ -48,9 +58,9 @@ export function JiraConnections({ clientId, jira, canEdit, projects, items, erro
   refresh(): void;
 }) {
   const headingId = useId();
-  const [editor, setEditor] = useState<{ id?: string }>();
+  const [editor, setEditor] = useState<{ id?: string; round?: number }>();
   const [checks, setChecks] = useState<Record<string, JiraCheck | string>>({});
-  const [saved, setSaved] = useState<string>();
+  const [saved, setSaved] = useState<{ text: string; warning: boolean }>();
   const mutation = useMutation(refresh);
   const canSave = canEdit && !!jira.save;
   function open(next: typeof editor) {
@@ -99,19 +109,22 @@ export function JiraConnections({ clientId, jira, canEdit, projects, items, erro
       </div>;
     })}
     <Feedback mutation={mutation} />
-    {saved && <p role="status">{saved}</p>}
+    {saved && (saved.warning
+      ? <p role="alert" className="lw-notice">{saved.text}</p>
+      : <p role="status">{saved.text}</p>)}
     {canSave && items && <div className="lw-actions">
       <button type="button" aria-expanded={!!editor && !editor.id} onClick={() => open(editor && !editor.id ? undefined : {})}>
         Добавить подключение
       </button>
     </div>}
-    {canSave && items && editor && (!editor.id || edited) && <ConnectionForm key={editor.id ?? "new"}
+    {canSave && items && editor && (!editor.id || edited) && <ConnectionForm key={`${editor.id ?? "new"}:${editor.round ?? 0}`}
       clientId={clientId} value={edited} items={items} jira={jira}
       suggestion={edited ? undefined : suggestedInstance(clientId, projects, items)}
-      onSaved={message => {
-        setSaved(message);
+      onSaved={(message, saved) => {
+        setSaved({ text: message, warning: !!saved.warning });
         if (edited) setChecks(({ [edited.id]: _, ...rest }) => rest);
-        setEditor(undefined);
+        // A refused key write keeps the form open on the saved record, with an empty key field.
+        setEditor(current => saved.warning ? { id: saved.connection.id, round: (current?.round ?? 0) + 1 } : undefined);
         refresh();
       }} />}
   </section>;
@@ -132,7 +145,7 @@ function ConnectionForm({ clientId, value, items, jira, suggestion, onSaved }: {
   items: readonly JiraConnectionItem[];
   jira: JiraOperations;
   suggestion?: string;
-  onSaved(message: string): void;
+  onSaved(message: string, saved: JiraConnectionItem & { warning?: string }): void;
 }) {
   const mutation = useMutation();
   const needsKey = !value || !!value.disabled;
@@ -144,13 +157,13 @@ function ConnectionForm({ clientId, value, items, jira, suggestion, onSaved }: {
         const taken = new Set(items.map(item => item.connection.id));
         const parsed = jiraConnection.safeParse({
           kind: "jiraConnection", id: value?.id ?? recordId(instance, taken), clientId, instance,
-          origin: fieldValue(data, "origin").replace(/\/$/, ""), email: fieldValue(data, "email"),
+          origin: normalizedOrigin(fieldValue(data, "origin")), email: fieldValue(data, "email"),
         });
         if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Проверьте значения полей.");
         const apiToken = typeof data.get("apiToken") === "string" ? String(data.get("apiToken")).trim() : "";
         if (needsKey && !apiToken) throw new Error("Укажите ключ API Atlassian.");
-        await jira.save!({ connection: parsed.data, ...(value ? { expected: value } : {}), ...(apiToken ? { apiToken } : {}) });
-        onSaved(value ? "Подключение сохранено." : "Подключение добавлено.");
+        const saved = await jira.save!({ connection: parsed.data, ...(value ? { expected: value } : {}), ...(apiToken ? { apiToken } : {}) });
+        onSaved(saved.warning ?? (value ? "Подключение сохранено." : "Подключение добавлено."), saved);
       }, "")}>
       {value
         ? <label>Имя инстанса<input value={value.instance} readOnly aria-readonly /></label>

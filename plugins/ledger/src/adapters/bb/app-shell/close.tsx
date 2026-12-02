@@ -4,6 +4,19 @@ import { z } from "zod";
 import { billingSchemas } from "../../../core/billing/contracts.ts";
 import { MonthClosePanel } from "../finance-screens/index.ts";
 import type { ManualRequirement } from "../finance-screens/billing.ts";
+import { jiraNoticeText } from "../../../ui/work/jira-notice.ts";
+import { jiraProjectSchemas } from "../jira/contract.ts";
+import { useFinanceData } from "../finance-screens/resource.ts";
+
+/** Jira problems of the contract's client; silent without the time scope. */
+function JiraCloseNotices({ client, clientId }: Pick<Props, "client"> & { clientId: string }) {
+  const { data } = useFinanceData(async () => jiraProjectSchemas["jira.notices"].output
+    .parse(await client.call("jira.notices", { clientId })).notices);
+  if (data.status !== "ready" || !data.value.length) return null;
+  return <div className="lw-notice" role="alert" aria-label="Подключения Jira">
+    <ul>{data.value.map(notice => <li key={notice.instance}>{jiraNoticeText(notice, "close")}</li>)}</ul>
+  </div>;
+}
 
 type Props = Omit<ComponentProps<typeof MonthClosePanel>, "confirmationId" | "manualRates" | "onRateRequirement">;
 
@@ -47,6 +60,7 @@ export function ClosePanel(props: Props) {
   }
 
   return <>
+    <JiraCloseNotices client={client} clientId={contract.clientId} />
     <MonthClosePanel {...props} confirmationId={confirmationId} onRateRequirement={setRequirement} />
     {manual && !confirmationId && <form onSubmit={event => void submit(event)}>
       <h2>Подтверждение ручного курса</h2>

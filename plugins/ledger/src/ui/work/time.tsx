@@ -4,7 +4,8 @@ import { timeSchemas, type CalendarEntry } from "../../core/time/contract.ts";
 import type { RegistryRecord } from "../../core/registry/model.ts";
 import { Card, DateLabel, Empty, Feedback, Form, Row, describeIssue, useMutation, useRequestId, value } from "./primitives.tsx";
 import { DatedTargets } from "./dated-targets.tsx";
-import type { Calendar, JiraNotice, TaskChoice, WorkScreensProps } from "./types.ts";
+import type { Calendar, TaskChoice, WorkScreensProps } from "./types.ts";
+import { jiraNoticeText } from "./jira-notice.ts";
 
 type TimeProps = WorkScreensProps["time"];
 type Contract = Extract<RegistryRecord, { kind: "contract" }>;
@@ -263,11 +264,6 @@ function ActiveTimer({ timer, time, refresh, stopped }: {
   </Card>;
 }
 
-function noticeText({ clientName, instance, kind, reason }: JiraNotice) {
-  if (kind === "failing") return `${clientName}: Jira не отвечает (${instance}): ${reason}. Данные могут быть неполными.`;
-  const detail = reason === "Jira не подключена" ? "нет подключения" : reason;
-  return `${clientName}: Jira не подключена (${instance}: ${detail}). Настройте подключение в карточке клиента на экране «Клиенты».`;
-}
 
 export function Time({ time, projects, contracts, projectIds, allowAssignments }: {
   time: TimeProps;
@@ -323,7 +319,7 @@ export function Time({ time, projects, contracts, projectIds, allowAssignments }
     {!time.canEdit && <p>Доступен просмотр времени.</p>}
     {time.jiraNotices?.length
       ? <div className="lw-notice" role="alert"><ul className="lw-jira-notices">
-        {time.jiraNotices.map(notice => <li key={notice.instance}>{noticeText(notice)}</li>)}
+        {time.jiraNotices.map(notice => <li key={notice.instance}>{jiraNoticeText(notice)}</li>)}
       </ul></div>
       : time.jiraUnavailable && <p className="lw-notice" role="alert">Jira недоступна. Данные могут быть неполными.</p>}
     {running && <ActiveTimer key={running.id} timer={running} time={time} refresh={refresh} stopped={() => {

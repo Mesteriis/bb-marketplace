@@ -32,6 +32,8 @@ export type FakeSite = {
   worklogs: Worklog[];
   /** HTTP status forced for every request. */
   status?: number;
+  /** Never answers; the request ends only when its signal aborts. */
+  hang?: boolean;
 };
 
 export type JiraRequest = { origin: string; method: string; path: string; authorization: string | null; body: unknown };
@@ -51,6 +53,9 @@ export function fakeJira(t: TestContext, sites: Record<string, FakeSite>) {
     const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
       status, headers: { "content-type": "application/json" },
     });
+    if (site.hang) {
+      return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }));
+    }
     if (site.status) return json({ errorMessages: ["synthetic"] }, site.status);
     if (headers.get("authorization") !== site.authorization) return json({}, 401);
     const visible = Object.keys(site.projects).filter(key => !site.hidden?.includes(key));

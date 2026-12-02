@@ -101,7 +101,10 @@ export function createWorkScreenOperations(
       const { items } = await invoke("jira.connections", { clientId }, jiraConnectionSchemas["jira.connections"].output, rights.registry);
       return items.map(asItem);
     },
-    save: async input => asItem(await invoke("jira.connection.save", input, jiraConnectionSchemas["jira.connection.save"].output, registryWrite)),
+    async save(input) {
+      const saved = await invoke("jira.connection.save", input, jiraConnectionSchemas["jira.connection.save"].output, registryWrite);
+      return { ...asItem(saved), ...(saved.warning ? { warning: saved.warning } : {}) };
+    },
     disable: async (id, expected) => asItem(await invoke("jira.connection.disable", { id, expected },
       jiraConnectionSchemas["jira.connection.disable"].output, registryWrite)),
     check: id => invoke("jira.connection.check", { id }, jiraConnectionSchemas["jira.connection.check"].output, rights.registry),

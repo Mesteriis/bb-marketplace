@@ -42,6 +42,7 @@ try {
   harness.sdk.stub("plugins.callRpc", ({ pluginId, method }) => {
     if (pluginId !== "makosh-credential-vault") throw new Error("Плагин недоступен в тесте.");
     if (method === "experimental_get") return { secret: null };
+    if (method === "experimental_remove") return { removed: false };
     throw new Error(method);
   });
   await call("jira.connection.save", { connection: { kind: "jiraConnection", id: "independent-jira", clientId: "independent",

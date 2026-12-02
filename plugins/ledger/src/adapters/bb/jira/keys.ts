@@ -2,6 +2,8 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 
 const vaultPlugin = "makosh-credential-vault";
+/** A locked Vault waiting for Keychain approval must not hold a screen: give up and report it unavailable. */
+const VAULT_TIMEOUT_MS = 5_000;
 
 export class KeyStoreUnavailable extends Error {
   constructor() {
@@ -25,7 +27,9 @@ export function vaultJiraKeys(plugins: BbPluginApi["sdk"]["plugins"]): JiraKeySt
   const ref = (connectionId: string) => `ledger-jira:v1:${connectionId}`;
   async function call<T>(method: string, input: Record<string, string>, outputSchema: z.ZodType<T>, signal?: AbortSignal) {
     try {
-      return await plugins.callRpc({ pluginId: vaultPlugin, method, input, outputSchema, signal });
+      const deadline = AbortSignal.timeout(VAULT_TIMEOUT_MS);
+      return await plugins.callRpc({ pluginId: vaultPlugin, method, input, outputSchema,
+        signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
     } catch {
       signal?.throwIfAborted();
       throw new KeyStoreUnavailable();

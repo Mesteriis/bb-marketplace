@@ -33,6 +33,8 @@ export type BillingDependencies = {
     "compensationEurMinor" | "compensationNeedsConversion">;
   billingCalendar?: (month: string) => BillingCalendar | null;
   readCalendar?: (month: string, signal: AbortSignal) => Promise<CalendarMonth>;
+  /** Why an incomplete Jira period cannot be calculated, naming the client and connection; null when unknown. */
+  jiraBlocker?: (signal: AbortSignal) => Promise<string | null>;
   readRates?: (month: string, signal: AbortSignal) => Promise<BillingRatesResult>;
   now?: () => Date;
 };
@@ -182,6 +184,10 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     if (policy.kind !== initialPolicy.kind) refuse("conflict", staleCalculationMessages.policy);
     const { actor, settlement } = access;
     const calendarSnapshot = timeSchemas["time.calendar"].output.parse(calendar);
+    if (calendarSnapshot.jiraComplete === false) {
+      const reason = await deps.jiraBlocker?.(signal);
+      if (reason) refuse("conflict", reason);
+    }
     const rateOn = (query: Parameters<typeof registry.rateOn>[1]) => registry.rateOn(actor, query);
     let confirmationId: string | null = null;
     const base = { month: input.month, calendar: calendarSnapshot };

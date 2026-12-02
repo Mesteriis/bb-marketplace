@@ -105,8 +105,9 @@ export default function plugin(bb: BbPluginApi) {
     async "workspace.time"({ taskId, on, startedAt }, context) {
       const day = on ?? civilDay(startedAt ? new Date(startedAt) : new Date(), timeZone);
       if (taskId) return { targets: resolveTarget({ day, taskId }).map(target => ({ target })) };
-      const calendar = timeSchemas["time.calendar"].output.parse(await owner.invoke(
-        "time.calendar", { view: "month", anchor: day }, context.experimental_signal));
+      // The catalog answers from known Jira state; the calendar read on the screen asks Jira itself.
+      const calendar = timeSchemas["time.calendar"].output.parse(await jira.withoutNetwork(async () => owner.invoke(
+        "time.calendar", { view: "month", anchor: day }, context.experimental_signal)));
       const targets = new Map<string, { target: NonNullable<typeof calendar.entries[number]["target"]> }>();
       for (const row of calendar.entries) {
         const choices = row.target ? [row.target] : row.jira
@@ -118,8 +119,7 @@ export default function plugin(bb: BbPluginApi) {
       })).then(response => response.meetings.flatMap(({ id, title, endedAt, recordingStartedAt }) =>
         endedAt !== null && recordingStartedAt !== null ? [{ id, title, startedAt: new Date(recordingStartedAt).toISOString() }] : []),
         () => []);
-      const jiraNotices = await jira.notices(context.experimental_signal);
-      const jiraUnavailable = await jira.unusable(context.experimental_signal);
+      const { notices: jiraNotices, unusable: jiraUnavailable } = await jira.known(context.experimental_signal);
       requireTime();
       context.experimental_signal.throwIfAborted();
       const timer = timeStore.all().find(row => row.state === "running");
@@ -140,6 +140,7 @@ export default function plugin(bb: BbPluginApi) {
     archive: config.archive, resolveActor: requireTime, registry,
     billingCalendar: config.calendar,
     compensationSummary: workspace.compensationSummary,
+    jiraBlocker: signal => jira.blocker(signal),
     beforeClose(month, settlement) {
       if (workspace.monthChecks(month, settlement.contractId, settlement).some(check => !check.completed)) {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Завершите открытые проверки месяца." });
@@ -261,7 +262,7 @@ export default function plugin(bb: BbPluginApi) {
         return items;
       };
       return { timeZone, businesses: records("business"), clients: records("client"), contracts: records("contract"), projects: records("project"),
-        archive: config.archive, jiraUnavailable: !jira.configured() };
+        archive: config.archive };
     },
   });
   owner.scoped("archive").rpc.register(defineRpcContract({

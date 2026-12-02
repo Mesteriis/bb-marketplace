@@ -35,6 +35,8 @@ export function JiraProjectFields({ jira, instance: storedInstance, projectKey: 
   const helpId = useId();
   const [instance, setInstance] = useState(storedInstance ?? "");
   const [catalog, setCatalog] = useState<Catalog>();
+  // A key typed while the list loads survives the switch to the list.
+  const [typed, setTyped] = useState("");
   const connection = jira.connections.find(item => item.instance === instance);
   const load = connection && !connection.disabled ? jira.projects : undefined;
 
@@ -58,7 +60,10 @@ export function JiraProjectFields({ jira, instance: storedInstance, projectKey: 
 
   return <>
     <label>Подключение Jira
-      <select name="jiraInstance" value={instance} onChange={event => setInstance(event.target.value)}>
+      <select name="jiraInstance" value={instance} onChange={event => {
+        setInstance(event.target.value);
+        setTyped("");
+      }}>
         <option value="">Без трекера</option>
         {jira.connections.map(item => <option key={item.id} value={item.instance}>
           {item.instance} — {host(item.origin)}{item.disabled ? " (отключено)" : ""}
@@ -70,14 +75,16 @@ export function JiraProjectFields({ jira, instance: storedInstance, projectKey: 
       ? <div className="lw-jira-key">
         <label>Проект в Jira<input key={`manual:${instance}`} name="jiraProjectKey" required maxLength={128}
           pattern="[A-Z][A-Z0-9_]*" title="Ключ проекта Jira латинскими заглавными буквами, например EDGR"
-          defaultValue={keepKey} aria-describedby={helpId} /></label>
+          defaultValue={typed || keepKey} onChange={event => setTyped(event.target.value.trim())} aria-describedby={helpId} /></label>
         <small id={helpId} role={list?.state === "error" ? "alert" : undefined}>
           {manualReason ?? "Загружается список проектов Jira…"}
         </small>
       </div>
       : <label>Проект в Jira
-        <select key={`list:${instance}`} name="jiraProjectKey" required defaultValue={keepKey ?? ""}>
+        <select key={`list:${instance}`} name="jiraProjectKey" required defaultValue={typed || keepKey || ""}>
           <option value="">Выберите проект Jira</option>
+          {typed && typed !== keepKey && !list.projects.some(project => project.key === typed) &&
+            <option value={typed}>{typed} — введено вручную</option>}
           {keepKey && !list.projects.some(project => project.key === keepKey) &&
             <option value={keepKey}>{keepKey} — нет в списке Jira</option>}
           {list.projects.map(project => <option key={project.key} value={project.key}>{project.key} — {project.name}</option>)}

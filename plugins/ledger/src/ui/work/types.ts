@@ -27,13 +27,14 @@ export type JiraCheck = { status: JiraConnectionStatus; account: string | null; 
 /** A client's Jira connections. The API key is write-only: nothing here returns it. */
 export type JiraOperations = {
   list(clientId: string): Promise<JiraConnectionItem[]>;
-  save?(input: { connection: JiraConnection; expected?: JiraConnection; apiToken?: string }): Promise<JiraConnectionItem>;
+  /** `warning` when the record was saved but the key could not be stored. */
+  save?(input: { connection: JiraConnection; expected?: JiraConnection; apiToken?: string }): Promise<JiraConnectionItem & { warning?: string }>;
   disable?(id: string, expected: JiraConnection): Promise<JiraConnectionItem>;
   check(id: string): Promise<JiraCheck>;
   /** Projects visible to the connection's account; requires the time scope. */
   projects?(clientId: string, instance: string): Promise<{ key: string; name: string }[]>;
 };
-export type JiraNotice = { clientName: string; instance: string; kind: "disconnected" | "failing"; reason: string };
+export type JiraNotice = { clientId: string; clientName: string; instance: string; kind: "disconnected" | "failing"; reason: string };
 
 export type WorkIssue = { code?: string; message?: string };
 export type Calendar = TimeOutput<"time.calendar">;

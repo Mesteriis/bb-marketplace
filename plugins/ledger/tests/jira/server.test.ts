@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { capture, decode, initializeBackupProfile, preview, restore } from "../../src/adapters/bb/backup/snapshot.ts";
+import { createJiraGateway } from "../../src/adapters/bb/jira/gateway.ts";
+import { createTimeStore } from "../../src/adapters/bb/time/store.ts";
 import { setup } from "../server/fixture.ts";
 import { fakeJira, fakeVault, type FakeSite } from "./fake.ts";
 
@@ -110,8 +112,8 @@ test("подключение во время работы, смена ключа
   assert.deepEqual(await env.rows(), [["mactower", "alpha-jira", "900", 1200]]);
   const before = await env.call("workspace.time", {}) as { jiraNotices: unknown[] };
   assert.deepEqual(before.jiraNotices, [
-    { clientName: "Клиент Альфа", instance: "alpha-jira", kind: "disconnected", reason: "Jira не подключена" },
-    { clientName: "Клиент Бета", instance: "beta-jira", kind: "disconnected", reason: "Jira не подключена" },
+    { clientId: "alpha", clientName: "Клиент Альфа", instance: "alpha-jira", kind: "disconnected", reason: "Jira не подключена" },
+    { clientId: "beta", clientName: "Клиент Бета", instance: "beta-jira", kind: "disconnected", reason: "Jira не подключена" },
   ]);
   assert.equal(requests.length, 0);
 
@@ -142,7 +144,7 @@ test("подключение во время работы, смена ключа
   assert.equal(requests.length, count);
   const after = await env.call("workspace.time", {}) as { jiraNotices: unknown[] };
   assert.deepEqual(after.jiraNotices[0],
-    { clientName: "Клиент Альфа", instance: "alpha-jira", kind: "disconnected", reason: "подключение отключено" });
+    { clientId: "alpha", clientName: "Клиент Альфа", instance: "alpha-jira", kind: "disconnected", reason: "подключение отключено" });
   assert.deepEqual(await env.call("registry.list", { kind: "project" }).then(page => (page as { items: unknown[] }).items.length), 2);
 });
 
@@ -163,7 +165,7 @@ test("отказ /myself у одного подключения не мешае�
   ]);
   const workspace = await env.call("workspace.time", {}) as { jiraNotices: unknown[]; jiraUnavailable: boolean };
   assert.deepEqual(workspace.jiraNotices, [
-    { clientName: "Клиент Альфа", instance: "alpha-jira", kind: "failing", reason: "Jira не приняла почту и ключ" },
+    { clientId: "alpha", clientName: "Клиент Альфа", instance: "alpha-jira", kind: "failing", reason: "Jira не приняла почту и ключ" },
   ]);
   assert.equal(workspace.jiraUnavailable, false);
 });
@@ -267,7 +269,7 @@ test("реестр: уникальный инстанс, проекты толь
     ["alpha-jira", "alpha-second", "beta-jira", "takes-alpha"]);
   const workspace = await env.call("workspace.time", {}) as { jiraNotices: { instance: string; reason: string }[] };
   assert.deepEqual(workspace.jiraNotices.find(notice => notice.instance === "legacy"),
-    { clientName: "Клиент Альфа", instance: "legacy", kind: "disconnected", reason: "Jira не подключена" });
+    { clientId: "alpha", clientName: "Клиент Альфа", instance: "legacy", kind: "disconnected", reason: "Jira не подключена" });
 
   const storage = env.bb.storage.database();
   const source = { exec: (sql: string) => storage.exec(sql),
@@ -330,4 +332,134 @@ test("старая база без подключений открывается
   initializeBackupProfile(source, target);
   restore(target, old);
   assert.equal(target.prepare("SELECT count(*) AS total FROM ledger_registry_records WHERE kind='jiraConnection'").get()?.total, 0);
+});
+
+async function billingFor(env: Awaited<ReturnType<typeof world>>) {
+  for (const row of [
+    { kind: "contract", id: "ac", clientId: "alpha", reference: "A-1", conversion: { kind: "none" } },
+    { kind: "contractVersion", id: "ac-v1", contractId: "ac", version: 1, startsOn: "2026-10-01", source: "Синтетические условия" },
+    { kind: "project", id: "pl", clientId: "alpha", name: "Локальный" },
+    { kind: "rate", id: "ac-pl", contractId: "ac", projectId: "pl", minor: "6000", currency: "EUR", unit: "hour",
+      source: "Синтетическая ставка", startsOn: "2026-10-01", endsBefore: null },
+  ]) await env.call("registry.add", row);
+  await env.call("registry.setSettlement", { contractId: "ac", clientId: "alpha", contour: "autonomo", currency: "EUR", accountId: "alpha-bank" });
+  const storage = env.bb.storage.database();
+  createTimeStore({
+    exec: sql => storage.exec(sql),
+    prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
+  }).insert({
+    id: "local-work", source: "manual", sourceId: null, state: "submitted", remoteId: null,
+    target: { projectId: "pl", contractId: "ac", taskId: "local-1", jira: null },
+    startedAt: "2026-10-12T08:00:00Z", seconds: 3600, comment: "",
+  });
+  return { contractId: "ac", month: "2026-10", compensations: [] };
+}
+
+test("включённое подключение без ключа делает период неполным, расчёт и закрытие отказывают; отключённое — как до ветки", async t => {
+  const env = await world(t);
+  fakeJira(t, { [ALPHA]: alphaSite({ worklogs: [] }) });
+  await env.call("registry.add", { kind: "project", id: "legacy", clientId: "alpha", name: "Без подключения", jiraInstance: "legacy", jiraProjectKey: "LEG" });
+  const selection = await billingFor(env);
+  await env.call("jira.connection.save", { connection: alphaConnection, apiToken: "alpha-key-0001" });
+  env.vault.secrets.clear();
+
+  assert.equal((await env.calendar()).jiraComplete, false);
+  const blocked = "Jira клиента «Клиент Альфа» (подключение alpha-jira) не работает: ключ не задан. "
+    + "Расчёт и закрытие месяца невозможны, пока подключение не заработает или не будет отключено.";
+  await assert.rejects(env.call("billing.preview", selection), { code: "conflict", message: blocked });
+  await assert.rejects(env.call("billing.close", { ...selection, expectedDigest: "0".repeat(64), expectedVersion: 0 }),
+    { code: "conflict", message: blocked });
+  assert.deepEqual(await env.call("jira.notices", { clientId: "alpha" }), { notices: [
+    { clientId: "alpha", clientName: "Клиент Альфа", instance: "alpha-jira", kind: "failing", reason: "ключ не задан" },
+    { clientId: "alpha", clientName: "Клиент Альфа", instance: "legacy", kind: "disconnected", reason: "Jira не подключена" },
+  ] });
+
+  await env.call("jira.connection.disable", { id: "alpha-jira", expected: alphaConnection });
+  assert.equal((await env.calendar()).jiraComplete, true);
+  const preview = await env.call("billing.preview", selection) as { digest: string; calculation: { servicesMinor?: string } };
+  const closed = await env.call("billing.close", { ...selection, expectedDigest: preview.digest, expectedVersion: 0 }) as { version: number };
+  assert.equal(closed.version, 1);
+  assert.deepEqual((await env.call("jira.notices", { clientId: "alpha" }) as { notices: unknown[] }).notices[0],
+    { clientId: "alpha", clientName: "Клиент Альфа", instance: "alpha-jira", kind: "disconnected", reason: "подключение отключено" });
+});
+
+test("экран времени не ходит в сеть, отказ /myself запоминается на срок памяти", async t => {
+  const env = await world(t);
+  const SLOW = "https://slow.atlassian.net";
+  const requests = fakeJira(t, { [ALPHA]: alphaSite({ authorization: "Basic другой" }), [SLOW]: alphaSite({ hang: true }) });
+  await env.call("jira.connection.save", { connection: alphaConnection, apiToken: "alpha-key-0001" });
+  await env.call("jira.connection.save", { connection: { ...betaConnection, origin: SLOW }, apiToken: "beta-key-0001" });
+
+  const started = Date.now();
+  const screen = await env.call("workspace.time", {}) as { jiraNotices: unknown[] };
+  assert.ok(Date.now() - started < 2000);
+  assert.equal(requests.length, 0);
+  assert.deepEqual(screen.jiraNotices, []);
+
+  const myself = () => requests.filter(request => request.origin === ALPHA && request.path === "/rest/api/3/myself").length;
+  const storage = env.bb.storage.database();
+  storage.exec("DELETE FROM ledger_registry_records WHERE kind='jiraConnection' AND id='beta-jira'");
+  await env.calendar();
+  await env.calendar();
+  assert.equal(myself(), 1);
+  const after = await env.call("workspace.time", {}) as { jiraNotices: unknown[] };
+  assert.deepEqual(after.jiraNotices, [
+    { clientId: "alpha", clientName: "Клиент Альфа", instance: "alpha-jira", kind: "failing", reason: "Jira не приняла почту и ключ" },
+    { clientId: "beta", clientName: "Клиент Бета", instance: "beta-jira", kind: "disconnected", reason: "Jira не подключена" },
+  ]);
+  assert.equal(myself(), 1);
+});
+
+test("подключения опрашиваются параллельно, зависшее не задерживает остальные, одновременные /myself объединяются", async t => {
+  const SLOW = "https://slow.atlassian.net";
+  const requests = fakeJira(t, { [ALPHA]: alphaSite(), [SLOW]: alphaSite({ hang: true }) });
+  const connections = [alphaConnection, { ...betaConnection, origin: SLOW }].map(item => ({ ...item, kind: "jiraConnection" as const }));
+  const gateway = createJiraGateway({
+    registry: {
+      connections: () => connections,
+      projects: () => [{ clientId: "alpha", jiraInstance: "alpha-jira", jiraProjectKey: "AAA" },
+        { clientId: "beta", jiraInstance: "beta-jira", jiraProjectKey: "BBB" }],
+      clientName: id => id,
+    },
+    keys: { get: async id => id === "alpha-jira" ? "alpha-key-0001" : "beta-key-0001", put: async () => {}, remove: async () => {} },
+    file: [], timeZone: "UTC", warn: () => {}, timeoutMs: 200,
+  });
+  const window = { from: "2026-10-01", through: "2026-10-31" };
+  const started = Date.now();
+  const [first, second] = await Promise.all([gateway.time.listPartial!(window), gateway.time.listPartial!(window)]);
+  assert.ok(Date.now() - started < 1500);
+  assert.deepEqual(first.unavailable, ["beta-jira"]);
+  assert.deepEqual(first.worklogs.map(row => row.remoteId), ["101"]);
+  assert.deepEqual(second.worklogs.map(row => row.remoteId), ["101"]);
+  assert.equal(requests.filter(request => request.origin === ALPHA && request.path === "/rest/api/3/myself").length, 1);
+  assert.equal(requests.filter(request => request.origin === SLOW && request.path === "/rest/api/3/myself").length, 1);
+});
+
+test("мелочи проверки: чужой старый ключ не подхватывается, клиент не меняется, id уникален в профиле, сбой Vault не теряет запись", async t => {
+  const env = await world(t);
+  fakeJira(t, {});
+  env.vault.secrets.set("ledger-jira:v1:alpha-jira", "stale-key-0001");
+  const created = await env.call("jira.connection.save", { connection: alphaConnection }) as { status: { state: string } };
+  assert.equal(created.status.state, "missing_key");
+  assert.equal(env.vault.secrets.size, 0);
+
+  await assert.rejects(env.call("jira.connection.save", { connection: { ...alphaConnection, clientId: "beta" }, expected: alphaConnection }),
+    { message: "Нельзя менять родительскую запись реестра." });
+
+  const clash = await env.call("jira.connection.save", { connection: { ...betaConnection, id: "alpha-jira" }, apiToken: "beta-key-0001" }) as {
+    connection: { id: string };
+  };
+  assert.equal(clash.connection.id, "alpha-jira-2");
+
+  env.vault.state.available = false;
+  const third = { ...betaConnection, id: "beta-third", instance: "beta-third", origin: "https://beta3.atlassian.net" };
+  await assert.rejects(env.call("jira.connection.save", { connection: third, apiToken: "beta-key-0003" }),
+    { message: "Хранилище ключей недоступно: подключение не сохранено." });
+  const beta = { ...betaConnection, id: "alpha-jira-2" };
+  assert.deepEqual(await env.call("jira.connection.save", { connection: beta, expected: beta, apiToken: "beta-key-0003" }), {
+    connection: beta, status: { state: "vault_unavailable", label: "хранилище ключей недоступно" },
+    warning: "Подключение сохранено, но ключ не записан: хранилище ключей недоступно. Откройте «Изменить» и введите ключ ещё раз.",
+  });
+  env.vault.state.available = true;
+  assert.equal(Object.hasOwn(await env.call("workspace.registry", {}) as object, "jiraUnavailable"), false);
 });

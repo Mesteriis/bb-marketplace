@@ -400,6 +400,9 @@ test("подключённые экраны проводят от проверо
   await heading("Проверки перед закрытием").waitFor();
   await button("Открыть задачу «Проверить чек»").waitFor();
   await page.getByRole("alert").filter({ hasText: "В договоре не выбрано правило пересчёта валюты." }).waitFor();
+  await page.getByRole("alert", { name: "Подключения Jira" }).getByText(
+    "Synthetic client: Jira не подключена (jira: нет подключения). Списания, внесённые только в Jira, в расчёт не попадут.",
+    { exact: true }).waitFor();
   assert.equal(await page.getByText("Данные Ledger изменились", { exact: false }).count(), 0,
     "Предметный отказ расчёта не подменяется общим текстом");
   await captureSchemes(page, "month-close-refusal-reason");

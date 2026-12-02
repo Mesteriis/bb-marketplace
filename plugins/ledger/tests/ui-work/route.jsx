@@ -167,8 +167,8 @@ function Route() {
       }} time={{
         operations, canEdit: !restricted, jiraUnavailable: offline,
         jiraNotices: notices ? [
-          { clientName: "Синтетический клиент", instance: "fake", kind: "failing", reason: "Jira не приняла почту и ключ" },
-          { clientName: "Синтетический клиент", instance: "other", kind: "disconnected", reason: "Jira не подключена" },
+          { clientId: "client", clientName: "Синтетический клиент", instance: "fake", kind: "failing", reason: "Jira не приняла почту и ключ" },
+          { clientId: "client", clientName: "Синтетический клиент", instance: "other", kind: "disconnected", reason: "Jira не подключена" },
         ] : undefined,
         tasks,
         meetings: [{ id: "meeting", title: "Синтетическая встреча" }],
