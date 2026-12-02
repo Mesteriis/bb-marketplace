@@ -16,6 +16,9 @@ const match = z.discriminatedUnion("kind", [
 
 export const queueItem = z.object({
   eventKey: eventKey.nullable(),
+  eventKeys: z.array(eventKey),
+  /** Event keys and the recording id: any of them names this meeting in bindings, skips and writes. */
+  subjects: z.array(eventKey),
   meetingId: id.nullable(),
   series: eventKey.nullable(),
   title: z.string(),
@@ -23,7 +26,7 @@ export const queueItem = z.object({
   startedAt: z.iso.datetime(),
   minutes: z.int().positive().nullable(),
   recorded: z.boolean(),
-  state: z.enum(["cancelled", "submitted", "skipped", "upcoming", "unassigned", "ambiguous", "needsReview", "ready"]),
+  state: z.enum(["cancelled", "submitted", "skipped", "upcoming", "unassigned", "ambiguous", "recordingUnavailable", "needsReview", "ready"]),
   match,
   entry: z.object({ id, state: entry.shape.state }).strict().nullable(),
 }).strict();
@@ -49,6 +52,8 @@ export const meetingSchemas = {
   },
   "time.meetingUnbind": { input: z.object({ scope: z.enum(["meeting", "series"]), subject }).strict(), output: empty },
   "time.meetingSkip": { input: z.object({ subject, skipped: z.boolean() }).strict(), output: empty },
+  /** Return an occurrence marked as taken off the calendar to the queue. */
+  "time.meetingReinstate": { input: z.object({ subject }).strict(), output: empty },
   "time.meetingTasks": { input: z.object({ projectId: id }).strict(), output: z.object({ tasks: z.array(task) }).strict() },
   "time.meetingTaskAdd": {
     input: task.extend({ projectId: id }).strict(), output: z.object({ tasks: z.array(task) }).strict(),

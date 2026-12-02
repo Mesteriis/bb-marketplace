@@ -19,10 +19,17 @@ export type StoredBinding = Binding & { scope: "meeting" | "series"; subject: st
 export type Claim = { subject: string; entryId: string; entryState: Entry["state"] };
 
 export type QueueState =
-  | "cancelled" | "submitted" | "skipped" | "upcoming" | "unassigned" | "ambiguous" | "needsReview" | "ready";
+  | "cancelled" | "submitted" | "skipped" | "upcoming" | "unassigned" | "ambiguous"
+  | "recordingUnavailable" | "needsReview" | "ready";
 
 export type QueueItem = {
-  eventKey: string | null; meetingId: string | null; series: string | null; title: string;
+  /** The first of `eventKeys`; null for a recording without a calendar event. */
+  eventKey: string | null;
+  /** All calendar occurrences of this meeting, twins from several calendars included. */
+  eventKeys: string[];
+  /** Every identifier the meeting answers to: event keys and the recording id. */
+  subjects: string[];
+  meetingId: string | null; series: string | null; title: string;
   day: string; startedAt: string;
   /** Proposed minutes; null when the calendar gives no end and nothing was recorded. */
   minutes: number | null;
@@ -34,6 +41,8 @@ export type QueueSources = {
   /** `YYYY-MM` in the accounting time zone. */
   month: string; timeZone: string; now: number; resolve: ResolveTarget;
   events: readonly SnapshotEvent[]; recordings: readonly Recording[];
+  /** False when Meetings could not list every recording: linked events then lack theirs. */
+  recordingsComplete: boolean;
   bindings: readonly StoredBinding[]; skips: readonly string[]; claims: readonly Claim[];
 };
 
@@ -48,18 +57,76 @@ export function scheduledMinutes(startsAt: number, endsAt: number | null): numbe
   return endsAt !== null && endsAt > startsAt ? Math.ceil((endsAt - startsAt) / 60_000) : null;
 }
 
-type Pair = { event?: SnapshotEvent; recording?: Recording };
+/** Meetings starts recording bots before the scheduled start; a recording this early still belongs to the event. */
+export const earlyStartMs = 10 * 60_000;
 
-function pairs(events: readonly SnapshotEvent[], recordings: readonly Recording[]): Pair[] {
-  const byKey = new Map(events.map(event => [event.key, { event } as Pair]));
-  const byMeeting = new Map(events.flatMap(event => event.meetingId ? [[event.meetingId, byKey.get(event.key)!] as const] : []));
-  const result = [...byKey.values()];
+/** One meeting: its calendar occurrences (twins from several calendars) and its recording. */
+export type MeetingGroup = {
+  events: SnapshotEvent[];
+  recording?: Recording;
+  /** The recording Meetings linked to an occurrence, known even when the recording itself is not. */
+  meetingId: string | null;
+};
+
+const normalTitle = (title: string) => title.trim().toLocaleLowerCase("ru");
+const occurrence = (event: SnapshotEvent) => `${event.startsAt}|${event.endsAt}|${normalTitle(event.title)}`;
+
+/**
+ * Groups calendar twins and joins recordings. Twins share a Meetings recording
+ * or start, end and title (ignoring case and edge spaces). A recording joins the
+ * occurrence its calendar key or meeting id names; a recording without a calendar
+ * link joins the only occurrence whose time (from 10 minutes before the start)
+ * holds its start and which has no other recording.
+ */
+export function groupMeetings(events: readonly SnapshotEvent[], recordings: readonly Recording[]): MeetingGroup[] {
+  const parent = new Map<string, string>();
+  const root = (key: string): string => {
+    const next = parent.get(key)!;
+    return next === key ? key : root(next);
+  };
+  const join = (left: string, right: string) => parent.set(root(left), root(right));
+  const firstBy = new Map<string, string>();
+  for (const event of events) {
+    parent.set(event.key, event.key);
+    for (const mark of [event.meetingId && `m:${event.meetingId}`, `o:${occurrence(event)}`]) {
+      if (!mark) continue;
+      const seen = firstBy.get(mark);
+      if (seen) join(event.key, seen);
+      else firstBy.set(mark, event.key);
+    }
+  }
+  const byRoot = new Map<string, MeetingGroup>();
+  for (const event of [...events].sort((left, right) => left.key.localeCompare(right.key))) {
+    const group = byRoot.get(root(event.key)) ?? { events: [], meetingId: null };
+    group.events.push(event);
+    group.meetingId ??= event.meetingId;
+    byRoot.set(root(event.key), group);
+  }
+  const groups = [...byRoot.values()];
+  const byKey = new Map(groups.flatMap(group => group.events.map(event => [event.key, group] as const)));
+  const byMeeting = new Map(groups.flatMap(group => group.meetingId ? [[group.meetingId, group] as const] : []));
+  const loose: Recording[] = [];
+  const result = [...groups];
   for (const recording of recordings) {
-    const pair = (recording.eventKey ? byKey.get(recording.eventKey) : undefined) ?? byMeeting.get(recording.id);
-    if (pair && !pair.recording) pair.recording = recording;
-    else result.push({ recording });
+    const group = byMeeting.get(recording.id) ?? (recording.eventKey ? byKey.get(recording.eventKey) : undefined);
+    if (group && !group.recording) group.recording = recording;
+    else if (!group && recording.eventKey === null) loose.push(recording);
+    else result.push({ events: [], recording, meetingId: recording.id });
+  }
+  for (const recording of loose.sort((left, right) => left.recordingStartedAt - right.recordingStartedAt)) {
+    const start = recording.recordingStartedAt;
+    const fits = groups.filter(group => !group.recording && group.meetingId === null && group.events.some(event =>
+      start >= event.startsAt - earlyStartMs && start <= (event.endsAt ?? event.startsAt)));
+    if (fits.length === 1) fits[0].recording = recording;
+    else result.push({ events: [], recording, meetingId: recording.id });
   }
   return result;
+}
+
+/** Every identifier a group answers to: its event keys, then its recording. */
+export function subjectsOf(group: MeetingGroup): string[] {
+  const meetingId = group.recording?.id ?? group.meetingId;
+  return [...group.events.map(event => event.key), ...(meetingId ? [meetingId] : [])];
 }
 
 /** One queue row per occurrence or unscheduled recording in the month; nothing is left out. */
@@ -67,35 +134,43 @@ export function buildQueue(sources: QueueSources): QueueItem[] {
   const { month, timeZone, now, resolve } = sources;
   const skips = new Set(sources.skips);
   const claims = new Map(sources.claims.map(claim => [claim.subject, claim]));
-  const binding = (scope: StoredBinding["scope"], subjects: (string | null)[]) => {
+  const binding = (scope: StoredBinding["scope"], subjects: readonly string[]) => {
     const found = sources.bindings.find(row => row.scope === scope && subjects.includes(row.subject));
     return found && { taskId: found.taskId, projectId: found.projectId, contractId: found.contractId };
   };
   const items: QueueItem[] = [];
-  for (const { event, recording } of pairs(sources.events, sources.recordings)) {
-    const start = recording ? recording.recordingStartedAt : event!.startsAt;
+  for (const group of groupMeetings(sources.events, sources.recordings)) {
+    const { recording } = group;
+    const event = group.events[0];
+    const start = recording ? recording.recordingStartedAt : event.startsAt;
     const day = civilDay(new Date(start), timeZone);
     if (!day.startsWith(`${month}-`)) continue;
-    const subjects = [event?.key ?? null, recording?.id ?? null];
+    const subjects = subjectsOf(group);
     const title = event?.title || recording?.title || "";
-    const series = event?.series ?? null;
+    const series = group.events.flatMap(row => row.series ? [row.series] : []);
+    // Twins may spell the title differently: issue keys count from every title of the meeting.
+    const titles = [...new Set([...group.events.map(row => row.title), ...(recording ? [recording.title] : [])])].join("\n");
     const match = matchTask({
-      title, day, resolve, meeting: binding("meeting", subjects), series: series ? binding("series", [series]) : undefined,
+      title: titles, day, resolve, meeting: binding("meeting", subjects), series: binding("series", series),
     });
-    const claim = subjects.flatMap(subject => subject && claims.get(subject) ? [claims.get(subject)!] : [])[0];
-    const end = recording ? recording.endedAt : event!.endsAt ?? event!.startsAt;
-    const minutes = recording ? recordedMinutes(recording.durationSec) : scheduledMinutes(event!.startsAt, event!.endsAt);
+    const claim = subjects.flatMap(subject => claims.get(subject) ?? [])[0];
+    const end = recording ? recording.endedAt : event.endsAt ?? event.startsAt;
+    const unavailable = !recording && group.meetingId !== null && !sources.recordingsComplete;
+    const minutes = recording ? recordedMinutes(recording.durationSec)
+      : unavailable ? null : scheduledMinutes(event.startsAt, event.endsAt);
     let state: QueueState;
-    if (event?.removed && !recording) state = "cancelled";
+    if (!recording && group.events.every(row => row.removed)) state = "cancelled";
     else if (claim) state = "submitted";
-    else if (subjects.some(subject => subject && skips.has(subject))) state = "skipped";
+    else if (subjects.some(subject => skips.has(subject))) state = "skipped";
     else if (end === null || end > now) state = "upcoming";
     else if (match.kind === "unassigned") state = "unassigned";
     else if (match.kind === "ambiguous") state = "ambiguous";
+    else if (unavailable) state = "recordingUnavailable";
     else if (!recording) state = "needsReview";
     else state = "ready";
     items.push({
-      eventKey: event?.key ?? null, meetingId: recording?.id ?? null, series, title, day,
+      eventKey: event?.key ?? null, eventKeys: group.events.map(row => row.key), subjects,
+      meetingId: recording?.id ?? group.meetingId, series: series[0] ?? null, title, day,
       startedAt: new Date(start).toISOString(), minutes, recorded: Boolean(recording), state, match,
       entry: claim ? { id: claim.entryId, state: claim.entryState } : null,
     });

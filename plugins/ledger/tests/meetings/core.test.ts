@@ -61,7 +61,7 @@ const at = (value: string) => Date.parse(value);
 function sources(overrides: Partial<QueueSources> = {}): QueueSources {
   return {
     month: "2026-11", timeZone: "Europe/Madrid", now: at("2026-11-20T12:00:00Z"), resolve,
-    events: [], recordings: [], bindings: [], skips: [], claims: [], ...overrides,
+    events: [], recordings: [], recordingsComplete: true, bindings: [], skips: [], claims: [], ...overrides,
   };
 }
 const event = (key: string, title: string, startsAt: string, endsAt: string | null, extra: Partial<QueueSources["events"][number]> = {}) =>
@@ -76,7 +76,7 @@ test("запись и событие с одним ключом — один э�
     recordings: [recording("mtg-1", "Синк ABC-1", "2026-11-05T10:02:00Z", 1674, key)],
   }));
   assert.deepEqual(queue, [{
-    eventKey: key, meetingId: "mtg-1", series: "uid-1", title: "Синк ABC-1", day: "2026-11-05",
+    eventKey: key, eventKeys: [key], subjects: [key, "mtg-1"], meetingId: "mtg-1", series: "uid-1", title: "Синк ABC-1", day: "2026-11-05",
     startedAt: "2026-11-05T10:02:00.000Z", minutes: 28, recorded: true, state: "ready",
     match: { kind: "matched", source: "issueKey", target: abc("ABC-1") }, entry: null,
   }]);
@@ -132,4 +132,68 @@ test("день записи считается в часовом поясе уч
     ],
   }));
   assert.deepEqual(queue.map(item => [item.meetingId, item.day]), [["first", "2026-11-01"], ["late", "2026-11-30"]]);
+});
+
+const ics = "uid-x#2026-11-10T10:00:00.000Z";
+const google = "gcal:cal:evx_20261110T100000Z";
+
+test("одна встреча из двух календарей — один элемент: по общему meetingId или по времени и названию", () => {
+  const byTime = buildQueue(sources({ events: [
+    event(ics, "Синк ABC-1", "2026-11-10T10:00:00Z", "2026-11-10T10:30:00Z"),
+    event(google, "  синк abc-1 ", "2026-11-10T10:00:00Z", "2026-11-10T10:30:00Z"),
+    event("uid-y#2026-11-10T10:00:00.000Z", "Другая", "2026-11-10T10:00:00Z", "2026-11-10T10:30:00Z"),
+  ] }));
+  assert.deepEqual(byTime.map(item => [item.eventKey, item.eventKeys, item.subjects]), [
+    [google, [google, ics], [google, ics]],
+    ["uid-y#2026-11-10T10:00:00.000Z", ["uid-y#2026-11-10T10:00:00.000Z"], ["uid-y#2026-11-10T10:00:00.000Z"]],
+  ]);
+  const byMeeting = buildQueue(sources({
+    events: [
+      event(ics, "Синк ABC-1", "2026-11-10T10:00:00Z", "2026-11-10T10:30:00Z", { meetingId: "mtg-x" }),
+      event(google, "Sync", "2026-11-10T10:05:00Z", "2026-11-10T10:30:00Z", { meetingId: "mtg-x" }),
+    ],
+    recordings: [recording("mtg-x", "Синк ABC-1", "2026-11-10T10:01:00Z", 600, ics)],
+    claims: [{ subject: google, entryId: "e-x", entryState: "draft" }],
+  }));
+  assert.deepEqual(byMeeting.map(item => [item.eventKeys, item.meetingId, item.state, item.minutes]), [
+    [[google, ics], "mtg-x", "submitted", 10],
+  ]);
+});
+
+test("пропуск и привязка встречи по любому ключу близнеца действуют на весь элемент", () => {
+  const events = [
+    event(ics, "Синк", "2026-11-10T10:00:00Z", "2026-11-10T10:30:00Z"),
+    event(google, "Синк", "2026-11-10T10:00:00Z", "2026-11-10T10:30:00Z"),
+  ];
+  assert.equal(buildQueue(sources({ events, skips: [ics] }))[0].state, "skipped");
+  const bound = buildQueue(sources({ events, bindings: [{ scope: "meeting", subject: ics, taskId: "ABC-3", projectId: "proj-abc", contractId: null }] }));
+  assert.deepEqual([bound[0].state, bound[0].match], ["needsReview", { kind: "matched", source: "manual", target: abc("ABC-3") }]);
+  const series = buildQueue(sources({ events, bindings: [{ scope: "series", subject: "uid-x", taskId: "ABC-4", projectId: "proj-abc", contractId: null }] }));
+  assert.deepEqual(series[0].match, { kind: "matched", source: "series", target: abc("ABC-4") });
+});
+
+test("запись без ссылки на календарь сводится с единственным событием, в интервал которого попадает", () => {
+  const solo = event("uid-s#2026-11-12T10:00:00.000Z", "Синк ABC-1", "2026-11-12T10:00:00Z", "2026-11-12T11:00:00Z");
+  const early = buildQueue(sources({ events: [solo], recordings: [recording("rec-1", "Встреча", "2026-11-12T09:50:00Z", 600)] }));
+  assert.deepEqual(early.map(item => [item.eventKey, item.meetingId, item.recorded]), [["uid-s#2026-11-12T10:00:00.000Z", "rec-1", true]]);
+  const tooEarly = buildQueue(sources({ events: [solo], recordings: [recording("rec-1", "Встреча", "2026-11-12T09:49:00Z", 600)] }));
+  assert.deepEqual(tooEarly.map(item => [item.eventKey, item.meetingId]), [[null, "rec-1"], ["uid-s#2026-11-12T10:00:00.000Z", null]]);
+  const other = event("uid-o#2026-11-12T10:30:00.000Z", "Другая", "2026-11-12T10:30:00Z", "2026-11-12T11:30:00Z");
+  const two = buildQueue(sources({ events: [solo, other], recordings: [recording("rec-1", "Встреча", "2026-11-12T10:40:00Z", 600)] }));
+  assert.deepEqual(two.map(item => [item.eventKey, item.meetingId]), [
+    ["uid-s#2026-11-12T10:00:00.000Z", null], ["uid-o#2026-11-12T10:30:00.000Z", null], [null, "rec-1"],
+  ]);
+  const taken = buildQueue(sources({
+    events: [{ ...solo, meetingId: "rec-0" }],
+    recordings: [recording("rec-0", "Синк", "2026-11-12T10:00:00Z", 600, solo.key), recording("rec-1", "Встреча", "2026-11-12T10:20:00Z", 600)],
+  }));
+  assert.deepEqual(taken.map(item => [item.eventKey, item.meetingId]), [["uid-s#2026-11-12T10:00:00.000Z", "rec-0"], [null, "rec-1"]]);
+});
+
+test("событие с записью, которую Meetings не отдал, — «запись недоступна» без минут по расписанию", () => {
+  const events = [event(ics, "Синк ABC-1", "2026-11-10T10:00:00Z", "2026-11-10T10:30:00Z", { meetingId: "mtg-x" })];
+  const [unavailable] = buildQueue(sources({ events, recordingsComplete: false }));
+  assert.deepEqual([unavailable.state, unavailable.minutes, unavailable.recorded, unavailable.meetingId], ["recordingUnavailable", null, false, "mtg-x"]);
+  const [failedBot] = buildQueue(sources({ events }));
+  assert.deepEqual([failedBot.state, failedBot.minutes], ["needsReview", 30]);
 });

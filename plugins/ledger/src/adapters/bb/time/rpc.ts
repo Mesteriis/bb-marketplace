@@ -4,7 +4,8 @@ import { calendarWindow, civilDay, matchesIssue, matchingTargets, summarizeCalen
 import { entry, remoteWorklog, timeSchemas } from "../../../core/time/contract.ts";
 import type { CalendarEntry, Entry, JiraTime, ResolveTarget, Window } from "../../../core/time/contract.ts";
 import { createHash } from "node:crypto";
-import { recordedMinutes, scheduledMinutes, maxMinutes } from "../../../core/meetings/queue.ts";
+import { recordedMinutes, scheduledMinutes, maxMinutes, subjectsOf } from "../../../core/meetings/queue.ts";
+import { meetingGroups } from "../meetings/groups.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { meetingsSource, MeetingsUnavailable, type MeetingDetail, type MeetingsSource } from "../meetings/source.ts";
 import { createMeetingStore } from "../meetings/store.ts";
@@ -37,6 +38,7 @@ export function registerTimeRpc(bb: BbPluginApi, {
   };
   const store = createTimeStore(db);
   const meetingStore = createMeetingStore(db);
+  const groups = meetingGroups(meetingStore);
   const dateOf = (startedAt: string) => civilDay(new Date(startedAt), timeZone);
 
   function importedIn(window: Window) {
@@ -118,15 +120,16 @@ export function registerTimeRpc(bb: BbPluginApi, {
     "time.meeting": async (input, { experimental_signal: signal }) => {
       const { meetingId, eventKey, minutes, confirmed, ...draft } = input;
       const event = eventKey === undefined ? undefined : meetingStore.event(eventKey);
-      if (eventKey !== undefined && !event && meetingId === undefined) refuse("not_found", "Событие календаря не найдено.");
-      // An event Meetings recorded is written by its recording, so both name the same meeting.
-      const recordingId = meetingId ?? event?.meetingId ?? (eventKey ? meetingStore.recordingsOfEvent(eventKey)[0] : undefined);
+      if (eventKey !== undefined && !event) refuse("not_found", "Событие календаря не найдено.");
+      // An event Meetings recorded is written by its recording, so all its identifiers name one meeting.
+      const known = event && groups.groupOf(event.key);
+      const recordingId = meetingId ?? known?.recording?.id ?? known?.meetingId ?? undefined;
       let detail: MeetingDetail | undefined;
       if (recordingId !== undefined) {
         try {
           detail = await meetings.get(recordingId, signal);
         } catch (error) {
-          if (error instanceof MeetingsUnavailable) refuse("not_found", error.message);
+          if (error instanceof MeetingsUnavailable) refuse("not_found", `Запись встречи недоступна: ${error.message}`);
           throw error;
         }
       }
@@ -136,22 +139,24 @@ export function registerTimeRpc(bb: BbPluginApi, {
         return value * 60;
       };
       if (recordingId !== undefined && detail?.recording) {
-        if (eventKey !== undefined && detail.eventKey !== null && detail.eventKey !== eventKey) {
+        const linked = detail.eventKey ?? meetingStore.eventOfMeeting(recordingId)?.key ?? meetingStore.recordingEvent(recordingId) ?? null;
+        const recording = { ...detail.recording, eventKey: linked };
+        meetingStore.rememberRecording(recording);
+        const group = groups.groupOf(recordingId, recording);
+        if (eventKey !== undefined && !group?.events.some(row => row.key === eventKey)) {
           refuse("invalid", "Запись относится к другому событию календаря.");
         }
-        if (detail.eventKey !== null) meetingStore.rememberRecording(recordingId, detail.eventKey);
-        const linked = eventKey ?? detail.eventKey ?? meetingStore.eventOfMeeting(recordingId)?.key;
-        const { recordingStartedAt, durationSec } = detail.recording;
-        return saveDraft(draft, "meeting", new Date(recordingStartedAt).toISOString(),
-          chosen(recordedMinutes(durationSec)), recordingId, linked ? [recordingId, linked] : [recordingId]);
+        return saveDraft(draft, "meeting", new Date(recording.recordingStartedAt).toISOString(),
+          chosen(recordedMinutes(recording.durationSec)), recordingId, group ? subjectsOf(group) : [recordingId]);
       }
       if (meetingId !== undefined || !event) refuse("invalid", "Для списания нужна завершённая встреча с записью.");
-      if (event.removed) refuse("conflict", "Встреча снята с календаря.");
+      const occurrences = known?.events ?? [event];
+      if (occurrences.every(row => row.removed)) refuse("conflict", "Встреча снята с календаря.");
       if ((event.endsAt ?? event.startsAt) > now().getTime()) refuse("invalid", "Встреча ещё не закончилась.");
       if (confirmed !== true) refuse("invalid", "Подтвердите длительность встречи без записи.");
       const sourceId = `event:${createHash("sha256").update(event.key).digest("hex")}`;
       return saveDraft(draft, "meeting", new Date(event.startsAt).toISOString(),
-        chosen(scheduledMinutes(event.startsAt, event.endsAt)), sourceId, recordingId ? [event.key, recordingId] : [event.key]);
+        chosen(scheduledMinutes(event.startsAt, event.endsAt)), sourceId, known ? subjectsOf(known) : [event.key]);
     },
     "time.submit": async ({ id }, { experimental_signal }) => {
       const current = get(id);

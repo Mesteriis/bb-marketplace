@@ -4,6 +4,7 @@ import { buildQueue, type Claim, type Recording } from "../../../core/meetings/q
 import type { ResolveTarget } from "../../../core/time/contract.ts";
 import { createTimeStore } from "../time/store.ts";
 import { meetingsSource, MeetingsUnavailable, type MeetingsSource } from "./source.ts";
+import { meetingGroups } from "./groups.ts";
 import { createMeetingStore } from "./store.ts";
 
 export const meetingRpc = defineRpcContract(meetingSchemas);
@@ -42,44 +43,48 @@ export function registerMeetingRpc(bb: BbPluginApi, {
   };
   const time = createTimeStore(db);
   const store = createMeetingStore(db);
+  const groups = meetingGroups(store);
 
   /** Save the calendar Meetings reports now; returns the problems instead of hiding them. */
   async function refresh(signal?: AbortSignal): Promise<string[]> {
     try {
-      const { events, truncated, problem } = await source.calendar(signal);
-      store.snapshot(events, now().getTime(), truncated);
+      const { events, health, problem } = await source.calendar(signal);
+      store.snapshot(events, now().getTime(), health);
       return problem ? [problem] : [];
     } catch (error) {
       return [problemOf(error)];
     }
   }
 
-  async function recordings(month: string, signal: AbortSignal, problems: string[]): Promise<Recording[]> {
+  async function recordings(month: string, signal: AbortSignal, problems: string[]) {
     const { from, to } = monthBounds(month);
-    let found: Omit<Recording, "eventKey">[];
+    let listed: Awaited<ReturnType<MeetingsSource["recordings"]>>;
     try {
       // Calendar bots are created up to a day ahead; a week of margin keeps late recordings in.
-      found = await source.recordings(from - 7 * day, signal);
+      listed = await source.recordings(from - 7 * day, signal);
     } catch (error) {
       problems.push(problemOf(error));
-      return [];
+      return { recordings: [], complete: false };
     }
+    if (listed.problem) problems.push(listed.problem);
     const result: Recording[] = [];
-    for (const recording of found) {
+    // One failed lookup means Meetings is not answering: do not wait on the others in this pass.
+    let lookups = true;
+    for (const recording of listed.recordings) {
       if (recording.recordingStartedAt < from || recording.recordingStartedAt >= to) continue;
       let eventKey = store.eventOfMeeting(recording.id)?.key ?? store.recordingEvent(recording.id);
-      if (eventKey === undefined) {
+      if (eventKey === undefined && lookups) {
         try {
           eventKey = (await source.get(recording.id, signal)).eventKey;
-          store.rememberRecording(recording.id, eventKey);
         } catch (error) {
           problems.push(problemOf(error));
-          eventKey = null;
+          lookups = false;
         }
       }
-      result.push({ ...recording, eventKey });
+      if (eventKey !== undefined) store.rememberRecording({ ...recording, eventKey });
+      result.push({ ...recording, eventKey: eventKey ?? null });
     }
-    return result;
+    return { recordings: result, complete: listed.complete };
   }
 
   function claims(): Claim[] {
@@ -110,7 +115,7 @@ export function registerMeetingRpc(bb: BbPluginApi, {
       const { from, to } = monthBounds(month);
       const items = buildQueue({
         month, timeZone, now: now().getTime(), resolve,
-        events: store.events(from, to), recordings: found,
+        events: store.events(from, to), recordings: found.recordings, recordingsComplete: found.complete,
         bindings: store.bindings(), skips: store.skips(), claims: claims(),
       });
       return { month, items, problems: [...new Set(problems)] };
@@ -122,13 +127,18 @@ export function registerMeetingRpc(bb: BbPluginApi, {
     },
     "time.meetingUnbind"({ scope, subject }) {
       authorize();
-      store.unbind(scope, subject);
+      for (const each of scope === "meeting" ? groups.related(subject) : [subject]) store.unbind(scope, each);
       return {};
     },
     "time.meetingSkip"({ subject, skipped }) {
       authorize();
       if (skipped) store.skip(subject, now().getTime());
-      else store.unskip(subject);
+      else for (const each of groups.related(subject)) store.unskip(each);
+      return {};
+    },
+    "time.meetingReinstate"({ subject }) {
+      authorize();
+      store.reinstate(groups.related(subject));
       return {};
     },
     "time.meetingTasks"({ projectId }) {

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { seriesOf } from "../../../core/meetings/match.ts";
-import type { SnapshotEvent, StoredBinding } from "../../../core/meetings/queue.ts";
+import type { Recording, SnapshotEvent, StoredBinding } from "../../../core/meetings/queue.ts";
 
 /** How far ahead Meetings reports calendar events (`calendar.status`). */
 export const calendarAheadMs = 24 * 60 * 60_000;
@@ -16,12 +16,15 @@ export function migrateMeetingTables(db: ImportDatabase) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS ledger_meeting_events (
       key TEXT PRIMARY KEY NOT NULL, series TEXT, title TEXT NOT NULL, starts_at INTEGER NOT NULL, ends_at INTEGER,
-      meeting_id TEXT, seen_at INTEGER NOT NULL, removed INTEGER NOT NULL CHECK (removed IN (0, 1))
+      meeting_id TEXT, seen_at INTEGER NOT NULL, removed INTEGER NOT NULL CHECK (removed IN (0, 1)),
+      kept INTEGER NOT NULL DEFAULT 0 CHECK (kept IN (0, 1))
     ) STRICT;
     CREATE INDEX IF NOT EXISTS ledger_meeting_events_start ON ledger_meeting_events(starts_at);
     CREATE TABLE IF NOT EXISTS ledger_meeting_recordings (
-      meeting_id TEXT PRIMARY KEY NOT NULL, event_key TEXT
+      meeting_id TEXT PRIMARY KEY NOT NULL, event_key TEXT, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL,
+      duration_sec REAL NOT NULL
     ) STRICT;
+    CREATE INDEX IF NOT EXISTS ledger_meeting_recordings_start ON ledger_meeting_recordings(started_at);
     CREATE TABLE IF NOT EXISTS ledger_meeting_bindings (
       scope TEXT NOT NULL CHECK (scope IN ('meeting', 'series')), subject TEXT NOT NULL,
       task_id TEXT NOT NULL, project_id TEXT NOT NULL, contract_id TEXT, PRIMARY KEY (scope, subject)
@@ -34,6 +37,10 @@ export function migrateMeetingTables(db: ImportDatabase) {
     ) STRICT;
     CREATE TABLE IF NOT EXISTS ledger_meeting_claims (
       subject TEXT PRIMARY KEY NOT NULL, entry_id TEXT NOT NULL
+    ) STRICT;
+    -- Installation state, not backed up: how many calendars Meetings watched at the last healthy snapshot.
+    CREATE TABLE IF NOT EXISTS ledger_meeting_calendar_state (
+      id INTEGER PRIMARY KEY CHECK (id = 1), feeds INTEGER NOT NULL
     ) STRICT;
   `);
 }
@@ -52,6 +59,19 @@ const bindingRow = z.object({
   contract_id: z.string().nullable(),
 });
 
+const recordingRow = z.object({
+  meeting_id: z.string(), event_key: z.string().nullable(), started_at: z.number().int(), ended_at: z.number().int(),
+  duration_sec: z.number().nonnegative(),
+});
+
+function asRecording(row: Record<string, unknown>): Recording {
+  const value = recordingRow.parse(row);
+  return {
+    id: value.meeting_id, title: "", eventKey: value.event_key, recordingStartedAt: value.started_at,
+    endedAt: value.ended_at, durationSec: value.duration_sec,
+  };
+}
+
 function asEvent(row: Record<string, unknown>): SnapshotEvent {
   const value = eventRow.parse(row);
   return {
@@ -59,6 +79,16 @@ function asEvent(row: Record<string, unknown>): SnapshotEvent {
     meetingId: value.meeting_id, removed: value.removed === 1,
   };
 }
+
+/** What Meetings said about its calendar along with the events. */
+export type CalendarHealth = {
+  /** The list stopped at Meetings' cap: it speaks only for events up to its last start. */
+  truncated: boolean;
+  /** Configured and synced without an error. */
+  healthy: boolean;
+  /** Calendars Meetings watches; a change means events may have left with a calendar, not been cancelled. */
+  feeds: number;
+};
 
 export type UpcomingEvent = { key: string; title: string; startsAt: number; endsAt: number | null; meetingId: string | null };
 
@@ -70,15 +100,19 @@ export function createMeetingStore(db: ImportDatabase) {
     ON CONFLICT(key) DO UPDATE SET series=excluded.series, title=excluded.title, starts_at=excluded.starts_at,
       ends_at=excluded.ends_at, meeting_id=coalesce(excluded.meeting_id, meeting_id), seen_at=excluded.seen_at, removed=0
   `);
-  const pending = db.prepare("SELECT key FROM ledger_meeting_events WHERE removed=0 AND starts_at>? AND starts_at<=?");
+  const pending = db.prepare("SELECT key FROM ledger_meeting_events WHERE removed=0 AND kept=0 AND starts_at>? AND starts_at<=?");
   const markRemoved = db.prepare("UPDATE ledger_meeting_events SET removed=1 WHERE key=?");
   const selectEvent = db.prepare("SELECT * FROM ledger_meeting_events WHERE key=?");
   const byMeeting = db.prepare("SELECT * FROM ledger_meeting_events WHERE meeting_id=? ORDER BY starts_at LIMIT 1");
   const between = db.prepare("SELECT * FROM ledger_meeting_events WHERE starts_at>=? AND starts_at<? ORDER BY starts_at, key");
-  const selectRecording = db.prepare("SELECT event_key FROM ledger_meeting_recordings WHERE meeting_id=?");
-  const putRecording = db.prepare(`INSERT INTO ledger_meeting_recordings (meeting_id, event_key) VALUES (?, ?)
-    ON CONFLICT(meeting_id) DO UPDATE SET event_key=excluded.event_key`);
-  const recordingsOf = db.prepare("SELECT meeting_id FROM ledger_meeting_recordings WHERE event_key=?");
+  const selectRecording = db.prepare("SELECT * FROM ledger_meeting_recordings WHERE meeting_id=?");
+  const putRecording = db.prepare(`INSERT INTO ledger_meeting_recordings (meeting_id, event_key, started_at, ended_at, duration_sec)
+    VALUES (?, ?, ?, ?, ?) ON CONFLICT(meeting_id) DO UPDATE SET event_key=excluded.event_key,
+      started_at=excluded.started_at, ended_at=excluded.ended_at, duration_sec=excluded.duration_sec`);
+  const recordingsIn = db.prepare("SELECT * FROM ledger_meeting_recordings WHERE started_at>=? AND started_at<? ORDER BY started_at");
+  const unremove = db.prepare("UPDATE ledger_meeting_events SET removed=0, kept=1 WHERE key=?");
+  const selectFeeds = db.prepare("SELECT feeds FROM ledger_meeting_calendar_state WHERE id=1");
+  const putFeeds = db.prepare("INSERT INTO ledger_meeting_calendar_state (id, feeds) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET feeds=excluded.feeds");
   const putBinding = db.prepare(`INSERT INTO ledger_meeting_bindings (scope, subject, task_id, project_id, contract_id)
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(scope, subject) DO UPDATE SET
       task_id=excluded.task_id, project_id=excluded.project_id, contract_id=excluded.contract_id`);
@@ -99,14 +133,19 @@ export function createMeetingStore(db: ImportDatabase) {
   return {
     /**
      * Save what Meetings reports for its window and mark pending events that
-     * vanished before they started. Started or finished events stay as they are.
-     * A truncated answer only speaks for events up to its last start.
+     * vanished before they started. Nothing is marked while the calendar fails,
+     * is not configured, or watches a different number of calendars than at the
+     * last healthy snapshot. Started or finished events stay as they are.
      */
-    snapshot(events: readonly UpcomingEvent[], now: number, truncated: boolean) {
+    snapshot(events: readonly UpcomingEvent[], now: number, { truncated, healthy, feeds }: CalendarHealth) {
       registryTransaction(db, () => {
         for (const event of events) {
           upsert.run(event.key, seriesOf(event.key), event.title, event.startsAt, event.endsAt, event.meetingId, now);
         }
+        if (!healthy) return;
+        const previous = selectFeeds.get();
+        putFeeds.run(feeds);
+        if (!previous || Number(previous.feeds) !== feeds) return;
         const seen = new Set(events.map(event => event.key));
         const horizon = truncated && events.length
           ? Math.max(...events.map(event => event.startsAt)) : now + calendarAheadMs;
@@ -114,6 +153,10 @@ export function createMeetingStore(db: ImportDatabase) {
           if (!seen.has(String(row.key))) markRemoved.run(String(row.key));
         }
       });
+    },
+    /** The owner returns occurrences marked as taken off the calendar; later snapshots no longer take them off. */
+    reinstate(keys: readonly string[]) {
+      for (const key of keys) unremove.run(key);
     },
     event(key: string) {
       const row = selectEvent.get(key);
@@ -124,15 +167,21 @@ export function createMeetingStore(db: ImportDatabase) {
       return row ? asEvent(row) : undefined;
     },
     events: (from: number, to: number) => between.all(from, to).map(asEvent),
-    /** The calendar key Meetings gave a recording: undefined when not asked yet. */
+    /** The calendar key Meetings gave a recording: undefined when the recording was not seen yet. */
     recordingEvent(meetingId: string): string | null | undefined {
       const row = selectRecording.get(meetingId);
-      return row ? z.string().nullable().parse(row.event_key) : undefined;
+      return row ? asRecording(row).eventKey : undefined;
     },
-    rememberRecording(meetingId: string, eventKey: string | null) {
-      putRecording.run(meetingId, eventKey);
+    recording(meetingId: string) {
+      const row = selectRecording.get(meetingId);
+      return row ? asRecording(row) : undefined;
     },
-    recordingsOfEvent: (eventKey: string) => recordingsOf.all(eventKey).map(row => String(row.meeting_id)),
+    rememberRecording(recording: Omit<Recording, "title">) {
+      putRecording.run(recording.id, recording.eventKey, recording.recordingStartedAt, recording.endedAt ?? recording.recordingStartedAt,
+        recording.durationSec);
+    },
+    /** Recordings seen before whose start lies in [from, to). */
+    recordingsBetween: (from: number, to: number) => recordingsIn.all(from, to).map(asRecording),
     bind(binding: StoredBinding) {
       putBinding.run(binding.scope, binding.subject, binding.taskId, binding.projectId, binding.contractId);
     },

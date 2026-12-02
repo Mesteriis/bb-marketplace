@@ -10,6 +10,8 @@ const at = (value: string) => Date.parse(value);
 const upcoming = (key: string, startsAt: string, endsAt: string | null, meetingId: string | null = null) =>
   ({ key, title: `Синк ${key.slice(0, 5)}`, startsAt: at(startsAt), endsAt: endsAt === null ? null : at(endsAt), meetingId });
 
+const healthy = { truncated: false, healthy: true, feeds: 2 };
+
 function memory(): ImportDatabase & { close(): void } {
   const db = new DatabaseSync(":memory:");
   return {
@@ -28,15 +30,15 @@ test("событие, пропавшее из окна до начала, сня
     upcoming("uid-a#2026-11-05T09:30:00.000Z", "2026-11-05T09:30:00Z", "2026-11-05T10:00:00Z"),
     upcoming("uid-b#2026-11-05T15:00:00.000Z", "2026-11-05T15:00:00Z", "2026-11-05T15:30:00Z"),
     upcoming("gcal:c:ev_20261105T160000Z", "2026-11-05T16:00:00Z", null, "mtg-1"),
-  ], first, false);
-  store.snapshot([], at("2026-11-05T12:00:00Z"), false);
+  ], first, healthy);
+  store.snapshot([], at("2026-11-05T12:00:00Z"), healthy);
   assert.deepEqual(store.events(at("2026-11-01T00:00:00Z"), at("2026-12-01T00:00:00Z")).map(row => [row.key, row.series, row.removed, row.meetingId]), [
     ["uid-a#2026-11-05T09:30:00.000Z", "uid-a", false, null],
     ["uid-b#2026-11-05T15:00:00.000Z", "uid-b", true, null],
     ["gcal:c:ev_20261105T160000Z", "gcal:c:ev", true, "mtg-1"],
   ]);
   store.snapshot([upcoming("uid-b#2026-11-05T15:00:00.000Z", "2026-11-05T15:00:00Z", "2026-11-05T15:30:00Z")],
-    at("2026-11-05T13:00:00Z"), false);
+    at("2026-11-05T13:00:00Z"), healthy);
   assert.equal(store.event("uid-b#2026-11-05T15:00:00.000Z")?.removed, false);
 });
 
@@ -47,8 +49,8 @@ test("усечённый ответ Meetings не снимает события 
   store.snapshot([
     upcoming("uid-a#1", "2026-11-05T10:00:00Z", "2026-11-05T10:30:00Z"),
     upcoming("uid-b#1", "2026-11-05T14:00:00Z", "2026-11-05T14:30:00Z"),
-  ], at("2026-11-05T09:00:00Z"), false);
-  store.snapshot([upcoming("uid-x#1", "2026-11-05T11:00:00Z", "2026-11-05T11:30:00Z")], at("2026-11-05T09:30:00Z"), true);
+  ], at("2026-11-05T09:00:00Z"), healthy);
+  store.snapshot([upcoming("uid-x#1", "2026-11-05T11:00:00Z", "2026-11-05T11:30:00Z")], at("2026-11-05T09:30:00Z"), { ...healthy, truncated: true });
   assert.deepEqual([store.event("uid-a#1")?.removed, store.event("uid-b#1")?.removed], [true, false]);
 });
 
@@ -59,8 +61,9 @@ test("таблицы встреч переживают резервную коп
     prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql) };
   const store = createMeetingStore(source);
   store.snapshot([upcoming("uid-a#2026-11-05T09:30:00.000Z", "2026-11-05T09:30:00Z", "2026-11-05T10:00:00Z", "mtg-1")],
-    at("2026-11-05T09:00:00Z"), false);
-  store.rememberRecording("mtg-2", null);
+    at("2026-11-05T09:00:00Z"), healthy);
+  store.rememberRecording({ id: "mtg-2", eventKey: null, recordingStartedAt: at("2026-11-05T12:00:00Z"),
+    endedAt: at("2026-11-05T12:10:00Z"), durationSec: 600 });
   store.bind({ scope: "series", subject: "uid-a", taskId: "ABC-1", projectId: "proj-abc", contractId: null });
   store.bind({ scope: "meeting", subject: "mtg-2", taskId: "ABC-2", projectId: "proj-abc", contractId: "contract-1" });
   store.skip("uid-a#2026-11-05T09:30:00.000Z", at("2026-11-06T09:00:00Z"));
@@ -95,4 +98,19 @@ test("отметка о списании без записи времени вс
     prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql) };
   createMeetingStore(source).claim(["mtg-9"], "missing-entry");
   assert.throws(() => capture(source, "2026-11-06T10:00:00Z", 5_000_000), /целостност/u);
+});
+
+test("сбой, ненастроенный календарь или смена лент не снимают события; снятое можно вернуть", t => {
+  const db = memory();
+  t.after(() => db.close());
+  const store = createMeetingStore(db);
+  const key = "uid-a#2026-11-05T15:00:00.000Z";
+  store.snapshot([upcoming(key, "2026-11-05T15:00:00Z", "2026-11-05T15:30:00Z")], at("2026-11-05T09:00:00Z"), healthy);
+  store.snapshot([], at("2026-11-05T10:00:00Z"), { ...healthy, healthy: false });
+  store.snapshot([], at("2026-11-05T11:00:00Z"), { ...healthy, feeds: 1 });
+  assert.equal(store.event(key)?.removed, false);
+  store.snapshot([], at("2026-11-05T12:00:00Z"), { ...healthy, feeds: 1 });
+  assert.equal(store.event(key)?.removed, true);
+  store.reinstate([key, "mtg-unknown"]);
+  assert.equal(store.event(key)?.removed, false);
 });

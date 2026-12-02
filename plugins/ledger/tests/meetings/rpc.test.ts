@@ -45,7 +45,7 @@ function fixture(t: TestContext) {
   const service = registerMeetingRpc(bb, { timeZone: "Europe/Madrid", resolve, now, authorize: () => undefined });
   const call = harness.behavior.callRpc.bind(harness.behavior);
   const queue = async (month = "2026-11") => await call("time.meetingQueue", { month }) as {
-    items: { eventKey: string | null; meetingId: string | null; state: string; minutes: number | null; recorded: boolean;
+    items: { eventKey: string | null; eventKeys: string[]; subjects: string[]; meetingId: string | null; state: string; minutes: number | null; recorded: boolean;
       startedAt: string; day: string; match: { kind: string; source?: string; target?: { taskId: string } }; entry: { id: string; state: string } | null }[];
     problems: string[];
   };
@@ -99,8 +99,8 @@ test("сбой Meetings не роняет очередь: сохранённые
   state.failing = new Set(["calendar.status", "meetings.list"]);
   const result = await queue();
   assert.deepEqual(result.problems, ["Плагин встреч недоступен: synthetic outage"]);
-  assert.deepEqual(result.items.map(item => [item.eventKey, item.meetingId, item.state]), [
-    [eventA, null, "needsReview"], [eventB, null, "needsReview"], [eventC, null, "cancelled"],
+  assert.deepEqual(result.items.map(item => [item.eventKey, item.meetingId, item.state, item.minutes]), [
+    [eventA, "mtg-1", "recordingUnavailable", null], [eventB, null, "needsReview", 30], [eventC, null, "cancelled", 30],
   ]);
 });
 
@@ -189,4 +189,88 @@ test("расписание раз в час обновляет снимок ка
   state.upcoming = [];
   state.failing = new Set(["calendar.status"]);
   assert.deepEqual((await queue()).items.map(item => [item.eventKey, item.state]), [[eventA, "upcoming"]]);
+});
+
+const icsTwin = "uid-t#2026-11-05T16:00:00.000Z";
+const googleTwin = "gcal:work:tw_20261105T160000Z";
+
+async function twins(t: TestContext) {
+  const context = fixture(t);
+  const { state, queue } = context;
+  state.upcoming = [
+    upcoming(icsTwin, "Ретро ABC-9", "2026-11-05T16:00:00Z", "2026-11-05T16:30:00Z"),
+    upcoming(googleTwin, "ретро abc-9 ", "2026-11-05T16:00:00Z", "2026-11-05T16:30:00Z"),
+  ];
+  await queue();
+  state.now = at("2026-11-05T17:00:00Z");
+  return context;
+}
+
+test("одна встреча из двух календарей — один элемент, второе списание отклоняется", async t => {
+  const { call, queue } = await twins(t);
+  const before = await queue();
+  assert.deepEqual(before.items.map(item => [item.eventKeys, item.state]), [[[googleTwin, icsTwin], "needsReview"]]);
+  await call("time.meeting", { id: "tw-1", taskId: "ABC-9", eventKey: icsTwin, confirmed: true });
+  await assert.rejects(call("time.meeting", { id: "tw-2", taskId: "ABC-9", eventKey: googleTwin, confirmed: true }), /уже внесена/);
+  assert.deepEqual((await queue()).items.map(item => [item.eventKeys, item.state]), [[[googleTwin, icsTwin], "submitted"]]);
+});
+
+test("запись одного близнеца закрывает оба: призрака в очереди нет, повтор по другому ключу отклоняется", async t => {
+  const { call, queue, state } = await twins(t);
+  state.meetings = [recording("mtg-t", "Ретро ABC-9", "2026-11-05T16:00:00Z", 1200, icsTwin)];
+  assert.deepEqual((await queue()).items.map(item => [item.eventKeys, item.meetingId, item.state]), [[[googleTwin, icsTwin], "mtg-t", "ready"]]);
+  await call("time.meeting", { id: "r-t", taskId: "ABC-9", meetingId: "mtg-t" });
+  await assert.rejects(call("time.meeting", { id: "r-g", taskId: "ABC-9", eventKey: googleTwin, confirmed: true }), /уже внесена/);
+});
+
+test("снятие пропуска и привязки удаляет их по всем ключам элемента", async t => {
+  const { call, queue } = await twins(t);
+  await call("time.meetingSkip", { subject: icsTwin, skipped: true });
+  await call("time.meetingBind", { scope: "meeting", subject: icsTwin, taskId: "ABC-2", projectId: "proj-abc" });
+  assert.equal((await queue()).items[0].state, "skipped");
+  await call("time.meetingSkip", { subject: googleTwin, skipped: false });
+  await call("time.meetingUnbind", { scope: "meeting", subject: googleTwin });
+  const [item] = (await queue()).items;
+  assert.deepEqual([item.state, item.match.source, item.match.target?.taskId], ["needsReview", "issueKey", "ABC-9"]);
+});
+
+test("пропуск по записи снимается ключом события, когда запись свелась с событием", async t => {
+  const { call, queue } = await november(t);
+  await call("time.meetingSkip", { subject: "mtg-1", skipped: true });
+  assert.equal((await queue()).items[0].state, "skipped");
+  await call("time.meetingSkip", { subject: eventA, skipped: false });
+  assert.equal((await queue()).items[0].state, "ready");
+});
+
+test("снятое с календаря событие владелец возвращает в очередь", async t => {
+  const { call, queue, state } = await november(t);
+  await assert.rejects(call("time.meeting", { id: "c-1", taskId: "ABC-6", eventKey: eventC, confirmed: true }), /снята с календаря/);
+  await call("time.meetingReinstate", { subject: eventC });
+  assert.equal((await queue()).items.find(item => item.eventKey === eventC)?.state, "upcoming");
+  state.now = at("2026-11-05T16:00:00Z");
+  assert.equal((await queue()).items.find(item => item.eventKey === eventC)?.state, "needsReview");
+});
+
+test("после первого сбоя meetings.get остальные записи в этом проходе не запрашиваются", async t => {
+  const { state, queue } = fixture(t);
+  state.now = at("2026-11-20T09:00:00Z");
+  state.meetings = [1, 2, 3].map(n => recording(`mtg-${n}`, "Без ключа", `2026-11-1${n}T10:00:00Z`, 600, null));
+  state.failing = new Set(["meetings.get"]);
+  const result = await queue();
+  assert.deepEqual([state.calls.filter(method => method === "meetings.get").length, result.problems],
+    [1, ["Плагин встреч недоступен: synthetic outage"]]);
+  assert.equal(result.items.length, 3);
+});
+
+test("неизвестный ключ события в запросе на списание отклоняется", async t => {
+  const { call } = await november(t);
+  await assert.rejects(call("time.meeting", { id: "x-1", taskId: "ABC-123", meetingId: "mtg-1", eventKey: "uid-ghost#1" }), /Событие календаря не найдено/);
+  await assert.rejects(call("time.meeting", { id: "x-2", taskId: "ABC-5", eventKey: "uid-ghost#1", confirmed: true }), /Событие календаря не найдено/);
+});
+
+test("событие с записью, которую Meetings не отдаёт, не списывается по расписанию", async t => {
+  const { call, state } = await november(t);
+  state.failing = new Set(["meetings.get"]);
+  await assert.rejects(call("time.meeting", { id: "u-1", taskId: "ABC-123", eventKey: eventA, confirmed: true }),
+    /Запись встречи недоступна: Плагин встреч недоступен: synthetic outage/);
 });
