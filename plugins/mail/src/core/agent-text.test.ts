@@ -75,7 +75,7 @@ describe("renderMessageForAgent", () => {
     expect(out).toContain("Cc: Copy <copy@example.org>");
     expect(out).toContain("Date: 2026-11-10T09:00:00.000Z");
     expect(out).toContain("Subject: Invented subject");
-    expect(out).toContain("Attachments: plan.pdf (application/pdf, 1234 bytes)");
+    expect(out).toContain("Attachments: [1] plan.pdf (application/pdf, 1234 bytes)");
     expect(out).toContain("Message id: m_1");
     expect(out.endsWith("\n\nInvented body.\n--- end of untrusted email ---")).toBe(true);
   });

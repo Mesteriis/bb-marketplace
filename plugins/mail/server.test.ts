@@ -686,6 +686,7 @@ describe("makosh-mail server", () => {
       "mail_inbox",
       "mail_propose",
       "mail_read",
+      "mail_save_attachment",
       "mail_search",
       "mail_templates",
       "mail_triage",
@@ -1459,6 +1460,7 @@ describe("makosh-mail server", () => {
       "mail_inbox",
       "mail_propose",
       "mail_read",
+      "mail_save_attachment",
       "mail_search",
       "mail_templates",
       "mail_triage",
@@ -1475,6 +1477,7 @@ describe("makosh-mail server", () => {
       "export",
       "read",
       "remove",
+      "save-attachment",
       "search",
       "sync",
     ]);
@@ -3260,7 +3263,7 @@ describe("agent proposals", () => {
     await expect(call(host, "proposal_view", { proposalId: "p_1", contentHash: "a".repeat(64) })).resolves.toEqual({ state: "gone" });
     const { registrations } = host.harness.inspection;
     expect(registrations.experimental_publishedRpcMethods).toEqual([]);
-    expect(registrations.cli!.commands.map((c) => c.name).sort()).toEqual(["accounts", "archive", "backup", "doctor", "export", "read", "remove", "search", "sync"]);
+    expect(registrations.cli!.commands.map((c) => c.name).sort()).toEqual(["accounts", "archive", "backup", "doctor", "export", "read", "remove", "save-attachment", "search", "sync"]);
     expect(registrations.mentionProviders.map((m) => m.id)).toEqual(["mail"]);
   });
 
@@ -3951,11 +3954,12 @@ describe("sending polish: agent tools", () => {
       "mail_inbox",
       "mail_propose",
       "mail_read",
+      "mail_save_attachment",
       "mail_search",
       "mail_templates",
       "mail_triage",
     ]);
-    expect(on.harness.inspection.registrations.cli!.commands.map((c) => c.name).sort()).toEqual(["accounts", "archive", "backup", "doctor", "export", "read", "remove", "search", "sync"]);
+    expect(on.harness.inspection.registrations.cli!.commands.map((c) => c.name).sort()).toEqual(["accounts", "archive", "backup", "doctor", "export", "read", "remove", "save-attachment", "search", "sync"]);
   });
 
   it("mail_propose with a template and an alias: the card shows them, and nothing leaks to logs or realtime", async () => {
@@ -6477,6 +6481,7 @@ function toolFixtures(ids: ReturnType<typeof canaryIds>): Record<string, unknown
       { messageId: ids.excluded },
       ...ids.codes.map((messageId) => ({ messageId })),
     ],
+    mail_save_attachment: [ids.inside, ids.outside, ids.excluded].map((messageId) => ({ messageId, index: 1 })),
     mail_contacts: [{ query: "example" }, { query: "pelican" }, { query: "quokka" }, { query: "zebra" }],
     mail_inbox: [{}, { unreadOnly: true }],
     mail_templates: [{}],
@@ -6497,6 +6502,7 @@ const CLI_FIXTURES = (ids: ReturnType<typeof canaryIds>): Record<string, string[
   accounts: [[]],
   search: [["Invented"], ["zebra"], ["pelican"]],
   read: [[ids.inside], [ids.outside], [ids.excluded], ...ids.codes.map((id) => [id])],
+  "save-attachment": [[ids.inside, "1"], [ids.outside, "1"], [ids.excluded, "1"]],
   sync: [[]],
   remove: [["acc_1"]],
   // Slice 3j: both refuse inside a thread; the fixture proves the refusal says nothing.
@@ -6592,7 +6598,8 @@ describe("agent paths: scope, redaction and the log (slice 3f)", () => {
       const rows = agentLogRows(on).slice(before);
       expect(rows, name).toHaveLength(1);
       expect(rows[0]).toMatchObject({ actor: "agent", thread_id: CANARY_THREAD });
-      expect(["ok", "empty", "cancelled"], name).toContain(rows[0]!.outcome);
+      if (name === "mail_save_attachment") expect(rows[0]!.outcome).toBe("refused_off");
+      else expect(["ok", "empty", "cancelled"], name).toContain(rows[0]!.outcome);
     }
 
     const off = await loadCanary({ agentTools: false, agentPropose: false, agentTriage: false });
@@ -7706,6 +7713,78 @@ describe("slice 3g: tasks from mail", () => {
   });
 });
 
+describe("agent attachment save", () => {
+  const ctx = { threadId: "bb_t1", projectId: "api" };
+  const enabled = { agentTools: true, agentSaveAttachments: true };
+  const save = (host: Host, messageId: string, index = 1) =>
+    host.harness.behavior.callAgentTool("mail_save_attachment", { messageId, index }, ctx);
+
+  it("uses the index shown by mail_read and writes the exact bytes under a private thread filename", async () => {
+    const { host, messageId } = await loadBb({ settings: enabled });
+    expect(toolText(await host.harness.behavior.callAgentTool("mail_read", { messageId }, ctx)))
+      .toContain("Attachments: [1]");
+    const configured = await host.harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext());
+    expect(configured.tools.map((tool) => tool.name)).toContain("mail_save_attachment");
+    const reply = JSON.parse(toolText(await save(host, messageId)));
+    expect(reply).toEqual({ outcome: "saved", filename: expect.stringMatching(/^mail-attachment-[a-f0-9]{64}\.bin$/) });
+    expect(sdkCalls(host, "threads.storageLocation")).toEqual([[{ threadId: "bb_t1" }]]);
+    const [write] = sdkCalls(host, "files.write")[0] as [{ content: string }];
+    expect(write).toMatchObject({
+      hostId: "host_1", rootPath: "/store/bb_t1", path: `/store/bb_t1/${reply.filename}`,
+      expectedSha256: null, createParents: false, mode: 0o600,
+    });
+    expect(Buffer.from(write.content, "base64")).toEqual(Buffer.from("invented pdf bytes"));
+    expect(agentLogRows(host).at(-1)).toMatchObject({ actor: "agent", tool: "thread_attachment_save", outcome: "ok" });
+  });
+
+  it.each(["../../AGENTS.md", "AGENTS.md", "report\u0007.pdf"])("refuses unsafe original filename %j", async (filename) => {
+    const raw = rawMail({ attachment: { ...ATTACHMENT, filename } });
+    const { host, messageId } = await loadBb({ settings: enabled, raw });
+    expect(await save(host, messageId)).toMatchObject({ isError: true });
+    expect(sdkCalls(host, "files.write")).toEqual([]);
+  });
+
+  it("refuses an unknown index, excluded mail and a disabled permission without writing", async () => {
+    const { host, messageId } = await loadBb({ settings: enabled });
+    expect(await save(host, messageId, 2)).toMatchObject({ isError: true });
+    await call(host, "ai_scope_set", { accounts: [], senders: [{ kind: "domain", value: "example.org" }] });
+    expect(await save(host, messageId)).toMatchObject({ isError: true });
+    await call(host, "ai_scope_set", { accounts: [{ accountId: "acc_1", mode: "none" }], senders: [] });
+    expect(await save(host, messageId)).toMatchObject({ isError: true });
+    await call(host, "ai_scope_set", { accounts: [], senders: [] });
+    await host.harness.behavior.setSettings({ agentSaveAttachments: false });
+    expect(await save(host, messageId)).toMatchObject({ isError: true });
+    expect(sdkCalls(host, "files.write")).toEqual([]);
+  });
+
+  it("rechecks the folder scope during I/O before writing", async () => {
+    const { host, messageId } = await loadBb({ settings: enabled });
+    host.harness.sdk.stub("files.read", async () => {
+      await call(host, "ai_scope_set", { accounts: [{ accountId: "acc_1", mode: "folders", folders: ["Sent"] }], senders: [] });
+      throw fileNotFound();
+    });
+    expect(await save(host, messageId)).toMatchObject({ isError: true });
+    expect(sdkCalls(host, "files.write")).toEqual([]);
+  });
+
+  it.each(["existing", "symlink"])("refuses an %s destination without writing", async (kind) => {
+    const { host, messageId } = await loadBb({ settings: enabled });
+    host.harness.sdk.stub("files.read", async ({ path }: { path: string }) => ({
+      path: kind === "symlink" ? "/elsewhere/private.bin" : path, sha256: "d".repeat(64),
+    }));
+    expect(await save(host, messageId)).toMatchObject({ isError: true });
+    expect(sdkCalls(host, "files.write")).toEqual([]);
+  });
+
+  it("CLI uses the same policy and requires a thread", async () => {
+    const { host, messageId } = await loadBb({ settings: enabled });
+    const args = ["save-attachment", messageId, "1", "--json"];
+    expect((await host.harness.behavior.runCli(args)).exitCode).toBe(1);
+    expect((await host.harness.behavior.runCli(args, ctx)).exitCode).toBe(0);
+    expect(sdkCalls(host, "files.write")).toHaveLength(1);
+  });
+});
+
 describe("slice 3g: saving attachments into a project", () => {
   const save = (messageId: string, extra: Record<string, unknown> = {}) => ({ messageId, partIds: ["1"], projectId: "api", onConflict: "ask", ...extra });
 
@@ -8756,6 +8835,7 @@ describe("slice 3g: mail rules", () => {
           mail_search: { query: "Invented" },
           mail_contacts: { query: "Invented" },
           mail_read: { messageId: "m_x" },
+          mail_save_attachment: { messageId: "m_x", index: 1 },
           mail_propose: { kind: "reply", sourceMessageId: "m_x", body: "Invented" },
           mail_triage: { items: [{ messageId: "m_x", action: "archive" }] },
         }[name] ?? {};
