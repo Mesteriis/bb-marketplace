@@ -15,7 +15,8 @@ export function resolveLedgerTarget(registry: ReturnType<typeof createRegistrySt
       const page = registry.list(actor, "project", { after, limit: 100 });
       for (const project of page.items) {
         if (project.kind !== "project" || !config.projectIds.has(project.id) ||
-            project.jiraProjectKey !== projectKey || (jira && project.jiraInstance !== jira.instance)) continue;
+            !project.jiraInstance || project.jiraProjectKey !== projectKey ||
+            (jira && project.jiraInstance !== jira.instance)) continue;
         if (!registry.rateOn(actor, { contractId: config.contractId, projectId: project.id, on: day })) continue;
         result.push({ projectId: project.id, contractId: config.contractId, taskId: taskId ?? issueKey,
           jira: { instance: project.jiraInstance, issueKey } });

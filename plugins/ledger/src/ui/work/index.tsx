@@ -73,8 +73,8 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
         : <Empty>В реестре пока нет клиентов.</Empty>)}
       {client && !projects.length && <Empty>У клиента пока нет проектов.</Empty>}
       {client && (project ? [project] : projects).map(item =>
-        <Row key={item.id} title={item.name} detail={item.jiraInstance}>
-          <span className="lw-badge">{item.jiraProjectKey}</span>
+        <Row key={item.id} title={item.name} detail={item.jiraInstance ?? "Без Jira"}>
+          {item.jiraProjectKey && <span className="lw-badge">{item.jiraProjectKey}</span>}
         </Row>)}
       {client && settlementForContract && <AccountingProfile clientId={client.id}
         contracts={contracts} selectedContractId={workspace?.contractId} selectContract={workspace?.selectContract}

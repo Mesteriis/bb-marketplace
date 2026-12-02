@@ -5,7 +5,10 @@ import { useFinanceData } from "../finance-screens/resource.ts";
 import type { LedgerScreenProps } from "./index.ts";
 
 const page = z.object({ items: journalEntry.array(), next: z.int().positive().nullable() });
-const changes = { add: "Добавление записи", closeRate: "Завершение ставки", setSettlement: "Изменение расчётной настройки" };
+const changes = {
+  add: "Добавление записи", update: "Изменение записи",
+  closeRate: "Завершение ставки", setSettlement: "Изменение расчётной настройки",
+};
 const kinds: Record<z.output<typeof journalEntry>["kind"], string> = {
   business: "Организация", client: "Клиент", project: "Проект", contract: "Договор",
   personalIncome: "Личный доход", contractVersion: "Версия договора", rate: "Ставка", signedFile: "Подписанный файл",

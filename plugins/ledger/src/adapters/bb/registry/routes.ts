@@ -5,7 +5,7 @@ import { z } from "zod";
 import {
   RegistryError, closeRateInput, employmentDocument, employmentFile, employmentList, employmentPage, employmentUpload,
   id, journalEntry, originalResponse, page, rate, rateAt, recordInput, recordKind, registryRecord,
-  settlement, settlementByAccount, settlementForContract, type Actor,
+  settlement, settlementByAccount, settlementForContract, updateInput, type Actor,
 } from "../../../core/registry/model.ts";
 import type { ImportDatabase } from "../import.ts";
 import { migrateRegistry } from "./migration.ts";
@@ -14,6 +14,7 @@ import { createRegistryStore } from "./store.ts";
 const next = z.number().int().positive().nullable();
 export const registryRpcContract = defineRpcContract({
   "registry.add": { input: recordInput, output: registryRecord },
+  "registry.update": { input: updateInput, output: registryRecord },
   "registry.closeRate": { input: closeRateInput, output: rate },
   "registry.rateOn": { input: rateAt, output: rate.nullable() },
   "registry.setSettlement": { input: settlement, output: settlement },
@@ -62,6 +63,7 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
 
   bb.rpc.register(registryRpcContract, {
     "registry.add": (input, context) => run(context, actor => registry.add(actor, input)),
+    "registry.update": (input, context) => run(context, actor => registry.update(actor, input)),
     "registry.closeRate": (input, context) => run(context, actor => registry.closeRate(actor, input)),
     "registry.rateOn": (input, context) => run(context, actor => registry.rateOn(actor, input)),
     "registry.setSettlement": (input, context) => run(context, actor => registry.setSettlement(actor, input)),

@@ -190,3 +190,87 @@ test("расчётные настройки переживают перезап�
   assert.deepEqual(lastChange?.before, { kind: "settlement", id: "services", ...fixtures[1] });
   assert.deepEqual(lastChange?.after, { kind: "settlement", id: "services", ...changed });
 });
+
+test("правка записи сохраняет связи и пишет журнал", async t => {
+  const { entry, bb, database, harness, history, before } = await setup(t);
+  await entry(bb);
+  const call = (method: string, input: unknown, pluginId?: string) => harness.behavior.callRpc(`registry.${method}`, input,
+    pluginId ? { experimental_caller: { kind: "plugin", pluginId } } : undefined);
+  const business = { kind: "business", id: "self", name: "Консультант" };
+  const client = { kind: "client", id: "acme", businessId: "self", name: "Acme" };
+  await call("add", business);
+  await call("add", { ...business, id: "other" });
+  await call("add", client);
+  const businessProfile = { ...business, taxId: "TEST-ID", address: "Тестовый адрес", bankName: "Тестовый банк",
+    iban: "TEST-IBAN", bic: "TEST-BIC", timeZone: "Europe/Madrid" };
+  const clientProfile = { ...client, legalName: "Acme Ltd", address: "Тестовый адрес", country: "DE",
+    taxId: "TEST-ID", taxKind: "eu_business" };
+  assert.deepEqual(await call("update", clientProfile), clientProfile);
+  assert.deepEqual(await call("update", businessProfile), businessProfile);
+  await assert.rejects(call("update", { ...client, businessId: "other" }), { code: "invalid" });
+  await assert.rejects(call("update", { ...client, id: "missing" }), { code: "not_found" });
+  await assert.rejects(call("update", client, "reader"), { code: "forbidden" });
+  await assert.rejects(call("update", { ...clientProfile, country: "de" }), { code: "invalid_input" });
+
+  database().exec(`CREATE TRIGGER reject_update_audit BEFORE INSERT ON ledger_registry_journal
+    WHEN NEW.action = 'update' BEGIN SELECT RAISE(ABORT, 'test failure'); END`);
+  await assert.rejects(call("update", { ...clientProfile, name: "Другое имя" }), { code: "handler_error" });
+  assert.deepEqual(await call("list", { kind: "client" }), { items: [clientProfile], next: null });
+  const { items } = await call("journal", { after: 3 }) as {
+    items: Array<{ action: string; before: unknown; after: unknown }>;
+  };
+  assert.deepEqual(items.map(({ action, before, after }) => ({ action, before, after })), [
+    { action: "update", before: client, after: clientProfile },
+    { action: "update", before: business, after: businessProfile },
+  ]);
+  assert.deepEqual(history(), before);
+});
+
+test("проект без Jira допустим, половина связи отклоняется", async t => {
+  const { entry, bb, harness } = await setup(t);
+  await entry(bb);
+  const call = (method: string, input: unknown) => harness.behavior.callRpc(`registry.${method}`, input);
+  const add = (input: unknown) => call("add", input);
+  await add({ kind: "business", id: "self", name: "Консультант" });
+  await add({ kind: "client", id: "acme", businessId: "self", name: "Acme" });
+  await add({ kind: "client", id: "other", businessId: "self", name: "Другой клиент" });
+  const project = { kind: "project", id: "consulting", clientId: "acme", name: "Консультации" };
+  const audit = { ...project, id: "audit", name: "Аудит" };
+  assert.deepEqual(await add(project), project);
+  assert.deepEqual(await add(audit), audit);
+  await assert.rejects(add({ ...project, id: "bad", jiraInstance: "jira" }), { code: "invalid_input" });
+  await assert.rejects(call("update", { ...project, jiraProjectKey: "TEST" }), { code: "invalid_input" });
+  await assert.rejects(call("update", { ...project, clientId: "other" }), { code: "invalid" });
+  const linked = { ...project, jiraInstance: "jira", jiraProjectKey: "TEST" };
+  assert.deepEqual(await call("update", linked), linked);
+  assert.deepEqual(await call("update", { ...linked, name: "Консалтинг" }), { ...linked, name: "Консалтинг" });
+  const linkedAudit = { ...audit, jiraInstance: "jira", jiraProjectKey: "TEST" };
+  await assert.rejects(call("update", linkedAudit), { code: "conflict" });
+  assert.deepEqual(await call("update", project), project);
+  assert.deepEqual(await call("update", linkedAudit), linkedAudit);
+});
+
+test("архив импорта принадлежит одному договору", async t => {
+  const { entry, bb, harness } = await setup(t);
+  await entry(bb);
+  const call = (method: string, input: unknown) => harness.behavior.callRpc(`registry.${method}`, input);
+  const add = (input: unknown) => call("add", input);
+  await add({ kind: "business", id: "self", name: "Консультант" });
+  await add({ kind: "client", id: "acme", businessId: "self", name: "Acme" });
+  await add({ kind: "client", id: "other", businessId: "self", name: "Другой клиент" });
+  const first = { kind: "contract", id: "c1", clientId: "acme", reference: "C1", importedArchive: "mactower" };
+  const second = { kind: "contract", id: "c2", clientId: "acme", reference: "C2" };
+  assert.deepEqual(await add(first), first);
+  const archived = { ...second, importedArchive: "mactower" };
+  await assert.rejects(add(archived), { code: "conflict" });
+  await add(second);
+  await assert.rejects(call("update", archived), { code: "conflict" });
+  await assert.rejects(call("update", { ...first, clientId: "other" }), { code: "invalid" });
+  const priced = { ...first, paymentTermDays: 365, conversion: { kind: "cbr_surcharge", surcharge: "5.25", source: "Условия договора" } };
+  assert.deepEqual(await call("update", priced), priced);
+  await assert.rejects(call("update", { ...priced, paymentTermDays: 366 }), { code: "invalid_input" });
+  await assert.rejects(call("update", { ...priced, conversion: { ...priced.conversion, surcharge: "05.25" } }),
+    { code: "invalid_input" });
+  const noConversion = { ...second, paymentTermDays: 0, conversion: { kind: "none" } };
+  assert.deepEqual(await call("update", noConversion), noConversion);
+});

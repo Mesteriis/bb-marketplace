@@ -6,13 +6,34 @@ export const date = z.iso.date();
 const label = z.string().trim().min(1).max(500);
 const currency = z.string().regex(/^[A-Z]{3}$/);
 const minor = z.string().regex(/^[1-9][0-9]{0,29}$/);
-const business = z.strictObject({ kind: z.literal("business"), id, name: label });
-const client = z.strictObject({ kind: z.literal("client"), id, businessId: id, name: label });
+const taxId = z.string().min(1).max(32);
+const decimal = z.string().regex(/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?$/);
+const business = z.strictObject({
+  kind: z.literal("business"), id, name: label,
+  taxId: taxId.optional(), address: label.optional(), bankName: label.optional(),
+  iban: label.optional(), bic: label.optional(), timeZone: z.string().min(1).max(64).optional(),
+});
+const client = z.strictObject({
+  kind: z.literal("client"), id, businessId: id, name: label,
+  legalName: label.optional(), address: label.optional(), country: z.string().regex(/^[A-Z]{2}$/).optional(),
+  taxId: taxId.optional(),
+  taxKind: z.enum(["es_business", "es_individual", "eu_business", "eu_individual", "non_eu_business"]).optional(),
+});
 const project = z.strictObject({
   kind: z.literal("project"), id, clientId: id, name: label,
-  jiraInstance: label, jiraProjectKey: z.string().regex(/^[A-Z][A-Z0-9_]{0,127}$/),
+  jiraInstance: label.optional(), jiraProjectKey: z.string().regex(/^[A-Z][A-Z0-9_]{0,127}$/).optional(),
+}).refine(({ jiraInstance, jiraProjectKey }) => (jiraInstance === undefined) === (jiraProjectKey === undefined),
+  "Укажите инстанс Jira и ключ проекта вместе.");
+const contract = z.strictObject({
+  kind: z.literal("contract"), id, clientId: id, reference: label,
+  paymentTermDays: z.int().min(0).max(365).optional(),
+  importedArchive: id.optional(),
+  conversion: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("none") }),
+    z.strictObject({ kind: z.literal("cbr_surcharge"), surcharge: decimal, source: z.string() }),
+  ]).optional(),
 });
-const contract = z.strictObject({ kind: z.literal("contract"), id, clientId: id, reference: label });
+export const updateInput = z.discriminatedUnion("kind", [business, client, project, contract]);
 const accountId = z.string().refine(value => {
   try {
     validateBankKey(value);
@@ -92,7 +113,7 @@ export const employmentPage = z.strictObject({ items: employmentDocument.array()
 export const originalResponse = z.strictObject({ contentBase64: z.base64() });
 export const journalEntry = z.strictObject({
   sequence: z.number().int().positive(), actorId: id, at: z.iso.datetime(), kind: z.enum([...recordKind.options, "employmentDocument"]),
-  recordId: id, action: z.enum(["add", "closeRate", "setSettlement"]), before: registryRecord.nullable(), after: registryRecord,
+  recordId: id, action: z.enum(["add", "update", "closeRate", "setSettlement"]), before: registryRecord.nullable(), after: registryRecord,
 });
 export type JournalEntry = z.infer<typeof journalEntry>;
 export type Actor = { id: string; role: "owner" | "editor" | "reader" };

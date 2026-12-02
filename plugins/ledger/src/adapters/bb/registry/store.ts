@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
+import type { z } from "zod";
 import {
   RegistryError, employmentUpload, registryRecord, requireAccess, settlement, validateRatePeriod,
   type Actor, type EmploymentDocument, type EmploymentUpload, type JournalEntry, type Rate, type RecordInput, type RecordKind, type RegistryRecord, type Settlement,
+  type updateInput,
 } from "../../../core/registry/model.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "./migration.ts";
@@ -84,15 +86,21 @@ export function createRegistryStore(db: ImportDatabase) {
         break;
       case "project": {
         requireRecord("client", input.clientId);
+        if (input.jiraInstance === undefined || input.jiraProjectKey === undefined) break;
         const duplicate = db.prepare(`SELECT 1 FROM ledger_registry_records WHERE kind='project'
-          AND json_extract(body, '$.jiraInstance')=? AND json_extract(body, '$.jiraProjectKey')=?`)
-          .get(input.jiraInstance, input.jiraProjectKey);
+          AND id<>? AND json_extract(body, '$.jiraInstance')=? AND json_extract(body, '$.jiraProjectKey')=?`)
+          .get(input.id, input.jiraInstance, input.jiraProjectKey);
         if (duplicate) throw new RegistryError("conflict", "Этот проект Jira уже связан с реестром.");
         break;
       }
-      case "contract":
+      case "contract": {
         requireRecord("client", input.clientId);
+        if (input.importedArchive === undefined) break;
+        const duplicate = db.prepare(`SELECT 1 FROM ledger_registry_records WHERE kind='contract'
+          AND id<>? AND json_extract(body, '$.importedArchive')=?`).get(input.id, input.importedArchive);
+        if (duplicate) throw new RegistryError("conflict", "Архив импорта уже связан с другим договором.");
         break;
+      }
       case "contractVersion": {
         requireRecord("contract", input.contractId);
         const previous = db.prepare(`SELECT body FROM ledger_registry_records WHERE kind='contractVersion'
@@ -169,6 +177,21 @@ export function createRegistryStore(db: ImportDatabase) {
         const record = input.kind === "signedFile" ? saveFile(input) : input;
         insert(author, record);
         return record;
+      });
+    },
+    update(actor: Actor | null, input: z.infer<typeof updateInput>): RegistryRecord {
+      const author = requireAccess(actor, input.kind, true);
+      return registryTransaction(db, () => {
+        const before = requireRecord(input.kind, input.id);
+        if ((input.kind === "client" && before.kind === "client" && input.businessId !== before.businessId)
+          || ("clientId" in input && "clientId" in before && input.clientId !== before.clientId)) {
+          throw new RegistryError("invalid", "Нельзя менять родительскую запись реестра.");
+        }
+        validateReferences(input);
+        db.prepare("UPDATE ledger_registry_records SET body=? WHERE kind=? AND id=?")
+          .run(JSON.stringify(input), input.kind, input.id);
+        journal(author, "update", input, before);
+        return input;
       });
     },
     closeRate(actor: Actor | null, input: { id: string; endsBefore: string }) {
