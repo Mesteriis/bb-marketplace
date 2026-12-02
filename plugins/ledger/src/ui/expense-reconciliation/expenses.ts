@@ -76,7 +76,8 @@ function ExpenseProject({ projectId, expenses, compensations, confirmCompensatio
       listState(expenseState, "Расходов пока нет."),
       ...records.map(row => h("div", { className: "ledger-record-row", key: row.id },
         h("div", null, h("strong", null, row.supplier),
-          h("small", null, `${row.date} · ${categories[row.category]} · ${row.basis}`)),
+          h("small", null, `${row.date} · ${categories[row.category]} · ${row.basis}`),
+          row.vat && h("small", null, vatBreakdown(row.vat, row.currency))),
         h("strong", null, money(row.minor, row.currency, currencyPlaces(row.currency)))))),
     !general && card("Компенсации по чекам",
       listState(claimState, "Нет компенсаций по чекам."),
@@ -155,6 +156,11 @@ function ExpenseProject({ projectId, expenses, compensations, confirmCompensatio
             field("Основание", id => h("textarea", { id, name: "basis", required: true, maxLength: 2000, rows: 2 }))),
           h("button", { type: "submit", className: "ledger-record-primary" }, "Сохранить расход")),
         action.feedback)));
+}
+
+function vatBreakdown(vat: NonNullable<Expense["vat"]>, currency: string) {
+  const places = currencyPlaces(currency);
+  return `База ${money(vat.baseMinor, currency, places)} · IVA ${vat.rate} % ${money(vat.vatMinor, currency, places)}`;
 }
 
 function showFieldError(form: HTMLFormElement, name: string, message: string) {

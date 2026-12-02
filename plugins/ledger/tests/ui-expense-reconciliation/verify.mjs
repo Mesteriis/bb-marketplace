@@ -285,7 +285,26 @@ try {
   assert.equal(saved.minor, "7705");
   assert.equal(saved.currency, "USD");
   assert.equal(await field("База").inputValue(), "");
+  const generalRow = page.locator(".ledger-record-row").filter({ hasText: "Абонентская плата" });
+  assert.equal((await generalRow.innerText()).replace(/\s+/g, " ").trim(),
+    "Тестовый поставщик 2026-10-31 · Бухгалтер · Абонентская плата База 70,05 USD · IVA 10 % 7,00 USD 77,05 USD");
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        `Горизонтальная прокрутка списка общих расходов при ширине ${width} и теме ${colorScheme}`);
+      if (process.env.UI_SCREENSHOTS) await generalRow.screenshot({
+        path: resolve(process.env.UI_SCREENSHOTS, `general-expense-row-${colorScheme}-${width}.png`),
+      });
+    }
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await button("Расходы проекта").click();
+  const projectRow = page.locator(".project-fixture .ledger-record-row").filter({ hasText: "Подписка по чеку" }).first();
+  assert.equal((await projectRow.innerText()).replace(/\s+/g, " ").trim(),
+    "Тестовый поставщик 2026-11-24 · Прочее · Подписка по чеку 19,07 EUR");
   await page.getByRole("heading", { name: "Компенсации по чекам" }).waitFor();
   await label("Поставщик").fill("Тестовый поставщик");
   await label("Дата расхода").fill("2026-11-24");
