@@ -14,16 +14,17 @@ function overviewRows(rows: OverviewData["tasks"], empty: string, openTask?: Ove
   })) : h(Empty, { children: empty });
 }
 
-export function OverviewScreen({ state, openClose, openTask, openHistory }: OverviewProps) {
+export function OverviewScreen({ state, showTitle = true, openClose, openTask, openHistory }: OverviewProps) {
+  const title = showTitle ? "Обзор" : undefined;
   if (state.status !== "ready") {
-    return h(Screen, { title: "Обзор", children: h(LoadState, { status: state.status, empty: "Нет данных за период." }) });
+    return h(Screen, { title, children: h(LoadState, { status: state.status, empty: "Нет данных за период." }) });
   }
 
   const { period, metrics, tasks, history } = state.data;
   return h(Screen, {
-    title: "Обзор",
+    title,
     children: [
-      h("section", { key: "period", className: "lo-card lo-hero" },
+      period && h("section", { key: "period", className: "lo-card lo-hero" },
         h("div", null, h("small", null, "Отчётный период"), h("h2", null, period.label), h("p", null, period.status)),
         openClose && h("button", { type: "button", className: "lo-primary", onClick: openClose }, "К закрытию месяца")),
       metrics.length > 0 && h("div", { key: "metrics", className: "lo-metrics" }, metrics.map(metric =>

@@ -3,8 +3,9 @@ import { LedgerContentHeading } from "../shell/content-heading.ts";
 import { createElement as h, type ReactNode } from "react";
 import type { ImportJournalEntry, ScreenState } from "./types.ts";
 
-export function Screen({ title, children }: { title: string; children: ReactNode }) {
-  return h("div", { className: "lo-screen" }, h(useContext(LedgerContentHeading), null, title), children);
+export function Screen({ title, children }: { title?: string; children: ReactNode }) {
+  const Heading = useContext(LedgerContentHeading);
+  return h("div", { className: "lo-screen" }, title && h(Heading, null, title), children);
 }
 
 export function Card({ title, children }: { title: string; children: ReactNode }) {

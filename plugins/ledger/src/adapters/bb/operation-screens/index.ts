@@ -1,3 +1,4 @@
+import "../../../ui/overview-import/overview-import.css";
 import type { AccountingSelection } from "../reconciliation/accounting.ts";
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { OverviewScreen, MacTowerImportScreen, ImportJournalScreen } from "../../../ui/overview-import/index.ts";
@@ -162,14 +163,15 @@ function Overview({ call, period, navigation, summary, billing, archive }: {
       id: entry.token, title: "Перенос MacTower", detail: entry.appliedAt.slice(0, 10), status: "Подтверждён",
     }));
     return {
-      period: { label: period?.month ?? "Период не выбран", status: billing && period ? (closed ? "Месяц закрыт" : summary ? (tasks.some(task => !task.completed)
-        ? `Осталось проверить: ${tasks.filter(task => !task.completed).length}` : "Все проверки пройдены") : "Месяц открыт") : "" },
+      period: billing && period ? { label: period.month, status: closed ? "Месяц закрыт" : summary ? (tasks.some(task => !task.completed)
+        ? `Осталось проверить: ${tasks.filter(task => !task.completed).length}` : "Все проверки пройдены") : "Месяц открыт" } : null,
       metrics, tasks, history,
     };
   }, [call, period?.contractId, period?.month, billing, archive, summary]);
   const [state] = useData(load);
   return h(OverviewScreen, {
     state: billing || archive ? state : { status: "forbidden" },
+    showTitle: summary === undefined,
     openClose: billing && period ? navigation?.openClose : undefined,
     openTask: (summary || billing && period) ? navigation?.openTask : undefined,
     openHistory: archive ? navigation?.openHistory : undefined,

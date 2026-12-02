@@ -7,13 +7,14 @@ export type ScreenState<T> =
 type OverviewRow = { id: string; title: string; detail: string; status?: string };
 type OverviewTask = OverviewRow & { completed?: boolean };
 export type OverviewData = {
-  period: { label: string; status: string };
+  period: { label: string; status: string } | null;
   metrics: readonly { label: string; value: string; detail?: string }[];
   tasks: readonly OverviewTask[];
   history: readonly OverviewRow[];
 };
 export type OverviewProps = {
   state: ScreenState<OverviewData>;
+  showTitle?: boolean;
   openClose?: () => void;
   openTask?: (taskId: OverviewTask["id"]) => void;
   openHistory?: () => void;

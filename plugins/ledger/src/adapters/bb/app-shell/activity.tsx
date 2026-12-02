@@ -10,8 +10,8 @@ import type { LedgerScreenProps } from "./index.ts";
 type Access = Pick<LedgerScreenProps, "call" | "session">;
 type Events = z.output<typeof activityRow>[];
 
-function useChecks({ call, session, month }: Access & { month: string }) {
-  return useFinanceData(async () => session.scopes.includes("archive")
+function useChecks({ call, session, month }: Access & { month?: string }) {
+  return useFinanceData(async () => month && session.scopes.includes("archive")
     ? monthCheck.array().parse(await call("workspace.monthChecks", { month })) : []);
 }
 
@@ -40,7 +40,7 @@ function eventDetail(event: Events[number]) {
   return [event.at?.slice(0, 10), event.detail].filter(Boolean).join(" · ");
 }
 
-export function WorkspaceSummary(props: Access & { month: string;
+export function WorkspaceSummary(props: Access & { month?: string;
   showHistory: boolean; children: (data: Pick<OverviewData, "tasks" | "history">) => ReactNode;
 }) {
   const checks = useChecks(props).data;
@@ -52,7 +52,6 @@ export function WorkspaceSummary(props: Access & { month: string;
       tasks: checks.value.map(check => ({ ...check, status: check.completed ? "Готово" : undefined })),
       history: activity.value.events.slice(0, 4).map(event => ({ ...event, detail: eventDetail(event) })),
     })}
-    {activity.value.backupError && <p role="status">{activity.value.backupError}</p>}
   </>;
 }
 

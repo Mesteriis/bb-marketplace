@@ -62,6 +62,13 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   await page.locator("#body").getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  const overview = page.getByRole("main", { name: "Обзор", exact: true });
+  await overview.getByRole("heading", { name: "Последние события" }).waitFor();
+  assert.equal(await overview.locator(".lo-grid").evaluate(node => getComputedStyle(node).display), "grid");
+  assert.equal(await overview.getByRole("heading", { name: "Обзор", exact: true }).count(), 1);
+  assert.equal(await overview.getByText("Готово", { exact: true }).count(), 0);
+  assert.equal(await overview.getByText("Период не выбран", { exact: true }).count(), 0);
+  assert.equal(await overview.getByText("История резервных копий недоступна.", { exact: true }).count(), 0);
   await page.getByRole("button", { name: "Детали", exact: true }).click();
   assert.equal(await settings().locator('[data-icon="Settings"]').count(), 1);
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });

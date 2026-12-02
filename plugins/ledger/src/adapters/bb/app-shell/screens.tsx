@@ -126,7 +126,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
             ...row, periods: row.periods.filter(period => period.id <= month),
           })) } : { status: "empty" }} />
         {(!context.client || contract) &&
-          <WorkspaceSummary key={month} {...props} month={month} showHistory={!context.client}>
+          <WorkspaceSummary key={month} {...props} month={period?.month} showHistory={!context.client}>
             {summary => <LedgerOperationScreen {...common} screen="overview" summary={summary}
               navigation={{ openClose: () => navigate("close"), openTask: id => {
                 if (id === "time" || id === "expenses" || id === "bank") navigate(id);
