@@ -131,3 +131,26 @@ test("обзор читает рабочие проверки месяца, ис
   ].sort());
   await assert.rejects(rpc("workspace.activity", {}), { code: "forbidden" });
 });
+
+test("проверки месяца учитывают неподтверждённый чек трудового договора без ставки", async t => {
+  const { quarterFixture, scope } = await import("./quarter-fixture.ts");
+  const { rpc, token, pdf } = await quarterFixture(t);
+  const contractId = "itq";
+  const month = "2026-11";
+  const projectId = scope.projectId;
+  await rpc("registry.setSettlement", { token, clientId: "customer", contractId,
+    contour: "employment", currency: "EUR", accountId: "salary-bank" });
+  await rpc("registry.add", { token, kind: "project", id: projectId, clientId: "customer", name: "Synthetic employment project" });
+  await rpc("expense_save", { token, projectId, id: "employment-expense", supplier: "Учебный поставщик",
+    category: "other", date: "2026-11-12", minor: "2499", currency: "EUR", basis: "Учебный чек" });
+  await rpc("expense_original_upload", { token, projectId, expenseId: "employment-expense", kind: "receipt",
+    name: "test.pdf", source: { kind: "manual" }, content: pdf.toString("base64") });
+
+  const forbidden = { code: "forbidden", message: "Расчёт месяца доступен только договорам autónomo." };
+  await assert.rejects(rpc("billing.overview", { token, contractId, month }), forbidden);
+  await assert.rejects(rpc("billing.preview", { token, contractId, month, compensations: [] }), forbidden);
+  const checks = await rpc("workspace.monthChecks", { token, month }) as { id: string; completed: boolean }[];
+  assert.deepEqual(checks.map(({ id, completed }) => [id, completed]), [
+    ["time", true], ["expenses", false], ["bank", true],
+  ]);
+});
