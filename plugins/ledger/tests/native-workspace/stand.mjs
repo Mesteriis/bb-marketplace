@@ -58,10 +58,10 @@ const bundle = await build({
   bundle: true, jsx: "automatic", write: false, outdir: "out", nodePaths,
   alias: { react: resolve(nodePaths[0], "react"), "react-dom": resolve(nodePaths[0], "react-dom") },
 });
-export async function openLedger(t, { post, rpc, trusted = false }, startPath = workspacePath) {
+export async function openLedger(t, { post, rpc, trusted = false, context = {} }, startPath = workspacePath) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, ...context });
   const errors = [];
   page.setDefaultTimeout(5000);
   page.on("pageerror", error => errors.push(error.message));
