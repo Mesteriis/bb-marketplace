@@ -105,7 +105,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
   }
 
   function collect(input: z.infer<typeof selection>, actor: Actor, clientId: string): Compensation[] {
-    store.assertExpensesAvailable(input.contractId, input.compensations);
+    store.assertExpensesAvailable(input, input.compensations);
     const seen = new Set<string>();
     return input.compensations.map(({ projectId, expenseId, eurMinor, basis, originalIds }) => {
       const project = findProject(actor, projectId);

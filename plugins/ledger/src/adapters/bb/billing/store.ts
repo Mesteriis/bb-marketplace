@@ -57,17 +57,20 @@ export function openBillingStore(db: ImportDatabase) {
     JOIN json_each(?) requested
       ON json_extract(expense.value, '$.projectId')=json_extract(requested.value, '$.projectId')
       AND json_extract(expense.value, '$.expenseId')=json_extract(requested.value, '$.expenseId')
-    WHERE v.contract_id<>?
-      AND v.version=(SELECT max(n.version) FROM ledger_billing_versions n
+    WHERE (v.contract_id<>? OR v.month<>?)
+      AND (v.version=(SELECT max(n.version) FROM ledger_billing_versions n
         WHERE n.contract_id=v.contract_id AND n.month=v.month)
+        OR EXISTS (SELECT 1 FROM ledger_billing_documents d
+          WHERE d.contract_id=v.contract_id AND d.month=v.month AND d.version=v.version
+            AND json_extract(d.body, '$.kind')='issued'))
     LIMIT 1
   `);
 
-  function assertExpensesAvailable(contractId: string, expenses: readonly Pick<Compensation, "projectId" | "expenseId">[]) {
+  function assertExpensesAvailable(key: BillingKey, expenses: readonly Pick<Compensation, "projectId" | "expenseId">[]) {
     if (!expenses.length) return;
     const keys = expenses.map(({ projectId, expenseId }) => ({ projectId, expenseId }));
-    if (claimedExpense.get(JSON.stringify(keys), contractId)) {
-      throw new BillingError("conflict", "Расход уже включён в расчёт другого договора.");
+    if (claimedExpense.get(JSON.stringify(keys), key.contractId, key.month)) {
+      throw new BillingError("conflict", "Расход уже включён в другой расчёт.");
     }
   }
 
@@ -124,7 +127,7 @@ export function openBillingStore(db: ImportDatabase) {
     },
     close(value: Omit<Version, "version">, expectedVersion: number) {
       return registryTransaction(db, () => {
-        assertExpensesAvailable(value.contractId, value.calculation.compensations);
+        assertExpensesAvailable(value, value.calculation.compensations);
         const previous = current(value);
         if (previous?.digest === value.digest) return previous;
         if ((previous?.version ?? 0) !== expectedVersion) throw new BillingError("conflict", "Появилась другая версия расчёта.");
@@ -140,6 +143,7 @@ export function openBillingStore(db: ImportDatabase) {
         if (issuanceChannel(closed.calculation) !== value.channel) {
           throw new BillingError("invalid", "Канал выпуска не соответствует договору.");
         }
+        if (value.kind === "issued") assertExpensesAvailable(value, closed.calculation.compensations);
         const history = documents(value);
         const issued = history.find(item => item.kind === "issued");
         if ((!issued && value.kind === "signed") || (issued && (

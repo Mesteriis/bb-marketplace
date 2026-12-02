@@ -272,7 +272,7 @@ test("BB-host рассчитывает, закрывает и хранит сч�
       await add({ kind: "rate", id: "shared-be", contractId: "second", projectId: "be", minor: "330000", currency: "RUB",
         unit: "hour", source: "Реестр", startsOn: "2026-11-10", endsBefore: null });
       await assert.rejects(call("billing.preview", { ...input, compensations: selection.compensations }),
-        { code: "conflict", message: "Расход уже включён в расчёт другого договора." });
+        { code: "conflict", message: "Расход уже включён в другой расчёт." });
     });
   });
 
@@ -335,4 +335,14 @@ test("BB-host рассчитывает, закрывает и хранит сч�
     } }), { code: "invalid_input" });
     assert.equal((await call("billing.latest", scope))?.version, 4);
   });
+  const empty = { ...confirmed, compensations: [] };
+  const withoutExpense = await call("billing.preview", empty);
+  await call("billing.close", { ...empty, expectedVersion: 4, expectedDigest: withoutExpense.digest });
+  for (const key of [{ contractId: "second", month: "2026-11" }, { contractId: "itq", month: "2026-10" }]) {
+    await t.test(`выпущенный расход недоступен для ${key.contractId} ${key.month}`, async () => {
+      await assert.rejects(call("billing.preview", { ...selection, ...key }),
+        { code: "conflict", message: "Расход уже включён в другой расчёт." });
+    });
+  }
+
 });
