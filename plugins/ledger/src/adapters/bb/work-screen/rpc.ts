@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { recordKind, registryRecord, rate, rateAt, settlement, settlementForContract } from "../../../core/registry/model.ts";
+import { recordKind, registryRecord, rate, rateAt, settlement, settlementForContract, updateInput } from "../../../core/registry/model.ts";
 import { timeSchemas, type Target } from "../../../core/time/contract.ts";
 import type { RegistryOperations, TaskChoice, TimeOperations } from "../../../ui/work/types.ts";
 
@@ -11,7 +11,7 @@ export type WorkScreenRights = Readonly<{
   timeEdit: boolean;
 }>;
 
-type RegistryMethod = "registry.list" | "registry.add" | "registry.closeRate" | "registry.file" | "registry.rateOn"
+type RegistryMethod = "registry.list" | "registry.add" | "registry.update" | "registry.closeRate" | "registry.file" | "registry.rateOn"
   | "registry.settlementForContract" | "registry.setSettlement";
 type Method = RegistryMethod | keyof typeof timeSchemas;
 
@@ -50,6 +50,14 @@ export function createWorkScreenOperations(
     async add(input) {
       const result = await invoke("registry.add", input, registryRecord,
         rights.registry && rights.registryEdit && (input.kind !== "signedFile" || rights.signedFiles));
+      onRegistryChange?.();
+      return result;
+    },
+    async update(input) {
+      const result = await invoke("registry.update", input, updateInput, rights.registry && rights.registryEdit);
+      if (result.kind !== input.kind || result.id !== input.id) {
+        throw new Error("Сохранённая запись реестра не соответствует запросу.");
+      }
       onRegistryChange?.();
       return result;
     },
@@ -108,7 +116,7 @@ export async function loadRegistry(
   signedFiles: boolean,
   signal: AbortSignal,
 ) {
-  const kinds = ["client", "project", "contract", "contractVersion", "rate", "signedFile"] as const;
+  const kinds = ["business", "client", "project", "contract", "contractVersion", "rate", "signedFile"] as const;
   const pages = await Promise.all(kinds.filter(kind => kind !== "signedFile" || signedFiles).map(async kind => {
     const records: z.infer<typeof registryRecord>[] = [];
     let after: number | undefined;

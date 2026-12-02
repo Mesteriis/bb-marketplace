@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { AccountingProfile } from "./accounting-profile/index.tsx";
 import { EmploymentDocuments, type EmploymentDocumentsProps } from "./employment-documents/index.tsx";
 import { Contracts } from "./contracts.tsx";
+import { BusinessForm, ClientForm, ProjectForm } from "./registry-forms/index.tsx";
 import { Time } from "./time.tsx";
 import { Card, Empty, Row, describeIssue } from "./primitives.tsx";
 import type { WorkScreensProps } from "./types.ts";
@@ -27,6 +28,7 @@ export const WorkSelection = createContext<{
 export function WorkScreens({ screen, showHeading = true, registry, time }: WorkScreensProps) {
   const [localSelection, selectLocal] = useState<Selection>({ client: "", project: "" });
   const workspace = useContext(WorkSelection);
+  const businesses = registry.records.filter(record => record.kind === "business");
   const selection = workspace?.selection ?? localSelection;
   const clients = registry.records.filter(record => record.kind === "client");
   const client = clients.find(record => record.id === selection.client);
@@ -48,6 +50,8 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
   const contracts = useMemo(() => registry.records.filter(record => record.kind === "contract")
     .filter(record => record.clientId === client?.id), [registry.records, client?.id]);
   const [eyebrow, title] = headings[screen];
+  const clientTitle = client?.name ?? (registry.canEdit && !businesses.length && !clients.length
+    ? "Предприниматель" : "Клиенты реестра");
 
   return <div className="ledger-work">
     {showHeading && <header className="lw-intro"><p>{eyebrow}</p><h1>{title}</h1></header>}
@@ -68,14 +72,9 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
         </select>
       </label>
     </div>}
-    {screen === "clients" && registryReady && <Card title={client?.name ?? "Клиенты реестра"}>
-      {!client && (clients.length ? <Empty>Выберите клиента, чтобы увидеть его проекты.</Empty>
-        : <Empty>В реестре пока нет клиентов.</Empty>)}
-      {client && !projects.length && <Empty>У клиента пока нет проектов.</Empty>}
-      {client && (project ? [project] : projects).map(item =>
-        <Row key={item.id} title={item.name} detail={item.jiraInstance ?? "Без Jira"}>
-          {item.jiraProjectKey && <span className="lw-badge">{item.jiraProjectKey}</span>}
-        </Row>)}
+    {screen === "clients" && registryReady && <Card title={clientTitle}>
+      <ClientRegistry key={client?.id ?? ""} {...{ registry, businesses, client, projects, project }}
+        hasClients={clients.length > 0} />
       {client && settlementForContract && <AccountingProfile clientId={client.id}
         contracts={contracts} selectedContractId={workspace?.contractId} selectContract={workspace?.selectContract}
         settlementForContract={settlementForContract} setSettlement={registry.canEdit ? setSettlement : undefined} />}
@@ -88,6 +87,67 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
     {screen === "time" && <Time key={client?.id ?? ""} time={time} projects={registry.records.filter(record => record.kind === "project")}
       projectIds={registryReady && client ? new Set(project ? [project.id] : projects.map(item => item.id)) : undefined}
       allowAssignments={registryReady && !!client} />}
+  </div>;
+}
+
+type ClientRecord<K extends "business" | "client" | "project"> =
+  Extract<WorkScreensProps["registry"]["records"][number], { kind: K }>;
+
+function ClientRegistry({ registry, businesses, client, projects, project, hasClients }: {
+  registry: WorkScreensProps["registry"];
+  businesses: readonly ClientRecord<"business">[];
+  client?: ClientRecord<"client">;
+  projects: readonly ClientRecord<"project">[];
+  project?: ClientRecord<"project">;
+  hasClients: boolean;
+}) {
+  const [editor, setEditor] = useState<{ kind: "business" | "client" | "project"; id?: string }>();
+  const { canEdit, operations, records } = registry;
+  const canUpdate = canEdit && !!operations.update;
+  const business = businesses.find(item => item.id === editor?.id);
+  const editedProject = projects.find(item => item.id === editor?.id);
+  const onDone = () => setEditor(current => current === editor ? undefined : current);
+  const formProps = { operations, records, onDone };
+
+  function action(kind: NonNullable<typeof editor>["kind"], label: string, id?: string) {
+    const active = editor?.kind === kind && editor.id === id;
+    return <button type="button" aria-expanded={active} onClick={() => setEditor(active ? undefined : { kind, id })}>
+      {label}
+    </button>;
+  }
+
+  if (canEdit && !businesses.length && !hasClients) {
+    return <BusinessForm {...formProps} />;
+  }
+
+  const firstClient = canEdit && !hasClients && businesses.length > 0;
+  const canCreateClient = canEdit && !firstClient && businesses.length > 0;
+  const showClientForm = (firstClient && !editor) || (canEdit && editor?.kind === "client" && (!editor.id || canUpdate));
+  return <div className="lw-stack">
+    {canUpdate && businesses.map(item => <Row key={item.id} title={item.name} detail="Предприниматель">
+      {action("business", "Изменить предпринимателя", item.id)}
+    </Row>)}
+    {canUpdate && editor?.kind === "business" && business && <BusinessForm key={business.id} value={business} {...formProps} />}
+    {(canCreateClient || canEdit && client) && <div className="lw-actions">
+      {canCreateClient && action("client", "Новый клиент")}
+      {client && canUpdate && action("client", "Изменить клиента", client.id)}
+      {client && action("project", "Новый проект")}
+    </div>}
+    {showClientForm
+      ? <ClientForm key={editor?.id ? `edit:${editor.id}` : "create"} value={editor?.id ? client : undefined} businesses={businesses} {...formProps} />
+      : !client && !firstClient && <Empty>{hasClients
+        ? "Выберите клиента, чтобы увидеть его проекты."
+        : "В реестре пока нет клиентов."}</Empty>}
+    {client && !projects.length && <Empty>У клиента пока нет проектов.</Empty>}
+    {client && (project ? [project] : projects).map(item =>
+      <Row key={item.id} title={item.name} detail={item.jiraInstance ?? "Без Jira"}>
+        <div className="lw-actions">
+          {item.jiraProjectKey && <span className="lw-badge">{item.jiraProjectKey}</span>}
+          {canUpdate && action("project", "Изменить проект", item.id)}
+        </div>
+      </Row>)}
+    {client && canEdit && editor?.kind === "project" && (!editor.id || canUpdate && editedProject) &&
+      <ProjectForm key={editor.id ? `edit:${editor.id}` : "create"} value={editedProject} clientId={client.id} {...formProps} />}
   </div>;
 }
 

@@ -94,3 +94,23 @@ test("rejects an outstanding response when its session ends", async () => {
   resolve({ contentBase64: "YWJj" });
   await assert.rejects(download, { name: "AbortError" });
 });
+
+test("updates a complete registry record through RPC and reloads the business profile", async t => {
+  const { rpc, unlock } = await setup(t);
+  const token = await unlock();
+  const controller = new AbortController();
+  const methods: string[] = [];
+  let changes = 0;
+  const operations = createWorkScreenOperations((method, input) => {
+    methods.push(method);
+    return rpc(method, { ...input, token });
+  }, { registry: true, registryEdit: true, signedFiles: false, time: false, timeEdit: false },
+  () => controller.signal, () => { changes++; });
+  await operations.registry.add({ kind: "business", id: "business", name: "Company", timeZone: "Europe/Madrid" });
+  assert.ok(operations.registry.update);
+  await operations.registry.update({ kind: "business", id: "business", name: "Renamed", timeZone: "Europe/Madrid" });
+  assert.deepEqual(methods, ["registry.add", "registry.update"]);
+  assert.equal(changes, 2);
+  assert.deepEqual((await loadRegistry(operations, false, controller.signal)).find(item => item.kind === "business"),
+    { kind: "business", id: "business", name: "Renamed", timeZone: "Europe/Madrid" });
+});

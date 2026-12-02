@@ -1,13 +1,16 @@
 import { createRoot } from "react-dom/client";
 import { useState } from "react";
 import { uniqueTarget } from "../../src/core/time/calendar.ts";
+import { recordInput, updateInput } from "../../src/core/registry/model.ts";
+import "../../src/ui/theme/theme.css";
 import { WorkScreens } from "../../src/ui/work/index.tsx";
 
 const initial = [
   { kind: "client", id: "client", businessId: "business", name: "Синтетический клиент" },
   { kind: "project", id: "project", clientId: "client", name: "Синтетический проект", jiraInstance: "fake", jiraProjectKey: "TEST" },
   { kind: "project", id: "other-project", clientId: "client", name: "Другой проект", jiraInstance: "other", jiraProjectKey: "TEST" },
-  { kind: "contract", id: "contract", clientId: "client", reference: "T-01" },
+  { kind: "contract", id: "contract", clientId: "client", reference: "T-01", importedArchive: "synthetic-archive",
+    conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Условие\nдоговора" } },
   { kind: "contractVersion", id: "v1", contractId: "contract", version: 1, startsOn: "2026-10-01", source: "Реестр" },
 ];
 const jira = { instance: "fake", issueKey: "TEST-1" };
@@ -93,17 +96,24 @@ const operations = {
 
 function Route() {
   const [screen, setScreen] = useState("clients");
-  const [registry, setRegistry] = useState(initial);
+  const [registry, setRegistry] = useState(window.ledgerEmptyRegistry ? [] : initial);
   const [restricted, restrict] = useState(false);
   const [offline, setOffline] = useState(false);
   const registryOperations = {
     async add(input) {
-      calls.push(["add", input]);
+      calls.push(["add", JSON.parse(JSON.stringify(input))]);
       if (addError) throw { code: addError };
-      const { contentBase64, ...fields } = input;
+      const { contentBase64, ...fields } = recordInput.parse(input);
       const record = contentBase64 ? { ...fields, sha256: "0".repeat(64), bytes: 3 } : fields;
       records = [...records, input];
       setRegistry(previous => [...previous, record]);
+      return record;
+    },
+    async update(input) {
+      calls.push(["update", JSON.parse(JSON.stringify(input))]);
+      if (addError) throw { code: addError };
+      const record = updateInput.parse(input);
+      setRegistry(previous => previous.map(item => item.kind === record.kind && item.id === record.id ? record : item));
       return record;
     },
     async file({ id }) {
@@ -119,6 +129,7 @@ function Route() {
   };
   return <>
     <nav aria-label="Тестовые маршруты">
+      <button onClick={() => setScreen("clients")}>Маршрут клиентов</button>
       <button onClick={() => setScreen("contracts")}>Маршрут договоров</button>
       <button onClick={() => setScreen("time")}>Маршрут времени</button>
       <button onClick={() => restrict(value => !value)}>Сменить права</button>
@@ -126,7 +137,7 @@ function Route() {
       <button onClick={() => { calendarError = "jira_unavailable"; }}>Ошибка календаря</button>
       <button onClick={() => { addError = "forbidden"; }}>Ошибка сохранения</button>
     </nav>
-    <main>
+    <main className={window.ledgerEmptyRegistry ? "ledger-theme" : undefined}>
       <WorkScreens screen={screen} registry={{
         records: registry, canEdit: !restricted, canAccessSignedFiles: !restricted, operations: registryOperations,
       }} time={{

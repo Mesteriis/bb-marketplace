@@ -1,4 +1,4 @@
-import type { RecordInput, RegistryRecord, Rate, rateAt, Settlement, settlementForContract } from "../../core/registry/model.ts";
+import type { RecordInput, RegistryRecord, Rate, rateAt, Settlement, settlementForContract, updateInput } from "../../core/registry/model.ts";
 import type { JiraIssue, timeSchemas } from "../../core/time/contract.ts";
 
 type TimeSchemas = typeof timeSchemas;
@@ -13,6 +13,7 @@ export type TimeOperations = {
 
 export type RegistryOperations = {
   add: (input: RecordInput) => Promise<RegistryRecord>;
+  update?: (input: typeof updateInput["_output"]) => Promise<RegistryRecord>;
   closeRate: (input: { id: string; endsBefore: string }) => Promise<RegistryRecord>;
   rateOn?: (input: typeof rateAt["_output"]) => Promise<Rate | null>;
   settlementForContract?: (input: typeof settlementForContract["_output"]) => Promise<Settlement | null>;

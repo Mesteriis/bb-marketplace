@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { rateAt, recordInput, validateRatePeriod, type RegistryRecord } from "../../core/registry/model.ts";
 import { Card, DateLabel, Empty, Feedback, Form, Row, useMutation, useRequestId, value } from "./primitives.tsx";
+import { ContractForm } from "./registry-forms/index.tsx";
 import type { WorkScreensProps } from "./types.ts";
 
 type RecordOf<K extends RegistryRecord["kind"]> = Extract<RegistryRecord, { kind: K }>;
@@ -64,6 +65,7 @@ function ContractDetails({ contract, registry, projects, projectId }: {
   const files = registry.records.filter(item => item.kind === "signedFile");
   const mutation = useMutation();
   const request = useRequestId();
+  const [editing, setEditing] = useState(false);
   const { operations, canEdit, canAccessSignedFiles } = registry;
 
   async function add(fields: object, success: string) {
@@ -89,7 +91,11 @@ function ContractDetails({ contract, registry, projects, projectId }: {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  return <Card title={contract.reference}>
+  const edit = canEdit && operations.update;
+  return <Card title={contract.reference} badge={edit && <button type="button" aria-expanded={editing}
+    onClick={() => setEditing(previous => !previous)}>Изменить договор</button>}>
+    {edit && editing && <ContractForm value={contract} operations={operations} records={registry.records}
+      onDone={() => setEditing(false)} />}
     <details className="lw-details">
       <summary>Открыть {contract.reference}</summary>
       <Feedback mutation={mutation} />
@@ -192,7 +198,16 @@ export function Contracts({ client, registry, projects, projectId }: {
   projectId?: string;
 }) {
   const contracts = registry.records.filter(item => item.kind === "contract").filter(item => item.clientId === client.id);
-  if (!contracts.length) return <Empty>Для выбранного клиента договоров пока нет.</Empty>;
-  return <div className="lw-stack">{contracts.map(contract =>
-    <ContractDetails key={contract.id} {...{ contract, registry, projects, projectId }} />)}</div>;
+  const [creating, setCreating] = useState(false);
+  return <div className="lw-stack">
+    {!contracts.length && <Empty>Для выбранного клиента договоров пока нет.</Empty>}
+    {registry.canEdit && <div className="lw-actions">
+      <button type="button" aria-expanded={creating} onClick={() => setCreating(previous => !previous)}>Новый договор</button>
+    </div>}
+    {registry.canEdit && creating && <Card title="Новый договор">
+      <ContractForm clientId={client.id} operations={registry.operations} records={registry.records}
+        onDone={() => setCreating(false)} />
+    </Card>}
+    {contracts.map(contract => <ContractDetails key={contract.id} {...{ contract, registry, projects, projectId }} />)}
+  </div>;
 }

@@ -15,8 +15,160 @@ const bundle = await build({
   alias: modules && { react: resolve(modules[0], "react"), "react-dom": resolve(modules[0], "react-dom") },
 });
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
+async function verifyRegistry(width, colorScheme) {
+  const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+  page.setDefaultTimeout(4000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  try {
+    await page.route("https://ledger.test/work", route => route.fulfill({
+      contentType: "text/html",
+      body: '<html lang="ru"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><div id="root"></div></html>',
+    }));
+    await page.goto("https://ledger.test/work");
+    await page.evaluate(() => { window.ledgerEmptyRegistry = true; });
+    await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
+    await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
+
+    const button = name => page.getByRole("button", { name, exact: true });
+    const field = name => page.getByLabel(name, { exact: true });
+    const select = name => page.getByRole("combobox", { name, exact: true });
+    const inputs = name => page.evaluate(method => window.ledgerTestCalls.filter(call => call[0] === method)
+      .map(([, input]) => input), name);
+    async function keyboardForm(save, labels, capture) {
+      const form = page.locator("form").filter({ has: button(save) });
+      await form.waitFor();
+      const fields = form.locator("input, select");
+      assert.deepEqual(await fields.evaluateAll(nodes => nodes.map(node => node.labels[0].textContent.trim()
+        .replace(Array.from(node.options ?? []).map(option => option.textContent).join(""), ""))), labels);
+      await fields.first().focus();
+      await page.keyboard.press("Shift+Tab");
+      for (let index = 0; index < labels.length; index++) {
+        await page.keyboard.press("Tab");
+        assert.ok(await fields.nth(index).evaluate(node => node === document.activeElement && node.matches(":focus-visible")),
+          labels[index]);
+      }
+      await page.keyboard.press("Tab");
+      assert.ok(await button(save).evaluate(node => node === document.activeElement));
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      if (capture && process.env.LEDGER_WORK_CAPTURE) {
+        await page.screenshot({ fullPage: true, path: resolve(process.env.LEDGER_WORK_CAPTURE, `registry-${capture}-${width}-${colorScheme}.png`) });
+      }
+    }
+
+    await button("Сохранить предпринимателя").waitFor();
+    await keyboardForm("Сохранить предпринимателя",
+      ["Название", "Налоговый номер", "Адрес", "Банк", "IBAN", "BIC", "Часовой пояс учёта времени"], "business");
+    await field("Название").fill("Тестовый предприниматель");
+    await field("Часовой пояс учёта времени").fill("Europe/Madrid");
+    await button("Сохранить предпринимателя").click();
+    await keyboardForm("Сохранить клиента",
+      ["Предприниматель", "Название", "Юридическое название", "Адрес", "Код страны", "Налоговый номер", "Тип для налогов"], "client");
+    await field("Название").fill("Тестовый клиент");
+    await field("Юридическое название").fill("Тестовая компания");
+    await field("Код страны").fill("ES");
+    await select("Тип для налогов").selectOption("es_business");
+    await button("Сохранить клиента").click();
+
+    await select("Клиент").selectOption("testovyy-klient");
+    await button("Новый проект").click();
+    await keyboardForm("Сохранить проект", ["Название", "Инстанс Jira", "Ключ проекта Jira"], "project");
+    await field("Название").fill("Local Project");
+    await button("Сохранить проект").click();
+    await page.getByText("Без Jira", { exact: true }).waitFor();
+
+    await button("Маршрут договоров").click();
+    await page.getByText("Для выбранного клиента договоров пока нет.", { exact: true }).waitFor();
+    await button("Новый договор").click();
+    await select("Правило пересчёта").selectOption("cbr_surcharge");
+    await keyboardForm("Сохранить договор",
+      ["Номер договора", "Срок оплаты, дней", "Правило пересчёта", "Надбавка, ₽ за евро", "Основание"], "contract");
+    await field("Номер договора").fill("T-02");
+    await field("Срок оплаты, дней").fill("0");
+    await field("Надбавка, ₽ за евро").fill("2");
+    await field("Основание").fill("Условие договора");
+    await button("Сохранить договор").click();
+    await page.getByText("Открыть T-02", { exact: true }).waitFor();
+    assert.deepEqual(await inputs("add"), [
+      { kind: "business", id: "testovyy-predprinimatel", name: "Тестовый предприниматель", timeZone: "Europe/Madrid" },
+      { kind: "client", id: "testovyy-klient", businessId: "testovyy-predprinimatel",
+        name: "Тестовый клиент", legalName: "Тестовая компания", country: "ES", taxKind: "es_business" },
+      { kind: "project", id: "local-project", clientId: "testovyy-klient", name: "Local Project" },
+      { kind: "contract", id: "t-02", clientId: "testovyy-klient", reference: "T-02", paymentTermDays: 0,
+        conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Условие договора" } },
+    ]);
+    await button("Маршрут клиентов").click();
+    await button("Изменить клиента").click();
+    await field("Название").fill("Клиент после правки");
+    await button("Сохранить клиента").click();
+    await page.getByRole("heading", { name: "Клиент после правки", exact: true }).waitFor();
+    assert.deepEqual(await inputs("update"), [{
+      kind: "client", id: "testovyy-klient", businessId: "testovyy-predprinimatel",
+      name: "Клиент после правки", legalName: "Тестовая компания", country: "ES", taxKind: "es_business",
+    }]);
+    await button("Изменить предпринимателя").click();
+    assert.equal(await field("Часовой пояс учёта времени").inputValue(), "Europe/Madrid");
+    await field("Название").fill("Предприниматель после правки");
+    await button("Сохранить предпринимателя").click();
+    await page.getByText("Предприниматель после правки", { exact: true }).waitFor();
+    assert.deepEqual((await inputs("update")).at(-1), {
+      kind: "business", id: "testovyy-predprinimatel", name: "Предприниматель после правки", timeZone: "Europe/Madrid",
+    });
+
+    await button("Изменить проект").click();
+    await field("Название").fill("Local Project Updated");
+    await button("Сохранить проект").click();
+    await page.locator(".lw-row").getByText("Local Project Updated", { exact: true }).waitFor();
+    assert.deepEqual((await inputs("update")).at(-1), {
+      kind: "project", id: "local-project", clientId: "testovyy-klient", name: "Local Project Updated",
+    });
+
+    await button("Маршрут договоров").click();
+    await button("Изменить договор").click();
+    assert.equal(await field("Надбавка, ₽ за евро").inputValue(), "2");
+    await field("Номер договора").fill("T-02b");
+    await button("Сохранить договор").click();
+    await page.getByText("Открыть T-02b", { exact: true }).waitFor();
+    assert.deepEqual((await inputs("update")).at(-1), {
+      kind: "contract", id: "t-02", clientId: "testovyy-klient", reference: "T-02b", paymentTermDays: 0,
+      conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Условие договора" },
+    });
+
+    await button("Ошибка сохранения").click();
+    await button("Изменить договор").click();
+    await field("Номер договора").fill("T-02c");
+    await button("Сохранить договор").click();
+    await page.getByRole("alert").getByText("Недостаточно прав для этой операции.").waitFor();
+    assert.equal(await field("Номер договора").inputValue(), "T-02c");
+    await button("Сменить права").click();
+    assert.equal(await button("Новый договор").count(), 0);
+    assert.equal(await button("Изменить договор").count(), 0);
+    await page.getByText("Открыть T-02b", { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+    console.log(`PASS: registry create/edit and keyboard at ${width}px, ${colorScheme}`);
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyRegistryMatrix() {
+  for (const width of [1440, 390]) {
+    for (const colorScheme of ["light", "dark"]) await verifyRegistry(width, colorScheme);
+  }
+}
+
 const errors = [];
 try {
+  await verifyRegistryMatrix();
+  if (!process.argv.includes("--registry-only")) await verifyExistingScreens().catch(error => {
+    if (errors.length) throw new Error(errors.join("\n"), { cause: error });
+    throw error;
+  });
+} finally {
+  await browser.close();
+}
+
+async function verifyExistingScreens() {
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, timezoneId: "UTC" });
   page.setDefaultTimeout(4000);
   page.on("pageerror", error => errors.push(error.message));
@@ -91,6 +243,15 @@ try {
   await button("Сохранить окончание").click();
   await shown("Период ставки закрыт.");
   assert.deepEqual(await calls("closeRate"), [{ id: rate.id, endsBefore: "2026-12-01" }]);
+
+  await button("Изменить договор").click();
+  await field("Номер договора").fill("T-01b");
+  await button("Сохранить договор").click();
+  await shown("Открыть T-01b");
+  assert.deepEqual(await calls("update"), [{
+    kind: "contract", id: "contract", reference: "T-01b", clientId: "client", importedArchive: "synthetic-archive",
+    conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Условие\nдоговора" },
+  }]);
 
   await button("Ошибка сохранения").click();
   await field("Номер версии").fill("3");
@@ -184,9 +345,4 @@ try {
   await shown("Jira недоступна. Повторите попытку позже.");
   assert.deepEqual(errors, []);
   console.log("PASS: Today/Month, external assignment, duration boundary, timer, meeting, submit/recover, Jira outage, mobile overflow");
-} catch (error) {
-  if (errors.length) throw new Error(errors.join("\n"), { cause: error });
-  throw error;
-} finally {
-  await browser.close();
 }
