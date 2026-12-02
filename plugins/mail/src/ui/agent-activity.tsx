@@ -54,6 +54,7 @@ const TOOLS: Record<LogTool, string> = {
   ai_archive: msg("Archived by a label"),
   bb_thread: msg("BB thread"),
   bb_task: msg("Task"),
+  thread_attachment_save: msg("Saved an attachment to a thread"),
   project_save: msg("Saved to a project"),
   patch_handoff: msg("Patch to an agent"),
   incident: msg("Incident thread"),

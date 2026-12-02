@@ -40,8 +40,7 @@ never addresses or files.
 
 - **New thread…** shows the exact prompt and permission mode first;
   **Make a task…** on Taskboard or in Mail.
-- **Save to project…** writes attachments into a project, never
-  overwriting without asking; **Attach from BB** picks files.
+- Save attachments to projects, or let agents save indexed attachments to their thread with opt-in. **Attach from BB** picks files.
 - **Email the result** drafts a thread's answer.
 - **Dev** groups GitHub, CI and monitoring mail; code and diffs use BB's
   highlighter.

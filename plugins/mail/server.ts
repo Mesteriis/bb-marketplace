@@ -112,7 +112,8 @@ import { UnattendedGate } from "./src/adapters/bb/unattended-ai-queue.ts";
 import { createSnoozeClock, type SnoozeClock } from "./src/adapters/bb/snooze-clock.ts";
 import { ONE_CLICK_TOTAL_MS, UnsubscribeRate, createOneClickPoster } from "./src/adapters/bb/one-click.ts";
 import { createVault, generateVaultKey } from "./src/adapters/bb/vault.ts";
-import { createProjectDirectory } from "./src/adapters/bb/bb-projects.ts";
+import { isEncrypted } from "./src/core/mail-crypto.ts";
+import { createProjectDirectory, SAVE_TO_PROJECT_ENABLED } from "./src/adapters/bb/bb-projects.ts";
 import { createBbThreads } from "./src/adapters/bb/bb-threads.ts";
 import { createTaskboardTarget } from "./src/adapters/bb/taskboard-target.ts";
 import {
@@ -121,6 +122,7 @@ import {
   afterRoundRules,
   bbRefusal,
   createBbRpc,
+  saveThreadAttachment,
   reconcileRuleStarts,
   normalizeRuleMatch,
   type BbSettings,
@@ -569,6 +571,12 @@ function defineSettings(bb: BbPluginApi) {
       label: "Let agents search and read mail in every thread",
       description:
         "Off: no thread gets the mail tools or skill. Mentions and Hand to agent still give an agent the message you picked.",
+      default: false,
+    },
+    agentSaveAttachments: {
+      type: "boolean",
+      label: "Let agents save one mail attachment at a time into their thread storage",
+      description: "Requires agent mail access. Only applies to messages inside AI access.",
       default: false,
     },
     mcpAccess: {
@@ -2251,7 +2259,51 @@ export function createMailPlugin(overrides: MailPluginOverrides = {}) {
     registerArchiveDownloadRoute(bb, store, archiveTickets);
     // Every agent tool refuses inside a rule thread, by the thread it runs in (spec resolution 4).
     const agentBb = gateRuleThreads(bb, isRuleThread, agentLog.log);
+    const canSaveAttachment = () =>
+      current.agentTools && current.agentSaveAttachments && (overrides.saveToProjectEnabled ?? SAVE_TO_PROJECT_ENABLED);
+    const saveAttachment: AgentAttachmentSave = async ({ messageId, index }, ctx, actor) => {
+      const threadId = ctx.threadId;
+      const log = (outcome: LogOutcome, id?: string) =>
+        agentLog.log({ actor, tool: "thread_attachment_save", threadId, outcome, ...(id === undefined ? {} : { messageIds: [id], count: 1 }) });
+      const allowed = () => threadId !== undefined && !ctx.signal?.aborted && canSaveAttachment() && !isRuleThread(threadId);
+      if (threadId === undefined || !allowed()) {
+        log("refused_off");
+        return { error: "Mail attachment saving is unavailable in this thread." };
+      }
+      try {
+        const selected = () => {
+          const header = store.scopedMessage(messageId);
+          const part = header?.attachments[index - 1];
+          return header && part && !isEncrypted(secureOne(header).crypto?.kind) ? { header, part } : null;
+        };
+        const selection = selected();
+        if (selection === null) {
+          log("refused_invalid");
+          return { error: "Unknown message or attachment index." };
+        }
+        const { header, part } = selection;
+        const ref = JSON.stringify(store.rawRef(header.id));
+        const result = await saveThreadAttachment(bb.sdk, rawDeps, threadId, header, part.partId, () => {
+          if (!allowed()) return false;
+          const fresh = selected();
+          return fresh?.header.id === header.id && JSON.stringify(fresh.part) === JSON.stringify(part)
+            && JSON.stringify(store.rawRef(header.id)) === ref;
+        });
+        if (result.outcome === "saved") {
+          log("ok", header.id);
+          return result;
+        }
+        log(result.outcome === "denied" ? "refused_scope" : "failed");
+        if (result.outcome === "denied") return { error: "Mail attachment access changed." };
+        if (result.outcome === "exists") return { error: "The attachment file already exists in this thread." };
+      } catch {
+        log("failed");
+      }
+      return { error: "Could not save the mail attachment." };
+    };
     registerAgentSurfaces(agentBb, store, {
+      canSaveAttachment,
+      saveAttachment,
       now: () => clock.now(),
       agentTools: () => current.agentTools,
       agentPropose: () => current.agentPropose,
@@ -2267,6 +2319,7 @@ export function createMailPlugin(overrides: MailPluginOverrides = {}) {
     });
     registerTriageTools(agentBb, rpcDeps);
     registerCli(bb, store, {
+      saveAttachment,
       now: () => clock.now(),
       isRuleThread,
       loop,
@@ -4562,7 +4615,20 @@ const AGENT_MAIL_OFF_RESULT = {
   isError: true,
 };
 
+const SAVE_ATTACHMENT_TOOL = "mail_save_attachment";
+const saveAttachmentInput = z.strictObject({
+  messageId: z.string().min(1).max(200).describe("Message id from mail_read"),
+  index: z.number().int().positive().describe("One-based index in the mail_read attachment list"),
+});
+type AgentAttachmentSave = (
+  input: z.infer<typeof saveAttachmentInput>,
+  ctx: PluginCliContext,
+  actor: "agent" | "cli",
+) => Promise<{ outcome: "saved"; filename: string } | { error: string }>;
+
 type AgentSurfaceDeps = {
+  canSaveAttachment: () => boolean;
+  saveAttachment: AgentAttachmentSave;
   /** The clock for relative dates in queries (newer_than, older_than). */
   now: () => Date;
   agentTools: () => boolean;
@@ -4585,6 +4651,7 @@ type AgentSurfaceDeps = {
 const TOOL_LOG_NAMES: Partial<Record<string, LogTool>> = {
   mail_search: "search",
   mail_read: "read",
+  [SAVE_ATTACHMENT_TOOL]: "thread_attachment_save",
   [CONTACTS_TOOL]: "contacts",
   [INBOX_TOOL]: "inbox",
   [PROPOSE_TOOL]: "propose",
@@ -4863,7 +4930,7 @@ function registerAgentSurfaces(bb: BbPluginApi, store: MailStore, deps: AgentSur
   bb.agents.registerTool({
     name: "mail_read",
     description:
-      "Read one message by the id mail_search returned: headers and plain-text body, truncated to maxChars (default 20000).",
+      "Read one message by the id mail_search returned: headers, indexed attachments and plain-text body truncated to maxChars (default 20000).",
     instructions: READ_INSTRUCTIONS,
     presentation: { label: { pending: "Reading an email", completed: "Read an email" } },
     parameters: z.object({
@@ -4885,6 +4952,15 @@ function registerAgentSurfaces(bb: BbPluginApi, store: MailStore, deps: AgentSur
       // Out of scope answers exactly as unknown; only the log tells them apart.
       agentLog({ actor: "agent", tool: "read", outcome: unknownOutcome(read), threadId });
       return toolError(UNKNOWN_MESSAGE_TEXT);
+    },
+  });
+  bb.agents.registerTool({
+    name: SAVE_ATTACHMENT_TOOL,
+    description: "Save one indexed attachment from mail_read into this thread's file storage. Requires the owner's opt-in. Returns the generated filename on success.",
+    parameters: saveAttachmentInput,
+    execute: async (input, ctx) => {
+      const saved = await deps.saveAttachment(input, ctx, "agent");
+      return "error" in saved ? toolError(saved.error) : json(saved);
     },
   });
   bb.agents.registerTool({
@@ -4951,6 +5027,7 @@ function registerAgentSurfaces(bb: BbPluginApi, store: MailStore, deps: AgentSur
     return {
       tools: [
         ...(read ? TOOL_NAMES : triage ? ["mail_read"] : []),
+        ...(deps.canSaveAttachment() ? [SAVE_ATTACHMENT_TOOL] : []),
         ...(read || propose ? [CONTACTS_TOOL] : []),
         ...(propose ? [PROPOSE_TOOL, TEMPLATES_TOOL] : []),
         ...(triage ? [INBOX_TOOL, TRIAGE_TOOL] : []),
@@ -6383,6 +6460,7 @@ export const MCP_CALLS_PER_HOUR = 60;
 export const MCP_LIMIT_MESSAGE = "Too many mail requests from the assistant in the last hour (60); try again later.";
 
 type CliDeps = {
+  saveAttachment: AgentAttachmentSave;
   /** A BB thread started by a mail rule (slice 3g): the CLI answers no mail there. */
   isRuleThread: (threadId: string) => boolean;
   loop: SyncLoop;
@@ -6596,6 +6674,22 @@ function registerCli(bb: BbPluginApi, store: MailStore, deps: CliDeps): void {
             }
             if (options.json) return { exitCode: 0, stdout: json({ messageId, text: read.text }) };
             return { exitCode: 0, stdout: `${read.text}\n` };
+          },
+        }),
+        "save-attachment": cliCommand({
+          summary: "Save one attachment from read into this thread's file storage",
+          positionals: [
+            { name: "messageId", description: "Message id from read", required: true },
+            { name: "index", description: "One-based index in the attachment list", required: true },
+          ],
+          options: jsonOption,
+          run: async ({ positionals }, ctx) => {
+            refuseRuleThread(ctx);
+            const parsed = saveAttachmentInput.safeParse({ messageId: positionals.messageId, index: /^[1-9][0-9]*$/.test(positionals.index) ? Number(positionals.index) : NaN });
+            if (!parsed.success) throw new PluginCliError("A message id and a positive attachment index are required.", { code: "invalid_attachment" });
+            const saved = await deps.saveAttachment(parsed.data, ctx, "cli");
+            if ("error" in saved) throw new PluginCliError(saved.error, { code: "attachment_not_saved" });
+            return { exitCode: 0, stdout: json(saved) };
           },
         }),
         sync: cliCommand({

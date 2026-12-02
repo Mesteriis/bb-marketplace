@@ -16,7 +16,7 @@
 //   only: never a path, project name, title, prompt or file name.
 import { createHash } from "node:crypto";
 import { domainToASCII } from "node:url";
-import { experimental_PluginRpcRefusal } from "@get-bb/plugin-sdk";
+import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import {
   BB_REFUSAL_TEXT,
   BINDINGS_MAX,
@@ -111,7 +111,7 @@ import {
   type ThreadDetail,
   type WorkingTree,
 } from "../../core/index.ts";
-import { SAVE_TO_PROJECT_ENABLED } from "./bb-projects.ts";
+import { isNotFound, SAVE_TO_PROJECT_ENABLED } from "./bb-projects.ts";
 import { projectDefaultEnvironment, worktreeEnvironment } from "./bb-threads.ts";
 import { RawRefusal, STALE_MESSAGE, fetchRawGuarded, type RawDeps } from "./downloads.ts";
 import { parseMail } from "./imapflow-gateway.ts";
@@ -375,6 +375,43 @@ export async function readParts(rawDeps: RawDeps, header: MessageHeader): Promis
     }
     return { ok: true, bytes, filename: stored.filename };
   };
+}
+
+/** Save a verified MIME part at the root of the calling thread's storage. */
+export async function saveThreadAttachment(
+  sdk: Pick<BbPluginApi["sdk"], "threads" | "files">,
+  rawDeps: RawDeps,
+  threadId: string,
+  header: MessageHeader,
+  partId: string,
+  stillAllowed: () => boolean,
+): Promise<{ outcome: "saved"; filename: string } | { outcome: "exists" | "failed" | "denied" }> {
+  const part = (await readParts(rawDeps, header))(partId);
+  if (!stillAllowed()) return { outcome: "denied" };
+  if (!part.ok || part.bytes.byteLength > SAVE_PART_MAX_BYTES) return { outcome: "failed" };
+  if (part.filename !== null && savedName(part.filename) !== part.filename) return { outcome: "failed" };
+
+  // A single generated component keeps untrusted names, extensions and parent
+  // directories out of this write. Identical retries contend on the same name.
+  const key = createHash("sha256").update(JSON.stringify([header.id, partId])).digest("hex");
+  const filename = `mail-attachment-${key}.bin`;
+  const location = await sdk.threads.storageLocation({ threadId });
+  const rootPath = location.storageRootPath.replace(/\/+$/, "");
+  if (!location.hostId || !rootPath.startsWith("/") || rootPath.includes("\\")) return { outcome: "failed" };
+  const path = `${rootPath}/${filename}`;
+  try {
+    const current = await sdk.files.read({ hostId: location.hostId, rootPath, path });
+    return { outcome: current.path === path ? "exists" : "failed" };
+  } catch (error) {
+    if (!isNotFound(error)) return { outcome: "failed" };
+  }
+  const content = Buffer.from(part.bytes).toString("base64");
+  if (!stillAllowed()) return { outcome: "denied" };
+  const written = await sdk.files.write({
+    hostId: location.hostId, rootPath, path, content, contentEncoding: "base64",
+    createParents: false, mode: 0o600, expectedSha256: null,
+  });
+  return written.outcome === "written" ? { outcome: "saved", filename } : { outcome: "exists" };
 }
 
 /** A conflict answer for one save. */

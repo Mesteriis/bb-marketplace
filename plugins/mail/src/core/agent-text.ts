@@ -410,9 +410,9 @@ export function renderMessageForAgentCounted(
     `Subject: ${oneLine(tally.field(header.subject))}`,
     `Folder: ${oneLine(folderName)}`,
   );
-  if (header.attachments.length > 0) {
+  if (header.attachments.length > 0 && !isEncrypted(header.crypto?.kind)) {
     const list = header.attachments
-      .map((a) => `${oneLine(tally.field(a.filename ?? "unnamed"))} (${oneLine(a.mimeType)}, ${a.size} bytes)`)
+      .map((a, index) => `[${index + 1}] ${oneLine(tally.field(a.filename ?? "unnamed"))} (${oneLine(a.mimeType)}, ${a.size} bytes)`)
       .join("; ");
     lines.push(`Attachments: ${list}`);
   }

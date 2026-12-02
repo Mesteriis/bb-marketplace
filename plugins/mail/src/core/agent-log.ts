@@ -12,7 +12,7 @@ export type LogActor = (typeof LOG_ACTORS)[number];
 
 export const LOG_TOOLS = [
   "search", "read", "contacts", "inbox", "propose", "templates", "triage", "mention", "handoff",
-  "cli_search", "cli_read", "cli_accounts",
+  "cli_search", "cli_read", "cli_accounts", "thread_attachment_save",
   "ai_translate", "ai_summary", "ai_ask", "ai_tasks", "ai_categories", "ai_digest", "ai_draft", "ai_write", "ai_autodraft", "ai_sort", "ai_archive",
   "bb_thread", "bb_task", "project_save", "patch_handoff", "incident", "rule_thread",
   "plugin_request", "plugin_accounts", "plugin_search", "plugin_read", "plugin_contacts", "plugin_invites", "plugin_propose", "plugin_token",
@@ -115,6 +115,7 @@ export const LOG_TOOL_LABEL: Record<LogTool, string> = {
   ai_archive: "Archived mail by an AI label",
   bb_thread: "Started a BB thread",
   bb_task: "Made a task",
+  thread_attachment_save: "Saved an attachment to a thread",
   project_save: "Saved files to a project",
   patch_handoff: "Handed a patch to an agent",
   incident: "Opened or updated an incident thread",
