@@ -6,7 +6,7 @@ import { resolveLedgerTarget } from "../../src/adapters/bb/composition/time.ts";
 import { createRegistryStore } from "../../src/adapters/bb/registry/store.ts";
 import { registerTimeRpc } from "../../src/adapters/bb/time/rpc.ts";
 import type { Actor } from "../../src/core/registry/model.ts";
-import type { RemoteWorklog, timeSchemas } from "../../src/core/time/contract.ts";
+import type { RemoteWorklog, ResolveTarget, timeSchemas } from "../../src/core/time/contract.ts";
 import { setup } from "../server/fixture.ts";
 
 test("BB resolves an ambiguous Jira write by correlation and counts the worklog once", async t => {
@@ -57,15 +57,18 @@ test("the month exposes unresolved external work until one dated project and con
   t.after(() => harness.lifecycle.dispose());
   const jira = { instance: "jira-itq", issueKey: "OPS-8" };
   const queriedDays: string[] = [];
+  let extraContract = false;
   registerTimeRpc(bb, {
     now: () => new Date("2026-10-31T23:30:00Z"),
     timeZone: "Europe/Madrid",
     resolve: ({ day, taskId }) => {
       queriedDays.push(day);
-      return ["itq-ops", "itq-services"].map(projectId => ({
+      const targets = ["itq-ops", "itq-services"].map(projectId => ({
         projectId, contractId: day === "2026-11-01" ? "november" : "october",
         taskId: taskId ?? "task-8", jira,
       }));
+      if (extraContract) targets.push({ ...targets[0], contractId: "extra" });
+      return targets;
     },
     jira: {
       list: async () => [{
@@ -91,6 +94,10 @@ test("the month exposes unresolved external work until one dated project and con
   const after = await call("time.calendar", { view: "today" }) as typeof before;
   assert.equal(after.readyToClose, true);
   assert.deepEqual(after.entries.map(row => row.target), [target]);
+  // The persisted assignment has only the task and project, so a second contract makes it ambiguous.
+  extraContract = true;
+  const ambiguous = await call("time.calendar", { view: "today" }) as typeof before;
+  assert.deepEqual(ambiguous.entries.map(row => [row.target, row.needsReview]), [[null, true]]);
   assert.ok(queriedDays.every(value => value === "2026-11-01"));
 });
 
@@ -253,7 +260,47 @@ test("Jira outage rejects the calendar read and preserves the confirmed worklog"
   assert.deepEqual(result.entries.map(row => [row.day, row.remoteId, row.seconds]), [["2026-10-12", "w-1", 1800]]);
 });
 
-async function submittedJiraWorklog(t: TestContext) {
+test("moving a linked Jira worklog to a day with only another contract requires review", async t => {
+  const { call, move } = await submittedJiraWorklog(t, ({ day }) => [{
+    projectId: "web", contractId: day === "2026-10-12" ? "main" : "extra", taskId: "task-1",
+    jira: { instance: "jira-itq", issueKey: "WEB-1" },
+  }]);
+  const before = await call("time.calendar", { view: "today", anchor: "2026-10-12" });
+  assert.deepEqual(before.entries.map(row => [row.target?.contractId, row.needsReview]), [["main", false]]);
+  move();
+  const after = await call("time.calendar", { view: "today", anchor: "2026-10-13" });
+  assert.equal(after.readyToClose, false);
+  assert.deepEqual(after.entries.map(row => [row.day, row.seconds, row.target, row.needsReview]), [
+    ["2026-10-13", 1800, null, true],
+  ]);
+});
+
+test("the calendar keeps a local worklog on its saved contract while that rate applies", async t => {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
+  t.after(() => harness.lifecycle.dispose());
+  let contracts = ["main"];
+  registerTimeRpc(bb, {
+    timeZone: "UTC",
+    resolve: () => contracts.map(contractId => ({ projectId: "local", contractId, taskId: "task-1", jira: null })),
+    jira: { list: async () => [], submit: async () => assert.fail("Local work must stay local") },
+  });
+  const call = harness.behavior.callRpc;
+  await call("time.manual", {
+    id: "entry-1", taskId: "task-1", startedAt: "2026-10-12T08:00:00Z", seconds: 1800, comment: "",
+  });
+  await call("time.submit", { id: "entry-1" });
+  const calendar = async () => await call("time.calendar", { view: "today", anchor: "2026-10-12" }) as
+    Infer<typeof timeSchemas["time.calendar"]["output"]>;
+  contracts = ["extra", "main"];
+  const valid = await calendar();
+  contracts = ["extra"];
+  const expired = await calendar();
+  assert.deepEqual([valid.readyToClose, expired.readyToClose], [true, false]);
+  assert.deepEqual(valid.entries.map(row => [row.target?.contractId, row.needsReview]), [["main", false]]);
+  assert.deepEqual(expired.entries.map(row => [row.target, row.needsReview]), [[null, true]]);
+});
+
+async function submittedJiraWorklog(t: TestContext, resolve?: ResolveTarget) {
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
   t.after(() => harness.lifecycle.dispose());
   const issue = { instance: "jira-itq", issueKey: "WEB-1" };
@@ -261,7 +308,7 @@ async function submittedJiraWorklog(t: TestContext) {
   let unavailable = false;
   registerTimeRpc(bb, {
     timeZone: "UTC",
-    resolve: () => [{ projectId: "web", contractId: "contract", taskId: "task-1", jira: issue }],
+    resolve: resolve ?? (() => [{ projectId: "web", contractId: "contract", taskId: "task-1", jira: issue }]),
     jira: {
       list: async ({ from, through }) => {
         if (unavailable) throw new Error("Jira unavailable");

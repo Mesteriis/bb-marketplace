@@ -59,4 +59,18 @@ test("time targets come from registry projects and contracts with a rate on the 
     { projectId: "gold", contractId: "extra", taskId: "EDGR-7", jira },
     { projectId: "gold", contractId: "main", taskId: "EDGR-7", jira },
   ]);
+
+  registry.add(owner, {
+    kind: "project", id: "Z-project", clientId: "itq", name: "Z", jiraInstance: "third", jiraProjectKey: "EDGR",
+  });
+  registry.add(owner, { kind: "contract", id: "Z-contract", clientId: "itq", reference: "Z" });
+  addRate("main", "Z-project", "2026-09-01");
+  addRate("Z-contract", "gold", "2026-09-01");
+  assert.deepEqual(resolve({ day, taskId: "EDGR-7" }).map(({ projectId, contractId }) => [projectId, contractId]), [
+    ["Z-project", "main"],
+    ["alternate", "main"],
+    ["gold", "Z-contract"],
+    ["gold", "extra"],
+    ["gold", "main"],
+  ]);
 });

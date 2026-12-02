@@ -25,11 +25,13 @@ export function uniqueTarget(
   resolve: ResolveTarget,
   query: Parameters<ResolveTarget>[0],
   projectId?: string,
+  contractId?: string,
 ): Target | null {
   const matches = resolve(query).filter(item =>
     (!query.taskId || item.taskId === query.taskId) &&
     (!query.jira || matchesIssue(item.jira, query.jira)) &&
-    (!projectId || item.projectId === projectId),
+    (!projectId || item.projectId === projectId) &&
+    (!contractId || item.contractId === contractId),
   );
   return matches.length === 1 ? matches[0] : null;
 }

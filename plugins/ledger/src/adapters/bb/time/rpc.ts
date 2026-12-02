@@ -201,8 +201,10 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
         const needsRecovery = pending?.state === "unknown" && matchesIssue(pending.target.jira, issue);
         const recoverable = needsRecovery && correlations.get(pending.id)?.size === 1;
         if (recoverable) recognized.add(pending.id);
-        const binding = linked?.target ?? (recoverable ? pending.target : assignment);
-        const target = uniqueTarget(resolve, { day, jira: issue, taskId: binding?.taskId }, binding?.projectId);
+        const savedTarget = linked?.target ?? (recoverable ? pending.target : undefined);
+        const binding = savedTarget ?? assignment;
+        const target = uniqueTarget(resolve, { day, jira: issue, taskId: binding?.taskId },
+          binding?.projectId, savedTarget?.contractId);
         rows.set(key, {
           day, startedAt, seconds, origin, state: recoverable || seconds === null ? "unknown" : "submitted", target, localId: linked?.id ?? (recoverable ? pending.id : null),
           remoteId, jira: issue, needsReview: !target || needsRecovery || seconds === null,
@@ -237,7 +239,8 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
           if (positions.get(key)?.status === "unconfigured") hasUnconfirmedJira = true;
           continue;
         }
-        const target = uniqueTarget(resolve, { day, taskId: row.target.taskId, jira: issue ?? undefined }, row.target.projectId);
+        const target = uniqueTarget(resolve, { day, taskId: row.target.taskId, jira: issue ?? undefined },
+          row.target.projectId, row.target.contractId);
         result.push({
           day, startedAt: row.startedAt, seconds: row.seconds, origin: "ledger",
           state: row.state, target, localId: row.id, remoteId: row.remoteId, jira: issue,

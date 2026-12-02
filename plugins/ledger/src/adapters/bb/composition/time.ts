@@ -2,6 +2,12 @@ import type { Actor } from "../../../core/registry/model.ts";
 import type { JiraTime, ResolveTarget, Target } from "../../../core/time/contract.ts";
 import type { createRegistryStore } from "../registry/store.ts";
 
+function compareIds(left: string, right: string): number {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+}
+
 export function resolveLedgerTarget(registry: ReturnType<typeof createRegistryStore>, actor: Actor): ResolveTarget {
   function* records(kind: "project" | "contract") {
     let after: number | undefined;
@@ -33,7 +39,7 @@ export function resolveLedgerTarget(registry: ReturnType<typeof createRegistrySt
         });
       }
     }
-    return result.sort((a, b) => a.projectId.localeCompare(b.projectId) || a.contractId.localeCompare(b.contractId));
+    return result.sort((a, b) => compareIds(a.projectId, b.projectId) || compareIds(a.contractId, b.contractId));
   };
 }
 
