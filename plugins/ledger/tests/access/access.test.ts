@@ -156,3 +156,44 @@ test("session check returns only a non-cacheable status for the current token", 
   t.mock.timers.setTime(301_000);
   await check(fresh.token, 403);
 });
+
+test("trusted BB issues a scoped session only to a direct same-origin loopback request", async t => {
+  const { bb, harness } = createFakePluginHost({ pluginId: "ledger" });
+  t.after(() => harness.lifecycle.dispose());
+  let peer: string | undefined = "127.0.0.1";
+  const access = registerLedgerAccess({
+    ...bb,
+    http: {
+      ...bb.http,
+      route(method, path, handler, options) {
+        bb.http.route(method, path, context => {
+          Object.assign(context, { get: (name: string) => name === "bbTrustedRemoteAddress" ? peer : undefined });
+          return handler(context);
+        }, options);
+      },
+    },
+  }, verifier, true);
+  const local = "http://127.0.0.1:48387";
+  const enter = (origin: string | undefined, target = local) => harness.behavior.fetchHttp("POST", target + "/owner/enter", {
+    headers: { "content-type": "application/json", ...(origin === undefined ? {} : { origin }) },
+    body: "{}",
+  });
+  const granted = await enter(local);
+  assert.equal(granted.status, 200);
+  assert.equal(granted.headers.get("cache-control"), "no-store");
+  const { token } = await granted.json() as { token: string };
+  assert.doesNotThrow(() => access.requireScope(token, "archive"));
+  const oldUnlock = await harness.behavior.fetchHttp("POST", "/owner/unlock", {
+    headers: { authorization: `Bearer ${credential}`, "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(oldUnlock.status, 403);
+  assert.equal((await enter(undefined)).status, 404);
+  assert.equal((await enter("http://127.0.0.1:9999")).status, 404);
+  assert.equal((await enter("https://remote.test", "https://remote.test")).status, 404);
+  peer = "192.0.2.42";
+  assert.equal((await enter(local)).status, 404);
+  peer = undefined;
+  assert.equal((await enter(local)).status, 404);
+  assert.equal((await fixture(t).post("/owner/enter")).status, 404);
+});

@@ -41,7 +41,7 @@ export default function plugin(bb: BbPluginApi) {
   const sha256 = process.env.LEDGER_OWNER_VERIFIER_SHA256;
   const access = registerLedgerAccess(bb, sha256 === undefined ? undefined : {
     sha256, scopes: ["registry", "expenses", "time", "archive", "telegram", "git-backup"],
-  });
+  }, process.env.LEDGER_TRUST_LOCAL_BB === "1");
   const owner = createOwnerRpc(bb, access);
   const actor = { id: "ledger-owner", role: "owner" as const };
   function resolveOwner(scope: LedgerScope) {

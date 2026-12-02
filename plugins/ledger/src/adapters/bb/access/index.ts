@@ -45,8 +45,8 @@ function refuseUnlock() {
   return Response.json({ error: "forbidden" }, { status: 403, headers: noStore });
 }
 
-export function registerLedgerAccess(bb: Pick<BbPluginApi, "http" | "onDispose">, verifier?: LedgerOwnerVerifier) {
-  const scopes = new Set(verifier?.scopes);
+export function registerLedgerAccess(bb: Pick<BbPluginApi, "http" | "onDispose">, verifier?: LedgerOwnerVerifier, trustBb = false) {
+  const scopes = new Set(trustBb ? ledgerScopes : verifier?.scopes);
   const expected = verifier && /^[0-9a-f]{64}$/.test(verifier.sha256)
     && scopes.size > 0 && [...scopes].every(scope => ledgerScopes.includes(scope))
     ? Buffer.from(verifier.sha256, "hex")
@@ -80,8 +80,35 @@ export function registerLedgerAccess(bb: Pick<BbPluginApi, "http" | "onDispose">
     revokeAll();
   });
 
+  function issueSession(now: number) {
+    for (const [key, session] of sessions) {
+      if (session.expiresAt <= now) sessions.delete(key);
+    }
+    if (sessions.size >= maxSessions) {
+      return Response.json({ error: "too_many_sessions" }, { status: 429, headers: noStore });
+    }
+
+    const token = randomBytes(32).toString("base64url");
+    const expiresAt = now + sessionLifetimeMs;
+    sessions.set(digest(token).toString("hex"), { expiresAt, scopes });
+    return Response.json({ token, expiresAt, scopes: [...scopes] }, { headers: noStore });
+  }
+
+  bb.http.route("POST", "/owner/enter", context => {
+    const peer: unknown = context.get("bbTrustedRemoteAddress");
+    const origin = context.req.header("origin");
+    const target = new URL(context.req.url);
+    const loopback = /^(?:::ffff:)?127(?:\.\d{1,3}){3}$/;
+    const localPeer = typeof peer === "string" && (peer === "::1" || loopback.test(peer));
+    const localTarget = target.hostname === "localhost" || target.hostname === "[::1]" || loopback.test(target.hostname);
+    if (!trustBb || disposed || !localPeer || !localTarget || origin !== target.origin) {
+      return new Response(null, { status: 404, headers: noStore });
+    }
+    return issueSession(Date.now());
+  }, { auth: "local" });
+
   bb.http.route("POST", "/owner/unlock", context => {
-    if (disposed || !expected) return refuseUnlock();
+    if (trustBb || disposed || !expected) return refuseUnlock();
 
     const now = Date.now();
     if (now >= unlockWindowEndsAt) unlockFailures = 0;
@@ -99,17 +126,7 @@ export function registerLedgerAccess(bb: Pick<BbPluginApi, "http" | "onDispose">
       return refuseUnlock();
     }
 
-    for (const [key, session] of sessions) {
-      if (session.expiresAt <= now) sessions.delete(key);
-    }
-    if (sessions.size >= maxSessions) {
-      return Response.json({ error: "too_many_sessions" }, { status: 429, headers: noStore });
-    }
-
-    const token = randomBytes(32).toString("base64url");
-    const expiresAt = now + sessionLifetimeMs;
-    sessions.set(digest(token).toString("hex"), { expiresAt, scopes });
-    return Response.json({ token, expiresAt, scopes: [...scopes] }, { headers: noStore });
+    return issueSession(now);
   }, { auth: "local" });
 
   bb.http.route("POST", "/owner/session", context => {

@@ -47,6 +47,7 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
   const listeners = new Set<() => void>();
   let session: { token: string; snapshot: LedgerSession } | null = null;
   let generation = 0;
+  let trustedEntry: boolean | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
 
   function notify() {
@@ -66,12 +67,12 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
     return session;
   }
 
-  async function post(action: "unlock" | "revoke" | "session", bearer: string) {
+  async function post(action: "enter" | "unlock" | "revoke" | "session", bearer?: string) {
     if (!isSecureOrigin(origin)) throw new LedgerClientError("transport_error");
     try {
       return await fetch(`${origin}/api/v1/plugins/${encodeURIComponent(pluginId)}/http/owner/${action}`, {
         method: "POST",
-        headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+        headers: { ...(bearer === undefined ? {} : { authorization: `Bearer ${bearer}` }), "content-type": "application/json" },
         credentials: "same-origin",
         mode: "same-origin",
         cache: "no-store",
@@ -90,7 +91,7 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
     throw new LedgerClientError("operation_failed");
   }
 
-  async function unlock(credential: string): Promise<LedgerSession> {
+  async function authenticate(action: "enter" | "unlock", credential?: string): Promise<LedgerSession | null> {
     const previous = currentSession()?.token;
     const attempt = generation + 1;
     reset();
@@ -99,7 +100,12 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
     try {
       if (previous) await revoke(previous);
       if (attempt !== generation) throw new LedgerClientError("session_ended");
-      const response = await post("unlock", credential);
+      const response = await post(action, credential);
+      if (action === "enter" && response.status === 404) {
+        if (attempt !== generation) throw new LedgerClientError("session_ended");
+        trustedEntry = false;
+        return null;
+      }
       if (!response.ok) throw await unlockError(response);
       const decoded = unlockedSession.safeParse(await response.json().catch(() => null));
       if (!decoded.success) throw new LedgerClientError("invalid_response");
@@ -118,10 +124,17 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
     const remaining = expiresAt - Date.now();
     if (remaining <= 0) throw new LedgerClientError("session_ended");
     const snapshot = Object.freeze({ expiresAt, scopes: Object.freeze(scopes) });
+    trustedEntry = action === "enter";
     session = { token, snapshot };
     expiry = setTimeout(reset, remaining);
     notify();
     return snapshot;
+  }
+
+  async function unlock(credential: string) {
+    const granted = await authenticate("unlock", credential);
+    if (!granted) throw new LedgerClientError("invalid_response");
+    return granted;
   }
 
   async function logout() {
@@ -172,7 +185,8 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
   }
 
   return {
-    unlock, logout, reset, call,
+    unlock, enter: () => authenticate("enter"), logout, reset, call,
+    getTrustedEntry: () => trustedEntry,
     getSession: () => session?.snapshot ?? null,
     subscribe(listener: () => void) {
       listeners.add(listener);

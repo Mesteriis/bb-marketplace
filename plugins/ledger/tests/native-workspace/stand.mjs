@@ -71,6 +71,7 @@ export async function openLedger(t, { post, rpc }, startPath = workspacePath) {
     const path = new URL(request.url()).pathname;
     if (path.includes("/http/owner/")) {
       const endpoint = path.slice(path.indexOf("/owner/"));
+      if (endpoint === "/owner/enter") return route.fulfill({ status: 404 });
       if (endpoint === "/owner/unlock") calls.unlocks++;
       const response = await post(endpoint, request.headers().authorization.slice(7));
       return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });

@@ -132,6 +132,7 @@ function LedgerSettings() {
   return <div className="ledger-theme space-y-3 text-sm text-foreground">
     <p>Параметры Ledger задаются в окружении сервера BB.</p>
     <dl className="grid gap-3 break-words">
+      <div><dt><code>LEDGER_TRUST_LOCAL_BB=1</code></dt><dd>Открывать Ledger без ключа в локальном BB.</dd></div>
       <div><dt><code>LEDGER_OWNER_VERIFIER_SHA256</code></dt><dd>Проверочное значение для входа владельца.</dd></div>
       <div><dt><code>LEDGER_AUTONAME_CONFIG</code></dt><dd>Путь к закрытому файлу с условиями договоров, календарём, подключениями Jira и налоговыми вводными.</dd></div>
       <div><dt><code>LEDGER_BACKUP_GIT_DIR</code></dt><dd>Путь к локальному репозиторию резервных копий.</dd></div>

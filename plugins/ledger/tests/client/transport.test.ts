@@ -278,3 +278,25 @@ test("unlock refuses to send credentials over a non-loopback HTTP origin", async
   await assert.rejects(client.unlock(credential), { code: "transport_error" });
   assert.deepEqual(urls, []);
 });
+
+test("trusted entry requests a session without a key and supports an older BB response", async t => {
+  const { createLedgerClient } = await import("../../src/adapters/bb/client/index.ts");
+  let enabled = false;
+  const client = createLedgerClient({
+    pluginId: "ledger-test",
+    origin: "http://127.0.0.1:48387",
+    rpc: { async call() { throw new Error("Unexpected RPC"); } },
+    async fetch(input, init) {
+      assert.equal(String(input), "http://127.0.0.1:48387/api/v1/plugins/ledger-test/http/owner/enter");
+      assert.equal(new Headers(init?.headers).get("authorization"), null);
+      return enabled ? Response.json({ token: credential, expiresAt: Date.now() + 10_000, scopes: ["registry"] })
+        : new Response(null, { status: 404 });
+    },
+  });
+  t.after(() => client.reset());
+  assert.equal(await client.enter(), null);
+  assert.equal(client.getSession(), null);
+  enabled = true;
+  assert.deepEqual((await client.enter())?.scopes, ["registry"]);
+  assert.deepEqual(client.getSession()?.scopes, ["registry"]);
+});

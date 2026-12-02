@@ -68,6 +68,7 @@ export function LedgerAppShell({ client, screens, work, navigation }: LedgerAppS
   }
 
   const ownsClient = navigation === undefined;
+  const [entry, setEntry] = useState<{ client: LedgerClient; trusted: boolean }>();
   useLayoutEffect(() => () => {
     activeOperation.current = undefined;
     if (ownsClient) client.reset();
@@ -105,10 +106,38 @@ export function LedgerAppShell({ client, screens, work, navigation }: LedgerAppS
     }
   }
 
+  useEffect(() => {
+    if (ownsClient) return;
+    const known = client.getTrustedEntry();
+    if (known !== undefined) {
+      setEntry({ client, trusted: known });
+      return;
+    }
+    let active = true;
+    void client.enter().then(
+      result => { if (active) setEntry({ client, trusted: result !== null }); },
+      error => {
+        if (!active) return;
+        setEntry({ client, trusted: true });
+        setNotice(messageFrom(error));
+      },
+    );
+    return () => { active = false; };
+  }, [client, ownsClient]);
+
+  if (!session && !ownsClient && entry?.client !== client) {
+    return h("p", { role: "status", className: "ledger-theme text-foreground" }, "Открытие Ledger…");
+  }
+  const trusted = !ownsClient && entry?.client === client && entry.trusted;
+
   if (!session) return h(AccessForm, {
-    native: !ownsClient, pending, retrySeconds, message: notice,
+    native: !ownsClient, trusted, pending, retrySeconds, message: notice,
     onUnlock: credential => {
-      if (Date.now() >= retryUntil) void run(() => client.unlock(credential));
+      if (Date.now() >= retryUntil) void run(async () => {
+        if (!trusted) return client.unlock(credential);
+        const result = await client.enter();
+        if (result === null) setEntry({ client, trusted: false });
+      });
     },
   });
 
