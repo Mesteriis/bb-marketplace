@@ -94,11 +94,88 @@ test("the month exposes unresolved external work until one dated project and con
   const after = await call("time.calendar", { view: "today" }) as typeof before;
   assert.equal(after.readyToClose, true);
   assert.deepEqual(after.entries.map(row => row.target), [target]);
-  // The persisted assignment has only the task and project, so a second contract makes it ambiguous.
   extraContract = true;
-  const ambiguous = await call("time.calendar", { view: "today" }) as typeof before;
-  assert.deepEqual(ambiguous.entries.map(row => [row.target, row.needsReview]), [[null, true]]);
+  const withSecondContract = await call("time.calendar", { view: "today" }) as typeof before;
+  assert.deepEqual(withSecondContract.entries.map(row => [row.target, row.needsReview]), [
+    [{ projectId: "itq-ops", contractId: "november", taskId: "task-8", jira }, false],
+  ]);
   assert.ok(queriedDays.every(value => value === "2026-11-01"));
+});
+
+function externalAssignmentFixture(t: TestContext, legacy = false) {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
+  t.after(() => harness.lifecycle.dispose());
+  const db = bb.storage.database();
+  if (legacy) db.exec(`
+    CREATE TABLE ledger_time_assignments (
+      instance TEXT NOT NULL, remote_id TEXT NOT NULL, task_id TEXT NOT NULL, project_id TEXT NOT NULL,
+      PRIMARY KEY (instance, remote_id)
+    ) STRICT;
+    INSERT INTO ledger_time_assignments VALUES ('jira', '88', 'EDGR-7', 'gold');
+  `);
+  const issue = { instance: "jira", issueKey: "EDGR-7" };
+  let day = "2026-11-10";
+  let contracts = ["main"];
+  const dependencies = {
+    timeZone: "UTC",
+    resolve: () => contracts.map(contractId => ({ projectId: "gold", contractId, taskId: "EDGR-7", jira: issue })),
+    jira: {
+      list: async () => [{
+        ...issue, remoteId: "88", correlationId: null, updatedAt: 1794304800000,
+        startedAt: `${day}T10:00:00Z`, seconds: 900,
+      }],
+      submit: async () => assert.fail("This is an external worklog"),
+    },
+  };
+  registerTimeRpc(bb, dependencies);
+  let active = harness;
+  t.after(async () => { if (active !== harness) await active.lifecycle.dispose(); });
+  return {
+    assign: (contractId?: string) => active.behavior.callRpc("time.assign", {
+      ...issue, remoteId: "88", taskId: "EDGR-7", projectId: "gold", day,
+      ...(contractId === undefined ? {} : { contractId }),
+    }),
+    calendar: async () => await active.behavior.callRpc("time.calendar", { view: "today", anchor: day }) as
+      Infer<typeof timeSchemas["time.calendar"]["output"]>,
+    move() { day = "2026-11-11"; contracts = ["extra"]; },
+    enableExtra() { contracts = ["main", "extra"]; },
+    async reload() {
+      ({ harness: active } = await active.lifecycle.reload(host => { registerTimeRpc(host, dependencies); }));
+    },
+  };
+}
+
+test("the calendar never replaces the assigned contract when a Jira worklog moves", async t => {
+  const { assign, calendar, move } = externalAssignmentFixture(t);
+  assert.deepEqual(await assign(), {
+    projectId: "gold", contractId: "main", taskId: "EDGR-7", jira: { instance: "jira", issueKey: "EDGR-7" },
+  });
+  move();
+  const result = await calendar();
+  assert.deepEqual(result.entries.map(row => [row.day, row.target, row.needsReview]), [["2026-11-11", null, true]]);
+  assert.equal(result.readyToClose, false);
+});
+
+test("an assignment from the old table requires review until reconfirmed", async t => {
+  const { assign, calendar, reload } = externalAssignmentFixture(t, true);
+  await reload();
+  const old = await calendar();
+  await assign();
+  const confirmed = await calendar();
+  assert.deepEqual(old.entries.map(row => [row.target, row.needsReview]), [[null, true]]);
+  assert.deepEqual(confirmed.entries.map(row => [row.target?.contractId, row.needsReview]), [["main", false]]);
+});
+
+test("time.assign requires an explicit valid contract when two contracts apply", async t => {
+  const { assign, calendar, enableExtra } = externalAssignmentFixture(t);
+  enableExtra();
+  await assert.rejects(assign(), { code: "invalid", message: "Выберите договор для списания." });
+  await assert.rejects(assign("unknown"), { code: "invalid" });
+  assert.deepEqual(await assign("extra"), {
+    projectId: "gold", contractId: "extra", taskId: "EDGR-7", jira: { instance: "jira", issueKey: "EDGR-7" },
+  });
+  const result = await calendar();
+  assert.deepEqual(result.entries.map(row => [row.target?.contractId, row.needsReview]), [["extra", false]]);
 });
 
 test("the calendar flags a Jira worklog with two rated contracts for the same project", async t => {

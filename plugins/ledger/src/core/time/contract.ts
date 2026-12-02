@@ -35,7 +35,10 @@ export const timeSchemas = {
   "time.meeting": { input: z.object({ ...draftInput, meetingId: id }).strict(), output: entry },
   "time.submit": { input: z.object({ id }).strict(), output: entry },
   "time.recover": { input: z.object({ id }).strict(), output: entry },
-  "time.assign": { input: jiraIssue.extend({ remoteId: id, taskId: id, projectId: id, day }).strict(), output: target },
+  "time.assign": {
+    input: jiraIssue.extend({ remoteId: id, taskId: id, projectId: id, contractId: id.optional(), day }).strict(),
+    output: target,
+  },
   "time.calendar": {
     input: z.object({ view: z.enum(["today", "month"]), anchor: day.optional() }).strict(),
     output: z.object({

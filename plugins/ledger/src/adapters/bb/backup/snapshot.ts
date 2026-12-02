@@ -4,15 +4,17 @@ import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { migratePaymentNumbers, usesLegacyPaymentNumbers } from "../reconciliation/schema.ts";
 import { registryTransaction } from "../registry/migration.ts";
+import { migrateTimeAssignments } from "../time/store.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
 import { verifyLedgerData } from "./verify.ts";
 
 // Explicitly excludes authentication, settings and installation-specific state.
 const nonInvoiceTable = "ledger_bank_non_invoice";
+const timeAssignmentsTable = "ledger_time_assignments";
 const previousTables = [
   "imported_invoices", "imported_worklogs", "mactower_connections", "mactower_import_runs",
   "ledger_registry_records", "ledger_registry_files", "ledger_registry_journal",
-  "ledger_time_entries", "ledger_time_assignments",
+  "ledger_time_entries", timeAssignmentsTable,
   "ledger_billing_versions", "ledger_billing_confirmations", "ledger_billing_documents",
   "ledger_expenses", "ledger_expense_originals", "ledger_confirmed_compensations", "ledger_bank_operations", "ledger_bank_payments",
   "ledger_tax_archive", "ledger_gestoria_exports",
@@ -57,11 +59,25 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
   const oldPaymentObjects = objects.map(row => row.name === "ledger_bank_payments" && typeof row.sql === "string"
     ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
   const previousColumns = columns.slice(0, previousTables.length);
+  const assignmentIndex = includedTables.indexOf(timeAssignmentsTable);
+  // Reverse the ADD COLUMN in SQLite's stored DDL to recognize old snapshot fingerprints.
+  const beforeAssignmentContract = (entries: typeof objects) => entries.map(row =>
+    row.name === timeAssignmentsTable && typeof row.sql === "string"
+      ? { ...row, sql: row.sql.replace(", contract_id TEXT,", ",") } : row);
+  const legacyAssignmentColumns = columns.map((names, index) =>
+    index === assignmentIndex ? names.filter(name => name !== "contract_id") : names);
+  const legacyPreviousColumns = legacyAssignmentColumns.slice(0, previousTables.length);
   return {
     columns, objects, digest: digestFor(objects, columns),
     previousDigest: digestFor(beforeNonInvoice(objects), previousColumns),
     integerDigest: digestFor(oldPaymentObjects, columns),
     integerPreviousDigest: digestFor(beforeNonInvoice(oldPaymentObjects), previousColumns),
+    legacyAssignmentLayouts: [
+      { columns: legacyAssignmentColumns, digest: digestFor(beforeAssignmentContract(objects), legacyAssignmentColumns) },
+      { columns: legacyAssignmentColumns, digest: digestFor(beforeAssignmentContract(oldPaymentObjects), legacyAssignmentColumns) },
+      { columns: legacyPreviousColumns, digest: digestFor(beforeNonInvoice(beforeAssignmentContract(objects)), legacyPreviousColumns) },
+      { columns: legacyPreviousColumns, digest: digestFor(beforeNonInvoice(beforeAssignmentContract(oldPaymentObjects)), legacyPreviousColumns) },
+    ],
   };
 }
 
@@ -121,10 +137,10 @@ function verify(db: ImportDatabase) {
   verifyNonInvoiceReceipts(db);
 }
 
-function insert(db: ImportDatabase, layout: Schema, snapshot: Snapshot) {
+function insert(db: ImportDatabase, snapshotColumns: Schema["columns"], snapshot: Snapshot) {
   db.exec("PRAGMA defer_foreign_keys = ON");
-  for (const [index, table] of tables.entries()) {
-    const columns = layout.columns[index];
+  for (const [index, columns] of snapshotColumns.entries()) {
+    const table = tables[index];
     const put = db.prepare(`INSERT INTO main.${table} (${columns.map(quote).join(",")}) VALUES (${columns.map(() => "?").join(",")})`);
     for (const row of snapshot.tables[table] ?? []) {
       put.run(...row.map(value => value !== null && typeof value === "object" ? Buffer.from(value.base64, "base64") : value));
@@ -134,12 +150,14 @@ function insert(db: ImportDatabase, layout: Schema, snapshot: Snapshot) {
 }
 
 function checkLayout(layout: Schema, snapshot: Snapshot) {
-  const selectedTables = [layout.digest, layout.integerDigest].includes(snapshot.schema) ? tables :
-    [layout.previousDigest, layout.integerPreviousDigest].includes(snapshot.schema) ? previousTables : null;
-  if (!selectedTables || Object.keys(snapshot.tables).length !== selectedTables.length ||
-      selectedTables.some((table, i) => !snapshot.tables[table]?.every(row => row.length === layout.columns[i].length))) {
+  const columns = [layout.digest, layout.integerDigest].includes(snapshot.schema) ? layout.columns :
+    [layout.previousDigest, layout.integerPreviousDigest].includes(snapshot.schema) ? layout.columns.slice(0, previousTables.length) :
+    layout.legacyAssignmentLayouts.find(item => item.digest === snapshot.schema)?.columns;
+  if (!columns || Object.keys(snapshot.tables).length !== columns.length ||
+      columns.some((names, i) => !snapshot.tables[tables[i]]?.every(row => row.length === names.length))) {
     throw new Error("Схема профиля несовместима со снимком Ledger.");
   }
+  return columns;
 }
 
 export function decode(bytes: Uint8Array): Snapshot {
@@ -148,11 +166,11 @@ export function decode(bytes: Uint8Array): Snapshot {
 
 export function preview(db: ImportDatabase, snapshot: Snapshot) {
   const layout = registryTransaction(db, () => schema(db));
-  checkLayout(layout, snapshot);
+  const columns = checkLayout(layout, snapshot);
   const scratch = new DatabaseSync(":memory:");
   try {
     for (const object of layout.objects) scratch.exec(String(object.sql));
-    registryTransaction(scratch, () => insert(scratch, layout, snapshot));
+    registryTransaction(scratch, () => insert(scratch, columns, snapshot));
   } finally {
     scratch.close();
   }
@@ -162,11 +180,11 @@ export function preview(db: ImportDatabase, snapshot: Snapshot) {
 export function restore(db: ImportDatabase, snapshot: Snapshot) {
   registryTransaction(db, () => {
     const layout = schema(db);
-    checkLayout(layout, snapshot);
+    const columns = checkLayout(layout, snapshot);
     if (tables.some(table => db.prepare(`SELECT 1 FROM main.${table} LIMIT 1`).get())) {
       throw new Error("Для восстановления нужен пустой профиль Ledger.");
     }
-    insert(db, layout, snapshot);
+    insert(db, columns, snapshot);
   });
 }
 
@@ -177,6 +195,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
       target.exec("CREATE TABLE ledger_registry_schema (version INTEGER PRIMARY KEY); INSERT INTO ledger_registry_schema VALUES (1)");
       for (const object of layout.objects) target.exec(String(object.sql));
     }
+    if (layout.columns[tables.indexOf(timeAssignmentsTable)].includes("contract_id")) migrateTimeAssignments(target);
     const hasNonInvoice = Boolean(target.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(nonInvoiceTable));
     if (layout.integerDigest !== layout.digest && usesLegacyPaymentNumbers(target)) {
       const expected = hasNonInvoice ? layout.integerDigest : layout.integerPreviousDigest;

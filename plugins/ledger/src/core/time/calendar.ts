@@ -21,18 +21,27 @@ export function matchesIssue(left: JiraIssue | null, right: JiraIssue): boolean 
   return left?.instance === right.instance && left.issueKey === right.issueKey;
 }
 
+export function matchingTargets(
+  resolve: ResolveTarget,
+  query: Parameters<ResolveTarget>[0],
+  projectId?: string,
+  contractId?: string,
+): Target[] {
+  return resolve(query).filter(item =>
+    (!query.taskId || item.taskId === query.taskId) &&
+    (!query.jira || matchesIssue(item.jira, query.jira)) &&
+    (!projectId || item.projectId === projectId) &&
+    (!contractId || item.contractId === contractId),
+  );
+}
+
 export function uniqueTarget(
   resolve: ResolveTarget,
   query: Parameters<ResolveTarget>[0],
   projectId?: string,
   contractId?: string,
 ): Target | null {
-  const matches = resolve(query).filter(item =>
-    (!query.taskId || item.taskId === query.taskId) &&
-    (!query.jira || matchesIssue(item.jira, query.jira)) &&
-    (!projectId || item.projectId === projectId) &&
-    (!contractId || item.contractId === contractId),
-  );
+  const matches = matchingTargets(resolve, query, projectId, contractId);
   return matches.length === 1 ? matches[0] : null;
 }
 

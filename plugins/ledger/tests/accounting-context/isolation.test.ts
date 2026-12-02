@@ -214,11 +214,16 @@ test("снимок до появления отметок восстанавли
   const source = { exec: (sql: string) => db.exec(sql),
     prepare: (sql: string) => db.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql) };
   const before = decode(readFileSync(new URL("./snapshot-before-non-invoice.json", import.meta.url)));
+  before.tables.ledger_time_assignments.push(["jira", "88", "EDGR-7", "gold"]);
   assert.equal(preview(source, before).ledger_bank_non_invoice, 0);
   const target = new DatabaseSync(":memory:");
   t.after(() => target.close());
   assert.equal(initializeBackupProfile(source, target), false);
+  target.exec("ALTER TABLE ledger_time_assignments DROP COLUMN contract_id");
+  assert.equal(initializeBackupProfile(source, target), false);
   restore(target, before);
+  assert.deepEqual({ ...target.prepare("SELECT instance, remote_id, task_id, project_id, contract_id FROM ledger_time_assignments").get() },
+    { instance: "jira", remote_id: "88", task_id: "EDGR-7", project_id: "gold", contract_id: null });
   assert.deepEqual({ ...target.prepare("SELECT id, minor FROM ledger_bank_operations").get() },
     { id: "addressed-later", minor: "123" });
   assert.equal(target.prepare("SELECT count(*) AS total FROM ledger_bank_non_invoice").get()?.total, 0);

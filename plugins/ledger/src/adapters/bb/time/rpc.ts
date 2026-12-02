@@ -1,6 +1,6 @@
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { calendarWindow, civilDay, matchesIssue, summarizeCalendar, uniqueTarget } from "../../../core/time/calendar.ts";
+import { calendarWindow, civilDay, matchesIssue, matchingTargets, summarizeCalendar, uniqueTarget } from "../../../core/time/calendar.ts";
 import { entry, remoteWorklog, timeSchemas } from "../../../core/time/contract.ts";
 import type { CalendarEntry, Entry, JiraTime, ResolveTarget } from "../../../core/time/contract.ts";
 import { reconcileJira, worklogKey } from "./jira-reconciliation.ts";
@@ -143,7 +143,7 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
       return candidate ? finalize(current, candidate) : get(id);
     },
     "time.assign": async (input, { experimental_signal }) => {
-      const { instance, issueKey, remoteId, taskId, projectId, day } = input;
+      const { instance, issueKey, remoteId, taskId, projectId, contractId, day } = input;
       const issue = { instance, issueKey };
       const window = { from: day, through: day };
       const archive = store.imported(window).find(row => !row.deleted && row.day === day && row.instance === instance &&
@@ -158,8 +158,12 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
         : position?.status === "unconfigured" && archive;
       if (!found) refuse("not_found", "Списание Jira за указанную дату не найдено.");
       if (store.remote(instance, remoteId)) refuse("conflict", "Списание уже связано с записью Ledger.");
-      const target = uniqueTarget(resolve, { day, taskId, jira: issue }, projectId)
-        ?? refuse("conflict", "Для списания нет однозначной связи с указанным проектом и договором.");
+      const candidates = matchingTargets(resolve, { day, taskId, jira: issue }, projectId, contractId);
+      if (!contractId && candidates.length > 1) refuse("invalid", "Выберите договор для списания.");
+      if (candidates.length !== 1) {
+        refuse(contractId ? "invalid" : "conflict", "Для списания нет однозначной связи с указанным проектом и договором.");
+      }
+      const [target] = candidates;
       store.assign(instance, remoteId, target);
       return target;
     },
@@ -201,10 +205,10 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
         const needsRecovery = pending?.state === "unknown" && matchesIssue(pending.target.jira, issue);
         const recoverable = needsRecovery && correlations.get(pending.id)?.size === 1;
         if (recoverable) recognized.add(pending.id);
-        const savedTarget = linked?.target ?? (recoverable ? pending.target : undefined);
-        const binding = savedTarget ?? assignment;
-        const target = uniqueTarget(resolve, { day, jira: issue, taskId: binding?.taskId },
-          binding?.projectId, savedTarget?.contractId);
+        const binding = linked?.target ?? (recoverable ? pending.target : assignment);
+        const target = binding?.contractId === null ? null : uniqueTarget(
+          resolve, { day, jira: issue, taskId: binding?.taskId }, binding?.projectId, binding?.contractId,
+        );
         rows.set(key, {
           day, startedAt, seconds, origin, state: recoverable || seconds === null ? "unknown" : "submitted", target, localId: linked?.id ?? (recoverable ? pending.id : null),
           remoteId, jira: issue, needsReview: !target || needsRecovery || seconds === null,

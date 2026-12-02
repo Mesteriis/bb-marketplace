@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ImportDatabase } from "../import.ts";
+import { registryTransaction } from "../registry/migration.ts";
 import { entry, target } from "../../../core/time/contract.ts";
 import type { Entry, Target, Window } from "../../../core/time/contract.ts";
 
@@ -8,6 +9,13 @@ const importedRow = z.object({
   day: z.iso.date().nullable(), seconds: z.number().int().positive().nullable(),
   started_at: z.number().nullable(), updated_at: z.number(), deleted: z.number(),
 });
+
+export function migrateTimeAssignments(db: ImportDatabase) {
+  const columns = db.prepare("SELECT name FROM pragma_table_info('ledger_time_assignments', 'main')").all();
+  if (columns.length && !columns.some(row => row.name === "contract_id")) {
+    db.exec("ALTER TABLE main.ledger_time_assignments ADD COLUMN contract_id TEXT");
+  }
+}
 
 export function createTimeStore(db: ImportDatabase) {
   db.exec(`
@@ -21,6 +29,7 @@ export function createTimeStore(db: ImportDatabase) {
       PRIMARY KEY (instance, remote_id)
     ) STRICT;
   `);
+  registryTransaction(db, () => migrateTimeAssignments(db));
   const select = db.prepare("SELECT payload FROM ledger_time_entries WHERE id=?");
   const selectMeeting = db.prepare("SELECT payload FROM ledger_time_entries WHERE meeting_id=?");
   const selectRemote = db.prepare("SELECT payload FROM ledger_time_entries WHERE instance=? AND remote_id=?");
@@ -29,10 +38,11 @@ export function createTimeStore(db: ImportDatabase) {
   const insert = db.prepare("INSERT INTO ledger_time_entries VALUES (?, ?, ?, ?, ?, ?)");
   const update = db.prepare("UPDATE ledger_time_entries SET state=?, remote_id=?, payload=? WHERE id=? AND state=? RETURNING id");
   const importedTable = db.prepare("SELECT 1 FROM sqlite_schema WHERE name='imported_worklogs' AND type='table'");
-  const getAssignment = db.prepare("SELECT task_id, project_id FROM ledger_time_assignments WHERE instance=? AND remote_id=?");
+  const getAssignment = db.prepare("SELECT task_id, project_id, contract_id FROM ledger_time_assignments WHERE instance=? AND remote_id=?");
   const assign = db.prepare(`
-    INSERT INTO ledger_time_assignments VALUES (?, ?, ?, ?)
-    ON CONFLICT(instance, remote_id) DO UPDATE SET task_id=excluded.task_id, project_id=excluded.project_id
+    INSERT INTO ledger_time_assignments (instance, remote_id, task_id, project_id, contract_id) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(instance, remote_id) DO UPDATE SET
+      task_id=excluded.task_id, project_id=excluded.project_id, contract_id=excluded.contract_id
   `);
   const read = (row: Record<string, unknown> | undefined) => row ? entry.parse(JSON.parse(String(row.payload))) : undefined;
 
@@ -57,10 +67,14 @@ export function createTimeStore(db: ImportDatabase) {
     },
     assignment(instance: string, remoteId: string) {
       const row = getAssignment.get(instance, remoteId);
-      return row && { taskId: target.shape.taskId.parse(row.task_id), projectId: target.shape.projectId.parse(row.project_id) };
+      return row && {
+        taskId: target.shape.taskId.parse(row.task_id),
+        projectId: target.shape.projectId.parse(row.project_id),
+        contractId: target.shape.contractId.nullable().parse(row.contract_id),
+      };
     },
     assign(instance: string, remoteId: string, value: Target) {
-      assign.run(instance, remoteId, value.taskId, value.projectId);
+      assign.run(instance, remoteId, value.taskId, value.projectId, value.contractId);
     },
   };
 }
