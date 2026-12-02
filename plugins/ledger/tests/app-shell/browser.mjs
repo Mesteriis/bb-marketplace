@@ -194,9 +194,14 @@ test("подключённые экраны проводят от проверо
     throw new Error(method);
   });
   await rpc("registry.add", { token, kind: "project", id: "local", name: "Local", clientId: "customer" });
-  for (const [contractId, endsBefore] of [["itq", null], ["second", "2026-11-01"]]) {
+  for (const [contractId, endsBefore] of [["itq", "2026-11-01"], ["second", "2026-10-25"]]) {
     await rpc("registry.add", { token, kind: "rate", id: "local-" + contractId, projectId: "local", contractId,
       startsOn: "2026-10-01", endsBefore, unit: "hour", currency: "RUB", minor: "100", source: "Реестр" });
+  }
+  await rpc("registry.add", { token, kind: "project", id: "november", name: "November project", clientId: "customer" });
+  for (const [id, startsOn, endsBefore] of [["parallel", "2026-10-15", "2026-10-20"], ["nov", "2026-11-01", null]]) {
+    await rpc("registry.add", { token, kind: "rate", id, projectId: "november", contractId: "employment",
+      startsOn, endsBefore, unit: "hour", currency: "RUB", minor: "200", source: "Реестр" });
   }
   await rpc("registry.update", { token, kind: "contract", id: "employment", clientId: "customer", reference: "T-03",
     conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Договор" } });
@@ -281,41 +286,75 @@ test("подключённые экраны проводят от проверо
     await page.getByText("Задача добавлена в список выбора.").waitFor();
     await page.getByText("Записать вручную", { exact: true }).click();
     const manual = page.locator("form").filter({ has: button("Добавить черновик") });
-    await manual.getByLabel("Задача").selectOption('["local","local-task"]');
+    const task = manual.getByLabel("Задача");
+    const localTask = task.locator("option").filter({ hasText: "local-task" });
+    await task.selectOption(await localTask.getAttribute("value"));
+    await manual.getByLabel("Длительность, секунд").fill("60");
     const start = manual.getByLabel("Начало (местное время)");
-    const binding = manual.getByLabel("Договор");
+    const binding = manual.getByRole("combobox", { name: "Договор", exact: true });
+    const project = manual.getByRole("combobox", { name: "Проект", exact: true });
+    await start.fill("2026-09-12T10:00");
+    await manual.getByText("На эту дату нет ставки", { exact: true }).waitFor({ state: "attached" });
+    assert.equal(await manual.evaluate(f => f.checkValidity()), false);
     await start.fill("2026-10-12T10:00");
     await binding.selectOption("second");
-    await start.fill("2026-11-02T10:00");
+    assert.equal(await project.inputValue(), "local");
+    assert.deepEqual(await binding.locator("option").evaluateAll(items => items.map(i => i.value)), ["", "itq", "second"]);
+    await start.fill("2026-10-16T10:00");
+    await project.locator('option[value="november"]').waitFor({ state: "attached" });
+    assert.equal(await project.inputValue(), "local");
+    assert.equal(await binding.inputValue(), "second");
+    await start.fill("2026-10-26T10:00");
     await binding.waitFor({ state: "detached" });
+    await project.locator('option[value="local"]').waitFor({ state: "attached" });
+    assert.equal(await project.inputValue(), "local");
+    await start.fill("2026-10-16T10:00");
+    await binding.waitFor();
+    assert.equal(await binding.inputValue(), "itq");
+    await project.selectOption("november");
+    await binding.waitFor({ state: "detached" });
+    await project.selectOption("local");
+    await binding.selectOption("second");
+    await start.fill("2026-11-02T10:00");
+    await project.locator('option[value="november"]').waitFor({ state: "attached" });
+    assert.deepEqual(await project.locator("option").evaluateAll(items => items.map(i => i.value)), ["", "november"]);
+    assert.equal(await project.inputValue(), "november");
+    assert.equal(await binding.count(), 0);
+    assert.equal(await manual.evaluate(f => f.checkValidity()), true);
     await start.fill("2026-10-13T10:00");
     await binding.waitFor();
+    assert.equal(await project.inputValue(), "local");
     assert.equal(await binding.inputValue(), "");
     await binding.selectOption("second");
-    await manual.getByLabel("Длительность, секунд").fill("60");
     await button("Добавить черновик").click();
     await page.getByText("Черновик добавлен.", { exact: true }).waitFor();
     await page.getByText("Встречи", { exact: true }).click();
     const meeting = page.locator("form").filter({ has: button("Учесть встречу") });
-    await meeting.getByLabel("Задача").selectOption('["local","local-task"]');
+    await meeting.getByLabel("Задача").selectOption({ label: "local-task" });
     await meeting.getByLabel("Встреча").selectOption("past");
     await meeting.getByLabel("Договор").selectOption("itq");
     const response = page.waitForResponse(r => r.url().endsWith("/rpc") && r.request().postDataJSON().method === "time.meeting");
     await button("Учесть встречу").click();
-    assert.equal((await (await response).json()).target.contractId, "itq");
+    const { target } = await (await response).json();
+    assert.deepEqual([target.projectId, target.contractId], ["local", "itq"]);
     await page.getByText("Таймер", { exact: true }).click();
     const timer = page.locator("form").filter({ has: button("Запустить таймер") });
     const today = page.waitForResponse(r => r.url().endsWith("/rpc") && r.request().postDataJSON().method === "workspace.time");
-    await timer.getByLabel("Задача").selectOption('["local","local-task"]');
-    assert.deepEqual((await (await today).json()).targets.map(row => row.target.contractId), ["itq"]);
-    await timer.getByLabel("Договор").waitFor({ state: "detached" });
+    await timer.getByLabel("Задача").selectOption({ label: "local-task" });
+    assert.deepEqual((await (await today).json()).targets.map(row => [row.target.projectId, row.target.contractId]), [["november", "employment"]]);
+    const timerProject = timer.getByRole("combobox", { name: "Проект", exact: true });
+    await timerProject.locator('option[value="november"]').waitFor({ state: "attached" });
+    assert.equal(await timerProject.inputValue(), "november");
+    assert.equal(await timer.getByLabel("Договор").count(), 0);
     await page.getByLabel("Ключ задачи Jira или идентификатор локальной задачи").fill("PAST-1");
     await button("Найти задачу").click();
-    await page.getByLabel("Искать задачу на дату").fill("2026-10-12");
-    await button("Найти задачу").click();
-    await manual.getByLabel("Задача").selectOption('["past-project","PAST-1"]');
+    await manual.getByLabel("Задача").selectOption({ label: "PAST-1" });
+    await start.fill("2026-10-12T10:00");
+    await project.locator('option[value="past-project"]').waitFor({ state: "attached" });
+    assert.equal(await project.inputValue(), "past-project");
     const past = await rpc("time.calendar", { token, view: "month", anchor: "2026-10-01" });
-    assert.deepEqual(past.entries.filter(row => row.target?.taskId === "local-task").map(row => row.target.contractId), ["itq", "second"]);
+    assert.deepEqual(past.entries.filter(row => row.target?.taskId === "local-task").map(row => [row.target.projectId, row.target.contractId]),
+      [["local", "itq"], ["local", "second"]]);
   });
 
   const { createTimeStore } = await import("../../src/adapters/bb/time/store.ts");

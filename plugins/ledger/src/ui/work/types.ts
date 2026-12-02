@@ -1,5 +1,5 @@
 import type { RecordInput, RegistryRecord, Rate, rateAt, Settlement, settlementForContract, updateInput } from "../../core/registry/model.ts";
-import type { JiraIssue, timeSchemas } from "../../core/time/contract.ts";
+import type { JiraIssue, Target, timeSchemas } from "../../core/time/contract.ts";
 
 type TimeSchemas = typeof timeSchemas;
 type TimeMethod = keyof TimeSchemas;
@@ -39,7 +39,8 @@ export type WorkScreensProps = {
   };
   time: {
     operations: TimeOperations;
-    resolveContracts?: (taskId: string, projectId: string, startedAt?: string) => Promise<string[]>;
+    resolveTargets?: (taskId: string, startedAt?: string) => Promise<Target[]>;
+    draftTaskIds?: readonly string[];
     tasks: readonly TaskChoice[];
     meetings: readonly MeetingChoice[];
     canEdit: boolean;

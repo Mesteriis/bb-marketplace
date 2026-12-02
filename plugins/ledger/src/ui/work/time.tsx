@@ -3,6 +3,7 @@ import { matchesIssue, summarizeCalendar } from "../../core/time/calendar.ts";
 import { timeSchemas, type CalendarEntry } from "../../core/time/contract.ts";
 import type { RegistryRecord } from "../../core/registry/model.ts";
 import { Card, DateLabel, Empty, Feedback, Form, Row, describeIssue, useMutation, useRequestId, value } from "./primitives.tsx";
+import { DatedTargets } from "./dated-targets.tsx";
 import type { Calendar, TaskChoice, WorkScreensProps } from "./types.ts";
 
 type TimeProps = WorkScreensProps["time"];
@@ -137,24 +138,6 @@ function ContractField({ ids, prompt = "Выберите договор" }: { id
   </select></label>;
 }
 
-function DatedContracts({ resolve, task, startedAt }: {
-  resolve: NonNullable<TimeProps["resolveContracts"]>; task: TaskChoice; startedAt?: string;
-}) {
-  const [ids, setIds] = useState<string[]>();
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let current = true;
-    resolve(task.id, task.projectId, startedAt).then(
-      result => { if (current) setIds(result); },
-      () => { if (current) setFailed(true); },
-    );
-    return () => { current = false; };
-  }, [resolve, task.id, task.projectId, startedAt]);
-  const prompt = failed ? "Не удалось загрузить договоры" : !ids ? "Загрузка договоров…"
-    : !ids.length ? "На эту дату нет ставки" : "Выберите договор";
-  return <ContractField ids={ids ?? []} prompt={prompt} />;
-}
-
 function DraftFields({ tasks, projects, time, mode }: {
   tasks: readonly TaskChoice[]; projects: readonly Project[]; time: TimeProps; mode: Mode;
 }) {
@@ -166,7 +149,12 @@ function DraftFields({ tasks, projects, time, mode }: {
   const startedAt = mode === "meeting" ? time.meetings.find(item => item.id === meetingId)?.startedAt
     : mode === "manual" && Number.isFinite(localStart.getTime()) ? localStart.toISOString() : undefined;
   return <>
-    <TaskField tasks={tasks} projects={projects} change={setKey} />
+    {time.resolveTargets ? <label>Задача<select required name="task" onChange={event => setKey(event.currentTarget.value)}>
+      <option value="">Выберите задачу</option>
+      {[...new Map([...tasks.map(task => [task.id, task.label] as const),
+        ...(time.draftTaskIds ?? []).map(id => [id, id] as const)])].map(([id, label]) =>
+        <option key={id} value={id}>{label}</option>)}
+    </select></label> : <TaskField tasks={tasks} projects={projects} change={setKey} />}
     {mode === "manual" && <>
       <label>Начало (местное время)<input name="startedAt" type="datetime-local" step="1" required
         onChange={event => setStart(event.currentTarget.value)} /></label>
@@ -177,10 +165,9 @@ function DraftFields({ tasks, projects, time, mode }: {
       <option value="">Выберите встречу</option>
       {time.meetings.map(meeting => <option key={meeting.id} value={meeting.id}>{meeting.title}</option>)}
     </select></label>}
-    {task && (time.resolveContracts
-      ? (mode === "timerStart" || startedAt) && <DatedContracts key={JSON.stringify([key, startedAt, meetingId])}
-          resolve={time.resolveContracts} task={task} startedAt={startedAt} />
-      : task.contractIds && <ContractField key={key} ids={task.contractIds} />)}
+    {time.resolveTargets ? key && (mode === "timerStart" || startedAt) &&
+      <DatedTargets key={key} taskId={key} resolve={time.resolveTargets} startedAt={startedAt} projects={projects} />
+      : task?.contractIds && <ContractField key={key} ids={task.contractIds} />}
   </>;
 }
 
@@ -198,10 +185,13 @@ function DraftActions({ time, tasks, projects, canStart, refresh, setTimer }: {
 
   async function create(mode: Mode, data: FormData) {
     const saved = await mutation.run(async () => {
-      const task = tasks.find(item => taskKey(item) === value(data, "task"));
-      if (!task) throw new Error("Выберите задачу для списания.");
+      const key = value(data, "task");
+      const task = tasks.find(item => taskKey(item) === key);
+      const projectId = time.resolveTargets ? value(data, "project") : task?.projectId;
+      const taskId = time.resolveTargets ? key : task?.id;
+      if (!taskId || !projectId) throw new Error("Выберите задачу и проект для списания.");
       const contractId = value(data, "contract");
-      const base = { ...(contractId && { contractId }), projectId: task.projectId, taskId: task.id, comment: value(data, "comment") };
+      const base = { ...(contractId && { contractId }), projectId, taskId, comment: value(data, "comment") };
       if (mode === "manual") {
         const date = new Date(value(data, "startedAt"));
         if (!Number.isFinite(date.getTime())) throw new Error("Укажите дату и время начала.");
@@ -233,10 +223,11 @@ function DraftActions({ time, tasks, projects, canStart, refresh, setTimer }: {
     { mode: "meeting", summary: "Встречи", submit: "Учесть встречу", disabled: !time.meetings.length },
   ] as const;
 
+  const hasTasks = tasks.length > 0 || (projects.length > 0 && !!time.draftTaskIds?.length);
   return <Card title="Добавить время">
     <Feedback mutation={mutation} />
-    {!tasks.length && <Empty>Выберите клиента и проект с доступной задачей.</Empty>}
-    {!!tasks.length && modes.map(({ mode, summary, submit, ...options }) => <details key={mode}>
+    {!hasTasks && <Empty>Выберите клиента и проект с доступной задачей.</Empty>}
+    {hasTasks && modes.map(({ mode, summary, submit, ...options }) => <details key={mode}>
       <summary>{summary}</summary>
       {"disabled" in options && options.disabled
         ? <p>{mode === "meeting" ? "Завершённых встреч для списания нет." : "Таймер уже запущен."}</p>
@@ -342,8 +333,8 @@ export function Time({ time, projects, contracts, projectIds, allowAssignments }
           <RecordList title="Неразобранные записи" rows={reviewRows} {...{ time, tasks, projects, contracts, projectIds, refresh }} />
         </>}
       </div>
-      {time.canEdit && <DraftActions key={JSON.stringify([...projectIds ?? []])} time={time} tasks={tasks} projects={projects}
-        canStart={!running} refresh={refresh} setTimer={setTimer} />}
+      {time.canEdit && <DraftActions key={JSON.stringify([...projectIds ?? []])} time={time} tasks={tasks}
+        projects={projects.filter(item => projectIds?.has(item.id))} canStart={!running} refresh={refresh} setTimer={setTimer} />}
     </div>
   </div>;
 }
