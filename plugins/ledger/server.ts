@@ -33,6 +33,8 @@ import { createTaxArchiveStore } from "./src/adapters/bb/tax-archive/store.ts";
 import { registerTaxPlanningRoutes } from "./src/adapters/bb/tax-planning/routes.ts";
 import { createTimeStore } from "./src/adapters/bb/time/store.ts";
 import { registerTimeRpc } from "./src/adapters/bb/time/rpc.ts";
+import { calendarSnapshotSchedule, registerMeetingRpc } from "./src/adapters/bb/meetings/rpc.ts";
+import { meetingsSource, MeetingsUnavailable } from "./src/adapters/bb/meetings/source.ts";
 import { createJiraGateway } from "./src/adapters/bb/jira/gateway.ts";
 import { vaultJiraKeys } from "./src/adapters/bb/jira/keys.ts";
 import { registryJiraView } from "./src/adapters/bb/jira/registry-view.ts";
@@ -91,6 +93,17 @@ export default function plugin(bb: BbPluginApi) {
     },
     jira: guardJira(jira.time, requireTime),
   });
+  const meetingSource = meetingsSource(bb.sdk.plugins);
+  const meetingQueue = registerMeetingRpc(owner.scoped("time"), {
+    timeZone, source: meetingSource, authorize: requireTime,
+    resolve(query) {
+      requireTime();
+      return resolveTarget(query);
+    },
+  });
+  bb.background.schedule("meetings-calendar", calendarSnapshotSchedule, async () => {
+    for (const problem of await meetingQueue.refresh()) bb.log.warn(problem);
+  });
   registerJiraConnections(owner.scoped("registry"), owner.scoped("time"), {
     registry, keys: jiraKeys, gateway: jira, actor: resolveOwner("registry"),
   });
@@ -116,16 +129,21 @@ export default function plugin(bb: BbPluginApi) {
           ? resolveTarget({ day: row.day, jira: row.jira }) : [];
         for (const target of choices) targets.set(JSON.stringify(target), { target });
       }
+      let meetingsProblem: string | null = null;
       const meetings = await Promise.resolve().then(() => bb.sdk.plugins.callRpc({
         pluginId: "meetings", method: "meetings.list", input: { filter: "past", limit: 50 }, outputSchema: timeCatalog,
       })).then(response => response.meetings.flatMap(({ id, title, endedAt, recordingStartedAt }) =>
         endedAt !== null && recordingStartedAt !== null ? [{ id, title, startedAt: new Date(recordingStartedAt).toISOString() }] : []),
-        () => []);
+      // The screen still opens without Meetings, and says why its meeting list is empty.
+      error => {
+        meetingsProblem = MeetingsUnavailable.explain(error);
+        return [];
+      });
       const { notices: jiraNotices, unusable: jiraUnavailable } = await jira.known(context.experimental_signal);
       requireTime();
       context.experimental_signal.throwIfAborted();
       const timer = timeStore.all().find(row => row.state === "running");
-      return { meetings, targets: [...targets.values()], jiraUnavailable, jiraNotices,
+      return { meetings, meetingsProblem, targets: [...targets.values()], jiraUnavailable, jiraNotices,
         ...(timer ? { runningTimer: { id: timer.id, startedAt: timer.startedAt } } : {}) };
     },
   });

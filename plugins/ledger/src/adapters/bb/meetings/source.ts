@@ -17,6 +17,14 @@ export class MeetingsUnavailable extends Error {
     super(message);
     this.name = "MeetingsUnavailable";
   }
+
+  /** Words for the owner about a failed call to Meetings. */
+  static explain(error: unknown) {
+    if (error instanceof MeetingsUnavailable) return error.message;
+    if (error instanceof DOMException && error.name === "TimeoutError") return "Плагин встреч не ответил вовремя.";
+    const message = error instanceof Error ? error.message.trim() : "";
+    return message && message.length <= 300 ? `Плагин встреч недоступен: ${message}` : "Плагин встреч недоступен.";
+  }
 }
 
 const summary = z.object({
@@ -49,12 +57,6 @@ export type MeetingsSource = {
   get(meetingId: string, signal?: AbortSignal): Promise<MeetingDetail>;
 };
 
-function explain(error: unknown) {
-  if (error instanceof DOMException && error.name === "TimeoutError") return "Плагин встреч не ответил вовремя.";
-  const message = error instanceof Error ? error.message.trim() : "";
-  return message && message.length <= 300 ? `Плагин встреч недоступен: ${message}` : "Плагин встреч недоступен.";
-}
-
 /** A finished recording, or null when Meetings has nothing to bill. */
 function finished(value: z.infer<typeof detail>["meeting"] & { id: string }) {
   const { recordingStartedAt, endedAt, durationSec } = value;
@@ -71,7 +73,7 @@ export function meetingsSource(plugins: BbPluginApi["sdk"]["plugins"]): Meetings
         signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
     } catch (error) {
       signal?.throwIfAborted();
-      throw new MeetingsUnavailable(explain(error));
+      throw new MeetingsUnavailable(MeetingsUnavailable.explain(error));
     }
   }
   return {
