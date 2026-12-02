@@ -1,0 +1,41 @@
+.ledger-documents-toolbar,
+.ledger-documents-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.ledger-documents-toolbar > .ledger-record-field {
+  flex: 1 1 15rem;
+}
+
+.ledger-documents-toolbar > label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  gap: 6px;
+}
+
+.ledger-documents-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.ledger-documents-list .ledger-documents-actions {
+  align-items: center;
+}
+
+.ledger-documents form {
+  padding-block: 12px;
+  border-block: 1px solid var(--ledger-line);
+}
+
+.ledger-documents :is(input, select, textarea):not([type="checkbox"]) {
+  border-color: var(--ledger-input);
+}
+
+.ledger-documents [aria-invalid="true"] {
+  border-color: var(--ledger-error-ink);
+}

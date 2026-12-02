@@ -1,3 +1,4 @@
+import { document } from "../../../core/documents/model.ts";
 import { original, expense } from "../../../core/expenses/contracts.ts";
 import { quarterVersion } from "../../../core/export/model.ts";
 import { registryRecord } from "../../../core/registry/model.ts";
@@ -149,6 +150,12 @@ export function verifyLedgerData(db: ImportDatabase) {
     const record = original.parse(parse(row.details));
     requireIntegrity(record.id === row.id && record.projectId === row.project_id && record.expenseId === row.expense_id);
     checkFile(row.bytes, record.sha256, record.size);
+  }
+  const readDocumentFile = db.prepare("SELECT bytes FROM main.ledger_documents WHERE id=?");
+  for (const row of db.prepare("SELECT id, details FROM main.ledger_documents").all()) {
+    const record = document.safeParse(parse(row.details));
+    requireIntegrity(record.success && record.data.id === row.id);
+    checkFile(readDocumentFile.get(record.data.id)?.bytes, record.data.sha256, record.data.bytes);
   }
   const storedOriginal = db.prepare("SELECT details FROM main.ledger_expense_originals WHERE project_id=? AND id=?");
   const billing = openBillingStore(db);

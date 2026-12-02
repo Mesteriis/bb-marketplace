@@ -1,3 +1,4 @@
+import { DocumentArchive } from "../documents/panel.tsx";
 import { useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { z } from "zod";
@@ -20,7 +21,7 @@ import { WorkspaceSummary, MonthChecks, ActivityHistory } from "./activity.tsx";
 import { OverviewReconciliation } from "./overview-reconciliation.tsx";
 import { RegistryHistory } from "./registry-history.tsx";
 import { BackupPanel } from "./backup.tsx";
-import type { LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
+import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
 
 const registrySchema = z.object({
   businesses: z.array(registryRecord), clients: z.array(registryRecord), contracts: z.array(registryRecord),
@@ -28,8 +29,8 @@ const registrySchema = z.object({
 });
 
 type Screens = LedgerAppShellProps["screens"];
-type Section = Exclude<keyof Screens, "backup" | "migration">;
-const sections: Section[] = ["overview", "history", "close", "invoices", "expenses", "bank", "tax", "quarter", "archive"];
+type Section = Exclude<ConnectedSection, "backup" | "migration">;
+const sections: Section[] = ["overview", "history", "close", "invoices", "documents", "expenses", "bank", "tax", "quarter", "archive"];
 
 export function ledgerScreens(client: LedgerClient): Screens {
   const screens: Screens = { backup: BackupPanel };
@@ -44,6 +45,15 @@ type Registry = z.output<typeof registrySchema>;
 type Contract = Extract<RegistryRecord, { kind: "contract" }>;
 
 function ConnectedScreen(props: ConnectedProps) {
+  const { call, session, context, section } = props;
+  if (section === "documents") {
+    if (!session.scopes.includes("archive")) return <p role="status">Архив документов недоступен.</p>;
+    if (!context.client) return <DocumentArchive call={call} />;
+  }
+  return <ConnectedContractScreen {...props} />;
+}
+
+function ConnectedContractScreen(props: ConnectedProps) {
   const { call, session, context } = props;
   const { data: registry } = useFinanceData(async () => session.scopes.includes("registry")
     ? registrySchema.parse(await call("workspace.registry", {})) : undefined);
@@ -154,6 +164,12 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
               }, openHistory: () => navigate("history") }} />}
           </WorkspaceSummary>}
       </>;
+      break;
+    case "documents":
+      panel = contract
+        ? <DocumentArchive call={call} />
+        : unavailable(binding?.contour === "employment" ? "Архив относится к деятельности autónomo."
+          : !selected ? "Выберите договор autónomo." : "Сначала настройте расчётный контур договора.");
       break;
     case "history":
       panel = <>

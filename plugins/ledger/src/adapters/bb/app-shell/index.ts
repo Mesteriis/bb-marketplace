@@ -10,7 +10,7 @@ import "./app-shell.css";
 
 export type LedgerClient = ReturnType<typeof createLedgerClient>;
 export type WorkSection = "clients" | "contracts" | "time";
-type ConnectedSection = Exclude<LedgerSection, WorkSection>;
+export type ConnectedSection = Exclude<LedgerSection, WorkSection>;
 
 interface ContextChoice {
   readonly id: string;

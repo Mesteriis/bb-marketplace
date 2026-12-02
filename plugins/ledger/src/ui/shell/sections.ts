@@ -13,6 +13,7 @@ export const sectionGroups = [
   ] },
   { title: "Документы", items: [
     { id: "contracts", title: "Договоры", symbol: "▤" },
+    { id: "documents", title: "Документы", symbol: "▣" },
     { id: "invoices", title: "Счета", symbol: "≡" },
     { id: "expenses", title: "Расходы и компенсации", symbol: "◇" },
     { id: "bank", title: "Банковская сверка", symbol: "⇆" },

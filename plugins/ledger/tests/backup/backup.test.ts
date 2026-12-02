@@ -1,3 +1,4 @@
+import { openDocumentStore } from "../../src/adapters/bb/documents/store.ts";
 import { issuedBilling } from "../../src/adapters/bb/composition/financials.ts";
 import { ledgerConfig } from "../../src/adapters/bb/composition/config.ts";
 import assert from "node:assert/strict";
@@ -49,6 +50,7 @@ function profile(t: TestContext) {
   createTimeStore(db);
   const billing = openBillingStore(db);
   const expenses = openExpenseStore(storage);
+  openDocumentStore(db);
   registerCompensations(bb, db, expenses);
   const reconciliation = createReconciliation(db);
   migrateTaxArchive(db);

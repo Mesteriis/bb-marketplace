@@ -22,7 +22,9 @@ const previousTables = [
   "ledger_tax_planning_forecasts", "ledger_tax_planning_ack", "ledger_tax_planning_annual_payments",
   "ledger_tax_planning_bank_matches",
 ] as const;
-const tables = [...previousTables, nonInvoiceTable] as const;
+const documentsTable = "ledger_documents";
+const beforeDocuments = [...previousTables, nonInvoiceTable] as const;
+const tables = [...beforeDocuments, documentsTable] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -55,30 +57,31 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
   });
   const digestFor = (entries: typeof objects, included: typeof columns) =>
     sha256(JSON.stringify([marker, entries, included]));
-  const beforeNonInvoice = (entries: typeof objects) => entries.filter(row => row.tbl_name !== nonInvoiceTable);
-  const oldPaymentObjects = objects.map(row => row.name === "ledger_bank_payments" && typeof row.sql === "string"
-    ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
-  const previousColumns = columns.slice(0, previousTables.length);
   const assignmentIndex = includedTables.indexOf(timeAssignmentsTable);
-  // Reverse the ADD COLUMN in SQLite's stored DDL to recognize old snapshot fingerprints.
-  const beforeAssignmentContract = (entries: typeof objects) => entries.map(row =>
-    row.name === timeAssignmentsTable && typeof row.sql === "string"
-      ? { ...row, sql: row.sql.replace(", contract_id TEXT,", ",") } : row);
   const legacyAssignmentColumns = columns.map((names, index) =>
     index === assignmentIndex ? names.filter(name => name !== "contract_id") : names);
-  const legacyPreviousColumns = legacyAssignmentColumns.slice(0, previousTables.length);
-  return {
-    columns, objects, digest: digestFor(objects, columns),
-    previousDigest: digestFor(beforeNonInvoice(objects), previousColumns),
-    integerDigest: digestFor(oldPaymentObjects, columns),
-    integerPreviousDigest: digestFor(beforeNonInvoice(oldPaymentObjects), previousColumns),
-    legacyAssignmentLayouts: [
-      { columns: legacyAssignmentColumns, digest: digestFor(beforeAssignmentContract(objects), legacyAssignmentColumns) },
-      { columns: legacyAssignmentColumns, digest: digestFor(beforeAssignmentContract(oldPaymentObjects), legacyAssignmentColumns) },
-      { columns: legacyPreviousColumns, digest: digestFor(beforeNonInvoice(beforeAssignmentContract(objects)), legacyPreviousColumns) },
-      { columns: legacyPreviousColumns, digest: digestFor(beforeNonInvoice(beforeAssignmentContract(oldPaymentObjects)), legacyPreviousColumns) },
-    ],
-  };
+  // Reverse stored DDL changes to recognize older snapshot fingerprints.
+  const legacyAssignments = (entries: typeof objects) => entries.map(row =>
+    row.name === timeAssignmentsTable && typeof row.sql === "string"
+      ? { ...row, sql: row.sql.replace(", contract_id TEXT,", ",") } : row);
+  const integerPayments = (entries: typeof objects) => entries.map(row =>
+    row.name === "ledger_bank_payments" && typeof row.sql === "string"
+      ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
+
+  const snapshotLayouts = [tables, beforeDocuments, previousTables]
+    .filter(group => group.length <= includedTables.length)
+    .flatMap(group => {
+      const entries = objects.filter(row => group.some(table => table === row.tbl_name));
+      const currentColumns = columns.slice(0, group.length);
+      const oldColumns = legacyAssignmentColumns.slice(0, group.length);
+      return [
+        { columns: currentColumns, digest: digestFor(entries, currentColumns) },
+        { columns: currentColumns, digest: digestFor(integerPayments(entries), currentColumns) },
+        { columns: oldColumns, digest: digestFor(legacyAssignments(entries), oldColumns) },
+        { columns: oldColumns, digest: digestFor(legacyAssignments(integerPayments(entries)), oldColumns) },
+      ];
+    });
+  return { columns, objects, digest: digestFor(objects, columns), integerDigest: digestFor(integerPayments(objects), columns), snapshotLayouts };
 }
 
 export class SnapshotSizeError extends Error {
@@ -150,9 +153,7 @@ function insert(db: ImportDatabase, snapshotColumns: Schema["columns"], snapshot
 }
 
 function checkLayout(layout: Schema, snapshot: Snapshot) {
-  const columns = [layout.digest, layout.integerDigest].includes(snapshot.schema) ? layout.columns :
-    [layout.previousDigest, layout.integerPreviousDigest].includes(snapshot.schema) ? layout.columns.slice(0, previousTables.length) :
-    layout.legacyAssignmentLayouts.find(item => item.digest === snapshot.schema)?.columns;
+  const columns = layout.snapshotLayouts.find(item => item.digest === snapshot.schema)?.columns;
   if (!columns || Object.keys(snapshot.tables).length !== columns.length ||
       columns.some((names, i) => !snapshot.tables[tables[i]]?.every(row => row.length === names.length))) {
     throw new Error("Схема профиля несовместима со снимком Ledger.");
@@ -196,13 +197,19 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
       for (const object of layout.objects) target.exec(String(object.sql));
     }
     if (layout.columns[tables.indexOf(timeAssignmentsTable)].includes("contract_id")) migrateTimeAssignments(target);
-    const hasNonInvoice = Boolean(target.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(nonInvoiceTable));
-    if (layout.integerDigest !== layout.digest && usesLegacyPaymentNumbers(target)) {
-      const expected = hasNonInvoice ? layout.integerDigest : layout.integerPreviousDigest;
-      if (schema(target, hasNonInvoice ? tables : previousTables).digest === expected) migratePaymentNumbers(target);
+    const hasTable = (table: string) => Boolean(
+      target.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(table),
+    );
+    const present = tables.filter(table => hasTable(table));
+    const expected = schema(source, present);
+    if (expected.integerDigest !== expected.digest && usesLegacyPaymentNumbers(target) &&
+        expected.integerDigest === schema(target, present).digest) {
+      migratePaymentNumbers(target);
     }
-    if (!hasNonInvoice && schema(target, previousTables).digest === layout.previousDigest) {
-      for (const object of layout.objects.filter(row => row.tbl_name === nonInvoiceTable)) target.exec(String(object.sql));
+    if (schema(target, present).digest === expected.digest) {
+      for (const object of layout.objects.filter(row =>
+        (row.tbl_name === nonInvoiceTable || row.tbl_name === documentsTable) && !present.some(table => table === row.tbl_name),
+      )) target.exec(String(object.sql));
     }
     const restoredLayout = schema(target);
     if (restoredLayout.digest !== layout.digest) throw new Error("Схема отдельного профиля несовместима.");

@@ -8,6 +8,7 @@ export const ledgerSectionIcons = {
   time: "Clock",
   close: "CalendarCheckOut02",
   contracts: "FileText",
+  documents: "Archive",
   invoices: "File",
   expenses: "FolderOpen",
   bank: "Repeat",

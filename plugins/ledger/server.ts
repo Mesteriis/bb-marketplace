@@ -1,3 +1,4 @@
+import { registerDocumentRoutes } from "./src/adapters/bb/documents/routes.ts";
 import { reportingSchema } from "./src/adapters/bb/app-shell/reporting-contract.ts";
 import { accountingContext } from "./src/adapters/bb/reconciliation/accounting.ts";
 import { id } from "./src/core/registry/model.ts";
@@ -193,6 +194,7 @@ export default function plugin(bb: BbPluginApi) {
     authorizeTelegramThread: (scope, token) => access.allowsTelegramThread(token, scope),
   });
   registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive);
+  registerDocumentRoutes(owner.scoped("archive"), db, requireArchive);
   registerBank(owner.scoped("archive"), bank, requireArchive);
   const backup = backupHost(bb, db);
   registerBackupRoutes({ owner, access, actor, ...backup });
