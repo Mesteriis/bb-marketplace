@@ -76,6 +76,7 @@ const search = z.discriminatedUnion("source", [
 ]);
 
 export const expenseRouteSchemas = {
+  expense_create: { input: expense, output: expense },
   expense_save: { input: expense, output: expense },
   expense_list: { input: z.strictObject({ projectId: id, after: id.optional() }), output: z.array(expense) },
   expense_original_upload: { input: upload, output: original },

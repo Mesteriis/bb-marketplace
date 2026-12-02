@@ -26,7 +26,7 @@ type Authorize = (request: {
   operation: Operation; projectId: string; context: ExperimentalPluginRpcHandlerContext;
 }) => boolean | Promise<boolean>;
 
-function refuse(code: "forbidden" | "invalid" | "not_found", message: string): never {
+function refuse(code: "forbidden" | "invalid" | "not_found" | "conflict", message: string): never {
   throw new experimental_PluginRpcRefusal({ code, message });
 }
 
@@ -79,6 +79,10 @@ export function registerExpenseRoutes(bb: BbPluginApi, authorize: Authorize, opt
   }
 
   bb.rpc.register(expenseRoutes, {
+    async expense_create(value, context) {
+      await check("expense_create", value.projectId, context);
+      return store.create(value) ?? refuse("conflict", "Расход с таким идентификатором уже существует.");
+    },
     async expense_save(value, context) {
       await check("expense_save", value.projectId, context);
       return store.save(value);

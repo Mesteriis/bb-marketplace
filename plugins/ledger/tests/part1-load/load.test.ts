@@ -13,7 +13,7 @@ import plugin from "../../server.ts";
 
 const loader = fileURLToPath(new URL("../../tools/part1-load/run.ts", import.meta.url));
 const execute = promisify(execFile);
-const writes = /^(registry\.(add|update|setSettlement)|expense_save|expense_original_upload|documents\.add)$/;
+const writes = /^(registry\.(add|update|setSettlement)|expense_create|expense_save|expense_original_upload|documents\.add)$/;
 const pdf = "%PDF-1.4\n% synthetic\n";
 const pdfHash = "3cf7d2f974726b8cf563019d202e41ac808b2db80e654dadc7d62722b04e6665";
 
@@ -75,6 +75,8 @@ async function setup(t: TestContext) {
   const calls: string[] = [];
   let failMethod = "";
   let issuedToken = "";
+  const conflicts: string[] = [];
+  let beforeWrite: ((method: string) => Promise<void>) | undefined;
   const server = createServer(async (req, res) => {
     try {
       const prefix = "/api/v1/plugins/makosh-ledger/";
@@ -98,11 +100,14 @@ async function setup(t: TestContext) {
       } else {
         const method = endpoint.slice(4);
         if (method === failMethod) throw new Error("Синтетический сбой");
+        if (writes.test(method)) await beforeWrite?.(method);
         const result = await harness.behavior.callRpc(method, JSON.parse(body));
         res.end(JSON.stringify({ ok: true, result }));
       }
-    } catch {
-      res.statusCode = 400;
+    } catch (error) {
+      const conflict = error instanceof Error && "code" in error && error.code === "conflict";
+      if (conflict) conflicts.push(error.message);
+      res.statusCode = conflict ? 409 : 400;
       res.end(JSON.stringify({ ok: false, error: { message: "SYNTHETIC-IBAN-1234" } }));
     }
   });
@@ -119,14 +124,16 @@ async function setup(t: TestContext) {
   await rpc("registry.add", { kind: "business", id: "business", name: "Синтетический ИП", bankName: "Учебный банк" });
   await rpc("registry.add", { kind: "client", id: "existing-client", name: "Synthetic client", businessId: "business", country: "CA" });
   await rpc("registry.add", { kind: "contract", id: "existing-contract", reference: "T-1", clientId: "existing-client", paymentTermDays: 30 });
-  const run = (apply = false, address = origin) => {
+  const run = (apply = false, address = origin, environmentServer?: string) => {
     const env = { ...process.env };
-    delete env.BB_SERVER_URL;
+    if (environmentServer === undefined) delete env.BB_SERVER_URL;
+    else env.BB_SERVER_URL = environmentServer;
     return execute(process.execPath, ["--disable-warning=ExperimentalWarning", loader,
       "--server", address, "--input", inputPath, "--documents", documents, ...(apply ? ["--apply"] : [])],
     { env, timeout: 15_000 });
   };
-  return { root, documents, input, saveInput, calls, rpc, run,
+  return { root, documents, input, saveInput, calls, conflicts, rpc, run,
+    onWrite(callback: typeof beforeWrite) { beforeWrite = callback; },
     failOn(method: string) { failMethod = method; },
     async assertRevoked() {
       assert.ok(issuedToken);
@@ -202,7 +209,7 @@ test("сбой загрузки оригинала допускает продо
   failOn("");
   calls.length = 0;
   await run(true);
-  assert.equal(calls.filter(method => method === "expense_save").length, 1);
+  assert.equal(calls.filter(method => method === "expense_create").length, 1);
   assert.equal(calls.filter(method => method === "expense_original_upload").length, 2);
 
   calls.length = 0;
@@ -224,4 +231,116 @@ test("сбой загрузки оригинала допускает продо
   await assert.rejects(run(true), { stderr: /Несколько совпадений/u });
   assert.deepEqual(calls.filter(method => writes.test(method)), []);
   await assertRevoked();
+});
+
+test("правка IBAN после чтения сохраняется при конфликте устаревшего плана", async t => {
+  const { input, saveInput, rpc, run, onWrite, conflicts, assertRevoked } = await setup(t);
+  const business = { kind: "business", id: "business", name: "Синтетический ИП", bankName: "Учебный банк" };
+  await rpc("registry.update", { ...business, iban: "SYNTHETIC-OLD-1111" });
+  Reflect.deleteProperty(input.business, "iban");
+  Object.assign(input.business, { address: "Учебный адрес" });
+  await saveInput();
+  onWrite(async () => {
+    onWrite(undefined);
+    await rpc("registry.update", { ...business, iban: "SYNTHETIC-NEW-2222" });
+  });
+  await assert.rejects(run(true), { code: 1, stderr: /registry\.update.*409/ });
+  assert.deepEqual(conflicts, ["Запись изменилась. Обновите данные и повторите."]);
+  const { businesses } = await rpc("workspace.registry") as { businesses: { iban: string; address?: string }[] };
+  assert.deepEqual(businesses.map(({ iban, address }) => [iban, address]), [["SYNTHETIC-NEW-2222", undefined]]);
+  await assertRevoked();
+});
+
+test("создание не заменяет расход, записанный после чтения", async t => {
+  const { rpc, run, onWrite, calls, assertRevoked } = await setup(t);
+  onWrite(async method => {
+    if (method !== "expense_create" && method !== "expense_save") return;
+    onWrite(undefined);
+    await rpc("expense_save", {
+      projectId: "_general", id: "expense-0", supplier: "Учебный поставщик", category: "accountant",
+      date: "2026-09-03", minor: "12100", currency: "EUR", basis: "Другой учебный счёт",
+      vat: { baseMinor: "10000", rate: "21", vatMinor: "2100" },
+    });
+  });
+  await assert.rejects(run(true), { code: 1, stderr: /expense_create.*409/ });
+  const result = await rpc("expense_list", { projectId: "_general" }) as { minor: string; vat: { vatMinor: string } }[];
+  assert.deepEqual(result.map(({ minor, vat }) => [minor, vat.vatMinor]), [["12100", "2100"]]);
+  assert.equal(calls.includes("expense_original_upload"), false);
+  await assertRevoked();
+});
+
+type Fixture = Awaited<ReturnType<typeof setup>>;
+const conflictCases: { name: string; expected: RegExp; arrange: (fixture: Fixture) => void | Promise<void> }[] = [
+  { name: "повтор пары Jira во входе", expected: /Jira/u, arrange({ input }) {
+    input.projects[1].jiraProjectKey = "EDGR";
+  } },
+  { name: "пара Jira занята в реестре", expected: /Jira/u, async arrange({ rpc }) {
+    await rpc("registry.add", { kind: "project", id: "other-project", clientId: "existing-client",
+      name: "Другой проект", jiraInstance: "itq", jiraProjectKey: "EDGR" });
+  } },
+  { name: "архив связан с другим договором", expected: /архив.*договор/iu, async arrange({ rpc }) {
+    await rpc("registry.add", { kind: "contract", id: "other-contract", clientId: "existing-client",
+      reference: "T-2", importedArchive: "mactower" });
+  } },
+  { name: "пересекаются ставки во входе", expected: /периоды ставок.*пересекаются/iu, arrange({ input }) {
+    input.rates[1].projectId = "edgr";
+  } },
+  { name: "пересекаются ставка из реестра и новая", expected: /периоды ставок.*пересекаются/iu, async arrange({ rpc }) {
+    await rpc("registry.add", { kind: "project", id: "edgr", clientId: "existing-client", name: "Проект A" });
+    await rpc("registry.add", { kind: "rate", id: "older-rate", contractId: "existing-contract", projectId: "edgr",
+      unit: "hour", minor: "310000", currency: "RUB", source: "Тест", startsOn: "2026-08-01", endsBefore: "2026-10-01" });
+  } },
+  { name: "проект относится к другому клиенту", expected: /проект.*другому клиенту/iu, async arrange({ rpc }) {
+    await rpc("registry.add", { kind: "client", id: "other-client", businessId: "business", name: "Другой клиент" });
+    await rpc("registry.add", { kind: "project", id: "edgr", clientId: "other-client", name: "Проект A" });
+  } },
+  { name: "расчётный счёт занят", expected: /счёт.*другим договором/iu, async arrange({ rpc }) {
+    await rpc("registry.add", { kind: "contract", id: "other-contract", clientId: "existing-client", reference: "T-2" });
+    await rpc("registry.setSettlement", { clientId: "existing-client", contractId: "other-contract",
+      contour: "autonomo", currency: "EUR", accountId: "synthetic-bank" });
+  } },
+  { name: "номер версии договора уже занят", expected: /следующая версия/iu, async arrange({ rpc }) {
+    await rpc("registry.add", { kind: "contractVersion", id: "other-version", contractId: "existing-contract",
+      version: 1, startsOn: "2026-09-01", source: "Тест" });
+  } },
+  { name: "сумма расхода расходится с IVA", expected: /некорректные данные \(expenses\)/iu, arrange({ input }) {
+    input.expenses[0].vat.vatMinor = "4400";
+  } },
+];
+
+for (const { name, expected, arrange } of conflictCases) {
+  test(`предварительная проверка отклоняет конфликт — ${name}`, async t => {
+    const fixture = await setup(t);
+    await arrange(fixture);
+    await fixture.saveInput();
+    for (const apply of [false, true]) {
+      await assert.rejects(fixture.run(apply), { code: 1, stdout: "", stderr: expected });
+      assert.deepEqual(fixture.calls.filter(method => writes.test(method)), []);
+    }
+  });
+}
+
+test("BB_SERVER_URL не подменяет явный --server", async t => {
+  const { run, calls } = await setup(t);
+  let otherRequests = 0;
+  const other = createServer((_req, res) => {
+    otherRequests++;
+    res.writeHead(500).end();
+  });
+  await new Promise<void>(resolve => other.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve, reject) => other.close(error => error ? reject(error) : resolve())));
+  await run(false, undefined, `http://127.0.0.1:${(other.address() as AddressInfo).port}`);
+  assert.equal(otherRequests, 0);
+  assert.equal(calls[0], "http/owner/enter");
+  assert.ok(calls.includes("workspace.registry"));
+  assert.equal(calls.at(-1), "http/owner/revoke");
+});
+
+test("план освобождает пару Jira до её назначения другому проекту", async t => {
+  const { rpc, run } = await setup(t);
+  await rpc("registry.add", { kind: "project", id: "bus", name: "Проект B", clientId: "existing-client",
+    jiraInstance: "itq", jiraProjectKey: "EDGR" });
+  await run(true);
+  const { projects } = await rpc("workspace.registry") as { projects: { id: string; jiraProjectKey: string }[] };
+  assert.deepEqual(projects.map(({ id, jiraProjectKey }) => [id, jiraProjectKey]), [["bus", "BUS"], ["edgr", "EDGR"]]);
 });

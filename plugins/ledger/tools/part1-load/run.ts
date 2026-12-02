@@ -158,7 +158,7 @@ async function buildPlan(rpc: Rpc, input: Awaited<ReturnType<typeof prepare>>): 
       else {
         const update = updateInput.safeParse(after);
         if (!update.success) throw new LoadError(`Существующая запись отличается и неизменяема (${label}).`);
-        add(`${label}: ${fields.join(", ")}`, "registry.update", update.data, registryRecord, "Изменить");
+        add(`${label}: ${fields.join(", ")}`, "registry.update", { record: update.data, expected: before }, registryRecord, "Изменить");
       }
     }
     return after;
@@ -173,19 +173,48 @@ async function buildPlan(rpc: Rpc, input: Awaited<ReturnType<typeof prepare>>): 
   const customer = record(client, { ...input.client, kind: "client", businessId: owner.id,
     id: clientBefore?.id ?? input.client.id ?? `client-${hash(JSON.stringify([owner.id, input.client.name]))}` }, clientBefore);
 
-  for (const item of input.projects) {
-    const before = registry.projects.find(entry => entry.id === item.id);
+  const projectById = new Map(registry.projects.map(item => [item.id, item]));
+  const pendingProjects = input.projects.map(item => {
+    const before = projectById.get(item.id);
     if (before && before.clientId !== customer.id) throw new LoadError("Проект относится к другому клиенту.");
-    record(project, { ...item, kind: "project", clientId: customer.id }, before);
+    return checked(project, { ...before, ...item, kind: "project", clientId: customer.id }, "projects");
+  });
+  const jiraPair = (item: z.infer<typeof project>) =>
+    item.jiraInstance === undefined ? undefined : JSON.stringify([item.jiraInstance, item.jiraProjectKey]);
+  const occupiedJira = new Map(registry.projects.map(item => [jiraPair(item), item.id]));
+  const finalProjects = new Map(projectById);
+  for (const item of pendingProjects) finalProjects.set(item.id, item);
+  const pairs = [...finalProjects.values()].map(jiraPair).filter(pair => pair !== undefined);
+  if (new Set(pairs).size !== pairs.length) throw new LoadError("Пара инстанса и проекта Jira повторяется.");
+
+  // The server checks availability on each write, so release a reused pair first.
+  while (pendingProjects.length) {
+    const index = pendingProjects.findIndex(item => {
+      const pair = jiraPair(item);
+      const occupant = occupiedJira.get(pair);
+      return pair === undefined || occupant === undefined || occupant === item.id;
+    });
+    if (index < 0) throw new LoadError("Перенос пар Jira требует промежуточного изменения проектов.");
+    const [item] = pendingProjects.splice(index, 1);
+    const before = projectById.get(item.id);
+    record(project, item, before);
+    if (before) occupiedJira.delete(jiraPair(before));
+    occupiedJira.set(jiraPair(item), item.id);
   }
   const contractBefore = match(registry.contracts, input.contract.id, item => item.reference === input.contract.reference, "contract");
   if (contractBefore && contractBefore.clientId !== customer.id) throw new LoadError("Договор относится к другому клиенту.");
   const agreement = record(contract, { ...input.contract, kind: "contract", clientId: customer.id,
     id: contractBefore?.id ?? input.contract.id ?? `contract-${hash(JSON.stringify([customer.id, input.contract.reference]))}` }, contractBefore);
+  if (agreement.importedArchive && registry.contracts.some(item =>
+    item.id !== agreement.id && item.importedArchive === agreement.importedArchive)) {
+    throw new LoadError("Архив импорта уже связан с другим договором.");
+  }
   const selection = { clientId: customer.id, contractId: agreement.id };
   const current = await rpc("registry.settlementForContract", selection, settlement.nullable());
   if (current?.contour === "employment") throw new LoadError("Договор относится к трудовому контуру.");
   const requested = settlement.parse({ ...selection, contour: "autonomo", ...input.settlement });
+  const account = await rpc("registry.settlementByAccount", { accountId: requested.accountId }, settlement.nullable());
+  if (account && account.contractId !== agreement.id) throw new LoadError("Расчётный счёт уже связан с другим договором.");
   if (isDeepStrictEqual(current, requested)) existing("settlement");
   else {
     const fields = current ? changedFields(current, requested) : [];
@@ -194,23 +223,45 @@ async function buildPlan(rpc: Rpc, input: Awaited<ReturnType<typeof prepare>>): 
   }
 
   let previousVersion: z.infer<typeof version> | undefined;
-  const versionValue = { ...input.contractVersion, kind: "contractVersion", contractId: agreement.id };
-  const rates = new Map(input.rates.map(item => [item.id, item]));
-  for (const kind of ["contractVersion", "rate"] as const) {
-    for await (const item of pages(after => rpc("registry.list", { kind, after, limit: 100 }, registryPage))) {
-      if (item.kind === "contractVersion" && item.id === input.contractVersion.id) {
-        previousVersion = item;
-      } else if (item.kind === "rate") {
-        const incoming = rates.get(item.id);
-        if (incoming) {
-          record(rate, { ...incoming, kind: "rate", contractId: agreement.id, unit: "hour" }, item);
-          rates.delete(item.id);
-        }
-      }
-    }
-    if (kind === "contractVersion") record(version, versionValue, previousVersion);
+  let latestVersion: z.infer<typeof version> | undefined;
+  for await (const item of pages(after => rpc("registry.list", { kind: "contractVersion", after, limit: 100 }, registryPage))) {
+    if (item.kind !== "contractVersion") continue;
+    if (item.id === input.contractVersion.id) previousVersion = item;
+    if (item.contractId === agreement.id && (!latestVersion || item.version > latestVersion.version)) latestVersion = item;
   }
-  for (const item of rates.values()) record(rate, { ...item, kind: "rate", contractId: agreement.id, unit: "hour" });
+  if (!previousVersion && (input.contractVersion.version !== (latestVersion?.version ?? 0) + 1
+    || (latestVersion && input.contractVersion.startsOn < latestVersion.startsOn))) {
+    throw new LoadError("Нужна следующая версия договора с согласованной датой начала.");
+  }
+  record(version, { ...input.contractVersion, kind: "contractVersion", contractId: agreement.id }, previousVersion);
+
+  const ratesById = new Map<string, z.infer<typeof rate>>();
+  const periods = new Map<string, z.infer<typeof rate>[]>();
+  function ratePeriods(projectId: string) {
+    let list = periods.get(projectId);
+    if (!list) {
+      list = [];
+      periods.set(projectId, list);
+    }
+    return list;
+  }
+  for await (const item of pages(after => rpc("registry.list", { kind: "rate", after, limit: 100 }, registryPage))) {
+    if (item.kind !== "rate") continue;
+    ratesById.set(item.id, item);
+    if (item.contractId === agreement.id) ratePeriods(item.projectId).push(item);
+  }
+  for (const item of input.rates) {
+    const before = ratesById.get(item.id);
+    const after = record(rate, { ...item, kind: "rate", contractId: agreement.id, unit: "hour" }, before);
+    if (before || after.startsOn === null) continue;
+    const { startsOn, endsBefore } = after;
+    const list = ratePeriods(after.projectId);
+    if (list.some(other => other.startsOn !== null && (endsBefore === null || other.startsOn < endsBefore)
+      && (other.endsBefore === null || startsOn < other.endsBefore))) {
+      throw new LoadError("Периоды ставок проекта пересекаются.");
+    }
+    list.push(after);
+  }
 
   const expenseIds = new Set(input.expenses.map(item => item.value.id));
   const savedExpenses = new Map<string, z.infer<typeof expense>>();
@@ -223,7 +274,7 @@ async function buildPlan(rpc: Rpc, input: Awaited<ReturnType<typeof prepare>>): 
   for (const { value, upload, sha256 } of input.expenses) {
     const label = `expense ${value.id}`;
     const before = savedExpenses.get(value.id);
-    if (!before) add(label, "expense_save", value, expense);
+    if (!before) add(label, "expense_create", value, expense);
     else {
       let hasOriginal = false;
       let sameFile = false;

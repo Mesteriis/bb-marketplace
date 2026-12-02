@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { z } from "zod";
 import {
   RegistryError, employmentUpload, registryRecord, requireAccess, settlement, validateRatePeriod,
@@ -187,10 +188,15 @@ export function createRegistryStore(db: ImportDatabase) {
         return record;
       });
     },
-    update(actor: Actor | null, input: z.infer<typeof updateInput>): RegistryRecord {
+    update(actor: Actor | null, input: z.infer<typeof updateInput>, expected?: z.infer<typeof updateInput>): RegistryRecord {
       const author = requireAccess(actor, input.kind, true);
       return registryTransaction(db, () => {
-        const before = requireRecord(input.kind, input.id);
+        const current = find(input.kind, input.id);
+        if (expected !== undefined && !isDeepStrictEqual(current, expected)) {
+          throw new RegistryError("conflict", "Запись изменилась. Обновите данные и повторите.");
+        }
+        if (!current) throw new RegistryError("not_found", "Связанная запись реестра не найдена.");
+        const before = current;
         if ((input.kind === "client" && before.kind === "client" && input.businessId !== before.businessId)
           || ("clientId" in input && "clientId" in before && input.clientId !== before.clientId)) {
           throw new RegistryError("invalid", "Нельзя менять родительскую запись реестра.");

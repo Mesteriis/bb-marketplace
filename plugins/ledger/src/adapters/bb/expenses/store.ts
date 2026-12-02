@@ -27,6 +27,10 @@ export function openExpenseStore(db: ReturnType<BbPluginApi["storage"]["database
     INSERT INTO ledger_expenses VALUES (?, ?, ?)
     ON CONFLICT(project_id, id) DO UPDATE SET details=excluded.details
   `);
+  const create = db.prepare<[string, string, string], { id: string }>(`
+    INSERT INTO ledger_expenses VALUES (?, ?, ?)
+    ON CONFLICT(project_id, id) DO NOTHING RETURNING id
+  `);
   const list = db.prepare<[string, string], { details: string }>(`
     SELECT details FROM ledger_expenses WHERE project_id=? AND id>? ORDER BY id LIMIT 100
   `);
@@ -75,6 +79,9 @@ export function openExpenseStore(db: ReturnType<BbPluginApi["storage"]["database
   }
 
   return {
+    create(value: Expense) {
+      return create.get(value.projectId, value.id, JSON.stringify(value)) ? value : null;
+    },
     save(value: Expense) {
       save.run(value.projectId, value.id, JSON.stringify(value));
       return value;
