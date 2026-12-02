@@ -83,6 +83,42 @@ async function verifyRegistry(width, colorScheme) {
     await select("Правило пересчёта").selectOption("cbr_surcharge");
     await keyboardForm("Сохранить договор",
       ["Номер договора", "Срок оплаты, дней", "Правило пересчёта", "Надбавка, ₽ за евро", "Основание"], "contract");
+    const colors = colorScheme === "dark"
+      ? { border: "rgb(97, 114, 132)", focus: "rgb(137, 211, 255)" }
+      : { border: "rgb(83, 106, 130)", focus: "rgb(33, 72, 152)" };
+    await page.evaluate(({ border, focus }) => {
+      document.documentElement.style.setProperty("--input", border);
+      document.documentElement.style.setProperty("--ring", focus);
+    }, colors);
+    async function verifyFieldColors() {
+      for (const label of ["Основание", "Надбавка, ₽ за евро"]) {
+        const control = field(label);
+        await control.focus();
+        const actual = await control.evaluate(node => {
+          const style = getComputedStyle(node);
+          return { border: style.borderTopColor, focus: style.outlineColor, focusVisible: node.matches(":focus-visible") };
+        });
+        assert.deepEqual(actual, { ...colors, focusVisible: true }, `${label}: ${colorScheme}`);
+      }
+    }
+    await verifyFieldColors();
+    console.log(`PASS: input and textarea resolve theme border ${colors.border} and focus ${colors.focus} at ${width}px, ${colorScheme}`);
+
+    // Supply the aliases directly so this also exercises work.css without theme.css overrides.
+    const surface = page.locator("main");
+    await surface.evaluate((node, { border, focus }) => {
+      node.classList.remove("ledger-theme");
+      node.style.setProperty("--ledger-input", border);
+      node.style.setProperty("--ledger-focus", focus);
+    }, colors);
+    await verifyFieldColors();
+    await surface.evaluate(node => {
+      node.classList.add("ledger-theme");
+      node.style.removeProperty("--ledger-input");
+      node.style.removeProperty("--ledger-focus");
+    });
+    console.log(`PASS: work.css uses token colors without theme overrides at ${width}px, ${colorScheme}`);
+
     await field("Номер договора").fill("T-02");
     await field("Срок оплаты, дней").fill("0");
     await field("Надбавка, ₽ за евро").fill("2");
