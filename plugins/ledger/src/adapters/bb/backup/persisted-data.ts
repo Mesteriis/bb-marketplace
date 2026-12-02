@@ -40,6 +40,12 @@ export function verifyPersistedData(db: ImportDatabase) {
       record.data.sourceId === row.meeting_id && record.data.remoteId === row.remote_id &&
       (record.data.target.jira?.instance ?? null) === row.instance);
   }
+  // A meeting is written once: every claim belongs to a meeting entry.
+  for (const row of db.prepare(`SELECT c.subject, e.payload FROM main.ledger_meeting_claims c
+    LEFT JOIN main.ledger_time_entries e ON e.id=c.entry_id`).all()) {
+    const record = row.payload === null ? null : timeEntry.safeParse(parseJson(row.payload));
+    requireIntegrity(record?.success && record.data.source === "meeting");
+  }
   for (const row of db.prepare("SELECT body FROM main.ledger_billing_confirmations").all()) {
     requireIntegrity(manual.safeParse(parseJson(row.body)).success);
   }

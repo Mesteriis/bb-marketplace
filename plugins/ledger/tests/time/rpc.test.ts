@@ -300,7 +300,8 @@ test("completed BB recording becomes one draft, even when requested twice", asyn
   });
   const input = { id: "one", taskId: "task-1", comment: "", meetingId: "mtg_synthetic" };
   const draft = await harness.behavior.callRpc("time.meeting", input) as { seconds: number; state: string };
-  assert.deepEqual([draft.seconds, draft.state], [299, "draft"]);
+  // 299.8 seconds of recording round up to five whole minutes.
+  assert.deepEqual([draft.seconds, draft.state], [300, "draft"]);
   assert.deepEqual(await harness.behavior.callRpc("time.meeting", input), draft);
   await assert.rejects(harness.behavior.callRpc("time.meeting", { ...input, id: "duplicate" }), /уже внесена/);
 });

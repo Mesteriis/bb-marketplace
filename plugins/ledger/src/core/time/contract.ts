@@ -32,7 +32,19 @@ export const timeSchemas = {
   "time.manual": { input: z.object({ ...draftInput, startedAt: instant, seconds }).strict(), output: entry },
   "time.timerStart": { input: z.object(draftInput).strict(), output: entry },
   "time.timerStop": { input: z.object({ id }).strict(), output: entry },
-  "time.meeting": { input: z.object({ ...draftInput, meetingId: id }).strict(), output: entry },
+  /**
+   * Write a meeting as a draft: a recording (`meetingId`) or a calendar event
+   * (`eventKey`). Minutes default to the recording rounded up, or to the
+   * schedule, which needs `confirmed`. Each meeting is written once.
+   */
+  "time.meeting": {
+    input: z.object({
+      ...draftInput, comment: comment.default(""), meetingId: id.optional(), eventKey: z.string().min(1).max(600).optional(),
+      minutes: z.int().min(1).max(1440).optional(), confirmed: z.boolean().optional(),
+    }).strict().refine(value => value.meetingId !== undefined || value.eventKey !== undefined,
+      { message: "Укажите запись или событие календаря." }),
+    output: entry,
+  },
   "time.submit": { input: z.object({ id }).strict(), output: entry },
   "time.recover": { input: z.object({ id }).strict(), output: entry },
   "time.assign": {

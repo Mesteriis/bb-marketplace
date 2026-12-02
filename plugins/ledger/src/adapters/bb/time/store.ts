@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
+import { migrateMeetingTables } from "../meetings/store.ts";
 import { entry, target } from "../../../core/time/contract.ts";
 import type { Entry, Target, Window } from "../../../core/time/contract.ts";
 
@@ -30,6 +31,7 @@ export function createTimeStore(db: ImportDatabase) {
     ) STRICT;
   `);
   registryTransaction(db, () => migrateTimeAssignments(db));
+  migrateMeetingTables(db);
   const select = db.prepare("SELECT payload FROM ledger_time_entries WHERE id=?");
   const selectMeeting = db.prepare("SELECT payload FROM ledger_time_entries WHERE meeting_id=?");
   const selectRemote = db.prepare("SELECT payload FROM ledger_time_entries WHERE instance=? AND remote_id=?");

@@ -5,6 +5,7 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { migratePaymentNumbers, usesLegacyPaymentNumbers } from "../reconciliation/schema.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { migrateTimeAssignments } from "../time/store.ts";
+import { meetingTables } from "../meetings/store.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
 import { verifyLedgerData } from "./verify.ts";
 
@@ -24,7 +25,8 @@ const previousTables = [
 ] as const;
 const documentsTable = "ledger_documents";
 const beforeDocuments = [...previousTables, nonInvoiceTable] as const;
-const tables = [...beforeDocuments, documentsTable] as const;
+const beforeMeetings = [...beforeDocuments, documentsTable] as const;
+const tables = [...beforeMeetings, ...meetingTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -68,7 +70,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
@@ -208,7 +210,8 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
     }
     if (schema(target, present).digest === expected.digest) {
       for (const object of layout.objects.filter(row =>
-        (row.tbl_name === nonInvoiceTable || row.tbl_name === documentsTable) && !present.some(table => table === row.tbl_name),
+        (row.tbl_name === nonInvoiceTable || row.tbl_name === documentsTable ||
+          meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }
     const restoredLayout = schema(target);

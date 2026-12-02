@@ -3,6 +3,12 @@ import { z } from "zod";
 import { calendarWindow, civilDay, matchesIssue, matchingTargets, summarizeCalendar, uniqueTarget } from "../../../core/time/calendar.ts";
 import { entry, remoteWorklog, timeSchemas } from "../../../core/time/contract.ts";
 import type { CalendarEntry, Entry, JiraTime, ResolveTarget, Window } from "../../../core/time/contract.ts";
+import { createHash } from "node:crypto";
+import { recordedMinutes, scheduledMinutes, maxMinutes, subjectsOf } from "../../../core/meetings/queue.ts";
+import { meetingGroups } from "../meetings/groups.ts";
+import { registryTransaction } from "../registry/migration.ts";
+import { meetingsSource, MeetingsUnavailable, type MeetingDetail, type MeetingsSource } from "../meetings/source.ts";
+import { createMeetingStore } from "../meetings/store.ts";
 import { reconcileJira, worklogKey } from "./jira-reconciliation.ts";
 import { createTimeStore } from "./store.ts";
 
@@ -13,24 +19,26 @@ export type TimeRpcDependencies = {
   resolve: ResolveTarget;
   jira: JiraTime;
   now?: () => Date;
+  meetings?: MeetingsSource;
 };
 
 function refuse(code: "conflict" | "invalid" | "not_found", message: string): never {
   throw new experimental_PluginRpcRefusal({ code, message });
 }
 
-const meetingResponse = z.object({
-  meeting: z.object({
-    recordingStartedAt: z.number().nullable(), endedAt: z.number().nullable(), durationSec: z.number(),
-  }),
-});
+const duplicateMeeting = "Встреча уже внесена в учёт.";
 
-export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now = () => new Date() }: TimeRpcDependencies) {
-  const db = bb.storage.database();
-  const store = createTimeStore({
-    exec: sql => db.exec(sql),
-    prepare: sql => db.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
-  });
+export function registerTimeRpc(bb: BbPluginApi, {
+  resolve, jira, timeZone, now = () => new Date(), meetings = meetingsSource(bb.sdk.plugins),
+}: TimeRpcDependencies) {
+  const storage = bb.storage.database();
+  const db = {
+    exec: (sql: string) => storage.exec(sql),
+    prepare: (sql: string) => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
+  };
+  const store = createTimeStore(db);
+  const meetingStore = createMeetingStore(db);
+  const groups = meetingGroups(meetingStore);
   const dateOf = (startedAt: string) => civilDay(new Date(startedAt), timeZone);
 
   function importedIn(window: Window) {
@@ -53,6 +61,8 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
     startedAt: string,
     seconds: number | null,
     sourceId: string | null = null,
+    /** Recording ids and event keys this entry writes off; each may be written once. */
+    claims: readonly string[] = [],
   ) {
     const existing = store.get(input.id);
     if (existing) {
@@ -67,13 +77,18 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
 
     const target = uniqueTarget(resolve, { day: dateOf(startedAt), taskId: input.taskId }, input.projectId, input.contractId)
       ?? refuse("conflict", "Для задачи и даты выберите однозначный проект с договором.");
-    if (sourceId && store.meeting(sourceId)) refuse("conflict", "Встреча уже внесена в учёт.");
+    if ([sourceId, ...claims].some(subject => subject && (store.meeting(subject) || meetingStore.claimOf(subject)))) {
+      refuse("conflict", duplicateMeeting);
+    }
     if (source === "timer" && store.running()) refuse("conflict", "Таймер уже запущен.");
     const value = entry.parse({
       id: input.id, target, startedAt, seconds, comment: input.comment, source, sourceId,
       state: source === "timer" ? "running" : "draft", remoteId: null,
     });
-    store.insert(value);
+    registryTransaction(db, () => {
+      store.insert(value);
+      meetingStore.claim(claims, value.id);
+    });
     return value;
   }
 
@@ -102,16 +117,46 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
       const updated: Entry = { ...current, seconds: elapsed, state: "draft" };
       return store.update(updated, "running") ? updated : get(id);
     },
-    "time.meeting": async input => {
-      const { meeting } = await bb.sdk.plugins.callRpc({
-        pluginId: "meetings", method: "meetings.get", input: { id: input.meetingId }, outputSchema: meetingResponse,
-      });
-      const { recordingStartedAt, endedAt, durationSec } = meeting;
-      const seconds = Math.floor(durationSec);
-      if (recordingStartedAt === null || endedAt === null || endedAt <= recordingStartedAt || seconds < 1 || seconds > 31_536_000) {
-        refuse("invalid", "Для списания нужна завершённая встреча с записью.");
+    "time.meeting": async (input, { experimental_signal: signal }) => {
+      const { meetingId, eventKey, minutes, confirmed, ...draft } = input;
+      const event = eventKey === undefined ? undefined : meetingStore.event(eventKey);
+      if (eventKey !== undefined && !event) refuse("not_found", "Событие календаря не найдено.");
+      // An event Meetings recorded is written by its recording, so all its identifiers name one meeting.
+      const known = event && groups.groupOf(event.key);
+      const recordingId = meetingId ?? known?.recording?.id ?? known?.meetingId ?? undefined;
+      let detail: MeetingDetail | undefined;
+      if (recordingId !== undefined) {
+        try {
+          detail = await meetings.get(recordingId, signal);
+        } catch (error) {
+          if (error instanceof MeetingsUnavailable) refuse("not_found", `Запись встречи недоступна: ${error.message}`);
+          throw error;
+        }
       }
-      return saveDraft(input, "meeting", new Date(recordingStartedAt).toISOString(), seconds, input.meetingId);
+      const chosen = (suggested: number | null) => {
+        const value = minutes ?? suggested ?? refuse("invalid", "Укажите длительность встречи в минутах.");
+        if (value > maxMinutes) refuse("invalid", `Длительность встречи — от 1 до ${maxMinutes} минут.`);
+        return value * 60;
+      };
+      if (recordingId !== undefined && detail?.recording) {
+        const linked = detail.eventKey ?? meetingStore.eventOfMeeting(recordingId)?.key ?? meetingStore.recordingEvent(recordingId) ?? null;
+        const recording = { ...detail.recording, eventKey: linked };
+        meetingStore.rememberRecording(recording);
+        const group = groups.groupOf(recordingId, recording);
+        if (eventKey !== undefined && !group?.events.some(row => row.key === eventKey)) {
+          refuse("invalid", "Запись относится к другому событию календаря.");
+        }
+        return saveDraft(draft, "meeting", new Date(recording.recordingStartedAt).toISOString(),
+          chosen(recordedMinutes(recording.durationSec)), recordingId, group ? subjectsOf(group) : [recordingId]);
+      }
+      if (meetingId !== undefined || !event) refuse("invalid", "Для списания нужна завершённая встреча с записью.");
+      const occurrences = known?.events ?? [event];
+      if (occurrences.every(row => row.removed)) refuse("conflict", "Встреча снята с календаря.");
+      if ((event.endsAt ?? event.startsAt) > now().getTime()) refuse("invalid", "Встреча ещё не закончилась.");
+      if (confirmed !== true) refuse("invalid", "Подтвердите длительность встречи без записи.");
+      const sourceId = `event:${createHash("sha256").update(event.key).digest("hex")}`;
+      return saveDraft(draft, "meeting", new Date(event.startsAt).toISOString(),
+        chosen(scheduledMinutes(event.startsAt, event.endsAt)), sourceId, known ? subjectsOf(known) : [event.key]);
     },
     "time.submit": async ({ id }, { experimental_signal }) => {
       const current = get(id);
