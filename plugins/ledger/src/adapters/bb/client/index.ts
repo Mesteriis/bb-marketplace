@@ -175,7 +175,12 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
     let result: PluginRpcResult<Contract[Method]>;
     try {
       // Ledger adds the token to the payload server-side contracts otherwise describe.
-      const args = [{ ...input, token }] as PluginRpcCallArgs<Contract[Method]>;
+      const payload: Record<string, unknown> = { ...input, token };
+      // BB validates the object before serialization. Omit unset optional RPC fields.
+      for (const key of Object.keys(payload)) {
+        if (payload[key] === undefined) delete payload[key];
+      }
+      const args = [payload] as PluginRpcCallArgs<Contract[Method]>;
       result = await rpc.call(method, ...args);
     } catch (error) {
       requireCurrentSession(started);

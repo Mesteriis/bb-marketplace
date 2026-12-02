@@ -319,3 +319,20 @@ test("an RPC refusal with revoked owner authorization clears the session", async
   assert.equal(client.getSession(), null);
   assert.match(urls.at(-1) ?? "", /\/owner\/session$/);
 });
+
+test("первая страница списка опускает незаданный курсор до передачи в SDK", async t => {
+  const { client, rpc } = await setup(t);
+  await client.unlock(credential);
+  const inputs: object[] = [];
+  t.mock.method(rpc, "call", async (_method: string, { token, ...input }: Record<string, unknown>) => {
+    assert.equal(typeof token, "string");
+    inputs.push(input);
+    return [];
+  });
+  await client.call("expense_original_list", { projectId: "demo", expenseId: "чек 12", after: undefined });
+  await client.call("backup.readRestored", { targetId: "copy", after: undefined });
+  await client.call("registry.journal", { after: 50, limit: 50 });
+  assert.deepEqual(inputs, [
+    { projectId: "demo", expenseId: "чек 12" }, { targetId: "copy" }, { after: 50, limit: 50 },
+  ]);
+});

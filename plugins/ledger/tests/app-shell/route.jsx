@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
+import { z } from "zod";
 import { createRoot } from "react-dom/client";
 import { experimental_PluginRpcCallError } from "@get-bb/plugin-sdk/app";
 import { createLedgerClient } from "../../src/adapters/bb/client/index.ts";
@@ -9,6 +10,11 @@ const client = createLedgerClient({
   pluginId: "makosh-ledger", origin: location.origin,
   rpc: {
     async call(method, input) {
+      // BB validates JSON values before fetch. JSON.stringify alone drops undefined object fields.
+      const json = z.json().safeParse(input);
+      if (!json.success) {
+        throw new experimental_PluginRpcCallError({ code: "invalid_input", message: json.error.message });
+      }
       const response = await fetch("/rpc", {
         method: "POST", body: JSON.stringify({ method, input }),
       });

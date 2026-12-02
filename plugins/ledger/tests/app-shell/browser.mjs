@@ -162,6 +162,52 @@ test("entry enforces Retry-After, preserves WorkScreens navigation and clears pr
   assert.deepEqual(errors, []);
 });
 
+async function openConnected(t, rpc, post) {
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL("./route.jsx", import.meta.url))],
+    bundle: true, jsx: "automatic", write: false, outdir: "out", nodePaths,
+    alias: { react: resolve(nodePaths[0], "react"), "react-dom": resolve(nodePaths[0], "react-dom") },
+  });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  const billingSelections = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route(origin + "/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/rpc") {
+      const { method, input } = request.postDataJSON();
+      if (method.startsWith("billing.") && !method.startsWith("billing.imported")) {
+        billingSelections.push([method, input.contractId]);
+      }
+      try {
+        await route.fulfill({ json: await rpc(method, input) });
+      } catch (error) {
+        await route.fulfill({ status: 400, json: { code: error.code } });
+      }
+    } else if (path.startsWith(prefix + "/owner/")) {
+      const response = await post(path.slice(prefix.length), request.headers().authorization.slice("Bearer ".length));
+      await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
+    } else {
+      await route.fulfill({ contentType: "text/html", body: '<html lang="ru"><meta charset="utf-8"><div id="root"></div></html>' });
+    }
+  });
+  await page.clock.setFixedTime(new Date("2026-10-31T21:30:00Z"));
+  await page.goto(origin + "/connected");
+  await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
+  await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
+  const button = name => page.getByRole("button", { name, exact: true });
+  const section = name => page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name, exact: true });
+  const heading = name => page.getByRole("heading", { name, exact: true }).first();
+  const month = () => page.getByText("Расчётный месяц", { exact: true }).locator("input");
+  await page.getByLabel("Ключ доступа").fill(credential);
+  await button("Войти").click();
+  return { page, errors, billingSelections, button, section, heading, month };
+}
+
 test("подключённые экраны проводят от проверок месяца до скачивания архивной версии", { timeout: 45_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-31T21:30:00Z") });
   const { quarterFixture, scope } = await import("../server/quarter-fixture.ts");
@@ -216,48 +262,7 @@ test("подключённые экраны проводят от проверо
   close("2026-11", 1);
   await attach("2026-11", 1, "2026-12-01");
 
-  const bundle = await build({
-    entryPoints: [fileURLToPath(new URL("./route.jsx", import.meta.url))],
-    bundle: true, jsx: "automatic", write: false, outdir: "out", nodePaths,
-    alias: { react: resolve(nodePaths[0], "react"), "react-dom": resolve(nodePaths[0], "react-dom") },
-  });
-  const browser = await chromium.launch({ executablePath: process.env.CHROME });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
-  page.setDefaultTimeout(5000);
-  const errors = [];
-  const billingSelections = [];
-  page.on("pageerror", error => errors.push(error.message));
-  await page.route(origin + "/**", async route => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (path === "/rpc") {
-      const { method, input } = request.postDataJSON();
-      if (method.startsWith("billing.") && !method.startsWith("billing.imported")) {
-        billingSelections.push([method, input.contractId]);
-      }
-      try {
-        await route.fulfill({ json: await rpc(method, input) });
-      } catch (error) {
-        await route.fulfill({ status: 400, json: { code: error.code } });
-      }
-    } else if (path.startsWith(prefix + "/owner/")) {
-      const response = await post(path.slice(prefix.length), request.headers().authorization.slice("Bearer ".length));
-      await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
-    } else {
-      await route.fulfill({ contentType: "text/html", body: '<html lang="ru"><meta charset="utf-8"><div id="root"></div></html>' });
-    }
-  });
-  await page.clock.setFixedTime(new Date("2026-10-31T21:30:00Z"));
-  await page.goto(origin + "/connected");
-  await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
-  await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
-  const button = name => page.getByRole("button", { name, exact: true });
-  const section = name => page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name, exact: true });
-  const heading = name => page.getByRole("heading", { name, exact: true }).first();
-  const month = () => page.getByText("Расчётный месяц", { exact: true }).locator("input");
-  await page.getByLabel("Ключ доступа").fill(credential);
-  await button("Войти").click();
+  const { page, errors, billingSelections, button, section, heading, month } = await openConnected(t, rpc, post);
   assert.equal(await month().inputValue(), "2026-11");
   await page.getByText("Последние события", { exact: true }).waitFor();
   await page.getByText("Выпуск счёта", { exact: true }).waitFor();
@@ -439,4 +444,93 @@ test("подключённые экраны проводят от проверо
     await page.screenshot({ path: resolve(process.env.BB_THREAD_STORAGE, "ledger-history-390.png"), fullPage: true });
   }
   assert.deepEqual(errors, []);
+});
+
+test("История читает старый журнал и все виды новых записей через браузерный RPC", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-31T21:30:00Z") });
+  const { quarterFixture } = await import("../server/quarter-fixture.ts");
+  const { rpc, token, post, close, attach } = await quarterFixture(t, { bindArchive: false });
+  const write = (method, input) => rpc("registry." + method, { token, ...input });
+  const add = input => write("add", input);
+  const oldContract = { kind: "contract", id: "itq", clientId: "customer", reference: "ITQ" };
+  const oldProject = { kind: "project", id: "project", clientId: "customer", name: "Учебный проект",
+    jiraProjectKey: "TEST", jiraInstance: "jira" };
+  await add({ ...oldProject, id: "legacy", jiraProjectKey: "LEGACY" });
+  await add({ ...oldContract, id: "salary", reference: "Трудовой" });
+  await write("setSettlement", { contractId: "salary", clientId: "customer", contour: "employment",
+    currency: "RUB", accountId: "salary" });
+  await write("employment.upload", { id: "pay", clientId: "customer", contractId: "salary", type: "payslip",
+    year: 2026, month: 11, name: "pay.pdf", contentType: "application/pdf", contentBase64: "YQ==" });
+  for (let i = 0; i < 12; i++) {
+    await add({ kind: "personalIncome", id: "income-" + i, category: "salary", period: "2026-11",
+      minor: "100", currency: "EUR", source: "Учебная ведомость", receivedOn: null });
+  }
+  assert.equal((await write("journal", { limit: 50 })).items.length, 19);
+  await write("update", { expected: oldContract, record: { ...oldContract, importedArchive: "test-archive",
+    conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Учебный договор" } } });
+  await add(oldProject);
+  await add({ ...oldProject, id: "other-project", jiraProjectKey: "OTHER" });
+  await add({ kind: "contractVersion", id: "version", contractId: "itq", version: 1, startsOn: "2026-12-01", source: "Договор" });
+  for (const projectId of ["project", "other-project"]) {
+    await add({ kind: "rate", id: "rate-" + projectId, projectId, contractId: "itq", minor: "100",
+      currency: "EUR", unit: "hour", source: "Договор", startsOn: "2026-11-01", endsBefore: null });
+  }
+  const renamed = { ...oldProject, name: "Новое название" };
+  await write("update", { record: renamed, expected: oldProject });
+  await write("update", { record: oldProject, expected: renamed });
+  await add({ kind: "project", id: "local", clientId: "customer", name: "Без Jira" });
+  await add({ kind: "rate", id: "dated", projectId: "local", contractId: "itq", minor: "100", currency: "EUR",
+    unit: "hour", source: "Договор", startsOn: "2026-12-01", endsBefore: null });
+  await write("closeRate", { id: "dated", endsBefore: "2026-12-02" });
+
+  const direct = await write("journal", { limit: 50 });
+  assert.equal(direct.items.length, 30);
+  assert.equal(direct.next, null);
+  assert.deepEqual(direct.items.slice(-5).map(row => [row.action, row.kind, row.recordId]), [
+    ["update", "project", "project"], ["update", "project", "project"], ["add", "project", "local"],
+    ["add", "rate", "dated"], ["closeRate", "rate", "dated"],
+  ]);
+  close("2026-11", 1);
+  attach("2026-11", 1, "2026-12-01");
+  const { page, section } = await openConnected(t, rpc, post);
+  for (let visit = 0; visit < 2; visit++) {
+    await page.getByText("Выпуск счёта", { exact: true }).waitFor();
+    await section("История").click();
+    await page.getByText("Выпуск счёта", { exact: true }).waitFor();
+    const journal = page.getByRole("region", { name: "Журнал реестра" });
+    await journal.locator("li, [role=alert]").first().waitFor();
+    assert.deepEqual(await journal.getByRole("alert").allTextContents(), []);
+    const rows = journal.getByRole("listitem");
+    assert.equal(await rows.count(), 30);
+    assert.deepEqual((await rows.allTextContents()).slice(-5).map(row => row.split(" · ").slice(1)), [
+      ["Изменение записи", "Проект", "project"], ["Изменение записи", "Проект", "project"],
+      ["Добавление записи", "Проект", "local"], ["Добавление записи", "Ставка", "dated"],
+      ["Завершение ставки", "Ставка", "dated"],
+    ]);
+    await page.getByText("Журнал переноса MacTower", { exact: true }).click();
+    await page.getByText("Подтверждённых партий пока нет.", { exact: true }).waitFor();
+    await section("Обзор").click();
+  }
+  await write("update", { kind: "business", id: "test-tax", name: "Synthetic company", taxId: "TEST",
+    address: "Учебный адрес", bankName: "Учебный банк", iban: "TEST", bic: "TEST", timeZone: "Europe/Madrid" });
+  await write("update", { kind: "client", id: "customer", businessId: "test-tax", name: "Synthetic client",
+    legalName: "Учебный клиент", address: "Учебный адрес", country: "ES", taxId: "TEST", taxKind: "es_business" });
+  await add({ ...oldContract, id: "fixed", conversion: { kind: "none" } });
+  await add({ kind: "signedFile", id: "signed", versionId: "version", signedOn: "2026-12-01",
+    name: "signed.pdf", contentType: "application/pdf", contentBase64: "YQ==" });
+  for (let i = 0; i < 17; i++) {
+    await add({ kind: "project", id: "extra-" + i, clientId: "customer", name: "Учебный проект" });
+  }
+  await section("История").click();
+  const journal = page.getByRole("region", { name: "Журнал реестра" });
+  await journal.getByRole("button", { name: "Следующая страница журнала" }).click();
+  await journal.getByText("extra-16", { exact: false }).waitFor();
+  assert.equal(await journal.getByRole("listitem").count(), 1);
+  await journal.getByRole("button", { name: "К началу журнала" }).click();
+  await journal.getByRole("button", { name: "Следующая страница журнала" }).waitFor();
+  assert.equal(await journal.getByRole("listitem").count(), 50);
+  await journal.getByText("Добавление записи · Подписанный файл · signed", { exact: false }).waitFor();
+  await journal.getByText("Изменение записи · Организация · test-tax", { exact: false }).waitFor();
+  await journal.getByText("Изменение записи · Клиент · customer", { exact: false }).waitFor();
+  await journal.getByText("Добавление записи · Договор · fixed", { exact: false }).waitFor();
 });
