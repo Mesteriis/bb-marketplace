@@ -73,6 +73,14 @@ try {
   const label = name => page.getByLabel(name, { exact: true });
   const click = name => page.getByRole("button", { name, exact: true }).click();
   const shown = text => page.getByText(text, { exact: true }).first().waitFor();
+  // Deadlines and data gaps sit in the "Налоговый расчёт" disclosure, collapsed by default since the
+  // disclosure screens landed; open it as the user would before reading them.
+  const openForecast = async () => {
+    const disclosure = page.locator("details.ledger-disclosure").filter({
+      has: page.locator("summary", { hasText: "Налоговый расчёт" }),
+    });
+    if (!await disclosure.evaluate(node => node.open)) await disclosure.locator("summary").click();
+  };
   const metric = async (label, expected) => {
     const item = page.getByRole("region", { name: label, exact: true });
     await item.getByText(expected, { exact: true }).waitFor();
@@ -94,6 +102,7 @@ try {
   await click("Сверить оплату");
   await metric("Фактическая оплата", "150,00 €");
   await shown("−18,00 €");
+  await openForecast();
   await shown("Опубликовано AEAT");
   await page.getByText("2026-10-20", { exact: true }).first().waitFor();
 
@@ -126,6 +135,7 @@ try {
   await label("Период").selectOption("2027-03-31");
   await label("Сценарий").selectOption("");
   await click("Рассчитать");
+  await openForecast();
   await shown("Расходы ещё не классифицированы");
   await metric("Оценка ядра", "Нет данных");
   await shown("Нормативный срок");
