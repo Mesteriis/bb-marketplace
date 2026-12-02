@@ -279,3 +279,33 @@ test("архив импорта принадлежит одному догово
   const noConversion = { ...second, paymentTermDays: 0, conversion: { kind: "none" } };
   assert.deepEqual(await call("update", noConversion), noConversion);
 });
+
+for (const form of ["плоская", "с ожидаемым телом"] as const) {
+  test(`registry.update (${form}) отклоняет несовпадающий тип и сохраняет запись и журнал`, async t => {
+    const { entry, bb, database, harness } = await setup(t);
+    await entry(bb);
+    const db = database();
+    const corruptBody = '{"kind":"client","id":"broken","name":"Клиент","businessId":"office"}';
+    db.prepare("INSERT INTO ledger_registry_records (kind, id, body) VALUES ('business', 'broken', ?)").run(corruptBody);
+    const record = { kind: "business", id: "broken", name: "Новое название" };
+    const expected = { kind: "client", id: "broken", name: "Клиент", businessId: "office" };
+
+    await assert.rejects(harness.behavior.callRpc("registry.update", form === "плоская" ? record : { record, expected }),
+      { code: "handler_error" });
+    const saved = db.prepare<[], { body: string }>(
+      "SELECT body FROM ledger_registry_records WHERE kind='business' AND id='broken'",
+    ).get();
+    assert.equal(saved?.body,
+      '{"kind":"client","id":"broken","name":"Клиент","businessId":"office"}');
+    assert.deepEqual(db.prepare("SELECT action FROM ledger_registry_journal").all(), []);
+  });
+}
+
+test("registry.update с ожидаемым телом возвращает not_found для отсутствующей записи", async t => {
+  const { entry, bb, harness } = await setup(t);
+  await entry(bb);
+  await assert.rejects(harness.behavior.callRpc("registry.update", {
+    record: { kind: "business", id: "missing", name: "Новое название" },
+    expected: { kind: "business", id: "missing", name: "Прежнее название" },
+  }), { code: "not_found" });
+});
