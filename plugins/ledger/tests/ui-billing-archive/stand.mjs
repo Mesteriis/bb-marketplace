@@ -2,6 +2,8 @@ import { createElement as h, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MonthClose, OutgoingInvoices, TaxArchive } from "../../src/ui/billing-archive/index.ts";
 
+import { ImportedInvoicesPanel } from "../../src/adapters/bb/finance-screens/billing.ts";
+
 const ready = value => ({ status: "ready", value });
 const selection = { contractId: "itq", month: "2026-11", compensations: [] };
 const key = { contractId: "itq", month: "2026-11", version: 1 };
@@ -39,13 +41,27 @@ const records = [
 
 function Stand() {
   const idSequence = useRef(0);
+  const archiveClient = useRef({
+    getSession: () => window.archiveSession,
+    subscribe(listener) {
+      window.addEventListener("archive-session", listener);
+      return () => window.removeEventListener("archive-session", listener);
+    },
+    call: (method, input) => window.archiveRpc(method, input),
+  });
   const [verified, setVerified] = useState(false);
   const [access, setAccess] = useState("allowed");
   const [archive, setArchive] = useState(records);
   const [failOpen, setFailOpen] = useState(false);
   return h("main", null,
     h("button", { onClick: () => setVerified(true) }, "Проверенный курс"),
-    h("button", { onClick: () => setAccess("denied") }, "Отозвать доступ"),
+    h("button", { onClick: async () => {
+      await window.revokeArchive();
+      window.archiveSession = null;
+      window.dispatchEvent(new Event("archive-session"));
+      setAccess("denied");
+    } }, "Отозвать доступ"),
+    h(ImportedInvoicesPanel, { client: archiveClient.current }),
     h("button", { onClick: () => setFailOpen(true) }, "Запретить открытие"),
     h(MonthClose, {
       access, projectName: id => id === "A" ? "Проект A" : id,
@@ -58,13 +74,12 @@ function Stand() {
       },
     }),
     h(OutgoingInvoices, {
-      access, data: ready({ versions: [{ close: saved, documents: ready(documents) }], historical: [] }),
+      access, data: ready({ versions: [{ close: saved, documents: ready(documents) }] }),
       onOpenDraft: input => window.record("draft", input),
       onOpenOriginal: input => {
         if (failOpen) return Promise.reject({ code: "forbidden" });
         return window.record("file", input);
       },
-      onOpenHistorical: input => window.record("historical", input),
     }),
     h(TaxArchive, {
       access, data: ready({ period, records: archive }), newRecordId: () => `new-record-${++idSequence.current}`,

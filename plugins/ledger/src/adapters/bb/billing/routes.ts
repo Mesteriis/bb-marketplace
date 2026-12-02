@@ -15,6 +15,7 @@ import { openExpenseStore } from "../expenses/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { createRegistryStore } from "../registry/store.ts";
+import { importedInvoices } from "./imported.ts";
 import { prepareInvoicePdf } from "./pdf.ts";
 import { openBillingStore } from "./store.ts";
 
@@ -26,7 +27,7 @@ export type BillingDependencies = {
   archive: string;
   // Only trusted composition supplies the contract and the policy agreed for this period.
   policy: (key: BillingKey) => ContractPolicy | null;
-  resolveActor: (context: ExperimentalPluginRpcHandlerContext, key: BillingKey) => Actor | null;
+  resolveActor: (context: ExperimentalPluginRpcHandlerContext) => Actor | null;
   beforeClose?: (month: string) => void;
   compensationSummary?: (month: string) => Pick<z.output<typeof billingSchemas["billing.overview"]["output"]>,
     "compensationEurMinor" | "compensationNeedsConversion">;
@@ -55,29 +56,39 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
   const registry = createRegistryStore(db);
   const expenses = openExpenseStore(storage);
   const store = openBillingStore(db);
+  const imported = importedInvoices(db, deps.archive);
   const now = deps.now ?? (() => new Date());
 
-  function authorize(key: BillingKey, context: ExperimentalPluginRpcHandlerContext) {
+  function authorizeOwner(context: ExperimentalPluginRpcHandlerContext) {
     context.experimental_signal.throwIfAborted();
-    const actor = deps.resolveActor(context, key);
-    if (actor?.role !== "owner" || !id.safeParse(actor.id).success || key.contractId !== deps.contractId) {
-      refuse("forbidden", "Недостаточно прав для расчётов по договору.");
+    const actor = deps.resolveActor(context);
+    if (actor?.role !== "owner" || !id.safeParse(actor.id).success) {
+      refuse("forbidden", "Недостаточно прав для расчётов.");
     }
     return actor;
   }
 
-  async function run<T>(
-    key: BillingKey, context: ExperimentalPluginRpcHandlerContext, handle: (actor: Actor) => T | Promise<T>,
-  ): Promise<T> {
+  function authorize(key: BillingKey, context: ExperimentalPluginRpcHandlerContext) {
+    const actor = authorizeOwner(context);
+    if (key.contractId !== deps.contractId) refuse("forbidden", "Недостаточно прав для расчётов по договору.");
+    return actor;
+  }
+
+  async function handleBilling<T>(handle: () => T | Promise<T>): Promise<T> {
     try {
-      const scope = { contractId: key.contractId, month: key.month };
-      return await handle(authorize(scope, context));
+      return await handle();
     } catch (error) {
       if (error instanceof BillingError || error instanceof RegistryError) {
         throw new experimental_PluginRpcRefusal({ code: error.code, message: error.message });
       }
       throw error;
     }
+  }
+
+  function run<T>(
+    key: BillingKey, context: ExperimentalPluginRpcHandlerContext, handle: (actor: Actor) => T | Promise<T>,
+  ): Promise<T> {
+    return handleBilling(() => handle(authorize(key, context)));
   }
 
   function registryRecord<K extends RecordKind>(actor: Actor, kind: K, recordId: string): Extract<RegistryRecord, { kind: K }> {
@@ -167,21 +178,12 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
 
   function historical(key: BillingKey) {
     if (key.month !== october) refuse("not_found", "Для периода нет согласованного исторического счёта.");
-    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='imported_invoices'").get()) {
-      return refuse("not_found", "Архивный оригинал счёта №5 пока не импортирован.");
-    }
-    const row = db.prepare(`
-      SELECT period, currency, minor, record, record_hash, pdf, pdf_hash
-      FROM imported_invoices WHERE archive=? AND year=2026 AND number=5
-    `).get(deps.archive);
-    if (!row) return refuse("not_found", "Архивный оригинал счёта №5 пока не импортирован.");
-    if (row.period !== october || row.currency !== "EUR" || row.minor !== "717500"
-      || !(row.pdf instanceof Uint8Array) || sha256(row.pdf) !== row.pdf_hash
-      || !(row.record instanceof Uint8Array) || sha256(row.record) !== row.record_hash) {
+    const row = imported.read(2026, 5);
+    if (row.period !== october || row.currency !== "EUR" || row.minor !== "717500") {
       throw new Error("Счёт №5 не совпадает с согласованным архивом.");
     }
     return {
-      ...asFile(Buffer.from(row.pdf)), archive: deps.archive, number: 5 as const,
+      ...asFile(row.bytes), archive: deps.archive, number: 5 as const,
       servicesEurMinor: "646000" as const, compensationEurMinor: "71500" as const, totalEurMinor: "717500" as const,
     };
   }
@@ -246,6 +248,15 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     "billing.file": (input, context) => run(input, context, () => {
       const item = store.readFile(input);
       return item ? asFile(item.bytes) : refuse("not_found", "Оригинал счёта не найден.");
+    }),
+    "billing.importedList": (_input, context) => handleBilling(() => {
+      authorizeOwner(context);
+      return billingSchemas["billing.importedList"].output.parse(imported.list());
+    }),
+    "billing.importedFile": ({ archive, year, number }, context) => handleBilling(() => {
+      authorizeOwner(context);
+      if (archive !== deps.archive) refuse("forbidden", "Недостаточно прав для доступа к архиву.");
+      return asFile(imported.read(year, number).bytes);
     }),
     "billing.historical": (input, context) => run(input, context, () => historical(input)),
   }, { experimental_discoverable: false });

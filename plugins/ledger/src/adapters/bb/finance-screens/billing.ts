@@ -2,6 +2,7 @@ import { createElement as h, useRef } from "react";
 import type { z } from "zod";
 import { billingSchemas as schemas, type BillingKey, type manualInput, type selection } from "../../../core/billing/contracts.ts";
 import { MonthClose, OutgoingInvoices, type MonthCloseProps, type OutgoingInvoicesProps } from "../../../ui/billing-archive/index.ts";
+import { ImportedInvoices } from "../../../ui/billing-archive/imported.ts";
 import { button, useScreenAction } from "../../../ui/billing-archive/controls.ts";
 import { LedgerClientError } from "../client/errors.ts";
 import { FinanceBoundary, downloadFinanceFile, useFinanceData } from "./resource.ts";
@@ -69,22 +70,21 @@ function CloseData({ rpc, clientId, contract, month, compensations, confirmation
     }), action.busy), action.feedback);
 }
 
-type InvoicePanelProps = Party & { client: FinanceClient; months: readonly string[]; archive: string };
+type InvoicePanelProps = Party & { client: FinanceClient; months: readonly string[] };
 
 export function OutgoingInvoicesPanel({ client, ...props }: InvoicePanelProps) {
   return h(FinanceBoundary, {
     client, scope: "time",
-    selection: JSON.stringify([props.clientId, props.contract, props.months, props.archive]),
+    selection: JSON.stringify([props.clientId, props.contract, props.months]),
     render: rpc => h(InvoiceData, { ...props, rpc }),
   });
 }
 
-function InvoiceData({ rpc, clientId, contract, months, archive }: Omit<InvoicePanelProps, "client"> & { rpc: FinanceRpc }) {
+function InvoiceData({ rpc, clientId, contract, months }: Omit<InvoicePanelProps, "client"> & { rpc: FinanceRpc }) {
   type Invoices = Extract<OutgoingInvoicesProps["data"], { status: "ready" }>["value"];
   const { data, refresh } = useFinanceData<Invoices>(async () => {
     requireSelection(contract.clientId === clientId);
     const versions: Invoices["versions"][number][] = [];
-    const historical: Invoices["historical"][number][] = [];
     for (const month of new Set(months)) {
       const key = schemas["billing.latest"].input.parse({ contractId: contract.id, month });
       const latest = await rpc("billing.latest", key, schemas["billing.latest"].output);
@@ -104,17 +104,8 @@ function InvoiceData({ rpc, clientId, contract, months, archive }: Omit<InvoiceP
           }
         }
       }
-      // This RPC serves the single archived invoice for the agreed October 2026 close.
-      if (month === "2026-10") {
-        try {
-          const { contentBase64: _file, ...record } = await rpc("billing.historical", key, schemas["billing.historical"].output);
-          if (record.archive === archive) historical.push({ ...key, ...record });
-        } catch (error) {
-          if (!(error instanceof LedgerClientError && error.code === "not_found")) throw error;
-        }
-      }
     }
-    return { versions, historical };
+    return { versions };
   });
   return h(OutgoingInvoices, {
     access: "allowed", data,
@@ -145,13 +136,25 @@ function InvoiceData({ rpc, clientId, contract, months, archive }: Omit<InvoiceP
       rpc.assertCurrent();
       downloadFinanceFile(document.name, file.contentBase64, "application/pdf");
     },
-    async onOpenHistorical(input) {
-      const record = data.status === "ready" && data.value.historical.find(item => matches(input, item));
-      if (!record) throw new LedgerClientError("invalid");
-      const file = await rpc("billing.historical", input, schemas["billing.historical"].output);
-      requireSelection(file.archive === archive && file.sha256 === record.sha256);
+  });
+}
+
+export function ImportedInvoicesPanel({ client }: { client: FinanceClient }) {
+  return h(FinanceBoundary, {
+    client, scope: "time", selection: "imported-invoices",
+    render: rpc => h(ImportedInvoiceData, { rpc }),
+  });
+}
+
+function ImportedInvoiceData({ rpc }: { rpc: FinanceRpc }) {
+  const { data } = useFinanceData(() => rpc("billing.importedList", {}, schemas["billing.importedList"].output));
+  return h(ImportedInvoices, {
+    data,
+    async onDownload({ archive, year, number, sha256 }) {
+      const file = await rpc("billing.importedFile", { archive, year, number }, schemas["billing.importedFile"].output);
+      requireSelection(file.sha256 === sha256);
       rpc.assertCurrent();
-      downloadFinanceFile(`invoice-${file.number}.pdf`, file.contentBase64, "application/pdf");
+      downloadFinanceFile(`invoice-${year}-${number}.pdf`, file.contentBase64, "application/pdf");
     },
   });
 }

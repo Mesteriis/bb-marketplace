@@ -79,6 +79,14 @@ export const saved = versionKey.extend({
   calculation, digest: z.hash("sha256"), closedBy: id, closedAt: z.iso.datetime(), confirmationId: z.uuid().nullable(),
 });
 export const file = z.strictObject({ contentBase64: z.base64(), sha256: z.hash("sha256") });
+const importedKey = z.strictObject({
+  archive: id, year: z.int().min(2000).max(9999), number: z.int().min(1).max(999999),
+});
+const importedInvoice = importedKey.extend({
+  period: month, currency: z.enum(["EUR", "RUB", "USD", "GBP", "CHF"]), minor: positiveAmount, sha256: z.hash("sha256"),
+});
+export type ImportedInvoice = z.infer<typeof importedInvoice>;
+
 export const billingSchemas = {
   "billing.preview": {
     input: selection,
@@ -99,6 +107,8 @@ export const billingSchemas = {
   "billing.attach": { input: upload, output: document },
   "billing.documents": { input: versionKey, output: z.array(document) },
   "billing.file": { input: documentKey, output: file },
+  "billing.importedList": { input: z.strictObject({}), output: z.array(importedInvoice) },
+  "billing.importedFile": { input: importedKey, output: file },
   "billing.historical": {
     input: key,
     output: file.extend({

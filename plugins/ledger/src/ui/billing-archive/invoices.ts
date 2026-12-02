@@ -1,6 +1,6 @@
 import { createElement as h, useState, type FormEvent } from "react";
 import type { z } from "zod";
-import { billingSchemas, type BillingKey } from "../../core/billing/contracts.ts";
+import { billingSchemas } from "../../core/billing/contracts.ts";
 import { maxOriginalBytes } from "../../core/expenses/contracts.ts";
 import { InvoiceDisclosure } from "../disclosure/index.ts";
 import { card, field, money } from "../expense-reconciliation/controls.ts";
@@ -11,18 +11,15 @@ type Document = z.infer<(typeof billingSchemas)["billing.documents"]["output"]>[
 type VersionKey = z.infer<(typeof billingSchemas)["billing.preparePdf"]["input"]>;
 type DocumentKey = z.infer<(typeof billingSchemas)["billing.file"]["input"]>;
 type Upload = z.input<(typeof billingSchemas)["billing.attach"]["input"]>;
-type Historical = Omit<z.infer<(typeof billingSchemas)["billing.historical"]["output"]>, "contentBase64"> & BillingKey;
 
 export interface OutgoingInvoicesProps {
   access: Access;
   data: Resource<{
     versions: readonly { close: Saved; documents: Resource<readonly Document[]> }[];
-    historical: readonly Historical[];
   }>;
   onAttach?: (input: Upload) => Promise<void>;
   onOpenDraft: (input: VersionKey) => Promise<void>;
   onOpenOriginal: (input: DocumentKey) => Promise<void>;
-  onOpenHistorical: (input: BillingKey) => Promise<void>;
 }
 
 export function OutgoingInvoices({ access, data, ...props }: OutgoingInvoicesProps) {
@@ -31,7 +28,7 @@ export function OutgoingInvoices({ access, data, ...props }: OutgoingInvoicesPro
   return h(InvoiceList, { ...data.value, ...props });
 }
 
-function InvoiceList({ versions, historical, onAttach, onOpenDraft, onOpenOriginal, onOpenHistorical }:
+function InvoiceList({ versions, onAttach, onOpenDraft, onOpenOriginal }:
   Extract<OutgoingInvoicesProps["data"], { status: "ready" }>["value"] & Omit<OutgoingInvoicesProps, "data" | "access">) {
   const action = useScreenAction();
   const [editing, edit] = useState<string>();
@@ -69,14 +66,6 @@ function InvoiceList({ versions, historical, onAttach, onOpenDraft, onOpenOrigin
             }) : button(issued ? "Приложить подписанный PDF" : "Выставить счёт ITQ", () => edit(id), action.busy);
           })());
       })),
-    card("Архив исходящих счетов",
-      !historical.length && h("p", null, "Архивных счетов пока нет."),
-      historical.map(({ contractId, month, archive, number, totalEurMinor }) =>
-        h("article", { key: JSON.stringify([contractId, month, archive, number]), className: "ledger-billing-record" },
-          h("h3", null, `${month} · счёт № ${number}`),
-          h("p", null, money(totalEurMinor, "EUR")),
-          button("Открыть архивный оригинал",
-            () => void action.run(() => onOpenHistorical({ contractId, month })), action.busy)))),
   ), action.feedback);
 }
 

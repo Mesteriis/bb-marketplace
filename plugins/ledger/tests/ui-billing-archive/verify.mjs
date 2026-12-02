@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { importedFixture, invoices } from "../billing/imported-fixture.ts";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +18,7 @@ const bundle = await build({
   alias: { react: resolve(modules, "react"), "react-dom": resolve(modules, "react-dom") },
 });
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const archive = await importedFixture();
 const calls = [];
 const errors = [];
 try {
@@ -23,13 +26,38 @@ try {
   page.setDefaultTimeout(5000);
   page.on("pageerror", error => errors.push(error.message));
   await page.exposeFunction("record", (action, input) => calls.push([action, input]));
+  archive.seed();
+  const archiveCalls = [];
+  await page.exposeFunction("archiveRpc", (method, input) => {
+    archiveCalls.push(method);
+    return archive.call(method, input);
+  });
+  await page.exposeFunction("revokeArchive", async () => assert.equal((await archive.revoke()).status, 204));
   await page.setContent('<html lang="ru"><meta charset="utf-8"><div id="root"></div></html>');
+  await page.evaluate(({ scopes, expiresAt }) => {
+    window.archiveSession = { scopes, expiresAt };
+  }, archive.session);
   await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
   const button = name => page.getByRole("button", { name, exact: true });
   const label = name => page.getByLabel(name, { exact: true });
   await page.getByText("Курс не подтверждён", { exact: true }).waitFor();
   assert.equal(await button("Подтвердить сумму").count(), 0);
+  await page.getByRole("heading", { name: "Общий архив MacTower", exact: true }).last().waitFor();
+  const archiveRows = page.locator("article").filter({ has: button("Открыть архивный оригинал") });
+  await archiveRows.first().waitFor();
+  assert.deepEqual(await archiveRows.getByRole("heading").allTextContents(), [
+    "2026-10 · счёт № 5", "2026-09 · счёт № 3", "2026-09 · счёт № 2", "2025-11 · счёт № 5", "2025-02 · счёт № 1",
+  ]);
+  assert.deepEqual(archiveCalls, ["billing.importedList"]);
+  for (const [index, { metadata, pdf }] of invoices.entries()) {
+    const pending = page.waitForEvent("download");
+    await archiveRows.nth(index).getByRole("button").click();
+    const download = await pending;
+    assert.equal(download.suggestedFilename(), `invoice-${metadata.year}-${metadata.number}.pdf`);
+    assert.deepEqual(await readFile(await download.path()), pdf);
+  }
+  assert.deepEqual(archiveCalls, ["billing.importedList", ...Array(5).fill("billing.importedFile")]);
   await button("Проверенный курс").click();
   await page.getByText("980.123456789012345 RUB за 10 EUR").waitFor();
   await page.getByText("6 100,00 RUB").waitFor();
@@ -88,10 +116,12 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await button("Отозвать доступ").click();
   await page.getByText("Доступ к данным Ledger закрыт.").first().waitFor();
+  await archiveRows.first().waitFor({ state: "detached" });
   assert.equal(await button("Открыть подписанный оригинал").count(), 0);
   assert.equal(await page.getByText("6 100,00 RUB").count(), 0);
   assert.deepEqual(errors, []);
-  console.log("PASS Chromium (1440px и 390px): курс, точная сумма, поздние поправки, три вида счёта, версия AEAT, загрузка оригинала, срок запроса, отзыв доступа.");
+  console.log("PASS Chromium (1440px и 390px): курс, точная сумма, поздние поправки, пять счетов MacTower и побайтные загрузки, версия AEAT, загрузка оригинала, срок запроса, отзыв доступа.");
 } finally {
   await browser.close();
+  await archive.dispose();
 }

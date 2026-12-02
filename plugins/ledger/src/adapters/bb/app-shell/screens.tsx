@@ -8,6 +8,7 @@ import { registryRecord, type RegistryRecord } from "../../../core/registry/mode
 import { reportingSchema } from "./reporting-contract.ts";
 import { OverviewInsights } from "../../../ui/insights/overview.ts";
 import { validateBankKey } from "../../../core/reconciliation/csv.ts";
+import { ImportedInvoicesPanel } from "../finance-screens/billing.ts";
 import { OutgoingInvoicesPanel, TaxArchivePanel, TaxPlanningPanel, QuarterExportPanel } from "../finance-screens/index.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import { LedgerOperationScreen } from "../operation-screens/index.ts";
@@ -190,9 +191,12 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
           </MonthChecks>;
       break;
     case "invoices":
-      panel = contract
-        ? <OutgoingInvoicesPanel client={client} clientId={contract.clientId} contract={contract} months={[month]} archive={records!.archive} />
-        : unavailable("Добавьте расчётный договор в реестре.");
+      panel = <>
+        {contract
+          ? <OutgoingInvoicesPanel client={client} clientId={contract.clientId} contract={contract} months={[month]} />
+          : unavailable("Добавьте расчётный договор в реестре.")}
+        <ImportedInvoicesPanel client={client} />
+      </>;
       break;
     case "tax":
       panel = taxpayerId && taxDates.length
