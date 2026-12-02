@@ -70,7 +70,7 @@ export default function plugin(bb: BbPluginApi) {
   const billing = issuedBilling(openBillingStore(db), registry, actor, config);
 
   const timeZone = "Europe/Moscow";
-  const resolveTarget = resolveLedgerTarget(registry, actor, config);
+  const resolveTarget = resolveLedgerTarget(registry, actor);
   registerTimeRpc(owner.scoped("time", "time.calendar"), {
     timeZone,
     resolve(query) {

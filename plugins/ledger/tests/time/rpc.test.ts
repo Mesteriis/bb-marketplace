@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { infer as Infer } from "zod";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { resolveLedgerTarget } from "../../src/adapters/bb/composition/time.ts";
+import { createRegistryStore } from "../../src/adapters/bb/registry/store.ts";
 import { registerTimeRpc } from "../../src/adapters/bb/time/rpc.ts";
+import type { Actor } from "../../src/core/registry/model.ts";
 import type { RemoteWorklog, timeSchemas } from "../../src/core/time/contract.ts";
+import { setup } from "../server/fixture.ts";
 
 test("BB resolves an ambiguous Jira write by correlation and counts the worklog once", async t => {
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
@@ -88,6 +92,58 @@ test("the month exposes unresolved external work until one dated project and con
   assert.equal(after.readyToClose, true);
   assert.deepEqual(after.entries.map(row => row.target), [target]);
   assert.ok(queriedDays.every(value => value === "2026-11-01"));
+});
+
+test("the calendar flags a Jira worklog with two rated contracts for the same project", async t => {
+  const { bb, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  const storage = bb.storage.database();
+  const registry = createRegistryStore({
+    exec: sql => storage.exec(sql),
+    prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
+  });
+  const owner: Actor = { id: "owner", role: "owner" };
+  registry.add(owner, { kind: "business", id: "office", name: "Офис" });
+  registry.add(owner, { kind: "client", id: "itq", businessId: "office", name: "ITQ" });
+  registry.add(owner, {
+    kind: "project", id: "gold", clientId: "itq", name: "Gold", jiraInstance: "jira", jiraProjectKey: "EDGR",
+  });
+  for (const id of ["main", "extra"]) {
+    registry.add(owner, { kind: "contract", id, clientId: "itq", reference: id });
+    registry.add(owner, {
+      kind: "rate", id, contractId: id, projectId: "gold", startsOn: "2026-09-01", endsBefore: null,
+      minor: "10000", unit: "hour", currency: "EUR", source: "Тестовая ставка",
+    });
+  }
+  const day = "2026-11-10";
+  const jira = { instance: "jira", issueKey: "EDGR-7" };
+  const workspace = await rpc("workspace.time", { token, on: day, taskId: "EDGR-7" });
+  assert.deepEqual(workspace, {
+    targets: [
+      { target: { projectId: "gold", contractId: "extra", taskId: "EDGR-7", jira } },
+      { target: { projectId: "gold", contractId: "main", taskId: "EDGR-7", jira } },
+    ],
+  });
+
+  const calendarHost = createFakePluginHost({ pluginId: "makosh-ledger" });
+  t.after(() => calendarHost.harness.lifecycle.dispose());
+  registerTimeRpc(calendarHost.bb, {
+    timeZone: "UTC",
+    resolve: resolveLedgerTarget(registry, owner),
+    jira: {
+      list: async () => [{
+        ...jira, remoteId: "7", correlationId: null, updatedAt: 1794304800000,
+        startedAt: "2026-11-10T10:00:00Z", seconds: 900,
+      }],
+      submit: async () => assert.fail("Calendar must only read"),
+    },
+  });
+  const calendar = await calendarHost.harness.behavior.callRpc("time.calendar", { view: "month", anchor: day }) as
+    Infer<typeof timeSchemas["time.calendar"]["output"]>;
+  assert.equal(calendar.readyToClose, false);
+  assert.deepEqual(calendar.entries.map(({ origin, target, needsReview }) => [origin, target, needsReview]), [
+    ["jira", null, true],
+  ]);
 });
 
 test("timer survives host reload and counts only after explicit submission", async t => {
