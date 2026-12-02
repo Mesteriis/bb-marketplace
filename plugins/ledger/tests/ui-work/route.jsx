@@ -34,6 +34,12 @@ const external = [
   { startedAt: instant, day: date, seconds: 60, origin: "jira", state: "submitted", target: null, localId: null,
     remoteId: "unmatched", jira: { ...jira, issueKey: "TEST-3" }, needsReview: true },
 ];
+if (location.search === "?assignment") {
+  initial.push({ kind: "contract", id: "contract-2", clientId: "client", reference: "T-02" });
+  targets.push({ ...targets[1], contractId: "contract-2" });
+  external[1].assignmentTargets = [targets[1], targets[3]];
+  external.push({ ...external[1], remoteId: "single", jira, assignmentTargets: [target] });
+}
 let records = [];
 let rows = [];
 let calendarError;
@@ -87,7 +93,7 @@ const operations = {
   async assign(input) {
     calls.push(["assign", input]);
     const row = external.find(item => item.remoteId === input.remoteId);
-    const binding = row && uniqueTarget(() => targets, { day: input.day, taskId: input.taskId, jira: row.jira }, input.projectId);
+    const binding = row && uniqueTarget(() => targets, { day: input.day, taskId: input.taskId, jira: row.jira }, input.projectId, input.contractId);
     if (!binding) throw { code: "conflict", message: "Нет однозначной связи с задачей Jira." };
     Object.assign(row, { needsReview: false, target: binding });
     return binding;

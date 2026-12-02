@@ -4,7 +4,7 @@ import { z } from "zod";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { quarterRpcSchemas, type QuarterRequest } from "../../../core/export/model.ts";
 import { downloadFinanceFile } from "../finance-screens/resource.ts";
-import { registryRecord, type RegistryRecord } from "../../../core/registry/model.ts";
+import { registryRecord, settlement, type RegistryRecord } from "../../../core/registry/model.ts";
 import { reportingSchema } from "./reporting-contract.ts";
 import { OverviewInsights } from "../../../ui/insights/overview.ts";
 import { validateBankKey } from "../../../core/reconciliation/csv.ts";
@@ -22,7 +22,7 @@ import type { LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./ind
 
 const registrySchema = z.object({
   businesses: z.array(registryRecord), clients: z.array(registryRecord), contracts: z.array(registryRecord),
-  projects: z.array(registryRecord), contractId: z.string(), archive: z.string(),
+  projects: z.array(registryRecord),
 });
 
 type Screens = LedgerAppShellProps["screens"];
@@ -60,6 +60,9 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const scope = selected && { clientId: selected.clientId, contractId: selected.id };
   const { data: reporting, refresh } = useFinanceData(async () => session.scopes.includes("archive") && (!context.client || scope)
     ? reportingSchema.parse(await call("workspace.reporting", scope ?? {})) : undefined);
+  const { data: registrySettlement } = useFinanceData(async () => scope && !session.scopes.includes("archive") &&
+    session.scopes.includes("registry")
+    ? settlement.nullable().parse(await call("registry.settlementForContract", scope)) : undefined);
   const [account, setAccount] = useState("");
   const [taxpayer, setTaxpayer] = useState("");
   const [periodId, setPeriodId] = useState("");
@@ -67,8 +70,8 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const [formError, setFormError] = useState("");
   const month = context.period?.id ?? civilDay(new Date(), "Europe/Madrid").slice(0, 7);
   const catalog = reporting.status === "ready" ? reporting.value : undefined;
-  const contract = records?.contracts.filter(row => row.kind === "contract").find(row =>
-    row.id === records.contractId && (!context.client || row.id === selected?.id));
+  const binding = catalog?.settlement ?? (registrySettlement.status === "ready" ? registrySettlement.value : undefined);
+  const contract = binding?.contour === "autonomo" ? selected : undefined;
   const projects = useMemo(() => records?.projects.filter(row => row.kind === "project").filter(row => !context.client || row.clientId === context.client.id) ?? [],
     [records, context.client?.id]);
   const projectIds = useMemo(() => projects.map(row => row.id), [projects]);
@@ -80,9 +83,9 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const periods = catalog?.periods.filter(row => row.kind === "period") ?? [];
   const selectedPeriod = periods.find(row => row.id === periodId) ?? periods[0];
   const businesses = records?.businesses.filter(row => row.kind === "business") ?? [];
-  const billingBusiness = records?.clients.find(row => row.kind === "client" && row.id === contract?.clientId);
+  const quarterClient = records?.clients.find(row => row.kind === "client" && row.id === (selected?.clientId ?? project?.clientId));
   const quarterTaxpayer = businesses.find(row => row.id === taxpayer)?.id
-    ?? (billingBusiness?.kind === "client" ? billingBusiness.businessId : "");
+    ?? (quarterClient?.kind === "client" ? quarterClient.businessId : "");
   const taxpayerId = taxpayer || selectedPeriod?.taxpayerId || catalog?.taxDates[0]?.taxpayerId || "";
   const taxDates = [...new Set(catalog?.taxDates.filter(row => row.taxpayerId === taxpayerId).map(row => row.on))].sort();
   const closeMonth = section === "close" || section === "invoices" || section === "quarter" || section === "overview";
@@ -114,9 +117,13 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     }
   }
 
-  if (reporting.status === "loading") return unavailable("Загрузка данных Ledger…");
-  if (reporting.status === "error") return <p role="alert">Не удалось загрузить данные Ledger.</p>;
+  if (reporting.status === "loading" || registrySettlement.status === "loading") return unavailable("Загрузка данных Ledger…");
+  if (reporting.status === "error" || registrySettlement.status === "error") return <p role="alert">Не удалось загрузить данные Ledger.</p>;
 
+  const billingUnavailable = () => unavailable(!selected
+    ? "Выберите клиента и договор."
+    : binding?.contour === "employment" ? "Расчёт месяца доступен договорам autónomo."
+      : "Сначала выберите контур и расчётный счёт договора.");
   const common = { client, period, projectIds, projectId: project?.id, bankAccounts, invoiceKeys };
   let panel;
   switch (section) {
@@ -129,14 +136,15 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
             <button type="button" className="ledger-record-primary" onClick={() => navigate("clients")}>К клиентам</button>
           </div>
         </section>}
+        {selected && !binding && billingUnavailable()}
         <OverviewInsights month={month} state={catalog?.insights?.length
           ? { status: "ready", data: catalog.insights.map(row => ({
             ...row, periods: row.periods.filter(period => period.id <= month),
           })) } : { status: "empty" }} />
         {scope && catalog?.settlement && <OverviewReconciliation key={JSON.stringify([catalog.settlement.accountId, month])}
           call={call} navigate={navigate} account={catalog.settlement.accountId} {...scope} month={month} />}
-        {(!context.client || contract) &&
-          <WorkspaceSummary key={month} {...props} month={period?.month} showHistory={!context.client}>
+        {(!context.client || selected) &&
+          <WorkspaceSummary key={month} {...props} month={month} contractId={binding?.contractId} showHistory={!context.client}>
             {summary => <LedgerOperationScreen {...common} screen="overview" summary={summary}
               navigation={{ openClose: () => navigate("close"), openTask: id => {
                 if (id === "time" || id === "expenses" || id === "bank") navigate(id);
@@ -190,21 +198,19 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
         </>;
       break;
     case "close":
-      panel = context.client && !contract
-        ? unavailable("Для выбранного договора нет расчёта.")
-        : <MonthChecks key={month} {...props} month={month}>
-            {ready => contract
-              ? <CloseWithCompensations client={client} clientId={contract.clientId} contract={contract} month={month}
-                closeAllowed={ready} projects={projects.filter(row => row.clientId === contract.clientId).map(row => row.id)}
-                projectName={id => projects.find(row => row.id === id)?.name ?? id} />
-              : unavailable("Добавьте расчётный договор и его версию в реестре.")}
-          </MonthChecks>;
+      panel = contract
+        ? <MonthChecks key={month} {...props} month={month} contractId={contract.id}>
+            {ready => <CloseWithCompensations client={client} clientId={contract.clientId} contract={contract} month={month}
+              closeAllowed={ready} projects={projects.filter(row => row.clientId === contract.clientId).map(row => row.id)}
+              projectName={id => projects.find(row => row.id === id)?.name ?? id} />}
+          </MonthChecks>
+        : billingUnavailable();
       break;
     case "invoices":
       panel = <>
         {contract
           ? <OutgoingInvoicesPanel client={client} clientId={contract.clientId} contract={contract} months={[month]} />
-          : unavailable("Добавьте расчётный договор в реестре.")}
+          : billingUnavailable()}
         <ImportedInvoicesPanel client={client} />
       </>;
       break;
@@ -253,9 +259,9 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     {context.client && section !== "history" && <section className="ledger-record-card ledger-context-card" aria-label="Расчётный контекст">
       <div className="ledger-record-row">
         <div><strong>{context.client.label}</strong>{selected && <small>{selected.reference}</small>}</div>
-        {catalog?.settlement && scope
-          ? <span className="ledger-badge">{catalog.settlement.contour === "employment" ? "Трудовой договор" : "Autónomo"}
-            {" · "}{catalog.settlement.accountId}{" · "}{catalog.settlement.currency}</span>
+        {binding && scope
+          ? <span className="ledger-badge">{binding.contour === "employment" ? "Трудовой договор" : "Autónomo"}
+            {" · "}{binding.accountId}{" · "}{binding.currency}</span>
           : <span className="ledger-badge" data-tone="warning">Расчёты не настроены</span>}
       </div>
       {choices.length > 1 && <label className="ledger-context-field">Договор
@@ -280,7 +286,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
       {!quarterTaxpayer && <option value="">Выберите налогоплательщика</option>}
       {businesses.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
     </select></label>
-      {billingBusiness?.kind === "client" && quarterTaxpayer !== billingBusiness.businessId && <p role="status">
+      {quarterClient?.kind === "client" && quarterTaxpayer !== quarterClient.businessId && <p role="status">
         Выберите налогоплательщика расчётного договора.
       </p>}
     </>}

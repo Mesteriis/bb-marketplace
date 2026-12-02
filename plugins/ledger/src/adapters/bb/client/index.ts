@@ -149,6 +149,22 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
     return active;
   }
 
+  async function confirmSession(token: string, started: number) {
+    let confirmation: Response;
+    try {
+      confirmation = await post("session", token);
+    } catch (error) {
+      requireCurrentSession(started);
+      throw error;
+    }
+    requireCurrentSession(started);
+    if (confirmation.status === 401 || confirmation.status === 403) {
+      reset();
+      throw new LedgerClientError("session_ended");
+    }
+    if (confirmation.status !== 204) throw new LedgerClientError("operation_failed");
+  }
+
   async function call<Method extends Extract<keyof Contract, string>>(
     method: Method,
     input?: PluginRpcCallArgs<Contract[Method]>[0] & object,
@@ -164,23 +180,15 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
     } catch (error) {
       requireCurrentSession(started);
       const safe = rpcError(error);
-      if (safe.code === "forbidden") reset();
+      if (safe.code === "forbidden") {
+        await confirmSession(token, started);
+        requireCurrentSession(started);
+      }
       throw safe;
     }
     requireCurrentSession(started);
-    let confirmation: Response;
-    try {
-      confirmation = await post("session", token);
-    } catch (error) {
-      requireCurrentSession(started);
-      throw error;
-    }
+    await confirmSession(token, started);
     requireCurrentSession(started);
-    if (confirmation.status === 401 || confirmation.status === 403) {
-      reset();
-      throw new LedgerClientError("session_ended");
-    }
-    if (confirmation.status !== 204) throw new LedgerClientError("operation_failed");
     return result;
   }
 

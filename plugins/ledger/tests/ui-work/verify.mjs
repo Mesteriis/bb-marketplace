@@ -219,10 +219,53 @@ async function verifyRegistryMatrix() {
   }
 }
 
+async function verifyContractAssignment() {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, timezoneId: "UTC" });
+  try {
+    await page.route("https://ledger.test/work?assignment", route => route.fulfill({
+      contentType: "text/html", body: '<html lang="ru"><meta charset="utf-8"><div id="root"></div></html>',
+    }));
+    await page.goto("https://ledger.test/work?assignment");
+    await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
+    await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
+    await page.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("client");
+    await page.getByRole("combobox", { name: "Проект", exact: true }).selectOption("project");
+    await page.getByRole("button", { name: "Маршрут времени", exact: true }).click();
+    const row = page.locator(".lw-record").filter({ hasText: "TEST-2" });
+    await row.getByText("Привязать запись", { exact: true }).click({ timeout: 5000 });
+    await row.getByRole("combobox", { name: "Задача", exact: true }).selectOption('["project","task-2"]');
+    const contract = row.getByRole("combobox", { name: "Договор", exact: true });
+    assert.deepEqual(await contract.getByRole("option").allTextContents(), ["Выберите договор", "T-01", "T-02"]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await contract.selectOption("contract-2");
+    await row.getByRole("button", { name: "Сохранить привязку", exact: true }).click();
+    await page.getByText("Запись привязана.", { exact: true }).waitFor();
+    const review = page.getByRole("heading", { name: "Неразобранные записи" }).locator("..").locator("..");
+    const single = review.locator(".lw-record").filter({ hasText: "TEST-1" });
+    await single.getByText("Привязать запись", { exact: true }).click();
+    await single.getByRole("combobox", { name: "Задача", exact: true }).selectOption('["project","task"]');
+    assert.equal(await single.getByRole("combobox", { name: "Договор", exact: true }).count(), 0);
+    await single.getByRole("button", { name: "Сохранить привязку", exact: true }).click();
+    await page.waitForFunction(() => window.ledgerTestCalls.filter(([method]) => method === "assign").length === 2);
+    assert.deepEqual(await page.evaluate(() => window.ledgerTestCalls
+      .filter(([method]) => method === "assign").map(([, input]) => input)), [
+      { instance: "fake", issueKey: "TEST-2", remoteId: "review", day: "2026-11-02", projectId: "project",
+        taskId: "task-2", contractId: "contract-2" },
+      { instance: "fake", issueKey: "TEST-1", remoteId: "single", day: "2026-11-02", projectId: "project", taskId: "task" },
+    ]);
+    console.log("PASS: multiple and single contract assignment");
+  } finally {
+    await page.close();
+  }
+}
+
 const errors = [];
 try {
-  await verifyRegistryMatrix();
-  if (!process.argv.includes("--registry-only")) await verifyExistingScreens().catch(error => {
+  const assignmentOnly = process.argv.includes("--assignment-only");
+  if (!assignmentOnly) await verifyRegistryMatrix();
+  if (!process.argv.includes("--registry-only")) await verifyContractAssignment();
+  if (!assignmentOnly && !process.argv.includes("--registry-only")) await verifyExistingScreens().catch(error => {
     if (errors.length) throw new Error(errors.join("\n"), { cause: error });
     throw error;
   });

@@ -97,3 +97,47 @@ test("production confirmation checks the receipt and amount, then reads persiste
   assert.deepEqual(await rpc("expenses.confirmCompensation", input), { ...value, status: "confirmed" });
   assert.deepEqual(await rpc("expenses.compensations", lookup), [{ ...value, status: "confirmed" }]);
 });
+
+test("owner can calculate a registry contract without a server configuration file", async t => {
+  const { bb, unlock, rpc } = await setup(t);
+  const token = await unlock();
+  const contractId = "direct-contract";
+  const clientId = "direct-client";
+  for (const row of [
+    { kind: "business", id: "direct-business", name: "Synthetic company" },
+    { kind: "client", id: clientId, businessId: "direct-business", name: "Synthetic client" },
+    { kind: "contract", id: contractId, clientId, reference: "Synthetic direct contract", conversion: { kind: "none" } },
+    { kind: "contractVersion", id: "direct-v1", contractId, version: 1, startsOn: "2026-11-01", source: "Synthetic policy" },
+    { kind: "project", id: projectId, clientId, name: "Synthetic project" },
+    { kind: "rate", id: "direct-rate", contractId, projectId, minor: "4500", currency: "EUR", unit: "hour",
+      source: "Synthetic rate", startsOn: "2026-11-01", endsBefore: null },
+  ]) await rpc("registry.add", { ...row, token });
+  await rpc("registry.setSettlement", { token, contractId, clientId, contour: "autonomo", currency: "EUR", accountId: "direct-bank" });
+  const { createTimeStore } = await import("../../src/adapters/bb/time/store.ts");
+  const storage = bb.storage.database();
+  createTimeStore({ exec: sql => storage.exec(sql), prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql) }).insert({
+    id: "direct-worklog", source: "manual", sourceId: null, state: "submitted", remoteId: null,
+    target: { projectId, contractId, taskId: "direct-task", jira: null },
+    startedAt: "2026-11-12T08:00:00Z", seconds: 7200, comment: "",
+  });
+  const { calculation } = await rpc("billing.preview", { token, contractId, month: "2026-11", compensations: [] }) as
+    { calculation: { kind: string; totalMinor: string; currency: string } };
+  assert.deepEqual([calculation.kind, calculation.totalMinor, calculation.currency], ["calculated_direct", "9000", "EUR"]);
+  assert.equal(Object.hasOwn(await rpc("workspace.registry", { token }) as object, "contractId"), false);
+});
+
+test("server accepts a config containing legacy project and policy fields", async t => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const directory = mkdtempSync(join(tmpdir(), "ledger-legacy-config-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, "config.json");
+  writeFileSync(path, JSON.stringify({ archive: "legacy", jira: [], tax: [],
+    contractId: "legacy-contract", billingProjectId: "quarter-project", projectIds: ["retired-project"],
+    policies: [{ startsOn: "2026-11-01", policy: { contractId: "retired-contract" } }],
+  }), { mode: 0o600 });
+  const { rpc, unlock } = await setup(t, directory, path);
+  const registry = await rpc("workspace.registry", { token: await unlock() }) as { archive: string };
+  assert.equal(registry.archive, "legacy");
+});

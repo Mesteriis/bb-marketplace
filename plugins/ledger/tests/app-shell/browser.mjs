@@ -35,12 +35,14 @@ test("entry enforces Retry-After, preserves WorkScreens navigation and clears pr
   let attempts = 0;
   let token;
   let revoked = 0;
+  const billingCalls = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.route(origin + "/**", async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/rpc") {
       const { method, input } = request.postDataJSON();
+      if (method.startsWith("billing.") && !method.startsWith("billing.imported")) billingCalls.push(method);
       try {
         await route.fulfill({ json: await rpc(method, input) });
       } catch (error) {
@@ -112,6 +114,15 @@ test("entry enforces Retry-After, preserves WorkScreens navigation and clears pr
   await page.getByText("Открыть T-01", { exact: true }).waitFor();
   assert.equal(await client.inputValue(), "client");
 
+  for (const screen of ["Закрытие месяца", "Счета"]) {
+    await section(screen).click();
+    await page.getByText("Сначала выберите контур и расчётный счёт договора.", { exact: true }).waitFor();
+    assert.equal(await button("Выйти").isVisible(), true);
+  }
+  assert.deepEqual(billingCalls, []);
+  await section("Договоры").click();
+  await page.getByText("Открыть T-01", { exact: true }).waitFor();
+
   await page.setViewportSize({ width: 390, height: 844 });
   const menu = button("Меню разделов");
   await menu.click();
@@ -170,7 +181,17 @@ test("подключённые экраны проводят от проверо
     category: "other", date: "2026-11-12", minor: "2499", currency: "EUR", basis: "Учебный чек" });
   await rpc("expense_original_upload", { token, projectId: scope.projectId, expenseId,
     kind: "receipt", name: "test.pdf", source: { kind: "manual" }, content: pdf.toString("base64") });
-  const statement = { token, account: "test-bank",
+  await rpc("registry.add", { token, kind: "contract", id: "unconfigured", clientId: "customer", reference: "T-04" });
+  const firstContract = { clientId: "customer", contractId: "itq" };
+  await rpc("registry.setSettlement", { token, ...firstContract, contour: "autonomo", currency: "EUR", accountId: "test-bank" });
+  for (const [id, reference, contour, accountId] of [
+    ["second", "T-02", "autonomo", "second-bank"],
+    ["employment", "T-03", "employment", "salary-bank"],
+  ]) {
+    await rpc("registry.add", { token, kind: "contract", id, clientId: "customer", reference, conversion: { kind: "none" } });
+    await rpc("registry.setSettlement", { token, clientId: "customer", contractId: id, contour, currency: "EUR", accountId });
+  }
+  const statement = { token, ...firstContract, account: "test-bank",
     csv: "id,date,amount,currency,description\nop,2026-10-12,59.50,EUR,Synthetic" };
   const batch = await rpc("bank.previewImport", statement);
   await rpc("bank.applyImport", { ...statement, confirmation: batch.token });
@@ -187,12 +208,16 @@ test("подключённые экраны проводят от проверо
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
   page.setDefaultTimeout(5000);
   const errors = [];
+  const billingSelections = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.route(origin + "/**", async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/rpc") {
       const { method, input } = request.postDataJSON();
+      if (method.startsWith("billing.") && !method.startsWith("billing.imported")) {
+        billingSelections.push([method, input.contractId]);
+      }
       try {
         await route.fulfill({ json: await rpc(method, input) });
       } catch (error) {
@@ -219,6 +244,12 @@ test("подключённые экраны проводят от проверо
   await page.getByText("Выпуск счёта", { exact: true }).waitFor();
   assert.equal(await button("Открыть задачу «Подтвердить перенос MacTower»").count(), 0);
   assert.equal(await section("Перенос MacTower").count(), 0);
+  await section("Клиенты").click();
+  const client = page.getByRole("combobox", { name: "Клиент", exact: true });
+  await client.selectOption("customer");
+  await section("Обзор").click();
+  const contract = page.getByRole("combobox", { name: "Договор", exact: true });
+  await contract.selectOption("itq");
   for (const [task, destination] of [
     ["Учесть встречу", "Время и встречи"],
     ["Проверить чек", "Расходы и компенсации"],
@@ -232,6 +263,30 @@ test("подключённые экраны проводят от проверо
   await heading("Проверки перед закрытием").waitFor();
   await button("Открыть задачу «Проверить чек»").waitFor();
 
+  await contract.selectOption("second");
+  await page.getByText("Все проверки пройдены.", { exact: true }).waitFor();
+  await section("Счета").click();
+  await page.getByText("Нет закрытых расчётов для исходящих счетов.", { exact: true }).waitFor();
+  await contract.selectOption("itq");
+  await page.getByText("№ 6", { exact: false }).first().waitFor();
+  await contract.selectOption("employment");
+  await page.getByText("Расчёт месяца доступен договорам autónomo.", { exact: true }).waitFor();
+  await section("Закрытие месяца").click();
+  await page.getByText("Расчёт месяца доступен договорам autónomo.", { exact: true }).waitFor();
+  await section("Обзор").click();
+  await page.getByText("Трудовой договор · salary-bank · EUR", { exact: true }).waitFor();
+  await button("Открыть задачу «Проверить чек»").waitFor();
+  assert.equal(await page.getByText("Начисления", { exact: true }).count(), 0);
+  assert.equal(await button("Выйти").isVisible(), true);
+
+  await contract.selectOption("unconfigured");
+  await page.getByText("Сначала выберите контур и расчётный счёт договора.", { exact: true }).waitFor();
+  assert.equal(await button("Выйти").isVisible(), true);
+  assert.deepEqual([...new Set(billingSelections.map(([, id]) => id))].sort(), ["itq", "second"]);
+  assert.ok(billingSelections.some(([rpc, id]) => rpc === "billing.latest" && id === "second"));
+
+  await section("Клиенты").click();
+  await client.selectOption("");
   await section("Квартальный пакет").click();
   const taxpayer = page.getByRole("combobox", { name: "Налогоплательщик" });
   await taxpayer.selectOption("another-tax");

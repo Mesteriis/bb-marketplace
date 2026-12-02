@@ -17,7 +17,7 @@ async function setup(t: TestContext) {
   const { rpc, token, bb, close, attach } = await quarterFixture(t);
   const call = (method: string, input: object = {}) => rpc(method, { token, ...input });
   await call("registry.add", { kind: "client", id: "worker", businessId: "test-tax", name: "Synthetic employee" });
-  await call("registry.add", { kind: "contract", id: "job", clientId: "worker", reference: "Synthetic employment" });
+  await call("registry.add", { kind: "contract", id: "job", clientId: "worker", reference: "Synthetic employment", importedArchive: "salary-archive" });
   await call("registry.add", { kind: "project", id: scope.projectId, clientId: "customer", name: "Synthetic project",
     jiraInstance: "stub", jiraProjectKey: "TEST" });
   const business = { clientId: "customer", contractId: "itq" };
@@ -33,6 +33,25 @@ async function setup(t: TestContext) {
     ('legacy-archive',2026,1,'2026-10','GBP','1234',X'00','x',X'00','y');`);
   return { call, db, business, employee, close, attach };
 }
+
+test("архив сверки берётся из выбранного договора autónomo", async t => {
+  const { call, db, business, employee } = await setup(t);
+  const second = { clientId: "customer", contractId: "second" };
+  await call("registry.add", { kind: "contract", id: second.contractId, clientId: second.clientId, reference: "Second" });
+  await call("registry.setSettlement", { ...second, accountId: "second-bank", currency: "EUR", contour: "autonomo" });
+  await call("registry.add", { kind: "contract", id: "archive-contract", clientId: "customer",
+    reference: "Archive contract", importedArchive: "mactower" });
+  await call("registry.setSettlement", { clientId: "customer", contractId: "archive-contract",
+    accountId: "archive-bank", currency: "EUR", contour: "autonomo" });
+  const storage = {
+    exec: (sql: string) => db.exec(sql),
+    prepare: (sql: string) => db.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
+  };
+  const accounting = accountingContext(storage, createRegistryStore(storage), { role: "owner", id: "ledger-owner" });
+  assert.equal(accounting.invoiceArchive({ ...business, contractId: "archive-contract" }), "mactower");
+  assert.equal(accounting.invoiceArchive(second), null);
+  assert.equal(accounting.invoiceArchive(employee), null);
+});
 
 test("банковские операции и каталог ограничены выбранным клиентом и счётом даже при совпадающей валюте", async t => {
   const { call, business, employee } = await setup(t);
@@ -75,7 +94,7 @@ test("остаток и предложение сверки относятся �
 test("закрытие месяца и готовность квартала используют только расчётный контур ITQ", async t => {
   const { call, db } = await setup(t);
   db.exec("INSERT INTO ledger_bank_operations VALUES ('salary-bank','salary-in','2026-10-15','15555','EUR','salary')");
-  const checks = await call("workspace.monthChecks", { month: "2026-10" }) as { id: string; completed: boolean }[];
+  const checks = await call("workspace.monthChecks", { month: "2026-10", contractId: "itq" }) as { id: string; completed: boolean }[];
   assert.equal(checks.find(row => row.id === "bank")?.completed, true);
   assert.deepEqual(await call("export.quarterReadiness", { ...scope, projectId: "employment-project" }), { ready: false, invoices: [] });
 });
@@ -86,7 +105,7 @@ test("явный учёт поступления без счёта снимае�
     ('business-bank','interest','2026-10-15','123','EUR','Bank interest'),
     ('business-bank','invoice-in','2026-11-30','6000','EUR','Invoice receipt')`);
   async function bankCheck(month: string) {
-    const checks = await call("workspace.monthChecks", { month }) as { id: string; completed: boolean }[];
+    const checks = await call("workspace.monthChecks", { month, contractId: "itq" }) as { id: string; completed: boolean }[];
     return checks.find(row => row.id === "bank")?.completed;
   }
   assert.equal(await bankCheck("2026-10"), false);
@@ -277,7 +296,7 @@ test("штатно выпущенный счёт доступен для scoped 
   assert.equal(target.prepare("SELECT number FROM imported_invoices WHERE number=6").get(), undefined);
   const actor = { id: "ledger-owner", role: "owner" as const };
   const registry = createRegistryStore(target);
-  const restoredBank = createReconciliation(target, accountingContext(target, registry, actor, business.contractId, invoice.archive));
+  const restoredBank = createReconciliation(target, accountingContext(target, registry, actor));
   assert.equal(restoredBank.balance(invoice, business).remainingMinor, "0");
   assert.deepEqual(restoredBank.confirm(input.operation, invoice, "0", proposal.token, null, business), confirmed);
 
@@ -390,7 +409,7 @@ test("профиль и снимок с целочисленным номеро�
   assert.equal(target.prepare("SELECT type FROM pragma_table_info('ledger_bank_payments') WHERE name='number'").get()?.type, "INTEGER");
 
   const actor = { id: "ledger-owner", role: "owner" as const };
-  const accounting = accountingContext(source, createRegistryStore(source), actor, business.contractId, invoice.archive);
+  const accounting = accountingContext(source, createRegistryStore(source), actor);
   const bank = createReconciliation(source, accounting);
   assert.deepEqual(bank.confirm(operation, invoice, "0", token, "partial_payment", business), confirmed);
   assert.equal(preview(source, oldSnapshot).ledger_bank_payments, 1);

@@ -113,7 +113,7 @@ export function createReconciliation(db: ImportDatabase, accounting?: Accounting
 
   function readInvoice(key: InvoiceKey, scope?: AccountingSelection, account?: string,
     writing = false, replay?: { issued?: IssuedInvoiceSource }): { invoice: InvoiceSource; payments: Payment[] } {
-    if (accounting && (scope ? accounting.invoiceArchive(scope) !== key.archive : accounting.reservedArchive() === key.archive)) {
+    if (accounting && (scope ? accounting.invoiceArchive(scope) !== key.archive : accounting.reservedArchives().includes(key.archive))) {
       throw new ReconciliationError("Счёт для сверки не относится к выбранному контуру.");
     }
     const settlement = (scope && accounting?.current(scope)) ?? undefined;
@@ -174,7 +174,7 @@ export function createReconciliation(db: ImportDatabase, accounting?: Accounting
       const binding = scope && accounting?.current(scope);
       return reconciliationInvoiceCatalog(db, {
         archive: archive || undefined,
-        excludedArchive: scope ? undefined : accounting?.reservedArchive() ?? undefined,
+        excludedArchives: scope ? undefined : accounting?.reservedArchives(),
         currency: binding?.currency, issuedContract: binding?.contractId,
       });
     },

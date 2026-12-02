@@ -300,3 +300,22 @@ test("trusted entry requests a session without a key and supports an older BB re
   assert.deepEqual((await client.enter())?.scopes, ["registry"]);
   assert.deepEqual(client.getSession()?.scopes, ["registry"]);
 });
+
+test("an RPC refusal preserves a valid owner session", async t => {
+  const { client, failRpc } = await setup(t);
+  const session = await client.unlock(credential);
+  failRpc(new experimental_PluginRpcCallError({ code: "forbidden", message: "Contract unavailable" }));
+  await assert.rejects(client.call("registry.read"), { code: "forbidden" });
+  assert.equal(client.getSession(), session);
+  failRpc(undefined);
+  assert.equal(await client.call("registry.read"), "synthetic ledger data");
+});
+
+test("an RPC refusal with revoked owner authorization clears the session", async t => {
+  const { client, access, urls } = await setup(t);
+  await client.unlock(credential);
+  access.revokeAll();
+  await assert.rejects(client.call("registry.read"), { code: "session_ended" });
+  assert.equal(client.getSession(), null);
+  assert.match(urls.at(-1) ?? "", /\/owner\/session$/);
+});

@@ -10,9 +10,10 @@ import type { ledgerConfig } from "./config.ts";
 
 export function issuedBilling(store: ReturnType<typeof openBillingStore>, registry: ReturnType<typeof createRegistryStore>,
   owner: Actor, config: ReturnType<typeof ledgerConfig>): BillingExportPort {
+  const quarterContractId = config.contractId;
   return {
     readExpected({ projectId, from, until }) {
-      return projectId === config.billingProjectId ? store.readExpected(config.contractId, from, until) : [];
+      return projectId === config.billingProjectId ? store.readExpected(quarterContractId, from, until) : [];
     },
     *readIssued({ projectId, from, until }) {
       if (!config.billingProjectId || projectId !== config.billingProjectId) return;
@@ -21,7 +22,7 @@ export function issuedBilling(store: ReturnType<typeof openBillingStore>, regist
       }[]; number: string; issuedOn: string }>();
       for (const { metadata, bytes } of store.readOriginals()) {
         const { contractId, month, version, revision, kind, number, issuedOn, name, sha256 } = metadata;
-        if (contractId !== config.contractId || issuedOn < from || issuedOn >= until) continue;
+        if (contractId !== quarterContractId || issuedOn < from || issuedOn >= until) continue;
         const key = `${contractId}:${month}:${version}`;
         if (kind === "issued" && !invoices.has(key)) {
           invoices.set(key, { issued: store.version(metadata), originals: [], number, issuedOn });
@@ -41,7 +42,7 @@ export function issuedBilling(store: ReturnType<typeof openBillingStore>, regist
         } while (after !== undefined);
         throw new Error("Участник выпущенного счёта отсутствует в реестре.");
       }
-      const contract = nameFor("contract", config.contractId);
+      const contract = nameFor("contract", quarterContractId);
       if (contract.kind !== "contract") throw new Error("Договор для экспорта отсутствует.");
       const client = nameFor("client", contract.clientId);
       if (client.kind !== "client") throw new Error("Клиент для экспорта отсутствует.");

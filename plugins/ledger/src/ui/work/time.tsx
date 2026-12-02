@@ -6,6 +6,7 @@ import { Card, DateLabel, Empty, Feedback, Form, Row, describeIssue, useMutation
 import type { Calendar, TaskChoice, WorkScreensProps } from "./types.ts";
 
 type TimeProps = WorkScreensProps["time"];
+type Contract = Extract<RegistryRecord, { kind: "contract" }>;
 type Project = Extract<RegistryRecord, { kind: "project" }>;
 type Mode = "manual" | "timerStart" | "meeting";
 type Load = { state: "loading" } | { state: "ready"; calendar: Calendar } | { state: "error"; message: string };
@@ -25,8 +26,10 @@ function taskKey(task: TaskChoice) {
   return JSON.stringify([task.projectId, task.id]);
 }
 
-function TaskField({ tasks, projects }: { tasks: readonly TaskChoice[]; projects: readonly Project[] }) {
-  return <label>Задача<select required name="task">
+function TaskField({ tasks, projects, change }: {
+  tasks: readonly TaskChoice[]; projects: readonly Project[]; change?: (key: string) => void;
+}) {
+  return <label>Задача<select required name="task" onChange={change && (event => change(event.currentTarget.value))}>
     <option value="">Выберите задачу</option>
     {tasks.map(task => <option key={taskKey(task)} value={taskKey(task)}>
       {task.label} · {projects.find(project => project.id === task.projectId)?.name ?? task.projectId}
@@ -34,12 +37,44 @@ function TaskField({ tasks, projects }: { tasks: readonly TaskChoice[]; projects
   </select></label>;
 }
 
-function RecordList({ rows, title, time, tasks, projects, refresh }: {
+function AssignmentForm({ row, tasks, projects, contracts, mutation, assign }: {
+  row: CalendarEntry & { jira: NonNullable<CalendarEntry["jira"]>; remoteId: string };
+  tasks: readonly TaskChoice[];
+  projects: readonly Project[];
+  contracts: readonly Contract[];
+  mutation: ReturnType<typeof useMutation>;
+  assign: TimeProps["operations"]["assign"];
+}) {
+  const [task, setTask] = useState("");
+  const candidates = [...new Set(row.assignmentTargets?.filter(target =>
+    task === JSON.stringify([target.projectId, target.taskId])).map(target => target.contractId))];
+  return <details>
+    <summary>Привязать запись</summary>
+    <Form label="Сохранить привязку" pending={mutation.pending} submit={data => mutation.run(async () => {
+      const target = tasks.find(item => taskKey(item) === value(data, "task"));
+      if (!target) throw new Error("Выберите задачу для привязки.");
+      const contractId = value(data, "contract");
+      if (candidates.length > 1 && !candidates.includes(contractId)) throw new Error("Выберите договор для списания.");
+      await assign({ ...row.jira, remoteId: row.remoteId, day: row.day, projectId: target.projectId, taskId: target.id,
+        ...(candidates.length > 1 ? { contractId } : {}) });
+    }, "Запись привязана.")}>
+      <TaskField tasks={tasks} projects={projects} change={setTask} />
+      {candidates.length > 1 && <label>Договор<select key={task} required name="contract">
+        <option value="">Выберите договор</option>
+        {candidates.map(id => <option key={id} value={id}>{contracts.find(contract => contract.id === id)?.reference ?? id}</option>)}
+      </select></label>}
+    </Form>
+  </details>;
+}
+
+function RecordList({ rows, title, time, tasks, projects, contracts, projectIds, refresh }: {
   rows: CalendarEntry[];
   title: string;
   time: TimeProps;
   tasks: readonly TaskChoice[];
   projects: readonly Project[];
+  contracts: readonly Contract[];
+  projectIds?: ReadonlySet<string>;
   refresh: () => void;
 }) {
   const mutation = useMutation(refresh);
@@ -64,7 +99,13 @@ function RecordList({ rows, title, time, tasks, projects, refresh }: {
       const task = time.tasks.find(item => item.id === row.target?.taskId && item.projectId === row.target.projectId);
       const project = projects.find(item => item.id === row.target?.projectId);
       const assignable = row.needsReview && !row.target && !id && jira && remoteId && row.state === "submitted";
-      const availableTasks = assignable ? tasks.filter(item => matchesIssue(item.jira, jira)) : [];
+      const availableTasks = !assignable ? [] : row.assignmentTargets
+        ? [...new Map(row.assignmentTargets.filter(target => projectIds?.has(target.projectId)).map(target => {
+            const item = { id: target.taskId, projectId: target.projectId, jira: target.jira,
+              label: tasks.find(task => task.projectId === target.projectId && task.id === target.taskId)?.label ?? target.taskId };
+            return [taskKey(item), item] as const;
+          })).values()]
+        : tasks.filter(item => matchesIssue(item.jira, jira));
       return <div key={id ?? JSON.stringify([jira?.instance, remoteId, row.day])} className="lw-record">
         <Row title={task?.label ?? jira?.issueKey ?? row.target?.taskId ?? "Запись без привязки"}
           detail={<><DateLabel date={row.day} /> · {sources[row.origin]}{project && ` · ${project.name}`}
@@ -79,16 +120,9 @@ function RecordList({ rows, title, time, tasks, projects, refresh }: {
         {canEdit && id && row.state === "unknown" &&
           <button disabled={mutation.pending || jiraUnavailable}
             onClick={() => void post(id, "recover")}>Проверить списание в Jira</button>}
-        {canEdit && assignable && availableTasks.length > 0 && <details>
-          <summary>Привязать запись</summary>
-          <Form label="Сохранить привязку" pending={mutation.pending} submit={data => mutation.run(async () => {
-            const target = availableTasks.find(task => taskKey(task) === value(data, "task"));
-            if (!target) throw new Error("Выберите задачу для привязки.");
-            await operations.assign({ ...jira, remoteId, day: row.day, projectId: target.projectId, taskId: target.id });
-          }, "Запись привязана.")}>
-            <TaskField tasks={availableTasks} projects={projects} />
-          </Form>
-        </details>}
+        {canEdit && assignable && availableTasks.length > 0 &&
+          <AssignmentForm row={{ ...row, jira, remoteId }} tasks={availableTasks} {...{ projects, contracts, mutation }}
+            assign={operations.assign} />}
         {canEdit && assignable && availableTasks.length === 0 && <small>Для этой записи нет доступной задачи с тем же ключом и экземпляром Jira.</small>}
       </div>;
     })}
@@ -184,9 +218,10 @@ function ActiveTimer({ timer, time, refresh, stopped }: {
   </Card>;
 }
 
-export function Time({ time, projects, projectIds, allowAssignments }: {
+export function Time({ time, projects, contracts, projectIds, allowAssignments }: {
   time: TimeProps;
   projects: readonly Project[];
+  contracts: readonly Contract[];
   projectIds?: ReadonlySet<string>;
   allowAssignments: boolean;
 }) {
@@ -210,11 +245,13 @@ export function Time({ time, projects, projectIds, allowAssignments }: {
   }, [calendar, view, month, revision]);
 
   const result = load.state === "ready" ? load.calendar : undefined;
-  const rows = result?.entries.filter(row => !projectIds || (row.target && projectIds.has(row.target.projectId))) ?? [];
+  const rows = result?.entries.filter(row => !projectIds || (row.target && projectIds.has(row.target.projectId)) ||
+    row.assignmentTargets?.some(target => projectIds.has(target.projectId))) ?? [];
   const localRows = rows.filter(row => row.origin === "ledger");
   const externalRows = rows.filter(row => row.origin !== "ledger" && !row.needsReview);
   const reviewRows = rows.filter(row => row.origin !== "ledger" && row.needsReview);
-  const tasks = allowAssignments ? time.tasks.filter(task => projectIds?.has(task.projectId)) : [];
+  const tasks = allowAssignments ? [...new Map(time.tasks.filter(task => projectIds?.has(task.projectId))
+    .map(task => [taskKey(task), task])).values()] : [];
   const active = rows.find(row => row.state === "running" && row.localId && row.startedAt);
   const loadedTimer = active?.localId && active.startedAt ? { id: active.localId, startedAt: active.startedAt } : undefined;
   const running = [timer, time.runningTimer, loadedTimer].find(item => item && item.id !== stoppedId);
@@ -248,9 +285,9 @@ export function Time({ time, projects, projectIds, allowAssignments }: {
     <div className="lw-grid">
       <div className="lw-stack">
         {result && <>
-          <RecordList title="Записи Ledger" rows={localRows} {...{ time, tasks, projects, refresh }} />
-          <RecordList title="Внешние записи" rows={externalRows} {...{ time, tasks, projects, refresh }} />
-          <RecordList title="Неразобранные записи" rows={reviewRows} {...{ time, tasks, projects, refresh }} />
+          <RecordList title="Записи Ledger" rows={localRows} {...{ time, tasks, projects, contracts, projectIds, refresh }} />
+          <RecordList title="Внешние записи" rows={externalRows} {...{ time, tasks, projects, contracts, projectIds, refresh }} />
+          <RecordList title="Неразобранные записи" rows={reviewRows} {...{ time, tasks, projects, contracts, projectIds, refresh }} />
         </>}
       </div>
       {time.canEdit && <DraftActions key={JSON.stringify([...projectIds ?? []])} time={time} tasks={tasks} projects={projects}

@@ -8,11 +8,12 @@ import { useFinanceData } from "../finance-screens/resource.ts";
 import type { LedgerScreenProps } from "./index.ts";
 
 type Access = Pick<LedgerScreenProps, "call" | "session">;
+type CheckSelection = { month?: string; contractId?: string };
 type Events = z.output<typeof activityRow>[];
 
-function useChecks({ call, session, month }: Access & { month?: string }) {
-  return useFinanceData(async () => month && session.scopes.includes("archive")
-    ? monthCheck.array().parse(await call("workspace.monthChecks", { month })) : []);
+function useChecks({ call, session, month, contractId }: Access & CheckSelection) {
+  return useFinanceData(async () => month && contractId && session.scopes.includes("archive")
+    ? monthCheck.array().parse(await call("workspace.monthChecks", { month, contractId })) : []);
 }
 
 function useActivity({ call, session }: Access, enabled = true) {
@@ -40,7 +41,7 @@ function eventDetail(event: Events[number]) {
   return [event.at?.slice(0, 10), event.detail].filter(Boolean).join(" · ");
 }
 
-export function WorkspaceSummary(props: Access & { month?: string;
+export function WorkspaceSummary(props: Access & CheckSelection & {
   showHistory: boolean; children: (data: Pick<OverviewData, "tasks" | "history">) => ReactNode;
 }) {
   const checks = useChecks(props).data;
@@ -56,7 +57,7 @@ export function WorkspaceSummary(props: Access & { month?: string;
 }
 
 export function MonthChecks(props: Access & Pick<LedgerScreenProps, "navigate"> & {
-  month: string; children: (ready: boolean) => ReactNode;
+  month: string; contractId: string; children: (ready: boolean) => ReactNode;
 }) {
   const { data } = useChecks(props);
   const open = data.status === "ready" ? data.value.filter(check => !check.completed) : [];

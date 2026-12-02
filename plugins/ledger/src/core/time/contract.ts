@@ -25,7 +25,7 @@ export const calendarEntry = z.object({
   day, startedAt: instant.nullable(), seconds: seconds.nullable(),
   origin: z.enum(["ledger", "jira", "mactower"]), state: entry.shape.state,
   target: target.nullable(), localId: id.nullable(), remoteId: id.nullable(), jira: jiraIssue.nullable(),
-  needsReview: z.boolean(),
+  needsReview: z.boolean(), assignmentTargets: z.array(target).optional(),
 }).strict();
 
 export const timeSchemas = {

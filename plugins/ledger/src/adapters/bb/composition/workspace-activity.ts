@@ -1,9 +1,9 @@
-import type { Settlement } from "../../../core/registry/model.ts";
+import { id, type Settlement } from "../../../core/registry/model.ts";
 import type { InvoiceKey, invoiceBalance } from "../../../core/reconciliation/payment.ts";
 import type { AccountingContext, AccountingSelection } from "../reconciliation/accounting.ts";
-import { defineRpcContract } from "@get-bb/plugin-sdk";
+import { defineRpcContract, experimental_PluginRpcRefusal } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { month, type RateLookup } from "../../../core/billing/contracts.ts";
+import { month } from "../../../core/billing/contracts.ts";
 import { activityRow, monthCheck } from "../../../core/workspace/activity.ts";
 import { expenseMatchesContract } from "../billing/compensations.ts";
 import type { LedgerScope } from "../access/index.ts";
@@ -11,7 +11,7 @@ import type { ImportDatabase } from "../import.ts";
 import type { createOwnerRpc } from "./owner-rpc.ts";
 
 export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRpc>, db: ImportDatabase,
-  contractId: string, accounting: AccountingContext, rateOn: RateLookup, permitted: (scope: LedgerScope) => boolean) {
+  accounting: AccountingContext, permitted: (scope: LedgerScope) => boolean) {
   const sources = [
     { scope: "archive", kind: "import", title: "Перенос MacTower", sql: "SELECT token AS id, applied_at AS at, '' AS detail FROM mactower_import_runs" },
     { scope: "time", kind: "close", title: "Закрытие месяца", sql: `SELECT rowid AS id, json_extract(body, '$.closedAt') AS at,
@@ -51,26 +51,23 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       LEFT JOIN ledger_confirmed_compensations c ON c.project_id=e.project_id AND c.expense_id=e.id AND c.receipt_id=o.id
       WHERE json_extract(e.details, '$.date') LIKE ?`).all(selectedContractId, `${period}-%`);
     if (!requireRate) return receipts;
-    return receipts.filter(row => expenseMatchesContract(rateOn, selectedContractId, {
+    return receipts.filter(row => expenseMatchesContract(accounting.rateOn, selectedContractId, {
       projectId: String(row.project_id), date: String(row.date),
     }));
   }
 
-  function monthChecks(period: string, settlement?: Settlement): z.output<typeof monthCheck>[] {
-    const selectedContractId = settlement?.contractId ?? contractId;
+  function monthChecks(period: string, selectedContractId: string, configured: Settlement | null): z.output<typeof monthCheck>[] {
     const time = permitted("time") ? db.prepare(`SELECT 1 FROM ledger_time_entries
       WHERE json_extract(payload, '$.target.contractId')=? AND state<>'submitted'
       AND json_extract(payload, '$.startedAt') LIKE ? LIMIT 1`).get(selectedContractId, `${period}-%`) : null;
-    const configured = settlement ?? accounting.billing()?.settlement;
     const receipts = receiptChecks(period, selectedContractId, configured?.contour === "autonomo");
-    const bank = permitted("archive") && configured?.contour !== "employment"
+    const bank = permitted("archive") && configured?.contour === "autonomo"
       ? db.prepare(`SELECT DISTINCT b.account, b.currency
         FROM ledger_bank_operations b LEFT JOIN ledger_bank_payments p USING(account,id)
         LEFT JOIN ledger_bank_non_invoice ni USING(account,id)
         WHERE b.date>=date(? || '-01', '-1 month') AND b.date<date(? || '-01', '+1 month')
         AND b.minor<>'0' AND b.minor NOT LIKE '-%' AND p.id IS NULL AND ni.id IS NULL`).all(period, period)
-        .some(row => configured ? row.account === configured.accountId && row.currency === configured.currency
-          : accounting.legacy(String(row.account)))
+        .some(row => row.account === configured.accountId && row.currency === configured.currency)
       : false;
     return [
       { id: "time", title: "Учесть встречу", detail: "Встречи и записи времени по расчётному договору", completed: time === undefined },
@@ -83,25 +80,28 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
   owner.scoped("archive").rpc.register(defineRpcContract({
     "workspace.activity": { input: z.strictObject({}), output: activityRow.array() },
     "workspace.monthChecks": {
-      input: z.strictObject({ month }), output: monthCheck.array(),
+      input: z.strictObject({ month, contractId: id }), output: monthCheck.array(),
     },
   }), {
     "workspace.activity"() {
-      const current = accounting.billing()?.settlement;
       return sources.filter(source => permitted(source.scope)).flatMap(({ sql, kind, title }) => {
-        if (kind === "bank" && current?.contour === "employment") return [];
         const rows = kind !== "bank"
           ? db.prepare(`SELECT * FROM (${sql}) ORDER BY at DESC, id DESC LIMIT 100`).all()
-          : current ? db.prepare(`SELECT * FROM (${sql}) WHERE account=? AND currency=? ORDER BY at DESC, id DESC LIMIT 100`)
-            .all(current.accountId, current.currency)
-            : db.prepare(`SELECT * FROM (${sql}) ORDER BY at DESC, id DESC`).all()
-              .filter(row => accounting.legacy(String(row.account))).slice(0, 100);
+          : db.prepare(`SELECT * FROM (${sql}) ORDER BY at DESC, id DESC`).all().filter(row => {
+            const account = String(row.account);
+            const binding = accounting.byAccount(account);
+            return binding ? binding.contour === "autonomo" && binding.currency === row.currency : accounting.legacy(account);
+          }).slice(0, 100);
         return rows.map(row => ({
           id: `${kind}:${row.id}`, title, at: row.at === null ? null : String(row.at), detail: String(row.detail ?? ""),
         }));
       }).sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "") || a.id.localeCompare(b.id));
     },
-    "workspace.monthChecks": input => monthChecks(input.month),
+    "workspace.monthChecks"({ month, contractId }) {
+      const selection = accounting.contract(contractId);
+      if (!selection) throw new experimental_PluginRpcRefusal({ code: "not_found", message: "Договор не найден." });
+      return monthChecks(month, contractId, accounting.current(selection));
+    },
   });
   function confirmedInsights(binding: Settlement, invoiceArchive: string | null, invoices: readonly InvoiceKey[],
     balance: (invoice: InvoiceKey, selection: AccountingSelection) => ReturnType<typeof invoiceBalance>) {

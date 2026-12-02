@@ -1,6 +1,5 @@
 import { closeSync, fstatSync, openSync, readSync, constants } from "node:fs";
 import { z } from "zod";
-import { contractPolicy } from "../../../core/billing/contracts.ts";
 import { id } from "../../../core/registry/model.ts";
 import { financialSnapshot } from "../../../core/tax-planning/model.ts";
 import { importMacTowerCalendar } from "../../../core/billing-fx/mactower-calendar.ts";
@@ -15,23 +14,17 @@ const jiraInstance = z.strictObject({
   }),
   credentialEnv: z.string().regex(/^LEDGER_JIRA_[A-Z0-9_]{1,60}$/),
 });
-const monthStart = z.iso.date().refine(day => day.endsWith("-01"));
-const configSchema = z.strictObject({
+const configSchema = z.object({
   archive: id,
   contractId: id,
-  policies: z.array(z.strictObject({ startsOn: monthStart, policy: contractPolicy })).max(100),
   calendar: z.unknown().optional(),
   jira: z.array(jiraInstance).max(10),
-  projectIds: z.array(id).max(100),
   billingProjectId: id.optional(),
   tax: z.array(z.strictObject({
     taxpayerId: id, rule: z.string().min(1).max(40), from: z.iso.date(), through: z.iso.date(),
     component: z.enum(["advance", "balance"]).optional(), verifiedOn: z.iso.date(), snapshot: financialSnapshot,
   })).max(100),
-}).refine(value => value.policies.every(({ policy }) => policy.contractId === value.contractId)
-  && new Set(value.policies.map(entry => entry.startsOn)).size === value.policies.length
-  && new Set(value.jira.map(entry => entry.instance)).size === value.jira.length
-  && (!value.billingProjectId || value.projectIds.includes(value.billingProjectId))
+}).refine(value => new Set(value.jira.map(entry => entry.instance)).size === value.jira.length
   && value.tax.every(entry => entry.from <= entry.through));
 
 function readConfig(path: string) {
@@ -90,11 +83,6 @@ export function ledgerConfig(path = process.env.LEDGER_AUTONAME_CONFIG) {
     archive: config?.archive ?? "mactower",
     contractId: config?.contractId ?? "itq",
     billingProjectId: config?.billingProjectId,
-    projectIds: new Set(config?.projectIds ?? []),
-    policy(month: string) {
-      return (config?.policies ?? []).filter(entry => entry.startsOn <= `${month}-01`)
-        .sort((a, b) => b.startsOn.localeCompare(a.startsOn))[0]?.policy ?? null;
-    },
     calendar: (month: string) => importMacTowerCalendar(month, config?.calendar, config?.calendar !== undefined) ?? null,
     jira,
     tax: config?.tax ?? [],

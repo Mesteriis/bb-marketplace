@@ -78,7 +78,7 @@ test("архив AEAT сохраняет ссылку на точную выда
 test("обзор читает рабочие проверки месяца, история показывает только совершённые операции", async t => {
   const { quarterFixture, scope, request } = await import("./quarter-fixture.ts");
   const { bb, rpc, token, close, attach, pdf } = await quarterFixture(t);
-  const input = { token, month: "2026-11" };
+  const input = { token, month: "2026-11", contractId: "itq" };
   const initial = await rpc("workspace.monthChecks", input) as { id: string; completed: boolean }[];
   assert.deepEqual(initial.map(({ id, completed }) => [id, completed]), [
     ["time", true], ["expenses", true], ["bank", true],
@@ -146,10 +146,17 @@ test("проверки месяца учитывают неподтверждё�
   await rpc("expense_original_upload", { token, projectId, expenseId: "employment-expense", kind: "receipt",
     name: "test.pdf", source: { kind: "manual" }, content: pdf.toString("base64") });
 
+  const bank = { token, clientId: "customer", contractId, account: "salary-bank",
+    csv: "id,date,amount,currency,description\nsalary,2026-11-12,450.00,EUR,Synthetic payroll" };
+  const batch = await rpc("bank.previewImport", bank) as { token: string };
+  await rpc("bank.applyImport", { ...bank, confirmation: batch.token });
+  const operations = await rpc("bank.unmatched", { token, clientId: "customer", contractId, account: "salary-bank" }) as { id: string }[];
+  assert.deepEqual(operations.map(row => row.id), ["salary"]);
+
   const forbidden = { code: "forbidden", message: "Расчёт месяца доступен только договорам autónomo." };
   await assert.rejects(rpc("billing.overview", { token, contractId, month }), forbidden);
   await assert.rejects(rpc("billing.preview", { token, contractId, month, compensations: [] }), forbidden);
-  const checks = await rpc("workspace.monthChecks", { token, month }) as { id: string; completed: boolean }[];
+  const checks = await rpc("workspace.monthChecks", { token, month, contractId }) as { id: string; completed: boolean }[];
   assert.deepEqual(checks.map(({ id, completed }) => [id, completed]), [
     ["time", true], ["expenses", false], ["bank", true],
   ]);

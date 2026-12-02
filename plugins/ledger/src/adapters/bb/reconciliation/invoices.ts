@@ -79,12 +79,12 @@ function issuedCatalogEntries(db: ImportDatabase, archive: string, contractId: s
 }
 
 export function reconciliationInvoiceCatalog(db: ImportDatabase, options: {
-  archive?: string; excludedArchive?: string; currency?: string; issuedContract?: string;
+  archive?: string; excludedArchives?: readonly string[]; currency?: string; issuedContract?: string;
 }) {
-  const { archive, excludedArchive, currency, issuedContract } = options;
+  const { archive, excludedArchives = [], currency, issuedContract } = options;
   const imported = tableExists(db, "imported_invoices") ? db.prepare(`SELECT archive, year, number, currency
-    FROM main.imported_invoices WHERE (? IS NULL OR archive=?) AND (? IS NULL OR archive<>?)`)
-    .all(archive ?? null, archive ?? null, excludedArchive ?? null, excludedArchive ?? null)
+    FROM main.imported_invoices WHERE (? IS NULL OR archive=?) AND archive NOT IN (SELECT value FROM json_each(?))`)
+    .all(archive ?? null, archive ?? null, JSON.stringify(excludedArchives))
     .map(row => ({ archive: String(row.archive), year: Number(row.year), number: Number(row.number),
       currency: String(row.currency) })) : [];
   const issued = archive && issuedContract ? issuedCatalogEntries(db, archive, issuedContract) : [];

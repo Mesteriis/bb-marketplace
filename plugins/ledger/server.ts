@@ -63,7 +63,7 @@ export default function plugin(bb: BbPluginApi) {
   const directory = join(bb.server.experimental_dataDir, "plugins", "makosh-ledger", "mactower-import");
   const importer = createImporter(db, directory);
   const registry = createRegistryStore(db);
-  const accounting = accountingContext(db, registry, actor, config.contractId, config.archive);
+  const accounting = accountingContext(db, registry, actor);
   const bank = createReconciliation(db, accounting);
   const expenses = openExpenseStore(storage);
   const archive = createTaxArchiveStore(db);
@@ -109,7 +109,7 @@ export default function plugin(bb: BbPluginApi) {
         ...(timer ? { runningTimer: { id: timer.id, startedAt: timer.startedAt } } : {}) };
     },
   });
-  const workspace = registerWorkspaceActivity(owner, db, config.contractId, accounting, query => registry.rateOn(actor, query), scope => {
+  const workspace = registerWorkspaceActivity(owner, db, accounting, scope => {
     try {
       access.requireScope(owner.token(), scope);
       return true;
@@ -123,7 +123,7 @@ export default function plugin(bb: BbPluginApi) {
     billingCalendar: config.calendar,
     compensationSummary: workspace.compensationSummary,
     beforeClose(month, settlement) {
-      if (workspace.monthChecks(month, settlement).some(check => !check.completed)) {
+      if (workspace.monthChecks(month, settlement.contractId, settlement).some(check => !check.completed)) {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Завершите открытые проверки месяца." });
       }
     },
@@ -150,14 +150,20 @@ export default function plugin(bb: BbPluginApi) {
     resolveActor: requireArchive, bank, accounting, financials: financials(config, billing),
     today: () => civilDay(new Date(), "Europe/Madrid"),
   });
+  const quarterContractId = config.contractId;
+  function quarterAccounting() {
+    const selection = accounting.contract(quarterContractId);
+    return selection && { ...selection, settlement: accounting.current(selection) };
+  }
+
   registerQuarterExports(owner.scoped("archive"), actor, createQuarterExport(db, {
     expenses, taxArchive: archive, billing,
     reconciliation: { unmatched: account => {
-      const current = accounting.billing();
+      const current = quarterAccounting();
       return bank.unmatched(account, current?.settlement ? current : undefined);
     } },
   }, scope => {
-    const current = accounting.billing();
+    const current = quarterAccounting();
     if (scope.projectId !== config.billingProjectId || current?.taxpayerId !== scope.taxpayerId ||
       (current.settlement && (current.settlement.contour !== "autonomo" || current.settlement.currency !== "EUR"))) return false;
     const project = db.prepare("SELECT json_extract(body, '$.clientId') AS clientId FROM ledger_registry_records WHERE kind='project' AND id=?")
@@ -236,7 +242,7 @@ export default function plugin(bb: BbPluginApi) {
         return items;
       };
       return { businesses: records("business"), clients: records("client"), contracts: records("contract"), projects: records("project"),
-        contractId: config.contractId, archive: config.archive, jiraUnavailable: !config.jira.length };
+        archive: config.archive, jiraUnavailable: !config.jira.length };
     },
   });
   owner.scoped("archive").rpc.register(defineRpcContract({

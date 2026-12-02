@@ -225,6 +225,10 @@ test("the calendar flags a Jira worklog with two rated contracts for the same pr
   const calendar = await calendarHost.harness.behavior.callRpc("time.calendar", { view: "month", anchor: day }) as
     Infer<typeof timeSchemas["time.calendar"]["output"]>;
   assert.equal(calendar.readyToClose, false);
+  assert.deepEqual(calendar.entries[0]?.assignmentTargets, [
+    { projectId: "gold", contractId: "extra", taskId: "EDGR-7", jira },
+    { projectId: "gold", contractId: "main", taskId: "EDGR-7", jira },
+  ]);
   assert.deepEqual(calendar.entries.map(({ origin, target, needsReview }) => [origin, target, needsReview]), [
     ["jira", null, true],
   ]);

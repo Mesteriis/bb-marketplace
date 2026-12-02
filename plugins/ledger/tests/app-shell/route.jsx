@@ -41,7 +41,7 @@ function Route() {
   if (!work && session) {
     setWork({ session, runningTimer: { id: "synthetic-timer", startedAt: "2026-10-12T10:00:00Z" } });
   }
-  return <LedgerAppShell client={client} work={work} screens={{ overview: Overview, history: History }} />;
+  return <LedgerAppShell client={client} work={work} screens={{ ...ledgerScreens(client), overview: Overview, history: History }} />;
 }
 
 createRoot(document.getElementById("root")).render(location.pathname === "/connected"

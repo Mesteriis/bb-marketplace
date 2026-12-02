@@ -209,9 +209,12 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
         const target = binding?.contractId === null ? null : uniqueTarget(
           resolve, { day, jira: issue, taskId: binding?.taskId }, binding?.projectId, binding?.contractId,
         );
+        const assignmentTargets = !target && !linked && !recoverable && seconds !== null
+          ? matchingTargets(resolve, { day, jira: issue }) : [];
         rows.set(key, {
           day, startedAt, seconds, origin, state: recoverable || seconds === null ? "unknown" : "submitted", target, localId: linked?.id ?? (recoverable ? pending.id : null),
           remoteId, jira: issue, needsReview: !target || needsRecovery || seconds === null,
+          ...(assignmentTargets.length ? { assignmentTargets } : {}),
         });
       }
       for (const row of imports) {

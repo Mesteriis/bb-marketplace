@@ -27,7 +27,7 @@ export async function quarterFixture(t: TestContext) {
   const add = (input: object) => host.rpc("registry.add", { token, ...input });
   await add({ kind: "business", id: "test-tax", name: "Synthetic company" });
   await add({ kind: "client", id: "customer", businessId: "test-tax", name: "Synthetic client" });
-  await add({ kind: "contract", id: "itq", clientId: "customer", reference: "ITQ" });
+  await add({ kind: "contract", id: "itq", clientId: "customer", reference: "ITQ", importedArchive: "test-archive" });
   const storage = host.bb.storage.database();
   const billing = openBillingStore({
     exec: sql => storage.exec(sql),
