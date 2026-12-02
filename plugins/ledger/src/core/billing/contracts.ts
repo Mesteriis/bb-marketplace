@@ -60,6 +60,15 @@ export type CalendarMonth = z.infer<typeof timeSchemas["time.calendar"]["output"
 export type FxSnapshot = BillingRatesResult | z.infer<typeof manual>;
 export type RateLookup = (input: z.infer<typeof rateAt>) => Rate | null;
 
+/** Refusal while the month's rate awaits a separate manual confirmation. */
+export const manualRateMessage = "Для курса требуется отдельное ручное подтверждение.";
+/** The only billing refusals that mean the calculation changed after the preview the user saw. */
+export const staleCalculationMessages = {
+  digest: "Данные изменились после предпросмотра.",
+  version: "Появилась другая версия расчёта.",
+  policy: "Правило пересчёта валюты изменилось во время расчёта.",
+} as const;
+
 export class BillingError extends Error {
   readonly code: "invalid" | "conflict" | "forbidden" | "not_found";
 

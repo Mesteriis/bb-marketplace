@@ -186,7 +186,7 @@ async function openConnected(t, rpc, post) {
       try {
         await route.fulfill({ json: await rpc(method, input) });
       } catch (error) {
-        await route.fulfill({ status: 400, json: { code: error.code } });
+        await route.fulfill({ status: 400, json: { code: error.code, message: error.message } });
       }
     } else if (path.startsWith(prefix + "/owner/")) {
       const response = await post(path.slice(prefix.length), request.headers().authorization.slice("Bearer ".length));
@@ -384,6 +384,9 @@ test("подключённые экраны проводят от проверо
   await button("К закрытию месяца").click();
   await heading("Проверки перед закрытием").waitFor();
   await button("Открыть задачу «Проверить чек»").waitFor();
+  await page.getByRole("alert").filter({ hasText: "В договоре не выбрано правило пересчёта валюты." }).waitFor();
+  assert.equal(await page.getByText("Данные Ledger изменились", { exact: false }).count(), 0,
+    "Предметный отказ расчёта не подменяется общим текстом");
 
   await contract.selectOption("second");
   await page.getByText("Все проверки пройдены.", { exact: true }).waitFor();

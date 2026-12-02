@@ -2,7 +2,7 @@ import { expenseClaim } from "./compensations.ts";
 import { calculationTotal, issuanceChannel } from "../../../core/billing/calculation.ts";
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
-import { BillingError, document, manual, saved } from "../../../core/billing/contracts.ts";
+import { BillingError, document, manual, saved, staleCalculationMessages } from "../../../core/billing/contracts.ts";
 import type { BillingKey, Compensation, documentKey, upload, versionKey } from "../../../core/billing/contracts.ts";
 import { reconciliationInvoiceNumber } from "../../../core/reconciliation/invoice.ts";
 import { annualInvoiceNumberTaken } from "./number-series.ts";
@@ -113,7 +113,7 @@ export function openBillingStore(db: ImportDatabase) {
         assertExpensesAvailable(value, value.calculation.compensations);
         const previous = current(value);
         if (previous?.digest === value.digest) return previous;
-        if ((previous?.version ?? 0) !== expectedVersion) throw new BillingError("conflict", "Появилась другая версия расчёта.");
+        if ((previous?.version ?? 0) !== expectedVersion) throw new BillingError("conflict", staleCalculationMessages.version);
         const next = saved.parse({ ...value, version: expectedVersion + 1 });
         insert.run(next.contractId, next.month, next.version, JSON.stringify(next));
         return next;

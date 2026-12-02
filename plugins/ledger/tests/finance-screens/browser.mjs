@@ -13,6 +13,17 @@ const modules = resolve(process.env.UI_NODE_MODULES);
 
 test("панели читают реальные RPC, скачивают оригиналы и снимают данные при смене контекста", { timeout: 20_000 }, async t => {
   const { close, attach, rpc, post, token, pdf } = await quarterFixture(t);
+  // Month close needs an autonomo contract with a conversion rule and confirmed terms since 1cb2c485.
+  const itq = { kind: "contract", id: "itq", clientId: "customer", reference: "ITQ", importedArchive: "test-archive" };
+  await rpc("registry.update", { token, expected: itq,
+    record: { ...itq, conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Учебный договор" } } });
+  await rpc("registry.setSettlement", { token, clientId: "customer", contractId: "itq", contour: "autonomo",
+    currency: "EUR", accountId: "test-bank" });
+  await rpc("registry.add", { token, kind: "contractVersion", id: "itq-v1", contractId: "itq", version: 1,
+    startsOn: "2026-01-01", source: "Учебный договор" });
+  await rpc("registry.add", { token, kind: "project", id: "test-project", clientId: "customer", name: "Synthetic project" });
+  await rpc("registry.add", { token, kind: "rate", id: "itq-november", projectId: "test-project", contractId: "itq",
+    minor: "290000", currency: "RUB", unit: "hour", source: "Synthetic rate", startsOn: "2026-11-01", endsBefore: null });
   close("2026-11", 1);
   await rpc("taxArchive.add", { token, kind: "period", id: "test-period", taxpayerId: "test-tax", year: 2026, code: "4T" });
   await rpc("taxArchive.add", { token, kind: "document", id: "test-document", periodId: "test-period",
@@ -45,7 +56,7 @@ test("панели читают реальные RPC, скачивают ори�
     try {
       return await route.fulfill({ json: await rpc(method, input) });
     } catch (error) {
-      return route.fulfill({ status: 400, json: { code: error.code } });
+      return route.fulfill({ status: 400, json: { code: error.code, message: error.message } });
     }
   });
   await page.goto("https://ledger.test/");

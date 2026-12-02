@@ -18,11 +18,17 @@ const messages = {
 export class LedgerClientError extends Error {
   readonly code: keyof typeof messages;
   readonly retryAfterSeconds?: number;
+  /**
+   * The server's own refusal text for a conflict. `message` stays generic because most screens cannot tell a
+   * changed record from a refused rule; a screen that can tell them apart shows this instead. Not serialized.
+   */
+  readonly reason?: string;
 
-  constructor(code: keyof typeof messages, retryAfterSeconds?: number) {
+  constructor(code: keyof typeof messages, retryAfterSeconds?: number, reason?: string) {
     super(messages[code]);
     this.code = code;
     this.retryAfterSeconds = retryAfterSeconds;
+    if (reason !== undefined) this.reason = reason;
   }
 
   toJSON() {
@@ -38,8 +44,9 @@ export function rpcError(error: unknown): LedgerClientError {
     return refusal;
   }
   switch (error.code) {
-    case "forbidden":
     case "conflict":
+      return new LedgerClientError("conflict", undefined, error.message || undefined);
+    case "forbidden":
     case "not_found":
     case "transport_error":
     case "invalid_response":

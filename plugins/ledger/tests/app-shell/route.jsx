@@ -19,8 +19,9 @@ const client = createLedgerClient({
         method: "POST", body: JSON.stringify({ method, input }),
       });
       if (!response.ok) {
-        const { code } = await response.json();
-        throw new experimental_PluginRpcCallError({ code, message: "Запрос отклонён" });
+        // BB forwards the plugin's refusal code and message.
+        const { code, message } = await response.json();
+        throw new experimental_PluginRpcCallError({ code, message: message ?? "Запрос отклонён" });
       }
       return response.json();
     },

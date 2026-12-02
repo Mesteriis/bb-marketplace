@@ -2,7 +2,7 @@ import { calendarWindow } from "../time/calendar.ts";
 import { rate } from "../registry/model.ts";
 import type { Rate } from "../registry/model.ts";
 import type { CalendarEntry } from "../time/contract.ts";
-import { BillingError, contractPolicy, manual, month, official } from "./contracts.ts";
+import { BillingError, contractPolicy, manual, manualRateMessage, month, official } from "./contracts.ts";
 import type { CalendarMonth, Compensation, ContractPolicy, FxSnapshot, RateLookup } from "./contracts.ts";
 
 function exact(value: string) {
@@ -131,7 +131,7 @@ export function calculateItq(input: {
   const contract = contractPolicy.parse(input.contract);
   const { from, through } = requireCalendar(contract.contractId, period, input.calendar);
   if (input.fx.status === "manual_confirmation_required") {
-    throw new BillingError("conflict", "Для курса требуется отдельное ручное подтверждение.");
+    throw new BillingError("conflict", manualRateMessage);
   }
   const fx = input.fx.status === "official" ? official.parse(input.fx) : manual.parse(input.fx);
   if (fx.date < from || fx.date > through) invalid("Дата курса за пределами расчётного месяца.");

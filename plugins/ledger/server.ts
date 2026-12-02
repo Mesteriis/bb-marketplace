@@ -35,7 +35,7 @@ import { createTimeStore } from "./src/adapters/bb/time/store.ts";
 import { registerTimeRpc } from "./src/adapters/bb/time/rpc.ts";
 import { createJiraCloudTime } from "./src/adapters/bb/time/jira-cloud.ts";
 import { lastWorkingDate } from "./src/core/billing-fx/calendar.ts";
-import { manualRequirement, selection as billingSelection } from "./src/core/billing/contracts.ts";
+import { manualRateMessage, manualRequirement, selection as billingSelection } from "./src/core/billing/contracts.ts";
 import { civilDay } from "./src/core/time/calendar.ts";
 import { timeSchemas } from "./src/core/time/contract.ts";
 
@@ -146,7 +146,7 @@ export default function plugin(bb: BbPluginApi) {
         return { required: false, date: null };
       } catch (error) {
         if (!(error instanceof experimental_PluginRpcRefusal) || error.code !== "conflict"
-            || error.message !== "Для курса требуется отдельное ручное подтверждение.") throw error;
+            || error.message !== manualRateMessage) throw error;
         return { required: true, date: lastWorkingDate(input.month, config.calendar(input.month)) ?? null };
       }
     },

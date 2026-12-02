@@ -3,7 +3,7 @@ import {
 } from "@get-bb/plugin-sdk";
 import type { z } from "zod";
 import { assertDirectCompensationsAllowed, calculateDirect, calculateItq, calculateProjectWork } from "../../../core/billing/calculation.ts";
-import { BillingError, billingSchemas, calculation, contractPolicy } from "../../../core/billing/contracts.ts";
+import { BillingError, billingSchemas, calculation, contractPolicy, staleCalculationMessages } from "../../../core/billing/contracts.ts";
 import type { BillingKey, CalendarMonth, Compensation, selection } from "../../../core/billing/contracts.ts";
 import type { BillingRatesResult } from "../../../core/billing-fx/rates.ts";
 import { lastWorkingDate, type BillingCalendar } from "../../../core/billing-fx/calendar.ts";
@@ -179,7 +179,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     ]);
     const access = authorize(key, context, true);
     const policy = requirePolicy(key, access);
-    if (policy.kind !== initialPolicy.kind) refuse("conflict", "Правило пересчёта валюты изменилось во время расчёта.");
+    if (policy.kind !== initialPolicy.kind) refuse("conflict", staleCalculationMessages.policy);
     const { actor, settlement } = access;
     const calendarSnapshot = timeSchemas["time.calendar"].output.parse(calendar);
     const rateOn = (query: Parameters<typeof registry.rateOn>[1]) => registry.rateOn(actor, query);
@@ -248,7 +248,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
       requirePolicy(input, refreshed);
       const { actor, settlement } = refreshed;
       deps.beforeClose?.(input.month, settlement);
-      if (value.digest !== input.expectedDigest) refuse("conflict", "Данные изменились после предпросмотра.");
+      if (value.digest !== input.expectedDigest) refuse("conflict", staleCalculationMessages.digest);
       return store.close({
         contractId: input.contractId, month: input.month, calculation: value.calculation, confirmationId: value.confirmationId,
         digest: value.digest, closedBy: actor.id, closedAt: now().toISOString(),

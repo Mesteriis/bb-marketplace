@@ -336,3 +336,21 @@ test("первая страница списка опускает незадан
     { projectId: "demo", expenseId: "чек 12" }, { targetId: "copy" }, { after: 50, limit: 50 },
   ]);
 });
+
+test("a conflict keeps the server refusal reason outside the message and diagnostics", async t => {
+  const { client, failRpc } = await setup(t);
+  await client.unlock(credential);
+  failRpc(new experimental_PluginRpcCallError({ code: "conflict", message: "Курс для расчёта отсутствует." }));
+  await assert.rejects(client.call("registry.read"), error => {
+    assert.equal((error as { reason?: string }).reason, "Курс для расчёта отсутствует.");
+    assert.deepEqual(JSON.parse(JSON.stringify(error)), {
+      code: "conflict", message: "Данные Ledger изменились. Обновите их и повторите действие.",
+    });
+    return true;
+  });
+  failRpc(new experimental_PluginRpcCallError({ code: "not_found", message: "Секретная подробность" }));
+  await assert.rejects(client.call("registry.read"), error => {
+    assert.equal((error as { reason?: string }).reason, undefined);
+    return true;
+  });
+});

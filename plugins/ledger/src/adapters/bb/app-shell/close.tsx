@@ -1,21 +1,20 @@
 import { useState } from "react";
 import type { FormEvent, ComponentProps } from "react";
 import { z } from "zod";
-import { billingSchemas, manualRequirement } from "../../../core/billing/contracts.ts";
+import { billingSchemas } from "../../../core/billing/contracts.ts";
 import { MonthClosePanel } from "../finance-screens/index.ts";
-import { useFinanceData } from "../finance-screens/resource.ts";
+import type { ManualRequirement } from "../finance-screens/billing.ts";
 
-type Props = Omit<ComponentProps<typeof MonthClosePanel>, "confirmationId" | "manualRates">;
+type Props = Omit<ComponentProps<typeof MonthClosePanel>, "confirmationId" | "manualRates" | "onRateRequirement">;
 
 export function ClosePanel(props: Props) {
-  const { client, contract, month, compensations } = props;
+  const { client, contract, month } = props;
   const [confirmationId, confirm] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const input = { contractId: contract.id, month, compensations };
-  const { data } = useFinanceData(async () =>
-    manualRequirement.parse(await client.call("billing.manualRequirement", input)));
-  const manual = data.status === "ready" && data.value.required ? data.value : null;
+  // The month close panel learns the requirement from its own preview, so no extra preview runs here.
+  const [requirement, setRequirement] = useState<ManualRequirement | null>(null);
+  const manual = requirement?.required ? requirement : null;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,7 +47,7 @@ export function ClosePanel(props: Props) {
   }
 
   return <>
-    <MonthClosePanel {...props} confirmationId={confirmationId} />
+    <MonthClosePanel {...props} confirmationId={confirmationId} onRateRequirement={setRequirement} />
     {manual && !confirmationId && <form onSubmit={event => void submit(event)}>
       <h2>Подтверждение ручного курса</h2>
       <label>Последний рабочий день {manual.date
