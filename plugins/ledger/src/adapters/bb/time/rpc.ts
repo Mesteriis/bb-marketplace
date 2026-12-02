@@ -48,7 +48,7 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
   }
 
   function saveDraft(
-    input: { id: string; taskId: string; projectId?: string; comment: string },
+    input: { id: string; taskId: string; projectId?: string; contractId?: string; comment: string },
     source: Entry["source"],
     startedAt: string,
     seconds: number | null,
@@ -58,14 +58,14 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
     if (existing) {
       if (existing.source !== source || existing.target.taskId !== input.taskId ||
           (input.projectId && existing.target.projectId !== input.projectId) ||
-          existing.comment !== input.comment || existing.sourceId !== sourceId ||
+          (input.contractId && existing.target.contractId !== input.contractId) || existing.comment !== input.comment || existing.sourceId !== sourceId ||
           (source !== "timer" && (existing.startedAt !== startedAt || existing.seconds !== seconds))) {
         refuse("conflict", "Идентификатор уже используется другой записью.");
       }
       return existing;
     }
 
-    const target = uniqueTarget(resolve, { day: dateOf(startedAt), taskId: input.taskId }, input.projectId)
+    const target = uniqueTarget(resolve, { day: dateOf(startedAt), taskId: input.taskId }, input.projectId, input.contractId)
       ?? refuse("conflict", "Для задачи и даты выберите однозначный проект с договором.");
     if (sourceId && store.meeting(sourceId)) refuse("conflict", "Встреча уже внесена в учёт.");
     if (source === "timer" && store.running()) refuse("conflict", "Таймер уже запущен.");
@@ -117,7 +117,7 @@ export function registerTimeRpc(bb: BbPluginApi, { resolve, jira, timeZone, now 
       const current = get(id);
       if (current.state !== "draft") return current;
       const { target, seconds, startedAt, comment } = current;
-      const valid = uniqueTarget(resolve, { day: dateOf(startedAt), taskId: target.taskId }, target.projectId);
+      const valid = uniqueTarget(resolve, { day: dateOf(startedAt), taskId: target.taskId }, target.projectId, target.contractId);
       if (!valid || valid.contractId !== target.contractId ||
           (valid.jira ? !matchesIssue(target.jira, valid.jira) : target.jira !== null)) {
         refuse("conflict", "Привязка задачи к проекту, договору или Jira изменилась.");

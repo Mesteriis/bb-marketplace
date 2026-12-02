@@ -24,7 +24,7 @@ import { BackupPanel } from "./backup.tsx";
 import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
 
 const registrySchema = z.object({
-  businesses: z.array(registryRecord), clients: z.array(registryRecord), contracts: z.array(registryRecord),
+  timeZone: z.string(), businesses: z.array(registryRecord), clients: z.array(registryRecord), contracts: z.array(registryRecord),
   projects: z.array(registryRecord),
 });
 
@@ -81,7 +81,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const [documents, setDocuments] = useState(false);
   const [general, setGeneral] = useState(false);
   const [formError, setFormError] = useState("");
-  const month = context.period?.id ?? civilDay(new Date(), "Europe/Madrid").slice(0, 7);
+  const month = context.period?.id ?? civilDay(new Date(), records?.timeZone ?? "Europe/Moscow").slice(0, 7);
   const catalog = reporting.status === "ready" ? reporting.value : undefined;
   const binding = catalog?.settlement ?? (registrySettlement.status === "ready" ? registrySettlement.value : undefined);
   const contract = binding?.contour === "autonomo" ? selected : undefined;
@@ -234,7 +234,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
         {contract
           ? <OutgoingInvoicesPanel client={client} clientId={contract.clientId} contract={contract} months={[month]} />
           : billingUnavailable()}
-        <ImportedInvoicesPanel client={client} />
+        {(!context.client || contract) && <ImportedInvoicesPanel client={client} contractId={contract?.id} />}
       </>;
       break;
     case "tax":

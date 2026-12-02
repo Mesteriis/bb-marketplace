@@ -111,7 +111,7 @@ export default function plugin(bb: BbPluginApi) {
         ...(timer ? { runningTimer: { id: timer.id, startedAt: timer.startedAt } } : {}) };
     },
   });
-  const workspace = registerWorkspaceActivity(owner, db, accounting, scope => {
+  const workspace = registerWorkspaceActivity(owner, db, accounting, timeZone, scope => {
     try {
       access.requireScope(owner.token(), scope);
       return true;
@@ -244,7 +244,7 @@ export default function plugin(bb: BbPluginApi) {
         } while (after !== undefined);
         return items;
       };
-      return { businesses: records("business"), clients: records("client"), contracts: records("contract"), projects: records("project"),
+      return { timeZone, businesses: records("business"), clients: records("client"), contracts: records("contract"), projects: records("project"),
         archive: config.archive, jiraUnavailable: !config.jira.length };
     },
   });

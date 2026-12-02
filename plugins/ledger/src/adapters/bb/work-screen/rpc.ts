@@ -142,7 +142,15 @@ export async function loadRegistryKinds(
 }
 
 export function taskChoices(targets: readonly WorkTarget[]): TaskChoice[] {
-  return targets.map(({ target, label }) => ({
-    id: target.taskId, projectId: target.projectId, label: label ?? target.taskId, jira: target.jira,
-  }));
+  const groups = new Map<string, { task: TaskChoice; contracts: Set<string> }>();
+  for (const { target, label } of targets) {
+    const key = JSON.stringify([target.projectId, target.taskId]);
+    const group = groups.get(key) ?? { task: {
+      id: target.taskId, projectId: target.projectId, label: label ?? target.taskId, jira: target.jira,
+    }, contracts: new Set<string>() };
+    group.contracts.add(target.contractId);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(({ task, contracts }) =>
+    contracts.size > 1 ? { ...task, contractIds: [...contracts] } : task);
 }

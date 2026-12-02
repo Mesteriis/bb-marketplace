@@ -141,19 +141,19 @@ function InvoiceData({ rpc, clientId, contract, months }: Omit<InvoicePanelProps
   });
 }
 
-export function ImportedInvoicesPanel({ client }: { client: FinanceClient }) {
+export function ImportedInvoicesPanel({ client, contractId }: { client: FinanceClient; contractId?: string }) {
   return h(FinanceBoundary, {
-    client, scope: "time", selection: "imported-invoices",
-    render: rpc => h(ImportedInvoiceData, { rpc }),
+    client, scope: "time", selection: JSON.stringify(["imported-invoices", contractId]),
+    render: rpc => h(ImportedInvoiceData, { rpc, contractId }),
   });
 }
 
-function ImportedInvoiceData({ rpc }: { rpc: FinanceRpc }) {
-  const { data } = useFinanceData(() => rpc("billing.importedList", {}, schemas["billing.importedList"].output));
+function ImportedInvoiceData({ rpc, contractId }: { rpc: FinanceRpc; contractId?: string }) {
+  const { data } = useFinanceData(() => rpc("billing.importedList", contractId ? { contractId } : {}, schemas["billing.importedList"].output));
   return h(ImportedInvoices, {
     data,
     async onDownload({ archive, year, number, sha256 }) {
-      const file = await rpc("billing.importedFile", { archive, year, number }, schemas["billing.importedFile"].output);
+      const file = await rpc("billing.importedFile", { archive, year, number, ...(contractId && { contractId }) }, schemas["billing.importedFile"].output);
       requireSelection(file.sha256 === sha256);
       rpc.assertCurrent();
       downloadFinanceFile(`invoice-${year}-${number}.pdf`, file.contentBase64, "application/pdf");

@@ -129,6 +129,18 @@ function RecordList({ rows, title, time, tasks, projects, contracts, projectIds,
   </Card>;
 }
 
+function DraftTarget({ tasks, projects }: { tasks: readonly TaskChoice[]; projects: readonly Project[] }) {
+  const [key, setKey] = useState("");
+  const ids = tasks.find(task => taskKey(task) === key)?.contractIds;
+  return <>
+    <TaskField tasks={tasks} projects={projects} change={setKey} />
+    {ids && <label>Договор<select key={key} required name="contract">
+      <option value="">Выберите договор</option>
+      {ids.map(id => <option key={id} value={id}>{id}</option>)}
+    </select></label>}
+  </>;
+}
+
 function DraftActions({ time, tasks, projects, canStart, refresh, setTimer }: {
   time: TimeProps;
   tasks: readonly TaskChoice[];
@@ -144,7 +156,8 @@ function DraftActions({ time, tasks, projects, canStart, refresh, setTimer }: {
     const saved = await mutation.run(async () => {
       const task = tasks.find(item => taskKey(item) === value(data, "task"));
       if (!task) throw new Error("Выберите задачу для списания.");
-      const base = { projectId: task.projectId, taskId: task.id, comment: value(data, "comment") };
+      const contractId = value(data, "contract");
+      const base = { ...(task.contractIds && { contractId }), projectId: task.projectId, taskId: task.id, comment: value(data, "comment") };
       if (mode === "manual") {
         const date = new Date(value(data, "startedAt"));
         if (!Number.isFinite(date.getTime())) throw new Error("Укажите дату и время начала.");
@@ -181,7 +194,7 @@ function DraftActions({ time, tasks, projects, canStart, refresh, setTimer }: {
       {"disabled" in options && options.disabled
         ? <p>{mode === "meeting" ? "Завершённых встреч для списания нет." : "Таймер уже запущен."}</p>
         : <Form label={submit} pending={mutation.pending} submit={data => create(mode, data)}>
-          <TaskField tasks={tasks} projects={projects} />
+          <DraftTarget tasks={tasks} projects={projects} />
           {mode === "manual" && <>
             <label>Начало (местное время)<input name="startedAt" type="datetime-local" step="1" required /></label>
             <label>Длительность, секунд<input name="seconds" type="number" min="1" max="31536000" step="1" required /></label>

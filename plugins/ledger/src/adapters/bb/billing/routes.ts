@@ -55,7 +55,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
   const registry = deps.registry ?? createRegistryStore(db);
   const expenses = openExpenseStore(storage);
   const store = openBillingStore(db);
-  const imported = importedInvoices(db, deps.archive);
+
   const now = deps.now ?? (() => new Date());
 
   function authorizeOwner(context: ExperimentalPluginRpcHandlerContext) {
@@ -67,13 +67,19 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     return actor;
   }
 
-  function authorize(key: BillingKey, context: ExperimentalPluginRpcHandlerContext, calculating: boolean) {
+  function authorize(key: Pick<BillingKey, "contractId">, context: ExperimentalPluginRpcHandlerContext, calculating: boolean) {
     const actor = authorizeOwner(context);
     const contract = registry.contract(actor, key.contractId);
     const settlement = contract && registry.settlementForContract(actor, { clientId: contract.clientId, contractId: contract.id });
     if (calculating && contract && !settlement) refuse("conflict", "В договоре не настроены расчёты.");
     if (!contract || settlement?.contour !== "autonomo") refuse("forbidden", "Расчёт месяца доступен только договорам autónomo.");
     return { actor, contract, settlement };
+  }
+
+  function resolvedArchive(contractId: string | undefined, context: ExperimentalPluginRpcHandlerContext) {
+    if (contractId) return authorize({ contractId }, context, false).contract.importedArchive;
+    authorizeOwner(context);
+    return deps.archive;
   }
 
   async function handleBilling<T>(handle: () => T | Promise<T>): Promise<T> {
@@ -274,14 +280,13 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
       const item = store.readFile(input);
       return item ? asFile(item.bytes) : refuse("not_found", "Оригинал счёта не найден.");
     }),
-    "billing.importedList": (_input, context) => handleBilling(() => {
-      authorizeOwner(context);
-      return billingSchemas["billing.importedList"].output.parse(imported.list());
+    "billing.importedList": ({ contractId }, context) => handleBilling(() => {
+      const archive = resolvedArchive(contractId, context);
+      return archive ? billingSchemas["billing.importedList"].output.parse(importedInvoices(db, archive).list()) : [];
     }),
-    "billing.importedFile": ({ archive, year, number }, context) => handleBilling(() => {
-      authorizeOwner(context);
-      if (archive !== deps.archive) refuse("forbidden", "Недостаточно прав для доступа к архиву.");
-      return asFile(imported.read(year, number).bytes);
+    "billing.importedFile": ({ archive, year, number, contractId }, context) => handleBilling(() => {
+      if (archive !== resolvedArchive(contractId, context)) refuse("forbidden", "Недостаточно прав для доступа к архиву.");
+      return asFile(importedInvoices(db, archive).read(year, number).bytes);
     }),
   }, { experimental_discoverable: false });
 

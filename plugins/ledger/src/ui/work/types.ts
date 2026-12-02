@@ -23,7 +23,7 @@ export type RegistryOperations = {
 
 export type WorkIssue = { code?: string; message?: string };
 export type Calendar = TimeOutput<"time.calendar">;
-export type TaskChoice = { id: string; projectId: string; label: string; jira: JiraIssue | null };
+export type TaskChoice = { contractIds?: string[]; id: string; projectId: string; label: string; jira: JiraIssue | null };
 export type MeetingChoice = { id: string; title: string };
 export type WorkScreensProps = {
   screen: "clients" | "contracts" | "time";

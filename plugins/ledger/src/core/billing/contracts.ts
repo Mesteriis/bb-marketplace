@@ -114,6 +114,6 @@ export const billingSchemas = {
   "billing.attach": { input: upload, output: document },
   "billing.documents": { input: versionKey, output: z.array(document) },
   "billing.file": { input: documentKey, output: file },
-  "billing.importedList": { input: z.strictObject({}), output: z.array(importedInvoice) },
-  "billing.importedFile": { input: importedKey, output: file },
+  "billing.importedList": { input: z.strictObject({ contractId: id.optional() }), output: z.array(importedInvoice) },
+  "billing.importedFile": { input: importedKey.extend({ contractId: id.optional() }), output: file },
 } as const;

@@ -58,6 +58,12 @@ test("preserves complete Jira identity for the same issue key in different proje
   ]);
 });
 
+test("одна локальная задача предлагает оба договора", () => {
+  const task = { projectId: "p", taskId: "local", jira: null };
+  assert.deepEqual(taskChoices([{ target: { ...task, contractId: "a" } }, { target: { ...task, contractId: "b" } }]),
+    [{ projectId: "p", id: "local", label: "local", jira: null, contractIds: ["a", "b"] }]);
+});
+
 test("settlement reads stay available without edit rights and writes never reach the transport", async t => {
   const { rpc, unlock } = await setup(t);
   const token = await unlock();

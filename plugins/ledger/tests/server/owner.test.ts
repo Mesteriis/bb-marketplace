@@ -195,8 +195,26 @@ test("registry writes reject an invalid business time zone and can read a legacy
 });
 
 test("workspace time accepts the server's current day by default", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-31T21:30:00Z") });
   const { rpc, unlock } = await setup(t);
-  assert.deepEqual(await rpc("workspace.time", { token: await unlock(), taskId: "SYN-1" }), { targets: [] });
+  const token = await unlock();
+  for (const record of [
+    { kind: "business", id: "biz", name: "Synthetic" },
+    { kind: "client", id: "client", businessId: "biz", name: "Synthetic" },
+    { kind: "project", id: "p", clientId: "client", name: "Synthetic" },
+    { kind: "contract", id: "a", clientId: "client", reference: "A" },
+    { kind: "rate", id: "r", contractId: "a", projectId: "p", startsOn: "2026-11-01", endsBefore: "2026-11-02",
+      unit: "hour", currency: "EUR", minor: "100", source: "Реестр" },
+  ]) await rpc("registry.add", { token, ...record });
+  const target = { taskId: "local", projectId: "p", contractId: "a", jira: null };
+  assert.deepEqual(await rpc("workspace.time", { token, taskId: "local" }), { targets: [{ target }] });
+  await rpc("time.manual", { token, id: "draft", taskId: "local", projectId: "p", comment: "",
+    startedAt: "2026-10-31T21:30:00Z", seconds: 60 });
+  for (const [month, completed] of [["2026-10", true], ["2026-11", false]]) {
+    const checks = await rpc("workspace.monthChecks", { token, month, contractId: "a" }) as { id: string; completed: boolean }[];
+    assert.equal(checks.find(row => row.id === "time")?.completed, completed);
+  }
+  assert.equal((await rpc("workspace.registry", { token }) as { timeZone: string }).timeZone, "Europe/Moscow");
 });
 
 test("an unsupported registry schema leaves the time calendar available in Moscow", async t => {

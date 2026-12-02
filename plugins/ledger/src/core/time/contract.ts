@@ -7,7 +7,7 @@ const seconds = z.number().int().min(1).max(31_536_000);
 const comment = z.string().max(4000);
 const jiraIssue = z.object({ instance: id, issueKey: id }).strict();
 export const target = z.object({ projectId: id, contractId: id, taskId: id, jira: jiraIssue.nullable() }).strict();
-const draftInput = { id, taskId: id, projectId: id.optional(), comment };
+const draftInput = { id, taskId: id, projectId: id.optional(), contractId: id.optional(), comment };
 export const entry = z.object({
   id, target, startedAt: instant, seconds: seconds.nullable(), comment,
   source: z.enum(["manual", "timer", "meeting"]),

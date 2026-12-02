@@ -1,3 +1,4 @@
+import { civilDay } from "../../../core/time/calendar.ts";
 import { id, type Settlement } from "../../../core/registry/model.ts";
 import type { InvoiceKey, invoiceBalance } from "../../../core/reconciliation/payment.ts";
 import type { AccountingContext, AccountingSelection } from "../reconciliation/accounting.ts";
@@ -11,7 +12,7 @@ import type { ImportDatabase } from "../import.ts";
 import type { createOwnerRpc } from "./owner-rpc.ts";
 
 export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRpc>, db: ImportDatabase,
-  accounting: AccountingContext, permitted: (scope: LedgerScope) => boolean) {
+  accounting: AccountingContext, timeZone: string, permitted: (scope: LedgerScope) => boolean) {
   const sources = [
     { scope: "archive", kind: "import", title: "Перенос MacTower", sql: "SELECT token AS id, applied_at AS at, '' AS detail FROM mactower_import_runs" },
     { scope: "time", kind: "close", title: "Закрытие месяца", sql: `SELECT rowid AS id, json_extract(body, '$.closedAt') AS at,
@@ -57,9 +58,9 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
   }
 
   function monthChecks(period: string, selectedContractId: string, configured: Settlement | null): z.output<typeof monthCheck>[] {
-    const time = permitted("time") ? db.prepare(`SELECT 1 FROM ledger_time_entries
+    const time = permitted("time") ? db.prepare(`SELECT json_extract(payload, '$.startedAt') AS startedAt FROM ledger_time_entries
       WHERE json_extract(payload, '$.target.contractId')=? AND state<>'submitted'
-      AND json_extract(payload, '$.startedAt') LIKE ? LIMIT 1`).get(selectedContractId, `${period}-%`) : null;
+      `).all(selectedContractId).some(row => civilDay(new Date(String(row.startedAt)), timeZone).startsWith(period)) : null;
     const receipts = receiptChecks(period, selectedContractId, configured?.contour === "autonomo");
     const bank = permitted("archive") && configured?.contour === "autonomo"
       ? db.prepare(`SELECT DISTINCT b.account, b.currency
@@ -70,7 +71,7 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
         .some(row => row.account === configured.accountId && row.currency === configured.currency)
       : false;
     return [
-      { id: "time", title: "Учесть встречу", detail: "Встречи и записи времени по расчётному договору", completed: time === undefined },
+      { id: "time", title: "Учесть встречу", detail: "Встречи и записи времени по расчётному договору", completed: time === false },
       { id: "expenses", title: "Проверить чек", detail: "Чеки по расчётному договору",
         completed: receipts !== null && receipts.every(row => row.minor !== null) },
       { id: "bank", title: "Объяснить банковское расхождение", detail: "Входящие платежи за текущий и предыдущий месяц", completed: !bank },

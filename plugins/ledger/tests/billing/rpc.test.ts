@@ -349,4 +349,7 @@ test("BB-host рассчитывает, закрывает и хранит сч�
     clientId: "client", contractId: "itq", currency: "USD", accountId: "itq-bank", contour: "autonomo",
   }), { code: "invalid", message: "Для пересчёта по курсу ЦБ выберите валюту EUR." });
 
+  await assert.rejects(call("billing.importedList", { contractId: "job" }), { code: "forbidden" });
+  assert.deepEqual(await call("billing.importedList", { contractId: "plain" }), []);
+
 });
