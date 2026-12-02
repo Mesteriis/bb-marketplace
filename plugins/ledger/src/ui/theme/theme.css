@@ -2,8 +2,8 @@
    signed-out shell and panels mounted without the workspace wrapper. */
 .ledger-shell.ledger-shell,
 .ledger-theme {
-  --ledger-radius: 16px;
-  --ledger-gap: 20px;
+  --ledger-radius: 12px;
+  --ledger-gap: 18px;
   --ledger-wash: var(--background, Canvas);
   --ledger-ink: var(--foreground, CanvasText);
   --ledger-paper: var(--card, var(--ledger-wash));

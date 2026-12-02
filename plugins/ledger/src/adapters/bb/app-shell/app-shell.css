@@ -134,3 +134,190 @@
 .ledger-content > .ledger-context-field {
   margin-block-end: .75rem;
 }
+
+.ledger-app.ledger-theme .ledger-main {
+  padding: clamp(14px, 2.8cqw, 26px);
+}
+
+.ledger-page-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+  margin-block-end: 1.15rem;
+}
+
+.ledger-page-heading h1 {
+  margin: 0;
+  font-size: clamp(1.7rem, 3.8cqw, 2.3rem);
+  font-weight: 720;
+  line-height: 1.15;
+  letter-spacing: -.035em;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.ledger-page-content, .ledger-cash-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--ledger-gap, 18px);
+}
+
+.ledger-app .ledger-page-content > :is(label, form, details),
+.ledger-app .ledger-page-content > .ledger-context-field,
+.ledger-page-content > .ledger-context-card {
+  margin-block: 0;
+}
+
+.ledger-page-content > :is(button, label), .ledger-context-actions {
+  justify-self: start;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.ledger-page-content > label:not(.ledger-context-field) {
+  display: grid;
+  gap: .35rem;
+}
+
+.ledger-page-content :is(h2, h3, button) { overflow-wrap: anywhere; }
+
+.ledger-page-content > form,
+.ledger-page-content > details {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--ledger-line);
+  border-radius: var(--ledger-radius);
+  background: var(--ledger-paper);
+}
+
+.ledger-page-content > :is(form, details) > summary,
+.ledger-page-content > form > label { color: var(--ledger-ink); }
+
+.ledger-page-content > [role="status"], .ledger-cash-overview > [role="status"],
+.ledger-cash-overview > .lo-empty {
+  margin: 0;
+  padding: .8rem 1rem;
+  color: var(--ledger-muted);
+  border: 1px dashed var(--ledger-line);
+  border-radius: var(--ledger-radius);
+}
+
+.ledger-page-content > :is(button, form button) {
+  padding: .4rem .65rem;
+  border: 1px solid var(--ledger-line);
+  border-radius: .5rem;
+}
+
+.ledger-page-content > :is(button, form button):hover { background: var(--ledger-hover); }
+
+@container (max-width: 400px) {
+  .ledger-page-heading h1 { font-size: 1.5rem; }
+  .ledger-page-content :is(input, select, button) { white-space: normal; }
+}
+
+.ledger-native-nav {
+  height: 100%;
+  overflow-y: auto;
+  padding: .5rem;
+  background: var(--ledger-sidebar);
+  color: var(--ledger-sidebar-ink);
+}
+
+.ledger-native-nav > div + div { margin-block-start: 1rem; }
+
+.ledger-native-nav .ledger-nav-label {
+  margin: 0;
+  padding: .3rem .6rem;
+  color: var(--ledger-muted);
+  font-size: .72rem;
+  font-weight: 650;
+}
+
+.ledger-native-nav button {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  width: 100%;
+  min-height: 36px;
+  padding: .45rem .6rem;
+  border-radius: .5rem;
+  text-align: start;
+  line-height: 1.25;
+}
+
+.ledger-native-nav button:hover { background: var(--ledger-hover); }
+
+.ledger-native-nav button[aria-current="page"] {
+  background: var(--ledger-active);
+  box-shadow: inset 3px 0 var(--ledger-accent);
+  font-weight: 650;
+}
+
+.ledger-native-nav button:focus-visible { outline-offset: -2px; }
+
+.ledger-native-details, .ledger-native-settings > section {
+  min-width: 0;
+  padding: 1rem;
+  color: var(--ledger-paper-ink);
+  background: var(--ledger-paper);
+  border: 1px solid var(--ledger-line);
+  border-radius: var(--ledger-radius);
+}
+
+.ledger-native-details h2, .ledger-native-settings h2 {
+  margin: 0 0 .85rem;
+  font-size: 1rem;
+  font-weight: 680;
+}
+
+.ledger-detail-fields {
+  display: grid;
+  gap: .7rem;
+  margin: 0;
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+
+.ledger-native-details .ledger-detail-fields > div + div {
+  padding-block-start: .7rem;
+  border-block-start: 1px solid var(--ledger-line);
+}
+
+.ledger-detail-fields dt, .ledger-detail-section {
+  color: var(--ledger-muted);
+  font-size: .8rem;
+}
+
+.ledger-detail-fields dd { margin: .15rem 0 0; }
+
+.ledger-detail-section {
+  display: inline-block;
+  max-width: 100%;
+  margin: .85rem 0 0;
+  padding: .25rem .55rem;
+  border-radius: .5rem;
+  background: var(--ledger-accent-wash);
+  color: var(--ledger-selected-ink);
+  overflow-wrap: anywhere;
+}
+
+.ledger-native-settings {
+  display: grid;
+  gap: var(--ledger-gap);
+}
+
+.ledger-native-settings p {
+  margin: 0 0 .85rem;
+  color: var(--ledger-muted);
+  font-size: .875rem;
+}
+
+.ledger-reconciliation-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-start: .7rem;
+}

@@ -15,6 +15,7 @@ import { LedgerOperationScreen } from "../operation-screens/index.ts";
 import { DocumentSources } from "./document-sources.tsx";
 import { CloseWithCompensations } from "./compensations.tsx";
 import { WorkspaceSummary, MonthChecks, ActivityHistory } from "./activity.tsx";
+import { OverviewReconciliation } from "./overview-reconciliation.tsx";
 import { RegistryHistory } from "./registry-history.tsx";
 import { BackupPanel } from "./backup.tsx";
 import type { LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
@@ -121,10 +122,19 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   switch (section) {
     case "overview":
       panel = <>
-        <OverviewInsights state={catalog?.insights?.length
+        {!context.client && <section className="ledger-record-card" aria-label="Контекст обзора">
+          <h2>Расчёты по договору</h2>
+          <p>Выберите клиента и договор, чтобы увидеть подтверждённые операции по его счёту.</p>
+          <div className="ledger-context-actions">
+            <button type="button" className="ledger-record-primary" onClick={() => navigate("clients")}>К клиентам</button>
+          </div>
+        </section>}
+        <OverviewInsights month={month} state={catalog?.insights?.length
           ? { status: "ready", data: catalog.insights.map(row => ({
             ...row, periods: row.periods.filter(period => period.id <= month),
           })) } : { status: "empty" }} />
+        {scope && catalog?.settlement && <OverviewReconciliation key={JSON.stringify([catalog.settlement.accountId, month])}
+          call={call} navigate={navigate} account={catalog.settlement.accountId} {...scope} month={month} />}
         {(!context.client || contract) &&
           <WorkspaceSummary key={month} {...props} month={period?.month} showHistory={!context.client}>
             {summary => <LedgerOperationScreen {...common} screen="overview" summary={summary}
@@ -244,9 +254,9 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
       <div className="ledger-record-row">
         <div><strong>{context.client.label}</strong>{selected && <small>{selected.reference}</small>}</div>
         {catalog?.settlement && scope
-          ? <span>{catalog.settlement.contour === "employment" ? "Трудовой договор" : "Autónomo"}
+          ? <span className="ledger-badge">{catalog.settlement.contour === "employment" ? "Трудовой договор" : "Autónomo"}
             {" · "}{catalog.settlement.accountId}{" · "}{catalog.settlement.currency}</span>
-          : <span>Расчёты не настроены</span>}
+          : <span className="ledger-badge" data-tone="warning">Расчёты не настроены</span>}
       </div>
       {choices.length > 1 && <label className="ledger-context-field">Договор
         <select value={selected?.id ?? ""} onChange={event => {

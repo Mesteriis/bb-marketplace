@@ -90,12 +90,11 @@ function LedgerSidebar({ subPath }: PluginNavPanelProps) {
   const navigate = useLedgerNavigate();
   if (!active?.session) return null;
   const section = sectionAt(subPath);
-  return <nav aria-label="Разделы Ledger" className="ledger-theme h-full space-y-3 overflow-y-auto p-2 text-foreground">
+  return <nav aria-label="Разделы Ledger" className="ledger-theme ledger-native-nav">
     {routes.map(({ title, items }) => <div key={title} role="group" aria-label={title}>
-      <p className="px-2 py-1 text-xs text-muted-foreground">{title}</p>
+      <p className="ledger-nav-label">{title}</p>
       {items.map(item => <button key={item.id} type="button"
         aria-current={section === item.id ? "page" : undefined}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-accent"
         onClick={() => navigate(item.id)}>
         <Icon name={ledgerSectionIcons[item.id]} className="ledger-icon" aria-hidden />
         {item.title}
@@ -108,14 +107,15 @@ function LedgerDetails({ subPath }: PluginNavPanelProps) {
   const active = useSessionState();
   if (!active?.session) return <p className="ledger-theme text-foreground">Войдите в Ledger, чтобы увидеть рабочий контекст.</p>;
   const { client, contract, project, period } = active.context;
-  return <section aria-label="Рабочий контекст Ledger" className="ledger-theme text-foreground">
-    <dl className="grid gap-3 break-words text-sm">
-      <div><dt className="text-muted-foreground">Раздел</dt><dd>{sectionTitles[sectionAt(subPath)]}</dd></div>
-      <div><dt className="text-muted-foreground">Клиент</dt><dd>{client?.label ?? "Не выбран"}</dd></div>
-      {contract && <div><dt className="text-muted-foreground">Договор</dt><dd>{contract.label}</dd></div>}
-      <div><dt className="text-muted-foreground">Проект</dt><dd>{project?.label ?? "Не выбран"}</dd></div>
-      <div><dt className="text-muted-foreground">Период</dt><dd>{period?.label ?? "Не выбран"}</dd></div>
+  return <section aria-label="Рабочий контекст Ledger" className="ledger-theme ledger-native-details">
+    <h2>Рабочий контекст</h2>
+    <dl className="ledger-detail-fields">
+      <div><dt>Клиент</dt><dd>{client?.label ?? "Не выбран"}</dd></div>
+      <div><dt>Договор</dt><dd>{contract?.label ?? "Не выбран"}</dd></div>
+      <div><dt>Проект</dt><dd>{project?.label ?? "Не выбран"}</dd></div>
+      <div><dt>Период</dt><dd>{period?.label ?? "Не выбран"}</dd></div>
     </dl>
+    <p className="ledger-detail-section">{sectionTitles[sectionAt(subPath)]}</p>
   </section>;
 }
 
@@ -129,15 +129,28 @@ function LedgerSettingsLink() {
 }
 
 function LedgerSettings() {
-  return <div className="ledger-theme space-y-3 text-sm text-foreground">
-    <p>Параметры Ledger задаются в окружении сервера BB.</p>
-    <dl className="grid gap-3 break-words">
-      <div><dt><code>LEDGER_TRUST_LOCAL_BB=1</code></dt><dd>Открывать Ledger без ключа в локальном BB.</dd></div>
-      <div><dt><code>LEDGER_OWNER_VERIFIER_SHA256</code></dt><dd>Проверочное значение для входа владельца.</dd></div>
-      <div><dt><code>LEDGER_AUTONAME_CONFIG</code></dt><dd>Путь к закрытому файлу с условиями договоров, календарём, подключениями Jira и налоговыми вводными.</dd></div>
-      <div><dt><code>LEDGER_BACKUP_GIT_DIR</code></dt><dd>Путь к локальному репозиторию резервных копий.</dd></div>
-      <div><dt><code>LEDGER_BACKUP_KEY</code></dt><dd>Ключ шифрования резервных копий.</dd></div>
-    </dl>
+  return <div className="ledger-theme ledger-native-settings">
+    <section>
+      <h2>Доступ владельца</h2>
+      <p>Параметры доступа задаются в окружении сервера BB.</p>
+      <dl className="ledger-detail-fields">
+        <div><dt><code>LEDGER_TRUST_LOCAL_BB=1</code></dt><dd>Открывать Ledger без ключа в локальном BB.</dd></div>
+        <div><dt><code>LEDGER_OWNER_VERIFIER_SHA256</code></dt><dd>Проверочное значение для входа владельца.</dd></div>
+      </dl>
+    </section>
+    <section>
+      <h2>Резервирование</h2>
+      <dl className="ledger-detail-fields">
+        <div><dt><code>LEDGER_BACKUP_GIT_DIR</code></dt><dd>Путь к локальному репозиторию резервных копий.</dd></div>
+        <div><dt><code>LEDGER_BACKUP_KEY</code></dt><dd>Ключ шифрования резервных копий.</dd></div>
+      </dl>
+    </section>
+    <section>
+      <h2>Подключения и договоры</h2>
+      <dl className="ledger-detail-fields">
+        <div><dt><code>LEDGER_AUTONAME_CONFIG</code></dt><dd>Путь к файлу с условиями договоров, календарём, подключениями Jira и налоговыми вводными.</dd></div>
+      </dl>
+    </section>
   </div>;
 }
 

@@ -103,8 +103,8 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
 
   if (navigation) return h("div", { ref: root, className: "ledger-app ledger-theme @container min-w-0 bg-background text-foreground" },
     h("main", { className: "ledger-main", "aria-labelledby": titleId, tabIndex: -1 },
-      h("div", { className: "ledger-intro" }, h("h1", { id: titleId }, sectionTitles[section])),
-      h("div", { className: "ledger-content" }, actions, content),
+      h("header", { className: "ledger-intro ledger-page-heading" }, h("h1", { id: titleId }, sectionTitles[section]), actions),
+      h("div", { className: "ledger-content ledger-page-content" }, content),
     ),
   );
 

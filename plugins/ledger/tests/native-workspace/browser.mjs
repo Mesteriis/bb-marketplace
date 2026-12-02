@@ -141,6 +141,14 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   await cash.getByText("Данные таблицей", { exact: true }).press("Enter");
   const chart = cash.getByRole("table");
   await chart.getByText(/59,50/).waitFor();
+  const totals = page.getByRole("region", { name: "Подтверждённые итоги месяца · RUB" });
+  await totals.getByText(/59,50/).waitFor({ timeout: 1500 });
+  assert.equal(await totals.getByText(/88,00/).count(), 0);
+  assert.equal(await cash.locator(".ledger-cash-plot").count(), 1);
+  const pending = page.getByRole("region", { name: "Операции к сверке", exact: true });
+  await pending.getByText("Unrecognized receipt", { exact: true }).waitFor({ timeout: 1500 });
+  assert.equal(await pending.getByText("Confirmed receipt", { exact: true }).count(), 0);
+
   assert.equal(await chart.getByText(/88,00/).count(), 0);
   assert.ok(await page.locator('[data-ledger-series="actual"]').count() > 0);
   await page.emulateMedia({ reducedMotion: "reduce" });
