@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { recordKind, registryRecord, rate, rateAt, settlement, settlementForContract, updateInput } from "../../../core/registry/model.ts";
 import { timeSchemas, type Target } from "../../../core/time/contract.ts";
-import type { RegistryOperations, TaskChoice, TimeOperations } from "../../../ui/work/types.ts";
+import type { JiraOperations, RegistryOperations, TaskChoice, TimeOperations } from "../../../ui/work/types.ts";
+import { jiraConnectionSchemas, jiraProjectSchemas } from "../jira/contract.ts";
 
 export type WorkScreenRights = Readonly<{
   registry: boolean;
@@ -13,7 +14,7 @@ export type WorkScreenRights = Readonly<{
 
 type RegistryMethod = "registry.list" | "registry.add" | "registry.update" | "registry.closeRate" | "registry.file" | "registry.rateOn"
   | "registry.settlementForContract" | "registry.setSettlement";
-type Method = RegistryMethod | keyof typeof timeSchemas;
+type Method = RegistryMethod | keyof typeof timeSchemas | keyof typeof jiraConnectionSchemas | keyof typeof jiraProjectSchemas;
 
 /** Bound to the current authenticated session by the caller. Rejects on RPC refusal. */
 export type WorkScreenRpc = (method: Method, input: object, signal: AbortSignal) => Promise<unknown>;
@@ -90,6 +91,26 @@ export function createWorkScreenOperations(
     file: input => invoke("registry.file", input, fileResponse, rights.registry && rights.signedFiles),
   };
 
+  const asItem = (value: z.infer<typeof jiraConnectionSchemas["jira.connection.save"]["output"]>) => {
+    if (value.connection.kind !== "jiraConnection") throw new Error("Сервер Ledger вернул запись другого вида.");
+    return { connection: value.connection, status: value.status };
+  };
+  const registryWrite = rights.registry && rights.registryEdit;
+  const jira: JiraOperations = {
+    async list(clientId) {
+      const { items } = await invoke("jira.connections", { clientId }, jiraConnectionSchemas["jira.connections"].output, rights.registry);
+      return items.map(asItem);
+    },
+    save: async input => asItem(await invoke("jira.connection.save", input, jiraConnectionSchemas["jira.connection.save"].output, registryWrite)),
+    disable: async (id, expected) => asItem(await invoke("jira.connection.disable", { id, expected },
+      jiraConnectionSchemas["jira.connection.disable"].output, registryWrite)),
+    check: id => invoke("jira.connection.check", { id }, jiraConnectionSchemas["jira.connection.check"].output, rights.registry),
+    ...(rights.time ? {
+      projects: async (clientId: string, instance: string) => (await invoke("jira.projects", { clientId, instance },
+        jiraProjectSchemas["jira.projects"].output, true)).projects,
+    } : {}),
+  };
+
   const timeWrite = rights.time && rights.timeEdit;
   const time: TimeOperations = {
     calendar: input => invoke("time.calendar", input, timeSchemas["time.calendar"].output, rights.time),
@@ -103,7 +124,7 @@ export function createWorkScreenOperations(
   };
 
   return {
-    registry, time,
+    registry, time, jira,
     list: (kind: z.infer<typeof recordKind>, after?: number) => invoke(
       "registry.list", { kind, ...(after === undefined ? {} : { after }), limit: 100 }, registryPage,
       rights.registry && (kind !== "signedFile" || rights.signedFiles),

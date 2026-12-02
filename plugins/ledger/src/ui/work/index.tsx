@@ -4,6 +4,7 @@ import { EmploymentDocuments, type EmploymentDocumentsProps } from "./employment
 import { businessUsesTimeZone } from "../../core/registry/business-contours.ts";
 import { Contracts } from "./contracts.tsx";
 import { BusinessForm, ClientForm, ProjectForm } from "./registry-forms/index.tsx";
+import { JiraConnections, useJiraConnections } from "./jira-connections/index.tsx";
 import { Time } from "./time.tsx";
 import { Card, Empty, Row, describeIssue } from "./primitives.tsx";
 import type { WorkScreensProps } from "./types.ts";
@@ -103,6 +104,12 @@ function ClientRegistry({ registry, businesses, client, projects, project, hasCl
   hasClients: boolean;
 }) {
   const [editor, setEditor] = useState<{ kind: "business" | "client" | "project"; id?: string; projectScope?: string }>();
+  const jira = registry.jira;
+  const connections = useJiraConnections(jira, client?.id);
+  const projectJira = useMemo(() => ({
+    connections: connections.items?.map(item => item.connection) ?? [],
+    projects: jira?.projects && client ? (instance: string) => jira.projects!(client.id, instance) : undefined,
+  }), [connections.items, jira, client]);
   if (editor?.kind === "project" && editor.id && editor.projectScope !== project?.id) setEditor(undefined);
   const { canEdit, operations, records } = registry;
   const canUpdate = canEdit && !!operations.update;
@@ -150,7 +157,9 @@ function ClientRegistry({ registry, businesses, client, projects, project, hasCl
         </div>
       </Row>)}
     {client && canEdit && editor?.kind === "project" && (!editor.id || canUpdate && editedProject) &&
-      <ProjectForm key={editor.id ? `edit:${editor.id}` : "create"} value={editedProject} clientId={client.id} {...formProps} />}
+      <ProjectForm key={editor.id ? `edit:${editor.id}` : "create"} value={editedProject} clientId={client.id} jira={projectJira} {...formProps} />}
+    {client && jira && <JiraConnections clientId={client.id} jira={jira} canEdit={canEdit} projects={projects}
+      items={connections.items} error={connections.error} refresh={connections.refresh} />}
   </div>;
 }
 

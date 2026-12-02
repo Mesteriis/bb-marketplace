@@ -15,7 +15,7 @@ const serverVariables = [
   ["LEDGER_BACKUP_KEY", "Ключ шифрования резервных копий."],
   ["LEDGER_GITHUB_BACKUP", "Включение резервных копий на GitHub."],
   ["LEDGER_BACKUP_GH", "Путь к исполняемому файлу GitHub CLI."],
-  ["LEDGER_AUTONAME_CONFIG", "Файл конфигурации с подключениями Jira, календарём курсов, налоговыми снимками и договором квартального пакета."],
+  ["LEDGER_AUTONAME_CONFIG", "Файл конфигурации с календарём курсов, налоговыми снимками и договором квартального пакета. Блок jira в нём — запасной путь: основной способ подключить Jira — карточка клиента на экране «Клиенты»."],
 ] as const;
 
 export function LedgerSettings({ children }: { children: React.ReactNode }) {
@@ -30,6 +30,45 @@ export function LedgerSettings({ children }: { children: React.ReactNode }) {
       </dl>
     </details>
   </div>;
+}
+
+export type JiraSummaryGroup = {
+  clientId: string;
+  clientName: string;
+  connections: { id: string; instance: string; host: string; status: string }[];
+};
+export type JiraFileFallback = { instance: string; host: string; overridden: boolean };
+
+/** Read-only overview; connections are edited only in the client card. */
+export function JiraSummary({ groups, fallbacks, openClient }: {
+  groups: readonly JiraSummaryGroup[];
+  fallbacks: readonly JiraFileFallback[];
+  openClient?(clientId: string, clientName: string): void;
+}) {
+  const headingId = useId();
+  return <section className="lw-card" aria-labelledby={headingId}>
+    <h2 id={headingId}>Подключения Jira</h2>
+    <p>Адрес, почта и ключ API вводятся в карточке клиента на экране «Клиенты». Ключ хранится в Credential Vault.</p>
+    {!groups.length && <p>Подключений Jira пока нет.</p>}
+    {groups.map(group => <div key={group.clientId} className="lw-stack">
+      <h3>{group.clientName}</h3>
+      <ul>
+        {group.connections.map(item => <li key={item.id}>{item.instance} · {item.host} · {item.status}</li>)}
+      </ul>
+      {openClient && <div className="lw-actions">
+        <button type="button" onClick={() => openClient(group.clientId, group.clientName)}>
+          Открыть карточку клиента «{group.clientName}»
+        </button>
+      </div>}
+    </div>)}
+    {fallbacks.length > 0 && <div className="lw-stack">
+      <h3>Запасной путь: файл LEDGER_AUTONAME_CONFIG</h3>
+      <ul>
+        {fallbacks.map(item => <li key={item.instance}>{item.instance} · {item.host} · {item.overridden
+          ? "не используется: есть подключение в карточке клиента" : "используется"}</li>)}
+      </ul>
+    </div>}
+  </section>;
 }
 
 export function BusinessSettings({ records, operations, onDone }: {

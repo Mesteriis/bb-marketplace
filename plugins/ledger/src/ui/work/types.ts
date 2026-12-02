@@ -1,4 +1,4 @@
-import type { RecordInput, RegistryRecord, Rate, rateAt, Settlement, settlementForContract, updateInput } from "../../core/registry/model.ts";
+import type { JiraConnection, RecordInput, RegistryRecord, Rate, rateAt, Settlement, settlementForContract, updateInput } from "../../core/registry/model.ts";
 import type { JiraIssue, Target, timeSchemas } from "../../core/time/contract.ts";
 
 type TimeSchemas = typeof timeSchemas;
@@ -21,6 +21,20 @@ export type RegistryOperations = {
   file: (input: { id: string }) => Promise<{ contentBase64: string }>;
 };
 
+export type JiraConnectionStatus = { state: string; label: string };
+export type JiraConnectionItem = { connection: JiraConnection; status: JiraConnectionStatus };
+export type JiraCheck = { status: JiraConnectionStatus; account: string | null; projects: { key: string; available: boolean }[] };
+/** A client's Jira connections. The API key is write-only: nothing here returns it. */
+export type JiraOperations = {
+  list(clientId: string): Promise<JiraConnectionItem[]>;
+  save?(input: { connection: JiraConnection; expected?: JiraConnection; apiToken?: string }): Promise<JiraConnectionItem>;
+  disable?(id: string, expected: JiraConnection): Promise<JiraConnectionItem>;
+  check(id: string): Promise<JiraCheck>;
+  /** Projects visible to the connection's account; requires the time scope. */
+  projects?(clientId: string, instance: string): Promise<{ key: string; name: string }[]>;
+};
+export type JiraNotice = { clientName: string; instance: string; kind: "disconnected" | "failing"; reason: string };
+
 export type WorkIssue = { code?: string; message?: string };
 export type Calendar = TimeOutput<"time.calendar">;
 export type TaskChoice = { contractIds?: string[]; id: string; projectId: string; label: string; jira: JiraIssue | null };
@@ -36,6 +50,7 @@ export type WorkScreensProps = {
     canEdit: boolean;
     canAccessSignedFiles: boolean;
     operations: RegistryOperations;
+    jira?: JiraOperations;
   };
   time: {
     operations: TimeOperations;
@@ -45,6 +60,7 @@ export type WorkScreensProps = {
     meetings: readonly MeetingChoice[];
     canEdit: boolean;
     jiraUnavailable?: boolean;
+    jiraNotices?: readonly JiraNotice[];
     runningTimer?: { id: string; startedAt: string };
   };
 };

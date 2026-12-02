@@ -4,7 +4,7 @@ import { timeSchemas, type CalendarEntry } from "../../core/time/contract.ts";
 import type { RegistryRecord } from "../../core/registry/model.ts";
 import { Card, DateLabel, Empty, Feedback, Form, Row, describeIssue, useMutation, useRequestId, value } from "./primitives.tsx";
 import { DatedTargets } from "./dated-targets.tsx";
-import type { Calendar, TaskChoice, WorkScreensProps } from "./types.ts";
+import type { Calendar, JiraNotice, TaskChoice, WorkScreensProps } from "./types.ts";
 
 type TimeProps = WorkScreensProps["time"];
 type Contract = Extract<RegistryRecord, { kind: "contract" }>;
@@ -79,7 +79,9 @@ function RecordList({ rows, title, time, tasks, projects, contracts, projectIds,
   refresh: () => void;
 }) {
   const mutation = useMutation(refresh);
-  const { operations, canEdit, jiraUnavailable } = time;
+  const { operations, canEdit } = time;
+  const offline = new Set(time.jiraNotices?.map(notice => notice.instance));
+  const jiraUnavailable = (jira: { instance: string } | null) => !!time.jiraUnavailable || (!!jira && offline.has(jira.instance));
 
   async function post(id: string, method: "submit" | "recover") {
     await mutation.run(async () => {
@@ -116,10 +118,10 @@ function RecordList({ rows, title, time, tasks, projects, contracts, projectIds,
           </span>
         </Row>
         {canEdit && id && row.state === "draft" &&
-          <button className="lw-primary" disabled={mutation.pending || (!!jira && jiraUnavailable)}
+          <button className="lw-primary" disabled={mutation.pending || (!!jira && jiraUnavailable(jira))}
             onClick={() => void post(id, "submit")}>Списать время</button>}
         {canEdit && id && row.state === "unknown" &&
-          <button disabled={mutation.pending || jiraUnavailable}
+          <button disabled={mutation.pending || jiraUnavailable(jira)}
             onClick={() => void post(id, "recover")}>Проверить списание в Jira</button>}
         {canEdit && assignable && availableTasks.length > 0 &&
           <AssignmentForm row={{ ...row, jira, remoteId }} tasks={availableTasks} {...{ projects, contracts, mutation }}
@@ -261,6 +263,12 @@ function ActiveTimer({ timer, time, refresh, stopped }: {
   </Card>;
 }
 
+function noticeText({ clientName, instance, kind, reason }: JiraNotice) {
+  if (kind === "failing") return `${clientName}: Jira не отвечает (${instance}): ${reason}. Данные могут быть неполными.`;
+  const detail = reason === "Jira не подключена" ? "нет подключения" : reason;
+  return `${clientName}: Jira не подключена (${instance}: ${detail}). Настройте подключение в карточке клиента на экране «Клиенты».`;
+}
+
 export function Time({ time, projects, contracts, projectIds, allowAssignments }: {
   time: TimeProps;
   projects: readonly Project[];
@@ -313,7 +321,11 @@ export function Time({ time, projects, contracts, projectIds, allowAssignments }
       <button onClick={refresh}>Обновить время</button>
     </div>
     {!time.canEdit && <p>Доступен просмотр времени.</p>}
-    {time.jiraUnavailable && <p className="lw-notice" role="alert">Jira недоступна. Данные могут быть неполными.</p>}
+    {time.jiraNotices?.length
+      ? <div className="lw-notice" role="alert"><ul className="lw-jira-notices">
+        {time.jiraNotices.map(notice => <li key={notice.instance}>{noticeText(notice)}</li>)}
+      </ul></div>
+      : time.jiraUnavailable && <p className="lw-notice" role="alert">Jira недоступна. Данные могут быть неполными.</p>}
     {running && <ActiveTimer key={running.id} timer={running} time={time} refresh={refresh} stopped={() => {
       setStoppedId(running.id);
       setTimer(undefined);

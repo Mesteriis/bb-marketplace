@@ -39,6 +39,13 @@ try {
     await call("registry.add", { kind: "contract", id, clientId: id, reference: name });
     await call("registry.setSettlement", { contractId: id, clientId: id, contour, accountId: id, currency: "EUR" });
   }
+  harness.sdk.stub("plugins.callRpc", ({ pluginId, method }) => {
+    if (pluginId !== "makosh-credential-vault") throw new Error("Плагин недоступен в тесте.");
+    if (method === "experimental_get") return { secret: null };
+    throw new Error(method);
+  });
+  await call("jira.connection.save", { connection: { kind: "jiraConnection", id: "independent-jira", clientId: "independent",
+    instance: "independent-jira", origin: "https://independent.atlassian.net", email: "owner@example.test" } });
   bb.storage.database().prepare("UPDATE ledger_registry_records SET body=? WHERE kind='business' AND id='employee'")
     .run(JSON.stringify({ kind: "business", id: "employee", name: "Учебный трудовой доход", timeZone: "Mars/Olympus" }));
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -101,10 +108,18 @@ try {
   ]) assert.equal(await own.getByRole("textbox", { name: label, exact: true }).inputValue(), value);
   assert.equal(await zone.inputValue(), "Europe/Madrid");
   assert.equal(await employment.getByRole("textbox", { name: "Банк", exact: true }).inputValue(), "Банк трудового контура");
+  const jira = page.getByRole("region", { name: "Подключения Jira" });
+  await jira.getByText("Адрес, почта и ключ API вводятся в карточке клиента на экране «Клиенты». Ключ хранится в Credential Vault.").waitFor();
+  await jira.getByRole("heading", { name: "Учебный предприниматель", exact: true }).waitFor();
+  await jira.getByText("independent-jira · independent.atlassian.net · ключ не задан").waitFor();
+  assert.equal(await jira.locator("input, select, textarea").count(), 0);
+  await jira.getByRole("button", { name: "Открыть карточку клиента «Учебный предприниматель»" }).click();
+  assert.deepEqual(await page.evaluate(() => window.openedClients), [["independent", "Учебный предприниматель"]]);
   const variables = page.locator("details").filter({ hasText: "Серверные переменные" });
   assert.equal(await variables.evaluate(details => details.open), false);
   await variables.locator("summary").click();
   await variables.getByText("LEDGER_AUTONAME_CONFIG", { exact: true }).waitFor({ state: "visible" });
+  await variables.getByText(/Блок jira в нём — запасной путь/).waitFor({ state: "visible" });
   await variables.locator("summary").click();
   await page.addStyleTag({ content: `
     :root { --background: #f7f7f7; --card: #fff; --foreground: #202020; }
@@ -119,6 +134,7 @@ try {
         document.documentElement.style.colorScheme = theme;
       }, theme);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      assert.equal(await jira.evaluate(card => { const rect = card.getBoundingClientRect(); return rect.left >= 0 && rect.right <= innerWidth; }), true);
       assert.equal(await own.evaluate(card => getComputedStyle(card).backgroundColor),
         theme === "dark" ? "rgb(18, 18, 18)" : "rgb(255, 255, 255)");
       assert.equal(await zone.evaluate(input => {

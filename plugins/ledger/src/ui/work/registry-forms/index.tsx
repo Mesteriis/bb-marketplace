@@ -4,6 +4,7 @@ import { isTimeZone } from "../../../core/time/time-zone.ts";
 import { Feedback, Form, useMutation, value as fieldValue } from "../primitives.tsx";
 import type { RegistryOperations } from "../types.ts";
 import { recordId } from "./ids.ts";
+import { JiraProjectFields, type ProjectJira } from "./jira-project.tsx";
 
 type Editable = typeof updateInput["_output"];
 type RecordOf<K extends Editable["kind"]> = Extract<Editable, { kind: K }>;
@@ -146,16 +147,17 @@ export function ClientForm({ businesses = [], ...props }: FormProps<"client"> & 
   </RegistryForm>;
 }
 
-export function ProjectForm({ clientId, ...props }: FormProps<"project"> & { clientId?: string }) {
+export function ProjectForm({ clientId, jira, ...props }: FormProps<"project"> & { clientId?: string; jira?: ProjectJira }) {
   const { value } = props;
-  return <RegistryForm {...props} kind="project" nameField="name" label="Сохранить проект" fields={data => ({
-    clientId: value?.clientId ?? clientId, name: readText(data, "name", value?.name),
-    jiraInstance: optional(data, "jiraInstance", value?.jiraInstance), jiraProjectKey: optional(data, "jiraProjectKey", value?.jiraProjectKey),
-  })}>
+  return <RegistryForm {...props} kind="project" nameField="name" label="Сохранить проект" fields={data => {
+    const jiraInstance = optional(data, "jiraInstance", value?.jiraInstance);
+    return {
+      clientId: value?.clientId ?? clientId, name: readText(data, "name", value?.name),
+      jiraInstance, jiraProjectKey: jiraInstance ? optional(data, "jiraProjectKey", value?.jiraProjectKey) : undefined,
+    };
+  }}>
     <TextField label="Название" name="name" defaultValue={value?.name} required maxLength={500} />
-    <TextField label="Инстанс Jira" name="jiraInstance" defaultValue={value?.jiraInstance} maxLength={500} />
-    <TextField label="Ключ проекта Jira" name="jiraProjectKey" defaultValue={value?.jiraProjectKey} maxLength={128}
-      pattern="[A-Z][A-Z0-9_]*" />
+    <JiraProjectFields jira={jira ?? { connections: [] }} instance={value?.jiraInstance} projectKey={value?.jiraProjectKey} />
   </RegistryForm>;
 }
 

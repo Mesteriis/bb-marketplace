@@ -1,42 +1,13 @@
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
-import { z } from "zod";
-import { RegistryError, id, jiraConnection as connection, registryRecord, type Actor, type JiraConnection } from "../../../core/registry/model.ts";
+import { RegistryError, registryRecord, type Actor, type JiraConnection } from "../../../core/registry/model.ts";
+import { jiraConnectionSchemas, jiraProjectSchemas } from "./contract.ts";
 import type { createRegistryStore } from "../registry/store.ts";
 import type { createJiraGateway } from "./gateway.ts";
 import { KeyStoreUnavailable, type JiraKeyStore } from "./keys.ts";
 import { JiraConnectionError } from "./gateway.ts";
 
-const apiToken = z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/);
-const status = z.strictObject({ state: z.string(), label: z.string() });
-const saved = z.strictObject({ connection: registryRecord, status });
-
-export const jiraConnectionsContract = defineRpcContract({
-  "jira.connections": {
-    input: z.strictObject({ clientId: id.optional() }),
-    output: z.strictObject({
-      items: z.array(saved),
-      file: z.array(z.strictObject({ instance: z.string(), origin: z.string(), projects: z.array(z.string()), overridden: z.boolean() })),
-    }),
-  },
-  "jira.connection.save": {
-    input: z.strictObject({ connection, expected: connection.optional(), apiToken: apiToken.optional() }),
-    output: saved,
-  },
-  "jira.connection.disable": { input: z.strictObject({ id, expected: connection }), output: saved },
-  "jira.connection.check": {
-    input: z.strictObject({ id }),
-    output: z.strictObject({
-      status, account: z.string().nullable(), projects: z.array(z.strictObject({ key: z.string(), available: z.boolean() })),
-    }),
-  },
-});
-
-export const jiraProjectsContract = defineRpcContract({
-  "jira.projects": {
-    input: z.strictObject({ clientId: id, instance: z.string().trim().min(1).max(500) }),
-    output: z.strictObject({ projects: z.array(z.strictObject({ key: z.string(), name: z.string() })) }),
-  },
-});
+export const jiraConnectionsContract = defineRpcContract(jiraConnectionSchemas);
+export const jiraProjectsContract = defineRpcContract(jiraProjectSchemas);
 
 type Registry = Pick<ReturnType<typeof createRegistryStore>, "add" | "update">;
 

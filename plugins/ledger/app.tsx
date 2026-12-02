@@ -130,7 +130,12 @@ function LedgerSettingsLink() {
 }
 
 function LedgerSettings() {
-  return <ConnectedSettings client={useSessionState()?.client} />;
+  const navigate = useLedgerNavigate();
+  const openClient = useCallback((id: string, label: string) => {
+    if (state?.session) publish({ ...state, context: { client: { id, label } } });
+    navigate("clients");
+  }, [navigate]);
+  return <ConnectedSettings client={useSessionState()?.client} openClient={openClient} />;
 }
 
 export default definePluginApp(app => {

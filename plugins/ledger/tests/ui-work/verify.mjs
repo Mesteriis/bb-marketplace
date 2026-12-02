@@ -71,7 +71,7 @@ async function verifyRegistry(width, colorScheme) {
 
     await select("Клиент").selectOption("testovyy-klient");
     await button("Новый проект").click();
-    await keyboardForm("Сохранить проект", ["Название", "Инстанс Jira", "Ключ проекта Jira"], "project");
+    await keyboardForm("Сохранить проект", ["Название", "Подключение Jira"], "project");
     await field("Название").fill("Local Project");
     await button("Сохранить проект").click();
     await page.getByText("Без Jira", { exact: true }).waitFor();
@@ -538,6 +538,12 @@ async function verifyExistingScreens() {
   assert.equal((await calls("meeting"))[0].meetingId, "meeting");
   await button("Сменить доступность Jira").click();
   await shown("Jira недоступна. Данные могут быть неполными.");
+  assert.ok(await button("Списать время").first().isDisabled());
+  await button("Сменить доступность Jira").click();
+  await button("Предупреждения Jira").click();
+  await shown("Синтетический клиент: Jira не отвечает (fake): Jira не приняла почту и ключ. Данные могут быть неполными.");
+  await shown("Синтетический клиент: Jira не подключена (other: нет подключения). Настройте подключение в карточке клиента на экране «Клиенты».");
+  assert.equal(await page.getByText("Jira недоступна. Данные могут быть неполными.").count(), 0);
   assert.ok(await button("Списать время").first().isDisabled());
 
   await page.setViewportSize({ width: 390, height: 844 });

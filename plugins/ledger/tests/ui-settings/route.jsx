@@ -9,4 +9,6 @@ const client = {
   subscribe: () => () => {},
   call: (method, input) => window.settingsRpc(method, input),
 };
-createRoot(document.getElementById("root")).render(<ConnectedSettings client={client} />);
+window.openedClients = [];
+createRoot(document.getElementById("root")).render(<ConnectedSettings client={client}
+  openClient={(id, name) => window.openedClients.push([id, name])} />);

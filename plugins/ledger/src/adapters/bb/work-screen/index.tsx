@@ -17,6 +17,7 @@ export type LedgerWorkScreenProps = Pick<WorkScreensProps, "screen" | "showHeadi
   resolveTargets?: WorkScreensProps["time"]["resolveTargets"];
   meetings?: WorkScreensProps["time"]["meetings"];
   jiraUnavailable?: boolean;
+  jiraNotices?: WorkScreensProps["time"]["jiraNotices"];
   runningTimer?: WorkScreensProps["time"]["runningTimer"];
 };
 
@@ -26,7 +27,7 @@ const emptyRecords: WorkScreensProps["registry"]["records"] = [];
 
 type RegistryState = Pick<WorkScreensProps["registry"], "records" | "loading" | "error">;
 
-function WorkSession({ screen, showHeading, rpc, rights, targets, meetings, resolveTargets, draftTaskIds, jiraUnavailable, runningTimer }: LedgerWorkScreenProps) {
+function WorkSession({ screen, showHeading, rpc, rights, targets, meetings, resolveTargets, draftTaskIds, jiraUnavailable, jiraNotices, runningTimer }: LedgerWorkScreenProps) {
   const [revision, revise] = useState(0);
   const [data, setData] = useState<RegistryState>({ records: emptyRecords, loading: rights.registry });
   const session = useRef<AbortSignal>(closedSession);
@@ -67,12 +68,14 @@ function WorkSession({ screen, showHeading, rpc, rights, targets, meetings, reso
     canEdit: rights.registry && rights.registryEdit,
     canAccessSignedFiles: rights.registry && rights.signedFiles,
     operations: operations.registry,
+    jira: rights.registry ? operations.jira : undefined,
   }} time={{
     operations: operations.time, resolveTargets, draftTaskIds,
     tasks,
     meetings: rights.time ? meetings ?? [] : [],
     canEdit: rights.time && rights.timeEdit,
     jiraUnavailable: rights.time && jiraUnavailable,
+    jiraNotices: rights.time ? jiraNotices : undefined,
     runningTimer: rights.time ? runningTimer : undefined,
   }} />;
 }

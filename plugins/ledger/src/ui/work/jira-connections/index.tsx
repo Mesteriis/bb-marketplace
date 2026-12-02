@@ -1,0 +1,170 @@
+import { useCallback, useEffect, useId, useState } from "react";
+import { jiraConnection, type JiraConnection } from "../../../core/registry/model.ts";
+import { describeIssue, Empty, Feedback, Form, Row, useMutation, value as fieldValue } from "../primitives.tsx";
+import { recordId } from "../registry-forms/ids.ts";
+import type { JiraCheck, JiraConnectionItem, JiraOperations } from "../types.ts";
+
+type Project = { clientId: string; jiraInstance?: string; jiraProjectKey?: string };
+
+/** Loads one client's connections; `refresh` reloads them after a change. */
+export function useJiraConnections(jira: JiraOperations | undefined, clientId: string | undefined) {
+  const [state, setState] = useState<{ clientId?: string; items?: JiraConnectionItem[]; error?: string }>({});
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (!jira || !clientId) return;
+    let current = true;
+    jira.list(clientId).then(items => { if (current) setState({ clientId, items }); },
+      issue => { if (current) setState({ clientId, error: describeIssue(issue) }); });
+    return () => { current = false; };
+  }, [jira, clientId, revision]);
+  const refresh = useCallback(() => setRevision(value => value + 1), []);
+  const loaded = state.clientId === clientId ? state : {};
+  return { items: loaded.items, error: loaded.error, refresh };
+}
+
+function host(origin: string) {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return origin;
+  }
+}
+
+/** Instance suggested for a new connection: the single one the client's projects already name. */
+function suggestedInstance(clientId: string, projects: readonly Project[], items: readonly JiraConnectionItem[]) {
+  const taken = new Set(items.map(item => item.connection.instance));
+  const named = new Set(projects.flatMap(project => project.clientId === clientId && project.jiraInstance &&
+    !taken.has(project.jiraInstance) ? [project.jiraInstance] : []));
+  return named.size === 1 ? [...named][0] : undefined;
+}
+
+export function JiraConnections({ clientId, jira, canEdit, projects, items, error, refresh }: {
+  clientId: string;
+  jira: JiraOperations;
+  canEdit: boolean;
+  projects: readonly Project[];
+  items?: readonly JiraConnectionItem[];
+  error?: string;
+  refresh(): void;
+}) {
+  const headingId = useId();
+  const [editor, setEditor] = useState<{ id?: string }>();
+  const [checks, setChecks] = useState<Record<string, JiraCheck | string>>({});
+  const [saved, setSaved] = useState<string>();
+  const mutation = useMutation(refresh);
+  const canSave = canEdit && !!jira.save;
+  function open(next: typeof editor) {
+    setSaved(undefined);
+    setEditor(next);
+  }
+  const edited = items?.find(item => item.connection.id === editor?.id)?.connection;
+
+  async function check(id: string) {
+    setChecks(previous => ({ ...previous, [id]: "Проверяется…" }));
+    try {
+      const result = await jira.check(id);
+      setChecks(previous => ({ ...previous, [id]: result }));
+    } catch (issue) {
+      setChecks(previous => ({ ...previous, [id]: describeIssue(issue) }));
+    }
+    refresh();
+  }
+
+  return <section className="lw-stack lw-jira" aria-labelledby={headingId}>
+    <h3 id={headingId}>Подключения Jira</h3>
+    <small>Ключ API хранится в Credential Vault и после сохранения не показывается.</small>
+    {error && <p className="lw-notice" role="alert">{error}</p>}
+    {!items && !error && <p role="status">Загружаются подключения Jira…</p>}
+    {items && !items.length && <Empty>У клиента нет подключений Jira.</Empty>}
+    {items?.map(({ connection, status }) => {
+      const result = checks[connection.id];
+      return <div key={connection.id} className="lw-record" role="group" aria-label={`Подключение ${connection.instance}`}>
+        <Row title={connection.instance} detail={`${host(connection.origin)} · ${connection.email}`}>
+          <span className={status.state === "connected" ? "lw-badge" : "lw-badge lw-warning"}>{status.label}</span>
+        </Row>
+        <div className="lw-actions">
+          {!connection.disabled && <button type="button" onClick={() => void check(connection.id)}>Проверить подключение</button>}
+          {canSave && <button type="button" aria-expanded={editor?.id === connection.id}
+            onClick={() => open(editor?.id === connection.id ? undefined : { id: connection.id })}>
+            {connection.disabled ? "Включить" : "Изменить"}
+          </button>}
+          {canSave && jira.disable && !connection.disabled && <button type="button" disabled={mutation.pending}
+            onClick={() => void mutation.run(async () => {
+              await jira.disable!(connection.id, connection);
+              setChecks(({ [connection.id]: _, ...rest }) => rest);
+            }, "Подключение отключено.")}>Отключить</button>}
+        </div>
+        {typeof result === "string" && <p role="status">{result}</p>}
+        {result && typeof result !== "string" && <CheckResult result={result} />}
+      </div>;
+    })}
+    <Feedback mutation={mutation} />
+    {saved && <p role="status">{saved}</p>}
+    {canSave && items && <div className="lw-actions">
+      <button type="button" aria-expanded={!!editor && !editor.id} onClick={() => open(editor && !editor.id ? undefined : {})}>
+        Добавить подключение
+      </button>
+    </div>}
+    {canSave && items && editor && (!editor.id || edited) && <ConnectionForm key={editor.id ?? "new"}
+      clientId={clientId} value={edited} items={items} jira={jira}
+      suggestion={edited ? undefined : suggestedInstance(clientId, projects, items)}
+      onSaved={message => {
+        setSaved(message);
+        if (edited) setChecks(({ [edited.id]: _, ...rest }) => rest);
+        setEditor(undefined);
+        refresh();
+      }} />}
+  </section>;
+}
+
+function CheckResult({ result }: { result: JiraCheck }) {
+  return <div role="status" className="lw-jira-check">
+    <p>{result.account ? `Учётная запись Jira: ${result.account}. ` : ""}Статус: {result.status.label}.</p>
+    {result.projects.length > 0 && <ul>
+      {result.projects.map(project => <li key={project.key}>{project.key} — {project.available ? "доступен" : "нет доступа"}</li>)}
+    </ul>}
+  </div>;
+}
+
+function ConnectionForm({ clientId, value, items, jira, suggestion, onSaved }: {
+  clientId: string;
+  value?: JiraConnection;
+  items: readonly JiraConnectionItem[];
+  jira: JiraOperations;
+  suggestion?: string;
+  onSaved(message: string): void;
+}) {
+  const mutation = useMutation();
+  const needsKey = !value || !!value.disabled;
+  const keyHelp = useId();
+  return <div className="lw-jira-form">
+    <Form label={value ? "Сохранить подключение" : "Добавить подключение Jira"} pending={mutation.pending} resetOnSuccess={false}
+      submit={async data => mutation.run(async () => {
+        const instance = value?.instance ?? fieldValue(data, "instance");
+        const taken = new Set(items.map(item => item.connection.id));
+        const parsed = jiraConnection.safeParse({
+          kind: "jiraConnection", id: value?.id ?? recordId(instance, taken), clientId, instance,
+          origin: fieldValue(data, "origin").replace(/\/$/, ""), email: fieldValue(data, "email"),
+        });
+        if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Проверьте значения полей.");
+        const apiToken = typeof data.get("apiToken") === "string" ? String(data.get("apiToken")).trim() : "";
+        if (needsKey && !apiToken) throw new Error("Укажите ключ API Atlassian.");
+        await jira.save!({ connection: parsed.data, ...(value ? { expected: value } : {}), ...(apiToken ? { apiToken } : {}) });
+        onSaved(value ? "Подключение сохранено." : "Подключение добавлено.");
+      }, "")}>
+      {value
+        ? <label>Имя инстанса<input value={value.instance} readOnly aria-readonly /></label>
+        : <label>Имя инстанса<input name="instance" required maxLength={500} defaultValue={suggestion} /></label>}
+      <label>Адрес Jira<input name="origin" type="url" required maxLength={200} placeholder="https://имя.atlassian.net"
+        defaultValue={value?.origin} /></label>
+      <label>Почта учётной записи Atlassian<input name="email" type="email" required maxLength={254} autoComplete="off"
+        defaultValue={value?.email} /></label>
+      <div className="lw-jira-key">
+        <label>Ключ API Atlassian<input name="apiToken" type="password" autoComplete="new-password" maxLength={4096}
+          required={needsKey} aria-describedby={needsKey ? undefined : keyHelp} /></label>
+        {!needsKey && <small id={keyHelp}>Оставьте поле пустым, чтобы сохранить прежний ключ.</small>}
+      </div>
+    </Form>
+    <Feedback mutation={mutation} />
+  </div>;
+}

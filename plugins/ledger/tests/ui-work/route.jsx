@@ -106,6 +106,7 @@ function Route() {
   const [registry, setRegistry] = useState(window.ledgerEmptyRegistry ? [] : initial);
   const [restricted, restrict] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [notices, setNotices] = useState(false);
   const registryOperations = {
     async add(input) {
       calls.push(["add", JSON.parse(JSON.stringify(input))]);
@@ -152,6 +153,7 @@ function Route() {
       <button onClick={() => setScreen("time")}>Маршрут времени</button>
       <button onClick={() => restrict(value => !value)}>Сменить права</button>
       <button onClick={() => setOffline(value => !value)}>Сменить доступность Jira</button>
+      <button onClick={() => setNotices(value => !value)}>Предупреждения Jira</button>
       <button onClick={() => { calendarError = "jira_unavailable"; }}>Ошибка календаря</button>
       <button onClick={() => { addError = "forbidden"; }}>Ошибка сохранения</button>
       {["autonomo", "employment"].map(contour => <button key={contour} onClick={() => void registryOperations.setSettlement({
@@ -164,6 +166,10 @@ function Route() {
         records: registry, canEdit: !restricted, canAccessSignedFiles: !restricted, operations: registryOperations,
       }} time={{
         operations, canEdit: !restricted, jiraUnavailable: offline,
+        jiraNotices: notices ? [
+          { clientName: "Синтетический клиент", instance: "fake", kind: "failing", reason: "Jira не приняла почту и ключ" },
+          { clientName: "Синтетический клиент", instance: "other", kind: "disconnected", reason: "Jira не подключена" },
+        ] : undefined,
         tasks,
         meetings: [{ id: "meeting", title: "Синтетическая встреча" }],
       }} />
