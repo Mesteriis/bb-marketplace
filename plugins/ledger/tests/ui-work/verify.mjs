@@ -401,6 +401,31 @@ async function verifyExistingScreens() {
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       assert.equal(await rateChecks(), 1, `Блок проверки ставки при ширине ${width}, тема ${colorScheme}`);
+      const tariffLines = await page.getByRole("cell", { name: "1 234,01 €/ч", exact: true }).evaluate(cell => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return new Set([...range.getClientRects()].filter(rect => rect.width > 0).map(rect => Math.round(rect.top))).size;
+      });
+      assert.equal(tariffLines, 1, `Тариф ставки в одну строку при ширине ${width}, тема ${colorScheme}`);
+      const brokenWords = await page.locator("table.lw-rates").evaluate(table => [...table.querySelectorAll("th, td")]
+        .flatMap(cell => [...cell.textContent.matchAll(/[^\s]+/g)].filter(match => {
+          const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          let offset = 0;
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            if (match.index < offset + node.data.length) {
+              const start = match.index - offset;
+              if (start + match[0].length > node.data.length) return false;
+              const range = document.createRange();
+              range.setStart(node, start);
+              range.setEnd(node, start + match[0].length);
+              return new Set([...range.getClientRects()].filter(rect => rect.width > 0).map(rect => Math.round(rect.top))).size > 1;
+            }
+            offset += node.data.length;
+          }
+          return false;
+        }).map(match => match[0])));
+      assert.deepEqual(brokenWords, [], `Слова таблицы ставок не рвутся при ширине ${width}, тема ${colorScheme}`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         `Горизонтальная прокрутка «Договоров» при ширине ${width}, тема ${colorScheme}`);
       if (process.env.LEDGER_WORK_CAPTURE) await page.screenshot({ fullPage: true,

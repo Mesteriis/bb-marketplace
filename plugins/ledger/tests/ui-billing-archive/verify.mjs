@@ -143,6 +143,17 @@ try {
         assert.equal(layout.background, colorScheme === "dark" ? "rgb(18, 18, 18)" : "rgb(255, 255, 255)");
         assert.equal(layout.fits, true);
         assert.equal(layout.columns, width === 390 ? 1 : 2);
+        // Month close rules stay local: the shared grid keeps its 1.3 : 1 columns and other tables wrap as before.
+        const shared = await invoices.evaluate(card => ({
+          columns: getComputedStyle(card.parentElement).gridTemplateColumns.split(" ").map(parseFloat),
+          nowrap: [...document.querySelectorAll(".ledger-billing-table td")].filter(cell => !cell.closest(".ledger-month-close"))
+            .some(cell => getComputedStyle(cell).whiteSpace === "nowrap"
+              || [...cell.querySelectorAll("span")].some(span => getComputedStyle(span).whiteSpace === "nowrap")),
+        }));
+        if (width === 1440) assert.equal(Math.round(shared.columns[0] / shared.columns[1] * 10) / 10, 1.3, "Пропорция общей сетки");
+        assert.equal(shared.nowrap, false, "Запрет переноса вне закрытия месяца");
+        if (process.env.UI_SCREENSHOTS) await page.screenshot({ fullPage: true,
+          path: resolve(process.env.UI_SCREENSHOTS, `billing-screens-${direct ? "direct" : "rub"}-${width}-${colorScheme}.png`) });
         // BB at 1440 px with its sidebar and right context panel leaves the plugin about 545 px.
         for (const pane of width === 1440 ? [null, 545] : [null]) {
           await page.evaluate(limit => { document.querySelector("#root").style.maxWidth = limit ? `${limit}px` : ""; }, pane);

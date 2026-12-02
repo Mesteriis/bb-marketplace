@@ -147,7 +147,7 @@ function ContractDetails({ contract, registry, projects, projectId }: {
           {!rates.length && <Empty>Для выбранных проектов ставок пока нет.</Empty>}
           {operations.rateOn && !!projects.length && <RateLookup key={`rate-lookup:${projectId ?? ""}`} contractId={contract.id}
             projectId={projectId} projects={projects} lookup={operations.rateOn} />}
-          {!!rates.length && <table>
+          {!!rates.length && <table className="lw-rates">
             <thead><tr><th scope="col">Проект</th><th scope="col">Период ставки</th><th scope="col">Тариф за час</th></tr></thead>
             <tbody>{rates.map(rate => <tr key={rate.id}>
               <td>{projects.find(project => project.id === rate.projectId)?.name ?? rate.projectId}</td>

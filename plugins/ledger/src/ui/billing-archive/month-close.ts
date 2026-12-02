@@ -4,7 +4,7 @@ import { createElement as h, useState } from "react";
 import type { z } from "zod";
 import type { billingSchemas } from "../../core/billing/contracts.ts";
 import { card, money } from "../expense-reconciliation/controls.ts";
-import { accessStatus, button, details, grid, resourceStatus, useScreenAction, type Access, type Resource } from "./controls.ts";
+import { accessStatus, button, details, resourceStatus, useScreenAction, type Access, type Resource } from "./controls.ts";
 
 type Selection = z.infer<(typeof billingSchemas)["billing.preview"]["input"]>;
 type Preview = z.infer<(typeof billingSchemas)["billing.preview"]["output"]>;
@@ -66,7 +66,7 @@ function CalculatedMonth({ selection, preview, latest, projectName, closeAllowed
   const workPlaces = currencyPlaces(workCurrency);
   const places = currencyPlaces(currency);
   const previous = latest && calculationTotal(latest.calculation);
-  return grid(
+  return h("div", { className: "ledger-billing-grid ledger-month-close" },
     card(`Расчёт · ${calc.month}`,
       h("div", { className: "ledger-billing-table" }, h("table", null,
         h("thead", null, h("tr", null,

@@ -67,6 +67,10 @@
 .ledger-work :is(th, td) { padding: 8px 4px; border-bottom: 1px solid var(--lw-line); vertical-align: top; }
 .ledger-work th { font-size: 12px; color: var(--lw-muted); }
 .ledger-work :is(th, td):last-child { text-align: right; font-variant-numeric: tabular-nums; }
+/* Rates: words wrap only between words and a tariff such as "1 234,01 €/ч" stays one value; the card scrolls
+   the table sideways instead of breaking them on a narrow pane. */
+.ledger-work .lw-rates :is(th, td) { overflow-wrap: break-word; }
+.ledger-work .lw-rates td:last-child { white-space: nowrap; }
 
 @container (max-width: 840px) {
   .ledger-work .lw-grid { grid-template-columns: minmax(0, 1fr); }
