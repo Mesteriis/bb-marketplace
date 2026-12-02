@@ -119,12 +119,11 @@ export default function plugin(bb: BbPluginApi) {
     }
   });
   registerBillingRoutes(owner.scoped("time", "billing.preview"), {
-    contractId: config.contractId, archive: config.archive, resolveActor: requireTime,
-    policy: ({ month }) => config.policy(month),
+    archive: config.archive, resolveActor: requireTime,
     billingCalendar: config.calendar,
     compensationSummary: workspace.compensationSummary,
-    beforeClose(month) {
-      if (workspace.monthChecks(month).some(check => !check.completed)) {
+    beforeClose(month, settlement) {
+      if (workspace.monthChecks(month, settlement).some(check => !check.completed)) {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Завершите открытые проверки месяца." });
       }
     },

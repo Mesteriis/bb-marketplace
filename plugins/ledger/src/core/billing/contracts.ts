@@ -108,11 +108,4 @@ export const billingSchemas = {
   "billing.file": { input: documentKey, output: file },
   "billing.importedList": { input: z.strictObject({}), output: z.array(importedInvoice) },
   "billing.importedFile": { input: importedKey, output: file },
-  "billing.historical": {
-    input: key,
-    output: file.extend({
-      archive: id, number: z.literal(5), servicesEurMinor: z.literal("646000"),
-      compensationEurMinor: z.literal("71500"), totalEurMinor: z.literal("717500"),
-    }),
-  },
 } as const;

@@ -37,7 +37,7 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       taxpayer_id AS detail FROM ledger_tax_planning_ack` },
   ] as const;
 
-  function receiptChecks(period: string) {
+  function receiptChecks(period: string, selectedContractId: string) {
     return permitted("expenses") ? db.prepare(`SELECT e.project_id, e.id AS expense_id, c.minor, c.currency
       FROM ledger_expenses e
       JOIN ledger_registry_records p ON p.kind='project' AND p.id=e.project_id
@@ -46,15 +46,16 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       JOIN ledger_expense_originals o ON o.project_id=e.project_id AND o.expense_id=e.id
         AND json_extract(o.details, '$.kind')='receipt'
       LEFT JOIN ledger_confirmed_compensations c ON c.project_id=e.project_id AND c.expense_id=e.id AND c.receipt_id=o.id
-      WHERE json_extract(e.details, '$.date') LIKE ?`).all(contractId, `${period}-%`) : null;
+      WHERE json_extract(e.details, '$.date') LIKE ?`).all(selectedContractId, `${period}-%`) : null;
   }
 
-  function monthChecks(period: string): z.output<typeof monthCheck>[] {
+  function monthChecks(period: string, settlement?: Settlement): z.output<typeof monthCheck>[] {
+    const selectedContractId = settlement?.contractId ?? contractId;
     const time = permitted("time") ? db.prepare(`SELECT 1 FROM ledger_time_entries
       WHERE json_extract(payload, '$.target.contractId')=? AND state<>'submitted'
-      AND json_extract(payload, '$.startedAt') LIKE ? LIMIT 1`).get(contractId, `${period}-%`) : null;
-    const receipts = receiptChecks(period);
-    const configured = accounting.billing()?.settlement;
+      AND json_extract(payload, '$.startedAt') LIKE ? LIMIT 1`).get(selectedContractId, `${period}-%`) : null;
+    const receipts = receiptChecks(period, selectedContractId);
+    const configured = settlement ?? accounting.billing()?.settlement;
     const bank = permitted("archive") && configured?.contour !== "employment"
       ? db.prepare(`SELECT DISTINCT b.account, b.currency
         FROM ledger_bank_operations b LEFT JOIN ledger_bank_payments p USING(account,id)
@@ -134,8 +135,8 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
 
   return {
     monthChecks, confirmedInsights,
-    compensationSummary(period: string) {
-      const receipts = receiptChecks(period);
+    compensationSummary(period: string, selectedContractId: string) {
+      const receipts = receiptChecks(period, selectedContractId);
       const confirmed = new Map<string, { minor: string; currency: string }>();
       let conflict = false;
       for (const row of receipts ?? []) {

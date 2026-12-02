@@ -19,11 +19,6 @@ test("архив возвращает пять метаданных и все о
     assert.equal(file.sha256, sha256);
   }
 
-  assert.deepEqual(await call("billing.historical", { contractId: "unconfigured", month: "2026-10" }), {
-    archive, number: 5, servicesEurMinor: "646000", compensationEurMinor: "71500", totalEurMinor: "717500",
-    sha256: invoices[0].metadata.sha256, contentBase64: invoices[0].pdf.toString("base64"),
-  });
-
   await assert.rejects(call("billing.importedFile", { ...first, archive: "other-archive" }), { code: "forbidden" });
   await assert.rejects(call("billing.importedFile", { ...first, year: 2024 }), { code: "not_found" });
   await assert.rejects(call("billing.importedFile", { ...first, number: 0 }), { code: "invalid" });

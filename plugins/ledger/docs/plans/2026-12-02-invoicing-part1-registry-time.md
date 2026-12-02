@@ -241,7 +241,7 @@ assert.equal(resolve({ day: "2026-11-10", jira: { instance: "jira", issueKey: "E
 **Files:**
 - Create: `src/adapters/bb/billing/policy.ts`
 - Modify: `src/adapters/bb/billing/routes.ts:23-34,71-76,133-135,153,179-190`
-- Modify: `src/core/billing/contracts.ts:112-118` (удалить литералы счёта №5 и схему `billing.historical`)
+- Modify: `src/core/billing/contracts.ts:112-118` (удалить литералы счёта №5 и схему отдельного RPC чтения счёта №5)
 - Modify: `server.ts:121-124`
 - Test: `tests/billing/rpc.test.ts`, `tests/billing/closing.test.ts`; новый `tests/billing/policy.test.ts`
 
@@ -259,7 +259,7 @@ eurSurcharge: conversion.surcharge, surchargeSource: conversion.source, issuance
 
 Правило доступа в `routes.ts`: вместо сравнения с `deps.contractId` проверяется, что договор есть в
 реестре и его настройки расчётов имеют `contour === "autonomo"`; иначе `forbidden` с текстом
-«Расчёт месяца доступен только договорам autónomo.». Запрет на октябрь 2026 и RPC `billing.historical`
+«Расчёт месяца доступен только договорам autónomo.». Запрет на октябрь 2026 и отдельный RPC чтения счёта №5
 удаляются: счёт №5 остаётся в архиве импортированных счетов.
 
 - [ ] **Step 1: Падающий тест `tests/billing/policy.test.ts`**

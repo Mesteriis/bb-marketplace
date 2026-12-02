@@ -13,38 +13,39 @@ import { registerBillingRoutes } from "../../src/adapters/bb/billing/routes.ts";
 import { timeSchemas } from "../../src/core/time/contract.ts";
 import type { RemoteWorklog } from "../../src/core/time/contract.ts";
 
-test("BB-host сохраняет расчёты и оригиналы, а октябрь читает из принятого архива", async t => {
+test("BB-host рассчитывает, закрывает и хранит счета по договорам autónomo", async t => {
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
   t.after(() => harness.lifecycle.dispose());
   const actor = { id: "owner", role: "owner" as const };
   const db = bb.storage.database();
   createImporter({ exec: sql => db.exec(sql), prepare: sql => db.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql) }, ".");
   registerRegistryRoutes(bb, () => actor);
-  let entries: RemoteWorklog[] = ["BE", "GOLD"].map(issue => ({
+  let entries: RemoteWorklog[] = ["BE", "GOLD", "ALT"].map(issue => ({
     issueKey: `${issue}-1`, instance: "jira", remoteId: issue, correlationId: null,
     updatedAt: 123, startedAt: "2026-11-02T08:00:00Z", seconds: 3600,
   }));
   registerTimeRpc(bb, {
     timeZone: "UTC",
-    resolve: ({ jira }) => jira ? [{ projectId: jira.issueKey.startsWith("BE-") ? "be" : "gold",
-      contractId: "itq", taskId: jira.issueKey, jira }] : [],
+    resolve: ({ jira }) => jira ? [{ projectId: jira.issueKey.startsWith("BE-") ? "be" : jira.issueKey.startsWith("ALT-") ? "alt" : "gold",
+      contractId: jira.issueKey.startsWith("ALT-") ? "second" : "itq", taskId: jira.issueKey, jira }] : [],
     jira: { list: async () => entries, submit: async () => { throw new Error("Сценарий только читает Jira"); } },
   });
   const calendar = async (month: string) => timeSchemas["time.calendar"].output.parse(
     await harness.behavior.callRpc("time.calendar", { view: "month", anchor: `${month}-01` }),
   );
-  const policy = { contractId: "itq", versionId: "v-july", source: "Договор ITQ", eurSurcharge: "2",
-    surchargeSource: "Июльское соглашение", issuanceChannel: "accounting" };
   const workdays = {
     confirmed: true, source: "Синтетический рабочий календарь",
     days: Object.fromEntries(Array.from({ length: 30 }, (_, i) =>
       [`2026-11-${String(i + 1).padStart(2, "0")}`, i === 29])),
   };
   let xml: string | undefined;
-  const readRates = (month: string) => readItqOfficialRates(month, xml === undefined ? null : workdays,
+  const octoberWorkdays = { ...workdays, days: Object.fromEntries(Array.from({ length: 31 }, (_, i) =>
+    [`2026-10-${String(i + 1).padStart(2, "0")}`, i === 29])) };
+  const readRates = (month: string) => readItqOfficialRates(month,
+    xml === undefined ? null : month === "2026-10" ? octoberWorkdays : workdays,
     async () => new Response(xml));
   const billing = registerBillingRoutes(bb, {
-    contractId: "itq", archive: "test", policy: () => policy, resolveActor: ({ experimental_caller }) => experimental_caller.kind === "client" ? actor : null,
+    archive: "test", resolveActor: ({ experimental_caller }) => experimental_caller.kind === "client" ? actor : null,
     readCalendar: calendar, readRates,
     now: () => new Date("2026-12-01T10:00:00Z"),
   });
@@ -58,13 +59,32 @@ test("BB-host сохраняет расчёты и оригиналы, а окт
   const add = (input: unknown) => harness.behavior.callRpc("registry.add", input);
   await add({ kind: "business", id: "business", name: "Autoname" });
   await add({ kind: "client", id: "client", businessId: "business", name: "ITQ" });
-  await add({ kind: "contract", id: "itq", clientId: "client", reference: "ITQ" });
+  const conversion = { kind: "cbr_surcharge", surcharge: "2", source: "Июльское соглашение" };
+  for (const [contractId, contour, terms] of [
+    ["itq", "autonomo", conversion],
+    ["second", "autonomo", { kind: "cbr_surcharge", surcharge: "12", source: "Условия второго договора" }],
+    ["job", "employment", conversion],
+    ["plain", "autonomo", { kind: "none" }],
+    ["legacy", "autonomo", undefined],
+    ["unconfigured", null, conversion],
+  ] as const) {
+    await add({ kind: "contract", id: contractId, clientId: "client", reference: contractId, conversion: terms });
+    if (contour) await harness.behavior.callRpc("registry.setSettlement", {
+      contractId, clientId: "client", contour, accountId: `${contractId}-bank`, currency: "EUR",
+    });
+  }
+  await add({ kind: "contractVersion", id: "second-v1", contractId: "second", version: 1,
+    startsOn: "2026-10-31", source: "Второй договор" });
   await add({ kind: "contractVersion", id: "v-july", contractId: "itq", version: 1, startsOn: "2026-07-01", source: "Договор ITQ" });
   for (const [id, key, minor] of [["be", "BE", "290000"], ["gold", "GOLD", "320000"]]) {
     await add({ kind: "project", id, clientId: "client", name: key, jiraInstance: "jira", jiraProjectKey: key });
     await add({ kind: "rate", id, contractId: "itq", projectId: id, minor, currency: "RUB", unit: "hour",
-      source: "Реестр", startsOn: "2026-11-01", endsBefore: null });
+      source: "Реестр", startsOn: "2026-10-01", endsBefore: null });
   }
+  await add({ kind: "project", id: "alt", clientId: "client", name: "ALT", jiraInstance: "jira", jiraProjectKey: "ALT" });
+  await add({ kind: "rate", id: "alt", contractId: "second", projectId: "alt", minor: "330000", currency: "RUB",
+    unit: "hour", source: "Реестр", startsOn: "2026-11-01", endsBefore: null });
+
   const expenses = openExpenseStore(db);
   const originalBytes = Buffer.from("%PDF-1.4\nreceipt");
   expenses.save({ id: "ai", projectId: "be", category: "ai_subscription", supplier: "Service",
@@ -97,7 +117,7 @@ test("BB-host сохраняет расчёты и оригиналы, а окт
   const actualBytes = Buffer.from(draftBytes.toString("ascii").replace("Invoice draft - ITQ", "Issued invoice  ITQ"));
   const actualBase64 = actualBytes.toString("base64");
   assert.notEqual(actualBase64, draft.contentBase64);
-  const document = { ...version, name: "actual.pdf", number: "6", channel: "accounting",
+  const document = { ...version, name: "actual.pdf", number: "6", channel: "Makosh Ledger",
     issuedOn: "2026-12-01", reference: "receipt-6", contentBase64: actualBase64 };
   await assert.rejects(call("billing.attach", { ...document, kind: "signed" }), { code: "conflict" });
   await assert.rejects(call("billing.attach", { ...document, kind: "issued", channel: "other" }), { code: "invalid" });
@@ -108,7 +128,7 @@ test("BB-host сохраняет расчёты и оригиналы, а окт
   assert.equal((await call("billing.file", { ...version, revision: 1 })).contentBase64, actualBase64);
   assert.deepEqual([...billing.readOriginals()].map(item => item.metadata.kind), ["issued", "signed"]);
 
-  entries = [{ ...entries[0], seconds: 7200 }, entries[1]];
+  entries = [{ ...entries[0], seconds: 7200 }, ...entries.slice(1)];
   const changed = await call("billing.preview", confirmed);
   assert.equal(changed.calculation.totalEurMinor, "9900");
   assert.equal(changed.savedVersion, 1);
@@ -117,15 +137,75 @@ test("BB-host сохраняет расчёты и оригиналы, а окт
   await call("billing.close", { ...confirmed, expectedVersion: 1, expectedDigest: changed.digest });
   assert.equal((await call("billing.version", version)).calculation.totalEurMinor, "7000");
 
-  const record = Buffer.from("{}");
-  db.prepare("INSERT INTO imported_invoices VALUES (?, 2026, 5, '2026-10', 'EUR', '717500', ?, ?, ?, ?)")
-    .run("test", record, sha256(record), draftBytes, sha256(draftBytes));
-  const historical = await call("billing.historical", { ...scope, month: "2026-10" });
-  assert.deepEqual([historical.servicesEurMinor, historical.compensationEurMinor, historical.totalEurMinor, historical.number],
-    ["646000", "71500", "717500", 5]);
-  assert.equal(historical.contentBase64, draft.contentBase64);
-  await assert.rejects(call("billing.close", { ...scope, month: "2026-10", compensations: [], expectedVersion: 0,
-    expectedDigest: preview.digest }), { code: "conflict" });
+  const accessDenied = { code: "forbidden", message: "Расчёт месяца доступен только договорам autónomo." };
+  for (const [method, input] of [
+    ["billing.preview", { ...selection, compensations: [] }],
+    ["billing.close", { ...selection, compensations: [], expectedVersion: 0, expectedDigest: preview.digest }],
+    ["billing.overview", scope],
+    ["billing.confirmRates", { ...scope, snapshot: {
+      date: "2026-11-30", source: "Выписка", calendarSource: "Календарь", baseCurrency: "RUB", reason: "Подтверждение",
+      rates: { RUB: { nominal: 1, value: "1" }, EUR: { nominal: 1, value: "98" }, USD: { nominal: 1, value: "90" } },
+    } }],
+    ["billing.latest", scope],
+    ["billing.version", version],
+    ["billing.preparePdf", version],
+    ["billing.attach", { ...document, kind: "issued" }],
+    ["billing.documents", version],
+    ["billing.file", { ...version, revision: 1 }],
+  ] as const) {
+    await t.test(`${method} отклоняет трудовой договор`, async () => {
+      await assert.rejects(call(method, { ...input, contractId: "job" }), accessDenied);
+    });
+  }
+
+  await t.test("договор отсутствует либо не имеет расчётной настройки", async () => {
+    for (const contractId of ["missing", "unconfigured"]) {
+      await assert.rejects(call("billing.latest", { ...scope, contractId }), accessDenied);
+    }
+  });
+  for (const contractId of ["plain", "legacy"]) {
+    await t.test(`условия договора ${contractId} требуют подтверждения`, async () => {
+      await assert.rejects(call("billing.preview", { ...scope, contractId, compensations: [] }),
+        { code: "conflict", message: "Условия договора не подтверждены." });
+    });
+  }
+
+  await t.test("второй договор рассчитывается по собственной ставке и надбавке", async () => {
+    const second = { contractId: "second", month: "2026-11" };
+    const manual = await call("billing.confirmRates", { ...second, snapshot: {
+      date: "2026-11-30", source: "Выписка", calendarSource: "Календарь", baseCurrency: "RUB", reason: "Подтверждение",
+      rates: { RUB: { nominal: 1, value: "1" }, EUR: { nominal: 1, value: "98" }, USD: { nominal: 1, value: "90" } },
+    } });
+    const input = { ...second, compensations: [], confirmationId: manual.id };
+    const result = await call("billing.preview", input);
+    assert.equal(result.calculation.totalEurMinor, "3000");
+    assert.equal(result.calculation.contract.versionId, "second-v1");
+    assert.equal(result.savedVersion, 0);
+    const saved = await call("billing.close", { ...input, expectedVersion: 0, expectedDigest: result.digest });
+    assert.equal(saved.version, 1);
+    assert.equal((await call("billing.latest", scope))?.version, 2);
+    assert.deepEqual(await call("billing.overview", second), {
+      seconds: 3600, servicesRubMinor: "330000", compensationEurMinor: null, compensationNeedsConversion: false,
+    });
+  });
+
+  await t.test("октябрь доступен для расчёта", async () => {
+    const october = { contractId: "itq", month: "2026-10" };
+    // Снимок передаётся через существующий шлюз официальных котировок.
+    xml = '<ValCurs Date="30.10.2026" name="Rates">'
+      + '<Valute ID="R01235"><CharCode>USD</CharCode><Nominal>1</Nominal><Name>USD</Name><Value>90,0000</Value></Valute>'
+      + '<Valute ID="R01239"><CharCode>EUR</CharCode><Nominal>1</Nominal><Name>EUR</Name><Value>98,0000</Value></Valute>'
+      + '</ValCurs>';
+    const novemberEntries = entries;
+    entries = [...entries, { ...entries[0], remoteId: "october-be", startedAt: "2026-10-02T08:00:00Z", seconds: 3600 }];
+    try {
+      const result = await call("billing.preview", { ...october, compensations: [] });
+      assert.equal(result.calculation.totalEurMinor, "2900");
+    } finally {
+      entries = novemberEntries;
+      xml = undefined;
+    }
+  });
 
   await t.test("официальная котировка из XML сохраняет до 15 цифр до и после точки", async () => {
     const dailyXml = (eur: string) =>

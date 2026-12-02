@@ -54,11 +54,11 @@ export async function quarterFixture(t: TestContext) {
     return billing.close({ contractId: "itq", month, calculation, digest: sha256(JSON.stringify(calculation)),
       confirmationId: null, closedAt: `${month}-28T00:00:00Z`, closedBy: "ledger-owner" }, version - 1);
   }
-  async function attach(month: string, version: number, issuedOn: string) {
-    return host.rpc("billing.attach", {
-      token, contractId: "itq", month, version, kind: "issued", number: "6",
-      channel: "accounting", reference: "synthetic", name: "original.pdf", issuedOn, contentBase64: pdf.toString("base64"),
-    });
+  function attach(month: string, version: number, issuedOn: string) {
+    return billing.attach({
+      contractId: "itq", month, version, kind: "issued", number: "6",
+      channel: "accounting", reference: "synthetic", name: "original.pdf", issuedOn,
+    }, pdf, "ledger-owner", `${issuedOn}T00:00:00.000Z`);
   }
   return { ...host, token, close, attach, pdf };
 }

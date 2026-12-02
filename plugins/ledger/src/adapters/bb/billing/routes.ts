@@ -4,11 +4,11 @@ import {
 import type { z } from "zod";
 import { calculateItq, calculateItqWork } from "../../../core/billing/calculation.ts";
 import { BillingError, billingSchemas, calculation, contractPolicy } from "../../../core/billing/contracts.ts";
-import type { BillingKey, CalendarMonth, Compensation, ContractPolicy, selection } from "../../../core/billing/contracts.ts";
+import type { BillingKey, CalendarMonth, Compensation, selection } from "../../../core/billing/contracts.ts";
 import type { BillingRatesResult } from "../../../core/billing-fx/rates.ts";
 import { lastWorkingDate, type BillingCalendar } from "../../../core/billing-fx/calendar.ts";
 import { timeSchemas } from "../../../core/time/contract.ts";
-import { id, RegistryError, type Actor, type RecordKind, type RegistryRecord } from "../../../core/registry/model.ts";
+import { id, RegistryError, type Actor, type Settlement } from "../../../core/registry/model.ts";
 import { readItqOfficialRates } from "../billing-fx/cbr.ts";
 import { decodeOriginal } from "../expenses/original-format.ts";
 import { openExpenseStore } from "../expenses/store.ts";
@@ -16,20 +16,17 @@ import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { createRegistryStore } from "../registry/store.ts";
 import { importedInvoices } from "./imported.ts";
+import { contractPolicyFor } from "./policy.ts";
 import { prepareInvoicePdf } from "./pdf.ts";
 import { openBillingStore } from "./store.ts";
 
 export const billingRpc = defineRpcContract(billingSchemas);
-const october = "2026-10";
 
 export type BillingDependencies = {
-  contractId: string;
   archive: string;
-  // Only trusted composition supplies the contract and the policy agreed for this period.
-  policy: (key: BillingKey) => ContractPolicy | null;
   resolveActor: (context: ExperimentalPluginRpcHandlerContext) => Actor | null;
-  beforeClose?: (month: string) => void;
-  compensationSummary?: (month: string) => Pick<z.output<typeof billingSchemas["billing.overview"]["output"]>,
+  beforeClose?: (month: string, settlement: Settlement) => void;
+  compensationSummary?: (month: string, contractId: string) => Pick<z.output<typeof billingSchemas["billing.overview"]["output"]>,
     "compensationEurMinor" | "compensationNeedsConversion">;
   billingCalendar?: (month: string) => BillingCalendar | null;
   readCalendar?: (month: string, signal: AbortSignal) => Promise<CalendarMonth>;
@@ -51,7 +48,6 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     exec: sql => storage.exec(sql),
     prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
   };
-  id.parse(deps.contractId);
   id.parse(deps.archive);
   const registry = createRegistryStore(db);
   const expenses = openExpenseStore(storage);
@@ -70,8 +66,10 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
 
   function authorize(key: BillingKey, context: ExperimentalPluginRpcHandlerContext) {
     const actor = authorizeOwner(context);
-    if (key.contractId !== deps.contractId) refuse("forbidden", "Недостаточно прав для расчётов по договору.");
-    return actor;
+    const contract = registry.contract(actor, key.contractId);
+    const settlement = contract && registry.settlementForContract(actor, { clientId: contract.clientId, contractId: contract.id });
+    if (settlement?.contour !== "autonomo") refuse("forbidden", "Расчёт месяца доступен только договорам autónomo.");
+    return { actor, settlement };
   }
 
   async function handleBilling<T>(handle: () => T | Promise<T>): Promise<T> {
@@ -86,17 +84,17 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
   }
 
   function run<T>(
-    key: BillingKey, context: ExperimentalPluginRpcHandlerContext, handle: (actor: Actor) => T | Promise<T>,
+    key: BillingKey, context: ExperimentalPluginRpcHandlerContext, handle: (access: ReturnType<typeof authorize>) => T | Promise<T>,
   ): Promise<T> {
     return handleBilling(() => handle(authorize(key, context)));
   }
 
-  function registryRecord<K extends RecordKind>(actor: Actor, kind: K, recordId: string): Extract<RegistryRecord, { kind: K }> {
+  function findProject(actor: Actor, projectId: string) {
     let after: number | undefined;
     do {
-      const page = registry.list(actor, kind, { after, limit: 100 });
-      const value = page.items.find((row): row is Extract<RegistryRecord, { kind: K }> => row.kind === kind && row.id === recordId);
-      if (value) return value;
+      const page = registry.list(actor, "project", { after, limit: 100 });
+      const value = page.items.find(row => row.kind === "project" && row.id === projectId);
+      if (value?.kind === "project") return value;
       after = page.next ?? undefined;
     } while (after !== undefined);
     return refuse("not_found", "Связанная запись реестра не найдена.");
@@ -105,7 +103,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
   function collect(input: z.infer<typeof selection>, actor: Actor, clientId: string): Compensation[] {
     const seen = new Set<string>();
     return input.compensations.map(({ projectId, expenseId, eurMinor, basis, originalIds }) => {
-      const project = registryRecord(actor, "project", projectId);
+      const project = findProject(actor, projectId);
       if (project.clientId !== clientId) refuse("invalid", "Расход относится к другому клиенту.");
       const expenseKey = JSON.stringify([projectId, expenseId]);
       if (seen.has(expenseKey)) refuse("invalid", "Расход включён в компенсации несколько раз.");
@@ -130,10 +128,6 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     });
   }
 
-  function fresh(key: BillingKey) {
-    if (key.month === october) refuse("conflict", "Согласованный октябрь 2026 года сохранён в архиве счёта №5.");
-  }
-
   const readCalendar = deps.readCalendar ?? ((month: string, signal: AbortSignal) => bb.sdk.plugins.callRpc({
     pluginId: "makosh-ledger", method: "time.calendar", signal,
     input: { view: "month", anchor: `${month}-01` }, outputSchema: timeSchemas["time.calendar"].output,
@@ -145,18 +139,12 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
 
   async function preview(input: z.infer<typeof selection>, context: ExperimentalPluginRpcHandlerContext) {
     const signal = context.experimental_signal;
-    fresh(input);
     const key = { contractId: input.contractId, month: input.month };
     const [calendar, exchange] = await Promise.all([readCalendar(input.month, signal), readRates(input.month, signal)]);
-    const actor = authorize(key, context);
-    const contract = contractPolicy.safeParse(deps.policy(key));
-    if (!contract.success || contract.data.contractId !== input.contractId) refuse("conflict", "Условия договора не подтверждены.");
+    const { actor, settlement } = authorize(key, context);
+    const contract = contractPolicy.safeParse(contractPolicyFor(registry, actor, key));
+    if (!contract.success) refuse("conflict", "Условия договора не подтверждены.");
     const calendarSnapshot = timeSchemas["time.calendar"].output.parse(calendar);
-    const version = registryRecord(actor, "contractVersion", contract.data.versionId);
-    if (version.contractId !== input.contractId || version.startsOn > calendarSnapshot.through || version.source !== contract.data.source) {
-      refuse("conflict", "Версия договора не подтверждена реестром.");
-    }
-    const party = registryRecord(actor, "contract", input.contractId);
     const confirmationId = exchange.status === "manual_confirmation_required" ? input.confirmationId ?? null : null;
     const confirmation = confirmationId ? store.confirmation(key, confirmationId) : null;
     if (confirmationId && !confirmation) refuse("not_found", "Подтверждённый снимок курса не найден.");
@@ -165,7 +153,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     }
     const value = calculation.parse(calculateItq({
       month: input.month, contract: contract.data, calendar: calendarSnapshot,
-      fx: confirmation ?? exchange, compensations: collect(input, actor, party.clientId),
+      fx: confirmation ?? exchange, compensations: collect(input, actor, settlement.clientId),
     }, query => registry.rateOn(actor, query)));
     const digest = sha256(JSON.stringify(value));
     const previous = store.current(key);
@@ -176,18 +164,6 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     return store.version(input) ?? refuse("not_found", "Сохранённая версия расчёта не найдена.");
   }
 
-  function historical(key: BillingKey) {
-    if (key.month !== october) refuse("not_found", "Для периода нет согласованного исторического счёта.");
-    const row = imported.read(2026, 5);
-    if (row.period !== october || row.currency !== "EUR" || row.minor !== "717500") {
-      throw new Error("Счёт №5 не совпадает с согласованным архивом.");
-    }
-    return {
-      ...asFile(row.bytes), archive: deps.archive, number: 5 as const,
-      servicesEurMinor: "646000" as const, compensationEurMinor: "71500" as const, totalEurMinor: "717500" as const,
-    };
-  }
-
   bb.rpc.register(billingRpc, {
     "billing.preview": (input, context) => run(input, context, async () => {
       const { confirmationId: _confirmationId, ...result } = await preview(input, context);
@@ -195,7 +171,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     }),
     "billing.overview": (key, context) => run(key, context, async () => {
       const calendar = timeSchemas["time.calendar"].output.parse(await readCalendar(key.month, context.experimental_signal));
-      const actor = authorize(key, context);
+      const { actor } = authorize(key, context);
       const entries = calendar.entries.filter(row => row.target?.contractId === key.contractId
         && row.state === "submitted" && !row.needsReview);
       const seconds = entries.reduce((sum, row) => sum + (row.seconds ?? 0), 0);
@@ -206,13 +182,13 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
         if (!(error instanceof BillingError) || error.code !== "invalid") throw error;
         servicesRubMinor = null;
       }
-      return { seconds, servicesRubMinor, ...(deps.compensationSummary?.(key.month)
+      return { seconds, servicesRubMinor, ...(deps.compensationSummary?.(key.month, key.contractId)
         ?? { compensationEurMinor: null, compensationNeedsConversion: false }) };
     }),
     "billing.close": (input, context) => run(input, context, async () => {
       const value = await preview(input, context);
-      const actor = authorize({ contractId: input.contractId, month: input.month }, context);
-      deps.beforeClose?.(input.month);
+      const { actor, settlement } = authorize(input, context);
+      deps.beforeClose?.(input.month, settlement);
       if (value.digest !== input.expectedDigest) refuse("conflict", "Данные изменились после предпросмотра.");
       return store.close({
         contractId: input.contractId, month: input.month, calculation: value.calculation, confirmationId: value.confirmationId,
@@ -221,8 +197,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     }),
     "billing.latest": (input, context) => run(input, context, () => store.current(input)),
     "billing.version": (input, context) => run(input, context, () => requireVersion(input)),
-    "billing.confirmRates": (input, context) => run(input, context, (actor) => {
-      fresh(input);
+    "billing.confirmRates": (input, context) => run(input, context, ({ actor }) => {
       const { snapshot } = input;
       const expectedDate = lastWorkingDate(input.month, deps.billingCalendar?.(input.month));
       if (!snapshot.date.startsWith(`${input.month}-`) || (expectedDate && snapshot.date !== expectedDate)
@@ -235,7 +210,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
       const value = requireVersion(input);
       return asFile(prepareInvoicePdf(value.calculation, value.version));
     }),
-    "billing.attach": (input, context) => run(input, context, actor => {
+    "billing.attach": (input, context) => run(input, context, ({ actor }) => {
       const { contentBase64, ...metadata } = input;
       const original = decodeOriginal(contentBase64);
       if (original?.format !== "application/pdf") return refuse("invalid", "Требуется исходный файл PDF.");
@@ -258,7 +233,6 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
       if (archive !== deps.archive) refuse("forbidden", "Недостаточно прав для доступа к архиву.");
       return asFile(imported.read(year, number).bytes);
     }),
-    "billing.historical": (input, context) => run(input, context, () => historical(input)),
   }, { experimental_discoverable: false });
 
   // Trusted backup composition can stream issued and signed PDFs. Imported

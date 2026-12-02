@@ -25,7 +25,7 @@ export async function importedFixture() {
   const access = registerLedgerAccess(bb, { sha256: sha256(credential), scopes: ["time"] });
   const owner = createOwnerRpc(bb, access);
   registerBillingRoutes(owner.scoped("time"), {
-    contractId: "unconfigured", archive, policy: () => null,
+    archive,
     resolveActor: () => {
       access.requireScope(owner.token(), "time");
       return { id: "owner", role: "owner" };

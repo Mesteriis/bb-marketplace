@@ -207,6 +207,19 @@ export function createRegistryStore(db: ImportDatabase) {
         return after;
       });
     },
+    contract(actor: Actor, contractId: string) {
+      requireAccess(actor, "contract");
+      const record = find("contract", contractId);
+      return record?.kind === "contract" ? record : null;
+    },
+    contractVersionOn(actor: Actor, contractId: string, on: string) {
+      requireAccess(actor, "contractVersion");
+      const row = db.prepare(`SELECT body FROM ledger_registry_records WHERE kind='contractVersion'
+        AND json_extract(body, '$.contractId')=? AND json_extract(body, '$.startsOn')<=?
+        ORDER BY json_extract(body, '$.version') DESC LIMIT 1`).get(contractId, on);
+      const record = row && decode(row.body);
+      return record?.kind === "contractVersion" ? record : null;
+    },
     rateOn(actor: Actor | null, input: { contractId: string; projectId: string; on: string }) {
       requireAccess(actor, "rate");
       // The next calendar day is unnecessary: for one date the start boundary is inclusive.

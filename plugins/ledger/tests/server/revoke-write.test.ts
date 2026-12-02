@@ -60,19 +60,18 @@ function billingConfig(t: TestContext) {
   const folder = mkdtempSync(join(tmpdir(), "ledger-config-test-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const path = join(folder, "config.json");
-  const policy = { contractId: "itq", versionId: "synthetic-v1", source: "Synthetic policy",
-    eurSurcharge: "2", surchargeSource: "Synthetic surcharge", issuanceChannel: "synthetic-channel" };
+  const contractId = "itq";
   writeFileSync(path, JSON.stringify({
-    archive: "synthetic-archive", contractId: policy.contractId, projectIds: [projectId],
-    policies: [{ startsOn: "2026-11-01", policy }], jira: [], tax: [],
+    archive: "synthetic-archive", contractId, projectIds: [projectId],
+    policies: [], jira: [], tax: [],
     calendar: { schema_version: 1, year: 2026, timezone: "Europe/Moscow", weekly_hours: 40,
       provenance: [{ title: "Synthetic", url: "https://example.test/calendar", checked_at: "2026-11-01" }], days: {} },
   }), { mode: 0o600 });
-  return { path, policy };
+  return { path, contractId };
 }
 
 test("production billing close does not persist a version after the session is revoked", async t => {
-  const { path, policy } = billingConfig(t);
+  const { path, contractId } = billingConfig(t);
   const { unlock, post, rpc } = await setup(t, undefined, path);
   const started = checkpoint();
   const resume = checkpoint();
@@ -92,15 +91,25 @@ test("production billing close does not persist a version after the session is r
   for (const row of [
     { kind: "business", id: "synthetic-business", name: "Synthetic business" },
     { kind: "client", id: "synthetic-client", businessId: "synthetic-business", name: "Synthetic client" },
-    { kind: "contract", id: policy.contractId, clientId: "synthetic-client", reference: "Synthetic contract" },
-    { kind: "contractVersion", id: policy.versionId, contractId: policy.contractId,
-      version: 1, startsOn: "2026-11-01", source: policy.source },
+    { kind: "contract", id: contractId, clientId: "synthetic-client", reference: "Synthetic contract",
+      conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Synthetic surcharge" } },
+    { kind: "contractVersion", id: "synthetic-v1", contractId,
+      version: 1, startsOn: "2026-11-01", source: "Synthetic policy" },
     { kind: "project", id: projectId, clientId: "synthetic-client", name: "Synthetic project",
       jiraInstance: "synthetic-jira", jiraProjectKey: "TEST" },
   ]) await rpc("registry.add", { ...row, token });
+  await rpc("registry.setSettlement", { token, contractId, clientId: "synthetic-client",
+    contour: "autonomo", currency: "EUR", accountId: "synthetic-bank" });
+  await rpc("registry.add", { token, kind: "client", id: "other-client", businessId: "synthetic-business", name: "Other client" });
+  await rpc("registry.add", { token, kind: "contract", id: "other-contract", clientId: "other-client", reference: "Other contract",
+    conversion: { kind: "cbr_surcharge", surcharge: "12", source: "Other contract" } });
+  await rpc("registry.add", { token, kind: "contractVersion", id: "other-v1", contractId: "other-contract",
+    version: 1, startsOn: "2026-11-30", source: "Other contract" });
+  await rpc("registry.setSettlement", { token, contractId: "other-contract", clientId: "other-client",
+    contour: "autonomo", currency: "EUR", accountId: "other-bank" });
   await rpc("expense_save", { ...expense, token });
   const receipt = await rpc("expense_original_upload", { ...upload, token, source: { kind: "manual" } }) as { id: string };
-  const scope = { contractId: policy.contractId, month: "2026-11" };
+  const scope = { contractId, month: "2026-11" };
   const selection = { ...scope, compensations: [{ projectId, expenseId, eurMinor: "2499",
     basis: "Synthetic compensation", originalIds: [receipt.id] }] };
   const preview = await rpc("billing.preview", { ...selection, token }) as { digest: string };
@@ -108,9 +117,26 @@ test("production billing close does not persist a version after the session is r
 
   await assert.rejects(rpc("billing.close", { ...input, token }), { code: "conflict" });
   assert.equal(await rpc("billing.latest", { ...scope, token }), null);
+  const otherProject = "other-project";
+  await rpc("registry.add", { token, kind: "project", id: otherProject, clientId: "other-client", name: "Other project" });
+  await rpc("expense_save", { ...expense, token, projectId: otherProject, minor: "1200" });
+  const otherReceipt = await rpc("expense_original_upload", { ...upload, token, projectId: otherProject,
+    source: { kind: "manual" } }) as { id: string };
+  await rpc("expenses.confirmCompensation", { token, projectId: otherProject, expenseId,
+    receiptId: otherReceipt.id, minor: "1200", currency: "EUR" });
+  const other = { token, contractId: "other-contract", month: "2026-11", compensations: [{
+    projectId: otherProject, expenseId, eurMinor: "1200", basis: "Other compensation", originalIds: [otherReceipt.id],
+  }] };
+  const otherPreview = await rpc("billing.preview", other) as { digest: string };
+  const otherSaved = await rpc("billing.close", { ...other, expectedVersion: 0, expectedDigest: otherPreview.digest }) as { version: number };
+  assert.equal(otherSaved.version, 1);
   await rpc("expenses.confirmCompensation", { token, projectId, expenseId, receiptId: receipt.id, minor: "2499", currency: "EUR" });
   assert.deepEqual(await rpc("billing.overview", { ...scope, token }), {
     seconds: 0, servicesRubMinor: "0", compensationEurMinor: "2499", compensationNeedsConversion: false,
+  });
+
+  assert.deepEqual(await rpc("billing.overview", { token, contractId: other.contractId, month: other.month }), {
+    seconds: 0, servicesRubMinor: "0", compensationEurMinor: "1200", compensationNeedsConversion: false,
   });
 
   pause = true;
