@@ -13,7 +13,9 @@ import type { ImportDatabase } from "../import.ts";
 import type { createOwnerRpc } from "./owner-rpc.ts";
 
 export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRpc>, db: ImportDatabase,
-  accounting: AccountingContext, timeZone: string, permitted: (scope: LedgerScope) => boolean) {
+  accounting: AccountingContext, timeZone: string, permitted: (scope: LedgerScope) => boolean,
+  /** Unsettled meetings of a month for a contract, from Ledger's saved calendar (see core/meetings/settled.ts). */
+  meetings?: { unsettled(month: string, contractId: string): number }) {
   const sources = [
     { scope: "archive", kind: "import", title: "Перенос MacTower", sql: "SELECT token AS id, applied_at AS at, '' AS detail FROM mactower_import_runs" },
     { scope: "time", kind: "close", title: "Закрытие месяца", sql: `SELECT rowid AS id, json_extract(body, '$.closedAt') AS at,
@@ -63,7 +65,8 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
   function monthChecks(period: string, selectedContractId: string, configured: Settlement | null): z.output<typeof monthCheck>[] {
     const time = permitted("time") ? db.prepare(`SELECT json_extract(payload, '$.startedAt') AS startedAt FROM ledger_time_entries
       WHERE json_extract(payload, '$.target.contractId')=? AND state<>'submitted'
-      `).all(selectedContractId).some(row => civilDay(new Date(String(row.startedAt)), timeZone).startsWith(period)) : null;
+      `).all(selectedContractId).some(row => civilDay(new Date(String(row.startedAt)), timeZone).startsWith(period))
+      || (meetings?.unsettled(period, selectedContractId) ?? 0) > 0 : null;
     const receipts = receiptChecks(period, selectedContractId, configured?.contour === "autonomo");
     const bank = permitted("archive") && configured?.contour === "autonomo"
       ? db.prepare(`SELECT DISTINCT b.account, b.currency

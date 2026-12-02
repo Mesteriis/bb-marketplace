@@ -5,6 +5,7 @@ import type { ResolveTarget } from "../../../core/time/contract.ts";
 import { createTimeStore } from "../time/store.ts";
 import { meetingsSource, MeetingsUnavailable, type MeetingsSource } from "./source.ts";
 import { meetingGroups } from "./groups.ts";
+import { unsettledMeetings } from "../../../core/meetings/settled.ts";
 import { createMeetingStore } from "./store.ts";
 
 export const meetingRpc = defineRpcContract(meetingSchemas);
@@ -160,5 +161,21 @@ export function registerMeetingRpc(bb: BbPluginApi, {
     },
   });
 
-  return { refresh };
+  /**
+   * Unsettled meetings of the month from what Ledger saved, without asking Meetings: month close must not wait
+   * on another plugin. Recordings not seen yet count as unreadable rather than blocking.
+   */
+  function unsettled(month: string, contractId: string) {
+    const { from, to } = monthBounds(month);
+    const events = store.events(from, to);
+    const titles = new Map(events.flatMap(event => event.meetingId ? [[event.meetingId, event.title] as const] : []));
+    const recordings = store.recordingsBetween(from, to).map(row => ({ ...row, title: titles.get(row.id) ?? "" }));
+    const items = buildQueue({
+      month, timeZone, now: now().getTime(), resolve,
+      events, recordings, recordingsComplete: false, bindings: store.bindings(), skips: store.skips(), claims: claims(),
+    });
+    return unsettledMeetings(items, contractId);
+  }
+
+  return { refresh, unsettled };
 }

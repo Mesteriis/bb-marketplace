@@ -155,7 +155,7 @@ export default function plugin(bb: BbPluginApi) {
       if (error instanceof experimental_PluginRpcRefusal && error.code === "forbidden") return false;
       throw error;
     }
-  });
+  }, meetingQueue);
   registerBillingRoutes(owner.scoped("time", "billing.preview"), {
     archive: config.archive, resolveActor: requireTime, registry,
     billingCalendar: config.calendar,

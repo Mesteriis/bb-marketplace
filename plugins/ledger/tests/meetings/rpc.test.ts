@@ -275,3 +275,15 @@ test("событие с записью, которую Meetings не отдаё�
   await assert.rejects(call("time.meeting", { id: "u-1", taskId: "ABC-123", eventKey: eventA, confirmed: true }),
     /Запись встречи недоступна: Плагин встреч недоступен: synthetic outage/);
 });
+
+test("сохранённая очередь без обращения к Meetings считает неразобранные встречи договора", async t => {
+  const { state, call, service } = await november(t);
+  const calls = state.calls.length;
+  // Готовая запись ABC-123 и событие ABC-5 без записи относятся к contract-1.
+  assert.equal(service.unsettled("2026-11", "contract-1"), 2);
+  assert.equal(service.unsettled("2026-11", "contract-2"), 0);
+  assert.equal(service.unsettled("2026-10", "contract-1"), 0);
+  await call("time.meetingSkip", { subject: eventB, skipped: true });
+  assert.equal(service.unsettled("2026-11", "contract-1"), 1);
+  assert.equal(state.calls.length, calls, "Проверка месяца не обращается к плагину встреч");
+});
