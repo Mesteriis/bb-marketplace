@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "year": 2026,
+  "timezone": "Europe/Moscow",
+  "weekly_hours": 40,
+  "provenance": [
+    {
+      "title": "Government Resolution No. 1466 of 24 September 2025",
+      "url": "https://publication.pravo.gov.ru/document/0001202509240023",
+      "checked_at": "2026-09-23"
+    },
+    {
+      "title": "State Duma: 2026 production calendar and Labour Code Article 112 holidays",
+      "url": "https://duma.gov.ru/news/62123/",
+      "checked_at": "2026-09-23"
+    },
+    {
+      "title": "ConsultantPlus: 2026 five-day calendar, Labour Code Articles 95 and 112, Order No. 588n",
+      "url": "https://www.consultant.ru/law/ref/calendar/proizvodstvennye/2026/",
+      "checked_at": "2026-09-23"
+    }
+  ],
+  "days": {
+    "2026-01-01": 0,
+    "2026-01-02": 0,
+    "2026-01-03": 0,
+    "2026-01-04": 0,
+    "2026-01-05": 0,
+    "2026-01-06": 0,
+    "2026-01-07": 0,
+    "2026-01-08": 0,
+    "2026-01-09": 0,
+    "2026-02-23": 0,
+    "2026-03-08": 0,
+    "2026-03-09": 0,
+    "2026-04-30": 7,
+    "2026-05-01": 0,
+    "2026-05-08": 7,
+    "2026-05-09": 0,
+    "2026-05-11": 0,
+    "2026-06-11": 7,
+    "2026-06-12": 0,
+    "2026-11-03": 7,
+    "2026-11-04": 0,
+    "2026-12-31": 0
+  }
+}

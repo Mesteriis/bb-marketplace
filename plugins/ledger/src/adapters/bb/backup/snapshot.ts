@@ -1,0 +1,192 @@
+import { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+import type { ImportDatabase } from "../import.ts";
+import { sha256 } from "../mactower-snapshot.ts";
+import { migratePaymentNumbers, usesLegacyPaymentNumbers } from "../reconciliation/schema.ts";
+import { registryTransaction } from "../registry/migration.ts";
+import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
+import { verifyLedgerData } from "./verify.ts";
+
+// Explicitly excludes authentication, settings and installation-specific state.
+const nonInvoiceTable = "ledger_bank_non_invoice";
+const previousTables = [
+  "imported_invoices", "imported_worklogs", "mactower_connections", "mactower_import_runs",
+  "ledger_registry_records", "ledger_registry_files", "ledger_registry_journal",
+  "ledger_time_entries", "ledger_time_assignments",
+  "ledger_billing_versions", "ledger_billing_confirmations", "ledger_billing_documents",
+  "ledger_expenses", "ledger_expense_originals", "ledger_confirmed_compensations", "ledger_bank_operations", "ledger_bank_payments",
+  "ledger_tax_archive", "ledger_gestoria_exports",
+  "ledger_tax_planning_profiles", "ledger_tax_planning_profile_closures", "ledger_tax_planning_scenarios",
+  "ledger_tax_planning_forecasts", "ledger_tax_planning_ack", "ledger_tax_planning_annual_payments",
+  "ledger_tax_planning_bank_matches",
+] as const;
+const tables = [...previousTables, nonInvoiceTable] as const;
+
+const cell = z.union([z.null(), z.string(), z.number().refine(value =>
+  !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
+const envelope = z.strictObject({
+  version: z.literal(1),
+  schema: z.hash("sha256"),
+  capturedAt: z.iso.datetime(),
+  tables: z.record(z.string(), z.array(z.array(cell))),
+});
+type Snapshot = z.infer<typeof envelope>;
+type Schema = ReturnType<typeof schema>;
+
+const quote = (value: string) => '"' + value.replaceAll('"', '""') + '"';
+
+function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[number][] = tables) {
+  const marker = db.prepare("SELECT version FROM main.ledger_registry_schema").all();
+  if (marker.length !== 1 || marker[0].version !== 1) throw new Error("Схема реестра несовместима со снимком.");
+  const objects = db.prepare(`SELECT type, name, tbl_name, sql FROM main.sqlite_schema
+    WHERE sql IS NOT NULL AND tbl_name IN (${includedTables.map(() => "?").join(",")})
+    ORDER BY type DESC, name`).all(...includedTables);
+  if (objects.some(row => row.type !== "table" && row.type !== "index")) {
+    throw new Error("Схема Ledger содержит неподдерживаемые объекты.");
+  }
+  const columns = includedTables.map(table => {
+    const list = db.prepare("SELECT name, hidden FROM pragma_table_xinfo(?, 'main') ORDER BY cid").all(table);
+    if (!list.length || list.some(row => row.hidden !== 0) || !objects.some(row => row.type === "table" && row.name === table)) {
+      throw new Error("Схема Ledger неполная или несовместимая.");
+    }
+    return list.map(row => String(row.name));
+  });
+  const digestFor = (entries: typeof objects, included: typeof columns) =>
+    sha256(JSON.stringify([marker, entries, included]));
+  const beforeNonInvoice = (entries: typeof objects) => entries.filter(row => row.tbl_name !== nonInvoiceTable);
+  const oldPaymentObjects = objects.map(row => row.name === "ledger_bank_payments" && typeof row.sql === "string"
+    ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
+  const previousColumns = columns.slice(0, previousTables.length);
+  return {
+    columns, objects, digest: digestFor(objects, columns),
+    previousDigest: digestFor(beforeNonInvoice(objects), previousColumns),
+    integerDigest: digestFor(oldPaymentObjects, columns),
+    integerPreviousDigest: digestFor(beforeNonInvoice(oldPaymentObjects), previousColumns),
+  };
+}
+
+export class SnapshotSizeError extends Error {
+  constructor() { super("Снимок Ledger превышает установленный размер."); }
+}
+
+export function capture(db: ImportDatabase, capturedAt: string, limit: number): Buffer {
+  return registryTransaction(db, () => {
+    const layout = schema(db);
+    const chunks: Buffer[] = [];
+    let total = 0;
+    function append(value: string) {
+      total += Buffer.byteLength(value);
+      if (total > limit) throw new SnapshotSizeError();
+      chunks.push(Buffer.from(value));
+    }
+    append(`{"version":1,"schema":"${layout.digest}","capturedAt":${JSON.stringify(capturedAt)},"tables":{`);
+    for (const [index, table] of tables.entries()) {
+      append(`${index ? "," : ""}"${table}":[`);
+      const columns = layout.columns[index];
+      const width = columns.map(column => `coalesce(length(CAST(${quote(column)} AS BLOB)),0)`).join("+");
+      const next = db.prepare(`SELECT CAST(rowid AS TEXT) AS backup_rowid, ${width} AS backup_width
+        FROM main.${table} WHERE rowid >= CAST(? AS INTEGER) ORDER BY rowid LIMIT 1`);
+      const read = db.prepare(`SELECT ${columns.map(quote).join(",")} FROM main.${table} WHERE rowid=CAST(? AS INTEGER)`);
+      let cursor = "-9223372036854775808";
+      let separator = "";
+      for (let entry = next.get(cursor); entry; entry = next.get(cursor)) {
+        if (Number(entry.backup_width) > limit - total) throw new SnapshotSizeError();
+        const key = String(entry.backup_rowid);
+        const row = read.get(key);
+        if (!row) throw new Error("Строка Ledger недоступна внутри снимка.");
+        const values = columns.map(column => {
+          const value = row[column];
+          return cell.parse(value instanceof Uint8Array ? { base64: Buffer.from(value).toString("base64") } : value);
+        });
+        append(separator + JSON.stringify(values));
+        separator = ",";
+        if (key === "9223372036854775807") break;
+        cursor = String(BigInt(key) + 1n);
+      }
+      append("]");
+    }
+    append("}}");
+    verify(db);
+    return Buffer.concat(chunks, total);
+  });
+}
+
+function verify(db: ImportDatabase) {
+  for (const table of tables) {
+    if (db.prepare(`PRAGMA main.foreign_key_check(${table})`).get()) {
+      throw new Error("Нарушена целостность ссылок снимка Ledger.");
+    }
+  }
+  verifyLedgerData(db);
+  verifyNonInvoiceReceipts(db);
+}
+
+function insert(db: ImportDatabase, layout: Schema, snapshot: Snapshot) {
+  db.exec("PRAGMA defer_foreign_keys = ON");
+  for (const [index, table] of tables.entries()) {
+    const columns = layout.columns[index];
+    const put = db.prepare(`INSERT INTO main.${table} (${columns.map(quote).join(",")}) VALUES (${columns.map(() => "?").join(",")})`);
+    for (const row of snapshot.tables[table] ?? []) {
+      put.run(...row.map(value => value !== null && typeof value === "object" ? Buffer.from(value.base64, "base64") : value));
+    }
+  }
+  verify(db);
+}
+
+function checkLayout(layout: Schema, snapshot: Snapshot) {
+  const selectedTables = [layout.digest, layout.integerDigest].includes(snapshot.schema) ? tables :
+    [layout.previousDigest, layout.integerPreviousDigest].includes(snapshot.schema) ? previousTables : null;
+  if (!selectedTables || Object.keys(snapshot.tables).length !== selectedTables.length ||
+      selectedTables.some((table, i) => !snapshot.tables[table]?.every(row => row.length === layout.columns[i].length))) {
+    throw new Error("Схема профиля несовместима со снимком Ledger.");
+  }
+}
+
+export function decode(bytes: Uint8Array): Snapshot {
+  return envelope.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+}
+
+export function preview(db: ImportDatabase, snapshot: Snapshot) {
+  const layout = registryTransaction(db, () => schema(db));
+  checkLayout(layout, snapshot);
+  const scratch = new DatabaseSync(":memory:");
+  try {
+    for (const object of layout.objects) scratch.exec(String(object.sql));
+    registryTransaction(scratch, () => insert(scratch, layout, snapshot));
+  } finally {
+    scratch.close();
+  }
+  return Object.fromEntries(tables.map(table => [table, snapshot.tables[table]?.length ?? 0]));
+}
+
+export function restore(db: ImportDatabase, snapshot: Snapshot) {
+  registryTransaction(db, () => {
+    const layout = schema(db);
+    checkLayout(layout, snapshot);
+    if (tables.some(table => db.prepare(`SELECT 1 FROM main.${table} LIMIT 1`).get())) {
+      throw new Error("Для восстановления нужен пустой профиль Ledger.");
+    }
+    insert(db, layout, snapshot);
+  });
+}
+
+export function initializeBackupProfile(source: ImportDatabase, target: ImportDatabase) {
+  return registryTransaction(target, () => {
+    const layout = schema(source);
+    if (!target.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' LIMIT 1").get()) {
+      target.exec("CREATE TABLE ledger_registry_schema (version INTEGER PRIMARY KEY); INSERT INTO ledger_registry_schema VALUES (1)");
+      for (const object of layout.objects) target.exec(String(object.sql));
+    }
+    const hasNonInvoice = Boolean(target.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(nonInvoiceTable));
+    if (layout.integerDigest !== layout.digest && usesLegacyPaymentNumbers(target)) {
+      const expected = hasNonInvoice ? layout.integerDigest : layout.integerPreviousDigest;
+      if (schema(target, hasNonInvoice ? tables : previousTables).digest === expected) migratePaymentNumbers(target);
+    }
+    if (!hasNonInvoice && schema(target, previousTables).digest === layout.previousDigest) {
+      for (const object of layout.objects.filter(row => row.tbl_name === nonInvoiceTable)) target.exec(String(object.sql));
+    }
+    const restoredLayout = schema(target);
+    if (restoredLayout.digest !== layout.digest) throw new Error("Схема отдельного профиля несовместима.");
+    return tables.some(table => target.prepare(`SELECT 1 FROM main.${table} LIMIT 1`).get());
+  });
+}

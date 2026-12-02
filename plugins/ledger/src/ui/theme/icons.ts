@@ -1,0 +1,31 @@
+import type { LedgerSection } from "../shell/sections.ts";
+
+export const ledgerSectionIcons = {
+  overview: "GridView",
+  history: "TimeSchedule",
+  clients: "UserRound",
+  migration: "ArrowUpDown",
+  time: "Clock",
+  close: "CalendarCheckOut02",
+  contracts: "FileText",
+  invoices: "File",
+  expenses: "FolderOpen",
+  bank: "Repeat",
+  tax: "ChartColumn",
+  quarter: "PackageReceive",
+  archive: "Archive",
+  backup: "ArchiveRestore",
+} as const satisfies Record<LedgerSection, string>;
+
+export const ledgerActionIcons = {
+  menu: "PanelLeft",
+  settings: "Settings",
+  unlock: "SquareUnlock02",
+  logout: "Lock",
+  refresh: "ArrowReloadHorizontal",
+  add: "Plus",
+  confirm: "Check",
+  attach: "Paperclip",
+  download: "Download",
+  restore: "ArchiveRestore",
+} as const;

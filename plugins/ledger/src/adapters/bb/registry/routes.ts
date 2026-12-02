@@ -1,0 +1,77 @@
+import {
+  defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi, type ExperimentalPluginRpcHandlerContext,
+} from "@get-bb/plugin-sdk";
+import { z } from "zod";
+import {
+  RegistryError, closeRateInput, employmentDocument, employmentFile, employmentList, employmentPage, employmentUpload,
+  id, journalEntry, originalResponse, page, rate, rateAt, recordInput, recordKind, registryRecord,
+  settlement, settlementByAccount, settlementForContract, type Actor,
+} from "../../../core/registry/model.ts";
+import type { ImportDatabase } from "../import.ts";
+import { migrateRegistry } from "./migration.ts";
+import { createRegistryStore } from "./store.ts";
+
+const next = z.number().int().positive().nullable();
+export const registryRpcContract = defineRpcContract({
+  "registry.add": { input: recordInput, output: registryRecord },
+  "registry.closeRate": { input: closeRateInput, output: rate },
+  "registry.rateOn": { input: rateAt, output: rate.nullable() },
+  "registry.setSettlement": { input: settlement, output: settlement },
+  "registry.settlementForContract": { input: settlementForContract, output: settlement.nullable() },
+  "registry.settlementByAccount": { input: settlementByAccount, output: settlement.nullable() },
+  "registry.list": {
+    input: page.extend({ kind: recordKind }),
+    output: z.strictObject({ items: z.array(registryRecord), next }),
+  },
+  "registry.file": {
+    input: z.strictObject({ id }),
+    output: originalResponse,
+  },
+  "registry.employment.upload": { input: employmentUpload, output: employmentDocument },
+  "registry.employment.list": { input: employmentList, output: employmentPage },
+  "registry.employment.file": { input: employmentFile, output: originalResponse },
+  "registry.journal": { input: page, output: z.strictObject({ items: z.array(journalEntry), next }) },
+});
+
+// Resolve only from trusted host policy. The SDK client caller has no user identity.
+export type ResolveRegistryActor = (context: ExperimentalPluginRpcHandlerContext) => Actor | null;
+
+export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveRegistryActor): void {
+  const storage = bb.storage.database();
+  const db: ImportDatabase = {
+    exec: sql => storage.exec(sql),
+    prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
+  };
+  migrateRegistry(db);
+  const registry = createRegistryStore(db);
+
+  function run<T>(context: ExperimentalPluginRpcHandlerContext, handler: (actor: Actor | null) => T): T {
+    try {
+      return handler(resolveActor(context));
+    } catch (error) {
+      if (error instanceof RegistryError) {
+        throw new experimental_PluginRpcRefusal({ code: error.code, message: error.message });
+      }
+      throw error;
+    }
+  }
+
+  function runEmployment<T>(context: ExperimentalPluginRpcHandlerContext, handler: (actor: Actor | null) => T): T {
+    return run(context, actor => handler(context.experimental_caller.kind === "client" ? actor : null));
+  }
+
+  bb.rpc.register(registryRpcContract, {
+    "registry.add": (input, context) => run(context, actor => registry.add(actor, input)),
+    "registry.closeRate": (input, context) => run(context, actor => registry.closeRate(actor, input)),
+    "registry.rateOn": (input, context) => run(context, actor => registry.rateOn(actor, input)),
+    "registry.setSettlement": (input, context) => run(context, actor => registry.setSettlement(actor, input)),
+    "registry.settlementForContract": (input, context) => run(context, actor => registry.settlementForContract(actor, input)),
+    "registry.settlementByAccount": (input, context) => run(context, actor => registry.settlementByAccount(actor, input)),
+    "registry.list": ({ kind, ...input }, context) => run(context, actor => registry.list(actor, kind, input)),
+    "registry.file": ({ id }, context) => run(context, actor => registry.file(actor, id)),
+    "registry.employment.upload": (input, context) => runEmployment(context, actor => registry.uploadEmployment(actor, input)),
+    "registry.employment.list": (input, context) => runEmployment(context, actor => registry.listEmployment(actor, input)),
+    "registry.employment.file": (input, context) => runEmployment(context, actor => registry.employmentFile(actor, input)),
+    "registry.journal": (input, context) => run(context, actor => registry.journal(actor, input)),
+  }, { experimental_discoverable: false });
+}

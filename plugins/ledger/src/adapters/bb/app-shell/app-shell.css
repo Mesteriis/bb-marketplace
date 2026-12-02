@@ -1,0 +1,136 @@
+.ledger-app {
+  min-height: 100%;
+}
+
+.ledger-access {
+  box-sizing: border-box;
+  min-height: 100vh;
+  place-items: center;
+  padding: clamp(16px, 5vw, 48px);
+}
+
+.ledger-access-card {
+  box-sizing: border-box;
+  width: min(100%, 400px);
+  display: grid;
+  gap: 16px;
+  padding: clamp(16px, 5vw, 32px);
+  background: var(--ledger-paper);
+  border: 1px solid var(--ledger-line);
+  border-radius: var(--ledger-radius);
+}
+
+.ledger-access-card h1,
+.ledger-access-card p {
+  margin: 0;
+}
+
+.ledger-access-card label {
+  display: grid;
+  gap: 6px;
+}
+
+.ledger-access-card input {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--ledger-muted);
+  border-radius: 8px;
+  font: inherit;
+}
+
+.ledger-access-message:empty {
+  margin: -16px 0 0;
+}
+
+.ledger-access-message {
+  color: #96262a;
+}
+
+.ledger-access-card button,
+.ledger-session-actions button {
+  min-height: 40px;
+  padding: 6px 16px;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ledger-access-card button {
+  border: 1px solid var(--ledger-accent);
+  background: var(--ledger-accent);
+  color: white;
+}
+
+.ledger-access-card button:disabled {
+  opacity: .65;
+  cursor: default;
+}
+
+.ledger-session-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ledger-session-actions button {
+  background: var(--ledger-paper);
+  color: var(--ledger-ink);
+  border: 1px solid var(--ledger-line);
+}
+
+.ledger-app .ledger-content > label,
+.ledger-app .ledger-content > form,
+.ledger-app .ledger-content > details {
+  margin-block: 0 1rem;
+}
+
+.ledger-app :is(form, details) > label {
+  display: grid;
+  gap: .3rem;
+  min-width: 0;
+  margin-block: .4rem;
+}
+
+.ledger-app :is(input, select) {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.ledger-app .ledger-content > form {
+  display: grid;
+  gap: .3rem;
+  max-width: 36rem;
+}
+
+.ledger-app .ledger-content > form > button {
+  justify-self: start;
+}
+
+.ledger-context-card {
+  margin-block-end: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.ledger-context-card > .ledger-record-row {
+  border-top: 0;
+  padding: 0;
+}
+
+.ledger-context-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+
+.ledger-context-field :is(input, select) {
+  padding: .35rem .5rem;
+  border: 1px solid var(--ledger-line);
+  border-radius: .375rem;
+  font: inherit;
+}
+
+.ledger-content > .ledger-context-field {
+  margin-block-end: .75rem;
+}

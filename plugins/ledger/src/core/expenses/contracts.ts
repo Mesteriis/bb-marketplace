@@ -1,0 +1,81 @@
+import { z } from "zod";
+import { telegramChatId, telegramHandoff, telegramMessageId, telegramResult, telegramSearchScope } from "./telegram.ts";
+
+export const maxOriginalBytes = 5 * 1024 * 1024;
+const id = z.string().min(1).max(256);
+const name = z.string().min(1).max(255).regex(/^[^/\\\x00-\x1f\x7f]+$/u);
+const expenseKind = z.enum(["equipment", "accountant", "tax", "ai_subscription", "other"]);
+const documentKind = z.enum(["invoice", "receipt"]);
+const documentFormat = z.enum(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
+const manualSource = z.strictObject({ kind: z.literal("manual") });
+const telegramSource = z.strictObject({
+  kind: z.literal("telegram"),
+  chatId: telegramChatId,
+  messageId: telegramMessageId,
+});
+const mailSource = z.strictObject({
+  kind: z.literal("mail"), accountId: id, messageId: id, attachmentIndex: z.int().nonnegative(),
+});
+
+export const expense = z.strictObject({
+  projectId: id, id,
+  supplier: z.string().trim().min(1).max(255),
+  category: expenseKind,
+  date: z.iso.date(),
+  minor: z.string().regex(/^[1-9][0-9]{0,17}$/),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  basis: z.string().trim().min(1).max(2000),
+});
+
+export const source = z.discriminatedUnion("kind", [manualSource, telegramSource, mailSource]);
+const provenance = z.discriminatedUnion("kind", [
+  manualSource.extend({ verification: z.literal("manual") }),
+  telegramSource.extend({ verification: z.literal("manual") }),
+  mailSource.extend({ verification: z.literal("metadata_match") }),
+]);
+
+const upload = z.strictObject({
+  projectId: id, expenseId: id, kind: documentKind, name, source,
+  content: z.string().min(4).max(4 * Math.ceil(maxOriginalBytes / 3)),
+});
+
+export const original = z.strictObject({
+  id: z.hash("sha256"), projectId: id, expenseId: id, kind: documentKind, name,
+  format: documentFormat, size: z.int().min(1).max(maxOriginalBytes), sha256: z.hash("sha256"), provenance,
+});
+
+const mailLookup = z.strictObject({ projectId: id, accountId: id, messageId: id });
+export const mailHit = z.object({
+  id, accountId: id, subject: z.string(), date: z.string().nullable(),
+});
+export const mailAttachment = z.object({ name: z.string().nullable(), size: z.number(), type: z.string() });
+export const mailSearchPage = z.object({ messages: z.array(mailHit).max(20), nextCursor: z.string().max(400).nullable() });
+
+const search = z.discriminatedUnion("source", [
+  z.strictObject({
+    projectId: id, source: z.literal("mail"), accountId: id,
+    query: z.string().trim().min(1).max(480), cursor: z.string().min(1).max(400).optional(),
+  }),
+  telegramSearchScope,
+]);
+
+export const expenseRouteSchemas = {
+  expense_save: { input: expense, output: expense },
+  expense_list: { input: z.strictObject({ projectId: id, after: id.optional() }), output: z.array(expense) },
+  expense_original_upload: { input: upload, output: original },
+  expense_mail_attachments: {
+    input: mailLookup, output: z.array(mailAttachment.extend({ index: z.int().nonnegative() })),
+  },
+  expense_source_search: {
+    input: search,
+    output: z.discriminatedUnion("status", [
+      mailSearchPage.extend({ status: z.literal("results") }),
+      telegramHandoff,
+    ]),
+  },
+  expense_telegram_search_result: { input: z.strictObject({ projectId: id, requestId: z.uuid() }), output: telegramResult },
+};
+
+export type Expense = z.infer<typeof expense>;
+export type Original = z.infer<typeof original>;
+export type OriginalUpload = z.infer<typeof upload>;

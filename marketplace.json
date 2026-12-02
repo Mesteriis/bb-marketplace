@@ -1857,6 +1857,22 @@
           "subdir": "plugins/open-in-window"
         }
       }
+    },
+    {
+      "id": "makosh-ledger",
+      "displayName": "Макош Расчёты",
+      "description": "Учёт времени, ставок, счетов и расходов в BB, перенос MacTower, сверка, архив AEAT, налоговый прогноз, экспорт и зашифрованные копии.",
+      "icon": "ListTodo",
+      "author": {
+        "name": "Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "ref": "main",
+          "subdir": "plugins/ledger"
+        }
+      }
     }
   ]
 }

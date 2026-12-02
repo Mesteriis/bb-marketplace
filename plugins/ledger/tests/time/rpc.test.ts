@@ -1,0 +1,305 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import type { infer as Infer } from "zod";
+import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { registerTimeRpc } from "../../src/adapters/bb/time/rpc.ts";
+import type { RemoteWorklog, timeSchemas } from "../../src/core/time/contract.ts";
+
+test("BB resolves an ambiguous Jira write by correlation and counts the worklog once", async t => {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
+  t.after(() => harness.lifecycle.dispose());
+  const remote: RemoteWorklog[] = [];
+  let writes = 0;
+  registerTimeRpc(bb, {
+    now: () => new Date("2026-10-12T10:00:00Z"),
+    timeZone: "Europe/Madrid",
+    resolve: ({ taskId }) => taskId === "task-1"
+      ? [{ projectId: "itq-web", contractId: "itq-2026", taskId, jira: { instance: "jira-itq", issueKey: "WEB-1" } }]
+      : [],
+    jira: {
+      list: async () => remote,
+      submit: async draft => {
+        writes++;
+        remote.push({
+          ...draft.jira, remoteId: "w-1", correlationId: draft.id, updatedAt: 1791799200000,
+          startedAt: draft.startedAt, seconds: draft.seconds,
+        });
+        throw new Error("Response lost after Jira committed");
+      },
+    },
+  });
+  const call = harness.behavior.callRpc;
+  await call("time.manual", {
+    id: "entry-1", taskId: "task-1", startedAt: "2026-10-12T08:00:00Z", seconds: 1800, comment: "Review",
+  });
+  const unknown = await call("time.submit", { id: "entry-1" }) as { state: string };
+  assert.equal(unknown.state, "unknown");
+  const pending = await call("time.calendar", { view: "today" }) as {
+    totalSeconds: number; readyToClose: boolean; entries: { state: string; localId: string }[];
+  };
+  assert.deepEqual([pending.totalSeconds, pending.readyToClose], [1800, false]);
+  assert.deepEqual(pending.entries.map(({ state, localId }) => [state, localId]), [["unknown", "entry-1"]]);
+  const recovered = await call("time.recover", { id: "entry-1" }) as { state: string; remoteId: string };
+  assert.deepEqual([recovered.state, recovered.remoteId], ["submitted", "w-1"]);
+  await call("time.submit", { id: "entry-1" });
+  const calendar = await call("time.calendar", { view: "today" }) as { totalSeconds: number; entries: unknown[] };
+  assert.equal(writes, 1);
+  assert.equal(calendar.entries.length, 1);
+  assert.equal(calendar.totalSeconds, 1800);
+});
+
+test("the month exposes unresolved external work until one dated project and contract are selected", async t => {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
+  t.after(() => harness.lifecycle.dispose());
+  const jira = { instance: "jira-itq", issueKey: "OPS-8" };
+  const queriedDays: string[] = [];
+  registerTimeRpc(bb, {
+    now: () => new Date("2026-10-31T23:30:00Z"),
+    timeZone: "Europe/Madrid",
+    resolve: ({ day, taskId }) => {
+      queriedDays.push(day);
+      return ["itq-ops", "itq-services"].map(projectId => ({
+        projectId, contractId: day === "2026-11-01" ? "november" : "october",
+        taskId: taskId ?? "task-8", jira,
+      }));
+    },
+    jira: {
+      list: async () => [{
+        ...jira, remoteId: "88", correlationId: null, updatedAt: 1793489400000,
+        startedAt: "2026-10-31T23:30:00Z", seconds: 900,
+      }],
+      submit: async () => assert.fail("This is an external worklog"),
+    },
+  });
+  const call = harness.behavior.callRpc;
+  const before = await call("time.calendar", { view: "month" }) as {
+    from: string; through: string; totalSeconds: number; readyToClose: boolean;
+    entries: { origin: string; target: unknown; needsReview: boolean }[];
+  };
+  assert.deepEqual([before.from, before.through, before.totalSeconds, before.readyToClose],
+    ["2026-11-01", "2026-11-30", 900, false]);
+  assert.deepEqual(before.entries.map(row => [row.origin, row.target, row.needsReview]), [["jira", null, true]]);
+  await assert.rejects(call("time.manual", {
+    id: "ambiguous", taskId: "task-8", startedAt: "2026-10-31T23:30:00Z", seconds: 60, comment: "",
+  }), /однозначный проект/);
+  const target = await call("time.assign", { ...jira, remoteId: "88", taskId: "task-8", projectId: "itq-ops", day: "2026-11-01" });
+  assert.deepEqual(target, { projectId: "itq-ops", contractId: "november", taskId: "task-8", jira });
+  const after = await call("time.calendar", { view: "today" }) as typeof before;
+  assert.equal(after.readyToClose, true);
+  assert.deepEqual(after.entries.map(row => row.target), [target]);
+  assert.ok(queriedDays.every(value => value === "2026-11-01"));
+});
+
+test("timer survives host reload and counts only after explicit submission", async t => {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
+  let active = harness;
+  t.after(() => active.lifecycle.dispose());
+  let now = new Date("2026-10-12T10:00:00Z");
+  const config = {
+    now: () => now,
+    timeZone: "UTC",
+    resolve: () => [{ projectId: "internal", contractId: "internal-2026", taskId: "task-1", jira: null }],
+    jira: { list: async () => [], submit: async () => assert.fail("Local work must stay local") },
+  };
+  let call = harness.behavior.callRpc;
+  const input = { id: "timer", taskId: "task-1", comment: "Implementation" };
+  registerTimeRpc(bb, config);
+  await call("time.timerStart", input);
+  await assert.rejects(call("time.timerStart", { ...input, id: "other" }), /уже запущен/);
+  ({ harness: active } = await harness.lifecycle.reload(host => { registerTimeRpc(host, config); }));
+  call = active.behavior.callRpc;
+  await assert.rejects(call("time.timerStop", { id: "timer" }), /Длительность/);
+  now = new Date("2026-10-12T10:07:03Z");
+  const draft = await call("time.timerStop", { id: "timer" }) as { seconds: number; state: string };
+  assert.deepEqual([draft.seconds, draft.state], [423, "draft"]);
+  assert.deepEqual(await call("time.timerStop", { id: "timer" }), draft);
+  const submitted = await call("time.submit", { id: "timer" }) as { seconds: number; state: string };
+  assert.deepEqual([submitted.seconds, submitted.state], [423, "submitted"]);
+});
+
+test("completed BB recording becomes one draft, even when requested twice", async t => {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
+  t.after(() => harness.lifecycle.dispose());
+  harness.sdk.stub("plugins.callRpc", ({ pluginId, method, input }: { pluginId: string; method: string; input: unknown }) => {
+    assert.deepEqual([pluginId, method, input], ["meetings", "meetings.get", { id: "mtg_synthetic" }]);
+    return { meeting: { recordingStartedAt: 1791799200000, endedAt: 1791799500000, durationSec: 299.8 } };
+  });
+  registerTimeRpc(bb, {
+    timeZone: "UTC",
+    resolve: () => [{ projectId: "internal", contractId: "internal-2026", taskId: "task-1", jira: null }],
+    jira: { list: async () => [], submit: async () => assert.fail("Meeting only prepares a draft") },
+  });
+  const input = { id: "one", taskId: "task-1", comment: "", meetingId: "mtg_synthetic" };
+  const draft = await harness.behavior.callRpc("time.meeting", input) as { seconds: number; state: string };
+  assert.deepEqual([draft.seconds, draft.state], [299, "draft"]);
+  assert.deepEqual(await harness.behavior.callRpc("time.meeting", input), draft);
+  await assert.rejects(harness.behavior.callRpc("time.meeting", { ...input, id: "duplicate" }), /уже внесена/);
+});
+
+test("MacTower and live Jira share one identity, while the same ID in another instance stays separate", async t => {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
+  t.after(() => harness.lifecycle.dispose());
+  const db = bb.storage.database();
+  db.exec(`
+    CREATE TABLE imported_worklogs (
+      instance TEXT, remote_id TEXT, issue_key TEXT, day TEXT, seconds INTEGER,
+      started_at REAL, updated_at REAL, deleted INTEGER
+    );
+    INSERT INTO imported_worklogs VALUES
+      ('one','42','ITQ-1','2026-10-12',700,NULL,100,0),
+      ('two','42','ITQ-1','2026-10-12',200,NULL,100,0),
+      ('two','55',NULL,NULL,NULL,NULL,110,1);
+  `);
+  registerTimeRpc(bb, {
+    timeZone: "UTC",
+    resolve: () => [],
+    jira: {
+      list: async () => [{
+        instance: "one", issueKey: "ITQ-1", remoteId: "42", correlationId: null,
+        updatedAt: 1791799200000, startedAt: "2026-10-12T08:00:00Z", seconds: 600,
+      }],
+      lookup: async () => ({ status: "unconfigured" }),
+      submit: async () => assert.fail("Calendar must only read"),
+    },
+  });
+  const calendar = await harness.behavior.callRpc("time.calendar", { view: "month", anchor: "2026-10-12" }) as {
+    totalSeconds: number; readyToClose: boolean; entries: { origin: string; seconds: number }[];
+  };
+  assert.equal(calendar.totalSeconds, 800);
+  assert.equal(calendar.readyToClose, false);
+  assert.deepEqual(calendar.entries.map(({ origin, seconds }) => [origin, seconds]), [["mactower", 200], ["jira", 600]]);
+});
+
+test("moving a submitted Jira worklog keeps the two day totals consistent with the month", async t => {
+  const { call, move } = await submittedJiraWorklog(t);
+  const original = await call("time.calendar", { view: "today", anchor: "2026-10-12" });
+  assert.equal(original.totalSeconds, 1800);
+  assert.equal(original.readyToClose, true);
+
+  move();
+  const oldDay = await call("time.calendar", { view: "today", anchor: "2026-10-12" });
+  const newDay = await call("time.calendar", { view: "today", anchor: "2026-10-13" });
+  const month = await call("time.calendar", { view: "month", anchor: "2026-10-12" });
+  assert.deepEqual([oldDay.totalSeconds, newDay.totalSeconds, month.totalSeconds], [0, 1800, 1800]);
+  assert.deepEqual([oldDay.readyToClose, newDay.readyToClose, month.readyToClose], [false, true, true]);
+  assert.deepEqual(oldDay.entries, []);
+  assert.deepEqual(month.entries.map(row => [row.day, row.remoteId]), [["2026-10-13", "w-1"]]);
+});
+
+test("Jira outage rejects the calendar read and preserves the confirmed worklog", async t => {
+  const { call, setUnavailable } = await submittedJiraWorklog(t);
+  const day = { view: "today", anchor: "2026-10-12" } as const;
+  setUnavailable(true);
+  await assert.rejects(call("time.calendar", day), /Jira unavailable/);
+  setUnavailable(false);
+  const result = await call("time.calendar", day);
+  assert.equal(result.readyToClose, true);
+  assert.deepEqual(result.entries.map(row => [row.day, row.remoteId, row.seconds]), [["2026-10-12", "w-1", 1800]]);
+});
+
+async function submittedJiraWorklog(t: TestContext) {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
+  t.after(() => harness.lifecycle.dispose());
+  const issue = { instance: "jira-itq", issueKey: "WEB-1" };
+  let saved: RemoteWorklog | undefined;
+  let unavailable = false;
+  registerTimeRpc(bb, {
+    timeZone: "UTC",
+    resolve: () => [{ projectId: "web", contractId: "contract", taskId: "task-1", jira: issue }],
+    jira: {
+      list: async ({ from, through }) => {
+        if (unavailable) throw new Error("Jira unavailable");
+        const workDay = saved?.startedAt.slice(0, 10);
+        return saved && workDay && workDay >= from && workDay <= through ? [saved] : [];
+      },
+      submit: async draft => saved = {
+        ...issue, remoteId: "w-1", correlationId: draft.id, startedAt: draft.startedAt,
+        updatedAt: 1791799200000, seconds: draft.seconds,
+      },
+    },
+  });
+  await harness.behavior.callRpc("time.manual", {
+    id: "entry-1", taskId: "task-1", startedAt: "2026-10-12T08:00:00Z", seconds: 1800, comment: "",
+  });
+  await harness.behavior.callRpc("time.submit", { id: "entry-1" });
+  return {
+    call: async (method: "time.calendar", input: { view: "today" | "month"; anchor: string }) =>
+      await harness.behavior.callRpc(method, input) as Infer<typeof timeSchemas["time.calendar"]["output"]>,
+    move() {
+      assert.ok(saved);
+      saved = { ...saved, startedAt: "2026-10-13T08:00:00Z", updatedAt: 1791885600000 };
+    },
+    setUnavailable(value: boolean) { unavailable = value; },
+  };
+}
+
+test("an imported Jira worklog follows its remote ID across days before either day is viewed", async t => {
+  const { calendar } = importedJiraWorklog(t, "moved");
+  const oldDay = await calendar("today", "2026-10-12");
+  const newDay = await calendar("today", "2026-10-13");
+  const month = await calendar("month", "2026-10-12");
+  assert.deepEqual([oldDay.totalSeconds, newDay.totalSeconds, month.totalSeconds], [0, 1800, 1800]);
+  assert.deepEqual([oldDay.readyToClose, newDay.readyToClose, month.readyToClose], [true, true, true]);
+  assert.deepEqual(oldDay.entries, []);
+  assert.deepEqual([newDay.entries, month.entries].map(rows => rows.map(row => [row.day, row.remoteId, row.origin])), [
+    [["2026-10-13", "42", "jira"]], [["2026-10-13", "42", "jira"]],
+  ]);
+});
+
+test("a missing remote worklog cannot be resurrected by MacTower", async t => {
+  const { calendar } = importedJiraWorklog(t, "missing");
+  const day = await calendar("today", "2026-10-12");
+  assert.deepEqual([day.entries, day.totalSeconds, day.readyToClose], [[], 0, true]);
+});
+
+test("Jira outage exposes an unknown archive record and a fresh read clears the fallback", async t => {
+  const { calendar, restore } = importedJiraWorklog(t, "offline");
+  for (const view of ["today", "month"] as const) {
+    const snapshot = await calendar(view, "2026-10-12");
+    assert.deepEqual([snapshot.totalSeconds, snapshot.readyToClose], [0, false]);
+    assert.deepEqual(snapshot.entries.map(row => [row.remoteId, row.origin, row.state, row.needsReview]),
+      [["42", "mactower", "unknown", true]]);
+  }
+  restore();
+  assert.equal((await calendar("today", "2026-10-12")).entries.length, 0);
+  assert.equal((await calendar("today", "2026-10-13")).totalSeconds, 1800);
+});
+
+function importedJiraWorklog(t: TestContext, initial: "moved" | "missing" | "offline") {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
+  t.after(() => harness.lifecycle.dispose());
+  bb.storage.database().exec(`
+    CREATE TABLE imported_worklogs (
+      instance TEXT, remote_id TEXT, issue_key TEXT, day TEXT, seconds INTEGER,
+      started_at REAL, updated_at REAL, deleted INTEGER
+    );
+    INSERT INTO imported_worklogs VALUES ('one','42','ITQ-1','2026-10-12',700,NULL,100,0);
+  `);
+  const issue = { instance: "one", issueKey: "ITQ-1" };
+  const remote: RemoteWorklog = {
+    ...issue, remoteId: "42", startedAt: "2026-10-13T08:00:00Z",
+    seconds: 1800, updatedAt: 1791885600000, correlationId: null,
+  };
+  let mode = initial;
+  const jira = {
+    list: async ({ from, through }: { from: string; through: string }) => {
+      if (mode === "offline") throw new Error("Jira unavailable");
+      return mode === "moved" && from <= "2026-10-13" && through >= "2026-10-13" ? [remote] : [];
+    },
+    lookup: async (instance: string, remoteId: string) => {
+      assert.deepEqual([instance, remoteId], ["one", "42"]);
+      if (mode === "offline") throw new Error("Jira unavailable");
+      return mode === "missing" ? { status: "missing" } as const : { status: "current", worklog: remote } as const;
+    },
+    submit: async () => assert.fail("Calendar must only read"),
+  };
+  registerTimeRpc(bb, {
+    timeZone: "UTC", jira,
+    resolve: () => [{ projectId: "web", contractId: "contract", taskId: "task-1", jira: issue }],
+  });
+  return {
+    calendar: async (view: "today" | "month", anchor: string) =>
+      await harness.behavior.callRpc("time.calendar", { view, anchor }) as Infer<typeof timeSchemas["time.calendar"]["output"]>,
+    restore() { mode = "moved"; },
+  };
+}

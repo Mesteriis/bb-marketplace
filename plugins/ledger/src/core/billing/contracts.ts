@@ -1,0 +1,109 @@
+import { z } from "zod";
+import { id, rate, rateAt } from "../registry/model.ts";
+import type { Rate } from "../registry/model.ts";
+import { calendarEntry, timeSchemas } from "../time/contract.ts";
+import type { BillingRatesResult } from "../billing-fx/rates.ts";
+import { expense, original, maxOriginalBytes } from "../expenses/contracts.ts";
+
+export const month = z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/);
+export const key = z.strictObject({ contractId: id, month });
+const description = z.string().trim().min(1).max(2000);
+const amount = z.string().regex(/^(0|[1-9][0-9]{0,29})$/);
+const positiveAmount = amount.refine(value => value !== "0");
+const decimal = z.string().regex(/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?$/);
+export const contractPolicy = z.strictObject({
+  contractId: id, versionId: id, source: description, eurSurcharge: decimal,
+  surchargeSource: description, issuanceChannel: description,
+});
+// XML_daily.asp accepts 1–15 digits on either side of the separator and
+// preserves leading zeros. Integer quotes also cover RUB and manual inputs.
+const quoteValue = z.string().regex(/^[0-9]{1,15}(\.[0-9]{1,15})?$/).refine(value => /[1-9]/.test(value));
+const quote = z.strictObject({ nominal: z.int().positive(), value: quoteValue });
+const fxFields = {
+  date: z.iso.date(), source: description, calendarSource: description, baseCurrency: z.literal("RUB"),
+  rates: z.strictObject({ RUB: quote, EUR: quote, USD: quote }),
+};
+export const official = z.strictObject({ status: z.literal("official"), ...fxFields });
+export const manualInput = z.strictObject({ ...fxFields, reason: description });
+export const manual = manualInput.extend({
+  status: z.literal("confirmed"), confirmedBy: id, confirmedAt: z.iso.datetime(),
+});
+export const compensationInput = z.strictObject({
+  projectId: expense.shape.projectId, expenseId: expense.shape.id, eurMinor: positiveAmount,
+  basis: description, originalIds: z.array(original.shape.id).min(1).max(20),
+});
+export const compensation = compensationInput.extend({ expense, originals: z.array(original) }).omit({ originalIds: true });
+export type Compensation = z.infer<typeof compensation>;
+export const selection = key.extend({ compensations: z.array(compensationInput).max(100), confirmationId: z.uuid().optional() });
+export const closeInput = selection.extend({ expectedVersion: z.int().nonnegative(), expectedDigest: z.hash("sha256") });
+export const versionKey = key.extend({ version: z.int().positive() });
+const documentName = z.string().trim().min(1).max(255).regex(/^[^/\\\x00-\x1f\x7f]+$/u);
+export const upload = versionKey.extend({
+  kind: z.enum(["issued", "signed"]), name: documentName,
+  number: description, issuedOn: z.iso.date(), channel: description, reference: description,
+  contentBase64: z.base64().min(4).max(4 * Math.ceil(maxOriginalBytes / 3)),
+});
+export const documentKey = versionKey.extend({ revision: z.int().positive() });
+export const document = upload.omit({ contentBase64: true }).extend({
+  revision: z.int().positive(), sha256: z.hash("sha256"), bytes: z.int().positive(),
+  recordedBy: id, recordedAt: z.iso.datetime(),
+});
+
+export type BillingKey = z.infer<typeof key>;
+export type ContractPolicy = z.infer<typeof contractPolicy>;
+export type CalendarMonth = z.infer<typeof timeSchemas["time.calendar"]["output"]>;
+export type FxSnapshot = BillingRatesResult | z.infer<typeof manual>;
+export type RateLookup = (input: z.infer<typeof rateAt>) => Rate | null;
+
+export class BillingError extends Error {
+  readonly code: "invalid" | "conflict" | "forbidden" | "not_found";
+
+  constructor(code: BillingError["code"], message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+const whole = z.string().regex(/^(0|[1-9][0-9]*)$/);
+export const calculation = z.strictObject({
+  kind: z.literal("calculated"), month, contract: contractPolicy, fx: z.union([official, manual]),
+  effectiveEurRate: z.strictObject({ numerator: whole, denominator: whole }),
+  lines: z.array(z.strictObject({
+    projectId: id, rubMinor: whole, rates: z.array(z.strictObject({ rate, seconds: z.int().positive() })),
+    worklogs: z.array(calendarEntry),
+  })),
+  compensations: z.array(compensation),
+  servicesRubMinor: whole, servicesEurMinor: whole, compensationEurMinor: whole, totalEurMinor: whole,
+});
+export const saved = versionKey.extend({
+  calculation, digest: z.hash("sha256"), closedBy: id, closedAt: z.iso.datetime(), confirmationId: z.uuid().nullable(),
+});
+export const file = z.strictObject({ contentBase64: z.base64(), sha256: z.hash("sha256") });
+export const billingSchemas = {
+  "billing.preview": {
+    input: selection,
+    output: z.strictObject({ calculation, digest: z.hash("sha256"), savedVersion: z.int().nonnegative(), changed: z.boolean() }),
+  },
+  "billing.overview": { input: key, output: z.strictObject({
+    seconds: z.int().nonnegative(), servicesRubMinor: whole.nullable(),
+    compensationEurMinor: whole.nullable(), compensationNeedsConversion: z.boolean(),
+  }) },
+  "billing.close": { input: closeInput, output: saved },
+  "billing.latest": { input: key, output: saved.nullable() },
+  "billing.version": { input: versionKey, output: saved },
+  "billing.confirmRates": {
+    input: key.extend({ snapshot: manualInput }),
+    output: z.strictObject({ id: z.uuid(), snapshot: manual }),
+  },
+  "billing.preparePdf": { input: versionKey, output: file },
+  "billing.attach": { input: upload, output: document },
+  "billing.documents": { input: versionKey, output: z.array(document) },
+  "billing.file": { input: documentKey, output: file },
+  "billing.historical": {
+    input: key,
+    output: file.extend({
+      archive: id, number: z.literal(5), servicesEurMinor: z.literal("646000"),
+      compensationEurMinor: z.literal("71500"), totalEurMinor: z.literal("717500"),
+    }),
+  },
+} as const;

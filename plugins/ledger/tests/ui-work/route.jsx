@@ -1,0 +1,141 @@
+import { createRoot } from "react-dom/client";
+import { useState } from "react";
+import { uniqueTarget } from "../../src/core/time/calendar.ts";
+import { WorkScreens } from "../../src/ui/work/index.tsx";
+
+const initial = [
+  { kind: "client", id: "client", businessId: "business", name: "Синтетический клиент" },
+  { kind: "project", id: "project", clientId: "client", name: "Синтетический проект", jiraInstance: "fake", jiraProjectKey: "TEST" },
+  { kind: "project", id: "other-project", clientId: "client", name: "Другой проект", jiraInstance: "other", jiraProjectKey: "TEST" },
+  { kind: "contract", id: "contract", clientId: "client", reference: "T-01" },
+  { kind: "contractVersion", id: "v1", contractId: "contract", version: 1, startsOn: "2026-10-01", source: "Реестр" },
+];
+const jira = { instance: "fake", issueKey: "TEST-1" };
+const target = { projectId: "project", contractId: "contract", taskId: "task", jira };
+const targets = [
+  target,
+  { ...target, taskId: "task-2", jira: { instance: "fake", issueKey: "TEST-2" } },
+  { ...target, projectId: "other-project", taskId: "other-task-2", jira: { instance: "other", issueKey: "TEST-2" } },
+];
+const tasks = targets.map((item, index) => ({
+  id: item.taskId, projectId: item.projectId, jira: item.jira,
+  label: ["Синтетическая задача", "Задача для привязки", "Задача другого экземпляра"][index],
+}));
+const date = "2026-11-02";
+const instant = date + "T10:00:00Z";
+const external = [
+  { startedAt: instant, day: date, seconds: 300, origin: "jira", state: "submitted", target, localId: null,
+    remoteId: "external", jira, needsReview: false },
+  { startedAt: instant, day: date, seconds: 600, origin: "jira", state: "submitted", target: null, localId: null,
+    remoteId: "review", jira: { ...jira, issueKey: "TEST-2" }, needsReview: true },
+  { startedAt: instant, day: date, seconds: 60, origin: "jira", state: "submitted", target: null, localId: null,
+    remoteId: "unmatched", jira: { ...jira, issueKey: "TEST-3" }, needsReview: true },
+];
+let records = [];
+let rows = [];
+let calendarError;
+let addError;
+const calls = [];
+window.ledgerTestCalls = calls;
+
+function save(input, source, extras = {}) {
+  const entry = {
+    ...input, target, startedAt: instant, seconds: null, source, sourceId: null, state: "draft", remoteId: null, ...extras,
+  };
+  rows = [...rows.filter(row => row.id !== entry.id), entry];
+  return entry;
+}
+
+const operations = {
+  async calendar(input) {
+    calls.push(["calendar", input]);
+    if (calendarError) throw { code: calendarError };
+    const displayed = rows.map(row => ({
+      ...row, day: date, origin: "ledger", localId: row.id, jira, needsReview: row.state !== "submitted",
+    }));
+    return {
+      from: input.view === "month" ? "2026-11-01" : date,
+      through: input.view === "month" ? "2026-11-30" : date,
+      entries: [...displayed, ...external],
+      totalSeconds: 960 + displayed.filter(row => row.state === "submitted").reduce((sum, row) => sum + row.seconds, 0),
+      readyToClose: false,
+    };
+  },
+  async manual(input) { calls.push(["manual", input]); return save(input, "manual", { startedAt: input.startedAt }); },
+  async timerStart(input) { calls.push(["timerStart", input]); return save(input, "timer", { state: "running" }); },
+  async timerStop(input) {
+    calls.push(["timerStop", input]);
+    return save(rows.find(row => row.id === input.id), "timer", { state: "draft", seconds: 61 });
+  },
+  async meeting(input) {
+    calls.push(["meeting", input]);
+    return save(input, "meeting", { sourceId: input.meetingId, seconds: 120 });
+  },
+  async submit(input) {
+    calls.push(["submit", input]);
+    const entry = rows.find(row => row.id === input.id);
+    return save(entry, entry.source, { state: "unknown" });
+  },
+  async recover(input) {
+    calls.push(["recover", input]);
+    const entry = rows.find(row => row.id === input.id);
+    return save(entry, entry.source, { state: "submitted" });
+  },
+  async assign(input) {
+    calls.push(["assign", input]);
+    const row = external.find(item => item.remoteId === input.remoteId);
+    const binding = row && uniqueTarget(() => targets, { day: input.day, taskId: input.taskId, jira: row.jira }, input.projectId);
+    if (!binding) throw { code: "conflict", message: "Нет однозначной связи с задачей Jira." };
+    Object.assign(row, { needsReview: false, target: binding });
+    return binding;
+  },
+};
+
+function Route() {
+  const [screen, setScreen] = useState("clients");
+  const [registry, setRegistry] = useState(initial);
+  const [restricted, restrict] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const registryOperations = {
+    async add(input) {
+      calls.push(["add", input]);
+      if (addError) throw { code: addError };
+      const { contentBase64, ...fields } = input;
+      const record = contentBase64 ? { ...fields, sha256: "0".repeat(64), bytes: 3 } : fields;
+      records = [...records, input];
+      setRegistry(previous => [...previous, record]);
+      return record;
+    },
+    async file({ id }) {
+      calls.push(["file", { id }]);
+      return { contentBase64: records.find(record => record.id === id).contentBase64 };
+    },
+    async closeRate({ id, endsBefore }) {
+      calls.push(["closeRate", { id, endsBefore }]);
+      const updated = { ...registry.find(record => record.id === id), endsBefore };
+      setRegistry(previous => previous.map(record => record.id === id ? updated : record));
+      return updated;
+    },
+  };
+  return <>
+    <nav aria-label="Тестовые маршруты">
+      <button onClick={() => setScreen("contracts")}>Маршрут договоров</button>
+      <button onClick={() => setScreen("time")}>Маршрут времени</button>
+      <button onClick={() => restrict(value => !value)}>Сменить права</button>
+      <button onClick={() => setOffline(value => !value)}>Сменить доступность Jira</button>
+      <button onClick={() => { calendarError = "jira_unavailable"; }}>Ошибка календаря</button>
+      <button onClick={() => { addError = "forbidden"; }}>Ошибка сохранения</button>
+    </nav>
+    <main>
+      <WorkScreens screen={screen} registry={{
+        records: registry, canEdit: !restricted, canAccessSignedFiles: !restricted, operations: registryOperations,
+      }} time={{
+        operations, canEdit: !restricted, jiraUnavailable: offline,
+        tasks,
+        meetings: [{ id: "meeting", title: "Синтетическая встреча" }],
+      }} />
+    </main>
+  </>;
+}
+
+createRoot(document.getElementById("root")).render(<Route />);

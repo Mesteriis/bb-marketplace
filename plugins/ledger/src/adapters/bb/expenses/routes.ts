@@ -1,0 +1,129 @@
+import {
+  defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi, type ExperimentalPluginRpcHandlerContext,
+} from "@get-bb/plugin-sdk";
+import { z } from "zod";
+import { maxOriginalBytes, original, expenseRouteSchemas, type Original, type OriginalUpload } from "../../../core/expenses/contracts.ts";
+import { sha256 } from "../mactower-snapshot.ts";
+import { createMailSource } from "./mail-source.ts";
+import { decodeOriginal } from "./original-format.ts";
+import { openExpenseStore } from "./store.ts";
+import { createTelegramSource, type AuthorizeTelegramThread } from "./telegram-source.ts";
+
+export const expenseRoutes = defineRpcContract(expenseRouteSchemas);
+const originalSelection = z.strictObject({ projectId: original.shape.projectId, expenseId: original.shape.expenseId });
+const originalReads = defineRpcContract({
+  expense_original_list: {
+    input: originalSelection.extend({ after: original.shape.id.optional() }),
+    output: z.array(original).max(100),
+  },
+  expense_original_get: {
+    input: originalSelection.extend({ originalId: original.shape.id }),
+    output: z.strictObject({ original, contentBase64: z.base64().min(4).max(4 * Math.ceil(maxOriginalBytes / 3)) }),
+  },
+});
+type Operation = keyof typeof expenseRouteSchemas | keyof typeof originalReads;
+type Authorize = (request: {
+  operation: Operation; projectId: string; context: ExperimentalPluginRpcHandlerContext;
+}) => boolean | Promise<boolean>;
+
+function refuse(code: "forbidden" | "invalid" | "not_found", message: string): never {
+  throw new experimental_PluginRpcRefusal({ code, message });
+}
+
+export function registerExpenseRoutes(bb: BbPluginApi, authorize: Authorize, options?: {
+  authorizeTelegramThread?: AuthorizeTelegramThread;
+  telegramSession?: (context: ExperimentalPluginRpcHandlerContext) => string | undefined;
+  beforeOriginalWrite?: () => void;
+}) {
+  const store = openExpenseStore(bb.storage.database());
+  const mail = createMailSource(bb.sdk.plugins);
+  const telegram = createTelegramSource(bb, options?.authorizeTelegramThread);
+
+  function telegramSession(context: ExperimentalPluginRpcHandlerContext) {
+    return options?.telegramSession?.(context) ?? refuse("forbidden", "Требуется действующая сессия Telegram.");
+  }
+
+  async function check(operation: Operation, projectId: string, context: ExperimentalPluginRpcHandlerContext) {
+    context.experimental_signal.throwIfAborted();
+    if (await authorize({ operation, projectId, context }) !== true) {
+      refuse("forbidden", "Нет доступа к расходам проекта.");
+    }
+    context.experimental_signal.throwIfAborted();
+  }
+
+  async function upload(value: OriginalUpload, context: ExperimentalPluginRpcHandlerContext) {
+    const { projectId, expenseId, kind, name, content, source } = value;
+    await check("expense_original_upload", projectId, context);
+    const decoded = decodeOriginal(content);
+    if (!decoded) refuse("invalid", "Загрузите оригинал в PDF, JPEG, PNG или WebP размером до 5 МиБ.");
+    const { bytes, format } = decoded;
+    let provenance: Original["provenance"];
+    if (source.kind === "mail") {
+      const entries = await mail.attachments(source.accountId, source.messageId, context.experimental_signal);
+      const attachment = entries[source.attachmentIndex];
+      if (!attachment || attachment.size !== bytes.length
+        || attachment.type.toLowerCase() !== format || (attachment.name !== null && attachment.name !== name)) {
+        refuse("invalid", "Файл не совпадает с метаданными выбранного вложения Mail.");
+      }
+      await check("expense_original_upload", projectId, context);
+      provenance = { ...source, verification: "metadata_match" };
+    } else {
+      provenance = { ...source, verification: "manual" };
+    }
+    const hash = sha256(bytes);
+    const id = sha256(JSON.stringify([expenseId, kind, name, hash, provenance]));
+    context.experimental_signal.throwIfAborted();
+    options?.beforeOriginalWrite?.();
+    return store.saveOriginal({ id, projectId, expenseId, kind, name, format, size: bytes.length, sha256: hash, provenance }, bytes)
+      ?? refuse("not_found", "Расход в этом проекте не найден.");
+  }
+
+  bb.rpc.register(expenseRoutes, {
+    async expense_save(value, context) {
+      await check("expense_save", value.projectId, context);
+      return store.save(value);
+    },
+    async expense_list({ projectId, after }, context) {
+      await check("expense_list", projectId, context);
+      return store.list(projectId, after);
+    },
+    expense_original_upload: upload,
+    async expense_mail_attachments({ projectId, accountId, messageId }, context) {
+      await check("expense_mail_attachments", projectId, context);
+      const entries = await mail.attachments(accountId, messageId, context.experimental_signal);
+      await check("expense_mail_attachments", projectId, context);
+      return entries;
+    },
+    async expense_source_search(input, context) {
+      await check("expense_source_search", input.projectId, context);
+      if (input.source === "telegram") return telegram.start(input, context.experimental_signal, telegramSession(context));
+      const page = await mail.search(input.accountId, input.query, input.cursor, context.experimental_signal);
+      await check("expense_source_search", input.projectId, context);
+      return page;
+    },
+    async expense_telegram_search_result({ projectId, requestId }, context) {
+      await check("expense_telegram_search_result", projectId, context);
+      const result = await telegram.read(projectId, requestId, context.experimental_signal, telegramSession(context));
+      await check("expense_telegram_search_result", projectId, context);
+      return result;
+    },
+  }, { experimental_discoverable: false });
+
+  bb.rpc.register(originalReads, {
+    async expense_original_list({ projectId, expenseId, after }, context) {
+      await check("expense_original_list", projectId, context);
+      return store.listOriginals(projectId, expenseId, after);
+    },
+    async expense_original_get({ projectId, expenseId, originalId }, context) {
+      await check("expense_original_get", projectId, context);
+      const file = store.getOriginal(projectId, expenseId, originalId)
+        ?? refuse("not_found", "Оригинал расхода не найден.");
+      await check("expense_original_get", projectId, context);
+      const { bytes, ...metadata } = file;
+      return { original: metadata, contentBase64: bytes.toString("base64") };
+    },
+  }, { experimental_discoverable: false });
+
+  // Trusted in-process export. The snapshot caller owns authorization and its transaction.
+  return { readOriginals: store.readOriginals };
+}

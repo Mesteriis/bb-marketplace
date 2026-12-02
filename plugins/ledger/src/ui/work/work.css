@@ -1,0 +1,79 @@
+.ledger-work {
+  --lw-ink: var(--ledger-ink, #242132);
+  --lw-muted: var(--ledger-muted, #655f73);
+  --lw-line: var(--ledger-line, #e6e1ea);
+  --lw-paper: var(--ledger-paper, #fff);
+  --lw-accent: var(--ledger-accent, #5833a5);
+  --lw-accent-wash: var(--ledger-accent-wash, #eee7fc);
+  --lw-gap: var(--ledger-gap, 20px);
+  color: var(--lw-ink);
+  container-type: inline-size;
+  font: 15px/1.5 system-ui, sans-serif;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ledger-work *, .ledger-work *::before, .ledger-work *::after { box-sizing: border-box; }
+.ledger-work :is(h1, h2, p) { margin: 0; }
+.ledger-work .lw-intro { margin-bottom: 24px; }
+.ledger-work .lw-intro p {
+  color: var(--lw-accent);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.ledger-work h1 { margin-top: 7px; font-size: clamp(30px, 4vw, 47px); letter-spacing: -.05em; line-height: 1.04; }
+.ledger-work h2 { font-size: 19px; letter-spacing: -.02em; }
+.ledger-work .lw-grid, .ledger-work .lw-stack, .ledger-work .lw-fields { display: grid; gap: var(--lw-gap); min-width: 0; }
+.ledger-work .lw-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; }
+.ledger-work .lw-fields { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; }
+.ledger-work .lw-scope { margin-bottom: var(--lw-gap); }
+.ledger-work .lw-card { min-width: 0; padding: 20px; border: 1px solid var(--lw-line); border-radius: var(--ledger-radius, 16px); background: var(--lw-paper); }
+.ledger-work .lw-card-head, .ledger-work .lw-row, .ledger-work .lw-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ledger-work .lw-card-head { margin-bottom: 12px; }
+.ledger-work .lw-row { padding: 10px 0; }
+.ledger-work .lw-row > :first-child { min-width: 0; }
+.ledger-work small { display: block; color: var(--lw-muted); }
+.ledger-work .lw-record + .lw-record, .ledger-work .lw-row + .lw-row { border-top: 1px solid var(--lw-line); }
+.ledger-work .lw-badge { border-radius: 30px; padding: 3px 9px; background: var(--lw-accent-wash); color: #573287; font-size: 12px; font-weight: 650; }
+.ledger-work .lw-actions { justify-content: flex-start; }
+.ledger-work .lw-empty { padding: 18px 12px; border: 1px dashed #d5c9e2; border-radius: 12px; color: var(--lw-muted); text-align: center; }
+.ledger-work .lw-notice { margin: 8px 0; padding: 12px 14px; border-radius: 10px; }
+.ledger-work :is(.lw-notice, .lw-warning) { background: #fff0d6; color: #654112; }
+.ledger-work form { margin: 10px 0 16px; }
+.ledger-work fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.ledger-work fieldset button { margin-top: 10px; }
+.ledger-work label { display: grid; gap: 4px; color: var(--lw-muted); font-weight: 650; min-width: 0; }
+.ledger-work :is(button, input, select) { font: inherit; max-width: 100%; }
+.ledger-work :is(input, select) { min-width: 0; min-height: 40px; padding: 6px 9px; border: 1px solid #bcb2cb; border-radius: 8px; background: var(--lw-paper); color: var(--lw-ink); }
+.ledger-work button { min-height: 39px; padding: 7px 12px; border: 1px solid #d9d1e4; border-radius: 9px; background: var(--lw-paper); color: var(--lw-ink); font-weight: 650; }
+.ledger-work :is(button, summary) { cursor: pointer; }
+.ledger-work :is(.lw-primary, button[aria-pressed="true"]) { background: var(--lw-accent); border-color: var(--lw-accent); color: #fff; }
+.ledger-work :is(button, input, select, summary):focus-visible { outline: 3px solid #7952ce; outline-offset: 3px; }
+.ledger-work :disabled { opacity: .58; cursor: default; }
+.ledger-work details { margin: 6px 0; }
+.ledger-work summary { color: var(--lw-accent); padding: 6px 0; font-weight: 650; }
+.ledger-work .lw-details > .lw-grid { margin-top: 12px; }
+.ledger-work table { width: 100%; border-collapse: collapse; text-align: left; }
+.ledger-work :is(th, td) { padding: 8px 4px; border-bottom: 1px solid var(--lw-line); vertical-align: top; }
+.ledger-work th { font-size: 12px; color: var(--lw-muted); }
+.ledger-work :is(th, td):last-child { text-align: right; font-variant-numeric: tabular-nums; }
+
+@container (max-width: 840px) {
+  .ledger-work .lw-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 840px) {
+  .ledger-work .lw-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container (max-width: 480px) {
+  .ledger-work .lw-fields { grid-template-columns: minmax(0, 1fr); }
+  .ledger-work .lw-card { padding: 15px; }
+}

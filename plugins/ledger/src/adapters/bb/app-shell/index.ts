@@ -1,0 +1,116 @@
+import { createElement as h, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { ComponentType } from "react";
+import type { LedgerSection } from "../../../ui/shell/sections.ts";
+import { LedgerClientError } from "../client/index.ts";
+import type { createLedgerClient, LedgerSession } from "../client/index.ts";
+import { AccessForm } from "./access-form.ts";
+import { Workspace } from "./workspace.ts";
+import type { WorkspaceNavigation, WorkspaceWorkOptions } from "./workspace.ts";
+import "./app-shell.css";
+
+export type LedgerClient = ReturnType<typeof createLedgerClient>;
+export type WorkSection = "clients" | "contracts" | "time";
+type ConnectedSection = Exclude<LedgerSection, WorkSection>;
+
+interface ContextChoice {
+  readonly id: string;
+  readonly label: string;
+}
+
+export interface LedgerContext {
+  readonly client?: ContextChoice;
+  readonly project?: ContextChoice;
+  readonly contract?: ContextChoice;
+  readonly period?: ContextChoice;
+}
+
+export interface LedgerScreenProps {
+  readonly session: LedgerSession;
+  readonly context: LedgerContext;
+  readonly setContext: (context: LedgerContext) => void;
+  readonly navigate: (section: LedgerSection) => void;
+  readonly call: LedgerClient["call"];
+}
+
+export interface LedgerAppShellProps {
+  client: LedgerClient;
+  screens: Partial<Record<ConnectedSection, ComponentType<LedgerScreenProps>>>;
+  /** Supply the session that was current when the catalogs were loaded. */
+  work?: WorkspaceWorkOptions & { readonly session: LedgerSession };
+  navigation?: WorkspaceNavigation;
+}
+
+export type { WorkspaceWorkOptions } from "./workspace.ts";
+
+function messageFrom(error: unknown) {
+  return error instanceof LedgerClientError ? error.message : "Операция Ledger не выполнена.";
+}
+
+export function LedgerAppShell({ client, screens, work, navigation }: LedgerAppShellProps) {
+  const session = useSyncExternalStore(client.subscribe, client.getSession);
+  const [last, setLast] = useState({ session, client, key: 0 });
+  const [notice, setNotice] = useState("");
+  const [retryUntil, setRetryUntil] = useState(0);
+  const [clock, setClock] = useState(0);
+  const [pending, setPending] = useState(false);
+  const activeOperation = useRef<symbol | undefined>(undefined);
+
+  if (last.session !== session || last.client !== client) {
+    // A replacement session can be delivered in the same commit as the old session's reset.
+    setLast({ session, client, key: last.key + 1 });
+    if (last.client !== client) {
+      setNotice("");
+      setRetryUntil(0);
+      setPending(false);
+    } else if (last.session && !session) {
+      setNotice(new LedgerClientError("session_ended").message);
+    }
+  }
+
+  const ownsClient = navigation === undefined;
+  useLayoutEffect(() => () => {
+    activeOperation.current = undefined;
+    if (ownsClient) client.reset();
+  }, [client, ownsClient]);
+
+  const retrySeconds = Math.max(0, Math.ceil((retryUntil - clock) / 1000));
+  useEffect(() => {
+    if (retrySeconds === 0) return;
+    const timeout = setTimeout(() => setClock(Date.now()), Math.min(1000, retryUntil - clock));
+    return () => clearTimeout(timeout);
+  }, [retrySeconds, retryUntil, clock]);
+
+  async function run(operation: () => Promise<unknown>) {
+    if (activeOperation.current) return;
+    const request = Symbol();
+    activeOperation.current = request;
+    setNotice("");
+    setPending(true);
+    try {
+      await operation();
+      if (activeOperation.current === request) setNotice("");
+    } catch (error) {
+      if (activeOperation.current !== request) return;
+      setNotice(messageFrom(error));
+      if (error instanceof LedgerClientError && error.retryAfterSeconds !== undefined) {
+        const now = Date.now();
+        setClock(now);
+        setRetryUntil(now + error.retryAfterSeconds * 1000);
+      }
+    } finally {
+      if (activeOperation.current === request) {
+        activeOperation.current = undefined;
+        setPending(false);
+      }
+    }
+  }
+
+  if (!session) return h(AccessForm, {
+    native: !ownsClient, pending, retrySeconds, message: notice,
+    onUnlock: credential => {
+      if (Date.now() >= retryUntil) void run(() => client.unlock(credential));
+    },
+  });
+
+  return h(Workspace, { key: last.key, client, session, screens, work, navigation, onLogout: () => void run(client.logout) });
+}

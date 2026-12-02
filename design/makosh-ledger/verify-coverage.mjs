@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const url = new URL('./index.html', import.meta.url);
+
+const screens = [
+  'Обзор', 'История', 'Клиенты', 'Время и встречи', 'Закрытие месяца',
+  'Договоры', 'Счета', 'Расходы и компенсации', 'Банковская сверка',
+  'Налоговое планирование', 'Квартальный пакет', 'Архив AEAT', 'Резервные копии',
+];
+
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1024 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(2000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(url.href);
+  const sidebar = page.locator('[data-bb-slot="experimental_sidebar"]');
+  const main = page.getByRole('main');
+  assert.equal(await sidebar.count(), 1, 'Нужна левая панель BB experimental_sidebar');
+  assert.equal(await main.getByRole('navigation').count(), 0, 'В центре нет навигации по разделам');
+  assert.doesNotMatch(await page.locator('body').innerText(), /MacTower/i);
+  for (const screen of screens) {
+    await sidebar.getByRole('button', { name: screen, exact: true }).click();
+    await main.getByRole('heading', { name: screen, level: 1, exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1440, screen);
+  }
+  assert.equal(await page.locator('.host-header').getByRole('button', { name: 'Настройки Ledger' }).count(), 0,
+    'В шапке Ledger нет входа во встроенный маршрут настроек');
+  await page.getByRole('button', { name: 'Настройки BB', exact: true }).click();
+  await page.getByRole('button', { name: 'Плагины', exact: true }).click();
+  await page.getByRole('button', { name: 'Макош Расчёты', exact: true }).click();
+  const settings = page.locator('[data-bb-slot="settingsSection"]');
+  await settings.getByRole('heading', { name: 'Настройки Ledger' }).waitFor();
+  assert.equal(await settings.evaluate(el => el.closest('[data-bb-route]').dataset.bbRoute), '/settings/plugins/makosh-ledger');
+  assert.equal(await sidebar.isVisible(), false);
+  const right = page.locator('[data-bb-slot="nav-panel-tab"]');
+  assert.equal(await right.isVisible(), false);
+  if (process.env.SCREENSHOT_DIR) await page.screenshot({path: resolve(process.env.SCREENSHOT_DIR, 'ledger-bb-settings.png')});
+  await page.getByRole('button', { name: 'Вернуться в приложение', exact: true }).click();
+
+  const go = name => sidebar.getByRole('button', { name, exact: true }).click();
+  const cash = main.getByRole('figure', { name: 'Поступления и расходы' });
+  await go('Клиенты');
+  await main.locator('[data-dc-id="client-context"]').getByText('Т‑Банк •• 0421 · RUB', { exact: true }).waitFor();
+  await main.getByRole('button', { name: 'Открыть · Ноябрь 2026' }).click();
+  await right.getByText(/К выплате: 104 400 ₽/).waitFor();
+  await main.getByRole('button', { name: 'Открыть · Октябрь 2026' }).click();
+  await right.getByText(/К выплате: 97 440 ₽/).waitFor();
+  await main.getByRole('button', { name: 'Открыть · 2026 год' }).click();
+  await right.getByText(/Доход за год: 1 440 000 ₽/).waitFor();
+  const upload = right.getByLabel('Загрузить синтетический TXT');
+  await upload.setInputFiles({ name:'empty.txt', mimeType:'text/plain', buffer:Buffer.from(' ') });
+  await right.getByRole('alert').getByText('Документ пуст.').waitFor();
+  const content = 'Синтетическая справка за 2026 год. <document>';
+  await upload.setInputFiles({ name:'new-2-ndfl.txt', mimeType:'text/plain', buffer:Buffer.from(content) });
+  await right.getByText(content, { exact: true }).waitFor();
+  const download = page.waitForEvent('download');
+  await right.getByRole('link', { name: 'Скачать документ' }).click();
+  const saved = await download;
+  assert.equal(saved.suggestedFilename(), 'new-2-ndfl.txt');
+  assert.equal(await readFile(await saved.path(), 'utf8'), content);
+  if (process.env.SCREENSHOT_DIR) await page.screenshot({path: resolve(process.env.SCREENSHOT_DIR, 'ledger-client-payroll.png')});
+  await main.getByRole('button', { name: 'Autoname', exact: true }).click();
+  await main.locator('[data-dc-id="client-context"]').getByText('BBVA •• 6812 · EUR', { exact: true }).waitFor();
+  assert.equal(await main.getByText('Документы трудового договора').count(), 0);
+  await main.getByRole('button', { name: 'Открыть отчёт клиента' }).click();
+  assert.match(await cash.innerText(), /Октябрь[\s\S]*3 600,00 €[\s\S]*Ноябрь/);
+  await main.getByLabel('Период движения денег').selectOption('nov');
+  assert.match(await cash.innerText(), /Ожидают подтверждения/);
+  assert.doesNotMatch(await cash.innerText(), /97 000 ₽|240,00 €/);
+  await go('Расходы и компенсации');
+  const receipt = main.getByLabel('Сумма по чеку, €');
+  await receipt.fill('239.99');
+  await main.getByRole('button', { name: 'Подтвердить чек' }).click();
+  await main.getByRole('alert').getByText(/Сумма отличается/).waitFor();
+  await go('Обзор');
+  assert.doesNotMatch(await cash.innerText(), /240,00 €/);
+  await go('Расходы и компенсации');
+  await receipt.fill('240.00');
+  await main.getByRole('button', { name: 'Подтвердить чек' }).click();
+  await go('Обзор');
+  assert.match(await cash.innerText(), /Расходы подтверждены\s+240,00 €/);
+  assert.doesNotMatch(await cash.innerText(), /97 000 ₽|Ожидают подтверждения/);
+
+  await go('Клиенты');
+  await main.getByRole('button', { name: 'ITQ', exact: true }).click();
+  await main.getByRole('button', { name: 'Открыть отчёт клиента' }).click();
+  assert.match(await cash.innerText(), /Ожидают подтверждения/);
+  assert.doesNotMatch(await cash.innerText(), /97 000 ₽|240,00 €/);
+  await right.getByRole('button', { name: 'Сверка', exact: true }).click();
+  await right.getByText('Требуется сверка', { exact: true }).waitFor();
+  await right.getByRole('button', { name: 'Открыть выписку' }).click();
+  await main.getByLabel('Причина расхождения').selectOption('fee');
+  await main.getByRole('button', { name: 'Подтвердить связь' }).click();
+  await go('Обзор');
+  assert.match(await cash.innerText(), /Поступления подтверждены\s+97 000 ₽/);
+  assert.doesNotMatch(await cash.innerText(), /240,00 €|Ожидают подтверждения/);
+  await main.getByLabel('Период движения денег').selectOption('dec');
+  assert.match(await cash.innerText(), /За декабрь нет операций/);
+
+  await go('Счета');
+  await main.getByText('Счета по трудовому договору не выставляются.').waitFor();
+  await go('Клиенты');
+  await main.getByRole('button', { name: 'Autoname', exact: true }).click();
+  await go('Счета');
+  await main.getByRole('button', { name: 'Оригинал исходящего AUTO-2026-10' }).click();
+  await right.getByRole('heading', { name: 'Исходящий счёт AUTO-2026-10' }).waitFor();
+  await right.getByText('3 600,00 €', { exact: true }).waitFor();
+  await main.getByRole('button', { name: 'Оригинал входящего TR-2411' }).click();
+  await right.getByRole('heading', { name: 'Входящий счёт TR-2411' }).waitFor();
+  assert.equal(await right.getByRole('heading', { name: /AUTO-2026-10/ }).count(), 0);
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await go('Договоры');
+  await main.getByRole('button', { name: 'Открыть AUTO-26' }).focus();
+  await page.keyboard.press('Enter');
+  await right.getByText('50,00 €/ч').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await main.getByRole('button', { name: 'Открыть AUTO-26' }).evaluate(el => el === document.activeElement), true);
+  await go('Резервные копии');
+  await main.getByRole('button', { name: 'Детали копии' }).click();
+  await right.getByText('копия-2026-11-30', { exact: true }).waitFor();
+  await right.getByText('Ожидает проверки', { exact: true }).waitFor();
+  await main.getByRole('button', { name: 'Проверить копию' }).click();
+  await right.getByText('Проверено', { exact: true }).waitFor();
+  await sidebar.getByRole('button', { name: 'Налоговое планирование', exact: true }).click();
+  const tax = main.getByRole('figure', { name: 'Расчёт, резерв, факт и остаток' });
+  assert.match(await tax.innerText(), /Расчёт\s+1 680,00 €[\s\S]*Резерв\s+1 250,00 €[\s\S]*Факт\s+620,00 €[\s\S]*Осталось уплатить\s+1 060,00 €/);
+  await main.getByRole('button', { name: 'Сравнить сценарии', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await main.getByRole('figure', { name: 'Сравнение налоговых сценариев' }).getByText('2 100,00 €').waitFor();
+  assert.equal(await main.locator('[data-dc-id="scenario-chart"]').evaluate(el => getComputedStyle(el).animationName), 'none');
+  await right.getByRole('button', { name: 'Детали', exact: true }).click();
+  await right.getByText('20.01.2027', { exact: true }).waitFor();
+  const theme = page.getByRole('button', { name: 'Тёмная тема BB' });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  const snapshot = await main.innerText();
+  const context = await right.innerText();
+  const color = () => tax.locator('.bar').first().evaluate(el => getComputedStyle(el).backgroundColor);
+  const light = await color();
+  if (process.env.SCREENSHOT_DIR) await page.screenshot({path: resolve(process.env.SCREENSHOT_DIR, 'ledger-tax-light.png')});
+  await theme.click();
+  assert.equal(await theme.getAttribute('aria-pressed'), 'true');
+  assert.equal(await main.innerText(), snapshot);
+  assert.equal(await right.innerText(), context);
+  assert.notEqual(await color(), light);
+  if (process.env.SCREENSHOT_DIR) await page.screenshot({path: resolve(process.env.SCREENSHOT_DIR, 'ledger-tax-dark.png')});
+  await theme.click();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  assert.equal(await main.innerText(), snapshot);
+  await main.getByLabel('Сценарий').selectOption('optimistic');
+  assert.match(await tax.innerText(), /Расчёт\s+1 470,00 €/);
+  await main.getByLabel('Период', { exact: true }).selectOption('q1');
+  assert.match(await tax.innerText(), /Нет подтверждённых оплат/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await page.getByRole('button', { name: 'Панель разделов BB' }).click();
+  await sidebar.getByRole('button', { name: 'Время и встречи', exact: true }).click();
+  await main.getByRole('heading', { name: 'Время и встречи', level: 1 }).waitFor();
+  assert.deepEqual(errors, []);
+  console.log('PASS: 13 маршрутов Ledger, отдельные настройки BB, подтверждённые операции раздельно в RUB и EUR, детали объектов, загрузка и скачивание документов, тема без сброса, 1440/390 px');
+} finally {
+  await browser.close();
+}

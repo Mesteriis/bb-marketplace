@@ -1,0 +1,173 @@
+/* BB owns the palette. Resolve aliases on each Ledger surface, including the
+   signed-out shell and panels mounted without the workspace wrapper. */
+.ledger-shell.ledger-shell,
+.ledger-theme {
+  --ledger-radius: 16px;
+  --ledger-gap: 20px;
+  --ledger-wash: var(--background, Canvas);
+  --ledger-ink: var(--foreground, CanvasText);
+  --ledger-paper: var(--card, var(--ledger-wash));
+  --ledger-paper-ink: var(--card-foreground, var(--ledger-ink));
+  --ledger-muted: var(--muted-foreground, var(--ledger-ink));
+  --ledger-line: var(--border, GrayText);
+  --ledger-input: var(--input, var(--ledger-line));
+  --ledger-accent: var(--primary, Highlight);
+  --ledger-accent-ink: var(--primary-foreground, HighlightText);
+  --ledger-accent-wash: var(--accent, var(--ledger-paper));
+  --ledger-selected-ink: var(--accent-foreground, var(--ledger-ink));
+  --ledger-sidebar: var(--sidebar, var(--ledger-paper));
+  --ledger-sidebar-ink: var(--sidebar-foreground, var(--ledger-paper-ink));
+  --ledger-hover: var(--state-hover, var(--ledger-accent-wash));
+  --ledger-active: var(--state-active, var(--ledger-accent-wash));
+  --ledger-focus: var(--ring, var(--ledger-ink));
+  --ledger-scrim: color-mix(in srgb, var(--ledger-wash) 65%, transparent);
+
+  --ledger-success-ink: color-mix(in oklab, var(--success-foreground, var(--success, var(--ledger-ink))) 40%, var(--ledger-ink));
+  --ledger-warning-ink: color-mix(in oklab, var(--warning-text, var(--warning, var(--ledger-ink))) 40%, var(--ledger-ink));
+  --ledger-error-ink: color-mix(in oklab, var(--destructive-text, var(--destructive, var(--ledger-ink))) 40%, var(--ledger-ink));
+  --ledger-success-wash: color-mix(in oklab, var(--success, var(--ledger-success-ink)) 10%, var(--ledger-paper));
+  --ledger-warning-wash: color-mix(in oklab, var(--warning, var(--ledger-warning-ink)) 10%, var(--ledger-paper));
+  --ledger-error-wash: color-mix(in oklab, var(--destructive, var(--ledger-error-ink)) 10%, var(--ledger-paper));
+
+  --ledger-chart-actual: var(--ledger-ink);
+  --ledger-chart-forecast: color-mix(in oklab, var(--timeline-accent, var(--ledger-accent)) 65%, var(--ledger-ink));
+  --ledger-chart-threshold: var(--ledger-warning-ink);
+  --ledger-chart-grid: var(--ledger-line);
+  --ledger-chart-label: var(--ledger-muted);
+  color-scheme: inherit;
+  color: var(--ledger-ink);
+  background: var(--ledger-wash);
+}
+
+/* The workspace, access form, and independently mounted sections share these states. */
+:is(.ledger-shell.ledger-shell, .ledger-theme.ledger-theme) {
+  & :focus-visible {
+    outline-color: var(--ledger-focus);
+  }
+
+  & :is(button, input, select, textarea):focus-visible {
+    outline: 2px solid var(--ledger-focus);
+    outline-offset: 2px;
+  }
+
+  & :is(button, input, select, textarea):disabled {
+    cursor: default;
+  }
+
+  & :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+    background-color: var(--ledger-paper);
+    color: var(--ledger-paper-ink);
+    border-color: var(--ledger-input);
+  }
+
+  & .ledger-sidebar {
+    color: var(--ledger-sidebar-ink);
+    background: var(--ledger-sidebar);
+    border-inline-end: 1px solid var(--ledger-line);
+  }
+
+  & :is(.ledger-nav-group p, .ledger-nav-group button span) {
+    color: var(--ledger-muted);
+  }
+
+  & .ledger-nav-group button {
+    color: inherit;
+  }
+
+  & :is(.ledger-nav-group button, .ledger-menu, .ledger-session-actions button):hover:not(:disabled) {
+    background: var(--ledger-hover);
+  }
+
+  & .ledger-nav-group button[aria-current="page"] {
+    color: var(--ledger-sidebar-ink);
+    background: var(--ledger-active);
+    box-shadow: inset 3px 0 var(--ledger-accent);
+    font-weight: 650;
+  }
+
+  & .ledger-nav-group button:focus-visible {
+    outline-offset: -2px;
+  }
+
+  & :is(.ledger-mark, .ledger-menu, .lo-hero) {
+    color: var(--ledger-paper-ink);
+    background: var(--ledger-paper);
+    border-color: var(--ledger-line);
+  }
+
+  & .lo-hero small {
+    color: var(--ledger-muted);
+  }
+
+  & :is(.ledger-access-card button, .lo-primary, .lw-primary, .ledger-backup-primary, .ledger-record-primary,
+         .ledger-work button[aria-pressed="true"], .ledger-tax button[type="submit"]) {
+    color: var(--ledger-accent-ink);
+    background: var(--ledger-accent);
+    border-color: var(--ledger-accent);
+  }
+
+  & :is(.ledger-badge, .lo-badge, .lw-badge, .ledger-announcement[role="status"] p) {
+    color: var(--ledger-selected-ink);
+    background: var(--ledger-accent-wash);
+  }
+
+  & :is(.ledger-badge[data-tone="success"], .ledger-backup-badge, .ledger-quarter-entry-status[data-tone="ready"],
+         [data-ledger-tone="success"]) {
+    color: var(--ledger-success-ink);
+    background: var(--ledger-success-wash);
+  }
+
+  & :is(.ledger-badge[data-tone="warning"], .ledger-quarter-entry-status[data-tone="pending"],
+         .lw-warning, .ledger-tax-tag[data-certainty="statutory"], [data-ledger-tone="warning"]) {
+    color: var(--ledger-warning-ink);
+    background: var(--ledger-warning-wash);
+  }
+
+  & :is(.ledger-badge[data-tone="error"], .ledger-announcement[role="alert"] p, .ledger-access-message:not(:empty),
+         .ledger-tax [role="alert"], .ledger-record-card [role="alert"], .ledger-backup-error, .lo-notice,
+         .ledger-work .lw-notice, .ledger-feedback[role="alert"], [data-ledger-tone="error"]) {
+    color: var(--ledger-error-ink);
+    background: var(--ledger-error-wash);
+  }
+
+  & :is(.lo-empty, .ledger-record-card .ledger-empty, .ledger-work .lw-empty) {
+    border-color: var(--ledger-line);
+  }
+
+  & :is(.lo-secondary, .ledger-work button:not(.lw-primary, [aria-pressed="true"]),
+         .ledger-record-card button:not(.ledger-record-primary), .ledger-backup button:not(.ledger-backup-primary),
+         .ledger-tax button:not([type="submit"], [aria-current="true"])) {
+    border-color: var(--ledger-input);
+  }
+
+  & dialog::backdrop {
+    background: var(--ledger-scrim);
+  }
+
+  & .ledger-icon {
+    width: 1em;
+    height: 1em;
+    flex: none;
+    vertical-align: -.125em;
+  }
+
+  & [data-ledger-series="actual"] {
+    --ledger-series-ink: var(--ledger-chart-actual);
+    stroke-dasharray: none;
+  }
+
+  & [data-ledger-series="forecast"] {
+    --ledger-series-ink: var(--ledger-chart-forecast);
+    stroke-dasharray: 6 3;
+  }
+
+  & [data-ledger-series="threshold"] {
+    --ledger-series-ink: var(--ledger-chart-threshold);
+    stroke-dasharray: 2 3;
+  }
+
+  & [data-ledger-series] {
+    color: var(--ledger-series-ink);
+    stroke: currentColor;
+  }
+}
