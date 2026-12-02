@@ -1,4 +1,4 @@
-import { bankRpcContract } from "../composition/bank.ts";
+import { bankRpcContract } from "../composition/bank-contract.ts";
 import type { AccountingSelection } from "../reconciliation/accounting.ts";
 import type { BankOperation } from "../../../core/reconciliation/csv.ts";
 import type { InvoiceKey } from "../../../core/reconciliation/payment.ts";

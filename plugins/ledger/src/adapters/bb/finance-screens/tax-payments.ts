@@ -1,4 +1,4 @@
-import { bankRpcContract } from "../composition/bank.ts";
+import { bankRpcContract } from "../composition/bank-contract.ts";
 import type { AccountingSelection } from "../reconciliation/accounting.ts";
 import { z } from "zod";
 import { archiveRecord } from "../../../core/tax-archive/model.ts";

@@ -1,5 +1,4 @@
 import { activityRow } from "../../../core/workspace/activity.ts";
-import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 
 const lowercaseUuid = z.uuidv4().refine(value => value === value.toLowerCase());
@@ -34,7 +33,7 @@ const target = z.discriminatedUnion("state", [
 ]);
 export type BackupTargetState = z.infer<typeof target>;
 
-export const backupRpcContract = defineRpcContract({
+export const backupRpcContract = {
   "backup.activity": { input: empty, output: activityRow.array() },
   "backup.list": { input: empty, output: z.array(snapshot) },
   "backup.status": { input: empty, output: z.strictObject({ status, git, target }) },
@@ -47,4 +46,4 @@ export const backupRpcContract = defineRpcContract({
   },
   "backup.restore": { input: selectedSnapshot.extend(profile.shape).extend({ confirmedSnapshotId: snapshotId }), output: profile },
   "backup.openRestored": { input: profile, output: profile },
-});
+};
