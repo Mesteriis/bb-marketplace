@@ -51,12 +51,12 @@
 .ledger-work fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .ledger-work fieldset button { margin-top: 10px; }
 .ledger-work label { display: grid; gap: 4px; color: var(--lw-muted); font-weight: 650; min-width: 0; }
-.ledger-work :is(button, input, select) { font: inherit; max-width: 100%; }
-.ledger-work :is(input, select) { min-width: 0; min-height: 40px; padding: 6px 9px; border: 1px solid #bcb2cb; border-radius: 8px; background: var(--lw-paper); color: var(--lw-ink); }
+.ledger-work :is(button, input, select, textarea) { font: inherit; max-width: 100%; }
+.ledger-work :is(input, select, textarea) { min-width: 0; min-height: 40px; padding: 6px 9px; border: 1px solid #bcb2cb; border-radius: 8px; background: var(--lw-paper); color: var(--lw-ink); }
 .ledger-work button { min-height: 39px; padding: 7px 12px; border: 1px solid #d9d1e4; border-radius: 9px; background: var(--lw-paper); color: var(--lw-ink); font-weight: 650; }
 .ledger-work :is(button, summary) { cursor: pointer; }
 .ledger-work :is(.lw-primary, button[aria-pressed="true"]) { background: var(--lw-accent); border-color: var(--lw-accent); color: #fff; }
-.ledger-work :is(button, input, select, summary):focus-visible { outline: 3px solid #7952ce; outline-offset: 3px; }
+.ledger-work :is(button, input, select, textarea, summary):focus-visible { outline: 3px solid #7952ce; outline-offset: 3px; }
 .ledger-work :disabled { opacity: .58; cursor: default; }
 .ledger-work details { margin: 6px 0; }
 .ledger-work summary { color: var(--lw-accent); padding: 6px 0; font-weight: 650; }

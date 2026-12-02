@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { updateInput } from "../../../core/registry/model.ts";
 import { Feedback, Form, useMutation, value as fieldValue } from "../primitives.tsx";
 import type { RegistryOperations } from "../types.ts";
@@ -130,16 +130,19 @@ export function ProjectForm({ clientId, ...props }: FormProps<"project"> & { cli
 export function ContractForm({ clientId, ...props }: FormProps<"contract"> & { clientId?: string }) {
   const { value } = props;
   const previous = value?.conversion;
+  const sourceLabel = useId();
   const [conversion, setConversion] = useState(previous?.kind ?? "none");
   return <RegistryForm {...props} kind="contract" nameField="reference" label="Сохранить договор" fields={data => {
     const term = fieldValue(data, "paymentTermDays");
+    const source = readText(data, "source");
+    const previousSource = previous?.kind === "cbr_surcharge" ? previous.source : undefined;
     return {
       clientId: value?.clientId ?? clientId, reference: readText(data, "reference", value?.reference),
       paymentTermDays: term === "" ? undefined : Number(term),
       conversion: conversion === "cbr_surcharge"
         ? {
           kind: conversion, surcharge: fieldValue(data, "surcharge"),
-          source: readText(data, "source", previous?.kind === "cbr_surcharge" ? previous.source : undefined),
+          source: source === previousSource?.replace(/\r\n?/g, "\n") ? previousSource : source,
         }
         : value && !previous ? undefined : { kind: "none" },
     };
@@ -155,7 +158,10 @@ export function ContractForm({ clientId, ...props }: FormProps<"contract"> & { c
     {conversion === "cbr_surcharge" && <>
       <TextField label="Надбавка, ₽ за евро" name="surcharge" inputMode="decimal" required
         defaultValue={previous?.kind === "cbr_surcharge" ? previous.surcharge : undefined} />
-      <TextField label="Основание" name="source" defaultValue={previous?.kind === "cbr_surcharge" ? previous.source : undefined} />
+      <label><span id={sourceLabel}>Основание</span>
+        <textarea aria-labelledby={sourceLabel} name="source" rows={2}
+          defaultValue={previous?.kind === "cbr_surcharge" ? previous.source : undefined} />
+      </label>
     </>}
   </RegistryForm>;
 }

@@ -101,7 +101,8 @@ function ClientRegistry({ registry, businesses, client, projects, project, hasCl
   project?: ClientRecord<"project">;
   hasClients: boolean;
 }) {
-  const [editor, setEditor] = useState<{ kind: "business" | "client" | "project"; id?: string }>();
+  const [editor, setEditor] = useState<{ kind: "business" | "client" | "project"; id?: string; projectScope?: string }>();
+  if (editor?.kind === "project" && editor.id && editor.projectScope !== project?.id) setEditor(undefined);
   const { canEdit, operations, records } = registry;
   const canUpdate = canEdit && !!operations.update;
   const business = businesses.find(item => item.id === editor?.id);
@@ -111,7 +112,7 @@ function ClientRegistry({ registry, businesses, client, projects, project, hasCl
 
   function action(kind: NonNullable<typeof editor>["kind"], label: string, id?: string) {
     const active = editor?.kind === kind && editor.id === id;
-    return <button type="button" aria-expanded={active} onClick={() => setEditor(active ? undefined : { kind, id })}>
+    return <button type="button" aria-expanded={active} onClick={() => setEditor(active ? undefined : { kind, id, projectScope: project?.id })}>
       {label}
     </button>;
   }

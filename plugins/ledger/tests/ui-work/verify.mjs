@@ -38,7 +38,7 @@ async function verifyRegistry(width, colorScheme) {
     async function keyboardForm(save, labels, capture) {
       const form = page.locator("form").filter({ has: button(save) });
       await form.waitFor();
-      const fields = form.locator("input, select");
+      const fields = form.locator("input, select, textarea");
       assert.deepEqual(await fields.evaluateAll(nodes => nodes.map(node => node.labels[0].textContent.trim()
         .replace(Array.from(node.options ?? []).map(option => option.textContent).join(""), ""))), labels);
       await fields.first().focus();
@@ -115,6 +115,18 @@ async function verifyRegistry(width, colorScheme) {
       kind: "business", id: "testovyy-predprinimatel", name: "Предприниматель после правки", timeZone: "Europe/Madrid",
     });
 
+    await button("Новый проект").click();
+    await field("Название").fill("Second Project");
+    await button("Сохранить проект").click();
+    await select("Проект").selectOption("local-project");
+    await button("Изменить проект").click();
+    await field("Название").fill("Несохранённое название");
+    await select("Проект").selectOption("second-project");
+    assert.equal(await button("Сохранить проект").count(), 0, "Смена проекта закрывает правку прежней записи");
+    await select("Проект").selectOption("local-project");
+    assert.equal(await button("Сохранить проект").count(), 0, "Возврат к проекту не открывает старую форму");
+    assert.equal((await inputs("update")).length, 2);
+
     await button("Изменить проект").click();
     await field("Название").fill("Local Project Updated");
     await button("Сохранить проект").click();
@@ -122,6 +134,14 @@ async function verifyRegistry(width, colorScheme) {
     assert.deepEqual((await inputs("update")).at(-1), {
       kind: "project", id: "local-project", clientId: "testovyy-klient", name: "Local Project Updated",
     });
+
+    await button("Новый клиент").click();
+    await field("Название").fill("Second Client");
+    await button("Сохранить клиента").click();
+    await button("Изменить клиента").click();
+    await select("Клиент").selectOption("second-client");
+    assert.equal(await button("Сохранить клиента").count(), 0, "Смена клиента закрывает его редактор");
+    await select("Клиент").selectOption("testovyy-klient");
 
     await button("Маршрут договоров").click();
     await button("Изменить договор").click();
@@ -133,6 +153,12 @@ async function verifyRegistry(width, colorScheme) {
       kind: "contract", id: "t-02", clientId: "testovyy-klient", reference: "T-02b", paymentTermDays: 0,
       conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Условие договора" },
     });
+
+    await button("Изменить договор").click();
+    await select("Клиент").selectOption("second-client");
+    assert.equal(await button("Сохранить договор").count(), 0, "Смена клиента закрывает редактор договора");
+    await select("Клиент").selectOption("testovyy-klient");
+    assert.equal(await button("Сохранить договор").count(), 0);
 
     await button("Ошибка сохранения").click();
     await button("Изменить договор").click();
@@ -246,12 +272,18 @@ async function verifyExistingScreens() {
 
   await button("Изменить договор").click();
   await field("Номер договора").fill("T-01b");
+  const source = field("Основание");
+  await source.focus();
+  await source.evaluate(node => node.setSelectionRange("Условие\n".length, node.value.length));
+  await page.keyboard.insertText("соглашения");
   await button("Сохранить договор").click();
   await shown("Открыть T-01b");
   assert.deepEqual(await calls("update"), [{
     kind: "contract", id: "contract", reference: "T-01b", clientId: "client", importedArchive: "synthetic-archive",
-    conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Условие\nдоговора" },
+    conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Условие\nсоглашения" },
   }]);
+
+  console.log("PASS: edited the second line of the conversion source and kept its line break");
 
   await button("Ошибка сохранения").click();
   await field("Номер версии").fill("3");
