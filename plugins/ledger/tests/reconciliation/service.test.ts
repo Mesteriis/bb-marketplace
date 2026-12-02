@@ -164,7 +164,7 @@ test("каталог и остаток выпущенного счёта исп�
     compensationEurMinor: "350", totalEurMinor: "3250",
   }), "6");
 
-  const service = createReconciliation(db, accountingContext(db, registry, owner));
+  const service = createReconciliation(db, { accounting: accountingContext(db, registry, owner), issuedArchive: archive });
   for (const [currency, number, totalMinor] of [["USD", 7, "4550"], ["EUR", 6, "3250"]] as const) {
     registry.setSettlement(owner, { ...scope, contour: "autonomo", currency, accountId: `test-${currency}` });
     const catalog = service.invoiceCatalog(scope);

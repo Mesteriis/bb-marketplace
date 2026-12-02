@@ -12,7 +12,7 @@ import { setup } from "./fixture.ts";
 export const scope = { projectId: "test-project", taxpayerId: "test-tax", year: 2026, quarter: 4 as const };
 export const request = { ...scope, id: "quarter-first", accounts: [], questions: [] };
 
-export async function quarterFixture(t: TestContext) {
+export async function quarterFixture(t: TestContext, { bindArchive = true } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "ledger-ready-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const config = join(directory, "config.json");
@@ -27,7 +27,7 @@ export async function quarterFixture(t: TestContext) {
   const add = (input: object) => host.rpc("registry.add", { token, ...input });
   await add({ kind: "business", id: "test-tax", name: "Synthetic company" });
   await add({ kind: "client", id: "customer", businessId: "test-tax", name: "Synthetic client" });
-  await add({ kind: "contract", id: "itq", clientId: "customer", reference: "ITQ", importedArchive: "test-archive" });
+  await add({ kind: "contract", id: "itq", clientId: "customer", reference: "ITQ", ...(bindArchive ? { importedArchive: "test-archive" } : {}) });
   const storage = host.bb.storage.database();
   const billing = openBillingStore({
     exec: sql => storage.exec(sql),

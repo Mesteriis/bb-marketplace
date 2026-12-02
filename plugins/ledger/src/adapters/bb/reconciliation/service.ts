@@ -24,7 +24,8 @@ function bankOperation(row: Row): BankOperation {
   };
 }
 
-export function createReconciliation(db: ImportDatabase, accounting?: AccountingContext) {
+export function createReconciliation(db: ImportDatabase, context?: { accounting: AccountingContext; issuedArchive: string }) {
+  const accounting = context?.accounting;
   db.exec(`
     CREATE TABLE IF NOT EXISTS ledger_bank_operations (
       account TEXT NOT NULL, id TEXT NOT NULL, date TEXT NOT NULL,
@@ -113,16 +114,20 @@ export function createReconciliation(db: ImportDatabase, accounting?: Accounting
 
   function readInvoice(key: InvoiceKey, scope?: AccountingSelection, account?: string,
     writing = false, replay?: { issued?: IssuedInvoiceSource }): { invoice: InvoiceSource; payments: Payment[] } {
-    if (accounting && (scope ? accounting.invoiceArchive(scope) !== key.archive : accounting.reservedArchives().includes(key.archive))) {
+    const settlement = (scope && accounting?.current(scope)) ?? undefined;
+    const allowImported = !accounting || (scope ? accounting.invoiceArchive(scope) === key.archive
+      : !accounting.reservedArchives().includes(key.archive));
+    const issuedContract = settlement?.contour === "autonomo" && context?.issuedArchive === key.archive
+      ? settlement.contractId : undefined;
+    if (!allowImported && !issuedContract) {
       throw new ReconciliationError("Счёт для сверки не относится к выбранному контуру.");
     }
-    const settlement = (scope && accounting?.current(scope)) ?? undefined;
-    if (replay?.issued && replay.issued.contractId !== settlement?.contractId) {
+    if (replay?.issued && replay.issued.contractId !== issuedContract) {
       throw new ReconciliationError("Выданный счёт не относится к выбранному договору.");
     }
     const saved = replay
-      ? (replay.issued ? resolvedIssuedInvoice(db, key, replay.issued) : importedInvoice(db, key))
-      : resolveInvoice(db, key, settlement?.contractId);
+      ? (replay.issued ? resolvedIssuedInvoice(db, key, replay.issued) : allowImported ? importedInvoice(db, key) : null)
+      : resolveInvoice(db, key, allowImported, issuedContract);
     if (!saved) throw new ReconciliationError("Счёт для сверки не найден.");
     if (settlement && (settlement.currency !== saved.currency || (account && settlement.accountId !== account))) {
       throw new ReconciliationError("Расчётный счёт или валюта не соответствует счёту для сверки.");
@@ -169,13 +174,13 @@ export function createReconciliation(db: ImportDatabase, accounting?: Accounting
 
   return {
     invoiceCatalog(scope?: AccountingSelection) {
-      const archive = scope && accounting?.invoiceArchive(scope);
-      if (scope && !archive) return { invoices: [], conflicts: [] };
       const binding = scope && accounting?.current(scope);
       return reconciliationInvoiceCatalog(db, {
-        archive: archive || undefined,
+        importedArchive: scope ? accounting?.invoiceArchive(scope) ?? null : undefined,
         excludedArchives: scope ? undefined : accounting?.reservedArchives(),
-        currency: binding?.currency, issuedContract: binding?.contractId,
+        currency: binding?.currency,
+        issued: binding?.contour === "autonomo" && context
+          ? { archive: context.issuedArchive, contractId: binding.contractId } : undefined,
       });
     },
     previewImport(account: string, csv: string, scope?: AccountingSelection) {

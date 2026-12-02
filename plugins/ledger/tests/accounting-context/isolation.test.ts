@@ -248,6 +248,63 @@ test("снимок до появления отметок восстанавли
   assert.equal(target.prepare("SELECT count(*) AS total FROM ledger_bank_non_invoice").get()?.total, 0);
 });
 
+test("выданный счёт и прежнее сопоставление доступны после снятия привязки импортированного архива", async t => {
+  const { call, db, business, close, attach } = await setup(t);
+  close("2026-11", 1);
+  await attach("2026-11", 1, "2026-12-01");
+  const invoice = { archive: "test-archive", year: 2026, number: 6 };
+  const operation = { account: "business-bank", id: "previous-payment" };
+  db.exec(`INSERT INTO ledger_bank_operations VALUES
+    ('business-bank','previous-payment','2026-12-02','2901','EUR','Previously matched invoice'),
+    ('business-bank','previous-import','2026-12-02','10000','EUR','Previously matched import')`);
+  async function match(paymentId: string, number: number) {
+    const proposal = { ...business, operation: { account: "business-bank", id: paymentId },
+      invoice: { archive: "test-archive", year: 2026, number }, feeMinor: "0" };
+    const { token } = await call("bank.propose", proposal) as { token: string };
+    const confirmation = { ...proposal, confirmation: token, reason: null };
+    return { confirmation, receipt: await call("bank.confirm", confirmation) };
+  }
+  const { confirmation, receipt: prior } = await match("previous-payment", 6);
+  await match("previous-import", 1);
+
+  await call("registry.update", { kind: "contract", id: "itq", clientId: "customer", reference: "ITQ" });
+  const result = await call("workspace.reporting", business) as { invoices: unknown[]; invoiceConflicts: unknown[]; insights: unknown[] };
+  assert.deepEqual(result.invoices, [{ archive: "test-archive", year: 2026, number: 6 }]);
+  assert.deepEqual(result.invoiceConflicts, []);
+  assert.deepEqual(result.insights, [{
+    currency: "EUR", periods: [{ id: "2026-12", label: "2026-12", receivedMinor: "2901", spentMinor: null }],
+    payments: { periodLabel: "Все счета для сверки", paid: 1, partial: 0, unpaid: 0 },
+  }]);
+  assert.deepEqual(await call("bank.balance", { ...business, ...invoice }), {
+    currency: "EUR", totalMinor: "2901", paidMinor: "2901", netMinor: "2901", feeMinor: "0", remainingMinor: "0",
+  });
+  assert.deepEqual(await call("bank.confirm", confirmation), prior);
+  await assert.rejects(call("bank.balance", { ...business, archive: "test-archive", year: 2026, number: 1 }), { code: "invalid" });
+  await assert.rejects(call("bank.balance", { ...business, archive: "other", year: 2026, number: 6 }), { code: "invalid" });
+  await assert.rejects(call("bank.balance", invoice), { code: "invalid" });
+
+  db.exec(`INSERT INTO imported_invoices VALUES ('other',2026,6,'2026-10','EUR','10000',X'00','x',X'00','y')`);
+  await call("registry.update", { kind: "contract", id: "itq", clientId: "customer", reference: "ITQ", importedArchive: "other" });
+  const rebound = await call("workspace.reporting", business) as { invoices: unknown[] };
+  assert.deepEqual(rebound.invoices, [
+    { archive: "other", year: 2026, number: 6 },
+    { archive: "test-archive", year: 2026, number: 6 },
+  ]);
+  assert.deepEqual(await call("bank.confirm", confirmation), prior);
+});
+
+test("закреплённый за новым договором архив сразу исключается из общей сверки", async t => {
+  const { call, db } = await setup(t);
+  db.exec(`INSERT INTO imported_invoices VALUES ('owned',2026,1,'2026-10','EUR','10000',X'00','x',X'00','y')`);
+  await call("registry.add", { kind: "contract", id: "before-settlement", clientId: "customer",
+    reference: "Synthetic contract without settlement", importedArchive: "owned" });
+  const result = await call("workspace.reporting") as { invoices: unknown[] };
+  assert.deepEqual(result.invoices, [{ archive: "legacy-archive", year: 2026, number: 1 }]);
+  await assert.rejects(call("bank.balance", { archive: "owned", year: 2026, number: 1 }), { code: "invalid" });
+  await assert.rejects(call("bank.balance", { clientId: "customer", contractId: "before-settlement",
+    archive: "owned", year: 2026, number: 1 }), { code: "invalid" });
+});
+
 test("штатно выпущенный счёт доступен для scoped сверки и сохраняется при восстановлении", async t => {
   const { call, db, business, employee, close, attach } = await setup(t);
   const closed = close("2026-11", 1);
@@ -296,7 +353,7 @@ test("штатно выпущенный счёт доступен для scoped 
   assert.equal(target.prepare("SELECT number FROM imported_invoices WHERE number=6").get(), undefined);
   const actor = { id: "ledger-owner", role: "owner" as const };
   const registry = createRegistryStore(target);
-  const restoredBank = createReconciliation(target, accountingContext(target, registry, actor));
+  const restoredBank = createReconciliation(target, { accounting: accountingContext(target, registry, actor), issuedArchive: "test-archive" });
   assert.equal(restoredBank.balance(invoice, business).remainingMinor, "0");
   assert.deepEqual(restoredBank.confirm(input.operation, invoice, "0", proposal.token, null, business), confirmed);
 
@@ -410,7 +467,7 @@ test("профиль и снимок с целочисленным номеро�
 
   const actor = { id: "ledger-owner", role: "owner" as const };
   const accounting = accountingContext(source, createRegistryStore(source), actor);
-  const bank = createReconciliation(source, accounting);
+  const bank = createReconciliation(source, { accounting, issuedArchive: "test-archive" });
   assert.deepEqual(bank.confirm(operation, invoice, "0", token, "partial_payment", business), confirmed);
   assert.equal(preview(source, oldSnapshot).ledger_bank_payments, 1);
   assert.equal(initializeBackupProfile(source, target), false);

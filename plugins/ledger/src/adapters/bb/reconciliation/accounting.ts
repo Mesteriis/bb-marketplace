@@ -35,8 +35,7 @@ export function accountingContext(db: ImportDatabase, registry: ReturnType<typeo
 
   function reservedArchives() {
     return db.prepare(`SELECT json_extract(k.body, '$.importedArchive') AS archive
-      FROM ledger_registry_records k JOIN ledger_registry_records s
-        ON s.kind='settlement' AND s.id=k.id
+      FROM ledger_registry_records k
       WHERE k.kind='contract' AND json_type(k.body, '$.importedArchive')='text'`)
       .all().map(row => String(row.archive));
   }

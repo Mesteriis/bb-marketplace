@@ -64,7 +64,7 @@ export default function plugin(bb: BbPluginApi) {
   const importer = createImporter(db, directory);
   const registry = createRegistryStore(db);
   const accounting = accountingContext(db, registry, actor);
-  const bank = createReconciliation(db, accounting);
+  const bank = createReconciliation(db, { accounting, issuedArchive: config.archive });
   const expenses = openExpenseStore(storage);
   const archive = createTaxArchiveStore(db);
   const billing = issuedBilling(openBillingStore(db), registry, actor, config);
@@ -281,7 +281,7 @@ export default function plugin(bb: BbPluginApi) {
           : row.taxpayerId === taxpayer && Boolean(accounting.taxSelection(row.taxpayerId, selection?.clientId)))
           .map(row => ({ taxpayerId: row.taxpayerId, on: row.through })),
         settlement: current ?? null,
-        insights: current ? workspace.confirmedInsights(current, invoiceArchive, invoices, bank.balance) : [],
+        insights: current ? workspace.confirmedInsights(current, invoiceArchive, config.archive, invoices, bank.balance) : [],
       };
     },
   });

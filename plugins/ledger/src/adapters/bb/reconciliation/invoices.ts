@@ -55,8 +55,8 @@ export function resolvedIssuedInvoice(db: ImportDatabase, key: InvoiceKey, issue
   return close ? { ...calculationTotal(close.calculation), issued } : null;
 }
 
-export function resolveInvoice(db: ImportDatabase, key: InvoiceKey, contractId?: string): InvoiceSource | null {
-  const imported = importedInvoice(db, key);
+export function resolveInvoice(db: ImportDatabase, key: InvoiceKey, allowImported: boolean, contractId?: string): InvoiceSource | null {
+  const imported = allowImported ? importedInvoice(db, key) : null;
   const originals = contractId ? issuedOriginals(db, contractId, key) : [];
   if (originals.length + Number(!!imported) > 1) {
     throw new ReconciliationError("Номер счёта неоднозначен: одному архиву, году и номеру соответствуют несколько счетов.");
@@ -79,17 +79,22 @@ function issuedCatalogEntries(db: ImportDatabase, archive: string, contractId: s
 }
 
 export function reconciliationInvoiceCatalog(db: ImportDatabase, options: {
-  archive?: string; excludedArchives?: readonly string[]; currency?: string; issuedContract?: string;
+  importedArchive?: string | null;
+  excludedArchives?: readonly string[];
+  currency?: string;
+  issued?: { archive: string; contractId: string };
 }) {
-  const { archive, excludedArchives = [], currency, issuedContract } = options;
-  const imported = tableExists(db, "imported_invoices") ? db.prepare(`SELECT archive, year, number, currency
-    FROM main.imported_invoices WHERE (? IS NULL OR archive=?) AND archive NOT IN (SELECT value FROM json_each(?))`)
-    .all(archive ?? null, archive ?? null, JSON.stringify(excludedArchives))
-    .map(row => ({ archive: String(row.archive), year: Number(row.year), number: Number(row.number),
-      currency: String(row.currency) })) : [];
-  const issued = archive && issuedContract ? issuedCatalogEntries(db, archive, issuedContract) : [];
+  const { importedArchive, excludedArchives = [], currency, issued } = options;
+  const imported = importedArchive !== null && tableExists(db, "imported_invoices")
+    ? db.prepare(`SELECT archive, year, number, currency FROM main.imported_invoices
+        WHERE (? IS NULL OR archive=?) AND archive NOT IN (SELECT value FROM json_each(?))`)
+      .all(importedArchive ?? null, importedArchive ?? null, JSON.stringify(excludedArchives))
+      .map(row => ({ archive: String(row.archive), year: Number(row.year), number: Number(row.number),
+        currency: String(row.currency) }))
+    : [];
+  const originals = issued ? issuedCatalogEntries(db, issued.archive, issued.contractId) : [];
   const byKey = new Map<string, { key: InvoiceKey; count: number; visible: boolean }>();
-  for (const { currency: actualCurrency, ...key } of [...imported, ...issued]) {
+  for (const { currency: actualCurrency, ...key } of [...imported, ...originals]) {
     const id = JSON.stringify([key.archive, key.year, key.number]);
     const entry = byKey.get(id) ?? { key, count: 0, visible: false };
     entry.count++;

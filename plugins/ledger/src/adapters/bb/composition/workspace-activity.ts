@@ -103,7 +103,8 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       return monthChecks(month, contractId, accounting.current(selection));
     },
   });
-  function confirmedInsights(binding: Settlement, invoiceArchive: string | null, invoices: readonly InvoiceKey[],
+  function confirmedInsights(binding: Settlement, importedArchive: string | null, issuedArchive: string,
+    invoices: readonly InvoiceKey[],
     balance: (invoice: InvoiceKey, selection: AccountingSelection) => ReturnType<typeof invoiceBalance>) {
     const { accountId, clientId, contractId, currency, contour } = binding;
     const rows = db.prepare(`SELECT substr(b.date, 1, 7) AS period, b.minor
@@ -112,10 +113,13 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       LEFT JOIN ledger_bank_non_invoice n USING(account,id)
       LEFT JOIN ledger_tax_planning_bank_matches t ON t.account=b.account AND t.operation_id=b.id
       WHERE b.account=? AND b.currency=? AND (
-        (p.archive=? AND json_extract(p.receipt, '$.selection.clientId')=? AND json_extract(p.receipt, '$.selection.contractId')=?)
+        (((p.archive=? AND json_type(p.receipt, '$.issued') IS NULL)
+          OR (p.archive=? AND json_type(p.receipt, '$.issued')='object'))
+          AND json_extract(p.receipt, '$.selection.clientId')=? AND json_extract(p.receipt, '$.selection.contractId')=?)
         OR (json_extract(n.receipt, '$.selection.clientId')=? AND json_extract(n.receipt, '$.selection.contractId')=?)
         OR (?='autonomo' AND t.account IS NOT NULL))
-      ORDER BY period`).all(accountId, currency, invoiceArchive, clientId, contractId, clientId, contractId, contour);
+      ORDER BY period`).all(accountId, currency, importedArchive, contour === "autonomo" ? issuedArchive : null,
+        clientId, contractId, clientId, contractId, contour);
     const periods = new Map<string, { received: bigint | null; spent: bigint | null }>();
     for (const row of rows) {
       const period = String(row.period);

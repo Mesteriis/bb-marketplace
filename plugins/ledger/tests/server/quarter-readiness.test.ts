@@ -77,7 +77,7 @@ test("архив AEAT сохраняет ссылку на точную выда
 
 test("обзор читает рабочие проверки месяца, история показывает только совершённые операции", async t => {
   const { quarterFixture, scope, request } = await import("./quarter-fixture.ts");
-  const { bb, rpc, token, close, attach, pdf } = await quarterFixture(t);
+  const { bb, rpc, token, close, attach, pdf } = await quarterFixture(t, { bindArchive: false });
   const input = { token, month: "2026-11", contractId: "itq" };
   const initial = await rpc("workspace.monthChecks", input) as { id: string; completed: boolean }[];
   assert.deepEqual(initial.map(({ id, completed }) => [id, completed]), [
