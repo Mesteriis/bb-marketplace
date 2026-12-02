@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { backupRpcContract } from "../backup-host/contract.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
+import { GithubBackupHistory, useGithubBackupHistory } from "./github-backups.tsx";
 import { BackupScreen } from "../../../ui/backup/index.ts";
 import { registryRecord } from "../../../core/registry/model.ts";
 import type { LedgerScreenProps } from "./index.ts";
@@ -11,7 +12,21 @@ const restoredPage = z.object({
 });
 
 export function BackupPanel(props: LedgerScreenProps) {
-  return props.session.scopes.includes("git-backup") ? <ActiveBackup call={props.call} /> : <BackupScreen access="denied" />;
+  return props.session.scopes.includes("git-backup") ? <ConfiguredBackup call={props.call} /> : <BackupScreen access="denied" />;
+}
+
+function ConfiguredBackup({ call }: Pick<LedgerScreenProps, "call">) {
+  const history = useGithubBackupHistory(call);
+  const [local, setLocal] = useState(false);
+  if (history.data.status === "loading") return <BackupScreen access="checking" />;
+  if (history.data.status !== "ready" || !history.data.value.enabled) return <ActiveBackup call={call} />;
+  return <>
+    <GithubBackupHistory call={call} records={history.data.value.records} refresh={history.refresh} />
+    <details onToggle={event => setLocal(event.currentTarget.open)}>
+      <summary>Локальные зашифрованные копии</summary>
+      {local && <ActiveBackup call={call} />}
+    </details>
+  </>;
 }
 
 function ActiveBackup({ call }: Pick<LedgerScreenProps, "call">) {

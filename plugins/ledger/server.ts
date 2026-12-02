@@ -9,6 +9,7 @@ import { registerLedgerAccess, type LedgerScope } from "./src/adapters/bb/access
 import { restoredSnapshot } from "./src/adapters/bb/backup-host/target.ts";
 import { registerBackupRoutes } from "./src/adapters/bb/backup-host/index.ts";
 import { backupHost } from "./src/adapters/bb/backup/host.ts";
+import { registerGithubBackups } from "./src/adapters/bb/github-backup/jobs.ts";
 import { registerBank } from "./src/adapters/bb/composition/bank.ts";
 import { createOwnerRpc } from "./src/adapters/bb/composition/owner-rpc.ts";
 import { registerExpenseRoutes } from "./src/adapters/bb/expenses/routes.ts";
@@ -189,6 +190,12 @@ export default function plugin(bb: BbPluginApi) {
   registerBank(owner.scoped("archive"), bank, requireArchive);
   const backup = backupHost(bb, db);
   registerBackupRoutes({ owner, access, actor, ...backup });
+  const backupDirectory = join(bb.server.experimental_dataDir, "plugins", bb.pluginId);
+  registerGithubBackups(bb, owner.scoped("git-backup"), {
+    enabled: process.env.LEDGER_GITHUB_BACKUP === "1",
+    dbPath: join(backupDirectory, "data.db"),
+    workDir: join(backupDirectory, "github-backup"),
+  });
   owner.scoped("git-backup").rpc.register(defineRpcContract({
     "backup.restoredProfile": {
       input: z.strictObject({}), output: z.object({ targetId: z.uuidv4() }).nullable(),

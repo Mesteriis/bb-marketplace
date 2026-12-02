@@ -1,0 +1,35 @@
+import { execFile } from "node:child_process";
+import { readFile, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+import { z } from "zod";
+
+const execute = promisify(execFile);
+const repository = "Mesteriis/ledger-backups";
+const target = z.object({ full_name: z.literal(repository), private: z.literal(true), visibility: z.literal("private") });
+const response = z.object({ commit: z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/) }) });
+const limit = 64 * 1024 * 1024;
+
+export async function publishGithubSnapshot(
+  path: string, filename: string, signal: AbortSignal,
+  run = async (args: string[]) => (await execute(process.env.LEDGER_BACKUP_GH ?? "gh", args, {
+    signal, timeout: 120_000, maxBuffer: 1024 * 1024,
+    env: { HOME: homedir(), PATH: process.env.PATH, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" },
+  })).stdout,
+) {
+  if (!/^ledger-[a-zA-Z0-9-]+\.sqlite$/.test(filename)) throw new Error("Недопустимое имя снимка.");
+  if ((await stat(path)).size > limit) throw new Error("Снимок слишком велик.");
+  const api = ["api", "--hostname", "github.com"];
+  z.object({ login: z.literal("Mesteriis") }).parse(JSON.parse(await run([...api, "user"])));
+  target.parse(JSON.parse(await run([...api, `repos/${repository}`])));
+  const content = (await readFile(path, { signal })).toString("base64");
+  const input = join(dirname(path), "upload.json");
+  await writeFile(input, JSON.stringify({ message: "Back up Ledger", branch: "main", content }), {
+    mode: 0o600, flag: "wx", signal,
+  });
+  signal.throwIfAborted();
+  const result = await run([...api, "--method", "PUT",
+    `repos/${repository}/contents/snapshots/automatic/${filename}`, "--input", input]);
+  return response.parse(JSON.parse(result)).commit.sha;
+}
