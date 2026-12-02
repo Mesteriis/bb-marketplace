@@ -162,6 +162,21 @@ test("entry enforces Retry-After, preserves WorkScreens navigation and clears pr
   assert.deepEqual(errors, []);
 });
 
+async function captureSchemes(page, name) {
+  if (!process.env.LEDGER_SHELL_CAPTURE) return;
+  await page.addStyleTag({ content: ":root { color-scheme: light dark; }" });
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 960 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${name} ${width}`);
+      await page.screenshot({ fullPage: true, path: resolve(process.env.LEDGER_SHELL_CAPTURE, `${name}-${width}-${colorScheme}.png`) });
+    }
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 960 });
+}
+
 async function openConnected(t, rpc, post) {
   const bundle = await build({
     entryPoints: [fileURLToPath(new URL("./route.jsx", import.meta.url))],
@@ -387,6 +402,7 @@ test("подключённые экраны проводят от проверо
   await page.getByRole("alert").filter({ hasText: "В договоре не выбрано правило пересчёта валюты." }).waitFor();
   assert.equal(await page.getByText("Данные Ledger изменились", { exact: false }).count(), 0,
     "Предметный отказ расчёта не подменяется общим текстом");
+  await captureSchemes(page, "month-close-refusal-reason");
 
   await contract.selectOption("second");
   await page.getByText("Все проверки пройдены.", { exact: true }).waitFor();
@@ -566,11 +582,20 @@ test("Закрытие месяца называет причину ручног
   await page.getByText("Подтвердите курс вручную: укажите последний рабочий день месяца, источник календаря "
     + "и курс ЦБ на эту дату.", { exact: true }).waitFor();
   assert.equal(await page.getByText("Данные Ledger изменились", { exact: false }).count(), 0);
+  // Like BB, the stand lets the page follow the system scheme; Ledger then resolves its tokens from it.
+  await page.addStyleTag({ content: ":root { color-scheme: light dark; }" });
+  const readiness = page.locator("section").filter({ has: page.getByRole("heading", { name: "Готовность к закрытию" }) });
   for (const colorScheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme });
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 960 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      const colors = await readiness.evaluate(card => {
+        const shell = card.closest(".ledger-shell, .ledger-theme");
+        const channel = value => value.match(/\d+/g).slice(0, 3).map(Number).reduce((sum, part) => sum + part, 0);
+        return { wash: channel(getComputedStyle(shell).backgroundColor), ink: channel(getComputedStyle(card).color) };
+      });
+      assert.equal(colors.wash < colors.ink, colorScheme === "dark", `Тема ${colorScheme} у экрана ручного курса`);
       if (process.env.LEDGER_SHELL_CAPTURE) await page.screenshot({ fullPage: true,
         path: resolve(process.env.LEDGER_SHELL_CAPTURE, `month-close-manual-rate-${width}-${colorScheme}.png`) });
     }
@@ -602,12 +627,14 @@ test("Клиенты показывают пояс учёта только пр�
   await client.selectOption("customer");
   await editBusiness("Synthetic company").click();
   await zone.waitFor();
+  await captureSchemes(page, "clients-autonomo-business");
   await editBusiness("Synthetic company").click();
 
   await client.selectOption("employer");
   await editBusiness("Synthetic employee").click();
   await page.getByLabel("Название", { exact: true }).waitFor();
   assert.equal(await zone.count(), 0, "У трудового предпринимателя поле пояса не показывается");
+  await captureSchemes(page, "clients-employment-business");
   await page.getByLabel("Название", { exact: true }).fill("Synthetic employee renamed");
   await button("Сохранить предпринимателя").click();
   await page.getByText("Synthetic employee renamed", { exact: true }).first().waitFor();

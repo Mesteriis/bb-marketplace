@@ -5,6 +5,8 @@ import { experimental_PluginRpcCallError } from "@get-bb/plugin-sdk/app";
 import { createLedgerClient } from "../../src/adapters/bb/client/index.ts";
 import { ledgerScreens } from "../../src/adapters/bb/app-shell/screens.tsx";
 import { LedgerAppShell } from "../../src/adapters/bb/app-shell/index.ts";
+// app.tsx loads the theme after the screens; the stand follows it so light and dark resolve as in BB.
+import "../../src/ui/theme/theme.css";
 
 const client = createLedgerClient({
   pluginId: "makosh-ledger", origin: location.origin,
