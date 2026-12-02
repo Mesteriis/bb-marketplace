@@ -16,8 +16,9 @@ type FormProps<K extends Editable["kind"]> = {
   records?: readonly { kind: string; id: string }[];
 };
 
-function TextField({ label, ...input }: ComponentProps<"input"> & { label: string }) {
-  return <label>{label}<input {...input} /></label>;
+/** `wide` spans the whole field row so long names and addresses stay readable. */
+function TextField({ label, wide, ...input }: ComponentProps<"input"> & { label: string; wide?: boolean }) {
+  return <label className={wide ? "lw-field-wide" : undefined}>{label}<input {...input} /></label>;
 }
 
 function readText(data: FormData, key: string, previous?: string) {
@@ -88,9 +89,9 @@ export function BusinessForm({ showTimeZone, ...props }: FormProps<"business"> &
     bankName: optional(data, "bankName", value?.bankName), iban: optional(data, "iban", value?.iban), bic: optional(data, "bic", value?.bic),
     timeZone: showTimeZone ? optional(data, "timeZone", value?.timeZone) : value?.timeZone,
   })}>
-    <TextField label="Название" name="name" defaultValue={value?.name} required maxLength={500} />
+    <TextField label="Название" name="name" defaultValue={value?.name} required maxLength={500} wide />
     <TextField label="Налоговый номер" name="taxId" defaultValue={value?.taxId} maxLength={32} />
-    <TextField label="Адрес" name="address" defaultValue={value?.address} maxLength={500} />
+    <TextField label="Адрес" name="address" defaultValue={value?.address} maxLength={500} wide />
     <TextField label="Банк" name="bankName" defaultValue={value?.bankName} maxLength={500} />
     <TextField label="IBAN" name="iban" defaultValue={value?.iban} maxLength={500} />
     <TextField label="BIC" name="bic" defaultValue={value?.bic} maxLength={500} />
@@ -133,9 +134,9 @@ export function ClientForm({ businesses = [], ...props }: FormProps<"client"> & 
         {businesses.map(business => <option key={business.id} value={business.id}>{business.name}</option>)}
       </select>
     </label>}
-    <TextField label="Название" name="name" defaultValue={value?.name} required maxLength={500} />
+    <TextField label="Название" name="name" defaultValue={value?.name} required maxLength={500} wide />
     <TextField label="Юридическое название" name="legalName" defaultValue={value?.legalName} maxLength={500} />
-    <TextField label="Адрес" name="address" defaultValue={value?.address} maxLength={500} />
+    <TextField label="Адрес" name="address" defaultValue={value?.address} maxLength={500} wide />
     <TextField label="Код страны" name="country" defaultValue={value?.country} maxLength={2} pattern="[A-Z]{2}" title="Две латинские буквы, например ES" />
     <TextField label="Налоговый номер" name="taxId" defaultValue={value?.taxId} maxLength={32} />
     <label>Тип для налогов

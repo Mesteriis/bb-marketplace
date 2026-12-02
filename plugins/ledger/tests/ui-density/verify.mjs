@@ -38,7 +38,7 @@ function measure() {
   const sized = [];
   const describe = node => `${node.tagName.toLowerCase()}${node.className && typeof node.className === "string"
     ? "." + node.className.trim().split(/\s+/).join(".") : ""} «${(node.textContent || node.value || node.getAttribute("aria-label") || "")
-    .trim().slice(0, 40)}»`;
+    .trim().slice(0, 40)}» в ${node.parentElement?.closest("[class]")?.className ?? "—"}`;
   for (const surface of surfaces) {
     for (const node of [surface, ...surface.querySelectorAll("*")]) {
       if (seen.has(node) || node.closest("svg") || ["OPTION", "OPTGROUP", "SCRIPT", "STYLE"].includes(node.tagName)) continue;
@@ -57,6 +57,7 @@ function measure() {
 
 function assertScale(where, { text, sized, overflow }, mode) {
   assert.ok(text.length > 0, `${where}: нет видимого текста Ledger`);
+  assert.ok(sized.length > 0, `${where}: нет видимых элементов управления Ledger`);
   const wrongFont = text.filter(([, size]) => !allowedFontSizes.includes(size));
   assert.deepEqual(wrongFont, [], `${where}: размер шрифта вне шкалы`);
   if (mode === "desktop") {
@@ -68,10 +69,22 @@ function assertScale(where, { text, sized, overflow }, mode) {
 }
 
 async function walk(page, mode, label) {
+  // Desktop is also checked at BB's measured 1163px layout; both modes in light and dark host themes.
+  const widths = mode === "desktop" ? [1440, 1163] : [page.viewportSize().width];
+  const height = page.viewportSize().height;
   const check = async where => {
     await page.waitForTimeout(250);
-    assertScale(`${label} · ${where}`, await page.evaluate(measure), mode);
-    if (shots) await page.screenshot({ path: resolve(shots, `${label}-${where}.png`.replace(/[^\p{L}\d.-]+/gu, "_")), fullPage: true });
+    for (const width of widths) {
+      await page.setViewportSize({ width, height });
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+        assertScale(`${label} · ${where} · ${width} · ${theme}`, await page.evaluate(measure), mode);
+        if (shots) await page.screenshot({ fullPage: true,
+          path: resolve(shots, `${mode}-${width}-${theme}-${where}.png`.replace(/[^\p{L}\d.-]+/gu, "_")) });
+      }
+    }
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+    await page.setViewportSize({ width: widths[0], height });
   };
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
   const openNav = async () => {
@@ -95,6 +108,7 @@ async function walk(page, mode, label) {
     await page.locator("#body").getByRole("heading", { name: section, level: 1, exact: true }).waitFor();
     if (section === "Клиенты") {
       await page.locator("#body").getByRole("combobox", { name: "Клиент", exact: true }).selectOption("client-test");
+      await page.getByRole("button", { name: "Изменить клиента" }).click();
       await page.getByRole("button", { name: "Сохранить клиента" }).waitFor();
     }
     await check(section);

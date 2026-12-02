@@ -6,15 +6,15 @@
   box-sizing: border-box;
   min-height: 100vh;
   place-items: center;
-  padding: clamp(16px, 5vw, 48px);
+  padding: var(--ledger-space-4);
 }
 
 .ledger-access-card {
   box-sizing: border-box;
-  width: min(100%, 400px);
+  width: min(100%, 360px);
   display: grid;
-  gap: 16px;
-  padding: clamp(16px, 5vw, 32px);
+  gap: var(--ledger-gap);
+  padding: var(--ledger-card-padding);
   background: var(--ledger-paper);
   border: 1px solid var(--ledger-line);
   border-radius: var(--ledger-radius);
@@ -25,23 +25,30 @@
   margin: 0;
 }
 
+.ledger-access-card h1 {
+  font-size: var(--ledger-title-page);
+  font-weight: var(--ledger-title-weight);
+}
+
 .ledger-access-card label {
   display: grid;
-  gap: 6px;
+  gap: var(--ledger-space-1);
 }
 
 .ledger-access-card input {
   box-sizing: border-box;
   min-width: 0;
   width: 100%;
-  padding: 8px 10px;
+  min-height: var(--ledger-control);
+  padding: var(--ledger-control-padding);
   border: 1px solid var(--ledger-muted);
-  border-radius: 8px;
+  border-radius: var(--ledger-radius-control);
   font: inherit;
+  line-height: var(--ledger-leading-tight);
 }
 
 .ledger-access-message:empty {
-  margin: -16px 0 0;
+  margin: calc(-1 * var(--ledger-gap)) 0 0;
 }
 
 .ledger-access-message {
@@ -50,10 +57,11 @@
 
 .ledger-access-card button,
 .ledger-session-actions button {
-  min-height: 40px;
-  padding: 6px 16px;
-  border-radius: 8px;
+  min-height: var(--ledger-control);
+  padding: var(--ledger-control-padding);
+  border-radius: var(--ledger-radius-control);
   font: inherit;
+  line-height: var(--ledger-leading-tight);
   cursor: pointer;
 }
 
@@ -82,14 +90,14 @@
 .ledger-app .ledger-content > label,
 .ledger-app .ledger-content > form,
 .ledger-app .ledger-content > details {
-  margin-block: 0 1rem;
+  margin-block: 0 var(--ledger-gap);
 }
 
 .ledger-app :is(form, details) > label {
   display: grid;
-  gap: .3rem;
+  gap: var(--ledger-space-1);
   min-width: 0;
-  margin-block: .4rem;
+  margin-block: var(--ledger-space-1);
 }
 
 .ledger-app :is(input, select) {
@@ -99,8 +107,8 @@
 
 .ledger-app .ledger-content > form {
   display: grid;
-  gap: .3rem;
-  max-width: 36rem;
+  gap: var(--ledger-space-1);
+  max-width: 480px;
 }
 
 .ledger-app .ledger-content > form > button {
@@ -108,7 +116,7 @@
 }
 
 .ledger-context-card {
-  margin-block-end: 1rem;
+  margin-block-end: var(--ledger-gap);
   overflow-wrap: anywhere;
 }
 
@@ -121,22 +129,24 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .5rem;
+  gap: var(--ledger-space-2);
 }
 
 .ledger-context-field :is(input, select) {
-  padding: .35rem .5rem;
+  min-height: var(--ledger-control);
+  padding: var(--ledger-control-padding);
   border: 1px solid var(--ledger-line);
-  border-radius: .375rem;
+  border-radius: var(--ledger-radius-control);
   font: inherit;
+  line-height: var(--ledger-leading-tight);
 }
 
 .ledger-content > .ledger-context-field {
-  margin-block-end: .75rem;
+  margin-block-end: var(--ledger-gap);
 }
 
 .ledger-app.ledger-theme .ledger-main {
-  padding: clamp(14px, 2.8cqw, 26px);
+  padding: var(--ledger-space-4);
 }
 
 .ledger-page-heading {
@@ -144,16 +154,16 @@
   align-items: start;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: .75rem;
-  margin-block-end: 1.15rem;
+  gap: var(--ledger-gap);
+  margin-block-end: var(--ledger-space-4);
 }
 
 .ledger-page-heading h1 {
   margin: 0;
-  font-size: clamp(1.7rem, 3.8cqw, 2.3rem);
-  font-weight: 720;
-  line-height: 1.15;
-  letter-spacing: -.035em;
+  font-size: var(--ledger-title-page);
+  font-weight: var(--ledger-title-weight);
+  line-height: var(--ledger-leading-tight);
+  letter-spacing: -.01em;
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
@@ -162,7 +172,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: var(--ledger-gap, 18px);
+  gap: var(--ledger-gap);
 }
 
 .ledger-app .ledger-page-content > :is(label, form, details),
@@ -179,7 +189,7 @@
 
 .ledger-page-content > label:not(.ledger-context-field) {
   display: grid;
-  gap: .35rem;
+  gap: var(--ledger-space-1);
 }
 
 .ledger-page-content :is(h2, h3, button) { overflow-wrap: anywhere; }
@@ -188,7 +198,7 @@
 .ledger-page-content > details {
   box-sizing: border-box;
   width: 100%;
-  padding: 14px;
+  padding: var(--ledger-card-padding);
   border: 1px solid var(--ledger-line);
   border-radius: var(--ledger-radius);
   background: var(--ledger-paper);
@@ -200,53 +210,55 @@
 .ledger-page-content > [role="status"], .ledger-cash-overview > [role="status"],
 .ledger-cash-overview > .lo-empty {
   margin: 0;
-  padding: .8rem 1rem;
+  padding: var(--ledger-gap) var(--ledger-card-padding);
   color: var(--ledger-muted);
   border: 1px dashed var(--ledger-line);
   border-radius: var(--ledger-radius);
 }
 
 .ledger-page-content > :is(button, form button) {
-  padding: .4rem .65rem;
+  min-height: var(--ledger-control);
+  padding: var(--ledger-control-padding);
   border: 1px solid var(--ledger-line);
-  border-radius: .5rem;
+  border-radius: var(--ledger-radius-control);
 }
 
 .ledger-page-content > :is(button, form button):hover { background: var(--ledger-hover); }
 
 @container (max-width: 400px) {
-  .ledger-page-heading h1 { font-size: 1.5rem; }
   .ledger-page-content :is(input, select, button) { white-space: normal; }
 }
 
 .ledger-native-nav {
   height: 100%;
   overflow-y: auto;
-  padding: .5rem;
+  padding: var(--ledger-space-2);
   background: var(--ledger-sidebar);
   color: var(--ledger-sidebar-ink);
 }
 
-.ledger-native-nav > div + div { margin-block-start: 1rem; }
+.ledger-native-nav > div + div { margin-block-start: var(--ledger-gap); }
 
 .ledger-native-nav .ledger-nav-label {
   margin: 0;
-  padding: .3rem .6rem;
+  padding: var(--ledger-space-1) var(--ledger-space-2);
   color: var(--ledger-muted);
-  font-size: .72rem;
+  font-size: var(--ledger-text-caption);
   font-weight: 650;
 }
 
 .ledger-native-nav button {
   display: flex;
   align-items: center;
-  gap: .55rem;
+  gap: var(--ledger-space-2);
   width: 100%;
-  min-height: 36px;
-  padding: .45rem .6rem;
-  border-radius: .5rem;
+  min-height: var(--ledger-control);
+  padding: var(--ledger-control-padding);
+  padding-inline: var(--ledger-space-2);
+  border-radius: var(--ledger-radius-control);
+  font-size: var(--ledger-text);
   text-align: start;
-  line-height: 1.25;
+  line-height: var(--ledger-leading-tight);
 }
 
 .ledger-native-nav button:hover { background: var(--ledger-hover); }
@@ -261,7 +273,7 @@
 
 .ledger-native-details, .ledger-native-settings > section {
   min-width: 0;
-  padding: 1rem;
+  padding: var(--ledger-card-padding);
   color: var(--ledger-paper-ink);
   background: var(--ledger-paper);
   border: 1px solid var(--ledger-line);
@@ -269,37 +281,37 @@
 }
 
 .ledger-native-details h2, .ledger-native-settings h2 {
-  margin: 0 0 .85rem;
-  font-size: 1rem;
-  font-weight: 680;
+  margin: 0 0 var(--ledger-gap);
+  font-size: var(--ledger-title-section);
+  font-weight: var(--ledger-title-weight);
 }
 
 .ledger-detail-fields {
   display: grid;
-  gap: .7rem;
+  gap: var(--ledger-space-2);
   margin: 0;
-  font-size: .875rem;
+  font-size: var(--ledger-text);
   overflow-wrap: anywhere;
 }
 
 .ledger-native-details .ledger-detail-fields > div + div {
-  padding-block-start: .7rem;
+  padding-block-start: var(--ledger-space-2);
   border-block-start: 1px solid var(--ledger-line);
 }
 
 .ledger-detail-fields dt, .ledger-detail-section {
   color: var(--ledger-muted);
-  font-size: .8rem;
+  font-size: var(--ledger-text-secondary);
 }
 
-.ledger-detail-fields dd { margin: .15rem 0 0; }
+.ledger-detail-fields dd { margin: 2px 0 0; }
 
 .ledger-detail-section {
   display: inline-block;
   max-width: 100%;
-  margin: .85rem 0 0;
-  padding: .25rem .55rem;
-  border-radius: .5rem;
+  margin: var(--ledger-gap) 0 0;
+  padding: 2px var(--ledger-space-2);
+  border-radius: var(--ledger-radius-control);
   background: var(--ledger-accent-wash);
   color: var(--ledger-selected-ink);
   overflow-wrap: anywhere;
@@ -311,13 +323,13 @@
 }
 
 .ledger-native-settings p {
-  margin: 0 0 .85rem;
+  margin: 0 0 var(--ledger-gap);
   color: var(--ledger-muted);
-  font-size: .875rem;
+  font-size: var(--ledger-text);
 }
 
 .ledger-reconciliation-actions {
   display: flex;
   justify-content: flex-end;
-  margin-block-start: .7rem;
+  margin-block-start: var(--ledger-space-2);
 }

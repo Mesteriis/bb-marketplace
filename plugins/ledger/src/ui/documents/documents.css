@@ -3,18 +3,18 @@
   display: flex;
   flex-wrap: wrap;
   align-items: end;
-  gap: 12px;
+  gap: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
 }
 
 .ledger-documents-toolbar > .ledger-record-field {
-  flex: 1 1 15rem;
+  flex: 1 1 200px;
 }
 
 .ledger-documents-toolbar > label:has(input[type="checkbox"]) {
   display: flex;
   align-items: center;
-  min-height: 40px;
-  gap: 6px;
+  min-height: var(--ledger-control, 28px);
+  gap: var(--ledger-space-2, 8px);
 }
 
 .ledger-documents-list {
@@ -28,7 +28,7 @@
 }
 
 .ledger-documents form {
-  padding-block: 12px;
+  padding-block: var(--ledger-gap, 12px);
   border-block: 1px solid var(--ledger-line);
 }
 

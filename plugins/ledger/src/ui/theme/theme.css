@@ -2,8 +2,30 @@
    signed-out shell and panels mounted without the workspace wrapper. */
 .ledger-shell.ledger-shell,
 .ledger-theme {
-  --ledger-radius: 12px;
-  --ledger-gap: 18px;
+  /* One density scale for every Ledger surface, matched to BB's own UI: 13px text, 28px controls. Component
+     styles read these variables and repeat the same values as fallbacks for standalone mounting. */
+  --ledger-text: 13px;
+  --ledger-text-secondary: 12px;
+  --ledger-text-caption: 11px;
+  --ledger-title-page: 20px;
+  --ledger-title-section: 15px;
+  --ledger-title-card: 13px;
+  --ledger-title-weight: 650;
+  --ledger-metric: 20px;
+  --ledger-leading: 1.45;
+  --ledger-leading-tight: 1.25;
+  --ledger-control: 28px;
+  --ledger-control-compact: 24px;
+  --ledger-control-padding: 2px 10px;
+  --ledger-radius: 10px;
+  --ledger-radius-control: 6px;
+  --ledger-space-1: 4px;
+  --ledger-space-2: 8px;
+  --ledger-gap: 12px;
+  --ledger-space-4: 16px;
+  --ledger-card-padding: 14px;
+  font-size: var(--ledger-text);
+  line-height: var(--ledger-leading);
   --ledger-wash: var(--background, Canvas);
   --ledger-ink: var(--foreground, CanvasText);
   --ledger-paper: var(--card, var(--ledger-wash));
@@ -37,6 +59,58 @@
   color-scheme: inherit;
   color: var(--ledger-ink);
   background: var(--ledger-wash);
+}
+
+/* Touch screens keep finger-sized controls. */
+@media (pointer: coarse) {
+  .ledger-shell.ledger-shell,
+  .ledger-theme {
+    --ledger-control: 40px;
+    --ledger-control-compact: 40px;
+  }
+}
+
+/* Zero-specificity defaults so nothing inside a surface falls back to the document's 16px or the UA's heading
+   sizes; component styles refine them. */
+:where(.ledger-shell, .ledger-theme) {
+  & :where(button, input, select, textarea) {
+    font-family: inherit;
+    font-size: inherit;
+    line-height: var(--ledger-leading-tight);
+  }
+
+  & :where(button, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), select) {
+    box-sizing: border-box;
+    min-height: var(--ledger-control);
+  }
+
+  & :where(h1) {
+    font-size: var(--ledger-title-page);
+    font-weight: var(--ledger-title-weight);
+    line-height: var(--ledger-leading-tight);
+  }
+
+  & :where(h2) {
+    font-size: var(--ledger-title-section);
+    font-weight: var(--ledger-title-weight);
+    line-height: var(--ledger-leading-tight);
+  }
+
+  & :where(h3, h4, h5, h6, legend) {
+    font-size: var(--ledger-title-card);
+    font-weight: var(--ledger-title-weight);
+  }
+
+  & :where(small) {
+    font-size: var(--ledger-text-secondary);
+  }
+}
+
+/* BB styles the header link with its own utilities; keep it on Ledger's scale. */
+.ledger-theme.ledger-settings-link {
+  min-height: var(--ledger-control-compact);
+  font-size: var(--ledger-text);
+  line-height: var(--ledger-leading-tight);
 }
 
 /* The workspace, access form, and independently mounted sections share these states. */

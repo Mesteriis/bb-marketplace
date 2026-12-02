@@ -2,11 +2,11 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
   border: 1px solid var(--border, currentColor);
-  border-radius: 0.5rem;
+  border-radius: var(--ledger-radius-control, 6px);
 }
 
 .ledger-disclosure > summary {
-  padding: 0.625rem 0.75rem;
+  padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
   cursor: pointer;
   font-weight: 600;
 }
@@ -18,18 +18,18 @@
 }
 
 .ledger-disclosure-body {
-  padding: 0 0.75rem 0.75rem;
+  padding: 0 var(--ledger-gap, 12px) var(--ledger-gap, 12px);
 }
 
 .ledger-disclosure-fields {
   display: grid;
-  gap: 0.5rem;
+  gap: var(--ledger-space-2, 8px);
   margin: 0;
 }
 
 .ledger-disclosure-fields dt {
   color: var(--muted-foreground, inherit);
-  font-size: 0.875em;
+  font-size: var(--ledger-text-secondary, 12px);
 }
 
 .ledger-disclosure-fields dd {
@@ -45,7 +45,7 @@
 @keyframes ledger-disclosure-appear {
   from {
     opacity: 0;
-    transform: translateY(-0.2rem);
+    transform: translateY(-3px);
   }
   to {
     opacity: 1;

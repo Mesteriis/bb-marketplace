@@ -12,7 +12,7 @@ assert.ok(existsSync(new URL("../../src/ui/shell/ledger-shell.ts", import.meta.u
 const bundle = await build({
   entryPoints: [fileURLToPath(new URL("./fixture.mjs", import.meta.url))],
   nodePaths: [resolve(process.env.UI_NODE_MODULES)],
-  tsconfigRaw: {},
+  tsconfigRaw: {}, alias: { react: resolve(process.env.UI_NODE_MODULES, "react"), "react-dom": resolve(process.env.UI_NODE_MODULES, "react-dom") },
   bundle: true,
   write: false,
   outdir: ".",
@@ -76,7 +76,7 @@ try {
       await page.keyboard.press("Space");
     } else {
       assert.equal(await menu.isVisible(), false);
-      assert.equal((await nav.boundingBox()).width, 214);
+      assert.equal((await nav.boundingBox()).width, 204);
       assert.equal(await overview.getAttribute("aria-current"), "page");
       await overview.focus();
     }

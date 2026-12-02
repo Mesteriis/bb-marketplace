@@ -1,22 +1,22 @@
 .ledger-billing-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  gap: var(--ledger-gap, 20px);
+  gap: var(--ledger-gap, 12px);
   align-items: start;
 }
 .ledger-billing-grid > * { min-width: 0; overflow-wrap: anywhere; }
-.ledger-billing-details { display: grid; gap: .55rem; margin: .75rem 0; }
-.ledger-billing-details > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: .65rem; }
+.ledger-billing-details { display: grid; gap: var(--ledger-space-2, 8px); margin: var(--ledger-gap, 12px) 0; }
+.ledger-billing-details > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: var(--ledger-space-2, 8px); }
 .ledger-billing-details dd { margin: 0; font-variant-numeric: tabular-nums; }
-.ledger-billing-record { border-top: 1px solid var(--ledger-line, #e6e1ea); padding-block: .8rem; }
-.ledger-billing-record p { margin-block: .4rem; }
-.ledger-billing-notice { padding: .8rem; border-inline-start: .2rem solid var(--ledger-accent, #5833a5); }
+.ledger-billing-record { border-top: 1px solid var(--ledger-line, #e6e1ea); padding-block: var(--ledger-gap, 12px); }
+.ledger-billing-record p { margin-block: var(--ledger-space-1, 4px); }
+.ledger-billing-notice { padding: var(--ledger-gap, 12px); border-inline-start: 3px solid var(--ledger-accent, #5833a5); }
 .ledger-billing-table { overflow-x: auto; }
 .ledger-billing-table table { width: 100%; border-collapse: collapse; }
-.ledger-billing-table :is(th, td) { text-align: start; padding: .45rem; border-bottom: 1px solid var(--ledger-line, #e6e1ea); }
+.ledger-billing-table :is(th, td) { text-align: start; padding: 6px var(--ledger-space-2, 8px); border-bottom: 1px solid var(--ledger-line, #e6e1ea); }
 .ledger-billing-table :is(th, td):last-child { text-align: end; font-variant-numeric: tabular-nums; }
-.ledger-billing-actions, .ledger-billing-fields, .ledger-billing-form fieldset { display: grid; gap: .65rem; }
-.ledger-billing-actions { margin-top: 1rem; }
+.ledger-billing-actions, .ledger-billing-fields, .ledger-billing-form fieldset { display: grid; gap: var(--ledger-space-2, 8px); }
+.ledger-billing-actions { margin-top: var(--ledger-gap, 12px); }
 .ledger-billing-form fieldset { padding: 0; border: 0; min-inline-size: 0; }
 .ledger-billing-form select, .ledger-billing-form input { width: 100%; min-width: 0; }
 @media (max-width: 760px) {
@@ -26,10 +26,10 @@
 /* Month close: at most two columns, chosen by the plugin pane width rather than the window, because BB side panels
    can leave the pane narrow on a wide screen. Amounts and rates stay whole; project names wrap between words. */
 .ledger-billing-grid.ledger-month-close {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(24rem, (100% - var(--ledger-gap, 20px)) / 2)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(360px, (100% - var(--ledger-gap, 12px)) / 2)), 1fr));
 }
 .ledger-month-close .ledger-billing-table :is(th, td) { overflow-wrap: break-word; }
 .ledger-month-close .ledger-billing-table :is(tbody, tfoot) td:last-child,
 .ledger-month-close .ledger-billing-table td span { white-space: nowrap; }
 
-.ledger-billing-upload { margin-bottom: 1rem; }
+.ledger-billing-upload { margin-bottom: var(--ledger-gap, 12px); }

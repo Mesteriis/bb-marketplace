@@ -123,7 +123,7 @@ function LedgerDetails({ subPath }: PluginNavPanelProps) {
 function LedgerSettingsLink() {
   const pluginId = experimental_usePluginId();
   return <UrlLink href={`/settings/plugins/${encodeURIComponent(pluginId)}`}
-    className="ledger-theme inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
+    className="ledger-theme ledger-settings-link inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
     <Icon name={ledgerActionIcons.settings} className="ledger-icon" aria-hidden />
     Настройки
   </UrlLink>;

@@ -4,7 +4,7 @@
 }
 .ledger-cash-totals {
   min-inline-size: 0;
-  padding: clamp(12px, 2cqw, 22px);
+  padding: var(--ledger-card-padding, 14px);
   border: 1px solid var(--ledger-line);
   border-radius: var(--ledger-radius);
   background: var(--ledger-paper);
@@ -14,41 +14,41 @@
   margin: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(8px, 2cqw, 22px);
+  gap: var(--ledger-gap, 12px);
 }
 
 .ledger-cash-totals dl > div + div {
-  padding-inline-start: clamp(8px, 2cqw, 22px);
+  padding-inline-start: var(--ledger-gap, 12px);
   border-inline-start: 1px solid var(--ledger-line);
 }
 
-.ledger-cash-totals dt { color: var(--ledger-muted); font-size: .875rem; overflow-wrap: anywhere; }
+.ledger-cash-totals dt { color: var(--ledger-muted); font-size: var(--ledger-text-secondary, 12px); overflow-wrap: anywhere; }
 .ledger-cash-totals dd {
-  margin: .25rem 0 0;
-  font-size: clamp(1.05rem, 3.8cqw, 2.25rem);
-  font-weight: 720;
-  line-height: 1.15;
-  letter-spacing: -.035em;
+  margin: var(--ledger-space-1, 4px) 0 0;
+  font-size: var(--ledger-metric, 20px);
+  font-weight: 700;
+  line-height: var(--ledger-leading-tight, 1.25);
+  letter-spacing: -.01em;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .ledger-cash-totals dd[data-tone="success"] { color: var(--ledger-cash-income); }
 .ledger-cash-totals dd[data-tone="warning"] { color: var(--ledger-cash-expense); }
 
-.ledger-cash-chart.ledger-chart { padding: clamp(12px, 2cqw, 22px); border-radius: var(--ledger-radius); }
-.ledger-cash-chart h2 { font-size: 1.18rem; }
+.ledger-cash-chart.ledger-chart { padding: var(--ledger-card-padding, 14px); border-radius: var(--ledger-radius, 10px); }
+.ledger-cash-chart h2 { font-size: var(--ledger-title-section, 15px); }
 .ledger-cash-plot {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  margin-block: 1rem 1.8rem;
+  margin-block: var(--ledger-gap, 12px) 28px;
 }
 .ledger-cash-axis {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding-inline-end: .5rem;
+  padding-inline-end: var(--ledger-space-2, 8px);
   color: var(--ledger-muted);
-  font-size: .7rem;
+  font-size: var(--ledger-text-caption, 11px);
   text-align: end;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -57,7 +57,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   min-inline-size: 0;
-  block-size: clamp(9rem, 25cqw, 15rem);
+  block-size: 180px;
   border-block-end: 1px solid var(--ledger-chart-grid);
   background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), var(--ledger-chart-grid) calc(25% - 1px) 25%);
 }
@@ -67,28 +67,28 @@
   display: flex;
   align-items: end;
   justify-content: center;
-  gap: .25rem;
-  padding-inline: .25rem;
+  gap: var(--ledger-space-1, 4px);
+  padding-inline: var(--ledger-space-1, 4px);
 }
 .ledger-cash-bar {
   position: relative;
-  inline-size: min(39%, 5rem);
+  inline-size: min(39%, 64px);
   block-size: var(--cash-height);
-  border-radius: .25rem .25rem 0 0;
+  border-radius: 4px 4px 0 0;
 }
 .ledger-cash-bar > span {
   position: absolute;
-  inset-block-end: calc(100% + .18rem);
+  inset-block-end: calc(100% + 2px);
   inset-inline: 0;
   text-align: center;
   white-space: nowrap;
-  font-size: .68rem;
+  font-size: var(--ledger-text-caption, 11px);
   font-variant-numeric: tabular-nums;
 }
-.ledger-cash-month { position: absolute; inset-block-start: calc(100% + .25rem); color: var(--ledger-muted); font-size: .73rem; white-space: nowrap; }
-.ledger-cash-legend { display: flex; justify-content: center; flex-wrap: wrap; gap: .4rem 1rem; color: var(--ledger-muted); font-size: .75rem; }
-.ledger-cash-legend > span { display: inline-flex; align-items: center; gap: .35rem; }
-.ledger-cash-legend i { display: inline-block; inline-size: .55rem; block-size: .55rem; border-radius: .13rem; }
+.ledger-cash-month { position: absolute; inset-block-start: calc(100% + 4px); color: var(--ledger-muted); font-size: var(--ledger-text-caption, 11px); white-space: nowrap; }
+.ledger-cash-legend { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--ledger-space-1, 4px) var(--ledger-space-4, 16px); color: var(--ledger-muted); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-cash-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.ledger-cash-legend i { display: inline-block; inline-size: 8px; block-size: 8px; border-radius: 2px; }
 .ledger-cash-chart [data-ledger-series="actual"] { background: var(--ledger-cash-income); }
 .ledger-cash-chart [data-ledger-series="forecast"] { background: var(--ledger-cash-expense); }
 @container (max-width: 720px) { .ledger-cash-bar > span { display: none; } }
@@ -97,7 +97,7 @@
   .ledger-cash-totals dl { grid-template-columns: minmax(0, 1fr); }
   .ledger-cash-totals dl > div + div {
     padding-inline-start: 0;
-    padding-block-start: .55rem;
+    padding-block-start: var(--ledger-space-2, 8px);
     border-inline-start: 0;
     border-block-start: 1px solid var(--ledger-line);
   }

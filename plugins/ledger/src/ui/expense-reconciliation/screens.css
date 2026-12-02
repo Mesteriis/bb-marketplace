@@ -1,47 +1,49 @@
 .ledger-records {
   display: grid;
-  gap: var(--ledger-gap, 20px);
+  gap: var(--ledger-gap, 12px);
   min-width: 0;
   color: var(--ledger-ink, #242132);
-  font: 15px/1.5 system-ui, sans-serif;
+  font: var(--ledger-text, 13px)/var(--ledger-leading, 1.45) system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
 
 .ledger-record-card {
   min-width: 0;
   display: grid;
-  gap: 12px;
-  padding: clamp(14px, 2vw, 20px);
+  gap: var(--ledger-gap, 12px);
+  padding: var(--ledger-card-padding, 14px);
   background: var(--ledger-paper, #fff);
   border: 1px solid var(--ledger-line, #e6e1ea);
-  border-radius: var(--ledger-radius, 16px);
+  border-radius: var(--ledger-radius, 10px);
 }
 
 .ledger-record-card :is(h2, p, fieldset) { margin: 0; }
-.ledger-record-card h2 { font-size: 19px; letter-spacing: -.02em; }
+.ledger-record-card h2 { font-size: var(--ledger-title-section, 15px); font-weight: var(--ledger-title-weight, 650); letter-spacing: -.01em; line-height: var(--ledger-leading-tight, 1.25); }
 .ledger-record-card :is(form, fieldset, .ledger-record-field, .ledger-source-search, .ledger-search-results) {
   display: grid;
-  gap: 8px;
+  gap: var(--ledger-space-2, 8px);
   min-width: 0;
 }
 
 .ledger-record-card fieldset { border: 0; padding: 0; }
-.ledger-record-card .ledger-record-field { gap: 4px; }
-.ledger-record-card label { font-weight: 650; color: var(--ledger-muted, #655f73); }
+.ledger-record-card .ledger-record-field { gap: var(--ledger-space-1, 4px); align-content: start; }
+.ledger-record-card label { font-size: var(--ledger-text-secondary, 12px); font-weight: 650; color: var(--ledger-muted, #655f73); }
 .ledger-record-card :is(input, select, textarea, button) {
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
-  min-height: 40px;
-  padding: 6px 9px;
+  min-height: var(--ledger-control, 28px);
+  padding: var(--ledger-control-padding, 2px 10px);
   font: inherit;
+  font-size: var(--ledger-text, 13px);
+  line-height: var(--ledger-leading-tight, 1.25);
   color: var(--ledger-ink, #242132);
   background: var(--ledger-paper, #fff);
   border: 1px solid #bcb2cb;
-  border-radius: 8px;
+  border-radius: var(--ledger-radius-control, 6px);
 }
 
-.ledger-record-card textarea { resize: vertical; }
+.ledger-record-card textarea { resize: vertical; padding-block: var(--ledger-space-1, 4px); }
 .ledger-record-card button { justify-self: start; font-weight: 650; cursor: pointer; }
 .ledger-record-card button:disabled { opacity: .58; cursor: default; }
 .ledger-record-card button.ledger-record-primary {
@@ -53,8 +55,8 @@
 .ledger-record-card :focus-visible { outline: 3px solid #7952ce; outline-offset: 3px; }
 .ledger-record-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
 }
 
 .ledger-record-row {
@@ -62,41 +64,43 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 0;
+  gap: var(--ledger-gap, 12px);
+  padding: var(--ledger-space-2, 8px) 0;
   border-top: 1px solid var(--ledger-line, #e6e1ea);
   font-variant-numeric: tabular-nums;
 }
 
-.ledger-record-row small { display: block; color: var(--ledger-muted, #655f73); }
+.ledger-record-row small { display: block; color: var(--ledger-muted, #655f73); font-size: var(--ledger-text-secondary, 12px); }
 .ledger-record-card .ledger-empty {
-  padding: 12px;
+  padding: var(--ledger-gap, 12px);
   border: 1px dashed #d5c9e2;
-  border-radius: 12px;
+  border-radius: var(--ledger-radius, 10px);
   color: var(--ledger-muted, #655f73);
 }
 
 .ledger-record-card [role="alert"] {
-  padding: 9px 12px;
+  padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
   background: #fff2db;
   color: #654112;
-  border-radius: 9px;
+  border-radius: var(--ledger-radius-control, 6px);
 }
 
 .ledger-expense-scope {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--ledger-space-2, 8px);
 }
 
 .ledger-expense-scope button {
-  min-height: 40px;
-  padding: 6px 12px;
+  min-height: var(--ledger-control, 28px);
+  padding: var(--ledger-control-padding, 2px 10px);
   font: inherit;
+  font-size: var(--ledger-text, 13px);
+  line-height: var(--ledger-leading-tight, 1.25);
   color: var(--ledger-ink, #242132);
   background: var(--ledger-paper, #fff);
   border: 1px solid var(--ledger-line, #e6e1ea);
-  border-radius: 8px;
+  border-radius: var(--ledger-radius-control, 6px);
   cursor: pointer;
 }
 
