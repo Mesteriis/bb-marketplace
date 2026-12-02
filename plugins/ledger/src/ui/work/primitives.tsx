@@ -79,16 +79,17 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="lw-empty">{children}</p>;
 }
 
-export function Form({ children, label, pending, submit }: {
+export function Form({ children, label, pending, submit, resetOnSuccess = true }: {
   children: ReactNode;
   label: string;
   pending: boolean;
+  resetOnSuccess?: boolean;
   submit: (data: FormData) => Promise<boolean>;
 }) {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    if (await submit(new FormData(form))) form.reset();
+    if (await submit(new FormData(form)) && resetOnSuccess) form.reset();
   }
 
   return <form onSubmit={handleSubmit}>

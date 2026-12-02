@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { z } from "zod";
-import { civilDay } from "../../../core/time/calendar.ts";
 import { target } from "../../../core/time/contract.ts";
 import { LedgerWorkScreen } from "../work-screen/index.tsx";
 import type { LedgerWorkScreenProps } from "../work-screen/index.tsx";
@@ -18,8 +17,7 @@ export function ConnectedWork({ call, screen, clientSelected, ...props }: Ledger
 }) {
   const [picked, setPicked] = useState<z.infer<typeof targets>>([]);
   const [message, setMessage] = useState("");
-  const on = civilDay(new Date(), "Europe/Moscow");
-  const { data } = useFinanceData(async () => props.rights.time ? catalog.parse(await call("workspace.time", { on })) : undefined);
+  const { data } = useFinanceData(async () => props.rights.time ? catalog.parse(await call("workspace.time", {})) : undefined);
   const loaded = data.status === "ready" ? data.value : undefined;
   const choices = [...new Map([...(loaded?.targets ?? []), ...picked].map(row => [JSON.stringify(row.target), row])).values()];
 
@@ -28,7 +26,7 @@ export function ConnectedWork({ call, screen, clientSelected, ...props }: Ledger
       event.preventDefault();
       const taskId = String(new FormData(event.currentTarget).get("task") ?? "").trim();
       try {
-        const result = await call("workspace.time", { on, taskId });
+        const result = await call("workspace.time", { taskId });
         const rows = z.object({ targets }).parse(result).targets;
         setPicked(previous => [...previous, ...rows]);
         setMessage(rows.length ? "Задача добавлена в список выбора." : "Для этой задачи нет проекта с действующей ставкой.");

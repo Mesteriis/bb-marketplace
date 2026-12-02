@@ -21,7 +21,7 @@ import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.ts";
 
 import { ledgerConfig } from "./src/adapters/bb/composition/config.ts";
-import { guardJira, resolveLedgerTarget } from "./src/adapters/bb/composition/time.ts";
+import { guardJira, ledgerTimeZone, resolveLedgerTarget } from "./src/adapters/bb/composition/time.ts";
 import { financials, issuedBilling, registerQuarterExports } from "./src/adapters/bb/composition/financials.ts";
 import { registerCompensations } from "./src/adapters/bb/composition/compensations.ts";
 import { openExpenseStore } from "./src/adapters/bb/expenses/store.ts";
@@ -70,7 +70,8 @@ export default function plugin(bb: BbPluginApi) {
   const archive = createTaxArchiveStore(db);
   const billing = issuedBilling(openBillingStore(db), registry, actor, config);
 
-  const timeZone = "Europe/Moscow";
+  registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"));
+  const timeZone = ledgerTimeZone(registry, actor);
   const resolveTarget = resolveLedgerTarget(registry, actor);
   registerTimeRpc(owner.scoped("time", "time.calendar"), {
     timeZone,
@@ -86,10 +87,10 @@ export default function plugin(bb: BbPluginApi) {
   const timeStore = createTimeStore(db);
   owner.scoped("time").rpc.register(defineRpcContract({
     "workspace.time": {
-      input: z.strictObject({ taskId: z.string().max(200).optional(), on: z.iso.date() }), output: z.json(),
+      input: z.strictObject({ taskId: z.string().max(200).optional(), on: z.iso.date().optional() }), output: z.json(),
     },
   }), {
-    async "workspace.time"({ taskId, on }, context) {
+    async "workspace.time"({ taskId, on = civilDay(new Date(), timeZone) }, context) {
       if (taskId) return { targets: resolveTarget({ day: on, taskId }).map(target => ({ target })) };
       const calendar = timeSchemas["time.calendar"].output.parse(await owner.invoke(
         "time.calendar", { view: "month", anchor: on }, context.experimental_signal));
@@ -186,7 +187,6 @@ export default function plugin(bb: BbPluginApi) {
   }));
   registerCompensations(owner.scoped("expenses"), db, expenses);
 
-  registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"));
   // The expenses scope grants the owner access to project expenses and the reserved general ledger.
   registerExpenseRoutes(owner.scoped("expenses"), () => requireExpenses().role === "owner", {
     beforeOriginalWrite: requireExpenses,

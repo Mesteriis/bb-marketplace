@@ -4,6 +4,7 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { useLedgerClient } from "./client.tsx";
 import { LedgerAppShell, type LedgerClient, type LedgerContext } from "./src/adapters/bb/app-shell/index.ts";
+import { ConnectedSettings } from "./src/adapters/bb/app-shell/settings.tsx";
 import { ledgerScreens } from "./src/adapters/bb/app-shell/screens.tsx";
 import type { LedgerSession } from "./src/adapters/bb/client/index.ts";
 import { sectionGroups, sectionTitles, type LedgerSection } from "./src/ui/shell/sections.ts";
@@ -129,29 +130,7 @@ function LedgerSettingsLink() {
 }
 
 function LedgerSettings() {
-  return <div className="ledger-theme ledger-native-settings">
-    <section>
-      <h2>Доступ владельца</h2>
-      <p>Параметры доступа задаются в окружении сервера BB.</p>
-      <dl className="ledger-detail-fields">
-        <div><dt><code>LEDGER_TRUST_LOCAL_BB=1</code></dt><dd>Открывать Ledger без ключа в локальном BB.</dd></div>
-        <div><dt><code>LEDGER_OWNER_VERIFIER_SHA256</code></dt><dd>Проверочное значение для входа владельца.</dd></div>
-      </dl>
-    </section>
-    <section>
-      <h2>Резервирование</h2>
-      <dl className="ledger-detail-fields">
-        <div><dt><code>LEDGER_BACKUP_GIT_DIR</code></dt><dd>Путь к локальному репозиторию резервных копий.</dd></div>
-        <div><dt><code>LEDGER_BACKUP_KEY</code></dt><dd>Ключ шифрования резервных копий.</dd></div>
-      </dl>
-    </section>
-    <section>
-      <h2>Подключения и договоры</h2>
-      <dl className="ledger-detail-fields">
-        <div><dt><code>LEDGER_AUTONAME_CONFIG</code></dt><dd>Путь к файлу с условиями договоров, календарём, подключениями Jira и налоговыми вводными.</dd></div>
-      </dl>
-    </section>
-  </div>;
+  return <ConnectedSettings client={useSessionState()?.client} />;
 }
 
 export default definePluginApp(app => {

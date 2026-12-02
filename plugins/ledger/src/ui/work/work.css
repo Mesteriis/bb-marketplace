@@ -28,6 +28,8 @@
 .ledger-work .lw-grid, .ledger-work .lw-stack, .ledger-work .lw-fields { display: grid; gap: var(--lw-gap); min-width: 0; }
 .ledger-work .lw-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; }
 .ledger-work .lw-fields { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; }
+.ledger-work .lw-time-zone { grid-column: 1 / -1; display: grid; gap: 4px; }
+.ledger-work .lw-time-zone label { max-inline-size: 24rem; }
 .ledger-work .lw-scope { margin-bottom: var(--lw-gap); }
 .ledger-work .lw-card { min-width: 0; padding: 20px; border: 1px solid var(--lw-line); border-radius: var(--ledger-radius, 16px); background: var(--lw-paper); }
 .ledger-work .lw-card-head, .ledger-work .lw-row, .ledger-work .lw-actions {

@@ -1,4 +1,6 @@
-import type { Actor } from "../../../core/registry/model.ts";
+import { businessContours } from "../../../core/registry/business-contours.ts";
+import { isTimeZone } from "../../../core/time/time-zone.ts";
+import type { Actor, RecordKind } from "../../../core/registry/model.ts";
 import type { JiraTime, ResolveTarget, Target } from "../../../core/time/contract.ts";
 import type { createRegistryStore } from "../registry/store.ts";
 
@@ -8,26 +10,49 @@ function compareIds(left: string, right: string): number {
   return 0;
 }
 
-export function resolveLedgerTarget(registry: ReturnType<typeof createRegistryStore>, actor: Actor): ResolveTarget {
-  function* records(kind: "project" | "contract") {
-    let after: number | undefined;
-    do {
-      const page = registry.list(actor, kind, { after, limit: 100 });
-      yield* page.items;
-      after = page.next ?? undefined;
-    } while (after !== undefined);
-  }
+type RegistryReader = Pick<ReturnType<typeof createRegistryStore>, "list">;
 
+function* records(registry: RegistryReader, actor: Actor, kind: RecordKind) {
+  let after: number | undefined;
+  do {
+    const page = registry.list(actor, kind, { after, limit: 100 });
+    yield* page.items;
+    after = page.next ?? undefined;
+  } while (after !== undefined);
+}
+
+export function ledgerTimeZone(registry: RegistryReader, actor: Actor): string {
+  const fallback = "Europe/Moscow";
+  try {
+    const contours = businessContours([
+      ...records(registry, actor, "client"),
+      ...records(registry, actor, "contract"),
+      ...records(registry, actor, "settlement"),
+    ]);
+    const businesses = [...records(registry, actor, "business")].filter(
+      business => business.kind === "business" && contours.get(business.id)?.has("autonomo"),
+    );
+    const [business] = businesses;
+    if (businesses.length === 1 && business.kind === "business" && business.timeZone && isTimeZone(business.timeZone)) {
+      return business.timeZone;
+    }
+  } catch {
+    return fallback;
+  }
+  return fallback;
+}
+
+export function resolveLedgerTarget(registry: ReturnType<typeof createRegistryStore>, actor: Actor): ResolveTarget {
   return ({ day, jira, taskId }) => {
     const issueKey = jira?.issueKey ?? taskId;
     if (!issueKey) return [];
     const projectKey = issueKey.match(/^([A-Z][A-Z0-9_]*)-[1-9][0-9]*$/)?.[1];
     if (jira && !projectKey) return [];
 
-    const projects = [...records("project")].filter(project => project.kind === "project")
+    const projects = [...records(registry, actor, "project")].filter(project => project.kind === "project")
       .filter(project => project.jiraProjectKey === projectKey && (!jira || project.jiraInstance === jira.instance));
     if (!projects.length) return [];
-    const contracts = [...records("contract")].filter(contract => contract.kind === "contract");
+    const contracts = [...records(registry, actor, "contract")].filter(contract => contract.kind === "contract");
     const result: Target[] = [];
     for (const project of projects) {
       for (const contract of contracts) {

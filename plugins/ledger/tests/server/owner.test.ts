@@ -141,3 +141,56 @@ test("server accepts a config containing legacy project and policy fields", asyn
   const registry = await rpc("workspace.registry", { token: await unlock() }) as { archive: string };
   assert.equal(registry.archive, "legacy");
 });
+
+test("time zone comes from exactly one autónomo business", async t => {
+  const { bb, unlock, rpc } = await setup(t);
+  const token = await unlock();
+  const storage = bb.storage.database();
+  const { createRegistryStore } = await import("../../src/adapters/bb/registry/store.ts");
+  const registry = createRegistryStore({
+    exec: sql => storage.exec(sql),
+    prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
+  });
+  const actor = { id: "synthetic-owner", role: "owner" as const };
+  const timeZone = async () => (await import("../../src/adapters/bb/composition/time.ts")).ledgerTimeZone(registry, actor);
+  assert.equal(await timeZone(), "Europe/Moscow");
+  for (const [id, contour] of [["independent", "autonomo"], ["employee", "employment"]]) {
+    await rpc("registry.add", { token, kind: "business", id, name: id, ...(contour === "employment" ? { timeZone: "UTC" } : {}) });
+    await rpc("registry.add", { token, kind: "client", id, businessId: id, name: id });
+    await rpc("registry.add", { token, kind: "contract", id, clientId: id, reference: id });
+    await rpc("registry.setSettlement", { token, clientId: id, contractId: id, contour, currency: "EUR", accountId: id });
+  }
+  assert.equal(await timeZone(), "Europe/Moscow");
+  const business = { kind: "business", id: "independent", name: "independent" };
+  await rpc("registry.update", { ...business, token, timeZone: "Europe/Madrid" });
+  assert.equal(await timeZone(), "Europe/Madrid");
+  await rpc("registry.setSettlement", { token, clientId: "employee", contractId: "employee", contour: "autonomo", currency: "EUR", accountId: "employee" });
+  assert.equal(await timeZone(), "Europe/Moscow");
+  await rpc("registry.setSettlement", { token, clientId: "employee", contractId: "employee", contour: "employment", currency: "EUR", accountId: "employee" });
+  storage.prepare<[string]>("UPDATE ledger_registry_records SET body=? WHERE kind='business' AND id='independent'")
+    .run(JSON.stringify({ ...business, timeZone: "Mars/Olympus" }));
+  assert.equal(await timeZone(), "Europe/Moscow");
+  const { ledgerTimeZone } = await import("../../src/adapters/bb/composition/time.ts");
+  assert.equal(ledgerTimeZone({ list() { throw new Error("Unavailable"); } }, actor), "Europe/Moscow");
+});
+
+test("registry writes reject an invalid business time zone and can read a legacy value", async t => {
+  const { bb, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  const business = { kind: "business", id: "zone", name: "Synthetic company" };
+  const invalid = { ...business, timeZone: "Mars/Olympus" };
+  await assert.rejects(rpc("registry.add", { ...invalid, token }), { code: "invalid" });
+  await rpc("registry.add", { ...business, token, timeZone: "Europe/Madrid" });
+  await assert.rejects(rpc("registry.update", { ...invalid, token }), { code: "invalid" });
+  assert.deepEqual(await rpc("registry.list", { token, kind: "business" }), {
+    items: [{ ...business, timeZone: "Europe/Madrid" }], next: null,
+  });
+  bb.storage.database().prepare<[string]>("UPDATE ledger_registry_records SET body=? WHERE kind='business' AND id='zone'")
+    .run(JSON.stringify(invalid));
+  assert.deepEqual(await rpc("registry.list", { token, kind: "business" }), { items: [invalid], next: null });
+});
+
+test("workspace time accepts the server's current day by default", async t => {
+  const { rpc, unlock } = await setup(t);
+  assert.deepEqual(await rpc("workspace.time", { token: await unlock(), taskId: "SYN-1" }), { targets: [] });
+});

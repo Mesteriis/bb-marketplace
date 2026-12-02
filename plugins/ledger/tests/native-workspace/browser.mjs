@@ -52,7 +52,11 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   };
   assert.equal(new URL(page.url()).pathname, settingsPath);
   await page.getByRole("heading", { name: "Конфигурация Ledger" }).waitFor();
+  const variables = page.locator("details").filter({ hasText: "Серверные переменные" });
+  assert.equal(await variables.evaluate(details => details.open), false);
+  await variables.locator("summary").click();
   await page.getByText("LEDGER_OWNER_VERIFIER_SHA256", { exact: true }).waitFor();
+  await variables.locator("summary").click();
   await screenshot("ledger-workspace-settings");
   await switchTheme(true);
   await page.evaluate(path => {
@@ -184,6 +188,11 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   await settings().click();
   assert.equal(new URL(page.url()).pathname, settingsPath);
   await page.getByRole("heading", { name: "Конфигурация Ledger" }).waitFor();
+  const business = page.getByRole("region", { name: "Компания проверки · autónomo, Трудовой контур" });
+  await business.getByLabel("Часовой пояс учёта времени", { exact: true }).waitFor();
+  await business.getByLabel("Банк", { exact: true }).fill("Учебный банк");
+  await business.getByRole("button", { name: "Сохранить предпринимателя" }).click();
+  await business.getByText("Запись сохранена.", { exact: true }).waitFor();
   await switchTheme(false);
   await page.goBack();
   await page.locator("#right").getByText("Клиент проверки", { exact: true }).waitFor();

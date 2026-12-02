@@ -1,5 +1,6 @@
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { updateInput } from "../../../core/registry/model.ts";
+import { isTimeZone } from "../../../core/time/time-zone.ts";
 import { Feedback, Form, useMutation, value as fieldValue } from "../primitives.tsx";
 import type { RegistryOperations } from "../types.ts";
 import { recordId } from "./ids.ts";
@@ -9,7 +10,7 @@ type RecordOf<K extends Editable["kind"]> = Extract<Editable, { kind: K }>;
 
 type FormProps<K extends Editable["kind"]> = {
   value?: RecordOf<K>;
-  operations: RegistryOperations;
+  operations: Pick<RegistryOperations, "add" | "update">;
   onDone(): void;
   records?: readonly { kind: string; id: string }[];
 };
@@ -29,43 +30,59 @@ function optional(data: FormData, key: string, previous?: string) {
   return readText(data, key, previous) || undefined;
 }
 
-function RegistryForm({ value, operations, onDone, records = [], kind, nameField, label, fields, children }:
+function RegistryForm({ value, operations, onDone, records = [], kind, nameField, label, fields, validate, children }:
   FormProps<Editable["kind"]> & {
     kind: Editable["kind"];
     nameField: "name" | "reference";
     label: string;
     fields(data: FormData): object;
+    validate?(data: FormData): boolean;
     children: ReactNode;
   }) {
   const mutation = useMutation(onDone);
   return <div>
-    <Form label={label} pending={mutation.pending} submit={data => mutation.run(async () => {
-      const taken = new Set(records.filter(record => record.kind === kind).map(record => record.id));
-      const id = value?.id ?? recordId(fieldValue(data, nameField), taken);
-      const result = updateInput.safeParse({ ...value, ...fields(data), kind, id });
-      if (!result.success) {
-        const [issue] = result.error.issues;
-        throw new Error(issue?.path.length ? "Проверьте значения полей." : issue?.message);
-      }
-      if (value) {
-        if (!operations.update) throw new Error("Правка реестра недоступна.");
-        await operations.update(result.data);
-      } else {
-        await operations.add(result.data);
-      }
-    }, "Запись сохранена.")}>
+    <Form label={label} pending={mutation.pending} resetOnSuccess={!value} submit={async data => {
+      if (validate && !validate(data)) return false;
+      return mutation.run(async () => {
+        const taken = new Set(records.filter(record => record.kind === kind).map(record => record.id));
+        const id = value?.id ?? recordId(fieldValue(data, nameField), taken);
+        const body = Object.fromEntries(Object.entries({ ...value, ...fields(data), kind, id })
+          .filter(([, field]) => field !== undefined));
+        const result = updateInput.safeParse(body);
+        if (!result.success) {
+          const [issue] = result.error.issues;
+          throw new Error(issue?.path.length ? "Проверьте значения полей." : issue?.message);
+        }
+        if (value) {
+          if (!operations.update) throw new Error("Правка реестра недоступна.");
+          await operations.update(result.data);
+        } else {
+          await operations.add(result.data);
+        }
+      }, "Запись сохранена.");
+    }}>
       {children}
     </Form>
     <Feedback mutation={mutation} />
   </div>;
 }
 
-export function BusinessForm(props: FormProps<"business">) {
+const timeZones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+
+export function BusinessForm({ showTimeZone = true, ...props }: FormProps<"business"> & { showTimeZone?: boolean }) {
   const { value } = props;
-  return <RegistryForm {...props} kind="business" nameField="name" label="Сохранить предпринимателя" fields={data => ({
+  const zoneId = useId();
+  const [zoneError, setZoneError] = useState(false);
+  return <RegistryForm {...props} kind="business" nameField="name" label="Сохранить предпринимателя" validate={data => {
+    if (!showTimeZone) return true;
+    const timeZone = optional(data, "timeZone", value?.timeZone);
+    const invalid = timeZone !== undefined && !isTimeZone(timeZone);
+    setZoneError(invalid);
+    return !invalid;
+  }} fields={data => ({
     name: readText(data, "name", value?.name), taxId: optional(data, "taxId", value?.taxId), address: optional(data, "address", value?.address),
     bankName: optional(data, "bankName", value?.bankName), iban: optional(data, "iban", value?.iban), bic: optional(data, "bic", value?.bic),
-    timeZone: optional(data, "timeZone", value?.timeZone),
+    timeZone: showTimeZone ? optional(data, "timeZone", value?.timeZone) : value?.timeZone,
   })}>
     <TextField label="Название" name="name" defaultValue={value?.name} required maxLength={500} />
     <TextField label="Налоговый номер" name="taxId" defaultValue={value?.taxId} maxLength={32} />
@@ -73,7 +90,19 @@ export function BusinessForm(props: FormProps<"business">) {
     <TextField label="Банк" name="bankName" defaultValue={value?.bankName} maxLength={500} />
     <TextField label="IBAN" name="iban" defaultValue={value?.iban} maxLength={500} />
     <TextField label="BIC" name="bic" defaultValue={value?.bic} maxLength={500} />
-    <TextField label="Часовой пояс учёта времени" name="timeZone" defaultValue={value?.timeZone} maxLength={64} />
+    {showTimeZone && <div className="lw-time-zone">
+      <TextField label="Часовой пояс учёта времени" name="timeZone" defaultValue={value?.timeZone} maxLength={64}
+        list={timeZones.length ? zoneId : undefined} onChange={() => setZoneError(false)}
+        aria-invalid={zoneError || undefined} aria-describedby={zoneError ? `${zoneId}-error ${zoneId}-help` : `${zoneId}-help`} />
+      {timeZones.length > 0 && <datalist id={zoneId}>
+        {timeZones.map(zone => <option key={zone} value={zone} />)}
+      </datalist>}
+      {zoneError && <p id={`${zoneId}-error`} className="lw-notice" role="alert">Укажите допустимый часовой пояс.</p>}
+      <small id={`${zoneId}-help`}>
+        <span>Изменение вступит в силу после перезапуска плагина.</span>{" "}
+        <span>Смена пояса меняет дни уже перенесённых списаний на границе суток.</span>
+      </small>
+    </div>}
   </RegistryForm>;
 }
 

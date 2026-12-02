@@ -19,7 +19,7 @@ type Method = RegistryMethod | keyof typeof timeSchemas;
 export type WorkScreenRpc = (method: Method, input: object, signal: AbortSignal) => Promise<unknown>;
 export type WorkTarget = { target: Target; label?: string };
 
-const registryPage = z.strictObject({
+export const registryPage = z.strictObject({
   items: z.array(registryRecord),
   next: z.number().int().positive().nullable(),
 });
@@ -117,12 +117,20 @@ export async function loadRegistry(
   signal: AbortSignal,
 ) {
   const kinds = ["business", "client", "project", "contract", "contractVersion", "rate", "signedFile"] as const;
-  const pages = await Promise.all(kinds.filter(kind => kind !== "signedFile" || signedFiles).map(async kind => {
+  return loadRegistryKinds(operations.list, kinds.filter(kind => kind !== "signedFile" || signedFiles), signal);
+}
+
+export async function loadRegistryKinds(
+  list: ReturnType<typeof createWorkScreenOperations>["list"],
+  kinds: readonly z.infer<typeof recordKind>[],
+  signal?: AbortSignal,
+) {
+  const pages = await Promise.all(kinds.map(async kind => {
     const records: z.infer<typeof registryRecord>[] = [];
     let after: number | undefined;
     do {
-      signal.throwIfAborted();
-      const { items, next } = await operations.list(kind, after);
+      signal?.throwIfAborted();
+      const { items, next } = await list(kind, after);
       if (next !== null && next <= (after ?? 0)) throw new Error("Сервер Ledger вернул повторный курсор реестра.");
       if (items.some(item => item.kind !== kind)) throw new Error("Сервер Ledger вернул записи другого вида.");
       records.push(...items);

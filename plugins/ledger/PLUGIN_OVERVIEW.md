@@ -18,6 +18,8 @@ Ledger переносит счета, оригиналы PDF и списания
 
 ### Серверная настройка
 
+Реквизиты и пояс учёта времени правятся в «Конфигурации Ledger». Пояс применяется после перезапуска, резервное значение — `Europe/Moscow`.
+
 Задайте `LEDGER_OWNER_VERIFIER_SHA256` серверу BB по протоколу из `src/adapters/bb/access/README.md`. `POST /owner/unlock` выдаёт токен приватных RPC, `POST /owner/revoke` завершает сессию. Импорт и сверка принимают подтверждение предпросмотра в поле `confirmation`. Поиск Telegram привязан к выбранному треду и сессии владельца.
 
 Импорт читает `mapping.json`, `invoices.sqlite` и `work.sqlite` из каталога `plugins/makosh-ledger/mactower-import` внутри каталога данных BB. Сессия нужна для `import.preview`, `import.apply` и `import.journal`.

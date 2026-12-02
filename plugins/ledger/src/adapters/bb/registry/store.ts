@@ -5,6 +5,7 @@ import {
   type Actor, type EmploymentDocument, type EmploymentUpload, type JournalEntry, type Rate, type RecordInput, type RecordKind, type RegistryRecord, type Settlement,
   type updateInput,
 } from "../../../core/registry/model.ts";
+import { isTimeZone } from "../../../core/time/time-zone.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "./migration.ts";
 
@@ -79,8 +80,13 @@ export function createRegistryStore(db: ImportDatabase) {
     return row ? decode(row.body) as Rate : null;
   }
 
-  function validateReferences(input: RecordInput) {
+  function validateRecord(input: RecordInput) {
     switch (input.kind) {
+      case "business":
+        if (input.timeZone !== undefined && !isTimeZone(input.timeZone)) {
+          throw new RegistryError("invalid", "Укажите допустимый часовой пояс.");
+        }
+        break;
       case "client":
         requireRecord("business", input.businessId);
         break;
@@ -173,7 +179,7 @@ export function createRegistryStore(db: ImportDatabase) {
       const author = requireAccess(actor, input.kind, true);
       return registryTransaction(db, () => {
         if (find(input.kind, input.id)) throw new RegistryError("conflict", "Запись с таким идентификатором уже существует.");
-        validateReferences(input);
+        validateRecord(input);
         const record = input.kind === "signedFile" ? saveFile(input) : input;
         insert(author, record);
         return record;
@@ -187,7 +193,7 @@ export function createRegistryStore(db: ImportDatabase) {
           || ("clientId" in input && "clientId" in before && input.clientId !== before.clientId)) {
           throw new RegistryError("invalid", "Нельзя менять родительскую запись реестра.");
         }
-        validateReferences(input);
+        validateRecord(input);
         db.prepare("UPDATE ledger_registry_records SET body=? WHERE kind=? AND id=?")
           .run(JSON.stringify(input), input.kind, input.id);
         journal(author, "update", input, before);
