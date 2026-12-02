@@ -7,7 +7,7 @@ const label = z.string().trim().min(1).max(500);
 const currency = z.string().regex(/^[A-Z]{3}$/);
 const minor = z.string().regex(/^[1-9][0-9]{0,29}$/);
 const taxId = z.string().min(1).max(32);
-const decimal = z.string().regex(/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?$/);
+export const decimal = z.string().regex(/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?$/);
 const business = z.strictObject({
   kind: z.literal("business"), id, name: label,
   taxId: taxId.optional(), address: label.optional(), bankName: label.optional(),

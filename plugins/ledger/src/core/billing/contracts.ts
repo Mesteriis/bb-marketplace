@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { id, rate, rateAt } from "../registry/model.ts";
+import { decimal, id, rate, rateAt } from "../registry/model.ts";
 import type { Rate } from "../registry/model.ts";
 import { calendarEntry, timeSchemas } from "../time/contract.ts";
 import type { BillingRatesResult } from "../billing-fx/rates.ts";
@@ -10,7 +10,6 @@ export const key = z.strictObject({ contractId: id, month });
 const description = z.string().trim().min(1).max(2000);
 const amount = z.string().regex(/^(0|[1-9][0-9]{0,29})$/);
 const positiveAmount = amount.refine(value => value !== "0");
-const decimal = z.string().regex(/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?$/);
 export const contractPolicy = z.strictObject({
   contractId: id, versionId: id, source: description, eurSurcharge: decimal,
   surchargeSource: description, issuanceChannel: description,
