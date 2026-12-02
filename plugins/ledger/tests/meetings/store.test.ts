@@ -8,7 +8,7 @@ import { setup } from "../server/fixture.ts";
 
 const at = (value: string) => Date.parse(value);
 const upcoming = (key: string, startsAt: string, endsAt: string | null, meetingId: string | null = null) =>
-  ({ key, title: `Синк ${key.slice(0, 5)}`, startsAt: at(startsAt), endsAt: endsAt && at(endsAt), meetingId });
+  ({ key, title: `Синк ${key.slice(0, 5)}`, startsAt: at(startsAt), endsAt: endsAt === null ? null : at(endsAt), meetingId });
 
 function memory(): ImportDatabase & { close(): void } {
   const db = new DatabaseSync(":memory:");

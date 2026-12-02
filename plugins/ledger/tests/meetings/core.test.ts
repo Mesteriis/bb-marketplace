@@ -65,7 +65,7 @@ function sources(overrides: Partial<QueueSources> = {}): QueueSources {
   };
 }
 const event = (key: string, title: string, startsAt: string, endsAt: string | null, extra: Partial<QueueSources["events"][number]> = {}) =>
-  ({ key, series: seriesOf(key), title, startsAt: at(startsAt), endsAt: endsAt && at(endsAt), meetingId: null, removed: false, ...extra });
+  ({ key, series: seriesOf(key), title, startsAt: at(startsAt), endsAt: endsAt === null ? null : at(endsAt), meetingId: null, removed: false, ...extra });
 const recording = (id: string, title: string, startedAt: string, durationSec: number, eventKey: string | null = null) =>
   ({ id, title, recordingStartedAt: at(startedAt), endedAt: at(startedAt) + durationSec * 1000, durationSec, eventKey });
 
