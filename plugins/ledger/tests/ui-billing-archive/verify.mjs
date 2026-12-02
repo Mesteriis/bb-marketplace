@@ -141,6 +141,46 @@ try {
         assert.equal(layout.background, colorScheme === "dark" ? "rgb(18, 18, 18)" : "rgb(255, 255, 255)");
         assert.equal(layout.fits, true);
         assert.equal(layout.columns, width === 390 ? 1 : 2);
+        // BB at 1440 px with its sidebar and right context panel leaves the plugin about 545 px.
+        for (const pane of width === 1440 ? [null, 545] : [null]) {
+          await page.evaluate(limit => { document.querySelector("#root").style.maxWidth = limit ? `${limit}px` : ""; }, pane);
+          const broken = await close.locator("table").evaluate(table => {
+            const lines = (element, text) => {
+              const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+              let joined = "";
+              const nodes = [];
+              while (walker.nextNode()) { nodes.push([walker.currentNode, joined.length]); joined += walker.currentNode.data; }
+              const start = joined.indexOf(text);
+              if (start < 0) return [`нет «${text}»`];
+              const at = offset => { const [node, base] = nodes.findLast(([, base]) => base <= offset); return [node, offset - base]; };
+              const range = document.createRange();
+              range.setStart(...at(start));
+              range.setEnd(...at(start + text.length - 1));
+              range.setEnd(range.endContainer, range.endOffset + 1);
+              return new Set([...range.getClientRects()].filter(rect => rect.width > 0).map(rect => Math.round(rect.top)));
+            };
+            const problems = [];
+            for (const cell of table.querySelectorAll("th, td")) {
+              const text = cell.textContent;
+              const values = cell.matches(":last-child:not(:first-child)") && cell.closest("tbody, tfoot") ? [text]
+                : [...text.matchAll(/[\d\u00a0]+(?:,\d+)? [A-Z]{3}(?:\/ч)?|\d+ (?:ч|мин|с)|[^\s×]+/g)].map(match => match[0]);
+              for (const value of values) {
+                const tops = lines(cell, value);
+                if (Array.isArray(tops) || tops.size !== 1) problems.push(`${value}: ${Array.isArray(tops) ? tops[0] : tops.size} строк`);
+              }
+            }
+            return problems;
+          });
+          assert.deepEqual(broken, [], `Разрыв значения в таблице расчёта · ${width}px · панель ${pane ?? "во всю ширину"} · ${colorScheme}`);
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+          if (process.env.UI_SCREENSHOTS && pane) await close.screenshot({
+            path: resolve(process.env.UI_SCREENSHOTS, `month-close-table-${direct ? "direct" : "rub"}-${width}-pane${pane}-${colorScheme}.png`),
+          });
+          if (process.env.UI_SCREENSHOTS && width === 390) await close.screenshot({
+            path: resolve(process.env.UI_SCREENSHOTS, `month-close-table-${direct ? "direct" : "rub"}-390-${colorScheme}.png`),
+          });
+        }
+        await page.evaluate(() => { document.querySelector("#root").style.maxWidth = ""; });
         console.log(`PASS ${direct ? "без пересчёта" : "с пересчётом"} · ${width}px · ${colorScheme} · закрытие и счета`);
       }
     }

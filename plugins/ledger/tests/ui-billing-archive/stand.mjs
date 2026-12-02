@@ -76,7 +76,7 @@ function Stand() {
     h(ImportedInvoicesPanel, { client: archiveClient.current }),
     h("button", { onClick: () => setFailOpen(true) }, "Запретить открытие"),
     h(MonthClose, {
-      access, projectName: id => id === "A" ? "Проект A" : id,
+      access, projectName: id => id === "A" ? "Проект A Золотая запись долгосрочного сопровождения" : id,
       data: ready(verified
         ? { kind: "preview", selection, latest: closed, preview: { calculation: previewCalculation, savedVersion: 1, changed: true, digest: (sameCurrency ? "c" : "b").repeat(64) } }
         : { kind: "unverified-rate", message: "Требуется подтверждение курса." }),

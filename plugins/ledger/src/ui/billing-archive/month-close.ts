@@ -64,7 +64,7 @@ function CalculatedMonth({ selection, preview, latest, projectName, closeAllowed
         h("tbody", null, calc.lines.map(line => h("tr", { key: line.projectId },
           h("th", { scope: "row" }, projectName(line.projectId)),
           h("td", null, line.rates.map(({ rate, seconds }) => h("div", { key: rate.id },
-            `${duration(seconds)} × ${money(rate.minor, rate.currency, workPlaces)}/ч`))),
+            h("span", null, duration(seconds)), " × ", h("span", null, `${money(rate.minor, rate.currency, workPlaces)}/ч`)))),
           h("td", null, money("minor" in line ? line.minor : line.rubMinor, workCurrency, workPlaces))))),
         h("tfoot", null, h("tr", null, h("th", { scope: "row", colSpan: 2 }, "Итого за работы"), h("td", null, money(direct ? calc.servicesMinor : calc.servicesRubMinor, workCurrency, workPlaces)))))),
       !calc.lines.length && h("p", null, "За период нет часов к оплате."),

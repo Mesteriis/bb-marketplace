@@ -1,6 +1,8 @@
 .ledger-billing-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  /* At most two columns, chosen by the plugin pane width rather than the window: BB side panels can leave the
+     pane narrow on a wide screen. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(24rem, (100% - var(--ledger-gap, 20px)) / 2)), 1fr));
   gap: var(--ledger-gap, 20px);
   align-items: start;
 }
@@ -14,13 +16,12 @@
 .ledger-billing-table { overflow-x: auto; }
 .ledger-billing-table table { width: 100%; border-collapse: collapse; }
 .ledger-billing-table :is(th, td) { text-align: start; padding: .45rem; border-bottom: 1px solid var(--ledger-line, #e6e1ea); }
+.ledger-billing-table :is(th, td) { overflow-wrap: break-word; }
 .ledger-billing-table :is(th, td):last-child { text-align: end; font-variant-numeric: tabular-nums; }
+.ledger-billing-table :is(tbody, tfoot) td:last-child, .ledger-billing-table td span { white-space: nowrap; }
 .ledger-billing-actions, .ledger-billing-fields, .ledger-billing-form fieldset { display: grid; gap: .65rem; }
 .ledger-billing-actions { margin-top: 1rem; }
 .ledger-billing-form fieldset { padding: 0; border: 0; min-inline-size: 0; }
 .ledger-billing-form select, .ledger-billing-form input { width: 100%; min-width: 0; }
-@media (max-width: 760px) {
-  .ledger-billing-grid { grid-template-columns: minmax(0, 1fr); }
-}
 
 .ledger-billing-upload { margin-bottom: 1rem; }
