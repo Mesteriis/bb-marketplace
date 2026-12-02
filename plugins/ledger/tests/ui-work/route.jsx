@@ -147,6 +147,11 @@ function Route() {
       <button onClick={() => setOffline(value => !value)}>Сменить доступность Jira</button>
       <button onClick={() => { calendarError = "jira_unavailable"; }}>Ошибка календаря</button>
       <button onClick={() => { addError = "forbidden"; }}>Ошибка сохранения</button>
+      {["autonomo", "employment"].map(contour => <button key={contour} onClick={() => setRegistry(previous => [
+        ...previous.filter(record => record.kind !== "settlement"),
+        { kind: "settlement", id: "settlement", clientId: "testovyy-klient", contractId: "t-02", contour,
+          currency: contour === "employment" ? "RUB" : "EUR", accountId: "synthetic-account" },
+      ])}>Контур {contour}</button>)}
     </nav>
     <main className={window.ledgerEmptyRegistry ? "ledger-theme" : undefined}>
       <WorkScreens screen={screen} registry={{

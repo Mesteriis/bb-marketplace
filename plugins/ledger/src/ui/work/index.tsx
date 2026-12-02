@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { AccountingProfile } from "./accounting-profile/index.tsx";
 import { EmploymentDocuments, type EmploymentDocumentsProps } from "./employment-documents/index.tsx";
+import { businessUsesTimeZone } from "../../core/registry/business-contours.ts";
 import { Contracts } from "./contracts.tsx";
 import { BusinessForm, ClientForm, ProjectForm } from "./registry-forms/index.tsx";
 import { Time } from "./time.tsx";
@@ -118,7 +119,7 @@ function ClientRegistry({ registry, businesses, client, projects, project, hasCl
   }
 
   if (canEdit && !businesses.length && !hasClients) {
-    return <BusinessForm {...formProps} />;
+    return <BusinessForm showTimeZone={false} {...formProps} />;
   }
 
   const firstClient = canEdit && !hasClients && businesses.length > 0;
@@ -128,7 +129,8 @@ function ClientRegistry({ registry, businesses, client, projects, project, hasCl
     {canUpdate && businesses.map(item => <Row key={item.id} title={item.name} detail="Предприниматель">
       {action("business", "Изменить предпринимателя", item.id)}
     </Row>)}
-    {canUpdate && editor?.kind === "business" && business && <BusinessForm key={business.id} value={business} {...formProps} />}
+    {canUpdate && editor?.kind === "business" && business && <BusinessForm key={business.id} value={business}
+      showTimeZone={businessUsesTimeZone(records, business.id)} {...formProps} />}
     {(canCreateClient || canEdit && client) && <div className="lw-actions">
       {canCreateClient && action("client", "Новый клиент")}
       {client && canUpdate && action("client", "Изменить клиента", client.id)}

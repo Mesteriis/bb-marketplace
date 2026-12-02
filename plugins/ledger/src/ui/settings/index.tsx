@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { businessContours } from "../../core/registry/business-contours.ts";
+import { businessContours, businessUsesTimeZone } from "../../core/registry/business-contours.ts";
 import type { RegistryRecord } from "../../core/registry/model.ts";
 import { BusinessForm } from "../work/registry-forms/index.tsx";
 import type { RegistryOperations } from "../work/types.ts";
@@ -48,7 +48,7 @@ export function BusinessSettings({ records, operations, onDone }: {
     const headingId = `${headingPrefix}-${business.id}`;
     return <section className="lw-card" key={business.id} aria-labelledby={headingId}>
       <h2 id={headingId}>{business.name} · {labels.join(", ") || "Контур договоров не задан"}</h2>
-      <BusinessForm value={business} showTimeZone={autonomo} operations={operations} onDone={onDone} />
+      <BusinessForm value={business} showTimeZone={businessUsesTimeZone(records, business.id)} operations={operations} onDone={onDone} />
     </section>;
   });
 }

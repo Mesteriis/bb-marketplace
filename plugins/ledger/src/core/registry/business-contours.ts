@@ -18,3 +18,8 @@ export function businessContours(records: readonly RegistryRecord[]) {
   }
   return contours;
 }
+
+/** The accounting time zone applies only to a business with an autónomo contour; the server reads it the same way. */
+export function businessUsesTimeZone(records: readonly RegistryRecord[], businessId: string) {
+  return businessContours(records).get(businessId)?.has("autonomo") ?? false;
+}

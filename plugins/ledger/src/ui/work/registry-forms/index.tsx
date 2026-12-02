@@ -71,7 +71,8 @@ function RegistryForm({ value, operations, onDone, records = [], kind, nameField
 
 const timeZones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
 
-export function BusinessForm({ showTimeZone = true, ...props }: FormProps<"business"> & { showTimeZone?: boolean }) {
+/** `showTimeZone` follows `businessUsesTimeZone`; a hidden zone keeps its stored value on save. */
+export function BusinessForm({ showTimeZone, ...props }: FormProps<"business"> & { showTimeZone: boolean }) {
   const { value } = props;
   const zoneId = useId();
   const [zoneError, setZoneError] = useState(false);

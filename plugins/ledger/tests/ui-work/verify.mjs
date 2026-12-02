@@ -58,9 +58,8 @@ async function verifyRegistry(width, colorScheme) {
 
     await button("Сохранить предпринимателя").waitFor();
     await keyboardForm("Сохранить предпринимателя",
-      ["Название", "Налоговый номер", "Адрес", "Банк", "IBAN", "BIC", "Часовой пояс учёта времени"], "business");
+      ["Название", "Налоговый номер", "Адрес", "Банк", "IBAN", "BIC"], "business");
     await field("Название").fill("Тестовый предприниматель");
-    await field("Часовой пояс учёта времени").fill("Europe/Madrid");
     await button("Сохранить предпринимателя").click();
     await keyboardForm("Сохранить клиента",
       ["Предприниматель", "Название", "Юридическое название", "Адрес", "Код страны", "Налоговый номер", "Тип для налогов"], "client");
@@ -127,7 +126,7 @@ async function verifyRegistry(width, colorScheme) {
     await button("Сохранить договор").click();
     await page.getByText("Открыть T-02", { exact: true }).waitFor();
     assert.deepEqual(await inputs("add"), [
-      { kind: "business", id: "testovyy-predprinimatel", name: "Тестовый предприниматель", timeZone: "Europe/Madrid" },
+      { kind: "business", id: "testovyy-predprinimatel", name: "Тестовый предприниматель" },
       { kind: "client", id: "testovyy-klient", businessId: "testovyy-predprinimatel",
         name: "Тестовый клиент", legalName: "Тестовая компания", country: "ES", taxKind: "es_business" },
       { kind: "project", id: "local-project", clientId: "testovyy-klient", name: "Local Project" },
@@ -144,13 +143,29 @@ async function verifyRegistry(width, colorScheme) {
       name: "Клиент после правки", legalName: "Тестовая компания", country: "ES", taxKind: "es_business",
     }]);
     await button("Изменить предпринимателя").click();
-    assert.equal(await field("Часовой пояс учёта времени").inputValue(), "Europe/Madrid");
+    assert.equal(await field("Часовой пояс учёта времени").count(), 0, "Без контура autónomo пояс не показывается");
+    await button("Изменить предпринимателя").click();
+    await button("Контур autonomo").click();
+    await button("Изменить предпринимателя").click();
+    await field("Часовой пояс учёта времени").fill("Europe/Madrid");
     await field("Название").fill("Предприниматель после правки");
     await button("Сохранить предпринимателя").click();
     await page.getByText("Предприниматель после правки", { exact: true }).waitFor();
     assert.deepEqual((await inputs("update")).at(-1), {
       kind: "business", id: "testovyy-predprinimatel", name: "Предприниматель после правки", timeZone: "Europe/Madrid",
     });
+    await button("Контур employment").click();
+    await button("Изменить предпринимателя").click();
+    await field("Название").waitFor();
+    assert.equal(await field("Часовой пояс учёта времени").count(), 0, "У трудового предпринимателя пояс не показывается");
+    if (process.env.LEDGER_WORK_CAPTURE) await page.screenshot({ fullPage: true,
+      path: resolve(process.env.LEDGER_WORK_CAPTURE, `clients-employment-business-${width}-${colorScheme}.png`) });
+    await field("Название").fill("Трудовой предприниматель");
+    await button("Сохранить предпринимателя").click();
+    await page.getByText("Трудовой предприниматель", { exact: true }).waitFor();
+    assert.deepEqual((await inputs("update")).at(-1), {
+      kind: "business", id: "testovyy-predprinimatel", name: "Трудовой предприниматель", timeZone: "Europe/Madrid",
+    }, "Сохранённый пояс трудового предпринимателя не теряется при правке");
 
     await button("Новый проект").click();
     await field("Название").fill("Second Project");
@@ -162,7 +177,7 @@ async function verifyRegistry(width, colorScheme) {
     assert.equal(await button("Сохранить проект").count(), 0, "Смена проекта закрывает правку прежней записи");
     await select("Проект").selectOption("local-project");
     assert.equal(await button("Сохранить проект").count(), 0, "Возврат к проекту не открывает старую форму");
-    assert.equal((await inputs("update")).length, 2);
+    assert.equal((await inputs("update")).length, 3);
 
     await button("Изменить проект").click();
     await field("Название").fill("Local Project Updated");
