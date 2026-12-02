@@ -231,6 +231,38 @@ try {
   await field("База").fill("70.05");
   assert.equal(await field("IVA").inputValue(), "7.01");
   assert.equal(await field("Сумма").inputValue(), "77.06");
+  const generalCurrency = field("Валюта");
+  await generalCurrency.clear();
+  assert.deepEqual(errors, [], "Очистка валюты не должна прерывать рендер");
+  assert.equal(await field("Сумма").inputValue(), "");
+  for (const [letter, currency, total] of [["U", "U", ""], ["S", "US", ""], ["D", "USD", "77.06"]]) {
+    await generalCurrency.pressSequentially(letter);
+    assert.equal(await generalCurrency.inputValue(), currency);
+    assert.equal(await field("База").inputValue(), "70.05");
+    assert.equal(await field("Сумма").inputValue(), total);
+  }
+  for (const unsupported of ["XXX", "ZZZ"]) {
+    await generalCurrency.clear();
+    await generalCurrency.pressSequentially(unsupported);
+    assert.equal(await field("Сумма").inputValue(), "");
+    await form.getByRole("button", { name: "Сохранить расход" }).click();
+    assert.equal(await generalCurrency.evaluate(input => input.validationMessage), "Укажите поддерживаемый код валюты.");
+    assert.equal(await field("База").inputValue(), "70.05");
+    assert.deepEqual(await call("expense_list", { projectId: "_general" }), []);
+  }
+  await generalCurrency.clear();
+  await generalCurrency.pressSequentially("USD");
+  await field("База").clear();
+  await field("База").pressSequentially("70.");
+  assert.equal(await field("Сумма").inputValue(), "");
+  await form.getByRole("button", { name: "Сохранить расход" }).click();
+  assert.equal(await field("База").evaluate(input => input.validationMessage), "Проверьте точность и формат суммы.");
+  await field("База").pressSequentially("05");
+  await field("IVA").clear();
+  await field("IVA").pressSequentially("7.x");
+  assert.equal(await field("Сумма").inputValue(), "");
+  await form.getByRole("button", { name: "Сохранить расход" }).click();
+  assert.equal(await field("IVA").evaluate(input => input.validationMessage), "Проверьте точность и формат суммы.");
   await field("IVA").fill("7.00");
   assert.equal(await field("Сумма").inputValue(), "77.05");
   for (const colorScheme of ["light", "dark"]) {
@@ -249,9 +281,34 @@ try {
   const [saved] = await call("expense_list", { projectId: "_general" });
   assert.deepEqual(saved.vat, { baseMinor: "7005", rate: "10", vatMinor: "700" });
   assert.equal(saved.minor, "7705");
+  assert.equal(saved.currency, "USD");
   assert.equal(await field("База").inputValue(), "");
   await button("Расходы проекта").click();
   await page.getByRole("heading", { name: "Компенсации по чекам" }).waitFor();
+  await label("Поставщик").fill("Тестовый поставщик");
+  await label("Дата расхода").fill("2026-11-24");
+  await label("Основание").fill("Подписка по чеку");
+  const projectAmount = label("Сумма расхода");
+  const projectCurrency = label("Валюта");
+  await projectAmount.clear();
+  await projectAmount.pressSequentially("19.x");
+  await button("Сохранить расход").click();
+  assert.equal(await projectAmount.evaluate(input => input.validationMessage), "Проверьте точность и формат суммы.");
+  await projectAmount.fill("19.07");
+  for (const unsupported of ["US", "XXX", "ZZZ"]) {
+    await projectCurrency.clear();
+    await projectCurrency.pressSequentially(unsupported);
+    await button("Сохранить расход").click();
+    assert.equal(await projectCurrency.evaluate(input => input.validationMessage), "Укажите поддерживаемый код валюты.");
+    assert.equal(await projectAmount.inputValue(), "19.07");
+    assert.equal((await call("expense_list", { projectId }))[0].currency, "EUR");
+  }
+  await projectCurrency.clear();
+  await projectCurrency.pressSequentially("USD");
+  assert.equal(await projectAmount.inputValue(), "19.07");
+  await button("Сохранить расход").click();
+  await shown("Расход сохранён.");
+  assert.equal((await call("expense_list", { projectId }))[0].currency, "USD");
   assert.deepEqual(errors, []);
   console.log("PASS Chromium: согласованная компенсация по чеку, обязательная причина расхождения, расход, ручной оригинал, поиск Mail/Telegram и отказ доступа, повтор CSV, конфликт, частичная оплата с комиссией, общие расходы и редактируемый IVA, ширины 1440/390 в светлой и тёмной темах.");
 } finally {

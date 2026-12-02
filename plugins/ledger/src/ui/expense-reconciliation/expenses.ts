@@ -22,6 +22,8 @@ export interface ExpensesProps {
   saveExpense: (value: Expense) => Promise<Expense>;
 }
 
+const supportedCurrencies = new Set(Intl.supportedValuesOf("currency"));
+
 const categories: Record<Expense["category"], string> = {
   equipment: "Оборудование",
   accountant: "Бухгалтер",
@@ -51,10 +53,11 @@ function ExpenseProject({ projectId, expenses, compensations, confirmCompensatio
   const [base, setBase] = useState("");
   const [rate, setRate] = useState<NonNullable<Expense["vat"]>["rate"]>("21");
   const [editedVat, setEditedVat] = useState<string>();
-  const places = currencyPlaces(currency.trim().toUpperCase());
+  const currencyCode = currency.trim().toUpperCase();
   let iva = editedVat ?? "";
   let total = "";
-  if (general && base) {
+  if (general && base && supportedCurrencies.has(currencyCode)) {
+    const places = currencyPlaces(currencyCode);
     try {
       const baseMinor = BigInt(minorUnits(base, places, 18));
       iva = editedVat ?? decimalAmount((baseMinor * BigInt(rate) + 50n) / 100n, places);
@@ -82,41 +85,51 @@ function ExpenseProject({ projectId, expenses, compensations, confirmCompensatio
         claim, confirmCompensation,
       }))),
     card("Новый расход",
-      h("form", { onSubmit: (event: SyntheticEvent<HTMLFormElement>) => {
-        event.preventDefault();
-        const form = event.currentTarget;
-        const values = new FormData(form);
-        void action.run(async () => {
-          const currency = dataValue(values, "currency").toUpperCase();
-          if (!/^[A-Z]{3}$/.test(currency)) throw new Error("Укажите трёхбуквенный код валюты.");
-          const id = draftId ?? newExpenseId();
-          const places = currencyPlaces(currency);
-          const vat = general ? {
-            baseMinor: minorUnits(dataValue(values, "base"), places, 18),
-            rate,
-            vatMinor: minorUnits(dataValue(values, "iva"), places, 18),
-          } : undefined;
-          const value = expense.safeParse({
-            id, projectId, currency, supplier: dataValue(values, "supplier"), date: dataValue(values, "date"),
-            minor: vat ? (BigInt(vat.baseMinor) + BigInt(vat.vatMinor)).toString()
-              : minorUnits(dataValue(values, "amount"), places, 18),
-            ...(vat ? { vat } : {}),
-            category: dataValue(values, "category"), basis: dataValue(values, "basis"),
-          });
-          if (!value.success) throw new Error("Проверьте дату, поставщика, основание и положительную сумму расхода.");
-          setDraftId(id);
-          await saveExpense(value.data);
-          setDraftId(undefined);
-          form.reset();
-          if (general) {
-            setBase("");
-            setEditedVat(undefined);
-            setRate("21");
-            setCurrency("EUR");
+      h("form", {
+        noValidate: true,
+        onInput: (event: SyntheticEvent<HTMLFormElement>) => {
+          for (const input of event.currentTarget.querySelectorAll<HTMLInputElement>("input:invalid")) {
+            if (input.validity.customError) input.setCustomValidity("");
           }
-          return "Расход сохранён.";
-        });
-      } },
+        },
+        onSubmit: (event: SyntheticEvent<HTMLFormElement>) => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          const values = new FormData(form);
+          const currency = dataValue(values, "currency").toUpperCase();
+          if (!supportedCurrencies.has(currency)) {
+            showFieldError(form, "currency", "Укажите поддерживаемый код валюты.");
+            return;
+          }
+          const places = currencyPlaces(currency);
+          const amount = readExpenseAmount(form, values, general ? "base" : "amount", places);
+          if (amount === undefined) return;
+          const vatMinor = general ? readExpenseAmount(form, values, "iva", places) : undefined;
+          if ((general && vatMinor === undefined) || !form.reportValidity()) return;
+          const vat = vatMinor === undefined ? undefined : { baseMinor: amount, rate, vatMinor };
+          void action.run(async () => {
+            const id = draftId ?? newExpenseId();
+            const value = expense.safeParse({
+              id, projectId, currency, supplier: dataValue(values, "supplier"), date: dataValue(values, "date"),
+              minor: vat ? (BigInt(vat.baseMinor) + BigInt(vat.vatMinor)).toString() : amount,
+              ...(vat ? { vat } : {}),
+              category: dataValue(values, "category"), basis: dataValue(values, "basis"),
+            });
+            if (!value.success) throw new Error("Проверьте дату, поставщика, основание и положительную сумму расхода.");
+            setDraftId(id);
+            await saveExpense(value.data);
+            setDraftId(undefined);
+            form.reset();
+            if (general) {
+              setBase("");
+              setEditedVat(undefined);
+              setRate("21");
+              setCurrency("EUR");
+            }
+            return "Расход сохранён.";
+          });
+        },
+      },
         h("fieldset", { disabled: action.busy || expenses.status !== "ready" },
           h("div", { className: "ledger-record-fields" },
             field("Поставщик", id => h("input", { id, name: "supplier", required: true, maxLength: 255 })),
@@ -141,6 +154,22 @@ function ExpenseProject({ projectId, expenses, compensations, confirmCompensatio
             field("Основание", id => h("textarea", { id, name: "basis", required: true, maxLength: 2000, rows: 2 }))),
           h("button", { type: "submit", className: "ledger-record-primary" }, "Сохранить расход")),
         action.feedback)));
+}
+
+function showFieldError(form: HTMLFormElement, name: string, message: string) {
+  const input = form.elements.namedItem(name);
+  if (!(input instanceof HTMLInputElement)) return;
+  input.setCustomValidity(message);
+  input.reportValidity();
+}
+
+function readExpenseAmount(form: HTMLFormElement, values: FormData, name: string, places: number) {
+  try {
+    return minorUnits(dataValue(values, name), places, 18);
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    showFieldError(form, name, error.message);
+  }
 }
 
 function decimalAmount(minor: bigint, places: number) {
