@@ -177,3 +177,17 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   assert.deepEqual(errors, []);
   console.log("PASS: native slots, settings navigation, protected client details, one session across routes, live theme cascade across slots, details cleared on logout");
 });
+
+test("Доверенная сессия BB открывает Ledger без кнопки выхода", async t => {
+  const { post, rpc } = await setup(t);
+  const { page, errors } = await openLedger(t, { post, rpc, trusted: true });
+  const nav = page.getByRole("navigation", { name: "Разделы Ledger" });
+  await nav.waitFor();
+  await page.getByRole("main", { name: "Обзор", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Выйти", exact: true }).count(), 0);
+  assert.equal(await page.getByLabel("Ключ доступа").count(), 0);
+  await nav.getByRole("button", { name: "Клиенты", exact: true }).click();
+  await page.getByRole("main", { name: "Клиенты", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Выйти", exact: true }).count(), 0);
+  assert.deepEqual(errors, []);
+});

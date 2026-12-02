@@ -58,7 +58,7 @@ const bundle = await build({
   bundle: true, jsx: "automatic", write: false, outdir: "out", nodePaths,
   alias: { react: resolve(nodePaths[0], "react"), "react-dom": resolve(nodePaths[0], "react-dom") },
 });
-export async function openLedger(t, { post, rpc }, startPath = workspacePath) {
+export async function openLedger(t, { post, rpc, trusted = false }, startPath = workspacePath) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -71,9 +71,11 @@ export async function openLedger(t, { post, rpc }, startPath = workspacePath) {
     const path = new URL(request.url()).pathname;
     if (path.includes("/http/owner/")) {
       const endpoint = path.slice(path.indexOf("/owner/"));
-      if (endpoint === "/owner/enter") return route.fulfill({ status: 404 });
+      if (endpoint === "/owner/enter" && !trusted) return route.fulfill({ status: 404 });
       if (endpoint === "/owner/unlock") calls.unlocks++;
-      const response = await post(endpoint, request.headers().authorization.slice(7));
+      const response = endpoint === "/owner/enter"
+        ? await post("/owner/unlock", "A".repeat(43))
+        : await post(endpoint, request.headers().authorization.slice(7));
       return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
     }
     if (path === "/rpc") {

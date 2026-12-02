@@ -141,5 +141,7 @@ export function LedgerAppShell({ client, screens, work, navigation }: LedgerAppS
     },
   });
 
-  return h(Workspace, { key: last.key, client, session, screens, work, navigation, onLogout: () => void run(client.logout) });
+  return h(Workspace, { key: last.key, client, session, screens, work, navigation,
+    onLogout: client.getTrustedEntry() === true ? undefined : () => void run(client.logout),
+  });
 }

@@ -20,7 +20,7 @@ export interface WorkspaceNavigation {
 
 interface WorkspaceProps extends LedgerAppShellProps {
   session: LedgerScreenProps["session"];
-  onLogout: () => void;
+  onLogout?: () => void;
 }
 
 function isWorkSection(section: LedgerSection): section is WorkSection {
@@ -97,7 +97,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   }
 
   const titleId = sessionId + "-section";
-  const actions = h("div", { key: "session", className: "ledger-session-actions" },
+  const actions = onLogout && h("div", { key: "session", className: "ledger-session-actions" },
     h("button", { type: "button", onClick: onLogout }, "Выйти"));
   const content = h(LedgerContentHeading.Provider, { key: "screen", value: "h2" }, screen);
 
