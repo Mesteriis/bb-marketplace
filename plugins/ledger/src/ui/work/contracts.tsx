@@ -145,7 +145,7 @@ function ContractDetails({ contract, registry, projects, projectId }: {
         </Card>
         <Card title="Ставки по проектам">
           {!rates.length && <Empty>Для выбранных проектов ставок пока нет.</Empty>}
-          {operations.rateOn && !!projects.length && <RateLookup key={projectId ?? ""} contractId={contract.id}
+          {operations.rateOn && !!projects.length && <RateLookup key={`rate-lookup:${projectId ?? ""}`} contractId={contract.id}
             projectId={projectId} projects={projects} lookup={operations.rateOn} />}
           {!!rates.length && <table>
             <thead><tr><th scope="col">Проект</th><th scope="col">Период ставки</th><th scope="col">Тариф за час</th></tr></thead>
@@ -166,7 +166,7 @@ function ContractDetails({ contract, registry, projects, projectId }: {
               <td>{formatRate(rate)}</td>
             </tr>)}</tbody>
           </table>}
-          {canEdit && !!projects.length && <details key={projectId ?? ""}>
+          {canEdit && !!projects.length && <details key={`rate-add:${projectId ?? ""}`}>
             <summary>Добавить ставку</summary>
             <Form label="Сохранить ставку" pending={mutation.pending} submit={data => add({
               kind: "rate", contractId: contract.id, projectId: value(data, "projectId"), minor: value(data, "minor"),

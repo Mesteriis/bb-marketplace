@@ -366,6 +366,36 @@ async function verifyExistingScreens() {
   await button("Сохранить окончание").click();
   await shown("Период ставки закрыт.");
   assert.deepEqual(await calls("closeRate"), [{ id: rate.id, endsBefore: "2026-12-01" }]);
+  const rateChecks = () => page.getByText("Проверить ставку на дату", { exact: true }).count();
+  assert.equal(await rateChecks(), 1, "Блок проверки ставки после добавления и закрытия ставки");
+  for (const projectChoice of ["", "other-project", "project"]) {
+    await select("Проект").selectOption(projectChoice);
+    await heading("Договоры").waitFor();
+    assert.equal(await rateChecks(), 1, `Блок проверки ставки после выбора проекта «${projectChoice}»`);
+  }
+  await page.getByText("Проверить ставку на дату", { exact: true }).click();
+  await page.evaluate(() => {
+    const meta = Object.assign(document.createElement("meta"), { name: "color-scheme", content: "light dark", id: "d2-scheme" });
+    document.head.append(meta);
+    document.querySelector("main").classList.add("ledger-theme");
+  });
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(await rateChecks(), 1, `Блок проверки ставки при ширине ${width}, тема ${colorScheme}`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        `Горизонтальная прокрутка «Договоров» при ширине ${width}, тема ${colorScheme}`);
+      if (process.env.LEDGER_WORK_CAPTURE) await page.screenshot({ fullPage: true,
+        path: resolve(process.env.LEDGER_WORK_CAPTURE, `contracts-rate-check-${width}-${colorScheme}.png`) });
+    }
+  }
+  await page.evaluate(() => {
+    document.querySelector("#d2-scheme").remove();
+    document.querySelector("main").classList.remove("ledger-theme");
+  });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await button("Изменить договор").click();
   await field("Номер договора").fill("T-01b");

@@ -127,6 +127,10 @@ function Route() {
       calls.push(["file", { id }]);
       return { contentBase64: records.find(record => record.id === id).contentBase64 };
     },
+    async rateOn(query) {
+      calls.push(["rateOn", query]);
+      return null;
+    },
     async closeRate({ id, endsBefore }) {
       calls.push(["closeRate", { id, endsBefore }]);
       const updated = { ...registry.find(record => record.id === id), endsBefore };

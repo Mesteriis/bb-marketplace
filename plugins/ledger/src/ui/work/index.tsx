@@ -73,12 +73,12 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
       </label>
     </div>}
     {screen === "clients" && registryReady && <Card title={clientTitle}>
-      <ClientRegistry key={client?.id ?? ""} {...{ registry, businesses, client, projects, project }}
+      <ClientRegistry key={`registry:${client?.id ?? ""}`} {...{ registry, businesses, client, projects, project }}
         hasClients={clients.length > 0} />
       {client && settlementForContract && <AccountingProfile clientId={client.id}
         contracts={contracts} selectedContractId={workspace?.contractId} selectContract={workspace?.selectContract}
         settlementForContract={settlementForContract} setSettlement={registry.canEdit ? setSettlement : undefined} />}
-      {client && settlementForContract && workspace?.employmentCall && <ClientEmploymentDocuments key={client.id}
+      {client && settlementForContract && workspace?.employmentCall && <ClientEmploymentDocuments key={`employment:${client.id}`}
         clientId={client.id} contracts={contracts} lookup={settlementForContract} call={workspace.employmentCall} />}
     </Card>}
     {screen === "contracts" && registryReady && (client
