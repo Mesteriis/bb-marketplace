@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "schema": "a6ab1dcd726baf74eb153fa7f284af014d81e3c76a400f229c6970afda0d1d88",
+  "capturedAt": "2026-11-01T00:00:00Z",
+  "tables": {
+    "imported_invoices": [],
+    "imported_worklogs": [],
+    "mactower_connections": [],
+    "mactower_import_runs": [],
+    "ledger_registry_records": [],
+    "ledger_registry_files": [],
+    "ledger_registry_journal": [],
+    "ledger_time_entries": [],
+    "ledger_time_assignments": [],
+    "ledger_billing_versions": [],
+    "ledger_billing_confirmations": [],
+    "ledger_billing_documents": [],
+    "ledger_expenses": [
+      [
+        "_general",
+        "fixture-general-expense",
+        "{\"projectId\":\"_general\",\"id\":\"fixture-general-expense\",\"supplier\":\"Учебная бухгалтерия\",\"category\":\"accountant\",\"date\":\"2026-10-31\",\"minor\":\"121\",\"currency\":\"EUR\",\"basis\":\"Синтетический расход\",\"vat\":{\"baseMinor\":\"100\",\"rate\":\"21\",\"vatMinor\":\"21\"}}"
+      ]
+    ],
+    "ledger_expense_originals": [],
+    "ledger_confirmed_compensations": [],
+    "ledger_bank_operations": [],
+    "ledger_bank_payments": [],
+    "ledger_tax_archive": [],
+    "ledger_gestoria_exports": [],
+    "ledger_tax_planning_profiles": [],
+    "ledger_tax_planning_profile_closures": [],
+    "ledger_tax_planning_scenarios": [],
+    "ledger_tax_planning_forecasts": [],
+    "ledger_tax_planning_ack": [],
+    "ledger_tax_planning_annual_payments": [],
+    "ledger_tax_planning_bank_matches": [],
+    "ledger_bank_non_invoice": []
+  }
+}

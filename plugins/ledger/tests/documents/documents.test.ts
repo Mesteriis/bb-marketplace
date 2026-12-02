@@ -103,3 +103,23 @@ test("старый и новый снимки восстанавливаются
   assert.deepEqual(restored.list({}), { items: [added], next: null });
   assert.equal(restored.file("reminder-1"), pdf);
 });
+
+test("снимок 08ccf471 восстанавливает общий расход и пустой архив документов", async t => {
+  const { bb } = await setup(t);
+  const storage = bb.storage.database();
+  const source = { exec: (sql: string) => storage.exec(sql),
+    prepare: (sql: string) => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql) };
+  const snapshot = decode(readFileSync(new URL("./snapshot-before-documents.json", import.meta.url)));
+  const target = new DatabaseSync(":memory:");
+  t.after(() => target.close());
+
+  assert.equal(initializeBackupProfile(source, target), false);
+  restore(target, snapshot);
+  const expenses = target.prepare("SELECT details FROM ledger_expenses WHERE project_id=? ORDER BY id").all("_general");
+  assert.deepEqual(expenses.map(row => JSON.parse(String(row.details))), [{
+    projectId: "_general", id: "fixture-general-expense", supplier: "Учебная бухгалтерия",
+    category: "accountant", date: "2026-10-31", minor: "121", currency: "EUR", basis: "Синтетический расход",
+    vat: { baseMinor: "100", rate: "21", vatMinor: "21" },
+  }]);
+  assert.equal(target.prepare("SELECT count(*) AS total FROM ledger_documents").get()?.total, 0);
+});
