@@ -1,0 +1,35 @@
+.ledger-month-switcher {
+  display: inline-flex;
+  align-items: center;
+  /* An inset ring instead of a border keeps the arrows exactly control-high, 40px on touch screens. */
+  box-shadow: inset 0 0 0 1px var(--ledger-input, GrayText);
+  border-radius: var(--ledger-radius-control, 6px);
+  background: var(--ledger-paper, Canvas);
+  color: var(--ledger-paper-ink, CanvasText);
+}
+
+.ledger-month-switcher button {
+  display: grid;
+  place-items: center;
+  min-width: var(--ledger-control, 28px);
+  min-height: var(--ledger-control, 28px);
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font-size: var(--ledger-title-section, 15px);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ledger-month-switcher button:hover:not(:disabled) { background: var(--ledger-hover, transparent); }
+
+.ledger-month-switcher output {
+  min-width: 112px;
+  padding-inline: var(--ledger-space-1, 4px);
+  font-size: var(--ledger-text, 13px);
+  font-weight: 650;
+  text-align: center;
+  white-space: nowrap;
+}

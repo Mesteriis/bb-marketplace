@@ -6,6 +6,8 @@ import {
 import { readBase64 } from "../billing-archive/controls.ts";
 import { recordId } from "../work/registry-forms/ids.ts";
 import "./documents.css";
+import { DateField } from "../kit/date-field.tsx";
+import { FileField } from "../kit/file-field.tsx";
 
 const types: Record<ArchivedDocument["type"], string> = {
   contract: "Договор", registration: "Постановка на учёт", certificate: "Справка",
@@ -182,15 +184,13 @@ function UploadForm({ actions, onCancel, onSaved }: { actions: DocumentActions; 
             {documentType.options.map(type => <option key={type} value={type}>{types[type]}</option>)}
           </select>
         </div>
-        <label className="ledger-record-field">Дата <input name="date" type="date" min="0001-01-01" max="9999-12-31" required /></label>
+        <label className="ledger-record-field">Дата <DateField name="date" min="0001-01-01" max="9999-12-31" required /></label>
         <label className="ledger-record-field">Контрагент <input name="counterparty" maxLength={500} /></label>
       </div>
       <label className="ledger-record-field">Заметка <textarea name="note" maxLength={2000} rows={3} /></label>
-      <label className="ledger-record-field">Файл
-        <input name="file" type="file" accept=".pdf,.jpeg,.jpg,.png,.webp,.docx"
-          aria-invalid={Boolean(fileError)} aria-describedby={fileError ? `${fileHelp} ${fileIssue}` : fileHelp}
-          onChange={() => setFileError("")} />
-      </label>
+      <FileField label="Файл" name="file" accept=".pdf,.jpeg,.jpg,.png,.webp,.docx"
+        aria-invalid={Boolean(fileError)} aria-describedby={fileError ? `${fileHelp} ${fileIssue}` : fileHelp}
+        onChange={() => setFileError("")} />
       <small id={fileHelp}>PDF, JPEG, PNG, WebP или DOCX. До 5 МиБ.</small>
       {fileError && <p id={fileIssue} role="alert">{fileError}</p>}
       {error && <p role="alert">{error}</p>}

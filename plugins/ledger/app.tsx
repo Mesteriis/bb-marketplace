@@ -77,8 +77,10 @@ export function LedgerPage({ subPath }: PluginNavPanelProps) {
   const screens = useMemo(() => client && ledgerScreens(client), [client]);
   const navigate = useLedgerNavigate();
   const session = active?.session;
-  const setContext = useCallback((context: LedgerContext) => {
-    if (session && state && state.client === client && state.session === session) publish({ ...state, context });
+  const setContext = useCallback((next: LedgerContext | ((current: LedgerContext) => LedgerContext)) => {
+    if (!session || !state || state.client !== client || state.session !== session) return;
+    const context = typeof next === "function" ? next(state.context) : next;
+    if (context !== state.context) publish({ ...state, context });
   }, [client, session]);
 
   if (!active || !screens) return <p role="status" className="ledger-theme text-foreground">Загрузка Ledger…</p>;
@@ -107,15 +109,17 @@ function LedgerSidebar({ subPath }: PluginNavPanelProps) {
 function LedgerDetails({ subPath }: PluginNavPanelProps) {
   const active = useSessionState();
   if (!active?.session) return <p className="ledger-theme text-foreground">Войдите в Ledger, чтобы увидеть рабочий контекст.</p>;
-  const { client, contract, project, period } = active.context;
+  const { client, contract, account, project, period } = active.context;
+  // Only what is chosen; the context bar above every section is where the choice is made.
+  const rows = ([["Клиент", client], ["Договор", contract], ["Счёт", account], ["Проект", project], ["Месяц", period]] as const)
+    .filter(([, value]) => value);
   return <section aria-label="Рабочий контекст Ledger" className="ledger-theme ledger-native-details">
     <h2>Рабочий контекст</h2>
-    <dl className="ledger-detail-fields">
-      <div><dt>Клиент</dt><dd>{client?.label ?? "Не выбран"}</dd></div>
-      <div><dt>Договор</dt><dd>{contract?.label ?? "Не выбран"}</dd></div>
-      <div><dt>Проект</dt><dd>{project?.label ?? "Не выбран"}</dd></div>
-      <div><dt>Период</dt><dd>{period?.label ?? "Не выбран"}</dd></div>
-    </dl>
+    {rows.length
+      ? <dl className="ledger-detail-fields">
+        {rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value!.label}</dd></div>)}
+      </dl>
+      : <p className="ledger-empty-state">Клиент выбирается в строке над разделом.</p>}
     <p className="ledger-detail-section">{sectionTitles[sectionAt(subPath)]}</p>
   </section>;
 }
@@ -145,7 +149,9 @@ export default definePluginApp(app => {
     experimental_sidebar: LedgerSidebar, headerContent: LedgerSettingsLink,
   });
   app.slots.experimental_tab({
-    id: "ledger-details", title: "Детали", icon: "List", availability: "fixed", layout: "padded",
+    // An on-demand tab: the SDK has no width or default-open option for a fixed tab, and the context bar already
+    // shows the choice, so Ledger does not pin a mostly empty side panel next to the work area.
+    id: "ledger-details", title: "Детали", icon: "List", availability: "action", layout: "padded",
     context: { kind: "nav-panel", panelId }, component: LedgerDetails,
   });
   app.slots.settingsSection({ id: "ledger-configuration", title: "Конфигурация Ledger", component: LedgerSettings });

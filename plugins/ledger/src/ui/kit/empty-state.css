@@ -1,0 +1,16 @@
+/* One empty state for the whole plugin, including the older screen-specific classes. */
+:is(.ledger-shell, .ledger-theme) :is(.ledger-empty-state, .lw-empty, .lo-empty, .ledger-empty, .ledger-cash-overview > .lo-empty) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ledger-muted, GrayText);
+  font-size: var(--ledger-text, 13px);
+  text-align: start;
+}
+
+:is(.ledger-shell, .ledger-theme) .ledger-page-content > :is([role="status"], .lo-empty),
+:is(.ledger-shell, .ledger-theme) .ledger-cash-overview > [role="status"] {
+  padding: 0;
+  border: 0;
+}

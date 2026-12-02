@@ -1,0 +1,45 @@
+.ledger-file-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ledger-space-2, 8px);
+  min-width: 0;
+  border-radius: var(--ledger-radius-control, 6px);
+}
+
+.ledger-file-field:focus-within {
+  outline: 2px solid var(--ledger-focus, CanvasText);
+  outline-offset: 2px;
+}
+
+.ledger-file-field > .ledger-file-input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.ledger-file-field > button {
+  flex: none;
+}
+
+.ledger-file-name {
+  min-width: 0;
+  color: var(--ledger-muted, GrayText);
+  font-size: var(--ledger-text-secondary, 12px);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.ledger-file-labeled {
+  display: grid;
+  align-content: start;
+  gap: var(--ledger-space-1, 4px);
+  min-width: 0;
+}

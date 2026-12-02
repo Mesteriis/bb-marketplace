@@ -3,6 +3,7 @@ import { createElement as h, useState, type ChangeEvent, type SyntheticEvent } f
 import { validateBankKey, type BankOperation, type OperationKey } from "../../core/reconciliation/csv.ts";
 import type { invoiceBalance, InvoiceAmount, InvoiceKey, Payment } from "../../core/reconciliation/payment.ts";
 import { card, field, listState, minorUnits, money, rows, useAction, type Rows } from "./controls.ts";
+import { FileField } from "../kit/file-field.tsx";
 
 export type BankImportPreview = {
   counts: { insert: number; same: number; conflict: number };
@@ -89,8 +90,8 @@ function StatementImport({ account, previewImport, applyImport }: Pick<BankRecon
       });
     } },
       h("fieldset", { disabled: action.busy || !account },
-        field("Выписка CSV", id => h("input", { id,
-          type: "file", accept: ".csv,text/csv", required: true,
+        field("Выписка CSV", id => h(FileField, { id,
+          accept: ".csv,text/csv", required: true,
           onChange: event => { setFile(event.currentTarget.files?.[0]); setPreview(undefined); action.clear(); },
         })),
         h("button", { type: "submit", disabled: !file }, "Просмотреть выписку"))),

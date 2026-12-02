@@ -2,6 +2,7 @@ import { createContext, createElement as h, useContext, useState, type ChangeEve
 import { maxOriginalBytes, expenseRouteSchemas, type Expense, type Original, type OriginalUpload } from "../../core/expenses/contracts.ts";
 import { DocumentSearch, type DocumentSearchProps, type SearchSource } from "./document-search.ts";
 import { card, field, listState, rows, useAction, type Rows } from "./controls.ts";
+import { FileField } from "../kit/file-field.tsx";
 
 export type { DocumentSearchProps };
 export const DocumentSearchContext = createContext<DocumentSearchProps | undefined>(undefined);
@@ -101,7 +102,7 @@ function ProjectDocuments({ projectId, expenses, originals, openOriginal, upload
             expenseRows.map(item => h("option", { value: item.id, key: item.id }, `${item.supplier} · ${item.date}`)))),
             field("Вид оригинала", id => h("select", { id, name: "kind", defaultValue: "receipt" },
               Object.entries(kinds).map(([id, label]) => h("option", { value: id, key: id }, label)))),
-            field("Файл оригинала", id => h("input", { id, name: "file", type: "file", accept: formats, required: true }))),
+            field("Файл оригинала", id => h(FileField, { id, name: "file", accept: formats, required: true }))),
           selection && h("div", { className: "ledger-record-row" },
             h("p", { role: "status" }, `Источник оригинала: ${selection.label}. Выберите скачанный оригинал.`),
             h("button", { type: "button", onClick: () => setSelection(undefined) }, "Снять выбор источника")),

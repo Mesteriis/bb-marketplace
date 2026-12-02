@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type { expenseRouteSchemas, OriginalUpload } from "../../core/expenses/contracts.ts";
 import { telegramSearchScope, type TelegramSearchResult } from "../../core/expenses/telegram.ts";
 import { dataValue, field, useAction } from "./controls.ts";
+import { DateField } from "../kit/date-field.tsx";
 
 type Routes = typeof expenseRouteSchemas;
 type SearchInput = z.input<Routes["expense_source_search"]["input"]>;
@@ -103,8 +104,8 @@ export function DocumentSearch({ search, projectId, disabled, onSelect }: {
             : field("Разрешённый чат", id => h("select", { id, name: "scope", required: true },
               telegramScopes.map((scope, index) => h("option", { value: index, key: index }, scope.label)))),
           field("Запрос", id => h("input", { id, name: "query", required: true, maxLength: channel === "mail" ? 480 : 128 })),
-          channel === "telegram" && field("Дата с", id => h("input", { id, name: "dateFrom", type: "date", required: true })),
-          channel === "telegram" && field("Дата по", id => h("input", { id, name: "dateTo", type: "date", required: true }))),
+          channel === "telegram" && field("Дата с", id => h(DateField, { id, name: "dateFrom", required: true })),
+          channel === "telegram" && field("Дата по", id => h(DateField, { id, name: "dateTo", required: true }))),
         h("button", { type: "submit" }, "Найти документы"))),
     action.busy && h("p", { role: "status" }, "Выполняется запрос…"),
     action.feedback,

@@ -69,6 +69,9 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   await page.locator("#body").getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
   const overview = page.getByRole("main", { name: "Обзор", exact: true });
+  // The only autónomo client is chosen by itself; this walk starts from the overview of all clients.
+  await page.waitForFunction(() => document.querySelector('[aria-label="Контекст расчётов"] select')?.value === "autonomo-test");
+  await overview.getByRole("region", { name: "Контекст расчётов" }).getByRole("combobox", { name: "Клиент", exact: true }).selectOption("");
   await overview.getByRole("heading", { name: "Последние события" }).waitFor();
   assert.equal(await overview.locator(".lo-grid").evaluate(node => getComputedStyle(node).display), "grid");
   assert.equal(await overview.getByRole("heading", { name: "Обзор", exact: true }).count(), 1);
@@ -156,7 +159,17 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   assert.equal(await page.getByRole("option", { name: /Confirmed receipt/ }).count(), 0);
   assert.equal(await page.getByRole("option", { name: /Unrecognized receipt/ }).count(), 1);
   await nav.getByRole("button", { name: "Обзор", exact: true }).press("Enter");
-  await page.getByLabel("Расчётный месяц").fill("2026-10");
+  const months = page.getByRole("group", { name: "Расчётный месяц" });
+  const names = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+  const shownIndex = async () => {
+    const [name, year] = (await months.locator("output").textContent()).split(" ");
+    return Number(year) * 12 + names.indexOf(name);
+  };
+  const target = 2026 * 12 + 9;
+  for (let step = 0; step < 60 && await shownIndex() !== target; step++) {
+    await months.getByRole("button", { name: await shownIndex() > target ? "Предыдущий месяц" : "Следующий месяц" }).click();
+  }
+  assert.equal(await months.locator("output").textContent(), "Октябрь 2026");
   const cash = page.getByRole("region", { name: "Поступления и расходы · RUB" });
   await cash.getByText("Данные таблицей", { exact: true }).press("Enter");
   const chart = cash.getByRole("table");

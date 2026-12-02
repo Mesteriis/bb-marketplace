@@ -85,10 +85,10 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
 
   // The only autónomo client and its only contract are chosen without asking.
   const context = bar(page);
-  await context.waitFor();
-  assert.equal(await context.getByRole("combobox", { name: "Клиент", exact: true }).inputValue(), "client-test");
   await context.getByText("Договор проверки", { exact: true }).waitFor();
-  await context.getByText("Учебный счёт", { exact: true }).waitFor();
+  assert.equal(await context.getByRole("combobox", { name: "Клиент", exact: true }).inputValue(), "client-test");
+  await context.getByText("Учебный счёт · EUR", { exact: true }).waitFor();
+  assert.equal(await context.getByRole("combobox", { name: "Проект", exact: true }).inputValue(), "project-test");
 
   // Month switcher in Russian.
   const month = context.getByRole("group", { name: "Расчётный месяц" });
@@ -121,16 +121,17 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
   await context.getByText("Трудовой договор проверки", { exact: true }).waitFor();
   await go("Договоры");
   assert.equal(await context.getByRole("combobox", { name: "Клиент", exact: true }).inputValue(), "employer-test");
-  await context.getByText("Зарплатный счёт", { exact: true }).waitFor();
+  await context.getByText("Зарплатный счёт · RUB", { exact: true }).waitFor();
   await context.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("client-test");
   await context.getByText("Договор проверки", { exact: true }).waitFor();
 
   // Date field: ISO paste and typing both end as 02.12.2026.
-  await page.getByText("Проверить ставку на дату", { exact: true }).click();
+  await openAllDisclosures(page);
   const rateDate = page.getByLabel("Дата проверки ставки", { exact: true });
   await rateDate.fill("2026-12-02");
   await rateDate.blur();
   assert.equal(await rateDate.inputValue(), "02.12.2026");
+  assert.equal(await page.locator('input[type="hidden"][name="rateDate"]').inputValue(), "2026-12-02");
   await rateDate.fill("");
   await rateDate.pressSequentially("02122026");
   assert.equal(await rateDate.inputValue(), "02.12.2026");
@@ -141,7 +142,7 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
   const details = page.locator("#right").getByRole("region", { name: "Рабочий контекст Ledger" });
   await details.getByText("Клиент проверки", { exact: true }).waitFor();
   await details.getByText("Договор проверки", { exact: true }).waitFor();
-  await details.getByText("Учебный счёт", { exact: true }).waitFor();
+  await details.getByText("Учебный счёт · EUR", { exact: true }).waitFor();
   await details.getByText("Ноябрь 2026", { exact: true }).waitFor();
   assert.doesNotMatch(await details.innerText(), /Не выбран/);
   assert.ok((await page.locator("#body main").boundingBox()).width >= 760, "Рабочая область уже 760px");
@@ -152,6 +153,7 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
       if (width === 390) await page.getByRole("button", { name: "Панель разделов BB" }).click();
       await go(section);
       await openAllDisclosures(page);
+      await page.waitForTimeout(250);
       for (const theme of ["light", "dark"]) {
         await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
         await assertNoForeign(page, `${section} · ${width} · ${theme}`);
@@ -165,6 +167,7 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
     }, settingsPath);
     await page.getByRole("heading", { name: "Конфигурация Ledger" }).waitFor();
     await openAllDisclosures(page);
+    await page.waitForTimeout(250);
     for (const theme of ["light", "dark"]) {
       await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
       await assertNoForeign(page, `Настройки · ${width} · ${theme}`);

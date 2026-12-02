@@ -1,0 +1,60 @@
+.ledger-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  align-items: start;
+  gap: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
+  min-width: 0;
+}
+
+.ledger-field {
+  display: grid;
+  align-content: start;
+  gap: var(--ledger-space-1, 4px);
+  min-width: 0;
+}
+
+.ledger-field-wide { grid-column: 1 / -1; }
+
+.ledger-field-label {
+  color: var(--ledger-muted, inherit);
+  font-size: var(--ledger-text-secondary, 12px);
+  font-weight: 650;
+}
+
+.ledger-field > :is(input, select, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--ledger-control, 28px);
+  padding: var(--ledger-control-padding, 2px 10px);
+  padding-inline: var(--ledger-space-2, 8px);
+  border: 1px solid var(--ledger-input, GrayText);
+  border-radius: var(--ledger-radius-control, 6px);
+  background: var(--ledger-paper, Canvas);
+  color: var(--ledger-paper-ink, CanvasText);
+  font: inherit;
+  font-size: var(--ledger-text, 13px);
+}
+
+.ledger-field-hint {
+  color: var(--ledger-muted, inherit);
+  font-size: var(--ledger-text-secondary, 12px);
+}
+
+.ledger-field-error {
+  margin: 0;
+  color: var(--ledger-error-ink, inherit);
+  font-size: var(--ledger-text-secondary, 12px);
+}
+
+/* A single field with its action on one line: search, choose an account. */
+.ledger-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--ledger-space-2, 8px);
+  min-width: 0;
+}
+
+.ledger-inline-form > .ledger-field { flex: 1 1 260px; max-width: 420px; }
+.ledger-inline-form-status { flex-basis: 100%; margin: 0; color: var(--ledger-muted, inherit); }

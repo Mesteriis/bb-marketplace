@@ -6,6 +6,8 @@ import { LedgerWorkScreen } from "../work-screen/index.tsx";
 import type { LedgerWorkScreenProps } from "../work-screen/index.tsx";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import type { LedgerScreenProps } from "./index.ts";
+import { Button } from "../../../ui/kit/button.tsx";
+import { Field } from "../../../ui/kit/field.tsx";
 
 const targets = z.array(z.object({ target }));
 const catalog = z.object({
@@ -33,10 +35,12 @@ export function ConnectedWork({ call, screen, clientSelected, ...props }: Ledger
       if (!taskId) return;
       setDraftTaskIds(previous => previous.includes(taskId) ? previous : [...previous, taskId]);
       setMessage("Задача добавлена в список выбора.");
-    }}>
-      <label>Ключ задачи Jira или идентификатор локальной задачи <input name="task" required maxLength={200} /></label>
-      <button type="submit">Найти задачу</button>
-      {message && <p role="status">{message}</p>}
+    }} className="ledger-inline-form" aria-label="Поиск задачи">
+      <Field label="Ключ задачи Jira или идентификатор локальной задачи">
+        {control => <input {...control} name="task" required maxLength={200} />}
+      </Field>
+      <Button type="submit">Найти задачу</Button>
+      {message && <p className="ledger-inline-form-status" role="status">{message}</p>}
     </form>}
     <LedgerWorkScreen {...loaded} {...props} screen={screen} resolveTargets={resolveTargets} draftTaskIds={draftTaskIds} targets={props.targets ?? loaded?.targets}
       runningTimer={clientSelected ? undefined : props.runningTimer ?? loaded?.runningTimer} />

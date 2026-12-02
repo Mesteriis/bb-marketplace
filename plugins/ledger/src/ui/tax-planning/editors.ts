@@ -1,6 +1,7 @@
 import { createElement as h, useState, type ChangeEvent, type FormEvent } from "react";
 import { profile as profileSchema, scenario as scenarioSchema, type Profile, type Scenario } from "../../core/tax-planning/model.ts";
 import { euroMinor, field, fieldValue, option, profileLabel, useAction, useWriteId } from "./controls.ts";
+import { DateField } from "../kit/date-field.tsx";
 
 export function ProfileConfirmation({ profiles, save, busy }: {
   profiles: readonly Profile[];
@@ -34,7 +35,7 @@ export function ProfileConfirmation({ profiles, save, busy }: {
           }, option("", "Выберите профиль"), ...profiles.map(item => option(item.id, profileLabel(item)))),
           ),
           h("div", { className: "ledger-tax-fields", key: draft?.id },
-            field("Дата подтверждения", id => h("input", { id, type: "date", name: "checkedOn", required: true })),
+            field("Дата подтверждения", id => h(DateField, { id, name: "checkedOn", required: true })),
             field("Gestoría", id => h("input", { id, name: "gestor", maxLength: 500, required: true })),
             field("Основание подтверждения", id => h("input", { id, name: "reference", maxLength: 500, required: true })),
           ),

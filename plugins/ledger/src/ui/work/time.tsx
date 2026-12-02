@@ -5,7 +5,9 @@ import type { RegistryRecord } from "../../core/registry/model.ts";
 import { Card, DateLabel, Empty, Feedback, Form, Row, describeIssue, useMutation, useRequestId, value } from "./primitives.tsx";
 import { DatedTargets } from "./dated-targets.tsx";
 import type { Calendar, TaskChoice, WorkScreensProps } from "./types.ts";
-import { jiraNoticeText } from "./jira-notice.ts";
+import { JiraNotices } from "./jira-notices.tsx";
+import { MonthSwitcher } from "../kit/month-switcher.tsx";
+import { Notice } from "../kit/notice.tsx";
 
 type TimeProps = WorkScreensProps["time"];
 type Contract = Extract<RegistryRecord, { kind: "contract" }>;
@@ -265,15 +267,18 @@ function ActiveTimer({ timer, time, refresh, stopped }: {
 }
 
 
-export function Time({ time, projects, contracts, projectIds, allowAssignments }: {
+export function Time({ time, projects, contracts, projectIds, allowAssignments, month: shared }: {
   time: TimeProps;
+  /** The month of the host's context bar; without it the screen has its own switcher. */
+  month?: string;
   projects: readonly Project[];
   contracts: readonly Contract[];
   projectIds?: ReadonlySet<string>;
   allowAssignments: boolean;
 }) {
-  const [view, setView] = useState<"today" | "month">("today");
-  const [month, setMonth] = useState("");
+  const [view, setView] = useState<"today" | "month">("month");
+  const [ownMonth, setMonth] = useState("");
+  const month = shared ?? ownMonth;
   const [revision, setRevision] = useState(0);
   const [timer, setTimer] = useState<TimeProps["runningTimer"]>();
   const [stoppedId, setStoppedId] = useState<string>();
@@ -307,21 +312,17 @@ export function Time({ time, projects, contracts, projectIds, allowAssignments }
     <div className="lw-actions" role="group" aria-label="Период учёта">
       <button aria-pressed={view === "today"} onClick={() => { if (view !== "today") { setLoad({ state: "loading" }); setView("today"); } }}>Сегодня</button>
       <button aria-pressed={view === "month"} onClick={() => { if (view !== "month") { setLoad({ state: "loading" }); setView("month"); } }}>Месяц</button>
-      {view === "month" && <label>Выбрать месяц<input type="month" value={month} onChange={event => {
-        const selected = event.target.value;
-        if (selected !== month && (!selected || /^\d{4}-(0[1-9]|1[0-2])$/.test(selected))) {
+      {view === "month" && shared === undefined && (month || result) && <MonthSwitcher label="Выбрать месяц"
+        month={month || (result?.from ?? "").slice(0, 7)} onChange={selected => {
           setLoad({ state: "loading" });
           setMonth(selected);
-        }
-      }} /></label>}
+        }} />}
       <button onClick={refresh}>Обновить время</button>
     </div>
     {!time.canEdit && <p>Доступен просмотр времени.</p>}
     {time.jiraNotices?.length
-      ? <div className="lw-notice" role="alert"><ul className="lw-jira-notices">
-        {time.jiraNotices.map(notice => <li key={notice.instance}>{jiraNoticeText(notice)}</li>)}
-      </ul></div>
-      : time.jiraUnavailable && <p className="lw-notice" role="alert">Jira недоступна. Данные могут быть неполными.</p>}
+      ? <JiraNotices notices={time.jiraNotices} place="time" />
+      : time.jiraUnavailable && <Notice tone="warning" urgent>Jira недоступна. Данные могут быть неполными.</Notice>}
     {running && <ActiveTimer key={running.id} timer={running} time={time} refresh={refresh} stopped={() => {
       setStoppedId(running.id);
       setTimer(undefined);

@@ -101,7 +101,7 @@ test("entry enforces Retry-After, preserves WorkScreens navigation and clears pr
   assert.equal(await focused(main), true);
   await page.getByText("Есть доступ к реестру").waitFor();
   await button("Выбрать контекст").click();
-  await page.getByText("Октябрь 2026", { exact: true }).waitFor();
+  await page.locator(".ledger-header").getByText("Октябрь 2026", { exact: true }).waitFor();
   await section("История").click();
   await page.getByText("client · 2026-10", { exact: true }).waitFor();
   await section("Обзор").click();
@@ -217,7 +217,7 @@ async function openConnected(t, rpc, post) {
   const button = name => page.getByRole("button", { name, exact: true });
   const section = name => page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name, exact: true });
   const heading = name => page.getByRole("heading", { name, exact: true }).first();
-  const month = () => page.getByText("Расчётный месяц", { exact: true }).locator("input");
+  const month = () => page.getByRole("group", { name: "Расчётный месяц" }).locator("output");
   await page.getByLabel("Ключ доступа").fill(credential);
   await button("Войти").click();
   return { page, errors, billingSelections, button, section, heading, month };
@@ -278,7 +278,11 @@ test("подключённые экраны проводят от проверо
   await attach("2026-11", 1, "2026-12-01");
 
   const { page, errors, billingSelections, button, section, heading, month } = await openConnected(t, rpc, post);
-  assert.equal(await month().inputValue(), "2026-11");
+  assert.equal(await month().textContent(), "Ноябрь 2026");
+  // The only autónomo client is chosen by itself; this walk starts from the overview of all clients.
+  const barClient = page.getByRole("region", { name: "Контекст расчётов" }).getByRole("combobox", { name: "Клиент", exact: true });
+  await page.waitForFunction(() => document.querySelector('[aria-label="Контекст расчётов"] select')?.value === "customer");
+  await barClient.selectOption("");
   await page.getByText("Последние события", { exact: true }).waitFor();
   await page.getByText("Выпуск счёта", { exact: true }).waitFor();
   assert.equal(await button("Открыть задачу «Подтвердить перенос MacTower»").count(), 0);
@@ -418,7 +422,9 @@ test("подключённые экраны проводят от проверо
   await section("Закрытие месяца").click();
   await page.getByText("Расчёт месяца доступен договорам autónomo.", { exact: true }).waitFor();
   await section("Обзор").click();
-  await page.getByText("Трудовой договор · salary-bank · RUB", { exact: true }).waitFor();
+  const bar = page.getByRole("region", { name: "Контекст расчётов" });
+  await bar.getByText("salary-bank · RUB", { exact: true }).waitFor();
+  await bar.getByText("Трудовой договор", { exact: true }).waitFor();
   await button("Открыть задачу «Проверить чек»").waitFor();
   assert.equal(await page.getByText("Начисления", { exact: true }).count(), 0);
   assert.equal(await button("Выйти").isVisible(), true);

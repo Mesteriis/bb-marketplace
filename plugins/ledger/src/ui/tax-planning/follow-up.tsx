@@ -4,6 +4,7 @@ import { closeProfile, linkAnnualPayment, matchPayment } from "../../core/tax-pl
 import type { Profile } from "../../core/tax-planning/model.ts";
 import type { AnnualPayment, BankChoice, Comparison, Notice, TaxPlanningOperations } from "./contracts.ts";
 import { useAction } from "./controls.ts";
+import { DateField } from "../kit/date-field.tsx";
 
 const noticeNames = {
   filing: "Подача декларации", "direct-debit": "Поручение на списание", "automatic-charge": "Автоматическое списание",
@@ -53,7 +54,7 @@ export function ProfileClosure({ taxpayerId, profiles, save }: {
           <option value="">Выберите профиль</option>
           {open.map(row => <option key={row.id} value={row.id}>{row.regime.rule} · с {row.startsOn}</option>)}
         </select></label>
-        <label>Действует до (исключая) <input name="end" type="date" min={profile?.startsOn} required /></label>
+        <label>Действует до (исключая) <DateField name="end" min={profile?.startsOn} required /></label>
         <label>Причина завершения <input name="reason" maxLength={500} required /></label>
         <button type="submit" disabled={!profile}>Завершить профиль</button>
       </fieldset>

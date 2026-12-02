@@ -6,7 +6,8 @@ import { generalExpenseProject } from "../../../core/expenses/contracts.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { quarterRpcSchemas, type QuarterRequest } from "../../../core/export/model.ts";
 import { downloadFinanceFile } from "../finance-screens/resource.ts";
-import { registryRecord, settlement, type RegistryRecord } from "../../../core/registry/model.ts";
+import { settlement, type RegistryRecord } from "../../../core/registry/model.ts";
+import { registrySchema } from "./registry-catalog.ts";
 import { reportingSchema } from "./reporting-contract.ts";
 import { OverviewInsights } from "../../../ui/insights/overview.ts";
 import { validateBankKey } from "../../../core/reconciliation/csv.ts";
@@ -20,13 +21,11 @@ import { CloseWithCompensations } from "./compensations.tsx";
 import { WorkspaceSummary, MonthChecks, ActivityHistory } from "./activity.tsx";
 import { OverviewReconciliation } from "./overview-reconciliation.tsx";
 import { RegistryHistory } from "./registry-history.tsx";
+import { EmptyState } from "../../../ui/kit/empty-state.tsx";
+import { RowList } from "../../../ui/kit/row-list.tsx";
 import { BackupPanel } from "./backup.tsx";
 import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
 
-const registrySchema = z.object({
-  timeZone: z.string(), businesses: z.array(registryRecord), clients: z.array(registryRecord), contracts: z.array(registryRecord),
-  projects: z.array(registryRecord),
-});
 
 type Screens = LedgerAppShellProps["screens"];
 type Section = Exclude<ConnectedSection, "backup" | "migration">;
@@ -64,11 +63,11 @@ function ConnectedContractScreen(props: ConnectedProps) {
   const choices = records?.contracts.filter(row => row.kind === "contract").filter(row => row.clientId === context.client?.id) ?? [];
   const selected = choices.find(row => row.id === context.contract?.id)
     ?? (choices.length === 1 ? choices[0] : undefined);
-  return <ReportingScreen key={selected?.id ?? ""} {...props} records={records} selected={selected} choices={choices} />;
+  return <ReportingScreen key={selected?.id ?? ""} {...props} records={records} selected={selected} />;
 }
 
-function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?: Contract; choices: readonly Contract[] }) {
-  const { call, session, section, client, navigate, context, setContext, records, selected, choices } = props;
+function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?: Contract }) {
+  const { call, session, section, client, navigate, context, records, selected } = props;
   const scope = selected && { clientId: selected.clientId, contractId: selected.id };
   const { data: reporting, refresh } = useFinanceData(async () => session.scopes.includes("archive") && (!context.client || scope)
     ? reportingSchema.parse(await call("workspace.reporting", scope ?? {})) : undefined);
@@ -88,8 +87,9 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const projects = useMemo(() => records?.projects.filter(row => row.kind === "project").filter(row => !context.client || row.clientId === context.client.id) ?? [],
     [records, context.client?.id]);
   const projectIds = useMemo(() => projects.map(row => row.id), [projects]);
+  // With a client chosen, the project comes from the context bar; a client's only project counts as chosen.
   const project = projects.find(row => row.id === context.project?.id)
-    ?? (context.client ? projects.find(row => row.clientId === context.client?.id) : projects[0]);
+    ?? (context.client ? (projects.length === 1 ? projects[0] : undefined) : projects[0]);
   const period = useMemo(() => contract ? { contractId: contract.id, month } : undefined, [contract, month]);
   const bankAccounts = useMemo(() => [...new Set([...(catalog?.accounts ?? []), ...(account ? [account] : [])])], [account, catalog]);
   const invoiceKeys = useMemo(() => catalog?.invoices ?? [], [catalog]);
@@ -101,19 +101,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     ?? (quarterClient?.kind === "client" ? quarterClient.businessId : "");
   const taxpayerId = taxpayer || selectedPeriod?.taxpayerId || catalog?.taxDates[0]?.taxpayerId || "";
   const taxDates = [...new Set(catalog?.taxDates.filter(row => row.taxpayerId === taxpayerId).map(row => row.on))].sort();
-  const closeMonth = section === "close" || section === "invoices" || section === "quarter" || section === "overview";
-  const needsProject = section === "expenses" || section === "quarter";
-  const clientById = (id: string) => records?.clients.find(row => row.kind === "client" && row.id === id);
   const unavailable = (message: string) => <p role="status">{message}</p>;
-
-  function chooseProject(id: string) {
-    const selected = projects.find(row => row.id === id);
-    const party = selected && clientById(selected.clientId);
-    if (selected && party?.kind === "client") setContext({ ...context,
-      contract: party.id === context.client?.id ? context.contract : undefined,
-      client: { id: party.id, label: party.name }, project: { id: selected.id, label: selected.name },
-    });
-  }
 
   async function addPeriod(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -192,7 +180,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
         {project || generalExpenses ? (documents ? <DocumentSources key={generalExpenses ? generalExpenseProject : project?.id} session={session} call={call}>
           <LedgerOperationScreen {...common} generalExpenses={generalExpenses} screen="documents" />
         </DocumentSources> : <LedgerOperationScreen {...common} generalExpenses={generalExpenses} screen="expenses" />)
-          : unavailable("Добавьте проект в реестре.")}
+          : unavailable(projects.length ? "Выберите проект в строке над разделом." : "Добавьте проект в реестре.")}
       </>;
       break;
     }
@@ -279,31 +267,6 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   }
 
   return <>
-    {context.client && section !== "history" && <section className="ledger-record-card ledger-context-card" aria-label="Расчётный контекст">
-      <div className="ledger-record-row">
-        <div><strong>{context.client.label}</strong>{selected && <small>{selected.reference}</small>}</div>
-        {binding && scope
-          ? <span className="ledger-badge">{binding.contour === "employment" ? "Трудовой договор" : "Autónomo"}
-            {" · "}{binding.accountId}{" · "}{binding.currency}</span>
-          : <span className="ledger-badge" data-tone="warning">Расчёты не настроены</span>}
-      </div>
-      {choices.length > 1 && <label className="ledger-context-field">Договор
-        <select value={selected?.id ?? ""} onChange={event => {
-          const picked = choices.find(row => row.id === event.currentTarget.value);
-          setContext({ ...context, contract: picked && { id: picked.id, label: picked.reference } });
-        }}>
-          <option value="">Выберите договор</option>
-          {choices.map(row => <option key={row.id} value={row.id}>{row.reference}</option>)}
-        </select>
-      </label>}
-    </section>}
-    {closeMonth && <label className="ledger-context-field">Расчётный месяц <input type="month" value={month} onChange={event => {
-      const id = event.target.value;
-      if (/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(id)) setContext({ ...context, period: { id, label: id } });
-    }} /></label>}
-    {needsProject && projects.length > 0 && <label>Проект <select value={project?.id ?? ""} onChange={event => chooseProject(event.target.value)}>
-      {projects.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-    </select></label>}
     {section === "quarter" && !context.client && <><label>Налогоплательщик <select value={quarterTaxpayer}
       onChange={event => setTaxpayer(event.target.value)}>
       {!quarterTaxpayer && <option value="">Выберите налогоплательщика</option>}
@@ -364,11 +327,11 @@ function ArchivedQuarters({ call, openQuarter, projectIds, taxpayerId }: Pick<Le
     <h2>Архив пакетов</h2>
     {data.status === "loading" && <p role="status">Загрузка пакетов…</p>}
     {data.status === "error" && <p role="alert">{data.message}</p>}
-    {data.status === "ready" && (data.value.length === 0 ? <p>В архиве пока нет пакетов.</p> :
-      <ul>{data.value.map(row => <li key={row.id} className="ledger-record-row">
-        <span>{row.year} · {row.quarter} квартал · {row.taxpayerId} · {row.projectId} · версия {row.version}</span>
-        <button type="button" disabled={busy} onClick={() => void open(row.id)}>Открыть пакет</button>
-      </li>)}</ul>)}
+    {data.status === "ready" && (data.value.length === 0 ? <EmptyState>В архиве пока нет пакетов.</EmptyState> :
+      <RowList items={data.value.map(row => ({
+        id: row.id, title: `${row.year} · ${row.quarter} квартал`, detail: `${row.taxpayerId} · ${row.projectId}`,
+        meta: `версия ${row.version}`, action: { label: "Открыть пакет", disabled: busy, onClick: () => void open(row.id) },
+      }))} />)}
     <button type="button" onClick={openQuarter}>К квартальному пакету</button>
     {error && <p role="alert">{error}</p>}
   </section>;

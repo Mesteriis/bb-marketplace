@@ -2,6 +2,7 @@ import { currencyPlaces } from "../../core/money.ts";
 import { createElement as h, useState, type SyntheticEvent } from "react";
 import { expense, expenseVatRates, generalExpenseProject, type Expense, type Original } from "../../core/expenses/contracts.ts";
 import { card, dataValue, field, listState, minorUnits, money, rows, useAction, type Rows } from "./controls.ts";
+import { DateField } from "../kit/date-field.tsx";
 
 export type Compensation = Pick<Expense, "projectId" | "minor" | "currency"> & {
   expenseId: Expense["id"];
@@ -137,7 +138,7 @@ function ExpenseProject({ projectId, expenses, compensations, confirmCompensatio
             field("Поставщик", id => h("input", { id, name: "supplier", required: true, maxLength: 255 })),
             field("Категория", id => h("select", { id, name: "category", defaultValue: "other" },
               Object.entries(categories).map(([id, label]) => h("option", { value: id, key: id }, label)))),
-            field("Дата расхода", id => h("input", { id, name: "date", type: "date", required: true })),
+            field("Дата расхода", id => h(DateField, { id, name: "date", required: true })),
             ...(general ? [
               field("База", id => h("input", { id, name: "base", inputMode: "decimal", required: true, maxLength: 24,
                 value: base, onChange: event => { setBase(event.currentTarget.value); setEditedVat(undefined); } })),

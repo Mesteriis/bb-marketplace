@@ -1,0 +1,38 @@
+:where(.ledger-shell, .ledger-theme) .ledger-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ledger-space-1, 4px);
+  min-height: var(--ledger-control, 28px);
+  max-width: 100%;
+  padding: var(--ledger-control-padding, 2px 10px);
+  border: 1px solid var(--ledger-input, GrayText);
+  border-radius: var(--ledger-radius-control, 6px);
+  background: var(--ledger-paper, Canvas);
+  color: var(--ledger-paper-ink, CanvasText);
+  font: inherit;
+  font-size: var(--ledger-text, 13px);
+  font-weight: 650;
+  line-height: var(--ledger-leading-tight, 1.25);
+  cursor: pointer;
+}
+
+:where(.ledger-shell, .ledger-theme) .ledger-button[data-rank="primary"] {
+  border-color: var(--ledger-accent, Highlight);
+  background: var(--ledger-accent, Highlight);
+  color: var(--ledger-accent-ink, HighlightText);
+}
+
+:where(.ledger-shell, .ledger-theme) .ledger-button[data-rank="quiet"] {
+  min-height: var(--ledger-control-compact, 24px);
+  padding-inline: var(--ledger-space-2, 8px);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ledger-accent, LinkText);
+}
+
+:where(.ledger-shell, .ledger-theme) .ledger-button:hover:not(:disabled) { background-color: var(--ledger-hover, transparent); }
+:where(.ledger-shell, .ledger-theme) .ledger-button[data-rank="primary"]:hover:not(:disabled) {
+  background-color: color-mix(in oklab, var(--ledger-accent, Highlight) 88%, var(--ledger-ink, CanvasText));
+}
+:where(.ledger-shell, .ledger-theme) .ledger-button:disabled { opacity: .58; cursor: default; }

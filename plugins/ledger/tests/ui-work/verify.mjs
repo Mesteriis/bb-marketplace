@@ -353,7 +353,8 @@ async function verifyExistingScreens() {
   });
   await field("Дата подписания").filter({ visible: true }).fill("2026-11-02");
   await button("Загрузить файл").click();
-  await shown("signed.txt");
+  // The chosen name is on screen before the upload; the download button appears only after it.
+  await button("Скачать").waitFor();
   const [, file] = await calls("add");
   assert.equal(file.versionId, version.id);
   assert.equal(file.contentBase64, "YWJj");
@@ -471,15 +472,25 @@ async function verifyExistingScreens() {
 
   await button("Маршрут времени").click();
   await heading("Учтённое время").waitFor();
-  assert.deepEqual(await calls("calendar"), [{ view: "today" }]);
+  // The screen opens on the month; the switcher reads the loaded month in Russian and pages it.
+  assert.deepEqual(await calls("calendar"), [{ view: "month" }]);
+  assert.equal(await button("Месяц").getAttribute("aria-pressed"), "true");
   await heading("Внешние записи").waitFor();
   await heading("Неразобранные записи").waitFor();
   await shown("TEST-2");
-  await button("Месяц").click();
+  const monthSwitcher = page.getByRole("group", { name: "Выбрать месяц" });
+  assert.equal(await monthSwitcher.locator("output").textContent(), "Ноябрь 2026");
+  await monthSwitcher.getByRole("button", { name: "Следующий месяц" }).click();
   await heading("Учтённое время").waitFor();
-  await field("Выбрать месяц").fill("2026-11");
+  assert.deepEqual((await calls("calendar")).at(-1), { view: "month", anchor: "2026-12-01" });
+  await monthSwitcher.getByRole("button", { name: "Предыдущий месяц" }).click();
   await heading("Учтённое время").waitFor();
   assert.deepEqual((await calls("calendar")).at(-1), { view: "month", anchor: "2026-11-01" });
+  await button("Сегодня").click();
+  await heading("Учтённое время").waitFor();
+  assert.deepEqual((await calls("calendar")).at(-1), { view: "today" });
+  await button("Месяц").click();
+  await heading("Учтённое время").waitFor();
 
   await select("Проект").selectOption("");
   await select("Клиент").selectOption("");

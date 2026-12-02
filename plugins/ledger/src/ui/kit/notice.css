@@ -1,0 +1,35 @@
+:where(.ledger-shell, .ledger-theme) .ledger-notice {
+  margin: 0;
+  padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
+  border: 1px solid color-mix(in oklab, currentColor 18%, transparent);
+  border-radius: var(--ledger-radius-control, 6px);
+  color: var(--ledger-selected-ink, inherit);
+  background: var(--ledger-accent-wash, transparent);
+  font-size: var(--ledger-text, 13px);
+  overflow-wrap: anywhere;
+}
+
+:where(.ledger-shell, .ledger-theme) .ledger-notice[data-tone="warning"] {
+  color: var(--ledger-warning-ink, inherit);
+  background: var(--ledger-warning-wash, transparent);
+}
+
+:where(.ledger-shell, .ledger-theme) .ledger-notice[data-tone="error"] {
+  color: var(--ledger-error-ink, inherit);
+  background: var(--ledger-error-wash, transparent);
+}
+
+.ledger-notice :is(p, ul) { margin: 0; }
+.ledger-notice ul { padding-inline-start: 1.2em; }
+.ledger-notice li + li { margin-top: var(--ledger-space-1, 4px); }
+
+/* Older screen-specific plates take the same shape; their colours come from theme.css. */
+:is(.ledger-shell, .ledger-theme) :is(.lw-notice, .lo-notice, .ledger-backup-error, .ledger-quarter-warnings,
+  .ledger-record-card [role="alert"], .ledger-tax [role="alert"], .ledger-feedback[role="alert"]) {
+  border: 1px solid color-mix(in oklab, currentColor 18%, transparent);
+  border-radius: var(--ledger-radius-control, 6px);
+}
+
+:is(.ledger-shell, .ledger-theme) :is(.ledger-tax [role="alert"], .ledger-feedback[role="alert"]) {
+  padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
+}

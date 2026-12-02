@@ -4,6 +4,7 @@ import {
   type EmploymentDocument,
 } from "../../../core/registry/model.ts";
 import { Card, describeIssue, Empty, Feedback, Form, Row, useMutation, value } from "../primitives.tsx";
+import { FileField } from "../../kit/file-field.tsx";
 
 export type EmploymentMethod = "registry.employment.upload" | "registry.employment.list" | "registry.employment.file";
 export type EmploymentDocumentsProps = {
@@ -130,7 +131,7 @@ function ClientDocuments({ clientId, contracts, call }: EmploymentDocumentsProps
           <option value="">Выберите месяц</option>
           {months.map((month, index) => <option key={month} value={index + 1}>{month}</option>)}
         </select></label>}
-        <label>Оригинал документа<input name="file" type="file" required /></label>
+        <FileField label="Оригинал документа" name="file" required />
       </Form>
     </details> : <Empty>Для клиента нет договоров в трудовом контуре.</Empty>}
     <Feedback mutation={upload} />

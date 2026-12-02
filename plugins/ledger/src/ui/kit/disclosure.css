@@ -1,0 +1,28 @@
+/* Every folding block in Ledger gets its own chevron instead of the browser's triangle. */
+:is(.ledger-shell, .ledger-theme) details > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--ledger-space-2, 8px);
+  list-style: none;
+  cursor: pointer;
+}
+
+:is(.ledger-shell, .ledger-theme) details > summary::-webkit-details-marker { display: none; }
+
+:is(.ledger-shell, .ledger-theme) details > summary::before {
+  content: "";
+  flex: none;
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline: 2px 1px;
+  border-block-end: 1.5px solid currentColor;
+  border-inline-end: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 140ms ease-out;
+}
+
+:is(.ledger-shell, .ledger-theme) details[open] > summary::before { transform: rotate(45deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.ledger-shell, .ledger-theme) details > summary::before { transition: none; }
+}

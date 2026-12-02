@@ -5,6 +5,7 @@ import { LedgerShell } from "../../../ui/shell/ledger-shell.ts";
 import { sectionTitles, type LedgerSection } from "../../../ui/shell/sections.ts";
 import { LedgerClientError } from "../client/index.ts";
 import { ConnectedWork } from "./work.tsx";
+import { ConnectedContextBar, defaultMonth } from "./context-bar.tsx";
 import { LedgerWorkScreen, type LedgerWorkScreenProps } from "../work-screen/index.tsx";
 import type { LedgerAppShellProps, LedgerContext, LedgerScreenProps, WorkSection } from "./index.ts";
 
@@ -49,7 +50,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   const navigate = useCallback((next: LedgerSection) => {
     if (sessionIsCurrent()) changeSection(next);
   }, [sessionIsCurrent, changeSection]);
-  const setContext = useCallback((next: LedgerContext) => {
+  const setContext = useCallback((next: Parameters<LedgerScreenProps["setContext"]>[0]) => {
     if (sessionIsCurrent()) changeContext(next);
   }, [sessionIsCurrent, changeContext]);
 
@@ -79,6 +80,8 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       ? h(ConnectedWork, { ...workProps, call, clientSelected: !!context.client })
       : h(LedgerWorkScreen, { ...(sourceSession === session ? options : undefined), ...workProps });
     screen = h(WorkSelection.Provider, { value: {
+      external: true,
+      month: context.period?.id ?? defaultMonth(),
       employmentCall: registry ? employmentCall : undefined,
       contractId: context.contract?.id,
       selectContract: contract => setContext({ ...context, contract: contract && { id: contract.id, label: contract.reference } }),
@@ -100,10 +103,12 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   const actions = onLogout && h("div", { key: "session", className: "ledger-session-actions" },
     h("button", { type: "button", onClick: onLogout }, "Выйти"));
   const content = h(LedgerContentHeading.Provider, { key: "screen", value: "h2" }, screen);
+  const bar = h(ConnectedContextBar, { key: "context", session, context, setContext, call, section });
 
   if (navigation) return h("div", { ref: root, className: "ledger-app ledger-theme @container min-w-0 bg-background text-foreground" },
     h("main", { className: "ledger-main", "aria-labelledby": titleId, tabIndex: -1 },
       h("header", { className: "ledger-intro ledger-page-heading" }, h("h1", { id: titleId }, sectionTitles[section]), actions),
+      bar,
       h("div", { className: "ledger-content ledger-page-content" }, content),
     ),
   );
@@ -112,7 +117,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
     h(LedgerShell, {
       section, onNavigate: navigate, client: context.client?.label ?? "Клиент не выбран",
       period: context.period?.label ?? "Период не выбран",
-      children: [actions, content],
+      children: [actions, bar, content],
     }),
   );
 }

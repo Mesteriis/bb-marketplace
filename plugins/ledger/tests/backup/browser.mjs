@@ -69,6 +69,20 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   const { page, errors } = await openLedger(t, { post, rpc });
   const button = name => page.getByRole("button", { name, exact: true });
   const text = name => page.getByText(name, { exact: true });
+  const restored = name => page.getByRole("region", { name: "Восстановленный профиль" }).getByText(name, { exact: true });
+  const monthNames = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+  const goToMonth = async id => {
+    const months = page.getByRole("group", { name: "Расчётный месяц" });
+    const target = Number(id.slice(0, 4)) * 12 + Number(id.slice(5, 7)) - 1;
+    const shown = async () => {
+      const [name, year] = (await months.locator("output").textContent()).split(" ");
+      return Number(year) * 12 + monthNames.indexOf(name);
+    };
+    for (let step = 0; step < 60 && await shown() !== target; step++) {
+      await months.getByRole("button", { name: await shown() > target ? "Предыдущий месяц" : "Следующий месяц" }).click();
+    }
+    assert.equal(await shown(), target);
+  };
 
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await button("Войти").click();
@@ -84,11 +98,11 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await page.getByRole("checkbox", { name: "Подтверждаю восстановление в отдельный пустой профиль" }).check();
   await button("Восстановить в отдельный профиль").click();
   await button("Открыть восстановленную копию").click();
-  await text("Клиент из копии").waitFor();
+  await restored("Клиент из копии").waitFor();
   assert.equal(await text("Клиент рабочего профиля").count(), 0);
   await button("Вернуться в рабочий профиль").click();
   await button("Открыть ранее восстановленный профиль").click();
-  await text("Клиент из копии").waitFor();
+  await restored("Клиент из копии").waitFor();
   await button("Вернуться в рабочий профиль").click();
   await button("Клиенты").click();
   await page.locator("select").filter({ has: page.locator("option[value=current-client]") }).selectOption("current-client");
@@ -109,7 +123,7 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await button("Клиенты").click();
   await optionSelect("saved-client").selectOption("");
   await button("Обзор").click();
-  await page.getByLabel("Расчётный месяц").fill("2026-11");
+  await goToMonth("2026-11");
   const metric = label => page.locator("article").filter({ has: page.getByRole("heading", { name: label, exact: true }) });
   await metric("Часы").getByText("1 ч", { exact: true }).waitFor();
   await metric("Начисления").getByText(/1 000,00 RUB/).waitFor();
@@ -124,10 +138,10 @@ test("вход BB: финансы, повтор CSV, отдельное восс
     source: { kind: "manual" }, content: pdf.toString("base64") });
 
   await button("Закрытие месяца").click();
-  await page.getByLabel("Расчётный месяц").fill("2026-09");
+  await goToMonth("2026-09");
   await page.getByText("Данные Ledger изменились.", { exact: false }).waitFor();
   assert.equal(await button("Подтвердить ручной курс").count(), 0);
-  await page.getByLabel("Расчётный месяц").fill("2026-11");
+  await goToMonth("2026-11");
   async function confirmRate() {
     await page.getByLabel("Последний рабочий день").fill("2026-11-30");
     await page.getByLabel("Источник календаря").fill("Календарь стенда");
@@ -160,7 +174,7 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   }
   await button("Счета").click();
   assert.equal((await download("Открыть черновик")).subarray(0, 4).toString(), "%PDF");
-  await page.getByLabel("Расчётный месяц").fill("2026-10");
+  await goToMonth("2026-10");
   assert.deepEqual(await download("Открыть архивный оригинал"), pdf);
 
   await button("Архив AEAT").click();
@@ -279,7 +293,7 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await text("Ожидается").waitFor();
   assert.equal(await button("Собрать пакет").isDisabled(), true);
   await button("Счета").click();
-  await page.getByLabel("Расчётный месяц").fill("2026-11");
+  await goToMonth("2026-11");
   await button("Выставить счёт").click({ timeout: 5000 });
   await page.getByLabel("Номер счёта").fill("6");
   await page.getByLabel("Дата выставления").fill("2026-12-01");

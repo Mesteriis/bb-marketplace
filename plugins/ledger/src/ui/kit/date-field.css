@@ -1,0 +1,10 @@
+.ledger-date-field {
+  display: grid;
+  min-width: 0;
+}
+
+.ledger-date-field > input {
+  inline-size: 100%;
+  max-inline-size: 140px;
+  font-variant-numeric: tabular-nums;
+}

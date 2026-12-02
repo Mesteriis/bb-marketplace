@@ -105,7 +105,7 @@
   min-width: 0;
 }
 
-.ledger-app .ledger-content > form {
+.ledger-app .ledger-content > form:not(.ledger-inline-form) {
   display: grid;
   gap: var(--ledger-space-1);
   max-width: 480px;
@@ -145,8 +145,16 @@
   margin-block-end: var(--ledger-gap);
 }
 
+/* The work area takes the pane's full width up to a readable maximum; columns come from container queries. */
 .ledger-app.ledger-theme .ledger-main {
+  max-width: 1100px;
+  margin-inline: auto;
   padding: var(--ledger-space-4);
+}
+
+.ledger-app .ledger-content > form.ledger-manual-rate {
+  gap: var(--ledger-gap);
+  max-width: none;
 }
 
 .ledger-page-heading {
@@ -194,7 +202,7 @@
 
 .ledger-page-content :is(h2, h3, button) { overflow-wrap: anywhere; }
 
-.ledger-page-content > form,
+.ledger-page-content > form:not(.ledger-inline-form),
 .ledger-page-content > details {
   box-sizing: border-box;
   width: 100%;

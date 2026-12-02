@@ -20,6 +20,9 @@ const headings = {
 
 type Selection = { client: string; project: string };
 export const WorkSelection = createContext<{
+  /** The host's context bar owns client, project and month; the screens do not repeat the selectors. */
+  external?: boolean;
+  month?: string;
   selection: Selection;
   employmentCall?: EmploymentDocumentsProps["call"];
   contractId?: string;
@@ -59,7 +62,7 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
     {showHeading && <header className="lw-intro"><p>{eyebrow}</p><h1>{title}</h1></header>}
     {registry.loading && <p role="status">Загружается реестр…</p>}
     {registry.error && <p className="lw-notice" role="alert">{describeIssue(registry.error)}</p>}
-    {registryReady && <div className="lw-fields lw-scope">
+    {registryReady && !workspace?.external && <div className="lw-fields lw-scope">
       <label>Клиент
         <select value={client?.id ?? ""} onChange={event => select({ client: event.target.value, project: "" })}>
           <option value="">Выберите клиента</option>
@@ -86,7 +89,7 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
     {screen === "contracts" && registryReady && (client
       ? <Contracts key={client.id} registry={registry} client={client} projects={projects} projectId={project?.id} />
       : <Empty>Выберите клиента, чтобы увидеть договоры.</Empty>)}
-    {screen === "time" && <Time key={client?.id ?? ""} time={time} contracts={contracts} projects={registry.records.filter(record => record.kind === "project")}
+    {screen === "time" && <Time key={client?.id ?? ""} time={time} month={workspace?.month} contracts={contracts} projects={registry.records.filter(record => record.kind === "project")}
       projectIds={registryReady && client ? new Set(project ? [project.id] : projects.map(item => item.id)) : undefined}
       allowAssignments={registryReady && !!client} />}
   </div>;

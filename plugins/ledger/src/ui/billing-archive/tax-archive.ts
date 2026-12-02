@@ -4,6 +4,7 @@ import { archiveInput, contentBase64, type ArchiveInput, type ArchiveRecord } fr
 import { card, field, money } from "../expense-reconciliation/controls.ts";
 import { accessStatus, button, details, grid, readBase64, resourceStatus, useScreenAction, type Access, type Resource } from "./controls.ts";
 import { ArchiveForm } from "./archive-form.ts";
+import { FileField } from "../kit/file-field.tsx";
 
 type Period = Extract<ArchiveRecord, { kind: "period" }>;
 
@@ -83,7 +84,7 @@ function PeriodArchive({ period, records, newRecordId, onArchive, onOpenFile, on
     card("Добавить в архив AEAT",
       h("form", { className: "ledger-billing-form ledger-billing-upload", onSubmit: addDocument },
         h("fieldset", { disabled: action.busy },
-          field("Файл AEAT", id => h("input", { id, name: "file", type: "file", required: true })),
+          field("Файл AEAT", id => h(FileField, { id, name: "file", required: true })),
           h("button", { type: "submit" }, "Добавить файл"))),
       h(ArchiveForm, {
         periodId: period.id, documents, declarations, packages, busy: action.busy, newRecordId,

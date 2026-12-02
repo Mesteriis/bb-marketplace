@@ -4,7 +4,11 @@ import { z } from "zod";
 import { billingSchemas } from "../../../core/billing/contracts.ts";
 import { MonthClosePanel } from "../finance-screens/index.ts";
 import type { ManualRequirement } from "../finance-screens/billing.ts";
-import { jiraNoticeText } from "../../../ui/work/jira-notice.ts";
+import { JiraNotices } from "../../../ui/work/jira-notices.tsx";
+import { DateField } from "../../../ui/kit/date-field.tsx";
+import { Field, FieldGrid } from "../../../ui/kit/field.tsx";
+import { Button } from "../../../ui/kit/button.tsx";
+import { Notice } from "../../../ui/kit/notice.tsx";
 import { jiraProjectSchemas } from "../jira/contract.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 
@@ -12,10 +16,8 @@ import { useFinanceData } from "../finance-screens/resource.ts";
 function JiraCloseNotices({ client, clientId }: Pick<Props, "client"> & { clientId: string }) {
   const { data } = useFinanceData(async () => jiraProjectSchemas["jira.notices"].output
     .parse(await client.call("jira.notices", { clientId })).notices);
-  if (data.status !== "ready" || !data.value.length) return null;
-  return <div className="lw-notice" role="alert" aria-label="Подключения Jira">
-    <ul>{data.value.map(notice => <li key={notice.instance}>{jiraNoticeText(notice, "close")}</li>)}</ul>
-  </div>;
+  if (data.status !== "ready") return null;
+  return <JiraNotices notices={data.value} place="close" />;
 }
 
 type Props = Omit<ComponentProps<typeof MonthClosePanel>, "confirmationId" | "manualRates" | "onRateRequirement">;
@@ -62,21 +64,23 @@ export function ClosePanel(props: Props) {
   return <>
     <JiraCloseNotices client={client} clientId={contract.clientId} />
     <MonthClosePanel {...props} confirmationId={confirmationId} onRateRequirement={setRequirement} />
-    {manual && !confirmationId && <form onSubmit={event => void submit(event)}>
+    {manual && !confirmationId && <form className="ledger-manual-rate" onSubmit={event => void submit(event)}>
       <h2>Подтверждение ручного курса</h2>
-      <label>Последний рабочий день {manual.date
-        ? <input type="date" readOnly value={manual.date} />
-        : <input name="date" type="date" required min={month + "-01"} max={month + "-31"} />}</label>
-      <label>Источник календаря <input name="calendar" required maxLength={2000} /></label>
-      <label>Источник котировок <input name="source" required maxLength={2000} /></label>
-      <label>Причина ручного подтверждения <input name="reason" required maxLength={2000} /></label>
-      <label>Курс EUR в RUB <input name="eur" inputMode="decimal" required /></label>
-      <label>Номинал EUR <input name="eurNominal" type="number" min="1" defaultValue="1" required /></label>
-      <label>Курс USD в RUB <input name="usd" inputMode="decimal" required /></label>
-      <label>Номинал USD <input name="usdNominal" type="number" min="1" defaultValue="1" required /></label>
-      <button type="submit" disabled={busy}>Подтвердить ручной курс</button>
+      <FieldGrid>
+        <Field label="Последний рабочий день">{control => manual.date
+          ? <DateField {...control} value={manual.date} />
+          : <DateField {...control} name="date" required min={month + "-01"} max={month + "-31"} />}</Field>
+        <Field label="Источник календаря" wide>{control => <input {...control} name="calendar" required maxLength={2000} />}</Field>
+        <Field label="Источник котировок" wide>{control => <input {...control} name="source" required maxLength={2000} />}</Field>
+        <Field label="Причина ручного подтверждения" wide>{control => <input {...control} name="reason" required maxLength={2000} />}</Field>
+        <Field label="Курс EUR в RUB">{control => <input {...control} name="eur" inputMode="decimal" required />}</Field>
+        <Field label="Номинал EUR">{control => <input {...control} name="eurNominal" type="number" min="1" defaultValue="1" required />}</Field>
+        <Field label="Курс USD в RUB">{control => <input {...control} name="usd" inputMode="decimal" required />}</Field>
+        <Field label="Номинал USD">{control => <input {...control} name="usdNominal" type="number" min="1" defaultValue="1" required />}</Field>
+      </FieldGrid>
+      <Button rank="primary" type="submit" disabled={busy}>Подтвердить ручной курс</Button>
     </form>}
-    {error && <p role="alert">{error}</p>}
-    {confirmationId && <p role="status">Курс подтверждён.</p>}
+    {error && <Notice tone="error">{error}</Notice>}
+    {confirmationId && <Notice>Курс подтверждён.</Notice>}
   </>;
 }

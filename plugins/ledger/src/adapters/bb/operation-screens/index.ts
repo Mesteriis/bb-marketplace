@@ -17,6 +17,7 @@ import { createBankActions, loadInvoiceChoices } from "./bank.ts";
 import { createExpenseReads, downloadOriginal } from "./expenses.ts";
 import { createImportActions } from "./migration.ts";
 import { createOperationCall, type OperationCall, type OperationTransport } from "./session.ts";
+import { monthTitle } from "../../../ui/kit/dates.ts";
 
 type Client = OperationTransport & { subscribe: (listener: () => void) => () => void };
 type WorkspaceSummary = { tasks: OverviewData["tasks"]; history: OverviewData["history"] };
@@ -173,7 +174,7 @@ function Overview({ call, period, navigation, summary, billing, archive }: {
       id: entry.token, title: "Перенос MacTower", detail: entry.appliedAt.slice(0, 10), status: "Подтверждён",
     }));
     return {
-      period: billing && period ? { label: period.month, status: closed ? "Месяц закрыт" : summary ? (tasks.some(task => !task.completed)
+      period: billing && period ? { label: monthTitle(period.month), status: closed ? "Месяц закрыт" : summary ? (tasks.some(task => !task.completed)
         ? `Осталось проверить: ${tasks.filter(task => !task.completed).length}` : "Все проверки пройдены") : "Месяц открыт" } : null,
       metrics, tasks, history,
     };

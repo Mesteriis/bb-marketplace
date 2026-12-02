@@ -22,12 +22,15 @@ export interface LedgerContext {
   readonly project?: ContextChoice;
   readonly contract?: ContextChoice;
   readonly period?: ContextChoice;
+  /** The settlement account of the chosen contract, shown in the context bar and the details panel. */
+  readonly account?: ContextChoice;
 }
 
 export interface LedgerScreenProps {
   readonly session: LedgerSession;
   readonly context: LedgerContext;
-  readonly setContext: (context: LedgerContext) => void;
+  /** A value, or an update from the current context for changes computed after an await or in an effect. */
+  readonly setContext: (context: LedgerContext | ((current: LedgerContext) => LedgerContext)) => void;
   readonly navigate: (section: LedgerSection) => void;
   readonly call: LedgerClient["call"];
 }

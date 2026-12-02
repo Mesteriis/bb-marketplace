@@ -3,6 +3,8 @@ import { rateAt, recordInput, validateRatePeriod, type RegistryRecord } from "..
 import { Card, DateLabel, Empty, Feedback, Form, Row, useMutation, useRequestId, value } from "./primitives.tsx";
 import { ContractForm } from "./registry-forms/index.tsx";
 import type { WorkScreensProps } from "./types.ts";
+import { DateField } from "../kit/date-field.tsx";
+import { FileField } from "../kit/file-field.tsx";
 
 type RecordOf<K extends RegistryRecord["kind"]> = Extract<RegistryRecord, { kind: K }>;
 
@@ -45,7 +47,7 @@ function RateLookup({ contractId, projectId, projects, lookup }: {
         <option value="">Выберите проект</option>
         {choices.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
       </select></label>
-      <label>Дата проверки ставки<input type="date" name="rateDate" required /></label>
+      <label>Дата проверки ставки<DateField name="rateDate" required /></label>
     </Form>
     {result && <p role="status">{result.project} · {result.on} · {result.rate ? formatRate(result.rate) : "Ставка не найдена"}</p>}
     <Feedback mutation={mutation} />
@@ -125,8 +127,8 @@ function ContractDetails({ contract, registry, projects, projectId }: {
                 await operations.add(result.data);
                 request.clear();
               }, "Подписанный файл добавлен.")}>
-                <label>Подписанный файл<input type="file" name="file" required /></label>
-                <label>Дата подписания<input type="date" name="signedOn" required /></label>
+                <FileField label="Подписанный файл" name="file" required />
+                <label>Дата подписания<DateField name="signedOn" required /></label>
               </Form>
             </details>}
           </div>)}
@@ -138,7 +140,7 @@ function ContractDetails({ contract, registry, projects, projectId }: {
               startsOn: value(data, "startsOn"), source: value(data, "source"),
             }, "Версия добавлена.")}>
               <label>Номер версии<input name="version" type="number" min="1" step="1" required /></label>
-              <label>Дата начала версии<input type="date" name="startsOn" required /></label>
+              <label>Дата начала версии<DateField name="startsOn" required /></label>
               <label>Источник версии<input name="source" maxLength={500} required /></label>
             </Form>
           </details>}
@@ -159,7 +161,7 @@ function ContractDetails({ contract, registry, projects, projectId }: {
                   <Form label="Сохранить окончание" pending={mutation.pending} submit={data =>
                     mutation.run(() => operations.closeRate({ id: rate.id, endsBefore: value(data, "endsBefore") }),
                       "Период ставки закрыт.")}>
-                    <label>Действует до (исключая)<input type="date" name="endsBefore" min={rate.startsOn} required /></label>
+                    <label>Действует до (исключая)<DateField name="endsBefore" min={rate.startsOn} required /></label>
                   </Form>
                 </details>}
               </td>
@@ -180,8 +182,8 @@ function ContractDetails({ contract, registry, projects, projectId }: {
               </select></label>
               <label>Тариф в минимальных единицах валюты<input name="minor" inputMode="numeric" pattern="[1-9][0-9]{0,29}" required /></label>
               <label>Код валюты<input name="currency" pattern="[A-Za-z]{3}" required /></label>
-              <label>Действует с<input type="date" name="startsOn" required /></label>
-              <label>Действует до (исключая)<input type="date" name="endsBefore" /></label>
+              <label>Действует с<DateField name="startsOn" required /></label>
+              <label>Действует до (исключая)<DateField name="endsBefore" /></label>
               <label>Источник ставки<input name="source" maxLength={500} required /></label>
             </Form>
           </details>}

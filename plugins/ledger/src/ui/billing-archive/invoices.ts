@@ -7,6 +7,8 @@ import { maxOriginalBytes } from "../../core/expenses/contracts.ts";
 import { InvoiceDisclosure } from "../disclosure/index.ts";
 import { card, field, money } from "../expense-reconciliation/controls.ts";
 import { accessStatus, button, grid, readBase64, resourceStatus, useScreenAction, type Access, type Resource } from "./controls.ts";
+import { DateField } from "../kit/date-field.tsx";
+import { FileField } from "../kit/file-field.tsx";
 
 type Saved = z.infer<(typeof billingSchemas)["billing.version"]["output"]>;
 type Document = z.infer<(typeof billingSchemas)["billing.documents"]["output"]>[number];
@@ -100,9 +102,9 @@ function InvoiceAttachment({ version, channel, issued, busy, cancel, submit }: {
       h("p", null, `Канал выпуска по договору — ${channel}`),
       !issued && h("p", null, "Приложите PDF, выданный в канале выпуска по договору."),
       !issued && field("Номер счёта", id => h("input", { id, name: "number", required: true, maxLength: 2000 })),
-      !issued && field("Дата выставления", id => h("input", { id, name: "issuedOn", type: "date", required: true })),
+      !issued && field("Дата выставления", id => h(DateField, { id, name: "issuedOn", required: true })),
       !issued && field("Подтверждение выпуска", id => h("input", { id, name: "reference", required: true, maxLength: 2000 })),
-      field("Оригинал счёта PDF", id => h("input", { id, name: "file", type: "file", accept: "application/pdf,.pdf", required: true })),
+      field("Оригинал счёта PDF", id => h(FileField, { id, name: "file", accept: "application/pdf,.pdf", required: true })),
       h("button", { type: "submit" }, issued ? "Сохранить подписанный оригинал" : "Сохранить выставленный счёт"),
       button("Отменить", cancel, busy)));
 }

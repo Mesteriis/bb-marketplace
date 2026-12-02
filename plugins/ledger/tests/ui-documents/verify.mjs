@@ -119,7 +119,7 @@ async function verify(width, colorScheme) {
     assert.ok((await file.getAttribute("aria-describedby")).split(" ").includes(await alert.getAttribute("id")));
     assert.equal(await title.inputValue(), "Письмо из Gestoría");
     assert.equal(await counterparty.inputValue(), "Бухгалтерия");
-    assert.equal(await date.inputValue(), "2026-10-26");
+    assert.equal(await date.inputValue(), "26.10.2026");
     assert.equal(await note.inputValue(), "Напомнить в ноябре");
     assert.equal(await page.getByLabel("Тип", { exact: true }).inputValue(), "letter");
     await fits();

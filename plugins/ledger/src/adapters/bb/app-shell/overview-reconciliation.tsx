@@ -1,4 +1,8 @@
 import { money } from "../../../ui/expense-reconciliation/controls.ts";
+import { formatDay } from "../../../ui/kit/dates.ts";
+import { EmptyState } from "../../../ui/kit/empty-state.tsx";
+import { Notice } from "../../../ui/kit/notice.tsx";
+import { RowList } from "../../../ui/kit/row-list.tsx";
 import { bankRpcContract } from "../composition/bank-contract.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import type { LedgerScreenProps } from "./index.ts";
@@ -18,13 +22,13 @@ export function OverviewReconciliation({ call, navigate, account, clientId, cont
   return <section className="ledger-record-card" aria-label="Операции к сверке">
     <h2>Операции к сверке</h2>
     {data.status === "loading" && <p role="status">Загрузка операций…</p>}
-    {data.status === "error" && <p role="alert">Не удалось загрузить операции этого счёта.</p>}
-    {data.status === "ready" && (data.value.length ? <ul>
-      {data.value.map(row => <li className="ledger-record-row" key={row.id}>
-        <div><strong>{row.description || "Операция по выписке"}</strong><small>{row.date}</small></div>
-        <span className="ledger-badge" data-tone="warning">{money(row.minor, row.currency)}</span>
-      </li>)}
-    </ul> : <p>За выбранный месяц операций к сверке нет.</p>)}
+    {data.status === "error" && <Notice tone="error">Не удалось загрузить операции этого счёта.</Notice>}
+    {data.status === "ready" && (data.value.length
+      ? <RowList items={data.value.map(row => ({
+        id: row.id, title: row.description || "Операция по выписке", detail: formatDay(row.date),
+        meta: <span className="ledger-badge" data-tone="warning">{money(row.minor, row.currency)}</span>,
+      }))} />
+      : <EmptyState>За выбранный месяц операций к сверке нет.</EmptyState>)}
     <div className="ledger-reconciliation-actions">
       <button type="button" className="ledger-record-primary" onClick={() => navigate("bank")}>К сверке</button>
     </div>
