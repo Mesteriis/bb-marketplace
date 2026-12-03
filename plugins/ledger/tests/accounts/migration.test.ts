@@ -134,3 +134,23 @@ test("миграция маскирует номера карт в сохран�
   const third = await restart(second.harness);
   assert.deepEqual(third.db.prepare("SELECT count(*) AS n FROM ledger_owner_account_journal WHERE action='maskCards'").all(), [{ n: 1 }]);
 });
+
+test("миграция: IBAN предпринимателя уходит в текущий расчётный счёт autónomo, даже если счёт договора менялся", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-02T10:00:00Z") });
+  const first = await start(t);
+  for (const row of [
+    { kind: "business", id: "biz", name: "Синтетический предприниматель", bankName: "BBVA", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" },
+    { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент" },
+    { kind: "contract", id: "autonomo", clientId: "client", reference: "A-1" },
+  ]) await first.call("registry.add", row);
+  await first.call("registry.setSettlement", { ...autonomo, contour: "autonomo", currency: "EUR", accountId: "BBVA old" });
+  await first.call("registry.setSettlement", { ...autonomo, contour: "autonomo", currency: "EUR", accountId: "BBVA autónomo" });
+  first.db.exec("INSERT INTO ledger_bank_operations VALUES ('BBVA autónomo','in','2026-11-05','400000','EUR','Поступление')");
+  for (const table of accountTables) first.db.exec(`DROP TABLE IF EXISTS ${table}`);
+  const second = await restart(first.harness);
+  const { accounts } = await second.call("accounts.list") as { accounts: Record<string, unknown>[] };
+  assert.deepEqual(accounts.map(({ id, bank, mask, archived }) => ({ id, bank, mask, archived })), [
+    { id: "BBVA autónomo", bank: "BBVA", mask: "•• 1332", archived: false },
+    { id: "BBVA old", bank: "BBVA old", mask: null, archived: true },
+  ]);
+});

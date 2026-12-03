@@ -104,9 +104,18 @@ export function openAccountStore(db: ImportDatabase) {
       if (known) continue;
       const bic = typeof business.bic === "string" ? business.bic.trim().toUpperCase() : "";
       const bank = typeof business.bankName === "string" ? business.bankName : undefined;
-      const targets = db.prepare(`SELECT * FROM ${ownerAccountsTable} WHERE origin='migrated' AND requisites IS NULL
-        AND json_extract(body, '$.businessId')=? AND json_extract(body, '$.purpose')='business'`).all(String(row.id))
+      // The business's current autónomo settlement accounts first; failing exactly one, its only open business account.
+      const current = db.prepare(`SELECT a.* FROM ${ownerAccountsTable} a
+        WHERE a.origin='migrated' AND a.requisites IS NULL AND EXISTS (
+          SELECT 1 FROM ledger_registry_records s JOIN ledger_registry_records c
+            ON c.kind='client' AND c.id=json_extract(s.body, '$.clientId')
+          WHERE s.kind='settlement' AND json_extract(s.body, '$.contour')='autonomo'
+            AND json_extract(s.body, '$.accountId')=a.id AND json_extract(c.body, '$.businessId')=?)`).all(String(row.id))
         .map(decode).filter(item => item.account.currencies.includes("EUR"));
+      const targets = current.length === 1 ? current : db.prepare(`SELECT * FROM ${ownerAccountsTable}
+        WHERE origin='migrated' AND requisites IS NULL
+        AND json_extract(body, '$.businessId')=? AND json_extract(body, '$.purpose')='business'`).all(String(row.id))
+        .map(decode).filter(item => item.account.currencies.includes("EUR") && !item.account.archived);
       const base: OwnerAccount = targets.length === 1 ? targets[0].account : {
         id: `business-${String(row.id)}`.slice(0, 256), bank: bank ?? "Банк предпринимателя", country: iban.slice(0, 2),
         purpose: "business", businessId: String(row.id), kind: "current", currencies: ["EUR"],
