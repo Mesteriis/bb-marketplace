@@ -59,7 +59,7 @@ test("обзор autónomo: поступления, расходы, сверки
     meetings: 0, unassignedMeetings: 1,
     // The only autónomo client of its business bears the business's general expenses.
     general: { minor: "65000", included: true },
-    invoicesToIssue: [],
+    invoicesToIssue: [], problems: [],
   });
   // An empty month: zeros, not a refusal.
   const empty = await call("workspace.overview", { clientId: "client", contractId: "deal", month: "2026-05" }) as

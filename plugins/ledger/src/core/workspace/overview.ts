@@ -28,6 +28,8 @@ export const overviewSummary = z.strictObject({
   general: z.strictObject({ minor, included: z.boolean() }).nullable(),
   /** Closed months without an issued invoice, up to the chosen month. */
   invoicesToIssue: z.array(z.strictObject({ month, version: z.int().positive() })),
+  /** Parts that could not be read: they are empty above, and the screen says so where they would be. */
+  problems: z.array(z.strictObject({ part: z.enum(["money", "bank", "close", "meetings", "checks"]), message: z.string() })),
 });
 export type OverviewSummary = z.output<typeof overviewSummary>;
 

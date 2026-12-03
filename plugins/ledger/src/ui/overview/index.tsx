@@ -55,46 +55,54 @@ export function RecentEvents({ events, onHistory }: { events: Resource<readonly 
   </Card>;
 }
 
-/** «Обзор» of one contract's month: figures, money by month, what waits, and the month's side facts. */
+/** «Обзор» of one contract's month: figures, money by month, what waits, and the month's side facts. Each block
+ * shows or fails on its own: the side cards do not wait for the summary, and a failed part names itself in place. */
 export function Overview(props: OverviewProps) {
   const { summary, month, navigate } = props;
   const monthText = monthTitle(month).toLowerCase();
-  if (summary.status !== "ready") return <div className="ledger-overview"><p className="ledger-overview-subtitle">{props.subtitle}</p>
-    {loading(summary, () => null, "Загрузка обзора…")}</div>;
-  const value = summary.value;
-  const rows = pendingRows(value, { account: props.account, month, today: props.today, unpaid: props.unpaid, taxDates: props.taxDates });
-  const primary = primaryRow(rows);
-  const received = value.months.at(-1)?.receivedMinor ?? "0";
-  const waiting = value.bank.find(row => row.month === month);
-  return <div className="ledger-overview">
-    <p className="ledger-overview-subtitle">{props.subtitle}</p>
-    <div className="ledger-overview-grid">
-      <div className="ledger-overview-main">
+  const value = summary.status === "ready" ? summary.value : undefined;
+  const problem = (part: OverviewSummary["problems"][number]["part"]) => value?.problems.find(row => row.part === part)?.message;
+  const pendingProblems = (value?.problems ?? []).filter(row => row.part !== "money");
+
+  function main(value: OverviewSummary) {
+    const rows = pendingRows(value, { account: props.account, month, today: props.today, unpaid: props.unpaid, taxDates: props.taxDates });
+    const primary = primaryRow(rows);
+    return <>
+      {problem("money") ? <Notice tone="error" label="Поступления и расходы">{problem("money")}</Notice> : <>
         <Metrics label={`Итоги месяца · ${value.currency}`} items={metrics(value)} />
         {generalLine(value) && <p className="ledger-overview-muted">{generalLine(value)}</p>}
         <BarChart title="Движение денег" caption={`Поступления и расходы по месяцам, ${value.currency}`}
           series={[{ id: "received", label: "Поступления" }, { id: "spent", label: "Расходы" }]}
-          groups={chartGroups(value)} tick={minor => amount(minor, value.currency, 2).replace(/,00(?= )/, "")}
+          groups={chartGroups(value)} tick={minor => amount(minor, value.currency, 2).replace(/,00(?=\u00a0)/, "")}
           empty="За эти месяцы нет поступлений и расходов." />
-        <Card title="Ближайшие сверки" action={primary &&
-          <Button rank="primary" onClick={() => navigate(primary.target, primary.month)}>{primary.label}</Button>}>
-          <p className="ledger-overview-muted">Ожидает действия, по данным на {props.today.split("-").reverse().join(".")}</p>
-          {rows.length ? <RowList label="Ближайшие сверки" items={rows.map(row => ({
-            id: row.id, title: row.title, detail: row.detail,
-            meta: row.value && <><strong>{row.value}</strong><br />{row.status}</>,
-            action: { label: "Открыть", accessibleName: `${targetAction(row.target)}: ${row.title}, ${row.detail}`, onClick: () => navigate(row.target, row.month) },
-          }))} /> : <EmptyState>Ничего не ждёт сверки.</EmptyState>}
-        </Card>
-      </div>
+      </>}
+      <Card title="Ближайшие сверки" action={primary &&
+        <Button rank="primary" onClick={() => navigate(primary.target, primary.month)}>{primary.label}</Button>}>
+        <p className="ledger-overview-muted">Ожидает действия, по данным на {props.today.split("-").reverse().join(".")}</p>
+        {pendingProblems.map(row => <Notice key={row.part} tone="warning">{row.message}</Notice>)}
+        {rows.length ? <RowList label="Ближайшие сверки" items={rows.map(row => ({
+          id: row.id, title: row.title, detail: row.detail,
+          meta: row.value && <><strong>{row.value}</strong><br />{row.status}</>,
+          action: { label: "Открыть", accessibleName: `${targetAction(row.target)}: ${row.title}, ${row.detail}`, onClick: () => navigate(row.target, row.month) },
+        }))} /> : <EmptyState>Ничего не ждёт сверки.</EmptyState>}
+      </Card>
+    </>;
+  }
+
+  const waiting = value?.bank.find(row => row.month === month);
+  return <div className="ledger-overview">
+    <p className="ledger-overview-subtitle">{props.subtitle}</p>
+    <div className="ledger-overview-grid">
+      <div className="ledger-overview-main">{loading(summary, main, "Загрузка обзора…")}</div>
       <aside className="ledger-overview-side" aria-label="Месяц в деталях">
-        <Card title={`Подтверждено · ${monthText}`}>
+        {value && !problem("money") && <Card title={`Подтверждено · ${monthText}`}>
           <p className="ledger-overview-figure">
-            <strong>{amount(received, value.currency)}</strong>
+            <strong>{amount(value.months.at(-1)?.receivedMinor ?? "0", value.currency)}</strong>
             {waiting
               ? <span className="ledger-badge" data-tone="warning">Ждут сверки: {waiting.count}</span>
-              : <span className="ledger-badge" data-tone="success">Подтверждено</span>}
+              : !problem("bank") && <span className="ledger-badge" data-tone="success">Подтверждено</span>}
           </p>
-        </Card>
+        </Card>}
         {props.hours && <Card title="Часы месяца">{loading(props.hours, hours => <>
           <p className="ledger-overview-figure"><strong>{hours.total}</strong></p>
           {hours.projects.length > 0 && <dl className="ledger-overview-list">{hours.projects.map(project =>

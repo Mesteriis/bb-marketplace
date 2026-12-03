@@ -11,7 +11,7 @@ const base: OverviewSummary = {
   currency: "EUR", contour: "autonomo",
   months: months([["2026-06", "0", "0"], ["2026-07", "0", "0"], ["2026-08", "0", "0"],
     ["2026-09", "520000", "160000"], ["2026-10", "735000", "248000"], ["2026-11", "640000", "185000"]]),
-  otherExpenses: [], bank: [], close: null, meetings: 0, unassignedMeetings: 0, general: null, invoicesToIssue: [],
+  otherExpenses: [], bank: [], close: null, meetings: 0, unassignedMeetings: 0, general: null, invoicesToIssue: [], problems: [],
 };
 
 test("суммы с символом валюты и неразрывными пробелами", () => {

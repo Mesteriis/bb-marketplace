@@ -179,3 +179,38 @@ test("обзор: показатели, движение денег, ближа�
     await compare.close();
   }
 });
+
+test("обзор: сбой одной части и всей сводки не гасит остальные блоки", { timeout: 120_000 }, async t => {
+  const { bb, post, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  await seed(bb, rpc, token);
+  await post("/owner/revoke", token);
+  let mode = "bank";
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-02T10:00:00Z",
+    fail: method => mode === "all" && method === "workspace.overview" ? { code: "unavailable", message: "Синтетический сбой обзора" } : undefined,
+    respond: (method, value) => mode === "bank" && method === "workspace.overview"
+      ? { ...value, bank: [], problems: [{ part: "bank", message: "Не удалось прочитать операции к сверке." }] } : value,
+  }, workspacePath);
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  const body = page.locator("#body");
+  const bar = page.getByRole("region", { name: "Контекст расчётов" });
+  await bar.getByText("Декабрь 2026", { exact: true }).waitFor();
+  await bar.getByRole("button", { name: "Предыдущий месяц" }).click();
+  // The bank part failed: the figures and the chart stay, the pending card names the failure.
+  const pending = body.getByRole("region", { name: "Ближайшие сверки" });
+  await pending.getByText("Не удалось прочитать операции к сверке.", { exact: true }).waitFor();
+  await body.getByRole("region", { name: "Итоги месяца · EUR" }).getByText(`6${nb}400,00${nb}€`, { exact: true }).waitFor();
+  assert.equal(await pending.getByText("Выписка за ноябрь 2026", { exact: true }).count(), 0);
+  // The whole summary failed: the hours and the events still show beside the error.
+  mode = "all";
+  await bar.getByRole("button", { name: "Предыдущий месяц" }).click();
+  await bar.getByText("Октябрь 2026", { exact: true }).waitFor();
+  const failure = body.locator(".ledger-overview-main").getByRole("alert");
+  await failure.waitFor();
+  assert.equal(await failure.textContent(), "Связь с Ledger недоступна.");
+  const side = body.getByRole("complementary", { name: "Месяц в деталях" });
+  await side.getByRole("region", { name: "Часы месяца" }).waitFor();
+  await side.getByRole("region", { name: "Последние события" }).waitFor();
+  assert.deepEqual(errors, []);
+});
