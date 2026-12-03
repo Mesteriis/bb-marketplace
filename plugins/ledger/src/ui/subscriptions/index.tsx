@@ -180,7 +180,9 @@ function RegionBlock(props: SubscriptionsScreenProps & { region: "ES" | "RU"; ro
             <span className="ledger-subscriptions-clamp" title={row.title}>{row.title}</span>
             {row.origin === "manual" && <span className="ledger-subscriptions-muted">заведена вручную</span>}
             {row.orphan && <span className="ledger-subscriptions-muted">операции не найдены</span>}
-            {row.reimbursedBy && <span className="ledger-subscriptions-muted">возмещает {clientName(list.clients, row.reimbursedBy)}</span>}</span>,
+            {row.reimbursedBy && <span className="ledger-subscriptions-muted">{row.clientGone ? "клиент удалён"
+              : `возмещает ${clientName(list.clients, row.reimbursedBy)}`}</span>}
+            {row.duplicateOf && <span className="ledger-subscriptions-muted">возможно, дубль найденной</span>}</span>,
           sphere: <span className="ledger-subscriptions-nowrap">{subscriptionSphereLabels[row.sphere]}</span>,
           category: <span className="ledger-subscriptions-words">{categoryName(catalog, row.category)}</span>,
           period: periodLabels[row.period],

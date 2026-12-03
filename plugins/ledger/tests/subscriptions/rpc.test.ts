@@ -295,3 +295,22 @@ test("срез 2: personal.label сразу после изменения отд
     { operations: ["g1", "g2", "g3"].map(id => ({ account: es, id })), sphere: "excluded", reason: "Синтетика" });
   assert.deepEqual(excluded.rows.map(row => row.subscription), [null, null, null]);
 });
+
+test("ревью 5: клиент «Возмещает» удалён из реестра — карточка правится, отметка «клиент удалён»", async t => {
+  const { call, es, db } = await profile(t);
+  await call("registry.add", { kind: "business", id: "biz-synth", name: "Синтетическое дело" });
+  await call("registry.add", { kind: "client", id: "client-gone", businessId: "biz-synth", name: "Клиент Ушёл" });
+  await csv(call, es, ["o1,2026-09-16,-229.00,EUR,OpenAI Codex", "o2,2026-10-16,-229.00,EUR,OpenAI Codex",
+    "o3,2026-11-16,-229.00,EUR,OpenAI Codex"]);
+  const [codex] = (await list(call)).rows;
+  await call("subscriptions.update", { id: codex.id, reimbursedBy: "client-gone" });
+  db.prepare("DELETE FROM ledger_registry_records WHERE kind='client' AND id='client-gone'").run();
+  // The card sends every field back, «Возмещает» unchanged: the other fields save.
+  const changed = await call<View & { reimbursedBy: string | null; clientGone: boolean }>("subscriptions.update",
+    { id: codex.id, title: "Codex", reimbursedBy: "client-gone" });
+  assert.deepEqual([changed.title, changed.reimbursedBy, changed.clientGone], ["Codex", "client-gone", true]);
+  const after = await call<{ upcoming: { totals: { reimbursableMinor: string }[] } }>("subscriptions.list");
+  assert.deepEqual(after.upcoming.totals.map(row => row.reimbursableMinor), ["0"]);
+  // A new unknown client is still refused.
+  await assert.rejects(call("subscriptions.update", { id: codex.id, reimbursedBy: "client-other" }), /Клиент не найден/);
+});

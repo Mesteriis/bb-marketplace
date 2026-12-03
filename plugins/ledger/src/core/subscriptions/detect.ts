@@ -26,6 +26,9 @@ export function payeeKey(description: string): string | null {
   return parts && [parts.brand, ...parts.product ? [parts.product] : [], ...parts.kinds].join(" ");
 }
 
+/** The payee's brand: the first name word of a description or a title; null without a name. */
+export const payeeBrand = (description: string) => payeeParts(description)?.brand ?? null;
+
 /** The payee's brand, product word and kinds of place; null without a name. */
 function payeeParts(description: string) {
   const { names, whole, kinds } = payeeWords(description.replace(/\+/gu, " plus "));
@@ -566,6 +569,7 @@ export function detect(charges: readonly Charge[], today: string, options: { exc
         origin: "detected", title: titleOf(latest.description), key, currency: latest.currency, region: defaults.region, period,
         sphere: defaults.sphere, category: defaults.category, expectedMinor: measured.lastMinor, ...measured,
         hidden: false, cancelledOn: null, afterCancel: 0, parts: [], edited: [], orphan: false, confidence: tier, reimbursedBy: null,
+        clientGone: false, duplicateOf: null,
         operations: rows,
       });
     }

@@ -82,7 +82,8 @@ export function createSubscriptions(deps: {
     const decisions = store.decisions();
     // The owner's own «Табак» is a habit like the built-in groceries or café: not proposed by itself.
     const excludedCategories = new Set(deps.categories().filter(row => /табак/iu.test(row.name)).map(row => row.id));
-    return { decisions, subscriptions: resolveSubscriptions(charges, decisions, today, { excludedCategories }) };
+    return { decisions, subscriptions: resolveSubscriptions(charges, decisions, today,
+      { excludedCategories, ...deps.clients ? { clients: new Set(deps.clients().map(row => row.id)) } : {} }) };
   }
 
   async function state() {
@@ -252,8 +253,9 @@ export function createSubscriptions(deps: {
     update(actor: Actor, input: SubscriptionChange) {
       requireCategory(input.category);
       checkMatch(input.match);
-      requireClient(input.reimbursedBy);
       return write(actor, input.id, "update", current => {
+        // A client gone from the registry stays on the subscription: other fields save, a new client must exist.
+        if (input.reimbursedBy !== current.reimbursedBy) requireClient(input.reimbursedBy);
         if (current.kind === "detected" && (input.nextDate !== undefined || input.match !== undefined || input.minMinor !== undefined
           || input.maxMinor !== undefined || input.day !== undefined)) {
           throw new SubscriptionError("invalid", "Дата, шаблон, границы суммы и день меняются только у подписки, заведённой вручную.");

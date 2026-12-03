@@ -52,8 +52,11 @@ function Facts({ row, clients }: { row: SubscriptionView; clients: readonly Clie
       {" · "}за 12 месяцев {amount(row.total12mMinor, row.currency)}
       {row.cancelledOn ? ` · отменена с ${formatDay(row.cancelledOn)}` : ""}
       {row.edited.length && row.origin === "detected" ? " · есть ваши правки" : ""}
-      {row.reimbursedBy ? ` · возмещает ${clientName(clients, row.reimbursedBy)}` : ""}
+      {row.reimbursedBy ? ` · возмещает ${clientName(clients, row.reimbursedBy)}${row.clientGone ? " (клиент удалён)" : ""}` : ""}
     </p>
+    {row.duplicateOf && <Notice tone="warning">Возможно, дубль найденной «{row.duplicateOf.title}»: её списания не подошли под
+      границы этой подписки. В прогнозе — только найденная.</Notice>}
+    {row.clientGone && <Notice tone="warning">Клиент «Возмещает» удалён из реестра: к возмещению подписка не считается.</Notice>}
     {rise && <Notice tone="warning">{rise}.</Notice>}
     {row.doubleCharges.length > 0 && <Notice tone="warning">Двойное списание: {row.doubleCharges.map(formatDay).join(", ")}.</Notice>}
     {row.afterCancel > 0 && row.cancelledOn && <Notice tone="warning">После отмены с {formatDay(row.cancelledOn)} прошло
@@ -146,7 +149,7 @@ function EditForm({ row, catalog, clients, update, previewApply, apply, reload, 
         <option value="">Никто</option>
         {clients.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         {value.reimbursedBy && !clients.some(item => item.id === value.reimbursedBy) &&
-          <option value={value.reimbursedBy}>{value.reimbursedBy} (нет в реестре)</option>}
+          <option value={value.reimbursedBy}>{value.reimbursedBy} (клиент удалён)</option>}
       </select>}</Field>
     </FieldGrid>
     <div className="ledger-subscriptions-actions">

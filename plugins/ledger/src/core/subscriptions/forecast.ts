@@ -38,20 +38,21 @@ const sphereOrder = { personal: 0, business: 1 } as const;
  * after that they are «likely cancelled» and out, like cancelled ones.
  */
 export function forecast(subscriptions: readonly Pick<Subscription, "id" | "title" | "nextDate" | "period" | "expectedMinor"
-  | "currency" | "region" | "sphere" | "state" | "hidden" | "lastDate" | "cancelledOn" | "confidence" | "reimbursedBy">[], today: string,
+  | "currency" | "region" | "sphere" | "state" | "hidden" | "lastDate" | "cancelledOn" | "confidence" | "reimbursedBy" | "clientGone" | "duplicateOf">[], today: string,
   range: Horizon): Forecast {
   const to = range === "30d" ? addDays(today, 30) : addMonths(today, 12);
   const payments: ExpectedPayment[] = [];
   for (const row of subscriptions) {
     // «Похоже на подписку» waits for the owner's word: out of the forecast until he confirms it.
-    if (row.hidden || row.confidence !== "high" || row.state === "cancelled" || row.state === "likely_cancelled"
+    // A manual twin of a found subscription: the found one is in the forecast, not both.
+    if (row.hidden || row.duplicateOf || row.confidence !== "high" || row.state === "cancelled" || row.state === "likely_cancelled"
       || row.expectedMinor === "0") continue;
     const lifetime = row.state === "maybe_cancelled" && row.lastDate ? addPeriods(row.lastDate, row.period, 3) : null;
     for (let step = 0, date = row.nextDate; date <= to && step < 5000; date = addPeriods(row.nextDate, row.period, ++step)) {
       if (date < today) continue;
       if ((lifetime && date > lifetime) || (row.cancelledOn && date >= row.cancelledOn)) break;
       payments.push({ subscriptionId: row.id, title: row.title, date, minor: row.expectedMinor, currency: row.currency,
-        region: row.region, sphere: row.sphere, state: row.state, reimbursedBy: row.reimbursedBy });
+        region: row.region, sphere: row.sphere, state: row.state, reimbursedBy: row.clientGone ? null : row.reimbursedBy });
     }
   }
   payments.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title, "ru") || a.subscriptionId.localeCompare(b.subscriptionId));

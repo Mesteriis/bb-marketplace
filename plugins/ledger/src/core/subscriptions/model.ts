@@ -47,6 +47,10 @@ export const subscriptionView = z.strictObject({
   confidence: z.enum(["high", "medium"]),
   /** The client who reimburses it (a registry client id): its charges are «к возмещению», its sphere is autónomo. */
   reimbursedBy: z.string().nullable(),
+  /** The «Возмещает» client is gone from the registry: kept for the owner to see, not counted as reimbursable. */
+  clientGone: z.boolean(),
+  /** A manual one that took no charge while a found one of its payee stands: shown, out of the forecast. */
+  duplicateOf: z.strictObject({ id: z.string(), title: z.string() }).nullable(),
   /** How many charges it has (the view carries no operations). */
   operationsCount: z.int().nonnegative(),
   /** Fields the owner set himself: a recount does not touch them. */
