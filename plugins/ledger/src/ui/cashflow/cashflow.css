@@ -1,0 +1,74 @@
+/* «Кешфлоу» on «Обзор»: two regions side by side from 900px of the overview, one under the other below. */
+.ledger-cashflow { container-type: inline-size; display: grid; gap: var(--ledger-gap, 12px); min-width: 0; }
+.ledger-cashflow-regions { display: grid; gap: var(--ledger-gap, 12px); align-items: start; min-width: 0; }
+.ledger-cashflow-region {
+  display: grid;
+  gap: var(--ledger-space-2, 8px);
+  min-width: 0;
+  padding: var(--ledger-card-padding, 14px);
+  border: 1px solid var(--ledger-line, GrayText);
+  border-radius: var(--ledger-radius, 10px);
+  background: var(--ledger-paper, Canvas);
+}
+.ledger-cashflow-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ledger-space-2, 8px); }
+.ledger-cashflow-head h2, .ledger-cashflow-tax h2 {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-2, 8px);
+  margin: 0; font-size: var(--ledger-title-section, 15px); font-weight: var(--ledger-title-weight, 650);
+}
+.ledger-cashflow-accounts dt { display: grid; gap: 2px; }
+.ledger-cashflow-accounts dt small { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-cashflow-accounts [data-stale] dt small { color: var(--ledger-warning-ink, inherit); }
+
+.ledger-cashflow-envelopes { display: grid; gap: var(--ledger-space-2, 8px); grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); }
+.ledger-cashflow-envelope {
+  display: grid;
+  grid-template-rows: auto auto 1fr auto auto;
+  gap: var(--ledger-space-1, 4px);
+  min-width: 0;
+  padding: var(--ledger-space-2, 8px) var(--ledger-space-3, 12px);
+  border: 1px solid var(--ledger-line, GrayText);
+  border-radius: var(--ledger-radius, 10px);
+}
+.ledger-cashflow-envelope[data-envelope="free"] { background: var(--ledger-accent-wash, transparent); }
+.ledger-cashflow-envelope h3, .ledger-cashflow-subtitle {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-1, 4px);
+  margin: 0; font-size: var(--ledger-text, 13px); font-weight: var(--ledger-title-weight, 650);
+}
+.ledger-cashflow-figure {
+  margin: 0; font-size: var(--ledger-metric, 20px); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.ledger-cashflow-figure[data-empty] { color: var(--ledger-muted, inherit); font-size: var(--ledger-title-section, 15px); }
+.ledger-cashflow-figure[data-tone="success"] { color: var(--ledger-success-ink, inherit); }
+.ledger-cashflow-figure[data-tone="error"] { color: var(--ledger-error-ink, inherit); }
+.ledger-cashflow-lines { display: grid; margin: 0; font-size: var(--ledger-text-secondary, 12px); }
+.ledger-cashflow-lines div { display: flex; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
+.ledger-cashflow-lines dt { color: var(--ledger-muted, inherit); overflow-wrap: anywhere; }
+.ledger-cashflow-lines dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger-cashflow-action { display: flex; justify-content: flex-start; }
+
+.ledger-cashflow-aside {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-2, 8px);
+  margin: 0; font-size: var(--ledger-text, 13px); font-weight: 650;
+}
+.ledger-cashflow-tax { margin-block-start: var(--ledger-space-1, 4px); }
+.ledger-cashflow-coverage { display: grid; gap: var(--ledger-space-1, 4px); }
+.ledger-cashflow-coverage progress {
+  inline-size: 100%; block-size: 8px; appearance: none; border: 0; border-radius: 999px; overflow: hidden;
+  background: var(--ledger-line, GrayText); accent-color: var(--ledger-accent, Highlight);
+}
+.ledger-cashflow-coverage progress::-webkit-progress-bar { background: var(--ledger-line, GrayText); }
+.ledger-cashflow-coverage progress::-webkit-progress-value { background: var(--ledger-accent, Highlight); border-radius: 999px; }
+.ledger-cashflow-coverage progress::-moz-progress-bar { background: var(--ledger-accent, Highlight); }
+.ledger-cashflow-assumptions { display: grid; gap: var(--ledger-space-1, 4px); margin: 0; padding-inline-start: 18px;
+  font-size: var(--ledger-text-secondary, 12px); }
+.ledger-cashflow-tax .ledger-overview-actions { flex-wrap: wrap; gap: var(--ledger-space-2, 8px); }
+
+@container (min-width: 900px) {
+  .ledger-cashflow-regions { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+}
+
+/* Four tax figures read as two pairs in a half-width column, not three and a straggler. */
+@container (min-width: 441px) and (max-width: 719px) {
+  .ledger-cashflow-tax .ledger-metrics dl { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--ledger-space-3, 12px); }
+  .ledger-cashflow-tax .ledger-metric:nth-child(2n + 1) { padding-inline-start: 0; border-inline-start: 0; }
+}

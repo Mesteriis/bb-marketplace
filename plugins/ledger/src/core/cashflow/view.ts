@@ -1,0 +1,53 @@
+// «Кешфлоу» of the owner: two regions in their own currencies and the year's tax target, from plain data.
+import type { ExpectedPayment } from "../subscriptions/forecast.ts";
+import type { VatEntry } from "../tax-forecast/index.ts";
+import { regionLines, type CashAccount, type CashBalance } from "./balances.ts";
+import type { CashflowView } from "./contract.ts";
+import {
+  accountsEnvelope, creditEnvelope, freeEnvelope, reimbursableEnvelope, setAsideFor, socialEnvelope, subscriptionsEnvelope,
+  taxesEnvelope, type Compensation,
+} from "./envelopes.ts";
+import {
+  quarterVat, yearTaxTarget, type ArchiveDeclaration, type ArchivePayment, type CashOperation, type SubscriptionFact, type TaxRegime,
+} from "./tax.ts";
+
+export type { ArchiveDeclaration, ArchivePayment, CashAccount, CashBalance, CashOperation, Compensation, SubscriptionFact, TaxRegime };
+export type CashflowInput = {
+  today: string; accounts: readonly CashAccount[]; balances: readonly CashBalance[]; operations: readonly CashOperation[];
+  subscriptions: readonly SubscriptionFact[];
+  /** Expected subscription charges in 30 days (`subscriptions.forecast("30d").payments`). */
+  upcoming: readonly ExpectedPayment[];
+  compensations: readonly Compensation[]; clients?: readonly { id: string; name: string }[];
+  archivePayments: readonly ArchivePayment[];
+  /** Declarations of the AEAT archive: a filed 130 outranks the estimate of its quarter. */
+  archiveDeclarations?: readonly ArchiveDeclaration[];
+  /** Confirmed IVA quotas of the current quarter; `null` — no IVA data. */
+  vat: readonly VatEntry[] | null;
+  regime: TaxRegime;
+};
+
+export function cashflowView(input: CashflowInput): CashflowView {
+  const { today } = input;
+  const facts = new Map(input.subscriptions.map(row => [row.id, row]));
+  const money = regionLines(input.accounts, input.balances, today);
+  const taxTarget = yearTaxTarget({ today, operations: input.operations, subscriptions: facts, archivePayments: input.archivePayments,
+    archiveDeclarations: input.archiveDeclarations, regime: input.regime });
+
+  const esAccounts = accountsEnvelope("ES", money.ES);
+  const taxes = taxesEnvelope(taxTarget, quarterVat(today, input.vat));
+  const social = socialEnvelope(today, input.upcoming, facts, input.operations);
+  const esSubscriptions = subscriptionsEnvelope("ES", input.upcoming, facts);
+  const reimbursable = reimbursableEnvelope(input.upcoming, input.compensations, input.clients ?? []);
+  const ruAccounts = accountsEnvelope("RU", money.RU);
+  const ruSubscriptions = subscriptionsEnvelope("RU", input.upcoming, facts);
+  return {
+    today,
+    spain: { region: "ES", title: "Испания", currency: "EUR", ...money.ES, note: null,
+      envelopes: [esAccounts, taxes, social, esSubscriptions, reimbursable, freeEnvelope("ES", esAccounts, [taxes, social, esSubscriptions],
+        money.ES.totals.some(row => row.currency === "EUR" && row.partial))] },
+    russia: { region: "RU", title: "Россия", currency: "RUB", ...money.RU, note: "Налогов нет: НДФЛ удерживает работодатель.",
+      envelopes: [ruAccounts, ruSubscriptions, creditEnvelope(money.RU), freeEnvelope("RU", ruAccounts, [ruSubscriptions],
+        money.RU.totals.some(row => row.currency === "RUB" && row.partial))] },
+    taxTarget, setAside: setAsideFor(today, taxes, taxTarget, input.accounts, money.ES),
+  };
+}

@@ -25,12 +25,15 @@ export function effectiveLabel(input: {
   owner: OwnerLabel | null; rule: RuleLabel | null;
   /** The category a ZenMoney tag suggests; below the rules, above the defaults. */
   hint?: string | null;
+  /** «Pago de impuestos» on a Spanish account: by default a tax of the autónomo, whatever account paid it. */
+  taxPayment?: boolean;
 }): EffectiveLabel {
   if (input.transfer) return { sphere: "transfer", category: null, reason: null, source: "transfer" };
   const incoming = !input.minor.startsWith("-") && input.minor !== "0";
   const fallback: { sphere: SettableSphere; category: string | null } = incoming && input.clientPayment
     ? { sphere: "business", category: "income-clients" }
     : incoming && input.salary ? { sphere: "employment", category: "income-salary" }
+      : !incoming && input.taxPayment ? { sphere: "business", category: "taxes" }
       : { sphere: input.purpose === "business" ? "business" : "personal", category: null };
   const { owner, rule } = input;
   const sphere = owner?.sphere ?? rule?.sphere ?? fallback.sphere;

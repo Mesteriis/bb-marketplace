@@ -4,6 +4,7 @@ import { categoryList, signAllows, type Category, type CategoryType } from "../.
 import {
   operationsPageSize, type OperationFilter, type OperationKey, type PersonalOperation,
 } from "../../../core/personal/contract.ts";
+import { isAeatTaxPayment } from "../../../core/personal/tax-payment.ts";
 import { effectiveLabel, type OwnerLabel, type RuleLabel, type SettableSphere } from "../../../core/personal/label.ts";
 import { checkRule, ruleMatcher, RuleError, type Rule } from "../../../core/personal/rules.ts";
 import { monthSummary, regionOf } from "../../../core/personal/summary.ts";
@@ -120,6 +121,7 @@ export function createPersonal(deps: {
       minor: operation.minor, purpose: view.purpose, transfer: known.transfers.has(key),
       clientPayment: known.payments.has(key), salary: salary.has(key),
       owner: stored?.owner ?? null, rule: stored?.rule ?? null, hint: hintFor(known, key, operation.minor),
+      taxPayment: regionOf(view.country) === "ES" && isAeatTaxPayment(operation.description),
     });
     return {
       ...operation, accountTitle: accountTitle(view), region: regionOf(view.country), ...label,

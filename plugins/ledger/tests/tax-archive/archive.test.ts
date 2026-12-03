@@ -98,7 +98,8 @@ test("архив связывает оплату, требование и отв
     kind: "payment", id: "paid", periodId: "oct", declarationId: "individual", documentId: "declaration-file",
     paidOn: "2026-11-15", minor: "9007199254740993", reference: "NRC-01",
   };
-  await assert.rejects(add({ ...payment, minor: "0" }), { code: "invalid_input" });
+  // 0 is a negativa (negative or zero result): accepted; below zero and leading zeros are not.
+  await assert.rejects(add({ ...payment, minor: "00" }), { code: "invalid_input" });
   await assert.rejects(add({ ...payment, minor: "-1" }), { code: "invalid_input" });
   assert.deepEqual(await add(payment), payment);
   const request = {
