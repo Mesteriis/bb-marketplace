@@ -101,6 +101,8 @@ const operations = {
   },
 };
 
+const settlements = new Map();
+
 function Route() {
   const [screen, setScreen] = useState("clients");
   const [registry, setRegistry] = useState(window.ledgerEmptyRegistry ? [] : initial);
@@ -128,8 +130,13 @@ function Route() {
       calls.push(["file", { id }]);
       return { contentBase64: records.find(record => record.id === id).contentBase64 };
     },
+    // Read back from a store outside the render, so a save is visible to the read right after it.
+    async settlementForContract({ contractId }) {
+      return settlements.get(contractId) ?? null;
+    },
     async setSettlement(input) {
       calls.push(["setSettlement", input]);
+      settlements.set(input.contractId, input);
       // Mirrors the server store: one settlement record per contract, keyed by the contract id.
       const record = { kind: "settlement", id: input.contractId, ...input };
       setRegistry(previous => [...previous.filter(item => !(item.kind === "settlement" && item.id === record.id)), record]);
@@ -164,6 +171,8 @@ function Route() {
     <main className={window.ledgerEmptyRegistry ? "ledger-theme" : undefined}>
       <WorkScreens screen={screen} registry={{
         records: registry, canEdit: !restricted, canAccessSignedFiles: !restricted, operations: registryOperations,
+        // Jira connections of the card: none yet; the form is only typed into, never saved here.
+        jira: { list: async () => [], save: async () => { throw new Error("not used"); }, check: async () => { throw new Error("not used"); } },
       }} time={{
         operations, canEdit: !restricted, jiraUnavailable: offline,
         jiraNotices: notices ? [

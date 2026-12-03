@@ -32,11 +32,9 @@ export interface ClientsScreenProps {
 /** «Клиенты»: the client list on the left, the chosen client's card on the right. A form opens in place of the card. */
 export function ClientsScreen({ registry, client, project, meetings, canEditTime, select, onUnsaved, businessLink, children }: ClientsScreenProps) {
   const [editor, setEditor] = useState<Editor>();
-  const [unsaved, setUnsaved] = useState(false);
-  // A form counts as changed from the first input until it closes, by saving or cancelling (the first client's
-  // form closes when the client exists).
   const firstClient = registry.canEdit && !registry.records.some(record => record.kind === "client");
-  useEffect(() => setUnsaved(false), [editor, firstClient]);
+  const [card, setCard] = useState<HTMLDivElement | null>(null);
+  const unsaved = useChangedForms(card);
   useEffect(() => {
     onUnsaved?.(unsaved);
     return () => onUnsaved?.(false);
@@ -72,7 +70,7 @@ export function ClientsScreen({ registry, client, project, meetings, canEditTime
         action: row.id === client?.id ? undefined : { label: "Открыть", accessibleName: `Открыть клиента ${row.name}`, onClick: () => select(row.id) },
       }))} /> : <EmptyState>В реестре пока нет клиентов.</EmptyState>}
     </section>
-    <div className="ledger-clients-card" onInput={() => { if (editor || firstClient) setUnsaved(true); }}>
+    <div className="ledger-clients-card" ref={setCard}>
       {firstClient || creating
         ? <EditorCard title="Новый клиент" onCancel={firstClient ? undefined : () => setEditor(undefined)}>
           <ClientForm key="create" rank={firstClient ? "primary" : "secondary"} businesses={businesses} operations={operations} records={records} onDone={onDone} />
@@ -166,4 +164,41 @@ function TaskCount({ operations, projectId, revision }: { operations: MeetingOpe
   const { tasks, error } = useMeetingTasks(operations, projectId, revision);
   if (error) return <span title={error}>Не прочитаны</span>;
   return <>{tasks ? tasks.length : "…"}</>;
+}
+
+/**
+ * Whether a form in the card has changes: any form typed into counts from its first input until it leaves the page or
+ * is reset. The client, project, settlement and Jira forms all close or are recreated once saved or cancelled.
+ */
+function useChangedForms(root: HTMLElement | null) {
+  const [changed, setChanged] = useState(false);
+  useEffect(() => {
+    if (!root) return;
+    const forms = new Set<HTMLFormElement>();
+    const update = () => {
+      for (const form of forms) if (!form.isConnected) forms.delete(form);
+      setChanged(forms.size > 0);
+    };
+    const input = (event: Event) => {
+      const form = (event.target as HTMLInputElement | null)?.form;
+      if (form) forms.add(form);
+      update();
+    };
+    const reset = (event: Event) => {
+      forms.delete(event.target as HTMLFormElement);
+      update();
+    };
+    const observer = new MutationObserver(update);
+    observer.observe(root, { childList: true, subtree: true });
+    root.addEventListener("input", input);
+    root.addEventListener("change", input);
+    root.addEventListener("reset", reset, true);
+    return () => {
+      observer.disconnect();
+      root.removeEventListener("input", input);
+      root.removeEventListener("change", input);
+      root.removeEventListener("reset", reset, true);
+    };
+  }, [root]);
+  return changed;
 }

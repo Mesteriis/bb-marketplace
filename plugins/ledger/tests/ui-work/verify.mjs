@@ -208,6 +208,26 @@ async function verifyRegistry(width, colorScheme) {
     assert.equal(await button("Сохранить клиента").count(), 0);
     assert.equal((await inputs("update")).filter(row => row.name === "Несохранённое имя").length, 0);
     await select("Клиент").selectOption("testovyy-klient");
+    // The settlement and Jira connection forms inside the card count too; a saved form no longer asks.
+    await page.getByText("Изменить настройки расчётов", { exact: true }).click();
+    await field("Расчётный счёт").fill("draft-account");
+    await select("Клиент").selectOption("second-client");
+    await leave.getByRole("button", { name: "Отмена", exact: true }).click();
+    assert.equal(await field("Расчётный счёт").inputValue(), "draft-account");
+    await page.locator('select[name="contour"]').selectOption("autonomo");
+    await field("Валюта расчётов").fill("EUR");
+    await button("Сохранить настройки расчётов").click();
+    await page.getByText("Настройки расчётов сохранены.", { exact: true }).waitFor();
+    await select("Клиент").selectOption("second-client");
+    await page.getByRole("region", { name: "Клиент Second Client", exact: true }).waitFor();
+    assert.equal(await leave.count(), 0);
+    await select("Клиент").selectOption("testovyy-klient");
+    await button("Добавить подключение").click();
+    await field("Имя инстанса").fill("draft-instance");
+    await select("Клиент").selectOption("second-client");
+    await leave.getByRole("button", { name: "Открыть без сохранения", exact: true }).click();
+    await page.getByRole("region", { name: "Клиент Second Client", exact: true }).waitFor();
+    await select("Клиент").selectOption("testovyy-klient");
 
     await button("Маршрут договоров").click();
     await button("Изменить договор").click();
