@@ -3,7 +3,7 @@ import { civilDay } from "../../../core/time/calendar.ts";
 import { activityRow } from "../../../core/workspace/activity.ts";
 import { overviewSummary } from "../../../core/workspace/overview.ts";
 import type { RegistryRecord } from "../../../core/registry/model.ts";
-import { Overview } from "../../../ui/overview/index.tsx";
+import { Overview, RecentEvents } from "../../../ui/overview/index.tsx";
 import { monthSummary } from "../../../ui/work/time-format.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import { eventDetail } from "./activity.tsx";
@@ -13,6 +13,16 @@ import type { reportingSchema } from "./reporting-contract.ts";
 
 type Reporting = z.output<typeof reportingSchema>;
 type Project = Extract<RegistryRecord, { kind: "project" }>;
+
+function useEvents(call: LedgerScreenProps["call"]) {
+  return useFinanceData(async () => activityRow.array().parse(await call("workspace.activity", {}))
+    .slice(0, 5).map(event => ({ id: event.id, title: event.title, detail: eventDetail(event) }))).data;
+}
+
+/** Without a chosen contract: the last events of the whole workspace. */
+export function ConnectedEvents({ call, navigate }: Pick<LedgerScreenProps, "call" | "navigate">) {
+  return <RecentEvents events={useEvents(call)} onHistory={() => navigate("history")} />;
+}
 
 /** Loads the overview of the chosen contract's month; the screen itself is `ui/overview`. */
 export function ConnectedOverview({ call, session, navigate, setContext, month, timeZone, clientId, contractId, subtitle, reporting, projects }:
@@ -31,8 +41,7 @@ export function ConnectedOverview({ call, session, navigate, setContext, month, 
       .filter(row => row.target?.contractId === contractId && (row.state === "submitted" || row.origin !== "ledger"));
     return monthSummary(rows, id => projects.find(project => project.id === id)?.name ?? id);
   });
-  const { data: events } = useFinanceData(async () => activityRow.array().parse(await call("workspace.activity", {}))
-    .slice(0, 5).map(event => ({ id: event.id, title: event.title, detail: eventDetail(event) })));
+  const events = useEvents(call);
   const payments = reporting.insights[0]?.payments;
   return <Overview subtitle={subtitle} month={month} today={civilDay(new Date(), timeZone)}
     account={reporting.settlement?.accountId ?? ""} summary={summary}

@@ -18,7 +18,7 @@ import { ExpenseScopePicker } from "../../../ui/expense-reconciliation/expenses.
 import { DocumentSources } from "./document-sources.tsx";
 import { CloseWithCompensations } from "./compensations.tsx";
 import { MonthChecks, ActivityHistory, checkSection, type CheckId } from "./activity.tsx";
-import { ConnectedOverview } from "./overview.tsx";
+import { ConnectedEvents, ConnectedOverview } from "./overview.tsx";
 import { RegistryHistory } from "./registry-history.tsx";
 import { EmptyState } from "../../../ui/kit/empty-state.tsx";
 import { RowList } from "../../../ui/kit/row-list.tsx";
@@ -131,8 +131,11 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     case "overview":
       panel = !session.scopes.includes("archive") ? unavailable("Обзор доступен с доступом к архиву Ledger.")
         : !selected
-        ? <EmptyState>{!context.client ? "Выберите клиента и договор в строке над разделом, чтобы увидеть обзор месяца."
-          : "Выберите договор в строке над разделом."}</EmptyState>
+        ? <div className="ledger-overview">
+          <EmptyState>{!context.client ? "Выберите клиента и договор в строке над разделом, чтобы увидеть обзор месяца."
+            : "Выберите договор в строке над разделом."}</EmptyState>
+          <ConnectedEvents call={call} navigate={navigate} />
+        </div>
         : !binding || !catalog
           ? billingUnavailable()
           : <ConnectedOverview key={JSON.stringify([selected.id, month])} call={call} session={session} navigate={navigate}

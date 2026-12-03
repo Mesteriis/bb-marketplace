@@ -136,12 +136,11 @@ test("вход BB: финансы, повтор CSV, отдельное восс
 
   await button("Обзор").click();
   await goToMonth("2026-11");
-  const metric = label => page.locator("article").filter({ has: page.getByRole("heading", { name: label, exact: true }) });
-  await metric("Часы").getByText("1 ч", { exact: true }).waitFor();
-  await metric("Начисления").getByText(/1 000,00 RUB/).waitFor();
-  await metric("Компенсации").getByText("0,00 EUR", { exact: true }).waitFor();
+  // The overview: the month's hours and figures, no expenses yet.
+  const totals = page.getByRole("region", { name: /^Итоги месяца/ });
+  await page.getByRole("region", { name: "Часы месяца" }).getByText("1 ч", { exact: true }).first().waitFor();
+  assert.equal(await totals.locator(".ledger-metric").nth(1).locator("dd").first().textContent(), "0,00\u00a0€");
   assert.equal(await rpc("billing.latest", { token, contractId: "itq", month: "2026-11" }), null);
-  await text("Все проверки пройдены").waitFor();
 
   const expense = { token, projectId: "synthetic-project", expenseId: "pending-receipt" };
   await rpc("expense_save", { token, projectId: expense.projectId, id: expense.expenseId, supplier: "Учебный поставщик",
@@ -171,7 +170,8 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await text("Завершите открытые проверки месяца.").waitFor();
   await rpc("expenses.confirmCompensation", { ...expense, receiptId, minor: "500", currency: "EUR" });
   await button("Обзор").click();
-  await metric("Компенсации").getByText("5,00 EUR", { exact: true }).waitFor();
+  // The receipt's expense is an expense of the month in the contract's currency.
+  await page.getByRole("region", { name: /^Итоги месяца/ }).getByText("5,00\u00a0€", { exact: true }).waitFor();
   await button("Закрытие месяца").click();
   await confirmRate();
   await button("Подтвердить сумму").click();

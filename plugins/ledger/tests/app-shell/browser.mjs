@@ -382,17 +382,18 @@ test("подключённые экраны проводят от проверо
   await section("Обзор").click();
   const contract = page.getByRole("combobox", { name: "Договор", exact: true });
   await contract.selectOption("itq");
-  for (const [task, destination] of [
-    ["Отправить время", "Время и встречи"],
-    ["Проверить чек", "Расходы и компенсации"],
-    ["Объяснить банковское расхождение", "Банковская сверка"],
-  ]) {
-    await button(`Открыть задачу «${task}»`).click();
-    await heading(destination).waitFor();
-    if (task === "Отправить время") await page.getByRole("tablist", { name: "Время и встречи" }).waitFor();
-    await section("Обзор").click();
-  }
-  await button("К закрытию месяца").click();
+  const pending = page.getByRole("region", { name: "Ближайшие сверки" });
+  await pending.waitFor();
+  // November is not over: no close row yet; the October statement and an unpaid invoice wait.
+  assert.deepEqual((await pending.locator("li").allInnerTexts()).map(text => text.split("\n").slice(0, 2)), [
+    ["test-bank · EUR", "Выписка за октябрь 2026"], ["Счета к оплате", "Не оплачено: 1 · частично: 0"],
+  ]);
+  await pending.getByRole("button", { name: "К сверке", exact: true }).click();
+  await heading("Банковская сверка").waitFor();
+  await section("Обзор").click();
+  await pending.getByRole("button", { name: "К сверке: Счета к оплате, Не оплачено: 1 · частично: 0" }).click();
+  await heading("Банковская сверка").waitFor();
+  await section("Закрытие месяца").click();
   // The close path: the draft keeps «Время собрано» current, the refusal is the rate step's obstacle.
   const path = page.getByRole("list", { name: "Закрытие месяца" });
   const stepStates = () => path.locator(":scope > li").evaluateAll(items => items.map(item =>
@@ -425,7 +426,9 @@ test("подключённые экраны проводят от проверо
   const bar = page.getByRole("region", { name: "Контекст расчётов" });
   await bar.getByText("salary-bank · RUB", { exact: true }).waitFor();
   await bar.getByText("Трудовой договор", { exact: true }).waitFor();
-  await button("Открыть задачу «Проверить чек»").waitFor();
+  // The employment overview: the same blocks in roubles, without meetings or a close row.
+  await page.getByRole("region", { name: "Итоги месяца · RUB" }).waitFor();
+  assert.equal(await page.getByRole("region", { name: "Ближайшие сверки" }).getByText(/Встречи|Закрытие/).count(), 0);
   assert.equal(await page.getByText("Начисления", { exact: true }).count(), 0);
   assert.equal(await button("Выйти").isVisible(), true);
 

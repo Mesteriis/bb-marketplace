@@ -45,6 +45,15 @@ function loading<T>(data: Resource<T> | undefined, render: (value: T) => ReactNo
   return render(data.value);
 }
 
+/** The last five events with a link to the whole history. */
+export function RecentEvents({ events, onHistory }: { events: Resource<readonly OverviewEvent[]>; onHistory(): void }) {
+  return <Card title="Последние события" action={<Button rank="quiet" onClick={onHistory}>Вся история</Button>}>
+    {loading(events, list => list.length
+      ? <RowList label="Последние события" items={list.slice(0, 5).map(event => ({ id: event.id, title: event.title, detail: event.detail }))} />
+      : <EmptyState>Пока нет событий.</EmptyState>)}
+  </Card>;
+}
+
 /** «Обзор» of one contract's month: figures, money by month, what waits, and the month's side facts. */
 export function Overview(props: OverviewProps) {
   const { summary, month, navigate } = props;
@@ -89,11 +98,7 @@ export function Overview(props: OverviewProps) {
           {hours.projects.length > 0 && <dl className="ledger-overview-list">{hours.projects.map(project =>
             <div key={project.id}><dt>{project.name}</dt><dd>{project.time}</dd></div>)}</dl>}
         </>)}</Card>}
-        {props.events && <Card title="Последние события" action={<Button rank="quiet" onClick={() => navigate("history")}>Вся история</Button>}>
-          {loading(props.events, events => events.length
-            ? <RowList label="Последние события" items={events.slice(0, 5).map(event => ({ id: event.id, title: event.title, detail: event.detail }))} />
-            : <EmptyState>Пока нет событий.</EmptyState>)}
-        </Card>}
+        {props.events && <RecentEvents events={props.events} onHistory={() => navigate("history")} />}
       </aside>
     </div>
   </div>;
