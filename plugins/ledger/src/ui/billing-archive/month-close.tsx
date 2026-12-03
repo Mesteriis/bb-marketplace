@@ -123,7 +123,7 @@ function ClosePath({ preview: loaded, rate: pending, projectName, closeAllowed =
 
   const items: StepItem[] = steps.map(step => ({
     id: step.id, label: step.label, state: step.state, detail: step.detail, content: content(step.id),
-    action: step.action && onAction && <Button rank={step.state === "active" ? "primary" : "secondary"}
+    action: step.action && onAction && <Button rank={step.state === "active" ? "primary" : step.state === "done" ? "quiet" : "secondary"}
       onClick={() => onAction(step.action!)}>{step.action.label}</Button>,
   }));
   return <div className="ledger-month-close">

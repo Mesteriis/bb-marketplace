@@ -15,7 +15,7 @@ import type { createOwnerRpc } from "./owner-rpc.ts";
 export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRpc>, db: ImportDatabase,
   accounting: AccountingContext, timeZone: string, permitted: (scope: LedgerScope) => boolean,
   /** Unsettled meetings of a month for a contract, from Ledger's saved calendar (see core/meetings/settled.ts). */
-  meetings?: { unsettled(month: string, contractId: string): number }) {
+  meetings?: { unsettled(month: string, contractId: string): { blocking: number; unassigned: number } }) {
   const sources = [
     { scope: "archive", kind: "import", title: "Перенос MacTower", sql: "SELECT token AS id, applied_at AS at, '' AS detail FROM mactower_import_runs" },
     { scope: "time", kind: "close", title: "Закрытие месяца", sql: `SELECT rowid AS id, json_extract(body, '$.closedAt') AS at,
@@ -66,7 +66,7 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
     const time = permitted("time") ? db.prepare(`SELECT json_extract(payload, '$.startedAt') AS startedAt FROM ledger_time_entries
       WHERE json_extract(payload, '$.target.contractId')=? AND state<>'submitted'
       `).all(selectedContractId).some(row => civilDay(new Date(String(row.startedAt)), timeZone).startsWith(period)) : null;
-    const unsettled = permitted("time") ? meetings?.unsettled(period, selectedContractId) ?? 0 : null;
+    const unsettled = permitted("time") ? meetings?.unsettled(period, selectedContractId) ?? { blocking: 0, unassigned: 0 } : null;
     const receipts = receiptChecks(period, selectedContractId, configured?.contour === "autonomo");
     const bank = permitted("archive") && configured?.contour === "autonomo"
       ? db.prepare(`SELECT DISTINCT b.account, b.currency
@@ -78,8 +78,10 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       : false;
     return [
       { id: "time", title: "Отправить время", detail: "Черновики и таймеры по расчётному договору", completed: time === false },
-      { id: "meetings", title: "Учесть встречу", completed: unsettled === 0,
-        detail: unsettled ? `Встреч без решения: ${unsettled}` : unsettled === 0 ? "Все встречи месяца разобраны" : "Встречи недоступны" },
+      // Meetings without a task do not hold the close; the count is there for the owner's information.
+      { id: "meetings", title: "Учесть встречу", completed: unsettled?.blocking === 0,
+        detail: !unsettled ? "Встречи недоступны" : unsettled.blocking ? `Встреч без решения: ${unsettled.blocking}` : "Все встречи месяца разобраны",
+        ...unsettled ? { unassigned: unsettled.unassigned } : {} },
       { id: "expenses", title: "Проверить чек", detail: "Чеки по расчётному договору",
         completed: receipts !== null && receipts.every(row => row.ambiguous || row.minor !== null) },
       { id: "bank", title: "Объяснить банковское расхождение", detail: "Входящие платежи за текущий и предыдущий месяц", completed: !bank },

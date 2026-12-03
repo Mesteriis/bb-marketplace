@@ -280,10 +280,10 @@ test("сохранённая очередь без обращения к Meeting
   const { state, call, service } = await november(t);
   const calls = state.calls.length;
   // Готовая запись ABC-123 и событие ABC-5 без записи относятся к contract-1.
-  assert.equal(service.unsettled("2026-11", "contract-1"), 2);
-  assert.equal(service.unsettled("2026-11", "contract-2"), 0);
-  assert.equal(service.unsettled("2026-10", "contract-1"), 0);
+  assert.deepEqual(service.unsettled("2026-11", "contract-1"), { blocking: 2, unassigned: 0 });
+  assert.deepEqual(service.unsettled("2026-11", "contract-2"), { blocking: 0, unassigned: 0 });
+  assert.deepEqual(service.unsettled("2026-10", "contract-1"), { blocking: 0, unassigned: 0 });
   await call("time.meetingSkip", { subject: eventB, skipped: true });
-  assert.equal(service.unsettled("2026-11", "contract-1"), 1);
+  assert.deepEqual(service.unsettled("2026-11", "contract-1"), { blocking: 1, unassigned: 0 });
   assert.equal(state.calls.length, calls, "Проверка месяца не обращается к плагину встреч");
 });

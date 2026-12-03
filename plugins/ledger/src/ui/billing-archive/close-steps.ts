@@ -1,7 +1,7 @@
 import { formatDay } from "../kit/dates.ts";
 import type { StepState } from "../kit/steps.tsx";
 
-export type CloseCheck = { id: string; title: string; detail: string; completed: boolean };
+export type CloseCheck = { id: string; title: string; detail: string; completed: boolean; unassigned?: number };
 
 /** What the month close knows; each source loads on its own. */
 export interface CloseFacts {
@@ -41,9 +41,12 @@ function checkStep(facts: CloseFacts, id: "time" | "meetings", label: string, do
   if (checks.status === "error") return { id, label, state: "blocked", detail: checks.message };
   const check = checks.value.find(row => row.id === id);
   if (!check) return { id, label, state: "blocked", detail: "Проверка недоступна." };
-  const detail = id === "meetings" ? check.detail : check.completed ? done : open;
-  return check.completed ? { id, label, state: "done", detail }
-    : { id, label, state: "open", detail, action: { kind: "task", target: id, label: action } };
+  // Meetings without a task never hold the close: the step names them and links to the queue.
+  const unassigned = id === "meetings" && check.unassigned ? ` · без задачи: ${check.unassigned}, закрытию не мешают` : "";
+  const detail = (id === "meetings" ? check.detail : check.completed ? done : open) + unassigned;
+  if (!check.completed) return { id, label, state: "open", detail, action: { kind: "task", target: id, label: action } };
+  return unassigned ? { id, label, state: "done", detail, action: { kind: "task", target: id, label: "Открыть очередь" } }
+    : { id, label, state: "done", detail };
 }
 
 function rateStep({ rate }: CloseFacts): Draft {

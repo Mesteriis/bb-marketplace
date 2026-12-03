@@ -5,7 +5,7 @@ import type { ResolveTarget } from "../../../core/time/contract.ts";
 import { createTimeStore } from "../time/store.ts";
 import { meetingsSource, MeetingsUnavailable, type MeetingsSource } from "./source.ts";
 import { meetingGroups } from "./groups.ts";
-import { unsettledMeetings } from "../../../core/meetings/settled.ts";
+import { blockingMeetings, unassignedMeetings } from "../../../core/meetings/settled.ts";
 import { createMeetingStore } from "./store.ts";
 
 export const meetingRpc = defineRpcContract(meetingSchemas);
@@ -162,7 +162,7 @@ export function registerMeetingRpc(bb: BbPluginApi, {
   });
 
   /**
-   * Unsettled meetings of the month from what Ledger saved, without asking Meetings: month close must not wait
+   * Meetings of the month that hold the contract's close, and those without a task (information only), from what Ledger saved, without asking Meetings: month close must not wait
    * on another plugin. Recordings not seen yet count as unreadable rather than blocking.
    */
   function unsettled(month: string, contractId: string) {
@@ -174,7 +174,7 @@ export function registerMeetingRpc(bb: BbPluginApi, {
       month, timeZone, now: now().getTime(), resolve,
       events, recordings, recordingsComplete: false, bindings: store.bindings(), skips: store.skips(), claims: claims(),
     });
-    return unsettledMeetings(items, contractId);
+    return { blocking: blockingMeetings(items, { contractId }), unassigned: unassignedMeetings(items) };
   }
 
   return { refresh, unsettled };

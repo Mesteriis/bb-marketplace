@@ -11,7 +11,7 @@ const base: OverviewSummary = {
   currency: "EUR", contour: "autonomo",
   months: months([["2026-06", "0", "0"], ["2026-07", "0", "0"], ["2026-08", "0", "0"],
     ["2026-09", "520000", "160000"], ["2026-10", "735000", "248000"], ["2026-11", "640000", "185000"]]),
-  otherExpenses: [], bank: [], close: null, meetings: 0, invoicesToIssue: [],
+  otherExpenses: [], bank: [], close: null, meetings: 0, unassignedMeetings: 0, invoicesToIssue: [],
 };
 
 test("суммы с символом валюты и неразрывными пробелами", () => {
@@ -51,7 +51,7 @@ test("ближайшие сверки: состав и порядок для з�
   const rows = pendingRows({
     ...base,
     bank: [{ month: "2026-10", count: 1, minor: "735000" }, { month: "2026-11", count: 2, minor: "640000" }],
-    close: { version: null, step: "meetings" }, meetings: 1,
+    close: { version: null, step: "meetings" }, meetings: 1, unassignedMeetings: 2,
     invoicesToIssue: [{ month: "2026-10", version: 2 }],
   }, { account: "BBVA", month: "2026-11", unpaid: { unpaid: 1, partial: 1 },
     taxDates: ["2026-11-30", "2026-12-20", "2027-03-01"], today: "2026-12-02" });
@@ -60,6 +60,7 @@ test("ближайшие сверки: состав и порядок для з�
     ["BBVA · EUR", "Выписка за октябрь 2026", `7${nb}350,00${nb}€`, "Ожидает подтверждения · 1 операция", "bank"],
     ["Закрытие · ноябрь 2026", "Шаг «Встречи разобраны»", "", "", "close"],
     ["Встречи ждут действия", "Без решения: 1", "", "", "time"],
+    ["Встречи без задачи", "Без задачи: 2 · закрытию не мешают", "", "", "time"],
     ["Счёт к выставлению", "Расчёт за октябрь 2026 · версия 2", "", "", "invoices"],
     ["Счета к оплате", "Не оплачено: 1 · частично: 1", "", "", "bank"],
     ["Налоговый срок", "20.12.2026", "", "", "tax"],
@@ -73,7 +74,7 @@ test("ближайшие сверки: состав и порядок для з�
 });
 
 test("трудовой контур: без встреч, закрытия и счетов", () => {
-  const rows = pendingRows({ ...base, contour: "employment", meetings: null,
+  const rows = pendingRows({ ...base, contour: "employment", meetings: null, unassignedMeetings: null,
     bank: [{ month: "2026-11", count: 1, minor: "250000" }] },
   { account: "Зарплатный", month: "2026-11", today: "2026-12-02" });
   assert.deepEqual(rows.map(row => row.target), ["bank"]);

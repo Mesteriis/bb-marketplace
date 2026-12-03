@@ -18,6 +18,8 @@ export const overviewSummary = z.strictObject({
   close: z.strictObject({ version: z.int().positive().nullable(), step: z.enum(["time", "meetings", "calculation", "closed"]) }).nullable(),
   /** Calendar meetings of the month still waiting for the owner; null without the time scope or for employment. */
   meetings: z.int().nonnegative().nullable(),
+  /** Meetings of the month without a task: information only, they do not hold the close. */
+  unassignedMeetings: z.int().nonnegative().nullable(),
   /** Closed months without an issued invoice, up to the chosen month. */
   invoicesToIssue: z.array(z.strictObject({ month, version: z.int().positive() })),
 });

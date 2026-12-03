@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { QueueItemView } from "../../../core/meetings/contract.ts";
 import type { RegistryRecord } from "../../../core/registry/model.ts";
+import { Button } from "../../kit/button.tsx";
 import { DataTable, type TableRow } from "../../kit/data-table.tsx";
 import { EmptyState } from "../../kit/empty-state.tsx";
 import { Notice } from "../../kit/notice.tsx";
@@ -47,6 +48,7 @@ export function MeetingQueue({ queue, operations, time, projects, projectIds, ca
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "info" | "error"; text: string }>();
+  const [bulk, setBulk] = useState(false);
   const request = useRequestId();
   const scope = projects.filter(row => !projectIds || projectIds.has(row.id));
 
@@ -154,6 +156,14 @@ export function MeetingQueue({ queue, operations, time, projects, projectIds, ca
     };
   }
 
+  const unassigned = queue.items.filter(item => item.state === "unassigned");
+  function skipUnassigned() {
+    void act(async () => {
+      for (const item of unassigned) await operations.meetingSkip({ subject: meetingSubject(item), skipped: true });
+      setBulk(false);
+    }, `Пропущено встреч без задачи: ${unassigned.length}.`);
+  }
+
   const waiting = items.filter(item => waitingStates.includes(item.state));
   const others = items.filter(item => !waitingStates.includes(item.state));
   return <div className="lw-stack">
@@ -161,6 +171,13 @@ export function MeetingQueue({ queue, operations, time, projects, projectIds, ca
       <ul>{queue.problems.map(problem => <li key={problem}>{problem}</li>)}</ul>
     </Notice>}
     {message && <Notice tone={message.tone}>{message.text}</Notice>}
+    {canEdit && unassigned.length > 0 && (bulk
+      ? <div className="ledger-meeting-bulk" role="group" aria-label="Пропустить встречи без задачи">
+        <p>Пропустить встречи без задачи за месяц: {unassigned.length}? Каждую можно вернуть кнопкой «Вернуть».</p>
+        <Button rank="primary" disabled={busy} onClick={skipUnassigned}>Пропустить все</Button>
+        <Button rank="quiet" disabled={busy} onClick={() => setBulk(false)}>Отмена</Button>
+      </div>
+      : <div><Button rank="secondary" disabled={busy} onClick={() => setBulk(true)}>Пропустить все без задачи ({unassigned.length})</Button></div>)}
     <label className="ledger-choice">
       <input type="checkbox" checked={showSettled} onChange={event => setShowSettled(event.currentTarget.checked)} />
       Показать учтённые и пропущенные{hidden > 0 && !showSettled ? ` (${hidden})` : ""}

@@ -83,8 +83,9 @@ const meetingQueue = {
   async meetingUnbind(input) { calls.push(["meetingUnbind", input]); return {}; },
   async meetingSkip(input) {
     calls.push(["meetingSkip", input]);
+    // Returning a meeting restores the state it had before it was skipped, as the server's queue does.
     items = items.map(row => row.subjects.includes(input.subject)
-      ? { ...row, state: input.skipped ? "skipped" : "ready" } : row);
+      ? input.skipped ? { ...row, state: "skipped", before: row.state } : { ...row, state: row.before ?? "ready" } : row);
     return {};
   },
   async meetingReinstate(input) {

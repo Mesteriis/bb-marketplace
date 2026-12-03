@@ -214,8 +214,8 @@ test("workspace time accepts the server's current day by default", async t => {
     const checks = await rpc("workspace.monthChecks", { token, month, contractId: "a" }) as { id: string; completed: boolean }[];
     assert.equal(checks.find(row => row.id === "time")?.completed, completed);
   }
-  // A finished calendar meeting without a task is not settled: «Учесть встречу» stays open until it is written or
-  // skipped. It is its own check, so «Отправить время» still reports only drafts and timers.
+  // A finished calendar meeting without a task does not hold the close: «Учесть встречу» stays done and names it
+  // for information. «Отправить время» still reports only drafts and timers.
   const checksOf = async (month: string) => (await rpc("workspace.monthChecks", { token, month, contractId: "a" }) as
     { id: string; title: string; detail: string; completed: boolean }[]).filter(row => row.id === "time" || row.id === "meetings");
   bb.storage.database().prepare(`INSERT INTO ledger_meeting_events (key, series, title, starts_at, ends_at, meeting_id, seen_at, removed)
@@ -224,12 +224,12 @@ test("workspace time accepts the server's current day by default", async t => {
       Date.parse("2026-10-20T09:00:00Z"));
   assert.deepEqual(await checksOf("2026-10"), [
     { id: "time", title: "Отправить время", detail: "Черновики и таймеры по расчётному договору", completed: true },
-    { id: "meetings", title: "Учесть встречу", detail: "Встреч без решения: 1", completed: false },
+    { id: "meetings", title: "Учесть встречу", detail: "Все встречи месяца разобраны", completed: true, unassigned: 1 },
   ]);
   await rpc("time.meetingSkip", { token, subject: "uid-check#2026-10-20T10:00:00.000Z", skipped: true });
   assert.deepEqual(await checksOf("2026-10"), [
     { id: "time", title: "Отправить время", detail: "Черновики и таймеры по расчётному договору", completed: true },
-    { id: "meetings", title: "Учесть встречу", detail: "Все встречи месяца разобраны", completed: true },
+    { id: "meetings", title: "Учесть встречу", detail: "Все встречи месяца разобраны", completed: true, unassigned: 0 },
   ]);
   assert.equal((await rpc("workspace.registry", { token }) as { timeZone: string }).timeZone, "Europe/Moscow");
 });

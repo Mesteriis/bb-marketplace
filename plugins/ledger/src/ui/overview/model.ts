@@ -64,6 +64,9 @@ export function pendingRows(summary: OverviewSummary, extra: {
     rows.push({ id: "close", title: `Закрытие · ${monthText(extra.month)}`, detail: `Шаг «${stepLabels[summary.close.step]}»`, target: "close" });
   }
   if (summary.meetings) rows.push({ id: "meetings", title: "Встречи ждут действия", detail: `Без решения: ${summary.meetings}`, target: "time" });
+  if (summary.unassignedMeetings) {
+    rows.push({ id: "unassigned", title: "Встречи без задачи", detail: `Без задачи: ${summary.unassignedMeetings} · закрытию не мешают`, target: "time" });
+  }
   for (const invoice of summary.invoicesToIssue) {
     rows.push({ id: `issue:${invoice.month}`, title: "Счёт к выставлению",
       detail: `Расчёт за ${monthText(invoice.month)} · версия ${invoice.version}`, target: "invoices" });

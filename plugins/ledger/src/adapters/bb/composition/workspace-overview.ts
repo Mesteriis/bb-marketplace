@@ -18,7 +18,7 @@ export interface OverviewDeps {
   received(binding: Settlement): ReadonlyMap<string, bigint>;
   unmatched(account: string, binding: Settlement): readonly { date: string; minor: string; currency: string }[];
   monthChecks(month: string, contractId: string, binding: Settlement): z.output<typeof monthCheck>[];
-  unsettledMeetings?(month: string, contractId: string): number;
+  unsettledMeetings?(month: string, contractId: string): { blocking: number; unassigned: number };
 }
 
 /** Builds the owner's overview of a contract's month. It only reads: no data or calculation changes here. */
@@ -66,13 +66,15 @@ export function overviewOf(deps: OverviewDeps, input: { clientId: string; contra
       close = { version: value, step: closeStepOf(value, deps.monthChecks(input.month, input.contractId, binding)) };
     }
   }
+  const meetings = autonomo && deps.permitted("time") ? deps.unsettledMeetings?.(input.month, input.contractId) : undefined;
   return {
     currency: binding.currency, contour: binding.contour,
     months: months.map(id => ({ id, receivedMinor: (received.get(id) ?? 0n).toString(), spentMinor: (spent.get(id) ?? 0n).toString() })),
     otherExpenses: other,
     bank: [...waiting].sort(([a], [b]) => a.localeCompare(b)).map(([period, total]) => ({ month: period, count: total.count, minor: total.minor.toString() })),
     close,
-    meetings: autonomo && deps.permitted("time") && deps.unsettledMeetings ? deps.unsettledMeetings(input.month, input.contractId) : null,
+    meetings: meetings?.blocking ?? null,
+    unassignedMeetings: meetings?.unassigned ?? null,
     invoicesToIssue,
   };
 }

@@ -154,6 +154,20 @@ try {
   await row("Снятая встреча").getByRole("button", { name: "Вернуть в очередь: Снятая встреча" }).click();
   await page.getByText("Встреча возвращена в очередь.", { exact: true }).waitFor();
   assert.deepEqual(await calls(page, "meetingReinstate"), [{ subject: "ev-gone" }]);
+
+  // Every meeting without a task at once, after a confirmation; «Вернуть» brings one back.
+  await button("Пропустить все без задачи (1)").click();
+  const bulk = page.getByRole("group", { name: "Пропустить встречи без задачи" });
+  await bulk.getByText("Пропустить встречи без задачи за месяц: 1? Каждую можно вернуть кнопкой «Вернуть».", { exact: true }).waitFor();
+  await bulk.getByRole("button", { name: "Отмена", exact: true }).click();
+  assert.equal(await bulk.count(), 0);
+  assert.equal((await calls(page, "meetingSkip")).length, 2);
+  await button("Пропустить все без задачи (1)").click();
+  await bulk.getByRole("button", { name: "Пропустить все", exact: true }).click();
+  await page.getByText("Пропущено встреч без задачи: 1.", { exact: true }).waitFor();
+  assert.deepEqual((await calls(page, "meetingSkip")).at(-1), { subject: "ev-free", skipped: true });
+  assert.equal(await button("Пропустить все без задачи (1)").count(), 0);
+  await row("Планёрка").getByRole("button", { name: "Вернуть: Планёрка" }).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
   console.log("PASS 1440: ч/мин, одна таблица записей, действия по состоянию, подтверждение длительности, серия, найденные задачи, пропуск");

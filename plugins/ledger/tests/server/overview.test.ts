@@ -54,8 +54,9 @@ test("обзор autónomo: поступления, расходы, сверки
     ]),
     otherExpenses: [{ currency: "RUB", minor: "990000" }],
     bank: [{ month: "2026-10", count: 1, minor: "735000" }, { month: "2026-11", count: 1, minor: "120000" }],
-    close: { version: null, step: "meetings" },
-    meetings: 1,
+    // The meeting has no task: it does not hold the close, it is counted for information.
+    close: { version: null, step: "calculation" },
+    meetings: 0, unassignedMeetings: 1,
     invoicesToIssue: [],
   });
   // An empty month: zeros, not a refusal.
@@ -74,6 +75,7 @@ test("обзор трудового договора: выплаты как по
     { contour: string; months: { receivedMinor: string }[]; close: unknown; meetings: unknown };
   assert.deepEqual([summary.contour, summary.months.at(-1)?.receivedMinor, summary.close, summary.meetings],
     ["employment", "640000", null, null]);
+  assert.equal((summary as { unassignedMeetings?: unknown }).unassignedMeetings, null);
 });
 
 test("обзор отказывает для чужого договора", async t => {

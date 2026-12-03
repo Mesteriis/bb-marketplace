@@ -113,3 +113,14 @@ test("таблица расчёта: часы, ставка и суммы по �
   assert.deepEqual(one.rows, [{ id: "pa", project: "Проект А", hours: "2 ч", rate: "25,00 €/ч", EUR: "50,00" }]);
   assert.deepEqual(one.totals.map(row => [row.project, row.EUR]), [["Итого за работы", "50,00"], ["Компенсации", "0,00"], ["К оплате", "50,00"]]);
 });
+
+test("встречи без задачи: шаг выполнен, справка и ссылка на очередь", () => {
+  const checks = { status: "ready" as const, value: [
+    { id: "time", title: "Отправить время", detail: "", completed: true },
+    { id: "meetings", title: "Учесть встречу", detail: "Все встречи месяца разобраны", completed: true, unassigned: 3 },
+  ] };
+  const step = closeSteps({ ...base, checks }).find(row => row.id === "meetings");
+  assert.deepEqual(step, { id: "meetings", label: "Встречи разобраны", state: "done",
+    detail: "Все встречи месяца разобраны · без задачи: 3, закрытию не мешают",
+    action: { kind: "task", target: "meetings", label: "Открыть очередь" } });
+});

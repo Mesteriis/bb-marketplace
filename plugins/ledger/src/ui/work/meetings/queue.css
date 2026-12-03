@@ -35,3 +35,7 @@
 fieldset.ledger-choice { display: grid; justify-items: start; }
 
 @container (max-width: 640px) { .ledger-meeting-note { text-align: start; } }
+
+.ledger-meeting-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-2, 8px);
+  padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px); border: 1px solid var(--ledger-line, GrayText); border-radius: var(--ledger-radius, 10px); }
+.ledger-meeting-bulk p { flex-basis: 100%; margin: 0; }
