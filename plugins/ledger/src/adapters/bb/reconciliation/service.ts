@@ -5,6 +5,7 @@ import { importedInvoice, reconciliationInvoiceCatalog, resolveInvoice, resolved
 import { invoiceIndex, migratePaymentNumbers, paymentTable, usesLegacyPaymentNumbers } from "./schema.ts";
 import { payrollMarksDdl } from "../payroll/marks.ts";
 import { accountTablesDdl } from "../accounts/schema.ts";
+import { personalTablesDdl } from "../personal/schema.ts";
 import { maskCards } from "../../../core/accounts/statement.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
@@ -37,7 +38,9 @@ function sameOperation(stored: BankOperation, incoming: BankOperation) {
     === JSON.stringify({ ...incoming, description: maskCards(incoming.description) });
 }
 
-export function createReconciliation(db: ImportDatabase, context?: { accounting: AccountingContext; issuedArchive: string }) {
+/** `stored` runs in the import's transaction after new operations are saved, e.g. to label them with the owner's rules. */
+export function createReconciliation(db: ImportDatabase, context?: { accounting: AccountingContext; issuedArchive: string },
+  hooks?: { stored?(): void }) {
   const accounting = context?.accounting;
   db.exec(`
     CREATE TABLE IF NOT EXISTS ledger_bank_operations (
@@ -54,6 +57,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${invoiceIndex}
     ${payrollMarksDdl}
     ${accountTablesDdl}
+    ${personalTablesDdl}
   `);
   if (usesLegacyPaymentNumbers(db)) registryTransaction(db, () => {
     if (usesLegacyPaymentNumbers(db)) migratePaymentNumbers(db);
@@ -227,6 +231,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
         for (const row of inserted.values()) {
           storeOperation.run(row.account, row.id, row.date, row.minor, row.currency, row.description);
         }
+        if (inserted.size) hooks?.stored?.();
         return { ...preview, alongside: alongside?.() };
       });
     },

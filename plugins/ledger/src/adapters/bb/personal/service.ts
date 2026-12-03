@@ -1,0 +1,370 @@
+// The owner's personal operations: every operation of every owner account with its sphere and category.
+import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
+import { categoryList, signAllows, type Category, type CategoryType } from "../../../core/personal/categories.ts";
+import {
+  operationsPageSize, type OperationFilter, type OperationKey, type PersonalOperation,
+} from "../../../core/personal/contract.ts";
+import { effectiveLabel, type OwnerLabel, type SettableSphere } from "../../../core/personal/label.ts";
+import { checkRule, ruleMatcher, RuleError, type Rule } from "../../../core/personal/rules.ts";
+import { monthSummary, regionOf } from "../../../core/personal/summary.ts";
+import type { AccountStore } from "../accounts/store.ts";
+import type { ImportDatabase } from "../import.ts";
+import { sha256 } from "../mactower-snapshot.ts";
+import { registryTransaction } from "../registry/migration.ts";
+import type { LabelRow, PersonalStore } from "./store.ts";
+
+export class PersonalError extends Error {
+  readonly code: "invalid" | "not_found" | "conflict";
+  constructor(code: "invalid" | "not_found" | "conflict", message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+type Actor = { id: string };
+type Operation = { account: string; id: string; date: string; minor: string; currency: string; description: string };
+type LabelInput = { operations: OperationKey[]; sphere?: SettableSphere; category?: string | null; reason?: string; clear?: true };
+type RuleInput = Omit<Rule, "id"> & { id: string };
+
+const tableExists = (db: ImportDatabase, name: string) =>
+  Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
+const sameName = (a: string, b: string) => a.trim().toLocaleLowerCase("ru") === b.trim().toLocaleLowerCase("ru");
+const ruleBodyOf = ({ id: _, ...body }: Rule) => body;
+
+export function createPersonal(deps: {
+  db: ImportDatabase; store: PersonalStore; accounts: AccountStore;
+  /** Keys (`store.keyOf`) of incoming operations matched with a payslip's payment or marked «зарплата». */
+  salary(): Promise<ReadonlySet<string>>;
+}) {
+  const { db, store, accounts } = deps;
+  const keyOf = store.keyOf;
+
+  const categories = () => categoryList(store.categories());
+
+  /** Labels new operations with the rules in force now; runs inside the caller's transaction (an import or a read). */
+  function sweep() {
+    const unseen = store.unseen();
+    if (!unseen.length) return;
+    const match = ruleMatcher(store.rules(), categories());
+    for (const operation of unseen) {
+      const found = match(operation);
+      store.saveLabel({ account: operation.account, id: operation.id, owner: null,
+        rule: found ? { sphere: found.action.sphere ?? null, category: found.action.category ?? null, ruleId: found.id } : null });
+    }
+  }
+
+  function ensure() {
+    accounts.sync();
+    registryTransaction(db, sweep);
+  }
+
+  /** Everything a label depends on, read once. */
+  function facts() {
+    const views = new Map(accounts.views().map(view => [view.id, view]));
+    const operations = db.prepare(`SELECT account, id, date, minor, currency, description FROM ledger_bank_operations
+      ORDER BY date DESC, account DESC, id DESC`).all().map(row => ({
+      account: String(row.account), id: String(row.id), date: String(row.date), minor: String(row.minor),
+      currency: String(row.currency), description: String(row.description),
+    })).filter(row => views.has(row.account));
+    const transfers = new Set(tableExists(db, "ledger_account_transfers")
+      ? db.prepare("SELECT from_account, from_id, to_account, to_id FROM ledger_account_transfers WHERE state='confirmed'").all()
+        .flatMap(row => [keyOf(String(row.from_account), String(row.from_id)), keyOf(String(row.to_account), String(row.to_id))])
+      : []);
+    const payments = new Map(db.prepare("SELECT account, id, archive, year, number FROM ledger_bank_payments").all()
+      .map(row => [keyOf(String(row.account), String(row.id)),
+        { archive: String(row.archive), year: Number(row.year), number: row.number as number | string }]));
+    const expenses = new Map(tableExists(db, "ledger_expense_marks")
+      ? db.prepare(`SELECT project_id, expense_id, json_extract(body, '$.spent.account') AS account,
+          json_extract(body, '$.spent.operationId') AS operation FROM ledger_expense_marks
+          WHERE json_extract(body, '$.spent.account') IS NOT NULL ORDER BY project_id, expense_id`).all()
+        .map(row => [keyOf(String(row.account), String(row.operation)),
+          { projectId: String(row.project_id), expenseId: String(row.expense_id) }])
+      : []);
+    return { views, operations, transfers, payments, expenses, labels: store.labels() };
+  }
+  type Facts = ReturnType<typeof facts>;
+
+  function rowOf(operation: Operation, known: Facts, salary: ReadonlySet<string>): PersonalOperation {
+    const key = keyOf(operation.account, operation.id);
+    const view = known.views.get(operation.account) as AccountView;
+    const stored = known.labels.get(key);
+    const label = effectiveLabel({
+      minor: operation.minor, purpose: view.purpose, transfer: known.transfers.has(key),
+      clientPayment: known.payments.has(key), salary: salary.has(key),
+      owner: stored?.owner ?? null, rule: stored?.rule ?? null,
+    });
+    return {
+      ...operation, accountTitle: accountTitle(view), region: regionOf(view.country), ...label,
+      ruleId: label.source === "rule" ? stored?.rule?.ruleId ?? null : null,
+      invoice: known.payments.get(key) ?? null, expense: known.expenses.get(key) ?? null,
+    };
+  }
+
+  async function allRows() {
+    const salary = await deps.salary();
+    ensure();
+    const known = facts();
+    return { known, rows: known.operations.map(row => rowOf(row, known, salary)), salary };
+  }
+
+  function requireCategory(id: string, list: readonly Category[]) {
+    const found = list.find(row => row.id === id);
+    if (!found) throw new PersonalError("invalid", "Категория не найдена.");
+    if (found.hidden) throw new PersonalError("invalid", "Категория скрыта: верните её в «Категориях», чтобы ставить снова.");
+    return found;
+  }
+
+  function preview(id: string, known: Facts) {
+    const all = store.rules();
+    const target = all.find(row => row.id === id);
+    if (!target) throw new PersonalError("not_found", "Правило не найдено.");
+    const match = ruleMatcher(all, categories());
+    const changes: { key: OperationKey; sphere: SettableSphere | null; category: string | null }[] = [];
+    for (const operation of known.operations) {
+      const key = keyOf(operation.account, operation.id);
+      const stored = known.labels.get(key);
+      if (!stored || stored.owner || known.transfers.has(key)) continue;
+      if (match(operation)?.id !== id) continue;
+      const sphere = target.action.sphere ?? null;
+      const category = target.action.category ?? null;
+      if (stored.rule && stored.rule.sphere === sphere && stored.rule.category === category) continue;
+      changes.push({ key: { account: operation.account, id: operation.id }, sphere, category });
+    }
+    const groups = new Map<string, { sphere: SettableSphere | null; category: string | null; count: number }>();
+    for (const change of changes) {
+      const group = `${change.sphere}:${change.category}`;
+      const entry = groups.get(group) ?? { sphere: change.sphere, category: change.category, count: 0 };
+      entry.count++;
+      groups.set(group, entry);
+    }
+    const token = sha256(JSON.stringify({ rule: ruleBodyOf(target), changes: changes.map(row => row.key) }));
+    return { target, changes, result: { ruleId: id, count: changes.length, byCategory: [...groups.values()], token } };
+  }
+
+  const ruleViews = () => store.rules().map(({ applied: _, position: __, ...value }, position) => ({ ...value, position }));
+
+  function checkedRule(input: RuleInput) {
+    let value: Rule;
+    try {
+      value = checkRule(input);
+    } catch (error) {
+      if (error instanceof RuleError) throw new PersonalError("invalid", error.message);
+      throw error;
+    }
+    if (value.action.category) requireCategory(value.action.category, categories());
+    return value;
+  }
+
+  function categoryChange(actor: Actor, id: string, change: (current: Category) => Category) {
+    return registryTransaction(db, () => {
+      const list = categories();
+      const current = list.find(row => row.id === id);
+      if (!current) throw new PersonalError("not_found", "Категория не найдена.");
+      const next = change(current);
+      if (list.some(row => row.id !== id && sameName(row.name, next.name))) {
+        throw new PersonalError("conflict", "Категория с таким названием уже есть.");
+      }
+      if (next.name !== current.name || next.hidden !== current.hidden) {
+        store.saveCategory(current.builtin ? { id, name: next.name, hidden: next.hidden }
+          : { id, name: next.name, type: next.type, hidden: next.hidden });
+        store.record(actor.id, "category", { id, name: next.name, hidden: next.hidden });
+      }
+      return categories().find(row => row.id === id)!;
+    });
+  }
+
+  return {
+    /** For the import hook: inside the import's own transaction. */
+    sweep,
+
+    async operations(filter: OperationFilter) {
+      const { rows, known } = await allRows();
+      const needle = filter.search?.toLocaleLowerCase("ru");
+      const selected = rows.filter(row => (!filter.region || row.region === filter.region)
+        && (!filter.account || row.account === filter.account)
+        && (!filter.month || row.date.startsWith(filter.month))
+        && (!filter.sphere || row.sphere === filter.sphere)
+        && (!filter.category || (filter.category === "none" ? row.category === null : row.category === filter.category))
+        && (!needle || row.description.toLocaleLowerCase("ru").includes(needle)));
+      const page = filter.page ?? 0;
+      return {
+        rows: selected.slice(page * operationsPageSize, (page + 1) * operationsPageSize),
+        total: selected.length, page, pages: Math.ceil(selected.length / operationsPageSize),
+        accounts: [...known.views.values()].filter(view => !view.archived)
+          .map(view => ({ id: view.id, title: accountTitle(view), region: regionOf(view.country) })),
+      };
+    },
+
+    async label(actor: Actor, input: LabelInput) {
+      const salary = await deps.salary();
+      ensure();
+      return registryTransaction(db, () => {
+        const known = facts();
+        const list = categories();
+        const types = new Map<string, CategoryType>(list.map(row => [row.id, row.type]));
+        if (input.category) requireCategory(input.category, list);
+        const byKey = new Map(known.operations.map(row => [keyOf(row.account, row.id), row]));
+        const unique = [...new Map(input.operations.map(key => [keyOf(key.account, key.id), key])).values()];
+        let changed = 0;
+        const next: LabelRow[] = [];
+        for (const key of unique) {
+          const id = keyOf(key.account, key.id);
+          const operation = byKey.get(id);
+          if (!operation) throw new PersonalError("not_found", "Операция счёта владельца не найдена.");
+          if (known.transfers.has(id)) {
+            throw new PersonalError("conflict", "Перевод между своими счетами не размечается: он не доход и не расход.");
+          }
+          const stored = known.labels.get(id) ?? { account: key.account, id: key.id, rule: null, owner: null };
+          let owner: OwnerLabel | null = null;
+          if (!input.clear) {
+            owner = { ...stored.owner };
+            if (input.sphere !== undefined) owner.sphere = input.sphere;
+            if (input.category !== undefined) owner.category = input.category;
+            if (input.reason !== undefined) owner.reason = input.reason;
+            if (owner.sphere !== "excluded") delete owner.reason;
+            else if (!owner.reason) throw new PersonalError("invalid", "Укажите причину, почему операция не учитывается.");
+          }
+          const category = owner?.category;
+          if (category && !signAllows(types.get(category) ?? "expense", operation.minor)) {
+            throw new PersonalError("invalid", "Списание не может стоять в категории дохода.");
+          }
+          if (JSON.stringify(owner) !== JSON.stringify(stored.owner)) {
+            changed++;
+            next.push({ ...stored, owner });
+          }
+        }
+        for (const row of next) store.saveLabel(row);
+        if (changed) {
+          store.record(actor.id, "label", { count: changed, sphere: input.sphere ?? null, category: input.category,
+            clear: Boolean(input.clear) });
+        }
+        const after = facts();
+        return { changed, rows: unique.map(key => rowOf(byKey.get(keyOf(key.account, key.id))!, after, salary)) };
+      });
+    },
+
+    categories: () => ({ categories: categories() }),
+
+    createCategory(actor: Actor, input: { id: string; name: string; type: CategoryType }) {
+      return registryTransaction(db, () => {
+        const list = categories();
+        const existing = list.find(row => row.id === input.id);
+        if (existing) {
+          if (existing.name === input.name.trim() && existing.type === input.type && !existing.builtin) return existing;
+          throw new PersonalError("conflict", "Категория с этим идентификатором уже есть.");
+        }
+        if (list.some(row => sameName(row.name, input.name))) throw new PersonalError("conflict", "Категория с таким названием уже есть.");
+        store.saveCategory({ id: input.id, name: input.name.trim(), type: input.type, hidden: false });
+        store.record(actor.id, "category", { id: input.id, name: input.name.trim(), created: true });
+        return categories().find(row => row.id === input.id)!;
+      });
+    },
+    renameCategory: (actor: Actor, id: string, name: string) => categoryChange(actor, id, current => ({ ...current, name: name.trim() })),
+    hideCategory: (actor: Actor, id: string, hidden: boolean) => categoryChange(actor, id, current => ({ ...current, hidden })),
+
+    rules: () => ({ rules: ruleViews() }),
+
+    createRule(actor: Actor, input: RuleInput) {
+      const value = checkedRule(input);
+      return registryTransaction(db, () => {
+        // Operations already stored are the past: a changed rule reaches them only through «Применить к прошлым».
+        sweep();
+        const all = store.rules();
+        const existing = all.find(row => row.id === value.id);
+        if (existing) {
+          const { applied: _, position: __, ...stored } = existing;
+          if (JSON.stringify(ruleBodyOf(stored)) !== JSON.stringify(ruleBodyOf(value))) {
+            throw new PersonalError("conflict", "Правило с этим идентификатором уже есть.");
+          }
+        } else {
+          store.saveRule(value, all.reduce((top, row) => Math.max(top, row.position + 1), 0), null);
+          store.record(actor.id, "rule", { id: value.id, created: true });
+        }
+        return ruleViews().find(row => row.id === value.id)!;
+      });
+    },
+
+    updateRule(actor: Actor, input: RuleInput) {
+      const value = checkedRule(input);
+      return registryTransaction(db, () => {
+        // Operations already stored are the past: a changed rule reaches them only through «Применить к прошлым».
+        sweep();
+        const existing = store.rules().find(row => row.id === value.id);
+        if (!existing) throw new PersonalError("not_found", "Правило не найдено.");
+        const { applied: _, position, ...stored } = existing;
+        // A changed rule may be applied to the past again; a repeat of the same change does nothing.
+        if (JSON.stringify(ruleBodyOf(stored)) !== JSON.stringify(ruleBodyOf(value))) {
+          store.saveRule(value, position, null);
+          store.record(actor.id, "rule", { id: value.id, updated: true });
+        }
+        return ruleViews().find(row => row.id === value.id)!;
+      });
+    },
+
+    reorderRules(actor: Actor, order: readonly string[]) {
+      return registryTransaction(db, () => {
+        // Operations already stored are the past: a changed rule reaches them only through «Применить к прошлым».
+        sweep();
+        const all = store.rules();
+        if (order.length !== all.length || new Set(order).size !== order.length || !all.every(row => order.includes(row.id))) {
+          throw new PersonalError("invalid", "Порядок должен перечислять каждое правило один раз.");
+        }
+        if (all.some((row, index) => row.id !== order[index])) {
+          for (const [position, id] of order.entries()) {
+            const row = all.find(value => value.id === id)!;
+            const { applied, position: _, ...value } = row;
+            store.saveRule(value, position, applied);
+          }
+          store.record(actor.id, "rule", { order });
+        }
+        return { rules: ruleViews() };
+      });
+    },
+
+    deleteRule(actor: Actor, id: string) {
+      return registryTransaction(db, () => {
+        // Operations already stored are the past: a changed rule reaches them only through «Применить к прошлым».
+        sweep();
+        const deleted = store.deleteRule(id);
+        if (deleted) store.record(actor.id, "rule", { id, deleted: true });
+        return { deleted };
+      });
+    },
+
+    previewRule(id: string) {
+      ensure();
+      return registryTransaction(db, () => preview(id, facts()).result);
+    },
+
+    applyRule(actor: Actor, id: string, confirmation: string) {
+      ensure();
+      return registryTransaction(db, () => {
+        const existing = store.rules().find(row => row.id === id);
+        if (!existing) throw new PersonalError("not_found", "Правило не найдено.");
+        // A repeat of the applied request (e.g. after a lost answer) returns what it did then.
+        if (existing.applied?.token === confirmation) return { ruleId: id, changed: existing.applied.changed };
+        const known = facts();
+        const { target, changes, result } = preview(id, known);
+        if (result.token !== confirmation) throw new PersonalError("conflict", "Предпросмотр правила устарел: посмотрите его снова.");
+        for (const change of changes) {
+          const stored = known.labels.get(keyOf(change.key.account, change.key.id))!;
+          store.saveLabel({ ...stored, rule: { sphere: change.sphere, category: change.category, ruleId: id } });
+        }
+        const { applied: _, position, ...value } = target;
+        store.saveRule(value, position, { token: confirmation, changed: changes.length });
+        store.record(actor.id, "applyRule", { id, changed: changes.length });
+        return { ruleId: id, changed: changes.length };
+      });
+    },
+
+    async summary(month: string) {
+      const { rows, known } = await allRows();
+      return monthSummary(month, categories(), rows.map(row => ({
+        date: row.date, minor: row.minor, currency: row.currency, country: known.views.get(row.account)!.country,
+        sphere: row.sphere, category: row.category,
+      })));
+    },
+  };
+}
+
+export type Personal = ReturnType<typeof createPersonal>;

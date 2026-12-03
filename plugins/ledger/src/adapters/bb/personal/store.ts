@@ -1,0 +1,78 @@
+// Persistence of the personal operations: label rows, the owner's category changes, rules and the journal.
+import { storedCategory, type StoredCategory } from "../../../core/personal/categories.ts";
+import { ownerLabel, type OwnerLabel, type RuleLabel } from "../../../core/personal/label.ts";
+import { rule, type Rule } from "../../../core/personal/rules.ts";
+import type { ImportDatabase } from "../import.ts";
+import {
+  appliedRule, personalCategoriesTable, personalJournalTable, personalLabelsTable, personalRulesTable, personalTablesDdl, ruleLabel,
+} from "./schema.ts";
+
+export type LabelRow = { account: string; id: string; rule: RuleLabel | null; owner: OwnerLabel | null };
+export type StoredRule = Rule & { position: number; applied: { token: string; changed: number } | null };
+
+const json = (value: unknown) => value === null ? null : JSON.stringify(value);
+const keyOf = (account: string, id: string) => JSON.stringify([account, id]);
+
+export function openPersonalStore(db: ImportDatabase) {
+  db.exec(personalTablesDdl);
+  const putLabel = db.prepare(`INSERT INTO ${personalLabelsTable} (account, id, rule, owner, at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(account, id) DO UPDATE SET rule=excluded.rule, owner=excluded.owner, at=excluded.at`);
+
+  function labels(): Map<string, LabelRow> {
+    return new Map(db.prepare(`SELECT * FROM ${personalLabelsTable}`).all().map(row => {
+      const value: LabelRow = {
+        account: String(row.account), id: String(row.id),
+        rule: row.rule === null ? null : ruleLabel.parse(JSON.parse(String(row.rule))),
+        owner: row.owner === null ? null : ownerLabel.parse(JSON.parse(String(row.owner))),
+      };
+      return [keyOf(value.account, value.id), value];
+    }));
+  }
+
+  function rules(): StoredRule[] {
+    return db.prepare(`SELECT * FROM ${personalRulesTable} ORDER BY position, id`).all().map(row => ({
+      ...rule.parse(JSON.parse(String(row.body))), position: Number(row.position),
+      applied: row.applied === null ? null : appliedRule.parse(JSON.parse(String(row.applied))),
+    }));
+  }
+
+  return {
+    keyOf,
+    labels,
+    /** Operations no rule pass has seen yet: new imports, restored or migrated rows. */
+    unseen() {
+      return db.prepare(`SELECT o.account, o.id, o.minor, o.currency, o.description FROM ledger_bank_operations o
+        LEFT JOIN ${personalLabelsTable} l USING (account, id) WHERE l.id IS NULL ORDER BY o.account, o.id`).all()
+        .map(row => ({ account: String(row.account), id: String(row.id), minor: String(row.minor),
+          currency: String(row.currency), description: String(row.description) }));
+    },
+    saveLabel(row: LabelRow) {
+      putLabel.run(row.account, row.id, json(row.rule), json(row.owner), new Date().toISOString());
+    },
+    categories(): StoredCategory[] {
+      return db.prepare(`SELECT body FROM ${personalCategoriesTable} ORDER BY rowid`).all()
+        .map(row => storedCategory.parse(JSON.parse(String(row.body))));
+    },
+    saveCategory(value: StoredCategory) {
+      db.prepare(`INSERT INTO ${personalCategoriesTable} (id, body) VALUES (?, ?)
+        ON CONFLICT(id) DO UPDATE SET body=excluded.body`).run(value.id, JSON.stringify(storedCategory.parse(value)));
+    },
+    rules,
+    saveRule(value: Rule, position: number, applied: StoredRule["applied"]) {
+      db.prepare(`INSERT INTO ${personalRulesTable} (id, position, body, applied) VALUES (?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET position=excluded.position, body=excluded.body, applied=excluded.applied`)
+        .run(value.id, position, JSON.stringify(rule.parse(value)), json(applied));
+    },
+    deleteRule(id: string) {
+      const known = Boolean(db.prepare(`SELECT 1 FROM ${personalRulesTable} WHERE id=?`).get(id));
+      db.prepare(`DELETE FROM ${personalRulesTable} WHERE id=?`).run(id);
+      return known;
+    },
+    record(actor: string, action: string, detail: unknown) {
+      db.prepare(`INSERT INTO ${personalJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`)
+        .run(actor, new Date().toISOString(), action, JSON.stringify(detail));
+    },
+  };
+}
+
+export type PersonalStore = ReturnType<typeof openPersonalStore>;

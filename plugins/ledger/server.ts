@@ -27,6 +27,7 @@ import { createAccountImport } from "./src/adapters/bb/accounts/import.ts";
 import { registerAccounts } from "./src/adapters/bb/accounts/rpc.ts";
 import { openTransfers } from "./src/adapters/bb/accounts/transfers.ts";
 import { maskStoredCards } from "./src/adapters/bb/accounts/mask-migration.ts";
+import { openPersonal, registerPersonalRpc } from "./src/adapters/bb/composition/personal.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.ts";
 
@@ -81,7 +82,9 @@ export default function plugin(bb: BbPluginApi) {
   const { registry, available: registryAvailable, registryDb } =
     registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"));
   const accounting = accountingContext(registryDb, registry, actor);
-  const bank = createReconciliation(db, { accounting, issuedArchive: config.archive });
+  // New statement operations pass the owner's labelling rules inside the import (bound once personal opens below).
+  let labelNew: (() => void) | undefined;
+  const bank = createReconciliation(db, { accounting, issuedArchive: config.archive }, { stored: () => labelNew?.() });
   const expenses = openExpenseStore(storage);
   const archive = createTaxArchiveStore(db);
   const billing = issuedBilling(openBillingStore(db), registry, actor, config);
@@ -266,6 +269,9 @@ export default function plugin(bb: BbPluginApi) {
     db, store: accounts, transfers: openTransfers(db), resolveActor: requireArchive,
     imports: createAccountImport({ store: accounts, bank, accounting }),
   });
+  const personal = openPersonal(db, accounts, payroll, actor);
+  labelNew = personal.sweep;
+  registerPersonalRpc(owner.scoped("archive"), personal, requireArchive);
   const backup = backupHost(bb, db);
   registerBackupRoutes({ owner, access, actor, ...backup });
   const backupDirectory = join(bb.server.experimental_dataDir, "plugins", bb.pluginId);
