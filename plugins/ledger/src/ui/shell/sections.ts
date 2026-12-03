@@ -5,6 +5,7 @@ export const sectionGroups = [
   ] },
   { title: "Реестр", items: [
     { id: "clients", title: "Клиенты", symbol: "◇" },
+    { id: "accounts", title: "Банковские счета", symbol: "▭" },
   ] },
   { title: "Операции", items: [
     { id: "migration", title: "Перенос MacTower", symbol: "⇄" },

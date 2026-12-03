@@ -6,6 +6,8 @@ type Contract = Extract<RegistryRecord, { kind: "contract" }>;
 type SettlementQuery = typeof settlementForContract["_output"];
 type Lookup = (query: SettlementQuery) => Promise<Settlement | null>;
 type Save = (input: Settlement) => Promise<Settlement>;
+export type AccountChoice = { id: string; label: string; closed: boolean };
+type Accounts = () => Promise<readonly AccountChoice[]>;
 
 type AccountingProfileProps = {
   clientId: string;
@@ -14,6 +16,7 @@ type AccountingProfileProps = {
   setSettlement?: Save;
   selectedContractId?: string;
   selectContract?: (contract: Contract | undefined) => void;
+  accounts?: Accounts;
 };
 
 type Result =
@@ -34,7 +37,27 @@ async function readSettlement(lookup: Lookup, query: SettlementQuery) {
   return saved;
 }
 
-function SettlementDetails({ clientId, contractId, conversion, lookup, save }: SettlementQuery & { conversion?: Contract["conversion"]; lookup: Lookup; save?: Save }) {
+/** The settlement account: a choice among the owner's accounts, or a typed key when they cannot be read. */
+function AccountChoiceField({ accounts, saved }: { accounts?: Accounts; saved?: string }) {
+  const [choices, setChoices] = useState<readonly AccountChoice[]>();
+  useEffect(() => {
+    if (!accounts) return;
+    let live = true;
+    void accounts().then(rows => { if (live) setChoices(rows); }, () => { if (live) setChoices(undefined); });
+    return () => { live = false; };
+  }, [accounts]);
+  if (!choices) return <label>Расчётный счёт<input name="accountId" defaultValue={saved} maxLength={256} required /></label>;
+  const open = choices.filter(row => !row.closed || row.id === saved);
+  return <label>Расчётный счёт<select name="accountId" defaultValue={saved ?? ""} required>
+    <option value="">Выберите счёт владельца</option>
+    {saved && !open.some(row => row.id === saved) && <option value={saved}>{saved}</option>}
+    {open.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
+  </select></label>;
+}
+
+function SettlementDetails({ clientId, contractId, conversion, lookup, save, accounts }: SettlementQuery & {
+  conversion?: Contract["conversion"]; lookup: Lookup; save?: Save; accounts?: Accounts;
+}) {
   const [result, setResult] = useState<Result>({ status: "loading" });
   const [selectedContour, setSelectedContour] = useState<string>();
   const scope = useRef<AbortSignal>(AbortSignal.abort());
@@ -90,7 +113,7 @@ function SettlementDetails({ clientId, contractId, conversion, lookup, save }: S
         <label>Валюта расчётов<input name="currency" defaultValue={saved?.currency}
           pattern="[A-Za-z]{3}" required /></label>
         {(selectedContour ?? saved?.contour) === "autonomo" && conversion?.kind === "cbr_surcharge" && <small>{conversionCurrencyMessage}</small>}
-        <label>Расчётный счёт<input name="accountId" defaultValue={saved?.accountId} maxLength={256} required /></label>
+        <AccountChoiceField accounts={accounts} saved={saved?.accountId} />
       </Form>
       <Feedback mutation={mutation} />
     </details>}
@@ -98,7 +121,7 @@ function SettlementDetails({ clientId, contractId, conversion, lookup, save }: S
 }
 
 function ClientSettlement({ clientId, contracts, settlementForContract, setSettlement,
-  selectedContractId, selectContract }: AccountingProfileProps) {
+  selectedContractId, selectContract, accounts }: AccountingProfileProps) {
   const [selectedId, setSelectedId] = useState("");
   const choices = contracts.filter(contract => contract.clientId === clientId);
   const onlyContract = choices.length === 1 ? choices[0] : undefined;
@@ -117,7 +140,7 @@ function ClientSettlement({ clientId, contracts, settlementForContract, setSettl
       </select>
     </label>}
     {contract ? <SettlementDetails key={contract.id} clientId={clientId} contractId={contract.id}
-      conversion={contract.conversion} lookup={settlementForContract} save={setSettlement} /> : <Empty>Выберите применимый договор.</Empty>}
+      conversion={contract.conversion} lookup={settlementForContract} save={setSettlement} accounts={accounts} /> : <Empty>Выберите применимый договор.</Empty>}
   </>;
 }
 

@@ -85,7 +85,6 @@ try {
   await zone.fill("Europe/Madrid");
   for (const [label, value] of [
     ["Налоговый номер", "SYN-01"], ["Адрес", "Учебный адрес"], ["Банк", "Учебный банк"],
-    ["IBAN", "SYN-IBAN"], ["BIC", "SYN-BIC"],
   ]) await own.getByRole("textbox", { name: label, exact: true }).fill(value);
   await save(own).click();
   await own.getByText("Запись сохранена.").waitFor();
@@ -98,14 +97,13 @@ try {
   ]);
   assert.deepEqual(writes.map(input => input.record), [
     { kind: "business", id: "independent", name: "Учебный предприниматель", taxId: "SYN-01", address: "Учебный адрес",
-      bankName: "Учебный банк", iban: "SYN-IBAN", bic: "SYN-BIC", timeZone: "Europe/Madrid" },
+      bankName: "Учебный банк", timeZone: "Europe/Madrid" },
     { kind: "business", id: "employee", name: "Учебный трудовой доход", bankName: "Банк трудового контура", timeZone: "Mars/Olympus" },
   ]);
   await page.reload();
   await zone.waitFor();
   for (const [label, value] of [
     ["Налоговый номер", "SYN-01"], ["Адрес", "Учебный адрес"], ["Банк", "Учебный банк"],
-    ["IBAN", "SYN-IBAN"], ["BIC", "SYN-BIC"],
   ]) assert.equal(await own.getByRole("textbox", { name: label, exact: true }).inputValue(), value);
   assert.equal(await zone.inputValue(), "Europe/Madrid");
   assert.equal(await employment.getByRole("textbox", { name: "Банк", exact: true }).inputValue(), "Банк трудового контура");

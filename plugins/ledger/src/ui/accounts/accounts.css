@@ -1,0 +1,23 @@
+.ledger-accounts .ledger-account-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-2, 8px); }
+.ledger-accounts .ledger-account-head h2,
+.ledger-accounts .ledger-account-title {
+  margin: 0;
+  font-size: var(--ledger-title-section, 15px);
+  font-weight: var(--ledger-title-weight, 650);
+  line-height: var(--ledger-leading-tight, 1.25);
+}
+.ledger-accounts .ledger-account-title { margin-top: var(--ledger-space-2, 8px); }
+.ledger-accounts .ledger-account-facts {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--ledger-space-2, 8px) var(--ledger-gap, 12px); margin: 0;
+}
+.ledger-accounts .ledger-account-facts div { display: grid; gap: 2px; min-width: 0; }
+.ledger-accounts .ledger-account-facts dt { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-accounts .ledger-account-facts dd { margin: 0; overflow-wrap: anywhere; }
+.ledger-accounts .ledger-account-secret { font-variant-numeric: tabular-nums; user-select: all; }
+.ledger-accounts .ledger-account-lines { display: grid; gap: 2px; min-width: 0; }
+.ledger-accounts .ledger-account-muted { margin: 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-accounts .ledger-account-requisites { display: grid; gap: var(--ledger-space-2, 8px); min-width: 0; }
+.ledger-accounts .ledger-account-copy { align-items: end; }
+.ledger-accounts .ledger-account-row-actions { justify-content: flex-end; }
+.ledger-accounts .ledger-account-open { white-space: nowrap; }

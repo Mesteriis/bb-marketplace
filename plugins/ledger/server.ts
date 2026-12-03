@@ -22,6 +22,11 @@ import { expensePlaceExists } from "./src/adapters/bb/expenses/place.ts";
 import { createImporter, StaleImport } from "./src/adapters/bb/import.ts";
 import { ImportError, importSource, mappingSchema } from "./src/adapters/bb/mactower-snapshot.ts";
 import { createReconciliation } from "./src/adapters/bb/reconciliation/service.ts";
+import { openAccountStore } from "./src/adapters/bb/accounts/store.ts";
+import { createAccountImport } from "./src/adapters/bb/accounts/import.ts";
+import { registerAccounts } from "./src/adapters/bb/accounts/rpc.ts";
+import { openTransfers } from "./src/adapters/bb/accounts/transfers.ts";
+import { maskStoredCards } from "./src/adapters/bb/accounts/mask-migration.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.ts";
 
@@ -248,6 +253,19 @@ export default function plugin(bb: BbPluginApi) {
   registerBank(owner.scoped("archive"), bank, requireArchive);
   const payroll = createPayroll({ db, registry, accounting, bank, today: () => civilDay(new Date(), timeZone) });
   registerPayroll(owner.scoped("archive"), payroll, requireArchive);
+  // The owner's accounts: every settlement or statement key of earlier versions becomes an account on start.
+  const accounts = openAccountStore(db);
+  try {
+    for (const problem of accounts.sync()) bb.log.warn(problem);
+    const masked = maskStoredCards(db, actor.id);
+    if (masked) bb.log.info(`Номера карт скрыты в описаниях операций: ${masked}.`);
+  } catch (error) {
+    bb.log.warn(`Счета владельца не перенесены: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  registerAccounts(owner.scoped("archive"), {
+    db, store: accounts, transfers: openTransfers(db), resolveActor: requireArchive,
+    imports: createAccountImport({ store: accounts, bank, accounting }),
+  });
   const backup = backupHost(bb, db);
   registerBackupRoutes({ owner, access, actor, ...backup });
   const backupDirectory = join(bb.server.experimental_dataDir, "plugins", bb.pluginId);

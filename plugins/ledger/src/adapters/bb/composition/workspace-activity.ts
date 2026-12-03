@@ -26,7 +26,9 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
     { scope: "expenses", kind: "expense", title: "Подтверждена компенсация", sql: `SELECT rowid AS id, confirmed_at AS at,
       expense_id AS detail FROM ledger_confirmed_compensations` },
     { scope: "archive", kind: "bank", title: "Подтверждена банковская сверка", sql: `SELECT p.rowid AS id, b.date AS at, b.account, b.currency,
-      'Счёт № ' || p.number || ' · дата операции ' || b.date AS detail
+      -- Numbers bound from JavaScript are stored as REAL: a whole one reads without «.0».
+      'Счёт № ' || (CASE WHEN typeof(p.number)='real' AND p.number=CAST(p.number AS INTEGER)
+        THEN CAST(p.number AS INTEGER) ELSE p.number END) || ' · дата операции ' || b.date AS detail
       FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id)` },
     { scope: "archive", kind: "quarter", title: "Выпуск квартального пакета", sql: `SELECT id, json_extract(metadata, '$.issuedAt') AS at,
       year || ' · ' || quarter || ' квартал · версия ' || version AS detail FROM ledger_gestoria_exports` },
@@ -50,7 +52,8 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
         FROM ledger_bank_operations b LEFT JOIN ledger_bank_payments p USING(account,id)
         LEFT JOIN ledger_bank_non_invoice ni USING(account,id)
         WHERE b.date>=date(? || '-01', '-1 month') AND b.date<date(? || '-01', '+1 month')
-        AND b.minor<>'0' AND b.minor NOT LIKE '-%' AND p.id IS NULL AND ni.id IS NULL`).all(period, period)
+        AND b.minor<>'0' AND b.minor NOT LIKE '-%' AND p.id IS NULL AND ni.id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM ledger_account_transfers tf WHERE tf.state='confirmed' AND tf.to_account=b.account AND tf.to_id=b.id)`).all(period, period)
         .some(row => row.account === configured.accountId && row.currency === configured.currency)
       : false;
     return [
@@ -79,7 +82,8 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
           : db.prepare(`SELECT * FROM (${sql}) ORDER BY at DESC, id DESC`).all().filter(row => {
             const account = String(row.account);
             const binding = accounting.byAccount(account);
-            return binding ? binding.contour === "autonomo" && binding.currency === row.currency : accounting.legacy(account);
+            return binding ? binding.contour === "autonomo" && binding.currency === row.currency
+              : accounting.legacy(account) || accounting.ownAccount(account);
           }).slice(0, 100);
         return rows.map(row => ({
           id: `${kind}:${row.id}`, title, at: row.at === null ? null : String(row.at), detail: String(row.detail ?? ""),
@@ -101,14 +105,14 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       LEFT JOIN ledger_bank_payments p USING(account,id)
       LEFT JOIN ledger_bank_non_invoice n USING(account,id)
       LEFT JOIN ledger_tax_planning_bank_matches t ON t.account=b.account AND t.operation_id=b.id
-      WHERE b.account=? AND b.currency=? AND (
+      WHERE b.currency=? AND (
         (((p.archive=? AND json_type(p.receipt, '$.issued') IS NULL)
           OR (p.archive=? AND json_type(p.receipt, '$.issued')='object'))
           AND json_extract(p.receipt, '$.selection.clientId')=? AND json_extract(p.receipt, '$.selection.contractId')=?)
-        OR (json_extract(n.receipt, '$.selection.clientId')=? AND json_extract(n.receipt, '$.selection.contractId')=?)
-        OR (?='autonomo' AND t.account IS NOT NULL))
-      ORDER BY period`).all(accountId, currency, importedArchive, contour === "autonomo" ? issuedArchive : null,
-        clientId, contractId, clientId, contractId, contour);
+        OR (b.account=? AND json_extract(n.receipt, '$.selection.clientId')=? AND json_extract(n.receipt, '$.selection.contractId')=?)
+        OR (b.account=? AND ?='autonomo' AND t.account IS NOT NULL))
+      ORDER BY period`).all(currency, importedArchive, contour === "autonomo" ? issuedArchive : null,
+        clientId, contractId, accountId, clientId, contractId, accountId, contour);
     const periods = new Map<string, { received: bigint | null; spent: bigint | null }>();
     for (const row of rows) {
       const period = String(row.period);

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 import { ConfirmDialog } from "../kit/dialog.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
 import { Notice } from "../kit/notice.tsx";
-import { AccountingProfile } from "./accounting-profile/index.tsx";
+import { AccountingProfile, type AccountChoice } from "./accounting-profile/index.tsx";
 import { EmploymentDocuments, type EmploymentDocumentsProps } from "./employment-documents/index.tsx";
 import { Contracts } from "./contracts.tsx";
 import { Time } from "./time.tsx";
@@ -26,6 +26,8 @@ export const WorkSelection = createContext<{
   month?: string;
   selection: Selection;
   employmentCall?: EmploymentDocumentsProps["call"];
+  /** The owner's accounts to pick a contract's settlement account from; absent without the right to read them. */
+  accountChoices?: () => Promise<readonly AccountChoice[]>;
   contractId?: string;
   /** Open «Время и встречи» on this tab once. */
   timeTab?: "meetings";
@@ -98,7 +100,8 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
       meetings={time.meetingQueue} canEditTime={time.canEdit} select={id => requestSelect({ client: id, project: "" })} onUnsaved={onUnsaved} businessLink={workspace?.settingsLink}>
       {client && settlementForContract && <AccountingProfile clientId={client.id}
         contracts={contracts} selectedContractId={workspace?.contractId} selectContract={workspace?.selectContract}
-        settlementForContract={settlementForContract} setSettlement={registry.canEdit ? setSettlement : undefined} />}
+        settlementForContract={settlementForContract} setSettlement={registry.canEdit ? setSettlement : undefined}
+        accounts={workspace?.accountChoices} />}
       {client && workspace?.employmentCall && employmentContracts.length > 0 && <EmploymentDocuments key={`employment:${client.id}`}
         clientId={client.id} contracts={employmentContracts} call={workspace.employmentCall} />}
     </ClientsScreen>}

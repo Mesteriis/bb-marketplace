@@ -92,15 +92,17 @@ export function BusinessForm({ showTimeZone, ...props }: FormProps<"business"> &
     return !invalid;
   }} fields={data => ({
     name: readText(data, "name", value?.name), taxId: optional(data, "taxId", value?.taxId), address: optional(data, "address", value?.address),
-    bankName: optional(data, "bankName", value?.bankName), iban: optional(data, "iban", value?.iban), bic: optional(data, "bic", value?.bic),
+        // IBAN and BIC moved to the owner's accounts: the stored values stay as they were.
+    bankName: optional(data, "bankName", value?.bankName), iban: value?.iban, bic: value?.bic,
     timeZone: showTimeZone ? optional(data, "timeZone", value?.timeZone) : value?.timeZone,
   })}>
     <TextField label="Название" name="name" defaultValue={value?.name} required maxLength={500} wide />
     <TextField label="Налоговый номер" name="taxId" defaultValue={value?.taxId} maxLength={32} />
     <TextField label="Адрес" name="address" defaultValue={value?.address} maxLength={500} wide />
     <TextField label="Банк" name="bankName" defaultValue={value?.bankName} maxLength={500} />
-    <TextField label="IBAN" name="iban" defaultValue={value?.iban} maxLength={500} />
-    <TextField label="BIC" name="bic" defaultValue={value?.bic} maxLength={500} />
+    <div className="ledger-field ledger-field-wide"><small className="ledger-field-hint">IBAN и BIC ведутся в разделе
+      «Банковские счета»: счёт назначения «Предпринимательский» с этим предпринимателем.
+      {value?.iban ? ` Прежний IBAN •• ${value.iban.replace(/\s+/g, "").slice(-4)} перенесён туда.` : ""}</small></div>
     {showTimeZone && <div className="lw-time-zone">
       <TextField label="Часовой пояс учёта времени" name="timeZone" defaultValue={value?.timeZone} maxLength={64}
         list={timeZones.length ? zoneId : undefined} onChange={() => setZoneError(false)}

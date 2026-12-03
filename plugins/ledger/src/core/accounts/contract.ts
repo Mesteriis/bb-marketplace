@@ -1,0 +1,76 @@
+// Wire contract of the owner's accounts.
+import { z } from "zod";
+import { maxDocumentBytes } from "../documents/model.ts";
+import { accountCurrency, accountKey, accountView, requisites } from "./model.ts";
+
+const operationKey = z.strictObject({ account: accountKey, id: z.string().min(1).max(256) });
+const signedMinor = z.string().regex(/^-?(0|[1-9][0-9]*)$/);
+const minor = z.string().regex(/^(0|[1-9][0-9]*)$/);
+const balanceRow = z.strictObject({
+  currency: accountCurrency, product: z.string(), on: z.iso.date(), minor: signedMinor, debtMinor: minor.nullable(),
+});
+export const countryBalances = z.strictObject({
+  country: z.string(), accounts: z.array(z.strictObject({ id: accountKey, rows: balanceRow.array() })),
+});
+const operation = operationKey.extend({ date: z.iso.date(), minor: signedMinor, currency: accountCurrency, description: z.string() });
+export const transferSuggestion = z.strictObject({
+  from: operationKey, to: operationKey, minor, currency: accountCurrency, fromDate: z.iso.date(), toDate: z.iso.date(),
+});
+const transferRecord = z.strictObject({
+  from: operationKey, to: operationKey, state: z.enum(["confirmed", "rejected"]), manual: z.boolean(), at: z.iso.datetime(),
+});
+export const statementFormat = z.enum(["csv", "bbva-xlsx", "revolut-csv", "tbank-pdf"]);
+export type StatementFormat = z.output<typeof statementFormat>;
+const statement = z.strictObject({
+  id: accountKey, format: statementFormat,
+  /** CSV as text; XLSX and PDF as base64. */
+  content: z.string().min(1).max(Math.max(20_000_000, 4 * Math.ceil(maxDocumentBytes / 3))),
+});
+const importPreview = z.strictObject({
+  counts: z.strictObject({ insert: z.int().nonnegative(), same: z.int().nonnegative(), conflict: z.int().nonnegative() }),
+  conflicts: z.array(z.string()), token: z.hash("sha256"), operations: z.int().nonnegative(),
+  balances: z.array(z.strictObject({ currency: accountCurrency, product: z.string(), on: z.iso.date(), minor: signedMinor })),
+  skipped: z.record(z.string(), z.int().nonnegative()),
+});
+/** An account as entered; on update without `requisites` the stored ones are kept (`keepRequisites`). */
+const accountFields = {
+  bank: z.string(), holder: z.string().optional(), country: z.string(), purpose: z.string(), businessId: z.string().optional(),
+  openedOn: z.string().optional(), closedOn: z.string().optional(), kind: z.string(), currencies: z.array(z.string()),
+  requisites: z.unknown().optional(), credit: z.unknown().optional(),
+};
+const settlementRef = z.strictObject({ clientId: z.string(), contractId: z.string(), contour: z.enum(["autonomo", "employment"]) });
+
+export const accountsRpcSchemas = {
+  "accounts.list": {
+    input: z.strictObject({}),
+    output: z.strictObject({ accounts: accountView.array(), balances: countryBalances.array(), problems: z.array(z.string()) }),
+  },
+  "accounts.get": {
+    input: z.strictObject({ id: accountKey }),
+    output: z.strictObject({
+      account: accountView, balances: balanceRow.array(), settlements: settlementRef.array(),
+      operations: operation.array(), more: z.boolean(), transfers: transferSuggestion.array(), decided: transferRecord.array(),
+    }),
+  },
+  "accounts.create": { input: z.strictObject(accountFields), output: accountView },
+  "accounts.update": {
+    input: z.strictObject({ ...accountFields, id: accountKey, keepRequisites: z.boolean().optional() }), output: accountView,
+  },
+  "accounts.close": { input: z.strictObject({ id: accountKey, closedOn: z.iso.date() }), output: accountView },
+  "accounts.reveal": {
+    input: z.strictObject({ id: accountKey, currency: accountCurrency.optional() }),
+    output: z.strictObject({ requisites, credit: z.unknown().nullable(), transferText: z.string() }),
+  },
+  "accounts.previewImport": { input: statement, output: importPreview },
+  "accounts.applyImport": { input: statement.extend({ confirmation: z.hash("sha256") }), output: importPreview },
+  "accounts.transfers": {
+    input: z.strictObject({}),
+    output: z.strictObject({ suggested: transferSuggestion.array(), decided: transferRecord.array() }),
+  },
+  "accounts.confirmTransfer": {
+    input: z.strictObject({ from: operationKey, to: operationKey, manual: z.boolean().optional() }), output: transferRecord,
+  },
+  "accounts.rejectTransfer": { input: z.strictObject({ from: operationKey, to: operationKey }), output: transferRecord },
+  /** A pair the owner links by hand: a currency exchange (same account, another currency) or an unsuggested transfer. */
+  "accounts.linkTransfer": { input: z.strictObject({ from: operationKey, to: operationKey }), output: transferRecord },
+};

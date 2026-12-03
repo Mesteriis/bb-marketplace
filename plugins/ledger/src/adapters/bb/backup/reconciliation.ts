@@ -36,11 +36,18 @@ const receiptSchema = z.strictObject({
 });
 
 function settlementHistory(db: ImportDatabase, autonomousOnly = false) {
-  return db.prepare(`SELECT 1 FROM main.ledger_registry_journal
+  // A client may also pay into an account the owner added (not a settlement key): the contract's currency still holds.
+  const owned = Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_owner_accounts'").get());
+  const statement = db.prepare(`SELECT 1 FROM main.ledger_registry_journal
     WHERE kind='settlement' AND json_extract(after_body, '$.clientId')=?
-    AND json_extract(after_body, '$.contractId')=? AND json_extract(after_body, '$.accountId')=?
+    AND json_extract(after_body, '$.contractId')=? AND (json_extract(after_body, '$.accountId')=?
+      ${owned ? "OR EXISTS (SELECT 1 FROM main.ledger_owner_accounts a WHERE a.id=? AND a.origin='owner')" : ""})
     AND json_extract(after_body, '$.currency')=?
     ${autonomousOnly ? "AND json_extract(after_body, '$.contour')='autonomo'" : ""} LIMIT 1`);
+  return {
+    get: (clientId: string, contractId: string, account: string, currency: string) =>
+      statement.get(clientId, contractId, account, ...(owned ? [account] : []), currency),
+  };
 }
 
 export function verifyConfirmedPayments(db: ImportDatabase) {
