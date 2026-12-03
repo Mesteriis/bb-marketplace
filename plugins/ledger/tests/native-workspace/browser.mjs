@@ -177,7 +177,7 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
     await months.getByRole("button", { name: await shownIndex() > target ? "Предыдущий месяц" : "Следующий месяц" }).click();
   }
   assert.equal(await months.locator("output").textContent(), "Октябрь 2026");
-  // The employment overview: the salary receipt counts as received; the undecided one waits in «Ближайшие сверки».
+  // The employment overview: the salary receipt counts as received.
   const cash = page.getByRole("figure", { name: "Движение денег" });
   const chart = cash.getByRole("table");
   await chart.getByRole("row", { name: /Октябрь/ }).getByText(/59,50/).waitFor();
@@ -186,9 +186,10 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   assert.equal(await totals.getByText(/88,00/).count(), 0);
   assert.equal(await cash.locator(".ledger-bar-plot").count(), 1);
   const pending = page.getByRole("region", { name: "Ближайшие сверки", exact: true });
-  const waiting = pending.locator("li").filter({ hasText: "Поступления без листка" });
-  await waiting.getByText("Ждут решения: 1", { exact: true }).waitFor({ timeout: 1500 });
-  await waiting.getByText(/88,00/).waitFor({ timeout: 1500 });
+  // The undecided receipt does not look like salary: it stays on the reconciliation screen, not in the follow-ups.
+  await pending.waitFor({ timeout: 1500 });
+  assert.equal(await pending.getByText("Поступления без листка").count(), 0);
+  assert.equal(await pending.getByText(/88,00/).count(), 0);
   assert.equal(await pending.getByText(/Встречи|Закрытие/).count(), 0);
 
   assert.equal(await chart.getByText(/88,00/).count(), 0);

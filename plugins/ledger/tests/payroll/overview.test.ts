@@ -23,12 +23,13 @@ const view: PayrollView = {
   received: [],
 };
 
-test("обзор трудового договора: месяцы без листка, неполученные за всё время, опоздавшие за месяц и предыдущий, поступления без решения", () => {
+test("обзор трудового договора: месяцы без листка, неполученные за всё время, опоздавшие за месяц и предыдущий, похожие на зарплату без решения", () => {
   assert.deepEqual(payrollPending(view, "2026-11"), {
     missingPayslips: ["2026-12"],
     notReceived: { count: 2, minor: "1300000" },
     late: { count: 2, minor: "4950000", maxDays: 20 },
-    withoutPayslip: { count: 2, minor: "5300000" },
+    // Only receipts like salary wait for a decision; the 10 000,00 transfer stays on the reconciliation screen.
+    withoutPayslip: { count: 1, minor: "4300000" },
   });
   assert.deepEqual(payrollPending(view, "2026-09").late, { count: 1, minor: "4250000", maxDays: 5 });
   assert.deepEqual(payrollPending({ ...view, months: [], unmatched: [], missingPayslips: [] }, "2026-11"), {
