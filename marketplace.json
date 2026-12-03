@@ -1861,7 +1861,7 @@
     {
       "id": "makosh-ledger",
       "displayName": "Макош Расчёты",
-      "description": "Обзор, справочники, Jira, время, закрытие месяца, расходы, архив, MacTower, счета и выписки, ZenMoney, личные финансы, сверка, копии.",
+      "description": "Обзор, справочники, Jira, время, закрытие месяца, расходы, архив, MacTower, счета, ZenMoney, личные финансы, подписки, сверка, копии.",
       "icon": "ListTodo",
       "author": {
         "name": "Mesteriis"
