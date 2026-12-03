@@ -1440,13 +1440,23 @@
 }
 
 @container (max-width: 520px) {
+  .rh-editor-ssh .rh-editor-connection {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rh-editor-ssh :is(.rh-editor-name, .rh-editor-protocol, .rh-editor-port, .rh-editor-user) {
+    grid-column: span 1;
+  }
+
+  .rh-editor-ssh .rh-editor-host {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 280px) {
   .rh-editor-ssh .rh-editor-connection,
   .rh-ssh-ports {
     grid-template-columns: 1fr;
-  }
-
-  .rh-editor-ssh .rh-editor-connection > label {
-    grid-column: auto;
   }
 }
 
