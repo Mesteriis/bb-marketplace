@@ -1,7 +1,8 @@
 // «Сверка с поданным»: Ledger's estimate of each quarter's 303 and 130 against what the AEAT archive says was filed, the
 // difference and its likely causes, read from the quarter's own rows. An estimate waiting for the gestoría (PBA).
 import type { ReconcileRow, ReconcileView, VatQuarterView } from "./contract.ts";
-import { euro } from "./text.ts";
+import { periodFor } from "../tax-forecast/calendar.ts";
+import { dayText, euro } from "./text.ts";
 
 /** A filed declaration of the archive: its payments, and the result the owner entered (the archive keeps no sums). */
 export type FiledDeclaration = {
@@ -13,6 +14,8 @@ export type FiledDeclaration = {
 type Input = {
   year: number; quarters: readonly number[]; vat: readonly VatQuarterView[];
   irpf: readonly { quarter: number; estimateMinor: string | null }[]; filed: readonly FiledDeclaration[];
+  /** Today, for a quarter still within its filing window; the start of the activity, for the quarters before it. */
+  today?: string; activityFrom?: string | null;
 };
 
 const notFiled = "Не подана: в архиве AEAT нет декларации";
@@ -72,7 +75,12 @@ export function reconcileYear(input: Input): ReconcileView {
       ["130", input.irpf.find(row => row.quarter === quarter)?.estimateMinor ?? null, () => irpfReasons],
     ];
     for (const [model, ledgerMinor, reasons] of pairs) {
-      const filed = filedOf(model, quarter, input.filed);
+      const own = filedOf(model, quarter, input.filed);
+      const before = input.activityFrom && periodFor(input.year, quarter * 3, "quarterly").through < input.activityFrom;
+      const dueOn = view?.dueOn ?? null;
+      const filed = own.id || own.minor !== null ? own
+        : before ? { ...own, source: `До начала деятельности (${dayText(input.activityFrom!)})` }
+          : input.today && dueOn && input.today <= dueOn ? { ...own, source: `Срок подачи ${dayText(dueOn)}` } : own;
       const differenceMinor = ledgerMinor === null || filed.minor === null ? null : (BigInt(ledgerMinor) - BigInt(filed.minor)).toString();
       rows.push({ quarter, model, declarationId: filed.id, ledgerMinor, filedMinor: filed.minor, differenceMinor, filedSource: filed.source,
         reasons: differenceMinor === null || differenceMinor === "0" ? [] : reasons() });

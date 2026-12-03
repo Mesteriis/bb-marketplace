@@ -11,17 +11,26 @@ const abs = (minor: string) => minor.startsWith("-") ? minor.slice(1) : minor;
 
 export function matchDebits(expenses: readonly VatExpense[], debits: readonly VatDebit[]) {
   const linked = new Set(expenses.flatMap(row => row.debit ? [keyOf(row.debit.account, row.debit.id)] : []));
-  let remaining = debits.filter(row => !linked.has(keyOf(row.account, row.id)));
+  const taken = new Set<VatDebit>();
+  // The EUR debits by supplier brand, read once.
+  const byBrand = new Map<string, VatDebit[]>();
+  for (const row of debits) {
+    if (linked.has(keyOf(row.account, row.id)) || row.currency !== "EUR") continue;
+    const brand = supplierBrand(row.description);
+    if (!brand) continue;
+    const list = byBrand.get(brand);
+    if (list) list.push(row);
+    else byBrand.set(brand, [row]);
+  }
   const matched = expenses.map(row => {
     if (row.debit) return row;
     const brand = supplierBrand(row.supplier);
-    if (!brand) return row;
-    const candidates = remaining.filter(item => item.currency === "EUR" && supplierBrand(item.description) === brand
+    const candidates = (brand ? byBrand.get(brand) ?? [] : []).filter(item => !taken.has(item)
       && Math.abs(daysBetween(row.date, item.date)) <= nearDays && (row.currency !== "EUR" || abs(item.minor) === row.minor));
     if (!candidates.length || (row.currency !== "EUR" && candidates.length > 1)) return row;
     const [found] = candidates;
-    remaining = remaining.filter(item => item !== found);
+    taken.add(found);
     return { ...row, debit: { account: found.account, id: found.id, minor: abs(found.minor) } };
   });
-  return { expenses: matched, debits: remaining };
+  return { expenses: matched, debits: debits.filter(row => !linked.has(keyOf(row.account, row.id)) && !taken.has(row)) };
 }

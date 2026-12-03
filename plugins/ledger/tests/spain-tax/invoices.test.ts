@@ -10,7 +10,8 @@ const expense = (expenseId: string, supplier: string, vat: Expense["vat"], basis
   ({ projectId: "p", expenseId, supplier, basis, vat, date: "2026-10-01", currency: "EUR", minor: "0", category: "other", debit: null });
 const confirmed = (...rows: InvoiceDecision[]) => new Map(rows.map(row => [invoiceId(row), row]));
 const quarter = (expenses: VatExpense[], invoices: ReturnType<typeof confirmed>) =>
-  vatQuarter({ year: 2026, quarter: 4, sales: [], expenses, debits: [], decisions: new Map(), invoices, filed: [] });
+  vatQuarter({ year: 2026, quarter: 4, sales: [], expenses, debits: [], decisions: new Map(), invoices,
+    filed: [{ year: 2026, quarter: 3, resultMinor: "0", pendingMinor: "0" }] });
 const box = (result: ReturnType<typeof quarter>, code: string) => result.boxes.find(row => row.box === code)?.minor ?? null;
 const decision = (expenseId: string, regime: InvoiceDecision["regime"], country: string | null, vatNumber: string | null = null): InvoiceDecision =>
   ({ projectId: "p", expenseId, regime, supplierName: "Synthetic Supplier", country, vatNumber, reference: `INV-${expenseId}` });

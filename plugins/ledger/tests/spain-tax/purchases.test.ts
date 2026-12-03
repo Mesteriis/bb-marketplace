@@ -16,7 +16,7 @@ const decided = (row: VatExpense, regime: InvoiceDecision["regime"], country: st
 test("расход со счётом входит в квартал по дате счёта, без связи со списанием", () => {
   const invoice = expense("e1", "Asesoría Síntesis S.L.", "2026-09-30", "12100", { vat: { baseMinor: "10000", rate: "21", vatMinor: "2100" } });
   const q3 = vatQuarter({ year: 2026, quarter: 3, sales: [], expenses: [invoice], debits: [], decisions: new Map(),
-    invoices: new Map([[invoiceId(invoice), decided(invoice, "es_vat", "ES")]]), filed: [] });
+    invoices: new Map([[invoiceId(invoice), decided(invoice, "es_vat", "ES")]]), filed: [{ year: 2026, quarter: 2, resultMinor: "0", pendingMinor: "0" }] });
   assert.deepEqual(q3.rows.map(row => [row.id, row.date, row.treatment, row.deductibleMinor, row.account]),
     [["e1", "2026-09-30", "es_vat", "2100", null]]);
   assert.equal(q3.complete, true);

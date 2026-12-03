@@ -9,8 +9,10 @@ const outsideCategories: ReadonlySet<string> = new Set(["taxes", "social-securit
 /** The RETA quota, even before the owner labels it. */
 const socialSecurity = /seguridad\s+social|\btgss\b|cuota\s+(de\s+)?aut[oó]nomos?/iu;
 
+/** A debit of the autónomo, or a supplier's refund («Возвраты» marked autónomo): it lowers its quarter. */
 export function vatDebitReason(row: CashOperation, subscription: SubscriptionFact | undefined) {
-  if (row.region !== "ES" || !row.minor.startsWith("-") || row.minor === "-0") return null;
+  if (row.region !== "ES" || row.minor === "0" || row.minor === "-0") return null;
+  if (!row.minor.startsWith("-") && (row.category !== "income-refunds" || row.invoice)) return null;
   if (row.category !== null && outsideCategories.has(row.category)) return null;
   if (isAeatTaxPayment(row.description) || socialSecurity.test(row.description)) return null;
   return autonomoReason(row, subscription);

@@ -11,7 +11,8 @@ const sale = (id: string, client: VatSale["client"], minor: string, extra: Parti
 const decisions = (...rows: SupplierDecision[]) => new Map(rows.map(row => [row.key, row]));
 const invoices = (...rows: InvoiceDecision[]) => new Map(rows.map(row => [invoiceId(row), row]));
 const box = (result: ReturnType<typeof vatQuarter>, code: string) => result.boxes.find(row => row.box === code)?.minor ?? null;
-const q4 = { year: 2026, quarter: 4, filed: [], invoices: new Map(), expenses: [] as VatExpense[] };
+/** The III quarter filed with 0: the IV quarter's carry is known. */
+const q4 = { year: 2026, quarter: 4, filed: [{ year: 2026, quarter: 3, resultMinor: "0", pendingMinor: "0" }], invoices: new Map(), expenses: [] as VatExpense[] };
 
 test("клиент третьей страны 5 000 € — no sujeta (casilla 120), IVA 0, 349 не нужна", () => {
   const result = vatQuarter({ ...q4, debits: [], decisions: new Map(),

@@ -1,7 +1,7 @@
 // Suppliers of the autónomo for IVA: one key per payee (as the subscriptions find it), the owner's word on where the
 // supplier is, and starting hints that are only hints («проверьте»), never counted.
 import { z } from "zod";
-import { payeeBrand, payeeKey } from "../subscriptions/detect.ts";
+import { payeeBrand, payeeKey, titleOf } from "../subscriptions/detect.ts";
 import { isEuCountry, vatPrefix } from "./places.ts";
 
 export const supplierPlace = z.enum(["es", "eu", "non_eu", "unknown"]);
@@ -25,10 +25,25 @@ export const supplierDecision = z.strictObject({
 });
 export type SupplierDecision = z.output<typeof supplierDecision>;
 
+/** A pure text function remembered per description: statements repeat the same payees thousands of times. */
+function remembered<T>(read: (text: string) => T) {
+  const cache = new Map<string, T>();
+  return (text: string) => {
+    const known = cache.get(text);
+    if (known !== undefined || cache.has(text)) return known as T;
+    if (cache.size >= 50_000) cache.clear();
+    const value = read(text);
+    cache.set(text, value);
+    return value;
+  };
+}
+
 /** The supplier of a debit: the payee key of the subscriptions; `null` when the text names nobody. */
-export const supplierKey = (description: string) => payeeKey(description);
+export const supplierKey = remembered(payeeKey);
 /** The supplier's brand (its first name word): «OpenAI Ireland Limited» and «OPENAI *CHATGPT SUBSCR» are one supplier. */
-export const supplierBrand = (description: string) => payeeBrand(description);
+export const supplierBrand = remembered(payeeBrand);
+/** The name the owner reads in a statement line («Pago con tarjeta · MERCADONA · Tarjeta •• 1111» → «MERCADONA»). */
+export const supplierTitle = remembered(titleOf);
 
 export type SupplierHint = { place: Exclude<SupplierPlace, "unknown">; country: string | null; reason: string };
 

@@ -14,11 +14,11 @@ import { matchDebits } from "../../../core/spain-tax/purchases.ts";
 import { envelopeVat, vatQuarter, type FiledVat, type VatDebit, type VatExpense, type VatSale } from "../../../core/spain-tax/quarter.ts";
 import { outsideExpenseKinds, vatDebitReason } from "../../../core/spain-tax/scope.ts";
 import { reconcileYear, type FiledDeclaration } from "../../../core/spain-tax/reconcile.ts";
-import { supplierBrand, supplierDecision, supplierHint, supplierKey, type SupplierDecision } from "../../../core/spain-tax/suppliers.ts";
-import { titleOf } from "../../../core/subscriptions/detect.ts";
+import { supplierBrand, supplierDecision, supplierHint, supplierKey, supplierTitle, type SupplierDecision } from "../../../core/spain-tax/suppliers.ts";
 import { periodFor } from "../../../core/tax-forecast/calendar.ts";
 import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
+import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTaxStore } from "./store.ts";
 
 export class SpainTaxError extends Error {
@@ -118,8 +118,10 @@ export function createSpainTax(deps: SpainTaxDeps) {
     for (const row of cash.operations) {
       const link = row.expense as { projectId: string; expenseId: string } | null;
       if (link && row.currency === "EUR" && row.minor.startsWith("-")) paidBy.set(invoiceId(link), { account: row.account, id: row.id, minor: abs(row.minor) });
-      const reason = vatDebitReason(row, row.subscription ? facts.get(row.subscription.id) : undefined);
-      if (reason) debits.push({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency, description: row.description, reason });
+      const subscription = row.subscription ? facts.get(row.subscription.id) : undefined;
+      const reason = vatDebitReason(row, subscription);
+      if (reason) debits.push({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency, description: row.description,
+        reason, reimbursed: Boolean(subscription?.reimbursedBy) });
     }
     const raw = new Map(deps.expenses.all().map(row => [invoiceId({ projectId: row.projectId, expenseId: row.id }), row]));
     const expenses: VatExpense[] = [...raw.entries()].map(([id, row]) => ({ projectId: row.projectId, expenseId: row.id, supplier: row.supplier,
@@ -128,7 +130,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const matched = matchDebits(expenses, debits);
     const invoices = new Map(store.invoices.all().map(row => [invoiceId(row), row]));
     return { ...sales(), ...matched, raw, invoices, decisions: new Map(store.suppliers.all().map(row => [row.key, row])),
-      filed: filedVat(), residence: store.residence.all() };
+      filed: filedVat(), residence: store.residence.all(), activityFrom: cash.regime.startsOn };
   }
   type Context = ReturnType<typeof context>;
 
@@ -155,7 +157,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
 
   function quarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
     const view = vatQuarter({ year, quarter, sales: ctx.sales, expenses: ctx.expenses, debits: ctx.debits, decisions: ctx.decisions,
-      invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence });
+      invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom });
     return ctx.problems.length ? { ...view, complete: false, issues: [...view.issues, ...ctx.problems] } : view;
   }
 
@@ -194,11 +196,11 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const add = (description: string, date: string, minor: string) => {
         const key = supplierKey(description);
         if (!key) return;
-        const group = groups.get(key) ?? { key, title: titleOf(description), count: 0, totalMinor: "0", lastDate: date,
+        const group = groups.get(key) ?? { key, title: supplierTitle(description), count: 0, totalMinor: "0", lastDate: date,
           decision: ctx.decisions.get(key) ?? null, hint: null, description };
         group.count++;
         group.totalMinor = (BigInt(group.totalMinor) + BigInt(abs(minor))).toString();
-        if (date >= group.lastDate) Object.assign(group, { lastDate: date, title: titleOf(description), description });
+        if (date >= group.lastDate) Object.assign(group, { lastDate: date, title: supplierTitle(description), description });
         groups.set(key, group);
       };
       for (const row of ctx.debits.filter(inYear(year))) add(row.description, row.date, row.minor);
@@ -221,16 +223,20 @@ export function createSpainTax(deps: SpainTaxDeps) {
     },
     classify(actor: Actor, value: SupplierDecision) {
       const decision = supplierDecision.parse(value);
-      const changed = store.suppliers.save(decision);
-      if (changed) store.record(actor.id, "classify", decision);
-      return { decision, changed };
+      return registryTransaction(db, () => {
+        const changed = store.suppliers.save(decision);
+        if (changed) store.record(actor.id, "classify", decision);
+        return { decision, changed };
+      });
     },
     classifyInvoice(actor: Actor, value: InvoiceDecision) {
       const decision = invoiceDecision.parse(value);
       if (!deps.expenses.find(decision.projectId, decision.expenseId)) throw new SpainTaxError("not_found", "Расход не найден.");
-      const changed = store.invoices.save(decision);
-      if (changed) store.record(actor.id, "classifyInvoice", decision);
-      return { decision, changed };
+      return registryTransaction(db, () => {
+        const changed = store.invoices.save(decision);
+        if (changed) store.record(actor.id, "classifyInvoice", decision);
+        return { decision, changed };
+      });
     },
     recordFiled(actor: Actor, value: FiledInput) {
       const filed = filedInput.parse(value);
@@ -239,9 +245,11 @@ export function createSpainTax(deps: SpainTaxDeps) {
       if ((declaration.model !== "303" && declaration.model !== "130") || declaration.quarter === null) {
         throw new SpainTaxError("invalid", "Результат вносится для квартальной 303 или 130.");
       }
-      const changed = store.filed.save(filed);
-      if (changed) store.record(actor.id, "recordFiled", filed);
-      return { filed, changed };
+      return registryTransaction(db, () => {
+        const changed = store.filed.save(filed);
+        if (changed) store.record(actor.id, "recordFiled", filed);
+        return { filed, changed };
+      });
     },
     async reconcile(year: number) {
       const cash = await input();
@@ -250,7 +258,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
         archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime });
       const quarters = [1, 2, 3, 4].filter(quarter => periodFor(year, quarter * 3, "quarterly").from <= today);
       const ctx = context(cash);
-      const view = reconcileYear({ year, quarters, vat: quarters.map(quarter => quarterFrom(ctx, year, quarter)),
+      const view = reconcileYear({ year, quarters, today, activityFrom: cash.regime.startsOn, vat: quarters.map(quarter => quarterFrom(ctx, year, quarter)),
         irpf: target.year === year ? target.quarters.map(row => ({ quarter: row.quarter, estimateMinor: row.estimateMinor })) : [],
         filed: declarations(year) });
       return target.year === year ? view

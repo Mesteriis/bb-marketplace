@@ -10,3 +10,10 @@ export const isEuCountry = (country: string) => euCountries.has(country);
 
 /** The prefix of a member state's VAT number (VIES). */
 export const vatPrefix = (country: string) => country === "GR" ? "EL" : country;
+
+/** The member state of a VAT number by its prefix (EL — Greece); `null` when the prefix is not a member state's. */
+export function countryOfVatNumber(vatNumber: string | undefined) {
+  const prefix = vatNumber?.trim().slice(0, 2).toUpperCase() ?? "";
+  const country = prefix === "EL" ? "GR" : prefix;
+  return isEuCountry(country) ? country : null;
+}

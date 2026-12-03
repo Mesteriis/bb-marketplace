@@ -176,3 +176,12 @@ test("spainTax: без сеанса — отказ", async t => {
   await post("/owner/revoke", token);
   await assert.rejects(rpc("spainTax.quarter", { token, year: 2026, quarter: 4 }), { code: "forbidden", message: sessionRefusedMessage });
 });
+
+test("spainTax: решение и журнал — одна транзакция: сбой журнала не оставляет решения", async t => {
+  const { bb, call } = await stand(t);
+  const db = bb.storage.database();
+  db.exec("ALTER TABLE ledger_spain_tax_journal RENAME TO ledger_spain_tax_journal_away");
+  await assert.rejects(call("spainTax.classify", { key: "synthcloud", place: "non_eu", country: "US", vatNumber: null }));
+  db.exec("ALTER TABLE ledger_spain_tax_journal_away RENAME TO ledger_spain_tax_journal");
+  assert.deepEqual(db.prepare("SELECT count(*) AS n FROM ledger_spain_tax_suppliers").get(), { n: 0 });
+});

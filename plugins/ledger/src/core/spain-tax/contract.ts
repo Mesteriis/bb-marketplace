@@ -29,7 +29,8 @@ export const vatRow = z.strictObject({
   key: z.string().nullable(), treatment: vatTreatment, basis: vatBasis,
   /** The Ledger expense behind a debit and its invoice reference. */
   expense: z.strictObject({ projectId: z.string(), expenseId: z.string() }).nullable(), reference: z.string().nullable(),
-  baseMinor: unsignedMinor, outputMinor: unsignedMinor, deductibleMinor: unsignedMinor,
+  /** Negative for a supplier's refund: it lowers the base and the deduction of its quarter. */
+  baseMinor: signedMinor, outputMinor: signedMinor, deductibleMinor: signedMinor,
   boxes: z.string().array(), country: z.string().nullable(), vatNumber: z.string().nullable(), note: z.string().nullable(),
 });
 export type VatRow = z.output<typeof vatRow>;

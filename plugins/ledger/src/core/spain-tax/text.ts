@@ -16,3 +16,6 @@ export function plural(count: number, one: string, few: string, many: string) {
   if (tens >= 11 && tens <= 14) return many;
   return units === 1 ? one : units >= 2 && units <= 4 ? few : many;
 }
+
+/** «02.06.2026» from «2026-06-02». */
+export const dayText = (date: string) => date.split("-").reverse().join(".");
