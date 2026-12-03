@@ -147,7 +147,7 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   const expense = { token, projectId: "synthetic-project", expenseId: "pending-receipt" };
   await rpc("expense_save", { token, projectId: expense.projectId, id: expense.expenseId, supplier: "Учебный поставщик",
     category: "other", date: "2026-11-12", minor: "500", currency: "EUR", basis: "Учебный чек" });
-  const { id: receiptId } = await rpc("expense_original_upload", { ...expense, kind: "receipt", name: "test.pdf",
+  await rpc("expense_original_upload", { ...expense, kind: "receipt", name: "test.pdf",
     source: { kind: "manual" }, content: pdf.toString("base64") });
 
   await button("Закрытие месяца").click();
@@ -165,12 +165,12 @@ test("вход BB: финансы, повтор CSV, отдельное восс
     await page.getByLabel("Курс USD в RUB").fill("90");
     await button("Подтвердить ручной курс").click();
     await text("Курс подтверждён.").waitFor();
-    await page.getByRole("checkbox").check();
+    await page.getByRole("checkbox", { name: "Подтверждаю сумму расчёта" }).check();
   }
   await confirmRate();
-  assert.equal(await button("Подтвердить сумму").isDisabled(), true);
-  await text("Завершите открытые проверки месяца.").waitFor();
-  await rpc("expenses.confirmCompensation", { ...expense, receiptId, minor: "500", currency: "EUR" });
+  // An unconfirmed receipt no longer holds the close: expenses «к компенсации» are picked in the close itself.
+  assert.equal(await button("Подтвердить сумму").isDisabled(), false);
+  assert.equal(await text("Завершите открытые проверки месяца.").count(), 0);
   await button("Обзор").click();
   // The receipt's expense is an expense of the month in the contract's currency.
   await page.getByRole("region", { name: /^Итоги месяца/ }).getByText("5,00\u00a0€", { exact: true }).waitFor();

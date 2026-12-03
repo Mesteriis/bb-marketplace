@@ -52,3 +52,6 @@
   .ledger-data-table .ledger-table-detail td::before { content: none; }
   .ledger-cell-actions { justify-content: flex-start; }
 }
+
+/* A day keeps its width: «31.10.2026», never «31.10.20» over «26». */
+.ledger-data-table td[data-nowrap] { white-space: nowrap; overflow-wrap: normal; }

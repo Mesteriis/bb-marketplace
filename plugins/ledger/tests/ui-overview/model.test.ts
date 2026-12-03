@@ -108,3 +108,38 @@ test("общие расходы: «в том числе общие» или от
   assert.equal(generalLine({ ...base, general: { minor: "10100", included: false, among: "businesses" } }),
     `Общие расходы: 101,00${nb}€, не распределены между предпринимателями`);
 });
+
+test("ближайшие сверки трудового договора: нет листка, не получено, с задержкой, без листка", () => {
+  const summary: OverviewSummary = { ...base, currency: "RUB", contour: "employment", payroll: {
+    missingPayslips: ["2026-10", "2026-12"], notReceived: { count: 2, minor: "1300000" },
+    late: { count: 1, minor: "4250000", maxDays: 13 }, withoutPayslip: { count: 3, minor: "5300000" },
+  } };
+  assert.deepEqual(pendingRows(summary, { account: "employment-account", month: "2026-11", today: "2026-12-03" }), [
+    { id: "payslip:2026-12", title: "Нет расчётного листка", detail: "За декабрь 2026", target: "bank", month: "2026-12" },
+    { id: "payslip:2026-10", title: "Нет расчётного листка", detail: "За октябрь 2026", target: "bank", month: "2026-10" },
+    { id: "payroll:missing", title: "Зарплата не получена", detail: "Выплат по листкам: 2", value: `13${nb}000,00${nb}₽`, target: "bank" },
+    { id: "payroll:late", title: "Зарплата с задержкой", detail: "Выплат: 1 · до 13 дней", value: `42${nb}500,00${nb}₽`, target: "bank" },
+    { id: "payroll:unmatched", title: "Поступления без листка", detail: "Ждут решения: 3", value: `53${nb}000,00${nb}₽`, target: "bank" },
+  ]);
+  const quiet = { ...summary, payroll: { missingPayslips: [], notReceived: { count: 0, minor: "0" },
+    late: { count: 0, minor: "0", maxDays: 0 }, withoutPayslip: { count: 0, minor: "0" } } };
+  assert.deepEqual(pendingRows(quiet, { account: "employment-account", month: "2026-11", today: "2026-12-03" }), []);
+});
+
+test("ближайшие сверки: «К компенсации» клиента по валютам раздельно ведёт на расходы с фильтром", () => {
+  const rows = pendingRows({ ...base, compensation: { client: "Клиент К", due: [
+    { currency: "EUR", minor: "120000" }, { currency: "RUB", minor: "500000" },
+  ] } }, { account: "BBVA", month: "2026-11", today: "2026-12-02" });
+  assert.deepEqual(rows.map(row => [row.title, row.detail, row.value ?? "", row.target]), [
+    ["К компенсации", "Клиент К · траты ждут возмещения", `1${nb}200,00${nb}€ · 5${nb}000,00${nb}₽`, "compensation"],
+  ]);
+  assert.deepEqual(primaryRow(rows), { label: "К тратам к компенсации", target: "compensation", month: undefined });
+  assert.deepEqual(pendingRows({ ...base, compensation: { client: "Клиент К", due: [] } },
+    { account: "BBVA", month: "2026-11", today: "2026-12-02" }), []);
+});
+
+test("«К компенсации» на обзоре: знаки после запятой по валюте", () => {
+  const rows = pendingRows({ ...base, compensation: { client: "Клиент К", due: [{ currency: "JPY", minor: "1200" }] } },
+    { account: "BBVA", month: "2026-11", today: "2026-12-02" });
+  assert.equal(rows[0].value, `1${nb}200${nb}JPY`);
+});

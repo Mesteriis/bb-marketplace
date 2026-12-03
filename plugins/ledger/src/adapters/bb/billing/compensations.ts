@@ -15,18 +15,3 @@ export function expenseClaim(db: ImportDatabase, key: BillingKey, expense: Expen
   if (owners.some(row => row.contract_id !== key.contractId || row.month !== key.month)) return "other";
   return owners.length ? "own" : "free";
 }
-
-export function expenseEligibility(db: ImportDatabase, key: BillingKey, expense: ExpenseKey & { date: string }) {
-  const claim = expenseClaim(db, key, expense);
-  if (claim === "other") return "claimed";
-  if (!expense.date.startsWith(key.month)) return "unavailable";
-  const candidates = db.prepare(`SELECT DISTINCT s.id FROM ledger_registry_records r
-    JOIN ledger_registry_records s ON s.kind='settlement' AND s.id=json_extract(r.body, '$.contractId')
-    WHERE r.kind='rate' AND json_extract(r.body, '$.projectId')=?
-      AND json_extract(s.body, '$.contour')='autonomo'
-      AND json_extract(r.body, '$.startsOn')<=?
-      AND (json_extract(r.body, '$.endsBefore') IS NULL OR json_extract(r.body, '$.endsBefore')>?)`)
-    .all(expense.projectId, expense.date, expense.date);
-  if (!candidates.some(row => row.id === key.contractId)) return "unavailable";
-  return claim === "free" && candidates.length > 1 ? "ambiguous" : "assigned";
-}

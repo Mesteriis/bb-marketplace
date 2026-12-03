@@ -88,7 +88,7 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   const clients = nav.getByRole("button", { name: "Клиенты", exact: true });
   assert.equal(await clients.locator('[data-icon="UserRound"]').count(), 1);
   const expensesNav = nav.getByRole("button", { name: "Расходы и компенсации", exact: true });
-  const general = page.getByRole("tab", { name: "Общие расходы", exact: true });
+  const general = page.getByRole("tab", { name: "Общие", exact: true });
   const newExpense = page.locator("#body").getByRole("button", { name: "Новый расход", exact: true });
   await expensesNav.click();
   await general.click();
@@ -133,6 +133,8 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   await newExpense.click();
   await page.getByLabel("База", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Открыть входящие документы" }).click();
+  // Incoming documents keep their own «Расходы проекта / Общие расходы» choice.
+  await page.getByRole("tab", { name: "Общие расходы", exact: true }).click();
   await page.getByLabel("Расход для документа").waitFor();
   await nav.getByRole("button", { name: "Банковская сверка", exact: true }).press("Enter");
   await page.getByRole("region", { name: "Банковская сверка" }).getByText("BBVA •• 1234", { exact: true }).waitFor();
@@ -156,14 +158,16 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   assert.ok(calls.protected > 0);
   await nav.getByRole("button", { name: "Банковская сверка", exact: true }).press("Enter");
   assert.equal(await page.getByRole("combobox", { name: "Договор", exact: true }).inputValue(), "employment-test");
-  // The operations are read at once; the receipt row's «Сопоставить» opens the match, here accounted without an invoice.
-  const operationsTable = page.getByRole("table", { name: "Операции к сверке" });
-  await operationsTable.locator("tbody tr").filter({ hasText: "Confirmed receipt" }).getByRole("button", { name: /^Сопоставить/ }).click();
-  await page.getByLabel("Причина учёта без счёта").fill("Подтверждённое поступление");
-  await page.getByRole("button", { name: "Учесть без выставленного счёта" }).click();
-  await page.getByText("Поступление учтено без выставленного счёта.").waitFor();
-  assert.equal(await operationsTable.getByText("Confirmed receipt").count(), 0);
-  assert.equal(await operationsTable.getByText("Unrecognized receipt").count(), 1);
+  // An employment contract reconciles salary: both receipts wait without a payslip; the confirmed one is marked
+  // as October's salary, the other stays undecided.
+  await page.getByRole("button", { name: "Все месяцы" }).click();
+  const operationsTable = page.getByRole("table", { name: "Поступления без листка" });
+  await operationsTable.getByRole("button", { name: "Отметить поступление 12.10.2026 как зарплату" }).click();
+  await operationsTable.getByRole("group", { name: "Месяц зарплаты" }).getByText("Октябрь 2026", { exact: true }).waitFor();
+  await operationsTable.getByRole("button", { name: "Отметить", exact: true }).click();
+  await page.getByText("Отмечено: зарплата за октябрь 2026.").waitFor();
+  assert.equal(await operationsTable.locator("tbody tr").filter({ hasText: "Confirmed receipt" }).getByText("Зарплата за октябрь 2026").count(), 1);
+  assert.equal(await operationsTable.locator("tbody tr").filter({ hasText: "Unrecognized receipt" }).locator(".ledger-badge").filter({ hasText: "Зарплата за" }).count(), 0);
   await nav.getByRole("button", { name: "Обзор", exact: true }).press("Enter");
   const months = page.getByRole("group", { name: "Расчётный месяц" });
   const names = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
@@ -176,7 +180,7 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
     await months.getByRole("button", { name: await shownIndex() > target ? "Предыдущий месяц" : "Следующий месяц" }).click();
   }
   assert.equal(await months.locator("output").textContent(), "Октябрь 2026");
-  // The employment overview: the payment counts as received; the unrecognised operation waits in «Ближайшие сверки».
+  // The employment overview: the salary receipt counts as received.
   const cash = page.getByRole("figure", { name: "Движение денег" });
   const chart = cash.getByRole("table");
   await chart.getByRole("row", { name: /Октябрь/ }).getByText(/59,50/).waitFor();
@@ -185,7 +189,10 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   assert.equal(await totals.getByText(/88,00/).count(), 0);
   assert.equal(await cash.locator(".ledger-bar-plot").count(), 1);
   const pending = page.getByRole("region", { name: "Ближайшие сверки", exact: true });
-  await pending.getByText("Выписка за октябрь 2026", { exact: true }).waitFor({ timeout: 1500 });
+  // The undecided receipt does not look like salary: it stays on the reconciliation screen, not in the follow-ups.
+  await pending.waitFor({ timeout: 1500 });
+  assert.equal(await pending.getByText("Поступления без листка").count(), 0);
+  assert.equal(await pending.getByText(/88,00/).count(), 0);
   assert.equal(await pending.getByText(/Встречи|Закрытие/).count(), 0);
 
   assert.equal(await chart.getByText(/88,00/).count(), 0);

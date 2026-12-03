@@ -6,7 +6,7 @@ import { test, type TestContext } from "node:test";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { z } from "zod";
 import { registerExpenseRoutes } from "../../src/adapters/bb/expenses/routes.ts";
-import { setup } from "../server/fixture.ts";
+import { addProject, setup } from "../server/fixture.ts";
 
 const projectId = "project-1";
 const pdf = Buffer.from("%PDF-1.7\nsynthetic invoice\n%%EOF\n");
@@ -217,6 +217,7 @@ test("владелец сохраняет общий расход с IVA и чи
   const zero = { ...pba, id: "zero", minor: "9007199254740993",
     vat: { baseMinor: "9007199254740993", rate: "0", vatMinor: "0" } };
   assert.deepEqual(await call("expense_save", { token, ...zero }), zero);
+  await addProject(call, token, projectId);
   assert.deepEqual(await call("expense_save", { token, ...expense }), expense);
   assert.deepEqual(await call("expense_list", { token, projectId }), [expense]);
   const selection = { token, projectId: "_general", expenseId: pba.id };
@@ -227,9 +228,9 @@ test("владелец сохраняет общий расход с IVA и чи
   assert.deepEqual(await call("expense_original_list", selection), [metadata]);
   assert.deepEqual(await call("expense_original_get", { ...selection, originalId: metadata.id }),
     { original: metadata, contentBase64: content });
-  assert.deepEqual(await call("expenses.compensations", selection), []);
-  await assert.rejects(call("expenses.confirmCompensation", { ...selection, receiptId: metadata.id,
-    minor: pba.minor, currency: pba.currency }), { code: "invalid", message: "Общий расход не компенсируется клиентом." });
+  // A general expense with a receipt carries no compensation until the owner marks it.
+  const { rows } = await call("expenses.compensationLedger", { token, year: 2026 }) as { rows: { expense: { id: string }; compensation: unknown }[] };
+  assert.deepEqual(rows.find(row => row.expense.id === pba.id)?.compensation, { state: "none" });
 
   const message = { id: "general-mail", accountId: "test-mail", subject: "Учебный счёт", date: null };
   harness.sdk.stub("plugins.callRpc", async ({ pluginId, method, input, outputSchema }: {

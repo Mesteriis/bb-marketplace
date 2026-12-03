@@ -13,6 +13,8 @@ const messages = {
   transport_error: "Связь с Ledger недоступна.",
   invalid_response: "Ledger вернул некорректный ответ.",
   operation_failed: "Операция Ledger не выполнена.",
+  outcome_unknown: "Связь с Ledger прервалась во время операции. Проверьте результат, прежде чем повторять.",
+  reconnect_failed: "Ledger не отвечает. Повторите действие позже.",
 } as const;
 
 export class LedgerClientError extends Error {

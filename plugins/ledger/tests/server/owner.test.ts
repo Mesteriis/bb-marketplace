@@ -63,10 +63,12 @@ test("production RPC refuses owner methods when a client supplies no session", a
   const { rpcMethods, cli } = harness.registrations;
   for (const method of [
     "import.preview", "import.apply", "import.journal", "registry.list", "time.calendar", "expense_list",
-    "bank.balance", "billing.latest", "taxPlanning.profiles", "export.listQuarters", "expenses.confirmCompensation",
+    "bank.balance", "billing.latest", "taxPlanning.profiles", "export.listQuarters", "expenses.requestCompensation",
   ]) {
     assert.ok(rpcMethods.includes(method), method);
   }
+  // Receipt confirmations are gone: compensation is a mark on the expense, without a second way to write it.
+  assert.deepEqual(rpcMethods.filter(method => method === "expenses.confirmCompensation" || method === "expenses.compensations"), []);
   for (const method of rpcMethods) {
     await assert.rejects(rpc(method, {}), { code: "forbidden" }, method);
   }
@@ -77,25 +79,19 @@ test("production RPC refuses owner methods when a client supplies no session", a
   assert.deepEqual(await rpc("export.listQuarters", { token, projectId, taxpayerId: "test-tax", year: 2026, quarter: 4 }), []);
 });
 
-test("production confirmation checks the receipt and amount, then reads persisted status", async t => {
+test("production compensation mark is written through the owner session and read back", async t => {
   const { unlock, rpc } = await setup(t);
   const token = await unlock();
+  await rpc("registry.add", { token, kind: "business", id: "synthetic-business", name: "Synthetic business" });
+  await rpc("registry.add", { token, kind: "client", id: "synthetic-client", businessId: "synthetic-business", name: "Synthetic client" });
   const expenseId = "synthetic-expense";
   await rpc("expense_save", {
-    token, projectId, id: expenseId, supplier: "Учебный поставщик", category: "other",
+    token, projectId: "_general", id: expenseId, supplier: "Учебный поставщик", category: "other",
     date: "2026-10-12", minor: "2499", currency: "EUR", basis: "Учебный чек",
   });
-  const { id: receiptId } = await rpc("expense_original_upload", {
-    token, projectId, expenseId, kind: "receipt", name: "test.pdf", source: { kind: "manual" },
-    content: Buffer.from("%PDF-1.7\nSynthetic receipt\n%%EOF\n").toString("base64"),
-  }) as { id: string };
-  const lookup = { token, projectId, expenseId };
-  const input = { ...lookup, receiptId, minor: "2499", currency: "EUR" };
-  const value = { projectId, expenseId, receiptId, minor: "2499", currency: "EUR", receiptName: "test.pdf" };
-  await assert.rejects(rpc("expenses.confirmCompensation", { ...input, minor: "2500" }), { code: "invalid" });
-  assert.deepEqual(await rpc("expenses.compensations", lookup), [{ ...value, status: "pending" }]);
-  assert.deepEqual(await rpc("expenses.confirmCompensation", input), { ...value, status: "confirmed" });
-  assert.deepEqual(await rpc("expenses.compensations", lookup), [{ ...value, status: "confirmed" }]);
+  await rpc("expenses.requestCompensation", { token, projectId: "_general", expenseId, clientId: "synthetic-client" });
+  const { rows } = await rpc("expenses.compensationLedger", { token, year: 2026 }) as { rows: { compensation: unknown }[] };
+  assert.deepEqual(rows.map(row => row.compensation), [{ state: "due", clientId: "synthetic-client" }]);
 });
 
 test("owner can calculate a registry contract without a server configuration file", async t => {
@@ -255,4 +251,18 @@ test("an unsupported registry schema leaves the time calendar available in Mosco
   };
   assert.equal(calendar.totalSeconds, 600);
   assert.deepEqual(calendar.entries.map(({ day, seconds }) => [day, seconds]), [["2026-04-01", 600]]);
+});
+
+test("expense_create, expense_save и expenses.create одинаково требуют проект из реестра или общие расходы", async t => {
+  const { unlock, rpc } = await setup(t);
+  const token = await unlock();
+  const value = { projectId: "nope", id: "stray", supplier: "Учебный поставщик", category: "other",
+    date: "2026-10-12", minor: "2499", currency: "EUR", basis: "Учебная трата" };
+  const missing = { code: "not_found", message: "Проект не найден в реестре." };
+  await assert.rejects(rpc("expense_create", { token, ...value }), missing);
+  await assert.rejects(rpc("expense_save", { token, ...value }), missing);
+  await assert.rejects(rpc("expenses.create", { token, expense: value, clientId: null }), missing);
+  assert.deepEqual(await rpc("expense_list", { token, projectId: "nope" }), []);
+  await rpc("expense_save", { token, ...value, projectId: "_general" });
+  assert.equal((await rpc("expense_list", { token, projectId: "_general" }) as unknown[]).length, 1);
 });

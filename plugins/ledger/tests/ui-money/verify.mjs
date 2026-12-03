@@ -128,7 +128,7 @@ test("деньги и отчётность: таблицы, валюты, зап
   const cells = (table, count) => table.locator("tbody tr:not(.ledger-table-detail):not(.ledger-table-group)").evaluateAll((rows, count) =>
     rows.map(row => [...row.cells].slice(0, count).map(cell => cell.textContent)), count);
 
-  // Расходы: the month's table with IVA, originals and compensation; totals per currency, never summed.
+  // Расходы: the month's table with the spent, invoice and compensation marks; totals per currency, never summed.
   await client.selectOption("client");
   let journal = since();
   await open("Расходы и компенсации");
@@ -137,28 +137,26 @@ test("деньги и отчётность: таблицы, валюты, зап
   await settle();
   show("expenses", journal());
   assert.deepEqual(await expenses.locator("thead th").allTextContents(),
-    ["Дата", "Поставщик", "Категория", "Сумма", "IVA (база · ставка · налог)", "Оригинал", "Компенсация", "Действия"]);
+    ["Дата", "Поставщик", "Сумма", "Потрачено", "Инвойс", "Компенсация", "Действия"]);
   assert.deepEqual(await cells(expenses, 7), [
-    ["12.11.2026", "Учебный магазинУчебный кабель", "Оборудование", `50,00${nb}€`, "—", "Открыть", "Ждёт подтверждения"],
-    ["10.11.2026", "Учебная гостиницаУчебная поездка", "Прочее", `5${nb}000,00${nb}₽`, "—", "—", "—"],
-    ["05.11.2026", "Учебный поставщикУчебная подписка", "Подписка на ИИ", `121,00${nb}€`, `100,00${nb}€ · 21 % · 21,00${nb}€`, "—", "—"],
-    ["Итого за месяц", "", "", `5${nb}000,00${nb}₽171,00${nb}€`, "по валютам, без пересчёта", "", ""],
+    ["12.11.2026", "Учебный магазинУчебный кабель", `50,00${nb}€`, "✓", "✓Открыть", "Не нужна", "К компенсацииИзменить"],
+    ["10.11.2026", "Учебная гостиницаУчебная поездка", `5${nb}000,00${nb}₽`, "✓", "нет", "Не нужна", "К компенсацииИзменить"],
+    ["05.11.2026", "Учебный поставщикУчебная подписка", `121,00${nb}€IVA 21 %: 21,00${nb}€ с базы 100,00${nb}€`, "✓", "нет", "Не нужна", "К компенсацииИзменить"],
+    ["Итого за месяц", "", `5${nb}000,00${nb}₽171,00${nb}€`, "по валютам, без пересчёта", "", "", ""],
   ]);
   assert.deepEqual(await expenses.locator(".ledger-expense-total").allTextContents(), [`5${nb}000,00${nb}₽`, `171,00${nb}€`]);
-  // The same calls as before: the project's list, then each expense's compensations and originals.
+  // One read: every expense with its originals and marks.
   assert.deepEqual(journal().filter(call => call.method.startsWith("expense")).sort(byCall), [
-    { method: "expense_list", input: { projectId: "alpha" } },
-    ...["cable", "hotel", "soft"].map(expenseId => ({ method: "expense_original_list", input: { expenseId, projectId: "alpha" } })),
-    ...["cable", "hotel", "soft"].map(expenseId => ({ method: "expenses.compensations", input: { expenseId, projectId: "alpha" } })),
+    { method: "expenses.compensationLedger", input: { year: 2026 } },
   ]);
   assert.deepEqual(await primaries(), ["Новый расход"]);
-  await body.getByRole("tab", { name: "Общие расходы" }).click();
+  await body.getByRole("tab", { name: "Общие", exact: true }).click();
   const general = body.getByRole("table", { name: "Расходы за ноябрь 2026" });
   await general.getByText("Учебный коворкинг", { exact: true }).waitFor();
   assert.deepEqual(await general.locator(".ledger-expense-total").allTextContents(), [`300,00${nb}€`]);
-  await body.getByRole("tab", { name: "Расходы проекта" }).click();
+  await body.getByRole("tab", { name: "Проект Альфа", exact: true }).click();
   await expenses.getByText("Учебная гостиница", { exact: true }).waitFor();
-  // An expense dated in October moves the table to October and says so; the same expense_save as before.
+  // An expense dated in October moves the table to October and says so.
   journal = since();
   await button("Новый расход").click();
   const form = body.getByRole("form", { name: "Новый расход" });
@@ -171,9 +169,10 @@ test("деньги и отчётность: таблицы, валюты, зап
   await october.getByText("Учебная типография", { exact: true }).waitFor();
   assert.deepEqual(await body.locator(".ledger-notice").filter({ hasText: "Расход сохранён" }).first().textContent(), "Расход сохранён в октябре 2026.");
   assert.equal(await bar.getByRole("group", { name: "Расчётный месяц" }).locator("output").textContent(), "Октябрь 2026");
-  const saved = journal().find(call => call.method === "expense_save");
-  assert.deepEqual({ ...saved.input, id: "…" }, { id: "…", projectId: "alpha", currency: "EUR", supplier: "Учебная типография", date: "2026-10-30",
-    minor: "1250", category: "other", basis: "Учебные визитки" });
+  // The expense and the context client who reimburses it are saved in one request.
+  const saved = journal().find(call => call.method === "expenses.create");
+  assert.deepEqual({ ...saved.input, expense: { ...saved.input.expense, id: "…" } }, { clientId: "client", expense: { id: "…", projectId: "alpha",
+    currency: "EUR", supplier: "Учебная типография", date: "2026-10-30", minor: "1250", category: "other", basis: "Учебные визитки" } });
   await bar.getByRole("group", { name: "Расчётный месяц" }).getByRole("button", { name: "Следующий месяц" }).click();
   await expenses.getByText("Учебная гостиница", { exact: true }).waitFor();
   assert.equal(await body.getByText("Расход сохранён в октябре 2026.", { exact: true }).count(), 0);
@@ -261,14 +260,14 @@ test("деньги и отчётность: таблицы, валюты, зап
       await button("Новый расход").click();
       await body.getByRole("form", { name: "Новый расход" }).waitFor();
     }, async () => button("Отменить").click()],
-    ["Расходы и компенсации", "сверка-чека", async () => {
-      await button("Сверить чек").click();
-      await button("Подтвердить чек").waitFor();
-    }, async () => button("Сверить чек").click()],
+    ["Расходы и компенсации", "изменение", async () => {
+      await body.getByRole("button", { name: "Изменить", exact: true }).first().click();
+      await body.getByRole("form", { name: /^Изменить расход / }).waitFor();
+    }, async () => button("Отменить").click()],
     ["Расходы и компенсации", "общие", async () => {
-      await body.getByRole("tab", { name: "Общие расходы" }).click();
+      await body.getByRole("tab", { name: "Общие", exact: true }).click();
       await body.getByText("Учебный коворкинг", { exact: true }).waitFor();
-    }, async () => body.getByRole("tab", { name: "Расходы проекта" }).click()],
+    }, async () => body.getByRole("tab", { name: "Проект Альфа", exact: true }).click()],
     ["Банковская сверка", "операции", async () => {}, async () => {}],
     ["Банковская сверка", "выписка", async () => {
       await button("Загрузить выписку").click();
@@ -311,6 +310,18 @@ test("деньги и отчётность: таблицы, валюты, зап
         await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
         await page.waitForTimeout(100);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${name} · ${tag} · ${width} · ${theme}: прокрутка вбок`);
+        // A date in a kit table stays on one line: «31.10.2026», never «31.10.20» over «26».
+        assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".ledger-data-table td")].flatMap(cell => {
+          const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          const wrapped = [];
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!/^\d{2}\.\d{2}\.\d{4}$/.test(node.textContent.trim())) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size > 1) wrapped.push(node.textContent);
+          }
+          return wrapped;
+        })), [], `${name} · ${tag} · ${width} · ${theme}: дата переносится`);
         assert.ok((await primaries()).length <= 1, `${name} · ${tag} · ${width}: одна главная кнопка (${await primaries()})`);
         // Figures are never cut by their column, and a badge in a stacked row keeps its own width.
         assert.deepEqual(await body.locator(".ledger-metric dd").evaluateAll(values => values.filter(value => {

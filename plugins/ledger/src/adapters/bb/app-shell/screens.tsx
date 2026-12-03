@@ -24,6 +24,7 @@ import { EmptyState } from "../../../ui/kit/empty-state.tsx";
 import { Field, FieldGrid } from "../../../ui/kit/field.tsx";
 import { Notice } from "../../../ui/kit/notice.tsx";
 import { BackupPanel } from "./backup.tsx";
+import { ConnectedPayroll } from "./payroll.tsx";
 import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
 
 
@@ -141,30 +142,40 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     case "expenses": {
       const allowGeneral = session.scopes.includes("expenses") && (!context.client || binding?.contour === "autonomo");
       const generalExpenses = allowGeneral && general;
-      panel = <ExpenseScope visible={allowGeneral} general={generalExpenses} onChange={setGeneral}>
+      const clientNames = (records?.clients ?? []).filter(row => row.kind === "client").map(row => ({ id: row.id, name: row.name }));
+      const clients = clientNames.filter(row => !context.client || row.id === context.client.id);
+      const ledger = {
+        projects: projects.map(row => ({ id: row.id, name: row.name })), clients, clientNames, generalAllowed: allowGeneral,
+        defaultClientId: context.client?.id ?? (clients.length === 1 ? clients[0].id : undefined),
+        initialTab: project?.id, initialDueOnly: context.expenseFilter === "compensation",
+        today: civilDay(new Date(), records?.timeZone ?? "Europe/Moscow"),
+      };
+      panel = <ExpenseScope visible={allowGeneral && documents} general={generalExpenses} onChange={setGeneral}>
         <div className="ledger-expense-screen">
           <div className="ledger-expense-sources">
             <Button rank="secondary" aria-pressed={documents} onClick={() => setDocuments(value => !value)}>
               {documents ? "Показать расходы" : "Открыть входящие документы"}
             </Button>
           </div>
-          {project || generalExpenses ? (documents ? <DocumentSources key={generalExpenses ? generalExpenseProject : project?.id} session={session} call={call}>
+          {documents ? (project || generalExpenses ? <DocumentSources key={generalExpenses ? generalExpenseProject : project?.id} session={session} call={call}>
             <LedgerOperationScreen {...common} generalExpenses={generalExpenses} screen="documents" />
-          </DocumentSources> : <>
+          </DocumentSources>
+            : <EmptyState>{projects.length ? "Выберите проект в строке над разделом." : "Добавьте проект в реестре."}</EmptyState>) : <>
             {expenseNotice?.month === month && <Notice tone="info">{expenseNotice.text}</Notice>}
-            <LedgerOperationScreen {...common} month={month} generalExpenses={generalExpenses} screen="expenses" showMonth={(id, text) => {
+            <LedgerOperationScreen {...common} month={month} screen="expenses" ledger={ledger} showMonth={(id, text) => {
               setExpenseNotice({ month: id, text });
               props.setContext(current => ({ ...current, period: { id, label: monthTitle(id) } }));
             }} />
-          </>)
-            : <EmptyState>{projects.length ? "Выберите проект в строке над разделом." : "Добавьте проект в реестре."}</EmptyState>}
+          </>}
         </div>
       </ExpenseScope>;
       break;
     }
     case "bank":
       panel = context.client
-        ? (catalog?.settlement && scope
+        ? (catalog?.settlement?.contour === "employment" && scope
+          ? <ConnectedPayroll call={call} {...scope} account={catalog.settlement.accountId} currency={catalog.settlement.currency} month={month} />
+          : catalog?.settlement && scope
           ? <LedgerOperationScreen client={client} screen="bank" month={month} bankContext={scope} bankAccounts={bankAccounts} invoiceKeys={invoiceKeys} />
           : unavailable("В карточке клиента выберите договор и настройте расчётный счёт."))
         : <>

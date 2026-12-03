@@ -69,7 +69,8 @@ export function ConnectedSettings({ client, openClient, back }: {
 }) {
   const session = useSyncExternalStore(client?.subscribe ?? noSubscribe, () => client?.getSession() ?? null, () => null);
   const access = session && session.expiresAt > Date.now()
-    ? { open: true, until: time.format(new Date(session.expiresAt)), scopes: session.scopes }
+    // A trusted BB session is renewed by the client: it has no end to show.
+    ? { open: true, ...session.renewing ? {} : { until: time.format(new Date(session.expiresAt)) }, scopes: session.scopes }
     : { open: false, scopes: [] };
   return <LedgerSettings back={back} access={access}>
     {client ? <FinanceBoundary client={client} scope="registry" selection="settings"

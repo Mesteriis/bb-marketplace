@@ -5,6 +5,7 @@ import {
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type { LedgerScope, registerLedgerAccess } from "../access/index.ts";
+import { sessionRefusedMessage } from "../access/session-refusal.ts";
 
 export function createOwnerRpc(bb: BbPluginApi, access: ReturnType<typeof registerLedgerAccess>) {
   const active = new AsyncLocalStorage<{ token: string; context: ExperimentalPluginRpcHandlerContext }>();
@@ -13,6 +14,18 @@ export function createOwnerRpc(bb: BbPluginApi, access: ReturnType<typeof regist
   type InternalHandler = (value: unknown, context: ExperimentalPluginRpcHandlerContext) => unknown;
   const internal = new Map<string, { scope: LedgerScope; handle: InternalHandler }>();
 
+  /** Before the handler: a refused session says the request did nothing, so the client may enter again and repeat it. */
+  function beforeHandler(token: unknown, scope: LedgerScope) {
+    try {
+      access.requireScope(token, scope);
+    } catch (error) {
+      if (error instanceof experimental_PluginRpcRefusal && error.code === "forbidden") {
+        throw new experimental_PluginRpcRefusal({ code: "forbidden", message: sessionRefusedMessage });
+      }
+      throw error;
+    }
+  }
+
   function scoped(scope: LedgerScope, internalMethod?: string): BbPluginApi {
     const register: BbPluginApi["rpc"]["register"] = (contract, handlers) => {
       for (const [name, method] of Object.entries(contract as PluginRpcContract)) {
@@ -20,18 +33,16 @@ export function createOwnerRpc(bb: BbPluginApi, access: ReturnType<typeof regist
         if (name === internalMethod) internal.set(name, { scope, handle });
         bb.rpc.register({ [name]: { input, output: method.output } }, {
           async [name]({ token, ...value }, context) {
-            access.requireScope(token, scope);
+            beforeHandler(token, scope);
             context.experimental_signal.throwIfAborted();
             const validation = await method.input["~standard"].validate(value);
             if (validation.issues) {
               throw new experimental_PluginRpcRefusal({ code: "invalid", message: "Данные не прошли проверку." });
             }
-            access.requireScope(token, scope);
+            beforeHandler(token, scope);
             context.experimental_signal.throwIfAborted();
-            const result = await active.run({ token: token as string, context }, () => handle(validation.value, context));
-            access.requireScope(token, scope);
-            context.experimental_signal.throwIfAborted();
-            return result;
+            // Once the handler has run its change stands: a session ended meanwhile does not turn it into a refusal.
+            return active.run({ token: token as string, context }, () => handle(validation.value, context));
           },
         }, { experimental_discoverable: false });
       }

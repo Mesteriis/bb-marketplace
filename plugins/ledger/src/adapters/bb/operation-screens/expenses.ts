@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { expense, original, maxOriginalBytes, type Expense, type Original } from "../../../core/expenses/contracts.ts";
-import type { Compensation } from "../../../ui/expense-reconciliation/index.ts";
 import { LedgerClientError } from "../client/errors.ts";
 import type { OperationCall } from "./session.ts";
 
@@ -33,8 +32,6 @@ export function createExpenseReads(call: OperationCall, projectId: string) {
   return {
     read,
     expenses: () => pages(async after => expense.array().parse(await read("expense_list", { after }))),
-    compensations: (expenses: readonly Expense[]) => forExpenses(expenses,
-      expenseId => read<Compensation[]>("expenses.compensations", { expenseId })),
     originals: (expenses: readonly Expense[]) => forExpenses(expenses,
       expenseId => pages(async after => original.array().parse(await read("expense_original_list", { expenseId, after })))),
   };

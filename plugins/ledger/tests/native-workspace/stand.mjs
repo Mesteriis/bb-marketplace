@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { experimental_PluginRpcCallError } from "@get-bb/plugin-sdk/app";
+import { sessionRefusedMessage } from "../../src/adapters/bb/access/session-refusal.ts";
 
 const require = createRequire(import.meta.url);
 const nodePaths = (process.env.LEDGER_TEST_MODULES ?? process.env.UI_NODE_MODULES ?? "").split(":");
@@ -53,30 +54,62 @@ const hostMarkup = `<!doctype html>
 </div>
 </html>`;
 
+/**
+ * BB's own frame around a plugin section (as measured in BB): a fixed-height flex column with `overflow: hidden`,
+ * then a `display: contents` element, then the plugin. The window itself does not scroll.
+ */
+const bbFrameMarkup = hostMarkup
+  .replace("</style>", `  html, body { height: 100%; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+  #host-grid { flex: 1 1 0%; min-height: 0; align-items: stretch; grid-template-rows: minmax(0, 1fr); }
+  #left:not(:empty), #right:not(:empty) { overflow-y: auto; }
+  .bb-pane { display: flex; flex: 1 1 0%; min-height: 0; flex-direction: column; overflow: hidden; }
+  #body { display: contents; }
+  @media (max-width: 700px) {
+    #host-grid { display: flex; flex-direction: column; }
+    #left.open:not(:empty) { flex: none; max-height: 50%; }
+  }
+</style>`)
+  .replace('<div id="body" data-bb-plugin="makosh-ledger"></div>',
+    '<div class="bb-pane"><div id="body" data-bb-plugin="makosh-ledger"></div></div>');
+
 const bundle = await build({
   entryPoints: [fileURLToPath(new URL("./route.jsx", import.meta.url))],
   bundle: true, jsx: "automatic", write: false, outdir: "out", nodePaths,
   alias: { react: resolve(nodePaths[0], "react"), "react-dom": resolve(nodePaths[0], "react-dom") },
 });
 /**
+ * `control` (trusted stand): `lost = true` drops every session as a plugin restart does, `down = n` refuses the next
+ * n entries. `clock: "install"` lets a test move the browser's clock forward.
+ * `frame: "bb"` draws the section inside BB's own non-scrolling frame instead of an ordinary scrolling document.
  * `calls.log` keeps every protected RPC as `{ method, input }` without the session token. `fail(method, input)`
  * may return `{ code, message }` to refuse a call on the stand; `respond(method, value)` may replace an answer.
  */
-export async function openLedger(t, { post, rpc, trusted = false, context = {}, time, fail, respond }, startPath = workspacePath) {
+export async function openLedger(t, { post, rpc, trusted = false, context = {}, time, clock, fail, respond, frame, control }, startPath = workspacePath) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, ...context });
   const errors = [];
   page.setDefaultTimeout(5000);
   page.on("pageerror", error => errors.push(error.message));
-  const calls = { unlocks: 0, protected: 0, log: [] };
+  const calls = { unlocks: 0, enters: 0, protected: 0, log: [] };
   await page.route(origin + "/**", async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path.includes("/http/owner/")) {
       const endpoint = path.slice(path.indexOf("/owner/"));
       if (endpoint === "/owner/enter" && !trusted) return route.fulfill({ status: 404 });
+      if (endpoint === "/owner/enter") {
+        calls.enters++;
+        // A plugin restart: BB does not answer yet.
+        if (control?.down > 0) {
+          control.down--;
+          return route.abort("connectionrefused");
+        }
+      }
+      if (endpoint === "/owner/session" && control?.lost) return route.fulfill({ status: 403 });
       if (endpoint === "/owner/unlock") calls.unlocks++;
+      if (endpoint === "/owner/enter" && control) control.lost = false;
       const response = endpoint === "/owner/enter"
         ? await post("/owner/unlock", "A".repeat(43))
         : await post(endpoint, request.headers().authorization.slice(7));
@@ -87,7 +120,9 @@ export async function openLedger(t, { post, rpc, trusted = false, context = {}, 
       calls.protected++;
       const { token: _token, ...logged } = input ?? {};
       calls.log.push({ method, input: logged });
-      const refusal = fail?.(method, logged);
+      // Every session was dropped (a plugin restart): the server refuses the old token.
+      // As owner-rpc.ts answers before the handler: the request did nothing.
+      const refusal = control?.lost ? { code: "forbidden", message: sessionRefusedMessage } : fail?.(method, logged);
       if (refusal) return route.fulfill({ json: { ok: false, error: refusal } });
       try {
         const value = await rpc(method, input);
@@ -97,9 +132,10 @@ export async function openLedger(t, { post, rpc, trusted = false, context = {}, 
         return route.fulfill({ json: { ok: false, error: { code: error.code, message: error.message } } });
       }
     }
-    return route.fulfill({ contentType: "text/html", body: hostMarkup });
+    return route.fulfill({ contentType: "text/html", body: frame === "bb" ? bbFrameMarkup : hostMarkup });
   });
-  if (time) await page.clock.setFixedTime(new Date(time));
+  if (time && clock === "install") await page.clock.install({ time: new Date(time) });
+  else if (time) await page.clock.setFixedTime(new Date(time));
   await page.goto(origin + startPath);
   await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });

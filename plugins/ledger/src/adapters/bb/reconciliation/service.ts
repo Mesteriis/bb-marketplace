@@ -3,6 +3,7 @@ import type { AccountingContext, AccountingSelection } from "./accounting.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { importedInvoice, reconciliationInvoiceCatalog, resolveInvoice, resolvedIssuedInvoice, type InvoiceSource } from "./invoices.ts";
 import { invoiceIndex, migratePaymentNumbers, paymentTable, usesLegacyPaymentNumbers } from "./schema.ts";
+import { payrollMarksDdl } from "../payroll/marks.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { parseStatement, validateBankKey, type BankOperation, type OperationKey } from "../../../core/reconciliation/csv.ts";
@@ -39,6 +40,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
       FOREIGN KEY (account, id) REFERENCES ledger_bank_operations (account, id)
     ) STRICT;
     ${invoiceIndex}
+    ${payrollMarksDdl}
   `);
   if (usesLegacyPaymentNumbers(db)) registryTransaction(db, () => {
     if (usesLegacyPaymentNumbers(db)) migratePaymentNumbers(db);
@@ -184,11 +186,19 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
       });
     },
     previewImport(account: string, csv: string, scope?: AccountingSelection) {
-      const operations = parseStatement(account, csv);
-      return inTransaction("BEGIN", () => planImport(account, operations, scope).preview);
+      return this.previewOperations(account, parseStatement(account, csv), scope);
     },
     applyImport(account: string, csv: string, token: string, scope?: AccountingSelection) {
-      const operations = parseStatement(account, csv);
+      const { alongside: _, ...preview } = this.applyOperations(account, parseStatement(account, csv), token, scope);
+      return preview;
+    },
+    /** A statement already read into operations (CSV or another bank format). */
+    previewOperations(account: string, operations: BankOperation[], scope?: AccountingSelection) {
+      return inTransaction("BEGIN", () => planImport(account, operations, scope).preview);
+    },
+    /** `alongside` runs in the same transaction after the operations are stored, e.g. to keep the source file. */
+    applyOperations<T = undefined>(account: string, operations: BankOperation[], token: string, scope?: AccountingSelection,
+      alongside?: () => T) {
       return inTransaction("BEGIN IMMEDIATE", () => {
         const { inserted, preview } = planImport(account, operations, scope);
         if (preview.token !== token) throw new ReconciliationError("Предпросмотр импорта устарел.");
@@ -196,7 +206,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
         for (const row of inserted.values()) {
           storeOperation.run(row.account, row.id, row.date, row.minor, row.currency, row.description);
         }
-        return preview;
+        return { ...preview, alongside: alongside?.() };
       });
     },
     unmatched(account: string, scope?: AccountingSelection) {

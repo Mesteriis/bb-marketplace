@@ -43,3 +43,11 @@
 }
 :where(.ledger-shell, .ledger-theme) .ledger-button:disabled { opacity: .4; cursor: not-allowed; }
 :where(.ledger-shell, .ledger-theme) .ledger-button[data-rank="quiet"]:disabled { color: var(--ledger-muted, GrayText); opacity: .5; text-decoration: none; }
+
+/* A quiet toggle that is on («Все месяцы»): a filled, framed chip instead of an underlined word. */
+:where(.ledger-shell, .ledger-theme) .ledger-button[data-rank="quiet"][aria-pressed="true"] {
+  border-color: var(--ledger-accent, Highlight);
+  background: var(--ledger-active, var(--ledger-accent-wash, Canvas));
+  color: var(--ledger-selected-ink, var(--ledger-paper-ink, CanvasText));
+  text-decoration: none;
+}

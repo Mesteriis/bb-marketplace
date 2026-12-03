@@ -1,0 +1,10 @@
+.ledger-payroll .ledger-payroll-title {
+  margin: var(--ledger-space-2, 8px) 0 0;
+  font-size: var(--ledger-title-section, 15px);
+  font-weight: var(--ledger-title-weight, 650);
+  line-height: var(--ledger-leading-tight, 1.25);
+}
+.ledger-payroll .ledger-payroll-actions { justify-content: flex-end; }
+.ledger-payroll-toolbar { align-items: center; }
+.ledger-payroll-toolbar .ledger-bank-note { color: var(--ledger-muted, inherit); }
+.ledger-payroll .ledger-payroll-scope { justify-content: flex-end; }

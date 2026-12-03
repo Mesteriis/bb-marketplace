@@ -14,8 +14,11 @@ import { registerBackupRoutes } from "./src/adapters/bb/backup-host/index.ts";
 import { backupHost } from "./src/adapters/bb/backup/host.ts";
 import { registerGithubBackups } from "./src/adapters/bb/github-backup/jobs.ts";
 import { registerBank } from "./src/adapters/bb/composition/bank.ts";
+import { registerPayroll } from "./src/adapters/bb/composition/payroll.ts";
+import { createPayroll } from "./src/adapters/bb/payroll/service.ts";
 import { createOwnerRpc } from "./src/adapters/bb/composition/owner-rpc.ts";
 import { registerExpenseRoutes } from "./src/adapters/bb/expenses/routes.ts";
+import { expensePlaceExists } from "./src/adapters/bb/expenses/place.ts";
 import { createImporter, StaleImport } from "./src/adapters/bb/import.ts";
 import { ImportError, importSource, mappingSchema } from "./src/adapters/bb/mactower-snapshot.ts";
 import { createReconciliation } from "./src/adapters/bb/reconciliation/service.ts";
@@ -25,7 +28,7 @@ import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.t
 import { ledgerConfig } from "./src/adapters/bb/composition/config.ts";
 import { guardJira, ledgerTimeZone, resolveLedgerTarget } from "./src/adapters/bb/composition/time.ts";
 import { financials, issuedBilling, registerQuarterExports } from "./src/adapters/bb/composition/financials.ts";
-import { registerCompensations } from "./src/adapters/bb/composition/compensations.ts";
+import { registerExpenseMarks } from "./src/adapters/bb/composition/expense-marks.ts";
 import { openExpenseStore } from "./src/adapters/bb/expenses/store.ts";
 import { openBillingStore } from "./src/adapters/bb/billing/store.ts";
 import { registerBillingRoutes } from "./src/adapters/bb/billing/routes.ts";
@@ -149,7 +152,7 @@ export default function plugin(bb: BbPluginApi) {
         ...(timer ? { runningTimer: { id: timer.id, startedAt: timer.startedAt } } : {}) };
     },
   });
-  const workspace = registerWorkspaceActivity(owner, db, accounting, timeZone, scope => {
+  function permitted(scope: LedgerScope) {
     try {
       access.requireScope(owner.token(), scope);
       return true;
@@ -157,11 +160,14 @@ export default function plugin(bb: BbPluginApi) {
       if (error instanceof experimental_PluginRpcRefusal && error.code === "forbidden") return false;
       throw error;
     }
-  }, meetingQueue);
+  }
+  const workspace = registerWorkspaceActivity(owner, db, accounting, timeZone, permitted, meetingQueue);
+  const expenseMarks = registerExpenseMarks(owner.scoped("expenses"), db, expenses);
   registerBillingRoutes(owner.scoped("time", "billing.preview"), {
     archive: config.archive, resolveActor: requireTime, registry,
     billingCalendar: config.calendar,
-    compensationSummary: workspace.compensationSummary,
+    compensationSummary: (month, contractId) => permitted("expenses") ? expenseMarks.summary(month, contractId)
+      : { compensationEurMinor: null, compensationNeedsConversion: false },
     async jiraGate(clientId, incomplete, signal) {
       const own = new Set(jiraProjects().flatMap(project => project.clientId === clientId && project.jiraInstance ? [project.jiraInstance] : []));
       if (incomplete && !incomplete.some(instance => own.has(instance))) return { complete: true };
@@ -228,17 +234,20 @@ export default function plugin(bb: BbPluginApi) {
       ).get(account, current.settlement.currency, config.archive);
     });
   }));
-  registerCompensations(owner.scoped("expenses"), db, expenses);
 
   // The expenses scope grants the owner access to project expenses and the reserved general ledger.
   registerExpenseRoutes(owner.scoped("expenses"), () => requireExpenses().role === "owner", {
     beforeOriginalWrite: requireExpenses,
+    locked: expenseMarks.locked,
+    placeExists: projectId => expensePlaceExists(db, projectId),
     telegramSession: owner.token,
     authorizeTelegramThread: (scope, token) => access.allowsTelegramThread(token, scope),
   });
   registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive);
   registerDocumentRoutes(owner.scoped("archive"), db, requireArchive);
   registerBank(owner.scoped("archive"), bank, requireArchive);
+  const payroll = createPayroll({ db, registry, accounting, bank, today: () => civilDay(new Date(), timeZone) });
+  registerPayroll(owner.scoped("archive"), payroll, requireArchive);
   const backup = backupHost(bb, db);
   registerBackupRoutes({ owner, access, actor, ...backup });
   const backupDirectory = join(bb.server.experimental_dataDir, "plugins", bb.pluginId);
@@ -337,7 +346,7 @@ export default function plugin(bb: BbPluginApi) {
   owner.scoped("registry").rpc.register(defineRpcContract({
     "workspace.overview": { input: overviewInput, output: overviewSummary },
   }), {
-    "workspace.overview"(input) {
+    async "workspace.overview"(input) {
       const permitted = (scope: LedgerScope) => {
         try {
           access.requireScope(owner.token(), scope);
@@ -347,19 +356,29 @@ export default function plugin(bb: BbPluginApi) {
           throw error;
         }
       };
+      // An employment contract's receipts come from its payroll reconciliation, read before the overview's own parts.
+      const salary = permitted("archive") ? await payroll.overview(input, actor, input.month).catch((error: unknown) =>
+        error instanceof Error ? error : new Error(String(error))) : null;
+      const payrollRead = () => {
+        if (salary instanceof Error) throw salary;
+        return salary;
+      };
       return overviewOf({
-        db, timeZone, permitted,
+        db, timeZone, permitted, compensationDue: clientId => expenseMarks.due(clientId),
         settlement(clientId, contractId) {
           const owned = accounting.contract(contractId);
           return owned?.clientId === clientId ? accounting.current({ clientId, contractId }) ?? null : null;
         },
         received(binding) {
+          if (binding.contour === "employment") return payrollRead()?.received ?? new Map();
           const selection = { clientId: binding.clientId, contractId: binding.contractId };
           const { invoices } = bank.invoiceCatalog(selection);
           const [insight] = workspace.confirmedInsights(binding, accounting.invoiceArchive(selection), config.archive, invoices, bank.balance);
           return new Map((insight?.periods ?? []).map(row => [row.id, BigInt(row.receivedMinor ?? "0")]));
         },
-        unmatched: (account, binding) => bank.unmatched(account, { clientId: binding.clientId, contractId: binding.contractId }),
+        unmatched: (account, binding) => binding.contour === "employment" ? []
+          : bank.unmatched(account, { clientId: binding.clientId, contractId: binding.contractId }),
+        payroll: () => payrollRead()?.pending,
         monthChecks: workspace.monthChecks,
         unsettledMeetings: meetingQueue.unsettled,
       }, input);

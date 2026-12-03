@@ -87,21 +87,27 @@ test("строка контекста: два договора, клиент б�
   assert.equal(await project.inputValue(), "pn");
   assert.deepEqual(await project.locator("option").allTextContents(), ["Проект Н"]);
   await go("Расходы и компенсации");
-  await asked("expense_list", { projectId: "pn" });
+  // One read of every expense with its marks; the context's project opens as the chosen tab among the client's ones.
+  await asked("expenses.compensationLedger", { year: 2026 });
+  const tabs = page.locator("#body").getByRole("tablist", { name: "Виды расходов" });
+  const selectedTab = () => tabs.getByRole("tab", { selected: true }).textContent();
+  await tabs.waitFor();
+  assert.deepEqual(await tabs.getByRole("tab").allTextContents(), ["Все", "Проект Н"]);
+  assert.equal(await selectedTab(), "Проект Н");
 
-  // All clients: every project is listed, the expenses screen asks for a project and reads nothing.
+  // All clients: every project is a tab and «Все» is chosen.
   await client.selectOption("");
   assert.equal(await project.inputValue(), "");
   assert.deepEqual(await project.locator("option").allTextContents(),
     ["Выберите проект", "Проект А1 · Клиент А", "Проект А2 · Клиент А", "Проект Н · Клиент без договора"]);
-  const before = log("expense_list").length;
-  await page.locator("#body").getByText("Выберите проект в строке над разделом.", { exact: true }).waitFor();
-  await page.waitForTimeout(300);
-  assert.equal(log("expense_list").length, before, "Без проекта расходы не запрашиваются");
-  // Choosing a project chooses its client.
+  await page.waitForFunction(() => [...document.querySelectorAll("#body [role=tab]")].length === 5);
+  assert.deepEqual(await tabs.getByRole("tab").allTextContents(), ["Все", "Общие", "Проект А1", "Проект А2", "Проект Н"]);
+  assert.equal(await selectedTab(), "Все");
+  assert.equal(log("expense_list").length, 0, "Экран расходов читает книгу трат, а не списки проектов");
+  // Choosing a project chooses its client and its tab.
   await project.selectOption("pa2");
   assert.equal(await client.inputValue(), "ca");
-  await asked("expense_list", { projectId: "pa2" });
+  await page.waitForFunction(() => document.querySelector("#body [role=tab][aria-selected=true]")?.textContent === "Проект А2");
 
   // The owner's «Все клиенты» survives a trip to the settings.
   await client.selectOption("");

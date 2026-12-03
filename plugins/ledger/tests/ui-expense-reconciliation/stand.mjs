@@ -2,46 +2,33 @@ import { createElement as h, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LedgerOperationScreen } from "../../src/adapters/bb/operation-screens/index.ts";
 import "../../src/ui/theme/theme.css";
-import { BankReconciliation, Documents, Expenses, ExpenseScope } from "../../src/ui/expense-reconciliation/index.ts";
+import { BankReconciliation, Documents } from "../../src/ui/expense-reconciliation/index.ts";
 
 const session = { scopes: ["expenses"], expiresAt: Date.now() + 600_000 };
 const client = { getSession: () => session, subscribe: () => () => {}, call: (...args) => window.expenseRpc(...args) };
 
+const ledger = {
+  projects: [{ id: "autoname-test", name: "Autoname" }, { id: "second-test", name: "Второй проект" }],
+  clients: [{ id: "client-k", name: "Клиент К" }], clientNames: [{ id: "client-k", name: "Клиент К" }, { id: "client-m", name: "Клиент М" }],
+  generalAllowed: true, defaultClientId: "client-k",
+  initialTab: "autoname-test", today: "2026-12-03",
+};
+
 function Stand() {
-  const [general, setGeneral] = useState(false);
   return h("main", { className: "ledger-theme" },
-    h(ExpenseScope, { visible: true, general, onChange: setGeneral },
-      general ? h(LedgerOperationScreen, { client, generalExpenses: true, screen: "expenses", month: "2026-11" }) : null),
-    h(ProjectFixture, { hidden: general }));
+    h(LedgerOperationScreen, { client, screen: "expenses", month: "2026-11", ledger }),
+    h(ProjectFixture));
 }
 
-function ProjectFixture({ hidden }) {
+function ProjectFixture() {
   const [expenses, setExpenses] = useState([]);
   const [originals, setOriginals] = useState([]);
-  const [confirmation, setConfirmation] = useState();
   const [operations, setOperations] = useState([]);
   const projectId = "autoname-test";
-  const receipt = originals.find(item => item.provenance.kind === "manual");
-  const agreed = expenses.find(item => item.id === receipt?.expenseId);
-  const compensations = receipt && agreed ? [{
-    projectId, expenseId: agreed.id, receiptId: receipt.id, receiptName: receipt.name,
-    minor: agreed.minor, currency: agreed.currency, status: confirmation?.receiptId === receipt.id ? confirmation.status : "pending",
-  }] : [];
   const data = rows => ({ status: "ready", rows });
-  return h("section", { hidden, className: "project-fixture" },
-    h("button", { type: "button", onClick: async () => setConfirmation(await window.readCompensation()) },
-      "Обновить компенсации на стенде"),
-    h(Expenses, {
-      projectId, month: "2026-11", expenses: data(expenses), newExpenseId: () => "expense-1",
-      originals: data(originals), openOriginal: ({ id }) => window.openOriginal(id),
-      compensations: data(compensations),
-      confirmCompensation: input => window.confirmCompensation(input),
-      saveExpense: async value => {
-        const saved = await window.expenseRpc("expense_save", value);
-        setExpenses(previous => [...previous.filter(row => row.id !== saved.id), saved]);
-        return saved;
-      },
-    }),
+  return h("section", { className: "project-fixture" },
+    h("button", { type: "button", onClick: async () => setExpenses(await window.expenseRpc("expense_list", { projectId })) },
+      "Обновить расходы на стенде"),
     h(Documents, {
       projectId, expenses: data(expenses), originals: data(originals),
       uploadOriginal: async value => {
