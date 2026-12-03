@@ -200,5 +200,19 @@ test("раздел в рамке BB без навигации BB прокруч�
       await datesOnOneLine(page, label);
     }
   }
+  await page.emulateMedia({ colorScheme: "light" });
+  // A low window: the pinned navigation is taller than the pane and scrolls by itself to its last section.
+  await page.setViewportSize({ width: 1440, height: 300 });
+  await scroller(page).evaluate(node => { node.scrollTop = 0; });
+  const lastSection = nav.getByRole("button").last();
+  const sidebar = page.locator(".ledger-sidebar");
+  // The navigation fits the pane and scrolls inside itself, instead of hanging below the pane's edge.
+  const navBox = await sidebar.boundingBox();
+  assert.ok(navBox.y + navBox.height <= 300, `Низкое окно: навигация выше окна (${navBox.y + navBox.height})`);
+  await sidebar.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  const reached = await lastSection.boundingBox();
+  assert.ok(reached.y >= 0 && reached.y + reached.height <= 300, `Низкое окно: последний раздел навигации недостижим (${reached.y})`);
+  assert.equal(await scroller(page).evaluate(node => node.scrollTop), 0, "Навигация прокручивается сама, раздел стоит");
+  assert.equal(await page.evaluate(() => scrollY), 0);
   assert.deepEqual(errors, []);
 });
