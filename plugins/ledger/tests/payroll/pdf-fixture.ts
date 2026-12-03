@@ -53,3 +53,49 @@ export function page(lines: readonly (string | readonly string[])[]): Cell[] {
   return lines.flatMap((line, row) => (typeof line === "string" ? [line] : line)
     .map((text, column) => ({ text, x: 40 + column * 120, y: 800 - row * 12 })));
 }
+
+function assemble(objects: readonly string[], trailer = "") {
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  for (const [index, body] of objects.entries()) {
+    offsets.push(out.length);
+    out += `${index + 1} 0 obj\n${body}\nendobj\n`;
+  }
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  out += offsets.map(offset => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R ${trailer}>>\nstartxref\n${xref}\n%%EOF\n`;
+  return out;
+}
+
+/** A one-page PDF with the standard security handler and a user password the reader does not know. */
+export function encryptedPdf() {
+  const hex = (byte: string) => `<${byte.repeat(32)}>`;
+  const text = assemble([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>",
+    `<< /Filter /Standard /V 1 /R 2 /O ${hex("AB")} /U ${hex("CD")} /P -44 >>`,
+  ], `/Encrypt 4 0 R /ID [${hex("01").slice(0, 34)}> ${hex("01").slice(0, 34)}>] `);
+  return new Uint8Array([...text].map(char => char.charCodeAt(0)));
+}
+
+/** A small file whose one Flate stream inflates to `repeat` text operations: a decompression bomb in miniature. */
+export function compressedBombPdf(deflate: (data: Uint8Array) => Uint8Array, repeat: number) {
+  const content = deflate(new TextEncoder().encode("BT /F1 9 Tf 10 10 Td (a) Tj ET\n".repeat(repeat)));
+  const head = assemble([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${content.length} /Filter /FlateDecode >>\nstream\n@@STREAM@@\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ]);
+  // Offsets were counted with a placeholder; rebuild with the binary stream in its place and fixed offsets.
+  const [before, after] = head.split("@@STREAM@@");
+  const shift = content.length - "@@STREAM@@".length;
+  const fixed = after.replace(/(\d{10}) 00000 n /g, (line, offset) => Number(offset) > before.length
+    ? `${String(Number(offset) + shift).padStart(10, "0")} 00000 n ` : line)
+    .replace(/startxref\n(\d+)/, (_, offset) => `startxref\n${Number(offset) + shift}`);
+  const bytes = (text: string) => new Uint8Array([...text].map(char => char.charCodeAt(0)));
+  return new Uint8Array([...bytes(before), ...content, ...bytes(fixed)]);
+}

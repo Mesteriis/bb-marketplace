@@ -881,9 +881,9 @@ Imported from https://github.com/SawyerHood/sawyer-plugins at `8b535729dd2251ceb
 
 - Used by: `plugins/ledger/src/adapters/bb/payroll/pdf-text.ts` (text of statement and payslip PDFs on the plugin
   server); declared in `plugins/ledger/package.json` (`unpdf` 2.2.3, exact) and locked in
-  `plugins/ledger/package-lock.json`. Not copied: it is installed as a dependency and bundled into
-  `plugins/ledger/dist/server.js` by `bb plugin build`. It has no dependencies of its own; its optional peers
-  `pdfjs-dist` and `@napi-rs/canvas` are not installed, and Ledger only reads text (no rendering, no worker).
+  `plugins/ledger/package-lock.json`. Not copied or bundled: `dist/server.js` loads it from
+  `plugins/ledger/node_modules/unpdf` inside a `worker_threads` worker. It has no dependencies of its own; its
+  optional peers `pdfjs-dist` and `@napi-rs/canvas` are not installed, and Ledger only reads text (no rendering).
 - License: MIT, Copyright (c) 2023-PRESENT Johann Schopplich (`node_modules/unpdf/LICENSE`).
 - unpdf ships a serverless build of pdf.js (Apache-2.0, Copyright Mozilla Foundation; the full license is the Apache
   License 2.0 reproduced under "Velo" above) with the PDFium JBIG2 decoder (BSD-3-Clause, Copyright The PDFium Authors)
