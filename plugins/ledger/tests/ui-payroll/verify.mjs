@@ -82,8 +82,17 @@ test("сверка зарплаты: загрузка справки, выпла
   ]);
   assert.deepEqual((await rowsOf(screen.getByRole("table", { name: "Поступления без листка" }))).map(row => row[0]), ["Дата", "06.10.2026"]);
   const everything = screen.getByRole("button", { name: "Все месяцы" });
+  const look = node => {
+    const style = getComputedStyle(node);
+    return { background: style.backgroundColor, border: style.borderTopColor, line: style.textDecorationLine };
+  };
+  const released = await everything.evaluate(look);
   await everything.click();
   assert.equal(await everything.getAttribute("aria-pressed"), "true");
+  await page.mouse.move(0, 0);
+  const pressed = await everything.evaluate(look);
+  assert.notEqual(pressed.background, released.background, "нажатая кнопка «Все месяцы» должна отличаться фоном");
+  assert.notEqual(pressed.border, released.border, "нажатая кнопка «Все месяцы» должна отличаться рамкой");
   await payments.getByText("№ 324", { exact: true }).waitFor();
   assert.deepEqual(await rowsOf(payments), [
     ["Ведомость", "Дата", "Сумма", "Получено", "Состояние", "Действия"],
@@ -104,7 +113,7 @@ test("сверка зарплаты: загрузка справки, выпла
     const paint = value => { canvas.fillStyle = value; canvas.fillRect(0, 0, 1, 1); return [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)]; };
     const lum = rgb => rgb.map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
       .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-    return [...document.querySelectorAll(".ledger-badge, .lw-badge, [data-ledger-tone]")].filter(node => node.checkVisibility())
+    return [...document.querySelectorAll(".ledger-badge, .lw-badge, [data-ledger-tone], .ledger-button[aria-pressed=true]")].filter(node => node.checkVisibility())
       .map(node => {
         canvas.clearRect(0, 0, 1, 1);
         const layers = [];
@@ -124,7 +133,7 @@ test("сверка зарплаты: загрузка справки, выпла
     console.log(`PASS ${where}: значков ${measured.length}, наименьший контраст ${Math.min(...measured.map(([, ratio]) => ratio))}`);
   };
 
-  async function look(name) {
+  async function shoot(name) {
     for (const [width, theme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]]) {
       await page.setViewportSize({ width, height: 1000 });
       await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
@@ -156,7 +165,7 @@ test("сверка зарплаты: загрузка справки, выпла
     node.append(sample);
   });
   if (shots) await mkdir(shots, { recursive: true });
-  await look("imported");
+  await shoot("imported");
 
   // Unlink the 21.10 receipt: payment 324 waits again, the receipt moves below with «Похоже на зарплату».
   await payments.getByRole("button", { name: "Отвязать поступление от ведомости № 324" }).click();
@@ -183,7 +192,7 @@ test("сверка зарплаты: загрузка справки, выпла
   await receipts.getByText("Зарплата за декабрь 2026", { exact: true }).waitFor();
   await screen.getByText("Нет расчётного листка: декабрь 2026. Загрузите листки в разделе «Договоры».", { exact: true }).waitFor();
   await payments.getByText("Декабрь 2026 · нет листка", { exact: true }).waitFor();
-  await look("marked");
+  await shoot("marked");
 
   // The overview: receipts of the month and the follow-ups.
   await bar.getByRole("button", { name: "Следующий месяц" }).click();
