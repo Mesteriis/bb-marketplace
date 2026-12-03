@@ -30,8 +30,8 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
   const operation = { get: (account: string, id: string) =>
     db.prepare("SELECT minor FROM ledger_bank_operations WHERE account=? AND id=?").get(account, id) };
 
-  function row(value: Expense, originals: readonly Original[]): ExpenseLedgerRow {
-    const { stored, compensation, locked } = marks.view({ projectId: value.projectId, expenseId: value.id });
+  function row(value: Expense, originals: readonly Original[], read = marks.reader()): ExpenseLedgerRow {
+    const { stored, compensation, locked } = read.view({ projectId: value.projectId, expenseId: value.id });
     return { expense: value, originals: [...originals], spent: stored.spent ?? null, compensation, locked };
   }
 
@@ -66,16 +66,17 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
 
   function ledger() {
     const originals = expenses.allOriginals();
+    const read = marks.reader();
     return expenses.all().map(value => row(value, originals.filter(item =>
-      item.projectId === value.projectId && item.expenseId === value.id)));
+      item.projectId === value.projectId && item.expenseId === value.id), read));
   }
 
   /** What the month close of a contract offers: its client's expenses «к компенсации» dated up to the month's end. */
-  function candidates(contractId: string, month: string) {
+  function candidates(contractId: string, month: string, rows: readonly ExpenseLedgerRow[]) {
     const client = db.prepare("SELECT json_extract(body, '$.clientId') AS client FROM ledger_registry_records WHERE kind='contract' AND id=?")
       .get(contractId)?.client;
     if (typeof client !== "string") return [];
-    return closeCandidates(ledger().map(item => ({ ...item, id: item.expense.id, date: item.expense.date })), client, month);
+    return closeCandidates(rows.map(item => ({ ...item, id: item.expense.id, date: item.expense.date })), client, month);
   }
 
   /** The compensations the latest version of a contract's month holds, as the owner chose them then. */
@@ -146,7 +147,7 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
         const item = rows.find(other => other.expense.projectId === entry.projectId && other.expense.id === entry.expenseId);
         return item ? [{ item, entry }] : [];
       });
-      const offered = candidates(contractId, month).filter(item =>
+      const offered = candidates(contractId, month, rows).filter(item =>
         !kept.some(entry => entry.projectId === item.expense.projectId && entry.expenseId === item.expense.id));
       return [...keptRows.map(({ item, entry }) => ({ item, entry })), ...offered.map(item => ({ item, entry: undefined }))]
         .sort((a, b) => a.item.expense.date.localeCompare(b.item.expense.date) || a.item.expense.id.localeCompare(b.item.expense.id))

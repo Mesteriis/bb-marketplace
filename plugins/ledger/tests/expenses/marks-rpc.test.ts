@@ -5,6 +5,7 @@ import { registerExpenseMarks } from "../../src/adapters/bb/composition/expense-
 import { openExpenseStore } from "../../src/adapters/bb/expenses/store.ts";
 import { createImporter, type ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { sha256 } from "../../src/adapters/bb/mactower-snapshot.ts";
+import { openBillingStore } from "../../src/adapters/bb/billing/store.ts";
 import { createReconciliation } from "../../src/adapters/bb/reconciliation/service.ts";
 import { registerRegistryRoutes } from "../../src/adapters/bb/registry/routes.ts";
 
@@ -16,9 +17,13 @@ async function fixture(t: TestContext) {
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
   t.after(() => harness.lifecycle.dispose());
   const storage = bb.storage.database();
+  const counter = { prepared: 0 };
   const db: ImportDatabase = {
     exec: sql => storage.exec(sql),
-    prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql),
+    prepare: sql => {
+      counter.prepared++;
+      return storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql);
+    },
   };
   createImporter(db, ".");
   registerRegistryRoutes(bb, () => ({ id: "owner", role: "owner" }));
@@ -37,7 +42,7 @@ async function fixture(t: TestContext) {
   const ledger = async (year = 2026) => await call("expenses.compensationLedger", { year }) as Ledger;
   const row = async (projectId: string, id: string) =>
     (await ledger()).rows.find(item => item.expense.projectId === projectId && item.expense.id === id);
-  return { call, db, expenses, ledger, row };
+  return { call, db, expenses, ledger, row, counter };
 }
 
 const general = {
@@ -140,4 +145,36 @@ test("перенос траты с прежним подтверждением �
   assert.deepEqual((await row("project-m", value.id))?.compensation, { state: "due", clientId: "client-k" });
   await call("expenses.update", { projectId: "project-m", expenseId: value.id, expense: { ...value, projectId: "_general" } });
   assert.deepEqual((await row("_general", value.id))?.compensation, { state: "due", clientId: "client-k" });
+});
+
+test("отметки читаются одним проходом: число запросов не растёт с числом трат", async t => {
+  const { call, expenses, counter } = await fixture(t);
+  const prepared = async () => {
+    const before = counter.prepared;
+    await call("expenses.compensationLedger", { year: 2026 });
+    return counter.prepared - before;
+  };
+  expenses.save(general);
+  const one = await prepared();
+  for (const id of ["general-2", "general-3", "general-4"]) expenses.save({ ...general, id });
+  assert.equal(await prepared(), one);
+});
+
+test("«компенсировано по сверке» учитывает оплату любой выпущенной версии расчёта траты", async t => {
+  const { call, db, expenses, row } = await fixture(t);
+  openBillingStore(db);
+  await call("registry.add", { kind: "contract", id: "deal", clientId: "client-k", reference: "Учебный договор" });
+  expenses.save(general);
+  const body = JSON.stringify({ calculation: { compensations: [{ projectId: "_general", expenseId: "general-1" }] } });
+  const version = db.prepare("INSERT INTO ledger_billing_versions VALUES (?, ?, ?, ?)");
+  const issued = db.prepare("INSERT INTO ledger_billing_documents VALUES (?, ?, ?, ?, ?, ?)");
+  for (const number of [1, 2]) {
+    version.run("deal", "2026-10", number, body);
+    issued.run("deal", "2026-10", number, 1, JSON.stringify({ kind: "issued" }), Buffer.from("%PDF"));
+  }
+  db.prepare("INSERT INTO ledger_bank_payments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run("bank", "credit-1", "test", 2026, "4",
+    "18000", "0", "t", JSON.stringify({ balance: { remainingMinor: "0" },
+      issued: { contractId: "deal", month: "2026-10", version: 1, revision: 1, sha256: "0".repeat(64) } }));
+  assert.deepEqual((await row("_general", "general-1"))?.compensation, { state: "settled", clientId: "client-k",
+    settledOn: "2026-11-20", invoice: { contractId: "deal", month: "2026-10" }, automatic: true });
 });

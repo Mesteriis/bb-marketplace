@@ -29,72 +29,99 @@ function tableExists(db: ImportDatabase, table: string) {
   return Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(table));
 }
 
+type VersionRow = { contractId: string; month: string; version: number; latest: boolean; issued: boolean };
+const keyOf = (projectId: string, expenseId: string) => JSON.stringify([projectId, expenseId]);
+
 export function openExpenseMarks(db: ImportDatabase) {
   db.exec(marksSchema);
   db.exec(legacyCompensationsTable);
-  const read = db.prepare(`SELECT body FROM ${marksTable} WHERE project_id=? AND expense_id=?`);
   const write = db.prepare(`INSERT INTO ${marksTable} VALUES (?, ?, ?)
     ON CONFLICT(project_id, expense_id) DO UPDATE SET body=excluded.body`);
-  const legacy = db.prepare("SELECT 1 FROM ledger_confirmed_compensations WHERE project_id=? AND expense_id=? LIMIT 1");
-  // The registry may be unavailable: its records are read when needed.
-  const clientOf = (kind: "project" | "contract", id: string) => tableExists(db, "ledger_registry_records")
-    ? db.prepare("SELECT json_extract(body, '$.clientId') AS client FROM ledger_registry_records WHERE kind=? AND id=?").get(kind, id)?.client
-    : undefined;
 
-  /** The owner's marks; an earlier confirmed receipt reads as «к компенсации» of the project's client. */
-  function stored({ projectId, expenseId }: Key): StoredMarks {
-    const row = read.get(projectId, expenseId);
-    if (row) return storedMarks.parse(JSON.parse(String(row.body)));
-    const client = legacy.get(projectId, expenseId) ? clientOf("project", projectId) : undefined;
-    return { compensation: typeof client === "string" ? { state: "due", clientId: client } : { state: "none" } };
-  }
+  /**
+   * Everything the marks depend on, read once: the owner's marks, earlier receipt confirmations, the clients of
+   * projects and contracts, the calculation versions naming each expense and the payments of issued invoices.
+   */
+  function reader() {
+    const own = new Map(db.prepare(`SELECT project_id, expense_id, body FROM ${marksTable}`).all()
+      .map(row => [keyOf(String(row.project_id), String(row.expense_id)), storedMarks.parse(JSON.parse(String(row.body)))]));
+    const legacy = new Set(db.prepare("SELECT DISTINCT project_id, expense_id FROM ledger_confirmed_compensations").all()
+      .map(row => keyOf(String(row.project_id), String(row.expense_id))));
+    // The registry may be unavailable: the marks still read, without clients.
+    const clients = new Map(tableExists(db, "ledger_registry_records")
+      ? db.prepare(`SELECT kind, id, json_extract(body, '$.clientId') AS client FROM ledger_registry_records
+          WHERE kind IN ('project', 'contract')`).all().map(row => [`${row.kind}:${row.id}`, row.client])
+      : []);
+    const clientOf = (kind: "project" | "contract", id: string) => {
+      const value = clients.get(`${kind}:${id}`);
+      return typeof value === "string" ? value : undefined;
+    };
+    const versions = new Map<string, VersionRow[]>();
+    if (tableExists(db, "ledger_billing_versions")) {
+      for (const row of db.prepare(`SELECT json_extract(e.value, '$.projectId') AS project, json_extract(e.value, '$.expenseId') AS expense,
+          v.contract_id, v.month, v.version,
+          v.version=(SELECT max(n.version) FROM ledger_billing_versions n WHERE n.contract_id=v.contract_id AND n.month=v.month) AS latest,
+          EXISTS (SELECT 1 FROM ledger_billing_documents d WHERE d.contract_id=v.contract_id AND d.month=v.month
+            AND d.version=v.version AND json_extract(d.body, '$.kind')='issued') AS issued
+        FROM ledger_billing_versions v JOIN json_each(v.body, '$.calculation.compensations') e`).all()) {
+        const key = keyOf(String(row.project), String(row.expense));
+        versions.set(key, [...versions.get(key) ?? [], { contractId: String(row.contract_id), month: String(row.month),
+          version: Number(row.version), latest: Boolean(row.latest), issued: Boolean(row.issued) }]);
+      }
+    }
+    const paid = new Map<string, string>();
+    if (tableExists(db, "ledger_bank_payments")) {
+      for (const row of db.prepare(`SELECT json_extract(p.receipt, '$.issued.contractId') AS contract,
+          json_extract(p.receipt, '$.issued.month') AS month, json_extract(p.receipt, '$.issued.version') AS version,
+          max(b.date) AS date, min(CAST(json_extract(p.receipt, '$.balance.remainingMinor') AS INTEGER)) AS remaining
+        FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id)
+        WHERE json_type(p.receipt, '$.issued')='object' GROUP BY contract, month, version`).all()) {
+        if (row.date !== null && Number(row.remaining) <= 0) paid.set(JSON.stringify([row.contract, row.month, Number(row.version)]), String(row.date));
+      }
+    }
 
-  /** The confirmed calculation holding the expense: the latest version of its month or an issued one. */
-  function claim({ projectId, expenseId }: Key): CompensationClaim | null {
-    if (!tableExists(db, "ledger_billing_versions")) return null;
-    const owners = db.prepare(`SELECT v.contract_id, v.month, v.version,
-        EXISTS (SELECT 1 FROM ledger_billing_documents d WHERE d.contract_id=v.contract_id AND d.month=v.month
-          AND d.version=v.version AND json_extract(d.body, '$.kind')='issued') AS issued
-      FROM ledger_billing_versions v JOIN json_each(v.body, '$.calculation.compensations') e
-      WHERE json_extract(e.value, '$.projectId')=? AND json_extract(e.value, '$.expenseId')=?
-        AND (v.version=(SELECT max(n.version) FROM ledger_billing_versions n WHERE n.contract_id=v.contract_id AND n.month=v.month)
-          OR EXISTS (SELECT 1 FROM ledger_billing_documents d WHERE d.contract_id=v.contract_id
-            AND d.month=v.month AND d.version=v.version AND json_extract(d.body, '$.kind')='issued'))
-      ORDER BY issued DESC, v.version DESC LIMIT 1`).get(projectId, expenseId);
-    if (!owners) return null;
-    const contractId = String(owners.contract_id);
-    const month = String(owners.month);
-    const client = clientOf("contract", contractId);
-    return { invoice: { contractId, month }, clientId: typeof client === "string" ? client : contractId,
-      paidOn: owners.issued ? paidOn(contractId, month, Number(owners.version)) : null };
-  }
+    /** The owner's marks; an earlier confirmed receipt reads as «к компенсации» of the project's client. */
+    function stored({ projectId, expenseId }: Key): StoredMarks {
+      const key = keyOf(projectId, expenseId);
+      const value = own.get(key);
+      if (value) return value;
+      const client = legacy.has(key) ? clientOf("project", projectId) : undefined;
+      return { compensation: client ? { state: "due", clientId: client } : { state: "none" } };
+    }
 
-  /** The day the issued invoice was paid in full by the bank reconciliation. */
-  function paidOn(contractId: string, month: string, version: number) {
-    if (!tableExists(db, "ledger_bank_payments")) return null;
-    const row = db.prepare(`SELECT max(b.date) AS date,
-        min(CAST(json_extract(p.receipt, '$.balance.remainingMinor') AS INTEGER)) AS remaining
-      FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id)
-      WHERE json_extract(p.receipt, '$.issued.contractId')=? AND json_extract(p.receipt, '$.issued.month')=?
-        AND json_extract(p.receipt, '$.issued.version')=?`).get(contractId, month, version);
-    return row && row.date !== null && Number(row.remaining) <= 0 ? String(row.date) : null;
-  }
+    /**
+     * The confirmed calculation holding the expense: the latest version of its month or an issued one. Its invoice
+     * is paid once any issued version of that month naming the expense is paid in full.
+     */
+    function claim({ projectId, expenseId }: Key): CompensationClaim | null {
+      const rows = versions.get(keyOf(projectId, expenseId)) ?? [];
+      const [owner] = rows.filter(row => row.latest || row.issued)
+        .sort((a, b) => Number(b.issued) - Number(a.issued) || b.version - a.version);
+      if (!owner) return null;
+      const { contractId, month } = owner;
+      const paidOn = rows.filter(row => row.issued && row.contractId === contractId && row.month === month)
+        .map(row => paid.get(JSON.stringify([contractId, month, row.version]))).filter((day): day is string => !!day).sort().at(-1) ?? null;
+      return { invoice: { contractId, month }, clientId: clientOf("contract", contractId) ?? contractId, paidOn };
+    }
 
-  /** Any version of any calculation names the expense: backups check its originals under that project. */
-  function everCalculated({ projectId, expenseId }: Key) {
-    if (!tableExists(db, "ledger_billing_versions")) return false;
-    return Boolean(db.prepare(`SELECT 1 FROM ledger_billing_versions v JOIN json_each(v.body, '$.calculation.compensations') e
-      WHERE json_extract(e.value, '$.projectId')=? AND json_extract(e.value, '$.expenseId')=? LIMIT 1`).get(projectId, expenseId));
-  }
+    function view(key: Key): { stored: StoredMarks; compensation: CompensationMark; locked: boolean } {
+      const value = stored(key);
+      const held = claim(key);
+      return { stored: value, compensation: effectiveCompensation(value.compensation, held), locked: held !== null };
+    }
 
-  function view(key: Key): { stored: StoredMarks; compensation: CompensationMark; locked: boolean } {
-    const own = stored(key);
-    const held = claim(key);
-    return { stored: own, compensation: effectiveCompensation(own.compensation, held), locked: held !== null };
+    /** Any version of any calculation names the expense: backups check its originals under that project. */
+    const everCalculated = ({ projectId, expenseId }: Key) => (versions.get(keyOf(projectId, expenseId)) ?? []).length > 0;
+
+    return { stored, claim, view, everCalculated };
   }
 
   return {
-    stored, claim, view, everCalculated,
+    reader,
+    stored: (key: Key) => reader().stored(key),
+    claim: (key: Key) => reader().claim(key),
+    view: (key: Key) => reader().view(key),
+    everCalculated: (key: Key) => reader().everCalculated(key),
     save({ projectId, expenseId }: Key, value: { compensation: StoredCompensation; spent?: StoredMarks["spent"] }) {
       write.run(projectId, expenseId, JSON.stringify(storedMarks.parse(value)));
     },
