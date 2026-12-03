@@ -492,3 +492,26 @@ describe("Allow access (the owner's RPC)", () => {
     expect(t.allow).not.toHaveBeenCalled();
   });
 });
+
+describe("SSH relay for a manual profile open", () => {
+  const relay = { localPort: 8080, remotePort: 18080, confirmation: '["box.example.test",2222,"root",8080,18080]' };
+
+  it("uses the stored ports only for an explicitly requested, matching profile", async () => {
+    const { profiles, handlers, service } = setup();
+    const profile = profiles.save({ fields: { ...SSH, host: "BOX.example.test", sshRelay: relay } });
+    await handlers.ssh_open(sshInput({}, { profileId: profile.id, useProfileRelay: true }));
+    await handlers.ssh_open(sshInput({}, { profileId: profile.id }));
+    await handlers.ssh_open(sshInput({ host: "other.example.test" }, { profileId: profile.id, useProfileRelay: true }));
+    const calls = service.sshOpen.mock.calls as unknown as unknown[][];
+    expect(calls.map(call => call[5])).toEqual([{ localPort: 8080, remotePort: 18080 }, undefined, undefined]);
+  });
+
+  it("refuses an external SSH config and a confirmation for another endpoint", async () => {
+    const { profiles, handlers, service } = setup();
+    expect(() => profiles.save({ fields: { ...SSH, host: "other.example.test", sshRelay: relay } })).toThrow();
+    const profile = profiles.save({ fields: { ...SSH, sshRelay: relay } });
+    await expect(handlers.ssh_open(sshInput({ configFile: "/tmp/ssh.conf" }, { profileId: profile.id, useProfileRelay: true })))
+      .rejects.toMatchObject({ code: "invalid" });
+    expect(service.sshOpen).not.toHaveBeenCalled();
+  });
+});

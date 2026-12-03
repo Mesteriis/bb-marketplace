@@ -13,6 +13,7 @@ import type { PveAnswer, PveProvisionAnswer } from "../../core/pve-targets.ts";
 import type { SshAskpassEvent } from "../../core/ssh-askpass-protocol.ts";
 import type { RdpOptions } from "../../core/rdp-options.ts";
 import type { KnownHostsOverlay } from "../../core/import-book.ts";
+import type { SshRelayPorts } from "../../core/ssh-relay.ts";
 import { buildSshExecSpawn, buildSshSftpSpawn, buildSshSpawn, type SshTarget } from "../../core/ssh-args.ts";
 import { HelperProcess, type HelperStatus, HelperRuntimeError, HelperRequestError, PveRequestFailure, type PveSessionEvent, type RdpHelperEvent, type SftpSink } from "./helper-process.ts";
 import type { SftpStream } from "../../core/sftp-channels.ts";
@@ -130,7 +131,7 @@ export interface RemoteHubService {
   echoOpen(cols: number, rows: number): Promise<SessionHandle>;
   echoInput(handle: SessionHandle, data: string): Promise<{ output: string; truncated: boolean }>;
   echoClose(handle: SessionHandle): Promise<{ closed: boolean }>;
-  sshOpen(target: SshTarget, cols: number, rows: number, profileId?: string, askpass?: { credentialRef: string }): Promise<SessionHandle>;
+  sshOpen(target: SshTarget, cols: number, rows: number, profileId?: string, askpass?: { credentialRef: string }, relay?: SshRelayPorts): Promise<SessionHandle>;
   /** Runs ONE remote command (ssh without a pty) with a saved credential. Returns the run's helper id. */
   execRun(target: SshTarget, command: string, credentialRef: string, timeoutMs: number, maxBytes: number): Promise<ExecHandle>;
   execRead(handle: ExecHandle, stdoutFrom: number, stderrFrom: number, max: number): Promise<ExecSnapshot>;
@@ -1031,10 +1032,10 @@ export function createRemoteHubService(deps: RemoteHubServiceDeps): RemoteHubSer
       execFinishedListeners.add(cb);
       return () => void execFinishedListeners.delete(cb);
     },
-    sshOpen: tracked(async (target, cols, rows, profileId, askpass) => {
+    sshOpen: tracked(async (target, cols, rows, profileId, askpass, relay) => {
       const hp = await start();
       const spec = buildSshSpawn(target, deps.env ?? process.env);
-      const handle = await hp.openSsh(spec, cols, rows, askpass);
+      const handle = await (relay === undefined ? hp.openSsh(spec, cols, rows, askpass) : hp.openSsh(spec, cols, rows, askpass, relay));
       await startDrain(hp, handle);
       if (askpass !== undefined) brokered.add(keyOf(handle));
       sessions.set(keyOf(handle), {

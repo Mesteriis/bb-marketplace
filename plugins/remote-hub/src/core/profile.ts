@@ -5,6 +5,7 @@
 // the only link to a secret is `credentialRef`, an opaque reference that names
 // the execution host it is valid on (stage 3b resolves it).
 import { z } from "zod";
+import { sshRelayConfirmation, sshRelaySchema } from "./ssh-relay.ts";
 import { relayPortSchema } from "./rdp-protocol.ts";
 import { rdpOptionsSchema } from "./rdp-options.ts";
 import { pveProfileTrustSchema } from "./pve-trust.ts";
@@ -97,12 +98,20 @@ export const profileFieldsSchema = z
     /** RDP only: compression, colour depth and experience switches. null or absent = the default (Balanced). */
     rdpOptions: rdpOptionsSchema.nullable().optional(),
     relayPort: relayPortSchema.nullable().optional(),
+    sshRelay: sshRelaySchema.optional(),
     /** PVE only: how the API certificate is trusted. null or absent = the system roots. */
     pveTrust: pveProfileTrustSchema.nullable().optional(),
   })
   .strict()
   .superRefine((p, ctx) => {
     const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+    if (p.sshRelay !== undefined) {
+      if (p.protocol !== "ssh") issue("sshRelay", "только SSH-профиль поддерживает этот туннель");
+      if (p.username === null || /[@/]/.test(p.host)) issue("sshRelay", "укажите SSH-пользователя отдельно и задайте адрес без пользователя или схемы");
+      if (p.sshRelay.confirmation !== sshRelayConfirmation(p, p.sshRelay)) {
+        issue("sshRelay", "подтвердите политику sshd для этого адреса, пользователя и пары портов");
+      }
+    }
     if (p.protocol !== "pve" && p.authType === "token") issue("authType", "only a PVE profile signs in with an API token");
     if (p.protocol !== "pve" && p.pveTrust !== null && p.pveTrust !== undefined) issue("pveTrust", "only a PVE profile has an API certificate trust");
     if (p.protocol === "pve") {
@@ -218,6 +227,7 @@ export function profileFieldsOf(p: Profile): ProfileFields {
     rdpWidth: p.rdpWidth,
     rdpHeight: p.rdpHeight,
     rdpOptions: p.rdpOptions ?? null,
+    ...(p.sshRelay !== undefined ? { sshRelay: p.sshRelay } : {}),
     ...(p.relayPort != null ? { relayPort: p.relayPort } : {}),
     pveTrust: p.pveTrust ?? null,
   };

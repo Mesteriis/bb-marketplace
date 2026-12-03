@@ -54,8 +54,9 @@ export const PROFILE_RDP_OPTIONS_MIGRATIONS: string[] = [
 /** The API certificate trust of a PVE profile (JSON; null = the system roots). Runs at the END of the ordered list. */
 export const PROFILE_PVE_MIGRATIONS: string[] = [`ALTER TABLE profiles ADD COLUMN pve_trust TEXT;`];
 
-export const PROFILE_RDP_RELAY_MIGRATIONS: string[] = [
+export const PROFILE_RELAY_MIGRATIONS: string[] = [
   `ALTER TABLE profiles ADD COLUMN rdp_relay_port INTEGER CHECK (rdp_relay_port BETWEEN 1 AND 65535);`,
+  `ALTER TABLE profiles ADD COLUMN ssh_relay TEXT;`,
 ];
 
 interface Row {
@@ -84,6 +85,7 @@ interface Row {
   needs_config: number;
   rdp_options: string | null;
   rdp_relay_port: number | null;
+  ssh_relay: string | null;
   pve_trust: string | null;
 }
 
@@ -113,6 +115,7 @@ function fromRow(row: Row): Profile | null {
     credentialRef: row.credential_ref,
     rdpWidth: row.rdp_width,
     rdpHeight: row.rdp_height,
+    ...(row.ssh_relay != null ? { sshRelay: parseJson(row.ssh_relay) } : {}),
     ...(row.rdp_relay_port != null ? { relayPort: row.rdp_relay_port } : {}),
     ...(row.rdp_options === null ? {} : { rdpOptions: parseJson(row.rdp_options) }),
     ...(row.pve_trust === null ? {} : { pveTrust: parseJson(row.pve_trust) }),
@@ -134,11 +137,11 @@ export function createSqliteProfileStore(db: Database.Database): ProfileStore {
     INSERT OR REPLACE INTO profiles (
       id, name, protocol, grp, tags, favorite, color, host, port, username, domain, auth_type,
       identity_file, credential_ref, rdp_width, rdp_height, execution_host_id, origin,
-      created_at, updated_at, last_opened_at, recent_errors, needs_config, rdp_options, pve_trust, rdp_relay_port
+      created_at, updated_at, last_opened_at, recent_errors, needs_config, rdp_options, pve_trust, rdp_relay_port, ssh_relay
     ) VALUES (
       @id, @name, @protocol, @grp, @tags, @favorite, @color, @host, @port, @username, @domain, @auth_type,
       @identity_file, @credential_ref, @rdp_width, @rdp_height, @execution_host_id, @origin,
-      @created_at, @updated_at, @last_opened_at, @recent_errors, @needs_config, @rdp_options, @pve_trust, @rdp_relay_port
+      @created_at, @updated_at, @last_opened_at, @recent_errors, @needs_config, @rdp_options, @pve_trust, @rdp_relay_port, @ssh_relay
     )
   `);
   const del = db.prepare("DELETE FROM profiles WHERE id = ?");
@@ -169,6 +172,7 @@ export function createSqliteProfileStore(db: Database.Database): ProfileStore {
         rdp_width: p.rdpWidth,
         rdp_height: p.rdpHeight,
         rdp_relay_port: p.relayPort ?? null,
+        ssh_relay: p.sshRelay === undefined ? null : JSON.stringify(p.sshRelay),
         execution_host_id: p.executionHostId,
         origin: p.origin,
         created_at: p.createdAt,

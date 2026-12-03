@@ -742,14 +742,14 @@ fn handle(
             env,
             cwd,
             askpass,
+            relay,
         } => {
             // Production only: the ssh kind may only run the strict OpenSSH
             // shape built by src/core/ssh-args.ts. Free-form programs remain
             // reachable with test-hooks (the feature gate compiles this check
             // away), where the Rust tests exercise them.
-            #[cfg(not(feature = "test-hooks"))]
-            if cwd.is_some()
-                || crate::ssh_args::validate_ssh_spawn(&program, &argv, &env).is_err()
+            if (!cfg!(feature = "test-hooks") || relay.is_some())
+                && (cwd.is_some() || crate::ssh_args::validate_ssh_spawn(&program, &argv, &env).is_err())
             {
                 return Ok(protocol::encode_response(&Response::Error {
                     id: Some(id),
@@ -834,6 +834,17 @@ fn handle(
             if askpass.is_none() && program == "/usr/bin/ssh" {
                 // No saved secret: the user's configuration applies, but a new host key is still the owner's decision.
                 argv = crate::ssh_args::with_plain_session_options(&argv);
+            }
+            if let Some(relay) = relay {
+                argv = match crate::ssh_args::with_reverse_relay(&argv, relay.local_port, relay.remote_port) {
+                    Ok(args) => args,
+                    Err(code) => {
+                        if let Some(copy) = host_key_copy.take() {
+                            let _ = std::fs::remove_file(&copy.path);
+                        }
+                        return Ok(rdp_error(id, &code, "invalid ports or external configuration for SSH relay".to_owned()));
+                    }
+                };
             }
             let spec = build_spawn_spec(program, argv, env, cwd);
             match spec {

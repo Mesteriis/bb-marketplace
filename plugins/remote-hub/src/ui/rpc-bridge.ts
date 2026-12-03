@@ -124,7 +124,7 @@ export function createConnectBridge(call: RpcCall, wsUrl: string): ConnectBridge
       },
     },
     ssh: {
-      onSshOpen: (target: SshTarget, profileId?: string, credentialRef?: string) => send<SessionHandle>("ssh_open", { target, profileId, credentialRef }),
+      onSshOpen: (target: SshTarget, profileId?: string, credentialRef?: string) => send<SessionHandle>("ssh_open", { target, profileId, credentialRef, ...(profileId === undefined ? {} : { useProfileRelay: true }) }),
       onAttach,
       onClose: async (handle) => {
         await close(handle);

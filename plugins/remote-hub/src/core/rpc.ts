@@ -291,6 +291,7 @@ export const rpcSchemas = {
   },
   ssh_open: {
     input: z.object({
+      useProfileRelay: z.literal(true).optional(),
       target: sshTargetSchema,
       cols: sizeSchema.default(80),
       rows: sizeSchema.default(24),

@@ -49,7 +49,7 @@ fn what_a_replaced_driver_still_had_queued_never_reaches_the_child() {
     let mut h = start(&[]);
     let mut env = HashMap::new();
     env.insert("PATH".to_string(), "/usr/bin:/bin".to_string());
-    h.send(&Request::OpenSsh { id: 10, cols: 80, rows: 24, program: "/usr/bin/perl".into(), argv: vec!["perl".into(), "-e".into(), SLOW_READER.into()], env, cwd: None, askpass: None });
+    h.send(&Request::OpenSsh { relay: None, id: 10, cols: 80, rows: 24, program: "/usr/bin/perl".into(), argv: vec!["perl".into(), "-e".into(), SLOW_READER.into()], env, cwd: None, askpass: None });
     let sid = match h.read_reply(10) {
         Response::SessionOpened { session_id, .. } => session_id,
         other => panic!("expected session.opened, got {other:?}"),

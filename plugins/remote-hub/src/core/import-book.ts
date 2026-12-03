@@ -14,6 +14,7 @@ import {
   type ImportLink,
   type ImportedFields,
 } from "./import-plan.ts";
+import { sshRelayConfirmation } from "./ssh-relay.ts";
 import { parseHostsFile } from "./hosts-file.ts";
 import { lineKey, parseKnownHosts, parseKnownHostsText, type KnownHostEntry } from "./known-hosts.ts";
 import type { CredentialBook } from "./credential.ts";
@@ -427,7 +428,12 @@ export class ImportBook {
           const current = this.deps.profiles.get(item.profileId as string);
           if (current === null) break;
           // Through the credential book: a changed destination forgets a saved secret that was bound to the old one.
-          await this.deps.credentials.saveProfile({ id: current.id, fields: { ...profileFieldsOf(current), ...c.imported } });
+          const fields = { ...profileFieldsOf(current), ...c.imported };
+          if (fields.sshRelay !== undefined &&
+              (!c.resolved || fields.sshRelay.confirmation !== sshRelayConfirmation(fields, fields.sshRelay))) {
+            delete fields.sshRelay;
+          }
+          await this.deps.credentials.saveProfile({ id: current.id, fields });
           this.deps.profiles.setNeedsConfig(current.id, !c.resolved);
           this.deps.store.putLink(link);
           out.updated += 1;

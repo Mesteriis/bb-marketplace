@@ -175,7 +175,9 @@ export class ProfileBook {
   attribute(profileId: string | undefined, endpoint: OpenEndpoint): string | undefined {
     if (profileId === undefined) return undefined;
     const p = this.deps.store.get(profileId);
-    if (p === null || p.protocol !== endpoint.protocol || p.host !== endpoint.host) return undefined;
+    if (p === null || p.protocol !== endpoint.protocol) return undefined;
+    const host = p.protocol === "ssh" ? p.host.toLowerCase() : p.host;
+    if (host !== endpoint.host) return undefined;
     const defaultPort = defaultPortOf(p.protocol);
     if ((p.port ?? defaultPort) !== endpoint.port) return undefined;
     if ((p.username ?? null) !== endpoint.user) return undefined;

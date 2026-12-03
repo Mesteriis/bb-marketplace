@@ -7,6 +7,7 @@
 // experimental_execHostFile from "@get-bb/plugin-sdk/process"
 // (bundled-types/bb-plugin-sdk-process.d.ts:46-54); both wrap Node's
 // child_process, which is what the BB server itself runs on.
+import type { SshRelayPorts } from "../../core/ssh-relay.ts";
 import type { RdpRelayStatus } from "../../core/rdp-protocol.ts";
 import type { ExecFinishedMessage, ExecStateMessage } from "../../core/exec-protocol.ts";
 import type { SftpChannelEnd } from "../../core/sftp-protocol.ts";
@@ -834,7 +835,7 @@ export class HelperProcess {
     if (resp.type === "error") throw new Error(resp.message);
   }
 
-  async openSsh(spec: SshSpawnSpec, cols: number, rows: number, askpass?: { credentialRef: string }): Promise<SessionHandle> {
+  async openSsh(spec: SshSpawnSpec, cols: number, rows: number, askpass?: { credentialRef: string }, relay?: SshRelayPorts): Promise<SessionHandle> {
     const resp = await this.request({
       type: "session.open_ssh",
       cols,
@@ -844,6 +845,7 @@ export class HelperProcess {
       env: spec.env,
       cwd: null,
       ...(askpass !== undefined ? { askpass } : {}),
+      ...(relay === undefined ? {} : { relay }),
     } as RequestMessage);
     if (resp.type === "error") throw new HelperRequestError(resp.code, resp.message);
     if (resp.type !== "session.opened") throw new Error("unexpected helper response: " + resp.type);

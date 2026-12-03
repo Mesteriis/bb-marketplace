@@ -205,6 +205,21 @@ describe("SshPage overlapping opens (P1)", () => {
     expect(onClose.mock.calls).toEqual([[HA], [HB]]); // Disconnect closed B
   });
 
+  it("disconnect while the profile opens closes the late SSH session", async () => {
+    const opening = deferred<SessionHandle>();
+    const actionsRef: { current: { disconnect(): Promise<void> } | null } = { current: null };
+    const onAttach = vi.fn(async () => ({ token: "tok1", wsUrl: "ws://x" }));
+    const onClose = vi.fn(async () => {});
+    render(<SshPage onSshOpen={() => opening.promise} onAttach={onAttach} onClose={onClose}
+      launch={launch(1, TA)} actionsRef={actionsRef} />);
+    await act(async () => {
+      await actionsRef.current?.disconnect();
+      opening.resolve(HA);
+    });
+    expect(onClose.mock.calls).toEqual([[HA]]);
+    expect(onAttach).not.toHaveBeenCalled();
+  });
+
   it("a session replaced by a newer launch is closed, and its late attach cannot replace the new terminal", async () => {
     const attachA = deferred<{ token: string; wsUrl: string }>();
     const onSshOpen = vi.fn(async (t: { host: string }) => (t.host === TA.host ? HA : HB));

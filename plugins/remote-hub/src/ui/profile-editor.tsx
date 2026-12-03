@@ -1,6 +1,7 @@
 // Host-free profile editor (stage 3a). Sections: Connection, Authentication,
 // the protocol's own fields, Source. No secret field exists here: a password is
 // typed when connecting, and the credential reference is carried through as it was.
+import { sshRelayConfirmation, sshRelayPortsSchema } from "../core/ssh-relay.ts";
 import { COLOR_DEPTHS, PRESET_LABELS, RDP_PRESETS, effectiveRdpOptions, presetOf, type RdpOptions } from "../core/rdp-options.ts";
 import { AgentAccessSection } from "./agent-access-section.tsx";
 import type { AgentApi } from "./agent-panel.tsx";
@@ -67,6 +68,7 @@ const FIELD_LABELS: Record<string, string> = {
   identityFile: "Файл ключа",
   rdpWidth: "Ширина рабочего стола",
   relayPort: "Порт сервиса на ноутбуке",
+  sshRelay: "Обратный SSH-туннель",
   authType: "Способ входа",
   color: "Цвет",
   group: "Группа",
@@ -86,6 +88,9 @@ export function ProfileEditor(props: ProfileEditorProps) {
   const [domain, setDomain] = useState(start.domain ?? "");
   const [authType, setAuthType] = useState<ProfileFields["authType"]>(start.authType);
   const [identityFile, setIdentityFile] = useState(start.identityFile ?? "");
+  const [sshLocalPort, setSshLocalPort] = useState(start.sshRelay?.localPort.toString() ?? "");
+  const [sshRemotePort, setSshRemotePort] = useState(start.sshRelay?.remotePort.toString() ?? "");
+  const [sshConfirmation, setSshConfirmation] = useState(start.sshRelay?.confirmation ?? "");
   const [relayPort, setRelayPort] = useState(start.relayPort == null ? "" : String(start.relayPort));
   const [width, setWidth] = useState(start.rdpWidth === null ? "" : String(start.rdpWidth));
   const [height, setHeight] = useState(start.rdpHeight === null ? "" : String(start.rdpHeight));
@@ -124,6 +129,13 @@ export function ProfileEditor(props: ProfileEditorProps) {
     if (next === "rdp" || next === "pve") setAuthType("password");
   };
 
+  const sshPortsFilled = sshLocalPort.trim() !== "" || sshRemotePort.trim() !== "";
+  const sshPorts = { localPort: numberOrNull(sshLocalPort), remotePort: numberOrNull(sshRemotePort) };
+  const parsedSshPorts = sshRelayPortsSchema.safeParse(sshPorts);
+  const proposedConfirmation = parsedSshPorts.success
+    ? sshRelayConfirmation({ host, port: numberOrNull(port), username: orNull(username) }, parsedSshPorts.data)
+    : null;
+
   const save = async () => {
     const candidate = {
       name,
@@ -145,6 +157,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
       rdpWidth: rdp ? numberOrNull(width) : null,
       rdpHeight: rdp ? numberOrNull(height) : null,
       rdpOptions: rdp ? rdpOpts : null,
+      ...(protocol === "ssh" && sshPortsFilled ? { sshRelay: { ...sshPorts, confirmation: sshConfirmation } } : {}),
       ...(rdp && relayPort.trim() !== "" ? { relayPort: numberOrNull(relayPort) } : {}),
       ...(pve ? { pveTrust } : {}),
     };
@@ -287,6 +300,26 @@ export function ProfileEditor(props: ProfileEditorProps) {
         </p>
       </fieldset>
 
+      {protocol === "ssh" && (
+        <fieldset aria-label="Обратный SSH-туннель">
+          <legend>Обратный SSH-туннель</legend>
+          <label>
+            Порт сервиса на ноутбуке
+            <input type="number" min={1} max={65535} value={sshLocalPort} onChange={(event) => setSshLocalPort(event.target.value)} />
+          </label>
+          <label>
+            Порт на Linux
+            <input type="number" min={1024} max={65535} value={sshRemotePort} onChange={(event) => setSshRemotePort(event.target.value)} />
+          </label>
+          {sshPortsFilled && (
+            <label className="rh-check">
+              <input type="checkbox" disabled={proposedConfirmation === null} checked={proposedConfirmation === sshConfirmation}
+                onChange={(event) => setSshConfirmation(event.target.checked ? proposedConfirmation ?? "" : "")} />
+              Подтверждаю, что sshd разрешает обратный проброс и GatewayPorts установлен в no или clientspecified
+            </label>
+          )}
+        </fieldset>
+      )}
       {rdp && (
         <fieldset aria-label="RDP">
           <legend>RDP</legend>

@@ -205,7 +205,14 @@ export function createRpcHandlers({ service, profiles, credentials, imports, age
           throw error;
         }
       }
-      return profiles.track(profileId, () => withHelper(() => service.sshOpen(target, input.cols, input.rows, profileId, askpass)));
+      const profile = input.useProfileRelay === true && profileId !== undefined ? profiles.get(profileId) : null;
+      const relay = profile?.sshRelay;
+      if (relay !== undefined && (profile?.needsConfig === true || input.target.configFile !== undefined)) {
+        throw new experimental_PluginRpcRefusal({ code: "invalid", message: "ssh_relay_external_config: переадресация требует профиль с явным адресом" });
+      }
+      return profiles.track(profileId, () => withHelper(() => relay === undefined
+        ? service.sshOpen(target, input.cols, input.rows, profileId, askpass)
+        : service.sshOpen(target, input.cols, input.rows, profileId, askpass, { localPort: relay.localPort, remotePort: relay.remotePort })));
     },
     rdp_open: async (input) => {
       const endpoint = {

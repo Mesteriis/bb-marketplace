@@ -109,7 +109,7 @@ class Helper:
                 return json.loads(payload)
         return None
 
-    def open_ssh(self, argv, cols=80, rows=24):
+    def open_ssh(self, argv, cols=80, rows=24, relay=None):
         self.send({
             "type": "session.open_ssh",
             "id": 100,
@@ -119,6 +119,7 @@ class Helper:
             "argv": argv,
             "env": {"TERM": "xterm-256color"},
             "cwd": None,
+            **({"relay": relay} if relay is not None else {}),
         })
         resp = self.read_control()
         assert resp["type"] == "session.opened", resp
@@ -250,7 +251,10 @@ def main():
         key = os.path.join(tmp, "id_ed25519")
         subprocess.check_call(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", key, "-q"])
         port = free_port()
-        cid = subprocess.check_output(["docker", "run", "-d", "-p", f"127.0.0.1:{port}:22", IMAGE]).decode().strip()
+        cid = subprocess.check_output([
+            "docker", "run", "-d", "-p", f"127.0.0.1:{port}:22", IMAGE,
+            "/usr/sbin/sshd", "-D", "-e", "-o", "AllowTcpForwarding=remote", "-o", "GatewayPorts=no",
+        ]).decode().strip()
         with open(key + ".pub") as f:
             pubkey = f.read().encode()
         subprocess.run(
@@ -281,9 +285,96 @@ def main():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def relay_case(port, key, known_hosts, cid):
+    # The fixture owner provisions an ordinary account. All SSH opens and the
+    # application using the forwarded port run as that account, without sudo.
+    pubkey = open(key + ".pub", "rb").read()
+    fixture_input = ("relaytest:" + os.urandom(16).hex() + "\n").encode() + pubkey
+    subprocess.run(
+        ["docker", "exec", "-i", cid, "sh", "-ec",
+         "adduser -D -s /bin/bash relaytest; "
+         "IFS= read -r password; printf '%s\\n' \"$password\" | chpasswd; "
+         "install -d -m 700 -o relaytest -g relaytest /home/relaytest/.ssh; "
+         "cat > /home/relaytest/.ssh/authorized_keys; "
+         "chown relaytest:relaytest /home/relaytest/.ssh/authorized_keys; "
+         "chmod 600 /home/relaytest/.ssh/authorized_keys"],
+        input=fixture_input, check=True,
+    )
+    remote_port = 18080
+
+    def listeners():
+        table = subprocess.check_output(["docker", "exec", cid, "cat", "/proc/net/tcp"], text=True)
+        return [
+            line.split()[1] for line in table.splitlines()[1:]
+            if line.split()[3] == "0A" and line.split()[1].endswith(":%04X" % remote_port)
+        ]
+
+    argv = ssh_argv(port, key, known_hosts, "none")
+    argv[-1] = "127.0.0.1"
+    argv[-2:-2] = ["-l", "relaytest"]
+    with socket.socket() as service:
+        service.bind(("127.0.0.1", 0))
+        service.listen()
+        service.settimeout(12)
+        relay = {"localPort": service.getsockname()[1], "remotePort": remote_port}
+        helper = Helper()
+        sid, _ = helper.open_ssh(argv, relay=relay)
+        helper.credit(sid, 1 << 20)
+        deadline = time.monotonic() + 10
+        while True:
+            addresses = listeners()
+            if addresses:
+                assert addresses == ["0100007F:%04X" % remote_port], addresses
+                break
+            assert time.monotonic() < deadline, helper.read_until(sid, b"\x00", timeout=1)
+            time.sleep(0.1)
+
+        duplicate = Helper()
+        second_id, _ = duplicate.open_ssh(argv, relay=relay)
+        duplicate.credit(second_id, 1 << 20)
+        assert b"remote port forwarding failed" in duplicate.read_until(second_id, b"remote port forwarding failed")
+
+        app = subprocess.Popen(
+            ["docker", "exec", "-u", "relaytest", cid, "bash", "-ec",
+             f"exec 3<>/dev/tcp/127.0.0.1/{remote_port}; "
+             "printf '%s\\n' linux-request >&3; IFS= read -r answer <&3; "
+             "printf '%s\\n' \"$answer\"; if IFS= read -r unexpected <&3; then exit 31; fi"],
+            stdout=subprocess.PIPE,
+        )
+        try:
+            channel, _ = service.accept()
+            with channel:
+                channel.settimeout(10)
+                assert channel.makefile("rb").readline() == b"linux-request\n"
+                channel.sendall(b"laptop-response\n")
+                assert app.stdout.readline() == b"laptop-response\n"
+                helper.send({"type": "session.close", "id": 310, "sessionId": sid})
+                assert helper.read_control()["type"] == "session.closed"
+                assert channel.recv(1) == b""
+            assert app.wait(timeout=10) == 0
+            deadline = time.monotonic() + 10
+            while listeners():
+                assert time.monotonic() < deadline, "the loopback listener outlived its SSH session"
+                time.sleep(0.1)
+        finally:
+            if app.poll() is None:
+                app.kill()
+                app.wait()
+
+        subprocess.run(["docker", "exec", "-i", "-u", "relaytest", cid, "sh", "-ec", "cat > ~/.ssh/authorized_keys"],
+                       input=b"no-port-forwarding " + pubkey, check=True)
+        refused = Helper()
+        denied_id, _ = refused.open_ssh(argv, relay=relay)
+        refused.credit(denied_id, 1 << 20)
+        assert b"remote port forwarding failed" in refused.read_until(denied_id, b"remote port forwarding failed")
+    print("relay: Linux loopback, two-way traffic, disconnect, port collision and forwarding refusal", flush=True)
+
+
 def cases(tmp, port, key, known_hosts, cfg, cid):
     def mark(n):
         print('case ' + n, flush=True)
+
+    relay_case(port, key, known_hosts, cid)
 
     mark('1')
     # Case 1: key auth, echo a UTF-8 line.

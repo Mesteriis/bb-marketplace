@@ -63,7 +63,7 @@ describe("the UI -> RPC bridge sends strict JSON only (L1)", () => {
     expect(calls.map((c) => c.method)).toEqual(["profile_list", "profile_save", "profile_delete", "profile_duplicate", "session_list"]);
   });
 
-  it("ssh_open: unset target keys and an absent profile id are left out; a profile id is sent", async () => {
+  it("ssh_open: only manual profile opens request the configured relay", async () => {
     const { call, calls } = strictRpc();
     const { ssh } = createConnectBridge(call, "ws://x");
     await ssh.onSshOpen({ host: "h.test", user: undefined, port: undefined, identityFile: undefined, extraOptions: [] });
@@ -71,8 +71,8 @@ describe("the UI -> RPC bridge sends strict JSON only (L1)", () => {
     await ssh.onSshOpen({ host: "h.test", extraOptions: [] }, PID, "rh-cred:v1:local:00000000-0000-4000-8000-000000000001");
     expect(calls).toEqual([
       { method: "ssh_open", input: { target: { host: "h.test", extraOptions: [] } } },
-      { method: "ssh_open", input: { target: { host: "h.test", extraOptions: [] }, profileId: PID } },
-      { method: "ssh_open", input: { target: { host: "h.test", extraOptions: [] }, profileId: PID, credentialRef: "rh-cred:v1:local:00000000-0000-4000-8000-000000000001" } },
+      { method: "ssh_open", input: { target: { host: "h.test", extraOptions: [] }, profileId: PID, useProfileRelay: true } },
+      { method: "ssh_open", input: { target: { host: "h.test", extraOptions: [] }, profileId: PID, useProfileRelay: true, credentialRef: "rh-cred:v1:local:00000000-0000-4000-8000-000000000001" } },
     ]);
   });
 
