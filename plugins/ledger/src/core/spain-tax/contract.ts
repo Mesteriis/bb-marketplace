@@ -1,0 +1,111 @@
+// Wire contract of «Налоги Испании»: IVA 303 of a quarter from Ledger's data, 349, the owner's classification of
+// suppliers and the reconciliation with what was filed. Every figure is an estimate waiting for the gestoría (PBA).
+import { z } from "zod";
+import { needsReview } from "../cashflow/contract.ts";
+import { invoiceDecision, invoiceRegime } from "./invoices.ts";
+import { supplierDecision, supplierPlace } from "./suppliers.ts";
+
+const signedMinor = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u);
+const unsignedMinor = z.string().regex(/^(0|[1-9][0-9]{0,29})$/u);
+const day = z.iso.date();
+const year = z.int().min(2000).max(2100);
+const quarter = z.int().min(1).max(4);
+
+/** How a row counts: sales by the client, purchases by the supplier. */
+export const vatTreatment = z.enum([
+  "domestic", "eu_b2b", "non_eu", "unknown_client",
+  "eu_services", "isp", "es_vat", "eu_charged", "no_invoice", "missing_vat", "unclassified", "foreign_currency",
+]);
+/** Where a purchase's regime comes from: the owner's word on the invoice, a hint from the expense, the supplier's place. */
+export const vatBasis = z.enum(["invoice", "invoice_hint", "supplier", "none"]);
+export type VatBasis = z.output<typeof vatBasis>;
+export type VatTreatment = z.output<typeof vatTreatment>;
+
+export const vatRow = z.strictObject({
+  kind: z.enum(["sale", "purchase"]), id: z.string(),
+  /** The bank account of a debit; `null` for an invoice. */
+  account: z.string().nullable(), date: day, title: z.string(),
+  /** The supplier key of a debit; the client id of a sale. */
+  key: z.string().nullable(), treatment: vatTreatment, basis: vatBasis,
+  /** The Ledger expense behind a debit and its invoice reference. */
+  expense: z.strictObject({ projectId: z.string(), expenseId: z.string() }).nullable(), reference: z.string().nullable(),
+  /** Negative for a supplier's refund: it lowers the base and the deduction of its quarter. */
+  baseMinor: signedMinor, outputMinor: signedMinor, deductibleMinor: signedMinor,
+  boxes: z.string().array(), country: z.string().nullable(), vatNumber: z.string().nullable(), note: z.string().nullable(),
+});
+export type VatRow = z.output<typeof vatRow>;
+
+export const vatBox = z.strictObject({ box: z.string(), label: z.string(), minor: signedMinor.nullable(), text: z.string().nullable() });
+export type VatBox = z.output<typeof vatBox>;
+
+export const form349Row = z.strictObject({
+  key: z.enum(["S", "I"]), country: z.string(), vatNumber: z.string().nullable(), name: z.string(), baseMinor: unsignedMinor,
+});
+export const form349 = z.strictObject({ needed: z.boolean(), rows: form349Row.array(), notes: z.string().array() });
+export type Form349 = z.output<typeof form349>;
+
+export const vatQuarterView = z.strictObject({
+  year, quarter, from: day, through: day, dueOn: day.nullable(),
+  rows: vatRow.array(), boxes: vatBox.array(), form349,
+  carry: z.strictObject({ inMinor: unsignedMinor, note: z.string() }),
+  /** Casilla 71; `null` when the year has no rules. */
+  resultMinor: signedMinor.nullable(),
+  /** Every supplier classified, every client with an IVA treatment, every debit in EUR. */
+  complete: z.boolean(), unclassified: z.int().nonnegative(),
+  issues: z.string().array(), assumptions: z.string().array(), review: needsReview,
+  /** The tax residence the quarter is counted under (slice C sets it). */
+  residence: z.strictObject({ country: z.enum(["ES", "RU"]), source: z.string() }),
+});
+export type VatQuarterView = z.output<typeof vatQuarterView>;
+
+export const supplierView = z.strictObject({
+  key: z.string(), title: z.string(), count: z.int().nonnegative(), totalMinor: unsignedMinor, lastDate: day,
+  decision: supplierDecision.nullable(),
+  hint: z.strictObject({ place: supplierPlace, country: z.string().nullable(), reason: z.string() }).nullable(),
+});
+export type SupplierView = z.output<typeof supplierView>;
+
+export const invoiceView = z.strictObject({
+  projectId: z.string(), expenseId: z.string(), supplier: z.string(), date: day, currency: z.string(), minor: unsignedMinor,
+  /** The EUR debit linked to the expense, if any: the base of a reverse charge. */
+  debitMinor: unsignedMinor.nullable(),
+  vat: z.strictObject({ baseMinor: unsignedMinor, rate: z.string(), vatMinor: unsignedMinor }).nullable(),
+  originals: z.string().array(), decision: invoiceDecision.nullable(),
+  hint: z.strictObject({ regime: invoiceRegime.nullable(), country: z.string().nullable(), reason: z.string() }),
+});
+export type InvoiceView = z.output<typeof invoiceView>;
+
+export const filedInput = z.strictObject({
+  declarationId: z.string().min(1).max(256),
+  /** Casilla 71 of a 303 (negative — a compensar or devolución) or the result of a 130. */
+  resultMinor: signedMinor,
+  /** Casilla 87 of a 303: earlier credit still pending after it. */
+  pendingMinor: unsignedMinor,
+});
+export type FiledInput = z.output<typeof filedInput>;
+
+export const reconcileRow = z.strictObject({
+  quarter, model: z.enum(["303", "130"]),
+  /** The filed declaration of the archive; `null` when none. */
+  declarationId: z.string().nullable(),
+  ledgerMinor: signedMinor.nullable(), filedMinor: signedMinor.nullable(),
+  /** Ledger − filed; `null` when either is unknown. */
+  differenceMinor: signedMinor.nullable(),
+  filedSource: z.string(), reasons: z.string().array(),
+});
+export type ReconcileRow = z.output<typeof reconcileRow>;
+export const reconcileView = z.strictObject({ year, rows: reconcileRow.array(), notes: z.string().array(), review: needsReview });
+export type ReconcileView = z.output<typeof reconcileView>;
+
+export const spainTaxRpcSchemas = {
+  "spainTax.quarter": { input: z.strictObject({ year, quarter }), output: vatQuarterView },
+  "spainTax.suppliers": { input: z.strictObject({ year }), output: z.strictObject({ year, rows: supplierView.array() }) },
+  /** The owner's word on a supplier; a repeat of the same word changes nothing. */
+  "spainTax.classify": { input: supplierDecision, output: z.strictObject({ decision: supplierDecision, changed: z.boolean() }) },
+  "spainTax.invoices": { input: z.strictObject({ year }), output: z.strictObject({ year, rows: invoiceView.array() }) },
+  /** The owner's word on an invoice's IVA regime; a repeat changes nothing. */
+  "spainTax.classifyInvoice": { input: invoiceDecision, output: z.strictObject({ decision: invoiceDecision, changed: z.boolean() }) },
+  /** The result of a filed 303 or 130 of the AEAT archive, which keeps only its payments. */
+  "spainTax.recordFiled": { input: filedInput, output: z.strictObject({ filed: filedInput, changed: z.boolean() }) },
+  "spainTax.reconcile": { input: z.strictObject({ year }), output: reconcileView },
+} as const;

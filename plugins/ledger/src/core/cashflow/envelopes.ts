@@ -104,7 +104,7 @@ const roman = ["I", "II", "III", "IV"];
 
 /** «Налоги»: by quarter of model 130 — not paid after its deadline, due now in its window, accrued so far in the current
  * one — plus IVA 303 of the quarter when its quotas are known. */
-export function taxesEnvelope(target: TaxTarget, vat: { minor: string; label: string } | null): Envelope {
+export function taxesEnvelope(target: TaxTarget, vat: { minor: string | null; label: string } | null): Envelope {
   const lines: Envelope["lines"] = target.carryover.map(row =>
     ({ label: `Не внесено: ${roman[row.quarter - 1]} квартал ${row.year}, срок ${dayText(row.dueOn)}`, minor: row.unpaidMinor }));
   for (const row of target.quarters) {

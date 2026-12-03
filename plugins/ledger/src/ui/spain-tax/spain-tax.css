@@ -1,0 +1,29 @@
+.ledger-spain-tax { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; container-type: inline-size; }
+.ledger-spain-tax h2 { margin: 0; }
+.ledger-spain-tax .ledger-spain-tax-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-2, 8px); }
+.ledger-spain-tax .ledger-spain-tax-block,
+.ledger-spain-tax .ledger-spain-tax-form { display: grid; gap: var(--ledger-space-2, 8px); min-width: 0; }
+.ledger-spain-tax .ledger-spain-tax-form { padding-block: var(--ledger-space-2, 8px); }
+.ledger-spain-tax .ledger-spain-tax-actions { display: flex; flex-wrap: wrap; gap: var(--ledger-space-2, 8px); }
+.ledger-spain-tax .ledger-spain-tax-muted { margin: 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); max-width: 80ch; }
+.ledger-spain-tax .ledger-spain-tax-lines { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ledger-spain-tax .ledger-spain-tax-end { justify-items: end; }
+.ledger-spain-tax .ledger-spain-tax-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger-spain-tax .ledger-spain-tax-amount[data-tone="warning"] { color: var(--ledger-warning-ink, inherit); font-weight: 650; }
+.ledger-spain-tax .ledger-spain-tax-box { font-variant-numeric: tabular-nums; font-weight: 650; }
+.ledger-spain-tax .ledger-spain-tax-check { color: var(--ledger-warning-ink, inherit); font-weight: 650; }
+.ledger-spain-tax .ledger-spain-tax-list { margin: 0; padding-inline-start: 1.2em; display: grid; gap: 2px; }
+@container (max-width: 640px) {
+  .ledger-spain-tax .ledger-spain-tax-end { justify-items: start; }
+}
+/* 303 as one line per casilla at every width: code, concept, sum — no card per row on a narrow pane. */
+.ledger-spain-tax .ledger-spain-tax-boxes { display: grid; gap: var(--ledger-space-1, 4px); min-width: 0; }
+.ledger-spain-tax .ledger-spain-tax-boxes h3 { margin: 0; font-size: var(--ledger-text-secondary, 12px); color: var(--ledger-muted, inherit); }
+.ledger-spain-tax .ledger-spain-tax-boxes dl { margin: 0; display: grid; }
+.ledger-spain-tax .ledger-spain-tax-boxes dl > div {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--ledger-space-2, 8px);
+  padding-block: var(--ledger-space-1, 4px); border-block-end: 1px solid var(--ledger-line, GrayText);
+}
+.ledger-spain-tax .ledger-spain-tax-boxes dt { display: flex; gap: var(--ledger-space-2, 8px); min-width: 0; overflow-wrap: anywhere; }
+.ledger-spain-tax .ledger-spain-tax-boxes dt > .ledger-spain-tax-box { flex: 0 0 3ch; }
+.ledger-spain-tax .ledger-spain-tax-boxes dd { margin: 0; }

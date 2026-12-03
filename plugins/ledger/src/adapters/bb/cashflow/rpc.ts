@@ -9,7 +9,8 @@ export function registerCashflow(bb: BbPluginApi, deps: CashflowSourceDeps, reso
   bb.rpc.register(defineRpcContract(cashflowRpcSchemas), {
     async "cashflow.view"() {
       resolveActor();
-      return cashflowView(await cashflowInput(deps));
+      const input = await cashflowInput(deps);
+      return cashflowView(input.vat || !deps.vatLine ? input : { ...input, vatLine: deps.vatLine(input) });
     },
   });
 }
