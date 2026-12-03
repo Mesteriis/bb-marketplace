@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { z } from "zod";
 import { journalEntry } from "../../../core/registry/model.ts";
 import { activityRow } from "../../../core/workspace/activity.ts";
@@ -9,12 +10,13 @@ import { useFinanceData } from "../finance-screens/resource.ts";
 import type { LedgerScreenProps } from "./index.ts";
 
 const page = z.object({ items: journalEntry.array(), next: z.int().positive().nullable() });
-/** The journal comes oldest first in pages; the feed needs its newest entries, so it reads up to this many. */
-const journalLimit = 1000;
+type Entry = z.output<typeof journalEntry>;
 
 /** Loads «История»: workspace events, the backup history and the registry journal, each as the session may see. */
 export function ConnectedHistory({ call, session, navigate, timeZone, importJournal }:
   Pick<LedgerScreenProps, "call" | "session" | "navigate"> & { timeZone: string; importJournal?: React.ReactNode }) {
+  // Older journal pages read with «Показать ещё»: the cursor of the next one, or null once the journal is read through.
+  const [older, setOlder] = useState<{ entries: Entry[]; next: number | null; pending: boolean; error?: string }>();
   const { data } = useFinanceData(async () => {
     const problems: string[] = [];
     const activity: ActivityItem[] = session.scopes.includes("archive")
@@ -29,20 +31,27 @@ export function ConnectedHistory({ call, session, navigate, timeZone, importJour
         problems.push("История резервных копий недоступна.");
       }
     }
-    const journal: z.output<typeof journalEntry>[] = [];
-    if (session.scopes.includes("registry")) {
-      let after: number | undefined;
-      do {
-        const result = page.parse(await call("registry.journal", { after, limit: 100 }));
-        journal.push(...result.items);
-        after = result.next ?? undefined;
-      } while (after !== undefined && journal.length < journalLimit);
-      if (after !== undefined) problems.push(`Показаны первые ${journalLimit} записей журнала реестра.`);
-    }
-    return { items: historyItems({ activity, journal, timeZone }), problems };
+    // The journal is read from its end, newest first, a page at a time.
+    const first = session.scopes.includes("registry")
+      ? page.parse(await call("registry.journal", { newestFirst: true, limit: 100 })) : { items: [], next: null };
+    return { activity, first, problems };
   });
-  const items = data.status === "ready" ? { status: "ready" as const, value: data.value.items } : data;
-  return <History items={items} problems={data.status === "ready" ? data.value.problems : []}
+  const journal = data.status === "ready" ? [...data.value.first.items, ...older?.entries ?? []] : [];
+  const next = data.status === "ready" ? (older ? older.next : data.value.first.next) : null;
+  async function more() {
+    if (next === null || older?.pending) return;
+    setOlder(current => ({ entries: current?.entries ?? [], next, pending: true }));
+    try {
+      const result = page.parse(await call("registry.journal", { newestFirst: true, after: next, limit: 100 }));
+      setOlder(current => ({ entries: [...current?.entries ?? [], ...result.items], next: result.next, pending: false }));
+    } catch {
+      setOlder(current => ({ entries: current?.entries ?? [], next, pending: false, error: "Не удалось загрузить более старые записи журнала." }));
+    }
+  }
+  const items = data.status === "ready"
+    ? { status: "ready" as const, value: historyItems({ activity: data.value.activity, journal, timeZone, complete: next === null }) } : data;
+  return <History items={items} problems={data.status === "ready" ? [...data.value.problems, ...older?.error ? [older.error] : []] : []}
+    more={next === null ? undefined : { pending: !!older?.pending, load: () => void more() }}
     navigate={target => navigate(target === "history" ? "history" : target)}>
     {importJournal && <Disclosure label="Журнал переноса MacTower">{importJournal}</Disclosure>}
   </History>;

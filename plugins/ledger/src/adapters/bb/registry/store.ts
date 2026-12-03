@@ -364,10 +364,12 @@ export function createRegistryStore(db: ImportDatabase) {
       requireEmploymentContract(record);
       return readFile(record);
     },
-    journal(actor: Actor | null, { after = 0, limit = 50 }: Page) {
+    journal(actor: Actor | null, { after, limit = 50, newestFirst = false }: Page & { newestFirst?: boolean }) {
       requireAccess(actor, "journal");
-      const rows = db.prepare("SELECT * FROM ledger_registry_journal WHERE sequence>? ORDER BY sequence LIMIT ?")
-        .all(after, limit + 1);
+      const rows = newestFirst
+        ? db.prepare("SELECT * FROM ledger_registry_journal WHERE ? IS NULL OR sequence<? ORDER BY sequence DESC LIMIT ?")
+          .all(after ?? null, after ?? null, limit + 1)
+        : db.prepare("SELECT * FROM ledger_registry_journal WHERE sequence>? ORDER BY sequence LIMIT ?").all(after ?? 0, limit + 1);
       return pageRows(rows, limit, row => ({
         sequence: Number(row.sequence), actorId: String(row.actor_id), at: String(row.at),
         kind: row.kind as RecordKind, recordId: String(row.record_id), action: row.action as JournalEntry["action"],

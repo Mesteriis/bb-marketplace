@@ -135,6 +135,8 @@ export const closeRateInput = z.strictObject({ id, endsBefore: date });
 export const page = z.strictObject({
   after: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(100).optional(),
 });
+/** The journal pages oldest first; `newestFirst` pages from the end, `after` then being the last sequence seen. */
+export const journalPage = page.extend({ newestFirst: z.boolean().optional() });
 export const employmentList = page.extend({
   clientId: id, type: documentType.optional(), year: documentYear.optional(),
 });

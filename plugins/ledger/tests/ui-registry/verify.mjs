@@ -39,8 +39,15 @@ async function seed(rpc, token) {
 }
 
 test("реестр и документы: колонки, форматы, действия строк и формы на трёх ширинах", { timeout: 300_000 }, async t => {
-  const { post, rpc, unlock } = await setup(t);
+  const { bb, post, rpc, unlock } = await setup(t);
   const token = await unlock();
+  // 150 older journal entries come before the seed: the feed reads from the end and pages back.
+  const insert = bb.storage.database().prepare(`INSERT INTO ledger_registry_journal (actor_id, at, kind, record_id, action, before_body, after_body)
+    VALUES ('owner', ?, 'business', ?, 'add', NULL, ?)`);
+  for (let index = 1; index <= 150; index++) {
+    insert.run(`2025-01-01T${String(Math.floor(index / 60)).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}:00.000Z`, `old-${index}`,
+      JSON.stringify({ kind: "business", id: `old-${index}`, name: `Старая запись ${index}` }));
+  }
   await seed(rpc, token);
   await post("/owner/revoke", token);
   const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-12-02T10:00:00Z" }, workspacePath);
@@ -143,6 +150,13 @@ test("реестр и документы: колонки, форматы, дей
     ["Изменены расчёты договора", "Реестр", "Расчёты · Договор проверки"], ["Добавлен подписанный файл", "Реестр", "signed.pdf"],
     ["Добавлена ставка", "Реестр", "Ставка · Проект Альфа"],
   ]);
+  // Newest first; «Показать ещё» reads the next older page with the cursor of the read one.
+  const journalCalls = () => calls.log.filter(call => call.method === "registry.journal").map(call => call.input);
+  assert.deepEqual(journalCalls(), [{ newestFirst: true, limit: 100 }]);
+  assert.equal(await feed.getByText("Старая запись 1", { exact: true }).count(), 0);
+  while (await feed.getByText("Старая запись 1", { exact: true }).count() === 0) await button("Показать ещё").click();
+  assert.deepEqual(journalCalls().slice(1), [{ newestFirst: true, after: 61, limit: 100 }]);
+  assert.equal(await button("Показать ещё").count(), 0);
   const sections = await body.getByLabel("Раздел", { exact: true }).locator("option").allTextContents();
   assert.ok(sections.includes("Все разделы"), `Разделы: ${sections}`);
 

@@ -15,11 +15,13 @@ const columns = [
 ];
 
 /** «История»: one feed by day with a section filter; older events load with «Показать ещё». */
-export function History({ items, problems = [], navigate, children }: {
+export function History({ items, problems = [], navigate, more, children }: {
   items: Resource<readonly HistoryItem[]>;
   /** Sources that could not be read, e.g. the backup history. */
   problems?: readonly string[];
   navigate(target: HistoryTarget): void;
+  /** Older registry journal pages not read yet. */
+  more?: { pending: boolean; load(): void };
   /** Detail blocks under the feed, e.g. the MacTower import journal. */
   children?: ReactNode;
 }) {
@@ -50,7 +52,11 @@ export function History({ items, problems = [], navigate, children }: {
     {problems.map(problem => <Notice key={problem} tone="warning">{problem}</Notice>)}
     {visible.length ? <DataTable label="События по дням" columns={columns} groups={groups} />
       : <EmptyState>{section ? "В этом разделе событий нет." : "Пока нет событий."}</EmptyState>}
-    {filtered.length > shown && <div><Button rank="quiet" onClick={() => setShown(value => value + pageSize)}>Показать ещё</Button></div>}
+    {(filtered.length > shown || more) && <div><Button rank="quiet" disabled={more?.pending} onClick={() => {
+      // Read the next older journal page once the loaded events are all shown.
+      if (filtered.length <= shown) more?.load();
+      setShown(value => value + pageSize);
+    }}>{more?.pending ? "Загрузка…" : "Показать ещё"}</Button></div>}
     {children}
   </section>;
 }

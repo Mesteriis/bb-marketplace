@@ -86,8 +86,10 @@ function when(at: string | null, timeZone: string) {
 }
 
 /** One feed, newest first: workspace events and registry changes as people say them, each with its section and object. */
-export function historyItems({ activity, journal, timeZone }: {
+export function historyItems({ activity, journal, timeZone, complete = true }: {
   activity: readonly ActivityItem[]; journal: readonly Pick<JournalEntry, "sequence" | "at" | "kind" | "recordId" | "action" | "after">[]; timeZone: string;
+  /** False while older journal pages are unread: events older than the read part wait, so the feed stays in order. */
+  complete?: boolean;
 }): HistoryItem[] {
   const items: (HistoryItem & { order: number })[] = [];
   for (const row of activity) {
@@ -109,7 +111,9 @@ export function historyItems({ activity, journal, timeZone }: {
   }
   // Undated events go last; equal times keep the journal's order, newest first.
   const key = (item: { at: string | null }) => item.at === null ? "" : item.at.length === 10 ? `${item.at}T00:00:00.000Z` : new Date(item.at).toISOString();
-  return items.sort((a, b) => key(b).localeCompare(key(a)) || b.order - a.order).map(({ order: _, ...item }) => item);
+  const boundary = complete || !journal.length ? undefined : journal.map(key).sort()[0];
+  return items.filter(item => boundary === undefined || key(item) >= boundary)
+    .sort((a, b) => key(b).localeCompare(key(a)) || b.order - a.order).map(({ order: _, ...item }) => item);
 }
 
 /** The sections present in the feed, in the order they first appear. */

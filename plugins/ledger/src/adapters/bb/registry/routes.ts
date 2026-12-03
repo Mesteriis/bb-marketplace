@@ -4,7 +4,7 @@ import {
 import { z } from "zod";
 import {
   RegistryError, closeRateInput, employmentDocument, employmentFile, employmentList, employmentPage, employmentUpload,
-  id, journalEntry, originalResponse, page, rate, rateAt, recordInput, recordKind, registryRecord,
+  id, journalEntry, journalPage, originalResponse, page, rate, rateAt, recordInput, recordKind, registryRecord,
   settlement, settlementByAccount, settlementForContract, updateInput, type Actor,
 } from "../../../core/registry/model.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -32,7 +32,7 @@ export const registryRpcContract = defineRpcContract({
   "registry.employment.upload": { input: employmentUpload, output: employmentDocument },
   "registry.employment.list": { input: employmentList, output: employmentPage },
   "registry.employment.file": { input: employmentFile, output: originalResponse },
-  "registry.journal": { input: page, output: z.strictObject({ items: z.array(journalEntry), next }) },
+  "registry.journal": { input: journalPage, output: z.strictObject({ items: z.array(journalEntry), next }) },
 });
 
 // Resolve only from trusted host policy. The SDK client caller has no user identity.
