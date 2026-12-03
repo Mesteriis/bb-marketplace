@@ -128,7 +128,7 @@ test("деньги и отчётность: таблицы, валюты, зап
   const cells = (table, count) => table.locator("tbody tr:not(.ledger-table-detail):not(.ledger-table-group)").evaluateAll((rows, count) =>
     rows.map(row => [...row.cells].slice(0, count).map(cell => cell.textContent)), count);
 
-  // Расходы: the month's table with IVA, originals and compensation; totals per currency, never summed.
+  // Расходы: the month's table with the spent, invoice and compensation marks; totals per currency, never summed.
   await client.selectOption("client");
   let journal = since();
   await open("Расходы и компенсации");
@@ -137,26 +137,24 @@ test("деньги и отчётность: таблицы, валюты, зап
   await settle();
   show("expenses", journal());
   assert.deepEqual(await expenses.locator("thead th").allTextContents(),
-    ["Дата", "Поставщик", "Категория", "Сумма", "IVA (база · ставка · налог)", "Оригинал", "Компенсация", "Действия"]);
+    ["Дата", "Поставщик", "Сумма", "Потрачено", "Инвойс", "Компенсация", "Действия"]);
   assert.deepEqual(await cells(expenses, 7), [
-    ["12.11.2026", "Учебный магазинУчебный кабель", "Оборудование", `50,00${nb}€`, "—", "Открыть", "Ждёт подтверждения"],
-    ["10.11.2026", "Учебная гостиницаУчебная поездка", "Прочее", `5${nb}000,00${nb}₽`, "—", "—", "—"],
-    ["05.11.2026", "Учебный поставщикУчебная подписка", "Подписка на ИИ", `121,00${nb}€`, `100,00${nb}€ · 21 % · 21,00${nb}€`, "—", "—"],
-    ["Итого за месяц", "", "", `5${nb}000,00${nb}₽171,00${nb}€`, "по валютам, без пересчёта", "", ""],
+    ["12.11.2026", "Учебный магазинУчебный кабель", `50,00${nb}€`, "✓", "✓Открыть", "Не нужна", "К компенсацииИзменить"],
+    ["10.11.2026", "Учебная гостиницаУчебная поездка", `5${nb}000,00${nb}₽`, "✓", "нет", "Не нужна", "К компенсацииИзменить"],
+    ["05.11.2026", "Учебный поставщикУчебная подписка", `121,00${nb}€`, "✓", "нет", "Не нужна", "К компенсацииИзменить"],
+    ["Итого за месяц", "", `5${nb}000,00${nb}₽171,00${nb}€`, "по валютам, без пересчёта", "", "", ""],
   ]);
   assert.deepEqual(await expenses.locator(".ledger-expense-total").allTextContents(), [`5${nb}000,00${nb}₽`, `171,00${nb}€`]);
-  // The same calls as before: the project's list, then each expense's compensations and originals.
+  // One read: every expense with its originals and marks.
   assert.deepEqual(journal().filter(call => call.method.startsWith("expense")).sort(byCall), [
-    { method: "expense_list", input: { projectId: "alpha" } },
-    ...["cable", "hotel", "soft"].map(expenseId => ({ method: "expense_original_list", input: { expenseId, projectId: "alpha" } })),
-    ...["cable", "hotel", "soft"].map(expenseId => ({ method: "expenses.compensations", input: { expenseId, projectId: "alpha" } })),
+    { method: "expenses.compensationLedger", input: { year: 2026 } },
   ]);
   assert.deepEqual(await primaries(), ["Новый расход"]);
-  await body.getByRole("tab", { name: "Общие расходы" }).click();
+  await body.getByRole("tab", { name: "Общие", exact: true }).click();
   const general = body.getByRole("table", { name: "Расходы за ноябрь 2026" });
   await general.getByText("Учебный коворкинг", { exact: true }).waitFor();
   assert.deepEqual(await general.locator(".ledger-expense-total").allTextContents(), [`300,00${nb}€`]);
-  await body.getByRole("tab", { name: "Расходы проекта" }).click();
+  await body.getByRole("tab", { name: "Проект Альфа", exact: true }).click();
   await expenses.getByText("Учебная гостиница", { exact: true }).waitFor();
   // An expense dated in October moves the table to October and says so; the same expense_save as before.
   journal = since();
@@ -261,14 +259,14 @@ test("деньги и отчётность: таблицы, валюты, зап
       await button("Новый расход").click();
       await body.getByRole("form", { name: "Новый расход" }).waitFor();
     }, async () => button("Отменить").click()],
-    ["Расходы и компенсации", "сверка-чека", async () => {
-      await button("Сверить чек").click();
-      await button("Подтвердить чек").waitFor();
-    }, async () => button("Сверить чек").click()],
+    ["Расходы и компенсации", "изменение", async () => {
+      await body.getByRole("button", { name: "Изменить", exact: true }).first().click();
+      await body.getByRole("form", { name: /^Изменить расход / }).waitFor();
+    }, async () => button("Отменить").click()],
     ["Расходы и компенсации", "общие", async () => {
-      await body.getByRole("tab", { name: "Общие расходы" }).click();
+      await body.getByRole("tab", { name: "Общие", exact: true }).click();
       await body.getByText("Учебный коворкинг", { exact: true }).waitFor();
-    }, async () => body.getByRole("tab", { name: "Расходы проекта" }).click()],
+    }, async () => body.getByRole("tab", { name: "Проект Альфа", exact: true }).click()],
     ["Банковская сверка", "операции", async () => {}, async () => {}],
     ["Банковская сверка", "выписка", async () => {
       await button("Загрузить выписку").click();

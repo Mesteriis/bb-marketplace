@@ -88,7 +88,7 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   const clients = nav.getByRole("button", { name: "Клиенты", exact: true });
   assert.equal(await clients.locator('[data-icon="UserRound"]').count(), 1);
   const expensesNav = nav.getByRole("button", { name: "Расходы и компенсации", exact: true });
-  const general = page.getByRole("tab", { name: "Общие расходы", exact: true });
+  const general = page.getByRole("tab", { name: "Общие", exact: true });
   const newExpense = page.locator("#body").getByRole("button", { name: "Новый расход", exact: true });
   await expensesNav.click();
   await general.click();
@@ -133,6 +133,8 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   await newExpense.click();
   await page.getByLabel("База", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Открыть входящие документы" }).click();
+  // Incoming documents keep their own «Расходы проекта / Общие расходы» choice.
+  await page.getByRole("tab", { name: "Общие расходы", exact: true }).click();
   await page.getByLabel("Расход для документа").waitFor();
   await nav.getByRole("button", { name: "Банковская сверка", exact: true }).press("Enter");
   await page.getByRole("region", { name: "Банковская сверка" }).getByText("BBVA •• 1234", { exact: true }).waitFor();

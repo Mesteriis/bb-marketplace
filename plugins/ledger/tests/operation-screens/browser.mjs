@@ -19,6 +19,8 @@ test("mounted operations apply an import, confirm a receipt, download verified b
     "INSERT INTO imported_invoices VALUES ('demo', 2026, 5, '2026-10', 'EUR', '10000', ?, 'record', ?, 'pdf')",
   ).run(new Uint8Array(), new Uint8Array());
   const externalToken = await unlock();
+  await rpc("registry.add", { token: externalToken, kind: "business", id: "demo-business", name: "Учебное дело" });
+  await rpc("registry.add", { token: externalToken, kind: "client", id: "demo-client", businessId: "demo-business", name: "Учебный клиент" });
   const projectId = "demo-project";
   const expenseId = "fixture-expense";
   await rpc("expense_save", {
@@ -79,12 +81,12 @@ test("mounted operations apply an import, confirm a receipt, download verified b
   const button = name => page.getByRole("button", { name, exact: true });
   await button("Открыть сеанс").click();
   await page.getByText("Учебный поставщик", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Открыть оригинал test.pdf", exact: true }).waitFor();
-  await button("Сверить чек").click();
-  await page.getByLabel("Сумма по чеку").fill("24,99");
-  await button("Подтвердить чек").click();
-  await page.getByRole("table", { name: "Расходы за октябрь 2026" }).getByText("Подтверждена", { exact: true }).waitFor();
-  assert.equal((await rpc("expenses.compensations", { token: externalToken, projectId, expenseId }))[0].status, "confirmed");
+  await page.getByRole("button", { name: "Открыть инвойс test.pdf", exact: true }).waitFor();
+  // «К компенсации» marks the expense for the client through the owner session; no receipt amount is asked.
+  await button("К компенсации").last().click();
+  await page.getByRole("table", { name: "Расходы за октябрь 2026" }).getByText("Учебный клиент", { exact: true }).waitFor();
+  const { rows } = await rpc("expenses.compensationLedger", { token: externalToken, year: 2026 });
+  assert.deepEqual(rows.find(row => row.expense.id === expenseId)?.compensation, { state: "due", clientId: "demo-client" });
 
   await button("Перенос").click();
   await page.getByLabel("Идентификатор архива").fill("demo");

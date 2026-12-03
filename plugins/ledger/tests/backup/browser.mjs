@@ -165,11 +165,12 @@ test("вход BB: финансы, повтор CSV, отдельное восс
     await page.getByLabel("Курс USD в RUB").fill("90");
     await button("Подтвердить ручной курс").click();
     await text("Курс подтверждён.").waitFor();
-    await page.getByRole("checkbox").check();
+    await page.getByRole("checkbox", { name: "Подтверждаю сумму расчёта" }).check();
   }
   await confirmRate();
-  assert.equal(await button("Подтвердить сумму").isDisabled(), true);
-  await text("Завершите открытые проверки месяца.").waitFor();
+  // An unconfirmed receipt no longer holds the close: expenses «к компенсации» are picked in the close itself.
+  assert.equal(await button("Подтвердить сумму").isDisabled(), false);
+  assert.equal(await text("Завершите открытые проверки месяца.").count(), 0);
   await rpc("expenses.confirmCompensation", { ...expense, receiptId, minor: "500", currency: "EUR" });
   await button("Обзор").click();
   // The receipt's expense is an expense of the month in the contract's currency.

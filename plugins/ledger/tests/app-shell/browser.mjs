@@ -237,6 +237,7 @@ test("подключённые экраны проводят от проверо
     category: "other", date: "2026-11-12", minor: "2499", currency: "EUR", basis: "Учебный чек" });
   await rpc("expense_original_upload", { token, projectId: scope.projectId, expenseId,
     kind: "receipt", name: "test.pdf", source: { kind: "manual" }, content: pdf.toString("base64") });
+  await rpc("expenses.requestCompensation", { token, projectId: scope.projectId, expenseId, clientId: "customer" });
   await rpc("registry.add", { token, kind: "contract", id: "unconfigured", clientId: "customer", reference: "T-04" });
   const firstContract = { clientId: "customer", contractId: "itq" };
   await rpc("registry.setSettlement", { token, ...firstContract, contour: "autonomo", currency: "EUR", accountId: "test-bank" });
@@ -384,13 +385,16 @@ test("подключённые экраны проводят от проверо
   await contract.selectOption("itq");
   const pending = page.getByRole("region", { name: "Ближайшие сверки" });
   await pending.waitFor();
-  // November is not over: no close row yet; the October statement, the month's open checks and an unpaid invoice wait.
+  // November is not over: no close row yet; the October statement, the month's open check, the expense the client
+  // still has to reimburse and an unpaid invoice wait.
   assert.deepEqual((await pending.locator("li").allInnerTexts()).map(text => text.split("\n").slice(0, 2)), [
-    ["test-bank · EUR", "Выписка за октябрь 2026"], ["Проверить чек", "Проверка месяца · ноябрь 2026"],
-    ["Объяснить банковское расхождение", "Проверка месяца · ноябрь 2026"], ["Счета к оплате", "Не оплачено: 1 · частично: 0"],
+    ["test-bank · EUR", "Выписка за октябрь 2026"], ["Объяснить банковское расхождение", "Проверка месяца · ноябрь 2026"],
+    ["К компенсации", "Synthetic client · траты ждут возмещения"], ["Счета к оплате", "Не оплачено: 1 · частично: 0"],
   ]);
-  await pending.getByRole("button", { name: "К расходам: Проверить чек, Проверка месяца · ноябрь 2026" }).click();
+  await pending.getByRole("button", { name: "К тратам к компенсации: К компенсации, Synthetic client · траты ждут возмещения" }).click();
   await heading("Расходы и компенсации").waitFor();
+  // The row opens the expenses with the «К компенсации» filter on.
+  await page.getByRole("table", { name: "Траты к компенсации" }).getByText("Учебный поставщик", { exact: true }).waitFor();
   await section("Обзор").click();
   await pending.getByRole("button", { name: "К сверке", exact: true }).click();
   await heading("Банковская сверка").waitFor();
