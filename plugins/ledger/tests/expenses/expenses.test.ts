@@ -227,9 +227,9 @@ test("владелец сохраняет общий расход с IVA и чи
   assert.deepEqual(await call("expense_original_list", selection), [metadata]);
   assert.deepEqual(await call("expense_original_get", { ...selection, originalId: metadata.id }),
     { original: metadata, contentBase64: content });
-  assert.deepEqual(await call("expenses.compensations", selection), []);
-  await assert.rejects(call("expenses.confirmCompensation", { ...selection, receiptId: metadata.id,
-    minor: pba.minor, currency: pba.currency }), { code: "invalid", message: "Общий расход не компенсируется клиентом." });
+  // A general expense with a receipt carries no compensation until the owner marks it.
+  const { rows } = await call("expenses.compensationLedger", { token, year: 2026 }) as { rows: { expense: { id: string }; compensation: unknown }[] };
+  assert.deepEqual(rows.find(row => row.expense.id === pba.id)?.compensation, { state: "none" });
 
   const message = { id: "general-mail", accountId: "test-mail", subject: "Учебный счёт", date: null };
   harness.sdk.stub("plugins.callRpc", async ({ pluginId, method, input, outputSchema }: {

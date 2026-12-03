@@ -48,13 +48,11 @@ test("production Mail upload does not persist a receipt after the session is rev
   await assert.rejects(pending, { code: "forbidden" });
   const newToken = await unlock();
   const lookup = { projectId, expenseId, token: newToken };
-  assert.deepEqual(await rpc("expenses.compensations", lookup), []);
+  assert.deepEqual(await rpc("expense_original_list", lookup), []);
 
   await rpc("expense_original_upload", { ...input, token: newToken });
-  const saved = await rpc("expenses.compensations", lookup) as Array<{ receiptName: string; status: string }>;
-  assert.deepEqual(saved.map(({ receiptName, status }) => ({ receiptName, status })), [
-    { receiptName: upload.name, status: "pending" },
-  ]);
+  const saved = await rpc("expense_original_list", lookup) as Array<{ name: string; kind: string }>;
+  assert.deepEqual(saved.map(({ name, kind }) => ({ name, kind })), [{ name: upload.name, kind: "receipt" }]);
 });
 
 function billingConfig(t: TestContext) {
@@ -190,7 +188,7 @@ test("production billing close does not persist a version after the session is r
   const legacy = await rpc("expense_original_upload", { ...upload, expenseId: "чек 12", token: newToken,
     source: { kind: "manual" } }) as { id: string };
   // An earlier receipt confirmation reads as «к компенсации» of the project's client.
-  await rpc("expenses.confirmCompensation", { token: newToken, projectId, expenseId: "чек 12",
-    receiptId: legacy.id, minor: "2499", currency: "EUR" });
+  storage.prepare("INSERT INTO ledger_confirmed_compensations VALUES (?, 'чек 12', ?, '2499', 'EUR', '2026-11-30T00:00:00Z')")
+    .run(projectId, legacy.id);
   assert.deepEqual(await choices(scope.contractId, newToken), ["synthetic-expense", "чек 12"]);
 });

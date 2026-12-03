@@ -10,11 +10,11 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
-import { registerCompensations } from "../../src/adapters/bb/composition/compensations.ts";
 import { createImporter, type ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { migrateRegistry } from "../../src/adapters/bb/registry/migration.ts";
 import { createRegistryStore } from "../../src/adapters/bb/registry/store.ts";
 import { openExpenseStore } from "../../src/adapters/bb/expenses/store.ts";
+import { legacyCompensationsTable } from "../../src/adapters/bb/expenses/marks.ts";
 import { openBillingStore } from "../../src/adapters/bb/billing/store.ts";
 import { calculateItq } from "../../src/core/billing/calculation.ts";
 import { calculation as calculationSchema } from "../../src/core/billing/contracts.ts";
@@ -51,7 +51,8 @@ function profile(t: TestContext) {
   const billing = openBillingStore(db);
   const expenses = openExpenseStore(storage);
   openDocumentStore(db);
-  registerCompensations(bb, db, expenses);
+  // The receipt confirmations of earlier versions are kept for backups.
+  db.exec(legacyCompensationsTable);
   const reconciliation = createReconciliation(db);
   migrateTaxArchive(db);
   const taxArchive = createTaxArchiveStore(db);

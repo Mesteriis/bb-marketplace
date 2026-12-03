@@ -25,7 +25,6 @@ import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.t
 import { ledgerConfig } from "./src/adapters/bb/composition/config.ts";
 import { guardJira, ledgerTimeZone, resolveLedgerTarget } from "./src/adapters/bb/composition/time.ts";
 import { financials, issuedBilling, registerQuarterExports } from "./src/adapters/bb/composition/financials.ts";
-import { registerCompensations } from "./src/adapters/bb/composition/compensations.ts";
 import { registerExpenseMarks } from "./src/adapters/bb/composition/expense-marks.ts";
 import { openExpenseStore } from "./src/adapters/bb/expenses/store.ts";
 import { openBillingStore } from "./src/adapters/bb/billing/store.ts";
@@ -232,7 +231,6 @@ export default function plugin(bb: BbPluginApi) {
       ).get(account, current.settlement.currency, config.archive);
     });
   }));
-  registerCompensations(owner.scoped("expenses"), db, expenses);
 
   // The expenses scope grants the owner access to project expenses and the reserved general ledger.
   registerExpenseRoutes(owner.scoped("expenses"), () => requireExpenses().role === "owner", {
