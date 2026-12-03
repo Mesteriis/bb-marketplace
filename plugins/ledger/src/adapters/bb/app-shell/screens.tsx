@@ -166,7 +166,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     case "bank":
       panel = context.client
         ? (catalog?.settlement?.contour === "employment" && scope
-          ? <ConnectedPayroll call={call} {...scope} account={catalog.settlement.accountId} currency={catalog.settlement.currency} />
+          ? <ConnectedPayroll call={call} {...scope} account={catalog.settlement.accountId} currency={catalog.settlement.currency} month={month} />
           : catalog?.settlement && scope
           ? <LedgerOperationScreen client={client} screen="bank" month={month} bankContext={scope} bankAccounts={bankAccounts} invoiceKeys={invoiceKeys} />
           : unavailable("В карточке клиента выберите договор и настройте расчётный счёт."))

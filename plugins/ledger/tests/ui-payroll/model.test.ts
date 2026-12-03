@@ -47,3 +47,21 @@ test("отметка поступления: зарплата, не зарпла
   assert.deepEqual(receiptMark({ ...row, similar: true, mark: null }), { text: "Похоже на зарплату", tone: "warning" });
   assert.equal(receiptMark({ ...row, mark: null }), null);
 });
+
+test("месяц экрана: выплаты листка этого месяца и поступления этого месяца; «Все месяцы» — всё", async () => {
+  const { forMonth } = await import("../../src/ui/payroll/model.ts");
+  const month = (id: string, status: "parsed" | "unrecognized" | "missing") => ({ month: id, document: id, status, payments: [] });
+  const receipt = (id: string, date: string) => ({ id, date, minor: "1", description: "S", similar: false, mark: null });
+  const view = {
+    today: "2026-12-03", missingPayslips: ["2026-12"], received: [],
+    months: [month("2026-12", "missing"), month("2026-11", "parsed"), month("2026-10", "parsed"), month("2026-10", "unrecognized")],
+    unmatched: [receipt("a", "2026-10-31"), receipt("b", "2026-11-01"), receipt("c", "2026-11-30"), receipt("d", "2026-12-01")],
+  };
+  const shown = (value: ReturnType<typeof forMonth>) => [value.months.map(row => `${row.month}:${row.status}`), value.unmatched.map(row => row.id)];
+  assert.deepEqual(shown(forMonth(view, "2026-11")), [["2026-11:parsed"], ["b", "c"]]);
+  assert.deepEqual(shown(forMonth(view, "2026-10")), [["2026-10:parsed", "2026-10:unrecognized"], ["a"]]);
+  assert.deepEqual(shown(forMonth(view, "2026-09")), [[], []]);
+  assert.deepEqual(shown(forMonth(view, null)), [
+    ["2026-12:missing", "2026-11:parsed", "2026-10:parsed", "2026-10:unrecognized"], ["a", "b", "c", "d"],
+  ]);
+});

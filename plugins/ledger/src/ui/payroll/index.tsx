@@ -10,7 +10,7 @@ import { FileField } from "../kit/file-field.tsx";
 import { MonthSwitcher } from "../kit/month-switcher.tsx";
 import { Notice } from "../kit/notice.tsx";
 import { amount } from "../kit/money.ts";
-import { linkChoices, monthLabel, paymentState, receiptMark, type PayrollPayment, type PayrollReceipt } from "./model.ts";
+import { forMonth, linkChoices, monthLabel, paymentState, receiptMark, type PayrollPayment, type PayrollReceipt } from "./model.ts";
 import "./payroll.css";
 
 export type PayrollPreview = { counts: { insert: number; same: number; conflict: number }; conflicts: readonly string[]; token: string; operations: number };
@@ -19,6 +19,8 @@ export type PayrollStatement = { format: "pdf" | "csv"; content: string };
 export interface PayrollReconciliationProps {
   account: string;
   currency: string;
+  /** The month of the context bar: the screen shows its payslip and receipts unless «Все месяцы» is on. */
+  month: string;
   view: { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: PayrollView };
   readFile(file: File): Promise<PayrollStatement>;
   previewImport(statement: PayrollStatement): Promise<PayrollPreview>;
@@ -91,9 +93,12 @@ function StatementImport({ readFile, previewImport, applyImport, done }: Payroll
   </form>;
 }
 
-function Reconciliation({ value, currency, mark }: PayrollReconciliationProps & { value: PayrollView }) {
+function Reconciliation({ value, currency, mark, month: chosen }: PayrollReconciliationProps & { value: PayrollView }) {
   const action = useAction();
   const [open, setOpen] = useState<string>();
+  const [everything, setEverything] = useState(false);
+  const shown = forMonth(value, everything ? null : chosen);
+  const period = everything ? "" : ` · ${monthTitle(chosen)}`;
   const run = (operation: string, next: PayrollAction, message: string) => void action.run(async () => {
     await mark(operation, next);
     setOpen(undefined);
@@ -101,7 +106,7 @@ function Reconciliation({ value, currency, mark }: PayrollReconciliationProps & 
   });
   const toggle = (id: string) => { action.clear(); setOpen(current => current === id ? undefined : id); };
 
-  const groups = value.months.map(month => ({
+  const groups = shown.months.map(month => ({
     id: `${month.month}:${month.document ?? "none"}`,
     label: monthLabel(month),
     rows: month.payments.map((payment): TableRow => {
@@ -126,7 +131,7 @@ function Reconciliation({ value, currency, mark }: PayrollReconciliationProps & 
     }),
   }));
 
-  const receipts = value.unmatched.map((row): TableRow => {
+  const receipts = shown.unmatched.map((row): TableRow => {
     const id = `receipt:${row.id}`;
     return {
       id,
@@ -155,14 +160,19 @@ function Reconciliation({ value, currency, mark }: PayrollReconciliationProps & 
       Нет расчётного листка: {value.missingPayslips.map(month => monthTitle(month).toLowerCase()).join(", ")}. Загрузите листки в разделе «Договоры».
     </Notice>}
     {action.feedback}
-    <h2 className="ledger-payroll-title">Выплаты по расчётным листкам</h2>
+    <div className="ledger-bank-actions ledger-payroll-scope">
+      <Button rank="quiet" aria-pressed={everything} onClick={() => { setOpen(undefined); setEverything(value => !value); }}>Все месяцы</Button>
+    </div>
+    <h2 className="ledger-payroll-title">Выплаты по расчётным листкам{period}</h2>
     {groups.length
       ? <DataTable label="Выплаты по расчётным листкам" columns={paymentColumns} groups={groups} />
-      : <EmptyState>Расчётных листков нет. Загрузите их в разделе «Договоры».</EmptyState>}
-    <h2 className="ledger-payroll-title">Поступления без листка</h2>
+      : <EmptyState>{everything ? "Расчётных листков нет. Загрузите их в разделе «Договоры»."
+        : `Расчётного листка за ${monthTitle(chosen).toLowerCase()} нет.`}</EmptyState>}
+    <h2 className="ledger-payroll-title">Поступления без листка{period}</h2>
     {receipts.length
       ? <DataTable label="Поступления без листка" columns={receiptColumns} groups={[{ id: "receipts", rows: receipts }]} />
-      : <EmptyState>Все поступления сопоставлены с выплатами.</EmptyState>}
+      : <EmptyState>{everything ? "Все поступления сопоставлены с выплатами."
+        : `Поступлений без листка за ${monthTitle(chosen).toLowerCase()} нет.`}</EmptyState>}
   </>;
 }
 

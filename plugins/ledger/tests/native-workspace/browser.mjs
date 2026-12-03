@@ -158,6 +158,7 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   assert.equal(await page.getByRole("combobox", { name: "Договор", exact: true }).inputValue(), "employment-test");
   // An employment contract reconciles salary: both receipts wait without a payslip; the confirmed one is marked
   // as October's salary, the other stays undecided.
+  await page.getByRole("button", { name: "Все месяцы" }).click();
   const operationsTable = page.getByRole("table", { name: "Поступления без листка" });
   await operationsTable.getByRole("button", { name: "Отметить поступление 12.10.2026 как зарплату" }).click();
   await operationsTable.getByRole("group", { name: "Месяц зарплаты" }).getByText("Октябрь 2026", { exact: true }).waitFor();

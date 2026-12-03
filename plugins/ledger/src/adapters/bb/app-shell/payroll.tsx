@@ -20,13 +20,13 @@ async function readStatement(file: File): Promise<PayrollStatement> {
 }
 
 /** The employment contract's «Банковская сверка»: the payroll RPC behind the screen. */
-export function ConnectedPayroll({ call, clientId, contractId, account, currency }: Pick<LedgerScreenProps, "call"> & {
-  clientId: string; contractId: string; account: string; currency: string;
+export function ConnectedPayroll({ call, clientId, contractId, account, currency, month }: Pick<LedgerScreenProps, "call"> & {
+  clientId: string; contractId: string; account: string; currency: string; month: string;
 }) {
   const scope = { clientId, contractId };
   const { data, refresh } = useFinanceData(async () =>
     payrollRpcSchemas["payroll.view"].output.parse(await call("payroll.view", scope)));
-  return <PayrollReconciliation account={account} currency={currency} view={data} readFile={readStatement}
+  return <PayrollReconciliation account={account} currency={currency} month={month} view={data} readFile={readStatement}
     previewImport={async statement => payrollRpcSchemas["payroll.previewImport"].output.parse(
       await call("payroll.previewImport", { ...scope, ...statement }))}
     applyImport={async (statement, confirmation) => {

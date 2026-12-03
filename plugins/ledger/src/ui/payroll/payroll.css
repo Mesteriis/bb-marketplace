@@ -7,3 +7,4 @@
 .ledger-payroll .ledger-payroll-actions { justify-content: flex-end; }
 .ledger-payroll-toolbar { align-items: center; }
 .ledger-payroll-toolbar .ledger-bank-note { color: var(--ledger-muted, inherit); }
+.ledger-payroll .ledger-payroll-scope { justify-content: flex-end; }

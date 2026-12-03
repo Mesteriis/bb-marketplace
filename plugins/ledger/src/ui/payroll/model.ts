@@ -56,3 +56,9 @@ export function receiptMark(row: PayrollReceipt): { text: string; tone: Tone } |
   }
   return row.similar ? { text: "Похоже на зарплату", tone: "warning" } : null;
 }
+
+/** The screen's month: that month's payslip payments and receipts dated in it; `null` («Все месяцы») shows everything. */
+export function forMonth<T extends Pick<PayrollView, "months" | "unmatched">>(view: T, month: string | null): T {
+  if (!month) return view;
+  return { ...view, months: view.months.filter(row => row.month === month), unmatched: view.unmatched.filter(row => row.date.startsWith(`${month}-`)) };
+}

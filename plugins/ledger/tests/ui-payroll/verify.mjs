@@ -67,8 +67,24 @@ test("сверка зарплаты: загрузка справки, выпла
   await form.getByRole("button", { name: "Закрыть" }).click();
 
   const payments = screen.getByRole("table", { name: "Выплаты по расчётным листкам" });
-  await payments.getByText("№ 324", { exact: true }).waitFor();
   const rowsOf = table => table.locator("tr").evaluateAll(rows => rows.map(row => [...row.cells].map(cell => cell.innerText.trim())).filter(cells => cells.length));
+  // The context month (December) has neither a payslip nor receipts; October shows only its own.
+  await screen.getByText("Расчётного листка за декабрь 2026 нет.", { exact: true }).waitFor();
+  await screen.getByText("Поступлений без листка за декабрь 2026 нет.", { exact: true }).waitFor();
+  for (let step = 0; step < 2; step++) await bar.getByRole("button", { name: "Предыдущий месяц" }).click();
+  await bar.getByText("Октябрь 2026", { exact: true }).waitFor();
+  await screen.getByRole("heading", { name: "Выплаты по расчётным листкам · Октябрь 2026" }).waitFor();
+  assert.deepEqual(await rowsOf(payments), [
+    ["Ведомость", "Дата", "Сумма", "Получено", "Состояние", "Действия"],
+    ["Октябрь 2026"],
+    ["№ 324", "20.10.2026", `42${nb}500,00${nb}₽`, "21.10.2026", "Получено", "Отвязать"],
+    ["№ 331", "05.11.2026", `59${nb}500,00${nb}₽`, "05.11.2026", "Получено", "Отвязать"],
+  ]);
+  assert.deepEqual((await rowsOf(screen.getByRole("table", { name: "Поступления без листка" }))).map(row => row[0]), ["Дата", "06.10.2026"]);
+  const everything = screen.getByRole("button", { name: "Все месяцы" });
+  await everything.click();
+  assert.equal(await everything.getAttribute("aria-pressed"), "true");
+  await payments.getByText("№ 324", { exact: true }).waitFor();
   assert.deepEqual(await rowsOf(payments), [
     ["Ведомость", "Дата", "Сумма", "Получено", "Состояние", "Действия"],
     ["Октябрь 2026"],
@@ -136,7 +152,7 @@ test("сверка зарплаты: загрузка справки, выпла
   await look("marked");
 
   // The overview: receipts of the month and the follow-ups.
-  await bar.getByRole("button", { name: "Предыдущий месяц" }).click();
+  await bar.getByRole("button", { name: "Следующий месяц" }).click();
   await bar.getByText("Ноябрь 2026", { exact: true }).waitFor();
   await nav.getByRole("button", { name: "Обзор", exact: true }).click();
   const pending = body.getByRole("region", { name: "Ближайшие сверки" });
