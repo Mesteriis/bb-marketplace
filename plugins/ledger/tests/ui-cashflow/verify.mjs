@@ -30,14 +30,15 @@ async function seed(bb, rpc, token) {
     const preview = await call("accounts.previewImport", { id, format: "csv", content });
     await call("accounts.applyImport", { id, format: "csv", content, confirmation: preview.token });
   };
-  await csv(business, ["inc1,2026-07-10,10000.00,EUR,Synthetic Client invoice 1",
-    "tax1,2026-10-20,-1900.00,EUR,Pago de impuestos · Nrc. 0000AAAA1111 · NRC. 0000AAAA1111"]);
+  // As the owner's: Ledger estimates the III quarter at 2 872,21 €, the filed 130 was 2 817,85 € and so was the charge.
+  await csv(business, ["inc1,2026-08-10,15116.90,EUR,Synthetic Client invoice 1",
+    "tax1,2026-10-20,-2817.85,EUR,Pago de impuestos · Nrc. 0000AAAA1111 · NRC. 0000AAAA1111"]);
   await csv(personal, ["n1,2026-09-07,-9.99,EUR,NETFLIX.COM", "n2,2026-10-07,-9.99,EUR,NETFLIX.COM", "n3,2026-11-07,-9.99,EUR,NETFLIX.COM"]);
   await csv(current, ["r1,2026-09-15,-299.00,RUB,Синтетический Кинотеатр", "r2,2026-10-15,-299.00,RUB,Синтетический Кинотеатр",
     "r3,2026-11-15,-299.00,RUB,Синтетический Кинотеатр"]);
   const db = bb.storage.database();
   db.prepare(`INSERT INTO ledger_bank_payments (account, id, archive, year, number, net_minor, fee_minor, token, receipt)
-    VALUES (?, 'inc1', 'synthetic', 2026, 1, '1000000', '0', ?, 'Синтетика')`).run(business, "0".repeat(64));
+    VALUES (?, 'inc1', 'synthetic', 2026, 1, '1511690', '0', ?, 'Синтетика')`).run(business, "0".repeat(64));
   const balance = db.prepare("INSERT INTO ledger_account_balances (account, currency, product, on_date, minor) VALUES (?, ?, ?, ?, ?)");
   balance.run(business, "EUR", "main", "2026-12-02", "300000");
   balance.run(personal, "EUR", "main", "2026-11-20", "700000");
@@ -77,19 +78,26 @@ test("кешфлоу: регионы порознь, конверты, нало�
   ]);
   await russia.getByText("Налогов нет: НДФЛ удерживает работодатель.", { exact: true }).waitFor();
 
-  // The tax target: an estimate waiting for PBA; the bank tax payment of the accrued III quarter counted as its 130.
+  // The tax target: an estimate waiting for PBA. The charge differs from Ledger's estimate: the III quarter is a probable
+  // advance waiting for the declaration in the archive, never «не внесено».
   const goal = body.getByRole("region", { name: "Налоговая цель года" });
   await goal.getByText("Оценка, ждёт PBA", { exact: true }).waitFor();
   assert.deepEqual(await goal.locator(".ledger-metric").evaluateAll(items => items.map(item =>
     [item.querySelector("dt").textContent, item.querySelector("dd").textContent])), [
-    ["Чистый доход с начала года", `10${nb}000,00${nb}€`], ["Аванс 130 за год (20 %)", `1${nb}900,00${nb}€`],
-    ["Внесено", `1${nb}900,00${nb}€`], ["К уплате до конца года", `0,00${nb}€`],
+    ["Чистый доход с начала года", `15${nb}116,90${nb}€`], ["Аванс 130 за год (20 %)", `2${nb}872,21${nb}€`],
+    ["Внесено", "нет данных об уплате"], ["К уплате до конца года", `0,00${nb}€`],
   ]);
   await goal.getByText("Годовая декларация 2026: возможен учёт дохода из России — уточняется с PBA.", { exact: true }).waitFor();
+  await goal.getByText("Вероятно, аванс 130 за III квартал — подтвердите: внесите декларацию в архив AEAT.", { exact: true }).waitFor();
+  assert.equal(await spain.locator('[data-envelope="taxes"]').getByText("Не внесено", { exact: false }).count(), 0, "III квартал не просрочен");
+  await goal.locator("summary", { hasText: "Кварталы модели 130" }).click();
+  const thirdQuarter = goal.getByRole("list", { name: "Кварталы модели 130" }).locator("li", { hasText: "III квартал 2026" });
+  await thirdQuarter.getByText("Вероятно уплачено — подтвердите: внесите декларацию в архив AEAT", { exact: true }).waitFor();
   await goal.getByText("IV квартал · Modelo 130 · срок 30.01.2027 (нормативный)", { exact: true }).waitFor();
   await goal.locator("summary", { hasText: "Источники: оплаты 1, расходы 0, платежи 1" }).click();
   await goal.getByRole("list", { name: "Оплаты клиентов" }).getByText("Synthetic Client invoice 1", { exact: true }).waitFor();
-  await goal.getByRole("list", { name: "Налоговые платежи" }).getByText("20.10.2026 · выписка, к сроку 20.10.2026", { exact: true }).waitFor();
+  await goal.getByRole("list", { name: "Налоговые платежи" })
+    .getByText("20.10.2026 · выписка, вероятно аванс к сроку 20.10.2026 — подтвердите", { exact: true }).waitFor();
   assert.equal(await goal.locator("progress").count(), 0, "без потребности прогресс не показан");
   await goal.locator("summary", { hasText: "Допущения расчёта" }).click();
 

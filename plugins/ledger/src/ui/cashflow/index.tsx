@@ -7,7 +7,7 @@ import { Metrics } from "../kit/metrics.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import { RowList } from "../kit/row-list.tsx";
-import { balanceStatus, coverage, figure, quarterText, setAsideText, sourceDay, targetActions, taxMetrics } from "./model.ts";
+import { balanceStatus, coverage, figure, overdueText, quarterRows, quarterText, setAsideText, sourceDay, targetActions, taxMetrics } from "./model.ts";
 import "./cashflow.css";
 
 type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
@@ -79,7 +79,8 @@ function Sources({ target }: { target: TaxTarget }) {
     {payments.rows.length ? <RowList label="Налоговые платежи" items={payments.rows.map(row => ({
       id: row.id, title: row.label,
       detail: `${sourceDay(row.date)} · ${row.kind === "archive" ? "архив AEAT" : row.kind === "bank"
-        ? `выписка, к сроку ${sourceDay(row.deadline ?? row.date)}` : "выписка, не отнесён к 130"}`,
+        ? `выписка, к сроку ${sourceDay(row.deadline ?? row.date)}` : row.kind === "probable"
+        ? `выписка, вероятно аванс к сроку ${sourceDay(row.deadline ?? row.date)} — подтвердите` : "выписка, не отнесён к 130"}`,
       meta: <strong>{amount(row.minor, "EUR")}</strong> }))} /> : <EmptyState>Нет данных об уплате.</EmptyState>}
   </Disclosure>;
 }
@@ -93,16 +94,20 @@ function TaxGoal({ view, navigate }: { view: CashflowView; navigate: CashflowPro
     <p className="ledger-overview-muted">{target.regime.source}</p>
     {target.quarter && <p className="ledger-overview-muted">{quarterText(target.quarter)}</p>}
     <Metrics label={`Налоговая цель ${target.year} · EUR`} items={metrics} />
-    {aside && aside.reservedMinor !== null && aside.neededMinor !== "0" && <div className="ledger-cashflow-coverage">
+    {aside && aside.reservedMinor !== null && (aside.neededMinor !== "0" || aside.overdueMinor !== "0") && <div className="ledger-cashflow-coverage">
       <progress max={100} value={coverage(aside) ?? 0} aria-label="Покрытие налогов: отложено из нужного" />
       <p className="ledger-overview-muted">
-        Отложено {amount(aside.reservedMinor, "EUR")} из {amount(aside.neededMinor, "EUR")} на счёте autónomo · {coverage(aside)} %
+        Отложено {amount(aside.reservedMinor, "EUR")} из {amount((BigInt(aside.neededMinor) + BigInt(aside.overdueMinor)).toString(), "EUR")} на счёте autónomo · {coverage(aside)} %
       </p>
     </div>}
     {target.otherPaidMinor !== "0" && <p className="ledger-overview-muted">
       Другие налоговые платежи, не отнесены к 130: {amount(target.otherPaidMinor, "EUR")}
     </p>}
     {target.notes.map(note => <Notice key={note} tone="warning">{note}</Notice>)}
+    <Disclosure label="Кварталы модели 130">
+      <RowList label="Кварталы модели 130" items={quarterRows(target.year, target.quarters).map(row => ({
+        id: row.id, title: row.title, detail: row.detail, meta: <strong>{row.value}</strong> }))} />
+    </Disclosure>
     <Sources target={target} />
     <Disclosure label="Допущения расчёта">
       <ul className="ledger-cashflow-assumptions">{target.assumptions.map(text => <li key={text}>{text}</li>)}</ul>
@@ -122,6 +127,7 @@ export function Cashflow({ data, navigate }: CashflowProps) {
   return <section className="ledger-cashflow" aria-label="Деньги по регионам">
     <div className="ledger-cashflow-regions">
       <Region region={view.spain} navigate={navigate}>
+        {view.setAside && overdueText(view.setAside) && <Notice tone="warning" urgent>{overdueText(view.setAside)}</Notice>}
         {view.setAside && <p className="ledger-cashflow-aside">{setAsideText(view.setAside)}
           <span className="ledger-badge" data-tone="warning">оценка</span></p>}
         <TaxGoal view={view} navigate={navigate} />

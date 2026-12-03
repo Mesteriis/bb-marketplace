@@ -53,8 +53,9 @@ const sourceList = <T extends z.ZodType>(row: T) => z.strictObject({
 });
 export const taxPaymentRow = z.strictObject({
   /** `archive` — a model 130 payment of the AEAT archive; `bank` — a «Pago de impuestos» matched to an accrued 130;
-   * `other` — a tax payment not put against any 130 (renta, 303 or else): shown, never counted as paid. */
-  kind: z.enum(["archive", "bank", "other"]), id: z.string(), date: day, minor: unsignedMinor,
+   * `probable` — the one tax payment in a quarter's window without the archive: probably its 130, not counted as paid,
+   * the quarter not asked for again; `other` — not put against any 130 (renta, 303 or else): never counted as paid. */
+  kind: z.enum(["archive", "bank", "probable", "other"]), id: z.string(), date: day, minor: unsignedMinor,
   /** «Modelo 130» for an archive payment; the statement text for a bank one. */
   label: z.string(),
   /** The quarter of model 130 it paid and that quarter's deadline. */
@@ -63,12 +64,15 @@ export const taxPaymentRow = z.strictObject({
 /** One quarter of model 130 of the target year. */
 export const quarterState = z.strictObject({
   quarter: z.int().min(1).max(4), from: day, through: day, opensOn: day, dueOn: day,
+  /** Ledger's own estimate of the quarter's advance; `filedMinor` — what the filed 130 of the archive carries. */
+  estimateMinor: unsignedMinor.nullable(), filedMinor: unsignedMinor.nullable(),
   /** This quarter's own advance (cumulative 20 % less the earlier quarters'); `null` when it cannot be counted. */
   accruedMinor: unsignedMinor.nullable(), paidMinor: unsignedMinor,
   /** Left to pay once everything paid this year covers the quarters in order. */
   unpaidMinor: unsignedMinor.nullable(),
-  /** `before_start` — ended before the activity began; `nothing` — nothing accrued; `accruing` — the current one. */
-  state: z.enum(["before_start", "nothing", "accruing", "due", "overdue", "paid", "upcoming"]),
+  /** `before_start` — ended before the activity began; `nothing` — nothing accrued; `accruing` — the current one;
+   * `probable` — a lone tax payment in its window, waiting for the declaration in the archive. */
+  state: z.enum(["before_start", "nothing", "accruing", "due", "overdue", "paid", "probable", "upcoming"]),
 });
 export type QuarterState = z.output<typeof quarterState>;
 
@@ -96,6 +100,8 @@ export const taxTarget = z.strictObject({
     certainty: z.enum(["published", "statutory"]),
   }).nullable(),
   quarters: quarterState.array(),
+  /** Quarters of the year before not paid after their deadline: shown as a debt to pay at once until paid. */
+  carryover: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4), dueOn: day, unpaidMinor: unsignedMinor }).array(),
   assumptions: z.string().array(), notes: z.string().array(),
   sources: z.strictObject({
     income: sourceList(sourceRow),
@@ -106,11 +112,16 @@ export const taxTarget = z.strictObject({
 export type TaxTarget = z.output<typeof taxTarget>;
 
 export const setAside = z.strictObject({
+  /** Past its deadline and not paid: to pay at once, never spread over months. */
+  overdueMinor: unsignedMinor,
+  /** What accrues or is due by `dueOn`: spread over this month and the ones left. */
   neededMinor: unsignedMinor,
   /** On the open autónomo accounts, up to what is needed; `null` — no balance of such an account. */
   reservedMinor: unsignedMinor.nullable(), monthlyMinor: unsignedMinor,
   /** Whole months from this one to the deadline's (10.04 → 20.04 is 0): the sum is split over `months + 1` transfers. */
-  months: z.int().nonnegative(), dueOn: day, review: needsReview,
+  months: z.int().nonnegative(),
+  /** `null` — every advance of the year is paid and nothing accrues. */
+  dueOn: day.nullable(), review: needsReview,
 });
 
 export const cashflowViewSchema = z.strictObject({

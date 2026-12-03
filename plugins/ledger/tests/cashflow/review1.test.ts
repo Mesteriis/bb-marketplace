@@ -68,7 +68,7 @@ test("окно срока: 10 апреля к уплате I квартал со
     ["К уплате: I квартал 2026, срок 20.04.2026", "200000"], ["Начислено за II квартал на сегодня, срок 20.07.2026", "0"],
     ["IVA не считается: нет данных", null],
   ]);
-  assert.deepEqual(result.setAside, { neededMinor: "200000", reservedMinor: null, monthlyMinor: "200000", months: 0, dueOn: "2026-04-20",
+  assert.deepEqual(result.setAside, { overdueMinor: "0", neededMinor: "200000", reservedMinor: null, monthlyMinor: "200000", months: 0, dueOn: "2026-04-20",
     review: "needs_review" });
 });
 

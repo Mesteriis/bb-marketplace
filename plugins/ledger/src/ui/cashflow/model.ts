@@ -23,14 +23,20 @@ export const targetActions: Record<CashflowTarget, string> = {
   tax: "К налогам",
 };
 
-/** Per cent of the needed sum already on the autónomo account; `null` without such an account's balance. */
+/** Per cent of what is owed (overdue and ahead) already on the autónomo account; `null` without such a balance. */
 export function coverage(aside: NonNullable<CashflowView["setAside"]>) {
   if (aside.reservedMinor === null) return null;
-  const needed = BigInt(aside.neededMinor);
+  const needed = BigInt(aside.neededMinor) + BigInt(aside.overdueMinor);
   return needed === 0n ? 100 : Number(BigInt(aside.reservedMinor) * 100n / needed);
 }
 
+/** The overdue advances: to pay at once, never spread over months. */
+export function overdueText(aside: NonNullable<CashflowView["setAside"]>) {
+  return aside.overdueMinor === "0" ? null : `Просрочено, внести сразу: ${amount(aside.overdueMinor, "EUR")}`;
+}
+
 export function setAsideText(aside: NonNullable<CashflowView["setAside"]>) {
+  if (aside.dueOn === null) return aside.overdueMinor === "0" ? "Откладывать не нужно: авансы 130 внесены" : "Других авансов к сроку нет";
   const due = dayText(aside.dueOn);
   if (aside.neededMinor === "0") return `Налогов к ${due} не начислено`;
   if (aside.reservedMinor === null) return `Нет данных о счетах autónomo: к ${due} нужно ${amount(aside.neededMinor, "EUR")}`;
@@ -60,3 +66,19 @@ export function quarterText(quarter: NonNullable<TaxTarget["quarter"]>) {
 }
 
 export const sourceDay = formatDay;
+
+const stateText: Record<TaxTarget["quarters"][number]["state"], string> = {
+  before_start: "До начала деятельности", nothing: "Ничего не начислено", accruing: "Начисляется", due: "К уплате",
+  overdue: "Не внесено, срок прошёл", paid: "Уплачено", probable: "Вероятно уплачено — подтвердите: внесите декларацию в архив AEAT",
+  upcoming: "Впереди",
+};
+
+/** Quarters of model 130 for the list: the deadline, the state, what was filed against Ledger's estimate. */
+export function quarterRows(year: number, quarters: readonly TaxTarget["quarters"][number][]) {
+  return quarters.map(row => {
+    const filed = row.filedMinor !== null && row.estimateMinor !== null && row.filedMinor !== row.estimateMinor
+      ? ` · подано ${amount(row.filedMinor, "EUR")}, оценка Ledger ${amount(row.estimateMinor, "EUR")}` : "";
+    return { id: `${row.quarter}:${row.state}`, title: `${roman[row.quarter - 1]} квартал ${year} · срок ${dayText(row.dueOn)}`,
+      detail: `${stateText[row.state]}${filed}`, value: row.state === "before_start" || row.accruedMinor === null ? "—" : amount(row.accruedMinor, "EUR") };
+  });
+}

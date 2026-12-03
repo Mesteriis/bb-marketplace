@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { balanceStatus, coverage, figure, quarterText, setAsideText, taxMetrics } from "../../src/ui/cashflow/model.ts";
+import { balanceStatus, coverage, figure, overdueText, quarterText, setAsideText, taxMetrics } from "../../src/ui/cashflow/model.ts";
 
 const nb = " ";
 const box = { id: "free" as const, title: "Свободно", currency: "EUR", note: "", lines: [], target: null, review: null, incoming: false };
@@ -20,7 +20,8 @@ test("остаток счёта: дата актуальности, устаре
 });
 
 test("покрытие и «отложить в этом месяце»; без счёта autónomo — «нет данных о счетах», не «хватает» и не 100 %", () => {
-  const base = { neededMinor: "200000", reservedMinor: "50000", monthlyMinor: "75000", months: 1, dueOn: "2027-01-30", review: "needs_review" as const };
+  const base = { overdueMinor: "0", neededMinor: "200000", reservedMinor: "50000" as string | null, monthlyMinor: "75000", months: 1,
+    dueOn: "2027-01-30" as string | null, review: "needs_review" as const };
   assert.equal(coverage(base), 25);
   assert.equal(coverage({ ...base, neededMinor: "0", reservedMinor: "0" }), 100);
   assert.equal(coverage({ ...base, reservedMinor: null }), null);
@@ -31,6 +32,11 @@ test("покрытие и «отложить в этом месяце»; без 
   assert.equal(setAsideText({ ...base, reservedMinor: null, monthlyMinor: "100000" }),
     `Нет данных о счетах autónomo: к 30.01.2027 нужно 2${nb}000,00${nb}€`);
   assert.equal(setAsideText({ ...base, neededMinor: "0", reservedMinor: null, monthlyMinor: "0" }), "Налогов к 30.01.2027 не начислено");
+  assert.equal(setAsideText({ ...base, neededMinor: "0", reservedMinor: "0", monthlyMinor: "0", dueOn: null }), "Откладывать не нужно: авансы 130 внесены");
+  // The overdue debt is a line of its own, to pay at once; the coverage counts it too.
+  assert.equal(overdueText({ ...base, overdueMinor: "190000" }), `Просрочено, внести сразу: 1${nb}900,00${nb}€`);
+  assert.equal(overdueText(base), null);
+  assert.equal(coverage({ ...base, overdueMinor: "200000" }), 12);
 });
 
 test("налоговая цель: показатели, квартал и срок", () => {
@@ -44,4 +50,20 @@ test("налоговая цель: показатели, квартал и ср�
     ["не считается", "нет данных об уплате", "не считается"]);
   assert.equal(quarterText({ form: "130", quarter: 4, year: 2026, from: "2026-10-01", through: "2026-12-31", dueOn: "2027-01-30", certainty: "statutory" }),
     "IV квартал · Modelo 130 · срок 30.01.2027 (нормативный)");
+});
+
+test("кварталы 130: подано против оценки Ledger, вероятный аванс ждёт декларации", async () => {
+  const { quarterRows } = await import("../../src/ui/cashflow/model.ts");
+  const base = { from: "2026-07-01", through: "2026-09-30", opensOn: "2026-10-01", dueOn: "2026-10-20", paidMinor: "0", unpaidMinor: "0" };
+  assert.deepEqual(quarterRows(2026, [
+    { ...base, quarter: 3, estimateMinor: "287221", filedMinor: "281785", accruedMinor: "281785", paidMinor: "281785", state: "paid" as const },
+    { ...base, quarter: 3, estimateMinor: "287221", filedMinor: null, accruedMinor: "287221", state: "probable" as const },
+    { ...base, quarter: 1, estimateMinor: null, filedMinor: null, accruedMinor: "0", state: "before_start" as const },
+  ]), [
+    { id: "3:paid", title: "III квартал 2026 · срок 20.10.2026", detail: `Уплачено · подано 2${nb}817,85${nb}€, оценка Ledger 2${nb}872,21${nb}€`,
+      value: `2${nb}817,85${nb}€` },
+    { id: "3:probable", title: "III квартал 2026 · срок 20.10.2026",
+      detail: "Вероятно уплачено — подтвердите: внесите декларацию в архив AEAT", value: `2${nb}872,21${nb}€` },
+    { id: "1:before_start", title: "I квартал 2026 · срок 20.10.2026", detail: "До начала деятельности", value: "—" },
+  ]);
 });

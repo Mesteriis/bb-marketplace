@@ -22,6 +22,8 @@ export type SubscriptionFact = {
 /** A payment of the AEAT archive, by the model and year of its declaration. */
 export type ArchivePayment = {
   id: string; model: string; year: number;
+  /** The declaration it pays (its period and model); absent in older callers. */
+  declarationId?: string;
   /** The quarter of the declaration's period (1T–4T); `null` when the period is not a quarter. */
   quarter: number | null; paidOn: string; minor: string; bank: { account: string; operationId: string } | null;
 };
@@ -30,6 +32,9 @@ export type ArchivePayment = {
 export type TaxRegime = {
   method: "normal" | "simplified"; activity: "business" | "professional"; startsOn: string | null; source: string; confirmed: boolean;
 };
+
+/** A declaration of the AEAT archive by model and quarter: a filed 130 is the quarter's advance, whatever Ledger estimates. */
+export type ArchiveDeclaration = { id: string; model: string; year: number; quarter: number | null };
 
 const scenario = { kind: "scenario", id: "cashflow-owner-irpf-130" } as const;
 /** No art. 110.3(c) reduction: the last year's net income is taken as above EUR 12,000 (an assumption for PBA). */
@@ -44,7 +49,8 @@ export function assumptionsFor(regime: TaxRegime, year: number) {
     "Клиенты не удерживают IRPF: удержания 0.",
     "Уменьшение по ст. 110.3(c) не применяется: доход прошлого года считается выше 12 000 €.",
     "Вычеты — расходы Ledger, подписки autónomo и операции, размеченные владельцем как autónomo; амортизация, Amazon Business и IVA поставщиков — в части «Налоги Испании».",
-    "Авансом 130 считается списание «Pago de impuestos» на сумму начисленного за квартал в окне его срока или платёж 130 архива AEAT.",
+    "Поданная 130 из архива AEAT главнее оценки Ledger: аванс квартала — сумма её платежей (negativa — 0).",
+    "Без архива «Pago de impuestos» на сумму оценки в окне срока — аванс 130; единственное другое в окне — «вероятно, аванс», ждёт декларации в архиве.",
     "Российский контур (зарплата, НДФЛ у работодателя) не входит.",
   ];
 }
@@ -82,17 +88,36 @@ export function targetYear(today: string) {
   return today <= quarterOf(year - 1, 4).dueOn ? year - 1 : year;
 }
 
-export function yearTaxTarget(input: {
+type TargetInput = {
   today: string; operations: readonly CashOperation[]; subscriptions: ReadonlyMap<string, SubscriptionFact>;
-  archivePayments: readonly ArchivePayment[]; regime: TaxRegime;
-}): TaxTarget {
+  archivePayments: readonly ArchivePayment[]; archiveDeclarations?: readonly ArchiveDeclaration[]; regime: TaxRegime;
+};
+
+/** The year in play, and the quarters of the year before still not paid after their deadline: a debt does not vanish
+ * with the turn of the year. */
+export function yearTaxTarget(input: TargetInput): TaxTarget {
+  const year = targetYear(input.today);
+  const target = computeYear(input, year);
+  if (year !== Number(input.today.slice(0, 4)) || (input.regime.startsOn && input.regime.startsOn > `${year - 1}-12-31`)) return target;
+  const previous = computeYear(input, year - 1);
+  const carryover = previous.quarters.filter(row => row.state === "overdue" && row.unpaidMinor !== null && row.unpaidMinor !== "0")
+    .map(row => ({ year: year - 1, quarter: row.quarter, dueOn: row.dueOn, unpaidMinor: row.unpaidMinor! }));
+  if (!carryover.length) return target;
+  return { ...target, carryover,
+    notes: [...carryover.map(row => `Не внесён аванс 130 за ${romanQuarter[row.quarter - 1]} квартал ${row.year} — внесите сразу.`), ...target.notes] };
+}
+
+function computeYear(input: TargetInput, year: number): TaxTarget {
   const { today, regime } = input;
-  const year = targetYear(today);
   const yearStart = `${year}-01-01`;
   const yearEnd = `${year}-12-31`;
   const until = today < yearEnd ? today : yearEnd;
   // Before the activity began there is nothing of it to count (the empty quarters before the alta).
   const from = regime.startsOn && regime.startsOn > yearStart ? regime.startsOn : yearStart;
+  // Tax payments of a year: after the window of the last year's fourth quarter, up to the end of its own (30 January + 10).
+  const paymentsFrom = addDays(quarterOf(year - 1, 4).dueOn, sameDays);
+  const ownEnd = addDays(quarterOf(year, 4).dueOn, sameDays);
+  const paymentsUntil = today < ownEnd ? today : ownEnd;
   const linked = new Set(input.archivePayments.flatMap(row => row.bank ? [`${row.bank.account}\u0000${row.bank.operationId}`] : []));
   const income: TaxTarget["sources"]["income"]["rows"] = [];
   const expenses: TaxTarget["sources"]["expenses"]["rows"] = [];
@@ -104,7 +129,7 @@ export function yearTaxTarget(input: {
     const taxPayment = debit && isAeatTaxPayment(row.description);
     // «Не учитывать» is the owner's word: such a payment counts nowhere.
     if (taxPayment) {
-      if (row.sphere !== "excluded" && row.currency === "EUR" && row.date >= yearStart && row.date <= today
+      if (row.sphere !== "excluded" && row.currency === "EUR" && row.date > paymentsFrom && row.date <= paymentsUntil
         && !linked.has(`${row.account}\u0000${row.id}`)) bankTaxes.push(row);
       continue;
     }
@@ -129,16 +154,30 @@ export function yearTaxTarget(input: {
   const total = (rows: readonly { minor: string }[]) => rows.reduce((sum, row) => sum + BigInt(row.minor), 0n);
   const netThrough = (date: string) => total(income.filter(row => row.date <= date)) - total(expenses.filter(row => row.date <= date));
 
+  // A filed 130 outranks the estimate: the quarter's advance is what its payments carry (a negative or zero result has
+  // none). Later quarters take the filed sums as the earlier advances.
+  const archive = input.archivePayments.filter(row => row.model === "130" && row.year === year).map(row => ({
+    ...row, quarter: row.quarter ?? quarterOfPayment(year, row.paidOn),
+  }));
+  const filed = new Map<number, bigint>();
+  for (const declaration of input.archiveDeclarations ?? []) {
+    if (declaration.model !== "130" || declaration.year !== year || !declaration.quarter) continue;
+    const own = archive.filter(row => row.declarationId === declaration.id);
+    filed.set(declaration.quarter, (filed.get(declaration.quarter) ?? 0n) + own.reduce((sum, row) => sum + BigInt(row.minor), 0n));
+  }
+
   // Cumulative 20 % to the end of each quarter (or today), less the earlier quarters' own advances.
   const currentQuarter = today <= yearEnd ? Math.ceil(Number(today.slice(5, 7)) / 3) : 4;
   const issues = new Set<string>();
   let accruedBefore = 0n;
   let cumulative: bigint | null = 0n;
   const accrued: (bigint | null)[] = [];
+  const estimates: (bigint | null)[] = [];
   for (let quarter = 1; quarter <= currentQuarter; quarter++) {
     const period = quarterOf(year, quarter);
     if (regime.startsOn && period.through < regime.startsOn) {
       accrued.push(0n);
+      estimates.push(null);
       continue;
     }
     const on = quarter === currentQuarter && until < period.through ? until : period.through;
@@ -148,25 +187,24 @@ export function yearTaxTarget(input: {
       ...regime.method === "simplified" ? { excludeSimplifiedAllowance: false } : {},
       priorAdvanceBeforeReductionMinor: "0", previousNetIncomeMinor: previousAboveReduction,
     });
+    let estimate: bigint | null = null;
     if (!result.estimate || cumulative === null) {
       for (const issue of result.issues) issues.add(issue);
       cumulative = null;
-      accrued.push(null);
-      continue;
+    } else {
+      cumulative = BigInt(result.estimate.amountMinor);
+      estimate = positive(cumulative - accruedBefore);
     }
-    cumulative = BigInt(result.estimate.amountMinor);
-    const own = positive(cumulative - accruedBefore);
+    estimates.push(estimate);
+    const own = filed.get(quarter) ?? estimate;
     accrued.push(own);
-    accruedBefore += own;
+    if (own !== null) accruedBefore += own;
   }
 
   // Payments: the archive's 130 is the payment; a bank «Pago de impuestos» is an advance only when it pays the
   // accrued sum of a quarter in its filing window and is not that same archive payment again.
   const payments: TaxTarget["sources"]["payments"]["rows"] = [];
   const paid = new Array<bigint>(5).fill(0n);
-  const archive = input.archivePayments.filter(row => row.model === "130" && row.year === year).map(row => ({
-    ...row, quarter: row.quarter ?? quarterOfPayment(year, row.paidOn),
-  }));
   for (const row of archive) {
     payments.push({ kind: "archive", id: row.id, date: row.paidOn, minor: row.minor, label: "Modelo 130", quarter: row.quarter,
       deadline: row.quarter ? quarterOf(year, row.quarter).dueOn : null });
@@ -183,7 +221,7 @@ export function yearTaxTarget(input: {
       continue;
     }
     const quarter = [1, 2, 3, 4].find(index => {
-      if (index > accrued.length || matchedBank.has(index)) return false;
+      if (index > accrued.length || matchedBank.has(index) || filed.has(index)) return false;
       const own = quarterOf(year, index);
       return row.date >= own.opensOn && row.date <= addDays(own.dueOn, sameDays) && accrued[index - 1] !== null
         && accrued[index - 1]! > 0n && accrued[index - 1]!.toString() === minor && paid[index] === 0n;
@@ -196,13 +234,28 @@ export function yearTaxTarget(input: {
     } else payments.push({ ...base, kind: "other", quarter: null, deadline: null });
   }
 
+  // Without the archive: the one unassigned tax payment in a quarter's window is probably its 130. It is not counted as
+  // paid, but the quarter is not shown overdue nor asked for again until the owner files it in the archive.
+  const probable = new Set<number>();
+  const crowded: number[] = [];
+  for (let index = 1; index <= accrued.length; index++) {
+    const own = quarterOf(year, index);
+    if (filed.has(index) || paid[index] > 0n || !accrued[index - 1] || today < own.opensOn) continue;
+    const candidates = payments.filter(row => row.kind === "other" && row.date >= own.opensOn && row.date <= addDays(own.dueOn, sameDays));
+    if (candidates.length === 1) {
+      Object.assign(candidates[0], { kind: "probable", quarter: index, deadline: own.dueOn });
+      probable.add(index);
+    } else if (candidates.length > 1) crowded.push(index);
+  }
+
   // What was paid covers the quarters in order: an overpaid quarter covers the next one, as the cumulative 130 does.
   let left = paid.reduce((sum, value) => sum + value, 0n);
   const quarters: TaxTarget["quarters"] = [1, 2, 3, 4].map(index => {
     const { certainty: _, ...own } = quarterOf(year, index);
     const owed = index > accrued.length ? 0n : accrued[index - 1];
     let unpaid: bigint | null = null;
-    if (owed !== null) {
+    if (probable.has(index)) unpaid = 0n;
+    else if (owed !== null) {
       const covered = owed < left ? owed : left;
       left -= covered;
       unpaid = owed - covered;
@@ -211,10 +264,14 @@ export function yearTaxTarget(input: {
       : index > accrued.length ? "upcoming"
       : index === currentQuarter && today <= own.through ? "accruing"
       : owed === null ? "accruing"
+      : probable.has(index) ? "probable"
       : owed === 0n ? "nothing"
       : unpaid === 0n ? "paid"
       : today > own.dueOn ? "overdue" : "due";
-    return { ...own, accruedMinor: owed === null ? null : owed.toString(), paidMinor: paid[index].toString(),
+    const estimate = index > estimates.length ? null : estimates[index - 1];
+    return { ...own, estimateMinor: estimate === null ? null : estimate.toString(),
+      filedMinor: filed.has(index) ? filed.get(index)!.toString() : null,
+      accruedMinor: owed === null ? null : owed.toString(), paidMinor: paid[index].toString(),
       unpaidMinor: unpaid === null ? null : unpaid.toString(), state };
   });
 
@@ -230,11 +287,15 @@ export function yearTaxTarget(input: {
   const notes: string[] = [];
   if (regime.startsOn && regime.startsOn > today) notes.push("Деятельность ещё не началась: авансов нет.");
   if (status === "unsupported") notes.push(`Правила IRPF ${year} года не заведены: аванс не считается.`);
-  else if (issues.has("comparison")) {
+  else if (status === "needs_data" && issues.has("comparison")) {
     notes.push(`Авансы ${year}: ставка 19 или 20 % зависит от оборота ${year - 2} года (ст. 101.11 LIRPF) — ждёт PBA.`);
   } else if (status === "needs_data") notes.push(`Аванс не считается: не хватает данных (${[...issues].join(", ")}) — ждёт PBA.`);
-  if (!payments.some(row => row.kind !== "other")) notes.push("Нет данных об уплате авансов: внесено считается 0.");
+  if (!payments.some(row => row.kind === "archive" || row.kind === "bank")) notes.push("Нет данных об уплате авансов: внесено считается 0.");
   if (other > 0n) notes.push("Другие налоговые платежи не отнесены к авансам 130: renta, 303 или иное — ждёт PBA.");
+  for (const index of probable) notes.push(`Вероятно, аванс 130 за ${romanQuarter[index - 1]} квартал — подтвердите: внесите декларацию в архив AEAT.`);
+  for (const index of crowded) {
+    notes.push(`Несколько налоговых платежей в окне срока ${romanQuarter[index - 1]} квартала — подтвердите: внесите декларацию в архив AEAT.`);
+  }
   if (foreignIncome) notes.push(`Оплаты клиентов не в EUR не учтены: ${foreignIncome}.`);
   notes.push(`Годовая декларация ${year}: возможен учёт дохода из России — уточняется с PBA.`);
 
@@ -247,12 +308,13 @@ export function yearTaxTarget(input: {
     regime: { method: regime.method, startsOn: regime.startsOn, source: regime.source, confirmed: regime.confirmed },
     allowanceMinor: allowance?.toString() ?? null,
     incomeMinor: incomeTotal.toString(), expensesMinor: expenseTotal.toString(), netMinor: net.toString(),
-    advanceMinor: advance?.toString() ?? null, paidMinor: paidTotal.toString(), paidKnown: payments.some(row => row.kind !== "other"),
+    advanceMinor: advance?.toString() ?? null, paidMinor: paidTotal.toString(), paidKnown: payments.some(row => row.kind === "archive" || row.kind === "bank"),
     otherPaidMinor: other.toString(),
-    dueMinor: advance === null ? null : positive(advance - paidTotal).toString(),
+    dueMinor: quarters.some(row => row.unpaidMinor === null) ? null
+      : quarters.reduce((sum, row) => sum + BigInt(row.unpaidMinor!), 0n).toString(),
     quarter: next && nextFull ? { form: "130", quarter: next.quarter, year, from: next.from, through: next.through, dueOn: next.dueOn,
       certainty: nextFull.certainty } : null,
-    quarters, assumptions: assumptionsFor(regime, year), notes,
+    quarters, carryover: [], assumptions: assumptionsFor(regime, year), notes,
     sources: { income: latest(income), expenses: latest(expenses), payments: latest(payments) },
   };
 }

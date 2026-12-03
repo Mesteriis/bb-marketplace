@@ -145,8 +145,10 @@ test("«Pago de impuestos» с любого счёта Испании: аван�
       op({ date: "2026-06-30", minor: "5000000", invoice }),
       op({ account: "BBVA-PER", accountTitle: "Банк BBVA-PER", date: "2026-07-20", minor: "-1000000",
         description: "Pago de impuestos · Nrc. 0000AAAA1111 · NRC. 0000AAAA1111", sphere: "business", category: "taxes" }),
-      // Paid in January for the last quarter of 2025: not an advance of 2026.
+      // Paid in January for the last quarter of 2025: in the window of 2025, not a payment of 2026 at all.
       op({ date: "2026-01-25", minor: "-90000", description: "PAGO DE IMPUESTOS NRC 0000BBBB2222" }),
+      // Renta in June: not an advance.
+      op({ date: "2026-06-25", minor: "-30000", description: "Pago de impuestos NRC 0000DDDD4444" }),
       // Linked to an archive payment already: counted once, from the archive.
       op({ id: "bank-matched", date: "2026-04-17", minor: "-120000", description: "Pago de impuestos NRC 0000CCCC3333" }),
     ],
@@ -158,11 +160,11 @@ test("«Pago de impuestos» с любого счёта Испании: аван�
   assert.equal(target.expensesMinor, "0");
   assert.equal(target.advanceMinor, "1000000");
   assert.equal(target.paidMinor, "1120000");
-  assert.equal(target.otherPaidMinor, "90000");
+  assert.equal(target.otherPaidMinor, "30000");
   assert.equal(target.dueMinor, "0");
   assert.deepEqual(target.sources.payments.rows.map(row => [row.date, row.minor, row.kind, row.quarter, row.deadline]), [
-    ["2026-01-25", "90000", "other", null, null],
     ["2026-04-17", "120000", "archive", 1, "2026-04-20"],
+    ["2026-06-25", "30000", "other", null, null],
     ["2026-07-20", "1000000", "bank", 2, "2026-07-20"],
   ]);
 });
@@ -215,7 +217,8 @@ test("конверты Испании: «Свободно» = на счетах 
   assert.equal(envelope(spain, "free").minor, "766100");
   assert.equal(envelope(view.russia, "subscriptions").minor, "29900");
   // Set aside: 2 000 € needed by 30.01.2027, 3 000 € already on the autónomo account — nothing to move.
-  assert.deepEqual(view.setAside, { neededMinor: "200000", reservedMinor: "200000", monthlyMinor: "0", months: 1,
+  // The I quarter is past its deadline: the whole of it at once, nothing spread over months.
+  assert.deepEqual(view.setAside, { overdueMinor: "200000", neededMinor: "0", reservedMinor: "200000", monthlyMinor: "0", months: 1,
     dueOn: "2027-01-30", review: "needs_review" });
 });
 
@@ -223,10 +226,10 @@ test("отложить: недостающее делится поровну п�
   const view = cashflowView(input({
     accounts: [account("BBVA-AUT", "ES", ["EUR"], { purpose: "business" })],
     balances: [{ account: "BBVA-AUT", currency: "EUR", product: "main", on: "2026-12-02", minor: "50000" }],
-    operations: [op({ date: "2026-02-10", minor: "1000001", invoice })],
+    operations: [op({ date: "2026-10-10", minor: "1000001", invoice })],
   }));
   assert.equal(view.taxTarget.advanceMinor, "200000");
-  assert.deepEqual(view.setAside, { neededMinor: "200000", reservedMinor: "50000", monthlyMinor: "75000", months: 1,
+  assert.deepEqual(view.setAside, { overdueMinor: "0", neededMinor: "200000", reservedMinor: "50000", monthlyMinor: "75000", months: 1,
     dueOn: "2027-01-30", review: "needs_review" });
 });
 

@@ -7,9 +7,11 @@ import {
   accountsEnvelope, creditEnvelope, freeEnvelope, reimbursableEnvelope, setAsideFor, socialEnvelope, subscriptionsEnvelope,
   taxesEnvelope, type Compensation,
 } from "./envelopes.ts";
-import { quarterVat, yearTaxTarget, type ArchivePayment, type CashOperation, type SubscriptionFact, type TaxRegime } from "./tax.ts";
+import {
+  quarterVat, yearTaxTarget, type ArchiveDeclaration, type ArchivePayment, type CashOperation, type SubscriptionFact, type TaxRegime,
+} from "./tax.ts";
 
-export type { ArchivePayment, CashAccount, CashBalance, CashOperation, Compensation, SubscriptionFact, TaxRegime };
+export type { ArchiveDeclaration, ArchivePayment, CashAccount, CashBalance, CashOperation, Compensation, SubscriptionFact, TaxRegime };
 export type CashflowInput = {
   today: string; accounts: readonly CashAccount[]; balances: readonly CashBalance[]; operations: readonly CashOperation[];
   subscriptions: readonly SubscriptionFact[];
@@ -17,6 +19,8 @@ export type CashflowInput = {
   upcoming: readonly ExpectedPayment[];
   compensations: readonly Compensation[]; clients?: readonly { id: string; name: string }[];
   archivePayments: readonly ArchivePayment[];
+  /** Declarations of the AEAT archive: a filed 130 outranks the estimate of its quarter. */
+  archiveDeclarations?: readonly ArchiveDeclaration[];
   /** Confirmed IVA quotas of the current quarter; `null` — no IVA data. */
   vat: readonly VatEntry[] | null;
   regime: TaxRegime;
@@ -27,7 +31,7 @@ export function cashflowView(input: CashflowInput): CashflowView {
   const facts = new Map(input.subscriptions.map(row => [row.id, row]));
   const money = regionLines(input.accounts, input.balances, today);
   const taxTarget = yearTaxTarget({ today, operations: input.operations, subscriptions: facts, archivePayments: input.archivePayments,
-    regime: input.regime });
+    archiveDeclarations: input.archiveDeclarations, regime: input.regime });
 
   const esAccounts = accountsEnvelope("ES", money.ES);
   const taxes = taxesEnvelope(taxTarget, quarterVat(today, input.vat));
