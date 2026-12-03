@@ -82,3 +82,7 @@
 .ledger-expense-mark { display: inline-flex; align-items: center; gap: var(--ledger-space-1, 4px); white-space: nowrap; }
 .ledger-expense-muted { color: var(--ledger-muted, inherit); }
 .ledger-expense-row-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ledger-space-1, 4px); }
+/* Kit buttons keep their own width inside the documents cards' grids; search results wrap as a row of choices. */
+.ledger-record-card :is(form, fieldset, .ledger-source-search, .ledger-search-results) > .ledger-button { justify-self: start; }
+.ledger-record-card .ledger-search-results { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-2, 8px); }
+.ledger-record-card .ledger-search-results > p { flex-basis: 100%; }

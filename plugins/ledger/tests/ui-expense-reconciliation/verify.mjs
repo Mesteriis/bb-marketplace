@@ -120,6 +120,7 @@ try {
     body { margin: 0; font: 15px/1.5 system-ui, sans-serif }
     main { display: grid; gap: 20px; padding: 16px; max-width: 1100px; margin: auto }
     .project-fixture:not([hidden]) { display: grid; gap: 20px }
+    .project-fixture > button { justify-self: start }
   ` });
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
   const button = name => page.getByRole("button", { name, exact: true });
@@ -156,6 +157,12 @@ try {
   await label("Файл оригинала").setInputFiles(file);
   await button("Приложить оригинал").click();
   await shown("Оригинал приложен.");
+  // Document blocks use kit buttons at their own width, not stretched across the card.
+  for (const name of ["Приложить оригинал", "Найти документы"]) {
+    const [buttonWidth, cardWidth] = await button(name).evaluate(node =>
+      [node.getBoundingClientRect().width, node.closest(".ledger-record-card").getBoundingClientRect().width]);
+    assert.ok(buttonWidth < cardWidth / 2, `${name}: ${buttonWidth} из ${cardWidth}`);
+  }
   const [manual] = [...archive.readOriginals(projectId)];
   assert.deepEqual(manual.provenance, { kind: "manual", verification: "manual" });
   await label("Документ").selectOption(manual.id);
