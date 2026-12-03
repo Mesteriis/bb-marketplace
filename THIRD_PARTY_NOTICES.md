@@ -877,6 +877,19 @@ Imported from https://github.com/SawyerHood/sawyer-plugins at `8b535729dd2251ceb
 | bowser | 2.15.1 | MIT |
 | tslib | 2.9.1 | 0BSD |
 
+## unpdf in Ledger (npm package)
+
+- Used by: `plugins/ledger/src/adapters/bb/payroll/pdf-text.ts` (text of statement and payslip PDFs on the plugin
+  server); declared in `plugins/ledger/package.json` (`unpdf` 2.2.3, exact) and locked in
+  `plugins/ledger/package-lock.json`. Not copied: it is installed as a dependency and bundled into
+  `plugins/ledger/dist/server.js` by `bb plugin build`. It has no dependencies of its own; its optional peers
+  `pdfjs-dist` and `@napi-rs/canvas` are not installed, and Ledger only reads text (no rendering, no worker).
+- License: MIT, Copyright (c) 2023-PRESENT Johann Schopplich (`node_modules/unpdf/LICENSE`).
+- unpdf ships a serverless build of pdf.js (Apache-2.0, Copyright Mozilla Foundation; the full license is the Apache
+  License 2.0 reproduced under "Velo" above) with the PDFium JBIG2 decoder (BSD-3-Clause, Copyright The PDFium Authors)
+  and OpenJPEG (BSD-2-Clause). Their texts ship as `node_modules/unpdf/dist/licenses/LICENSE_PDFJS`,
+  `LICENSE_JBIG2`, `LICENSE_OPENJPEG`, `LICENSE_PDFJS_JBIG2` and `LICENSE_PDFJS_OPENJPEG`.
+
 ## Commander FTP/FTPS provider (npm package)
 
 - Used by: `plugins/commander/src/adapters/bb/ftp-session.ts`, `ftp-provider.ts`, `ftp-probe.ts`; declared in
