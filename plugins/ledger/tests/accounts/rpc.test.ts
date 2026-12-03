@@ -122,7 +122,8 @@ test("перевод между своими счетами: предложен,
   await importStatement(call, { id, format: "csv", content: ["id,date,amount,currency,description",
     "in,2026-11-04,500.00,EUR,Перевод от себя", "out,2026-11-20,-300.00,EUR,Перевод себе",
     "fx-out,2026-11-21,-100.00,EUR,Обмен", "fx-in,2026-11-21,108.00,USD,Обмен"].join("\n") + "\n" });
-  const { suggested } = await call("accounts.transfers") as { suggested: { from: { id: string }; to: { id: string } }[] };
+  const suggestedType = { suggested: [] as { from: { id: string }; to: { id: string } }[] };
+  const { suggested } = await call("accounts.transfers") as typeof suggestedType;
   assert.deepEqual(suggested.map(row => [row.from.id, row.to.id]), [["to-personal", "in"], ["out", "from-personal"]]);
   assert.deepEqual((await call("bank.unmatched", { ...contract, account: "bbva-autonomo" }) as { id: string }[]).map(row => row.id).sort(),
     ["from-personal", "to-personal"]);
@@ -131,6 +132,10 @@ test("перевод между своими счетами: предложен,
   assert.deepEqual((await call("bank.unmatched", { ...contract, account: "bbva-autonomo" }) as { id: string }[]).map(row => row.id),
     ["to-personal"]);
   assert.deepEqual((await call("accounts.transfers") as { suggested: unknown[] }).suggested, []);
+  // A rejected pair leaves only itself out: «to-personal» stays free for another credit.
+  db.exec("INSERT INTO ledger_bank_operations VALUES ('" + id + "','in-again','2026-11-05','50000','EUR','Перевод от себя')");
+  assert.deepEqual((await call("accounts.transfers") as typeof suggestedType).suggested.map(row => [row.from.id, row.to.id]),
+    [["to-personal", "in-again"]]);
   // An exchange is linked by hand only.
   const fx = { from: { account: id, id: "fx-out" }, to: { account: id, id: "fx-in" } };
   await assert.rejects(call("accounts.confirmTransfer", fx), { code: "conflict" });

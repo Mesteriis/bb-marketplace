@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { suggestTransfers } from "../../src/core/accounts/transfers.ts";
+import { pairRef, suggestTransfers } from "../../src/core/accounts/transfers.ts";
 import { balanceSummary } from "../../src/core/accounts/balances.ts";
 
 const op = (account: string, id: string, date: string, minor: string, currency = "EUR") =>
@@ -60,4 +60,15 @@ test("остатки: по странам отдельно, без общего 
       { id: "tbank-credit", rows: [{ currency: "RUB", product: "", on: "2026-11-20", minor: "-4500000", debtMinor: "4500000" }] },
     ] },
   ]);
+});
+
+test("отклонённая пара исключает только себя: списание предлагается с другим поступлением", () => {
+  const operations = [
+    op("bbva-autonomo", "rent", "2026-10-01", "-50000"),
+    op("bbva-personal", "in1", "2026-10-01", "50000"),
+    op("bbva-personal", "in2", "2026-10-01", "50000"),
+  ];
+  assert.deepEqual(suggestTransfers(operations, new Set()).map(row => [row.from.id, row.to.id]), [["rent", "in1"]]);
+  const rejected = new Set([pairRef({ account: "bbva-autonomo", id: "rent" }, { account: "bbva-personal", id: "in1" })]);
+  assert.deepEqual(suggestTransfers(operations, new Set(), rejected).map(row => [row.from.id, row.to.id]), [["rent", "in2"]]);
 });

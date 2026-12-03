@@ -25,10 +25,13 @@ export const accountTablesDdl = `
     from_account TEXT NOT NULL, from_id TEXT NOT NULL, to_account TEXT NOT NULL, to_id TEXT NOT NULL,
     state TEXT NOT NULL CHECK(state IN ('confirmed', 'rejected')), manual INTEGER NOT NULL CHECK(manual IN (0, 1)),
     author TEXT NOT NULL, at TEXT NOT NULL,
-    PRIMARY KEY (from_account, from_id), UNIQUE (to_account, to_id),
+    PRIMARY KEY (from_account, from_id, to_account, to_id),
     FOREIGN KEY (from_account, from_id) REFERENCES ledger_bank_operations (account, id),
     FOREIGN KEY (to_account, to_id) REFERENCES ledger_bank_operations (account, id)
-  ) STRICT;`;
+  ) STRICT;
+  -- An operation belongs to one confirmed transfer at most; a rejection refuses only its own pair.
+  CREATE UNIQUE INDEX IF NOT EXISTS ${accountTransfersTable}_from ON ${accountTransfersTable} (from_account, from_id) WHERE state='confirmed';
+  CREATE UNIQUE INDEX IF NOT EXISTS ${accountTransfersTable}_to ON ${accountTransfersTable} (to_account, to_id) WHERE state='confirmed';`
 
 type Database = { prepare(sql: string): { all(...values: unknown[]): Record<string, unknown>[] } };
 

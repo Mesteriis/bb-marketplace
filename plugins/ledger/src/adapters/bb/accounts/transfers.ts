@@ -1,6 +1,6 @@
 // Transfers between the owner's accounts: suggested pairs, and the owner's confirmed or rejected decisions.
 import { AccountError } from "../../../core/accounts/model.ts";
-import { operationRef, suggestTransfers, type TransferSuggestion } from "../../../core/accounts/transfers.ts";
+import { operationRef, pairRef, suggestTransfers, type TransferSuggestion } from "../../../core/accounts/transfers.ts";
 import type { BankOperation, OperationKey } from "../../../core/reconciliation/csv.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
@@ -33,8 +33,10 @@ export function openTransfers(db: ImportDatabase) {
   }
 
   function suggested(): TransferSuggestion[] {
-    const taken = new Set(decided().flatMap(row => [operationRef(row.from), operationRef(row.to)]));
-    return suggestTransfers(open.all().map(operationOf), taken);
+    const all = decided();
+    const taken = new Set(all.filter(row => row.state === "confirmed").flatMap(row => [operationRef(row.from), operationRef(row.to)]));
+    const rejected = new Set(all.filter(row => row.state === "rejected").map(row => pairRef(row.from, row.to)));
+    return suggestTransfers(open.all().map(operationOf), taken, rejected);
   }
 
   function decide(author: string, from: OperationKey, to: OperationKey, state: Decision["state"], manual: boolean): Decision {
@@ -50,7 +52,8 @@ export function openTransfers(db: ImportDatabase) {
           throw new AccountError("invalid", "Перевод связывает списание с одного счёта и поступление на другой.");
         }
         const free = new Set(open.all().map(row => operationRef(operationOf(row))));
-        const taken = new Set(decided().flatMap(row => [operationRef(row.from), operationRef(row.to)]));
+        const taken = new Set(decided().filter(row => row.state === "confirmed")
+          .flatMap(row => [operationRef(row.from), operationRef(row.to)]));
         if ([from, to].some(key => !free.has(operationRef(key)) || taken.has(operationRef(key)))) {
           throw new AccountError("conflict", "Операция уже сверена или связана.");
         }

@@ -9,13 +9,15 @@ export type TransferSuggestion = {
 };
 
 export const operationRef = ({ account, id }: OperationKey) => `${account}\u0000${id}`;
+export const pairRef = (from: OperationKey, to: OperationKey) => `${operationRef(from)}\u0001${operationRef(to)}`;
 const days = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
 const order = (a: BankOperation, b: BankOperation) =>
   a.date.localeCompare(b.date) || a.account.localeCompare(b.account) || a.id.localeCompare(b.id);
 
-/** `decided` holds the references of operations already in a confirmed or rejected pair. */
-export function suggestTransfers(operations: readonly BankOperation[], decided: ReadonlySet<string>): TransferSuggestion[] {
-  const open = operations.filter(row => !decided.has(operationRef(row)));
+/** `taken` holds operations already in a confirmed pair; `rejected` the pairs the owner refused (`pairRef`). */
+export function suggestTransfers(operations: readonly BankOperation[], taken: ReadonlySet<string>,
+  rejected: ReadonlySet<string> = new Set()): TransferSuggestion[] {
+  const open = operations.filter(row => !taken.has(operationRef(row)));
   const credits = open.filter(row => BigInt(row.minor) > 0n).sort(order);
   const used = new Set<string>();
   const result: TransferSuggestion[] = [];
@@ -23,7 +25,7 @@ export function suggestTransfers(operations: readonly BankOperation[], decided: 
     const amount = (-BigInt(debit.minor)).toString();
     let best: BankOperation | undefined;
     for (const credit of credits) {
-      if (used.has(operationRef(credit)) || credit.account === debit.account || credit.currency !== debit.currency
+      if (used.has(operationRef(credit)) || rejected.has(pairRef(debit, credit)) || credit.account === debit.account || credit.currency !== debit.currency
         || credit.minor !== amount || days(credit.date, debit.date) > transferWindowDays) continue;
       if (!best || days(credit.date, debit.date) < days(best.date, debit.date)) best = credit;
     }
