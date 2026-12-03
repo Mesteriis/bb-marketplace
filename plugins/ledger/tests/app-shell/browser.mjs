@@ -384,15 +384,23 @@ test("подключённые экраны проводят от проверо
   await contract.selectOption("itq");
   const pending = page.getByRole("region", { name: "Ближайшие сверки" });
   await pending.waitFor();
-  // November is not over: no close row yet; the October statement and an unpaid invoice wait.
+  // November is not over: no close row yet; the October statement, the month's open checks and an unpaid invoice wait.
   assert.deepEqual((await pending.locator("li").allInnerTexts()).map(text => text.split("\n").slice(0, 2)), [
-    ["test-bank · EUR", "Выписка за октябрь 2026"], ["Счета к оплате", "Не оплачено: 1 · частично: 0"],
+    ["test-bank · EUR", "Выписка за октябрь 2026"], ["Проверить чек", "Проверка месяца · ноябрь 2026"],
+    ["Объяснить банковское расхождение", "Проверка месяца · ноябрь 2026"], ["Счета к оплате", "Не оплачено: 1 · частично: 0"],
   ]);
+  await pending.getByRole("button", { name: "К расходам: Проверить чек, Проверка месяца · ноябрь 2026" }).click();
+  await heading("Расходы и компенсации").waitFor();
+  await section("Обзор").click();
   await pending.getByRole("button", { name: "К сверке", exact: true }).click();
   await heading("Банковская сверка").waitFor();
   await section("Обзор").click();
   await pending.getByRole("button", { name: "К сверке: Счета к оплате, Не оплачено: 1 · частично: 0" }).click();
   await heading("Банковская сверка").waitFor();
+  // «К сверке» opened the October statement's month; the walk goes on in November.
+  assert.equal(await month().textContent(), "Октябрь 2026");
+  await page.getByRole("region", { name: "Контекст расчётов" }).getByRole("button", { name: "Следующий месяц" }).click();
+  assert.equal(await month().textContent(), "Ноябрь 2026");
   await section("Закрытие месяца").click();
   // The close path: the draft keeps «Время собрано» current, the refusal is the rate step's obstacle.
   const path = page.getByRole("list", { name: "Закрытие месяца" });

@@ -11,7 +11,7 @@ const base: OverviewSummary = {
   currency: "EUR", contour: "autonomo",
   months: months([["2026-06", "0", "0"], ["2026-07", "0", "0"], ["2026-08", "0", "0"],
     ["2026-09", "520000", "160000"], ["2026-10", "735000", "248000"], ["2026-11", "640000", "185000"]]),
-  otherExpenses: [], bank: [], close: null, meetings: 0, unassignedMeetings: 0, general: null, invoicesToIssue: [], problems: [],
+  otherExpenses: [], bank: [], close: null, meetings: 0, unassignedMeetings: 0, general: null, invoicesToIssue: [], problems: [], checks: [],
 };
 
 test("суммы с символом валюты и неразрывными пробелами", () => {
@@ -56,6 +56,7 @@ test("ближайшие сверки: состав и порядок для з�
     bank: [{ month: "2026-10", count: 1, minor: "735000" }, { month: "2026-11", count: 2, minor: "640000" }],
     close: { version: null, step: "meetings" }, meetings: 1, unassignedMeetings: 2,
     invoicesToIssue: [{ month: "2026-10", version: 2 }],
+    checks: [{ id: "expenses", title: "Проверить чек" }],
   }, { account: "BBVA", month: "2026-11", unpaid: { unpaid: 1, partial: 1 },
     taxDates: ["2026-11-30", "2026-12-20", "2027-03-01"], today: "2026-12-02" });
   assert.deepEqual(rows.map(row => [row.title, row.detail, row.value ?? "", row.status ?? "", row.target]), [
@@ -64,12 +65,13 @@ test("ближайшие сверки: состав и порядок для з�
     ["Закрытие · ноябрь 2026", "Шаг «Встречи разобраны»", "", "", "close"],
     ["Встречи ждут действия", "Без решения: 1", "", "", "time"],
     ["Встречи без задачи", "Без задачи: 2 · закрытию не мешают", "", "", "time"],
+    ["Проверить чек", "Проверка месяца · ноябрь 2026", "", "", "expenses"],
     ["Счёт к выставлению", "Расчёт за октябрь 2026 · версия 2", "", "", "invoices"],
     ["Счета к оплате", "Не оплачено: 1 · частично: 1", "", "", "bank"],
     ["Налоговый срок", "20.12.2026", "", "", "tax"],
   ]);
   // Each row carries the month it is about, so following it opens that month.
-  assert.deepEqual(rows.map(row => row.month ?? null), ["2026-11", "2026-10", "2026-11", "2026-11", "2026-11", "2026-10", null, null]);
+  assert.deepEqual(rows.map(row => row.month ?? null), ["2026-11", "2026-10", "2026-11", "2026-11", "2026-11", "2026-11", "2026-10", null, null]);
   assert.deepEqual(primaryRow(rows), { label: "К сверке", target: "bank", month: "2026-11" });
   const quiet = pendingRows({ ...base, close: { version: null, step: "time" } },
     { account: "BBVA", month: "2026-11", today: "2026-12-02" });

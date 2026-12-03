@@ -332,8 +332,9 @@ export default function plugin(bb: BbPluginApi) {
     },
   });
 
-  // The owner's overview: one read of what the plugin already keeps for a contract's month.
-  owner.scoped("archive").rpc.register(defineRpcContract({
+  // The owner's overview: one read of what the plugin already keeps for a contract's month. It needs the registry to
+  // know the contract; each part needs its own right (archive for money and the bank, time for the close and meetings).
+  owner.scoped("registry").rpc.register(defineRpcContract({
     "workspace.overview": { input: overviewInput, output: overviewSummary },
   }), {
     "workspace.overview"(input) {

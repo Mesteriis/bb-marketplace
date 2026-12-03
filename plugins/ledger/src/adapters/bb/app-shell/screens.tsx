@@ -129,20 +129,21 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   let panel;
   switch (section) {
     case "overview":
-      panel = !session.scopes.includes("archive") ? unavailable("Обзор доступен с доступом к архиву Ledger.")
+      // The overview shows what the session may see: the registry names the contract, other rights add their parts.
+      panel = !session.scopes.includes("registry") ? unavailable("Обзор доступен с доступом к реестру Ledger.")
         : !selected
         ? <div className="ledger-overview">
           <EmptyState>{!context.client ? "Выберите клиента и договор в строке над разделом, чтобы увидеть обзор месяца."
             : "Выберите договор в строке над разделом."}</EmptyState>
-          <ConnectedEvents call={call} navigate={navigate} />
+          {session.scopes.includes("archive") && <ConnectedEvents call={call} navigate={navigate} />}
         </div>
-        : !binding || !catalog
+        : !binding
           ? billingUnavailable()
           : <ConnectedOverview key={JSON.stringify([selected.id, month])} call={call} session={session} navigate={navigate}
             setContext={props.setContext}
             month={month} timeZone={records?.timeZone ?? "Europe/Moscow"} clientId={selected.clientId} contractId={selected.id}
             subtitle={[context.client?.label, selected.reference, binding.currency].filter(Boolean).join(" · ")}
-            reporting={catalog} projects={projects} />;
+            reporting={catalog} projects={projects} accountId={binding.accountId} />;
       break;
     case "documents":
       panel = contract

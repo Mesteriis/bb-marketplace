@@ -38,7 +38,10 @@ export function overviewOf(deps: OverviewDeps, input: { clientId: string; contra
     }
   }
 
-  const money = part("money", "Не удалось прочитать поступления и расходы.", () => {
+  const archive = deps.permitted("archive");
+  const money = !archive ? (problems.push({ part: "money", message: "Поступления и расходы видны с доступом к архиву Ledger." }),
+    { months: months.map(id => ({ id, receivedMinor: "0", spentMinor: "0" })), otherExpenses: [], general: null })
+    : part("money", "Не удалось прочитать поступления и расходы.", () => {
     const received = deps.received(binding);
     // The client's projects and, when they are its to bear, the business's general expenses (see generalShare).
     const expenseRows = (where: string, ...args: string[]) => db.prepare(`SELECT json_extract(e.details, '$.date') AS date,
@@ -67,7 +70,8 @@ export function overviewOf(deps: OverviewDeps, input: { clientId: string; contra
     };
   }, { months: months.map(id => ({ id, receivedMinor: "0", spentMinor: "0" })), otherExpenses: [], general: null });
 
-  const bank = part("bank", "Не удалось прочитать операции к сверке.", () => {
+  const bank = !archive ? (problems.push({ part: "bank", message: "Операции к сверке видны с доступом к архиву Ledger." }), [])
+    : part("bank", "Не удалось прочитать операции к сверке.", () => {
     const previous = months.at(-2) ?? input.month;
     const waiting = new Map<string, { count: number; minor: bigint }>();
     for (const row of deps.unmatched(binding.accountId, binding)) {
@@ -98,8 +102,11 @@ export function overviewOf(deps: OverviewDeps, input: { clientId: string; contra
 
   const meetings = part("meetings", "Не удалось прочитать встречи месяца.",
     () => autonomo && deps.permitted("time") ? deps.unsettledMeetings?.(input.month, input.contractId) : undefined, undefined);
+  const checks = part("checks", "Не удалось прочитать проверки месяца.", () => deps.monthChecks(input.month, input.contractId, binding)
+    .flatMap(check => !check.completed && (check.id === "expenses" || check.id === "bank") ? [{ id: check.id, title: check.title }] : []), []);
   return {
     currency: binding.currency, contour: binding.contour,
+    checks,
     ...money,
     bank,
     ...billing,

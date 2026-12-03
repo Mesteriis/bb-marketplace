@@ -91,6 +91,7 @@ test("обзор: показатели, движение денег, ближа�
   const pending = body.getByRole("region", { name: "Ближайшие сверки" });
   assert.deepEqual((await pending.locator("li").allInnerTexts()).map(text => text.split("\n").slice(0, 2)), [
     ["BBVA · EUR", "Выписка за ноябрь 2026"], ["BBVA · EUR", "Выписка за октябрь 2026"], ["Закрытие · ноябрь 2026", "Шаг «Расчёт»"],
+    ["Объяснить банковское расхождение", "Проверка месяца · ноябрь 2026"],
   ]);
   await pending.getByText("Ожидает действия, по данным на 02.12.2026", { exact: true }).waitFor();
 

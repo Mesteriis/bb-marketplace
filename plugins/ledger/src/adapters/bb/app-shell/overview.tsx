@@ -15,9 +15,9 @@ import type { reportingSchema } from "./reporting-contract.ts";
 type Reporting = z.output<typeof reportingSchema>;
 type Project = Extract<RegistryRecord, { kind: "project" }>;
 
-function useEvents(call: LedgerScreenProps["call"]) {
-  return useFinanceData(async () => activityRow.array().parse(await call("workspace.activity", {}))
-    .slice(0, 5).map(event => ({ id: event.id, title: event.title, detail: eventDetail(event) }))).data;
+function useEvents(call: LedgerScreenProps["call"], allowed = true) {
+  return useFinanceData(async () => allowed ? activityRow.array().parse(await call("workspace.activity", {}))
+    .slice(0, 5).map(event => ({ id: event.id, title: event.title, detail: eventDetail(event) })) : []).data;
 }
 
 /** Without a chosen contract: the last events of the whole workspace. */
@@ -26,10 +26,11 @@ export function ConnectedEvents({ call, navigate }: Pick<LedgerScreenProps, "cal
 }
 
 /** Loads the overview of the chosen contract's month; the screen itself is `ui/overview`. */
-export function ConnectedOverview({ call, session, navigate, setContext, month, timeZone, clientId, contractId, subtitle, reporting, projects }:
+export function ConnectedOverview({ call, session, navigate, setContext, month, timeZone, clientId, contractId, subtitle, reporting, projects, accountId }:
   Pick<LedgerScreenProps, "call" | "session" | "navigate" | "setContext"> & {
     month: string; timeZone: string; clientId: string; contractId: string; subtitle: string;
-    reporting: Reporting; projects: readonly Project[];
+    /** Absent without the archive right: no account, payments or tax dates then. */
+    reporting?: Reporting; projects: readonly Project[]; accountId: string;
   }) {
   const canTime = session.scopes.includes("time");
   const { data: summary } = useFinanceData(async () =>
@@ -42,13 +43,13 @@ export function ConnectedOverview({ call, session, navigate, setContext, month, 
       .filter(row => row.target?.contractId === contractId && (row.state === "submitted" || row.origin !== "ledger"));
     return monthSummary(rows, id => projects.find(project => project.id === id)?.name ?? id);
   });
-  const events = useEvents(call);
-  const payments = reporting.insights[0]?.payments;
+  const events = useEvents(call, session.scopes.includes("archive"));
+  const payments = reporting?.insights[0]?.payments;
   return <Overview subtitle={subtitle} month={month} today={civilDay(new Date(), timeZone)}
-    account={reporting.settlement?.accountId ?? ""} summary={summary}
+    account={accountId} summary={summary}
     unpaid={payments && { unpaid: payments.unpaid, partial: payments.partial }}
-    taxDates={reporting.taxDates.map(row => row.on)}
-    hours={canTime ? hours : undefined} events={events}
+    taxDates={reporting?.taxDates.map(row => row.on)}
+    hours={canTime ? hours : undefined} events={session.scopes.includes("archive") ? events : undefined}
     navigate={(target, rowMonth) => {
       // A row opens its own month; meeting rows lead to the queue itself.
       setContext(current => ({ ...current,

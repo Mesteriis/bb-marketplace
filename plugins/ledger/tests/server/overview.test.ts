@@ -60,6 +60,8 @@ test("обзор autónomo: поступления, расходы, сверки
     // The only autónomo client of its business bears the business's general expenses.
     general: { minor: "65000", included: true },
     invoicesToIssue: [], problems: [],
+    // Incoming operations wait in November and October: the month's bank check is open.
+    checks: [{ id: "bank", title: "Объяснить банковское расхождение" }],
   });
   // An empty month: zeros, not a refusal.
   const empty = await call("workspace.overview", { clientId: "client", contractId: "deal", month: "2026-05" }) as

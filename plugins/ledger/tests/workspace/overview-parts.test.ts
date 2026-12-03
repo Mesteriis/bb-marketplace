@@ -25,3 +25,20 @@ test("сбой одной части обзора не гасит остальн
   assert.deepEqual([meetings.problems, meetings.meetings], [[{ part: "meetings", message: "Не удалось прочитать встречи месяца." }], null]);
   assert.deepEqual(overviewOf(deps({}), input).problems, []);
 });
+
+test("открытые проверки месяца, кроме времени и встреч, и обзор без права архива", () => {
+  const checks = () => [
+    { id: "time" as const, title: "Отправить время", detail: "", completed: false },
+    { id: "meetings" as const, title: "Учесть встречу", detail: "", completed: false },
+    { id: "expenses" as const, title: "Проверить чек", detail: "", completed: false },
+    { id: "bank" as const, title: "Объяснить банковское расхождение", detail: "", completed: true },
+  ];
+  assert.deepEqual(overviewOf(deps({ monthChecks: checks }), input).checks, [{ id: "expenses", title: "Проверить чек" }]);
+  // Without the archive right the money and the bank say so; meetings and checks still show.
+  const limited = overviewOf(deps({ monthChecks: checks, permitted: scope => scope !== "archive" }), input);
+  assert.deepEqual(limited.problems, [
+    { part: "money", message: "Поступления и расходы видны с доступом к архиву Ledger." },
+    { part: "bank", message: "Операции к сверке видны с доступом к архиву Ledger." },
+  ]);
+  assert.deepEqual([limited.meetings, limited.checks], [2, [{ id: "expenses", title: "Проверить чек" }]]);
+});

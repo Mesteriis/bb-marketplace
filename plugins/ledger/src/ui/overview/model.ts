@@ -3,7 +3,7 @@ import { formatDay, monthTitle } from "../kit/dates.ts";
 import { amount } from "../kit/money.ts";
 
 export type Tone = "success" | "warning" | "error";
-export type OverviewTarget = "bank" | "close" | "time" | "invoices" | "tax";
+export type OverviewTarget = "bank" | "close" | "time" | "invoices" | "tax" | "expenses";
 
 export interface Metric { id: "received" | "spent" | "difference"; label: string; value: string; tone: Tone; note?: string }
 
@@ -82,6 +82,10 @@ export function pendingRows(summary: OverviewSummary, extra: {
   if (summary.unassignedMeetings) {
     rows.push({ id: "unassigned", title: "Встречи без задачи", detail: `Без задачи: ${summary.unassignedMeetings} · закрытию не мешают`, target: "time", month: extra.month });
   }
+  for (const check of summary.checks) {
+    rows.push({ id: `check:${check.id}`, title: check.title, detail: `Проверка месяца · ${monthText(extra.month)}`,
+      target: check.id === "expenses" ? "expenses" : "bank", month: extra.month });
+  }
   for (const invoice of summary.invoicesToIssue) {
     rows.push({ id: `issue:${invoice.month}`, title: "Счёт к выставлению",
       detail: `Расчёт за ${monthText(invoice.month)} · версия ${invoice.version}`, target: "invoices", month: invoice.month });
@@ -100,6 +104,7 @@ export function pendingRows(summary: OverviewSummary, extra: {
 
 const actions: Record<OverviewTarget, string> = {
   bank: "К сверке", close: "К закрытию месяца", time: "К встречам", invoices: "К счетам", tax: "К налоговому планированию",
+  expenses: "К расходам",
 };
 
 /** The screen's one primary action: the reconciliation when a statement waits, otherwise the most urgent row. */
