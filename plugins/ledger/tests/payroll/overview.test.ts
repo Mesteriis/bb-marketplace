@@ -36,3 +36,9 @@ test("обзор трудового договора: месяцы без лис
     missingPayslips: [], notReceived: { count: 0, minor: "0" }, late: { count: 0, minor: "0", maxDays: 0 }, withoutPayslip: { count: 0, minor: "0" },
   });
 });
+
+test("обзор трудового договора: поступление с устаревшей привязкой ждёт решения", () => {
+  const stale = { ...view, unmatched: [...view.unmatched,
+    { id: "s", date: "2026-11-27", minor: "700000", description: "Other", similar: false, mark: { kind: "link" as const, payment: "9/2026-11-01/700000" } }] };
+  assert.deepEqual(payrollPending(stale, "2026-11").withoutPayslip, { count: 2, minor: "5000000" });
+});

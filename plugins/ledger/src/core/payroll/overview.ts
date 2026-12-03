@@ -13,7 +13,7 @@ export const payrollPendingSchema = z.strictObject({
   notReceived: total,
   /** Payments received later than on time, from payslips of the chosen month and the one before. */
   late: total.extend({ maxDays: count }),
-  /** Incoming operations without a payslip that look like salary and that the owner has not decided on yet. */
+  /** Receipts without a payslip that look like salary and are undecided, and receipts whose manual link no longer holds. */
   withoutPayslip: total,
 });
 export type PayrollPending = z.output<typeof payrollPendingSchema>;
@@ -30,7 +30,8 @@ export function payrollPending(view: PayrollView, chosen: string): PayrollPendin
   const missing = payments.filter(row => row.state === "missing");
   const late = payments.filter(row => row.state === "late" && recent.has(row.month));
   // Other receipts (cashback, own transfers) are listed on the reconciliation screen, not counted here.
-  const open = view.unmatched.filter(row => row.mark === null && row.similar);
+  // A link still on an unmatched receipt points at a payment that is gone (or taken): it waits for the owner too.
+  const open = view.unmatched.filter(row => (row.mark === null && row.similar) || row.mark?.kind === "link");
   return {
     missingPayslips: view.missingPayslips,
     notReceived: { count: missing.length, minor: sum(missing) },
