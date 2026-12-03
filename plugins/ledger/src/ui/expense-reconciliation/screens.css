@@ -76,3 +76,9 @@
 .ledger-bank-match, .ledger-bank-proposal, .ledger-bank-preview { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; }
 .ledger-bank-actions { display: flex; flex-wrap: wrap; gap: var(--ledger-space-2, 8px); }
 .ledger-bank-preview p, .ledger-bank-note { margin: 0; }
+.ledger-expense-summary { display: grid; gap: var(--ledger-space-1, 4px); margin: 0; padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
+  list-style: none; background: var(--ledger-accent-wash, transparent); border-radius: var(--ledger-radius-control, 6px);
+  font-weight: 650; font-variant-numeric: tabular-nums; }
+.ledger-expense-mark { display: inline-flex; align-items: center; gap: var(--ledger-space-1, 4px); white-space: nowrap; }
+.ledger-expense-muted { color: var(--ledger-muted, inherit); }
+.ledger-expense-row-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ledger-space-1, 4px); }

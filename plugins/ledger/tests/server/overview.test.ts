@@ -62,6 +62,8 @@ test("обзор autónomo: поступления, расходы, сверки
     invoicesToIssue: [], problems: [],
     // Incoming operations wait in November and October: the month's bank check is open.
     checks: [{ id: "bank", title: "Объяснить банковское расхождение" }],
+    // Nothing is marked «к компенсации» for this client.
+    compensation: { client: "Клиент проверки", due: [] },
   });
   // An empty month: zeros, not a refusal.
   const empty = await call("workspace.overview", { clientId: "client", contractId: "deal", month: "2026-05" }) as

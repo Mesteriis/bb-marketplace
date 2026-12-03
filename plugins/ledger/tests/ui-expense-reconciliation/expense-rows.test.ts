@@ -1,36 +1,68 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { expenseRows, expenseTotals, savedMonth } from "../../src/ui/expense-reconciliation/expense-rows.ts";
+import { compensationLines, expenseTotals, ledgerRows, savedMonth } from "../../src/ui/expense-reconciliation/expense-rows.ts";
+import type { ExpenseLedgerRow } from "../../src/core/expenses/marks-contract.ts";
 
-const nb = " ";
-const expenses = [
-  { projectId: "p", id: "e1", supplier: "Поставщик А", category: "equipment", date: "2026-11-03", minor: "12100", currency: "EUR",
-    basis: "Ноутбук", vat: { baseMinor: "10000", rate: "21", vatMinor: "2100" } },
-  { projectId: "p", id: "e2", supplier: "Поставщик Б", category: "other", date: "2026-11-20", minor: "990000", currency: "RUB", basis: "Такси" },
-  { projectId: "p", id: "e3", supplier: "Поставщик В", category: "accountant", date: "2026-11-21", minor: "5000", currency: "EUR", basis: "Бухгалтер" },
-  { projectId: "p", id: "old", supplier: "Октябрь", category: "other", date: "2026-10-30", minor: "100", currency: "EUR", basis: "Прошлый месяц" },
-] as const;
-const originals = [{ id: "a".repeat(64), projectId: "p", expenseId: "e1", kind: "receipt", name: "check.pdf", format: "application/pdf",
-  size: 3, sha256: "a".repeat(64), provenance: { kind: "manual", verification: "manual" } }] as const;
-const compensations = [
-  { projectId: "p", expenseId: "e2", receiptId: "r2", receiptName: "taxi.jpg", minor: "990000", currency: "RUB", status: "pending" },
-  { projectId: "p", expenseId: "e3", receiptId: "r3", receiptName: "acc.pdf", minor: "5000", currency: "EUR", status: "confirmed" },
-] as const;
+const nb = "\u00a0";
+const expense = (projectId: string, id: string, date: string, minor: string, currency = "EUR") => ({
+  projectId, id, supplier: `Поставщик ${id}`, category: "other", date, minor, currency, basis: `Основание ${id}`,
+}) as const;
+const original = { id: "a".repeat(64), projectId: "p", expenseId: "e1", kind: "invoice", name: "invoice.pdf", format: "application/pdf",
+  size: 3, sha256: "a".repeat(64), provenance: { kind: "manual", verification: "manual" } } as const;
+const invoice = { contractId: "deal", month: "2026-10" } as const;
+const rows: ExpenseLedgerRow[] = [
+  { expense: expense("p", "e1", "2026-11-03", "12100"), originals: [original], spent: { account: "bank", operationId: "op" },
+    compensation: { state: "none" }, locked: false },
+  { expense: expense("_general", "e2", "2026-11-20", "990000", "RUB"), originals: [], spent: null,
+    compensation: { state: "due", clientId: "k" }, locked: false },
+  { expense: expense("p", "e3", "2026-10-21", "45000"), originals: [], spent: null,
+    compensation: { state: "invoiced", clientId: "k", invoice }, locked: true },
+  { expense: expense("_general", "e4", "2026-11-21", "18000"), originals: [], spent: null,
+    compensation: { state: "settled", clientId: "k", settledOn: "2026-11-25", automatic: false }, locked: false },
+  { expense: expense("q", "e5", "2026-09-02", "24000"), originals: [], spent: null,
+    compensation: { state: "settled", clientId: "m", settledOn: "2026-11-25", invoice, automatic: true }, locked: true },
+];
+const clients = [{ id: "k", name: "Клиент К" }, { id: "m", name: "Клиент М" }];
 
-test("расходы месяца: дата, поставщик, категория, сумма, IVA, оригинал и компенсация; новые сверху", () => {
-  const rows = expenseRows({ month: "2026-11", expenses, originals, compensations });
-  assert.deepEqual(rows.map(row => [row.date, row.supplier, row.category, row.amount, row.vat, row.original?.name ?? null, row.compensation]), [
-    ["21.11.2026", "Поставщик В", "Бухгалтер", `50,00${nb}€`, "—", null, "Подтверждена"],
-    ["20.11.2026", "Поставщик Б", "Прочее", `9${nb}900,00${nb}₽`, "—", null, "Ждёт подтверждения"],
-    ["03.11.2026", "Поставщик А", "Оборудование", `121,00${nb}€`, `100,00${nb}€ · 21 % · 21,00${nb}€`, "check.pdf", "—"],
+test("таблица месяца: дата, поставщик, сумма, три отметки и действия по состоянию; новые сверху", () => {
+  const table = ledgerRows({ rows, tab: "all", dueOnly: false, month: "2026-11", clients });
+  assert.deepEqual(table.map(row => [row.date, row.supplier, row.amount, row.spent, row.invoice, row.compensation.label,
+    row.compensation.client, row.actions]), [
+    ["21.11.2026", "Поставщик e4", `180,00${nb}€`, "✓", false, "Компенсировано 25.11.2026", "Клиент К", ["revert", "edit"]],
+    ["20.11.2026", "Поставщик e2", `9${nb}900,00${nb}₽`, "✓", false, "К компенсации", "Клиент К", ["settle", "revert", "edit"]],
+    ["03.11.2026", "Поставщик e1", `121,00${nb}€`, "✓ выписка", true, "Не нужна", "", ["request", "edit"]],
   ]);
-  assert.deepEqual(rows[1].claim?.receiptId, "r2");
-  assert.equal(rows[0].claim, undefined, "Подтверждённую компенсацию повторно не подтверждают");
+  assert.equal(table[2].original?.name, "invoice.pdf");
+});
+
+test("вкладки и фильтр «К компенсации»: ждущие возмещения траты любого месяца", () => {
+  assert.deepEqual(ledgerRows({ rows, tab: "_general", dueOnly: false, month: "2026-11", clients }).map(row => row.id), ["e4", "e2"]);
+  assert.deepEqual(ledgerRows({ rows, tab: "p", dueOnly: false, month: "2026-11", clients }).map(row => row.id), ["e1"]);
+  const due = ledgerRows({ rows, tab: "all", dueOnly: true, month: "2026-11", clients });
+  assert.deepEqual(due.map(row => [row.id, row.compensation.label, row.actions]), [
+    ["e2", "К компенсации", ["settle", "revert", "edit"]],
+    ["e3", "В счёте за октябрь 2026", ["settle"]],
+  ]);
+  const automatic = ledgerRows({ rows, tab: "q", dueOnly: false, month: "2026-09", clients });
+  assert.deepEqual(automatic.map(row => [row.compensation.label, row.compensation.note, row.actions]),
+    [["Компенсировано 25.11.2026", "оплата счёта по сверке", []]]);
+});
+
+test("итог над таблицей: по клиентам, валюты раздельно", () => {
+  assert.deepEqual(compensationLines([
+    { clientId: "k", currency: "EUR", dueMinor: "120000", settledMinor: "69000" },
+    { clientId: "k", currency: "RUB", dueMinor: "500000", settledMinor: "0" },
+    { clientId: "m", currency: "EUR", dueMinor: "0", settledMinor: "24000" },
+  ], clients, 2026), [
+    `К компенсации Клиент К: 1${nb}200,00${nb}€, 5${nb}000,00${nb}₽ · Компенсировано в 2026: 690,00${nb}€`,
+    `К компенсации Клиент М: 0,00${nb}€ · Компенсировано в 2026: 240,00${nb}€`,
+  ]);
+  assert.deepEqual(compensationLines([], clients, 2026), []);
 });
 
 test("итоги месяца по валютам отдельно: евро и рубли не складываются", () => {
-  assert.deepEqual(expenseTotals(expenseRows({ month: "2026-11", expenses, originals, compensations })), [`9${nb}900,00${nb}₽`, `171,00${nb}€`]);
-  assert.deepEqual(expenseTotals(expenseRows({ month: "2026-12", expenses, originals, compensations })), []);
+  const table = ledgerRows({ rows, tab: "all", dueOnly: false, month: "2026-11", clients });
+  assert.deepEqual(expenseTotals(table), [`9${nb}900,00${nb}₽`, `301,00${nb}€`]);
 });
 
 // An expense dated in another month moves the table to that month and says where it went.
