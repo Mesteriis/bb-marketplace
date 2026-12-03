@@ -30,14 +30,22 @@
   border: 0;
   border-radius: var(--ledger-radius-control, 6px);
   background: transparent;
-  color: var(--ledger-accent, LinkText);
+  /* The main ink, underlined on hover: readable whatever the host's accent is. */
+  color: var(--ledger-paper-ink, CanvasText);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+  text-underline-offset: 3px;
   font: inherit;
   font-size: var(--ledger-text, 13px);
   font-weight: 650;
   cursor: pointer;
 }
 
-:where(.ledger-shell, .ledger-theme) .ledger-row-action.ledger-row-action:hover:not(:disabled) { background: var(--ledger-hover, transparent); }
+:where(.ledger-shell, .ledger-theme) .ledger-row-action.ledger-row-action:hover:not(:disabled) {
+  background: var(--ledger-hover, transparent);
+  text-decoration-color: currentColor;
+}
+:where(.ledger-shell, .ledger-theme) .ledger-row-action.ledger-row-action:disabled { color: var(--ledger-muted, GrayText); opacity: .5; text-decoration: none; cursor: not-allowed; }
 
 @container (max-width: 480px) {
   .ledger-row { grid-template-columns: minmax(0, 1fr) auto; }

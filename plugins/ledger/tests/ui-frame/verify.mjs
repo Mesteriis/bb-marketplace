@@ -203,6 +203,51 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
   }
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
 
+  // Quiet buttons and row actions read at 4.5:1 or more on their card, with the stand's theme and with no host
+  // palette at all; a disabled one is clearly dimmer (at most 3:1).
+  for (const dark of [false, true]) for (const palette of [true, false]) {
+    await page.evaluate(value => document.documentElement.classList.toggle("dark", value), dark);
+    const measured = await page.locator("#body .ledger-shell, #body .ledger-theme").first().evaluate((shell, palette) => {
+      const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const parse = value => {
+        canvas.clearRect(0, 0, 1, 1);
+        canvas.fillStyle = value;
+        canvas.fillRect(0, 0, 1, 1);
+        return [...canvas.getImageData(0, 0, 1, 1).data];
+      };
+      const luminance = rgb => {
+        const [r, g, b] = rgb.slice(0, 3).map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const card = document.createElement("div");
+      card.className = "ledger-overview-card";
+      if (!palette) card.setAttribute("style", "--primary: initial; --muted-foreground: initial; --accent: initial");
+      card.innerHTML = '<button class="ledger-button" data-rank="quiet">Тихая</button>'
+        + '<button class="ledger-button" data-rank="quiet" disabled>Отключённая</button>'
+        + '<ul class="ledger-row-list"><li class="ledger-row"><button class="ledger-row-action">Открыть</button></li></ul>';
+      shell.append(card);
+      let surface = card;
+      while (getComputedStyle(surface).backgroundColor === "rgba(0, 0, 0, 0)") surface = surface.parentElement;
+      const background = parse(getComputedStyle(surface).backgroundColor);
+      const seen = node => {
+        const style = getComputedStyle(node);
+        const fg = parse(style.color);
+        const alpha = (fg[3] / 255) * Number(style.opacity);
+        const mixed = fg.slice(0, 3).map((value, index) => value * alpha + background[index] * (1 - alpha));
+        return Math.round(ratio(luminance(mixed), luminance(background)) * 100) / 100;
+      };
+      const [quiet, disabled, row] = [...card.querySelectorAll("button")].map(seen);
+      card.remove();
+      return { quiet, disabled, row };
+    }, palette);
+    const where = `${dark ? "тёмная" : "светлая"}, ${palette ? "палитра стенда" : "без палитры хоста"}`;
+    assert.ok(measured.quiet >= 4.5, `Тихая кнопка ${measured.quiet}:1 · ${where}`);
+    assert.ok(measured.row >= 4.5, `Действие строки ${measured.row}:1 · ${where}`);
+    assert.ok(measured.disabled <= 3, `Отключённая тихая ${measured.disabled}:1 · ${where}`);
+  }
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+
   // Details panel: chosen values only, no empty rows; the work area stays wide next to it.
   await page.getByRole("button", { name: "Детали", exact: true }).click();
   const details = page.locator("#right").getByRole("region", { name: "Рабочий контекст Ledger" });

@@ -28,11 +28,18 @@
   padding-inline: var(--ledger-space-2, 8px);
   border-color: transparent;
   background: transparent;
-  color: var(--ledger-accent, LinkText);
+  /* The main ink, underlined on hover: readable whatever the host's accent is (4.5:1 and above). */
+  color: var(--ledger-paper-ink, CanvasText);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+  text-underline-offset: 3px;
 }
+
+:where(.ledger-shell, .ledger-theme) .ledger-button[data-rank="quiet"]:hover:not(:disabled) { text-decoration-color: currentColor; }
 
 :where(.ledger-shell, .ledger-theme) .ledger-button:hover:not(:disabled) { background-color: var(--ledger-hover, transparent); }
 :where(.ledger-shell, .ledger-theme) .ledger-button[data-rank="primary"]:hover:not(:disabled) {
   background-color: color-mix(in oklab, var(--ledger-accent, Highlight) 88%, var(--ledger-ink, CanvasText));
 }
-:where(.ledger-shell, .ledger-theme) .ledger-button:disabled { opacity: .58; cursor: default; }
+:where(.ledger-shell, .ledger-theme) .ledger-button:disabled { opacity: .4; cursor: not-allowed; }
+:where(.ledger-shell, .ledger-theme) .ledger-button[data-rank="quiet"]:disabled { color: var(--ledger-muted, GrayText); opacity: .5; text-decoration: none; }
