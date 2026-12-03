@@ -209,3 +209,17 @@ test("замена листка: привязка к исчезнувшей вы
   view = await call("payroll.mark", { ...employment, operation: ids.oct21, action: { kind: "clear" } }) as View;
   assert.deepEqual(view.unmatched.map(row => [row.id, row.mark]), [[ids.oct06, { kind: "link", payment: "324/2026-10-20/4250000" }], [ids.oct21, null]]);
 });
+
+test("обзор: поступление, учтённое «без счёта» и отмеченное «Не зарплата», не входит в поступления", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const { call } = await profile(t);
+  const csv = { ...employment, format: "csv", content: "id,date,amount,currency,description\nown-1,2026-11-20,1000.00,RUB,Own transfer\n" };
+  const preview = await call("payroll.previewImport", csv) as { token: string };
+  await call("payroll.applyImport", { ...csv, confirmation: preview.token });
+  await call("bank.accountNonInvoice", { ...employment, operation: { account: "employment-account", id: "own-1" }, reason: "Синтетический перевод" });
+  const november = async () => ((await call("workspace.overview", { ...employment, month: "2026-11" })) as
+    { months: { id: string; receivedMinor: string }[] }).months.at(-1);
+  assert.deepEqual(await november(), { id: "2026-11", receivedMinor: "100000", spentMinor: "0" });
+  await call("payroll.mark", { ...employment, operation: "own-1", action: { kind: "notSalary" } });
+  assert.deepEqual(await november(), { id: "2026-11", receivedMinor: "0", spentMinor: "0" });
+});

@@ -118,8 +118,10 @@ export function createPayroll(deps: {
         ...reconciled.unmatched.flatMap(row => row.mark?.kind === "salary" ? [row.id] : []),
       ]);
       const received = new Map(reconciled.received.map(row => [row.month, BigInt(row.minor)]));
+      // Receipts the owner said are not salary stay out, even when accounted without an invoice before.
+      const notSalary = new Set(reconciled.unmatched.flatMap(row => row.mark?.kind === "notSalary" ? [row.id] : []));
       for (const row of accountedWithoutInvoice.all(current.accountId, current.currency)) {
-        if (salary.has(String(row.id))) continue;
+        if (salary.has(String(row.id)) || notSalary.has(String(row.id))) continue;
         const period = String(row.date).slice(0, 7);
         received.set(period, (received.get(period) ?? 0n) + BigInt(String(row.minor)));
       }
