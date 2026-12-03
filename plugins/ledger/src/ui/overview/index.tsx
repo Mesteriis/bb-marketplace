@@ -8,7 +8,7 @@ import { Metrics } from "../kit/metrics.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import { RowList } from "../kit/row-list.tsx";
-import { chartGroups, metrics, pendingRows, primaryRow, targetAction, type OverviewTarget } from "./model.ts";
+import { chartGroups, generalLine, metrics, pendingRows, primaryRow, targetAction, type OverviewTarget } from "./model.ts";
 import "./overview.css";
 
 type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
@@ -70,6 +70,7 @@ export function Overview(props: OverviewProps) {
     <div className="ledger-overview-grid">
       <div className="ledger-overview-main">
         <Metrics label={`Итоги месяца · ${value.currency}`} items={metrics(value)} />
+        {generalLine(value) && <p className="ledger-overview-muted">{generalLine(value)}</p>}
         <BarChart title="Движение денег" caption={`Поступления и расходы по месяцам, ${value.currency}`}
           series={[{ id: "received", label: "Поступления" }, { id: "spent", label: "Расходы" }]}
           groups={chartGroups(value)} tick={minor => amount(minor, value.currency, 2).replace(/,00(?= )/, "")}

@@ -29,3 +29,13 @@ test("шаг незакрытого месяца по проверкам", () =>
   assert.equal(closeStepOf(null, checks(["bank"])), "calculation");
   assert.equal(closeStepOf(null, checks([])), "calculation");
 });
+
+test("общие расходы: только autónomo своего предпринимателя; при нескольких клиентах — не распределены", async () => {
+  const { generalShare } = await import("../../src/core/workspace/overview.ts");
+  const autonomo = [{ business: "biz", client: "a" }, { business: "biz", client: "b" }];
+  assert.equal(generalShare({ contour: "autonomo", business: "biz", client: "a", autonomo }), "unallocated");
+  assert.equal(generalShare({ contour: "autonomo", business: "biz", client: "a", autonomo: [autonomo[0]] }), "included");
+  assert.equal(generalShare({ contour: "employment", business: "biz", client: "e", autonomo }), "hidden");
+  assert.equal(generalShare({ contour: "autonomo", business: "other", client: "x", autonomo: [...autonomo, { business: "other", client: "x" }] }), "hidden");
+  assert.equal(generalShare({ contour: "autonomo", business: "biz", client: "a", autonomo: [...autonomo, { business: "other", client: "x" }] }), "hidden");
+});

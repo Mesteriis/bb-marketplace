@@ -20,6 +20,12 @@ export const overviewSummary = z.strictObject({
   meetings: z.int().nonnegative().nullable(),
   /** Meetings of the month without a task: information only, they do not hold the close. */
   unassignedMeetings: z.int().nonnegative().nullable(),
+  /**
+   * The business's general expenses of the chosen month in the contract's currency: `included` when they are this
+   * client's (the business's only autónomo client), otherwise shown apart and not deducted; null when not this
+   * client's to see.
+   */
+  general: z.strictObject({ minor, included: z.boolean() }).nullable(),
   /** Closed months without an issued invoice, up to the chosen month. */
   invoicesToIssue: z.array(z.strictObject({ month, version: z.int().positive() })),
 });
@@ -54,6 +60,22 @@ export function expenseTotals(rows: readonly { date: string; minor: string; curr
     spent,
     other: [...other].sort(([a], [b]) => a.localeCompare(b)).map(([code, value]) => ({ currency: code, minor: value.toString() })),
   };
+}
+
+/**
+ * Whose general expenses these are. They are the owner's autónomo costs: they belong to the one business that has
+ * autónomo clients (with several such businesses nobody can tell, and they stay hidden). Its only autónomo client
+ * bears them; with several autónomo clients they are shown but not split. Employment and other businesses do not see them.
+ */
+export function generalShare({ contour, business, client, autonomo }: {
+  contour: string; business: string; client: string; autonomo: readonly { business: string; client: string }[];
+}): "included" | "unallocated" | "hidden" {
+  if (contour !== "autonomo") return "hidden";
+  const owners = [...new Set(autonomo.map(row => row.business))];
+  if (owners.length !== 1 || owners[0] !== business) return "hidden";
+  const clients = new Set(autonomo.filter(row => row.business === business).map(row => row.client));
+  if (!clients.has(client)) return "hidden";
+  return clients.size === 1 ? "included" : "unallocated";
 }
 
 /** Where an unclosed month stands on the close path, from its checks. The rate is known only to the close screen. */

@@ -57,6 +57,8 @@ test("обзор autónomo: поступления, расходы, сверки
     // The meeting has no task: it does not hold the close, it is counted for information.
     close: { version: null, step: "calculation" },
     meetings: 0, unassignedMeetings: 1,
+    // The only autónomo client of its business bears the business's general expenses.
+    general: { minor: "65000", included: true },
     invoicesToIssue: [],
   });
   // An empty month: zeros, not a refusal.
@@ -82,4 +84,39 @@ test("обзор отказывает для чужого договора", asy
   const call = await seed(t, "autonomo");
   await assert.rejects(call("workspace.overview", { clientId: "other", contractId: "deal", month: "2026-11" }),
     { message: "Договор не относится к выбранному клиенту." });
+});
+
+test("общие расходы на 101,00 €: у двух клиентов autónomo не распределены, у чужого и трудового не видны", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-02T10:00:00Z") });
+  const { rpc, unlock } = await setup(t);
+  const token = await unlock();
+  const call = (method: string, input: object = {}) => rpc(method, { token, ...input });
+  for (const row of [
+    { kind: "business", id: "biz", name: "Предприниматель проверки" },
+    { kind: "business", id: "other-biz", name: "Другой предприниматель" },
+    { kind: "client", id: "a", businessId: "biz", name: "Клиент А" },
+    { kind: "client", id: "b", businessId: "biz", name: "Клиент Б" },
+    { kind: "client", id: "e", businessId: "biz", name: "Работодатель" },
+    { kind: "client", id: "x", businessId: "other-biz", name: "Клиент Х" },
+    { kind: "contract", id: "ca", clientId: "a", reference: "А" }, { kind: "contract", id: "cb", clientId: "b", reference: "Б" },
+    { kind: "contract", id: "ce", clientId: "e", reference: "Е" }, { kind: "contract", id: "cx", clientId: "x", reference: "Х" },
+  ]) await call("registry.add", row);
+  for (const [clientId, contractId, contour, accountId] of [["a", "ca", "autonomo", "bank-a"], ["b", "cb", "autonomo", "bank-b"],
+    ["e", "ce", "employment", "bank-e"], ["x", "cx", "employment", "bank-x"]]) {
+    await call("registry.setSettlement", { clientId, contractId, contour, currency: "EUR", accountId });
+  }
+  await call("expense_save", { projectId: "_general", id: "g1", supplier: "Поставщик", category: "other", date: "2026-11-05",
+    minor: "10100", currency: "EUR", basis: "Общий расход" });
+  const general = async (clientId: string, contractId: string) => {
+    const summary = await call("workspace.overview", { clientId, contractId, month: "2026-11" }) as
+      { months: { spentMinor: string }[]; general: unknown };
+    return [summary.months.at(-1)?.spentMinor, summary.general];
+  };
+  assert.deepEqual(await general("a", "ca"), ["0", { minor: "10100", included: false }]);
+  assert.deepEqual(await general("b", "cb"), ["0", { minor: "10100", included: false }]);
+  assert.deepEqual(await general("e", "ce"), ["0", null]);
+  assert.deepEqual(await general("x", "cx"), ["0", null]);
+  // With one autónomo client the business's general expenses are that client's.
+  await call("registry.setSettlement", { clientId: "b", contractId: "cb", contour: "employment", currency: "EUR", accountId: "bank-b" });
+  assert.deepEqual(await general("a", "ca"), ["10100", { minor: "10100", included: true }]);
 });

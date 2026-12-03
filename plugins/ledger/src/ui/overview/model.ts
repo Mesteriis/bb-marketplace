@@ -16,16 +16,27 @@ export function metrics(summary: OverviewSummary): Metric[] {
   const { receivedMinor, spentMinor } = chosen(summary);
   const difference = BigInt(receivedMinor) - BigInt(spentMinor);
   const other = summary.otherExpenses.map(row => amount(row.minor, row.currency)).join(", ");
+  const notes = [
+    summary.general?.included && BigInt(summary.general.minor) > 0n ? `в том числе общие: ${amount(summary.general.minor, summary.currency)}` : "",
+    other ? `и ${other} в другой валюте, не пересчитаны` : "",
+  ].filter(Boolean).join("; ");
   return [
     { id: "received", label: "Поступления", value: amount(receivedMinor, summary.currency), tone: "success" },
     { id: "spent", label: "Расходы", value: amount(spentMinor, summary.currency), tone: "warning",
-      ...other ? { note: `и ${other} в другой валюте, не пересчитаны` } : {} },
+      ...notes ? { note: notes } : {} },
     { id: "difference", label: "Разница", value: amount(difference.toString(), summary.currency), tone: difference < 0n ? "error" : "success" },
   ];
 }
 
 /** Whole currency units, rounded half up, for a bar's label. */
 const whole = (minor: string, currency: string) => amount(((BigInt(minor) + 50n) / 100n).toString(), currency, 0);
+
+/** The business's general expenses when several autónomo clients share them: shown apart, deducted from none. */
+export function generalLine(summary: OverviewSummary) {
+  const general = summary.general;
+  if (!general || general.included || BigInt(general.minor) === 0n) return undefined;
+  return `Общие расходы предпринимателя: ${amount(general.minor, summary.currency)}, не распределены`;
+}
 
 /** Bars by month: the last three always, the three before them only where the chart is wide. */
 export function chartGroups(summary: OverviewSummary) {

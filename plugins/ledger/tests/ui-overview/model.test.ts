@@ -11,7 +11,7 @@ const base: OverviewSummary = {
   currency: "EUR", contour: "autonomo",
   months: months([["2026-06", "0", "0"], ["2026-07", "0", "0"], ["2026-08", "0", "0"],
     ["2026-09", "520000", "160000"], ["2026-10", "735000", "248000"], ["2026-11", "640000", "185000"]]),
-  otherExpenses: [], bank: [], close: null, meetings: 0, unassignedMeetings: 0, invoicesToIssue: [],
+  otherExpenses: [], bank: [], close: null, meetings: 0, unassignedMeetings: 0, general: null, invoicesToIssue: [],
 };
 
 test("суммы с символом валюты и неразрывными пробелами", () => {
@@ -81,4 +81,16 @@ test("трудовой контур: без встреч, закрытия и с
     bank: [{ month: "2026-11", count: 1, minor: "250000" }] },
   { account: "Зарплатный", month: "2026-11", today: "2026-12-02" });
   assert.deepEqual(rows.map(row => row.target), ["bank"]);
+});
+
+test("общие расходы: «в том числе общие» или отдельная строка «не распределены»", async () => {
+  const { generalLine } = await import("../../src/ui/overview/model.ts");
+  const included = metrics({ ...base, general: { minor: "65000", included: true } });
+  assert.equal(included[1].note, `в том числе общие: 650,00${nb}€`);
+  assert.equal(generalLine({ ...base, general: { minor: "65000", included: true } }), undefined);
+  const apart = { ...base, general: { minor: "10100", included: false } };
+  assert.equal(metrics(apart)[1].note, undefined);
+  assert.equal(generalLine(apart), `Общие расходы предпринимателя: 101,00${nb}€, не распределены`);
+  assert.equal(generalLine({ ...base, general: { minor: "0", included: false } }), undefined);
+  assert.equal(generalLine(base), undefined);
 });

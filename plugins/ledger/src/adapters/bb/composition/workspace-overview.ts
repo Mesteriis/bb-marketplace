@@ -4,7 +4,7 @@ import { generalExpenseProject } from "../../../core/expenses/contracts.ts";
 import type { Settlement } from "../../../core/registry/model.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import type { monthCheck } from "../../../core/workspace/activity.ts";
-import { closeStepOf, expenseTotals, overviewMonths, type OverviewSummary } from "../../../core/workspace/overview.ts";
+import { closeStepOf, expenseTotals, generalShare, overviewMonths, type OverviewSummary } from "../../../core/workspace/overview.ts";
 import type { LedgerScope } from "../access/index.ts";
 import type { ImportDatabase } from "../import.ts";
 
@@ -28,16 +28,26 @@ export function overviewOf(deps: OverviewDeps, input: { clientId: string; contra
   const { db } = deps;
   const months = overviewMonths(input.month);
   const received = deps.received(binding);
-  // The client's projects and the general expenses, in the expense's own currency.
-  const expenses = deps.permitted("expenses") ? db.prepare(`SELECT json_extract(e.details, '$.date') AS date,
+  // The client's projects and, when they are its to bear, the business's general expenses (see generalShare).
+  const expenseRows = (where: string, ...args: string[]) => db.prepare(`SELECT json_extract(e.details, '$.date') AS date,
       json_extract(e.details, '$.minor') AS minor, json_extract(e.details, '$.currency') AS currency
     FROM ledger_expenses e
     LEFT JOIN ledger_registry_records p ON p.kind='project' AND p.id=e.project_id
-    WHERE (e.project_id=? OR json_extract(p.body, '$.clientId')=?) AND json_extract(e.details, '$.date') >= ?
-      AND json_extract(e.details, '$.date') < date(? || '-01', '+1 month')`)
-    .all(generalExpenseProject, input.clientId, `${months[0]}-01`, input.month)
-    .map(row => ({ date: String(row.date), minor: String(row.minor), currency: String(row.currency) })) : [];
-  const { spent, other } = expenseTotals(expenses, binding.currency, months, input.month);
+    WHERE ${where} AND json_extract(e.details, '$.date') >= ? AND json_extract(e.details, '$.date') < date(? || '-01', '+1 month')`)
+    .all(...args, `${months[0]}-01`, input.month)
+    .map(row => ({ date: String(row.date), minor: String(row.minor), currency: String(row.currency) }));
+  const canExpenses = deps.permitted("expenses");
+  const business = String(db.prepare("SELECT json_extract(body, '$.businessId') AS business FROM ledger_registry_records WHERE kind='client' AND id=?")
+    .get(input.clientId)?.business ?? "");
+  const autonomoClients = db.prepare(`SELECT DISTINCT json_extract(c.body, '$.businessId') AS business, c.id AS client
+    FROM ledger_registry_records s JOIN ledger_registry_records c ON c.kind='client' AND c.id=json_extract(s.body, '$.clientId')
+    WHERE s.kind='settlement' AND json_extract(s.body, '$.contour')='autonomo'`).all()
+    .map(row => ({ business: String(row.business), client: String(row.client) }));
+  const share = generalShare({ contour: binding.contour, business, client: input.clientId, autonomo: autonomoClients });
+  const own = canExpenses ? expenseRows("json_extract(p.body, '$.clientId')=?", input.clientId) : [];
+  const shared = canExpenses && share !== "hidden" ? expenseRows("e.project_id=?", generalExpenseProject) : [];
+  const { spent, other } = expenseTotals(share === "included" ? [...own, ...shared] : own, binding.currency, months, input.month);
+  const generalMonth = expenseTotals(shared, binding.currency, months, input.month).spent.get(input.month) ?? 0n;
 
   const previous = months.at(-2) ?? input.month;
   const waiting = new Map<string, { count: number; minor: bigint }>();
@@ -75,6 +85,7 @@ export function overviewOf(deps: OverviewDeps, input: { clientId: string; contra
     close,
     meetings: meetings?.blocking ?? null,
     unassignedMeetings: meetings?.unassigned ?? null,
+    general: share === "hidden" || !canExpenses ? null : { minor: generalMonth.toString(), included: share === "included" },
     invoicesToIssue,
   };
 }
