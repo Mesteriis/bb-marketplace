@@ -130,13 +130,15 @@ export function RdpRelay(props: { handle: SessionHandle; action: RdpRelayAction;
         <p className="rh-hint">Доступ закрывается вместе с сеансом.</p>
         <div className="rh-relay-row">
           <span role="status">{status === undefined ? "" : LABELS[status.state]}</span>
-          {active ? (
-            <button type="button" className="rh-relay-stop" disabled={busy} onClick={() => void change(null)}>Остановить</button>
-          ) : (
-            <button type="button" disabled={busy || !parsedPort.success} onClick={() => {
-              if (parsedPort.success) void change(parsedPort.data);
-            }}>Включить</button>
-          )}
+          <button type="button" className={active ? "rh-relay-stop" : undefined}
+            disabled={!active && !parsedPort.success} aria-disabled={busy || undefined}
+            onClick={() => {
+              if (busy) return;
+              if (active) void change(null);
+              else if (parsedPort.success) void change(parsedPort.data);
+            }}>
+            {active ? "Остановить" : "Включить"}
+          </button>
         </div>
         {(error || statusError) && <span className="rh-error" role="alert">Не удалось обновить ретрансляцию.</span>}
         {copyMessage !== "" && address !== null && <span role="status">{copyMessage}</span>}
