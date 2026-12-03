@@ -65,3 +65,13 @@ test("месяц экрана: выплаты листка этого месяц
     ["2026-12:missing", "2026-11:parsed", "2026-10:parsed", "2026-10:unrecognized"], ["a", "b", "c", "d"],
   ]);
 });
+
+test("отметка поступления: вторая привязка к существующей выплате — конфликт, а не «выплаты нет»", async () => {
+  const { receiptMark } = await import("../../src/ui/payroll/model.ts");
+  const row = { id: "a", date: "2026-10-06", minor: "1", description: "S", similar: false,
+    mark: { kind: "link" as const, payment: "324/2026-10-20/4250000" } };
+  assert.deepEqual(receiptMark(row, new Set(["324/2026-10-20/4250000"])),
+    { text: "Конфликт привязок: выплату № 324 от 20.10.2026 уже закрывает другое поступление", tone: "warning" });
+  assert.deepEqual(receiptMark(row, new Set()),
+    { text: "Привязка к выплате, которой больше нет (№ 324 от 20.10.2026)", tone: "warning" });
+});

@@ -131,6 +131,7 @@ function Reconciliation({ value, currency, mark, month: chosen }: PayrollReconci
     }),
   }));
 
+  const known = new Set(value.months.flatMap(row => row.payments.map(payment => payment.key)));
   const receipts = shown.unmatched.map((row): TableRow => {
     const id = `receipt:${row.id}`;
     return {
@@ -138,7 +139,7 @@ function Reconciliation({ value, currency, mark, month: chosen }: PayrollReconci
       muted: row.mark?.kind === "notSalary",
       cells: {
         date: formatDay(row.date), description: row.description, amount: amount(row.minor, currency),
-        mark: <ReceiptMark row={row} />,
+        mark: <ReceiptMark row={row} payments={known} />,
         action: row.mark
           ? <Button rank="quiet" disabled={action.busy} aria-label={`Снять отметку с поступления ${formatDay(row.date)}`}
             onClick={() => run(row.id, { kind: "clear" }, "Отметка снята.")}>Снять отметку</Button>
@@ -176,8 +177,8 @@ function Reconciliation({ value, currency, mark, month: chosen }: PayrollReconci
   </>;
 }
 
-function ReceiptMark({ row }: { row: PayrollReceipt }) {
-  const mark = receiptMark(row);
+function ReceiptMark({ row, payments }: { row: PayrollReceipt; payments: ReadonlySet<string> }) {
+  const mark = receiptMark(row, payments);
   return mark ? <span className="ledger-badge" data-tone={mark.tone}>{mark.text}</span> : <>—</>;
 }
 

@@ -45,13 +45,19 @@ export function linkChoices(unmatched: readonly PayrollReceipt[], payment: Payro
     .map(row => ({ id: row.id, label: receiptLabel(row, currency) }));
 }
 
-/** The receipt's mark as a badge; a link whose payment left the payslips says so, the owner may clear it. */
-export function receiptMark(row: PayrollReceipt): { text: string; tone: Tone } | null {
+/**
+ * The receipt's mark as a badge. A link left on an unmatched receipt either points at a payment that left the payslips
+ * or at one another receipt already closes (`payments`: the keys of payments in the payslips); the owner may clear it.
+ */
+export function receiptMark(row: PayrollReceipt, payments: ReadonlySet<string> = new Set()): { text: string; tone: Tone } | null {
   const mark = row.mark;
   if (mark?.kind === "salary") return { text: `Зарплата за ${monthTitle(mark.month).toLowerCase()}`, tone: "success" };
   if (mark?.kind === "notSalary") return { text: "Не зарплата", tone: undefined };
   if (mark?.kind === "link") {
     const [number, date] = mark.payment.split("/");
+    if (payments.has(mark.payment)) {
+      return { text: `Конфликт привязок: выплату № ${number} от ${formatDay(date)} уже закрывает другое поступление`, tone: "warning" };
+    }
     return { text: `Привязка к выплате, которой больше нет (№ ${number} от ${formatDay(date)})`, tone: "warning" };
   }
   return row.similar ? { text: "Похоже на зарплату", tone: "warning" } : null;
