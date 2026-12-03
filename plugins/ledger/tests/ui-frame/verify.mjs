@@ -103,7 +103,9 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
   assert.equal(await shown(), "Ноябрь 2026");
 
   // Dates read as дд.мм.гггг.
-  await page.getByRole("region", { name: "Операции к сверке", exact: true }).getByText("13.11.2026", { exact: true }).waitFor();
+  const pending = page.getByRole("region", { name: "Ближайшие сверки", exact: true });
+  await pending.getByText("Ожидает действия, по данным на 20.11.2026", { exact: true }).waitFor();
+  await pending.getByText("Выписка за ноябрь 2026", { exact: true }).waitFor();
 
   // The choice survives sections; no section repeats the client selector.
   for (const section of ["Закрытие месяца", "Договоры", "Время и встречи", "Расходы и компенсации"]) {
@@ -116,6 +118,22 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
   await go("Время и встречи");
   await page.getByRole("tablist", { name: "Время и встречи" }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Сегодня", exact: true }).count(), 0);
+  // The selected tab stands out: an accent underline and the main ink; the other has neither, in both themes.
+  for (const dark of [false, true]) {
+    await page.evaluate(value => document.documentElement.classList.toggle("dark", value), dark);
+    const tabs = await page.getByRole("tab").evaluateAll(items => items.map(item => {
+      const style = getComputedStyle(item);
+      return { selected: item.getAttribute("aria-selected"), border: style.borderBottomColor, width: style.borderBottomWidth,
+        color: style.color, accent: getComputedStyle(item.closest(".ledger-shell, .ledger-theme")).getPropertyValue("--ledger-accent").trim() };
+    }));
+    const [selected, other] = [tabs.find(tab => tab.selected === "true"), tabs.find(tab => tab.selected === "false")];
+    assert.ok(selected && other, "две вкладки");
+    assert.equal(selected.width, "2px");
+    assert.equal(other.border, "rgba(0, 0, 0, 0)", `невыбранная без подчёркивания · ${dark ? "тёмная" : "светлая"}`);
+    assert.notEqual(selected.border, "rgba(0, 0, 0, 0)", `выбранная с подчёркиванием · ${dark ? "тёмная" : "светлая"}`);
+    assert.notEqual(selected.color, other.color, `цвет выбранной и невыбранной · ${dark ? "тёмная" : "светлая"}`);
+  }
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
 
   await go("Клиенты");
   await context.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("employer-test");

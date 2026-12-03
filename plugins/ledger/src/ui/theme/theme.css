@@ -35,7 +35,8 @@
   --ledger-ink: var(--foreground, CanvasText);
   --ledger-paper: var(--card, var(--ledger-wash));
   --ledger-paper-ink: var(--card-foreground, var(--ledger-ink));
-  --ledger-muted: var(--muted-foreground, var(--ledger-ink));
+  /* Without the host's muted ink, a mix that stays readable (above 4.5:1 on the card) yet differs from the main ink. */
+  --ledger-muted: var(--muted-foreground, color-mix(in oklab, var(--ledger-ink) 72%, var(--ledger-paper)));
   --ledger-line: var(--border, GrayText);
   --ledger-input: var(--input, var(--ledger-line));
   --ledger-accent: var(--primary, Highlight);
@@ -211,7 +212,7 @@
   }
 
 
-  & :is(.lo-secondary, .ledger-work button:not(.lw-primary, [aria-pressed="true"]),
+  & :is(.lo-secondary, .ledger-work button:not(.lw-primary, [aria-pressed="true"], [role="tab"]),
          .ledger-record-card button:not(.ledger-record-primary), .ledger-backup button:not(.ledger-backup-primary),
          .ledger-tax button:not([type="submit"], [aria-current="true"])) {
     border-color: var(--ledger-input);

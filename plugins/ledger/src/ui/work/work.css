@@ -59,7 +59,7 @@
 .ledger-work :is(button, input, select, textarea) { font: inherit; font-size: var(--ledger-text, 13px); line-height: var(--ledger-leading-tight, 1.25); max-width: 100%; }
 .ledger-work :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { min-width: 0; min-height: var(--ledger-control, 28px); padding: var(--ledger-control-padding, 2px 10px); padding-inline: var(--ledger-space-2, 8px); border: 1px solid var(--ledger-input, GrayText); border-radius: var(--ledger-radius-control, 6px); background: var(--lw-paper); color: var(--lw-ink); font-weight: 400; }
 .ledger-work textarea { padding-block: var(--ledger-space-1, 4px); }
-.ledger-work button { min-height: var(--ledger-control, 28px); padding: var(--ledger-control-padding, 2px 10px); border: 1px solid #d9d1e4; border-radius: var(--ledger-radius-control, 6px); background: var(--lw-paper); color: var(--lw-ink); font-weight: 650; }
+.ledger-work button:not([role="tab"]) { min-height: var(--ledger-control, 28px); padding: var(--ledger-control-padding, 2px 10px); border: 1px solid #d9d1e4; border-radius: var(--ledger-radius-control, 6px); background: var(--lw-paper); color: var(--lw-ink); font-weight: 650; }
 .ledger-work :is(button, summary) { cursor: pointer; }
 .ledger-work :is(.lw-primary, button[aria-pressed="true"]) { background: var(--lw-accent); border-color: var(--lw-accent); color: #fff; }
 .ledger-work :is(button, input, select, textarea, summary):focus-visible { outline: 3px solid var(--ledger-focus, CanvasText); outline-offset: 3px; }
