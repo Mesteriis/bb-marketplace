@@ -53,16 +53,36 @@ const hostMarkup = `<!doctype html>
 </div>
 </html>`;
 
+/**
+ * BB's own frame around a plugin section (as measured in BB): a fixed-height flex column with `overflow: hidden`,
+ * then a `display: contents` element, then the plugin. The window itself does not scroll.
+ */
+const bbFrameMarkup = hostMarkup
+  .replace("</style>", `  html, body { height: 100%; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+  #host-grid { flex: 1 1 0%; min-height: 0; align-items: stretch; grid-template-rows: minmax(0, 1fr); }
+  #left:not(:empty), #right:not(:empty) { overflow-y: auto; }
+  .bb-pane { display: flex; flex: 1 1 0%; min-height: 0; flex-direction: column; overflow: hidden; }
+  #body { display: contents; }
+  @media (max-width: 700px) {
+    #host-grid { display: flex; flex-direction: column; }
+    #left.open:not(:empty) { flex: none; max-height: 50%; }
+  }
+</style>`)
+  .replace('<div id="body" data-bb-plugin="makosh-ledger"></div>',
+    '<div class="bb-pane"><div id="body" data-bb-plugin="makosh-ledger"></div></div>');
+
 const bundle = await build({
   entryPoints: [fileURLToPath(new URL("./route.jsx", import.meta.url))],
   bundle: true, jsx: "automatic", write: false, outdir: "out", nodePaths,
   alias: { react: resolve(nodePaths[0], "react"), "react-dom": resolve(nodePaths[0], "react-dom") },
 });
 /**
+ * `frame: "bb"` draws the section inside BB's own non-scrolling frame instead of an ordinary scrolling document.
  * `calls.log` keeps every protected RPC as `{ method, input }` without the session token. `fail(method, input)`
  * may return `{ code, message }` to refuse a call on the stand; `respond(method, value)` may replace an answer.
  */
-export async function openLedger(t, { post, rpc, trusted = false, context = {}, time, fail, respond }, startPath = workspacePath) {
+export async function openLedger(t, { post, rpc, trusted = false, context = {}, time, fail, respond, frame }, startPath = workspacePath) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, ...context });
@@ -97,7 +117,7 @@ export async function openLedger(t, { post, rpc, trusted = false, context = {}, 
         return route.fulfill({ json: { ok: false, error: { code: error.code, message: error.message } } });
       }
     }
-    return route.fulfill({ contentType: "text/html", body: hostMarkup });
+    return route.fulfill({ contentType: "text/html", body: frame === "bb" ? bbFrameMarkup : hostMarkup });
   });
   if (time) await page.clock.setFixedTime(new Date(time));
   await page.goto(origin + startPath);
