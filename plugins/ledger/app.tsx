@@ -9,6 +9,7 @@ import { ledgerScreens } from "./src/adapters/bb/app-shell/screens.tsx";
 import type { LedgerSession } from "./src/adapters/bb/client/index.ts";
 import { sectionGroups, sectionTitles, type LedgerSection } from "./src/ui/shell/sections.ts";
 import { ledgerActionIcons, ledgerSectionIcons } from "./src/ui/theme/icons.ts";
+import { Button } from "./src/ui/kit/button.tsx";
 import "./src/ui/theme/theme.css";
 
 const panelId = "ledger";
@@ -84,8 +85,14 @@ export function LedgerPage({ subPath }: PluginNavPanelProps) {
   }, [client, session]);
 
   if (!active || !screens) return <p role="status" className="ledger-theme text-foreground">Загрузка Ledger…</p>;
-  return <LedgerAppShell client={active.client} screens={screens}
+  return <LedgerAppShell client={active.client} screens={screens} settingsLink={<BusinessSettingsLink />}
     navigation={{ section: sectionAt(subPath), context: active.context, setContext, navigate }} />;
+}
+
+/** «Изменить предпринимателя» on the client card leads to the businesses in the plugin's settings. */
+function BusinessSettingsLink() {
+  const pluginId = experimental_usePluginId();
+  return <UrlLink href={`/settings/plugins/${encodeURIComponent(pluginId)}`} className="ledger-text-link">Изменить предпринимателя</UrlLink>;
 }
 
 function LedgerSidebar({ subPath }: PluginNavPanelProps) {
@@ -139,7 +146,8 @@ function LedgerSettings() {
     if (state?.session) publish({ ...state, context: { client: { id, label } } });
     navigate("clients");
   }, [navigate]);
-  return <ConnectedSettings client={useSessionState()?.client} openClient={openClient} />;
+  return <ConnectedSettings client={useSessionState()?.client} openClient={openClient}
+    back={<Button rank="quiet" onClick={() => navigate("overview")}>← В «Макош Расчёты»</Button>} />;
 }
 
 export default definePluginApp(app => {

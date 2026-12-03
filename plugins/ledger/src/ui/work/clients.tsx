@@ -23,12 +23,14 @@ export interface ClientsScreenProps {
   select(clientId: string): void;
   /** Whether an open form holds changes not saved yet: opening another client then asks first. */
   onUnsaved?(unsaved: boolean): void;
+  /** The way to edit the business, which lives in the plugin settings. */
+  businessLink?: ReactNode;
   /** The client's contract and account, and its employment documents. */
   children?: ReactNode;
 }
 
 /** «Клиенты»: the client list on the left, the chosen client's card on the right. A form opens in place of the card. */
-export function ClientsScreen({ registry, client, project, meetings, canEditTime, select, onUnsaved, children }: ClientsScreenProps) {
+export function ClientsScreen({ registry, client, project, meetings, canEditTime, select, onUnsaved, businessLink, children }: ClientsScreenProps) {
   const [editor, setEditor] = useState<Editor>();
   const [unsaved, setUnsaved] = useState(false);
   // A form counts as changed from the first input until it closes, by saving or cancelling (the first client's
@@ -75,7 +77,7 @@ export function ClientsScreen({ registry, client, project, meetings, canEditTime
         ? <EditorCard title="Новый клиент" onCancel={firstClient ? undefined : () => setEditor(undefined)}>
           <ClientForm key="create" rank={firstClient ? "primary" : "secondary"} businesses={businesses} operations={operations} records={records} onDone={onDone} />
         </EditorCard>
-        : client ? <ClientCard key={client.id} {...{ registry, client, editor, meetings, canEditTime, canUpdate, onDone, toggle }}
+        : client ? <ClientCard key={client.id} {...{ registry, client, editor, meetings, canEditTime, canUpdate, onDone, toggle, businessLink }}
           close={() => setEditor(undefined)}>{children}</ClientCard>
         : <EmptyState>Выберите клиента в списке, чтобы увидеть его карточку.</EmptyState>}
     </div>
@@ -92,8 +94,8 @@ function EditorCard({ title, onCancel, children }: { title: string; onCancel?():
   </section>;
 }
 
-function ClientCard({ registry, client, editor, meetings, canEditTime, canUpdate, onDone, toggle, close, children }: {
-  registry: Registry; client: RecordOf<"client">; editor?: Editor; meetings?: MeetingOperations; canEditTime: boolean;
+function ClientCard({ registry, client, editor, meetings, canEditTime, canUpdate, onDone, toggle, close, businessLink, children }: {
+  registry: Registry; client: RecordOf<"client">; editor?: Editor; meetings?: MeetingOperations; canEditTime: boolean; businessLink?: ReactNode;
   canUpdate: boolean; onDone(): void; toggle(next: Editor): void; close(): void; children?: ReactNode;
 }) {
   const { canEdit, operations, records, jira } = registry;
@@ -143,6 +145,7 @@ function ClientCard({ registry, client, editor, meetings, canEditTime, canUpdate
     <dl className="ledger-contract-facts" aria-label="Реквизиты клиента">
       {facts.map(fact => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
     </dl>
+    {businessLink && canUpdate && <p className="ledger-client-business">Предприниматель правится в настройках плагина: {businessLink}</p>}
     <div className="ledger-contract-head">
       <h3>Проекты</h3>
       {canEdit && <Button rank="secondary" onClick={() => toggle({ kind: "project" })}>Новый проект</Button>}

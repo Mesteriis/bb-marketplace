@@ -1,5 +1,5 @@
 import { createElement as h, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import type { LedgerSection } from "../../../ui/shell/sections.ts";
 import { LedgerClientError } from "../client/index.ts";
 import type { createLedgerClient, LedgerSession } from "../client/index.ts";
@@ -47,6 +47,8 @@ export interface LedgerAppShellProps {
   /** Supply the session that was current when the catalogs were loaded. */
   work?: WorkspaceWorkOptions & { readonly session: LedgerSession };
   navigation?: WorkspaceNavigation;
+  /** The host's link to the businesses in the plugin settings, shown on the client card. */
+  settingsLink?: ReactNode;
 }
 
 export type { WorkspaceWorkOptions } from "./workspace.ts";
@@ -55,7 +57,7 @@ function messageFrom(error: unknown) {
   return error instanceof LedgerClientError ? error.message : "Операция Ledger не выполнена.";
 }
 
-export function LedgerAppShell({ client, screens, work, navigation }: LedgerAppShellProps) {
+export function LedgerAppShell({ client, screens, work, navigation, settingsLink }: LedgerAppShellProps) {
   const session = useSyncExternalStore(client.subscribe, client.getSession);
   const [last, setLast] = useState({ session, client, key: 0 });
   const [notice, setNotice] = useState("");
@@ -150,7 +152,7 @@ export function LedgerAppShell({ client, screens, work, navigation }: LedgerAppS
     },
   });
 
-  return h(Workspace, { key: last.key, client, session, screens, work, navigation,
+  return h(Workspace, { key: last.key, client, session, screens, work, navigation, settingsLink,
     onLogout: client.getTrustedEntry() === true ? undefined : () => void run(client.logout),
   });
 }

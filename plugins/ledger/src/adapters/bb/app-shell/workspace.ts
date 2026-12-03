@@ -29,7 +29,7 @@ function isWorkSection(section: LedgerSection): section is WorkSection {
   return section === "clients" || section === "contracts" || section === "time";
 }
 
-export function Workspace({ client, session, screens, work, navigation, onLogout }: WorkspaceProps) {
+export function Workspace({ client, session, screens, work, navigation, onLogout, settingsLink }: WorkspaceProps) {
   const [localSection, selectSection] = useState<LedgerSection>("overview");
   const [localContext, selectContext] = useState<LedgerContext>({});
   const section = navigation?.section ?? localSection;
@@ -102,6 +102,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       timeTab: context.timeTab,
       clearTimeTab: () => setContext(current => current.timeTab ? { ...current, timeTab: undefined } : current),
       setUnsaved,
+      settingsLink,
       selectContract: contract => setContext({ ...context, contract: contract && { id: contract.id, label: contract.reference } }),
       selection: { client: context.client?.id ?? "", project: context.project?.id ?? "" },
       select: (next, names) => setContext({ ...context,

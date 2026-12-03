@@ -30,6 +30,8 @@ export const WorkSelection = createContext<{
   clearTimeTab?(): void;
   /** An open registry form holds unsaved changes: the host asks before the context bar opens another client. */
   setUnsaved?(unsaved: boolean): void;
+  /** The host's link to the businesses in the plugin settings, shown on the client card. */
+  settingsLink?: React.ReactNode;
   selectContract?: (contract: EmploymentDocumentsProps["contracts"][number] | undefined) => void;
   select(next: Selection, names: { client?: string; project?: string }): void;
 } | undefined>(undefined);
@@ -95,7 +97,7 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
       </label>
     </div>}
     {screen === "clients" && registryReady && <ClientsScreen key={client?.id ?? ""} registry={registry} client={client} project={project}
-      meetings={time.meetingQueue} canEditTime={time.canEdit} select={id => requestSelect({ client: id, project: "" })} onUnsaved={onUnsaved}>
+      meetings={time.meetingQueue} canEditTime={time.canEdit} select={id => requestSelect({ client: id, project: "" })} onUnsaved={onUnsaved} businessLink={workspace?.settingsLink}>
       {client && settlementForContract && <AccountingProfile clientId={client.id}
         contracts={contracts} selectedContractId={workspace?.contractId} selectContract={workspace?.selectContract}
         settlementForContract={settlementForContract} setSettlement={registry.canEdit ? setSettlement : undefined} />}

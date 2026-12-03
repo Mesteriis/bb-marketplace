@@ -1,0 +1,13 @@
+.ledger-settings { display: grid; gap: var(--ledger-space-4, 16px); min-width: 0; container-type: inline-size; }
+.ledger-settings-section { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; }
+.ledger-settings-section > h2 { margin: 0; font-size: var(--ledger-title-section, 15px); font-weight: var(--ledger-title-weight, 650); }
+.ledger-settings-section > p { margin: 0; color: var(--ledger-muted, inherit); }
+.ledger-settings-business { display: grid; gap: var(--ledger-gap, 12px); }
+.ledger-settings-business h3 { margin: 0; font-size: var(--ledger-title-card, 13px); font-weight: var(--ledger-title-weight, 650); }
+.ledger-settings-facts, .ledger-settings-variables { display: grid; gap: var(--ledger-space-2, 8px); margin: 0; }
+.ledger-settings-facts div, .ledger-settings-variables div { display: grid; grid-template-columns: minmax(140px, max-content) minmax(0, 1fr); gap: var(--ledger-gap, 12px); }
+.ledger-settings-facts dt, .ledger-settings-variables dt { color: var(--ledger-muted, inherit); }
+.ledger-settings-facts dd, .ledger-settings-variables dd { margin: 0; overflow-wrap: anywhere; }
+@container (max-width: 480px) {
+  .ledger-settings-facts div, .ledger-settings-variables div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}

@@ -111,8 +111,13 @@ try {
   assert.equal(await employment.getByRole("textbox", { name: "Банк", exact: true }).inputValue(), "Банк трудового контура");
   const jira = page.getByRole("region", { name: "Подключения Jira" });
   await jira.getByText("Адрес, почта и ключ API вводятся в карточке клиента на экране «Клиенты». Ключ хранится в Credential Vault.").waitFor();
-  await jira.getByRole("heading", { name: "Учебный предприниматель", exact: true }).waitFor();
-  await jira.getByText("independent-jira · independent.atlassian.net · ключ не задан").waitFor();
+  // The connections are a table: client, instance, address, state and the way to the client card.
+  const connections = jira.getByRole("table", { name: "Подключения Jira" });
+  assert.deepEqual(await connections.locator("thead th").allTextContents(), ["Клиент", "Инстанс", "Адрес", "Состояние", "Действия"]);
+  assert.deepEqual(await connections.locator("tbody tr").first().locator("td").evaluateAll(cells => cells.slice(0, 4).map(cell => cell.textContent)),
+    ["Учебный предприниматель", "independent-jira", "independent.atlassian.net", "ключ не задан"]);
+  // Sections: access, businesses, Jira, server variables.
+  assert.deepEqual(await page.locator(".ledger-settings-section > h2").allTextContents(), ["Доступ", "Предприниматели", "Подключения Jira"]);
   assert.equal(await jira.locator("input, select, textarea").count(), 0);
   await jira.getByRole("button", { name: "Открыть карточку клиента «Учебный предприниматель»" }).click();
   assert.deepEqual(await page.evaluate(() => window.openedClients), [["independent", "Учебный предприниматель"]]);

@@ -102,3 +102,6 @@
 @container (max-width: 760px) {
   .ledger-clients { grid-template-columns: minmax(0, 1fr); }
 }
+.ledger-client-business { margin: 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-text-link { color: var(--ledger-paper-ink, CanvasText); font-weight: 650; text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 35%, transparent); text-underline-offset: 3px; }
+.ledger-text-link:hover { text-decoration-color: currentColor; }

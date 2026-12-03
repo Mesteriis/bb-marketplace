@@ -1,4 +1,7 @@
+import { useSyncExternalStore, type ReactNode } from "react";
 import { registryRecord } from "../../../core/registry/model.ts";
+import { Button } from "../../../ui/kit/button.tsx";
+import { Notice } from "../../../ui/kit/notice.tsx";
 import { BusinessSettings, JiraSummary, LedgerSettings, type JiraSummaryGroup } from "../../../ui/settings/index.tsx";
 import { jiraConnectionSchemas } from "../jira/contract.ts";
 import { FinanceBoundary, useFinanceData } from "../finance-screens/resource.ts";
@@ -11,9 +14,9 @@ function RegistrySettings({ rpc }: { rpc: FinanceRpc }) {
     ["business", "client", "contract", "settlement"],
   ));
   if (data.status === "loading") return <p role="status">Загрузка реквизитов Ledger…</p>;
-  if (data.status === "error") return <div>
-    <p role="alert">Не удалось загрузить реквизиты Ledger.</p>
-    <button type="button" onClick={() => void refresh()}>Повторить загрузку</button>
+  if (data.status === "error") return <div className="ledger-settings-section">
+    <Notice tone="error">Не удалось загрузить реквизиты Ledger.</Notice>
+    <div><Button rank="secondary" onClick={() => void refresh()}>Повторить загрузку</Button></div>
   </div>;
 
   return <BusinessSettings records={data.value} operations={{
@@ -52,15 +55,23 @@ function JiraSettings({ rpc, openClient }: { rpc: FinanceRpc; openClient?(client
     };
   });
   if (data.status === "loading") return <p role="status">Загрузка подключений Jira…</p>;
-  if (data.status === "error") return <p role="alert">Не удалось загрузить подключения Jira.</p>;
+  if (data.status === "error") return <Notice tone="error">Не удалось загрузить подключения Jira.</Notice>;
   return <JiraSummary {...data.value} openClient={openClient} />;
 }
 
-export function ConnectedSettings({ client, openClient }: {
+const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
+
+export function ConnectedSettings({ client, openClient, back }: {
   client?: FinanceClient;
   openClient?(clientId: string, clientName: string): void;
+  /** The way back to the app, drawn by the host. */
+  back?: ReactNode;
 }) {
-  return <LedgerSettings>
+  const session = useSyncExternalStore(client?.subscribe ?? noSubscribe, () => client?.getSession() ?? null, () => null);
+  const access = session && session.expiresAt > Date.now()
+    ? { open: true, until: time.format(new Date(session.expiresAt)), scopes: session.scopes }
+    : { open: false, scopes: [] };
+  return <LedgerSettings back={back} access={access}>
     {client ? <FinanceBoundary client={client} scope="registry" selection="settings"
       render={rpc => <>
         <RegistrySettings rpc={rpc} />
@@ -69,3 +80,5 @@ export function ConnectedSettings({ client, openClient }: {
       : <p role="status">Загрузка Ledger…</p>}
   </LedgerSettings>;
 }
+
+const noSubscribe = () => () => {};

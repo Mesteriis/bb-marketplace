@@ -204,9 +204,17 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 
+  // The client card leads to the businesses in the plugin settings; the settings lead back to the app.
+  await clients.click();
+  await page.locator("#body").getByRole("link", { name: "Изменить предпринимателя", exact: true }).click();
+  assert.equal(new URL(page.url()).pathname, settingsPath);
+  await page.getByRole("heading", { name: "Предприниматели", exact: true }).waitFor();
+  await page.getByRole("button", { name: "← В «Макош Расчёты»", exact: true }).click();
+  assert.equal(new URL(page.url()).pathname, workspacePath + "/overview");
   await settings().click();
   assert.equal(new URL(page.url()).pathname, settingsPath);
   await page.getByRole("heading", { name: "Конфигурация Ledger" }).waitFor();
+  assert.deepEqual(await page.locator(".ledger-settings-section > h2").allTextContents(), ["Доступ", "Предприниматели", "Подключения Jira"]);
   const business = page.getByRole("region", { name: "Компания проверки · autónomo, Трудовой контур" });
   await business.getByLabel("Часовой пояс учёта времени", { exact: true }).waitFor();
   await business.getByLabel("Банк", { exact: true }).fill("Учебный банк");
