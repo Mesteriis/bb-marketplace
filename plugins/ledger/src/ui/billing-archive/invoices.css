@@ -1,0 +1,11 @@
+.ledger-invoice-year { container-type: inline-size; display: grid; gap: var(--ledger-gap, 12px); min-width: 0; }
+.ledger-invoice-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-2, 8px) var(--ledger-gap, 12px); }
+.ledger-invoice-note { margin: 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-invoice-year .ledger-data-table td[data-align="end"] { white-space: nowrap; }
+.ledger-invoice-total { display: block; }
+.ledger-invoice-documents { display: grid; gap: var(--ledger-space-1, 4px); margin: 0; padding: 0; list-style: none; }
+.ledger-invoice-documents li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
+.ledger-invoice-form fieldset { display: grid; gap: var(--ledger-space-2, 8px); margin: 0; padding: 0; border: 0; min-width: 0; }
+.ledger-invoice-form p { margin: 0; }
+.ledger-invoice-actions { display: flex; flex-wrap: wrap; gap: var(--ledger-space-2, 8px); }
+.ledger-invoice-documents li.ledger-invoice-document { display: grid; justify-items: start; gap: var(--ledger-space-1, 4px); }

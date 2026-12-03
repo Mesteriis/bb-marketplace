@@ -415,9 +415,9 @@ test("подключённые экраны проводят от проверо
   await contract.selectOption("second");
   await path.locator(":scope > li").first().getByText("Все записи месяца отправлены.", { exact: true }).waitFor();
   await section("Счета").click();
-  await page.getByText("Нет закрытых расчётов для исходящих счетов.", { exact: true }).waitFor();
+  await page.getByRole("region", { name: "Счета за год" }).getByText("За 2026 год счетов нет.", { exact: true }).waitFor();
   await contract.selectOption("itq");
-  await page.getByText("№ 6", { exact: false }).first().waitFor();
+  await page.getByRole("region", { name: "Счета за год" }).getByRole("cell", { name: "6", exact: true }).waitFor();
   await contract.selectOption("employment");
   await page.getByText("Расчёт месяца доступен договорам autónomo.", { exact: true }).waitFor();
   await section("Закрытие месяца").click();

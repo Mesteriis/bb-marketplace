@@ -58,21 +58,35 @@ try {
     { exact: true }).waitFor();
   await steps.locator('[aria-current="step"]').getByText("Форма ручного курса стенда", { exact: true }).waitFor();
   assert.equal(await button("Подтвердить сумму").count(), 0);
-  await page.getByRole("heading", { name: "Общий архив MacTower", exact: true }).last().waitFor();
-  const archiveRows = page.locator("article").filter({ has: button("Открыть архивный оригинал") });
-  await archiveRows.first().waitFor();
-  assert.deepEqual(await archiveRows.getByRole("heading").allTextContents(), [
-    "2026-10 · счёт № 5", "2026-09 · счёт № 3", "2026-09 · счёт № 2", "2025-11 · счёт № 5", "2025-02 · счёт № 1",
+  // The MacTower archive: one table per year with its total; «Открыть» downloads each original byte for byte.
+  const archiveRegion = page.getByRole("region", { name: "Архив стенда" });
+  const archiveRows = archiveRegion.locator("tbody").first().locator("tr");
+  const rowsOf = () => archiveRows.evaluateAll(rows => rows.map(row => [...row.cells].slice(0, 6).map(cell => cell.textContent)));
+  await archiveRegion.getByRole("table", { name: "Счета за 2026 год" }).waitFor();
+  assert.deepEqual(await rowsOf(), [
+    ["Октябрь 2026", "5", "—", "7\u00a0175,00\u00a0€", "Архив MacTower", "MacTower"],
+    ["Сентябрь 2026", "3", "—", "220,00\u00a0£", "Архив MacTower", "MacTower"],
+    ["Сентябрь 2026", "2", "—", "110,00\u00a0€", "Архив MacTower", "MacTower"],
   ]);
+  assert.deepEqual(await archiveRegion.locator("tbody").nth(1).locator("td").evaluateAll(cells => cells.map(cell => cell.innerText)),
+    ["Итого за 2026 год", "", "", "7\u00a0285,00\u00a0€\n220,00\u00a0£", "выставленные и архивные", "", ""]);
   assert.deepEqual(archiveCalls, ["billing.importedList"]);
-  for (const [index, { metadata, pdf }] of invoices.entries()) {
+  const downloadRow = async (index, { metadata, pdf }) => {
     const pending = page.waitForEvent("download");
-    await archiveRows.nth(index).getByRole("button").click();
+    await archiveRows.nth(index).getByRole("button", { name: /^Открыть:/ }).click();
     const download = await pending;
     assert.equal(download.suggestedFilename(), `invoice-${metadata.year}-${metadata.number}.pdf`);
     assert.deepEqual(await readFile(await download.path()), pdf);
-  }
-  assert.deepEqual(archiveCalls, ["billing.importedList", ...Array(5).fill("billing.importedFile")]);
+  };
+  for (const index of [0, 1, 2]) await downloadRow(index, invoices[index]);
+  await archiveRegion.getByRole("button", { name: "Предыдущий год" }).click();
+  await archiveRegion.getByRole("table", { name: "Счета за 2025 год" }).waitFor();
+  assert.deepEqual((await rowsOf()).map(row => row.slice(0, 2)), [["Ноябрь 2025", "5"], ["Февраль 2025", "1"]]);
+  for (const index of [0, 1]) await downloadRow(index, invoices[index + 3]);
+  await archiveRegion.getByRole("button", { name: "Предыдущий год" }).click();
+  await archiveRegion.getByText("За 2024 год счетов нет.", { exact: true }).waitFor();
+  assert.deepEqual(archiveCalls, ["billing.importedList", ...Array(3).fill("billing.importedFile"), "billing.importedList",
+    ...Array(2).fill("billing.importedFile"), "billing.importedList"]);
   await button("Проверенный курс").click();
   await page.getByText("980.123456789012345 RUB за 10 EUR").waitFor();
   await page.getByRole("cell", { name: "6\u00a0100,00", exact: true }).waitFor();
@@ -82,6 +96,8 @@ try {
   assert.equal(await button("Подтвердить поправки").isDisabled(), true);
   await label("Подтверждаю сумму расчёта").check();
   await button("Подтвердить поправки").click();
+  // All of a version's documents open from «Все документы» with the same calls as before.
+  await page.getByRole("region", { name: "Исходящие счета стенда" }).getByRole("button", { name: "Все документы" }).click();
   await button("Открыть черновик").click();
   await button("Открыть выпущенный оригинал").click();
   await button("Открыть подписанный оригинал").click();
@@ -128,7 +144,7 @@ try {
     @media (prefers-color-scheme: dark) { :root { --card: #121212; } }
   ` });
   const matrix = [
-    { direct: false, project: "2\u00a0950,00", invoice: "60,00 EUR",
+    { direct: false, project: "2\u00a0950,00", invoice: "60,00\u00a0€",
       headers: ["Проект", "Часы", "Ставка", "Сумма, ₽", "Сумма, €"], rate: "2\u00a0900,00 ₽/ч, 3\u00a0000,00 ₽/ч", hours: "1 ч" },
     { direct: true, project: "12\u00a0639", invoice: "12\u00a0639 JPY",
       headers: ["Проект", "Часы", "Ставка", "Сумма, JPY"], rate: "4\u00a0550 JPY/ч", hours: "2 ч 46 мин" },
@@ -140,15 +156,14 @@ try {
       for (const colorScheme of ["light", "dark"]) {
         await page.emulateMedia({ colorScheme });
         const close = page.getByRole("list", { name: "Закрытие месяца 2026-11" });
-        const invoices = page.locator("section").filter({
-          has: page.getByRole("heading", { name: "Исходящие счета", exact: true }),
-        });
+        const invoices = page.getByRole("region", { name: "Исходящие счета стенда" });
+        const taxArchive = page.locator("section").filter({ has: page.getByRole("heading", { name: "Архив AEAT · 2026 / 4T", exact: true }) }).last();
         await close.locator("tbody td", { hasText: project }).first().waitFor();
         const table = close.getByRole("table", { name: "Расчёт за 2026-11" });
         assert.deepEqual(await table.locator("thead th").allTextContents(), headers);
         assert.deepEqual(await table.locator("tbody").first().locator("td").allTextContents(),
           ["Проект A Золотая запись долгосрочного сопровождения", hours, rate, project, ...direct ? [] : [""]]);
-        await invoices.getByText(invoice, { exact: true }).waitFor();
+        await invoices.getByText(invoice, { exact: true }).first().waitFor();
         await close.getByText(direct ? "Расчёт в валюте договора, курс не нужен."
           : "ЦБ РФ на 30.11.2026: 980.123456789012345 RUB за 10 EUR", { exact: true }).waitFor();
         assert.equal(await page.getByText("Договорная надбавка", { exact: true }).count(), direct ? 0 : 1);
@@ -159,7 +174,7 @@ try {
           .map(element => `${element.tagName}.${element.className}: ${element.textContent.slice(0, 40)}`).slice(0, 3)), [],
           `Выход за ширину · ${width}px · ${colorScheme}`);
         // Month close rules stay local: the shared grid keeps its 1.3 : 1 columns and other tables wrap as before.
-        const shared = await invoices.evaluate(card => ({
+        const shared = await taxArchive.evaluate(card => ({
           columns: getComputedStyle(card.parentElement).gridTemplateColumns.split(" ").map(parseFloat),
           nowrap: [...document.querySelectorAll(".ledger-billing-table td")].filter(cell => !cell.closest(".ledger-month-close"))
             .some(cell => getComputedStyle(cell).whiteSpace === "nowrap"
@@ -220,6 +235,8 @@ try {
   await page.getByText("Месяц закрыт · версия 2", { exact: true }).waitFor();
   await button("Сменить вид расчёта").click();
   await button("Запретить открытие").click();
+  const allDocuments = page.getByRole("region", { name: "Исходящие счета стенда" }).getByRole("button", { name: "Все документы" });
+  if (await allDocuments.getAttribute("aria-expanded") !== "true") await allDocuments.click();
   await button("Открыть выпущенный оригинал").click();
   await page.getByText("Доступ к данным Ledger закрыт.").waitFor();
   assert.equal(await button("Открыть черновик").count(), 0);
@@ -227,7 +244,7 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await button("Отозвать доступ").click();
   await page.getByText("Доступ к данным Ledger закрыт.").first().waitFor();
-  await archiveRows.first().waitFor({ state: "detached" });
+  await archiveRegion.getByRole("table").waitFor({ state: "detached" });
   assert.equal(await button("Открыть подписанный оригинал").count(), 0);
   assert.equal(await page.getByText("6 100,00 RUB").count(), 0);
   assert.deepEqual(errors, []);

@@ -10,8 +10,7 @@ import { settlement, type RegistryRecord } from "../../../core/registry/model.ts
 import { registrySchema } from "./registry-catalog.ts";
 import { reportingSchema } from "./reporting-contract.ts";
 import { validateBankKey } from "../../../core/reconciliation/csv.ts";
-import { ImportedInvoicesPanel } from "../finance-screens/billing.ts";
-import { OutgoingInvoicesPanel, TaxArchivePanel, TaxPlanningPanel, QuarterExportPanel } from "../finance-screens/index.ts";
+import { InvoiceYearPanel, TaxArchivePanel, TaxPlanningPanel, QuarterExportPanel } from "../finance-screens/index.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import { LedgerOperationScreen } from "../operation-screens/index.ts";
 import { ExpenseScopePicker } from "../../../ui/expense-reconciliation/expenses.ts";
@@ -79,6 +78,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const [documents, setDocuments] = useState(false);
   const [general, setGeneral] = useState(false);
   const [formError, setFormError] = useState("");
+  const [invoiceYear, setInvoiceYear] = useState<number>();
   const month = context.period?.id ?? civilDay(new Date(), records?.timeZone ?? "Europe/Moscow").slice(0, 7);
   const catalog = reporting.status === "ready" ? reporting.value : undefined;
   const binding = catalog?.settlement ?? (registrySettlement.status === "ready" ? registrySettlement.value : undefined);
@@ -216,12 +216,11 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
         : billingUnavailable();
       break;
     case "invoices":
-      panel = <>
-        {contract
-          ? <OutgoingInvoicesPanel client={client} clientId={contract.clientId} contract={contract} months={[month]} />
-          : billingUnavailable()}
-        {(!context.client || contract) && <ImportedInvoicesPanel client={client} contractId={contract?.id} />}
-      </>;
+      panel = (!context.client || contract)
+        ? <InvoiceYearPanel client={client} contract={contract} showImported year={invoiceYear ?? Number(month.slice(0, 4))}
+          onYear={setInvoiceYear} issuedArchive={records?.archive ?? ""} payable={catalog?.invoices ?? []}
+          outgoingNote={contract ? undefined : "Исходящие счета появятся после выбора договора autónomo в строке над разделом."} />
+        : billingUnavailable();
       break;
     case "tax":
       panel = taxpayerId && taxDates.length

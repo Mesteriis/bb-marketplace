@@ -2,7 +2,7 @@ import { createElement as h, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createLedgerClient } from "../../src/adapters/bb/client/index.ts";
 import {
-  MonthClosePanel, OutgoingInvoicesPanel, QuarterExportPanel, TaxArchivePanel, TaxPlanningPanel,
+  InvoiceYearPanel, MonthClosePanel, QuarterExportPanel, TaxArchivePanel, TaxPlanningPanel,
 } from "../../src/adapters/bb/finance-screens/index.ts";
 
 const client = createLedgerClient({
@@ -23,7 +23,8 @@ function Stand() {
     control("Выйти", () => void client.logout()),
     control("Сменить проект", () => setProject("another")),
     h(QuarterExportPanel, { client, request: { ...scope, projectId, id: "quarter-first", accounts: [], questions: [] } }),
-    h(OutgoingInvoicesPanel, { ...common, months: ["2026-11"], archive: "test-archive" }),
+    h(InvoiceYearPanel, { client, contract: common.contract, showImported: false, year: 2026, onYear: () => {},
+      issuedArchive: "test-archive", payable: [] }),
     h(MonthClosePanel, { ...common, month: "2026-11", compensations: [], projectName: id => id }),
     h(TaxArchivePanel, { client, taxpayerId: scope.taxpayerId, periodId: "test-period" }),
     h(TaxPlanningPanel, { client, taxpayerId: scope.taxpayerId, periods: [{ label: "IV квартал", on: "2026-12-31" }] }));

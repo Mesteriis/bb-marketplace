@@ -1,9 +1,9 @@
 import "../../src/ui/theme/theme.css";
 import { createElement as h, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { MonthClose, OutgoingInvoices, TaxArchive } from "../../src/ui/billing-archive/index.ts";
+import { InvoiceYear, MonthClose, TaxArchive } from "../../src/ui/billing-archive/index.ts";
 
-import { ImportedInvoicesPanel } from "../../src/adapters/bb/finance-screens/billing.ts";
+import { InvoiceYearPanel } from "../../src/adapters/bb/finance-screens/invoice-year.ts";
 
 const ready = value => ({ status: "ready", value });
 const selection = { contractId: "itq", month: "2026-11", compensations: [] };
@@ -62,6 +62,7 @@ function Stand() {
   const [archive, setArchive] = useState(records);
   const [failOpen, setFailOpen] = useState(false);
   const [sameCurrency, setSameCurrency] = useState(false);
+  const [archiveYear, setArchiveYear] = useState(2026);
   const [timeDone, setTimeDone] = useState(false);
   const previewCalculation = sameCurrency ? direct : calculation;
   const closed = sameCurrency ? { ...saved, calculation: direct } : saved;
@@ -75,7 +76,8 @@ function Stand() {
       window.dispatchEvent(new Event("archive-session"));
       setAccess("denied");
     } }, "Отозвать доступ"),
-    h(ImportedInvoicesPanel, { client: archiveClient.current }),
+    h("section", { "aria-label": "Архив стенда" }, h(InvoiceYearPanel, { client: archiveClient.current, showImported: true,
+      year: archiveYear, onYear: setArchiveYear, issuedArchive: "ledger", payable: [] })),
     h("button", { onClick: () => setFailOpen(true) }, "Запретить открытие"),
     h(MonthClose, {
       access, checks: ready([
@@ -91,15 +93,17 @@ function Stand() {
         return { ...closed, version: 2, calculation: previewCalculation };
       },
     }),
-    h(OutgoingInvoices, {
-      access, data: ready({ versions: [{ close: closed, documents: ready(sameCurrency ? [] : documents) }] }),
+    h("section", { "aria-label": "Исходящие счета стенда" }, h(InvoiceYear, {
+      access, year: 2026, onYear: () => {}, onOpenImported: input => window.record("imported", input),
+      data: ready({ outgoing: [{ close: closed, documents: ready(sameCurrency ? [] : documents) }], imported: [],
+        balances: new Map(), issuedArchive: "ledger" }),
       onAttach: input => window.record("attach", input),
       onOpenDraft: input => window.record("draft", input),
       onOpenOriginal: input => {
         if (failOpen) return Promise.reject({ code: "forbidden" });
         return window.record("file", input);
       },
-    }),
+    })),
     h(TaxArchive, {
       access, data: ready({ period, records: archive }), newRecordId: () => `new-record-${++idSequence.current}`,
       onArchive: async input => {

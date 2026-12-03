@@ -67,7 +67,8 @@ test("панели читают реальные RPC, скачивают ори�
   await button("Войти").click();
   await shown("Ожидается");
   assert.equal(await button("Собрать пакет").isDisabled(), true);
-  await page.getByRole("heading", { name: "Исходящие счета" }).waitFor();
+  const invoices = page.getByRole("region", { name: "Счета за год" });
+  await invoices.getByRole("table", { name: "Счета за 2026 год" }).waitFor();
   await page.getByRole("heading", { name: "Архив AEAT · 2026 / 4T" }).waitFor();
   await page.getByRole("heading", { name: "Версии прогноза" }).waitFor();
   for (const method of ["billing.preview", "billing.documents", "taxArchive.list", "taxPlanning.forecasts"]) {
@@ -83,10 +84,15 @@ test("панели читают реальные RPC, скачивают ори�
   await download("Открыть файл", "aeat.pdf", pdf);
   await attach("2026-11", 1, "2026-12-01");
   await button("Выйти").click();
-  await page.getByRole("heading", { name: "Исходящие счета" }).waitFor({ state: "hidden" });
+  await invoices.waitFor({ state: "hidden" });
   await button("Войти").click();
-  await shown("Выставлен");
-  await download("Открыть выпущенный оригинал", "original.pdf", pdf);
+  await invoices.getByRole("cell", { name: "Выставлен", exact: true }).waitFor();
+  // The row's «Открыть» opens the issued original when there is no signed one.
+  const pending = page.waitForEvent("download");
+  await invoices.getByRole("button", { name: /^Открыть: Ноябрь 2026, Ledger/ }).click();
+  const file = await pending;
+  assert.equal(file.suggestedFilename(), "original.pdf");
+  assert.deepEqual(await readFile(await file.path()), pdf);
   await button("Собрать пакет").click();
   await button("Подтвердить выпуск").click();
   await page.getByRole("group", { name: "Версия 1" }).waitFor();

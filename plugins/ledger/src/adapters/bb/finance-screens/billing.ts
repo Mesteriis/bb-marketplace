@@ -4,8 +4,7 @@ import type { z } from "zod";
 import {
   billingSchemas as schemas, manualRateMessage, manualRequirement, type BillingKey, type manualInput, type selection,
 } from "../../../core/billing/contracts.ts";
-import { MonthClose, OutgoingInvoices, type MonthCloseProps, type OutgoingInvoicesProps } from "../../../ui/billing-archive/index.ts";
-import { ImportedInvoices } from "../../../ui/billing-archive/imported.ts";
+import { MonthClose, type MonthCloseProps } from "../../../ui/billing-archive/index.ts";
 import { button, useScreenAction } from "../../../ui/billing-archive/controls.ts";
 import { LedgerClientError } from "../client/errors.ts";
 import { FinanceBoundary, downloadFinanceFile, useFinanceData } from "./resource.ts";
@@ -96,93 +95,4 @@ function CloseData({ rpc, clientId, contract, month, compensations, confirmation
       await refresh();
       return "Курс подтверждён";
     }), action.busy), action.feedback);
-}
-
-type InvoicePanelProps = Party & { client: FinanceClient; months: readonly string[] };
-
-export function OutgoingInvoicesPanel({ client, ...props }: InvoicePanelProps) {
-  return h(FinanceBoundary, {
-    client, scope: "time",
-    selection: JSON.stringify([props.clientId, props.contract, props.months]),
-    render: rpc => h(InvoiceData, { ...props, rpc }),
-  });
-}
-
-function InvoiceData({ rpc, clientId, contract, months }: Omit<InvoicePanelProps, "client"> & { rpc: FinanceRpc }) {
-  type Invoices = Extract<OutgoingInvoicesProps["data"], { status: "ready" }>["value"];
-  const { data, refresh } = useFinanceData<Invoices>(async () => {
-    requireSelection(contract.clientId === clientId);
-    const versions: Invoices["versions"][number][] = [];
-    for (const month of new Set(months)) {
-      const key = schemas["billing.latest"].input.parse({ contractId: contract.id, month });
-      const latest = await rpc("billing.latest", key, schemas["billing.latest"].output);
-      if (latest) {
-        requireSelection(matches(key, latest));
-        for (let version = latest.version; version > 0; version--) {
-          const versionKey = { ...key, version };
-          const close = version === latest.version ? latest : await rpc("billing.version", versionKey, schemas["billing.version"].output);
-          requireSelection(matches(key, close) && close.version === version);
-          try {
-            const documents = await rpc("billing.documents", versionKey, schemas["billing.documents"].output);
-            requireSelection(documents.every(item => matches(key, item) && item.version === version));
-            versions.push({ close, documents: { status: "ready", value: documents } });
-          } catch (error) {
-            rpc.assertCurrent();
-            versions.push({ close, documents: { status: "error", message: error instanceof Error ? error.message : "Оригиналы недоступны." } });
-          }
-        }
-      }
-    }
-    return { versions };
-  });
-  return h(OutgoingInvoices, {
-    access: "allowed", data,
-    async onAttach(input) {
-      const version = data.status === "ready" && data.value.versions.find(({ close }) => matches(close, input) && close.version === input.version);
-      requireSelection(!!version && version.documents.status === "ready" &&
-        issuanceChannel(version.close.calculation) === input.channel);
-      const issued = version.documents.value.find(item => item.kind === "issued");
-      requireSelection(input.kind === "issued" ? !issued && data.status === "ready" &&
-        data.value.versions.find(({ close }) => matches(close, input))?.close.version === input.version :
-        !!issued && issued.number === input.number && issued.issuedOn === input.issuedOn && issued.reference === input.reference);
-      const recorded = await rpc("billing.attach", schemas["billing.attach"].input.parse(input), schemas["billing.attach"].output);
-      requireSelection(matches(recorded, input) && recorded.version === input.version && recorded.kind === input.kind);
-      await refresh();
-    },
-    async onOpenDraft(input) {
-      requireSelection(data.status === "ready" && data.value.versions.some(({ close }) => matches(close, input) && close.version === input.version));
-      const file = await rpc("billing.preparePdf", input, schemas["billing.preparePdf"].output);
-      rpc.assertCurrent();
-      downloadFinanceFile(`invoice-${input.month}-draft-v${input.version}.pdf`, file.contentBase64, "application/pdf");
-    },
-    async onOpenOriginal(input) {
-      const bundle = data.status === "ready" && data.value.versions.find(({ close }) => matches(close, input) && close.version === input.version);
-      const document = bundle && bundle.documents.status === "ready" && bundle.documents.value.find(item => item.revision === input.revision);
-      if (!document) throw new LedgerClientError("invalid");
-      const file = await rpc("billing.file", input, schemas["billing.file"].output);
-      requireSelection(file.sha256 === document.sha256);
-      rpc.assertCurrent();
-      downloadFinanceFile(document.name, file.contentBase64, "application/pdf");
-    },
-  });
-}
-
-export function ImportedInvoicesPanel({ client, contractId }: { client: FinanceClient; contractId?: string }) {
-  return h(FinanceBoundary, {
-    client, scope: "time", selection: JSON.stringify(["imported-invoices", contractId]),
-    render: rpc => h(ImportedInvoiceData, { rpc, contractId }),
-  });
-}
-
-function ImportedInvoiceData({ rpc, contractId }: { rpc: FinanceRpc; contractId?: string }) {
-  const { data } = useFinanceData(() => rpc("billing.importedList", contractId ? { contractId } : {}, schemas["billing.importedList"].output));
-  return h(ImportedInvoices, {
-    data,
-    async onDownload({ archive, year, number, sha256 }) {
-      const file = await rpc("billing.importedFile", { archive, year, number, ...(contractId && { contractId }) }, schemas["billing.importedFile"].output);
-      requireSelection(file.sha256 === sha256);
-      rpc.assertCurrent();
-      downloadFinanceFile(`invoice-${year}-${number}.pdf`, file.contentBase64, "application/pdf");
-    },
-  });
 }

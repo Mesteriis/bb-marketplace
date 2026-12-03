@@ -182,13 +182,14 @@ test("вход BB: финансы, повтор CSV, отдельное восс
 
   async function download(control) {
     const pending = page.waitForEvent("download", { timeout: 20_000 });
-    await button(control).click();
+    await (typeof control === "string" ? button(control) : control).click();
     return readFile(await (await pending).path());
   }
+  // «Счета» of the year: the closed November is a draft row, the October archive invoice a MacTower row.
   await button("Счета").click();
-  assert.equal((await download("Открыть черновик")).subarray(0, 4).toString(), "%PDF");
-  await goToMonth("2026-10");
-  assert.deepEqual(await download("Открыть архивный оригинал"), pdf);
+  const yearTable = page.getByRole("region", { name: "Счета за год" });
+  assert.equal((await download(yearTable.getByRole("button", { name: /^Открыть: Ноябрь 2026, Ledger/ }))).subarray(0, 4).toString(), "%PDF");
+  assert.deepEqual(await download(yearTable.getByRole("button", { name: /^Открыть: Октябрь 2026, MacTower/ })), pdf);
 
   // Tax archive, tax planning and old accounts belong to no settlement: the rest of the walk has no client chosen.
   await optionSelect("saved-client").selectOption("");
@@ -323,6 +324,8 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await original.setInputFiles({ name: "issued.pdf", mimeType: "application/pdf", buffer: pdf });
   await button("Сохранить выставленный счёт").click();
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await yearTable.getByRole("cell", { name: "Выставлен", exact: true }).waitFor();
+  await yearTable.getByRole("button", { name: "Все документы" }).click();
   await page.getByText(/Выставленный счёт № .*редакция/).press("Enter");
   const disclosure = page.locator(".ledger-disclosure[open] .ledger-disclosure-body");
   assert.equal(await disclosure.evaluate(node => getComputedStyle(node).animationName), "none");
