@@ -6,7 +6,7 @@ import { Button } from "../kit/button.tsx";
 import { DataTable } from "../kit/data-table.tsx";
 import { Disclosure } from "../kit/disclosure.tsx";
 import { EmptyState } from "../kit/empty-state.tsx";
-import { comparableVersions, taxAmounts } from "./amounts.ts";
+import { comparableVersions, taxAmounts, versionLabel } from "./amounts.ts";
 import { money, profileLabel } from "./controls.ts";
 
 const issues: Record<string, string> = {
@@ -76,11 +76,6 @@ function Sources({ sources }: { sources: CalendarEntry["sources"] }) {
     source.url.startsWith("https://")
       ? h("a", { href: source.url, target: "_blank", rel: "noreferrer" }, source.provision)
       : source.provision)));
-}
-
-export function versionLabel(version: SavedForecast) {
-  const { period } = version.result;
-  return [period?.through ?? version.selection.on, version.scenario?.reason ?? "Базовый прогноз", version.recordedAt].join(" · ");
 }
 
 const day = (value: string) => value.split("-").reverse().join(".");

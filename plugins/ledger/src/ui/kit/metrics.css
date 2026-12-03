@@ -11,7 +11,8 @@
 .ledger-metric + .ledger-metric { border-inline-start: 1px solid var(--ledger-line, GrayText); }
 .ledger-metric dt { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
 .ledger-metric dd { margin: 0; font-size: var(--ledger-metric, 20px); font-weight: 700; line-height: var(--ledger-leading-tight, 1.25);
-  font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* A value wraps between words rather than being cut by its column; sums keep their no-break spaces whole. */
+  font-variant-numeric: tabular-nums; overflow-wrap: normal; }
 /* BB's status inks; without them, a green, an amber and a red that keep 4.5:1 on the card in either scheme. */
 .ledger-metric dd[data-tone="success"] { color: var(--success-text, var(--success, light-dark(#17724d, #7bdcaa))); }
 .ledger-metric dd[data-tone="warning"] { color: var(--warning-text, var(--warning, light-dark(#8a5600, #eac178))); }

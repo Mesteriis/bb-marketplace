@@ -34,3 +34,12 @@ export function comparableVersions(current: SavedForecast, versions: readonly Sa
   const key = comparisonKey(current);
   return key === null ? [] : versions.filter(version => version.id !== current.id && comparisonKey(version) === key);
 }
+
+const civil = (day: string) => day.split("-").reverse().join(".");
+
+/** A saved forecast as people name it: the period's end, the scenario and the day it was recorded. */
+export function versionLabel(version: SavedForecast) {
+  const { period } = version.result;
+  return [civil(period?.through ?? version.selection.on), version.scenario?.reason ?? "Базовый прогноз",
+    `записана ${civil(version.recordedAt.slice(0, 10))}`].join(" · ");
+}

@@ -7,7 +7,8 @@ import type { Comparison, Forecast, TaxPlanningScreenProps } from "./contracts.t
 import { acceptsScenario, euroMinor, field, fieldValue, money, option, profileLabel, useAction, useWriteId } from "./controls.ts";
 import { ProfileConfirmation, ScenarioEditor, verifiedProfile } from "./editors.ts";
 import { ProfileClosure, TaxNotices, TaxPaymentActions } from "./follow-up.tsx";
-import { Calendar, ForecastCharts, PaymentDetails, versionLabel } from "./results.ts";
+import { Calendar, ForecastCharts, PaymentDetails } from "./results.ts";
+import { versionLabel } from "./amounts.ts";
 import { Button } from "../kit/button.tsx";
 import { DataTable } from "../kit/data-table.tsx";
 import { EmptyState } from "../kit/empty-state.tsx";
@@ -220,9 +221,10 @@ function Planning({ taxpayerId, data, periods, operations, newId }: TaxPlanningS
       return h(TaxPaymentActions, { key: JSON.stringify(selection), selection, payment, annual: annualComparison,
         operations: operations.payments, refresh: () => refreshPayment(selection) });
     })(),
+    // The deadlines table takes the full width; reminders and saved versions sit side by side below it.
+    h(Calendar, { entries: data.calendar, open: openVersion, busy: action.busy }),
     h("div", { className: "ledger-tax-grid" },
       data.notices && h(TaxNotices, { notices: data.notices, acknowledge: write?.acknowledge }),
-      h(Calendar, { entries: data.calendar, open: openVersion, busy: action.busy }),
       h("section", { className: "ledger-tax-card", "aria-label": "Версии прогноза" },
         h("h2", null, "Версии прогноза"),
         versions.length ? h(DataTable, {
@@ -238,7 +240,8 @@ function Planning({ taxpayerId, data, periods, operations, newId }: TaxPlanningS
           "Загрузить ещё версии")),
       ),
     ),
-    write && h("div", { className: "ledger-tax-grid" },
+    // The editors are folded one under another, so an opened form keeps the screen's width.
+    write && h("div", { className: "ledger-tax-body" },
       h(ProfileConfirmation, {
         profiles: profiles.filter(item => !item.verification), busy: action.busy,
         save: input => action.run(async () => {

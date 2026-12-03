@@ -40,7 +40,8 @@
   .ledger-data-table thead { display: none; }
   .ledger-data-table tr { padding-block: var(--ledger-space-2, 8px); border-block-end: 1px solid var(--ledger-line, GrayText); }
   .ledger-data-table :is(td, th) { border: 0; }
-  .ledger-data-table td { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--ledger-space-2, 8px); padding-block: 2px; }
+  /* Values keep their own width: a badge or a row action is not stretched across the stacked row. */
+  .ledger-data-table td { display: grid; grid-template-columns: 96px minmax(0, 1fr); place-items: start; gap: var(--ledger-space-2, 8px); padding-block: 2px; }
   .ledger-data-table td[data-align="end"] { text-align: start; }
   /* A stacked row shows only what it has: no caption over an empty value. */
   .ledger-data-table td:empty { display: none; }

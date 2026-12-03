@@ -281,7 +281,7 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   assert.equal(await button("Импортировать выписку").isDisabled(), true);
 
   await button("Налоговое планирование").click();
-  await page.getByRole("button", { name: /2026-09/ }).last().click();
+  await page.getByRole("button", { name: /^30\.09\.2026 · / }).last().click();
   await button("Сверить оплату").click();
   await page.getByRole("heading", { name: "Списания для оплаты q3-receipt" }).waitFor();
   await optionSelect("synthetic-account").selectOption("synthetic-account");
@@ -305,7 +305,7 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await taxpayer.selectOption("annual-taxpayer");
   const reportingYear = page.getByRole("region", { name: "Контекст расчётов" }).getByRole("group", { name: "Год отчётности" });
   await reportingYear.getByRole("button", { name: "Следующий год" }).click();
-  await page.getByRole("button", { name: /2027-12/ }).last().click();
+  await page.getByRole("button", { name: /^31\.12\.2027 · / }).last().click();
   await button("Найти оплаты в архиве AEAT").click();
   await optionSelect("annual-payment").selectOption("annual-payment");
   await page.getByLabel("Основание привязки").fill("Квитанция подтверждает аванс стенда");
