@@ -26,6 +26,7 @@ import { openAccountStore } from "./src/adapters/bb/accounts/store.ts";
 import { createAccountImport } from "./src/adapters/bb/accounts/import.ts";
 import { registerAccounts } from "./src/adapters/bb/accounts/rpc.ts";
 import { openTransfers } from "./src/adapters/bb/accounts/transfers.ts";
+import { maskStoredCards } from "./src/adapters/bb/accounts/mask-migration.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.ts";
 
@@ -256,6 +257,8 @@ export default function plugin(bb: BbPluginApi) {
   const accounts = openAccountStore(db);
   try {
     for (const problem of accounts.sync()) bb.log.warn(problem);
+    const masked = maskStoredCards(db, actor.id);
+    if (masked) bb.log.info(`Номера карт скрыты в описаниях операций: ${masked}.`);
   } catch (error) {
     bb.log.warn(`Счета владельца не перенесены: ${error instanceof Error ? error.message : String(error)}`);
   }

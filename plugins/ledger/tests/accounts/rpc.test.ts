@@ -71,7 +71,7 @@ test("счета: маска по умолчанию, полные реквиз�
 });
 
 test("BBVA XLSX в личный счёт: три операции, повтор — 0 новых, остаток из выписки", async t => {
-  const { call } = await profile(t);
+  const { call, db } = await profile(t);
   const { id } = await call("accounts.create", personal) as { id: string };
   const input = { id, format: "bbva-xlsx", content: Buffer.from(bbvaWorkbook()).toString("base64") };
   assert.deepEqual(await importStatement(call, input), {
@@ -83,6 +83,10 @@ test("BBVA XLSX в личный счёт: три операции, повтор 
   assert.deepEqual(card.operations.map(row => row.id), [
     "bbva-69fb224610253e389a3324bfc37b0533", "bbva-c794036d60361208c458560c97f97573", "bbva-51de588d83f0660a1a8d69923b9fc8dc",
   ]);
+  // A description stored with the full card number by the earlier script is the same operation.
+  db.prepare("UPDATE ledger_bank_operations SET description=? WHERE id=?")
+    .run("Pago con tarjeta · Café Síntesis · Tarjeta 4111111111111111", "bbva-51de588d83f0660a1a8d69923b9fc8dc");
+  assert.deepEqual((await importStatement(call, input)).preview, { insert: 0, same: 3, conflict: 0 });
   // A currency the account does not hold is refused.
   const usd = { id, format: "csv", content: "id,date,amount,currency,description\nu1,2026-08-01,10.00,USD,Синтетика\n" };
   await assert.rejects(call("accounts.previewImport", usd), { code: "invalid" });

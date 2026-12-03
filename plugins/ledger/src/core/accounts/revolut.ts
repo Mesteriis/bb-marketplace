@@ -6,6 +6,8 @@ import { csvRows, maskCards, minorOf, type AccountStatement, type StatementBalan
 
 const columns = ["Тип", "Продукт", "Дата начала", "Дата выполнения", "Описание", "Сумма", "Комиссия", "Валюта", "State", "Остаток средств"];
 const completed = "ВЫПОЛНЕНО";
+// Operation types that go through a card.
+const cardTypes = new Set(["Платеж по карте", "Возврат на карту", "Банкомат"]);
 const mainProducts = new Set(["Текущий", "Current"]);
 const stamp = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$/;
 
@@ -42,7 +44,7 @@ export function parseRevolut(account: string, text: string): AccountStatement {
     }
     const row: Row = { line, product, currency, date: when[1], time: when[2].length === 5 ? `${when[2]}:00` : when[2],
       amount: BigInt(minorOf(amount, line)), fee: BigInt(minorOf(fee || "0", line)), balance: BigInt(minorOf(balance, line)),
-      type, description: maskCards(description) };
+      type, description: maskCards(description, cardTypes.has(type) || undefined) };
     const key = `${product}\u0000${currency}`;
     groups.set(key, [...groups.get(key) ?? [], row]);
   });

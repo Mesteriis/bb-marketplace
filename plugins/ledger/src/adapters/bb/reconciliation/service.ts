@@ -5,6 +5,7 @@ import { importedInvoice, reconciliationInvoiceCatalog, resolveInvoice, resolved
 import { invoiceIndex, migratePaymentNumbers, paymentTable, usesLegacyPaymentNumbers } from "./schema.ts";
 import { payrollMarksDdl } from "../payroll/marks.ts";
 import { accountTablesDdl } from "../accounts/schema.ts";
+import { maskCards } from "../../../core/accounts/statement.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { parseStatement, validateBankKey, type BankOperation, type OperationKey } from "../../../core/reconciliation/csv.ts";
@@ -24,6 +25,16 @@ function bankOperation(row: Row): BankOperation {
     currency: row.currency as string,
     description: row.description as string,
   };
+}
+
+/**
+ * The same bank operation: equal fields, or descriptions equal once card numbers are masked (operations stored by an
+ * earlier import kept full card numbers).
+ */
+function sameOperation(stored: BankOperation, incoming: BankOperation) {
+  if (JSON.stringify(stored) === JSON.stringify(incoming)) return true;
+  return JSON.stringify({ ...stored, description: maskCards(stored.description) })
+    === JSON.stringify({ ...incoming, description: maskCards(incoming.description) });
 }
 
 export function createReconciliation(db: ImportDatabase, context?: { accounting: AccountingContext; issuedArchive: string }) {
@@ -109,7 +120,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
       if (!current) {
         counts.insert++;
         inserted.set(operation.id, operation);
-      } else if (JSON.stringify(current) === JSON.stringify(operation)) {
+      } else if (sameOperation(current, operation)) {
         counts.same++;
       } else {
         counts.conflict++;

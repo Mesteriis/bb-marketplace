@@ -36,9 +36,31 @@ export function csvRows(text: string): string[][] {
   return rows;
 }
 
-/** Card numbers (12–19 digits, possibly grouped) keep only their last four digits. */
-export const maskCards = (text: string) =>
-  text.replace(/\b\d(?:[ -]?\d){11,18}\b/g, match => `•• ${match.replace(/\D/g, "").slice(-4)}`);
+const cardOperation = /tarjeta|\bcard\b|карт/iu;
+// 13–19 digits, whole or grouped by single spaces or hyphens, not glued to letters or other digits (an IBAN's tail).
+const cardNumber = /(?<![\p{L}\d])(?<!\d[ -])\d(?:[ -]?\d){12,18}(?![ -]?\d)/gu;
+
+function luhn(digits: string) {
+  let sum = 0;
+  for (let index = 0; index < digits.length; index++) {
+    let digit = Number(digits[digits.length - 1 - index]);
+    if (index % 2) digit = digit * 2 > 9 ? digit * 2 - 9 : digit * 2;
+    sum += digit;
+  }
+  return sum % 10 === 0;
+}
+
+/**
+ * Card numbers keep only their last four digits: 13–19 digits passing the Luhn check, in a card operation (the text
+ * names a card, or `cardOperation` says so). SEPA, tax and transfer references stay whole.
+ */
+export function maskCards(text: string, cardContext = cardOperation.test(text)) {
+  if (!cardContext) return text;
+  return text.replace(cardNumber, match => {
+    const digits = match.replace(/\D/g, "");
+    return luhn(digits) ? `•• ${digits.slice(-4)}` : match;
+  });
+}
 
 /** A decimal amount in minor units («-12.5» → «-1250»). */
 export function minorOf(value: string, row: number) {
