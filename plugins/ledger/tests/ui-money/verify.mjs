@@ -206,7 +206,7 @@ test("деньги и отчётность: таблицы, валюты, зап
   };
   const tax = await reporting("Налоговое планирование", { role: "table", name: "Версии прогноза" }, ["taxPlanning."], [
     { method: "taxPlanning.profiles", input: { taxpayerId: "biz" } }, { method: "taxPlanning.scenarios", input: { taxpayerId: "biz" } },
-    { method: "taxPlanning.calendar", input: { taxpayerId: "biz", from: "2026-09-30", through: "2026-09-30" } },
+    { method: "taxPlanning.calendar", input: { taxpayerId: "biz" } },
     { method: "taxPlanning.notifications", input: { taxpayerId: "biz" } },
     { method: "taxPlanning.forecasts", input: { taxpayerId: "biz", after: 0, limit: 100 } },
   ]);

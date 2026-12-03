@@ -3,28 +3,31 @@ import { createElement as h, useRef } from "react";
 import { z } from "zod";
 import * as tax from "../../../core/tax-planning/model.ts";
 import { TaxPlanningScreen, type TaxPlanningOperations, type TaxPeriodOption } from "../../../ui/tax-planning/index.ts";
+import { taxPlanningView } from "../../../core/workspace/reporting-years.ts";
 import { taxPayments } from "./tax-payments.ts";
 import { FinanceBoundary, useFinanceData } from "./resource.ts";
 import { requireSelection, type FinanceClient, type FinanceRpc } from "./rpc.ts";
 
-type PlanningPanelProps = { client: FinanceClient; taxpayerId: string; periods: readonly TaxPeriodOption[]; bankAccounts?: readonly string[]; context?: AccountingSelection };
+/** `periods` are all the taxpayer's periods; the year chosen in the context bar and today pick the ones shown. */
+type PlanningPanelProps = { client: FinanceClient; taxpayerId: string; periods: readonly TaxPeriodOption[]; year: number; today: string;
+  bankAccounts?: readonly string[]; context?: AccountingSelection };
 
 export function TaxPlanningPanel({ client, ...props }: PlanningPanelProps) {
   return h(FinanceBoundary, {
-    client, scope: "archive", selection: JSON.stringify([props.taxpayerId, props.periods, props.context, props.bankAccounts]),
+    client, scope: "archive", selection: JSON.stringify([props.taxpayerId, props.periods, props.year, props.today, props.context, props.bankAccounts]),
     render: rpc => h(PlanningData, { ...props, rpc }),
   });
 }
 
-function PlanningData({ rpc, taxpayerId, periods, bankAccounts = [], context }: Omit<PlanningPanelProps, "client"> & { rpc: FinanceRpc }) {
+function PlanningData({ rpc, taxpayerId, periods, year, today, bankAccounts = [], context }: Omit<PlanningPanelProps, "client"> & { rpc: FinanceRpc }) {
   const pageCount = useRef(1);
   const scope = { taxpayerId };
-  const dates = periods.map(period => period.on).sort();
   const { data, refresh } = useFinanceData(async () => {
     const [profiles, scenarios, calendar, notices] = await Promise.all([
       rpc("taxPlanning.profiles", scope, z.array(tax.profile)),
       rpc("taxPlanning.scenarios", scope, z.array(tax.scenario)),
-      rpc("taxPlanning.calendar", { ...scope, from: dates.at(0), through: dates.at(-1) }, z.array(tax.calendarEntry)),
+      // Every saved deadline: the table lists the open ones whatever year is chosen.
+      rpc("taxPlanning.calendar", scope, z.array(tax.calendarEntry)),
       rpc("taxPlanning.notifications", scope, z.array(tax.notice)),
     ]);
     requireSelection(profiles.every(row => row.taxpayerId === taxpayerId) && scenarios.every(row => row.taxpayerId === taxpayerId));
@@ -105,10 +108,13 @@ function PlanningData({ rpc, taxpayerId, periods, bankAccounts = [], context }: 
     },
   };
 
+  const view = taxPlanningView({ dates: periods.map(period => period.on), year, today,
+    entries: data.status === "ready" ? data.value.calendar : [],
+    overdue: data.status === "ready" ? data.value.notices.filter(notice => notice.status === "overdue").map(notice => notice.forecastId) : [] });
   return h(TaxPlanningScreen, {
-    taxpayerId, periods, operations, newId: () => crypto.randomUUID(),
+    taxpayerId, periods: periods.filter(period => view.periods.includes(period.on)), operations, newId: () => crypto.randomUUID(),
     data: data.status === "ready" ? {
-      status: "ready", ...data.value, moreVersions: data.value.hasMore ? async () => {
+      status: "ready", ...data.value, calendar: view.deadlines, moreVersions: data.value.hasMore ? async () => {
         rpc.assertCurrent();
         pageCount.current++;
         await refresh();
