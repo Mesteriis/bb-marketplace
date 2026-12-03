@@ -8,6 +8,7 @@ import { quarterRpcSchemas, type QuarterRequest } from "../../../core/export/mod
 import { downloadFinanceFile } from "../finance-screens/resource.ts";
 import { settlement, type RegistryRecord } from "../../../core/registry/model.ts";
 import { registrySchema } from "./registry-catalog.ts";
+import { sessionRegistry } from "./context-bar.tsx";
 import { reportingSchema } from "./reporting-contract.ts";
 import { validateBankKey } from "../../../core/reconciliation/csv.ts";
 import { InvoiceYearPanel, TaxArchivePanel, TaxPlanningPanel, QuarterExportPanel } from "../finance-screens/index.ts";
@@ -52,8 +53,9 @@ function ConnectedScreen(props: ConnectedProps) {
 
 function ConnectedContractScreen(props: ConnectedProps) {
   const { call, session, context } = props;
+  // The registry read the context bar already made for this session.
   const { data: registry } = useFinanceData(async () => session.scopes.includes("registry")
-    ? registrySchema.parse(await call("workspace.registry", {})) : undefined);
+    ? registrySchema.parse(await sessionRegistry(session, call)) : undefined);
   if (registry.status === "loading") return <p role="status">Загрузка данных Ledger…</p>;
   if (registry.status === "error") return <p role="alert">Не удалось загрузить данные Ledger.</p>;
 
@@ -139,7 +141,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
         </div>
         : !binding
           ? billingUnavailable()
-          : <ConnectedOverview key={JSON.stringify([selected.id, month])} call={call} session={session} navigate={navigate}
+          : <ConnectedOverview key={selected.id} call={call} session={session} navigate={navigate}
             setContext={props.setContext}
             month={month} timeZone={records?.timeZone ?? "Europe/Moscow"} clientId={selected.clientId} contractId={selected.id}
             subtitle={[context.client?.label, selected.reference, binding.currency].filter(Boolean).join(" · ")}

@@ -25,31 +25,58 @@ export function ConnectedEvents({ call, navigate }: Pick<LedgerScreenProps, "cal
   return <RecentEvents events={useEvents(call)} onHistory={() => navigate("history")} />;
 }
 
-/** Loads the overview of the chosen contract's month; the screen itself is `ui/overview`. */
-export function ConnectedOverview({ call, session, navigate, setContext, month, timeZone, clientId, contractId, subtitle, reporting, projects, accountId }:
-  Pick<LedgerScreenProps, "call" | "session" | "navigate" | "setContext"> & {
-    month: string; timeZone: string; clientId: string; contractId: string; subtitle: string;
-    /** Absent without the archive right: no account, payments or tax dates then. */
-    reporting?: Reporting; projects: readonly Project[]; accountId: string;
-  }) {
+type Hours = { total: string; projects: readonly { id: string; name: string; time: string }[] };
+// Hours of a contract's month for the session: the time calendar reads Jira, so the overview reads it once per month
+// and asks again only on «Обновить часы» (or in a new session).
+const hoursCache = new WeakMap<LedgerScreenProps["session"], Map<string, Promise<Hours>>>();
+
+function sessionHours(session: LedgerScreenProps["session"], key: string, read: () => Promise<Hours>, fresh = false) {
+  const known = hoursCache.get(session) ?? new Map<string, Promise<Hours>>();
+  hoursCache.set(session, known);
+  const cached = known.get(key);
+  if (cached && !fresh) return cached;
+  const promise = read();
+  promise.catch(() => { if (known.get(key) === promise) known.delete(key); });
+  known.set(key, promise);
+  return promise;
+}
+
+type OverviewProps = Pick<LedgerScreenProps, "call" | "session" | "navigate" | "setContext"> & {
+  month: string; timeZone: string; clientId: string; contractId: string; subtitle: string;
+  /** Absent without the archive right: no account, payments or tax dates then. */
+  reporting?: Reporting; projects: readonly Project[]; accountId: string;
+};
+
+/** Loads the overview of the chosen contract; the last events do not depend on the month and are read once. */
+export function ConnectedOverview(props: OverviewProps) {
+  const events = useEvents(props.call, props.session.scopes.includes("archive"));
+  return <MonthOverview key={props.month} {...props} events={props.session.scopes.includes("archive") ? events : undefined} />;
+}
+
+function MonthOverview({ call, session, navigate, setContext, month, timeZone, clientId, contractId, subtitle, reporting, projects, accountId, events }:
+  OverviewProps & { events?: ReturnType<typeof useEvents> }) {
   const canTime = session.scopes.includes("time");
   const { data: summary } = useFinanceData(async () =>
     overviewSummary.parse(await call("workspace.overview", { clientId, contractId, month })));
-  const { data: hours } = useFinanceData(async () => {
-    if (!canTime) return { total: "", projects: [] };
+  const readHours = async () => {
     const calendar = await call("time.calendar", { view: "month", anchor: `${month}-01` }) as { entries: unknown[] };
     // Spent time as on «Время и встречи»: submitted Ledger time and time already in Jira or MacTower, of this contract.
     const rows = calendar.entries.map(row => calendarEntry.parse(row))
       .filter(row => row.target?.contractId === contractId && (row.state === "submitted" || row.origin !== "ledger"));
     return monthSummary(rows, id => projects.find(project => project.id === id)?.name ?? id);
-  });
-  const events = useEvents(call, session.scopes.includes("archive"));
+  };
+  const key = `${contractId}:${month}`;
+  const { data: hours, refresh } = useFinanceData(() => canTime ? sessionHours(session, key, readHours) : Promise.resolve({ total: "", projects: [] }));
   const payments = reporting?.insights[0]?.payments;
   return <Overview subtitle={subtitle} month={month} today={civilDay(new Date(), timeZone)}
     account={accountId} summary={summary}
     unpaid={payments && { unpaid: payments.unpaid, partial: payments.partial }}
     taxDates={reporting?.taxDates.map(row => row.on)}
-    hours={canTime ? hours : undefined} events={session.scopes.includes("archive") ? events : undefined}
+    hours={canTime ? hours : undefined} events={events}
+    onRefreshHours={canTime ? () => {
+      void sessionHours(session, key, readHours, true);
+      void refresh();
+    } : undefined}
     navigate={(target, rowMonth) => {
       // A row opens its own month; meeting rows lead to the queue itself.
       setContext(current => ({ ...current,

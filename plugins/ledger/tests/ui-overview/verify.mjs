@@ -215,3 +215,35 @@ test("обзор: сбой одной части и всей сводки не �
   await side.getByRole("region", { name: "Последние события" }).waitFor();
   assert.deepEqual(errors, []);
 });
+
+test("обзор: журнал читается один раз, часы месяца — из кэша сеанса, реестр — один раз", { timeout: 120_000 }, async t => {
+  const { bb, post, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  await seed(bb, rpc, token);
+  await post("/owner/revoke", token);
+  const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-12-02T10:00:00Z" }, workspacePath);
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  const body = page.locator("#body");
+  const bar = page.getByRole("region", { name: "Контекст расчётов" });
+  const hours = body.getByRole("region", { name: "Часы месяца" });
+  await bar.getByText("Декабрь 2026", { exact: true }).waitFor();
+  await hours.getByText("0 мин", { exact: true }).waitFor();
+  for (const [step, shown] of [["Предыдущий месяц", "Ноябрь 2026"], ["Предыдущий месяц", "Октябрь 2026"], ["Следующий месяц", "Ноябрь 2026"]]) {
+    await bar.getByRole("button", { name: step }).click();
+    await bar.getByText(shown, { exact: true }).waitFor();
+    await body.getByRole("region", { name: `Подтверждено · ${shown.toLowerCase()}` }).waitFor();
+  }
+  await hours.getByText("169 ч 32 мин", { exact: true }).first().waitFor();
+  const log = method => calls.log.filter(call => call.method === method).map(call => call.input);
+  // November was read once and taken from the session cache on return; the journal does not follow the month.
+  assert.deepEqual(log("time.calendar").map(input => input.anchor), ["2026-12-01", "2026-11-01", "2026-10-01"]);
+  assert.equal(log("workspace.activity").length, 1);
+  assert.equal(log("workspace.registry").length, 1);
+  // «Обновить часы» reads the month again.
+  await hours.getByRole("button", { name: "Обновить часы" }).click();
+  await page.waitForTimeout(300);
+  assert.deepEqual(log("time.calendar").map(input => input.anchor).at(-1), "2026-11-01");
+  assert.equal(log("time.calendar").length, 4);
+  assert.deepEqual(errors, []);
+});

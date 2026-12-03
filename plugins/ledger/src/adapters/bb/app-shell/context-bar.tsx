@@ -67,6 +67,11 @@ function sessionRead(session: LedgerSession, revision: number, call: Props["call
  * Loads the registry once per session for the bar, chooses the only autónomo client once per session and a
  * client's only contract and project, and keeps the account and month in the shared context.
  */
+/** The registry as the bar read it for this session and revision: screens share the one read. */
+export function sessionRegistry(session: LedgerSession, call: Props["call"]) {
+  return sessionRead(session, revisions.get(session) ?? 0, call).then(value => value.catalog);
+}
+
 export function ConnectedContextBar({ session, context, setContext, call }: Props) {
   const canRead = session.scopes.includes("registry");
   const revision = useSyncExternalStore(subscribe, () => revisions.get(session) ?? 0);

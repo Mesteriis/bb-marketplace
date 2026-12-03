@@ -28,6 +28,8 @@ export interface OverviewProps {
   /** Absent without the time scope. */
   hours?: Resource<OverviewHours>;
   events?: Resource<readonly OverviewEvent[]>;
+  /** Reads the month's hours again (they are kept for the session otherwise). */
+  onRefreshHours?(): void;
   /** `month`: the month the followed row is about. */
   navigate(target: OverviewTarget | "history", month?: string): void;
 }
@@ -103,7 +105,8 @@ export function Overview(props: OverviewProps) {
               : !problem("bank") && <span className="ledger-badge" data-tone="success">Подтверждено</span>}
           </p>
         </Card>}
-        {props.hours && <Card title="Часы месяца">{loading(props.hours, hours => <>
+        {props.hours && <Card title="Часы месяца" action={props.onRefreshHours &&
+          <Button rank="quiet" onClick={props.onRefreshHours}>Обновить часы</Button>}>{loading(props.hours, hours => <>
           <p className="ledger-overview-figure"><strong>{hours.total}</strong></p>
           {hours.projects.length > 0 && <dl className="ledger-overview-list">{hours.projects.map(project =>
             <div key={project.id}><dt>{project.name}</dt><dd>{project.time}</dd></div>)}</dl>}
