@@ -28,7 +28,8 @@ export interface OverviewProps {
   /** Absent without the time scope. */
   hours?: Resource<OverviewHours>;
   events?: Resource<readonly OverviewEvent[]>;
-  navigate(target: OverviewTarget | "history"): void;
+  /** `month`: the month the followed row is about. */
+  navigate(target: OverviewTarget | "history", month?: string): void;
 }
 
 function Card({ title, label, children, action }: { title: string; label?: string; children: ReactNode; action?: ReactNode }) {
@@ -76,12 +77,12 @@ export function Overview(props: OverviewProps) {
           groups={chartGroups(value)} tick={minor => amount(minor, value.currency, 2).replace(/,00(?= )/, "")}
           empty="За эти месяцы нет поступлений и расходов." />
         <Card title="Ближайшие сверки" action={primary &&
-          <Button rank="primary" onClick={() => navigate(primary.target)}>{primary.label}</Button>}>
+          <Button rank="primary" onClick={() => navigate(primary.target, primary.month)}>{primary.label}</Button>}>
           <p className="ledger-overview-muted">Ожидает действия, по данным на {props.today.split("-").reverse().join(".")}</p>
           {rows.length ? <RowList label="Ближайшие сверки" items={rows.map(row => ({
             id: row.id, title: row.title, detail: row.detail,
             meta: row.value && <><strong>{row.value}</strong><br />{row.status}</>,
-            action: { label: "Открыть", accessibleName: `${targetAction(row.target)}: ${row.title}, ${row.detail}`, onClick: () => navigate(row.target) },
+            action: { label: "Открыть", accessibleName: `${targetAction(row.target)}: ${row.title}, ${row.detail}`, onClick: () => navigate(row.target, row.month) },
           }))} /> : <EmptyState>Ничего не ждёт сверки.</EmptyState>}
         </Card>
       </div>

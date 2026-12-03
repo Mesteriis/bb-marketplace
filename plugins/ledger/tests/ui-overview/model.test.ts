@@ -68,11 +68,13 @@ test("ближайшие сверки: состав и порядок для з�
     ["Счета к оплате", "Не оплачено: 1 · частично: 1", "", "", "bank"],
     ["Налоговый срок", "20.12.2026", "", "", "tax"],
   ]);
-  assert.deepEqual(primaryRow(rows), { label: "К сверке", target: "bank" });
+  // Each row carries the month it is about, so following it opens that month.
+  assert.deepEqual(rows.map(row => row.month ?? null), ["2026-11", "2026-10", "2026-11", "2026-11", "2026-11", "2026-10", null, null]);
+  assert.deepEqual(primaryRow(rows), { label: "К сверке", target: "bank", month: "2026-11" });
   const quiet = pendingRows({ ...base, close: { version: null, step: "time" } },
     { account: "BBVA", month: "2026-11", today: "2026-12-02" });
   assert.deepEqual(quiet.map(row => row.title), ["Закрытие · ноябрь 2026"]);
-  assert.deepEqual(primaryRow(quiet), { label: "К закрытию месяца", target: "close" });
+  assert.deepEqual(primaryRow(quiet), { label: "К закрытию месяца", target: "close", month: "2026-11" });
   assert.deepEqual(primaryRow(pendingRows(base, { account: "BBVA", month: "2026-11", today: "2026-12-02" })), null);
 });
 

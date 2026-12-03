@@ -138,6 +138,14 @@ test("обзор: показатели, движение денег, ближа�
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
 
+  // A row opens its own month: the October statement sets October in the bar before the reconciliation opens.
+  await pending.getByRole("button", { name: /Выписка за октябрь 2026/ }).click();
+  await body.getByRole("heading", { name: "Банковская сверка", level: 1, exact: true }).waitFor();
+  await bar.getByText("Октябрь 2026", { exact: true }).waitFor();
+  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "Обзор", exact: true }).click();
+  await bar.getByRole("button", { name: "Следующий месяц" }).click();
+  await bar.getByText("Ноябрь 2026", { exact: true }).waitFor();
+
   // The primary action leads to the reconciliation.
   await pending.getByRole("button", { name: "К сверке", exact: true }).click();
   await body.getByRole("heading", { name: "Банковская сверка", level: 1, exact: true }).waitFor();

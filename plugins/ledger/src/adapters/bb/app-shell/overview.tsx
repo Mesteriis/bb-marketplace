@@ -5,6 +5,7 @@ import { overviewSummary } from "../../../core/workspace/overview.ts";
 import type { RegistryRecord } from "../../../core/registry/model.ts";
 import { Overview, RecentEvents } from "../../../ui/overview/index.tsx";
 import { monthSummary } from "../../../ui/work/time-format.ts";
+import { monthTitle } from "../../../ui/kit/dates.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import { eventDetail } from "./activity.tsx";
 import type { LedgerScreenProps } from "./index.ts";
@@ -48,9 +49,11 @@ export function ConnectedOverview({ call, session, navigate, setContext, month, 
     unpaid={payments && { unpaid: payments.unpaid, partial: payments.partial }}
     taxDates={reporting.taxDates.map(row => row.on)}
     hours={canTime ? hours : undefined} events={events}
-    navigate={target => {
-      // Meeting rows lead to the queue itself.
-      if (target === "time") setContext(current => ({ ...current, timeTab: "meetings" }));
+    navigate={(target, rowMonth) => {
+      // A row opens its own month; meeting rows lead to the queue itself.
+      setContext(current => ({ ...current,
+        ...rowMonth && rowMonth !== current.period?.id ? { period: { id: rowMonth, label: monthTitle(rowMonth) } } : {},
+        ...target === "time" ? { timeTab: "meetings" as const } : {} }));
       navigate(target);
     }} />;
 }

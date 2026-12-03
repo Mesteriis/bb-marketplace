@@ -50,7 +50,8 @@ export function chartGroups(summary: OverviewSummary) {
   }));
 }
 
-export interface PendingRow { id: string; title: string; detail: string; value?: string; status?: string; target: OverviewTarget }
+/** `month`: the month the row is about; following the row opens the section on it. */
+export interface PendingRow { id: string; title: string; detail: string; value?: string; status?: string; target: OverviewTarget; month?: string }
 
 const plural = (count: number, one: string, few: string, many: string) => {
   const tens = count % 100;
@@ -72,18 +73,18 @@ export function pendingRows(summary: OverviewSummary, extra: {
   for (const row of [...summary.bank].sort((a, b) => b.month.localeCompare(a.month))) {
     rows.push({ id: `bank:${row.month}`, title: `${extra.account} · ${summary.currency}`, detail: `Выписка за ${monthText(row.month)}`,
       value: amount(row.minor, summary.currency),
-      status: `Ожидает подтверждения · ${row.count} ${plural(row.count, "операция", "операции", "операций")}`, target: "bank" });
+      status: `Ожидает подтверждения · ${row.count} ${plural(row.count, "операция", "операции", "операций")}`, target: "bank", month: row.month });
   }
   if (summary.close && summary.close.step !== "closed") {
-    rows.push({ id: "close", title: `Закрытие · ${monthText(extra.month)}`, detail: `Шаг «${stepLabels[summary.close.step]}»`, target: "close" });
+    rows.push({ id: "close", title: `Закрытие · ${monthText(extra.month)}`, detail: `Шаг «${stepLabels[summary.close.step]}»`, target: "close", month: extra.month });
   }
-  if (summary.meetings) rows.push({ id: "meetings", title: "Встречи ждут действия", detail: `Без решения: ${summary.meetings}`, target: "time" });
+  if (summary.meetings) rows.push({ id: "meetings", title: "Встречи ждут действия", detail: `Без решения: ${summary.meetings}`, target: "time", month: extra.month });
   if (summary.unassignedMeetings) {
-    rows.push({ id: "unassigned", title: "Встречи без задачи", detail: `Без задачи: ${summary.unassignedMeetings} · закрытию не мешают`, target: "time" });
+    rows.push({ id: "unassigned", title: "Встречи без задачи", detail: `Без задачи: ${summary.unassignedMeetings} · закрытию не мешают`, target: "time", month: extra.month });
   }
   for (const invoice of summary.invoicesToIssue) {
     rows.push({ id: `issue:${invoice.month}`, title: "Счёт к выставлению",
-      detail: `Расчёт за ${monthText(invoice.month)} · версия ${invoice.version}`, target: "invoices" });
+      detail: `Расчёт за ${monthText(invoice.month)} · версия ${invoice.version}`, target: "invoices", month: invoice.month });
   }
   if (extra.unpaid && extra.unpaid.unpaid + extra.unpaid.partial > 0) {
     rows.push({ id: "unpaid", title: "Счета к оплате", detail: `Не оплачено: ${extra.unpaid.unpaid} · частично: ${extra.unpaid.partial}`, target: "bank" });
@@ -104,7 +105,7 @@ const actions: Record<OverviewTarget, string> = {
 /** The screen's one primary action: the reconciliation when a statement waits, otherwise the most urgent row. */
 export function primaryRow(rows: readonly PendingRow[]) {
   const first = rows.find(row => row.target === "bank") ?? rows[0];
-  return first ? { label: actions[first.target], target: first.target } : null;
+  return first ? { label: actions[first.target], target: first.target, month: first.month } : null;
 }
 
 export const targetAction = (target: OverviewTarget) => actions[target];
