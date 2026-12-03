@@ -52,6 +52,7 @@ test("plaintext upload requires the intended account and a private repo, then se
   let login = "Mesteriis";
   let puts = 0;
   const run = async (args: string[]) => {
+    if (args[0] === "auth") return "";
     if (args.includes("user")) return JSON.stringify({ login });
     if (args.includes("repos/Mesteriis/ledger-backups")) {
       return JSON.stringify({ full_name: "Mesteriis/ledger-backups", private: visibility === "private", visibility });
@@ -71,4 +72,30 @@ test("plaintext upload requires the intended account and a private repo, then se
   login = "Mesteriis";
   assert.equal(await publish(), "b".repeat(40));
   assert.equal(puts, 1);
+});
+
+test("upload signs in as the intended account even when another gh account is active", async t => {
+  const root = await mkdtemp(join(tmpdir(), "ledger-github-account-"));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const snapshot = join(root, "snapshot.sqlite");
+  await writeFile(snapshot, "fixture");
+  const calls: string[] = [];
+  const run = async (args: string[], token?: string) => {
+    if (args[0] === "auth") {
+      assert.deepEqual(args, ["auth", "token", "--hostname", "github.com", "--user", "Mesteriis"]);
+      assert.equal(token, undefined);
+      return "fixture-token\n";
+    }
+    calls.push(`${args.includes("PUT") ? "put" : args.at(-1)}:${token ?? "active"}`);
+    if (args.includes("user")) return JSON.stringify({ login: token === "fixture-token" ? "Mesteriis" : "someone-else" });
+    if (args.includes("repos/Mesteriis/ledger-backups")) {
+      return JSON.stringify({ full_name: "Mesteriis/ledger-backups", private: true, visibility: "private" });
+    }
+    return JSON.stringify({ commit: { sha: "c".repeat(40) } });
+  };
+  assert.equal(
+    await publishGithubSnapshot(snapshot, "ledger-test.sqlite", new AbortController().signal, run), "c".repeat(40));
+  assert.deepEqual(calls, [
+    "user:fixture-token", "repos/Mesteriis/ledger-backups:fixture-token", "put:fixture-token",
+  ]);
 });
