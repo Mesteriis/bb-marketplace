@@ -100,7 +100,7 @@ test("трату из любой прежней версии расчёта не
   close(2, []);
   const key = { projectId: value.projectId, expenseId: value.id };
   await assert.rejects(rpc("expenses.update", { token, ...key, expense: { ...value, projectId: "_general" } }),
-    { code: "conflict", message: "Трата входила в расчёт месяца: её нельзя перенести в другой проект." });
+    { code: "conflict", message: "Трата входила в расчёт месяца, хотя бы в прежнюю версию: перенести её в другой проект нельзя, исправить поля можно." });
   await rpc("expenses.update", { token, ...key, expense: { ...value, supplier: "Исправленный поставщик" } });
   assert.ok(capture(db, "2026-12-01T00:00:00Z", 5_000_000).length > 0);
 });
