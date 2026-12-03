@@ -56,7 +56,7 @@ test("без плагина встреч экран времени работа�
   const workspace = await call("workspace.time", {}) as { meetings: unknown[]; meetingsProblem: string | null };
   assert.deepEqual([workspace.meetings, workspace.meetingsProblem], [[], "Плагин встреч недоступен: plugin meetings is not installed"]);
   const queue = await call("time.meetingQueue", { month: "2026-11" }) as { items: unknown[]; problems: string[] };
-  assert.deepEqual(queue, { month: "2026-11", items: [], problems: ["Плагин встреч недоступен: plugin meetings is not installed"] });
+  assert.deepEqual(queue, { month: "2026-11", items: [], timeZone: "Europe/Moscow", problems: ["Плагин встреч недоступен: plugin meetings is not installed"] });
   await harness.runSchedule("meetings-calendar");
   assert.ok(harness.inspection.logEntries.some(row => row.level === "warn" && row.message === "Плагин встреч недоступен: plugin meetings is not installed"));
 });
