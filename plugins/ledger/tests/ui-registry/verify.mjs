@@ -147,7 +147,8 @@ test("реестр и документы: колонки, форматы, дей
   journal = since();
   await open("Счета");
   await body.getByText("За 2026 год счетов нет.", { exact: true }).waitFor();
-  const months = journal().filter(call => call.method === "billing.latest").map(call => call.input);
+  // Months are read side by side (four at a time), so the journal order may differ from the calendar.
+  const months = journal().filter(call => call.method === "billing.latest").map(call => call.input).sort((a, b) => a.month.localeCompare(b.month));
   assert.deepEqual(months, Array.from({ length: 12 }, (_, index) => ({ contractId: "deal", month: `2026-${String(index + 1).padStart(2, "0")}` })));
   await body.getByRole("group", { name: "Год счетов" }).getByRole("button", { name: "Предыдущий год" }).click();
   await body.getByText("За 2025 год счетов нет.", { exact: true }).waitFor();

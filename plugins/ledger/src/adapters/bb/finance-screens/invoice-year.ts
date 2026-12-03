@@ -7,6 +7,7 @@ import { invoiceKeyId, type Balance, type Outgoing } from "../../../ui/billing-a
 import { bankRpcContract } from "../composition/bank-contract.ts";
 import { LedgerClientError } from "../client/errors.ts";
 import { FinanceBoundary, downloadFinanceFile, useFinanceData } from "./resource.ts";
+import { mapLimited } from "./limited.ts";
 import { requireSelection, type FinanceClient, type FinanceRpc } from "./rpc.ts";
 
 type Contract = { id: string; clientId: string };
@@ -39,11 +40,12 @@ export function InvoiceYearPanel({ client, ...props }: PanelProps) {
 }
 
 async function outgoingOf(rpc: FinanceRpc, contract: Contract, year: number) {
-  const versions: Outgoing[] = [];
-  for (let index = 1; index <= 12; index++) {
+  // The months are read side by side, four at a time; a stale year's answers are dropped by rpc as before.
+  const months = await mapLimited(Array.from({ length: 12 }, (_, index) => index + 1), 4, async index => {
+    const versions: Outgoing[] = [];
     const key = schemas["billing.latest"].input.parse({ contractId: contract.id, month: `${year}-${String(index).padStart(2, "0")}` });
     const latest = await rpc("billing.latest", key, schemas["billing.latest"].output);
-    if (!latest) continue;
+    if (!latest) return versions;
     requireSelection(matches(key, latest));
     for (let version = latest.version; version > 0; version--) {
       const versionKey = { ...key, version };
@@ -58,8 +60,9 @@ async function outgoingOf(rpc: FinanceRpc, contract: Contract, year: number) {
         versions.push({ close, documents: { status: "error", message: error instanceof Error ? error.message : "Оригиналы недоступны." } });
       }
     }
-  }
-  return versions;
+    return versions;
+  });
+  return months.flat();
 }
 
 function InvoiceYearData({ rpc, contract, showImported, year, onYear, issuedArchive, payable, outgoingNote }:
