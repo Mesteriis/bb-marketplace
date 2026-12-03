@@ -341,7 +341,7 @@ export default function plugin(bb: BbPluginApi) {
   owner.scoped("registry").rpc.register(defineRpcContract({
     "workspace.overview": { input: overviewInput, output: overviewSummary },
   }), {
-    "workspace.overview"(input) {
+    async "workspace.overview"(input) {
       const permitted = (scope: LedgerScope) => {
         try {
           access.requireScope(owner.token(), scope);
@@ -351,6 +351,13 @@ export default function plugin(bb: BbPluginApi) {
           throw error;
         }
       };
+      // An employment contract's receipts come from its payroll reconciliation, read before the overview's own parts.
+      const salary = permitted("archive") ? await payroll.overview(input, actor, input.month).catch((error: unknown) =>
+        error instanceof Error ? error : new Error(String(error))) : null;
+      const payrollRead = () => {
+        if (salary instanceof Error) throw salary;
+        return salary;
+      };
       return overviewOf({
         db, timeZone, permitted,
         settlement(clientId, contractId) {
@@ -358,12 +365,15 @@ export default function plugin(bb: BbPluginApi) {
           return owned?.clientId === clientId ? accounting.current({ clientId, contractId }) ?? null : null;
         },
         received(binding) {
+          if (binding.contour === "employment") return payrollRead()?.received ?? new Map();
           const selection = { clientId: binding.clientId, contractId: binding.contractId };
           const { invoices } = bank.invoiceCatalog(selection);
           const [insight] = workspace.confirmedInsights(binding, accounting.invoiceArchive(selection), config.archive, invoices, bank.balance);
           return new Map((insight?.periods ?? []).map(row => [row.id, BigInt(row.receivedMinor ?? "0")]));
         },
-        unmatched: (account, binding) => bank.unmatched(account, { clientId: binding.clientId, contractId: binding.contractId }),
+        unmatched: (account, binding) => binding.contour === "employment" ? []
+          : bank.unmatched(account, { clientId: binding.clientId, contractId: binding.contractId }),
+        payroll: () => payrollRead()?.pending,
         monthChecks: workspace.monthChecks,
         unsettledMeetings: meetingQueue.unsettled,
       }, input);

@@ -83,6 +83,7 @@ export function pendingRows(summary: OverviewSummary, extra: {
       value: amount(row.minor, summary.currency),
       status: `Ожидает подтверждения · ${row.count} ${plural(row.count, "операция", "операции", "операций")}`, target: "bank", month: row.month });
   }
+  rows.push(...payrollRows(summary));
   if (summary.close && summary.close.step !== "closed") {
     rows.push({ id: "close", title: `Закрытие · ${monthText(extra.month)}`, detail: `Шаг «${stepLabels[summary.close.step]}»`, target: "close", month: extra.month });
   }
@@ -106,6 +107,28 @@ export function pendingRows(summary: OverviewSummary, extra: {
   const until = horizon.toISOString().slice(0, 10);
   for (const day of [...new Set(extra.taxDates ?? [])].sort()) {
     if (day >= extra.today && day <= until) rows.push({ id: `tax:${day}`, title: "Налоговый срок", detail: formatDay(day), target: "tax" });
+  }
+  return rows;
+}
+
+/** An employment contract's payroll: months without a payslip, payments not received or late, receipts to decide on. */
+function payrollRows({ payroll, currency }: OverviewSummary): PendingRow[] {
+  if (!payroll) return [];
+  const rows: PendingRow[] = [...payroll.missingPayslips].sort((a, b) => b.localeCompare(a)).map(month => ({
+    id: `payslip:${month}`, title: "Нет расчётного листка", detail: `За ${monthText(month)}`, target: "bank" as const, month,
+  }));
+  if (payroll.notReceived.count) {
+    rows.push({ id: "payroll:missing", title: "Зарплата не получена", detail: `Выплат по листкам: ${payroll.notReceived.count}`,
+      value: amount(payroll.notReceived.minor, currency), target: "bank" });
+  }
+  if (payroll.late.count) {
+    rows.push({ id: "payroll:late", title: "Зарплата с задержкой",
+      detail: `Выплат: ${payroll.late.count} · до ${payroll.late.maxDays} ${plural(payroll.late.maxDays, "дня", "дней", "дней")}`,
+      value: amount(payroll.late.minor, currency), target: "bank" });
+  }
+  if (payroll.withoutPayslip.count) {
+    rows.push({ id: "payroll:unmatched", title: "Поступления без листка", detail: `Ждут решения: ${payroll.withoutPayslip.count}`,
+      value: amount(payroll.withoutPayslip.minor, currency), target: "bank" });
   }
   return rows;
 }

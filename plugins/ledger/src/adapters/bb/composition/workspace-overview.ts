@@ -5,6 +5,7 @@ import type { Settlement } from "../../../core/registry/model.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import type { monthCheck } from "../../../core/workspace/activity.ts";
 import { closeStepOf, expenseTotals, generalShare, overviewMonths, type OverviewSummary } from "../../../core/workspace/overview.ts";
+import type { PayrollPending } from "../../../core/payroll/overview.ts";
 import type { LedgerScope } from "../access/index.ts";
 import type { ImportDatabase } from "../import.ts";
 
@@ -19,6 +20,8 @@ export interface OverviewDeps {
   unmatched(account: string, binding: Settlement): readonly { date: string; minor: string; currency: string }[];
   monthChecks(month: string, contractId: string, binding: Settlement): z.output<typeof monthCheck>[];
   unsettledMeetings?(month: string, contractId: string): { blocking: number; unassigned: number };
+  /** The employment contract's payroll reconciliation for the month; throws when it could not be read. */
+  payroll?(binding: Settlement): PayrollPending | undefined;
 }
 
 /** Builds the owner's overview of a contract's month. It only reads: no data or calculation changes here. */
@@ -105,7 +108,10 @@ export function overviewOf(deps: OverviewDeps, input: { clientId: string; contra
     () => autonomo && deps.permitted("time") ? deps.unsettledMeetings?.(input.month, input.contractId) : undefined, undefined);
   const checks = part("checks", "Не удалось прочитать проверки месяца.", () => deps.monthChecks(input.month, input.contractId, binding)
     .flatMap(check => !check.completed && (check.id === "expenses" || check.id === "bank") ? [{ id: check.id, title: check.title }] : []), []);
+  const payroll = archive && binding.contour === "employment"
+    ? part("bank", "Не удалось прочитать сверку зарплаты.", () => deps.payroll?.(binding), undefined) : undefined;
   return {
+    ...payroll ? { payroll } : {},
     currency: binding.currency, contour: binding.contour,
     checks,
     ...money,

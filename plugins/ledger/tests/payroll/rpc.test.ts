@@ -161,3 +161,26 @@ test("в базе нет данных шапки справки и листка"
     assert.equal(values.some(value => value.includes(needle)), false, needle);
   }
 });
+
+test("обзор трудового договора: поступления месяца — закрывшие выплаты и отмеченные как зарплата; ближайшие сверки", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const { call } = await imported(t);
+  const overview = async () => await call("workspace.overview", { ...employment, month: "2026-11" }) as
+    { months: { id: string; receivedMinor: string }[]; bank: unknown[]; payroll: unknown };
+  let summary = await overview();
+  assert.deepEqual(summary.months.map(row => [row.id, row.receivedMinor]), [
+    ["2026-06", "0"], ["2026-07", "0"], ["2026-08", "0"], ["2026-09", "0"], ["2026-10", "4250000"], ["2026-11", "5950000"],
+  ]);
+  assert.deepEqual(summary.bank, []);
+  assert.deepEqual(summary.payroll, {
+    missingPayslips: [], notReceived: { count: 0, minor: "0" }, late: { count: 0, minor: "0", maxDays: 0 },
+    withoutPayslip: { count: 1, minor: "4250000" },
+  });
+  await call("payroll.mark", { ...employment, operation: ids.oct06, action: { kind: "salary", month: "2026-12" } });
+  summary = await overview();
+  assert.deepEqual(summary.months.slice(-2).map(row => [row.id, row.receivedMinor]), [["2026-10", "8500000"], ["2026-11", "5950000"]]);
+  assert.deepEqual(summary.payroll, {
+    missingPayslips: ["2026-12"], notReceived: { count: 0, minor: "0" }, late: { count: 0, minor: "0", maxDays: 0 },
+    withoutPayslip: { count: 0, minor: "0" },
+  });
+});

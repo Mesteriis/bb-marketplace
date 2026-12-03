@@ -2,6 +2,7 @@
 import type { z } from "zod";
 import type { payrollRpcSchemas, PayrollAction, PayrollView } from "../../../core/payroll/contract.ts";
 import { paymentKey, reconcilePayroll } from "../../../core/payroll/matching.ts";
+import { payrollPending } from "../../../core/payroll/overview.ts";
 import { parseTbankStatement, statementOperations } from "../../../core/payroll/statement.ts";
 import { parseStatement, type BankOperation } from "../../../core/reconciliation/csv.ts";
 import { ReconciliationError } from "../../../core/reconciliation/payment.ts";
@@ -33,6 +34,8 @@ export function createPayroll(deps: {
   const documents = openDocumentStore(db);
   const incoming = db.prepare(`SELECT id, date, minor, description FROM ledger_bank_operations
     WHERE account=? AND currency=? ORDER BY date, id`);
+  const accountedWithoutInvoice = db.prepare(`SELECT o.id, o.date, o.minor FROM ledger_bank_non_invoice n
+    JOIN ledger_bank_operations o USING (account, id) WHERE o.account=? AND o.currency=?`);
 
   function settlement(selection: Selection): Settlement {
     const owned = accounting.contract(selection.contractId);
@@ -101,11 +104,26 @@ export function createPayroll(deps: {
       marks.apply(binding.accountId, operation, action, { selection: { clientId: selection.clientId, contractId: selection.contractId }, author: actor.id });
       return view(selection, actor);
     },
-    /** Received salary by month and what waits for the owner, for the overview; null for other contours. */
-    async summary(selection: Selection, actor: Actor) {
+    /**
+     * Received salary by month and what waits for the owner, for the overview; null for other contours. Incoming
+     * operations the owner accounted without an invoice before this reconciliation existed still count, once.
+     */
+    async overview(selection: Selection, actor: Actor, month: string) {
       const owned = accounting.contract(selection.contractId);
       const current = owned?.clientId === selection.clientId ? accounting.current(selection) : null;
-      return current?.contour === "employment" ? view(selection, actor) : null;
+      if (current?.contour !== "employment") return null;
+      const reconciled = await view(selection, actor);
+      const salary = new Set([
+        ...reconciled.months.flatMap(row => row.payments.flatMap(payment => payment.operation ? [payment.operation.id] : [])),
+        ...reconciled.unmatched.flatMap(row => row.mark?.kind === "salary" ? [row.id] : []),
+      ]);
+      const received = new Map(reconciled.received.map(row => [row.month, BigInt(row.minor)]));
+      for (const row of accountedWithoutInvoice.all(current.accountId, current.currency)) {
+        if (salary.has(String(row.id))) continue;
+        const period = String(row.date).slice(0, 7);
+        received.set(period, (received.get(period) ?? 0n) + BigInt(String(row.minor)));
+      }
+      return { pending: payrollPending(reconciled, month), received };
     },
   };
 }

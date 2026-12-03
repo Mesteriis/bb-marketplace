@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { month } from "../billing/contracts.ts";
 import { settlement } from "../registry/model.ts";
+import { payrollPendingSchema } from "../payroll/overview.ts";
 
 const minor = z.string().regex(/^-?\d+$/);
 
@@ -32,6 +33,8 @@ export const overviewSummary = z.strictObject({
   checks: z.array(z.strictObject({ id: z.enum(["expenses", "bank"]), title: z.string() })),
   /** Parts that could not be read: they are empty above, and the screen says so where they would be. */
   problems: z.array(z.strictObject({ part: z.enum(["money", "bank", "close", "meetings", "checks"]), message: z.string() })),
+  /** An employment contract's payroll reconciliation: what waits for the owner. Absent for autónomo. */
+  payroll: payrollPendingSchema.optional(),
 });
 export type OverviewSummary = z.output<typeof overviewSummary>;
 
