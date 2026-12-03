@@ -9,6 +9,18 @@ Remote Hub holds the owner's saved SSH and RDP connections. The owner sets, per 
 access, observe, input, or exec. You never see or type a saved password, key or passphrase, and you cannot approve
 anything for yourself: a new host key, a changed key or a certificate is the owner's decision.
 
+## Choose the access path for the task
+
+- **HTTP API on the remote Linux host.** Use a network client against the local endpoint of a working, owner-approved
+  direct SSH forward to that API. Use the specified HTTP method and path, and verify the response. A desktop session
+  is unnecessary for this request.
+- **An application window.** Use the Remote Hub desktop flow below for observation, clicks and typing. Check the result
+  in a fresh screenshot. A network client cannot verify window state.
+- The current Remote Hub reverse relay lets the remote host reach a service on the laptop. For an API on Linux, first
+  check that the supplied endpoint is a **direct** forward and that the owner allowed this API request. If the endpoint
+  or permission is missing, report that requirement. A refusal, revoked grant or security block ends the attempt
+  across both paths.
+
 ## The flow
 
 1. **Connect.** `remote_connect` with a connection id from `remote_connections_list`. Read the result: it carries
