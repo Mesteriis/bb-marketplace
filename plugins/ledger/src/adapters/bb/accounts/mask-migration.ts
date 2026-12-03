@@ -7,7 +7,8 @@ import { ownerAccountJournalTable } from "./schema.ts";
 
 export function maskStoredCards(db: ImportDatabase, actorId: string) {
   const rows = db.prepare(`SELECT o.account, o.id, o.description FROM ledger_bank_operations o
-    WHERE o.description GLOB '*[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*'
+    -- Four digits in a row at least: grouped card numbers («5500 0055 5555 5559») are checked by maskCards itself.
+    WHERE o.description GLOB '*[0-9][0-9][0-9][0-9]*'
       AND NOT EXISTS (SELECT 1 FROM ledger_bank_payments p WHERE p.account=o.account AND p.id=o.id)
     ORDER BY o.account, o.id`).all()
     .map(row => ({ account: String(row.account), id: String(row.id), description: String(row.description) }))

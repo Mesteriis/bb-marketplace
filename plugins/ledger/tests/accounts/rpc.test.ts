@@ -115,7 +115,9 @@ test("счёт клиента оплачен на личный счёт: соп�
   // A personal account is never part of the legacy pool.
   assert.equal((await call("workspace.reporting") as { accounts: string[] }).accounts.includes(id), false);
   // The payment is in the history and the profile still backs up: the receipt checks accept an owner's account.
-  assert.ok((await call("workspace.activity") as { title: string }[]).some(row => row.title === "Подтверждена банковская сверка"));
+  // The invoice number reads whole, as on the invoice.
+  assert.deepEqual((await call("workspace.activity") as { title: string; detail: string }[])
+    .filter(row => row.title === "Подтверждена банковская сверка").map(row => row.detail), ["Счёт № 1 · дата операции 2026-11-10"]);
   const { capture } = await import("../../src/adapters/bb/backup/snapshot.ts");
   const wrapped = { exec: (sql: string) => db.exec(sql), prepare: (sql: string) => db.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql) };
   assert.ok(capture(wrapped, "2026-12-03T10:00:00.000Z", 10_000_000).length > 0);
@@ -153,6 +155,11 @@ test("перевод между своими счетами: предложен,
   const linked = await call("accounts.linkTransfer", fx) as { state: string; manual: boolean };
   assert.deepEqual([linked.state, linked.manual], ["confirmed", true]);
   assert.deepEqual(await call("accounts.linkTransfer", fx), linked);
+  // A pair the owner once rejected can still be linked by hand: the link replaces the rejection.
+  const relinked = await call("accounts.linkTransfer", { from: suggested[0].from, to: suggested[0].to }) as { state: string; manual: boolean };
+  assert.deepEqual([relinked.state, relinked.manual], ["confirmed", true]);
+  assert.deepEqual((await call("accounts.transfers") as { decided: { from: { id: string }; state: string }[] }).decided
+    .filter(row => row.from.id === "to-personal").map(row => row.state), ["confirmed"]);
 });
 
 test("справка Т-Банка PDF в личный рублёвый счёт: операции из разбора сверки зарплаты, повтор — 0 новых", async t => {

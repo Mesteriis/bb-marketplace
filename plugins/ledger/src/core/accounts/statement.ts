@@ -36,9 +36,9 @@ export function csvRows(text: string): string[][] {
   return rows;
 }
 
-const cardOperation = /tarjeta|\bcard\b|карт/iu;
-// 13–19 digits, whole or grouped by single spaces or hyphens, not glued to letters or other digits (an IBAN's tail).
-const cardNumber = /(?<![\p{L}\d])(?<!\d[ -])\d(?:[ -]?\d){12,18}(?![ -]?\d)/gu;
+const cardOperation = /tarjeta|\btarj\b|\bcard\b|карт/iu;
+// Runs of digit groups joined by single spaces or hyphens, not glued to letters (an IBAN's country and check digits).
+const digitRun = /(?<![\p{L}\d])\d+(?:[ -]\d+)*(?![\p{L}\d])/gu;
 
 function luhn(digits: string) {
   let sum = 0;
@@ -50,15 +50,23 @@ function luhn(digits: string) {
   return sum % 10 === 0;
 }
 
+const isCard = (digits: string) => digits.length >= 13 && digits.length <= 19 && luhn(digits);
+const masked = (digits: string) => `•• ${digits.slice(-4)}`;
+
 /**
  * Card numbers keep only their last four digits: 13–19 digits passing the Luhn check, in a card operation (the text
- * names a card, or `cardOperation` says so). SEPA, tax and transfer references stay whole.
+ * names a card, or `cardContext` says so). A run of grouped digits is a card as a whole («5500 0055 5555 5559»), or
+ * one of its unspaced numbers is («*1111 4111111111111111»). SEPA, tax and transfer references stay whole, and so does
+ * an IBAN's tail.
  */
 export function maskCards(text: string, cardContext = cardOperation.test(text)) {
   if (!cardContext) return text;
-  return text.replace(cardNumber, match => {
-    const digits = match.replace(/\D/g, "");
-    return luhn(digits) ? `•• ${digits.slice(-4)}` : match;
+  return text.replace(digitRun, (run, offset: number) => {
+    // An IBAN («ES91 2100 …») is glued to its country code: the run starts right after «XX99 ».
+    if (/[A-Z]{2}\d{2}[ -]$/.test(text.slice(Math.max(0, offset - 5), offset))) return run;
+    const whole = run.replace(/\D/g, "");
+    if (isCard(whole)) return masked(whole);
+    return run.replace(/\d+/g, group => isCard(group) ? masked(group) : group);
   });
 }
 

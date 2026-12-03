@@ -62,6 +62,11 @@ export function openTransfers(db: ImportDatabase) {
           throw new AccountError("conflict", "Операция уже сверена или связана.");
         }
       }
+      // A link by hand replaces the owner's earlier rejection of the same pair.
+      if (manual) {
+        db.prepare(`DELETE FROM ${accountTransfersTable} WHERE from_account=? AND from_id=? AND to_account=? AND to_id=?
+          AND state='rejected'`).run(from.account, from.id, to.account, to.id);
+      }
       const at = new Date().toISOString();
       db.prepare(`INSERT INTO ${accountTransfersTable} VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(from.account, from.id, to.account, to.id, state, manual ? 1 : 0, author, at);

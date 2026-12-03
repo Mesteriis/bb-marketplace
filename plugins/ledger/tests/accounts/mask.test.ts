@@ -18,3 +18,11 @@ test("маска карт: только номера карт (Луна, 13–19
   assert.equal(maskCards("Банкомат: Снятие 4111111111111111", true), "Банкомат: Снятие •• 1111");
   assert.equal(maskCards("Переводы: Получено 4111111111111111", false), "Переводы: Получено 4111111111111111");
 });
+
+test("маска карт: номера с пробелами и дефисами, номер после другого числа, сокращение TARJ.", () => {
+  assert.equal(maskCards("Devolución tarjeta 5500 0055 5555 5559"), "Devolución tarjeta •• 5559");
+  assert.equal(maskCards("Comisión tarjeta 4000-0566-5566-5556"), "Comisión tarjeta •• 5556");
+  assert.equal(maskCards("Pago con tarjeta · *1111 4111111111111111"), "Pago con tarjeta · *1111 •• 1111");
+  assert.equal(maskCards("COMPRA TARJ. 4111111111111111 MERCADONA"), "COMPRA TARJ. •• 1111 MERCADONA");
+  assert.equal(maskCards("Pago con tarjeta · ES91 2100 0418 4502 0005 1332"), "Pago con tarjeta · ES91 2100 0418 4502 0005 1332");
+});

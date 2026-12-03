@@ -26,7 +26,9 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
     { scope: "expenses", kind: "expense", title: "Подтверждена компенсация", sql: `SELECT rowid AS id, confirmed_at AS at,
       expense_id AS detail FROM ledger_confirmed_compensations` },
     { scope: "archive", kind: "bank", title: "Подтверждена банковская сверка", sql: `SELECT p.rowid AS id, b.date AS at, b.account, b.currency,
-      'Счёт № ' || p.number || ' · дата операции ' || b.date AS detail
+      -- Numbers bound from JavaScript are stored as REAL: a whole one reads without «.0».
+      'Счёт № ' || (CASE WHEN typeof(p.number)='real' AND p.number=CAST(p.number AS INTEGER)
+        THEN CAST(p.number AS INTEGER) ELSE p.number END) || ' · дата операции ' || b.date AS detail
       FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id)` },
     { scope: "archive", kind: "quarter", title: "Выпуск квартального пакета", sql: `SELECT id, json_extract(metadata, '$.issuedAt') AS at,
       year || ' · ' || quarter || ' квартал · версия ' || version AS detail FROM ledger_gestoria_exports` },
