@@ -1,7 +1,7 @@
 //! Bounded nonblocking TCP streams shared by the two ends of the RDP relay.
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, Read, Write};
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(any(test, target_os = "windows", target_os = "linux"))]
 use std::net::{Ipv4Addr, TcpListener};
 use std::net::{Shutdown, TcpStream};
 use std::num::NonZeroU32;
@@ -11,7 +11,7 @@ use super::relay_wire::{encode, Frame, MAX_DATA};
 pub const MAX_STREAMS: usize = 8;
 const MAX_PENDING: usize = 64 * 1024;
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(any(test, target_os = "windows", target_os = "linux"))]
 pub fn listen() -> io::Result<TcpListener> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     listener.set_nonblocking(true)?;

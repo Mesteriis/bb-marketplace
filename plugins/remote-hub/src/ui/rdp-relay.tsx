@@ -6,7 +6,7 @@ export type RdpRelayAction = (handle: SessionHandle, port?: number | null) => Pr
 
 const LABELS: Record<RdpRelayStatus["state"], string> = {
   off: "Выключена",
-  waiting: "Ожидает компонент на Windows",
+  waiting: "Ожидает компонент на удалённой машине",
   negotiating: "Открывается",
   listening: "Активна",
   service_unavailable: "Не удалось подключиться к сервису на ноутбуке",
@@ -62,7 +62,7 @@ export function RdpRelay(props: { handle: SessionHandle; action: RdpRelayAction;
 
   return (
     <details className="rh-rdp-relay" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>Ретрансляция{status?.port != null ? ` · 127.0.0.1:${status.port} на Windows` : ""}</summary>
+      <summary>Ретрансляция{status?.port != null ? ` · 127.0.0.1:${status.port} на удалённой машине` : ""}</summary>
       <div className="rh-header">
         <label>
           Порт сервиса на ноутбуке

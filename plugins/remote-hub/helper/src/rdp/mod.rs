@@ -20,6 +20,7 @@ pub mod pump;
 pub mod reasons;
 mod relay_dvc;
 mod relay_host;
+mod relay_stream;
 mod relay_tcp;
 mod relay_wire;
 

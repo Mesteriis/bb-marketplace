@@ -10,13 +10,22 @@ use ironrdp_session::ActiveStage;
 use ironrdp_svc::ChannelFlags;
 
 use super::relay_host::{Relay, RelayState};
+use super::relay_stream::{self, Reader};
 use super::relay_wire::{decode, CHANNEL_NAME};
 
 pub const POLL_INTERVAL: Duration = Duration::from_millis(10);
 const COMPANION_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
-struct Channel(Relay);
+enum Encoding {
+    #[default]
+    Initial,
+    Messages,
+    Stream(Reader),
+}
+
+#[derive(Default)]
+struct Channel(Relay, Encoding);
 impl_as_any!(Channel);
 impl DvcClientProcessor for Channel {}
 
@@ -30,11 +39,35 @@ impl DvcProcessor for Channel {
     }
 
     fn process(&mut self, _: u32, payload: &[u8]) -> PduResult<Vec<DvcMessage>> {
-        let messages = match decode(payload) {
-            Ok(frame) => self.0.on_frame(frame, Instant::now()),
-            Err(_) => self.0.stop(RelayState::ProtocolError),
+        if matches!(self.1, Encoding::Initial) {
+            self.1 = if payload.first() == Some(&0) {
+                Encoding::Stream(Reader::default())
+            } else {
+                Encoding::Messages
+            };
+        }
+        let messages = if let Encoding::Stream(reader) = &mut self.1 {
+            match reader.push(payload) {
+                Ok(frames) => frames
+                    .iter()
+                    .flat_map(|frame| receive(&mut self.0, frame))
+                    .collect(),
+                Err(_) => self.0.stop(RelayState::ProtocolError),
+            }
+        } else {
+            receive(&mut self.0, payload)
         };
-        Ok(dvc_messages(messages))
+        Ok(dvc_messages(
+            messages,
+            matches!(self.1, Encoding::Stream(_)),
+        ))
+    }
+}
+
+fn receive(relay: &mut Relay, payload: &[u8]) -> Vec<Vec<u8>> {
+    match decode(payload) {
+        Ok(frame) => relay.on_frame(frame, Instant::now()),
+        Err(_) => relay.stop(RelayState::ProtocolError),
     }
 }
 
@@ -68,10 +101,16 @@ impl Encode for Payload {
     }
 }
 
-fn dvc_messages(frames: Vec<Vec<u8>>) -> Vec<DvcMessage> {
+fn dvc_messages(frames: Vec<Vec<u8>>, stream: bool) -> Vec<DvcMessage> {
     frames
         .into_iter()
-        .map(|frame| Box::new(Payload(frame)) as DvcMessage)
+        .map(|frame| {
+            Box::new(Payload(if stream {
+                relay_stream::wrap(frame)
+            } else {
+                frame
+            })) as DvcMessage
+        })
         .collect()
 }
 
@@ -185,9 +224,13 @@ impl Session {
     ) -> Turn {
         let frame = match frames {
             Some((id, frames)) if !frames.is_empty() => {
-                let encoded = encode_dvc_messages(id, dvc_messages(frames), ChannelFlags::empty())
-                    .ok()
-                    .and_then(|messages| stage.encode_dvc_messages(messages).ok());
+                let stream = stage
+                    .get_dvc::<Channel>()
+                    .is_some_and(|channel| matches!(channel.processor().1, Encoding::Stream(_)));
+                let encoded =
+                    encode_dvc_messages(id, dvc_messages(frames, stream), ChannelFlags::empty())
+                        .ok()
+                        .and_then(|messages| stage.encode_dvc_messages(messages).ok());
                 if encoded.is_none() {
                     // Revocation is local even when the channel can no longer carry Stop.
                     if let Some(mut channel) = stage.get_dvc_mut::<Channel>() {
