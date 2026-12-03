@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { quarterRpcSchemas, type QuarterRequest } from "../../../core/export/model.ts";
-import { taxpayerProjects } from "../../../core/workspace/taxpayers.ts";
+import { reportingSelection, taxpayerProjects } from "../../../core/workspace/taxpayers.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { ArchivedQuarters, PeriodForm } from "../../../ui/reporting/index.tsx";
 import { EmptyState } from "../../../ui/kit/empty-state.tsx";
@@ -19,33 +19,34 @@ const quarterOf = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4
 
 /**
  * Tax planning, the quarterly package and the AEAT archive belong to the business chosen in the context bar, the
- * taxpayer: whatever client is chosen, they read and send the same arguments as the former «Все клиенты» view did for
- * that taxpayer.
+ * taxpayer: whatever client is chosen, they read the taxpayer through its own autónomo contract (or with no selection
+ * for a taxpayer without settlements), as the server requires.
  */
 export function TaxpayerScreen(props: Props) {
   const { call, session, context } = props;
   const { data } = useFinanceData(async () => {
-    const [loaded, reporting] = await Promise.all([
-      session.scopes.includes("registry") ? sessionSettlements(session, call) : undefined,
-      session.scopes.includes("archive") ? call("workspace.reporting", {}).then(value => reportingSchema.parse(value)) : undefined,
-    ]);
-    return { loaded, reporting };
+    const loaded = session.scopes.includes("registry") ? await sessionSettlements(session, call) : undefined;
+    // A taxpayer with autónomo settlements is answered through one of its contracts; one without them, with no selection.
+    const selection = loaded && context.business ? reportingSelection(loaded.catalog, loaded.settlements, context.business.id) : undefined;
+    const reporting = session.scopes.includes("archive")
+      ? reportingSchema.parse(await call("workspace.reporting", selection ?? {})) : undefined;
+    return { loaded, reporting, selection };
   });
   if (data.status === "loading") return <p role="status">Загрузка данных Ledger…</p>;
   if (data.status === "error") return <Notice tone="error">Не удалось загрузить данные Ledger.</Notice>;
   if (!data.value.reporting) return <EmptyState>Отчётность доступна с доступом к архиву Ledger.</EmptyState>;
   const business = context.business?.id;
   if (!business) return <EmptyState>Выберите предпринимателя в строке над разделом: отчётность ведётся по налогоплательщику.</EmptyState>;
-  const { loaded, reporting } = data.value;
-  // Tax planning matches payments on the accounts outside settlements, as the former «Все клиенты» view did.
+  const { loaded, reporting, selection } = data.value;
+  // Tax planning matches payments on the settlement account of that contract, or on the accounts outside settlements.
   const accounts = reporting.accounts;
   const projects = loaded ? taxpayerProjects(loaded.catalog, loaded.settlements, business) : [];
   const month = context.period?.id ?? civilDay(new Date(), loaded?.catalog.timeZone ?? "Europe/Moscow").slice(0, 7);
-  return <Reporting key={business} {...props} taxpayerId={business} month={month} accounts={accounts} projects={projects} reporting={reporting} />;
+  return <Reporting key={business} {...props} taxpayerId={business} selection={selection} month={month} accounts={accounts} projects={projects} reporting={reporting} />;
 }
 
-function Reporting({ client, call, navigate, section, taxpayerId, month, accounts, projects, reporting }: Props & {
-  taxpayerId: string; month: string; accounts: readonly string[]; projects: readonly { id: string; label: string; accounts: readonly string[] }[];
+function Reporting({ client, call, navigate, section, taxpayerId, selection, month, accounts, projects, reporting }: Props & {
+  taxpayerId: string; selection?: { clientId: string; contractId: string }; month: string; accounts: readonly string[]; projects: readonly { id: string; label: string; accounts: readonly string[] }[];
   reporting: z.output<typeof reportingSchema>;
 }) {
   const year = Number(month.slice(0, 4));
@@ -57,7 +58,7 @@ function Reporting({ client, call, navigate, section, taxpayerId, month, account
     case "tax": {
       const dates = [...new Set(reporting.taxDates.filter(row => row.taxpayerId === taxpayerId && row.on.startsWith(`${year}-`)).map(row => row.on))].sort();
       return dates.length
-        ? <TaxPlanningPanel client={client} taxpayerId={taxpayerId} bankAccounts={accounts} periods={dates.map(on => ({ on, label: on.split("-").reverse().join(".") }))} />
+        ? <TaxPlanningPanel client={client} taxpayerId={taxpayerId} bankAccounts={accounts} context={selection} periods={dates.map(on => ({ on, label: on.split("-").reverse().join(".") }))} />
         : <EmptyState>За {year} год у предпринимателя нет подтверждённых налоговых периодов. Сроки берутся из налоговых снимков в серверной настройке Ledger
           (раздел «Серверные переменные» в настройках плагина).</EmptyState>;
     }

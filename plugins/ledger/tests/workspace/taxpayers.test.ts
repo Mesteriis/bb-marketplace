@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { taxpayerChoices, taxpayerProjects } from "../../src/core/workspace/taxpayers.ts";
+import { reportingSelection, taxpayerChoices, taxpayerProjects } from "../../src/core/workspace/taxpayers.ts";
 
 const registry = {
   businesses: [
@@ -46,4 +46,14 @@ test("налогоплательщики: все предприниматели,
 test("проекты пакета — по договорам autónomo предпринимателя в евро, не по выбранному клиенту", () => {
   assert.deepEqual(taxpayerProjects(registry, settlements, "own"), [{ id: "alfa-main", label: "Альфа основной · Альфа", accounts: ["BBVA"] }]);
   assert.deepEqual(taxpayerProjects(registry, settlements, "salary"), []);
+});
+
+// workspace.reporting answers for a taxpayer with settlements only through one of its autónomo contracts; called with
+// no selection it lists the taxpayers without settlements.
+test("отчётность предпринимателя читается через его договор autónomo, евро первым", () => {
+  assert.deepEqual(reportingSelection(registry, settlements, "own"), { clientId: "alfa", contractId: "alfa-deal" });
+  const roublesOnly = new Map([...settlements as Map<string, unknown>, ["alfa-deal", null]]) as never;
+  assert.deepEqual(reportingSelection(registry, roublesOnly, "own"), { clientId: "gamma", contractId: "rub-deal" });
+  assert.equal(reportingSelection(registry, settlements, "salary"), undefined);
+  assert.equal(reportingSelection(registry, settlements, "unknown"), undefined);
 });

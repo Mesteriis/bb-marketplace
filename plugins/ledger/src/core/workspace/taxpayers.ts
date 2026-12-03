@@ -28,6 +28,16 @@ export function taxpayerChoices(registry: TaxpayerRegistry, settlements: Settlem
   return { options, auto };
 }
 
+/**
+ * The `workspace.reporting` input for a business: one of its autónomo contracts (euros first), since the server answers
+ * for a taxpayer with settlements only through such a contract; a business without them gets none.
+ */
+export function reportingSelection(registry: TaxpayerRegistry, settlements: Settlements, businessId: string): { clientId: string; contractId: string } | undefined {
+  const contracts = autonomoClients(registry, settlements, businessId);
+  const chosen = contracts.find(row => row.binding.currency === "EUR") ?? contracts[0];
+  return chosen && { clientId: chosen.clientId, contractId: chosen.binding.contractId };
+}
+
 // Spanish reporting is kept in euros: the quarterly package accepted only an EUR autónomo contract.
 function euroClients(registry: TaxpayerRegistry, settlements: Settlements, businessId: string) {
   return autonomoClients(registry, settlements, businessId).filter(row => row.binding.currency === "EUR");
