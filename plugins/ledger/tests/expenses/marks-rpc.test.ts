@@ -123,3 +123,21 @@ test("прежняя подтверждённая компенсация по ч
     .run("project-p", "legacy-1", receipt!.id, "18000", "EUR", "2026-10-04T00:00:00.000Z");
   assert.deepEqual((await row("project-p", "legacy-1"))?.compensation, { state: "due", clientId: "client-k" });
 });
+
+test("перенос траты с прежним подтверждением чека сохраняет клиента и состояние отметки", async t => {
+  const { call, db, expenses, row } = await fixture(t);
+  await call("registry.add", { kind: "client", id: "client-m", businessId: "business", name: "Клиент М" });
+  await call("registry.add", { kind: "project", id: "project-m", clientId: "client-m", name: "Проект М" });
+  const value = { ...general, projectId: "project-p", id: "legacy-move" };
+  expenses.save(value);
+  const bytes = Buffer.from("%PDF-1.7\nУчебный чек\n%%EOF\n");
+  const receipt = expenses.saveOriginal({ id: sha256("legacy-move-receipt"), projectId: "project-p", expenseId: value.id,
+    kind: "receipt", name: "receipt.pdf", format: "application/pdf", size: bytes.length, sha256: sha256(bytes),
+    provenance: { kind: "manual", verification: "manual" } }, bytes);
+  db.prepare("INSERT INTO ledger_confirmed_compensations VALUES (?, ?, ?, ?, ?, ?)")
+    .run("project-p", value.id, receipt!.id, "18000", "EUR", "2026-10-04T00:00:00.000Z");
+  await call("expenses.update", { projectId: "project-p", expenseId: value.id, expense: { ...value, projectId: "project-m" } });
+  assert.deepEqual((await row("project-m", value.id))?.compensation, { state: "due", clientId: "client-k" });
+  await call("expenses.update", { projectId: "project-m", expenseId: value.id, expense: { ...value, projectId: "_general" } });
+  assert.deepEqual((await row("_general", value.id))?.compensation, { state: "due", clientId: "client-k" });
+});

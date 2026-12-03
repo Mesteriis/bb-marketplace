@@ -127,6 +127,8 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
         }
         if (expenses.find(value.projectId, value.id)) refuse("conflict", "В выбранном месте уже есть трата с таким идентификатором.");
         if (marks.everCalculated(key)) refuse("conflict", "Трата входила в расчёт месяца: её нельзя перенести в другой проект.");
+        // The marks read from an earlier receipt confirmation follow the old project's client: keep them as they read now.
+        marks.save(key, marks.stored(key));
         moveExpense(db, key.projectId, value);
       }
       return current({ projectId: value.projectId, expenseId: value.id });
