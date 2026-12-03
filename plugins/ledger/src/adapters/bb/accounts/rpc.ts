@@ -60,8 +60,17 @@ export function registerAccounts(bb: BbPluginApi, deps: {
     "accounts.reveal": ({ id, currency }) => run(actor => store.reveal(actor, id, currency)),
     "accounts.previewImport": input => run(() => imports.previewImport(input)),
     "accounts.applyImport": input => run(() => imports.applyImport(input)),
-    "accounts.transfers": () => run(() => ({ suggested: transfers.suggested(), decided: transfers.decided() })),
-    "accounts.confirmTransfer": ({ from, to, manual }) => run(actor => transfers.confirm(actor.id, from, to, manual)),
-    "accounts.rejectTransfer": ({ from, to }) => run(actor => transfers.reject(actor.id, from, to)),
+    "accounts.transfers": () => run(() => {
+      store.sync();
+      return { suggested: transfers.suggested(), decided: transfers.decided() };
+    }),
+    "accounts.confirmTransfer": ({ from, to, manual }) => run(actor => {
+      store.sync();
+      return transfers.confirm(actor.id, from, to, manual);
+    }),
+    "accounts.rejectTransfer": ({ from, to }) => run(actor => {
+      store.sync();
+      return transfers.reject(actor.id, from, to);
+    }),
   });
 }

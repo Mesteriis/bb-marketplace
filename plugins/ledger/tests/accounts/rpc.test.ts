@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { setup } from "../server/fixture.ts";
+import { bbvaWorkbook } from "./bbva-fixture.ts";
+
+const contract = { clientId: "client", contractId: "deal" };
+const personal = {
+  bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "personal", kind: "current", currencies: ["EUR"],
+  requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX", bankAddress: "Synthetic street 1" },
+};
+const credit = {
+  bank: "Т-Банк", holder: "Синтетический Держатель", country: "RU", purpose: "personal", kind: "credit", currencies: ["RUB"],
+  requisites: { scheme: "ru", account: "40702810700000004321", bik: "044525999", correspondentAccount: "30101810600000000999",
+    inn: "7700000000", kpp: "770001001", bankName: "АО «Синтетический банк»" },
+  credit: { contractNumber: "0123456789", limitMinor: "30000000",
+    topUp: { account: "30232810300000000001", purpose: "Пополнение по договору 0123456789" } },
+};
+
+async function profile(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-02T10:00:00Z") });
+  const { bb, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  const call = (method: string, input: object = {}) => rpc(method, { token, ...input });
+  for (const row of [
+    { kind: "business", id: "biz", name: "Синтетический предприниматель" },
+    { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент" },
+    { kind: "contract", id: "deal", clientId: "client", reference: "A-1", importedArchive: "arch" },
+  ]) await call("registry.add", row);
+  await call("registry.setSettlement", { ...contract, contour: "autonomo", currency: "EUR", accountId: "bbva-autonomo" });
+  const db = bb.storage.database();
+  return { call, db };
+}
+
+async function importStatement(call: (method: string, input?: object) => Promise<unknown>, input: object) {
+  const preview = await call("accounts.previewImport", input) as { token: string; counts: object };
+  const applied = await call("accounts.applyImport", { ...input, confirmation: preview.token }) as { counts: object };
+  return { preview: preview.counts, applied: applied.counts };
+}
+
+test("счета: маска по умолчанию, полные реквизиты только через accounts.reveal", async t => {
+  const { call, db } = await profile(t);
+  const created = await call("accounts.create", personal) as { id: string; mask: string };
+  assert.match(created.id, /^acct-[0-9a-f]{8}$/u);
+  assert.equal(created.mask, "•• 1332");
+  const list = JSON.stringify(await call("accounts.list"));
+  const card = JSON.stringify(await call("accounts.get", { id: created.id }));
+  for (const text of [list, card, JSON.stringify(db.prepare("SELECT view FROM ledger_owner_account_journal").all())]) {
+    assert.equal(text.includes("ES9121000418450200051332"), false);
+    assert.equal(text.includes("BBVAESMMXXX"), false);
+  }
+  assert.deepEqual(await call("accounts.reveal", { id: created.id }), {
+    requisites: personal.requisites, credit: null,
+    transferText: "Получатель: Synthetic Holder\nБанк: BBVA\nIBAN: ES9121000418450200051332\nBIC: BBVAESMMXXX\nАдрес банка: Synthetic street 1",
+  });
+
+  const { requisites: _, ...open } = personal;
+  await call("accounts.update", { ...open, id: created.id, bank: "BBVA Sant Cugat", keepRequisites: true });
+  assert.equal((await call("accounts.reveal", { id: created.id }) as { requisites: { iban: string } }).requisites.iban,
+    "ES9121000418450200051332");
+  await assert.rejects(call("accounts.update", { ...personal, id: created.id,
+    requisites: { ...personal.requisites, iban: "ES9221000418450200051332" } }), { code: "invalid", message: "Неверный IBAN: контрольные разряды не сходятся." });
+  assert.equal((await call("accounts.close", { id: created.id, closedOn: "2026-12-01" }) as { closedOn: string }).closedOn, "2026-12-01");
+
+  const card2 = await call("accounts.create", credit) as { id: string; mask: string; credit: object };
+  assert.deepEqual([card2.mask, card2.credit], ["•• 4321", { limitMinor: "30000000", contractMask: "•• 6789" }]);
+  assert.equal((await call("accounts.reveal", { id: card2.id }) as { transferText: string }).transferText, [
+    "Получатель: Синтетический Держатель", "Счёт: 30232810300000000001", "Банк: АО «Синтетический банк»", "БИК: 044525999",
+    "Корр. счёт: 30101810600000000999", "ИНН банка: 7700000000", "КПП банка: 770001001",
+    "Назначение платежа: Пополнение по договору 0123456789",
+  ].join("\n"));
+});
+
+test("BBVA XLSX в личный счёт: три операции, повтор — 0 новых, остаток из выписки", async t => {
+  const { call } = await profile(t);
+  const { id } = await call("accounts.create", personal) as { id: string };
+  const input = { id, format: "bbva-xlsx", content: Buffer.from(bbvaWorkbook()).toString("base64") };
+  assert.deepEqual(await importStatement(call, input), {
+    preview: { insert: 3, same: 0, conflict: 0 }, applied: { insert: 3, same: 0, conflict: 0 },
+  });
+  assert.deepEqual((await importStatement(call, input)).preview, { insert: 0, same: 3, conflict: 0 });
+  const card = await call("accounts.get", { id }) as { balances: unknown; operations: { id: string }[] };
+  assert.deepEqual(card.balances, [{ currency: "EUR", product: "", on: "2026-08-15", minor: "323140", debtMinor: null }]);
+  assert.deepEqual(card.operations.map(row => row.id), [
+    "bbva-69fb224610253e389a3324bfc37b0533", "bbva-c794036d60361208c458560c97f97573", "bbva-51de588d83f0660a1a8d69923b9fc8dc",
+  ]);
+  // A currency the account does not hold is refused.
+  const usd = { id, format: "csv", content: "id,date,amount,currency,description\nu1,2026-08-01,10.00,USD,Синтетика\n" };
+  await assert.rejects(call("accounts.previewImport", usd), { code: "invalid" });
+});
+
+test("счёт клиента оплачен на личный счёт: сопоставлен, «Обзор» показывает оплату", async t => {
+  const { call, db } = await profile(t);
+  db.exec("INSERT INTO imported_invoices VALUES ('arch',2026,1,'2026-10','EUR','717500',X'00','x',X'00','y')");
+  const { id } = await call("accounts.create", personal) as { id: string };
+  await importStatement(call, { id, format: "csv",
+    content: "id,date,amount,currency,description\np1,2026-11-10,7175.00,EUR,Оплата счёта № 1\n" });
+  assert.deepEqual((await call("bank.unmatched", { ...contract, account: id }) as { id: string }[]).map(row => row.id), ["p1"]);
+  const input = { ...contract, operation: { account: id, id: "p1" }, invoice: { archive: "arch", year: 2026, number: 1 }, feeMinor: "0" };
+  const proposal = await call("bank.propose", input) as { token: string; balance: { remainingMinor: string } };
+  assert.equal(proposal.balance.remainingMinor, "0");
+  await call("bank.confirm", { ...input, confirmation: proposal.token, reason: null });
+  assert.deepEqual(db.prepare("SELECT account FROM ledger_bank_payments WHERE id='p1'").all(), [{ account: id }]);
+  assert.deepEqual(await call("bank.balance", { ...contract, archive: "arch", year: 2026, number: 1 }), {
+    currency: "EUR", totalMinor: "717500", paidMinor: "717500", netMinor: "717500", feeMinor: "0", remainingMinor: "0",
+  });
+  const overview = await call("workspace.overview", { ...contract, month: "2026-11" }) as { months: { id: string; receivedMinor: string }[] };
+  assert.deepEqual(overview.months.at(-1), { id: "2026-11", receivedMinor: "717500", spentMinor: "0" });
+  // A personal account is never part of the legacy pool.
+  assert.equal((await call("workspace.reporting") as { accounts: string[] }).accounts.includes(id), false);
+});
+
+test("перевод между своими счетами: предложен, подтверждён, не ждёт сверки; обмен валют не предлагается", async t => {
+  const { call, db } = await profile(t);
+  const { id } = await call("accounts.create", { ...personal, currencies: ["EUR", "USD"] }) as { id: string };
+  db.exec(`INSERT INTO ledger_bank_operations VALUES
+    ('bbva-autonomo','to-personal','2026-11-03','-50000','EUR','Перевод себе'),
+    ('bbva-autonomo','from-personal','2026-11-20','30000','EUR','Пополнение')`);
+  await importStatement(call, { id, format: "csv", content: ["id,date,amount,currency,description",
+    "in,2026-11-04,500.00,EUR,Перевод от себя", "out,2026-11-20,-300.00,EUR,Перевод себе",
+    "fx-out,2026-11-21,-100.00,EUR,Обмен", "fx-in,2026-11-21,108.00,USD,Обмен"].join("\n") + "\n" });
+  const { suggested } = await call("accounts.transfers") as { suggested: { from: { id: string }; to: { id: string } }[] };
+  assert.deepEqual(suggested.map(row => [row.from.id, row.to.id]), [["to-personal", "in"], ["out", "from-personal"]]);
+  assert.deepEqual((await call("bank.unmatched", { ...contract, account: "bbva-autonomo" }) as { id: string }[]).map(row => row.id).sort(),
+    ["from-personal", "to-personal"]);
+  await call("accounts.confirmTransfer", { from: suggested[1].from, to: suggested[1].to });
+  await call("accounts.rejectTransfer", { from: suggested[0].from, to: suggested[0].to });
+  assert.deepEqual((await call("bank.unmatched", { ...contract, account: "bbva-autonomo" }) as { id: string }[]).map(row => row.id),
+    ["to-personal"]);
+  assert.deepEqual((await call("accounts.transfers") as { suggested: unknown[] }).suggested, []);
+  // An exchange is linked by hand only.
+  const fx = { from: { account: id, id: "fx-out" }, to: { account: id, id: "fx-in" } };
+  await assert.rejects(call("accounts.confirmTransfer", fx), { code: "conflict" });
+  await assert.rejects(call("accounts.confirmTransfer", { ...fx, manual: true }), { code: "invalid" });
+});
+
+test("справка Т-Банка PDF в личный рублёвый счёт: операции из разбора сверки зарплаты, повтор — 0 новых", async t => {
+  const { statementPdf } = await import("../payroll/statement-fixture.ts");
+  const { call } = await profile(t);
+  const { credit: _, ...current } = credit;
+  const { id } = await call("accounts.create", { ...current, kind: "current",
+    requisites: { ...credit.requisites, account: "40817810600001234567" } }) as { id: string };
+  const input = { id, format: "tbank-pdf", content: Buffer.from(statementPdf()).toString("base64") };
+  assert.deepEqual((await importStatement(call, input)).applied, { insert: 5, same: 0, conflict: 0 });
+  assert.deepEqual((await importStatement(call, input)).preview, { insert: 0, same: 5, conflict: 0 });
+});
