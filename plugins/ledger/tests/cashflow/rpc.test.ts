@@ -48,9 +48,10 @@ test("cashflow.view: остатки по регионам, налоговый п
   assert.deepEqual(view.spain.totals, [{ currency: "EUR", minor: "500000", partial: false }]);
   assert.deepEqual(view.spain.lines.map(row => [row.minor, row.on, row.stale]), [["500000", "2026-11-20", true]]);
   assert.deepEqual(view.russia.totals, [{ currency: "RUB", minor: "9000000", partial: false }]);
-  assert.equal(view.taxTarget.paidMinor, "150000");
-  assert.equal(view.taxTarget.splitUnknown, true);
-  assert.deepEqual(view.taxTarget.sources.payments.rows.map(row => [row.kind, row.deadline]), [["bank", "2026-10-20"]]);
+  // Nothing accrued: the BBVA tax payment is not an advance of 130, it is shown apart.
+  assert.equal(view.taxTarget.paidMinor, "0");
+  assert.equal(view.taxTarget.otherPaidMinor, "150000");
+  assert.deepEqual(view.taxTarget.sources.payments.rows.map(row => [row.kind, row.deadline]), [["other", null]]);
   // A personal coffee is neither income nor a deduction.
   assert.equal(view.taxTarget.expensesMinor, "0");
 

@@ -31,7 +31,7 @@ async function seed(bb, rpc, token) {
     await call("accounts.applyImport", { id, format: "csv", content, confirmation: preview.token });
   };
   await csv(business, ["inc1,2026-07-10,10000.00,EUR,Synthetic Client invoice 1",
-    "tax1,2026-10-20,-1500.00,EUR,Pago de impuestos · Nrc. 0000AAAA1111 · NRC. 0000AAAA1111"]);
+    "tax1,2026-10-20,-1900.00,EUR,Pago de impuestos · Nrc. 0000AAAA1111 · NRC. 0000AAAA1111"]);
   await csv(personal, ["n1,2026-09-07,-9.99,EUR,NETFLIX.COM", "n2,2026-10-07,-9.99,EUR,NETFLIX.COM", "n3,2026-11-07,-9.99,EUR,NETFLIX.COM"]);
   await csv(current, ["r1,2026-09-15,-299.00,RUB,Синтетический Кинотеатр", "r2,2026-10-15,-299.00,RUB,Синтетический Кинотеатр",
     "r3,2026-11-15,-299.00,RUB,Синтетический Кинотеатр"]);
@@ -65,30 +65,32 @@ test("кешфлоу: регионы порознь, конверты, нало�
 
   // Spain: EUR only, USD apart and not converted; the stale balance shows its date.
   assert.deepEqual(await figures(spain), [
-    ["На счетах", `10${nb}000,00${nb}€`], ["Налоги", `300,00${nb}€`], ["Соцстрах", "нет данных"], ["Подписки", `9,99${nb}€`],
-    ["К возмещению", `0,00${nb}€`], ["Свободно", `9${nb}690,01${nb}€`],
+    ["На счетах", `10${nb}000,00${nb}€`], ["Налоги", `0,00${nb}€`], ["Соцстрах", "нет данных"], ["Подписки", `9,99${nb}€`],
+    ["К возмещению", `0,00${nb}€`], ["Свободно", `9${nb}990,01${nb}€`],
   ]);
   await spain.getByText(`Отдельно, не пересчитано: 500,00${nb}$`, { exact: true }).waitFor();
   await spain.getByText("устарел: на 20.11.2026", { exact: true }).waitFor();
-  await spain.getByText("Откладывать не нужно: к 30.01.2027 на счёте autónomo хватает", { exact: false }).waitFor();
+  await spain.getByText("Налогов к 30.01.2027 не начислено", { exact: false }).waitFor();
   // Russia: the card is a minus inside «На счетах» and is not taken twice from «Свободно».
   assert.deepEqual(await figures(russia), [
     ["На счетах", `60${nb}000,00${nb}₽`], ["Подписки", `299,00${nb}₽`], ["Кредитка", `−30${nb}000,00${nb}₽`], ["Свободно", `59${nb}701,00${nb}₽`],
   ]);
   await russia.getByText("Налогов нет: НДФЛ удерживает работодатель.", { exact: true }).waitFor();
 
-  // The tax target: an estimate waiting for PBA; the bank tax payment counted with its caveat.
+  // The tax target: an estimate waiting for PBA; the bank tax payment of the accrued III quarter counted as its 130.
   const goal = body.getByRole("region", { name: "Налоговая цель года" });
   await goal.getByText("Оценка, ждёт PBA", { exact: true }).waitFor();
   assert.deepEqual(await goal.locator(".ledger-metric").evaluateAll(items => items.map(item =>
     [item.querySelector("dt").textContent, item.querySelector("dd").textContent])), [
-    ["Чистый доход с начала года", `10${nb}000,00${nb}€`], ["Аванс 130 за год (20 %)", `1${nb}800,00${nb}€`],
-    ["Внесено", `1${nb}500,00${nb}€`], ["К уплате до конца года", `300,00${nb}€`],
+    ["Чистый доход с начала года", `10${nb}000,00${nb}€`], ["Аванс 130 за год (20 %)", `1${nb}900,00${nb}€`],
+    ["Внесено", `1${nb}900,00${nb}€`], ["К уплате до конца года", `0,00${nb}€`],
   ]);
-  await goal.getByText("Распределение банковских платежей между 130 и 303 неизвестно без декларации — ждёт PBA.", { exact: true }).waitFor();
+  await goal.getByText("Годовая декларация 2026: возможен учёт дохода из России — уточняется с PBA.", { exact: true }).waitFor();
   await goal.getByText("IV квартал · Modelo 130 · срок 30.01.2027 (нормативный)", { exact: true }).waitFor();
   await goal.locator("summary", { hasText: "Источники: оплаты 1, расходы 0, платежи 1" }).click();
   await goal.getByRole("list", { name: "Оплаты клиентов" }).getByText("Synthetic Client invoice 1", { exact: true }).waitFor();
+  await goal.getByRole("list", { name: "Налоговые платежи" }).getByText("20.10.2026 · выписка, к сроку 20.10.2026", { exact: true }).waitFor();
+  assert.equal(await goal.locator("progress").count(), 0, "без потребности прогресс не показан");
   await goal.locator("summary", { hasText: "Допущения расчёта" }).click();
 
   for (const [width, theme] of [[1440, "light"], [1440, "dark"], [1163, "light"], [390, "light"], [390, "dark"]]) {

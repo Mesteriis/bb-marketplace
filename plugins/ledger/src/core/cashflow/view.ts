@@ -39,9 +39,11 @@ export function cashflowView(input: CashflowInput): CashflowView {
   return {
     today,
     spain: { region: "ES", title: "Испания", currency: "EUR", ...money.ES, note: null,
-      envelopes: [esAccounts, taxes, social, esSubscriptions, reimbursable, freeEnvelope("ES", esAccounts, [taxes, social, esSubscriptions])] },
+      envelopes: [esAccounts, taxes, social, esSubscriptions, reimbursable, freeEnvelope("ES", esAccounts, [taxes, social, esSubscriptions],
+        money.ES.totals.some(row => row.currency === "EUR" && row.partial))] },
     russia: { region: "RU", title: "Россия", currency: "RUB", ...money.RU, note: "Налогов нет: НДФЛ удерживает работодатель.",
-      envelopes: [ruAccounts, ruSubscriptions, creditEnvelope(money.RU), freeEnvelope("RU", ruAccounts, [ruSubscriptions])] },
+      envelopes: [ruAccounts, ruSubscriptions, creditEnvelope(money.RU), freeEnvelope("RU", ruAccounts, [ruSubscriptions],
+        money.RU.totals.some(row => row.currency === "RUB" && row.partial))] },
     taxTarget, setAside: setAsideFor(today, taxes, taxTarget, input.accounts, money.ES),
   };
 }

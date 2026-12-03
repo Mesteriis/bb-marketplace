@@ -21,11 +21,11 @@ export function accountsEnvelope(region: Region, money: RegionLines): Envelope {
   const known = money.lines.some(line => line.currency === currency && line.minor !== null);
   const others = money.totals.filter(row => row.currency !== currency).map(row => row.currency);
   const notes = [
-    !money.lines.length ? "Нет счетов: добавьте счёт и загрузите выписку."
+    !money.lines.length ? "Нет данных о счетах."
       : !known ? "Нет данных: загрузите выписку." : total?.partial ? "Не по всем счетам есть выписка." : "",
     money.lines.some(line => line.stale) ? "Есть устаревшие остатки — даты у счетов." : "",
     others.length ? `${others.join(", ")} — отдельно, не пересчитано.` : "",
-    region === "RU" && money.lines.some(line => line.debt) ? "Долг по кредитке — со знаком минус." : "",
+    money.lines.some(line => line.debt && line.currency === currency) ? "Долг по кредитке — со знаком минус, уже вычтен." : "",
   ].filter(Boolean);
   return box({ id: "accounts", title: "На счетах", currency, minor: known && total ? total.minor : null,
     note: notes.join(" ") || "По последним выпискам.", target: "accounts" });
@@ -100,14 +100,26 @@ export function reimbursableEnvelope(upcoming: readonly ExpectedPayment[], compe
     note, lines, target: "expenses", incoming: true });
 }
 
-/** «Налоги»: the advance 130 still due this year plus IVA 303 of the quarter when its quotas are known. */
+const roman = ["I", "II", "III", "IV"];
+
+/** «Налоги»: by quarter of model 130 — not paid after its deadline, due now in its window, accrued so far in the current
+ * one — plus IVA 303 of the quarter when its quotas are known. */
 export function taxesEnvelope(target: TaxTarget, vat: { minor: string; label: string } | null): Envelope {
-  const parts = [target.dueMinor, vat?.minor].filter((value): value is string => value !== null && value !== undefined);
+  const lines: Envelope["lines"] = [];
+  for (const row of target.quarters) {
+    const name = `${roman[row.quarter - 1]} квартал`;
+    if (row.state === "overdue") lines.push({ label: `Не внесено: ${name} ${target.year}, срок ${dayText(row.dueOn)}`, minor: row.unpaidMinor });
+    if (row.state === "due") lines.push({ label: `К уплате: ${name} ${target.year}, срок ${dayText(row.dueOn)}`, minor: row.unpaidMinor });
+    if (row.state === "accruing") lines.push({ label: `Начислено за ${name} на сегодня, срок ${dayText(row.dueOn)}`, minor: row.unpaidMinor });
+  }
+  // An advance that cannot be counted leaves the envelope without a sum, not at the IVA alone.
+  const counted = lines.every(row => row.minor !== null);
+  lines.push(vat ? { label: vat.label, minor: vat.minor } : { label: "IVA не считается: нет данных", minor: null });
+  const known = lines.filter(row => row.minor !== null);
   const deadline = target.quarter ? ` · срок ${dayText(target.quarter.dueOn)}` : "";
-  return box({ id: "taxes", title: "Налоги", currency: "EUR", minor: parts.length ? sum(parts.map(BigInt)).toString() : null,
-    note: `Оценка, ждёт PBA${deadline}`, review: "needs_review", target: "tax",
-    lines: [{ label: "Аванс 130 с начала года", minor: target.dueMinor },
-      vat ? { label: vat.label, minor: vat.minor } : { label: "IVA не считается: нет данных", minor: null }] });
+  return box({ id: "taxes", title: "Налоги", currency: "EUR",
+    minor: counted && known.length ? sum(known.map(row => BigInt(row.minor!))).toString() : null,
+    note: `Оценка, ждёт PBA${deadline}`, review: "needs_review", target: "tax", lines });
 }
 
 export function creditEnvelope(money: RegionLines): Envelope {
@@ -120,27 +132,29 @@ export function creditEnvelope(money: RegionLines): Envelope {
 }
 
 /** «Свободно» = на счетах − what is promised; what comes back is not added. */
-export function freeEnvelope(region: Region, accounts: Envelope, promised: readonly Envelope[]): Envelope {
+export function freeEnvelope(region: Region, accounts: Envelope, promised: readonly Envelope[], partial = false): Envelope {
   const minor = accounts.minor === null ? null
     : (BigInt(accounts.minor) - sum(promised.map(row => row.minor === null ? 0n : BigInt(row.minor)))).toString();
   const formula = region === "ES" ? "На счетах − налоги − соцстрах − подписки; возмещение не прибавляется."
     : "На счетах − подписки; долг по кредитке уже в остатке.";
   return box({ id: "free", title: "Свободно", currency: mainCurrency[region], minor,
-    note: minor === null ? "Нет данных об остатках." : formula });
+    note: minor === null ? "Нет данных об остатках." : partial ? `Не все счета: у части нет выписки. ${formula}` : formula });
 }
 
-/** «Отложить в этом месяце»: what the tax envelope lacks, evenly over the months left to the next deadline. */
+/** «Отложить в этом месяце»: what the tax envelope lacks, evenly over this month and the ones left to the deadline of the
+ * quarter to pay next (10.04 → 20.04: this month only). */
 export function setAsideFor(today: string, taxes: Envelope, target: TaxTarget, accounts: readonly CashAccount[], money: RegionLines) {
   if (!target.quarter || taxes.minor === null) return null;
   const needed = BigInt(taxes.minor) > 0n ? BigInt(taxes.minor) : 0n;
   const business = new Set(accounts.filter(row => row.purpose === "business" && isOpen(row, today)).map(row => row.id));
-  const held = sum(money.lines.filter(line => business.has(line.account) && line.currency === "EUR" && line.minor !== null)
-    .map(line => BigInt(line.minor!)));
-  const reserved = held <= 0n ? 0n : held < needed ? held : needed;
+  const known = money.lines.filter(line => business.has(line.account) && line.currency === "EUR" && line.minor !== null);
+  const held = sum(known.map(line => BigInt(line.minor!)));
+  // No balance of an autónomo account: what is set aside is unknown, not zero.
+  const reserved = !known.length ? null : held <= 0n ? 0n : held < needed ? held : needed;
   const due = target.quarter.dueOn;
-  const months = Math.max(1, Number(due.slice(0, 4)) * 12 + Number(due.slice(5, 7)) - (Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7))) + 1);
-  const lack = needed - reserved;
-  const monthly = (lack + BigInt(months) - 1n) / BigInt(months);
-  return { neededMinor: needed.toString(), reservedMinor: reserved.toString(), monthlyMinor: monthly.toString(), months, dueOn: due,
-    review: "needs_review" as const };
+  const months = Math.max(0, Number(due.slice(0, 4)) * 12 + Number(due.slice(5, 7)) - (Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7))));
+  const lack = needed - (reserved ?? 0n);
+  const transfers = BigInt(months + 1);
+  return { neededMinor: needed.toString(), reservedMinor: reserved === null ? null : reserved.toString(),
+    monthlyMinor: ((lack + transfers - 1n) / transfers).toString(), months, dueOn: due, review: "needs_review" as const };
 }

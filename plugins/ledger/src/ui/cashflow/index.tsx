@@ -17,7 +17,7 @@ export interface CashflowProps {
   navigate(target: CashflowTarget): void;
 }
 
-const reasonText = { expense: "расход Ledger", subscription: "подписка autónomo", business: "сфера autónomo" } as const;
+const reasonText = { expense: "расход Ledger", subscription: "подписка autónomo", business: "размечено владельцем" } as const;
 
 function EnvelopeCard({ envelope, navigate }: { envelope: Envelope; navigate: CashflowProps["navigate"] }) {
   const { target } = envelope;
@@ -75,10 +75,11 @@ function Sources({ target }: { target: TaxTarget }) {
     {expenses.rows.length ? <RowList label="Расходы autónomo" items={expenses.rows.map(row => ({
       id: `${row.account}:${row.id}`, title: row.description, detail: `${sourceDay(row.date)} · ${row.accountTitle} · ${reasonText[row.reason]}`,
       meta: <strong>{amount(row.minor, "EUR")}</strong> }))} /> : <EmptyState>Нет расходов autónomo.</EmptyState>}
-    <h3 className="ledger-cashflow-subtitle">Внесённые платежи{shown(payments.count, payments.rows.length)}</h3>
-    {payments.rows.length ? <RowList label="Внесённые платежи" items={payments.rows.map(row => ({
+    <h3 className="ledger-cashflow-subtitle">Налоговые платежи{shown(payments.count, payments.rows.length)}</h3>
+    {payments.rows.length ? <RowList label="Налоговые платежи" items={payments.rows.map(row => ({
       id: row.id, title: row.label,
-      detail: `${sourceDay(row.date)} · ${row.kind === "archive" ? "архив AEAT" : `выписка, к сроку ${sourceDay(row.deadline ?? row.date)}`}`,
+      detail: `${sourceDay(row.date)} · ${row.kind === "archive" ? "архив AEAT" : row.kind === "bank"
+        ? `выписка, к сроку ${sourceDay(row.deadline ?? row.date)}` : "выписка, не отнесён к 130"}`,
       meta: <strong>{amount(row.minor, "EUR")}</strong> }))} /> : <EmptyState>Нет данных об уплате.</EmptyState>}
   </Disclosure>;
 }
@@ -92,12 +93,15 @@ function TaxGoal({ view, navigate }: { view: CashflowView; navigate: CashflowPro
     <p className="ledger-overview-muted">{target.regime.source}</p>
     {target.quarter && <p className="ledger-overview-muted">{quarterText(target.quarter)}</p>}
     <Metrics label={`Налоговая цель ${target.year} · EUR`} items={metrics} />
-    {aside && <div className="ledger-cashflow-coverage">
-      <progress max={100} value={coverage(aside)} aria-label="Покрытие налогов: отложено из нужного" />
+    {aside && aside.reservedMinor !== null && aside.neededMinor !== "0" && <div className="ledger-cashflow-coverage">
+      <progress max={100} value={coverage(aside) ?? 0} aria-label="Покрытие налогов: отложено из нужного" />
       <p className="ledger-overview-muted">
         Отложено {amount(aside.reservedMinor, "EUR")} из {amount(aside.neededMinor, "EUR")} на счёте autónomo · {coverage(aside)} %
       </p>
     </div>}
+    {target.otherPaidMinor !== "0" && <p className="ledger-overview-muted">
+      Другие налоговые платежи, не отнесены к 130: {amount(target.otherPaidMinor, "EUR")}
+    </p>}
     {target.notes.map(note => <Notice key={note} tone="warning">{note}</Notice>)}
     <Sources target={target} />
     <Disclosure label="Допущения расчёта">

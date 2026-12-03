@@ -19,12 +19,18 @@ test("остаток счёта: дата актуальности, устаре
   assert.equal(balanceStatus({ ...line, minor: "1", on: "2026-12-02", stale: false }), "на 02.12.2026");
 });
 
-test("покрытие и «отложить в этом месяце»", () => {
-  const base = { neededMinor: "200000", reservedMinor: "50000", monthlyMinor: "75000", months: 2, dueOn: "2027-01-30", review: "needs_review" as const };
+test("покрытие и «отложить в этом месяце»; без счёта autónomo — «нет данных о счетах», не «хватает» и не 100 %", () => {
+  const base = { neededMinor: "200000", reservedMinor: "50000", monthlyMinor: "75000", months: 1, dueOn: "2027-01-30", review: "needs_review" as const };
   assert.equal(coverage(base), 25);
   assert.equal(coverage({ ...base, neededMinor: "0", reservedMinor: "0" }), 100);
-  assert.equal(setAsideText(base), `Отложить в этом месяце: 750,00${nb}€ — по столько же до 30.01.2027 (месяцев: 2)`);
+  assert.equal(coverage({ ...base, reservedMinor: null }), null);
+  assert.equal(setAsideText(base), `Отложить в этом месяце: 750,00${nb}€ — и так же в следующем, до 30.01.2027`);
+  assert.equal(setAsideText({ ...base, months: 3 }), `Отложить в этом месяце: 750,00${nb}€ — и так же ежемесячно до 30.01.2027 (ещё месяцев: 3)`);
+  assert.equal(setAsideText({ ...base, months: 0, monthlyMinor: "150000" }), `Отложить до 30.01.2027: 1${nb}500,00${nb}€`);
   assert.equal(setAsideText({ ...base, reservedMinor: "200000", monthlyMinor: "0" }), "Откладывать не нужно: к 30.01.2027 на счёте autónomo хватает");
+  assert.equal(setAsideText({ ...base, reservedMinor: null, monthlyMinor: "100000" }),
+    `Нет данных о счетах autónomo: к 30.01.2027 нужно 2${nb}000,00${nb}€`);
+  assert.equal(setAsideText({ ...base, neededMinor: "0", reservedMinor: null, monthlyMinor: "0" }), "Налогов к 30.01.2027 не начислено");
 });
 
 test("налоговая цель: показатели, квартал и срок", () => {
@@ -36,6 +42,6 @@ test("налоговая цель: показатели, квартал и ср�
   ]);
   assert.deepEqual(taxMetrics({ ...target, advanceMinor: null, dueMinor: null, paidKnown: false, paidMinor: "0" }).map(row => row.value).slice(1),
     ["не считается", "нет данных об уплате", "не считается"]);
-  assert.equal(quarterText({ form: "130", from: "2026-10-01", through: "2026-12-31", dueOn: "2027-01-30", certainty: "statutory" }),
+  assert.equal(quarterText({ form: "130", quarter: 4, year: 2026, from: "2026-10-01", through: "2026-12-31", dueOn: "2027-01-30", certainty: "statutory" }),
     "IV квартал · Modelo 130 · срок 30.01.2027 (нормативный)");
 });

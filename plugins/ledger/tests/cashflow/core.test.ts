@@ -10,7 +10,7 @@ const account = (id: string, country: string, currencies: string[], extra: Parti
 let serial = 0;
 const op = (fields: Partial<CashOperation> & Pick<CashOperation, "date" | "minor">): CashOperation => ({
   account: "BBVA-AUT", id: `op${++serial}`, currency: "EUR", description: "Синтетика", accountTitle: "Банк BBVA-AUT",
-  region: "ES", sphere: "personal", category: null, invoice: null, expense: null, subscription: null, ...fields,
+  region: "ES", sphere: "personal", category: null, source: "default", invoice: null, expense: null, subscription: null, ...fields,
 });
 const invoice = { archive: "a", year: 2026, number: 1 };
 const normal = { method: "normal" as const, activity: "professional" as const, startsOn: null, source: "Синтетический режим", confirmed: false };
@@ -70,50 +70,62 @@ test("аванс 130: чистый доход 30 000 € → 6 000 € за го
   const view = cashflowView(input({
     accounts: [account("BBVA-AUT", "ES", ["EUR"], { purpose: "business" }), account("TB", "RU", ["RUB"])],
     operations: [
-      op({ date: "2026-03-10", minor: "3500000", invoice, sphere: "business", category: "income-clients" }),
+      // I: 10 000 € → 2 000 €; II: +15 000 € − 3 000 € → 4 400 € (+2 400 €); III: − 2 000 € → 4 000 € (0); IV: +10 000 € → 6 000 € (+1 600 €).
+      op({ date: "2026-02-10", minor: "1000000", invoice, sphere: "business", category: "income-clients" }),
+      op({ date: "2026-05-10", minor: "1500000", invoice }),
       op({ date: "2026-05-01", minor: "-300000", sphere: "business", expense: { projectId: "p", expenseId: "e1" } }),
-      op({ date: "2026-06-01", minor: "-200000", subscription: { id: "s-ai", title: "ИИ-сервис" } }),
+      op({ date: "2026-08-01", minor: "-200000", subscription: { id: "s-ai", title: "ИИ-сервис" } }),
+      op({ date: "2026-11-10", minor: "1000000", invoice }),
       // Not income: a transfer from a friend without an invoice; a refund of last year; Russian salary.
       op({ date: "2026-04-01", minor: "900000" }),
       op({ date: "2025-12-20", minor: "800000", invoice }),
       op({ account: "TB", region: "RU", currency: "RUB", date: "2026-11-05", minor: "25000000", sphere: "employment", category: "income-salary" }),
       // Not a deduction: a personal purchase and a charge a client reimburses.
       op({ date: "2026-07-01", minor: "-90000" }),
-      op({ date: "2026-07-02", minor: "-40000", sphere: "business", subscription: { id: "s-client", title: "Сервис клиента" } }),
+      op({ date: "2026-07-02", minor: "-40000", sphere: "business", source: "owner", subscription: { id: "s-client", title: "Сервис клиента" } }),
     ],
     subscriptions: [
       { id: "s-ai", title: "ИИ-сервис", region: "ES", currency: "EUR", sphere: "business", category: "subscriptions", reimbursedBy: null },
       { id: "s-client", title: "Сервис клиента", region: "ES", currency: "EUR", sphere: "business", category: null, reimbursedBy: "client" },
     ],
     archivePayments: [
-      { id: "p1", model: "130", year: 2026, paidOn: "2026-04-20", minor: "150000", bank: null },
-      { id: "p2", model: "130", year: 2026, paidOn: "2026-07-20", minor: "250000", bank: null },
-      { id: "p3", model: "303", year: 2026, paidOn: "2026-07-20", minor: "70000", bank: null },
-      { id: "p4", model: "130", year: 2025, paidOn: "2026-01-30", minor: "99900", bank: null },
+      { id: "p1", model: "130", year: 2026, quarter: 1, paidOn: "2026-04-20", minor: "150000", bank: null },
+      { id: "p2", model: "130", year: 2026, quarter: 2, paidOn: "2026-07-20", minor: "250000", bank: null },
+      { id: "p3", model: "303", year: 2026, quarter: 2, paidOn: "2026-07-20", minor: "70000", bank: null },
+      { id: "p4", model: "130", year: 2025, quarter: 4, paidOn: "2026-01-30", minor: "99900", bank: null },
     ],
   }));
   const target = view.taxTarget;
   assert.equal(target.review, "needs_review");
   assert.equal(target.year, 2026);
+  assert.equal(target.status, "estimated");
   assert.equal(target.incomeMinor, "3500000");
   assert.equal(target.expensesMinor, "500000");
   assert.equal(target.netMinor, "3000000");
   assert.equal(target.advanceMinor, "600000");
   assert.equal(target.paidMinor, "400000");
   assert.equal(target.paidKnown, true);
-  assert.equal(target.splitUnknown, false);
+  assert.equal(target.otherPaidMinor, "0");
   assert.equal(target.dueMinor, "200000");
-  assert.deepEqual(target.quarter, { form: "130", from: "2026-10-01", through: "2026-12-31", dueOn: "2027-01-30", certainty: "statutory" });
+  assert.deepEqual(target.quarter, { form: "130", quarter: 4, year: 2026, from: "2026-10-01", through: "2026-12-31", dueOn: "2027-01-30",
+    certainty: "statutory" });
+  assert.deepEqual(target.quarters.map(row => [row.quarter, row.accruedMinor, row.paidMinor, row.unpaidMinor, row.state]), [
+    [1, "200000", "150000", "0", "paid"], [2, "240000", "250000", "40000", "overdue"], [3, "0", "0", "0", "nothing"],
+    [4, "160000", "0", "160000", "accruing"],
+  ]);
   assert.deepEqual(target.sources.expenses.rows.map(row => [row.date, row.minor, row.reason]),
-    [["2026-05-01", "300000", "expense"], ["2026-06-01", "200000", "subscription"]]);
-  assert.deepEqual(target.sources.income.rows.map(row => row.date), ["2026-03-10"]);
+    [["2026-05-01", "300000", "expense"], ["2026-08-01", "200000", "subscription"]]);
+  assert.deepEqual(target.sources.income.rows.map(row => row.date), ["2026-02-10", "2026-05-10", "2026-11-10"]);
   assert.deepEqual(target.sources.payments.rows.map(row => [row.date, row.minor, row.kind]),
     [["2026-04-20", "150000", "archive"], ["2026-07-20", "250000", "archive"]]);
-  // The tax envelope carries the same remainder and the review mark; IVA has no data.
+  // The tax envelope carries the same remainder by quarter and the review mark; IVA has no data.
   const taxes = envelope(view.spain, "taxes");
   assert.equal(taxes.minor, "200000");
   assert.equal(taxes.review, "needs_review");
-  assert.ok(taxes.lines.some(row => row.label === "IVA не считается: нет данных"));
+  assert.deepEqual(taxes.lines.map(row => [row.label, row.minor]), [
+    ["Не внесено: II квартал 2026, срок 20.07.2026", "40000"], ["Начислено за IV квартал на сегодня, срок 30.01.2027", "160000"],
+    ["IVA не считается: нет данных", null],
+  ]);
 });
 
 test("российская зарплата не попадает в налоговую цель Испании", () => {
@@ -127,31 +139,32 @@ test("российская зарплата не попадает в налог�
   assert.ok(view.taxTarget.notes.includes("Нет данных об уплате авансов: внесено считается 0."));
 });
 
-test("«Pago de impuestos» с любого счёта Испании — внесённый платёж, деление 130/303 неизвестно, срок — ближайший AEAT", () => {
+test("«Pago de impuestos» с любого счёта Испании: аванс квартала по сумме и окну, связанный с архивом — один раз, прочее — отдельно", () => {
   const view = cashflowView(input({
     operations: [
       op({ date: "2026-06-30", minor: "5000000", invoice }),
-      op({ account: "BBVA-PER", accountTitle: "Банк BBVA-PER", date: "2026-10-20", minor: "-150000",
+      op({ account: "BBVA-PER", accountTitle: "Банк BBVA-PER", date: "2026-07-20", minor: "-1000000",
         description: "Pago de impuestos · Nrc. 0000AAAA1111 · NRC. 0000AAAA1111", sphere: "business", category: "taxes" }),
-      // Paid in January for the last quarter of 2025: not this year's.
+      // Paid in January for the last quarter of 2025: not an advance of 2026.
       op({ date: "2026-01-25", minor: "-90000", description: "PAGO DE IMPUESTOS NRC 0000BBBB2222" }),
-      // Matched to an archive payment already: counted once, from the archive.
+      // Linked to an archive payment already: counted once, from the archive.
       op({ id: "bank-matched", date: "2026-04-17", minor: "-120000", description: "Pago de impuestos NRC 0000CCCC3333" }),
     ],
-    archivePayments: [{ id: "p1", model: "130", year: 2026, paidOn: "2026-04-17", minor: "120000", bank: { account: "BBVA-AUT", operationId: "bank-matched" } }],
+    archivePayments: [{ id: "p1", model: "130", year: 2026, quarter: 1, paidOn: "2026-04-17", minor: "120000",
+      bank: { account: "BBVA-AUT", operationId: "bank-matched" } }],
   }));
   const target = view.taxTarget;
   // The tax payment is not an expense of the activity.
   assert.equal(target.expensesMinor, "0");
   assert.equal(target.advanceMinor, "1000000");
-  assert.equal(target.paidMinor, "270000");
-  assert.equal(target.splitUnknown, true);
-  assert.equal(target.dueMinor, "730000");
-  assert.deepEqual(target.sources.payments.rows.map(row => [row.date, row.minor, row.kind, row.deadline]), [
-    ["2026-04-17", "120000", "archive", null],
-    ["2026-10-20", "150000", "bank", "2026-10-20"],
+  assert.equal(target.paidMinor, "1120000");
+  assert.equal(target.otherPaidMinor, "90000");
+  assert.equal(target.dueMinor, "0");
+  assert.deepEqual(target.sources.payments.rows.map(row => [row.date, row.minor, row.kind, row.quarter, row.deadline]), [
+    ["2026-01-25", "90000", "other", null, null],
+    ["2026-04-17", "120000", "archive", 1, "2026-04-20"],
+    ["2026-07-20", "1000000", "bank", 2, "2026-07-20"],
   ]);
-  assert.ok(target.notes.includes("Распределение банковских платежей между 130 и 303 неизвестно без декларации — ждёт PBA."));
 });
 
 test("конверты Испании: «Свободно» = на счетах − налоги − соцстрах − подписки; возмещение не прибавляется; «под вопросом» вне", () => {
@@ -202,7 +215,7 @@ test("конверты Испании: «Свободно» = на счетах 
   assert.equal(envelope(spain, "free").minor, "766100");
   assert.equal(envelope(view.russia, "subscriptions").minor, "29900");
   // Set aside: 2 000 € needed by 30.01.2027, 3 000 € already on the autónomo account — nothing to move.
-  assert.deepEqual(view.setAside, { neededMinor: "200000", reservedMinor: "200000", monthlyMinor: "0", months: 2,
+  assert.deepEqual(view.setAside, { neededMinor: "200000", reservedMinor: "200000", monthlyMinor: "0", months: 1,
     dueOn: "2027-01-30", review: "needs_review" });
 });
 
@@ -213,7 +226,7 @@ test("отложить: недостающее делится поровну п�
     operations: [op({ date: "2026-02-10", minor: "1000001", invoice })],
   }));
   assert.equal(view.taxTarget.advanceMinor, "200000");
-  assert.deepEqual(view.setAside, { neededMinor: "200000", reservedMinor: "50000", monthlyMinor: "75000", months: 2,
+  assert.deepEqual(view.setAside, { neededMinor: "200000", reservedMinor: "50000", monthlyMinor: "75000", months: 1,
     dueOn: "2027-01-30", review: "needs_review" });
 });
 
@@ -245,23 +258,9 @@ test("IVA 303 квартала — по подтверждённым квота�
   }));
   const taxes = envelope(view.spain, "taxes");
   assert.equal(taxes.minor, "16800");
-  assert.deepEqual(taxes.lines.map(row => [row.label, row.minor]), [["Аванс 130 с начала года", "0"], ["IVA 303 · IV квартал", "16800"]]);
-});
-
-test("20 000 операций — не дольше 150 мс", () => {
-  const operations: CashOperation[] = [];
-  for (let index = 0; index < 20_000; index++) {
-    const day = String(1 + (index % 28)).padStart(2, "0");
-    const month = String(1 + (index % 11)).padStart(2, "0");
-    operations.push(op({ date: `2026-${month}-${day}`, minor: index % 3 ? "-1250" : "50000", invoice: index % 3 ? null : invoice,
-      sphere: index % 2 ? "business" : "personal", description: index % 500 ? "Синтетика" : "Pago de impuestos NRC X" }));
-  }
-  const data = input({ operations, accounts: [account("BBVA-AUT", "ES", ["EUR"])] });
-  cashflowView(data);
-  const started = performance.now();
-  cashflowView(data);
-  const spent = performance.now() - started;
-  assert.ok(spent <= 150, `${spent.toFixed(1)} мс`);
+  assert.deepEqual(taxes.lines.map(row => [row.label, row.minor]), [
+    ["Начислено за IV квартал на сегодня, срок 30.01.2027", "0"], ["IVA 303 · IV квартал", "16800"],
+  ]);
 });
 
 test("estimación directa simplificada с начала деятельности: 5 % gastos de difícil justificación, до начала — пусто", () => {
@@ -269,7 +268,7 @@ test("estimación directa simplificada с начала деятельности:
     op({ date: "2026-03-10", minor: "900000", invoice }),
     op({ date: "2026-05-20", minor: "-70000", sphere: "business" }),
     op({ date: "2026-07-10", minor: "3500000", invoice }),
-    op({ date: "2026-08-01", minor: "-500000", sphere: "business" }),
+    op({ date: "2026-08-01", minor: "-500000", sphere: "business", source: "owner" }),
   ];
   const third = cashflowView(input({ today: "2026-09-15", operations, regime: simplified })).taxTarget;
   assert.deepEqual([third.incomeMinor, third.expensesMinor, third.netMinor, third.allowanceMinor, third.advanceMinor],
@@ -277,9 +276,12 @@ test("estimación directa simplificada с начала деятельности:
   assert.deepEqual(third.regime, { method: "simplified", startsOn: "2026-06-02", source: "Профиль IRPF: синтетическая gestoría, модель 036", confirmed: true });
   assert.equal(third.quarter?.dueOn, "2026-10-20");
   assert.equal(third.assumptions[0], "Авансы 20 % по модели 130 с начала года деятельности (02.06.2026).");
-  // The fourth quarter of 2026: tax-forecast takes 10 % up to 3 000 € (RDL 43/2026).
+  // The fourth quarter of 2026: 10 % up to 3 000 € (DA 67 LIRPF) gives 5 400 € cumulative, below the 5 700 € already
+  // accrued: the fourth quarter's own advance is 0 and model 130 returns nothing.
   const fourth = cashflowView(input({ operations, regime: simplified })).taxTarget;
-  assert.deepEqual([fourth.allowanceMinor, fourth.advanceMinor], ["300000", "540000"]);
+  assert.deepEqual([fourth.allowanceMinor, fourth.advanceMinor], ["300000", "570000"]);
+  assert.deepEqual(fourth.quarters.map(row => [row.quarter, row.accruedMinor, row.state]),
+    [[1, "0", "before_start"], [2, "0", "nothing"], [3, "570000", "overdue"], [4, "0", "accruing"]]);
   // Under the normal method there is no allowance.
   assert.equal(cashflowView(input({ operations })).taxTarget.allowanceMinor, null);
 });

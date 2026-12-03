@@ -23,16 +23,22 @@ export const targetActions: Record<CashflowTarget, string> = {
   tax: "К налогам",
 };
 
-/** Per cent of the needed sum already on the autónomo account. */
+/** Per cent of the needed sum already on the autónomo account; `null` without such an account's balance. */
 export function coverage(aside: NonNullable<CashflowView["setAside"]>) {
+  if (aside.reservedMinor === null) return null;
   const needed = BigInt(aside.neededMinor);
   return needed === 0n ? 100 : Number(BigInt(aside.reservedMinor) * 100n / needed);
 }
 
 export function setAsideText(aside: NonNullable<CashflowView["setAside"]>) {
   const due = dayText(aside.dueOn);
+  if (aside.neededMinor === "0") return `Налогов к ${due} не начислено`;
+  if (aside.reservedMinor === null) return `Нет данных о счетах autónomo: к ${due} нужно ${amount(aside.neededMinor, "EUR")}`;
   if (aside.monthlyMinor === "0") return `Откладывать не нужно: к ${due} на счёте autónomo хватает`;
-  return `Отложить в этом месяце: ${amount(aside.monthlyMinor, "EUR")} — по столько же до ${due} (месяцев: ${aside.months})`;
+  const monthly = amount(aside.monthlyMinor, "EUR");
+  if (aside.months === 0) return `Отложить до ${due}: ${monthly}`;
+  if (aside.months === 1) return `Отложить в этом месяце: ${monthly} — и так же в следующем, до ${due}`;
+  return `Отложить в этом месяце: ${monthly} — и так же ежемесячно до ${due} (ещё месяцев: ${aside.months})`;
 }
 
 export function taxMetrics(target: Pick<TaxTarget, "incomeMinor" | "expensesMinor" | "netMinor" | "advanceMinor" | "paidMinor" | "paidKnown" | "dueMinor">
