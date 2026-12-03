@@ -5,6 +5,7 @@ import { isTimeZone } from "../../../core/time/time-zone.ts";
 import { Feedback, Form, useMutation, value as fieldValue } from "../primitives.tsx";
 import type { RegistryOperations } from "../types.ts";
 import { recordId } from "./ids.ts";
+import { taxKinds } from "../clients-model.ts";
 import { JiraProjectFields, type ProjectJira } from "./jira-project.tsx";
 
 type Editable = typeof updateInput["_output"];
@@ -15,6 +16,8 @@ type FormProps<K extends Editable["kind"]> = {
   operations: Pick<RegistryOperations, "add" | "update">;
   onDone(): void;
   records?: readonly { kind: string; id: string }[];
+  /** One primary action per screen: a form beside the screen's own primary submits with a secondary button. */
+  rank?: "primary" | "secondary";
 };
 
 /** `wide` spans the whole field row so long names and addresses stay readable. */
@@ -35,7 +38,7 @@ function optional(data: FormData, key: string, previous?: string) {
   return readText(data, key, previous) || undefined;
 }
 
-function RegistryForm({ value, operations, onDone, records = [], kind, nameField, label, fields, validate, children }:
+function RegistryForm({ value, operations, onDone, records = [], rank, kind, nameField, label, fields, validate, children }:
   FormProps<Editable["kind"]> & {
     kind: Editable["kind"];
     nameField: "name" | "reference";
@@ -47,7 +50,7 @@ function RegistryForm({ value, operations, onDone, records = [], kind, nameField
   const mutation = useMutation(onDone);
   const expected = useRef(value);
   return <div>
-    <Form label={label} pending={mutation.pending} resetOnSuccess={!value} submit={async data => {
+    <Form rank={rank} label={label} pending={mutation.pending} resetOnSuccess={!value} submit={async data => {
       if (validate && !validate(data)) return false;
       return mutation.run(async () => {
         const taken = new Set(records.filter(record => record.kind === kind).map(record => record.id));
@@ -114,13 +117,6 @@ export function BusinessForm({ showTimeZone, ...props }: FormProps<"business"> &
   </RegistryForm>;
 }
 
-const taxKinds = {
-  es_business: "Испания, компания или предприниматель",
-  es_individual: "Испания, частное лицо",
-  eu_business: "ЕС, компания с номером НДС",
-  eu_individual: "ЕС, частное лицо",
-  non_eu_business: "Третья страна, компания",
-} satisfies Record<NonNullable<RecordOf<"client">["taxKind"]>, string>;
 
 export function ClientForm({ businesses = [], ...props }: FormProps<"client"> & {
   businesses?: readonly RecordOf<"business">[];

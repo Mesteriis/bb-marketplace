@@ -632,7 +632,7 @@ test("Закрытие месяца называет причину ручног
   assert.deepEqual(errors, []);
 });
 
-test("Клиенты показывают пояс учёта только предпринимателю autónomo по данным сервера", { timeout: 30_000 }, async t => {
+test("Клиенты: список с контуром по данным сервера, без правки предпринимателя; карточка следует за клиентом", { timeout: 30_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-31T21:30:00Z") });
   const { quarterFixture } = await import("../server/quarter-fixture.ts");
   const { rpc, token, post } = await quarterFixture(t);
@@ -649,26 +649,17 @@ test("Клиенты показывают пояс учёта только пр�
   const { page, errors, button, section } = await openConnected(t, rpc, post);
   await section("Клиенты").click();
   const client = page.getByRole("combobox", { name: "Клиент", exact: true });
-  const zone = page.getByLabel("Часовой пояс учёта времени", { exact: true });
-  const editBusiness = name => page.locator(".lw-row").filter({ hasText: name })
-    .getByRole("button", { name: "Изменить предпринимателя", exact: true });
-
-  await client.selectOption("customer");
-  await editBusiness("Synthetic company").click();
-  await zone.waitFor();
-  await captureSchemes(page, "clients-autonomo-business");
-  await editBusiness("Synthetic company").click();
-
-  await client.selectOption("employer");
-  await editBusiness("Synthetic employee").click();
-  await page.getByLabel("Название", { exact: true }).waitFor();
-  assert.equal(await zone.count(), 0, "У трудового предпринимателя поле пояса не показывается");
-  await captureSchemes(page, "clients-employment-business");
-  await page.getByLabel("Название", { exact: true }).fill("Synthetic employee renamed");
-  await button("Сохранить предпринимателя").click();
-  await page.getByText("Synthetic employee renamed", { exact: true }).first().waitFor();
-  const { items } = await rpc("registry.list", { token, kind: "business", limit: 100 });
-  assert.deepEqual(items.find(item => item.id === "employee"), { ...employee, name: "Synthetic employee renamed" });
+  // The list reads contours from the server's settlements; the business is edited in the settings only.
+  const list = page.getByRole("list", { name: "Клиенты", exact: true });
+  await list.getByText("Synthetic employer", { exact: true }).waitFor();
+  const rows = await list.locator("li").evaluateAll(items => items.map(row =>
+    [row.querySelector(".ledger-row-title").textContent, row.querySelector(".ledger-row-detail").textContent]));
+  assert.deepEqual(rows.filter(([name]) => name === "Synthetic client" || name === "Synthetic employer"),
+    [["Synthetic client", "Autónomo"], ["Synthetic employer", "Трудовой"]]);
+  assert.equal(await button("Изменить предпринимателя").count(), 0);
+  await list.getByRole("button", { name: "Открыть клиента Synthetic employer", exact: true }).click();
+  assert.equal(await client.inputValue(), "employer", "Выбор в списке меняет клиента в контексте");
+  await captureSchemes(page, "clients-employment-card");
 
   // The client registry and the employment documents share one card; both must follow every client switch.
   const documents = page.getByRole("heading", { name: "Документы по трудовому договору", exact: true });

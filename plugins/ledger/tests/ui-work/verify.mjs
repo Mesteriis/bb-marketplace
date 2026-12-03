@@ -75,6 +75,25 @@ async function verifyRegistry(width, colorScheme) {
     await field("Название").fill("Local Project");
     await button("Сохранить проект").click();
     await page.getByText("Без Jira", { exact: true }).waitFor();
+    // Two columns: the client list with contour, country and projects; the chosen client's card with its requisites.
+    assert.deepEqual(await page.getByRole("list", { name: "Клиенты", exact: true }).locator("li").evaluateAll(rows =>
+      rows.map(row => [row.querySelector(".ledger-row-title").textContent, row.querySelector(".ledger-row-detail").textContent,
+        row.querySelector(".ledger-row-meta").textContent, row.getAttribute("aria-current")])),
+      [["Тестовый клиент", "Контур не задан · ES", "1 проект", "true"]]);
+    const card = page.getByRole("region", { name: "Клиент Тестовый клиент", exact: true });
+    assert.deepEqual(await card.getByRole("definition").allTextContents(),
+      ["Тестовый предприниматель", "Тестовая компания", "ES", "Испания, компания или предприниматель"]);
+    assert.deepEqual(await card.getByRole("term").allTextContents(),
+      ["Предприниматель", "Юридическое название", "Страна", "Тип для налогов"]);
+    assert.deepEqual(await card.getByRole("table", { name: "Проекты клиента" }).locator("thead th").allTextContents(),
+      ["Название", "Ключ Jira", "Подключение", "Действия"]);
+    assert.deepEqual(await card.getByRole("table", { name: "Проекты клиента" }).locator("tbody tr").first().locator("td")
+      .evaluateAll(cells => cells.slice(0, 3).map(cell => cell.firstChild?.textContent ?? cell.textContent)),
+      ["Local Project", "—", "Без Jira"]);
+    assert.equal(await page.locator(".ledger-button[data-rank='primary']").count(), 1, "Одна главная кнопка на «Клиентах»");
+    assert.equal(await button("Изменить предпринимателя").count(), 0, "Предприниматель правится в настройках");
+    if (process.env.LEDGER_WORK_CAPTURE) await page.screenshot({ fullPage: true,
+      path: resolve(process.env.LEDGER_WORK_CAPTURE, `clients-card-${width}-${colorScheme}.png`) });
 
     await button("Маршрут договоров").click();
     await page.getByText("Для выбранного клиента договоров пока нет.", { exact: true }).waitFor();
@@ -142,49 +161,27 @@ async function verifyRegistry(width, colorScheme) {
       kind: "client", id: "testovyy-klient", businessId: "testovyy-predprinimatel",
       name: "Клиент после правки", legalName: "Тестовая компания", country: "ES", taxKind: "es_business",
     }]);
-    await button("Изменить предпринимателя").click();
-    assert.equal(await field("Часовой пояс учёта времени").count(), 0, "Без контура autónomo пояс не показывается");
-    await button("Изменить предпринимателя").click();
     await button("Контур autonomo").click();
     assert.deepEqual((await inputs("setSettlement")).at(-1), { clientId: "testovyy-klient", contractId: "t-02",
       contour: "autonomo", currency: "EUR", accountId: "synthetic-account" });
-    await button("Изменить предпринимателя").click();
-    await field("Часовой пояс учёта времени").fill("Europe/Madrid");
-    await field("Название").fill("Предприниматель после правки");
-    await button("Сохранить предпринимателя").click();
-    await page.getByText("Предприниматель после правки", { exact: true }).waitFor();
-    assert.deepEqual((await inputs("update")).at(-1), {
-      kind: "business", id: "testovyy-predprinimatel", name: "Предприниматель после правки", timeZone: "Europe/Madrid",
-    });
-    await button("Контур employment").click();
-    await button("Изменить предпринимателя").click();
-    await field("Название").waitFor();
-    assert.equal(await field("Часовой пояс учёта времени").count(), 0, "У трудового предпринимателя пояс не показывается");
-    if (process.env.LEDGER_WORK_CAPTURE) await page.screenshot({ fullPage: true,
-      path: resolve(process.env.LEDGER_WORK_CAPTURE, `clients-employment-business-${width}-${colorScheme}.png`) });
-    await field("Название").fill("Трудовой предприниматель");
-    await button("Сохранить предпринимателя").click();
-    await page.getByText("Трудовой предприниматель", { exact: true }).waitFor();
-    assert.deepEqual((await inputs("update")).at(-1), {
-      kind: "business", id: "testovyy-predprinimatel", name: "Трудовой предприниматель", timeZone: "Europe/Madrid",
-    }, "Сохранённый пояс трудового предпринимателя не теряется при правке");
+    await page.getByRole("list", { name: "Клиенты", exact: true }).getByText("Autónomo · ES", { exact: true }).waitFor();
 
     await button("Новый проект").click();
     await field("Название").fill("Second Project");
     await button("Сохранить проект").click();
     await select("Проект").selectOption("local-project");
-    await button("Изменить проект").click();
+    await button("Изменить проект Local Project").click();
     await field("Название").fill("Несохранённое название");
     await select("Проект").selectOption("second-project");
     assert.equal(await button("Сохранить проект").count(), 0, "Смена проекта закрывает правку прежней записи");
     await select("Проект").selectOption("local-project");
     assert.equal(await button("Сохранить проект").count(), 0, "Возврат к проекту не открывает старую форму");
-    assert.equal((await inputs("update")).length, 3);
+    assert.equal((await inputs("update")).length, 1);
 
-    await button("Изменить проект").click();
+    await button("Изменить проект Local Project").click();
     await field("Название").fill("Local Project Updated");
     await button("Сохранить проект").click();
-    await page.locator(".lw-row").getByText("Local Project Updated", { exact: true }).waitFor();
+    await page.getByRole("table", { name: "Проекты клиента" }).getByText("Local Project Updated", { exact: true }).waitFor();
     assert.deepEqual((await inputs("update")).at(-1), {
       kind: "project", id: "local-project", clientId: "testovyy-klient", name: "Local Project Updated",
     });
@@ -331,7 +328,14 @@ async function verifyExistingScreens() {
   await heading("Клиенты").waitFor();
   await select("Клиент").selectOption("client");
   await select("Проект").selectOption("project");
-  await shown("TEST");
+  // The card lists every project of the client with its Jira key and connection (meeting tasks: ui-time).
+  const projectTable = page.getByRole("table", { name: "Проекты клиента" });
+  await projectTable.getByText("Синтетический проект", { exact: true }).waitFor();
+  assert.deepEqual(await projectTable.locator("thead th").allTextContents(),
+    ["Название", "Ключ Jira", "Подключение", "Действия"]);
+  assert.deepEqual(await projectTable.locator("tbody tr").evaluateAll(rows => rows.map(row =>
+    [...row.querySelectorAll("td")].slice(0, 3).map(cell => cell.textContent))),
+    [["Синтетический проект", "TEST", "fake"], ["Другой проект", "TEST", "other"]]);
   await button("Маршрут договоров").click();
   await heading("Договоры").waitFor();
   // The contract card is open at once: facts, versions and rates.

@@ -63,7 +63,7 @@ function SettlementDetails({ clientId, contractId, conversion, lookup, save }: S
     </> : <Empty>Расчёты по этому договору не настроены.</Empty>}
     {save && <details>
       <summary>Изменить настройки расчётов</summary>
-      <Form key={JSON.stringify(saved)} label="Сохранить настройки расчётов" pending={mutation.pending}
+      <Form key={JSON.stringify(saved)} rank="secondary" label="Сохранить настройки расчётов" pending={mutation.pending}
         submit={data => mutation.run(async () => {
           const signal = scope.current;
           signal.throwIfAborted();

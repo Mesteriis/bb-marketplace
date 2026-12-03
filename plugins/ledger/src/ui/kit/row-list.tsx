@@ -6,6 +6,8 @@ export interface RowItem {
   title: ReactNode;
   detail?: ReactNode;
   meta?: ReactNode;
+  /** The row the screen shows now, e.g. the opened client. */
+  current?: boolean;
   /** A link-like row action, not a full-width button. */
   action?: { label: string; onClick(): void; disabled?: boolean; accessibleName?: string };
 }
@@ -13,7 +15,7 @@ export interface RowItem {
 /** Rows with a title column, a value column and a small action at the end. */
 export function RowList({ label, items }: { label?: string; items: readonly RowItem[] }) {
   return <ul className="ledger-row-list" aria-label={label}>
-    {items.map(item => <li key={item.id} className="ledger-row">
+    {items.map(item => <li key={item.id} className="ledger-row" aria-current={item.current || undefined}>
       <div className="ledger-row-main">
         <span className="ledger-row-title">{item.title}</span>
         {item.detail && <small className="ledger-row-detail">{item.detail}</small>}

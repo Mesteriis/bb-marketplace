@@ -51,3 +51,12 @@
   .ledger-row { grid-template-columns: minmax(0, 1fr) auto; }
   .ledger-row-meta { grid-column: 1; text-align: start; }
 }
+
+.ledger-row[aria-current="true"] {
+  margin-inline: calc(-1 * var(--ledger-space-2, 8px));
+  padding-inline: var(--ledger-space-2, 8px);
+  border-radius: var(--ledger-radius-control, 6px);
+  /* Tinted with the accent: BB's active wash can equal the surface. */
+  background: color-mix(in oklab, var(--ledger-accent, Highlight) 14%, transparent);
+}
+.ledger-row[aria-current="true"] + .ledger-row { border-top-color: transparent; }

@@ -113,7 +113,7 @@ try {
   assert.equal(jiraRequests.length, 0);
 
   // A stored instance without a connection stays selected and is saved unchanged.
-  await button("Изменить проект").click();
+  await page.getByRole("button", { name: /^Изменить проект / }).click();
   assert.equal(await select("Подключение Jira").inputValue(), "alpha-jira");
   assert.deepEqual(await select("Подключение Jira").locator("option").allTextContents(), ["Без трекера", "alpha-jira — не подключено"]);
   await page.getByText("Подключение «alpha-jira» не создано: ключ проекта вводится вручную.").waitFor();
@@ -159,7 +159,7 @@ try {
   // the list loads survives the switch to the list.
   let release;
   searchGate = { promise: new Promise(resolve => { release = resolve; }) };
-  await button("Изменить проект").click();
+  await page.getByRole("button", { name: /^Изменить проект / }).click();
   await page.getByText("Загружается список проектов Jira…").waitFor();
   await page.getByLabel("Проект в Jira", { exact: true }).fill("AAB");
   release();
@@ -178,7 +178,7 @@ try {
 
   // Jira refuses: manual key with the reason; the stored key stays.
   sites["https://alpha.atlassian.net"].status = 503;
-  await button("Изменить проект").click();
+  await page.getByRole("button", { name: /^Изменить проект / }).click();
   await page.getByText("Список проектов Jira недоступен: Jira не отвечает. Введите ключ вручную.").waitFor();
   assert.equal(await page.getByLabel("Проект в Jira", { exact: true }).inputValue(), "AAB");
   await button("Сохранить проект").click();
@@ -216,7 +216,7 @@ try {
   assert.equal(await editKey.getAttribute("type"), "password");
   assert.equal(await editKey.inputValue(), "");
   await page.getByText("Оставьте поле пустым, чтобы сохранить прежний ключ.").waitFor();
-  await button("Изменить проект").click();
+  await page.getByRole("button", { name: /^Изменить проект / }).click();
   await page.addStyleTag({ content: `
     :root { --background: #f7f7f7; --card: #fff; --foreground: #202020; }
     :root.dark { --background: #101010; --card: #121212; --foreground: #ededed; }
@@ -242,6 +242,10 @@ try {
     }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
+  // The project form opens in place of the client card; leaving it brings the card and its connections back.
+  assert.equal(await card.count(), 0, "Форма проекта на месте карточки");
+  await button("Отменить").click();
+  await button("Изменить", connection("alpha-jira")).click();
 
   vault.down = true;
   await page.getByLabel("Ключ API Atlassian", { exact: true }).fill("alpha-key-0009");
@@ -263,6 +267,7 @@ try {
   console.log("PASS Chromium · адрес изменён без ввода ключа, ключ прежний; недоступный проект назван");
 
   // "Без трекера" clears both fields.
+  await page.getByRole("button", { name: /^Изменить проект / }).click();
   await select("Подключение Jira").selectOption("");
   assert.equal(await page.getByLabel("Проект в Jira", { exact: true }).count(), 0);
   await button("Сохранить проект").click();

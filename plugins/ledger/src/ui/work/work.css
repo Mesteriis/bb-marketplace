@@ -94,3 +94,11 @@
 .ledger-contract-source { white-space: pre-line; }
 .ledger-contract-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
 .ledger-contract-head h3 { margin: 0; font-size: var(--ledger-title-card, 13px); font-weight: var(--ledger-title-weight, 650); }
+.ledger-clients { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: var(--ledger-space-4, 16px); align-items: start; }
+.ledger-clients-list { display: grid; gap: var(--ledger-space-2, 8px); min-width: 0; }
+.ledger-clients-card, .ledger-client { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; }
+.ledger-clients-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
+.ledger-clients-head h2 { margin: 0; font-size: var(--ledger-title-section, 15px); font-weight: var(--ledger-title-weight, 650); }
+@container (max-width: 760px) {
+  .ledger-clients { grid-template-columns: minmax(0, 1fr); }
+}

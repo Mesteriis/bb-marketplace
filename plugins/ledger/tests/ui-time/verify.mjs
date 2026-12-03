@@ -230,7 +230,14 @@ try {
 
   // «Задачи для встреч» in the project card on «Клиенты».
   const clients = await open(1440, "light", "clients");
-  await clients.page.getByText("Задачи для встреч", { exact: true }).click();
+  // The projects table counts each project's meeting tasks; the row action opens them under the row.
+  const projectTable = clients.page.getByRole("table", { name: "Проекты клиента" });
+  assert.deepEqual(await projectTable.locator("thead th").allTextContents(),
+    ["Название", "Ключ Jira", "Подключение", "Задачи для встреч", "Действия"]);
+  await clients.page.waitForFunction(() => ![...document.querySelectorAll('table[aria-label="Проекты клиента"] tbody td')].some(cell => cell.textContent === "…"));
+  assert.deepEqual(await projectTable.locator("tbody tr").evaluateAll(rows => rows.map(row =>
+    [...row.querySelectorAll("td")].slice(0, 4).map(cell => cell.textContent))), [["Синтетический проект", "—", "Без Jira", "1"]]);
+  await clients.page.getByRole("button", { name: "Задачи для встреч · Синтетический проект", exact: true }).click();
   await clients.page.getByRole("region", { name: "Задачи для встреч · Синтетический проект" }).getByText("Встречи с клиентом").waitFor();
   if (shots) await clients.page.screenshot({ fullPage: true, path: resolve(shots, "clients-meeting-tasks-1440-light.png") });
   assert.deepEqual(clients.errors, []);

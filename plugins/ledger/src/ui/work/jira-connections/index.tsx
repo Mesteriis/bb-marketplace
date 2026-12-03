@@ -154,7 +154,7 @@ function ConnectionForm({ clientId, value, items, jira, suggestion, onSaved }: {
   const [instanceError, setInstanceError] = useState<string>();
   const keyHelp = useId();
   return <div className="lw-jira-form">
-    <Form label={value ? "Сохранить подключение" : "Добавить подключение Jira"} pending={mutation.pending} resetOnSuccess={false}
+    <Form rank="secondary" label={value ? "Сохранить подключение" : "Добавить подключение Jira"} pending={mutation.pending} resetOnSuccess={false}
       submit={async data => {
         const instance = value?.instance ?? fieldValue(data, "instance");
         const name = value ? null : jiraInstanceName.safeParse(instance);

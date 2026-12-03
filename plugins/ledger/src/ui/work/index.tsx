@@ -1,14 +1,10 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { Button } from "../kit/button.tsx";
 import { AccountingProfile } from "./accounting-profile/index.tsx";
 import { EmploymentDocuments, type EmploymentDocumentsProps } from "./employment-documents/index.tsx";
-import { businessUsesTimeZone } from "../../core/registry/business-contours.ts";
 import { Contracts } from "./contracts.tsx";
-import { BusinessForm, ClientForm, ProjectForm } from "./registry-forms/index.tsx";
-import { JiraConnections, useJiraConnections } from "./jira-connections/index.tsx";
 import { Time } from "./time.tsx";
-import { MeetingTasks } from "./meetings/tasks.tsx";
-import { Card, Empty, Row, describeIssue } from "./primitives.tsx";
+import { ClientsScreen } from "./clients.tsx";
+import { Empty, describeIssue } from "./primitives.tsx";
 import type { WorkScreensProps } from "./types.ts";
 import "./work.css";
 
@@ -38,7 +34,6 @@ export const WorkSelection = createContext<{
 export function WorkScreens({ screen, showHeading = true, registry, time }: WorkScreensProps) {
   const [localSelection, selectLocal] = useState<Selection>({ client: "", project: "" });
   const workspace = useContext(WorkSelection);
-  const businesses = registry.records.filter(record => record.kind === "business");
   const selection = workspace?.selection ?? localSelection;
   const clients = registry.records.filter(record => record.kind === "client");
   const client = clients.find(record => record.id === selection.client);
@@ -60,8 +55,6 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
   const contracts = useMemo(() => registry.records.filter(record => record.kind === "contract")
     .filter(record => record.clientId === client?.id), [registry.records, client?.id]);
   const [eyebrow, title] = headings[screen];
-  const clientTitle = client?.name ?? (registry.canEdit && !businesses.length && !clients.length
-    ? "Предприниматель" : "Клиенты реестра");
 
   return <div className="ledger-work">
     {showHeading && <header className="lw-intro"><p>{eyebrow}</p><h1>{title}</h1></header>}
@@ -82,16 +75,14 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
         </select>
       </label>
     </div>}
-    {screen === "clients" && registryReady && <Card title={clientTitle}>
-      <ClientRegistry key={`registry:${client?.id ?? ""}`} {...{ registry, businesses, client, projects, project }}
-        meetings={time.meetingQueue} canEditTime={time.canEdit}
-        hasClients={clients.length > 0} />
+    {screen === "clients" && registryReady && <ClientsScreen key={client?.id ?? ""} registry={registry} client={client} project={project}
+      meetings={time.meetingQueue} canEditTime={time.canEdit} select={id => select({ client: id, project: "" })}>
       {client && settlementForContract && <AccountingProfile clientId={client.id}
         contracts={contracts} selectedContractId={workspace?.contractId} selectContract={workspace?.selectContract}
         settlementForContract={settlementForContract} setSettlement={registry.canEdit ? setSettlement : undefined} />}
       {client && settlementForContract && workspace?.employmentCall && <ClientEmploymentDocuments key={`employment:${client.id}`}
         clientId={client.id} contracts={contracts} lookup={settlementForContract} call={workspace.employmentCall} />}
-    </Card>}
+    </ClientsScreen>}
     {screen === "contracts" && registryReady && (client
       ? <Contracts key={client.id} registry={registry} client={client} projects={projects} projectId={project?.id} />
       : <Empty>Выберите клиента, чтобы увидеть договоры.</Empty>)}
@@ -99,92 +90,6 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
       initialTab={workspace?.timeTab} onInitialTab={workspace?.clearTimeTab} external={workspace?.external} contracts={contracts} projects={registry.records.filter(record => record.kind === "project")}
       projectIds={registryReady && client ? new Set(project ? [project.id] : projects.map(item => item.id)) : undefined}
       allowAssignments={registryReady && !!client} />}
-  </div>;
-}
-
-/** A folding block whose content mounts, and loads, only when opened. */
-function LazyDetails({ summary, children }: { summary: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return <details onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{summary}</summary>
-    {open && children}
-  </details>;
-}
-
-type ClientRecord<K extends "business" | "client" | "project"> =
-  Extract<WorkScreensProps["registry"]["records"][number], { kind: K }>;
-
-function ClientRegistry({ registry, businesses, client, projects, project, hasClients, meetings, canEditTime }: {
-  registry: WorkScreensProps["registry"];
-  meetings?: WorkScreensProps["time"]["meetingQueue"];
-  canEditTime: boolean;
-  businesses: readonly ClientRecord<"business">[];
-  client?: ClientRecord<"client">;
-  projects: readonly ClientRecord<"project">[];
-  project?: ClientRecord<"project">;
-  hasClients: boolean;
-}) {
-  const [editor, setEditor] = useState<{ kind: "business" | "client" | "project"; id?: string; projectScope?: string }>();
-  const jira = registry.jira;
-  const connections = useJiraConnections(jira, client?.id);
-  const projectJira = useMemo(() => ({
-    connections: connections.items?.map(item => item.connection) ?? [],
-    projects: jira?.projects && client ? (instance: string) => jira.projects!(client.id, instance) : undefined,
-  }), [connections.items, jira, client]);
-  if (editor?.kind === "project" && editor.id && editor.projectScope !== project?.id) setEditor(undefined);
-  const { canEdit, operations, records } = registry;
-  const canUpdate = canEdit && !!operations.update;
-  const business = businesses.find(item => item.id === editor?.id);
-  const editedProject = projects.find(item => item.id === editor?.id);
-  const onDone = () => setEditor(current => current === editor ? undefined : current);
-  const formProps = { operations, records, onDone };
-
-  function action(kind: NonNullable<typeof editor>["kind"], label: string, id?: string) {
-    const active = editor?.kind === kind && editor.id === id;
-    return <Button rank={kind === "client" && !id ? "primary" : kind === "project" && id ? "quiet" : "secondary"} aria-expanded={active}
-      onClick={() => setEditor(active ? undefined : { kind, id, projectScope: project?.id })}>{label}</Button>;
-  }
-
-  if (canEdit && !businesses.length && !hasClients) {
-    return <BusinessForm showTimeZone={false} {...formProps} />;
-  }
-
-  const firstClient = canEdit && !hasClients && businesses.length > 0;
-  const canCreateClient = canEdit && !firstClient && businesses.length > 0;
-  const showClientForm = (firstClient && !editor) || (canEdit && editor?.kind === "client" && (!editor.id || canUpdate));
-  return <div className="lw-stack">
-    {canUpdate && businesses.map(item => <Row key={item.id} title={item.name} detail="Предприниматель">
-      {action("business", "Изменить предпринимателя", item.id)}
-    </Row>)}
-    {canUpdate && editor?.kind === "business" && business && <BusinessForm key={business.id} value={business}
-      showTimeZone={businessUsesTimeZone(records, business.id)} {...formProps} />}
-    {(canCreateClient || canEdit && client) && <div className="lw-actions">
-      {canCreateClient && action("client", "Новый клиент")}
-      {client && canUpdate && action("client", "Изменить клиента", client.id)}
-      {client && action("project", "Новый проект")}
-    </div>}
-    {showClientForm
-      ? <ClientForm key={editor?.id ? `edit:${editor.id}` : "create"} value={editor?.id ? client : undefined} businesses={businesses} {...formProps} />
-      : !client && !firstClient && <Empty>{hasClients
-        ? "Выберите клиента, чтобы увидеть его проекты."
-        : "В реестре пока нет клиентов."}</Empty>}
-    {client && !projects.length && <Empty>У клиента пока нет проектов.</Empty>}
-    {client && (project ? [project] : projects).map(item =>
-      <div key={item.id}>
-        <Row title={item.name} detail={item.jiraInstance ?? "Без Jira"}>
-          <div className="lw-actions">
-            {item.jiraProjectKey && <span className="lw-badge">{item.jiraProjectKey}</span>}
-            {canUpdate && action("project", "Изменить проект", item.id)}
-          </div>
-        </Row>
-        {meetings && <LazyDetails summary="Задачи для встреч">
-          <MeetingTasks operations={meetings} projectId={item.id} projectName={item.name} canEdit={canEditTime} />
-        </LazyDetails>}
-      </div>)}
-    {client && canEdit && editor?.kind === "project" && (!editor.id || canUpdate && editedProject) &&
-      <ProjectForm key={editor.id ? `edit:${editor.id}` : "create"} value={editedProject} clientId={client.id} jira={projectJira} {...formProps} />}
-    {client && jira && <JiraConnections clientId={client.id} jira={jira} canEdit={canEdit} projects={projects}
-      items={connections.items} error={connections.error} refresh={connections.refresh} />}
   </div>;
 }
 
