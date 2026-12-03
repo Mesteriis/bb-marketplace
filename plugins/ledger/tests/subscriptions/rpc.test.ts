@@ -137,3 +137,14 @@ test("отказ сеанса до обработчика ничего не ме
   await assert.rejects(rpc("subscriptions.hide", { token, id: found.id, hidden: true }), { code: "forbidden", message: sessionRefusedMessage });
   assert.equal((db.prepare("SELECT count(*) AS n FROM ledger_subscription_decisions").get() as { n: number }).n, 0);
 });
+
+test("своя категория «Табак» — как продукты: одинаковая сумма раз в месяц не предлагается", async t => {
+  const { call, es } = await profile(t);
+  await csv(call, es, ["k1,2026-09-03,-5.00,EUR,Estanco sintetic 7", "k2,2026-10-03,-5.00,EUR,Estanco sintetic 7",
+    "k3,2026-11-03,-5.00,EUR,Estanco sintetic 7"]);
+  assert.deepEqual((await list(call)).rows.map(row => row.title), ["Estanco sintetic 7"]);
+  await call("personal.createCategory", { id: "5f0c1d6e-0000-4000-8000-0000000000aa", name: "Табак", type: "expense" });
+  await call("personal.label", { operations: ["k1", "k2", "k3"].map(id => ({ account: es, id })),
+    category: "5f0c1d6e-0000-4000-8000-0000000000aa" });
+  assert.deepEqual((await list(call)).rows, []);
+});

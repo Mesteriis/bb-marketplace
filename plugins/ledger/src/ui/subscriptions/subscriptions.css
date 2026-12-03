@@ -36,7 +36,7 @@
 }
 .ledger-subscriptions .ledger-subscriptions-state { white-space: nowrap; }
 .ledger-subscriptions .ledger-subscriptions-state[data-state="maybe_cancelled"] { color: var(--ledger-warning-ink, inherit); font-weight: 650; }
-.ledger-subscriptions .ledger-subscriptions-state[data-state="cancelled"] { color: var(--ledger-muted, inherit); }
+.ledger-subscriptions .ledger-subscriptions-state:is([data-state="cancelled"], [data-state="likely_cancelled"]) { color: var(--ledger-muted, inherit); }
 .ledger-subscriptions .ledger-subscriptions-nowrap { white-space: nowrap; }
 .ledger-subscriptions .ledger-subscriptions-words { white-space: nowrap; overflow-wrap: normal; }
 .ledger-subscriptions .ledger-subscriptions-words > span { white-space: nowrap; overflow-wrap: normal; }

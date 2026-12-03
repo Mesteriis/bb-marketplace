@@ -47,7 +47,9 @@ export function createSubscriptions(deps: {
     const waiting = deps.waiting?.() ?? new Set<string>();
     const charges = rows.filter(row => !waiting.has(keyOf(row.account, row.id))).map(chargeOf);
     const decisions = store.decisions();
-    return { decisions, subscriptions: resolveSubscriptions(charges, decisions, deps.today()) };
+    // The owner's own «Табак» is a habit like the built-in groceries or café: not proposed by itself.
+    const excludedCategories = new Set(deps.categories().filter(row => /табак/iu.test(row.name)).map(row => row.id));
+    return { decisions, subscriptions: resolveSubscriptions(charges, decisions, deps.today(), { excludedCategories }) };
   }
 
   async function state() {

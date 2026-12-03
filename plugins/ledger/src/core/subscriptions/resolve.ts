@@ -71,11 +71,12 @@ function detectedView(found: Subscription, decision: DetectedDecision | undefine
  * one that shares most of its operations (the id moves when older statements arrive); the subscription keeps the
  * decision's id. Debits a manual template takes are not searched for subscriptions.
  */
-export function resolveSubscriptions(charges: readonly Charge[], decisions: readonly Decision[], today: string): Subscription[] {
+export function resolveSubscriptions(charges: readonly Charge[], decisions: readonly Decision[], today: string,
+  options: { excludedCategories?: ReadonlySet<string> } = {}): Subscription[] {
   const manual = decisions.filter((row): row is ManualDecision => row.kind === "manual");
   const taken = new Map(manual.map(row => [row.id, claimed(row, charges)]));
   const claimedRefs = new Set([...taken.values()].flatMap(rows => rows.map(refOf)));
-  const found = detect(claimedRefs.size ? charges.filter(row => !claimedRefs.has(refOf(row))) : charges, today);
+  const found = detect(claimedRefs.size ? charges.filter(row => !claimedRefs.has(refOf(row))) : charges, today, options);
 
   const byId = new Map(found.map(row => [row.id, row]));
   const detectedDecisions = decisions.filter((row): row is DetectedDecision => row.kind === "detected");

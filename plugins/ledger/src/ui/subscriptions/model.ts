@@ -5,7 +5,7 @@ import { amount } from "../kit/money.ts";
 
 export const periodLabels: Record<Period, string> = { week: "Неделя", month: "Месяц", quarter: "Квартал", year: "Год" };
 export const stateLabels: Record<SubscriptionState, string> = {
-  active: "Активна", maybe_cancelled: "Возможно отменена", cancelled: "Отменена",
+  active: "Активна", maybe_cancelled: "Возможно отменена", likely_cancelled: "Вероятно отменена", cancelled: "Отменена",
 };
 export const subscriptionSphereLabels = { personal: "Личное", business: "Autónomo" } as const;
 export const regionTitles = { ES: "Испания", RU: "Россия" } as const;

@@ -26,14 +26,14 @@ const sphereOrder = { personal: 0, business: 1 } as const;
 /**
  * Charges expected from today to the horizon (both inclusive): every visible subscription that is not cancelled, from
  * its next date by whole periods; a next date already past moves forward by periods. «Possibly cancelled» ones stay in
- * with their state: the next parts decide what to do with them.
+ * with their state (the next parts decide); «likely cancelled» ones — three periods without a charge — stay out.
  */
 export function forecast(subscriptions: readonly Pick<Subscription, "id" | "title" | "nextDate" | "period" | "expectedMinor"
   | "currency" | "region" | "sphere" | "state" | "hidden">[], today: string, range: Horizon): Forecast {
   const to = range === "30d" ? addDays(today, 30) : addMonths(today, 12);
   const payments: ExpectedPayment[] = [];
   for (const row of subscriptions) {
-    if (row.hidden || row.state === "cancelled" || row.expectedMinor === "0") continue;
+    if (row.hidden || row.state === "cancelled" || row.state === "likely_cancelled" || row.expectedMinor === "0") continue;
     for (let step = 0, date = row.nextDate; date <= to && step < 5000; date = addPeriods(row.nextDate, row.period, ++step)) {
       if (date < today) continue;
       payments.push({ subscriptionId: row.id, title: row.title, date, minor: row.expectedMinor, currency: row.currency,
