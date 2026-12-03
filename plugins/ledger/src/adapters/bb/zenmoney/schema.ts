@@ -91,11 +91,27 @@ export const stateValues = z.strictObject({
   redirectUri: z.string().max(500).nullable(),
 });
 export type ZenmoneyState = z.output<typeof stateValues>;
+export const stateDefaults: ZenmoneyState = {
+  serverTimestamp: 0, configured: false, connected: false, needsReconnect: false, lastSyncAt: null, lastError: null, problems: [],
+  redirectUri: null,
+};
 
 /** Backup check: every stored body reads as what it claims to be. */
 export function verifyZenmoneyRows(db: ImportDatabase) {
   for (const row of db.prepare(`SELECT key, value FROM main.${zmStateTable}`).all()) {
-    requireIntegrity(row.key === "state" && stateValues.safeParse(parseJson(row.value)).success);
+    // A state row of an earlier version lacks later fields; their defaults complete it.
+    const value = parseJson(row.value);
+    requireIntegrity(row.key === "state" && value !== null && typeof value === "object"
+      && stateValues.safeParse({ ...stateDefaults, ...value }).success);
+  }
+  // Every waiting statement row belongs to an open doubt on its account.
+  const held = new Set<string>();
+  for (const row of db.prepare(`SELECT body FROM main.${zmDecisionsTable} WHERE kind='duplicate'`).all()) {
+    const body = decisionBody.safeParse(parseJson(row.body)).data;
+    if (body?.kind === "duplicate" && body.existing) for (const id of body.candidates) held.add(JSON.stringify([body.planned.account, id]));
+  }
+  for (const row of db.prepare(`SELECT account, id FROM main.${zmPendingTable}`).all()) {
+    requireIntegrity(held.has(JSON.stringify([row.account, row.id])));
   }
   for (const row of db.prepare(`SELECT id, body FROM main.${zmAccountsTable}`).all()) {
     requireIntegrity(storedAccount.safeParse(parseJson(row.body)).data?.id === row.id);

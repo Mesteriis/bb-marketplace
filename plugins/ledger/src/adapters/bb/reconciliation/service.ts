@@ -252,7 +252,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
         for (const row of inserted.values()) {
           storeOperation.run(row.account, row.id, row.date, row.minor, row.currency, row.description);
         }
-        if (twins.same.size || twins.pending.size) hooks?.recordTwins?.(account, twins, operations);
+        hooks?.recordTwins?.(account, twins, operations);
         return { ...preview, alongside: alongside?.(), saved: inserted.size };
       });
       if (saved && hooks?.stored) {

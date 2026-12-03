@@ -43,8 +43,8 @@ export function suggestAccount(account: { type: string; currency: string | null;
   return byBank.length === 1 ? byBank[0].id : null;
 }
 
-// Words that say how a payment was made or where, not to whom: they never make two descriptions alike. Compared after
-// transliteration, so Russian ones are written in Latin letters.
+// Words that say how a payment was made or where, not to whom: they are dropped. Compared after transliteration, so
+// Russian ones are written in Latin letters.
 const serviceWords = new Set([
   "compra", "tarjeta", "tarj", "pago", "pagos", "card", "payment", "transfer", "transferencia", "recibo", "bizum", "adeudo",
   "cargo", "abono", "com", "www", "http", "https", "del", "las", "los", "con", "por", "para", "the", "and", "mktp", "online",
@@ -54,29 +54,62 @@ const serviceWords = new Set([
   "moscow", "moskva", "voronezh", "sankt", "peterburg", "petersburg", "spb", "kazan", "novosibirsk", "ekaterinburg",
   "esp", "espana", "spain", "rus", "russia", "rossiya", "rossia",
 ]);
+// Words that say what kind of place it is. They never make two descriptions alike on their own, and when both sides
+// name a kind, the kinds must agree («Яндекс Еда» is not «Яндекс Такси»).
+const kindWords = new Set([
+  "bar", "cafe", "cafeteria", "kafe", "restaurante", "restaurant", "restoran", "farmacia", "pharmacy", "apteka", "hotel", "otel",
+  "supermercado", "supermarket", "super", "tienda", "shop", "store", "magazin", "eats", "eda", "taxi", "taksi", "trip", "gasolinera",
+  "gas", "station", "azs", "parking", "parkovka", "market", "mercado",
+]);
 const cyrillic: Record<string, string> = {
   а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o",
   п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "ts", ч: "ch", ш: "sh", щ: "shch", ъ: "", ы: "y", ь: "", э: "e",
   ю: "yu", я: "ya",
 };
-/** Short names banks print for well-known payees. */
-const abbreviations: Record<string, string[]> = {
-  amzn: ["amazon"], eci: ["corte", "ingles"], bk: ["burger", "king"], mcd: ["mcdonalds"],
-};
+/** Short names banks print for well-known payees, as the whole name (two words written together). */
+const abbreviations: Record<string, string> = { amzn: "amazon", eci: "corteingles", bk: "burgerking", mcd: "mcdonalds" };
 /** One spelling for sounds transliteration writes two ways («yandeks» and «yandex», «taksi» and «taxi»). */
 const canonical = (word: string) => word.replace(/ks/gu, "x").replace(/kh/gu, "h");
 
+/**
+ * Name words and kind words of a description. Whole names — two adjacent name words written together («burgerking») and
+ * expanded abbreviations — match only exactly, so «Corte Fiel» is not «ECI» and «King Kebab» is not «BK».
+ */
 function words(text: string) {
   const latin = text.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase("ru").replace(/[а-я]/gu, letter => cyrillic[letter] ?? letter);
-  return latin.split(/[^\p{L}\p{N}]+/u).flatMap(word => abbreviations[word] ?? [word])
-    .filter(word => word.length >= 3 && !/^\d+$/u.test(word) && !serviceWords.has(word)).map(canonical);
+  const raw = latin.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const names = new Set<string>();
+  const whole = new Set<string>();
+  const kinds = new Set<string>();
+  const nameLike = (word: string) => word.length >= 3 && !/^\d+$/u.test(word) && !serviceWords.has(word) && !kindWords.has(word);
+  raw.forEach((word, index) => {
+    const expanded = abbreviations[word];
+    if (expanded) {
+      whole.add(expanded);
+      return;
+    }
+    if (index && nameLike(word) && nameLike(raw[index - 1])) whole.add(canonical(raw[index - 1] + word));
+    if (word.length < 3 || /^\d+$/u.test(word) || serviceWords.has(word)) return;
+    if (kindWords.has(word) || kindWords.has(canonical(word))) kinds.add(canonical(word));
+    else names.add(canonical(word));
+  });
+  return { names: [...names], whole: [...whole], kinds };
 }
 
-/** The payee ZenMoney names and a statement's description share a word (or one starts the other, four letters at least). */
+const sameWord = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
+
+/**
+ * The payee ZenMoney names and a statement's description name the same place: they share a name word (or one starts the
+ * other, four letters at least), and if both say what kind of place it is, they say the same kind.
+ */
 export function similarDescription(zenmoney: string, statement: string) {
+  const ours = words(zenmoney);
   const theirs = words(statement);
-  return words(zenmoney).some(word => theirs.some(other => other === word
-    || (Math.min(word.length, other.length) >= 4 && (other.startsWith(word) || word.startsWith(other)))));
+  const named = ours.names.some(word => theirs.names.some(other => sameWord(word, other)))
+    || ours.whole.some(word => theirs.whole.includes(word) || theirs.names.includes(word))
+    || theirs.whole.some(word => ours.names.includes(word));
+  if (!named) return false;
+  return !ours.kinds.size || !theirs.kinds.size || [...ours.kinds].some(kind => theirs.kinds.has(kind));
 }
 
 export type ZenmoneySide = { key: string; date: string; minor: string; currency: string; text: string };
@@ -142,11 +175,23 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
       });
       continue;
     }
-    for (const side of ordered) {
-      const strong = edges.get(side.key)!.filter(item => item.strong);
-      if (strong.length === 1 && strongBy.get(strong[0].row.id)?.length === 1) {
-        pairs.set(side.key, strong[0].row.id);
-        paired.add(strong[0].row.id);
+    // Unequal counts: pair what is unambiguous, the same day first, then a day apart — an operation with one sure row
+    // left at that distance, which has no other operation at that distance. Repeated until nothing more pairs.
+    for (const distance of [0, 1]) {
+      for (let changed = true; changed;) {
+        changed = false;
+        const open = (side: ZenmoneySide) => edges.get(side.key)!.filter(item => item.strong && !paired.has(item.row.id)
+          && daysBetween(item.row.date, side.date) === distance);
+        const sides = ordered.filter(side => !pairs.has(side.key));
+        const claims = new Map<string, number>();
+        for (const side of sides) for (const item of open(side)) claims.set(item.row.id, (claims.get(item.row.id) ?? 0) + 1);
+        for (const side of sides) {
+          const choice = open(side);
+          if (choice.length !== 1 || claims.get(choice[0].row.id) !== 1) continue;
+          pairs.set(side.key, choice[0].row.id);
+          paired.add(choice[0].row.id);
+          changed = true;
+        }
       }
     }
   }

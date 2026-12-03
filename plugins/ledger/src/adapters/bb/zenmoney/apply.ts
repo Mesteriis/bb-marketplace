@@ -146,6 +146,46 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
       putDecision(key, { kind: "problem", reason, account, changed });
       counts.problems++;
     }
+    /**
+     * Statement rows a doubt kept waiting go into the ledger as ordinary statement operations — unless another open
+     * doubt still holds them.
+     */
+    function release(account: string, ids: readonly string[], except: string) {
+      const held = new Set(decisions().flatMap(row => row.key !== except && row.kind === "duplicate" && row.existing ? row.candidates : []));
+      for (const id of ids) {
+        if (held.has(id)) continue;
+        const row = db.prepare(`SELECT * FROM ${zmPendingTable} WHERE account=? AND id=?`).get(account, id);
+        if (!row) continue;
+        if (!operation.get(account, id)) {
+          db.prepare("INSERT INTO ledger_bank_operations VALUES (?, ?, ?, ?, ?, ?)")
+            .run(account, id, String(row.date), String(row.minor), String(row.currency), String(row.description));
+        }
+        db.prepare(`DELETE FROM ${zmPendingTable} WHERE account=? AND id=?`).run(account, id);
+      }
+    }
+    /** The ZenMoney operation behind a doubt changed its sum, date or currency: its waiting rows are matched again. */
+    function recheck(link: Link, op: Stored) {
+      const decision = known.get(link.key);
+      if (decision?.kind !== "duplicate" || !decision.existing) return;
+      const before = decision.planned;
+      if (before.date === op.date && before.minor === op.minor && before.currency === op.currency) return;
+      const waiting = decision.candidates.flatMap(id => {
+        const row = db.prepare(`SELECT * FROM ${zmPendingTable} WHERE account=? AND id=?`).get(link.account, id);
+        return row ? [{ id, date: String(row.date), minor: String(row.minor), currency: String(row.currency), description: String(row.description) }] : [];
+      });
+      const { pairs, doubts } = pairStatements([{ key: link.key, date: op.date, minor: op.minor, currency: op.currency, text: op.match ?? "" }], waiting);
+      const pair = pairs.get(link.key);
+      const still = doubts.get(link.key) ?? [];
+      if (pair) {
+        db.prepare(`INSERT INTO ${zmTwinsTable} (account, statement_id, id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`).run(link.account, pair, link.id);
+        db.prepare(`DELETE FROM ${zmPendingTable} WHERE account=? AND id=?`).run(link.account, pair);
+      }
+      if (still.length) putDecision(link.key, { kind: "duplicate", planned: op, candidates: still, existing: true });
+      else dropDecision(link.key);
+      known.delete(link.key);
+      release(link.account, waiting.map(row => row.id).filter(id => id !== pair && !still.includes(id)), still.length ? "" : link.key);
+    }
+
     /** Why the operation cannot go to its owner account as it is, if it cannot. */
     function refusal(op: PlannedOperation | Stored) {
       const target = accounts.get(op.account);
@@ -155,7 +195,10 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
     }
 
     function remove(link: Link) {
+      const waiting = known.get(link.key);
       dropDecision(link.key);
+      known.delete(link.key);
+      if (waiting?.kind === "duplicate" && waiting.existing) release(link.account, waiting.candidates, link.key);
       if (link.origin === "statement" || db.prepare(`SELECT 1 FROM ${zmTwinsTable} WHERE account=? AND id=?`).get(link.account, link.id)) {
         // A statement's operation is never deleted; one a statement confirmed stays too.
         db.prepare(`DELETE FROM ${zmLinksTable} WHERE key=?`).run(link.key);
@@ -228,6 +271,7 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
         if (planned) {
           // A mapping moved to another owner account: what was taken over stays where it is.
           if ((link.applied.zmAccount ?? planned.zmAccount) === planned.zmAccount) {
+            recheck(link, { ...planned, account: link.account });
             change(link, { ...planned, account: link.account }, tx.changed);
           } else {
             // The operation moved to another ZenMoney account: it leaves the old owner account.
@@ -336,7 +380,11 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
     twins(account: string, incoming: readonly BankOperation[]): TwinPlan {
       const known = new Map(db.prepare(`SELECT statement_id, id FROM ${zmTwinsTable} WHERE account=?`).all(account)
         .map(row => [String(row.statement_id), String(row.id)]));
-      const waiting = new Set(db.prepare(`SELECT id FROM ${zmPendingTable} WHERE account=?`).all(account).map(row => String(row.id)));
+      // Only rows an open doubt holds wait; a row left without one (older versions) is imported as usual.
+      const held = new Set(decisions().flatMap(row => row.kind === "duplicate" && row.existing && row.planned.account === account
+        ? row.candidates : []));
+      const waiting = new Set(db.prepare(`SELECT id FROM ${zmPendingTable} WHERE account=?`).all(account).map(row => String(row.id))
+        .filter(id => held.has(id)));
       const free = db.prepare(`SELECT o.*, l.key AS zm_key, l.applied AS zm_applied FROM ledger_bank_operations o
         JOIN ${zmLinksTable} l ON l.account=o.account AND l.id=o.id
         WHERE o.account=? AND l.origin='zenmoney' AND l.state='active'
@@ -361,7 +409,11 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
       for (const [statementId, id] of plan.same) put.run(account, statementId, id);
       const hold = db.prepare(`INSERT INTO ${zmPendingTable} (account, id, date, minor, currency, description) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT DO NOTHING`);
-      for (const row of incoming) if (plan.pending.has(row.id)) hold.run(account, row.id, row.date, row.minor, row.currency, row.description);
+      const drop = db.prepare(`DELETE FROM ${zmPendingTable} WHERE account=? AND id=?`);
+      for (const row of incoming) {
+        if (plan.pending.has(row.id)) hold.run(account, row.id, row.date, row.minor, row.currency, row.description);
+        else drop.run(account, row.id);
+      }
       for (const [key, { rows }] of plan.doubts) {
         const link = links().find(row => row.key === key);
         if (!link) continue;

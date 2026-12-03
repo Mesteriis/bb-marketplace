@@ -165,8 +165,9 @@ import { parseDiff } from "../../src/core/zenmoney/api.ts";
 test("ревью 1: похожее описание — общие слова получателя без служебных", () => {
   assert.equal(similarDescription("Mercadona MERCADONA SINTESIS", "MERCADONA SINTESIS"), true);
   assert.equal(similarDescription("Mercadona", "Compra tarjeta MERCADONA 1234"), true);
-  assert.equal(similarDescription("Café", "Café uno"), true);
-  assert.equal(similarDescription("Cafe", "CAFÉ UNO"), true);
+  // Review 3: a category word alone («кафе») does not make two places alike.
+  assert.equal(similarDescription("Café", "Café uno"), false);
+  assert.equal(similarDescription("Café Central", "CAFE CENTRAL MADRID"), true);
   assert.equal(similarDescription("Netflix", "SPOTIFY P3A1"), false);
   assert.equal(similarDescription("Compra tarjeta Netflix.com", "COMPRA TARJETA SPOTIFY"), false);
   assert.equal(similarDescription("", "SPOTIFY"), false);
@@ -264,11 +265,56 @@ test("ревью 2: серия одинаковых покупок — пары 
   assert.deepEqual(pairStatements([metro("z1", "2026-11-01"), metro("z2", "2026-11-02"), metro("z3", "2026-11-03")],
     [line("r1", "2026-11-02"), line("r2", "2026-11-03"), line("r3", "2026-11-04")]),
   { pairs: new Map([["z1", "r1"], ["z2", "r2"], ["z3", "r3"]]), doubts: new Map() });
-  // Three in ZenMoney, two in the statement: the owner decides.
+  // Three in ZenMoney, two in the statement (review 3): the unambiguous days are paired, the third has no row left.
   assert.deepEqual(pairStatements([metro("z1", "2026-11-01"), metro("z2", "2026-11-02"), metro("z3", "2026-11-03")],
     [line("r1", "2026-11-01"), line("r2", "2026-11-02")]),
-  { pairs: new Map(), doubts: new Map([["z1", ["r1", "r2"]], ["z2", ["r1", "r2"]], ["z3", ["r2"]]]) });
+  { pairs: new Map([["z1", "r1"], ["z2", "r2"]]), doubts: new Map() });
   // Amazon a day later: a pair.
   assert.deepEqual(pairStatements([op("a", "2026-11-03", "Amazon", "-1999")], [row("x", "2026-11-04", "AMZN Mktp ES*2K4", "-1999")]),
     { pairs: new Map([["a", "x"]]), doubts: new Map() });
+});
+
+test("ревью 3: слова-категории и общее начало бренда не делают описания похожими", () => {
+  for (const [a, b] of [["Bar Pepe", "BAR MANOLO"], ["Яндекс Еда", "YANDEX.TAXI"], ["Corte Fiel", "ECI MADRID"], ["King Kebab", "BK 1234"],
+    ["Café Central", "CAFE DE ORIENTE"], ["Restaurante Sol", "RESTAURANTE LUNA"], ["Farmacia Sol", "FARMACIA LOPEZ"],
+    ["Supermercado Dia", "SUPERMERCADO BM"], ["Hotel Arts", "HOTEL W"], ["Uber Eats", "UBER *TRIP"], ["Аптека Ригла", "APTEKA 36.6"],
+    ["Кафе Пушкин", "KAFE MU-MU"], ["Tienda Pepe", "SHOP ONE STORE"]]) {
+    assert.equal(similarDescription(a, b), false, `${a} / ${b}`);
+  }
+  for (const [a, b] of [["Mercadona", "MERCADONA SINTESIS"], ["Яндекс Такси", "YANDEX.TAXI"], ["Яндекс Еда", "YANDEX EDA MOSCOW"],
+    ["Burger King", "BK 1234 MADRID"], ["El Corte Inglés", "ECI MADRID"], ["Amazon", "AMZN Mktp ES*2K4"], ["Uber Eats", "UBER *EATS"],
+    ["Bar Pepe", "BAR PEPE SL"], ["Пятёрочка", "PYATEROCHKA 1234 MOSCOW RUS"]]) {
+    assert.equal(similarDescription(a, b), true, `${a} / ${b}`);
+  }
+});
+
+test("ревью 3: серия с неравным числом — однозначное связано по датам, в сомнениях только остаток", () => {
+  const days = (n: number, from = 1) => Array.from({ length: n }, (_, index) => `2026-11-${String(from + index).padStart(2, "0")}`);
+  const zm = days(30).map((date, index) => op(`z${index + 1}`, date, "Cafeteria Luz", "-150"));
+  // 29 statement rows: the 15th day is missing.
+  const rows = days(30).filter((_, index) => index !== 14).map(date => row(`r${date.slice(-2)}`, date, "CAFETERIA LUZ", "-150"));
+  const { pairs, doubts } = pairStatements(zm, rows);
+  assert.equal(pairs.size, 29);
+  assert.equal(pairs.get("z1"), "r01");
+  assert.equal(pairs.get("z30"), "r30");
+  assert.equal(pairs.has("z15"), false);
+  assert.deepEqual(doubts, new Map());
+  // 30 rows for 29 operations: the extra row stays free.
+  const back = pairStatements(zm.filter(side => side.key !== "z15"), days(30).map(date => row(`r${date.slice(-2)}`, date, "CAFETERIA LUZ", "-150")));
+  assert.equal(back.pairs.size, 29);
+  assert.equal([...back.pairs.values()].includes("r15"), false);
+  assert.deepEqual(back.doubts, new Map());
+  // Two equal operations on a day and one row: that one is a doubt, the rest of the run is paired.
+  const twice = pairStatements([...zm.slice(0, 3), op("z2b", "2026-11-02", "Cafeteria Luz", "-150")],
+    days(3).map(date => row(`r${date.slice(-2)}`, date, "CAFETERIA LUZ", "-150")));
+  assert.deepEqual([...twice.pairs].sort(), [["z1", "r01"], ["z3", "r03"]]);
+  assert.deepEqual(twice.doubts, new Map([["z2", ["r02"]], ["z2b", ["r02"]]]));
+});
+
+test("ревью 3: адрес возврата хранится нормализованным, управляющие символы и другие записи loopback — отказ", () => {
+  assert.equal(checkRedirectUri("https://Ledger-Callback.example.ts.net:6361/zenmoney/callback"), "https://ledger-callback.example.ts.net:6361/zenmoney/callback");
+  assert.equal(checkRedirectUri("https://relay.example.ts.net"), "https://relay.example.ts.net/");
+  for (const bad of ["https://a.b/\r\nx", "https://a.b/\tx", "http://127.1/", "http://0x7f000001/", "http://[::1]/cb", "http://127.0.0.1.evil.com/cb"]) {
+    assert.equal(checkRedirectUri(bad), null, JSON.stringify(bad));
+  }
 });

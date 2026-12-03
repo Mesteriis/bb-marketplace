@@ -4,17 +4,19 @@ import { storedTransaction, zmTag, type DiffResponse, type ZmTag, type ZmTransac
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import {
-  migrateZenmoneyTables, stateValues, storedAccount, zenmoneyTablesDdl, zmAccountsTable, zmInstrumentsTable, zmJournalTable, zmMappingsTable, zmStateTable,
+  migrateZenmoneyTables, stateDefaults, stateValues, storedAccount, zenmoneyTablesDdl, zmAccountsTable, zmInstrumentsTable, zmJournalTable, zmMappingsTable, zmStateTable,
   zmTagCategoriesTable, zmTagsTable, zmTransactionsTable, type StoredAccount, type ZenmoneyState,
 } from "./schema.ts";
 
-const initial: ZenmoneyState = {
-  serverTimestamp: 0, configured: false, connected: false, needsReconnect: false, lastSyncAt: null, lastError: null, problems: [], redirectUri: null,
-};
+const initial: ZenmoneyState = stateDefaults;
 
 export function openZenmoneyStore(db: ImportDatabase) {
   db.exec(zenmoneyTablesDdl);
   registryTransaction(db, () => migrateZenmoneyTables(db));
+  const normalize = () => {
+    // A state row of an earlier version is completed with the later fields' defaults right away.
+    if (db.prepare(`SELECT 1 FROM ${zmStateTable} WHERE key='state'`).get()) setState({});
+  };
 
   function state(): ZenmoneyState {
     const row = db.prepare(`SELECT value FROM ${zmStateTable} WHERE key='state'`).get();
@@ -36,6 +38,8 @@ export function openZenmoneyStore(db: ImportDatabase) {
     return db.prepare(`SELECT body FROM ${zmAccountsTable} ORDER BY id`).all()
       .map(row => storedAccount.parse(JSON.parse(String(row.body))));
   }
+
+  normalize();
 
   return {
     state,

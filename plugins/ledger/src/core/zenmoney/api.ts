@@ -18,7 +18,8 @@ export function authorizeUrl(input: { clientId: string; redirectUri: string; sta
  */
 export function checkRedirectUri(value: string): string | null {
   const text = value.trim();
-  if (!text || text.length > 500 || text.includes("#")) return null;
+  // Control characters, a fragment or more than 500 characters: refused before parsing.
+  if (!text || text.length > 500 || text.includes("#") || /[\u0000-\u001f\u007f]/u.test(text)) return null;
   let url: URL;
   try {
     url = new URL(text);
@@ -26,8 +27,10 @@ export function checkRedirectUri(value: string): string | null {
     return null;
   }
   if (url.username || url.password) return null;
-  const local = url.hostname === "127.0.0.1" || url.hostname === "localhost";
-  return url.protocol === "https:" || (url.protocol === "http:" && local) ? text : null;
+  // Plain http only to the loopback written literally: not «127.1», «0x7f000001» or «[::1]».
+  const local = /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?(\/|\?|$)/iu.test(text);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) return null;
+  return url.href.length > 500 ? null : url.href;
 }
 
 export function tokenForm(input: { clientId: string; clientSecret: string; code: string; redirectUri: string }) {

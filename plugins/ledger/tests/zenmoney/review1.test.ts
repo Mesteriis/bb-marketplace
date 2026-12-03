@@ -172,10 +172,10 @@ test("4: первая синхронизация 5000 × 5000 — быстро �
   const day = (n: number) => new Date(Date.UTC(2020, 0, 1) + (n % 1500) * 86_400_000).toISOString().slice(0, 10);
   const insert = env.db.prepare("INSERT INTO ledger_bank_operations VALUES (?, ?, ?, ?, ?, ?)");
   env.db.exec("BEGIN");
-  for (let n = 0; n < 5000; n++) insert.run(env.accounts.bbva, `s${n}`, day(n), `-${100 + n}`, "EUR", `TIENDA ${n} SINTESIS`);
+  for (let n = 0; n < 5000; n++) insert.run(env.accounts.bbva, `s${n}`, day(n), `-${100 + n}`, "EUR", `LUMEN ${n} SINTESIS`);
   env.db.exec("COMMIT");
   for (let n = 0; n < 5000; n++) {
-    env.zm.transaction({ ...base, id: tx(String(n + 1)), date: day(n), outcome: (100 + (n % 2 ? n : n + 5000)) / 100, payee: `Tienda ${n}` });
+    env.zm.transaction({ ...base, id: tx(String(n + 1)), date: day(n), outcome: (100 + (n % 2 ? n : n + 5000)) / 100, payee: `Lumen ${n}` });
   }
   rows.push("");
   await env.call("zenmoney.sync");
@@ -209,7 +209,7 @@ test("ревью 2: серия поездок — по одной связи н�
 
 test("ревью 2: операция, отвергнутая базой, — проблема с причиной, остальное переносится, повтор не падает", async t => {
   const { env, ids } = await mapped(t);
-  for (let n = 1; n <= 5; n++) env.zm.transaction({ ...base, id: tx(String(n)), date: `2026-11-0${n}`, outcome: n, payee: `Tienda ${n}` });
+  for (let n = 1; n <= 5; n++) env.zm.transaction({ ...base, id: tx(String(n)), date: `2026-11-0${n}`, outcome: n, payee: `Lumen ${n}` });
   env.db.exec(`CREATE TEMP TRIGGER zm_refuse BEFORE INSERT ON ledger_bank_operations WHEN NEW.id = 'zm:${tx("3")}'
     BEGIN SELECT RAISE(ABORT, 'synthetic'); END`);
   assert.deepEqual(await env.call("zenmoney.sync"), { created: 4, linked: 0, updated: 0, deleted: 0, decisions: 0, problems: 1, hold: 0 });
