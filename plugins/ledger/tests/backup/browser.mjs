@@ -132,7 +132,7 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await button("Найти ставку").click();
   await page.getByText(/^Проект стенда · 2026-11-20 · /).waitFor();
   await button("История").click();
-  await page.getByRole("region", { name: "Журнал реестра" }).getByText(/synthetic-rate/).waitFor();
+  await page.getByRole("region", { name: "Лента событий" }).getByText(/synthetic-rate/).first().waitFor();
 
   await button("Обзор").click();
   await goToMonth("2026-11");

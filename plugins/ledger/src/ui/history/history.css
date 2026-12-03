@@ -1,0 +1,4 @@
+.ledger-history { container-type: inline-size; display: grid; gap: var(--ledger-gap, 12px); min-width: 0; }
+.ledger-history-toolbar { display: flex; flex-wrap: wrap; gap: var(--ledger-gap, 12px); }
+.ledger-history-toolbar .ledger-field { flex: 0 1 260px; }
+.ledger-history .ledger-data-table td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }

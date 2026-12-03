@@ -17,9 +17,9 @@ import { LedgerOperationScreen } from "../operation-screens/index.ts";
 import { ExpenseScopePicker } from "../../../ui/expense-reconciliation/expenses.ts";
 import { DocumentSources } from "./document-sources.tsx";
 import { CloseWithCompensations } from "./compensations.tsx";
-import { MonthChecks, ActivityHistory, checkSection, type CheckId } from "./activity.tsx";
+import { MonthChecks, checkSection, type CheckId } from "./activity.tsx";
+import { ConnectedHistory } from "./history.tsx";
 import { ConnectedEvents, ConnectedOverview } from "./overview.tsx";
-import { RegistryHistory } from "./registry-history.tsx";
 import { EmptyState } from "../../../ui/kit/empty-state.tsx";
 import { RowList } from "../../../ui/kit/row-list.tsx";
 import { BackupPanel } from "./backup.tsx";
@@ -154,14 +154,8 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
           : !selected ? "Выберите договор autónomo." : "Сначала настройте расчётный контур договора.");
       break;
     case "history":
-      panel = <>
-        <ActivityHistory {...props} />
-        {session.scopes.includes("archive") && <details>
-          <summary>Журнал переноса MacTower</summary>
-          <LedgerOperationScreen {...common} screen="import-journal" />
-        </details>}
-        {session.scopes.includes("registry") && <RegistryHistory call={call} />}
-      </>;
+      panel = <ConnectedHistory call={call} session={session} navigate={navigate} timeZone={records?.timeZone ?? "Europe/Moscow"}
+        importJournal={session.scopes.includes("archive") && <LedgerOperationScreen {...common} screen="import-journal" />} />;
       break;
     case "expenses": {
       const allowGeneral = session.scopes.includes("expenses") && (!context.client || binding?.contour === "autonomo");

@@ -477,7 +477,7 @@ test("подключённые экраны проводят от проверо
     await page.screenshot({ path: resolve(process.env.BB_THREAD_STORAGE, "ledger-archive-1440.png"), fullPage: true });
   }
   await section("История").click();
-  await page.getByText("Пакет сохранён в архив AEAT", { exact: true }).waitFor();
+  await page.getByRole("region", { name: "Лента событий" }).getByRole("cell", { name: /^Пакет сохранён в архив AEAT/ }).first().waitFor();
   await page.getByText("Закрытие месяца", { exact: true }).last().waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -535,19 +535,22 @@ test("История читает старый журнал и все виды �
   attach("2026-11", 1, "2026-12-01");
   const { page, section } = await openConnected(t, rpc, post);
   for (let visit = 0; visit < 2; visit++) {
-    await page.getByText("Выпуск счёта", { exact: true }).waitFor();
     await section("История").click();
-    await page.getByText("Выпуск счёта", { exact: true }).waitFor();
-    const journal = page.getByRole("region", { name: "Журнал реестра" });
-    await journal.locator("li, [role=alert]").first().waitFor();
-    assert.deepEqual(await journal.getByRole("alert").allTextContents(), []);
-    const rows = journal.getByRole("listitem");
+    // One feed by day: the invoice event and the registry journal in people's words, with section and object.
+    const feed = page.getByRole("region", { name: "Лента событий" });
+    await feed.getByRole("cell", { name: /^Выпуск счёта · № / }).first().waitFor();
+    assert.equal(await feed.getByRole("alert").count(), 0);
+    await feed.getByLabel("Раздел").selectOption("Реестр");
+    const rows = feed.locator("tbody tr:not(.ledger-table-group)");
     assert.equal(await rows.count(), 30);
-    assert.deepEqual((await rows.allTextContents()).slice(-5).map(row => row.split(" · ").slice(1)), [
-      ["Изменение записи", "Проект", "project"], ["Изменение записи", "Проект", "project"],
-      ["Добавление записи", "Проект", "local"], ["Добавление записи", "Ставка", "dated"],
-      ["Завершение ставки", "Ставка", "dated"],
+    assert.deepEqual(await rows.evaluateAll(list => list.slice(0, 5).map(row => [...row.cells].slice(1).map(cell => cell.textContent))), [
+      ["Завершена ставка", "Реестр", "dated"], ["Добавлена ставка", "Реестр", "dated"], ["Добавлен проект", "Реестр", "Без Jira"],
+      ["Изменён проект", "Реестр", "Учебный проект"], ["Изменён проект", "Реестр", "Новое название"],
     ]);
+    // The object leads to its section.
+    await rows.first().getByRole("button", { name: "Открыть: dated" }).click();
+    await page.getByRole("heading", { name: "Договоры", level: 1, exact: true }).waitFor();
+    await section("История").click();
     await page.getByText("Журнал переноса MacTower", { exact: true }).click();
     await page.getByText("Подтверждённых партий пока нет.", { exact: true }).waitFor();
     await section("Обзор").click();
@@ -563,17 +566,20 @@ test("История читает старый журнал и все виды �
     await add({ kind: "project", id: "extra-" + i, clientId: "customer", name: "Учебный проект" });
   }
   await section("История").click();
-  const journal = page.getByRole("region", { name: "Журнал реестра" });
-  await journal.getByRole("button", { name: "Следующая страница журнала" }).click();
-  await journal.getByText("extra-16", { exact: false }).waitFor();
-  assert.equal(await journal.getByRole("listitem").count(), 1);
-  await journal.getByRole("button", { name: "К началу журнала" }).click();
-  await journal.getByRole("button", { name: "Следующая страница журнала" }).waitFor();
-  assert.equal(await journal.getByRole("listitem").count(), 50);
-  await journal.getByText("Добавление записи · Подписанный файл · signed", { exact: false }).waitFor();
-  await journal.getByText("Изменение записи · Организация · test-tax", { exact: false }).waitFor();
-  await journal.getByText("Изменение записи · Клиент · customer", { exact: false }).waitFor();
-  await journal.getByText("Добавление записи · Договор · fixed", { exact: false }).waitFor();
+  // The feed shows 50 events and loads the next ones on request; the journal is read to its newest entries.
+  const feed = page.getByRole("region", { name: "Лента событий" });
+  await feed.getByLabel("Раздел").selectOption("Реестр");
+  const rows = feed.locator("tbody tr:not(.ledger-table-group)");
+  await rows.first().waitFor();
+  assert.equal(await rows.count(), 50);
+  await feed.getByRole("button", { name: "Показать ещё" }).click();
+  assert.ok(await rows.count() > 50);
+  assert.equal(await feed.getByRole("button", { name: "Показать ещё" }).count(), 0);
+  const texts = await rows.evaluateAll(list => list.map(row => [...row.cells].slice(1).map(cell => cell.textContent).join(" · ")));
+  for (const wanted of ["Добавлен подписанный файл · Реестр · signed.pdf", "Изменён предприниматель · Реестр · Synthetic company",
+    "Изменён клиент · Реестр · Synthetic client", "Добавлен договор · Реестр · ITQ", "Добавлен проект · Реестр · Учебный проект"]) {
+    assert.ok(texts.includes(wanted), wanted);
+  }
 });
 
 test("Закрытие месяца называет причину ручного подтверждения курса", { timeout: 30_000 }, async t => {

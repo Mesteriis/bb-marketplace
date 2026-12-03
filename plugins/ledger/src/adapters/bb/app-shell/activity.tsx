@@ -1,10 +1,7 @@
 import type { ReactNode } from "react";
 import type { z } from "zod";
 import { activityRow, monthCheck } from "../../../core/workspace/activity.ts";
-import type { OverviewData } from "../../../ui/overview-import/index.ts";
-import { card } from "../../../ui/expense-reconciliation/controls.ts";
 import type { CloseFacts } from "../../../ui/billing-archive/close-steps.ts";
-import { backupRpcContract } from "../backup-host/contract.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import type { LedgerScreenProps } from "./index.ts";
 
@@ -15,27 +12,6 @@ type Events = z.output<typeof activityRow>[];
 function useChecks({ call, session, month, contractId }: Access & CheckSelection) {
   return useFinanceData(async () => month && contractId && session.scopes.includes("archive")
     ? monthCheck.array().parse(await call("workspace.monthChecks", { month, contractId })) : []);
-}
-
-function useActivity({ call, session }: Access, enabled = true) {
-  return useFinanceData(async () => {
-    if (!enabled) return { events: [], backupError: "" };
-    const events = session.scopes.includes("archive")
-      ? activityRow.array().parse(await call("workspace.activity", {})) : [];
-    let backupError = "";
-    if (session.scopes.includes("git-backup")) {
-      try {
-        events.push(...backupRpcContract["backup.activity"].output.parse(await call("backup.activity", {})));
-        const snapshots = backupRpcContract["backup.list"].output.parse(await call("backup.list", {}));
-        events.push(...snapshots.map(row => ({ id: row.snapshotId, title: "Создана зашифрованная копия",
-          at: row.capturedAt, detail: row.snapshotId })));
-      } catch {
-        backupError = "История резервных копий недоступна.";
-      }
-    }
-    events.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "") || a.id.localeCompare(b.id));
-    return { events, backupError };
-  });
 }
 
 export function eventDetail(event: Events[number]) {
@@ -56,17 +32,4 @@ export function MonthChecks(props: Access & {
   const { data } = useChecks(props);
   const ready = data.status === "ready" && data.value.length > 0 && data.value.every(check => check.completed);
   return <>{props.children(ready, data)}</>;
-}
-
-export function ActivityHistory(props: Access) {
-  const { data } = useActivity(props);
-  return card("События",
-    data.status === "loading" && <p role="status">Загрузка истории…</p>,
-    data.status === "error" && <p role="alert">{data.message}</p>,
-    data.status === "ready" && <>
-      {data.value.events.length ? <ul>{data.value.events.map(event => <li className="ledger-record-row" key={event.id}>
-        <strong>{event.title}</strong><span>{eventDetail(event)}</span>
-      </li>)}</ul> : <p>Пока нет событий.</p>}
-      {data.value.backupError && <p role="status">{data.value.backupError}</p>}
-    </>);
 }
