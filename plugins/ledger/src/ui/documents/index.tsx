@@ -215,7 +215,7 @@ function UploadForm({ actions, onCancel, onSaved }: { actions: DocumentActions; 
       {fileError && <p id={fileIssue} className="ledger-field-error" role="alert">{fileError}</p>}
       {error && <Notice tone="error">{error}</Notice>}
       <div className="ledger-documents-actions">
-        <Button rank="primary" type="submit">{pending ? "Сохранение…" : "Сохранить документ"}</Button>
+        <Button rank="secondary" type="submit">{pending ? "Сохранение…" : "Сохранить документ"}</Button>
         <Button rank="quiet" onClick={onCancel}>Отмена</Button>
       </div>
     </fieldset>

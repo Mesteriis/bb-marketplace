@@ -88,7 +88,7 @@
 .ledger-work .lw-form { display: grid; gap: var(--ledger-gap, 12px); margin: 0; padding: 0; border: 0; min-width: 0; }
 .ledger-contract { display: grid; gap: var(--ledger-gap, 12px); }
 .ledger-contract-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: var(--ledger-space-2, 8px) var(--ledger-gap, 12px); margin: 0; }
-.ledger-contract-facts div { display: grid; gap: 2px; min-width: 0; }
+.ledger-contract-facts div { display: grid; align-content: start; gap: 2px; min-width: 0; }
 .ledger-contract-facts dt { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
 .ledger-contract-facts dd { margin: 0; overflow-wrap: anywhere; }
 .ledger-contract-source { white-space: pre-line; }

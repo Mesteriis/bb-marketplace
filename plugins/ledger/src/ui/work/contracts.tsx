@@ -160,7 +160,7 @@ function ContractDetails({ contract, registry, projects, projectId }: {
   return <section className="lw-card ledger-contract" aria-label={`Договор ${contract.reference}`}>
     <div className="lw-card-head"><h2>{contract.reference}</h2>
       {edit && <Button rank="quiet" aria-expanded={editing} onClick={() => setEditing(previous => !previous)}>Изменить договор</Button>}</div>
-    {edit && editing ? <ContractForm value={contract} operations={operations} records={registry.records} onDone={() => setEditing(false)} />
+    {edit && editing ? <ContractForm rank="secondary" value={contract} operations={operations} records={registry.records} onDone={() => setEditing(false)} />
       : <dl className="ledger-contract-facts">
         <div><dt>Номер</dt><dd>{contract.reference}</dd></div>
         <div><dt>Срок оплаты</dt><dd>{contract.paymentTermDays === undefined ? "Не указан" : `${contract.paymentTermDays} дн.`}</dd></div>
@@ -234,7 +234,7 @@ export function Contracts({ client, registry, projects, projectId }: {
       <Button rank="primary" aria-expanded={creating} onClick={() => setCreating(previous => !previous)}>Новый договор</Button>
     </div>}
     {registry.canEdit && creating && <Card title="Новый договор">
-      <ContractForm clientId={client.id} operations={registry.operations} records={registry.records}
+      <ContractForm rank="secondary" clientId={client.id} operations={registry.operations} records={registry.records}
         onDone={() => setCreating(false)} />
     </Card>}
     {contracts.map(contract => <ContractDetails key={contract.id} {...{ contract, registry, projects, projectId }} />)}
