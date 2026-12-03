@@ -6,6 +6,7 @@ import { invoiceIndex, migratePaymentNumbers, paymentTable, usesLegacyPaymentNum
 import { payrollMarksDdl } from "../payroll/marks.ts";
 import { accountTablesDdl } from "../accounts/schema.ts";
 import { personalTablesDdl } from "../personal/schema.ts";
+import { subscriptionTablesDdl } from "../subscriptions/schema.ts";
 import { zenmoneyTablesDdl } from "../zenmoney/schema.ts";
 import { maskCards } from "../../../core/accounts/statement.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -71,6 +72,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${accountTablesDdl}
     ${personalTablesDdl}
     ${zenmoneyTablesDdl}
+    ${subscriptionTablesDdl}
   `);
   if (usesLegacyPaymentNumbers(db)) registryTransaction(db, () => {
     if (usesLegacyPaymentNumbers(db)) migratePaymentNumbers(db);

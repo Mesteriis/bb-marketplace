@@ -80,13 +80,19 @@ export function checkRule(value: unknown): Rule {
 
 type Operation = { account: string; minor: string; currency: string; description: string };
 
-function matcher(value: Rule) {
+function matcher(value: Pick<Rule, "match">) {
   if (value.match.kind === "pattern") {
     const alternatives = compilePattern(value.match.text);
     return (text: string) => alternatives.some(pieces => matchesPieces(text, pieces));
   }
   const needle = fold(value.match.text);
   return (text: string) => text.includes(needle);
+}
+
+/** A rule's condition on its own, for a raw description (the subscriptions' description templates). */
+export function textMatcher(match: Rule["match"]) {
+  const test = matcher({ match });
+  return (description: string) => test(fold(description.slice(0, describedLength)));
 }
 
 export function ruleMatcher(rules: readonly Rule[], categories: readonly Category[]) {

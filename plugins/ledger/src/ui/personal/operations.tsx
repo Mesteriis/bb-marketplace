@@ -175,6 +175,7 @@ function OperationsTable(props: Props & { page: OperationsPage; catalog: readonl
         description: <span className="ledger-personal-lines"><span className="ledger-personal-clamp" title={row.description}>{row.description}</span>
           {row.invoice && <span className="ledger-personal-muted">Счёт клиента № {String(row.invoice.number)} · {row.invoice.year}</span>}
           {row.expense && <span className="ledger-personal-muted">Расход: {row.expense.expenseId}</span>}
+          {row.subscription && <span className="ledger-personal-muted">Подписка: {row.subscription.title}</span>}
           {row.reason && <span className="ledger-personal-muted">{row.reason}</span>}</span>,
         amount: <span className="ledger-personal-amount" data-sign={row.minor.startsWith("-") ? "debit" : "credit"}>
           {amount(row.minor, row.currency)}</span>,

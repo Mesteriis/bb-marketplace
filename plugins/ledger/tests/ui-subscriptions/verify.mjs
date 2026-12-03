@@ -1,0 +1,202 @@
+// «Подписки» against the real server: found subscriptions of Spain and Russia apart, the next 30 days by currency and
+// sphere, a price rise, the card with its charges and prices, a sphere change that relabels nothing until «Применить к
+// её операциям», «Это не подписка», «Отменена», and a manual subscription found from an operation. 1440 and 390 px,
+// light and dark. Run with the native-workspace stand variables (tests/native-workspace/README.md);
+// LEDGER_SUBSCRIPTIONS_SHOTS saves screenshots into that directory.
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { test } from "node:test";
+import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { setup } from "../server/fixture.ts";
+
+const shots = process.env.LEDGER_SUBSCRIPTIONS_SHOTS;
+const nb = "\u00a0";
+const allowedFontSizes = [11, 12, 13, 15, 20, 22];
+
+async function seed(rpc, token) {
+  const call = (method, input = {}) => rpc(method, { token, ...input });
+  const personal = await call("accounts.create", {
+    bank: "BBVA", holder: "Синтетический Владелец", country: "ES", purpose: "personal", kind: "current", currencies: ["EUR"],
+    requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" },
+  });
+  const rub = await call("accounts.create", {
+    bank: "Т-Банк", holder: "Синтетический Владелец", country: "RU", purpose: "personal", kind: "current", currencies: ["RUB"],
+    requisites: { scheme: "ru", account: "40702810700000004321", bik: "044525999", correspondentAccount: "30101810600000000999",
+      inn: "7700000000", kpp: "770001001", bankName: "АО «Синтетический банк»" },
+  });
+  const load = async (id, lines) => {
+    const content = ["id,date,amount,currency,description", ...lines].join("\n") + "\n";
+    const preview = await call("accounts.previewImport", { id, format: "csv", content });
+    await call("accounts.applyImport", { id, format: "csv", content, confirmation: preview.token });
+  };
+  const months = ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"];
+  await load(personal.id, [
+    ...months.map((month, index) => `ai${index},${month}-1${index % 3 + 2},${index < 3 ? "-20.00" : "-22.00"},EUR,Pago con tarjeta · SYNTHETIC AI LABS · Tarjeta •• 1111`),
+    ...months.map((month, index) => `pro${index},${month}-08,-200.00,EUR,Pago con tarjeta · SYNTHETIC AI LABS · Tarjeta •• 1111`),
+    ...months.slice(2).map((month, index) => `st${index},${month}-05,-9.99,EUR,Pago con tarjeta · STREAMLY SINTETICO · Tarjeta •• 1111`),
+    ...months.slice(0, 4).map((month, index) => `gym${index},${month}-01,-35.00,EUR,Recibo · GIMNASIO SINTESIS CLUB`),
+    // Charged twice on one day.
+    "st9,2026-10-05,-9.99,EUR,Pago con tarjeta · STREAMLY SINTETICO · Tarjeta •• 1111",
+    // Possibly cancelled, still within three periods: «под вопросом».
+    ...months.slice(0, 5).map((month, index) => `ra${index},${month}-20,-9.50,EUR,Pago con tarjeta · SYNTHETIC RADIO · Tarjeta •• 1111`),
+    "y1,2024-12-20,-99.00,EUR,Pago con tarjeta · SYNTHETIC IDE YEARLY · Tarjeta •• 1111",
+    "y2,2025-12-19,-99.00,EUR,Pago con tarjeta · SYNTHETIC IDE YEARLY · Tarjeta •• 1111",
+    "h1,2026-11-21,-7.00,EUR,Pago con tarjeta · SYNTHETIC HOSTING · Tarjeta •• 1111",
+    // A busy payee: 4,99 every month among purchases under the same text — «Похоже на подписку».
+    ...months.flatMap((month, index) => [`am${index},${month}-03,-4.99,EUR,AMZN Mktp ES`,
+      ...[8, 12, 17, 21, 26].map((day, at) => `ab${index}x${at},${month}-${String(day).padStart(2, "0")},-${[1.2, 7.9, 2.3, 4.99, 6.6, 3.1, 8.4, 1.9, 2.8, 7.2, 1.5, 9.1][(index * 5 + at) % 12].toFixed(2)},EUR,AMZN Mktp ES`)]),
+  ]);
+  await load(rub.id, months.slice(1).map((month, index) => `r${index},${month}-15,-299.00,RUB,Синтетический Кинотеатр`));
+  // The yearly IDE is a business tool: its charges are already labelled Autónomo.
+  await call("personal.label", { operations: ["y1", "y2"].map(id => ({ account: personal.id, id })), sphere: "business" });
+  // One AI charge the owner labelled by hand: «Применить к её операциям» leaves it unless asked.
+  await call("personal.label", { operations: [{ account: personal.id, id: "ai0" }], category: "telecom" });
+  return { personal: personal.id, rub: rub.id };
+}
+
+test("подписки: найденные, прогноз, карточка, сфера и её операции, скрытие, отмена, ручная", { timeout: 240_000 }, async t => {
+  const { post, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  await seed(rpc, token);
+  await post("/owner/revoke", token);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T05:00:00Z" }, workspacePath);
+  await page.addStyleTag({ content: ":root { --success: #1f8a5b; --warning: #b26b00; --destructive: #c4314b; }" +
+    ":root.dark { --success: #4cc38a; --warning: #f0b357; --destructive: #ff6b81; }" });
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  const body = page.locator("#body");
+  const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
+  await nav.getByRole("button", { name: "Подписки", exact: true }).click();
+  await body.getByRole("heading", { name: "Подписки", level: 1, exact: true }).waitFor();
+  // A section free of the client and month: no context bar above it.
+  assert.equal(await body.getByRole("region", { name: "Контекст расчётов" }).count(), 0);
+  const spain = body.getByRole("table", { name: "Подписки · Испания" });
+  const russia = body.getByRole("table", { name: "Подписки · Россия" });
+  await spain.waitFor();
+  const rowsOf = locator => locator.locator(":scope > tbody > tr:not(.ledger-table-detail)").evaluateAll(rows => rows
+    .map(row => [...row.cells].map(cell => cell.innerText.trim())));
+  assert.deepEqual((await rowsOf(spain)).map(row => row.slice(0, 8)), [
+    ["GIMNASIO SINTESIS CLUB", "Личное", "Без категории", "Месяц", `35,00${nb}€\n01.09.2026`, `35,00${nb}€`, "01.10.2026", "Возможно отменена"],
+    ["STREAMLY SINTETICO", "Личное", "Без категории", "Месяц", `9,99${nb}€\n05.11.2026`, `9,99${nb}€\nдвойное списание`, "05.12.2026", "Активна"],
+    ["SYNTHETIC AI LABS", "Личное", "Без категории", "Месяц", `22,00${nb}€\n14.11.2026`, `22,00${nb}€\n↑ рост цены`, "14.12.2026", "Активна"],
+    ["SYNTHETIC AI LABS", "Личное", "Без категории", "Месяц", `200,00${nb}€\n08.11.2026`, `200,00${nb}€`, "08.12.2026", "Активна"],
+    ["SYNTHETIC IDE YEARLY", "Autónomo", "Без категории", "Год", `99,00${nb}€\n19.12.2025`, `99,00${nb}€`, "19.12.2026", "Активна"],
+    ["SYNTHETIC RADIO", "Личное", "Без категории", "Месяц", `9,50${nb}€\n20.10.2026`, `9,50${nb}€`, "20.11.2026", "Возможно отменена"],
+  ]);
+  assert.deepEqual((await rowsOf(russia)).map(row => row.slice(0, 8)), [
+    ["Синтетический Кинотеатр", "Личное", "Без категории", "Месяц", `299,00${nb}₽\n15.11.2026`, `299,00${nb}₽`, "15.12.2026", "Активна"],
+  ]);
+  const upcoming = body.getByRole("region", { name: "В ближайшие 30 дней" });
+  const metrics = async () => (await upcoming.locator(".ledger-metric").evaluateAll(items => items.map(item => item.innerText.trim()
+    .replace(/\s+/gu, " "))));
+  assert.deepEqual(await metrics(), [
+    `Испания · Личное 231,99 € списаний: 3`, `Испания · Autónomo 99,00 € списаний: 1`, `Россия · Личное 299,00 ₽ списаний: 1`,
+  ]);
+  // Possibly cancelled: the radio (next 20.12) is apart from the totals; the gym is three months past its last charge.
+  assert.equal((await upcoming.getByRole("note", { name: "Под вопросом" }).innerText()).replace(/\s+/gu, " "),
+    "Под вопросом (возможно отменены, в итог не входят): Испания · Личное 9,50 € (1).");
+
+  async function shoot(name) {
+    for (const [width, theme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+      await page.waitForTimeout(150);
+      const facts = await page.evaluate(sizes => {
+        const node = document.querySelector(".ledger-subscriptions");
+        const odd = [...node.querySelectorAll("*")].filter(item => item.checkVisibility() && [...item.childNodes]
+          .some(child => child.nodeType === 3 && child.textContent.trim()))
+          .map(item => [item.tagName, item.textContent.trim().slice(0, 30), parseFloat(getComputedStyle(item).fontSize)])
+          .filter(([, , size]) => !sizes.includes(size));
+        return { overflow: document.documentElement.scrollWidth - innerWidth, odd };
+      }, allowedFontSizes);
+      assert.equal(facts.overflow <= 0, true, `горизонтальная прокрутка · ${name} ${width} ${theme}`);
+      assert.deepEqual(facts.odd, [], `размеры текста вне шкалы · ${name} ${width} ${theme}`);
+      if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `subscriptions-${name}-${width}-${theme}.png`) });
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  }
+  if (shots) await mkdir(shots, { recursive: true });
+  await shoot("list");
+
+  // The card of the raised tariff: charges and prices; the sphere changes, the operations wait for the owner's word.
+  await spain.getByRole("button", { name: "Открыть подписку SYNTHETIC AI LABS" }).first().click();
+  const card = spain.getByRole("group", { name: "Подписка SYNTHETIC AI LABS" });
+  await card.getByText(`Цена выросла 20,00${nb}€ → 22,00${nb}€ с 12.09.2026.`, { exact: true }).waitFor();
+  assert.equal((await rowsOf(card.getByRole("table", { name: "Списания · SYNTHETIC AI LABS" }))).length, 6);
+  assert.deepEqual(await rowsOf(card.getByRole("table", { name: "Цены · SYNTHETIC AI LABS" })),
+    [["12.09.2026", `20,00${nb}€`, `22,00${nb}€`]]);
+  const edit = card.getByRole("region", { name: "Правка подписки" });
+  await edit.getByRole("combobox", { name: "Сфера" }).selectOption("business");
+  await edit.getByRole("combobox", { name: "Категория" }).selectOption("subscriptions");
+  await edit.getByRole("button", { name: "Сохранить" }).click();
+  await card.getByText("Сохранено. Операции не переразмечены: для этого — «Применить к её операциям».", { exact: true }).waitFor();
+  await shoot("card");
+  await card.getByRole("button", { name: "Применить к её операциям" }).click();
+  const dialog = page.getByRole("dialog", { name: "Применить к её операциям" });
+  await dialog.getByText(/^Операций, у которых изменится разметка: 5\./u).waitFor();
+  await shoot("apply");
+  await dialog.getByRole("checkbox", { name: /^Перезаписать и вашу ручную разметку \(1/u }).check();
+  await dialog.getByText(/^Операций, у которых изменится разметка: 6\./u).waitFor();
+  await dialog.getByRole("button", { name: "Разметить: 6" }).click();
+  await card.getByText("Размечено операций: 6.", { exact: true }).waitFor();
+  assert.deepEqual((await metrics())[1], `Испания · Autónomo 121,00 € списаний: 2`);
+
+  // Merge the radio into the stream, then «Разъединить».
+  await spain.getByRole("button", { name: "Открыть подписку STREAMLY SINTETICO" }).click();
+  let stream = spain.getByRole("group", { name: "Подписка STREAMLY SINTETICO" });
+  await stream.getByRole("combobox", { name: "Объединить с" }).selectOption({ label: `SYNTHETIC RADIO · 9,50${nb}€` });
+  await stream.getByRole("button", { name: "Объединить", exact: true }).click();
+  await spain.getByRole("button", { name: "Открыть подписку SYNTHETIC RADIO" }).waitFor({ state: "detached" });
+  await spain.getByRole("button", { name: "Открыть подписку STREAMLY SINTETICO" }).click();
+  stream = spain.getByRole("group", { name: "Подписка STREAMLY SINTETICO" });
+  await stream.getByRole("list", { name: "Объединённые подписки" }).getByText("SYNTHETIC RADIO · списаний: 5", { exact: true }).waitFor();
+  await shoot("merged");
+  await stream.getByRole("button", { name: "Разъединить «SYNTHETIC RADIO»" }).click();
+  await spain.getByRole("button", { name: "Открыть подписку SYNTHETIC RADIO" }).waitFor();
+
+  // «Это не подписка» for the gym, «Отменена» for the cinema.
+  await spain.getByRole("button", { name: "Открыть подписку GIMNASIO SINTESIS CLUB" }).click();
+  await spain.getByRole("group", { name: "Подписка GIMNASIO SINTESIS CLUB" }).getByRole("button", { name: "Это не подписка" }).click();
+  await spain.getByRole("button", { name: "Открыть подписку GIMNASIO SINTESIS CLUB" }).waitFor({ state: "detached" });
+  await russia.getByRole("button", { name: "Открыть подписку Синтетический Кинотеатр" }).click();
+  const cinema = russia.getByRole("group", { name: "Подписка Синтетический Кинотеатр" });
+  await cinema.getByRole("textbox", { name: "Отменена с" }).fill("01.12.2026");
+  await cinema.getByRole("button", { name: "Отметить «Отменена»" }).click();
+  await russia.getByText("Отменена", { exact: true }).waitFor();
+  assert.deepEqual((await metrics()).some(item => item.startsWith("Россия")), false);
+  await body.getByRole("search", { name: "Фильтры подписок" }).getByRole("combobox", { name: "Показать" }).selectOption("hidden");
+  await spain.getByRole("button", { name: "Открыть подписку GIMNASIO SINTESIS CLUB" }).waitFor();
+  await body.getByRole("search", { name: "Фильтры подписок" }).getByRole("combobox", { name: "Показать" }).selectOption("");
+
+  // A manual subscription from a single operation: found, taken, saved; it is in the forecast at once.
+  await body.getByRole("button", { name: "Найти и добавить вручную" }).click();
+  const manual = body.getByRole("region", { name: "Найти и добавить вручную" });
+  await manual.getByRole("searchbox", { name: "Описание операции содержит" }).fill("hosting");
+  await manual.getByRole("button", { name: "Найти" }).click();
+  await manual.getByRole("button", { name: /^Взять операцию 21\.11\.2026/u }).click();
+  const form = manual.getByRole("form", { name: "Новая подписка" });
+  assert.equal(await form.getByRole("textbox", { name: "Название" }).inputValue(), "SYNTHETIC HOSTING");
+  assert.equal(await form.getByRole("textbox", { name: "Следующее списание" }).inputValue(), "21.12.2026");
+  await form.getByRole("combobox", { name: "Сфера" }).selectOption("business");
+  await shoot("manual");
+  await form.getByRole("button", { name: "Добавить подписку" }).click();
+  await manual.waitFor({ state: "detached" });
+  await spain.getByText("заведена вручную", { exact: true }).waitFor();
+  assert.deepEqual((await metrics())[1], `Испания · Autónomo 128,00 € списаний: 3`);
+  await shoot("after");
+
+  // «Проверьте»: the busy payee's 4,99 waits for the owner's word, then becomes a subscription.
+  const review = body.getByRole("table", { name: "Похоже на подписку" });
+  assert.deepEqual((await rowsOf(review)).map(row => row.slice(0, 6)), [["AMZN Mktp ES", "Испания", "Месяц", `4,99${nb}€`, "03.11.2026", "6"]]);
+  await review.getByRole("button", { name: "Да, подписка: AMZN Mktp ES" }).click();
+  await review.waitFor({ state: "detached" });
+  await spain.getByRole("button", { name: "Открыть подписку AMZN Mktp ES" }).waitFor();
+
+  // «Личные финансы» show each operation's subscription.
+  await nav.getByRole("button", { name: "Личные финансы", exact: true }).click();
+  const operations = body.getByRole("table", { name: "Операции всех счетов" });
+  await operations.getByText("Подписка: STREAMLY SINTETICO", { exact: true }).first().waitFor();
+  assert.deepEqual(errors, []);
+});
