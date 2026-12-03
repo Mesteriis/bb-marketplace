@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { invoiceDecision, invoiceHint, invoiceId, type InvoiceDecision } from "../../src/core/spain-tax/invoices.ts";
-import { vatQuarter, type VatDebit } from "../../src/core/spain-tax/quarter.ts";
+import { vatQuarter, type VatExpense } from "../../src/core/spain-tax/quarter.ts";
 
-type Expense = NonNullable<VatDebit["expense"]>;
-const debit = (id: string, date: string, minor: string, expense: Expense, description = expense.supplier): VatDebit =>
-  ({ account: "acc-es", id, date, minor, currency: "EUR", description, reason: "expense", expense });
+type Expense = VatExpense;
+/** A Ledger expense (the supplier's invoice) dated `date`, `minor` EUR cents. */
+const debit = (id: string, date: string, minor: string, expense: Expense): VatExpense => ({ ...expense, date, minor: minor.replace("-", "") });
 const expense = (expenseId: string, supplier: string, vat: Expense["vat"], basis = "Suscripción"): Expense =>
-  ({ projectId: "p", expenseId, supplier, basis, vat });
+  ({ projectId: "p", expenseId, supplier, basis, vat, date: "2026-10-01", currency: "EUR", minor: "0", category: "other", debit: null });
 const confirmed = (...rows: InvoiceDecision[]) => new Map(rows.map(row => [invoiceId(row), row]));
-const quarter = (debits: VatDebit[], invoices: ReturnType<typeof confirmed>) =>
-  vatQuarter({ year: 2026, quarter: 4, sales: [], debits, decisions: new Map(), invoices, filed: [] });
+const quarter = (expenses: VatExpense[], invoices: ReturnType<typeof confirmed>) =>
+  vatQuarter({ year: 2026, quarter: 4, sales: [], expenses, debits: [], decisions: new Map(), invoices, filed: [] });
 const box = (result: ReturnType<typeof quarter>, code: string) => result.boxes.find(row => row.box === code)?.minor ?? null;
 const decision = (expenseId: string, regime: InvoiceDecision["regime"], country: string | null, vatNumber: string | null = null): InvoiceDecision =>
   ({ projectId: "p", expenseId, regime, supplierName: "Synthetic Supplier", country, vatNumber, reference: `INV-${expenseId}` });
@@ -59,7 +59,7 @@ test("один поставщик меняет режим: октябрь — IV
     debit("oct", "2026-10-05", "-12100", expense("e-oct", "SYNTHMIND IRELAND LTD", { baseMinor: "10000", rate: "21", vatMinor: "2100" })),
     debit("nov", "2026-11-05", "-10000", expense("e-nov", "SYNTHMIND IRELAND LTD", { baseMinor: "10000", rate: "0", vatMinor: "0" })),
   ], confirmed(decision("e-oct", "eu_charged", "IE"), decision("e-nov", "eu_reverse", "IE", "IE9999999X")));
-  assert.deepEqual(result.rows.map(row => [row.id, row.treatment, row.deductibleMinor]), [["oct", "eu_charged", "0"], ["nov", "eu_services", "2100"]]);
+  assert.deepEqual(result.rows.map(row => [row.id, row.treatment, row.deductibleMinor]), [["e-oct", "eu_charged", "0"], ["e-nov", "eu_services", "2100"]]);
   assert.deepEqual(["11", "29", "37", "45", "71"].map(code => box(result, code)), ["2100", "0", "2100", "2100", "0"]);
   assert.deepEqual(result.form349.rows.map(row => [row.key, row.baseMinor]), [["I", "10000"]]);
 });

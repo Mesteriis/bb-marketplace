@@ -8,10 +8,11 @@ import { forecastTax, type VatEntry } from "../tax-forecast/index.ts";
 import { clientTreatment, type VatClient } from "./clients.ts";
 import type { VatBox, VatQuarterView, VatRow } from "./contract.ts";
 import { form349Of } from "./form349.ts";
-import { invoiceHint, invoiceId, type InvoiceDecision, type InvoiceExpense, type InvoiceRegime } from "./invoices.ts";
+import { invoiceHint, invoiceId, type InvoiceDecision, type InvoiceExpense, type InvoiceRegime, type KnownSupplier } from "./invoices.ts";
+import { outsideExpenseKinds } from "./scope.ts";
 import { residenceFor, type TaxResidence } from "./residence.ts";
 import { euro, plural, romanQuarter } from "./text.ts";
-import { supplierKey, type SupplierDecision } from "./suppliers.ts";
+import { supplierBrand, supplierKey, type SupplierDecision } from "./suppliers.ts";
 
 export type VatDebit = {
   account: string; id: string; date: string;
@@ -19,15 +20,22 @@ export type VatDebit = {
   minor: string; currency: string; description: string;
   /** Why it is autónomo: a Ledger expense, an autónomo subscription, the owner's (or his rule's) mark. */
   reason: "expense" | "subscription" | "business";
-  /** The Ledger expense (the supplier's invoice) behind the debit. */
-  expense: InvoiceExpense | null;
+};
+/** A Ledger expense — the supplier's invoice — counted by its own date; `debit` is the bank debit that paid it (EUR). */
+export type VatExpense = InvoiceExpense & {
+  date: string; currency: string; minor: string; category: string;
+  debit: { account: string; id: string; minor: string } | null;
 };
 export type VatSale = { id: string; number: string; date: string; client: VatClient | null; currency: string; minor: string };
 /** The result of a filed 303 (casilla 71) and the earlier credit still pending after it (casilla 87). */
 export type FiledVat = { year: number; quarter: number; resultMinor: string; pendingMinor: string };
 
 type Input = {
-  year: number; quarter: number; sales: readonly VatSale[]; debits: readonly VatDebit[];
+  year: number; quarter: number; sales: readonly VatSale[];
+  /** Ledger expenses with their debits already matched (`matchDebits`). */
+  expenses: readonly VatExpense[];
+  /** Autónomo debits no invoice stands behind. */
+  debits: readonly VatDebit[];
   decisions: ReadonlyMap<string, SupplierDecision>;
   /** The owner's word on invoices by `invoiceId`. */
   invoices: ReadonlyMap<string, InvoiceDecision>;
@@ -71,52 +79,79 @@ function saleRow(sale: VatSale): VatRow {
 const noInvoice = "Нет фактуры с IVA: не вычитается.";
 const chargedByEu = "IVA начислен поставщиком ЕС как частному лицу — к вычету нельзя; попросите исправленный счёт (ст. 94.Tres LIVA).";
 
-function debitRow(debit: VatDebit, input: Input): VatRow {
-  const key = supplierKey(debit.description);
-  const amount = abs(debit.minor);
-  const expense = debit.expense;
-  const base = { kind: "purchase" as const, id: debit.id, account: debit.account, date: debit.date, title: titleOf(debit.description), key,
-    basis: "none" as VatRow["basis"], expense: expense && { projectId: expense.projectId, expenseId: expense.expenseId },
-    reference: null as string | null, baseMinor: amount, outputMinor: "0", deductibleMinor: "0", boxes: [] as string[],
-    country: null as string | null, vatNumber: null as string | null, note: null as string | null };
-  if (debit.currency !== "EUR") return { ...base, treatment: "foreign_currency", note: `Списание в ${debit.currency}: нужна сумма в EUR.` };
+type Draft = Omit<VatRow, "treatment">;
+
+/** The row of a regime: the base `amount` (EUR) for a reverse charge, the expense's own IVA for a Spanish invoice. */
+function regimeRow(row: Draft, regime: InvoiceRegime, amount: string, vat: InvoiceExpense["vat"]): VatRow {
   const quota = quotaOf(BigInt(amount)).toString();
-  const regimeRow = (row: typeof base, regime: InvoiceRegime): VatRow => {
-    switch (regime) {
-      case "es_vat": {
-        const vat = expense?.vat;
-        if (!vat || vat.vatMinor === "0") return { ...row, treatment: "missing_vat", note: "Счёт с IVA, но в расходе нет суммы IVA: внесите базу и IVA." };
-        return { ...row, treatment: "es_vat", baseMinor: vat.baseMinor, deductibleMinor: vat.vatMinor, boxes: ["28", "29"] };
-      }
-      case "eu_reverse":
-        return { ...row, treatment: "eu_services", outputMinor: quota, deductibleMinor: quota, boxes: ["10", "11", "36", "37"] };
-      case "eu_charged":
-        return { ...row, treatment: "eu_charged", note: chargedByEu };
-      case "non_eu_reverse":
-        return { ...row, treatment: "isp", outputMinor: quota, deductibleMinor: quota, boxes: ["12", "13", "28", "29"] };
-      case "no_invoice":
-        return { ...row, treatment: "no_invoice", note: noInvoice };
-    }
-  };
-  if (expense) {
-    const decision = input.invoices.get(invoiceId(expense));
-    if (decision) {
-      return regimeRow({ ...base, basis: "invoice", title: decision.supplierName, reference: decision.reference,
-        country: decision.country, vatNumber: decision.vatNumber }, decision.regime);
-    }
-    const hint = invoiceHint(expense);
-    if (hint.regime) {
-      const row = regimeRow({ ...base, basis: "invoice_hint", title: expense.supplier, country: hint.country }, hint.regime);
-      return { ...row, note: [row.note, `Подсказка: ${hint.reason}`].filter(Boolean).join(" ") };
-    }
+  switch (regime) {
+    case "es_vat":
+      if (!vat || vat.vatMinor === "0") return { ...row, treatment: "missing_vat", note: "Счёт с IVA, но в расходе нет суммы IVA: внесите базу и IVA." };
+      return { ...row, treatment: "es_vat", baseMinor: vat.baseMinor, deductibleMinor: vat.vatMinor, boxes: ["28", "29"] };
+    case "eu_reverse":
+      return { ...row, treatment: "eu_services", outputMinor: quota, deductibleMinor: quota, boxes: ["10", "11", "36", "37"] };
+    case "eu_charged":
+      return { ...row, treatment: "eu_charged", note: chargedByEu };
+    case "non_eu_reverse":
+      return { ...row, treatment: "isp", outputMinor: quota, deductibleMinor: quota, boxes: ["12", "13", "28", "29"] };
+    case "no_invoice":
+      return { ...row, treatment: "no_invoice", note: noInvoice };
   }
-  const decision = key ? input.decisions.get(key) : undefined;
-  if (!decision || decision.place === "unknown") {
-    return { ...base, treatment: "unclassified", note: expense ? "Режим IVA счёта не определён: укажите его." : "Поставщик не классифицирован: укажите, где он." };
-  }
-  const located = { ...base, basis: "supplier" as const, country: decision.country, vatNumber: decision.vatNumber };
+}
+
+/** Without an invoice: by the owner's word on where the supplier is; not classified otherwise. */
+function bySupplier(row: Draft, input: Input, amount: string, unclassified: string): VatRow {
+  const decision = row.key ? input.decisions.get(row.key) : undefined;
+  if (!decision || decision.place === "unknown") return { ...row, treatment: "unclassified", note: unclassified };
   const regime: InvoiceRegime = decision.place === "es" ? "no_invoice" : decision.place === "eu" ? "eu_reverse" : "non_eu_reverse";
-  return regimeRow(located, regime);
+  return regimeRow({ ...row, basis: "supplier", country: decision.country, vatNumber: decision.vatNumber }, regime, amount, null);
+}
+
+const empty = { outputMinor: "0", deductibleMinor: "0", boxes: [] as string[], country: null, vatNumber: null, note: null, reference: null };
+
+function expenseRow(expense: VatExpense, input: Input, known: ReadonlyMap<string, KnownSupplier>): VatRow {
+  const amount = expense.currency === "EUR" ? expense.minor : expense.debit?.minor ?? null;
+  const base: Draft = { ...empty, kind: "purchase", id: expense.expenseId, account: expense.debit?.account ?? null, date: expense.date,
+    title: expense.supplier, key: supplierKey(expense.supplier), basis: "none",
+    expense: { projectId: expense.projectId, expenseId: expense.expenseId }, baseMinor: amount ?? expense.minor };
+  if (amount === null) {
+    return { ...base, treatment: "foreign_currency", note: `Счёт в ${expense.currency}: нет списания в EUR — нужна сумма в EUR.` };
+  }
+  const vat = expense.currency === "EUR" ? expense.vat : null;
+  const decision = input.invoices.get(invoiceId(expense));
+  if (decision) {
+    return regimeRow({ ...base, basis: "invoice", title: decision.supplierName, reference: decision.reference,
+      country: decision.country, vatNumber: decision.vatNumber }, decision.regime, amount, vat);
+  }
+  const brand = supplierBrand(expense.supplier);
+  const hint = invoiceHint(expense, brand ? known.get(brand) : undefined);
+  if (hint.regime) {
+    const row = regimeRow({ ...base, basis: "invoice_hint", country: hint.country }, hint.regime, amount, vat);
+    return { ...row, note: [row.note, `Подсказка: ${hint.reason}`].filter(Boolean).join(" ") };
+  }
+  return bySupplier(base, input, amount, "Режим IVA счёта не определён: укажите его.");
+}
+
+function debitRow(debit: VatDebit, input: Input): VatRow {
+  const amount = abs(debit.minor);
+  const base: Draft = { ...empty, kind: "purchase", id: debit.id, account: debit.account, date: debit.date, title: titleOf(debit.description),
+    key: supplierKey(debit.description), basis: "none", expense: null, baseMinor: amount };
+  if (debit.currency !== "EUR") return { ...base, treatment: "foreign_currency", note: `Списание в ${debit.currency}: нужна сумма в EUR.` };
+  return bySupplier(base, input, amount, "Поставщик не классифицирован: укажите, где он.");
+}
+
+/** The legal entity and country of each supplier (by brand) from the invoices the owner decided. */
+function knownSuppliers(input: Input) {
+  const known = new Map<string, KnownSupplier>();
+  for (const expense of input.expenses) {
+    const decision = input.invoices.get(invoiceId(expense));
+    if (!decision?.country) continue;
+    for (const name of [expense.supplier, decision.supplierName]) {
+      const brand = supplierBrand(name);
+      if (brand && !known.has(brand)) known.set(brand, { supplierName: decision.supplierName, country: decision.country });
+    }
+  }
+  return known;
 }
 
 const sumOf = (rows: readonly VatRow[], field: "baseMinor" | "outputMinor" | "deductibleMinor", treatments: readonly VatRow["treatment"][]) =>
@@ -141,8 +176,10 @@ export function vatQuarter(input: Input): VatQuarterView {
   const residence = residenceFor(input.residence ?? [], year);
   const period = periodFor(year, quarter * 3, "quarterly");
   const inside = (date: string) => period.from <= date && date <= period.through;
+  const known = knownSuppliers(input);
   const rows = [
     ...input.sales.filter(row => inside(row.date)).map(saleRow),
+    ...input.expenses.filter(row => inside(row.date) && !outsideExpenseKinds.has(row.category)).map(row => expenseRow(row, input, known)),
     ...input.debits.filter(row => inside(row.date)).map(row => debitRow(row, input)),
   ].sort((a, b) => a.kind.localeCompare(b.kind, "en") * -1 || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
 

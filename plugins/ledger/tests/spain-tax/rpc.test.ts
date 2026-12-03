@@ -69,8 +69,9 @@ test("spainTax: счёт поставщика решает режим — IVA н
   const { rows } = await call<{ rows: InvoiceView[] }>("spainTax.invoices", { year: 2026 });
   assert.deepEqual(rows.map(row => [row.expenseId, row.debitMinor, row.decision, row.hint.regime]), [["inv-m1", "12100", null, "es_vat"]]);
   const hinted = await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
-  assert.deepEqual(hinted.rows.filter(row => row.id === "m1").map(row => [row.treatment, row.basis, row.deductibleMinor]),
-    [["es_vat", "invoice_hint", "2100"]]);
+  // The invoice counts once, by its date; its debit m1 is not a second purchase.
+  assert.deepEqual(hinted.rows.map(row => [row.id, row.treatment, row.basis, row.deductibleMinor, row.account]),
+    [["s1", "unclassified", "none", "0", account], ["inv-m1", "es_vat", "invoice_hint", "2100", account]]);
 
   const decision = { projectId: "_general", expenseId: "inv-m1", regime: "eu_charged", supplierName: "Synthmind Ireland Ltd",
     country: "IE", vatNumber: null, reference: "SM-2026-11" };
@@ -78,7 +79,7 @@ test("spainTax: счёт поставщика решает режим — IVA н
   assert.deepEqual(await call("spainTax.classifyInvoice", decision), { decision, changed: false });
   await assert.rejects(call("spainTax.classifyInvoice", { ...decision, expenseId: "missing" }), { code: "not_found" });
   const charged = await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
-  assert.deepEqual(charged.rows.filter(row => row.id === "m1").map(row => [row.treatment, row.basis, row.deductibleMinor, row.reference]),
+  assert.deepEqual(charged.rows.filter(row => row.id === "inv-m1").map(row => [row.treatment, row.basis, row.deductibleMinor, row.reference]),
     [["eu_charged", "invoice", "0", "SM-2026-11"]]);
 });
 
@@ -113,6 +114,61 @@ test("spainTax: поданная 303 3T −14,11 переносится в 4T и
   const view = await call<ReconcileView>("spainTax.reconcile", { year: 2026 });
   assert.deepEqual(view.rows.filter(row => row.quarter === 3).map(row => [row.model, row.ledgerMinor, row.filedMinor, row.differenceMinor]),
     [["303", "0", "-1411", "1411"], ["130", "0", "281785", "-281785"]]);
+});
+
+test("spainTax: расход со счётом без связи — по дате счёта, списание той же суммы рядом не дублируется; квота Seguridad Social вне IVA", async t => {
+  const { call, account } = await stand(t);
+  const content = ["id,date,amount,currency,description",
+    "r1,2026-11-28,-294.00,EUR,Adeudo de cuota de la seguridad social · Ref 12",
+    "o1,2026-12-02,-20.00,EUR,OPENAI *CHATGPT SUBSCR"].join("\n") + "\n";
+  const preview = await call<{ token: string }>("accounts.previewImport", { id: account, format: "csv", content });
+  await call("accounts.applyImport", { id: account, format: "csv", content, confirmation: preview.token });
+  await call("personal.label", { operations: [{ account, id: "r1" }, { account, id: "o1" }], sphere: "business" });
+  const expense = (id: string, supplier: string, date: string, minor: string, vat?: object) => call("expenses.create", { clientId: null,
+    expense: { projectId: "_general", id, supplier, category: "ai_subscription", date, minor, currency: "EUR", basis: "Factura", ...vat ? { vat } : {} } });
+  await expense("oa-11", "OpenAI Ireland Limited", "2026-11-30", "2000", { baseMinor: "2000", rate: "0", vatMinor: "0" });
+  // An invoice of the III quarter never linked to a debit: still in the III quarter by its date.
+  await expense("gest-09", "Asesoría Síntesis S.L.", "2026-09-30", "12100", { baseMinor: "10000", rate: "21", vatMinor: "2100" });
+
+  const q4 = await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(q4.rows.map(row => [row.id, row.date, row.account]), [
+    ["s1", "2026-10-05", account], ["m1", "2026-11-05", account], ["oa-11", "2026-11-30", account],
+  ]);
+  const q3 = await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 3 });
+  assert.deepEqual(q3.rows.map(row => [row.id, row.treatment, row.deductibleMinor]), [["gest-09", "es_vat", "2100"]]);
+  const { rows } = await call<{ rows: InvoiceView[] }>("spainTax.invoices", { year: 2026 });
+  assert.deepEqual(rows.map(row => [row.expenseId, row.debitMinor]), [["gest-09", null], ["oa-11", "2000"]]);
+
+  // Once the owner says the OpenAI invoice is Irish, the supplier hint of an OpenAI debit comes from it.
+  await call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "oa-11", regime: "eu_reverse", supplierName: "OpenAI Ireland Limited",
+    country: "IE", vatNumber: "IE3668997OH", reference: "INV-OA-11" });
+  const content2 = "id,date,amount,currency,description\no2,2026-12-03,-20.00,EUR,OPENAI *CHATGPT SUBSCR\n";
+  const preview2 = await call<{ token: string }>("accounts.previewImport", { id: account, format: "csv", content: content2 });
+  await call("accounts.applyImport", { id: account, format: "csv", content: content2, confirmation: preview2.token });
+  await call("personal.label", { operations: [{ account, id: "o2" }], sphere: "business" });
+  const suppliers = await call<{ rows: SupplierView[] }>("spainTax.suppliers", { year: 2026 });
+  assert.deepEqual(suppliers.rows.filter(row => row.key.startsWith("openai")).map(row => row.hint),
+    [{ place: "eu", country: "IE", reason: "По счёту «OpenAI Ireland Limited» (IE) — проверьте." }]);
+});
+
+test("spainTax: платёж 0 у поданной 303 — не результат; внесённый −14,11 за 3T переносится в 4T", async t => {
+  const { call } = await stand(t);
+  const add = (input: object) => call("taxArchive.add", input);
+  await add({ kind: "period", id: "per-3t", taxpayerId: "tp", year: 2026, code: "3T" });
+  await add({ kind: "document", id: "doc-303", periodId: "per-3t", name: "303.pdf", contentType: "application/pdf", issuedOn: "2026-10-20",
+    contentBase64: Buffer.from("%PDF-303").toString("base64") });
+  await add({ kind: "declaration", id: "dec-303", periodId: "per-3t", documentId: "doc-303", model: "303", formVersion: "2026", filingYear: 2026,
+    filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+  await add({ kind: "payment", id: "pay-303", periodId: "per-3t", documentId: "doc-303", declarationId: "dec-303", paidOn: "2026-10-20",
+    minor: "0", reference: "NRC-0" });
+  const before = await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(before.carry, { inMinor: "0", note: "Перенос неизвестен: результат поданной 303 за III квартал 2026 не внесён." });
+  const reconcile = await call<ReconcileView>("spainTax.reconcile", { year: 2026 });
+  assert.deepEqual(reconcile.rows.filter(row => row.quarter === 3 && row.model === "303").map(row => [row.filedMinor, row.filedSource]),
+    [[null, "Декларация в архиве, результат не внесён: внесите casilla 71"]]);
+  await call("spainTax.recordFiled", { declarationId: "dec-303", resultMinor: "-1411", pendingMinor: "0" });
+  const after = await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual([after.carry.inMinor, after.boxes.find(row => row.box === "110")?.minor], ["1411", "1411"]);
 });
 
 test("spainTax: без сеанса — отказ", async t => {

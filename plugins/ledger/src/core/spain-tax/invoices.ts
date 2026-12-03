@@ -44,13 +44,20 @@ export type InvoiceHint = { regime: InvoiceRegime | null; country: string | null
 
 const reverseCharge = /inversi[oó]n\s+del\s+sujeto\s+pasivo|reverse\s+charge|autoliquidaci[oó]n|инверси|обратн\S*\s+начислени/iu;
 
-export function invoiceHint(expense: InvoiceExpense): InvoiceHint {
+/** Another invoice of the same supplier the owner decided: its legal entity and country. */
+export type KnownSupplier = { supplierName: string; country: string | null };
+
+export function invoiceHint(expense: InvoiceExpense, known?: KnownSupplier): InvoiceHint {
   const vat = expense.vat;
   if (vat && vat.vatMinor !== "0") {
     return { regime: "es_vat", country: null,
       reason: `В расходе IVA ${vat.rate} % — проверьте: если поставщик из ЕС начислил IVA без вашего NIF-IVA, выберите «IVA начислен поставщиком ЕС».` };
   }
   if (vat?.rate === "0" || reverseCharge.test(expense.basis)) {
+    if (known?.country && known.country !== "ES") {
+      return { regime: isEuCountry(known.country) ? "eu_reverse" : "non_eu_reverse", country: known.country,
+        reason: `IVA 0 % или inversión del sujeto pasivo в счёте, поставщик из ${known.country} (по счёту «${known.supplierName}») — проверьте.` };
+    }
     const place = supplierHint(expense.supplier);
     if (!place || place.place === "es" || !place.country) {
       return { regime: null, country: null, reason: "Inversión del sujeto pasivo в счёте: укажите страну поставщика." };

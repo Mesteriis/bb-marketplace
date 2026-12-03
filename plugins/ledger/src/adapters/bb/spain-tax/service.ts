@@ -2,18 +2,19 @@
 // the filed declarations of the AEAT archive and the owner's word, counted by `src/core/spain-tax`. Read mostly; the
 // owner's word is written idempotently and journalled.
 import { calculationTotal } from "../../../core/billing/calculation.ts";
-import { autonomoReason } from "../../../core/cashflow/autonomo.ts";
 import { yearTaxTarget } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
 import type { Expense } from "../../../core/expenses/contracts.ts";
-import { isAeatTaxPayment } from "../../../core/personal/tax-payment.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import type { VatClient } from "../../../core/spain-tax/clients.ts";
 import { filedInput, type FiledInput, type InvoiceView, type SupplierView, type VatQuarterView } from "../../../core/spain-tax/contract.ts";
 import { invoiceDecision, invoiceHint, invoiceId, type InvoiceDecision } from "../../../core/spain-tax/invoices.ts";
-import { envelopeVat, vatQuarter, type FiledVat, type VatDebit, type VatSale } from "../../../core/spain-tax/quarter.ts";
+import { isEuCountry } from "../../../core/spain-tax/places.ts";
+import { matchDebits } from "../../../core/spain-tax/purchases.ts";
+import { envelopeVat, vatQuarter, type FiledVat, type VatDebit, type VatExpense, type VatSale } from "../../../core/spain-tax/quarter.ts";
+import { outsideExpenseKinds, vatDebitReason } from "../../../core/spain-tax/scope.ts";
 import { reconcileYear, type FiledDeclaration } from "../../../core/spain-tax/reconcile.ts";
-import { supplierDecision, supplierHint, supplierKey, type SupplierDecision } from "../../../core/spain-tax/suppliers.ts";
+import { supplierBrand, supplierDecision, supplierHint, supplierKey, type SupplierDecision } from "../../../core/spain-tax/suppliers.ts";
 import { titleOf } from "../../../core/subscriptions/detect.ts";
 import { periodFor } from "../../../core/tax-forecast/calendar.ts";
 import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
@@ -33,7 +34,10 @@ export type SpainTaxDeps = {
   db: ImportDatabase; store: SpainTaxStore; today(): string;
   /** What «Кешфлоу» reads: the labelled operations, subscriptions and the AEAT archive. */
   cashflow: CashflowSourceDeps;
-  expenses: { find(projectId: string, id: string): Expense | undefined; listOriginals(projectId: string, expenseId: string): { name: string }[] };
+  expenses: {
+    all(): Expense[]; find(projectId: string, id: string): Expense | undefined;
+    listOriginals(projectId: string, expenseId: string): { name: string }[];
+  };
   /** A closed month calculation of a contract by version; `null` when it is gone. */
   billing: { version(key: { contractId: string; month: string; version: number }): { calculation: Parameters<typeof calculationTotal>[0] } | null };
 };
@@ -103,21 +107,30 @@ export function createSpainTax(deps: SpainTaxDeps) {
     return { sales: result, problems };
   }
 
-  /** The autónomo's debits in Spain, with the Ledger expense (the supplier's invoice) behind each. */
-  function debits(input: CashflowInput): (VatDebit & { raw: Expense | null })[] {
-    const facts = new Map(input.subscriptions.map(row => [row.id, row]));
-    return input.operations.flatMap(row => {
-      if (row.region !== "ES" || !row.minor.startsWith("-") || row.minor === "-0" || isAeatTaxPayment(row.description) || row.category === "taxes") return [];
-      const reason = autonomoReason(row, row.subscription ? facts.get(row.subscription.id) : undefined);
-      if (!reason) return [];
+  /**
+   * What one request counts from, read once: invoices to clients, every Ledger expense (the supplier's invoice) with the
+   * debit that paid it, the autónomo's debits no invoice stands behind, and the owner's word.
+   */
+  function context(cash: CashflowInput) {
+    const facts = new Map(cash.subscriptions.map(row => [row.id, row]));
+    const paidBy = new Map<string, { account: string; id: string; minor: string }>();
+    const debits: VatDebit[] = [];
+    for (const row of cash.operations) {
       const link = row.expense as { projectId: string; expenseId: string } | null;
-      const raw = link ? deps.expenses.find(link.projectId, link.expenseId) ?? null : null;
-      const expense = raw && { projectId: raw.projectId, expenseId: raw.id, supplier: raw.supplier, basis: raw.basis,
-        vat: raw.vat && raw.currency === "EUR" ? raw.vat : null };
-      return [{ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency, description: row.description,
-        reason, expense, raw }];
-    });
+      if (link && row.currency === "EUR" && row.minor.startsWith("-")) paidBy.set(invoiceId(link), { account: row.account, id: row.id, minor: abs(row.minor) });
+      const reason = vatDebitReason(row, row.subscription ? facts.get(row.subscription.id) : undefined);
+      if (reason) debits.push({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency, description: row.description, reason });
+    }
+    const raw = new Map(deps.expenses.all().map(row => [invoiceId({ projectId: row.projectId, expenseId: row.id }), row]));
+    const expenses: VatExpense[] = [...raw.entries()].map(([id, row]) => ({ projectId: row.projectId, expenseId: row.id, supplier: row.supplier,
+      basis: row.basis, vat: row.vat ?? null, date: row.date, currency: row.currency, minor: row.minor, category: row.category,
+      debit: paidBy.get(id) ?? null }));
+    const matched = matchDebits(expenses, debits);
+    const invoices = new Map(store.invoices.all().map(row => [invoiceId(row), row]));
+    return { ...sales(), ...matched, raw, invoices, decisions: new Map(store.suppliers.all().map(row => [row.key, row])),
+      filed: filedVat(), residence: store.residence.all() };
   }
+  type Context = ReturnType<typeof context>;
 
   function declarations(year: number): FiledDeclaration[] {
     const results = new Map(store.filed.all().map(row => [row.declarationId, row]));
@@ -140,13 +153,25 @@ export function createSpainTax(deps: SpainTaxDeps) {
     });
   }
 
-  function quarterFrom(input: CashflowInput, year: number, quarter: number): VatQuarterView {
-    const { sales: rows, problems } = sales();
-    const view = vatQuarter({ year, quarter, sales: rows, debits: debits(input),
-      decisions: new Map(store.suppliers.all().map(row => [row.key, row])),
-      invoices: new Map(store.invoices.all().map(row => [invoiceId(row), row])),
-      filed: filedVat(), residence: store.residence.all() });
-    return problems.length ? { ...view, complete: false, issues: [...view.issues, ...problems] } : view;
+  function quarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
+    const view = vatQuarter({ year, quarter, sales: ctx.sales, expenses: ctx.expenses, debits: ctx.debits, decisions: ctx.decisions,
+      invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence });
+    return ctx.problems.length ? { ...view, complete: false, issues: [...view.issues, ...ctx.problems] } : view;
+  }
+
+  /** The supplier hint: from an invoice of the same supplier the owner decided, otherwise from its description. */
+  function hintFor(ctx: Context, description: string): SupplierView["hint"] {
+    const brand = supplierBrand(description);
+    const viaExpense = brand ? ctx.expenses.flatMap(row => {
+      const decision = ctx.invoices.get(invoiceId(row));
+      return decision?.country && (supplierBrand(decision.supplierName) === brand || supplierBrand(row.supplier) === brand) ? [decision] : [];
+    })[0] : undefined;
+    if (viaExpense?.country) {
+      const place = viaExpense.country === "ES" ? "es" : isEuCountry(viaExpense.country) ? "eu" : "non_eu";
+      return { place, country: place === "es" ? null : viaExpense.country,
+        reason: `По счёту «${viaExpense.supplierName}» (${viaExpense.country}) — проверьте.` };
+    }
+    return supplierHint(description);
   }
 
   const input = () => cashflowInput(deps.cashflow);
@@ -154,43 +179,45 @@ export function createSpainTax(deps: SpainTaxDeps) {
 
   return {
     async quarter(year: number, quarter: number) {
-      return quarterFrom(await input(), year, quarter);
+      return quarterFrom(context(await input()), year, quarter);
     },
     /** The IVA line of «Налоги» on «Обзор» for today's quarter; `null` when the quarter has nothing of the autónomo. */
     envelopeLine(cash: CashflowInput) {
       const today = cash.today;
-      const view = quarterFrom(cash, Number(today.slice(0, 4)), Math.ceil(Number(today.slice(5, 7)) / 3));
+      const view = quarterFrom(context(cash), Number(today.slice(0, 4)), Math.ceil(Number(today.slice(5, 7)) / 3));
       return view.rows.length ? envelopeVat(view) : null;
     },
-    /** Suppliers of debits the invoice does not decide: without a Ledger expense or with an expense of unknown regime. */
+    /** Suppliers the invoice does not decide: debits without a Ledger expense, expenses of unknown regime. */
     async suppliers(year: number): Promise<SupplierView[]> {
-      const decided = new Map(store.invoices.all().map(row => [invoiceId(row), row]));
-      const decisions = new Map(store.suppliers.all().map(row => [row.key, row]));
+      const ctx = context(await input());
       const groups = new Map<string, SupplierView & { description: string }>();
-      for (const row of debits(await input()).filter(inYear(year))) {
-        if (row.expense && (decided.has(invoiceId(row.expense)) || invoiceHint(row.expense).regime)) continue;
-        const key = supplierKey(row.description);
-        if (!key) continue;
-        const group = groups.get(key) ?? { key, title: titleOf(row.description), count: 0, totalMinor: "0", lastDate: row.date,
-          decision: decisions.get(key) ?? null, hint: null, description: row.description };
+      const add = (description: string, date: string, minor: string) => {
+        const key = supplierKey(description);
+        if (!key) return;
+        const group = groups.get(key) ?? { key, title: titleOf(description), count: 0, totalMinor: "0", lastDate: date,
+          decision: ctx.decisions.get(key) ?? null, hint: null, description };
         group.count++;
-        group.totalMinor = (BigInt(group.totalMinor) + BigInt(abs(row.minor))).toString();
-        if (row.date >= group.lastDate) Object.assign(group, { lastDate: row.date, title: titleOf(row.description), description: row.description });
+        group.totalMinor = (BigInt(group.totalMinor) + BigInt(abs(minor))).toString();
+        if (date >= group.lastDate) Object.assign(group, { lastDate: date, title: titleOf(description), description });
         groups.set(key, group);
+      };
+      for (const row of ctx.debits.filter(inYear(year))) add(row.description, row.date, row.minor);
+      for (const row of ctx.expenses.filter(inYear(year))) {
+        if (!ctx.invoices.has(invoiceId(row)) && !invoiceHint(row).regime && row.currency === "EUR") add(row.supplier, row.date, row.minor);
       }
-      return [...groups.values()].map(({ description, ...row }) => ({ ...row, hint: supplierHint(description) }))
+      return [...groups.values()].map(({ description, ...row }) => ({ ...row, hint: hintFor(ctx, description) }))
         .sort((a, b) => Number(Boolean(a.decision)) - Number(Boolean(b.decision)) || a.key.localeCompare(b.key));
     },
+    /** Every Ledger expense of the year: the supplier's invoice, counted by its date. */
     async invoices(year: number): Promise<InvoiceView[]> {
-      const decided = new Map(store.invoices.all().map(row => [invoiceId(row), row]));
-      return debits(await input()).filter(inYear(year)).flatMap(row => {
-        if (!row.expense || !row.raw) return [];
-        const raw = row.raw;
-        return [{ projectId: raw.projectId, expenseId: raw.id, supplier: raw.supplier, date: raw.date, currency: raw.currency, minor: raw.minor,
-          debitMinor: row.currency === "EUR" ? abs(row.minor) : null, vat: raw.vat ?? null,
-          originals: deps.expenses.listOriginals(raw.projectId, raw.id).map(item => item.name),
-          decision: decided.get(invoiceId(row.expense)) ?? null, hint: invoiceHint(row.expense) }];
-      }).sort((a, b) => Number(Boolean(a.decision)) - Number(Boolean(b.decision)) || a.date.localeCompare(b.date));
+      const ctx = context(await input());
+      return ctx.expenses.filter(inYear(year)).filter(row => !outsideExpenseKinds.has(row.category)).map(row => {
+        const raw = ctx.raw.get(invoiceId(row))!;
+        return { projectId: row.projectId, expenseId: row.expenseId, supplier: row.supplier, date: row.date, currency: row.currency, minor: row.minor,
+          debitMinor: row.debit?.minor ?? null, vat: raw.vat ?? null,
+          originals: deps.expenses.listOriginals(row.projectId, row.expenseId).map(item => item.name),
+          decision: ctx.invoices.get(invoiceId(row)) ?? null, hint: invoiceHint(row) };
+      }).sort((a, b) => Number(Boolean(a.decision)) - Number(Boolean(b.decision)) || a.date.localeCompare(b.date) || a.expenseId.localeCompare(b.expenseId));
     },
     classify(actor: Actor, value: SupplierDecision) {
       const decision = supplierDecision.parse(value);
@@ -222,7 +249,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const target = yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
         archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime });
       const quarters = [1, 2, 3, 4].filter(quarter => periodFor(year, quarter * 3, "quarterly").from <= today);
-      const view = reconcileYear({ year, quarters, vat: quarters.map(quarter => quarterFrom(cash, year, quarter)),
+      const ctx = context(cash);
+      const view = reconcileYear({ year, quarters, vat: quarters.map(quarter => quarterFrom(ctx, year, quarter)),
         irpf: target.year === year ? target.quarters.map(row => ({ quarter: row.quarter, estimateMinor: row.estimateMinor })) : [],
         filed: declarations(year) });
       return target.year === year ? view

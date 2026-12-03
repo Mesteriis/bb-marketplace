@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { vatQuarter, type VatDebit, type VatSale } from "../../src/core/spain-tax/quarter.ts";
+import { vatQuarter, type VatDebit, type VatExpense, type VatSale } from "../../src/core/spain-tax/quarter.ts";
 import type { SupplierDecision } from "../../src/core/spain-tax/suppliers.ts";
 import { invoiceId, type InvoiceDecision } from "../../src/core/spain-tax/invoices.ts";
 
 const debit = (id: string, description: string, minor: string, extra: Partial<VatDebit> = {}): VatDebit =>
-  ({ account: "acc-es", id, date: "2026-11-10", minor, currency: "EUR", description, reason: "subscription", expense: null, ...extra });
+  ({ account: "acc-es", id, date: "2026-11-10", minor, currency: "EUR", description, reason: "subscription", ...extra });
 const sale = (id: string, client: VatSale["client"], minor: string, extra: Partial<VatSale> = {}): VatSale =>
   ({ id, number: id, date: "2026-11-30", client, currency: "EUR", minor, ...extra });
 const decisions = (...rows: SupplierDecision[]) => new Map(rows.map(row => [row.key, row]));
 const invoices = (...rows: InvoiceDecision[]) => new Map(rows.map(row => [invoiceId(row), row]));
 const box = (result: ReturnType<typeof vatQuarter>, code: string) => result.boxes.find(row => row.box === code)?.minor ?? null;
-const q4 = { year: 2026, quarter: 4, filed: [], invoices: new Map() };
+const q4 = { year: 2026, quarter: 4, filed: [], invoices: new Map(), expenses: [] as VatExpense[] };
 
 test("клиент третьей страны 5 000 € — no sujeta (casilla 120), IVA 0, 349 не нужна", () => {
   const result = vatQuarter({ ...q4, debits: [], decisions: new Map(),
@@ -54,16 +54,16 @@ test("поставщик ЕС 100 € — adquisición intracomunitaria: 21,00 �
 });
 
 test("испанский расход 121 € с IVA 100/21 (счёт подтверждён) — к вычету 21,00; без выделенного IVA — не вычитается", () => {
-  const withVat = debit("x1", "Asesoría Síntesis S.L.", "-12100", { reason: "expense",
-    expense: { projectId: "p", expenseId: "e1", supplier: "Asesoría Síntesis S.L.", basis: "Gestoría noviembre", vat: { baseMinor: "10000", rate: "21", vatMinor: "2100" } } });
-  const without = debit("x2", "Papelería Síntesis", "-12100", { reason: "expense",
-    expense: { projectId: "p", expenseId: "e2", supplier: "Papelería Síntesis", basis: "Ticket", vat: null } });
-  const result = vatQuarter({ ...q4, sales: [], debits: [withVat, without], decisions: new Map(), invoices: invoices(
+  const ledger = (expenseId: string, supplier: string, vat: VatExpense["vat"]): VatExpense => ({ projectId: "p", expenseId, supplier,
+    basis: "Factura", vat, date: "2026-11-10", currency: "EUR", minor: "12100", category: "accountant", debit: null });
+  const withVat = ledger("e1", "Asesoría Síntesis S.L.", { baseMinor: "10000", rate: "21", vatMinor: "2100" });
+  const without = ledger("e2", "Papelería Síntesis", null);
+  const result = vatQuarter({ ...q4, sales: [], debits: [], expenses: [withVat, without], decisions: new Map(), invoices: invoices(
     { projectId: "p", expenseId: "e1", regime: "es_vat", supplierName: "Asesoría Síntesis S.L.", country: "ES", vatNumber: null, reference: "F-2026-11" },
     { projectId: "p", expenseId: "e2", regime: "no_invoice", supplierName: "Papelería Síntesis", country: "ES", vatNumber: null, reference: "Ticket 18" }) });
   assert.deepEqual(result.rows.map(row => [row.id, row.treatment, row.basis, row.baseMinor, row.deductibleMinor, row.boxes, row.note]), [
-    ["x1", "es_vat", "invoice", "10000", "2100", ["28", "29"], null],
-    ["x2", "no_invoice", "invoice", "12100", "0", [], "Нет фактуры с IVA: не вычитается."],
+    ["e1", "es_vat", "invoice", "10000", "2100", ["28", "29"], null],
+    ["e2", "no_invoice", "invoice", "12100", "0", [], "Нет фактуры с IVA: не вычитается."],
   ]);
   assert.deepEqual(["28", "29", "45", "46", "71"].map(code => box(result, code)), ["10000", "2100", "2100", "-2100", "-2100"]);
   assert.equal(result.complete, true);

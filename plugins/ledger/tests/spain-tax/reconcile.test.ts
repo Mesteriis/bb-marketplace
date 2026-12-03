@@ -4,11 +4,11 @@ import { vatQuarter, type VatDebit } from "../../src/core/spain-tax/quarter.ts";
 import { reconcileYear } from "../../src/core/spain-tax/reconcile.ts";
 
 const q3 = vatQuarter({ year: 2026, quarter: 3, sales: [], invoices: new Map(), filed: [],
+  expenses: [{ projectId: "p", expenseId: "e1", supplier: "Papelería Síntesis", basis: "Ticket", vat: null, date: "2026-09-10", currency: "EUR",
+    minor: "12100", category: "other", debit: null }],
   decisions: new Map([["synthcloud", { key: "synthcloud", place: "non_eu" as const, country: "US", vatNumber: null }]]),
   debits: [
-    { account: "a", id: "s1", date: "2026-08-05", minor: "-20000", currency: "EUR", description: "SYNTHCLOUD INC", reason: "subscription", expense: null },
-    { account: "a", id: "x1", date: "2026-09-10", minor: "-12100", currency: "EUR", description: "Papelería Síntesis", reason: "expense",
-      expense: { projectId: "p", expenseId: "e1", supplier: "Papelería Síntesis", basis: "Ticket", vat: null } },
+    { account: "a", id: "s1", date: "2026-08-05", minor: "-20000", currency: "EUR", description: "SYNTHCLOUD INC", reason: "subscription" },
   ] satisfies VatDebit[] });
 
 test("сверка 3T: 303 подано −14,11, оценка Ledger 0,00 — разница 14,11 и причины; 130 подано 2 817,85 против 2 872,21", () => {

@@ -4,7 +4,7 @@ import { vatQuarter } from "../../src/core/spain-tax/quarter.ts";
 import { boxValue, monthQuarter, parseEuro, quarterMonth, resultText, sectionsOf } from "../../src/ui/spain-tax/model.ts";
 
 const nb = " ";
-const view = vatQuarter({ year: 2026, quarter: 4, sales: [], debits: [], decisions: new Map(), invoices: new Map(),
+const view = vatQuarter({ year: 2026, quarter: 4, sales: [], expenses: [], debits: [], decisions: new Map(), invoices: new Map(),
   filed: [{ year: 2026, quarter: 3, resultMinor: "-1411", pendingMinor: "0" }] });
 
 test("303 по разделам бланка: начислено, к вычету, результат, дополнительная информация", () => {

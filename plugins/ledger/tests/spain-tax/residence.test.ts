@@ -12,6 +12,6 @@ test("резидентство: без записи года — Испания,
 });
 
 test("303 показывает, по какому резидентству считается", () => {
-  const view = vatQuarter({ year: 2026, quarter: 4, sales: [], debits: [], decisions: new Map(), invoices: new Map(), filed: [] });
+  const view = vatQuarter({ year: 2026, quarter: 4, sales: [], expenses: [], debits: [], decisions: new Map(), invoices: new Map(), filed: [] });
   assert.deepEqual(view.residence, { country: "ES", source: "По умолчанию: налоговый резидент Испании (решение владельца), ждёт PBA и юристов." });
 });

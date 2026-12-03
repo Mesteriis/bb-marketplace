@@ -1,7 +1,7 @@
 // Suppliers of the autónomo for IVA: one key per payee (as the subscriptions find it), the owner's word on where the
 // supplier is, and starting hints that are only hints («проверьте»), never counted.
 import { z } from "zod";
-import { payeeKey } from "../subscriptions/detect.ts";
+import { payeeBrand, payeeKey } from "../subscriptions/detect.ts";
 import { isEuCountry, vatPrefix } from "./places.ts";
 
 export const supplierPlace = z.enum(["es", "eu", "non_eu", "unknown"]);
@@ -27,6 +27,8 @@ export type SupplierDecision = z.output<typeof supplierDecision>;
 
 /** The supplier of a debit: the payee key of the subscriptions; `null` when the text names nobody. */
 export const supplierKey = (description: string) => payeeKey(description);
+/** The supplier's brand (its first name word): «OpenAI Ireland Limited» and «OPENAI *CHATGPT SUBSCR» are one supplier. */
+export const supplierBrand = (description: string) => payeeBrand(description);
 
 export type SupplierHint = { place: Exclude<SupplierPlace, "unknown">; country: string | null; reason: string };
 
@@ -34,7 +36,7 @@ export type SupplierHint = { place: Exclude<SupplierPlace, "unknown">; country: 
 const otherCountries: ReadonlySet<string> = new Set(["US", "GB", "CH", "NO", "CA", "AU", "SG", "IL", "JP", "IN", "AE", "HK", "TR"]);
 /** Where the company that usually bills these services is; a hint for the owner to check, never a fact. */
 const knownServices: Record<string, string> = {
-  github: "US", openai: "US", zoom: "US", notion: "US", figma: "US", cloudflare: "US", digitalocean: "US",
+  github: "US", zoom: "US", notion: "US", figma: "US", cloudflare: "US", digitalocean: "US",
   anthropic: "IE", google: "IE", apple: "IE", microsoft: "IE", dropbox: "IE", adobe: "IE", linkedin: "IE",
   jetbrains: "CZ", amazon: "LU", aws: "LU", hetzner: "DE",
 };
