@@ -42,8 +42,8 @@ const submission = z.strictObject({
 });
 const payment = z.strictObject({
   kind: z.literal("payment"), ...hasDocument, declarationId: id, paidOn: date,
-  // AEAT payments are recorded in euro cents as decimal strings.
-  minor: z.string().regex(/^[1-9][0-9]{0,29}$/), reference: label,
+  // AEAT payments are recorded in euro cents as decimal strings; 0 marks a negative or zero result (negativa).
+  minor: z.string().regex(/^(0|[1-9][0-9]{0,29})$/), reference: label,
 });
 const request = z.strictObject({
   kind: z.literal("request"), ...hasDocument, receivedOn: date, dueOn: date.nullable(), reference: label,

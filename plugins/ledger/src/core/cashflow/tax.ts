@@ -102,9 +102,22 @@ export function yearTaxTarget(input: TargetInput): TaxTarget {
   const previous = computeYear(input, year - 1);
   const carryover = previous.quarters.filter(row => row.state === "overdue" && row.unpaidMinor !== null && row.unpaidMinor !== "0")
     .map(row => ({ year: year - 1, quarter: row.quarter, dueOn: row.dueOn, unpaidMinor: row.unpaidMinor! }));
-  if (!carryover.length) return target;
-  return { ...target, carryover,
-    notes: [...carryover.map(row => `Не внесён аванс 130 за ${romanQuarter[row.quarter - 1]} квартал ${row.year} — внесите сразу.`), ...target.notes] };
+  // A payment of this year after the window of last year's overdue quarter is probably its late advance.
+  const rows = target.sources.payments.rows;
+  const lateNotes: string[] = [];
+  for (const debt of [...carryover]) {
+    const candidate = rows.find(row => row.kind === "other" && row.date > addDays(debt.dueOn, sameDays));
+    if (!candidate) continue;
+    Object.assign(candidate, { kind: "probable", quarter: debt.quarter, deadline: debt.dueOn });
+    carryover.splice(carryover.indexOf(debt), 1);
+    lateNotes.push(`Вероятно, просроченный аванс 130 за ${romanQuarter[debt.quarter - 1]} квартал ${debt.year} — подтвердите: внесите декларацию в архив AEAT.`);
+  }
+  const other = rows.filter(row => row.kind === "other").reduce((sum, row) => sum + BigInt(row.minor), 0n);
+  const withLate = lateNotes.length ? { ...target, otherPaidMinor: other.toString(),
+    notes: [...lateNotes, ...target.notes.filter(note => other > 0n || !note.startsWith("Другие налоговые платежи"))] } : target;
+  if (!carryover.length) return withLate;
+  return { ...withLate, carryover,
+    notes: [...carryover.map(row => `Не внесён аванс 130 за ${romanQuarter[row.quarter - 1]} квартал ${row.year} — внесите сразу.`), ...withLate.notes] };
 }
 
 function computeYear(input: TargetInput, year: number): TaxTarget {
@@ -159,12 +172,20 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   const archive = input.archivePayments.filter(row => row.model === "130" && row.year === year).map(row => ({
     ...row, quarter: row.quarter ?? quarterOfPayment(year, row.paidOn),
   }));
+  // Only a payment tells the filed sum: a declaration without one is counted as not filed and asks for its payment
+  // (a payment of 0 marks a negativa).
   const filed = new Map<number, bigint>();
+  const unpaidDeclarations = new Set<number>();
   for (const declaration of input.archiveDeclarations ?? []) {
     if (declaration.model !== "130" || declaration.year !== year || !declaration.quarter) continue;
     const own = archive.filter(row => row.declarationId === declaration.id);
+    if (!own.length) {
+      unpaidDeclarations.add(declaration.quarter);
+      continue;
+    }
     filed.set(declaration.quarter, (filed.get(declaration.quarter) ?? 0n) + own.reduce((sum, row) => sum + BigInt(row.minor), 0n));
   }
+  for (const quarter of filed.keys()) unpaidDeclarations.delete(quarter);
 
   // Cumulative 20 % to the end of each quarter (or today), less the earlier quarters' own advances.
   const currentQuarter = today <= yearEnd ? Math.ceil(Number(today.slice(5, 7)) / 3) : 4;
@@ -234,18 +255,32 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     } else payments.push({ ...base, kind: "other", quarter: null, deadline: null });
   }
 
-  // Without the archive: the one unassigned tax payment in a quarter's window is probably its 130. It is not counted as
-  // paid, but the quarter is not shown overdue nor asked for again until the owner files it in the archive.
+  // Without the archive: the unassigned tax payments in a quarter's window are probably its 130. They are not counted as
+  // paid, but the quarter is not shown overdue nor asked for again until the owner files it in the archive. A payment
+  // after the window of an overdue quarter is probably its late advance.
   const probable = new Set<number>();
   const crowded: number[] = [];
+  const late: number[] = [];
+  const open = (index: number) => !filed.has(index) && paid[index] === 0n && Boolean(accrued[index - 1]);
+  const mark = (rows: typeof payments, index: number) => {
+    for (const row of rows) Object.assign(row, { kind: "probable", quarter: index, deadline: quarterOf(year, index).dueOn });
+    probable.add(index);
+  };
   for (let index = 1; index <= accrued.length; index++) {
     const own = quarterOf(year, index);
-    if (filed.has(index) || paid[index] > 0n || !accrued[index - 1] || today < own.opensOn) continue;
+    if (!open(index) || today < own.opensOn) continue;
     const candidates = payments.filter(row => row.kind === "other" && row.date >= own.opensOn && row.date <= addDays(own.dueOn, sameDays));
-    if (candidates.length === 1) {
-      Object.assign(candidates[0], { kind: "probable", quarter: index, deadline: own.dueOn });
-      probable.add(index);
-    } else if (candidates.length > 1) crowded.push(index);
+    if (candidates.length) mark(candidates, index);
+    if (candidates.length > 1) crowded.push(index);
+  }
+  for (let index = 1; index <= accrued.length; index++) {
+    const own = quarterOf(year, index);
+    if (!open(index) || probable.has(index) || today <= addDays(own.dueOn, sameDays)) continue;
+    const candidate = payments.find(row => row.kind === "other" && row.date > addDays(own.dueOn, sameDays));
+    if (candidate) {
+      mark([candidate], index);
+      late.push(index);
+    }
   }
 
   // What was paid covers the quarters in order: an overpaid quarter covers the next one, as the cumulative 130 does.
@@ -292,9 +327,14 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   } else if (status === "needs_data") notes.push(`Аванс не считается: не хватает данных (${[...issues].join(", ")}) — ждёт PBA.`);
   if (!payments.some(row => row.kind === "archive" || row.kind === "bank")) notes.push("Нет данных об уплате авансов: внесено считается 0.");
   if (other > 0n) notes.push("Другие налоговые платежи не отнесены к авансам 130: renta, 303 или иное — ждёт PBA.");
-  for (const index of probable) notes.push(`Вероятно, аванс 130 за ${romanQuarter[index - 1]} квартал — подтвердите: внесите декларацию в архив AEAT.`);
-  for (const index of crowded) {
-    notes.push(`Несколько налоговых платежей в окне срока ${romanQuarter[index - 1]} квартала — подтвердите: внесите декларацию в архив AEAT.`);
+  for (const index of probable) {
+    const name = romanQuarter[index - 1];
+    notes.push(late.includes(index) ? `Вероятно, просроченный аванс 130 за ${name} квартал — подтвердите: внесите декларацию в архив AEAT.`
+      : crowded.includes(index) ? `Несколько налоговых платежей в окне срока ${name} квартала — вероятно уплачено, подтвердите: внесите декларацию в архив AEAT.`
+      : `Вероятно, аванс 130 за ${name} квартал — подтвердите: внесите декларацию в архив AEAT.`);
+  }
+  for (const index of unpaidDeclarations) {
+    notes.push(`Декларация 130 за ${romanQuarter[index - 1]} квартал в архиве, платёж не внесён — добавьте платёж (для negativa — платёж 0,00 €).`);
   }
   if (foreignIncome) notes.push(`Оплаты клиентов не в EUR не учтены: ${foreignIncome}.`);
   notes.push(`Годовая декларация ${year}: возможен учёт дохода из России — уточняется с PBA.`);

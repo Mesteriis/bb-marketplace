@@ -30,7 +30,9 @@ const quarters = (view: ReturnType<typeof cashflowView>) => view.taxTarget.quart
 const taxesOf = (view: ReturnType<typeof cashflowView>) => view.spain.envelopes.find(row => row.id === "taxes")!;
 
 test("факты владельца на 03.12.2026: 2T подана с результатом −100, 3T подана на 2 817,85 € и уплачена 20.10 — III уплачен, отложить только IV", () => {
-  const view = cashflowView(input({ archiveDeclarations: declarations, archivePayments: [payment3] }));
+  // The negativa of 2T is filed with a payment of 0,00 €.
+  const negativa = { id: "p2", declarationId: "d2", model: "130", year: 2026, quarter: 2, paidOn: "2026-07-20", minor: "0", bank: null };
+  const view = cashflowView(input({ archiveDeclarations: declarations, archivePayments: [negativa, payment3] }));
   assert.deepEqual(quarters(view), [
     [1, null, null, "0", "0", "before_start"],
     [2, "0", "0", "0", "0", "nothing"],
@@ -43,7 +45,7 @@ test("факты владельца на 03.12.2026: 2T подана с резу
   assert.equal(view.taxTarget.otherPaidMinor, "0");
   // The bank charge is the same payment as the archive's: listed once.
   assert.deepEqual(view.taxTarget.sources.payments.rows.map(row => [row.kind, row.date, row.minor, row.quarter]),
-    [["archive", "2026-10-20", "281785", 3]]);
+    [["archive", "2026-07-20", "0", 2], ["archive", "2026-10-20", "281785", 3]]);
   const taxes = taxesOf(view);
   assert.equal(taxes.minor, "80319");
   assert.deepEqual(taxes.lines.map(row => [row.label, row.minor]), [
@@ -69,15 +71,6 @@ test("без архива: одно «Pago de impuestos» в окне III ква
   assert.ok(view.taxTarget.notes.includes("Вероятно, аванс 130 за III квартал — подтвердите: внесите декларацию в архив AEAT."));
   assert.deepEqual(taxesOf(view).lines.map(row => row.label), ["Начислено за IV квартал на сегодня, срок 30.01.2027", "IVA не считается: нет данных"]);
   assert.equal(view.setAside?.neededMinor, "74883");
-});
-
-test("без архива: два налоговых платежа в окне квартала — «другие» с той же пометкой, квартал не закрыт", () => {
-  const view = cashflowView(input({ operations: [...income, paidThird,
-    op({ date: "2026-10-05", minor: "-5000", description: "Pago de impuestos NRC 0000BBBB2222" })] }));
-  assert.deepEqual(view.taxTarget.sources.payments.rows.map(row => [row.kind, row.date]), [["other", "2026-10-05"], ["other", "2026-10-20"]]);
-  assert.equal(view.taxTarget.quarters[2].state, "overdue");
-  assert.equal(view.taxTarget.otherPaidMinor, "286785");
-  assert.ok(view.taxTarget.notes.includes("Несколько налоговых платежей в окне срока III квартала — подтвердите: внесите декларацию в архив AEAT."));
 });
 
 test("связь платежа архива с банковской операцией (taxPlanning.matchPayment) не даёт двойного счёта с поданной суммой", () => {
