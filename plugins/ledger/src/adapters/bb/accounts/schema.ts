@@ -29,3 +29,12 @@ export const accountTablesDdl = `
     FOREIGN KEY (from_account, from_id) REFERENCES ledger_bank_operations (account, id),
     FOREIGN KEY (to_account, to_id) REFERENCES ledger_bank_operations (account, id)
   ) STRICT;`;
+
+type Database = { prepare(sql: string): { all(...values: unknown[]): Record<string, unknown>[] } };
+
+/** Rows a snapshot brings must read as accounts: the open description and the requisites together. */
+export function verifyAccountRows(db: Database, valid: (row: Record<string, unknown>) => boolean) {
+  for (const row of db.prepare(`SELECT * FROM main.${ownerAccountsTable}`).all()) {
+    if (!valid(row)) throw new Error("Нарушена целостность данных или ссылок снимка Ledger.");
+  }
+}
