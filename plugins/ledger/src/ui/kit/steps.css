@@ -52,7 +52,18 @@
 .ledger-step-state, .ledger-step-detail { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); font-weight: 400; }
 .ledger-step[data-state="waiting"] .ledger-step-label { color: var(--ledger-muted, inherit); }
 
+.ledger-step-content {
+  display: grid;
+  grid-column: 2 / -1;
+  gap: var(--ledger-gap, 12px);
+  min-width: 0;
+  padding-block: var(--ledger-space-1, 4px) var(--ledger-space-2, 8px);
+}
+
+.ledger-step[data-state="blocked"] .ledger-step-detail { color: var(--ledger-warning-ink, inherit); }
+
 @container (max-width: 480px) {
+  .ledger-step-content { grid-column: 1 / -1; }
   .ledger-step { grid-template-columns: auto minmax(0, 1fr); }
   .ledger-step-action { grid-column: 2; }
 }

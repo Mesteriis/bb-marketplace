@@ -25,13 +25,4 @@
   .ledger-billing-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Month close: at most two columns, chosen by the plugin pane width rather than the window, because BB side panels
-   can leave the pane narrow on a wide screen. Amounts and rates stay whole; project names wrap between words. */
-.ledger-billing-grid.ledger-month-close {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(360px, (100% - var(--ledger-gap, 12px)) / 2)), 1fr));
-}
-.ledger-month-close .ledger-billing-table :is(th, td) { overflow-wrap: break-word; }
-.ledger-month-close .ledger-billing-table :is(tbody, tfoot) td:last-child,
-.ledger-month-close .ledger-billing-table td span { white-space: nowrap; }
-
 .ledger-billing-upload { margin-bottom: var(--ledger-gap, 12px); }

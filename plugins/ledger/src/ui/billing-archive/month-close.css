@@ -1,0 +1,18 @@
+/* Month close: one guided path. Amounts, hours and rates stay whole; project names wrap between words. */
+.ledger-month-close { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; container-type: inline-size; }
+.ledger-month-close .ledger-data-table td[data-align="end"] { white-space: nowrap; }
+.ledger-month-close .ledger-data-table td:first-child { overflow-wrap: break-word; }
+
+.ledger-close-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
+}
+.ledger-close-confirm p { flex-basis: 100%; margin: 0; color: var(--ledger-muted, inherit); }
+.ledger-close-confirm label { display: inline-flex; align-items: center; gap: var(--ledger-space-2, 8px); }
+
+/* The plates above the path (Jira, a confirmed rate) and the forms inside a step keep the common gap. */
+.ledger-close-panel { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; }
+.ledger-month-close form { display: grid; gap: var(--ledger-gap, 12px); }
+.ledger-month-close form h3 { margin: 0; }

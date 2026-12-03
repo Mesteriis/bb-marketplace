@@ -18,7 +18,7 @@ import { LedgerOperationScreen } from "../operation-screens/index.ts";
 import { ExpenseScopePicker } from "../../../ui/expense-reconciliation/expenses.ts";
 import { DocumentSources } from "./document-sources.tsx";
 import { CloseWithCompensations } from "./compensations.tsx";
-import { WorkspaceSummary, MonthChecks, ActivityHistory } from "./activity.tsx";
+import { WorkspaceSummary, MonthChecks, ActivityHistory, checkSection, type CheckId } from "./activity.tsx";
 import { OverviewReconciliation } from "./overview-reconciliation.tsx";
 import { RegistryHistory } from "./registry-history.tsx";
 import { EmptyState } from "../../../ui/kit/empty-state.tsx";
@@ -149,7 +149,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
           <WorkspaceSummary key={month} {...props} month={month} contractId={binding?.contractId} showHistory={!context.client}>
             {summary => <LedgerOperationScreen {...common} screen="overview" summary={summary}
               navigation={{ openClose: () => navigate("close"), openTask: id => {
-                if (id === "time" || id === "expenses" || id === "bank") navigate(id);
+                if (id === "time" || id === "meetings" || id === "expenses" || id === "bank") navigate(checkSection(id));
               }, openHistory: () => navigate("history") }} />}
           </WorkspaceSummary>}
       </>;
@@ -212,8 +212,10 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     case "close":
       panel = contract
         ? <MonthChecks key={month} {...props} month={month} contractId={contract.id}>
-            {ready => <CloseWithCompensations client={client} clientId={contract.clientId} contract={contract} month={month}
-              closeAllowed={ready} projects={projects.filter(row => row.clientId === contract.clientId).map(row => row.id)}
+            {(ready, checks) => <CloseWithCompensations client={client} clientId={contract.clientId} contract={contract} month={month}
+              closeAllowed={ready} checks={checks}
+              onAction={action => navigate(action.kind === "invoices" ? "invoices" : checkSection(action.target as CheckId))}
+              projects={projects.filter(row => row.clientId === contract.clientId).map(row => row.id)}
               projectName={id => projects.find(row => row.id === id)?.name ?? id} />}
           </MonthChecks>
         : billingUnavailable();

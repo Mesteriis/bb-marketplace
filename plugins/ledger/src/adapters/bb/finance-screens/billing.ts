@@ -26,7 +26,7 @@ type ClosePanelProps = Party & {
   closeAllowed?: boolean;
   /** Reports after every preview whether the month's rate awaits manual confirmation (null when it does not). */
   onRateRequirement?: (requirement: ManualRequirement | null) => void;
-};
+} & Pick<MonthCloseProps, "checks" | "rateForm" | "adjustments" | "onAction">;
 
 function matches(key: BillingKey, value: BillingKey) {
   return key.contractId === value.contractId && key.month === value.month;
@@ -40,7 +40,7 @@ export function MonthClosePanel({ client, ...props }: ClosePanelProps) {
   });
 }
 
-function CloseData({ rpc, clientId, contract, month, compensations, confirmationId, manualRates, projectName, closeAllowed, onRateRequirement }: Omit<ClosePanelProps, "client"> & { rpc: FinanceRpc }) {
+function CloseData({ rpc, clientId, contract, month, compensations, confirmationId, manualRates, projectName, closeAllowed, onRateRequirement, ...path }: Omit<ClosePanelProps, "client"> & { rpc: FinanceRpc }) {
   const confirmation = useRef(confirmationId);
   const action = useScreenAction();
   const key = { contractId: contract.id, month };
@@ -71,7 +71,7 @@ function CloseData({ rpc, clientId, contract, month, compensations, confirmation
     return { kind: "preview", selection, preview, latest };
   });
   return h("div", null, h(MonthClose, {
-    access: "allowed", data, projectName, closeAllowed,
+    access: "allowed", data, projectName, closeAllowed, ...path,
     async onClose(input) {
       requireSelection(closeAllowed !== false && data.status === "ready" && data.value.kind === "preview"
         && JSON.stringify(schemas["billing.close"].input.parse(input)) === JSON.stringify(

@@ -383,19 +383,27 @@ test("подключённые экраны проводят от проверо
   const contract = page.getByRole("combobox", { name: "Договор", exact: true });
   await contract.selectOption("itq");
   for (const [task, destination] of [
-    ["Учесть встречу", "Время и встречи"],
+    ["Отправить время", "Время и встречи"],
     ["Проверить чек", "Расходы и компенсации"],
     ["Объяснить банковское расхождение", "Банковская сверка"],
   ]) {
     await button(`Открыть задачу «${task}»`).click();
     await heading(destination).waitFor();
-    if (task === "Учесть встречу") await page.getByRole("tablist", { name: "Время и встречи" }).waitFor();
+    if (task === "Отправить время") await page.getByRole("tablist", { name: "Время и встречи" }).waitFor();
     await section("Обзор").click();
   }
   await button("К закрытию месяца").click();
-  await heading("Проверки перед закрытием").waitFor();
-  await button("Открыть задачу «Проверить чек»").waitFor();
-  await page.getByRole("alert").filter({ hasText: "В договоре не выбрано правило пересчёта валюты." }).waitFor();
+  // The close path: the draft keeps «Время собрано» current, the refusal is the rate step's obstacle.
+  const path = page.getByRole("list", { name: "Закрытие месяца" });
+  const stepStates = () => path.locator(":scope > li").evaluateAll(items => items.map(item =>
+    [item.querySelector(".ledger-step-label").firstChild.textContent, item.dataset.state]));
+  await path.getByRole("alert").filter({ hasText: "В договоре не выбрано правило пересчёта валюты." }).waitFor();
+  assert.deepEqual(await stepStates(), [["Время собрано", "active"], ["Встречи разобраны", "done"],
+    ["Курс подтверждён", "blocked"], ["Расчёт", "waiting"], ["Закрыт", "waiting"]]);
+  await path.getByRole("button", { name: "Открыть время", exact: true }).click();
+  await heading("Время и встречи").waitFor();
+  await section("Закрытие месяца").click();
+  await path.getByRole("button", { name: "Открыть время", exact: true }).waitFor();
   await page.getByRole("alert", { name: "Подключения Jira" }).getByText(
     "Synthetic client: Jira не подключена (jira: нет подключения). Списания, внесённые только в Jira, в расчёт не попадут.",
     { exact: true }).waitFor();
@@ -404,7 +412,7 @@ test("подключённые экраны проводят от проверо
   await captureSchemes(page, "month-close-refusal-reason");
 
   await contract.selectOption("second");
-  await page.getByText("Все проверки пройдены.", { exact: true }).waitFor();
+  await path.locator(":scope > li").first().getByText("Все записи месяца отправлены.", { exact: true }).waitFor();
   await section("Счета").click();
   await page.getByText("Нет закрытых расчётов для исходящих счетов.", { exact: true }).waitFor();
   await contract.selectOption("itq");
@@ -579,15 +587,16 @@ test("Закрытие месяца называет причину ручног
   await page.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("customer");
   await section("Закрытие месяца").click();
   await heading("Подтверждение ручного курса").waitFor();
-  await page.getByRole("alert").filter({ hasText: "Курс не подтверждён" }).waitFor();
-  await page.getByText("Курс ЦБ на последний рабочий день месяца нужно подтвердить вручную: "
-    + "производственный календарь за этот месяц не подтверждён.", { exact: true }).waitFor();
-  await page.getByText("Подтвердите курс вручную: укажите последний рабочий день месяца, источник календаря "
-    + "и курс ЦБ на эту дату.", { exact: true }).waitFor();
+  // The form lives in the current step «Курс подтверждён», which names the reason.
+  const current = page.getByRole("list", { name: "Закрытие месяца" }).locator('[aria-current="step"]');
+  await current.getByText("Курс подтверждён", { exact: false }).first().waitFor();
+  await current.getByText("Производственный календарь месяца не подтверждён: укажите последний рабочий день и курс ЦБ вручную.",
+    { exact: true }).waitFor();
+  await current.getByRole("heading", { name: "Подтверждение ручного курса" }).waitFor();
   assert.equal(await page.getByText("Данные Ledger изменились", { exact: false }).count(), 0);
   // Like BB, the stand lets the page follow the system scheme; Ledger then resolves its tokens from it.
   await page.addStyleTag({ content: ":root { color-scheme: light dark; }" });
-  const readiness = page.locator("section").filter({ has: page.getByRole("heading", { name: "Готовность к закрытию" }) });
+  const readiness = page.getByRole("list", { name: "Закрытие месяца" });
   for (const colorScheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme });
     for (const width of [1440, 390]) {

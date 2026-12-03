@@ -41,9 +41,16 @@ try {
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
   const button = name => page.getByRole("button", { name, exact: true });
   const label = name => page.getByLabel(name, { exact: true });
-  await page.getByText("Курс не подтверждён", { exact: true }).waitFor();
-  await page.getByText("Курс ЦБ на последний рабочий день месяца нужно подтвердить вручную: "
-    + "производственный календарь за этот месяц не подтверждён.", { exact: true }).waitFor();
+  // With time and meetings done, the unconfirmed rate is the current step and its form is shown.
+  const steps = page.getByRole("list", { name: "Закрытие месяца" });
+  await steps.waitFor();
+  assert.deepEqual(await steps.locator(":scope > li").evaluateAll(items => items.map(item =>
+    [item.querySelector(".ledger-step-label").firstChild.textContent, item.dataset.state])), [
+    ["Время собрано", "done"], ["Встречи разобраны", "done"], ["Курс подтверждён", "active"], ["Расчёт", "waiting"], ["Закрыт", "waiting"],
+  ]);
+  await steps.getByText("Производственный календарь месяца не подтверждён: укажите последний рабочий день и курс ЦБ вручную.",
+    { exact: true }).waitFor();
+  await steps.locator('[aria-current="step"]').getByText("Форма ручного курса стенда", { exact: true }).waitFor();
   assert.equal(await button("Подтвердить сумму").count(), 0);
   await page.getByRole("heading", { name: "Общий архив MacTower", exact: true }).last().waitFor();
   const archiveRows = page.locator("article").filter({ has: button("Открыть архивный оригинал") });
@@ -62,11 +69,10 @@ try {
   assert.deepEqual(archiveCalls, ["billing.importedList", ...Array(5).fill("billing.importedFile")]);
   await button("Проверенный курс").click();
   await page.getByText("980.123456789012345 RUB за 10 EUR").waitFor();
-  await page.getByText("6 100,00 RUB").waitFor();
-  await page.getByText("30 мин × 2 900,00 RUB/ч", { exact: true }).waitFor();
-  await page.getByText("30 мин × 3 000,00 RUB/ч", { exact: true }).waitFor();
+  await page.getByRole("cell", { name: "6\u00a0100,00", exact: true }).waitFor();
+  await page.getByRole("cell", { name: "2\u00a0900,00 ₽/ч, 3\u00a0000,00 ₽/ч", exact: true }).waitFor();
   await page.getByText("2 RUB/EUR · Соглашение", { exact: true }).waitFor();
-  await page.getByText("Поздние поправки").waitFor();
+  await page.getByRole("status", { name: "Поздние поправки" }).getByText("Закрытая версия 1 сохранится.", { exact: false }).waitFor();
   assert.equal(await button("Подтвердить поправки").isDisabled(), true);
   await label("Подтверждаю сумму расчёта").check();
   await button("Подтвердить поправки").click();
@@ -116,33 +122,36 @@ try {
     @media (prefers-color-scheme: dark) { :root { --card: #121212; } }
   ` });
   const matrix = [
-    { direct: false, project: "2\u00a0950,00 RUB", invoice: "60,00 EUR" },
-    { direct: true, project: "12\u00a0639 JPY", invoice: "12\u00a0639 JPY" },
+    { direct: false, project: "2\u00a0950,00", invoice: "60,00 EUR",
+      headers: ["Проект", "Часы", "Ставка", "Сумма, ₽", "Сумма, €"], rate: "2\u00a0900,00 ₽/ч, 3\u00a0000,00 ₽/ч", hours: "1 ч" },
+    { direct: true, project: "12\u00a0639", invoice: "12\u00a0639 JPY",
+      headers: ["Проект", "Часы", "Ставка", "Сумма, JPY"], rate: "4\u00a0550 JPY/ч", hours: "2 ч 46 мин" },
   ];
-  for (const { direct, project, invoice } of matrix) {
+  for (const { direct, project, invoice, headers, rate, hours } of matrix) {
     if (direct) await button("Сменить вид расчёта").click();
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       for (const colorScheme of ["light", "dark"]) {
         await page.emulateMedia({ colorScheme });
-        const close = page.locator("section").filter({ has: page.getByRole("heading", { name: "Расчёт · 2026-11" }) });
+        const close = page.getByRole("list", { name: "Закрытие месяца 2026-11" });
         const invoices = page.locator("section").filter({
           has: page.getByRole("heading", { name: "Исходящие счета", exact: true }),
         });
-        await close.locator("tbody").getByRole("cell", { name: project, exact: true }).waitFor();
+        await close.locator("tbody td", { hasText: project }).first().waitFor();
+        const table = close.getByRole("table", { name: "Расчёт за 2026-11" });
+        assert.deepEqual(await table.locator("thead th").allTextContents(), headers);
+        assert.deepEqual(await table.locator("tbody").first().locator("td").allTextContents(),
+          ["Проект A Золотая запись долгосрочного сопровождения", hours, rate, project, ...direct ? [] : [""]]);
         await invoices.getByText(invoice, { exact: true }).waitFor();
-        assert.equal(await page.getByText("Курс EUR", { exact: true }).count(), direct ? 0 : 1);
+        await close.getByText(direct ? "Расчёт в валюте договора, курс не нужен."
+          : "ЦБ РФ на 30.11.2026: 980.123456789012345 RUB за 10 EUR", { exact: true }).waitFor();
         assert.equal(await page.getByText("Договорная надбавка", { exact: true }).count(), direct ? 0 : 1);
         assert.equal(await page.getByText(/Расчёт ITQ|Выставить счёт ITQ/).count(), 0);
         await invoices.getByRole("button", { name: direct ? "Выставить счёт" : "Приложить подписанный PDF" }).waitFor();
-        const layout = await close.evaluate(card => ({
-          background: getComputedStyle(card).backgroundColor,
-          fits: document.documentElement.scrollWidth <= innerWidth,
-          columns: getComputedStyle(card.parentElement).gridTemplateColumns.split(" ").length,
-        }));
-        assert.equal(layout.background, colorScheme === "dark" ? "rgb(18, 18, 18)" : "rgb(255, 255, 255)");
-        assert.equal(layout.fits, true);
-        assert.equal(layout.columns, width === 390 ? 1 : 2);
+        assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("body *")]
+          .filter(element => element.getBoundingClientRect().right > innerWidth + 0.5)
+          .map(element => `${element.tagName}.${element.className}: ${element.textContent.slice(0, 40)}`).slice(0, 3)), [],
+          `Выход за ширину · ${width}px · ${colorScheme}`);
         // Month close rules stay local: the shared grid keeps its 1.3 : 1 columns and other tables wrap as before.
         const shared = await invoices.evaluate(card => ({
           columns: getComputedStyle(card.parentElement).gridTemplateColumns.split(" ").map(parseFloat),
@@ -173,11 +182,11 @@ try {
               return new Set([...range.getClientRects()].filter(rect => rect.width > 0).map(rect => Math.round(rect.top)));
             };
             const problems = [];
-            for (const cell of table.querySelectorAll("th, td")) {
+            for (const cell of [...table.querySelectorAll("th, td")].filter(cell => cell.getClientRects().length)) {
               const text = cell.textContent;
               const values = cell.matches(":last-child:not(:first-child)") && cell.closest("tbody, tfoot") ? [text]
-                : [...text.matchAll(/[\d\u00a0]+(?:,\d+)? [A-Z]{3}(?:\/ч)?|\d+ (?:ч|мин|с)|[^\s×]+/g)].map(match => match[0]);
-              for (const value of values) {
+                : [...text.matchAll(/\d[\d\u00a0]*(?:,\d+)?(?: (?:[A-Z]{3}|[₽€]))?(?:\/ч)?|\d+ (?:ч|мин|с)|[^\s×,]+/g)].map(match => match[0]);
+              for (const value of values.filter(Boolean)) {
                 const tops = lines(cell, value);
                 if (Array.isArray(tops) || tops.size !== 1) problems.push(`${value}: ${Array.isArray(tops) ? tops[0] : tops.size} строк`);
               }

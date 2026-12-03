@@ -42,6 +42,8 @@
   .ledger-data-table :is(td, th) { border: 0; }
   .ledger-data-table td { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--ledger-space-2, 8px); padding-block: 2px; }
   .ledger-data-table td[data-align="end"] { text-align: start; }
+  /* A stacked row shows only what it has: no caption over an empty value. */
+  .ledger-data-table td:empty { display: none; }
   .ledger-data-table td::before { content: attr(data-label); color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
   .ledger-data-table .ledger-table-group { display: block; border: 0; }
   .ledger-data-table .ledger-table-group th { display: block; }

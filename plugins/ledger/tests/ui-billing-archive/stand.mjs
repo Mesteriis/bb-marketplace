@@ -76,7 +76,11 @@ function Stand() {
     h(ImportedInvoicesPanel, { client: archiveClient.current }),
     h("button", { onClick: () => setFailOpen(true) }, "Запретить открытие"),
     h(MonthClose, {
-      access, projectName: id => id === "A" ? "Проект A Золотая запись долгосрочного сопровождения" : id,
+      access, checks: ready([
+        { id: "time", title: "Отправить время", detail: "", completed: true },
+        { id: "meetings", title: "Учесть встречу", detail: "Все встречи месяца разобраны", completed: true },
+      ]),
+      rateForm: h("p", null, "Форма ручного курса стенда"), projectName: id => id === "A" ? "Проект A Золотая запись долгосрочного сопровождения" : id,
       data: ready(verified
         ? { kind: "preview", selection, latest: closed, preview: { calculation: previewCalculation, savedVersion: 1, changed: true, digest: (sameCurrency ? "c" : "b").repeat(64) } }
         : { kind: "unverified-rate", lastWorkingDay: null }),

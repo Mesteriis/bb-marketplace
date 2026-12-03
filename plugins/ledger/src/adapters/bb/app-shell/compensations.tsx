@@ -8,7 +8,7 @@ import { ClosePanel } from "./close.tsx";
 type CloseProps = ComponentProps<typeof ClosePanel>;
 type Allocation = z.infer<typeof selection>["compensations"][number];
 
-export function CloseWithCompensations({ projects, ...props }: Omit<CloseProps, "compensations"> & { projects: readonly string[] }) {
+export function CloseWithCompensations({ projects, ...props }: Omit<CloseProps, "compensations" | "adjustments"> & { projects: readonly string[] }) {
   const [claims, setClaims] = useState<Allocation[]>([]);
   const [error, setError] = useState("");
   const session = props.client.getSession();
@@ -20,8 +20,7 @@ export function CloseWithCompensations({ projects, ...props }: Omit<CloseProps, 
     }));
   });
   const eligible = data.status === "ready" ? data.value : [];
-  return <>
-    {allowExpenses && <details>
+  const adjustments = allowExpenses && <details className="ledger-close-adjustments">
       <summary>Компенсации месяца</summary>
       {data.status === "loading" && <p role="status">Загрузка подтверждённых компенсаций…</p>}
       {data.status === "error" && <p role="alert">{data.message}</p>}
@@ -56,7 +55,6 @@ export function CloseWithCompensations({ projects, ...props }: Omit<CloseProps, 
         <button type="button" onClick={() => setClaims(previous => previous.filter(item => item !== claim))}>Убрать из расчёта</button>
       </li>)}</ul>}
       {error && <p role="alert">{error}</p>}
-    </details>}
-    <ClosePanel key={JSON.stringify(claims)} {...props} compensations={claims} />
-  </>;
+    </details>;
+  return <ClosePanel key={JSON.stringify(claims)} {...props} compensations={claims} adjustments={adjustments || undefined} />;
 }

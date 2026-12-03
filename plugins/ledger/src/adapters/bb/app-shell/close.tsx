@@ -20,7 +20,7 @@ function JiraCloseNotices({ client, clientId }: Pick<Props, "client"> & { client
   return <JiraNotices notices={data.value} place="close" />;
 }
 
-type Props = Omit<ComponentProps<typeof MonthClosePanel>, "confirmationId" | "manualRates" | "onRateRequirement">;
+type Props = Omit<ComponentProps<typeof MonthClosePanel>, "confirmationId" | "manualRates" | "onRateRequirement" | "rateForm">;
 
 export function ClosePanel(props: Props) {
   const { client, contract, month } = props;
@@ -61,26 +61,28 @@ export function ClosePanel(props: Props) {
     }
   }
 
-  return <>
-    <JiraCloseNotices client={client} clientId={contract.clientId} />
-    <MonthClosePanel {...props} confirmationId={confirmationId} onRateRequirement={setRequirement} />
-    {manual && !confirmationId && <form className="ledger-manual-rate" onSubmit={event => void submit(event)}>
-      <h2>Подтверждение ручного курса</h2>
-      <FieldGrid>
-        <Field label="Последний рабочий день">{control => manual.date
-          ? <DateField {...control} value={manual.date} />
-          : <DateField {...control} name="date" required min={month + "-01"} max={month + "-31"} />}</Field>
-        <Field label="Источник календаря" wide>{control => <input {...control} name="calendar" required maxLength={2000} />}</Field>
-        <Field label="Источник котировок" wide>{control => <input {...control} name="source" required maxLength={2000} />}</Field>
-        <Field label="Причина ручного подтверждения" wide>{control => <input {...control} name="reason" required maxLength={2000} />}</Field>
-        <Field label="Курс EUR в RUB">{control => <input {...control} name="eur" inputMode="decimal" required />}</Field>
-        <Field label="Номинал EUR">{control => <input {...control} name="eurNominal" type="number" min="1" defaultValue="1" required />}</Field>
-        <Field label="Курс USD в RUB">{control => <input {...control} name="usd" inputMode="decimal" required />}</Field>
-        <Field label="Номинал USD">{control => <input {...control} name="usdNominal" type="number" min="1" defaultValue="1" required />}</Field>
-      </FieldGrid>
-      <Button rank="primary" type="submit" disabled={busy}>Подтвердить ручной курс</Button>
-    </form>}
+  // Shown by the close path only while «Курс подтверждён» is the current step.
+  const rateForm = manual && !confirmationId && <form className="ledger-manual-rate" onSubmit={event => void submit(event)}>
+    <h3>Подтверждение ручного курса</h3>
+    <FieldGrid>
+      <Field label="Последний рабочий день">{control => manual.date
+        ? <DateField {...control} value={manual.date} />
+        : <DateField {...control} name="date" required min={month + "-01"} max={month + "-31"} />}</Field>
+      <Field label="Источник календаря" wide>{control => <input {...control} name="calendar" required maxLength={2000} />}</Field>
+      <Field label="Источник котировок" wide>{control => <input {...control} name="source" required maxLength={2000} />}</Field>
+      <Field label="Причина ручного подтверждения" wide>{control => <input {...control} name="reason" required maxLength={2000} />}</Field>
+      <Field label="Курс EUR в RUB">{control => <input {...control} name="eur" inputMode="decimal" required />}</Field>
+      <Field label="Номинал EUR">{control => <input {...control} name="eurNominal" type="number" min="1" defaultValue="1" required />}</Field>
+      <Field label="Курс USD в RUB">{control => <input {...control} name="usd" inputMode="decimal" required />}</Field>
+      <Field label="Номинал USD">{control => <input {...control} name="usdNominal" type="number" min="1" defaultValue="1" required />}</Field>
+    </FieldGrid>
     {error && <Notice tone="error">{error}</Notice>}
+    <div><Button rank="primary" type="submit" disabled={busy}>Подтвердить ручной курс</Button></div>
+  </form>;
+
+  return <div className="ledger-close-panel">
+    <JiraCloseNotices client={client} clientId={contract.clientId} />
     {confirmationId && <Notice>Курс подтверждён.</Notice>}
-  </>;
+    <MonthClosePanel {...props} confirmationId={confirmationId} onRateRequirement={setRequirement} rateForm={rateForm || undefined} />
+  </div>;
 }

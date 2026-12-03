@@ -65,14 +65,7 @@ export function minorUnits(value: string, places: number, maxDigits: number) {
   return digits;
 }
 
-export function money(minor: string, currency: string, places = 2) {
-  const value = BigInt(minor);
-  const scale = 10n ** BigInt(places);
-  const absolute = value < 0n ? -value : value;
-  const whole = (absolute / scale).toLocaleString("ru-RU");
-  const fraction = places ? "," + (absolute % scale).toString().padStart(places, "0") : "";
-  return `${value < 0n ? "−" : ""}${whole}${fraction} ${currency}`;
-}
+export { money } from "../kit/money.ts";
 
 export function dataValue(data: FormData, key: string) {
   return String(data.get(key) ?? "").trim();
