@@ -56,6 +56,12 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   useEffect(() => {
     if (section !== "time" && context.timeTab) changeContext(current => current.timeTab ? { ...current, timeTab: undefined } : current);
   }, [section, context.timeTab, changeContext]);
+  // «К компенсации» from the overview lasts while the owner stays on the expenses.
+  useEffect(() => {
+    if (section !== "expenses" && context.expenseFilter) {
+      changeContext(current => current.expenseFilter ? { ...current, expenseFilter: undefined } : current);
+    }
+  }, [section, context.expenseFilter, changeContext]);
   const setContext = useCallback((next: Parameters<LedgerScreenProps["setContext"]>[0]) => {
     if (sessionIsCurrent()) changeContext(next);
   }, [sessionIsCurrent, changeContext]);

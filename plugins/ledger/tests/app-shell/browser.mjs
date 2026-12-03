@@ -395,6 +395,12 @@ test("подключённые экраны проводят от проверо
   await heading("Расходы и компенсации").waitFor();
   // The row opens the expenses with the «К компенсации» filter on.
   await page.getByRole("table", { name: "Траты к компенсации" }).getByText("Учебный поставщик", { exact: true }).waitFor();
+  // The filter lasts while the owner stays on the expenses: leaving the section drops it.
+  await section("Обзор").click();
+  await pending.waitFor();
+  await section("Расходы и компенсации").click();
+  await page.getByRole("table", { name: "Расходы за ноябрь 2026" }).getByText("Учебный поставщик", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "К компенсации", exact: true }).first().getAttribute("aria-pressed"), "false");
   await section("Обзор").click();
   await pending.getByRole("button", { name: "К сверке", exact: true }).click();
   await heading("Банковская сверка").waitFor();
