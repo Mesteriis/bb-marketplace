@@ -182,7 +182,13 @@ try {
   await bulk.getByRole("button", { name: "Отмена", exact: true }).click();
   assert.equal(await bulk.count(), 0);
   assert.equal((await calls(page, "meetingSkip")).length, 2);
+  // A failure part way names how many were skipped.
+  await page.evaluate(() => { window.ledgerFailSkip = true; });
   await button("Пропустить все без задачи (1)").click();
+  await bulk.getByRole("button", { name: "Пропустить все", exact: true }).click();
+  await page.getByText("Пропущено 0 из 1. Синтетический сбой пропуска", { exact: true }).waitFor();
+  await page.evaluate(() => { window.ledgerFailSkip = false; });
+  if (await bulk.count() === 0) await button("Пропустить все без задачи (1)").click();
   await bulk.getByRole("button", { name: "Пропустить все", exact: true }).click();
   await page.getByText("Пропущено встреч без задачи: 1.", { exact: true }).waitFor();
   assert.deepEqual((await calls(page, "meetingSkip")).at(-1), { subject: "ev-free", skipped: true });

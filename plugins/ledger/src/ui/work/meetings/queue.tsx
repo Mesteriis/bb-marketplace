@@ -167,7 +167,17 @@ export function MeetingQueue({ queue, operations, time, projects, projectIds, ca
   const unassigned = own.filter(item => item.state === "unassigned");
   function skipUnassigned() {
     void act(async () => {
-      for (const item of unassigned) await operations.meetingSkip({ subject: meetingSubject(item), skipped: true });
+      let done = 0;
+      try {
+        for (const item of unassigned) {
+          await operations.meetingSkip({ subject: meetingSubject(item), skipped: true });
+          done++;
+        }
+      } catch (issue) {
+        // Some may already be skipped: say how many, then why the rest were not.
+        if (done) refresh();
+        throw new Error(`Пропущено ${done} из ${unassigned.length}. ${describeIssue(issue)}`);
+      }
       setBulk(false);
     }, `Пропущено встреч без задачи: ${unassigned.length}.`);
   }

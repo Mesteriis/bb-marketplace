@@ -87,6 +87,7 @@ const meetingQueue = {
   },
   async meetingUnbind(input) { calls.push(["meetingUnbind", input]); return {}; },
   async meetingSkip(input) {
+    if (window.ledgerFailSkip) throw new Error("Синтетический сбой пропуска");
     calls.push(["meetingSkip", input]);
     // Returning a meeting restores the state it had before it was skipped, as the server's queue does.
     items = items.map(row => row.subjects.includes(input.subject)
