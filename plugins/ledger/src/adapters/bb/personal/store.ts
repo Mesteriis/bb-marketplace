@@ -1,7 +1,7 @@
 // Persistence of the personal operations: label rows, the owner's category changes, rules and the journal.
 import { storedCategory, type StoredCategory } from "../../../core/personal/categories.ts";
 import { ownerLabel, type OwnerLabel, type RuleLabel } from "../../../core/personal/label.ts";
-import { rule, type Rule } from "../../../core/personal/rules.ts";
+import { checkRule, rule, type Rule } from "../../../core/personal/rules.ts";
 import type { ImportDatabase } from "../import.ts";
 import {
   appliedRule, personalCategoriesTable, personalJournalTable, personalLabelsTable, personalRulesTable, personalTablesDdl, ruleLabel,
@@ -29,20 +29,38 @@ export function openPersonalStore(db: ImportDatabase) {
     }));
   }
 
-  /** Rules in order; a stored rule that no longer reads (e.g. of a removed kind) takes no part and is skipped. */
-  function rules(): StoredRule[] {
-    return db.prepare(`SELECT * FROM ${personalRulesTable} ORDER BY position, id`).all().flatMap(row => {
-      let body: unknown;
+  /**
+   * Rules in order. A stored rule that does not pass the checks of a new rule (an earlier kind, a pattern that does not
+   * build) takes no part in labelling; it is listed apart so the owner can delete it.
+   */
+  function read() {
+    const valid: StoredRule[] = [];
+    const broken: { id: string; position: number; text: string }[] = [];
+    for (const row of db.prepare(`SELECT * FROM ${personalRulesTable} ORDER BY position, id`).all()) {
+      let value: Rule | undefined;
+      let text = "";
       try {
-        body = JSON.parse(String(row.body));
+        const body = JSON.parse(String(row.body)) as { match?: { text?: unknown } };
+        text = typeof body.match?.text === "string" ? body.match.text.slice(0, 200) : "";
+        value = checkRule(body);
       } catch {
-        return [];
+        value = undefined;
       }
-      const value = rule.safeParse(body);
-      const applied = row.applied === null ? null : appliedRule.safeParse(JSON.parse(String(row.applied))).data ?? null;
-      return value.success ? [{ ...value.data, position: Number(row.position), applied }] : [];
-    });
+      if (!value || value.id !== row.id) {
+        broken.push({ id: String(row.id), position: Number(row.position), text });
+        continue;
+      }
+      let applied: StoredRule["applied"] = null;
+      try {
+        applied = row.applied === null ? null : appliedRule.safeParse(JSON.parse(String(row.applied))).data ?? null;
+      } catch {
+        applied = null;
+      }
+      valid.push({ ...value, position: Number(row.position), applied });
+    }
+    return { valid, broken };
   }
+  const rules = () => read().valid;
 
   return {
     keyOf,
@@ -66,6 +84,7 @@ export function openPersonalStore(db: ImportDatabase) {
         ON CONFLICT(id) DO UPDATE SET body=excluded.body`).run(value.id, JSON.stringify(storedCategory.parse(value)));
     },
     rules,
+    brokenRules: () => read().broken,
     saveRule(value: Rule, position: number, applied: StoredRule["applied"]) {
       db.prepare(`INSERT INTO ${personalRulesTable} (id, position, body, applied) VALUES (?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET position=excluded.position, body=excluded.body, applied=excluded.applied`)

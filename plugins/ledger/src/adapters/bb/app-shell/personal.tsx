@@ -44,7 +44,7 @@ function PersonalData({ call, canExpenses, month }: Pick<LedgerScreenProps, "cal
   const { data: categories, refresh: refreshCategories } = useFinanceData(async () =>
     schemas["personal.categories"].output.parse(await call("personal.categories", {})).categories);
   const { data: rules, refresh: refreshRules } = useFinanceData(async () =>
-    schemas["personal.rules"].output.parse(await call("personal.rules", {})).rules);
+    schemas["personal.rules"].output.parse(await call("personal.rules", {})));
   const { data: summary, refresh: refreshSummary } = useFinanceData(async () =>
     schemas["personal.summary"].output.parse(await call("personal.summary", { month })));
   // The loaders read the filter and month of their render: a change reloads after it renders, not on the first mount.

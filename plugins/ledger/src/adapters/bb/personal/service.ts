@@ -306,7 +306,7 @@ export function createPersonal(deps: {
     renameCategory: (actor: Actor, id: string, name: string) => categoryChange(actor, id, current => ({ ...current, name: name.trim() })),
     hideCategory: (actor: Actor, id: string, hidden: boolean) => categoryChange(actor, id, current => ({ ...current, hidden })),
 
-    rules: () => ({ rules: ruleViews() }),
+    rules: () => ({ rules: ruleViews(), broken: store.brokenRules().map(({ id, text }) => ({ id, text })) }),
 
     createRule(actor: Actor, input: RuleInput) {
       const value = checkedRule(input);

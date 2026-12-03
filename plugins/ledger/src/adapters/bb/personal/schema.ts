@@ -2,7 +2,7 @@
 // operation, so an operation that exists is the only thing a label can describe.
 import { storedCategory } from "../../../core/personal/categories.ts";
 import { ownerLabel } from "../../../core/personal/label.ts";
-import { rule } from "../../../core/personal/rules.ts";
+import { checkRule } from "../../../core/personal/rules.ts";
 import { z } from "zod";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -52,7 +52,13 @@ export function verifyPersonalRows(db: ImportDatabase) {
     requireIntegrity(storedCategory.safeParse(parseJson(row.body)).data?.id === row.id);
   }
   for (const row of db.prepare(`SELECT id, body, applied FROM main.${personalRulesTable}`).all()) {
-    requireIntegrity(rule.safeParse(parseJson(row.body)).data?.id === row.id
+    let id: string | undefined;
+    try {
+      id = checkRule(parseJson(row.body)).id;
+    } catch {
+      id = undefined;
+    }
+    requireIntegrity(id === row.id
       && (row.applied === null || appliedRule.safeParse(parseJson(row.applied)).success));
   }
 }

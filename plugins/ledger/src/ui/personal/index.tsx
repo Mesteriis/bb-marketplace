@@ -29,7 +29,8 @@ export interface PersonalScreenProps {
   setFilter(filter: OperationFilter): void;
   operations: Data<OperationsPage>;
   categories: Data<readonly Category[]>;
-  rules: Data<readonly RuleView[]>;
+  /** `broken`: stored rules that no longer pass the checks; they label nothing and may only be deleted. */
+  rules: Data<{ rules: readonly RuleView[]; broken: readonly { id: string; text: string }[] }>;
   /** The month of the totals; the context bar above the section chooses it. */
   month: string;
   summary: Data<MonthSummary>;

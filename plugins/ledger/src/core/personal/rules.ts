@@ -32,7 +32,8 @@ export type Rule = z.output<typeof rule>;
 export const describedLength = 1000;
 const maxAlternatives = 20;
 
-const fold = (text: string) => text.toLocaleLowerCase("ru");
+/** Case and Unicode form do not matter: «é» typed as one code point or as «e» with an accent is the same letter. */
+const fold = (text: string) => text.normalize("NFC").toLocaleLowerCase("ru").normalize("NFC");
 
 /** A pattern as alternatives of literal pieces; `*` separates the pieces. */
 function compilePattern(text: string) {

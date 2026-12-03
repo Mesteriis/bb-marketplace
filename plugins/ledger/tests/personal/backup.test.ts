@@ -69,6 +69,10 @@ test("резервная копия: новый снимок с разметко
   // The applied rule answers its repeat from the restored record.
   assert.deepEqual(await target.call("personal.applyRule", { id: ruleId, confirmation: planned.token }), { ruleId, changed: 1 });
 
+  // A rule that passes the schema but does not build is refused by the snapshot checks.
+  target.db.prepare("UPDATE ledger_personal_rules SET body=json_set(body, '$.match', json('{\"kind\":\"pattern\",\"text\":\"a|\"}'))").run();
+  assert.throws(() => capture(target.db, "2026-12-03T12:00:00.000Z", 10_000_000), /целостность/u);
+  target.db.prepare("DELETE FROM ledger_personal_rules").run();
   // A broken label body is refused by the snapshot checks.
   target.db.exec("UPDATE ledger_personal_labels SET owner='{\"sphere\":\"transfer\"}' WHERE id='s3'");
   assert.throws(() => capture(target.db, "2026-12-03T12:00:00.000Z", 10_000_000), /целостность/u);

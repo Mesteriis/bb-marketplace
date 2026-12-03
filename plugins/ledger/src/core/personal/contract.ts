@@ -79,7 +79,11 @@ export const personalRpcSchemas = {
   },
   "personal.renameCategory": { input: z.strictObject({ id: categoryId, name: categoryName }), output: categoryView },
   "personal.hideCategory": { input: z.strictObject({ id: categoryId, hidden: z.boolean() }), output: categoryView },
-  "personal.rules": { input: z.strictObject({}), output: z.strictObject({ rules: ruleView.array() }) },
+  /** `broken`: stored rules that no longer pass the checks; they label nothing and may only be deleted. */
+  "personal.rules": {
+    input: z.strictObject({}),
+    output: z.strictObject({ rules: ruleView.array(), broken: z.array(z.strictObject({ id: z.string(), text: z.string() })) }),
+  },
   "personal.createRule": { input: ruleBody.extend({ id: z.uuid() }), output: ruleView },
   "personal.updateRule": { input: ruleBody.extend({ id: rule.shape.id }), output: ruleView },
   "personal.reorderRules": { input: z.strictObject({ order: rule.shape.id.array().max(500) }), output: z.strictObject({ rules: ruleView.array() }) },

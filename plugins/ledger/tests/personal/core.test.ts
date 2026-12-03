@@ -165,3 +165,13 @@ test("итоги: месяц с одним возвратом — траты с�
   // Three months later the refund leaves the window.
   assert.deepEqual(monthSummary("2026-07", categories, rows).regions[0].currencies, []);
 });
+
+test("шаблон и описание сравниваются после нормализации NFC: «é» в двух формах", () => {
+  const composed = "caf\u00e9";
+  const decomposed = "cafe\u0301";
+  for (const [kind, text, description] of [["pattern", composed, decomposed], ["pattern", decomposed, composed],
+    ["contains", composed, `Pago ${decomposed.toUpperCase()} Sintesis`], ["contains", decomposed, composed]] as const) {
+    const value = checkRule({ id: "n", match: { kind, text }, action: { category: "cafe" } });
+    assert.equal(firstMatch([value], op("-1", description), categoryList([]))?.id, "n", `${kind} ${text.length} ${description.length}`);
+  }
+});

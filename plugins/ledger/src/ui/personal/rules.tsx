@@ -37,11 +37,26 @@ export function RulesTab(props: Props) {
     {outcome && <p className="ledger-feedback" role="status">{outcome}</p>}
     {rules.status === "loading" && <p role="status">Загрузка правил…</p>}
     {rules.status === "error" && <Notice tone="error">{rules.message}</Notice>}
-    {rules.status === "ready" && (rules.value.length
-      ? <RuleTable {...props} list={rules.value} catalog={list} title={title} editing={editing} setEditing={setEditing}
+    {rules.status === "ready" && rules.value.broken.length > 0 && <BrokenRules {...props} broken={rules.value.broken} />}
+    {rules.status === "ready" && (rules.value.rules.length
+      ? <RuleTable {...props} list={rules.value.rules} catalog={list} title={title} editing={editing} setEditing={setEditing}
         setOutcome={setOutcome} />
       : <EmptyState>Правил пока нет.</EmptyState>)}
   </div>;
+}
+
+/** Stored rules that no longer pass the checks: they label nothing; the owner can only delete them. */
+function BrokenRules({ broken, deleteRule }: Props & { broken: readonly { id: string; text: string }[] }) {
+  const action = useAction();
+  return <Notice tone="warning" label="Неисправные правила">
+    <p className="ledger-personal-strong">Эти правила не проходят проверку и ничего не размечают. Удалите их и заведите заново.</p>
+    <ul className="ledger-personal-list">{broken.map(row => <li key={row.id}>
+      <span className="ledger-personal-words">«{row.text || "без условия"}»</span>{" "}
+      <Button rank="quiet" disabled={action.busy} aria-label={`Удалить неисправное правило «${row.text}»`}
+        onClick={() => action.run(() => deleteRule(row.id))}>Удалить</Button>
+    </li>)}</ul>
+    {action.feedback}
+  </Notice>;
 }
 
 function RuleTable(props: Props & { list: readonly RuleView[]; catalog: readonly Category[]; title(id: string): string;

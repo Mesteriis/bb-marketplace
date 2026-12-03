@@ -292,3 +292,19 @@ test("пустая ручная разметка не пишется: одна �
   const [row] = await rows(call);
   assert.deepEqual([row.sphere, row.reason, row.source], ["excluded", "Возмещено работодателем", "rule"]);
 });
+
+test("правило, которое проходит схему, но не собирается, не ломает раздел и удаляется с экрана", async t => {
+  const { call, db, personal } = await profile(t);
+  for (const [index, text] of ["a|", "*", "|", Array.from({ length: 21 }, (_, n) => `w${n}`).join("|")].entries()) {
+    db.prepare("INSERT INTO ledger_personal_rules (id, position, body, applied) VALUES (?, ?, ?, NULL)")
+      .run(uuid(20 + index), index, JSON.stringify({ id: uuid(20 + index), match: { kind: "pattern", text }, action: { category: "groceries" } }));
+  }
+  await csv(call, personal, ["u1,2026-11-01,-1.00,EUR,aaaa"]);
+  assert.deepEqual((await rows(call)).map(brief), [["u1", "personal", null, "default"]]);
+  assert.equal((await call("personal.summary", { month: "2026-11" }) as { regions: unknown[] }).regions.length, 2);
+  const listed = await call("personal.rules") as { rules: unknown[]; broken: { id: string }[] };
+  assert.deepEqual([listed.rules, listed.broken.map(row => row.id)], [[], [uuid(20), uuid(21), uuid(22), uuid(23)]]);
+  await call("personal.createRule", { id: uuid(30), match: { kind: "contains", text: "aaaa" }, action: { category: "cafe" } });
+  assert.deepEqual(await call("personal.deleteRule", { id: uuid(20) }), { deleted: true });
+  assert.equal((await call("personal.rules") as { broken: unknown[] }).broken.length, 3);
+});

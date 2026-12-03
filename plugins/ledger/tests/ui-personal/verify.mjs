@@ -45,9 +45,13 @@ async function seed(rpc, token) {
 }
 
 test("личные финансы: операции, разметка пачкой, расход, правило, итоги, категории", { timeout: 240_000 }, async t => {
-  const { post, rpc, unlock } = await setup(t);
+  const { bb, post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(rpc, token);
+  // A stored rule that passes the schema but does not build (e.g. from an edited database): listed apart, deletable.
+  bb.storage.database().prepare("INSERT INTO ledger_personal_rules (id, position, body, applied) VALUES (?, 9, ?, NULL)")
+    .run("9a6b8a3e-6f0c-4d8a-9a51-000000000099", JSON.stringify({ id: "9a6b8a3e-6f0c-4d8a-9a51-000000000099",
+      match: { kind: "pattern", text: "a|" }, action: { category: "groceries" } }));
   await post("/owner/revoke", token);
   const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T05:00:00Z" }, workspacePath);
   await page.addStyleTag({ content: ":root { --success: #1f8a5b; --warning: #b26b00; --destructive: #c4314b; }" +
@@ -211,5 +215,7 @@ test("личные финансы: операции, разметка пачко
   await dialog.getByRole("button", { name: "Удалить и пересчитать" }).click();
   await body.getByText("Разметка пересчитана: 2.", { exact: true }).waitFor();
   await body.getByText("Правил пока нет.", { exact: true }).waitFor();
+  await body.getByRole("button", { name: "Удалить неисправное правило «a|»" }).click();
+  await body.getByRole("status", { name: "Неисправные правила" }).waitFor({ state: "detached" });
   assert.deepEqual(errors, []);
 });
