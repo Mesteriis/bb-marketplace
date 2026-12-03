@@ -86,6 +86,12 @@ try {
   assert.deepEqual(await calls(page, "meeting"), []);
   if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, "time-confirm-1440-light.png") });
   await confirm.getByLabel("Подтверждаю длительность 30 мин").check();
+  // Changing the minutes withdraws the confirmation: the owner confirms the new figure.
+  await row("Обзор ABC-1").getByLabel("Минуты встречи «Обзор ABC-1»").fill("31");
+  assert.equal(await confirm.getByLabel("Подтверждаю длительность 31 мин").isChecked(), false);
+  assert.equal(await confirm.getByRole("button", { name: "Списать встречу" }).isDisabled(), true);
+  await row("Обзор ABC-1").getByLabel("Минуты встречи «Обзор ABC-1»").fill("30");
+  await confirm.getByLabel("Подтверждаю длительность 30 мин").check();
   await confirm.getByRole("button", { name: "Списать встречу" }).click();
   await page.getByText("Встреча списана.", { exact: true }).waitFor();
   const [scheduled] = await calls(page, "meeting");

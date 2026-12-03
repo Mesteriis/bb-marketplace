@@ -132,7 +132,11 @@ export function MeetingQueue({ queue, operations, time, projects, projectIds, ca
         title: item.title || "Без названия",
         minutes: writable
           ? <input className="ledger-minutes" type="number" min="1" max="1440" step="1" value={value}
-            aria-label={`Минуты встречи «${item.title}»`} onChange={event => setMinutes({ ...minutes, [subject]: event.currentTarget.value })} />
+            aria-label={`Минуты встречи «${item.title}»`} onChange={event => {
+              setMinutes({ ...minutes, [subject]: event.currentTarget.value });
+              // A confirmed duration is the figure that was confirmed: new minutes need a new confirmation.
+              setConfirmed({ ...confirmed, [subject]: false });
+            }} />
           : item.minutes === null ? "—" : hoursMinutes(item.minutes * 60),
         recorded: item.recorded ? "есть" : "нет",
         task: <span className="ledger-meeting-task">{task}</span>,
