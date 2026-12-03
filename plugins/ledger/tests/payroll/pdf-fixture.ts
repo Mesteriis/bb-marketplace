@@ -82,7 +82,11 @@ export function encryptedPdf() {
 
 /** A small file whose one Flate stream inflates to `repeat` text operations: a decompression bomb in miniature. */
 export function compressedBombPdf(deflate: (data: Uint8Array) => Uint8Array, repeat: number) {
-  const content = deflate(new TextEncoder().encode("BT /F1 9 Tf 10 10 Td (a) Tj ET\n".repeat(repeat)));
+  return pdfWithStream(deflate(new TextEncoder().encode("BT /F1 9 Tf 10 10 Td (a) Tj ET\n".repeat(repeat))));
+}
+
+/** A one-page PDF whose content is the given Flate-compressed bytes (for raw-byte bombs). */
+export function pdfWithStream(content: Uint8Array) {
   const head = assemble([
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
