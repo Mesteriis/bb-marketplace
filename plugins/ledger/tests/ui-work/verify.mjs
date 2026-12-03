@@ -191,7 +191,22 @@ async function verifyRegistry(width, colorScheme) {
     await button("Сохранить клиента").click();
     await button("Изменить клиента").click();
     await select("Клиент").selectOption("second-client");
-    assert.equal(await button("Сохранить клиента").count(), 0, "Смена клиента закрывает его редактор");
+    assert.equal(await button("Сохранить клиента").count(), 0, "Смена клиента закрывает его нетронутый редактор");
+    await select("Клиент").selectOption("testovyy-klient");
+    // A form with unsaved changes asks before another client is opened, from the selector or the list.
+    await button("Изменить клиента").click();
+    await field("Название").fill("Несохранённое имя");
+    await select("Клиент").selectOption("second-client");
+    const leave = page.getByRole("dialog", { name: "Несохранённые изменения" });
+    await leave.getByText("Изменения в форме не сохранены. Открыть другого клиента без сохранения?", { exact: true }).waitFor();
+    await leave.getByRole("button", { name: "Отмена", exact: true }).click();
+    assert.equal(await field("Название").inputValue(), "Несохранённое имя");
+    assert.equal(await select("Клиент").inputValue(), "testovyy-klient");
+    await page.getByRole("button", { name: "Открыть клиента Second Client", exact: true }).click();
+    await leave.getByRole("button", { name: "Открыть без сохранения", exact: true }).click();
+    await page.getByRole("region", { name: "Клиент Second Client", exact: true }).waitFor();
+    assert.equal(await button("Сохранить клиента").count(), 0);
+    assert.equal((await inputs("update")).filter(row => row.name === "Несохранённое имя").length, 0);
     await select("Клиент").selectOption("testovyy-klient");
 
     await button("Маршрут договоров").click();

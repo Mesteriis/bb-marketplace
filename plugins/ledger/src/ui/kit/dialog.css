@@ -1,0 +1,16 @@
+.ledger-dialog {
+  inline-size: min(480px, calc(100vw - 32px));
+  padding: var(--ledger-space-4, 16px);
+  border: 1px solid var(--ledger-line, GrayText);
+  border-radius: var(--ledger-radius-card, 10px);
+  background: var(--ledger-paper, Canvas);
+  color: var(--ledger-paper-ink, CanvasText);
+  font-size: var(--ledger-text, 13px);
+}
+.ledger-dialog:not([open]) { display: none; }
+.ledger-dialog[open] { display: grid; gap: var(--ledger-gap, 12px); }
+.ledger-dialog h2 { margin: 0; font-size: var(--ledger-title-section, 15px); font-weight: var(--ledger-title-weight, 650); }
+.ledger-dialog p { margin: 0; }
+.ledger-dialog::backdrop { background: color-mix(in oklab, black 45%, transparent); }
+.ledger-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ledger-space-2, 8px); }
+.ledger-dialog .ledger-button[data-danger] { background: var(--ledger-danger, #b42318); border-color: var(--ledger-danger, #b42318); color: #fff; }

@@ -1,5 +1,6 @@
-import { createElement as h, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createElement as h, Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { WorkSelection } from "../../../ui/work/index.tsx";
+import { ConfirmDialog } from "../../../ui/kit/dialog.tsx";
 import { LedgerContentHeading } from "../../../ui/shell/content-heading.ts";
 import { LedgerShell } from "../../../ui/shell/ledger-shell.ts";
 import { sectionTitles, type LedgerSection } from "../../../ui/shell/sections.ts";
@@ -57,6 +58,15 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   const setContext = useCallback((next: Parameters<LedgerScreenProps["setContext"]>[0]) => {
     if (sessionIsCurrent()) changeContext(next);
   }, [sessionIsCurrent, changeContext]);
+  // A registry form with unsaved changes: the context bar asks before it opens another client.
+  const unsaved = useRef(false);
+  const setUnsaved = useCallback((value: boolean) => { unsaved.current = value; }, []);
+  const [pendingContext, setPendingContext] = useState<LedgerContext>();
+  const barContext = useCallback((next: Parameters<LedgerScreenProps["setContext"]>[0]) => {
+    const resolved = typeof next === "function" ? next(context) : next;
+    if (unsaved.current && resolved.client?.id !== context.client?.id) setPendingContext(resolved);
+    else setContext(next);
+  }, [context, setContext]);
 
   const workRpc: LedgerWorkScreenProps["rpc"] = useCallback(async (method, input, signal) => {
     signal.throwIfAborted();
@@ -91,6 +101,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       contractId: context.contract?.id,
       timeTab: context.timeTab,
       clearTimeTab: () => setContext(current => current.timeTab ? { ...current, timeTab: undefined } : current),
+      setUnsaved,
       selectContract: contract => setContext({ ...context, contract: contract && { id: contract.id, label: contract.reference } }),
       selection: { client: context.client?.id ?? "", project: context.project?.id ?? "" },
       select: (next, names) => setContext({ ...context,
@@ -110,7 +121,12 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   const actions = onLogout && h("div", { key: "session", className: "ledger-session-actions" },
     h("button", { type: "button", onClick: onLogout }, "Выйти"));
   const content = h(LedgerContentHeading.Provider, { key: "screen", value: "h2" }, screen);
-  const bar = h(ConnectedContextBar, { key: "context", session, context, setContext, call, section });
+  const bar = h(Fragment, { key: "context" }, h(ConnectedContextBar, { session, context, setContext: barContext, call, section }),
+    pendingContext && h(ConfirmDialog, {
+      title: "Несохранённые изменения", confirm: "Открыть без сохранения",
+      onCancel: () => setPendingContext(undefined),
+      onConfirm: () => { unsaved.current = false; setContext(pendingContext); setPendingContext(undefined); },
+    }, h("p", null, "Изменения в форме не сохранены. Открыть другого клиента без сохранения?")));
 
   if (navigation) return h("div", { ref: root, className: "ledger-app ledger-theme @container min-w-0 bg-background text-foreground" },
     h("main", { className: "ledger-main", "aria-labelledby": titleId, tabIndex: -1 },

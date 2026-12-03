@@ -661,6 +661,18 @@ test("Клиенты: список с контуром по данным сер�
   await list.getByRole("button", { name: "Открыть клиента Synthetic employer", exact: true }).click();
   assert.equal(await client.inputValue(), "employer", "Выбор в списке меняет клиента в контексте");
   await captureSchemes(page, "clients-employment-card");
+  // An unsaved form asks before the context bar opens another client.
+  await button("Новый проект").click();
+  await page.getByLabel("Название", { exact: true }).fill("Несохранённый проект");
+  await client.selectOption("customer");
+  const leave = page.getByRole("dialog", { name: "Несохранённые изменения" });
+  await leave.getByRole("button", { name: "Отмена", exact: true }).click();
+  assert.equal(await client.inputValue(), "employer");
+  assert.equal(await page.getByLabel("Название", { exact: true }).inputValue(), "Несохранённый проект");
+  await client.selectOption("customer");
+  await leave.getByRole("button", { name: "Открыть без сохранения", exact: true }).click();
+  await page.getByRole("region", { name: "Клиент Synthetic client", exact: true }).waitFor();
+  await client.selectOption("employer");
 
   // The client registry and the employment documents share one card; both must follow every client switch, and
   // the employment block reads no contracts of a client without an employment contract.

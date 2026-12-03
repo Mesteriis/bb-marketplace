@@ -1,4 +1,5 @@
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { ConfirmDialog } from "../kit/dialog.tsx";
 import { AccountingProfile } from "./accounting-profile/index.tsx";
 import { EmploymentDocuments, type EmploymentDocumentsProps } from "./employment-documents/index.tsx";
 import { Contracts } from "./contracts.tsx";
@@ -27,6 +28,8 @@ export const WorkSelection = createContext<{
   /** Open «Время и встречи» on this tab once. */
   timeTab?: "meetings";
   clearTimeTab?(): void;
+  /** An open registry form holds unsaved changes: the host asks before the context bar opens another client. */
+  setUnsaved?(unsaved: boolean): void;
   selectContract?: (contract: EmploymentDocumentsProps["contracts"][number] | undefined) => void;
   select(next: Selection, names: { client?: string; project?: string }): void;
 } | undefined>(undefined);
@@ -40,6 +43,18 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
   const projects = registry.records.filter(record => record.kind === "project")
     .filter(record => record.clientId === client?.id);
   const project = projects.find(record => record.id === selection.project);
+  // Opening another client from the selector or the list asks first while a form holds unsaved changes.
+  const unsaved = useRef(false);
+  const [pending, setPending] = useState<Selection>();
+  const setUnsaved = workspace?.setUnsaved;
+  const onUnsaved = useCallback((value: boolean) => {
+    unsaved.current = value;
+    setUnsaved?.(value);
+  }, [setUnsaved]);
+  function requestSelect(next: Selection) {
+    if (unsaved.current && next.client !== selection.client) setPending(next);
+    else select(next);
+  }
   function select(next: Selection) {
     if (!workspace) {
       selectLocal(next);
@@ -66,7 +81,7 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
     {registry.error && <p className="lw-notice" role="alert">{describeIssue(registry.error)}</p>}
     {registryReady && !workspace?.external && <div className="lw-fields lw-scope">
       <label>Клиент
-        <select value={client?.id ?? ""} onChange={event => select({ client: event.target.value, project: "" })}>
+        <select value={client?.id ?? ""} onChange={event => requestSelect({ client: event.target.value, project: "" })}>
           <option value="">Выберите клиента</option>
           {clients.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
@@ -80,7 +95,7 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
       </label>
     </div>}
     {screen === "clients" && registryReady && <ClientsScreen key={client?.id ?? ""} registry={registry} client={client} project={project}
-      meetings={time.meetingQueue} canEditTime={time.canEdit} select={id => select({ client: id, project: "" })}>
+      meetings={time.meetingQueue} canEditTime={time.canEdit} select={id => requestSelect({ client: id, project: "" })} onUnsaved={onUnsaved}>
       {client && settlementForContract && <AccountingProfile clientId={client.id}
         contracts={contracts} selectedContractId={workspace?.contractId} selectContract={workspace?.selectContract}
         settlementForContract={settlementForContract} setSettlement={registry.canEdit ? setSettlement : undefined} />}
@@ -94,5 +109,10 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
       initialTab={workspace?.timeTab} onInitialTab={workspace?.clearTimeTab} external={workspace?.external} contracts={contracts} projects={registry.records.filter(record => record.kind === "project")}
       projectIds={registryReady && client ? new Set(project ? [project.id] : projects.map(item => item.id)) : undefined}
       allowAssignments={registryReady && !!client} />}
+    {pending && <ConfirmDialog title="Несохранённые изменения" confirm="Открыть без сохранения"
+      onCancel={() => setPending(undefined)}
+      onConfirm={() => { unsaved.current = false; select(pending); setPending(undefined); }}>
+      <p>Изменения в форме не сохранены. Открыть другого клиента без сохранения?</p>
+    </ConfirmDialog>}
   </div>;
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "../kit/button.tsx";
 import { DataTable, type TableRow } from "../kit/data-table.tsx";
 import { EmptyState } from "../kit/empty-state.tsx";
@@ -21,13 +21,24 @@ export interface ClientsScreenProps {
   meetings?: MeetingOperations;
   canEditTime: boolean;
   select(clientId: string): void;
+  /** Whether an open form holds changes not saved yet: opening another client then asks first. */
+  onUnsaved?(unsaved: boolean): void;
   /** The client's contract and account, and its employment documents. */
   children?: ReactNode;
 }
 
 /** «Клиенты»: the client list on the left, the chosen client's card on the right. A form opens in place of the card. */
-export function ClientsScreen({ registry, client, project, meetings, canEditTime, select, children }: ClientsScreenProps) {
+export function ClientsScreen({ registry, client, project, meetings, canEditTime, select, onUnsaved, children }: ClientsScreenProps) {
   const [editor, setEditor] = useState<Editor>();
+  const [unsaved, setUnsaved] = useState(false);
+  // A form counts as changed from the first input until it closes, by saving or cancelling (the first client's
+  // form closes when the client exists).
+  const firstClient = registry.canEdit && !registry.records.some(record => record.kind === "client");
+  useEffect(() => setUnsaved(false), [editor, firstClient]);
+  useEffect(() => {
+    onUnsaved?.(unsaved);
+    return () => onUnsaved?.(false);
+  }, [unsaved, onUnsaved]);
   const { canEdit, operations, records } = registry;
   const businesses = records.filter(record => record.kind === "business");
   const rows = clientRows(records);
@@ -42,7 +53,6 @@ export function ClientsScreen({ registry, client, project, meetings, canEditTime
     </section>;
   }
 
-  const firstClient = canEdit && !rows.length;
   const canCreateClient = canEdit && !firstClient;
   const creating = editor?.kind === "client" && !editor.id;
   const toggle = (next: Editor) => setEditor(current =>
@@ -57,13 +67,10 @@ export function ClientsScreen({ registry, client, project, meetings, canEditTime
       {rows.length ? <RowList label="Клиенты" items={rows.map(row => ({
         id: row.id, title: row.name, detail: row.country === "—" ? row.contour : `${row.contour} · ${row.country}`, meta: row.projects,
         current: row.id === client?.id,
-        action: row.id === client?.id ? undefined : { label: "Открыть", accessibleName: `Открыть клиента ${row.name}`, onClick: () => {
-          setEditor(undefined);
-          select(row.id);
-        } },
+        action: row.id === client?.id ? undefined : { label: "Открыть", accessibleName: `Открыть клиента ${row.name}`, onClick: () => select(row.id) },
       }))} /> : <EmptyState>В реестре пока нет клиентов.</EmptyState>}
     </section>
-    <div className="ledger-clients-card">
+    <div className="ledger-clients-card" onInput={() => { if (editor || firstClient) setUnsaved(true); }}>
       {firstClient || creating
         ? <EditorCard title="Новый клиент" onCancel={firstClient ? undefined : () => setEditor(undefined)}>
           <ClientForm key="create" rank={firstClient ? "primary" : "secondary"} businesses={businesses} operations={operations} records={records} onDone={onDone} />
