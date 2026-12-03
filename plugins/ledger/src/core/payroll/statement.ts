@@ -19,15 +19,24 @@ export type ParsedStatement = {
 
 const date = /^(\d{2})\.(\d{2})\.(\d{4})$/;
 const time = /^([01]\d|2[0-3]):[0-5]\d$/;
-const signed = "([+-])(\\d{1,3}(?: \\d{3})*)\\.(\\d{2})";
+// Thousands may be separated by a space or not at all.
+const signed = "([+-])(\\d{1,3}(?: \\d{3})+|\\d+)\\.(\\d{2})";
 const amounts = new RegExp(`^${signed} \\S+ ${signed} ₽(?: (.*))?$`);
-const total = /^(\d{1,3}(?: \d{3})*)[,.](\d{2}) ₽$/;
+const total = /^(\d{1,3}(?: \d{3})+|\d+)[,.](\d{2}) ₽$/;
 const card = /^(\d{4}|—)$/;
 const license = /[«"]TBank[»"] universal license/;
 const bankCodes = /^BIC \d/;
 const pageNumber = /^(Page )?\d{1,3}( (of|из|\/) \d{1,3})?$/i;
-const header = ["Date and time", "of the transaction", "Date of processing", "of the transaction", "Transaction amount",
-  "and its currency", "Transaction amount", "in the card currency", "Transaction description Card", "number"];
+// Column titles of the operations table; the bank (or the text extraction) may break them across lines differently.
+const headerPhrases = ["Transaction description", "in the card currency", "and its currency", "Transaction amount",
+  "Date of processing", "of the transaction", "Date and time", "Card", "number"];
+const distinctive = headerPhrases.slice(0, 7);
+
+/** A line made only of column titles; «Card»/«number» alone count only right after another title line. */
+function headerLine(line: string, afterHeader: boolean) {
+  const rest = headerPhrases.reduce((text, phrase) => text.split(phrase).join(" "), line);
+  return !rest.trim() && (afterHeader || distinctive.some(phrase => line.includes(phrase)));
+}
 
 function isoDate(value: string) {
   const match = date.exec(value);
@@ -44,13 +53,12 @@ const kopecks = (sign: string, whole: string, fraction: string) =>
 function clean(lines: readonly string[]) {
   const kept: string[] = [];
   let footer = false;
+  let afterHeader = false;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index].replace(/[\s    ]+/gu, " ").trim();
     if (!line) continue;
-    if (header.every((title, offset) => lines[index + offset]?.replace(/\s+/gu, " ").trim() === title)) {
-      index += header.length - 1;
-      continue;
-    }
+    afterHeader = headerLine(line, afterHeader);
+    if (afterHeader) continue;
     const stuck = license.exec(line);
     if (stuck) {
       const before = line.slice(0, stuck.index).trim();
@@ -117,22 +125,30 @@ export function parseTbankStatement(source: readonly string[]): ParsedStatement 
     const description = money[7] ? [money[7]] : [];
     // A block ends at its card line, or where the next operation or the totals begin.
     let next = index + 5;
-    while (next < lines.length && !card.test(lines[next]) && !startsOperation(lines, next) && !isTotals(lines[next])) {
+    // Four digits followed by another card-like line are part of the description, not the card.
+    const cardAt = (at: number) => card.test(lines[at] ?? "") && !card.test(lines[at + 1] ?? "");
+    while (next < lines.length && !cardAt(next) && !startsOperation(lines, next) && !isTotals(lines[next])) {
       description.push(lines[next++]);
     }
-    let text = description.join(" ");
     let number: string | null = null;
-    if (card.test(lines[next] ?? "")) {
+    if (cardAt(next)) {
       number = lines[next] === "—" ? null : lines[next];
       next++;
     } else {
-      // Without a card line the card's last four digits close the description.
-      const trailing = / (\d{4})$/.exec(text);
-      if (trailing) {
+      // Without a card line the card cell joined the amount row («Transfer 9629», «Service fee —»), or, failing
+      // that, its four digits close the description.
+      const inRow = description.length ? / (\d{4}|—)$/.exec(description[0]) : null;
+      const last = description.length - 1;
+      const trailing = inRow ? null : last >= 0 ? / (\d{4})$/.exec(description[last]) : null;
+      if (inRow) {
+        number = inRow[1] === "—" ? null : inRow[1];
+        description[0] = description[0].slice(0, inRow.index);
+      } else if (trailing) {
         number = trailing[1];
-        text = text.slice(0, trailing.index);
+        description[last] = description[last].slice(0, trailing.index);
       }
     }
+    const text = description.filter(Boolean).join(" ");
     if (!text || text.length > 4096) throw new ReconciliationError(`Не удалось разобрать операцию №${operations.length + 1} справки.`);
     operations.push({
       date: isoDate(lines[index])!, time: lines[index + 1], processedOn: isoDate(lines[index + 2])!, processedAt: lines[index + 3],

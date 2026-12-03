@@ -89,3 +89,36 @@ test("справка: в операциях нет данных шапки", () 
   const text = JSON.stringify(statementOperations("employment-account", parseTbankStatement(statementLines())));
   for (const value of personal) assert.equal(text.includes(value), false, value);
 });
+
+const op = (lines: string[], totals: [string, string]) =>
+  parseTbankStatement([...lines, `${totals[0]} Replenishment:`, `${totals[1]} Expenses:`]).operations
+    .map(row => [row.minor, row.description, row.card]);
+
+test("справка: строка продолжения из четырёх цифр перед настоящей строкой карты — часть описания", () => {
+  assert.deepEqual(op(["01.11.2026", "10:00", "01.11.2026", "10:00", "+5.00 ₽ +5.00 ₽ Cashback for", "2026", "1234",
+    "02.11.2026", "10:00", "02.11.2026", "10:00", "-1.00 ₽ -1.00 ₽ Fee", "—"], ["5,00 ₽", "1,00 ₽"]), [
+    ["500", "Cashback for 2026", "1234"], ["-100", "Fee", null],
+  ]);
+});
+
+test("справка: «—» в конце строки суммы — нет карты, не часть описания", () => {
+  assert.deepEqual(op(["01.11.2026", "10:00", "01.11.2026", "10:00", "-3.00 ₽ -3.00 ₽ Service fee —",
+    "02.11.2026", "11:00", "02.11.2026", "11:00", "-2.00 ₽ -2.00 ₽ Transfer 9629", "MOSCOW RU"], ["0,00 ₽", "5,00 ₽"]), [
+    ["-300", "Service fee", null], ["-200", "Transfer MOSCOW RU", "9629"],
+  ]);
+});
+
+test("справка: суммы и итоги без разделителя тысяч", () => {
+  assert.deepEqual(op(["01.11.2026", "10:00", "01.11.2026", "10:00", "+1000.00 ₽ +1000.00 ₽ Salary", "—",
+    "02.11.2026", "10:00", "02.11.2026", "10:00", "-12345.67 ₽ -12345.67 ₽ Rent", "—"], ["1000,00 ₽", "12345,67 ₽"]), [
+    ["100000", "Salary", null], ["-1234567", "Rent", null],
+  ]);
+});
+
+test("справка: заголовок таблицы, разбитый иначе, не приклеивается к описанию", () => {
+  assert.deepEqual(op(["01.11.2026", "10:00", "01.11.2026", "10:00", "-7.00 ₽ -7.00 ₽ Transfer",
+    "Date and time of the transaction", "Date of processing of the transaction", "Transaction amount and its currency",
+    "Transaction amount in the card currency", "Transaction description", "Card number", "1234"], ["0,00 ₽", "7,00 ₽"]), [
+    ["-700", "Transfer", "1234"],
+  ]);
+});
