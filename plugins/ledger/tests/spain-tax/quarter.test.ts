@@ -104,3 +104,12 @@ test("операции вне квартала и валютные: вне кв�
   assert.equal(result.complete, false);
   assert.deepEqual(result.issues, ["Списания не в EUR без суммы в EUR: 1."]);
 });
+
+test("строка конверта: 1/5 поставщиков не классифицированы, полный квартал — к уплате не ниже нуля", async () => {
+  const { envelopeVat } = await import("../../src/core/spain-tax/quarter.ts");
+  const base = vatQuarter({ ...q4, sales: [], debits: [], decisions: new Map() });
+  assert.deepEqual(envelopeVat({ ...base, complete: false, unclassified: 1 }), { minor: null, label: "IVA: 1 поставщик не классифицирован" });
+  assert.deepEqual(envelopeVat({ ...base, complete: false, unclassified: 5 }), { minor: null, label: "IVA: 5 поставщиков не классифицированы" });
+  assert.deepEqual(envelopeVat({ ...base, resultMinor: "689" }), { minor: "689", label: "IVA 303 · IV квартал" });
+  assert.deepEqual(envelopeVat({ ...base, resultMinor: "-1411" }), { minor: "0", label: "IVA 303 · IV квартал" });
+});
