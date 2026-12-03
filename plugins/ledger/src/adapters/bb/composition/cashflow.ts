@@ -1,0 +1,28 @@
+// «Кешфлоу» wired to the accounts, «Личные финансы», the subscriptions, the compensations and the AEAT archive.
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import type { Actor } from "../../../core/registry/model.ts";
+import type { AccountStore } from "../accounts/store.ts";
+import { registerCashflow } from "../cashflow/rpc.ts";
+import type { CashflowSourceDeps } from "../cashflow/source.ts";
+import type { ImportDatabase } from "../import.ts";
+import type { Personal } from "../personal/service.ts";
+import type { Subscriptions } from "../subscriptions/service.ts";
+
+export function registerCashflowRpc(bb: BbPluginApi, deps: {
+  db: ImportDatabase; today(): string; accounts: AccountStore; personal: Personal; subscriptions: Subscriptions;
+  tax: CashflowSourceDeps["tax"];
+  /** What a client still has to reimburse; `null` without the expenses right. */
+  due: ((clientId: string) => { client: string; due: { currency: string; minor: string }[] }) | null;
+}, resolveActor: () => Actor) {
+  const { db, due } = deps;
+  const compensations = () => {
+    if (!due || !db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_registry_records'").get()) return [];
+    return db.prepare("SELECT id FROM ledger_registry_records WHERE kind='client' ORDER BY id").all().flatMap(row => {
+      const clientId = String(row.id);
+      const { client, due: rows } = due(clientId);
+      return rows.map(item => ({ clientId, client, currency: item.currency, minor: item.minor }));
+    });
+  };
+  registerCashflow(bb, { db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
+    compensations, tax: deps.tax }, resolveActor);
+}
