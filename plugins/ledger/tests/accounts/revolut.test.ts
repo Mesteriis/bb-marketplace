@@ -45,7 +45,7 @@ test("Revolut: выписка от новых к старым читается �
   const forward = parseRevolut("revolut", csv);
   const backward = parseRevolut("revolut", [header, ...rows.slice().reverse()].join("\n"));
   assert.deepEqual(new Set(backward.operations.map(row => row.id)), new Set(forward.operations.map(row => row.id)));
-  assert.deepEqual(backward.balances.toSorted((a, b) => a.on.localeCompare(b.on)), forward.balances.toSorted((a, b) => a.on.localeCompare(b.on)));
+  assert.deepEqual([...backward.balances].sort((a, b) => a.on.localeCompare(b.on)), [...forward.balances].sort((a, b) => a.on.localeCompare(b.on)));
 });
 
 test("Revolut: чужая шапка отклоняется", () => {

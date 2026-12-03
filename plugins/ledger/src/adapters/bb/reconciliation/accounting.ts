@@ -21,10 +21,21 @@ export function accountingContext(db: ImportDatabase, registry: ReturnType<typeo
     return registry.settlementByAccount(actor, { accountId });
   }
 
-  // Released accounts with history must never enter the legacy pool.
+  /** An account the owner added (not one carried over from settlement keys). */
+  function ownerAdded(accountId: string) {
+    return Boolean(db.prepare(`SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_owner_accounts'`).get()
+      && db.prepare("SELECT 1 FROM ledger_owner_accounts WHERE id=? AND origin='owner'").get(accountId));
+  }
+
+  // Released accounts with history must never enter the legacy pool, nor accounts the owner added.
   function legacy(accountId: string) {
-    return !byAccount(accountId) && !db.prepare(`SELECT 1 FROM ledger_registry_journal
+    return !byAccount(accountId) && !ownerAdded(accountId) && !db.prepare(`SELECT 1 FROM ledger_registry_journal
       WHERE kind='settlement' AND json_extract(after_body, '$.accountId')=? LIMIT 1`).get(accountId);
+  }
+
+  /** An owner-added account that settles no contract: a client may pay into it, e.g. a personal account. */
+  function ownAccount(accountId: string) {
+    return ownerAdded(accountId) && !byAccount(accountId);
   }
 
   function invoiceArchive(scope: AccountingSelection) {
@@ -61,7 +72,7 @@ export function accountingContext(db: ImportDatabase, registry: ReturnType<typeo
     return clients.length === 1 && clients[0]?.id === clientId ? null : undefined;
   }
 
-  return { contract, current, byAccount, legacy, invoiceArchive, reservedArchives, taxSelection,
+  return { contract, current, byAccount, legacy, ownAccount, invoiceArchive, reservedArchives, taxSelection,
     rateOn: (query: Parameters<typeof registry.rateOn>[1]) => registry.rateOn(actor, query) };
 }
 

@@ -1,0 +1,71 @@
+// Transfers between the owner's accounts: suggested pairs, and the owner's confirmed or rejected decisions.
+import { AccountError } from "../../../core/accounts/model.ts";
+import { operationRef, suggestTransfers, type TransferSuggestion } from "../../../core/accounts/transfers.ts";
+import type { BankOperation, OperationKey } from "../../../core/reconciliation/csv.ts";
+import type { ImportDatabase } from "../import.ts";
+import { registryTransaction } from "../registry/migration.ts";
+import { accountTransfersTable, ownerAccountsTable } from "./schema.ts";
+
+type Decision = { from: OperationKey; to: OperationKey; state: "confirmed" | "rejected"; manual: boolean; at: string };
+
+const operationOf = (row: Record<string, unknown>): BankOperation => ({
+  account: String(row.account), id: String(row.id), date: String(row.date), minor: String(row.minor),
+  currency: String(row.currency), description: String(row.description),
+});
+const same = (a: OperationKey, b: OperationKey) => a.account === b.account && a.id === b.id;
+
+export function openTransfers(db: ImportDatabase) {
+  // Operations of owner accounts not yet explained otherwise: not an invoice payment, not accounted, not payroll.
+  const open = db.prepare(`SELECT o.* FROM ledger_bank_operations o JOIN ${ownerAccountsTable} a ON a.id=o.account
+    WHERE NOT EXISTS (SELECT 1 FROM ledger_bank_payments p WHERE p.account=o.account AND p.id=o.id)
+      AND NOT EXISTS (SELECT 1 FROM ledger_bank_non_invoice n WHERE n.account=o.account AND n.id=o.id)
+      AND NOT EXISTS (SELECT 1 FROM ledger_payroll_marks m WHERE m.account=o.account AND m.id=o.id)
+    ORDER BY o.date, o.account, o.id`);
+  const operation = db.prepare(`SELECT o.* FROM ledger_bank_operations o JOIN ${ownerAccountsTable} a ON a.id=o.account
+    WHERE o.account=? AND o.id=?`);
+
+  function decided(): Decision[] {
+    return db.prepare(`SELECT * FROM ${accountTransfersTable} ORDER BY at, from_account, from_id`).all().map(row => ({
+      from: { account: String(row.from_account), id: String(row.from_id) },
+      to: { account: String(row.to_account), id: String(row.to_id) },
+      state: row.state as Decision["state"], manual: row.manual === 1, at: String(row.at),
+    }));
+  }
+
+  function suggested(): TransferSuggestion[] {
+    const taken = new Set(decided().flatMap(row => [operationRef(row.from), operationRef(row.to)]));
+    return suggestTransfers(open.all().map(operationOf), taken);
+  }
+
+  function decide(author: string, from: OperationKey, to: OperationKey, state: Decision["state"], manual: boolean): Decision {
+    return registryTransaction(db, () => {
+      if (!manual && !suggested().some(row => same(row.from, from) && same(row.to, to))) {
+        throw new AccountError("conflict", "Пара больше не предлагается как перевод.");
+      }
+      if (manual) {
+        const debit = operation.get(from.account, from.id);
+        const credit = operation.get(to.account, to.id);
+        if (!debit || !credit) throw new AccountError("not_found", "Операция счёта владельца не найдена.");
+        if (BigInt(String(debit.minor)) >= 0n || BigInt(String(credit.minor)) <= 0n || from.account === to.account) {
+          throw new AccountError("invalid", "Перевод связывает списание с одного счёта и поступление на другой.");
+        }
+        const free = new Set(open.all().map(row => operationRef(operationOf(row))));
+        const taken = new Set(decided().flatMap(row => [operationRef(row.from), operationRef(row.to)]));
+        if ([from, to].some(key => !free.has(operationRef(key)) || taken.has(operationRef(key)))) {
+          throw new AccountError("conflict", "Операция уже сверена или связана.");
+        }
+      }
+      const at = new Date().toISOString();
+      db.prepare(`INSERT INTO ${accountTransfersTable} VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(from.account, from.id, to.account, to.id, state, manual ? 1 : 0, author, at);
+      return { from, to, state, manual, at };
+    });
+  }
+
+  return {
+    suggested,
+    decided,
+    confirm: (author: string, from: OperationKey, to: OperationKey, manual = false) => decide(author, from, to, "confirmed", manual),
+    reject: (author: string, from: OperationKey, to: OperationKey) => decide(author, from, to, "rejected", false),
+  };
+}

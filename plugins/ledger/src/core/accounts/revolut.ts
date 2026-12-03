@@ -51,7 +51,7 @@ export function parseRevolut(account: string, text: string): AccountStatement {
   const seen = new Map<string, number>();
   for (const rows of groups.values()) {
     const broken = chained(rows);
-    const ordered = broken === null ? rows : chained(rows.toReversed()) === null ? rows.toReversed() : null;
+    const ordered = broken === null ? rows : chained([...rows].reverse()) === null ? [...rows].reverse() : null;
     if (!ordered) throw new AccountError("invalid", `Цепочка остатков Revolut не сходится: строка ${broken}.`);
     const last = ordered[ordered.length - 1];
     balances.push({ currency: last.currency, product: last.product, on: last.date, minor: last.balance.toString() });

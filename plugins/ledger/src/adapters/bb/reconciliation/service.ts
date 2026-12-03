@@ -4,6 +4,7 @@ import { registryTransaction } from "../registry/migration.ts";
 import { importedInvoice, reconciliationInvoiceCatalog, resolveInvoice, resolvedIssuedInvoice, type InvoiceSource } from "./invoices.ts";
 import { invoiceIndex, migratePaymentNumbers, paymentTable, usesLegacyPaymentNumbers } from "./schema.ts";
 import { payrollMarksDdl } from "../payroll/marks.ts";
+import { accountTablesDdl } from "../accounts/schema.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { parseStatement, validateBankKey, type BankOperation, type OperationKey } from "../../../core/reconciliation/csv.ts";
@@ -41,6 +42,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ) STRICT;
     ${invoiceIndex}
     ${payrollMarksDdl}
+    ${accountTablesDdl}
   `);
   if (usesLegacyPaymentNumbers(db)) registryTransaction(db, () => {
     if (usesLegacyPaymentNumbers(db)) migratePaymentNumbers(db);
@@ -60,6 +62,9 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     LEFT JOIN ledger_bank_payments AS payment USING (account, id)
     LEFT JOIN ledger_bank_non_invoice AS non_invoice USING (account, id)
     WHERE operation.account=? AND payment.id IS NULL AND non_invoice.id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM ledger_account_transfers transfer WHERE transfer.state='confirmed'
+        AND ((transfer.from_account=operation.account AND transfer.from_id=operation.id)
+          OR (transfer.to_account=operation.account AND transfer.to_id=operation.id)))
     ORDER BY operation.date, operation.id
   `);
 
@@ -77,9 +82,10 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
 
   function accountCurrency(account: string, scope?: AccountingSelection): string | undefined {
     if (!accounting) return undefined;
-    if (!scope && accounting.legacy(account)) return undefined;
+    if (!scope && (accounting.legacy(account) || accounting.ownAccount(account))) return undefined;
     const context = scope && accounting.current(scope);
-    if (!context || context.accountId !== account) {
+    // A client may pay into the contract's own account or any account the owner added that settles no contract.
+    if (!context || (context.accountId !== account && !accounting.ownAccount(account))) {
       throw new ReconciliationError("Расчётный счёт не относится к выбранному договору клиента.");
     }
     return context.currency;
@@ -131,7 +137,9 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
       ? (replay.issued ? resolvedIssuedInvoice(db, key, replay.issued) : allowImported ? importedInvoice(db, key) : null)
       : resolveInvoice(db, key, allowImported, issuedContract);
     if (!saved) throw new ReconciliationError("Счёт для сверки не найден.");
-    if (settlement && (settlement.currency !== saved.currency || (account && settlement.accountId !== account))) {
+    const receivable = (value: unknown) => settlement !== undefined &&
+      (value === settlement.accountId || Boolean(accounting?.ownAccount(String(value))));
+    if (settlement && (settlement.currency !== saved.currency || (account && !receivable(account)))) {
       throw new ReconciliationError("Расчётный счёт или валюта не соответствует счёту для сверки.");
     }
     const rows = listPayments.all(key.archive, key.year, key.number);
@@ -140,14 +148,16 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     if (writing && rows.some(row => !sameSource(row))) {
       throw new ReconciliationError("Под этим номером уже сверялся другой счёт.");
     }
-    if (accounting && writing && rows.some(row => row.account !== wantedAccount || row.currency !== saved.currency)) {
+    if (accounting && writing && rows.some(row => (settlement ? !receivable(row.account) : row.account !== wantedAccount)
+      || row.currency !== saved.currency)) {
       throw new ReconciliationError("Счёт уже сверялся с другим расчётным счётом или валютой.");
     }
     if (accounting && wantedAccount === undefined && new Set(rows.map(row => row.account)).size > 1) {
       throw new ReconciliationError("Для остатка нужен один расчётный счёт.");
     }
     const payments = rows.filter(row => sameSource(row) && (!accounting || (
-      row.currency === saved.currency && (wantedAccount === undefined || row.account === wantedAccount) &&
+      row.currency === saved.currency &&
+      (settlement ? receivable(row.account) : wantedAccount === undefined || row.account === wantedAccount) &&
       (settlement !== undefined || accounting.legacy(String(row.account)))
     ))).map(row => ({ netMinor: row.net_minor as string, feeMinor: row.fee_minor as string }));
     return { invoice: saved, payments };

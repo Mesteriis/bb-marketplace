@@ -50,7 +50,8 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
         FROM ledger_bank_operations b LEFT JOIN ledger_bank_payments p USING(account,id)
         LEFT JOIN ledger_bank_non_invoice ni USING(account,id)
         WHERE b.date>=date(? || '-01', '-1 month') AND b.date<date(? || '-01', '+1 month')
-        AND b.minor<>'0' AND b.minor NOT LIKE '-%' AND p.id IS NULL AND ni.id IS NULL`).all(period, period)
+        AND b.minor<>'0' AND b.minor NOT LIKE '-%' AND p.id IS NULL AND ni.id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM ledger_account_transfers tf WHERE tf.state='confirmed' AND tf.to_account=b.account AND tf.to_id=b.id)`).all(period, period)
         .some(row => row.account === configured.accountId && row.currency === configured.currency)
       : false;
     return [
@@ -101,14 +102,14 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       LEFT JOIN ledger_bank_payments p USING(account,id)
       LEFT JOIN ledger_bank_non_invoice n USING(account,id)
       LEFT JOIN ledger_tax_planning_bank_matches t ON t.account=b.account AND t.operation_id=b.id
-      WHERE b.account=? AND b.currency=? AND (
+      WHERE b.currency=? AND (
         (((p.archive=? AND json_type(p.receipt, '$.issued') IS NULL)
           OR (p.archive=? AND json_type(p.receipt, '$.issued')='object'))
           AND json_extract(p.receipt, '$.selection.clientId')=? AND json_extract(p.receipt, '$.selection.contractId')=?)
-        OR (json_extract(n.receipt, '$.selection.clientId')=? AND json_extract(n.receipt, '$.selection.contractId')=?)
-        OR (?='autonomo' AND t.account IS NOT NULL))
-      ORDER BY period`).all(accountId, currency, importedArchive, contour === "autonomo" ? issuedArchive : null,
-        clientId, contractId, clientId, contractId, contour);
+        OR (b.account=? AND json_extract(n.receipt, '$.selection.clientId')=? AND json_extract(n.receipt, '$.selection.contractId')=?)
+        OR (b.account=? AND ?='autonomo' AND t.account IS NOT NULL))
+      ORDER BY period`).all(currency, importedArchive, contour === "autonomo" ? issuedArchive : null,
+        clientId, contractId, accountId, clientId, contractId, accountId, contour);
     const periods = new Map<string, { received: bigint | null; spent: bigint | null }>();
     for (const row of rows) {
       const period = String(row.period);
