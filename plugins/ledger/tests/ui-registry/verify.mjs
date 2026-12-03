@@ -3,6 +3,7 @@
 // actions (the stand's request journal), every form and disclosure open at 1440, 1163 and 390 px in both themes.
 // LEDGER_REGISTRY_SHOTS saves the screenshots.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
@@ -13,7 +14,14 @@ const shots = process.env.LEDGER_REGISTRY_SHOTS;
 const nb = "\u00a0";
 const pdf = Buffer.from("%PDF-1.4\n% synthetic\n").toString("base64");
 
-async function seed(rpc, token) {
+async function seed(rpc, token, bb) {
+  // The MacTower archive of the contract: one year with invoices in euros and in roubles.
+  const blob = Buffer.from("%PDF-1.4\n% archived\n");
+  const digest = value => createHash("sha256").update(value).digest("hex");
+  const insertInvoice = bb.storage.database().prepare("INSERT INTO imported_invoices VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  for (const [number, period, currency, minor] of [[11, "2026-09", "EUR", "717500"], [12, "2026-10", "RUB", "29000000"], [13, "2026-11", "EUR", "100000"]]) {
+    insertInvoice.run("test-archive", 2026, number, period, currency, minor, Buffer.from("{}"), digest(Buffer.from("{}")), blob, digest(blob));
+  }
   for (const row of [
     { kind: "business", id: "biz", name: "Компания проверки" },
     { kind: "client", id: "client", businessId: "biz", name: "Клиент проверки", legalName: "Учебная компания S.L.",
@@ -21,7 +29,7 @@ async function seed(rpc, token) {
     { kind: "client", id: "other", businessId: "biz", name: "Второй клиент" },
     { kind: "project", id: "alpha", clientId: "client", name: "Проект Альфа", jiraInstance: "test", jiraProjectKey: "ALPHA" },
     { kind: "project", id: "beta", clientId: "client", name: "Проект Бета" },
-    { kind: "contract", id: "deal", clientId: "client", reference: "Договор проверки", paymentTermDays: 15,
+    { kind: "contract", id: "deal", clientId: "client", reference: "Договор проверки", paymentTermDays: 15, importedArchive: "test-archive",
       conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Пункт 4 договора" } },
     { kind: "contractVersion", id: "deal-v1", contractId: "deal", version: 1, startsOn: "2026-01-01", source: "Учебные условия" },
     { kind: "rate", id: "rate", contractId: "deal", projectId: "alpha", minor: "290000", currency: "RUB", unit: "hour",
@@ -55,7 +63,7 @@ test("реестр и документы: колонки, форматы, дей
     insert.run(`2025-01-01T${String(Math.floor(index / 60)).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}:00.000Z`, `old-${index}`,
       JSON.stringify({ kind: "business", id: `old-${index}`, name: `Старая запись ${index}` }));
   }
-  await seed(rpc, token);
+  await seed(rpc, token, bb);
   await post("/owner/revoke", token);
   const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-12-02T10:00:00Z" }, workspacePath);
   if (shots) await mkdir(shots, { recursive: true });
@@ -146,14 +154,23 @@ test("реестр и документы: колонки, форматы, дей
   // Счета: the year switcher; a year without invoices is one line; the year is read month by month.
   journal = since();
   await open("Счета");
-  await body.getByText("За 2026 год счетов нет.", { exact: true }).waitFor();
+  // The archive rows newest first, each in its currency; the year's totals apart per currency, never summed.
+  const invoices = body.getByRole("table", { name: "Счета за 2026 год" });
+  await invoices.getByText("Итого за 2026 год", { exact: true }).waitFor();
+  assert.deepEqual(await invoices.locator("thead th").allTextContents(), ["Период", "Номер", "Дата", "Сумма", "Состояние", "Источник", "Действия"]);
+  assert.deepEqual(await invoices.locator("tbody").first().locator("tr").evaluateAll(rows => rows.map(row => [...row.cells].slice(0, 6).map(cell => cell.textContent))), [
+    ["Ноябрь 2026", "13", "—", `1${nb}000,00${nb}€`, "Архив MacTower", "MacTower"],
+    ["Октябрь 2026", "12", "—", `290${nb}000,00${nb}₽`, "Архив MacTower", "MacTower"],
+    ["Сентябрь 2026", "11", "—", `7${nb}175,00${nb}€`, "Архив MacTower", "MacTower"],
+  ]);
+  assert.deepEqual(await invoices.locator(".ledger-invoice-total").allTextContents(), [`290${nb}000,00${nb}₽`, `8${nb}175,00${nb}€`]);
   // Months are read side by side (four at a time), so the journal order may differ from the calendar.
   const months = journal().filter(call => call.method === "billing.latest").map(call => call.input).sort((a, b) => a.month.localeCompare(b.month));
   assert.deepEqual(months, Array.from({ length: 12 }, (_, index) => ({ contractId: "deal", month: `2026-${String(index + 1).padStart(2, "0")}` })));
   await body.getByRole("group", { name: "Год счетов" }).getByRole("button", { name: "Предыдущий год" }).click();
   await body.getByText("За 2025 год счетов нет.", { exact: true }).waitFor();
   await body.getByRole("group", { name: "Год счетов" }).getByRole("button", { name: "Следующий год" }).click();
-  await body.getByText("За 2026 год счетов нет.", { exact: true }).waitFor();
+  await invoices.getByText("Итого за 2026 год", { exact: true }).waitFor();
 
   // История: a feed by day with time, human text, section and object; the section filter.
   await open("История");
