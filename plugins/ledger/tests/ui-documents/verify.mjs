@@ -135,9 +135,11 @@ async function verify(width, colorScheme) {
     await page.getByText("Документы не найдены.").waitFor();
     await search.fill("БУХГАЛТЕР");
     await entry.waitFor();
+    // The same list request as before: the query and the closed flag; the type filter asks nothing.
+    assert.deepEqual(calls.findLast(([method]) => method === "documents.list")[1], { query: "БУХГАЛТЕР", includeClosed: false });
 
     const download = page.waitForEvent("download");
-    await button("Скачать").click();
+    await button("Открыть документ «Письмо из Gestoría»").click();
     const saved = await download;
     assert.equal(saved.suggestedFilename(), "Письмо 1.pdf");
     assert.deepEqual(await readFile(await saved.path()), pdf);
@@ -147,10 +149,19 @@ async function verify(width, colorScheme) {
     await entry.waitFor();
     await button("Убрать из списка").click();
     await button("Подтвердить").click();
+    assert.deepEqual(calls.findLast(([method]) => method === "documents.close")[1], { id: "pismo-iz-gestor-a" });
     await page.getByText("Документы не найдены.").waitFor();
     await page.getByLabel("Показывать убранные").check();
     await entry.waitFor();
-    await page.getByText("Письмо · 2026-10-26 · Бухгалтерия · Убран", { exact: true }).waitFor();
+    // The table row: date, title with the «Убран» mark, type and counterparty.
+    const row = page.getByRole("table", { name: "Документы" }).locator("tbody tr").first();
+    assert.deepEqual(await row.locator("td").evaluateAll(cells => cells.slice(0, 4).map(cell => cell.innerText.replace(/\s+/g, " ").trim())),
+      ["26.10.2026", "Письмо из Gestoría Убран Напомнить в ноябре", "Письмо", "Бухгалтерия"]);
+    // The type filter keeps only letters; another type finds nothing.
+    await page.getByLabel("Тип документов").selectOption("contract");
+    await page.getByText("Документы не найдены.").waitFor();
+    await page.getByLabel("Тип документов").selectOption("letter");
+    await entry.waitFor();
     assert.equal(await button("Убрать из списка").count(), 0);
     await fits();
     assert.deepEqual(errors, []);
