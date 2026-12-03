@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "../kit/button.tsx";
 import { rateAt, recordInput, validateRatePeriod, type RegistryRecord } from "../../core/registry/model.ts";
 import { Card, DateLabel, Empty, Feedback, Form, Row, useMutation, useRequestId, value } from "./primitives.tsx";
 import { ContractForm } from "./registry-forms/index.tsx";
@@ -94,8 +95,8 @@ function ContractDetails({ contract, registry, projects, projectId }: {
   }
 
   const edit = canEdit && operations.update;
-  return <Card title={contract.reference} badge={edit && <button type="button" aria-expanded={editing}
-    onClick={() => setEditing(previous => !previous)}>Изменить договор</button>}>
+  return <Card title={contract.reference} badge={edit && <Button rank="quiet" aria-expanded={editing}
+    onClick={() => setEditing(previous => !previous)}>Изменить договор</Button>}>
     {edit && editing && <ContractForm value={contract} operations={operations} records={registry.records}
       onDone={() => setEditing(false)} />}
     <details className="lw-details">
@@ -108,9 +109,9 @@ function ContractDetails({ contract, registry, projects, projectId }: {
             <Row title={`Версия ${version.version}`} detail={<><DateLabel date={version.startsOn} /> · {version.source}</>} />
             {canAccessSignedFiles && files.filter(file => file.versionId === version.id).map(file =>
               <Row key={file.id} title={file.name} detail={<>Подписан <DateLabel date={file.signedOn} /></>}>
-                <button disabled={mutation.pending} onClick={() => void mutation.run(() => download(file), "Файл получен.")}>
+                <Button rank="quiet" disabled={mutation.pending} onClick={() => void mutation.run(() => download(file), "Файл получен.")}>
                   Скачать
-                </button>
+                </Button>
               </Row>)}
             {canEdit && canAccessSignedFiles && <details>
               <summary>Приложить подписанный файл</summary>
@@ -204,7 +205,7 @@ export function Contracts({ client, registry, projects, projectId }: {
   return <div className="lw-stack">
     {!contracts.length && <Empty>Для выбранного клиента договоров пока нет.</Empty>}
     {registry.canEdit && <div className="lw-actions">
-      <button type="button" aria-expanded={creating} onClick={() => setCreating(previous => !previous)}>Новый договор</button>
+      <Button rank="primary" aria-expanded={creating} onClick={() => setCreating(previous => !previous)}>Новый договор</Button>
     </div>}
     {registry.canEdit && creating && <Card title="Новый договор">
       <ContractForm clientId={client.id} operations={registry.operations} records={registry.records}

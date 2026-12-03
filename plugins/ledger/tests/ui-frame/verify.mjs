@@ -114,6 +114,32 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
     assert.equal(await shown(), "Ноябрь 2026", section);
     assert.equal(await page.locator("#body").getByRole("combobox", { name: "Клиент", exact: true }).count(), 1, section);
   }
+  // Kit button ranks hold inside the old work screens: the primary wears the accent, the quiet one has no border.
+  for (const section of ["Время и встречи", "Клиенты", "Договоры"]) {
+    await go(section);
+    const body = page.locator("#body");
+    await body.locator('.ledger-button[data-rank="primary"]').first().waitFor();
+    const ranks = await body.evaluate(root => {
+      const accent = getComputedStyle(root.querySelector(".ledger-shell, .ledger-theme") ?? root).getPropertyValue("--ledger-accent").trim();
+      const probe = document.createElement("i");
+      probe.style.color = accent;
+      root.append(probe);
+      const accentColour = getComputedStyle(probe).color;
+      probe.remove();
+      const visible = node => node.getBoundingClientRect().width > 0;
+      const primary = [...root.querySelectorAll('.ledger-button[data-rank="primary"]')].filter(visible)
+        .map(node => getComputedStyle(node).backgroundColor === accentColour);
+      const quiet = [...root.querySelectorAll('.ledger-button[data-rank="quiet"]')].filter(visible)
+        .map(node => getComputedStyle(node).borderTopColor);
+      const plain = [...root.querySelectorAll(".ledger-work button:not(.ledger-button, .ledger-row-action, [role='tab'], .ledger-disclosure-summary)")]
+        .filter(visible).map(node => node.textContent.trim());
+      return { primary, quiet, plain };
+    });
+    assert.ok(ranks.primary.length > 0 && ranks.primary.every(Boolean), `Главная кнопка без акцента · ${section}: ${ranks.primary}`);
+    assert.ok(ranks.quiet.length > 0, `Нет тихой кнопки · ${section}`);
+    assert.deepEqual([...new Set(ranks.quiet)], ["rgba(0, 0, 0, 0)"], `Рамка у тихой кнопки · ${section}`);
+    assert.deepEqual(ranks.plain, [], `Кнопки не из kit · ${section}`);
+  }
   // Time opens on the month.
   await go("Время и встречи");
   await page.getByRole("tablist", { name: "Время и встречи" }).waitFor();
@@ -172,9 +198,10 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
 
   // «Счета»: a lone card spans the row; the contour badge stands apart from the bar and reads clearly.
   await go("Счета");
-  const lone = await page.locator("#body .ledger-billing-grid").first().evaluate(grid =>
-    [grid.getBoundingClientRect().width, grid.children.length, grid.firstElementChild.getBoundingClientRect().width]);
-  if (lone[1] === 1) assert.ok(lone[2] >= lone[0] - 1, `Карточка «Счетов» уже строки: ${lone}`);
+  // «Счета» is one table for the year across the work area.
+  const spans = await page.locator("#body").getByRole("region", { name: "Счета за год" }).evaluate(section =>
+    [section.getBoundingClientRect().width, section.closest("main").getBoundingClientRect().width]);
+  assert.ok(spans[0] >= spans[1] - 64, `Таблица «Счетов» уже рабочей области: ${spans}`);
   for (const dark of [false, true]) {
   await page.evaluate(value => document.documentElement.classList.toggle("dark", value), dark);
   const badge = await context.locator(".ledger-badge").first().evaluate(node => {

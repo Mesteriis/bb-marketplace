@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { Button } from "../kit/button.tsx";
 import { AccountingProfile } from "./accounting-profile/index.tsx";
 import { EmploymentDocuments, type EmploymentDocumentsProps } from "./employment-documents/index.tsx";
 import { businessUsesTimeZone } from "../../core/registry/business-contours.ts";
@@ -140,9 +141,8 @@ function ClientRegistry({ registry, businesses, client, projects, project, hasCl
 
   function action(kind: NonNullable<typeof editor>["kind"], label: string, id?: string) {
     const active = editor?.kind === kind && editor.id === id;
-    return <button type="button" aria-expanded={active} onClick={() => setEditor(active ? undefined : { kind, id, projectScope: project?.id })}>
-      {label}
-    </button>;
+    return <Button rank={kind === "client" && !id ? "primary" : kind === "project" && id ? "quiet" : "secondary"} aria-expanded={active}
+      onClick={() => setEditor(active ? undefined : { kind, id, projectScope: project?.id })}>{label}</Button>;
   }
 
   if (canEdit && !businesses.length && !hasClients) {

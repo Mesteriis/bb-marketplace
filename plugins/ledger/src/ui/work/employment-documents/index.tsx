@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../../kit/button.tsx";
 import {
   employmentDocument, employmentPage, employmentUpload, originalResponse,
   type EmploymentDocument,
@@ -153,7 +154,7 @@ function ClientDocuments({ clientId, contracts, call }: EmploymentDocumentsProps
     {list.status === "loading" && <p role="status">Загрузка документов…</p>}
     {list.status === "error" && <>
       <p className="lw-notice" role="alert">{list.message}</p>
-      <button type="button" onClick={() => revise(count => count + 1)}>Повторить загрузку списка</button>
+      <Button onClick={() => revise(count => count + 1)}>Повторить загрузку списка</Button>
     </>}
     {list.status === "ready" && <>
       {!list.page.items.length && <Empty>{filter.type || filter.year
@@ -162,11 +163,11 @@ function ClientDocuments({ clientId, contracts, call }: EmploymentDocumentsProps
         types[record.type], record.month === undefined ? record.year : `${months[record.month - 1]} ${record.year}`,
         contracts.find(contract => contract.id === record.contractId)?.reference ?? record.contractId,
       ].join(" · ")}>
-        <button type="button" disabled={download.pending} aria-label={`Скачать ${record.name}`}
-          onClick={() => void download.run(() => getFile(record), "Файл получен.")}>Скачать</button>
+        <Button rank="quiet" disabled={download.pending} aria-label={`Скачать ${record.name}`}
+          onClick={() => void download.run(() => getFile(record), "Файл получен.")}>Скачать</Button>
       </Row>)}
-      {after !== undefined && <button type="button" onClick={() => setAfter(undefined)}>К началу списка</button>}
-      {list.page.next !== null && <button type="button" onClick={() => setAfter(list.page.next ?? undefined)}>Следующая страница</button>}
+      {after !== undefined && <Button rank="quiet" onClick={() => setAfter(undefined)}>К началу списка</Button>}
+      {list.page.next !== null && <Button rank="quiet" onClick={() => setAfter(list.page.next ?? undefined)}>Следующая страница</Button>}
     </>}
     <Feedback mutation={download} />
   </Card>;

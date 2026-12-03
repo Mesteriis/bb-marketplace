@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Button } from "../kit/button.tsx";
 import type { WorkIssue } from "./types.ts";
 
 const problemLabels: Record<string, string> = {
@@ -97,7 +98,7 @@ export function Form({ children, label, pending, submit, resetOnSuccess = true, 
   return <form onSubmit={handleSubmit}>
     <fieldset disabled={pending}>
       <div className="lw-fields">{children}</div>
-      <button className={rank === "primary" ? "lw-primary" : undefined} type="submit">{label}</button>
+      <Button rank={rank === "primary" ? "primary" : "secondary"} type="submit">{label}</Button>
     </fieldset>
   </form>;
 }

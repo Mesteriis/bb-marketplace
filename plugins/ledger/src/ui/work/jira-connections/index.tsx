@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState } from "react";
+import { Button } from "../../kit/button.tsx";
 import { jiraConnection, jiraInstanceName, type JiraConnection } from "../../../core/registry/model.ts";
 import { describeIssue, Empty, Feedback, Form, Row, useMutation, value as fieldValue } from "../primitives.tsx";
 import { recordId } from "../registry-forms/ids.ts";
@@ -93,16 +94,16 @@ export function JiraConnections({ clientId, jira, canEdit, projects, items, erro
           <span className={status.state === "connected" ? "lw-badge" : "lw-badge lw-warning"}>{status.label}</span>
         </Row>
         <div className="lw-actions">
-          {!connection.disabled && <button type="button" onClick={() => void check(connection.id)}>Проверить подключение</button>}
-          {canSave && <button type="button" aria-expanded={editor?.id === connection.id}
+          {!connection.disabled && <Button onClick={() => void check(connection.id)}>Проверить подключение</Button>}
+          {canSave && <Button rank="quiet" aria-expanded={editor?.id === connection.id}
             onClick={() => open(editor?.id === connection.id ? undefined : { id: connection.id })}>
             {connection.disabled ? "Включить" : "Изменить"}
-          </button>}
-          {canSave && jira.disable && !connection.disabled && <button type="button" disabled={mutation.pending}
+          </Button>}
+          {canSave && jira.disable && !connection.disabled && <Button rank="quiet" disabled={mutation.pending}
             onClick={() => void mutation.run(async () => {
               await jira.disable!(connection.id, connection);
               setChecks(({ [connection.id]: _, ...rest }) => rest);
-            }, "Подключение отключено.")}>Отключить</button>}
+            }, "Подключение отключено.")}>Отключить</Button>}
         </div>
         {typeof result === "string" && <p role="status">{result}</p>}
         {result && typeof result !== "string" && <CheckResult result={result} />}
@@ -113,9 +114,9 @@ export function JiraConnections({ clientId, jira, canEdit, projects, items, erro
       ? <p role="alert" className="lw-notice">{saved.text}</p>
       : <p role="status">{saved.text}</p>)}
     {canSave && items && <div className="lw-actions">
-      <button type="button" aria-expanded={!!editor && !editor.id} onClick={() => open(editor && !editor.id ? undefined : {})}>
+      <Button aria-expanded={!!editor && !editor.id} onClick={() => open(editor && !editor.id ? undefined : {})}>
         Добавить подключение
-      </button>
+      </Button>
     </div>}
     {canSave && items && editor && (!editor.id || edited) && <ConnectionForm key={`${editor.id ?? "new"}:${editor.round ?? 0}`}
       clientId={clientId} value={edited} items={items} jira={jira}

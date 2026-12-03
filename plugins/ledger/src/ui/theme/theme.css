@@ -212,7 +212,7 @@
   }
 
 
-  & :is(.lo-secondary, .ledger-work button:not(.lw-primary, [aria-pressed="true"], [role="tab"]),
+  & :is(.lo-secondary,
          .ledger-record-card button:not(.ledger-record-primary), .ledger-backup button:not(.ledger-backup-primary),
          .ledger-tax button:not([type="submit"], [aria-current="true"])) {
     border-color: var(--ledger-input);

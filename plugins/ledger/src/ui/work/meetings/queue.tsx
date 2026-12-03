@@ -144,7 +144,7 @@ export function MeetingQueue({ queue, operations, time, projects, projectIds, ca
           : waitingStates.includes(item.state) ? "warning" : undefined}>{stateLabel(item.state)}</span>,
         action: <span className="ledger-cell-actions">
           {actions.map(action => <button key={action} type="button" disabled={busy}
-            className={action === "write" ? "ledger-button" : "ledger-row-action"} data-rank={action === "write" ? "primary" : undefined}
+            className={action === "write" ? "ledger-button" : "ledger-row-action"} data-rank={action === "write" ? "secondary" : undefined}
             aria-expanded={opens.includes(action) ? opened === action : undefined}
             aria-label={`${labels[action]}: ${item.title}`} onClick={() => run(item, action)}>{labels[action]}</button>)}
           {note && <small className="ledger-meeting-note">{note}</small>}
