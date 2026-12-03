@@ -1,6 +1,6 @@
 import { createElement as h } from "react";
 import { quarterRpcSchemas as schemas, quarterRequest, quarterScope, type QuarterRequest } from "../../../core/export/model.ts";
-import { QuarterExport, type QuarterExportProps } from "../../../ui/quarter-export/index.ts";
+import { QuarterExport, type QuarterExportProps } from "../../../ui/quarter-export/index.tsx";
 import { FinanceBoundary, downloadFinanceFile, useFinanceData } from "./resource.ts";
 import { type FinanceClient, type FinanceRpc, requireSelection } from "./rpc.ts";
 

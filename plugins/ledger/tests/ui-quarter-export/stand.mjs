@@ -1,6 +1,6 @@
 import { createElement as h, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { QuarterExport } from "../../src/ui/quarter-export/index.ts";
+import { QuarterExport } from "../../src/ui/quarter-export/index.tsx";
 
 const scope = { projectId: "autoname", taxpayerId: "taxpayer", year: 2026, quarter: 4 };
 const questions = ["Проверить оригинал документа."];

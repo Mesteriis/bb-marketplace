@@ -18,10 +18,15 @@ export function ConfirmDialog({ title, children, confirm, busy, danger, canConfi
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  // Focus returns where it was before the dialog opened, e.g. to the button that opened it.
   useEffect(() => {
     const element = dialog.current;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     element?.showModal();
-    return () => element?.close();
+    return () => {
+      element?.close();
+      if (previous?.isConnected) previous.focus();
+    };
   }, []);
   return <dialog ref={dialog} className="ledger-dialog" aria-labelledby={titleId}
     onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>

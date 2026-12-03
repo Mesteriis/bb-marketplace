@@ -11,7 +11,7 @@ import { migrateTaxArchive } from "../../src/adapters/bb/tax-archive/migration.t
 import { createTaxArchiveStore } from "../../src/adapters/bb/tax-archive/store.ts";
 import { createImporter } from "../../src/adapters/bb/import.ts";
 
-assert.ok(existsSync(new URL("../../src/ui/quarter-export/index.ts", import.meta.url)), "Отсутствует экран квартального пакета");
+assert.ok(existsSync(new URL("../../src/ui/quarter-export/index.tsx", import.meta.url)), "Отсутствует экран квартального пакета");
 const require = createRequire(import.meta.url);
 const modules = resolve(process.env.UI_NODE_MODULES);
 const { build } = require(resolve(modules, "esbuild"));
@@ -83,10 +83,11 @@ try {
   await button("Данные").click();
   await shown("Отчётность · IV квартал 2026");
   await shown("Сверка ожидает подтверждения.");
-  const composition = page.locator("section").filter({ has: page.getByRole("heading", { name: "Состав пакета", exact: true }) }).last();
-  await composition.getByRole("heading", { name: "Состав пакета", exact: true }).waitFor();
-  const invoice = composition.getByRole("listitem").filter({ hasText: "Счёт ITQ за ноябрь" });
-  const bank = composition.getByRole("listitem").filter({ hasText: "Выписка и компенсация" });
+  // Readiness is the kit steps of the month close: invoices, materials, issue; each step shows its table.
+  const steps = page.getByRole("list", { name: "Готовность пакета" });
+  await steps.waitFor();
+  const invoice = page.getByRole("table", { name: "Счета квартала" }).locator("tbody tr").filter({ hasText: "Счёт ITQ за ноябрь" });
+  const bank = page.getByRole("table", { name: "Материалы квартала" }).locator("tbody tr").filter({ hasText: "Выписка и компенсация" });
   assert.equal(await invoice.count(), 1, "В составе пакета должна быть запись счёта ITQ");
   await invoice.getByText("Работы по двум проектам", { exact: true }).waitFor();
   await invoice.getByText("Ожидается", { exact: true }).waitFor();
