@@ -38,6 +38,7 @@ export const personalTablesDdl = `
 
 export const ruleLabel = z.strictObject({
   sphere: ownerLabel.shape.sphere.unwrap().nullable(), category: z.string().nullable(), ruleId: z.string(),
+  reason: z.string().nullable().optional(),
 });
 export const appliedRule = z.strictObject({ token: z.hash("sha256"), changed: z.int().nonnegative() });
 

@@ -7,71 +7,55 @@ export class RuleError extends Error {}
 
 const minor = z.string().regex(/^(0|[1-9][0-9]{0,17})$/u);
 export const ruleBody = z.strictObject({
-  match: z.strictObject({ kind: z.enum(["contains", "regex"]), text: z.string().min(1).max(200) }),
+  /**
+   * `contains`: the description holds the text. `pattern`: alternatives split by `|`, in each `*` stands for any
+   * characters; an alternative matches anywhere in the description. Both ignore case; no other character is special.
+   */
+  match: z.strictObject({ kind: z.enum(["contains", "pattern"]), text: z.string().min(1).max(200) }),
   account: z.string().min(1).max(256).optional(),
   sign: z.enum(["debit", "credit"]).optional(),
   currency: z.string().regex(/^[A-Z]{3}$/u).optional(),
   /** Bounds of the absolute amount in minor units, both inclusive. */
   minMinor: minor.optional(),
   maxMinor: minor.optional(),
-  action: z.strictObject({ sphere: settableSphere.optional(), category: categoryId.optional() }),
+  action: z.strictObject({
+    sphere: settableSphere.optional(), category: categoryId.optional(),
+    /** Required with «Не учитывать», as for the owner's own label. */
+    reason: z.string().trim().min(1).max(200).optional(),
+  }),
 });
 export type RuleBody = z.output<typeof ruleBody>;
 export const rule = ruleBody.extend({ id: z.uuid().or(z.string().regex(/^[a-z0-9-]{1,64}$/u)) });
 export type Rule = z.output<typeof rule>;
 
-/** Descriptions are compared within this many characters: an expression never runs over unbounded text. */
+/** Descriptions are compared within this many characters. */
 export const describedLength = 1000;
+const maxAlternatives = 20;
+
+const fold = (text: string) => text.toLocaleLowerCase("ru");
+
+/** A pattern as alternatives of literal pieces; `*` separates the pieces. */
+function compilePattern(text: string) {
+  const alternatives = text.split("|").map(alternative => fold(alternative).split("*"));
+  if (alternatives.length > maxAlternatives) throw new RuleError(`В шаблоне больше ${maxAlternatives} вариантов.`);
+  if (alternatives.some(pieces => pieces.every(piece => piece.trim() === ""))) {
+    throw new RuleError("Каждый вариант шаблона должен содержать текст, а не только «*».");
+  }
+  return alternatives.map(pieces => pieces.filter(piece => piece !== ""));
+}
 
 /**
- * Refuses what makes a backtracking engine explode or is not needed for descriptions: back-references, lookaround,
- * and a quantified group that itself holds a quantifier or an alternation (`(a+)+`, `(a|ab)*`).
+ * The pieces in order, each found after the previous one. Taking the leftmost occurrence of every piece is enough
+ * for an unanchored pattern, so the work is a few `indexOf` passes over the text: linear, without backtracking.
  */
-function checkPattern(text: string) {
-  if (text.length > 200) throw new RuleError("Регулярное выражение длиннее 200 знаков.");
-  try {
-    new RegExp(text, "iu");
-  } catch {
-    throw new RuleError("Регулярное выражение не читается.");
+function matchesPieces(text: string, pieces: readonly string[]) {
+  let from = 0;
+  for (const piece of pieces) {
+    const at = text.indexOf(piece, from);
+    if (at < 0) return false;
+    from = at + piece.length;
   }
-  const groups: { risky: boolean }[] = [{ risky: false }];
-  let inClass = false;
-  for (let index = 0; index < text.length; index++) {
-    const char = text[index];
-    if (char === "\\") {
-      const next = text[index + 1] ?? "";
-      if (!inClass && (/[1-9]/u.test(next) || next === "k")) throw new RuleError("Обратные ссылки в правилах не поддерживаются.");
-      index++;
-      continue;
-    }
-    if (inClass) {
-      if (char === "]") inClass = false;
-      continue;
-    }
-    if (char === "[") {
-      inClass = true;
-      continue;
-    }
-    if (char === "(") {
-      if (text[index + 1] === "?" && text[index + 2] !== ":") throw new RuleError("Проверки вперёд и назад в правилах не поддерживаются.");
-      groups.push({ risky: false });
-      continue;
-    }
-    const top = groups[groups.length - 1];
-    if (char === "|") {
-      top.risky = true;
-      continue;
-    }
-    if (char === ")") {
-      const closed = groups.pop()!;
-      const quantified = /[*+?{]/u.test(text[index + 1] ?? "");
-      if (quantified && closed.risky) throw new RuleError("Вложенные повторы в регулярном выражении могут зависнуть.");
-      // A group that holds a repeat or an alternation makes its enclosing group risky too.
-      groups[groups.length - 1].risky ||= closed.risky || quantified;
-      continue;
-    }
-    if (/[*+?{]/u.test(char) && index > 0) top.risky = true;
-  }
+  return true;
 }
 
 /** Validates a rule before it is saved; the action must set a sphere or a category. */
@@ -80,7 +64,13 @@ export function checkRule(value: unknown): Rule {
   if (!parsed.success) throw new RuleError("Правило заполнено неверно.");
   const result = parsed.data;
   if (!result.action.sphere && !result.action.category) throw new RuleError("Правило должно ставить сферу или категорию.");
-  if (result.match.kind === "regex") checkPattern(result.match.text);
+  if (result.action.sphere === "excluded" && !result.action.reason) {
+    throw new RuleError("Укажите причину, почему операции правила не учитываются.");
+  }
+  if (result.action.reason && result.action.sphere !== "excluded") {
+    throw new RuleError("Причина ставится только со сферой «Не учитывать».");
+  }
+  if (result.match.kind === "pattern") compilePattern(result.match.text);
   if (result.minMinor && result.maxMinor && BigInt(result.minMinor) > BigInt(result.maxMinor)) {
     throw new RuleError("Нижняя граница суммы больше верхней.");
   }
@@ -90,12 +80,12 @@ export function checkRule(value: unknown): Rule {
 type Operation = { account: string; minor: string; currency: string; description: string };
 
 function matcher(value: Rule) {
-  if (value.match.kind === "regex") {
-    const expression = new RegExp(value.match.text, "iu");
-    return (text: string) => expression.test(text);
+  if (value.match.kind === "pattern") {
+    const alternatives = compilePattern(value.match.text);
+    return (text: string) => alternatives.some(pieces => matchesPieces(text, pieces));
   }
-  const needle = value.match.text.toLocaleLowerCase("ru");
-  return (text: string) => text.toLocaleLowerCase("ru").includes(needle);
+  const needle = fold(value.match.text);
+  return (text: string) => text.includes(needle);
 }
 
 export function ruleMatcher(rules: readonly Rule[], categories: readonly Category[]) {
@@ -104,7 +94,7 @@ export function ruleMatcher(rules: readonly Rule[], categories: readonly Categor
   return (operation: Operation): Rule | null => {
     const absolute = operation.minor.replace(/^-/u, "");
     const debit = operation.minor.startsWith("-");
-    const text = operation.description.slice(0, describedLength);
+    const text = fold(operation.description.slice(0, describedLength));
     for (const { value, test } of compiled) {
       if (value.account && value.account !== operation.account) continue;
       if (value.currency && value.currency !== operation.currency) continue;

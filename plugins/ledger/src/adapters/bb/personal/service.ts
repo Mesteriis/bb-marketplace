@@ -4,7 +4,7 @@ import { categoryList, signAllows, type Category, type CategoryType } from "../.
 import {
   operationsPageSize, type OperationFilter, type OperationKey, type PersonalOperation,
 } from "../../../core/personal/contract.ts";
-import { effectiveLabel, type OwnerLabel, type SettableSphere } from "../../../core/personal/label.ts";
+import { effectiveLabel, type OwnerLabel, type RuleLabel, type SettableSphere } from "../../../core/personal/label.ts";
 import { checkRule, ruleMatcher, RuleError, type Rule } from "../../../core/personal/rules.ts";
 import { monthSummary, regionOf } from "../../../core/personal/summary.ts";
 import type { AccountStore } from "../accounts/store.ts";
@@ -30,6 +30,19 @@ const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
 const sameName = (a: string, b: string) => a.trim().toLocaleLowerCase("ru") === b.trim().toLocaleLowerCase("ru");
 const ruleBodyOf = ({ id: _, ...body }: Rule) => body;
+const labelOf = (found: Rule | null): RuleLabel | null => found ? {
+  sphere: found.action.sphere ?? null, category: found.action.category ?? null, ruleId: found.id,
+  ...found.action.reason ? { reason: found.action.reason } : {},
+} : null;
+const sameRuleLabel = (a: RuleLabel | null, b: RuleLabel | null) =>
+  (a?.sphere ?? null) === (b?.sphere ?? null) && (a?.category ?? null) === (b?.category ?? null) && (a?.reason ?? null) === (b?.reason ?? null);
+/** A rule label change the owner sees: a field the owner did not set himself takes another value. */
+function visible(before: RuleLabel | null, after: RuleLabel | null, owner: OwnerLabel | null) {
+  const sphere = owner?.sphere === undefined && ((before?.sphere ?? null) !== (after?.sphere ?? null)
+    || ((after?.sphere ?? before?.sphere) === "excluded" && (before?.reason ?? null) !== (after?.reason ?? null)));
+  const category = owner?.category === undefined && (before?.category ?? null) !== (after?.category ?? null);
+  return sphere || category;
+}
 
 export function createPersonal(deps: {
   db: ImportDatabase; store: PersonalStore; accounts: AccountStore;
@@ -41,15 +54,13 @@ export function createPersonal(deps: {
 
   const categories = () => categoryList(store.categories());
 
-  /** Labels new operations with the rules in force now; runs inside the caller's transaction (an import or a read). */
+  /** Labels new operations with the rules in force now; runs inside the caller's transaction. */
   function sweep() {
     const unseen = store.unseen();
     if (!unseen.length) return;
     const match = ruleMatcher(store.rules(), categories());
     for (const operation of unseen) {
-      const found = match(operation);
-      store.saveLabel({ account: operation.account, id: operation.id, owner: null,
-        rule: found ? { sphere: found.action.sphere ?? null, category: found.action.category ?? null, ruleId: found.id } : null });
+      store.saveLabel({ account: operation.account, id: operation.id, owner: null, rule: labelOf(match(operation)) });
     }
   }
 
@@ -80,7 +91,8 @@ export function createPersonal(deps: {
         .map(row => [keyOf(String(row.account), String(row.operation)),
           { projectId: String(row.project_id), expenseId: String(row.expense_id) }])
       : []);
-    return { views, operations, transfers, payments, expenses, labels: store.labels() };
+    const byKey = new Map(operations.map(row => [keyOf(row.account, row.id), row]));
+    return { views, operations, byKey, transfers, payments, expenses, labels: store.labels() };
   }
   type Facts = ReturnType<typeof facts>;
 
@@ -114,31 +126,55 @@ export function createPersonal(deps: {
     return found;
   }
 
+  /**
+   * «Применить к прошлым»: every operation (not a transfer) whose first matching rule is this one gets its label, as on
+   * import; the owner's own fields stay above it. `count` is what the owner sees change; the token covers every write.
+   */
   function preview(id: string, known: Facts) {
     const all = store.rules();
     const target = all.find(row => row.id === id);
     if (!target) throw new PersonalError("not_found", "Правило не найдено.");
     const match = ruleMatcher(all, categories());
-    const changes: { key: OperationKey; sphere: SettableSphere | null; category: string | null }[] = [];
+    const label = labelOf(target);
+    const writes: { key: OperationKey; visible: boolean }[] = [];
     for (const operation of known.operations) {
       const key = keyOf(operation.account, operation.id);
       const stored = known.labels.get(key);
-      if (!stored || stored.owner || known.transfers.has(key)) continue;
-      if (match(operation)?.id !== id) continue;
-      const sphere = target.action.sphere ?? null;
-      const category = target.action.category ?? null;
-      if (stored.rule && stored.rule.sphere === sphere && stored.rule.category === category) continue;
-      changes.push({ key: { account: operation.account, id: operation.id }, sphere, category });
+      if (!stored || known.transfers.has(key) || match(operation)?.id !== id) continue;
+      if (stored.rule?.ruleId === id && sameRuleLabel(stored.rule, label)) continue;
+      writes.push({ key: { account: operation.account, id: operation.id }, visible: visible(stored.rule, label, stored.owner) });
     }
-    const groups = new Map<string, { sphere: SettableSphere | null; category: string | null; count: number }>();
-    for (const change of changes) {
-      const group = `${change.sphere}:${change.category}`;
-      const entry = groups.get(group) ?? { sphere: change.sphere, category: change.category, count: 0 };
-      entry.count++;
-      groups.set(group, entry);
+    const shown = writes.filter(row => row.visible).length;
+    const byCategory = shown ? [{ sphere: label!.sphere, category: label!.category, count: shown }] : [];
+    const token = sha256(JSON.stringify({ rule: ruleBodyOf(target), writes: writes.map(row => row.key) }));
+    return { target, label, writes, result: { ruleId: id, count: shown, byCategory, token } };
+  }
+
+  /**
+   * What a changed or removed rule leaves: the operations it labelled are labelled again by the rules in force after
+   * the change (another rule that matches, or none — then the defaults).
+   */
+  function relabel(id: string, after: readonly Rule[], known: Facts) {
+    const match = ruleMatcher(after, categories());
+    const writes: LabelRow[] = [];
+    let shown = 0;
+    for (const stored of known.labels.values()) {
+      if (stored.rule?.ruleId !== id) continue;
+      const operation = known.byKey.get(keyOf(stored.account, stored.id));
+      if (!operation) continue;
+      const next = labelOf(match(operation));
+      if (next?.ruleId === stored.rule.ruleId && sameRuleLabel(next, stored.rule)) continue;
+      writes.push({ ...stored, rule: next });
+      if (!known.transfers.has(keyOf(stored.account, stored.id)) && visible(stored.rule, next, stored.owner)) shown++;
     }
-    const token = sha256(JSON.stringify({ rule: ruleBodyOf(target), changes: changes.map(row => row.key) }));
-    return { target, changes, result: { ruleId: id, count: changes.length, byCategory: [...groups.values()], token } };
+    return { writes, count: shown };
+  }
+
+  function rulesAfter(id: string, change: Rule | null) {
+    return store.rules().flatMap(row => {
+      if (row.id !== id) return [row];
+      return change ? [change] : [];
+    });
   }
 
   const ruleViews = () => store.rules().map(({ applied: _, position: __, ...value }, position) => ({ ...value, position }));
@@ -174,8 +210,8 @@ export function createPersonal(deps: {
   }
 
   return {
-    /** For the import hook: inside the import's own transaction. */
-    sweep,
+    /** For the import hook: after the import has committed, in its own transaction. */
+    labelNew: () => registryTransaction(db, sweep),
 
     async operations(filter: OperationFilter) {
       const { rows, known } = await allRows();
@@ -203,6 +239,9 @@ export function createPersonal(deps: {
         const list = categories();
         const types = new Map<string, CategoryType>(list.map(row => [row.id, row.type]));
         if (input.category) requireCategory(input.category, list);
+        if (!input.clear && input.sphere === undefined && input.category === undefined && input.reason === undefined) {
+          throw new PersonalError("invalid", "Укажите сферу, категорию или сброс разметки.");
+        }
         const byKey = new Map(known.operations.map(row => [keyOf(row.account, row.id), row]));
         const unique = [...new Map(input.operations.map(key => [keyOf(key.account, key.id), key])).values()];
         let changed = 0;
@@ -221,8 +260,13 @@ export function createPersonal(deps: {
             if (input.sphere !== undefined) owner.sphere = input.sphere;
             if (input.category !== undefined) owner.category = input.category;
             if (input.reason !== undefined) owner.reason = input.reason;
+            if (input.reason !== undefined && owner.sphere !== "excluded") {
+              throw new PersonalError("invalid", "Причина ставится только со сферой «Не учитывать».");
+            }
             if (owner.sphere !== "excluded") delete owner.reason;
             else if (!owner.reason) throw new PersonalError("invalid", "Укажите причину, почему операция не учитывается.");
+            // Without a sphere or a category the owner has said nothing: the rules and defaults stay in force.
+            if (owner.sphere === undefined && owner.category === undefined) owner = null;
           }
           const category = owner?.category;
           if (category && !signAllows(types.get(category) ?? "expense", operation.minor)) {
@@ -286,18 +330,31 @@ export function createPersonal(deps: {
 
     updateRule(actor: Actor, input: RuleInput) {
       const value = checkedRule(input);
+      ensure();
       return registryTransaction(db, () => {
-        // Operations already stored are the past: a changed rule reaches them only through «Применить к прошлым».
+        // Operations already stored are the past: a changed rule reaches new ones only through «Применить к прошлым».
         sweep();
         const existing = store.rules().find(row => row.id === value.id);
         if (!existing) throw new PersonalError("not_found", "Правило не найдено.");
         const { applied: _, position, ...stored } = existing;
         // A changed rule may be applied to the past again; a repeat of the same change does nothing.
         if (JSON.stringify(ruleBodyOf(stored)) !== JSON.stringify(ruleBodyOf(value))) {
+          const { writes, count } = relabel(value.id, rulesAfter(value.id, value), facts());
           store.saveRule(value, position, null);
-          store.record(actor.id, "rule", { id: value.id, updated: true });
+          for (const row of writes) store.saveLabel(row);
+          store.record(actor.id, "rule", { id: value.id, updated: true, relabelled: count });
         }
         return ruleViews().find(row => row.id === value.id)!;
+      });
+    },
+
+    /** How many operations a change or removal of the rule relabels, before the owner confirms it. */
+    ruleImpact(input: { id: string; delete?: true } & Partial<Omit<RuleInput, "id">>) {
+      const change = input.delete ? null : checkedRule(input as RuleInput);
+      ensure();
+      return registryTransaction(db, () => {
+        if (!store.rules().some(row => row.id === input.id)) throw new PersonalError("not_found", "Правило не найдено.");
+        return { count: relabel(input.id, rulesAfter(input.id, change), facts()).count };
       });
     },
 
@@ -322,12 +379,15 @@ export function createPersonal(deps: {
     },
 
     deleteRule(actor: Actor, id: string) {
+      ensure();
       return registryTransaction(db, () => {
-        // Operations already stored are the past: a changed rule reaches them only through «Применить к прошлым».
         sweep();
-        const deleted = store.deleteRule(id);
-        if (deleted) store.record(actor.id, "rule", { id, deleted: true });
-        return { deleted };
+        if (!store.rules().some(row => row.id === id)) return { deleted: store.deleteRule(id) };
+        const { writes, count } = relabel(id, rulesAfter(id, null), facts());
+        store.deleteRule(id);
+        for (const row of writes) store.saveLabel(row);
+        store.record(actor.id, "rule", { id, deleted: true, relabelled: count });
+        return { deleted: true };
       });
     },
 
@@ -344,16 +404,16 @@ export function createPersonal(deps: {
         // A repeat of the applied request (e.g. after a lost answer) returns what it did then.
         if (existing.applied?.token === confirmation) return { ruleId: id, changed: existing.applied.changed };
         const known = facts();
-        const { target, changes, result } = preview(id, known);
+        const { target, label, writes, result } = preview(id, known);
         if (result.token !== confirmation) throw new PersonalError("conflict", "Предпросмотр правила устарел: посмотрите его снова.");
-        for (const change of changes) {
-          const stored = known.labels.get(keyOf(change.key.account, change.key.id))!;
-          store.saveLabel({ ...stored, rule: { sphere: change.sphere, category: change.category, ruleId: id } });
+        for (const write of writes) {
+          const stored = known.labels.get(keyOf(write.key.account, write.key.id))!;
+          store.saveLabel({ ...stored, rule: label });
         }
         const { applied: _, position, ...value } = target;
-        store.saveRule(value, position, { token: confirmation, changed: changes.length });
-        store.record(actor.id, "applyRule", { id, changed: changes.length });
-        return { ruleId: id, changed: changes.length };
+        store.saveRule(value, position, { token: confirmation, changed: result.count });
+        store.record(actor.id, "applyRule", { id, changed: result.count, written: writes.length });
+        return { ruleId: id, changed: result.count };
       });
     },
 

@@ -25,6 +25,7 @@ export function registerPersonal(bb: BbPluginApi, personal: Personal, resolveAct
     "personal.createRule": input => run(actor => personal.createRule(actor, input)),
     "personal.updateRule": input => run(actor => personal.updateRule(actor, input)),
     "personal.reorderRules": ({ order }) => run(actor => personal.reorderRules(actor, order)),
+    "personal.ruleImpact": input => run(() => personal.ruleImpact(input as Parameters<Personal["ruleImpact"]>[0])),
     "personal.deleteRule": ({ id }) => run(actor => personal.deleteRule(actor, id)),
     "personal.previewRule": ({ id }) => run(() => personal.previewRule(id)),
     "personal.applyRule": ({ id, confirmation }) => run(actor => personal.applyRule(actor, id, confirmation)),

@@ -25,7 +25,8 @@ function flowOf(row: SummaryRow, types: ReadonlyMap<string, Category["type"]>): 
   return { side, minor: side === "expense" ? -minor : minor };
 }
 
-const share = (part: bigint, whole: bigint) => whole === 0n ? 0 : Math.round(Number(part * 10000n / whole)) / 100;
+/** Hundredths of a percent, cut; no share of a side whose total is zero or below (refunds over purchases). */
+const share = (part: bigint, whole: bigint) => whole <= 0n ? 0 : Math.round(Number(part * 10000n / whole)) / 100;
 
 export function monthSummary(month: string, categories: readonly Category[], rows: readonly SummaryRow[]) {
   const types = new Map(categories.map(row => [row.id, row.type]));
@@ -69,10 +70,11 @@ export function monthSummary(month: string, categories: readonly Category[], row
 
   const regions = (["ES", "RU"] as const).map(region => ({
     region,
-    currencies: [...buckets.values()].filter(bucket => bucket.region === region && bucket.byMonth.has(month))
+    // A currency with operations in the month or the three before it: an empty month still compares.
+    currencies: [...buckets.values()].filter(bucket => bucket.region === region)
       .sort((a, b) => a.currency.localeCompare(b.currency))
       .map(bucket => {
-        const now = bucket.byMonth.get(month)!;
+        const now = bucket.byMonth.get(month) ?? blank();
         const previous = bucket.byMonth.get(months[1]) ?? blank();
         const earlier = months.slice(1).map(period => bucket.byMonth.get(period) ?? blank());
         const average = (pick: (row: Totals) => bigint) => (earlier.reduce((sum, row) => sum + pick(row), 0n) / 3n).toString();

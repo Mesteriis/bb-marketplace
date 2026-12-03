@@ -172,15 +172,15 @@ function OperationsTable(props: Props & { page: OperationsPage; catalog: readonl
           aria-label={`Выбрать операцию ${formatDay(row.date)} ${row.description}`} onChange={() => toggle(key)} /> : null,
         date: formatDay(row.date),
         account: <span className="ledger-personal-nowrap">{row.accountTitle}</span>,
-        description: <span className="ledger-personal-lines"><span>{row.description}</span>
+        description: <span className="ledger-personal-lines"><span className="ledger-personal-clamp" title={row.description}>{row.description}</span>
           {row.invoice && <span className="ledger-personal-muted">Счёт клиента № {String(row.invoice.number)} · {row.invoice.year}</span>}
           {row.expense && <span className="ledger-personal-muted">Расход: {row.expense.expenseId}</span>}
           {row.reason && <span className="ledger-personal-muted">{row.reason}</span>}</span>,
         amount: <span className="ledger-personal-amount" data-sign={row.minor.startsWith("-") ? "debit" : "credit"}>
           {amount(row.minor, row.currency)}</span>,
-        sphere: <span className="ledger-personal-lines"><span>{sphereLabels[row.sphere]}</span>
+        sphere: <span className="ledger-personal-lines ledger-personal-words"><span>{sphereLabels[row.sphere]}</span>
           <span className="ledger-personal-muted">{sourceLabels[row.source]}</span></span>,
-        category: categoryName(catalog, row.category),
+        category: <span className="ledger-personal-words">{categoryName(catalog, row.category)}</span>,
         action: editable ? <Button rank="quiet" className="ledger-personal-nowrap" aria-expanded={open === key}
           aria-label={`Разметить операцию ${formatDay(row.date)} ${row.description}`} onClick={() => setOpen(key)}>Разметить</Button> : null,
       },
@@ -206,6 +206,7 @@ function OperationPanel(props: Props & { row: PersonalOperation; catalog: readon
   const key = { account: row.account, id: row.id };
   const business = row.sphere === "business";
   return <div className="ledger-personal-panel" role="group" aria-label="Разметка операции">
+    <p className="ledger-personal-full">{row.description}</p>
     <LabelFields catalog={catalog} minor={row.minor} {...value} onChange={next => setValue(current => ({ ...current, ...next }))} />
     <div className="ledger-personal-actions">
       <Button rank="primary" disabled={action.busy || (value.sphere === "excluded" && !value.reason.trim())}

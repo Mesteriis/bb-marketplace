@@ -35,7 +35,7 @@ export function suggestedText(description: string) {
 
 /** «Подстрока «MERCADONA» · списание · от 10,00» for the rules list. */
 export function conditionText(rule: Rule, accountTitle: (id: string) => string) {
-  const parts = [rule.match.kind === "regex" ? `Выражение /${rule.match.text}/` : `Содержит «${rule.match.text}»`];
+  const parts = [rule.match.kind === "pattern" ? `Шаблон «${rule.match.text}»` : `Содержит «${rule.match.text}»`];
   if (rule.account) parts.push(accountTitle(rule.account));
   if (rule.sign) parts.push(rule.sign === "debit" ? "списание" : "поступление");
   if (rule.currency) parts.push(rule.currency);

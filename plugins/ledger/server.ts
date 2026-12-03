@@ -82,9 +82,10 @@ export default function plugin(bb: BbPluginApi) {
   const { registry, available: registryAvailable, registryDb } =
     registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"));
   const accounting = accountingContext(registryDb, registry, actor);
-  // New statement operations pass the owner's labelling rules inside the import (bound once personal opens below).
+  // New statement operations pass the owner's labelling rules right after the import (bound once personal opens below).
   let labelNew: (() => void) | undefined;
-  const bank = createReconciliation(db, { accounting, issuedArchive: config.archive }, { stored: () => labelNew?.() });
+  const bank = createReconciliation(db, { accounting, issuedArchive: config.archive },
+    { stored: () => labelNew?.(), warn: message => bb.log.warn(message) });
   const expenses = openExpenseStore(storage);
   const archive = createTaxArchiveStore(db);
   const billing = issuedBilling(openBillingStore(db), registry, actor, config);
@@ -270,7 +271,7 @@ export default function plugin(bb: BbPluginApi) {
     imports: createAccountImport({ store: accounts, bank, accounting }),
   });
   const personal = openPersonal(db, accounts, payroll, actor);
-  labelNew = personal.sweep;
+  labelNew = personal.labelNew;
   registerPersonalRpc(owner.scoped("archive"), personal, requireArchive);
   const backup = backupHost(bb, db);
   registerBackupRoutes({ owner, access, actor, ...backup });

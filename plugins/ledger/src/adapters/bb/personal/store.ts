@@ -29,11 +29,19 @@ export function openPersonalStore(db: ImportDatabase) {
     }));
   }
 
+  /** Rules in order; a stored rule that no longer reads (e.g. of a removed kind) takes no part and is skipped. */
   function rules(): StoredRule[] {
-    return db.prepare(`SELECT * FROM ${personalRulesTable} ORDER BY position, id`).all().map(row => ({
-      ...rule.parse(JSON.parse(String(row.body))), position: Number(row.position),
-      applied: row.applied === null ? null : appliedRule.parse(JSON.parse(String(row.applied))),
-    }));
+    return db.prepare(`SELECT * FROM ${personalRulesTable} ORDER BY position, id`).all().flatMap(row => {
+      let body: unknown;
+      try {
+        body = JSON.parse(String(row.body));
+      } catch {
+        return [];
+      }
+      const value = rule.safeParse(body);
+      const applied = row.applied === null ? null : appliedRule.safeParse(JSON.parse(String(row.applied))).data ?? null;
+      return value.success ? [{ ...value.data, position: Number(row.position), applied }] : [];
+    });
   }
 
   return {

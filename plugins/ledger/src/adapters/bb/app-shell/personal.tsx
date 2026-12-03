@@ -70,7 +70,7 @@ function PersonalData({ call, canExpenses, month }: Pick<LedgerScreenProps, "cal
     },
     async updateRule(id, body) {
       await explained(call("personal.updateRule", { ...body, id }));
-      await refreshRules();
+      await Promise.all([refreshRules(), changed()]);
     },
     async reorderRules(order) {
       await explained(call("personal.reorderRules", { order }));
@@ -78,7 +78,11 @@ function PersonalData({ call, canExpenses, month }: Pick<LedgerScreenProps, "cal
     },
     async deleteRule(id) {
       await explained(call("personal.deleteRule", { id }));
-      await refreshRules();
+      await Promise.all([refreshRules(), changed()]);
+    },
+    async ruleImpact(id, body) {
+      return schemas["personal.ruleImpact"].output.parse(await explained(call("personal.ruleImpact",
+        body ? { ...body, id } : { id, delete: true }))).count;
     },
     async previewRule(id) {
       return schemas["personal.previewRule"].output.parse(await explained(call("personal.previewRule", { id })));

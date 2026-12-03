@@ -62,7 +62,7 @@ test("правила: подстрока без учёта регистра, с�
   const rules = [
     checkRule({ id: "big", match: { kind: "contains", text: "mercadona" }, minMinor: "10000", action: { category: "home" } }),
     checkRule({ id: "m", match: { kind: "contains", text: "MERCADONA" }, sign: "debit", action: { category: "groceries" } }),
-    checkRule({ id: "re", match: { kind: "regex", text: "^uber\\s+trip" }, account: "personal", action: { category: "transport", sphere: "business" } }),
+    checkRule({ id: "re", match: { kind: "pattern", text: "uber*trip|cabify" }, account: "personal", action: { category: "transport", sphere: "business" } }),
     checkRule({ id: "salary", match: { kind: "contains", text: "mercadona" }, action: { category: "income-other" } }),
   ];
   const categories = categoryList([]);
@@ -71,22 +71,48 @@ test("правила: подстрока без учёта регистра, с�
   // A refund of a purchase: no debit rule, the income rule takes it.
   assert.equal(firstMatch(rules, op("4250", "Devolución Mercadona"), categories)?.id, "salary");
   assert.equal(firstMatch(rules, op("-900", "UBER  trip Madrid"), categories)?.id, "re");
+  assert.equal(firstMatch(rules, op("-900", "Viaje CABIFY"), categories)?.id, "re");
+  assert.equal(firstMatch(rules, op("-900", "trip UBER"), categories), null);
   assert.equal(firstMatch(rules, op("-900", "UBER trip Madrid", "other"), categories), null);
   // An income category never takes a debit.
   assert.equal(firstMatch([rules[3]], op("-4250", "mercadona"), categories), null);
 });
 
-test("злое регулярное выражение отклоняется при сохранении", () => {
-  for (const text of ["(a+)+$", "(a*)*b", "(a|ab)*c", "(.*a){12}", "(\\w+\\s?)+$", "(a)\\1", "(?=a)a", "(?<!a)b", "[", "a".repeat(201)]) {
-    assert.throws(() => checkRule({ id: "evil", match: { kind: "regex", text }, action: { category: "groceries" } }), RuleError, text);
+test("шаблон правила: без регулярных выражений JS, сопоставление линейное на злых шаблонах ревью", () => {
+  for (const text of ["", "a||b", "|a", "*", "**|*", Array.from({ length: 21 }, (_, index) => `w${index}`).join("|"), "a".repeat(201)]) {
+    assert.throws(() => checkRule({ id: "bad", match: { kind: "pattern", text }, action: { category: "groceries" } }), RuleError, text);
   }
+  // A regular expression is not a rule kind any more.
+  assert.throws(() => checkRule({ id: "re", match: { kind: "regex", text: "a+" }, action: { category: "groceries" } }), RuleError);
   assert.throws(() => checkRule({ id: "none", match: { kind: "contains", text: "x" }, action: {} }), RuleError);
   assert.throws(() => checkRule({ id: "t", match: { kind: "contains", text: "x" }, action: { sphere: "transfer" } }), RuleError);
-  // A safe expression still matches quickly on a long description.
-  const safe = checkRule({ id: "ok", match: { kind: "regex", text: "a+b" }, action: { category: "groceries" } });
+  // «Не учитывать» from a rule needs its reason, as the owner's label does.
+  assert.throws(() => checkRule({ id: "e", match: { kind: "contains", text: "x" }, action: { sphere: "excluded" } }), RuleError);
+  assert.equal(checkRule({ id: "e", match: { kind: "contains", text: "x" }, action: { sphere: "excluded", reason: "Возврат" } }).action.reason, "Возврат");
+  // The review's patterns read literally («.» and «+» are plain characters) and finish at once on long text.
+  const evil = [".*.*.*.*.*.*!", "a*a*a*a*a*a*a*a*b", "\\s*\\s*\\s*\\s*\\s*x", "[a-z]+[a-z]+[a-z]+!", "a{1,999}a{1,999}!",
+    ".*.*.*x", "(a+)+$", "*a*a*a*a*a*a*a*a*a*a*b"];
+  const long = op("-1", "a".repeat(50_000));
   const started = Date.now();
-  assert.equal(firstMatch([safe], op("-1", "a".repeat(50_000)), categoryList([])), null);
-  assert.ok(Date.now() - started < 200);
+  for (const text of evil) {
+    const value = checkRule({ id: "p", match: { kind: "pattern", text }, action: { category: "groceries" } });
+    assert.equal(firstMatch([value], long, categoryList([])), null, text);
+  }
+  assert.ok(Date.now() - started < 200, `${Date.now() - started} мс`);
+  const literal = checkRule({ id: "l", match: { kind: "pattern", text: ".*x" }, action: { category: "groceries" } });
+  assert.equal(firstMatch([literal], op("-1", "ab.cdx"), categoryList([]))?.id, "l");
+  assert.equal(firstMatch([literal], op("-1", "ab.*x"), categoryList([]))?.id, "l");
+  assert.equal(firstMatch([literal], op("-1", "abx"), categoryList([])), null);
+  const glob = checkRule({ id: "g", match: { kind: "pattern", text: "mercadona*sintesis|lidl" }, action: { category: "groceries" } });
+  assert.equal(firstMatch([glob], op("-1", "Compra MERCADONA 12 Síntesis Sintesis"), categoryList([]))?.id, "g");
+  assert.equal(firstMatch([glob], op("-1", "SINTESIS MERCADONA"), categoryList([])), null);
+  assert.equal(firstMatch([glob], op("-1", "LIDL Madrid"), categoryList([]))?.id, "g");
+});
+
+test("правило «не учитывать» передаёт причину в действующую разметку", () => {
+  assert.deepEqual(effectiveLabel({ minor: "-100", purpose: "personal", transfer: false, clientPayment: false, salary: false,
+    owner: null, rule: { sphere: "excluded", category: null, reason: "Возврат", ruleId: "r" } }),
+  { sphere: "excluded", category: null, reason: "Возврат", source: "rule" });
 });
 
 test("итоги месяца: валюты раздельно, переводы и excluded не входят, возврат уменьшает траты категории", () => {
@@ -123,4 +149,19 @@ test("итоги месяца: валюты раздельно, переводы
   assert.deepEqual(eur.average, { incomeMinor: "0", expensesMinor: "2000" });
   const rub = summary.regions[1].currencies[0];
   assert.deepEqual([rub.incomeMinor, rub.expensesMinor, rub.netMinor], ["8000000", "150000", "7850000"]);
+});
+
+test("итоги: месяц с одним возвратом — траты со знаком минус; следующий месяц и пустой месяц сохраняют сравнение", () => {
+  const categories = categoryList([]);
+  const rows = [{ date: "2026-03-10", minor: "1250", currency: "EUR", country: "ES", sphere: "personal", category: "groceries" }];
+  const march = monthSummary("2026-03", categories, rows).regions[0].currencies[0];
+  assert.deepEqual({ expenses: march.expensesMinor, net: march.netMinor, lines: march.expenses, spheres: march.spheres }, {
+    expenses: "-1250", net: "1250", lines: [{ category: "groceries", minor: "-1250", sharePercent: 0 }],
+    spheres: [{ sphere: "personal", incomeMinor: "0", expensesMinor: "-1250", netMinor: "1250" }],
+  });
+  const april = monthSummary("2026-04", categories, rows).regions[0].currencies;
+  assert.deepEqual(april, [{ currency: "EUR", incomeMinor: "0", expensesMinor: "0", netMinor: "0", expenses: [], income: [], spheres: [],
+    previous: { incomeMinor: "0", expensesMinor: "-1250" }, average: { incomeMinor: "0", expensesMinor: "-416" } }]);
+  // Three months later the refund leaves the window.
+  assert.deepEqual(monthSummary("2026-07", categories, rows).regions[0].currencies, []);
 });

@@ -14,7 +14,7 @@ export const ownerLabel = z.strictObject({
   sphere: settableSphere.optional(), category: categoryId.nullable().optional(), reason: reasonText.optional(),
 });
 export type OwnerLabel = z.output<typeof ownerLabel>;
-export type RuleLabel = { sphere: SettableSphere | null; category: string | null; ruleId: string };
+export type RuleLabel = { sphere: SettableSphere | null; category: string | null; ruleId: string; reason?: string | null };
 export type LabelSource = "transfer" | "owner" | "rule" | "default";
 export type EffectiveLabel = { sphere: Sphere; category: string | null; reason: string | null; source: LabelSource };
 
@@ -35,5 +35,7 @@ export function effectiveLabel(input: {
     : rule?.category ?? (rule?.sphere ? null : fallback.category);
   const source: LabelSource = owner && (owner.sphere !== undefined || owner.category !== undefined) ? "owner"
     : rule ? "rule" : "default";
-  return { sphere, category, reason: sphere === "excluded" ? owner?.reason ?? null : null, source };
+  // The reason comes from whoever set «Не учитывать»: the owner's own, or the rule's.
+  const reason = sphere !== "excluded" ? null : owner?.sphere === "excluded" ? owner.reason ?? null : rule?.reason ?? null;
+  return { sphere, category, reason, source };
 }

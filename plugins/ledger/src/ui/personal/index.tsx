@@ -38,6 +38,8 @@ export interface PersonalScreenProps {
   updateRule(id: string, body: RuleBody): Promise<void>;
   reorderRules(order: readonly string[]): Promise<void>;
   deleteRule(id: string): Promise<void>;
+  /** How many operations a change (`body`) or removal (`null`) of the rule relabels. */
+  ruleImpact(id: string, body: RuleBody | null): Promise<number>;
   previewRule(id: string): Promise<RulePreview>;
   applyRule(id: string, token: string): Promise<number>;
   createCategory(name: string, type: CategoryType): Promise<void>;

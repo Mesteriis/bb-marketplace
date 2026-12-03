@@ -38,6 +38,7 @@ async function seed(rpc, token) {
     "r1,2026-11-10,12.50,EUR,Devolución · MERCADONA SINTESIS",
     "c1,2026-10-12,-30.00,EUR,Pago con tarjeta · Café Síntesis · Tarjeta •• 1111",
     "s1,2026-11-25,2500.00,EUR,Nómina sintética",
+    `l1,2026-10-01,-5.00,EUR,Pago con tarjeta · ${"DESCRIPCION LARGA SINTETICA ".repeat(140)}`,
   ]);
   await load(rub.id, ["t1,2026-11-06,-1500.00,RUB,Пятёрочка синтетика", "t2,2026-11-12,-990.00,RUB,Связь синтетика"]);
   return { personal: personal.id, rub: rub.id };
@@ -62,7 +63,7 @@ test("личные финансы: операции, разметка пачко
   const rowsOf = locator => locator.locator("tbody tr:not(.ledger-table-detail)").evaluateAll(rows => rows
     .map(row => [...row.cells].map(cell => cell.innerText.trim())));
   const rows = await rowsOf(table);
-  assert.equal(rows.length, 9);
+  assert.equal(rows.length, 10);
   assert.deepEqual(rows[0].slice(1, 7), ["25.11.2026", "BBVA •• 1332", "Nómina sintética", `2${nb}500,00${nb}€`,
     "Личное\nпо умолчанию", "Без категории"]);
 
@@ -88,6 +89,24 @@ test("личные финансы: операции, разметка пачко
   }
   if (shots) await mkdir(shots, { recursive: true });
   await shoot("operations");
+  // A 4 KB description stays within two lines; sphere and category break between words only.
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const facts = await table.evaluate(node => {
+      const long = [...node.querySelectorAll(".ledger-personal-clamp")].find(item => item.textContent.length > 1000);
+      const words = [...node.querySelectorAll(".ledger-personal-words > span, span.ledger-personal-words:not(:has(span))")].map(item => {
+        const range = document.createRange();
+        range.selectNodeContents(item);
+        const lines = new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size;
+        return { text: item.textContent, lines, words: item.textContent.split(" ").length };
+      });
+      return { height: long.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(long).lineHeight),
+        broken: words.filter(item => item.lines > item.words) };
+    });
+    assert.ok(facts.height <= facts.lineHeight * 2 + 1, `описание выше двух строк · ${width}: ${facts.height}`);
+    assert.deepEqual(facts.broken, [], `слово разорвано · ${width}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
 
   // Filters: Russia only, then search.
   const filters = body.getByRole("search", { name: "Фильтры операций" });
@@ -142,14 +161,16 @@ test("личные финансы: операции, разметка пачко
   await preview.getByRole("button", { name: "Применить к 2" }).click();
   await body.getByText("Правило применено: 2.", { exact: true }).waitFor();
 
-  // An unsafe expression is named before it is sent.
+  // A pattern with an empty variant is named before it is sent; regular expressions are not offered.
   await body.getByRole("button", { name: "Новое правило" }).click();
   const evil = body.getByRole("form", { name: "Правило разметки" });
-  await evil.getByRole("combobox", { name: "Условие" }).selectOption("regex");
-  await evil.getByRole("textbox", { name: "Выражение" }).fill("(a+)+$");
+  assert.deepEqual(await evil.getByRole("combobox", { name: "Условие" }).locator("option").allTextContents(),
+    ["Описание содержит", "Шаблон"]);
+  await evil.getByRole("combobox", { name: "Условие" }).selectOption("pattern");
+  await evil.getByRole("textbox", { name: "Шаблон" }).fill("lidl||aldi");
   await evil.getByRole("combobox", { name: "Поставить категорию" }).selectOption("groceries");
   await evil.getByRole("button", { name: "Сохранить правило" }).click();
-  await evil.getByText("Вложенные повторы в регулярном выражении могут зависнуть.", { exact: true }).waitFor();
+  await evil.getByText("Каждый вариант шаблона должен содержать текст, а не только «*».", { exact: true }).waitFor();
   await evil.getByRole("button", { name: "Отмена" }).click();
 
   // The month's totals: Spain and Russia apart; the refund lowers «Продукты», the business spend is not personal.
@@ -180,5 +201,15 @@ test("личные финансы: операции, разметка пачко
   await categories.getByRole("button", { name: "Скрыть «Наличные»" }).click();
   await categories.getByRole("button", { name: "Показать «Наличные»" }).waitFor();
   await shoot("categories");
+
+  // Removing the rule returns its operations to the defaults, after the owner sees how many.
+  await body.getByRole("tab", { name: "Правила" }).click();
+  await body.getByRole("table", { name: "Правила разметки" }).getByRole("button", { name: "Удалить" }).click();
+  const dialog = page.getByRole("dialog", { name: "Удалить правило?" });
+  await dialog.getByText(/изменится сфера или категория: 2\./u).waitFor();
+  await shoot("rule-delete");
+  await dialog.getByRole("button", { name: "Удалить и пересчитать" }).click();
+  await body.getByText("Разметка пересчитана: 2.", { exact: true }).waitFor();
+  await body.getByText("Правил пока нет.", { exact: true }).waitFor();
   assert.deepEqual(errors, []);
 });

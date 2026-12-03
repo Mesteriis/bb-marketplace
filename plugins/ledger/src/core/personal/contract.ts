@@ -6,7 +6,6 @@ import { rule, ruleBody } from "./rules.ts";
 
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/u);
 const signedMinor = z.string().regex(/^-?(0|[1-9][0-9]*)$/u);
-const minor = z.string().regex(/^(0|[1-9][0-9]*)$/u);
 export const operationKey = z.strictObject({ account: z.string().min(1).max(256), id: z.string().min(1).max(256) });
 export type OperationKey = z.output<typeof operationKey>;
 const region = z.enum(["ES", "RU"]);
@@ -40,16 +39,17 @@ const preview = z.strictObject({
   byCategory: z.array(z.strictObject({ sphere: settableSphere.nullable(), category: categoryId.nullable(), count: z.int().positive() })),
   token: z.hash("sha256"),
 });
-const totals = z.strictObject({ incomeMinor: minor, expensesMinor: minor });
-const line = z.strictObject({ category: categoryId.nullable(), minor, sharePercent: z.number() });
+// Sums are signed: refunds in an expense category may outweigh its purchases in a month.
+const totals = z.strictObject({ incomeMinor: signedMinor, expensesMinor: signedMinor });
+const line = z.strictObject({ category: categoryId.nullable(), minor: signedMinor, sharePercent: z.number() });
 export const monthSummarySchema = z.strictObject({
   month,
   regions: z.array(z.strictObject({
     region,
     currencies: z.array(z.strictObject({
-      currency: z.string(), incomeMinor: minor, expensesMinor: minor, netMinor: signedMinor,
+      currency: z.string(), incomeMinor: signedMinor, expensesMinor: signedMinor, netMinor: signedMinor,
       expenses: line.array(), income: line.array(),
-      spheres: z.array(z.strictObject({ sphere: z.enum(["personal", "business", "employment"]), incomeMinor: minor, expensesMinor: minor, netMinor: signedMinor })),
+      spheres: z.array(z.strictObject({ sphere: z.enum(["personal", "business", "employment"]), incomeMinor: signedMinor, expensesMinor: signedMinor, netMinor: signedMinor })),
       previous: totals, average: totals,
     })),
   })),
@@ -83,6 +83,11 @@ export const personalRpcSchemas = {
   "personal.createRule": { input: ruleBody.extend({ id: z.uuid() }), output: ruleView },
   "personal.updateRule": { input: ruleBody.extend({ id: rule.shape.id }), output: ruleView },
   "personal.reorderRules": { input: z.strictObject({ order: rule.shape.id.array().max(500) }), output: z.strictObject({ rules: ruleView.array() }) },
+  /** Before a change or removal: how many operations the rule's earlier labels move to (another rule or the defaults). */
+  "personal.ruleImpact": {
+    input: ruleBody.partial().extend({ id: rule.shape.id, delete: z.literal(true).optional() }),
+    output: z.strictObject({ count: z.int().nonnegative() }),
+  },
   "personal.deleteRule": { input: z.strictObject({ id: rule.shape.id }), output: z.strictObject({ deleted: z.boolean() }) },
   "personal.previewRule": { input: z.strictObject({ id: rule.shape.id }), output: preview },
   "personal.applyRule": {

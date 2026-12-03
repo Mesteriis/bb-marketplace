@@ -130,7 +130,7 @@ test("правило MERCADONA → Продукты: при импорте, «П
   // An evil expression is refused when saved.
   await assert.rejects(call("personal.createRule", { id: "0b6b8a3e-6f0c-4d8a-9a51-2f0f5c222222",
     match: { kind: "regex", text: "(a+)+$" }, action: { category: "groceries" } }), { code: "invalid" });
-  const second = { id: "0b6b8a3e-6f0c-4d8a-9a51-2f0f5c333333", match: { kind: "regex", text: "^cafe$" }, action: { category: "cafe" } };
+  const second = { id: "0b6b8a3e-6f0c-4d8a-9a51-2f0f5c333333", match: { kind: "pattern", text: "cafe|bar" }, action: { category: "cafe" } };
   await call("personal.createRule", second);
   assert.deepEqual((await call("personal.reorderRules", { order: [second.id, ruleId] }) as { rules: { id: string; position: number }[] })
     .rules.map(row => [row.id, row.position]), [[second.id, 0], [ruleId, 1]]);
@@ -223,4 +223,72 @@ test("категории: создать (повтор — та же), пере�
   const { categories } = await call("personal.categories") as { categories: { id: string; hidden: boolean }[] };
   assert.equal(categories.length, 27);
   assert.equal(categories.find(row => row.id === own.id)?.hidden, true);
+});
+
+const uuid = (n: number) => `9a6b8a3e-6f0c-4d8a-9a51-${String(n).padStart(12, "0")}`;
+
+test("разметка правилами не роняет импорт: сломанное правило в базе — импорт проходит, операции по умолчанию", async t => {
+  const { call, db, personal } = await profile(t);
+  db.prepare("INSERT INTO ledger_personal_rules (id, position, body, applied) VALUES (?, 0, ?, NULL)")
+    .run(uuid(1), JSON.stringify({ id: uuid(1), match: { kind: "regex", text: ".*.*.*x" }, action: { category: "groceries" } }));
+  await csv(call, personal, ["i1,2026-11-01,-1.00,EUR,aaaaaaaa"]);
+  assert.deepEqual((await rows(call)).map(brief), [["i1", "personal", null, "default"]]);
+});
+
+test("«Применить к прошлым» ставит поля, не заданные владельцем; итог не зависит от порядка", async t => {
+  const { call, personal } = await profile(t);
+  await csv(call, personal, ["b1,2026-11-07,-60.50,EUR,AMAZON EU", "b2,2026-11-08,-10.00,EUR,AMAZON EU"]);
+  // b1: the owner's category first, then the rule; b2 is imported after the rule and labelled by the owner then.
+  await call("personal.label", { operations: [{ account: personal, id: "b1" }], category: "home" });
+  const rule = { id: uuid(2), match: { kind: "contains", text: "amazon" }, action: { sphere: "business", category: "business-costs" } };
+  await call("personal.createRule", rule);
+  const preview = await call("personal.previewRule", { id: rule.id }) as { count: number; token: string };
+  assert.equal(preview.count, 2);
+  await call("personal.applyRule", { id: rule.id, confirmation: preview.token });
+  await call("personal.label", { operations: [{ account: personal, id: "b2" }], category: "home" });
+  assert.deepEqual((await rows(call)).map(brief), [["b2", "business", "home", "owner"], ["b1", "business", "home", "owner"]]);
+});
+
+test("удаление и изменение правила пересчитывают его прежнюю разметку; предпросмотр изменения называет число", async t => {
+  const { call, personal } = await profile(t);
+  await csv(call, personal, ["m1,2026-11-01,-1.00,EUR,MERCADONA", "m2,2026-11-02,-2.00,EUR,MERCADONA", "l1,2026-11-03,-3.00,EUR,LIDL"]);
+  const wide = { id: uuid(3), match: { kind: "pattern", text: "mercadona|lidl" }, action: { category: "groceries" } };
+  const shop = { id: uuid(4), match: { kind: "contains", text: "lidl" }, action: { category: "home" } };
+  await call("personal.createRule", wide);
+  await call("personal.createRule", shop);
+  const preview = await call("personal.previewRule", { id: wide.id }) as { token: string; count: number };
+  assert.equal(preview.count, 3);
+  await call("personal.applyRule", { id: wide.id, confirmation: preview.token });
+  // Narrowed to «mercadona»: l1 falls to the next rule that matches it now.
+  const narrowed = { ...wide, match: { kind: "contains", text: "mercadona" } };
+  assert.deepEqual(await call("personal.ruleImpact", { ...narrowed }), { count: 1 });
+  await call("personal.updateRule", narrowed);
+  assert.deepEqual((await rows(call)).map(brief), [
+    ["l1", "personal", "home", "rule"], ["m2", "personal", "groceries", "rule"], ["m1", "personal", "groceries", "rule"]]);
+  // Deleted: its operations return to the defaults.
+  assert.deepEqual(await call("personal.ruleImpact", { id: wide.id, delete: true }), { count: 2 });
+  await call("personal.deleteRule", { id: wide.id });
+  assert.deepEqual((await rows(call)).map(brief), [
+    ["l1", "personal", "home", "rule"], ["m2", "personal", null, "default"], ["m1", "personal", null, "default"]]);
+});
+
+test("пустая ручная разметка не пишется: одна причина без «не учитывать» — отказ; правило с исключением — с причиной", async t => {
+  const { call, db, personal } = await profile(t);
+  await csv(call, personal, ["p1,2026-11-01,-1.00,EUR,TAXI"]);
+  const key = { account: personal, id: "p1" };
+  await assert.rejects(call("personal.label", { operations: [key], reason: "Просто так" }), { code: "invalid" });
+  await assert.rejects(call("personal.label", { operations: [key] }), { code: "invalid" });
+  assert.equal((db.prepare("SELECT owner FROM ledger_personal_labels WHERE id='p1'").get() as { owner: unknown } | undefined)?.owner, null);
+  // Clearing the category back to the rule's: an owner label without fields is no label.
+  await call("personal.label", { operations: [key], category: "transport" });
+  await call("personal.label", { operations: [key], clear: true });
+  assert.equal((db.prepare("SELECT owner FROM ledger_personal_labels WHERE id='p1'").get() as { owner: unknown } | undefined)?.owner, null);
+  await assert.rejects(call("personal.createRule", { id: uuid(5), match: { kind: "contains", text: "taxi" }, action: { sphere: "excluded" } }),
+    { code: "invalid" });
+  const rule = { id: uuid(6), match: { kind: "contains", text: "taxi" }, action: { sphere: "excluded", reason: "Возмещено работодателем" } };
+  await call("personal.createRule", rule);
+  const preview = await call("personal.previewRule", { id: rule.id }) as { token: string };
+  await call("personal.applyRule", { id: rule.id, confirmation: preview.token });
+  const [row] = await rows(call);
+  assert.deepEqual([row.sphere, row.reason, row.source], ["excluded", "Возмещено работодателем", "rule"]);
 });
