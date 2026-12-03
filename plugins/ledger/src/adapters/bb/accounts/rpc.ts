@@ -69,6 +69,10 @@ export function registerAccounts(bb: BbPluginApi, deps: {
       store.sync();
       return transfers.confirm(actor.id, from, to, manual);
     }),
+    "accounts.linkTransfer": ({ from, to }) => run(actor => {
+      store.sync();
+      return transfers.confirm(actor.id, from, to, true);
+    }),
     "accounts.rejectTransfer": ({ from, to }) => run(actor => {
       store.sync();
       return transfers.reject(actor.id, from, to);

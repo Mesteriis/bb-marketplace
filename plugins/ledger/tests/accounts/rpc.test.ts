@@ -147,7 +147,12 @@ test("перевод между своими счетами: предложен,
   // An exchange is linked by hand only.
   const fx = { from: { account: id, id: "fx-out" }, to: { account: id, id: "fx-in" } };
   await assert.rejects(call("accounts.confirmTransfer", fx), { code: "conflict" });
-  await assert.rejects(call("accounts.confirmTransfer", { ...fx, manual: true }), { code: "invalid" });
+  // A currency exchange within one account is linked by hand; two debits are not a transfer.
+  await assert.rejects(call("accounts.linkTransfer", { from: fx.from, to: { account: "bbva-autonomo", id: "to-personal" } }),
+    { code: "invalid" });
+  const linked = await call("accounts.linkTransfer", fx) as { state: string; manual: boolean };
+  assert.deepEqual([linked.state, linked.manual], ["confirmed", true]);
+  assert.deepEqual(await call("accounts.linkTransfer", fx), linked);
 });
 
 test("справка Т-Банка PDF в личный рублёвый счёт: операции из разбора сверки зарплаты, повтор — 0 новых", async t => {
@@ -226,4 +231,15 @@ test("повтор создания счёта с тем же номером —
   const other = { from: { account: "bbva-autonomo", id: "out2" }, to: { account: first.id, id: "in2" } };
   const rejected = await call("accounts.rejectTransfer", other);
   assert.deepEqual(await call("accounts.rejectTransfer", other), rejected);
+});
+
+test("закрытый счёт: выписка с операциями позже закрытия отклоняется", async t => {
+  const { call } = await profile(t);
+  const { id } = await call("accounts.create", personal) as { id: string };
+  await call("accounts.close", { id, closedOn: "2026-12-01" });
+  const late = { id, format: "csv", content: "id,date,amount,currency,description\nlate,2026-12-05,10.00,EUR,После закрытия\n" };
+  await assert.rejects(call("accounts.previewImport", late),
+    { code: "conflict", message: "Счёт закрыт 01.12.2026: в выписке есть операции позже закрытия." });
+  const early = { id, format: "csv", content: "id,date,amount,currency,description\nearly,2026-11-30,10.00,EUR,До закрытия\n" };
+  assert.deepEqual((await importStatement(call, early)).applied, { insert: 1, same: 0, conflict: 0 });
 });

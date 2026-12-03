@@ -7,6 +7,7 @@ import { useAction } from "../expense-reconciliation/controls.ts";
 import { Button } from "../kit/button.tsx";
 import { DataTable, type TableRow } from "../kit/data-table.tsx";
 import { DateField } from "../kit/date-field.tsx";
+import { Disclosure } from "../kit/disclosure.tsx";
 import { formatDay } from "../kit/dates.ts";
 import { EmptyState } from "../kit/empty-state.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
@@ -47,6 +48,8 @@ export interface AccountsScreenProps {
   previewImport(id: string, statement: AccountStatement): Promise<ImportPreview>;
   applyImport(id: string, statement: AccountStatement, token: string): Promise<void>;
   decideTransfer(pair: TransferSuggestion, confirm: boolean): Promise<void>;
+  /** Links a debit and a credit by hand, e.g. a currency exchange within the account. */
+  linkTransfer(from: Key, to: Key): Promise<void>;
   today: string;
 }
 
@@ -61,8 +64,11 @@ function State({ account }: { account: Pick<AccountView, "closedOn"> }) {
     : <span className="ledger-badge" data-tone="success">Открыт</span>;
 }
 
-function Balances({ rows, limitMinor }: { rows: readonly BalanceRow[]; limitMinor?: string | null }) {
-  if (!rows.length) return <span className="ledger-account-muted">Нет выписки</span>;
+function Balances({ rows, limitMinor, currency }: { rows: readonly BalanceRow[]; limitMinor?: string | null; currency?: string }) {
+  if (!rows.length) {
+    return <span className="ledger-account-muted">{limitMinor && currency
+      ? `Лимит ${amount(limitMinor, currency)} · нет выписки` : "Нет выписки"}</span>;
+  }
   return <span className="ledger-account-lines">{rows.map(row =>
     <span key={`${row.product}:${row.currency}`}>{balanceText(row, limitMinor)}</span>)}</span>;
 }
@@ -98,11 +104,12 @@ function AccountTable({ value, select }: AccountsScreenProps & { value: AccountL
       bank: <span className="ledger-account-lines"><strong>{account.bank}</strong>
         {account.holder && <span className="ledger-account-muted">{account.holder}</span>}</span>,
       number: accountNumber(account),
-      purpose: `${purposeLabels[account.purpose]} · ${account.currencies.join(", ")}`,
+      purpose: `${purposeLabels[account.purpose]} · ${account.currencies.join(", ")}${account.kind === "credit" ? " · кредитная карта" : ""}`,
       balance: account.archived ? <span className="ledger-account-muted">Только в истории договора</span>
-        : <Balances rows={rows} limitMinor={account.credit?.limitMinor ?? null} />,
+        : <Balances rows={rows} limitMinor={account.credit?.limitMinor ?? null} currency={account.currencies[0]} />,
       state: <State account={account} />,
-      action: <Button rank="quiet" aria-label={`Открыть счёт ${accountTitle(account)}`} onClick={() => select(account.id)}>Открыть</Button>,
+      action: <Button rank="quiet" className="ledger-account-open" aria-label={`Открыть счёт ${accountTitle(account)}`}
+        onClick={() => select(account.id)}>Открыть</Button>,
     },
   });
   const groups = value.balances.map(country => ({
@@ -164,11 +171,11 @@ function CardBody(props: AccountsScreenProps & { value: AccountCard }) {
     <dl className="ledger-account-facts">
       {facts.map(([label, text], index) => <div key={`${label}:${index}`}><dt>{label}</dt><dd>{text}</dd></div>)}
       <div><dt>{account.kind === "credit" ? "Долг" : "Остаток"}</dt>
-        <dd><Balances rows={value.balances} limitMinor={account.credit?.limitMinor ?? null} /></dd></div>
+        <dd><Balances rows={value.balances} limitMinor={account.credit?.limitMinor ?? null} currency={account.currencies[0]} /></dd></div>
     </dl>
     <Requisites {...props} account={account} />
     <div className="ledger-bank-actions">
-      <Button rank="primary" aria-expanded={panel === "import"} onClick={() => toggle("import")}>Загрузить выписку</Button>
+      {!account.closedOn && <Button rank="primary" aria-expanded={panel === "import"} onClick={() => toggle("import")}>Загрузить выписку</Button>}
       <Button rank="secondary" aria-expanded={panel === "edit"} onClick={() => toggle("edit")}>Изменить</Button>
       {!account.closedOn && <Button rank="quiet" aria-expanded={panel === "close"} onClick={() => toggle("close")}>Закрыть счёт</Button>}
     </div>
@@ -179,6 +186,7 @@ function CardBody(props: AccountsScreenProps & { value: AccountCard }) {
     {panel === "close" && <CloseForm {...props} account={account} done={() => setPanel(undefined)} />}
     {panel === "import" && <StatementImport {...props} account={account} done={() => setPanel(undefined)} />}
     <Transfers {...props} account={account} transfers={value.transfers} />
+    <ManualLink {...props} account={account} operations={value.operations} />
     <h2 className="ledger-account-title">Операции</h2>
     {value.operations.length
       ? <DataTable label="Операции счёта" columns={[
@@ -213,10 +221,10 @@ function Requisites({ account, reveal, copy }: AccountsScreenProps & { account: 
       <Button rank="secondary" disabled={action.busy} aria-pressed={Boolean(shown)} onClick={() => shown ? setShown(undefined)
         : void action.run(async () => { setShown(await reveal(account.id, multi ? currency : undefined)); })}>
         {shown ? "Скрыть" : "Показать"}</Button>
-      <Button rank="secondary" disabled={action.busy} onClick={() => void action.run(async () => {
+      {!account.closedOn && <Button rank="secondary" disabled={action.busy} onClick={() => void action.run(async () => {
         await copy(await reveal(account.id, multi ? currency : undefined));
         return "Реквизиты для перевода скопированы.";
-      })}>Копировать для перевода</Button>
+      })}>Копировать для перевода</Button>}
     </div>
     {action.feedback}
   </section>;
@@ -315,4 +323,37 @@ function Transfers({ account, transfers, decideTransfer }: AccountsScreenProps &
     } })) }]} />
     {action.feedback}
   </section>;
+}
+
+/** A currency exchange (or another own transfer the screen did not suggest) linked by hand within this account. */
+function ManualLink({ account, operations, linkTransfer }: AccountsScreenProps & { account: AccountView; operations: AccountCard["operations"] }) {
+  const action = useAction();
+  const debits = operations.filter(row => row.minor.startsWith("-"));
+  const credits = operations.filter(row => !row.minor.startsWith("-") && row.minor !== "0");
+  const [from, setFrom] = useState(debits[0]?.id ?? "");
+  const [to, setTo] = useState(credits[0]?.id ?? "");
+  if (!debits.length || !credits.length || account.currencies.length < 2) return null;
+  const label = (row: AccountCard["operations"][number]) => `${formatDay(row.date)} · ${amount(row.minor, row.currency)} · ${row.description}`;
+  return <Disclosure label="Связать обмен валют вручную">
+    <form className="ledger-bank-import" aria-label="Ручная связь обмена" onSubmit={event => {
+      event.preventDefault();
+      void action.run(async () => {
+        await linkTransfer({ account: account.id, id: from }, { account: account.id, id: to });
+        return "Обмен связан: он не доход и не расход.";
+      });
+    }}>
+      <fieldset disabled={action.busy}>
+        <FieldGrid>
+          <Field label="Списание" wide>{control => <select {...control} value={from} onChange={event => setFrom(event.currentTarget.value)}>
+            {debits.map(row => <option key={row.id} value={row.id}>{label(row)}</option>)}
+          </select>}</Field>
+          <Field label="Поступление" wide>{control => <select {...control} value={to} onChange={event => setTo(event.currentTarget.value)}>
+            {credits.map(row => <option key={row.id} value={row.id}>{label(row)}</option>)}
+          </select>}</Field>
+        </FieldGrid>
+        <div className="ledger-bank-actions"><Button rank="secondary" type="submit">Связать</Button></div>
+      </fieldset>
+      {action.feedback}
+    </form>
+  </Disclosure>;
 }

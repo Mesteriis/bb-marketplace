@@ -20,3 +20,4 @@
 .ledger-accounts .ledger-account-requisites { display: grid; gap: var(--ledger-space-2, 8px); min-width: 0; }
 .ledger-accounts .ledger-account-copy { align-items: end; }
 .ledger-accounts .ledger-account-row-actions { justify-content: flex-end; }
+.ledger-accounts .ledger-account-open { white-space: nowrap; }

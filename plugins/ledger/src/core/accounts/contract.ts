@@ -71,4 +71,6 @@ export const accountsRpcSchemas = {
     input: z.strictObject({ from: operationKey, to: operationKey, manual: z.boolean().optional() }), output: transferRecord,
   },
   "accounts.rejectTransfer": { input: z.strictObject({ from: operationKey, to: operationKey }), output: transferRecord },
+  /** A pair the owner links by hand: a currency exchange (same account, another currency) or an unsuggested transfer. */
+  "accounts.linkTransfer": { input: z.strictObject({ from: operationKey, to: operationKey }), output: transferRecord },
 };

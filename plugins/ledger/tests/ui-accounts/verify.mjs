@@ -44,6 +44,7 @@ async function seed(rpc, token, storage) {
   });
   const csv = ["Тип,Продукт,Дата начала,Дата выполнения,Описание,Сумма,Комиссия,Валюта,State,Остаток средств",
     "Пополнение,Текущий,2026-11-01 09:00:00,2026-11-01 09:00:05,Пополнение,100.00,0.00,EUR,ВЫПОЛНЕНО,100.00",
+    "Обмен валюты,Текущий,2026-11-02 10:00:00,2026-11-02 10:00:00,Обмен на USD,-20.00,0.00,EUR,ВЫПОЛНЕНО,80.00",
     "Обмен валюты,Текущий,2026-11-02 10:00:00,2026-11-02 10:00:00,Обмен из EUR,21.50,0.00,USD,ВЫПОЛНЕНО,21.50"].join("\n");
   const preview = await call("accounts.previewImport", { id: revolut.id, format: "revolut-csv", content: csv });
   await call("accounts.applyImport", { id: revolut.id, format: "revolut-csv", content: csv, confirmation: preview.token });
@@ -76,8 +77,8 @@ test("банковские счета: список, карточка, рекв�
   assert.deepEqual(rows.filter(row => row.length === 1).map(([label]) => label), ["Испания", "Литва", "Россия", "Архив"]);
   const byBank = Object.fromEntries(rows.filter(row => row.length > 1).map(row => [row[0].split("\n")[0], row.slice(1)]));
   assert.deepEqual(byBank.Revolut, ["•• 8901", "Личный · EUR, USD",
-    `100,00${nb}€ · на 01.11.2026\n21,50${nb}$ · на 02.11.2026`, "Открыт", "Открыть"]);
-  assert.deepEqual(byBank["Т-Банк"], ["•• 4321", "Личный · RUB", "Нет выписки", "Открыт", "Открыть"]);
+    `80,00${nb}€ · на 02.11.2026\n21,50${nb}$ · на 02.11.2026`, "Открыт", "Открыть"]);
+  assert.deepEqual(byBank["Т-Банк"], ["•• 4321", "Личный · RUB · кредитная карта", `Лимит 300${nb}000,00${nb}₽ · нет выписки`, "Открыт", "Открыть"]);
   assert.deepEqual(byBank["BBVA autónomo"], ["Реквизиты не заполнены", "Предпринимательский · EUR", "Нет выписки", "Открыт", "Открыть"]);
   assert.deepEqual(byBank["Прежний счёт"], ["Реквизиты не заполнены", "Предпринимательский · EUR", "Только в истории договора",
     "Закрыт 03.12.2026", "Открыть"]);
@@ -156,6 +157,14 @@ test("банковские счета: список, карточка, рекв�
   await card.getByRole("button", { name: "Показать" }).click();
   await card.getByText("Пополнение по договору 0123456789", { exact: true }).waitFor();
   await shoot("credit", ".ledger-accounts");
+
+  // A currency exchange within Revolut is linked by hand.
+  await card.getByRole("button", { name: "← Все счета" }).click();
+  await list.getByRole("button", { name: "Открыть счёт Revolut •• 8901" }).click();
+  await card.getByText("Связать обмен валют вручную", { exact: true }).click();
+  const link = card.getByRole("form", { name: "Ручная связь обмена" });
+  await link.getByRole("button", { name: "Связать" }).click();
+  await link.getByText("Обмен связан: он не доход и не расход.", { exact: true }).waitFor();
 
   // A new account through the form, with a wrong IBAN first.
   await card.getByRole("button", { name: "← Все счета" }).click();

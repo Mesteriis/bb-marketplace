@@ -51,8 +51,9 @@ export function openTransfers(db: ImportDatabase) {
         const debit = operation.get(from.account, from.id);
         const credit = operation.get(to.account, to.id);
         if (!debit || !credit) throw new AccountError("not_found", "Операция счёта владельца не найдена.");
-        if (BigInt(String(debit.minor)) >= 0n || BigInt(String(credit.minor)) <= 0n || from.account === to.account) {
-          throw new AccountError("invalid", "Перевод связывает списание с одного счёта и поступление на другой.");
+        if (BigInt(String(debit.minor)) >= 0n || BigInt(String(credit.minor)) <= 0n
+          || (from.account === to.account && debit.currency === credit.currency)) {
+          throw new AccountError("invalid", "Связь — это списание и поступление: на другой счёт или в другой валюте (обмен).");
         }
         const free = new Set(open.all().map(row => operationRef(operationOf(row))));
         const taken = new Set(decided().filter(row => row.state === "confirmed")

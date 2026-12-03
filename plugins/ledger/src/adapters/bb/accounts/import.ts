@@ -38,6 +38,10 @@ export function createAccountImport(deps: {
     if (foreign.length) {
       throw new AccountError("invalid", `В выписке есть валюта, которой нет у счёта: ${foreign.join(", ")}. Добавьте её в карточке счёта.`);
     }
+    const closed = stored.account.closedOn;
+    if (closed && statement.operations.some(row => row.date > closed)) {
+      throw new AccountError("conflict", `Счёт закрыт ${closed.split("-").reverse().join(".")}: в выписке есть операции позже закрытия.`);
+    }
     const settlement = accounting.byAccount(id);
     const scope = settlement ? { clientId: settlement.clientId, contractId: settlement.contractId } : undefined;
     return { statement, scope };

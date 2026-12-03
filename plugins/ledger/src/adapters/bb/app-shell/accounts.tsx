@@ -82,6 +82,10 @@ function AccountsData({ call, selected, select, changed }: Pick<LedgerScreenProp
       await explained(call("accounts.applyImport", { id, ...statement, confirmation }));
       await refresh();
     },
+    async linkTransfer(from, to) {
+      await explained(call("accounts.linkTransfer", { from, to }));
+      await refresh();
+    },
     async decideTransfer(pair, confirm) {
       await call(confirm ? "accounts.confirmTransfer" : "accounts.rejectTransfer", { from: pair.from, to: pair.to });
       await refresh();
