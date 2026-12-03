@@ -101,6 +101,9 @@ try {
   await button("Открыть черновик").click();
   await button("Открыть выпущенный оригинал").click();
   await button("Открыть подписанный оригинал").click();
+  // The AEAT period adds a record or a file behind its buttons; no empty form stays on screen.
+  assert.equal(await label("Тип записи").count(), 0);
+  await button("Новая запись").click();
   await label("Тип записи").selectOption("submission");
   await label("Документ").selectOption("receipt");
   await label("Декларация").selectOption("declaration");
@@ -118,9 +121,13 @@ try {
     ["archive", { id: "new-record-1", kind: "submission", periodId: "period", documentId: "receipt", declarationId: "declaration",
       packageId: "export-1", submittedAt: "2026-11-30T12:00:00.000Z", channel: "AEAT", reference: "REF" }],
   ]);
-  await page.getByText("1 · package-1.zip", { exact: true }).waitFor();
-  await label("Файл AEAT").setInputFiles({ name: "notice.pdf", mimeType: "application/pdf", buffer: Buffer.from("abc") });
+  const periodRows = page.getByRole("table", { name: "Записи периода" }).locator("tbody tr");
+  await periodRows.filter({ hasText: "Квитанция о подаче" }).getByText(/· пакет версии 1$/).waitFor();
   await button("Добавить файл").click();
+  await label("Файл AEAT").setInputFiles({ name: "notice.pdf", mimeType: "application/pdf", buffer: Buffer.from("abc") });
+  await button("Сохранить файл").click();
+  await periodRows.filter({ hasText: "notice.pdf" }).waitFor();
+  await button("Новая запись").click();
   await label("Тип записи").selectOption("request");
   await label("Документ").selectOption("new-record-2");
   await label("Получен").fill("2026-12-01");
@@ -131,7 +138,7 @@ try {
   assert.equal(calls.length, 6);
   await label("Срок ответа").fill("2026-12-10");
   await button("Сохранить в архив AEAT").click();
-  await page.getByText("2026-12-10", { exact: true }).waitFor();
+  await periodRows.filter({ hasText: "Запрос налоговой" }).getByText("№ REQUEST · срок ответа 10.12.2026", { exact: true }).waitFor();
   assert.deepEqual(calls.slice(5), [
     ["archive", { id: "new-record-2", kind: "document", periodId: "period", name: "notice.pdf",
       contentType: "application/pdf", contentBase64: "YWJj", issuedOn: null }],
@@ -173,14 +180,12 @@ try {
           .filter(element => element.getBoundingClientRect().right > innerWidth + 0.5)
           .map(element => `${element.tagName}.${element.className}: ${element.textContent.slice(0, 40)}`).slice(0, 3)), [],
           `Выход за ширину · ${width}px · ${colorScheme}`);
-        // Month close rules stay local: the shared grid keeps its 1.3 : 1 columns and other tables wrap as before.
-        const shared = await taxArchive.evaluate(card => ({
-          columns: getComputedStyle(card.parentElement).gridTemplateColumns.split(" ").map(parseFloat),
+        // Month close rules stay local: other tables wrap as before. (The AEAT period is one column now, no shared grid.)
+        const shared = await taxArchive.evaluate(() => ({
           nowrap: [...document.querySelectorAll(".ledger-billing-table td")].filter(cell => !cell.closest(".ledger-month-close"))
             .some(cell => getComputedStyle(cell).whiteSpace === "nowrap"
               || [...cell.querySelectorAll("span")].some(span => getComputedStyle(span).whiteSpace === "nowrap")),
         }));
-        if (width === 1440) assert.equal(Math.round(shared.columns[0] / shared.columns[1] * 10) / 10, 1.3, "Пропорция общей сетки");
         assert.equal(shared.nowrap, false, "Запрет переноса вне закрытия месяца");
         if (process.env.UI_SCREENSHOTS) await page.screenshot({ fullPage: true,
           path: resolve(process.env.UI_SCREENSHOTS, `billing-screens-${direct ? "direct" : "rub"}-${width}-${colorScheme}.png`) });

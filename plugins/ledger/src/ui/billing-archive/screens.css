@@ -26,3 +26,8 @@
 }
 
 .ledger-billing-upload { margin-bottom: var(--ledger-gap, 12px); }
+
+.ledger-tax-archive { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; container-type: inline-size; }
+.ledger-tax-archive-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
+.ledger-tax-archive-head h2 { margin: 0; font-size: var(--ledger-title-section, 15px); font-weight: var(--ledger-title-weight, 650); }
+.ledger-tax-archive-form fieldset { display: grid; gap: var(--ledger-gap, 12px); margin: 0; padding: 0; border: 0; min-width: 0; }

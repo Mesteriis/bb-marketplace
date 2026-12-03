@@ -1,4 +1,5 @@
-import { createElement as h, useId, useRef, useState, type ReactNode } from "react";
+import { createElement as h, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { Field } from "../kit/field.tsx";
 import "./screens.css";
 
 export type Rows<T> =
@@ -47,14 +48,9 @@ export function card(title: string, ...content: ReactNode[]) {
   return h("section", { className: "ledger-record-card" }, h("h2", null, title), ...content);
 }
 
-export function field(label: string, control: (id: string) => ReactNode) {
-  return h(LabeledControl, { label, control });
-}
-
-function LabeledControl({ label, control }: { label: string; control: (id: string) => ReactNode }) {
-  const id = useId();
-  return h("div", { className: "ledger-record-field" },
-    h("label", { htmlFor: id }, label), control(id));
+/** A kit field: the label, then the control the callback draws with the field's id. */
+export function field(label: string, control: (id: string) => ReactElement) {
+  return h(Field, { label, key: label, children: (props: { id: string }) => control(props.id) });
 }
 
 export function minorUnits(value: string, places: number, maxDigits: number) {

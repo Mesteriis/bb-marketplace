@@ -1,6 +1,7 @@
 import { createElement as h, useRef, useState, type FormEvent } from "react";
 import { archiveInput, type ArchiveInput, type ArchiveRecord } from "../../core/tax-archive/model.ts";
 import { dataValue, field, minorUnits } from "../expense-reconciliation/controls.ts";
+import { Button } from "../kit/button.tsx";
 
 const externalPackage = "#external";
 
@@ -67,7 +68,7 @@ export function ArchiveForm({ periodId, documents, declarations, packages, busy,
     }
   }
 
-  return h("form", { onSubmit: submit, className: "ledger-billing-form" },
+  return h("form", { onSubmit: submit, className: "ledger-tax-archive-form", "aria-label": "Новая запись архива AEAT" },
     h("fieldset", { disabled: busy },
       field("Тип записи", id => h("select", { id, value: kind, onChange: (event: { target: HTMLSelectElement }) => {
         const next = kinds.find(([value]) => value === event.target.value);
@@ -80,25 +81,25 @@ export function ArchiveForm({ periodId, documents, declarations, packages, busy,
       !documents.length && h("p", null, "Добавьте документ за выбранный период через раздел документов."),
       needsDeclaration && select("Декларация", "declaration", declarations.map(item => [item.id, `Modelo ${item.model} · ${item.formVersion}`]),
         { value: declarationId, onChange: event => setDeclaration(event.target.value) }),
-      kind === "declaration" && h("div", { key: kind, className: "ledger-billing-fields" },
+      kind === "declaration" && h("div", { key: kind, className: "ledger-field-grid" },
         input("Modelo", "model", "text", true, { pattern: "[0-9]{3}" }),
         input("Версия формы", "formVersion"), input("Год подачи", "year", "number", true, { min: 1, max: 9999 }),
         input("Срок подачи", "filingDueOn", "date", false), input("Срок domiciliación", "directDebitDueOn", "date", false),
         input("Источник сроков", "deadlineSource", "text", false)),
-      kind === "submission" && h("div", { key: kind, className: "ledger-billing-fields" },
+      kind === "submission" && h("div", { key: kind, className: "ledger-field-grid" },
         h("div", { key: declarationId }, select("Версия пакета", "package", [
           ...matchingPackages.map(item => [item.id, `Версия ${item.version} · ${item.name}`] as const),
           [externalPackage, "Квитанция без локального пакета"],
         ])),
         input("Дата и время подачи (UTC)", "submittedAt", "datetime-local"),
         input("Канал", "channel"), input("Номер подтверждения", "reference")),
-      kind === "payment" && h("div", { key: kind, className: "ledger-billing-fields" },
+      kind === "payment" && h("div", { key: kind, className: "ledger-field-grid" },
         input("Дата оплаты", "paidOn", "date"), input("Сумма в EUR", "amount", "text", true, { inputMode: "decimal" }),
         input("Номер подтверждения", "reference")),
-      kind === "request" && h("div", { key: kind, className: "ledger-billing-fields" },
+      kind === "request" && h("div", { key: kind, className: "ledger-field-grid" },
         input("Получен", "receivedOn", "date"), input("Срок ответа", "dueOn", "date", false), input("Номер запроса", "reference")),
       error && h("p", { role: "alert" }, error),
-      h("button", { type: "submit", disabled: !documents.length || (needsDeclaration && !declarationId) }, "Сохранить в архив AEAT")));
+      h("div", null, h(Button, { rank: "secondary", type: "submit", disabled: !documents.length || (needsDeclaration && !declarationId) }, "Сохранить в архив AEAT"))));
 }
 
 function input(label: string, name: string, type = "text", required = true, attrs: Record<string, string | number> = {}) {

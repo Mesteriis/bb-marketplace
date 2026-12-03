@@ -1,4 +1,5 @@
 import { createElement as h, useState, type ReactNode } from "react";
+import { Button } from "../kit/button.tsx";
 import { useAction } from "../expense-reconciliation/controls.ts";
 import "./screens.css";
 
@@ -50,7 +51,7 @@ export function details(items: ReadonlyArray<readonly [string, ReactNode]>) {
 }
 
 export function button(label: string, run: () => void, disabled: boolean) {
-  return h("button", { type: "button", disabled, onClick: run }, label);
+  return h(Button, { rank: "quiet", disabled, onClick: run }, label);
 }
 
 export function readBase64(file: File): Promise<string> {

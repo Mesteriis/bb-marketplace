@@ -76,12 +76,12 @@ test("панели читают реальные RPC, скачивают ори�
   }
   async function download(control, name, bytes) {
     const pending = page.waitForEvent("download");
-    await button(control).click();
+    await (typeof control === "string" ? button(control) : control).click();
     const file = await pending;
     assert.equal(file.suggestedFilename(), name);
     assert.deepEqual(await readFile(await file.path()), bytes);
   }
-  await download("Открыть файл", "aeat.pdf", pdf);
+  await download(page.getByRole("table", { name: "Записи периода" }).getByRole("button", { name: /^Открыть файл: / }).first(), "aeat.pdf", pdf);
   await attach("2026-11", 1, "2026-12-01");
   await button("Выйти").click();
   await invoices.waitFor({ state: "hidden" });
