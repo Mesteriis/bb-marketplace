@@ -10,7 +10,7 @@ import { Field, FieldGrid } from "../kit/field.tsx";
 import { Notice } from "../kit/notice.tsx";
 import { Tabs } from "../kit/tabs.tsx";
 import { dataValue, minorUnits, money, rows, useAction, type Rows } from "./controls.ts";
-import { expenseCategories, expenseRows, expenseTotals, type ExpenseRow } from "./expense-rows.ts";
+import { expenseCategories, expenseRows, expenseTotals, savedMonth, type ExpenseRow } from "./expense-rows.ts";
 
 export type Compensation = Pick<Expense, "projectId" | "minor" | "currency"> & {
   expenseId: Expense["id"];
@@ -34,6 +34,8 @@ export interface ExpensesProps {
   confirmCompensation: (value: ConfirmCompensation) => Promise<void>;
   newExpenseId: () => string;
   saveExpense: (value: Expense) => Promise<Expense>;
+  /** Moves the table to the month of an expense saved with another month's date, with the notice to show there. */
+  showMonth?: (month: string, notice: string) => void;
 }
 
 const supportedCurrencies = new Set(Intl.supportedValuesOf("currency"));
@@ -57,7 +59,7 @@ const columns = [
   { key: "original", label: "Оригинал" }, { key: "compensation", label: "Компенсация" }, { key: "action", label: "Действия", align: "end" as const },
 ];
 
-function ExpenseProject({ projectId, month, expenses, compensations, originals, openOriginal, confirmCompensation, newExpenseId, saveExpense }: ExpensesProps) {
+function ExpenseProject({ projectId, month, expenses, compensations, originals, openOriginal, confirmCompensation, newExpenseId, saveExpense, showMonth }: ExpensesProps) {
   const general = projectId === generalExpenseProject;
   const [creating, setCreating] = useState(false);
   const [checking, setChecking] = useState<string>();
@@ -92,6 +94,7 @@ function ExpenseProject({ projectId, month, expenses, compensations, originals, 
       <Button rank="primary" aria-expanded={creating} disabled={expenses.status !== "ready"} onClick={() => setCreating(value => !value)}>Новый расход</Button>
     </div>
     {creating && <ExpenseForm projectId={projectId} general={general} newExpenseId={newExpenseId} saveExpense={saveExpense}
+      month={month} showMonth={showMonth}
       onCancel={() => setCreating(false)} />}
     {expenses.status === "loading" && <p role="status">Загрузка расходов…</p>}
     {expenses.status === "error" && <Notice tone="error">{expenses.message}</Notice>}
@@ -111,7 +114,7 @@ function ExpenseProject({ projectId, month, expenses, compensations, originals, 
   </section>;
 }
 
-function ExpenseForm({ projectId, general, newExpenseId, saveExpense, onCancel }: Pick<ExpensesProps, "projectId" | "newExpenseId" | "saveExpense"> & {
+function ExpenseForm({ projectId, general, newExpenseId, saveExpense, month, showMonth, onCancel }: Pick<ExpensesProps, "projectId" | "newExpenseId" | "saveExpense" | "month" | "showMonth"> & {
   general: boolean; onCancel(): void;
 }) {
   const action = useAction();
@@ -167,6 +170,11 @@ function ExpenseForm({ projectId, general, newExpenseId, saveExpense, onCancel }
         setEditedVat(undefined);
         setRate("21");
         setCurrency("EUR");
+      }
+      const moved = savedMonth(value.data.date, month);
+      if (moved && showMonth) {
+        showMonth(moved.month, moved.notice);
+        return moved.notice;
       }
       return "Расход сохранён.";
     });

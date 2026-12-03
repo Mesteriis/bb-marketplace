@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { expenseRows, expenseTotals } from "../../src/ui/expense-reconciliation/expense-rows.ts";
+import { expenseRows, expenseTotals, savedMonth } from "../../src/ui/expense-reconciliation/expense-rows.ts";
 
 const nb = " ";
 const expenses = [
@@ -31,4 +31,11 @@ test("расходы месяца: дата, поставщик, категор�
 test("итоги месяца по валютам отдельно: евро и рубли не складываются", () => {
   assert.deepEqual(expenseTotals(expenseRows({ month: "2026-11", expenses, originals, compensations })), [`9${nb}900,00${nb}₽`, `171,00${nb}€`]);
   assert.deepEqual(expenseTotals(expenseRows({ month: "2026-12", expenses, originals, compensations })), []);
+});
+
+// An expense dated in another month moves the table to that month and says where it went.
+test("расход другого месяца: таблица переходит на его месяц с плашкой", () => {
+  assert.deepEqual(savedMonth("2026-10-30", "2026-11"), { month: "2026-10", notice: "Расход сохранён в октябре 2026." });
+  assert.deepEqual(savedMonth("2027-05-02", "2026-11"), { month: "2027-05", notice: "Расход сохранён в мае 2027." });
+  assert.equal(savedMonth("2026-11-02", "2026-11"), undefined);
 });

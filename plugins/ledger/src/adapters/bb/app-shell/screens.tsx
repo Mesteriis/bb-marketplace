@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { z } from "zod";
 import { generalExpenseProject } from "../../../core/expenses/contracts.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
+import { monthTitle } from "../../../ui/kit/dates.ts";
 import { settlement, type RegistryRecord } from "../../../core/registry/model.ts";
 import { registrySchema } from "./registry-catalog.ts";
 import { reportingPeriods, sessionRegistry } from "./context-bar.tsx";
@@ -80,6 +81,8 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const [account, setAccount] = useState("");
   const [documents, setDocuments] = useState(false);
   const [general, setGeneral] = useState(false);
+  // «Расход сохранён в …» stays above the table of the month the expense moved it to.
+  const [expenseNotice, setExpenseNotice] = useState<{ month: string; text: string }>();
   const [formError, setFormError] = useState("");
   const [invoiceYear, setInvoiceYear] = useState<number>();
   const month = context.period?.id ?? civilDay(new Date(), records?.timeZone ?? "Europe/Moscow").slice(0, 7);
@@ -147,7 +150,13 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
           </div>
           {project || generalExpenses ? (documents ? <DocumentSources key={generalExpenses ? generalExpenseProject : project?.id} session={session} call={call}>
             <LedgerOperationScreen {...common} generalExpenses={generalExpenses} screen="documents" />
-          </DocumentSources> : <LedgerOperationScreen {...common} month={month} generalExpenses={generalExpenses} screen="expenses" />)
+          </DocumentSources> : <>
+            {expenseNotice?.month === month && <Notice tone="info">{expenseNotice.text}</Notice>}
+            <LedgerOperationScreen {...common} month={month} generalExpenses={generalExpenses} screen="expenses" showMonth={(id, text) => {
+              setExpenseNotice({ month: id, text });
+              props.setContext(current => ({ ...current, period: { id, label: monthTitle(id) } }));
+            }} />
+          </>)
             : <EmptyState>{projects.length ? "Выберите проект в строке над разделом." : "Добавьте проект в реестре."}</EmptyState>}
         </div>
       </ExpenseScope>;

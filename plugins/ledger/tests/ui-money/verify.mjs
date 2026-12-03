@@ -158,6 +158,25 @@ test("деньги и отчётность: таблицы, валюты, зап
   assert.deepEqual(await general.locator(".ledger-expense-total").allTextContents(), [`300,00${nb}€`]);
   await body.getByRole("tab", { name: "Расходы проекта" }).click();
   await expenses.getByText("Учебная гостиница", { exact: true }).waitFor();
+  // An expense dated in October moves the table to October and says so; the same expense_save as before.
+  journal = since();
+  await button("Новый расход").click();
+  const form = body.getByRole("form", { name: "Новый расход" });
+  await form.getByLabel("Поставщик", { exact: true }).fill("Учебная типография");
+  await form.getByLabel("Дата расхода", { exact: true }).fill("30.10.2026");
+  await form.getByLabel("Сумма расхода", { exact: true }).fill("12,50");
+  await form.getByLabel("Основание", { exact: true }).fill("Учебные визитки");
+  await button("Сохранить расход", form).click();
+  const october = body.getByRole("table", { name: "Расходы за октябрь 2026" });
+  await october.getByText("Учебная типография", { exact: true }).waitFor();
+  assert.deepEqual(await body.locator(".ledger-notice").filter({ hasText: "Расход сохранён" }).first().textContent(), "Расход сохранён в октябре 2026.");
+  assert.equal(await bar.getByRole("group", { name: "Расчётный месяц" }).locator("output").textContent(), "Октябрь 2026");
+  const saved = journal().find(call => call.method === "expense_save");
+  assert.deepEqual({ ...saved.input, id: "…" }, { id: "…", projectId: "alpha", currency: "EUR", supplier: "Учебная типография", date: "2026-10-30",
+    minor: "1250", category: "other", basis: "Учебные визитки" });
+  await bar.getByRole("group", { name: "Расчётный месяц" }).getByRole("button", { name: "Следующий месяц" }).click();
+  await expenses.getByText("Учебная гостиница", { exact: true }).waitFor();
+  assert.equal(await body.getByText("Расход сохранён в октябре 2026.", { exact: true }).count(), 0);
 
   // Банк: the settlement account and the month on top, the operations table, «Сопоставить» in the row.
   journal = since();

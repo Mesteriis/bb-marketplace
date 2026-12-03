@@ -27,6 +27,8 @@ export type LedgerOperationScreenProps = {
   generalExpenses?: boolean;
   /** The context bar's month: the expenses table shows it. */
   month?: string;
+  /** Moves the context bar to a saved expense's month, with the notice to show there. */
+  showMonth?: (month: string, notice: string) => void;
   bankAccounts?: readonly string[];
   bankContext?: AccountingSelection;
   invoiceKeys?: readonly InvoiceKey[];
@@ -56,7 +58,7 @@ function unavailable(screen: LedgerOperationScreenProps["screen"]) {
   return h("p", { role: "alert" }, "Недостаточно прав для выбранного раздела Ledger.");
 }
 
-function OperationSession({ client, session, screen, projectId, projectIds = empty, generalExpenses, month,
+function OperationSession({ client, session, screen, projectId, projectIds = empty, generalExpenses, month, showMonth,
   bankAccounts = empty, bankContext, invoiceKeys = empty }: LedgerOperationScreenProps & { session: LedgerSession }) {
   const mounted = useRef(false);
   useLayoutEffect(() => {
@@ -77,11 +79,11 @@ function OperationSession({ client, session, screen, projectId, projectIds = emp
     case "expenses":
     case "documents": {
       if (generalExpenses && session.scopes.includes("expenses")) {
-        return h(ExpenseProject, { call, projectId: generalExpenseProject, active, screen, month });
+        return h(ExpenseProject, { call, projectId: generalExpenseProject, active, screen, month, showMonth });
       }
       const selected = projectId ?? (projectIds.length === 1 ? projectIds[0] : undefined);
       return session.scopes.includes("expenses") && selected && projectIds.includes(selected)
-        ? h(ExpenseProject, { call, projectId: selected, active, screen, month }) : unavailable(screen);
+        ? h(ExpenseProject, { call, projectId: selected, active, screen, month, showMonth }) : unavailable(screen);
     }
     case "bank":
       return session.scopes.includes("archive") && bankAccounts.length
@@ -138,8 +140,9 @@ function Migration({ call, screen }: { call: OperationCall; screen: "mactower" |
 
 const unavailableImport = async () => ({ ok: false, code: "unavailable" } as const);
 
-function ExpenseProject({ call, projectId, screen, active, month }: {
+function ExpenseProject({ call, projectId, screen, active, month, showMonth }: {
   call: OperationCall; projectId: string; screen: "expenses" | "documents"; active: () => void; month?: string;
+  showMonth?: (month: string, notice: string) => void;
 }) {
   const reads = useMemo(() => createExpenseReads(call, projectId), [call, projectId]);
   const [expenses, refreshExpenses] = useData(reads.expenses);
@@ -167,7 +170,7 @@ function ExpenseProject({ call, projectId, screen, active, month }: {
     },
   });
   return h(Expenses, {
-    projectId, month: month ?? new Date().toISOString().slice(0, 7), expenses: listState(expenses),
+    projectId, month: month ?? new Date().toISOString().slice(0, 7), expenses: listState(expenses), showMonth,
     originals: listState<Original>(expenses.status === "ready" ? originals : { status: expenses.status }),
     openOriginal: selected => {
       if (selected.projectId !== projectId) throw new LedgerClientError("forbidden");

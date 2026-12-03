@@ -57,3 +57,12 @@ export function expenseTotals(rows: readonly Pick<ExpenseRow, "minor" | "currenc
   for (const row of rows) sums.set(row.currency, (sums.get(row.currency) ?? 0n) + BigInt(row.minor));
   return [...sums].sort(([, a], [, b]) => (b > a ? 1 : b < a ? -1 : 0)).map(([currency, minor]) => money(minor.toString(), currency));
 }
+
+const monthsIn = ["январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"];
+
+/** The month a saved expense belongs to and the notice, when it is not the month the table shows. */
+export function savedMonth(date: string, shown: string) {
+  const month = date.slice(0, 7);
+  if (month === shown) return undefined;
+  return { month, notice: `Расход сохранён в ${monthsIn[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}.` };
+}
