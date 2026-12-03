@@ -82,6 +82,8 @@ export function createPayroll(deps: {
 
   return {
     view,
+    /** The statement key of the contract's current employment settlement. */
+    account: (selection: Selection) => settlement(selection).accountId,
     async previewImport(input: Statement) {
       const { binding, scope, operations } = await read(input);
       return { ...bank.previewOperations(binding.accountId, operations, scope), operations: operations.length };

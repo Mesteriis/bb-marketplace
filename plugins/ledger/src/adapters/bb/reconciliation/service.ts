@@ -5,6 +5,7 @@ import { importedInvoice, reconciliationInvoiceCatalog, resolveInvoice, resolved
 import { invoiceIndex, migratePaymentNumbers, paymentTable, usesLegacyPaymentNumbers } from "./schema.ts";
 import { payrollMarksDdl } from "../payroll/marks.ts";
 import { accountTablesDdl } from "../accounts/schema.ts";
+import { personalTablesDdl } from "../personal/schema.ts";
 import { maskCards } from "../../../core/accounts/statement.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
@@ -37,7 +38,12 @@ function sameOperation(stored: BankOperation, incoming: BankOperation) {
     === JSON.stringify({ ...incoming, description: maskCards(incoming.description) });
 }
 
-export function createReconciliation(db: ImportDatabase, context?: { accounting: AccountingContext; issuedArchive: string }) {
+/**
+ * `stored` runs after an import that saved new operations has committed, e.g. to label them with the owner's rules. Its
+ * failure leaves the import as it is: `warn` tells the plugin log, the operations stay unlabelled until the next read.
+ */
+export function createReconciliation(db: ImportDatabase, context?: { accounting: AccountingContext; issuedArchive: string },
+  hooks?: { stored?(): void; warn?(message: string): void }) {
   const accounting = context?.accounting;
   db.exec(`
     CREATE TABLE IF NOT EXISTS ledger_bank_operations (
@@ -54,6 +60,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${invoiceIndex}
     ${payrollMarksDdl}
     ${accountTablesDdl}
+    ${personalTablesDdl}
   `);
   if (usesLegacyPaymentNumbers(db)) registryTransaction(db, () => {
     if (usesLegacyPaymentNumbers(db)) migratePaymentNumbers(db);
@@ -220,15 +227,23 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     /** `alongside` runs in the same transaction after the operations are stored, e.g. to keep the source file. */
     applyOperations<T = undefined>(account: string, operations: BankOperation[], token: string, scope?: AccountingSelection,
       alongside?: () => T) {
-      return inTransaction("BEGIN IMMEDIATE", () => {
+      const { saved, ...result } = inTransaction("BEGIN IMMEDIATE", () => {
         const { inserted, preview } = planImport(account, operations, scope);
         if (preview.token !== token) throw new ReconciliationError("Предпросмотр импорта устарел.");
         if (preview.counts.conflict) throw new ReconciliationError("В выписке есть конфликт идентификаторов.");
         for (const row of inserted.values()) {
           storeOperation.run(row.account, row.id, row.date, row.minor, row.currency, row.description);
         }
-        return { ...preview, alongside: alongside?.() };
+        return { ...preview, alongside: alongside?.(), saved: inserted.size };
       });
+      if (saved && hooks?.stored) {
+        try {
+          hooks.stored();
+        } catch (error) {
+          hooks.warn?.(`Операции импортированы, но не размечены правилами: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      return result;
     },
     unmatched(account: string, scope?: AccountingSelection) {
       validateBankKey(account);

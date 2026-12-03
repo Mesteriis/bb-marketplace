@@ -1,0 +1,41 @@
+// The sphere and category of one operation: a confirmed transfer, then the owner, then a rule, then the defaults.
+import { z } from "zod";
+import { categoryId } from "./categories.ts";
+
+export const sphere = z.enum(["personal", "business", "employment", "transfer", "excluded"]);
+export type Sphere = z.output<typeof sphere>;
+/** What the owner or a rule may set: a transfer follows from the confirmed pairs only. */
+export const settableSphere = z.enum(["personal", "business", "employment", "excluded"]);
+export type SettableSphere = z.output<typeof settableSphere>;
+export const reasonText = z.string().trim().min(1).max(200);
+
+/** The owner's explicit fields; an absent field leaves the rule and the default in force, `category: null` is «Без категории». */
+export const ownerLabel = z.strictObject({
+  sphere: settableSphere.optional(), category: categoryId.nullable().optional(), reason: reasonText.optional(),
+});
+export type OwnerLabel = z.output<typeof ownerLabel>;
+export type RuleLabel = { sphere: SettableSphere | null; category: string | null; ruleId: string; reason?: string | null };
+export type LabelSource = "transfer" | "owner" | "rule" | "default";
+export type EffectiveLabel = { sphere: Sphere; category: string | null; reason: string | null; source: LabelSource };
+
+export function effectiveLabel(input: {
+  minor: string; purpose: "personal" | "business" | "employment";
+  transfer: boolean; clientPayment: boolean; salary: boolean;
+  owner: OwnerLabel | null; rule: RuleLabel | null;
+}): EffectiveLabel {
+  if (input.transfer) return { sphere: "transfer", category: null, reason: null, source: "transfer" };
+  const incoming = !input.minor.startsWith("-") && input.minor !== "0";
+  const fallback: { sphere: SettableSphere; category: string | null } = incoming && input.clientPayment
+    ? { sphere: "business", category: "income-clients" }
+    : incoming && input.salary ? { sphere: "employment", category: "income-salary" }
+      : { sphere: input.purpose === "business" ? "business" : "personal", category: null };
+  const { owner, rule } = input;
+  const sphere = owner?.sphere ?? rule?.sphere ?? fallback.sphere;
+  const category = owner && owner.category !== undefined ? owner.category
+    : rule?.category ?? (rule?.sphere ? null : fallback.category);
+  const source: LabelSource = owner && (owner.sphere !== undefined || owner.category !== undefined) ? "owner"
+    : rule ? "rule" : "default";
+  // The reason comes from whoever set «Не учитывать»: the owner's own, or the rule's.
+  const reason = sphere !== "excluded" ? null : owner?.sphere === "excluded" ? owner.reason ?? null : rule?.reason ?? null;
+  return { sphere, category, reason, source };
+}
