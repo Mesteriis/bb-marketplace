@@ -78,3 +78,21 @@ test("IVA общей траты виден в строке под суммой",
   assert.equal(row.vat, `IVA 21 %: 21,00${nb}€ с базы 100,00${nb}€`);
   assert.equal(ledgerRows({ rows, tab: "p", dueOnly: false, month: "2026-11", clients })[0].vat, "");
 });
+
+test("форма траты: клиент траты всегда в списке «Компенсирует клиент», даже вне контекста", async () => {
+  const { clientOptions } = await import("../../src/ui/expense-reconciliation/expense-rows.ts");
+  const names = [{ id: "k", name: "Клиент К" }, { id: "m", name: "Клиент М" }];
+  assert.deepEqual(clientOptions([{ id: "k", name: "Клиент К" }], "m", names),
+    [{ id: "k", name: "Клиент К" }, { id: "m", name: "Клиент М" }]);
+  assert.deepEqual(clientOptions([{ id: "k", name: "Клиент К" }], "k", names), [{ id: "k", name: "Клиент К" }]);
+  assert.deepEqual(clientOptions([{ id: "k", name: "Клиент К" }], undefined, names), [{ id: "k", name: "Клиент К" }]);
+});
+
+test("форма траты: неизменённый клиент не отправляется, изменённый — отправляется", async () => {
+  const { clientChange } = await import("../../src/ui/expense-reconciliation/expense-rows.ts");
+  assert.equal(clientChange("m", "m"), undefined);
+  assert.equal(clientChange(undefined, ""), undefined);
+  assert.equal(clientChange("m", ""), null);
+  assert.equal(clientChange("m", "k"), "k");
+  assert.equal(clientChange(undefined, "k"), "k");
+});

@@ -14,6 +14,7 @@ export type ExpenseLedgerProps = {
   projects: readonly { id: string; name: string }[];
   generalAllowed: boolean;
   clients: readonly { id: string; name: string }[];
+  clientNames?: readonly { id: string; name: string }[];
   defaultClientId?: string;
   initialTab?: string;
   initialDueOnly?: boolean;
@@ -58,14 +59,15 @@ export function ExpenseLedger(props: ExpenseLedgerProps) {
 
   return h(Expenses, {
     month, today: props.today, ledger: state.ledger, totals: state.totals, projects: props.projects, clients: props.clients,
+    clientNames: props.clientNames,
     generalAllowed: props.generalAllowed, initialTab: props.initialTab, initialDueOnly: props.initialDueOnly,
     defaultClientId: props.defaultClientId, showMonth: props.showMonth,
     newExpenseId: () => crypto.randomUUID(),
     openOriginal: (selected: Original) => downloadOriginal(createExpenseReads(call, selected.projectId), selected, active),
     // The expense and its compensation client change in one server transaction.
     createExpense: (value: Expense, clientId: string | null) => after(() => rpc("expenses.create", { expense: value, clientId })),
-    updateExpense: (key: ExpenseKey, value: Expense, clientId: string | null) =>
-      after(() => rpc("expenses.update", { ...key, expense: value, clientId })),
+    updateExpense: (key: ExpenseKey, value: Expense, clientId: string | null | undefined) =>
+      after(() => rpc("expenses.update", { ...key, expense: value, ...clientId === undefined ? {} : { clientId } })),
     requestCompensation: (key: ExpenseKey, clientId: string) => after(() => rpc("expenses.requestCompensation", { ...key, clientId })),
     settleCompensation: (key: ExpenseKey, on: string) => after(() => rpc("expenses.settleCompensation", { ...key, on })),
     revertCompensation: (key: ExpenseKey) => after(async () => {

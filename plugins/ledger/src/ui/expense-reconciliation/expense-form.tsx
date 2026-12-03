@@ -5,7 +5,7 @@ import { Button } from "../kit/button.tsx";
 import { DateField } from "../kit/date-field.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
 import { dataValue, minorUnits, useAction } from "./controls.ts";
-import { expenseCategories, type Client } from "./expense-rows.ts";
+import { clientChange, clientOptions, expenseCategories, type Client } from "./expense-rows.ts";
 
 const supportedCurrencies = new Set(Intl.supportedValuesOf("currency"));
 
@@ -19,9 +19,11 @@ export interface ExpenseFormProps {
   projects: readonly { id: string; name: string }[];
   generalAllowed: boolean;
   clients: readonly Client[];
+  /** Names of every client, for an expense marked to a client outside the context. */
+  clientNames?: readonly Client[];
   newExpenseId(): string;
-  /** Saves the fields, the place and the compensation client; returns the feedback to show. */
-  submit(value: Expense, clientId: string | null): Promise<string>;
+  /** Saves the fields, the place and the compensation client (undefined: unchanged); returns the feedback to show. */
+  submit(value: Expense, clientId: string | null | undefined): Promise<string>;
   onCancel(): void;
 }
 
@@ -47,7 +49,7 @@ function readAmount(form: HTMLFormElement, values: FormData, name: string, place
 }
 
 /** A new or corrected expense: the fields, «общая или проект», and the client who reimburses it. */
-export function ExpenseForm({ initial, initialClient, place: initialPlace, projects, generalAllowed, clients, newExpenseId, submit, onCancel }: ExpenseFormProps) {
+export function ExpenseForm({ initial, initialClient, place: initialPlace, projects, generalAllowed, clients, clientNames = [], newExpenseId, submit, onCancel }: ExpenseFormProps) {
   const action = useAction();
   const [draftId, setDraftId] = useState<string>();
   const [place, setPlace] = useState(initial?.projectId ?? initialPlace);
@@ -97,7 +99,8 @@ export function ExpenseForm({ initial, initialClient, place: initialPlace, proje
       });
       if (!value.success) throw new Error("Проверьте дату, поставщика, основание и положительную сумму расхода.");
       setDraftId(id);
-      const feedback = await submit(value.data, client || null);
+      // A new expense always says its client; a corrected one only when the owner changed it.
+      const feedback = await submit(value.data, initial ? clientChange(initialClient, client) : client || null);
       setDraftId(undefined);
       if (!initial) {
         form.reset();
@@ -146,7 +149,7 @@ export function ExpenseForm({ initial, initialClient, place: initialPlace, proje
           onChange={event => { setCurrency(event.currentTarget.value); setEditedVat(undefined); }} />}</Field>
         <Field label="Компенсирует клиент">{control => <select {...control} name="client" defaultValue={initialClient ?? ""}>
           <option value="">Не компенсируется</option>
-          {clients.map(client => <option key={client.id} value={client.id}>{client.name}</option>)}
+          {clientOptions(clients, initialClient, clientNames).map(client => <option key={client.id} value={client.id}>{client.name}</option>)}
         </select>}</Field>
         <Field label="Основание" wide>{control => <textarea {...control} name="basis" required maxLength={2000} rows={2} defaultValue={initial?.basis} />}</Field>
       </FieldGrid>

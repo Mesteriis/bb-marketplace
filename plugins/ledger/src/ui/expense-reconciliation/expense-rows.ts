@@ -98,6 +98,18 @@ export function compensationLines(totals: readonly CompensationTotal[], clients:
   });
 }
 
+/** The form's «Компенсирует клиент» choices: the context's clients plus the expense's own client if it is another one. */
+export function clientOptions(clients: readonly Client[], current: string | undefined, names: readonly Client[]): Client[] {
+  if (!current || clients.some(client => client.id === current)) return [...clients];
+  return [...clients, names.find(client => client.id === current) ?? { id: current, name: current }];
+}
+
+/** What the form sends about the client: nothing when unchanged, null to withdraw, the id to mark. */
+export function clientChange(initial: string | undefined, chosen: string): string | null | undefined {
+  if ((initial ?? "") === chosen) return undefined;
+  return chosen || null;
+}
+
 /** The shown rows' total per currency, the larger sum first; currencies are never added together. */
 export function expenseTotals(rows: readonly Pick<ExpenseRow, "minor" | "currency">[]) {
   const sums = new Map<string, bigint>();

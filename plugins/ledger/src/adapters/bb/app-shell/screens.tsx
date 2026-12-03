@@ -141,10 +141,10 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     case "expenses": {
       const allowGeneral = session.scopes.includes("expenses") && (!context.client || binding?.contour === "autonomo");
       const generalExpenses = allowGeneral && general;
-      const clients = (records?.clients ?? []).filter(row => row.kind === "client")
-        .filter(row => !context.client || row.id === context.client.id).map(row => ({ id: row.id, name: row.name }));
+      const clientNames = (records?.clients ?? []).filter(row => row.kind === "client").map(row => ({ id: row.id, name: row.name }));
+      const clients = clientNames.filter(row => !context.client || row.id === context.client.id);
       const ledger = {
-        projects: projects.map(row => ({ id: row.id, name: row.name })), clients, generalAllowed: allowGeneral,
+        projects: projects.map(row => ({ id: row.id, name: row.name })), clients, clientNames, generalAllowed: allowGeneral,
         defaultClientId: context.client?.id ?? (clients.length === 1 ? clients[0].id : undefined),
         initialTab: project?.id, initialDueOnly: context.expenseFilter === "compensation",
         today: civilDay(new Date(), records?.timeZone ?? "Europe/Moscow"),

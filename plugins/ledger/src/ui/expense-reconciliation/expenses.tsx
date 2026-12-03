@@ -26,6 +26,8 @@ export interface ExpensesProps {
   projects: readonly { id: string; name: string }[];
   generalAllowed: boolean;
   clients: readonly Client[];
+  /** Names of every client: an expense may be marked to a client outside the context. */
+  clientNames?: readonly Client[];
   /** The tab opened first: «all», the general ledger or a project. */
   initialTab?: string;
   /** Opens with the «К компенсации» filter on, e.g. from the overview. */
@@ -35,7 +37,7 @@ export interface ExpensesProps {
   openOriginal?: (original: Original) => Promise<void>;
   newExpenseId: () => string;
   createExpense: (value: Expense, clientId: string | null) => Promise<void>;
-  updateExpense: (key: ExpenseKey, value: Expense, clientId: string | null) => Promise<void>;
+  updateExpense: (key: ExpenseKey, value: Expense, clientId: string | null | undefined) => Promise<void>;
   requestCompensation: (key: ExpenseKey, clientId: string) => Promise<void>;
   settleCompensation: (key: ExpenseKey, on: string) => Promise<void>;
   revertCompensation: (key: ExpenseKey) => Promise<void>;
@@ -67,10 +69,11 @@ export function Expenses(props: ExpensesProps) {
   ];
   // «Все» is the general ledger and the listed projects: another client's project stays out.
   const visible = rows(ledger).filter(row => tabs.some(item => item.id === row.expense.projectId));
-  const table = ledgerRows({ rows: visible, tab, dueOnly, month, clients });
+  const names = props.clientNames ?? clients;
+  const table = ledgerRows({ rows: visible, tab, dueOnly, month, clients: names });
   const totals = expenseTotals(table);
   const lines = compensationLines(props.totals.filter(row => clients.some(client => client.id === row.clientId)),
-    clients, Number(month.slice(0, 4)));
+    names, Number(month.slice(0, 4)));
   const monthText = monthTitle(month);
   const place = tab === "all" ? (props.generalAllowed ? generalExpenseProject : projects[0]?.id ?? generalExpenseProject) : tab;
   const toggle = (id: string, kind: "request" | "settle" | "edit") =>
@@ -105,7 +108,7 @@ export function Expenses(props: ExpensesProps) {
     if (open?.id !== row.id) return undefined;
     const key = keyOf(row);
     if (open.kind === "edit") return <ExpenseForm initial={row.source.expense} initialClient={clientOf(row)} place={row.source.expense.projectId}
-      projects={projects} generalAllowed={props.generalAllowed} clients={clients} newExpenseId={props.newExpenseId}
+      projects={projects} generalAllowed={props.generalAllowed} clients={clients} clientNames={names} newExpenseId={props.newExpenseId}
       submit={async (value, clientId) => {
         await props.updateExpense(key, value, clientId);
         setOpen(undefined);
@@ -178,7 +181,7 @@ export function Expenses(props: ExpensesProps) {
     {creating && <ExpenseForm key={place} place={place} projects={projects} generalAllowed={props.generalAllowed} clients={clients}
       initialClient={props.defaultClientId} newExpenseId={props.newExpenseId}
       submit={async (value, clientId) => {
-        await props.createExpense(value, clientId);
+        await props.createExpense(value, clientId ?? null);
         return moved(value.date) ?? "Расход сохранён.";
       }} onCancel={() => setCreating(false)} />}
     <Tabs label="Виды расходов" tabs={tabs} active={tab} onChange={setTab}>

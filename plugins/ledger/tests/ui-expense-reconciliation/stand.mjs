@@ -9,7 +9,8 @@ const client = { getSession: () => session, subscribe: () => () => {}, call: (..
 
 const ledger = {
   projects: [{ id: "autoname-test", name: "Autoname" }, { id: "second-test", name: "Второй проект" }],
-  clients: [{ id: "client-k", name: "Клиент К" }], generalAllowed: true, defaultClientId: "client-k",
+  clients: [{ id: "client-k", name: "Клиент К" }], clientNames: [{ id: "client-k", name: "Клиент К" }, { id: "client-m", name: "Клиент М" }],
+  generalAllowed: true, defaultClientId: "client-k",
   initialTab: "autoname-test", today: "2026-12-03",
 };
 

@@ -38,6 +38,8 @@ export type LedgerOperationScreenProps = {
   ledger?: {
     projects: readonly { id: string; name: string }[];
     clients: readonly { id: string; name: string }[];
+    /** Every client's name, for expenses marked to a client outside the context. */
+    clientNames?: readonly { id: string; name: string }[];
     generalAllowed: boolean;
     defaultClientId?: string;
     initialTab?: string;

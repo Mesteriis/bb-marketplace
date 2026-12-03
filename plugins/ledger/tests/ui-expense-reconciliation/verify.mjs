@@ -76,6 +76,13 @@ for (const value of [seeded("plain", "Учебная канцелярия", "202
   await call("expense_save", value);
 }
 for (const id of ["billed", "paid", "manual"]) await call("expenses.requestCompensation", { projectId: "second-test", expenseId: id, clientId: "client-k" });
+// Expenses of another client, seen in client К's context: their client stays as it is when the owner corrects them.
+await call("registry.add", { kind: "client", id: "client-m", businessId: "business", name: "Клиент М" });
+for (const value of [seeded("other-paid", "Учебный перевод", "2026-11-03", "7000"), seeded("other-due", "Учебный курьер", "2026-09-15", "1500")]) {
+  await call("expense_save", value);
+  await call("expenses.requestCompensation", { projectId: "second-test", expenseId: value.id, clientId: "client-m" });
+}
+await call("expenses.settleCompensation", { projectId: "second-test", expenseId: "other-paid", on: "2026-11-20" });
 openBillingStore(hostDb);
 const claim = (month, expenseId) => JSON.stringify({ calculation: { compensations: [{ projectId: "second-test", expenseId }] } });
 hostDb.prepare("INSERT INTO ledger_billing_versions VALUES (?, ?, ?, ?)").run("deal", "2026-11", 1, claim("2026-11", "billed"));
@@ -267,7 +274,20 @@ try {
   await screen.getByRole("button", { name: "К компенсации", exact: true }).first().click();
   const dueTable = screen.getByRole("table", { name: "Траты к компенсации" });
   assert.deepEqual(await dueTable.locator("tbody tr td:nth-child(2) strong").allTextContents(),
-    ["Тестовый поставщик", "Учебная связь", "Учебная поездка"]);
+    ["Тестовый поставщик", "Учебная связь", "Учебная поездка", "Учебный курьер"]);
+  // «Учебный курьер» is client М's: the form lists М and saving without touching the client keeps the mark.
+  const courier = dueTable.locator("tbody tr").filter({ hasText: "Учебный курьер" }).first();
+  await courier.getByRole("button", { name: "Изменить", exact: true }).click();
+  const courierForm = page.getByRole("form", { name: "Изменить расход Учебный курьер" });
+  assert.equal(await courierForm.getByLabel("Компенсирует клиент", { exact: true }).inputValue(), "client-m");
+  assert.deepEqual(await courierForm.getByLabel("Компенсирует клиент", { exact: true }).locator("option").allTextContents(),
+    ["Не компенсируется", "Клиент К", "Клиент М"]);
+  await courierForm.getByLabel("Поставщик", { exact: true }).fill("Учебная доставка");
+  await courierForm.getByRole("button", { name: "Сохранить изменения" }).click();
+  await shown("Изменения сохранены.");
+  const markOf = async id => (await call("expenses.compensationLedger", { year: 2026 })).rows.find(item => item.expense.id === id);
+  assert.deepEqual([(await markOf("other-due")).expense.supplier, (await markOf("other-due")).compensation],
+    ["Учебная доставка", { state: "due", clientId: "client-m" }]);
   await shot("filter");
   await screen.getByRole("button", { name: "К компенсации", exact: true }).first().click();
   // «Изменить» corrects the fields and moves the expense between a project and the general ledger.
@@ -280,11 +300,20 @@ try {
   await shot("edit-form");
   await editForm.getByRole("button", { name: "Сохранить изменения" }).click();
   await shown("Изменения сохранены.");
-  assert.deepEqual(await call("expense_list", { projectId: "second-test" }).then(rows => rows.map(item => item.id)), ["billed", "paid", "plain"]);
+  assert.deepEqual(await call("expense_list", { projectId: "second-test" }).then(rows => rows.map(item => item.id)), ["billed", "other-due", "other-paid", "paid", "plain"]);
   const [moved] = await call("expense_list", { projectId: "_general" });
   assert.deepEqual([moved.id, moved.vat], ["manual", { baseMinor: "3990", rate: "0", vatMinor: "0" }]);
   await page.getByRole("tab", { name: "Общие", exact: true }).click();
   assert.deepEqual((await cellsOf(row("Учебная связь"))).slice(5), ["К компенсацииКлиент К"]);
+  // A reimbursed expense of client М: correcting its supplier passes, the mark and client stay.
+  await page.getByRole("tab", { name: "Второй проект", exact: true }).click();
+  await row("Учебный перевод").getByRole("button", { name: "Изменить", exact: true }).click();
+  const transferForm = page.getByRole("form", { name: "Изменить расход Учебный перевод" });
+  await transferForm.getByLabel("Поставщик", { exact: true }).fill("Учебный платёж");
+  await transferForm.getByRole("button", { name: "Сохранить изменения" }).click();
+  await shown("Изменения сохранены.");
+  assert.deepEqual([(await markOf("other-paid")).expense.supplier, (await markOf("other-paid")).compensation],
+    ["Учебный платёж", { state: "settled", clientId: "client-m", settledOn: "2026-11-20", automatic: false }]);
   await page.getByRole("tab", { name: "Autoname", exact: true }).click();
 
   const csv = amount => ({ name: "statement.csv", mimeType: "text/csv", buffer: Buffer.from(
