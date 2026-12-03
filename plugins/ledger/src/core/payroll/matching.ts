@@ -39,12 +39,16 @@ export function reconcilePayroll({ payslips, operations, marks, today }: {
 
   const payments = payslips.flatMap(slip => (slip.payments ?? []).map(row => ({ ...row, key: paymentKey(row) })))
     .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number, "ru", { numeric: true }));
+  // A link to a payment no longer in any payslip (replaced or removed) is stale: it neither holds the operation
+  // back from automatic matching nor closes anything, and stays visible so the owner can clear it.
+  const known = new Set(payments.map(row => row.key));
+  const holds = (label: PayrollLabel | null | undefined) => Boolean(label) && !(label?.kind === "link" && !known.has(label.payment));
   const closing = new Map<string, { operation: PayrollOperation; manual: boolean }>();
   const used = new Set<string>();
   // The owner's links first: they hold whatever the amounts and dates.
   for (const operation of incoming) {
     const label = labels.get(operation.id);
-    if (label?.kind !== "link" || closing.has(label.payment) || !payments.some(row => row.key === label.payment)) continue;
+    if (label?.kind !== "link" || closing.has(label.payment) || !known.has(label.payment)) continue;
     closing.set(label.payment, { operation, manual: true });
     used.add(operation.id);
   }
@@ -53,7 +57,7 @@ export function reconcilePayroll({ payslips, operations, marks, today }: {
     if (closing.has(payment.key)) continue;
     const from = addDays(payment.date, -matchLeadDays);
     const until = addDays(payment.date, matchWindowDays);
-    const match = incoming.filter(row => !used.has(row.id) && !labels.get(row.id) && row.minor === payment.minor &&
+    const match = incoming.filter(row => !used.has(row.id) && !holds(labels.get(row.id)) && row.minor === payment.minor &&
       row.date >= from && row.date <= until && !unlinked.get(row.id)?.has(payment.key))
       .sort((a, b) => day(a.date) - day(b.date) || a.id.localeCompare(b.id))[0];
     if (!match) continue;
@@ -76,7 +80,7 @@ export function reconcilePayroll({ payslips, operations, marks, today }: {
   const salaryText = new Set([...closing.values()].map(row => sameText(row.operation.description)));
   const unmatched = incoming.filter(row => !used.has(row.id)).map(row => {
     const label = labels.get(row.id) ?? null;
-    return { ...row, similar: salaryText.has(sameText(row.description)), mark: label?.kind === "link" ? null : label };
+    return { ...row, similar: salaryText.has(sameText(row.description)), mark: label };
   });
 
   const withPayslip = new Set(payslips.map(row => row.month));

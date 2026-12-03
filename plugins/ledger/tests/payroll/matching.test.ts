@@ -111,10 +111,10 @@ test("ручная привязка: операция закрывает выб�
   assert.equal(result.unmatched.some(row => row.id === "a" || row.id === "late"), false);
 });
 
-test("привязка к несуществующей выплате не действует: операция остаётся без листка", () => {
+test("привязка к несуществующей выплате не действует: операция остаётся без листка, отметка видна", () => {
   const marks: PayrollMark[] = [{ operation: "sim", label: { kind: "link", payment: "999/2026-11-01/1" }, unlinked: [] }];
   const result = reconcilePayroll({ payslips, operations, marks, today });
-  assert.deepEqual(result.unmatched.find(row => row.id === "sim")?.mark, null);
+  assert.deepEqual(result.unmatched.find(row => row.id === "sim")?.mark, { kind: "link", payment: "999/2026-11-01/1" });
 });
 
 test("окно сопоставления: с дня до даты ведомости по 20-й день после неё, обе границы", () => {
@@ -131,5 +131,24 @@ test("окно сопоставления: с дня до даты ведомо�
   const result = reconcilePayroll({ payslips: slips, operations: ops, marks: [], today: "2026-12-03" });
   assert.deepEqual(result.months.find(row => row.month === "2026-10")?.payments.map(row => [row.number, row.operation?.id ?? null, row.state, row.delayDays]), [
     ["1", "day-before", "received", -1], ["2", null, "missing", null], ["3", "day-20", "late", 20], ["4", null, "missing", null],
+  ]);
+});
+
+test("устаревшая ручная привязка не выключает операцию из автосопоставления и видна как отметка", () => {
+  const slips = [{ month: "2026-10", document: "oct", payments: [{ number: "9", date: "2026-11-05", minor: "5000" }] }];
+  const ops = [
+    { id: "c", date: "2026-11-09", minor: "5000", description: "S" },
+    { id: "d", date: "2026-11-25", minor: "5000", description: "S" },
+    { id: "e", date: "2026-11-26", minor: "7000", description: "T" },
+  ];
+  const marks: PayrollMark[] = [
+    { operation: "c", label: { kind: "link", payment: "9/2026-11-04/5000" }, unlinked: [] },
+    { operation: "e", label: { kind: "link", payment: "1/2026-01-01/7000" }, unlinked: [] },
+  ];
+  const result = reconcilePayroll({ payslips: slips, operations: ops, marks, today: "2026-12-03" });
+  assert.deepEqual(result.months.find(row => row.month === "2026-10")?.payments.map(row => [row.operation?.id, row.state, row.delayDays, row.manual]),
+    [["c", "late", 4, false]]);
+  assert.deepEqual(result.unmatched.map(row => [row.id, row.mark]), [
+    ["d", null], ["e", { kind: "link", payment: "1/2026-01-01/7000" }],
   ]);
 });

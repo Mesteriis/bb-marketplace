@@ -36,3 +36,14 @@ test("поступления для ручной привязки: сначал�
     ["other", `06.10.2026 · 1,00${nb}₽ · B`],
   ]);
 });
+
+test("отметка поступления: зарплата, не зарплата, устаревшая привязка, похожее", async () => {
+  const { receiptMark } = await import("../../src/ui/payroll/model.ts");
+  const row = { id: "a", date: "2026-10-06", minor: "1", description: "S", similar: false };
+  assert.deepEqual(receiptMark({ ...row, mark: { kind: "salary", month: "2026-10" } }), { text: "Зарплата за октябрь 2026", tone: "success" });
+  assert.deepEqual(receiptMark({ ...row, mark: { kind: "notSalary" } }), { text: "Не зарплата", tone: undefined });
+  assert.deepEqual(receiptMark({ ...row, mark: { kind: "link", payment: "324/2026-10-20/4250000" } }),
+    { text: "Привязка к выплате, которой больше нет (№ 324 от 20.10.2026)", tone: "warning" });
+  assert.deepEqual(receiptMark({ ...row, similar: true, mark: null }), { text: "Похоже на зарплату", tone: "warning" });
+  assert.equal(receiptMark({ ...row, mark: null }), null);
+});

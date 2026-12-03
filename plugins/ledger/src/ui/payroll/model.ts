@@ -44,3 +44,15 @@ export function linkChoices(unmatched: readonly PayrollReceipt[], payment: Payro
       || Number(a.mark?.kind === "notSalary") - Number(b.mark?.kind === "notSalary") || distance(a.date) - distance(b.date))
     .map(row => ({ id: row.id, label: receiptLabel(row, currency) }));
 }
+
+/** The receipt's mark as a badge; a link whose payment left the payslips says so, the owner may clear it. */
+export function receiptMark(row: PayrollReceipt): { text: string; tone: Tone } | null {
+  const mark = row.mark;
+  if (mark?.kind === "salary") return { text: `Зарплата за ${monthTitle(mark.month).toLowerCase()}`, tone: "success" };
+  if (mark?.kind === "notSalary") return { text: "Не зарплата", tone: undefined };
+  if (mark?.kind === "link") {
+    const [number, date] = mark.payment.split("/");
+    return { text: `Привязка к выплате, которой больше нет (№ ${number} от ${formatDay(date)})`, tone: "warning" };
+  }
+  return row.similar ? { text: "Похоже на зарплату", tone: "warning" } : null;
+}

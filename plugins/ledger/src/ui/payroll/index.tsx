@@ -10,7 +10,7 @@ import { FileField } from "../kit/file-field.tsx";
 import { MonthSwitcher } from "../kit/month-switcher.tsx";
 import { Notice } from "../kit/notice.tsx";
 import { amount } from "../kit/money.ts";
-import { linkChoices, monthLabel, paymentState, type PayrollPayment, type PayrollReceipt } from "./model.ts";
+import { linkChoices, monthLabel, paymentState, receiptMark, type PayrollPayment, type PayrollReceipt } from "./model.ts";
 import "./payroll.css";
 
 export type PayrollPreview = { counts: { insert: number; same: number; conflict: number }; conflicts: readonly string[]; token: string; operations: number };
@@ -167,9 +167,8 @@ function Reconciliation({ value, currency, mark }: PayrollReconciliationProps & 
 }
 
 function ReceiptMark({ row }: { row: PayrollReceipt }) {
-  if (row.mark?.kind === "salary") return <span className="ledger-badge" data-tone="success">Зарплата за {monthTitle(row.mark.month).toLowerCase()}</span>;
-  if (row.mark?.kind === "notSalary") return <span className="ledger-badge">Не зарплата</span>;
-  return row.similar ? <span className="ledger-badge" data-tone="warning">Похоже на зарплату</span> : <>—</>;
+  const mark = receiptMark(row);
+  return mark ? <span className="ledger-badge" data-tone={mark.tone}>{mark.text}</span> : <>—</>;
 }
 
 function LinkForm({ payment, unmatched, currency, busy, link, cancel }: {

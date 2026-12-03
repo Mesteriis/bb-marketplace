@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { setup } from "../server/fixture.ts";
-import { payslipPdf } from "./payslip-fixture.ts";
+import { octoberPayslip, payslipPdf } from "./payslip-fixture.ts";
 import { overlappingPdf, personal, statementPdf } from "./statement-fixture.ts";
 
 const employment = { clientId: "client", contractId: "employment" };
@@ -183,4 +183,29 @@ test("обзор трудового договора: поступления м�
     missingPayslips: ["2026-12"], notReceived: { count: 0, minor: "0" }, late: { count: 0, minor: "0", maxDays: 0 },
     withoutPayslip: { count: 0, minor: "0" },
   });
+});
+
+test("замена листка: привязка к исчезнувшей выплате устаревает, операция снова сопоставляется, отметку можно снять", async t => {
+  const { call, upload } = await imported(t);
+  await call("payroll.mark", { ...employment, operation: ids.oct21, action: { kind: "unlink", payment: "324/2026-10-20/4250000" } });
+  await call("payroll.mark", { ...employment, operation: ids.oct06, action: { kind: "link", payment: "324/2026-10-20/4250000" } });
+  await call("payroll.mark", { ...employment, operation: ids.oct21, action: { kind: "clear" } });
+  const corrected = octoberPayslip.map(line => line === "20.10.26)" ? "07.10.26)" : line);
+  await upload("october-v2", 10, payslipPdf(corrected));
+  let view = await call("payroll.view", employment) as View;
+  const october = view.months.find(row => row.month === "2026-10")!;
+  assert.deepEqual(october.payments.map(p => [p.key, p.operation?.id, p.state, p.manual]), [
+    ["324/2026-10-07/4250000", ids.oct06, "received", false],
+    ["331/2026-11-05/5950000", ids.nov05, "received", false],
+  ]);
+  assert.deepEqual(view.unmatched.map(row => [row.id, row.mark]), [[ids.oct21, null]]);
+  await call("payroll.mark", { ...employment, operation: ids.oct21, action: { kind: "link", payment: "324/2026-10-07/4250000" } });
+  await upload("october-v3", 10, payslipPdf(corrected.map(line => line === "07.10.26)" ? "01.11.26)" : line)));
+  view = await call("payroll.view", employment) as View;
+  // Both links are stale now: each receipt shows its own, and each can be cleared.
+  assert.deepEqual(view.unmatched.map(row => [row.id, row.mark]), [
+    [ids.oct06, { kind: "link", payment: "324/2026-10-20/4250000" }], [ids.oct21, { kind: "link", payment: "324/2026-10-07/4250000" }],
+  ]);
+  view = await call("payroll.mark", { ...employment, operation: ids.oct21, action: { kind: "clear" } }) as View;
+  assert.deepEqual(view.unmatched.map(row => [row.id, row.mark]), [[ids.oct06, { kind: "link", payment: "324/2026-10-20/4250000" }], [ids.oct21, null]]);
 });
