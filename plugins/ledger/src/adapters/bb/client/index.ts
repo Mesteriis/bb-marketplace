@@ -21,16 +21,27 @@ const unlockedSession = z.object({
 });
 
 export interface LedgerSession {
+  /** When the owner's access ends; in trusted BB the client renews it, so it never ends for the screens. */
   readonly expiresAt: number;
   readonly scopes: readonly LedgerScope[];
+  /** Trusted BB: the client renews the session by itself before it ends and after the plugin restarts. */
+  readonly renewing?: true;
 }
+
+/** The trusted session's token was refused: enter again, quietly. */
+class TrustedSessionLost extends Error {}
 
 interface LedgerClientOptions<Contract extends PluginRpcContract> {
   pluginId: string;
   rpc: PluginRpcClient<Contract>;
   origin: string;
   fetch?: typeof globalThis.fetch;
+  /** The pause between quiet re-entry attempts while BB restarts the plugin. */
+  wait?: (ms: number) => Promise<void>;
 }
+
+const renewMarginMs = 60_000;
+const retryDelay = (attempt: number) => Math.min(30_000, 500 * 2 ** attempt);
 
 function isSecureOrigin(origin: string) {
   const url = URL.parse(origin);
@@ -42,13 +53,17 @@ function isSecureOrigin(origin: string) {
 }
 
 export function createLedgerClient<Contract extends PluginRpcContract = PluginRpcContract>(
-  { pluginId, rpc, origin, fetch = globalThis.fetch }: LedgerClientOptions<Contract>,
+  { pluginId, rpc, origin, fetch = globalThis.fetch,
+    wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }: LedgerClientOptions<Contract>,
 ) {
   const listeners = new Set<() => void>();
-  let session: { token: string; snapshot: LedgerSession } | null = null;
+  /** `expires`: the token's own end; the snapshot's `expiresAt` is what the screens see. */
+  let session: { token: string; expires: number; snapshot: LedgerSession } | null = null;
   let generation = 0;
   let trustedEntry: boolean | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
+  let renewal: Promise<void> | null = null;
+  let reconnecting = false;
 
   function notify() {
     for (const listener of listeners) listener();
@@ -57,9 +72,66 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
   function reset() {
     generation++;
     clearTimeout(expiry);
-    if (!session) return;
+    renewal = null;
+    const changed = !!session || reconnecting;
     session = null;
+    reconnecting = false;
+    if (changed) notify();
+  }
+
+  function setReconnecting(value: boolean) {
+    if (reconnecting === value) return;
+    reconnecting = value;
     notify();
+  }
+
+  /** A trusted session is renewed a minute (or half its life) before its token ends. */
+  function scheduleRenewal(expires: number) {
+    clearTimeout(expiry);
+    const remaining = expires - Date.now();
+    expiry = setTimeout(() => void renew().catch(() => undefined), Math.max(0, remaining - Math.min(renewMarginMs, remaining / 2)));
+  }
+
+  /**
+   * Trusted BB: a new token through `/owner/enter` under the same snapshot, so screens and unsaved forms stay. Only
+   * one renewal runs at a time; while BB restarts the plugin it retries with a growing pause and says so.
+   */
+  function renew(): Promise<void> {
+    if (renewal) return renewal;
+    const started = generation;
+    const attempt = async () => {
+      for (let tries = 0; ; tries++) {
+        let response: Response | undefined;
+        try {
+          response = await post("enter");
+        } catch {
+          response = undefined;
+        }
+        if (started !== generation || !session) throw new LedgerClientError("session_ended");
+        if (response?.status === 404) {
+          // BB no longer trusts this window: the owner signs in as without trusted BB.
+          trustedEntry = false;
+          reset();
+          throw new LedgerClientError("session_ended");
+        }
+        if (response?.ok) {
+          const decoded = unlockedSession.safeParse(await response.json().catch(() => null));
+          if (decoded.success && decoded.data.expiresAt > Date.now()) {
+            const previous = session.token;
+            session = { ...session, token: decoded.data.token, expires: decoded.data.expiresAt };
+            scheduleRenewal(decoded.data.expiresAt);
+            setReconnecting(false);
+            void revoke(previous).catch(() => undefined);
+            return;
+          }
+        }
+        setReconnecting(true);
+        await wait(retryDelay(tries));
+      }
+    };
+    const current = attempt().finally(() => { if (renewal === current) renewal = null; });
+    renewal = current;
+    return current;
   }
 
   function currentSession() {
@@ -123,10 +195,13 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
     const { token, expiresAt, scopes } = granted;
     const remaining = expiresAt - Date.now();
     if (remaining <= 0) throw new LedgerClientError("session_ended");
-    const snapshot = Object.freeze({ expiresAt, scopes: Object.freeze(scopes) });
     trustedEntry = action === "enter";
-    session = { token, snapshot };
-    expiry = setTimeout(reset, remaining);
+    const snapshot: LedgerSession = Object.freeze(trustedEntry
+      ? { expiresAt: Number.MAX_SAFE_INTEGER, scopes: Object.freeze(scopes), renewing: true as const }
+      : { expiresAt, scopes: Object.freeze(scopes) });
+    session = { token, expires: expiresAt, snapshot };
+    if (trustedEntry) scheduleRenewal(expiresAt);
+    else expiry = setTimeout(reset, remaining);
     notify();
     return snapshot;
   }
@@ -159,6 +234,7 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
     }
     requireCurrentSession(started);
     if (confirmation.status === 401 || confirmation.status === 403) {
+      if (trustedEntry === true) throw new TrustedSessionLost();
       reset();
       throw new LedgerClientError("session_ended");
     }
@@ -170,8 +246,26 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
     input?: PluginRpcCallArgs<Contract[Method]>[0] & object,
   ): Promise<PluginRpcResult<Contract[Method]>> {
     const started = generation;
-    const { token } = requireCurrentSession(started);
+    requireCurrentSession(started);
+    // Trusted BB: an ended or refused token is renewed quietly and the request repeated once.
+    for (let attempt = 0; ; attempt++) {
+      if (trustedEntry === true && session && session.expires <= Date.now()) await renew();
+      requireCurrentSession(started);
+      const token = session!.token;
+      try {
+        return await callWith(token, started, method, input);
+      } catch (error) {
+        if (!(error instanceof TrustedSessionLost)) throw error;
+        if (attempt > 0) throw new LedgerClientError("session_ended");
+        await renew();
+        requireCurrentSession(started);
+      }
+    }
+  }
 
+  async function callWith<Method extends Extract<keyof Contract, string>>(
+    token: string, started: number, method: Method, input?: PluginRpcCallArgs<Contract[Method]>[0] & object,
+  ): Promise<PluginRpcResult<Contract[Method]>> {
     let result: PluginRpcResult<Contract[Method]>;
     try {
       // Ledger adds the token to the payload server-side contracts otherwise describe.
@@ -201,6 +295,8 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
     unlock, enter: () => authenticate("enter"), logout, reset, call,
     getTrustedEntry: () => trustedEntry,
     getSession: () => session?.snapshot ?? null,
+    /** Trusted BB: the client is quietly entering again while BB restarts the plugin. */
+    isReconnecting: () => reconnecting,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

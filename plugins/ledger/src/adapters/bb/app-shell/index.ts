@@ -1,4 +1,4 @@
-import { createElement as h, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createElement as h, Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ComponentType, ReactNode } from "react";
 import type { LedgerSection } from "../../../ui/shell/sections.ts";
 import { LedgerClientError } from "../client/index.ts";
@@ -61,6 +61,7 @@ function messageFrom(error: unknown) {
 
 export function LedgerAppShell({ client, screens, work, navigation, settingsLink }: LedgerAppShellProps) {
   const session = useSyncExternalStore(client.subscribe, client.getSession);
+  const reconnecting = useSyncExternalStore(client.subscribe, client.isReconnecting);
   const [last, setLast] = useState({ session, client, key: 0 });
   const [notice, setNotice] = useState("");
   const [retryUntil, setRetryUntil] = useState(0);
@@ -154,7 +155,11 @@ export function LedgerAppShell({ client, screens, work, navigation, settingsLink
     },
   });
 
-  return h(Workspace, { key: last.key, client, session, screens, work, navigation, settingsLink,
+  const workspace = h(Workspace, { key: last.key, client, session, screens, work, navigation, settingsLink,
     onLogout: client.getTrustedEntry() === true ? undefined : () => void run(client.logout),
   });
+  // Trusted BB restarts the plugin: the screen and its unsaved forms stay while the client enters again.
+  return reconnecting
+    ? h(Fragment, null, h("p", { role: "status", className: "ledger-reconnecting ledger-theme" }, "Ledger переподключается…"), workspace)
+    : workspace;
 }
