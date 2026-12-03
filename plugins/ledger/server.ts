@@ -150,7 +150,7 @@ export default function plugin(bb: BbPluginApi) {
         ...(timer ? { runningTimer: { id: timer.id, startedAt: timer.startedAt } } : {}) };
     },
   });
-  const workspace = registerWorkspaceActivity(owner, db, accounting, timeZone, scope => {
+  function permitted(scope: LedgerScope) {
     try {
       access.requireScope(owner.token(), scope);
       return true;
@@ -158,11 +158,14 @@ export default function plugin(bb: BbPluginApi) {
       if (error instanceof experimental_PluginRpcRefusal && error.code === "forbidden") return false;
       throw error;
     }
-  }, meetingQueue);
+  }
+  const workspace = registerWorkspaceActivity(owner, db, accounting, timeZone, permitted, meetingQueue);
+  const expenseMarks = registerExpenseMarks(owner.scoped("expenses"), db, expenses);
   registerBillingRoutes(owner.scoped("time", "billing.preview"), {
     archive: config.archive, resolveActor: requireTime, registry,
     billingCalendar: config.calendar,
-    compensationSummary: workspace.compensationSummary,
+    compensationSummary: (month, contractId) => permitted("expenses") ? expenseMarks.summary(month, contractId)
+      : { compensationEurMinor: null, compensationNeedsConversion: false },
     async jiraGate(clientId, incomplete, signal) {
       const own = new Set(jiraProjects().flatMap(project => project.clientId === clientId && project.jiraInstance ? [project.jiraInstance] : []));
       if (incomplete && !incomplete.some(instance => own.has(instance))) return { complete: true };
@@ -230,7 +233,6 @@ export default function plugin(bb: BbPluginApi) {
     });
   }));
   registerCompensations(owner.scoped("expenses"), db, expenses);
-  const expenseMarks = registerExpenseMarks(owner.scoped("expenses"), db, expenses);
 
   // The expenses scope grants the owner access to project expenses and the reserved general ledger.
   registerExpenseRoutes(owner.scoped("expenses"), () => requireExpenses().role === "owner", {

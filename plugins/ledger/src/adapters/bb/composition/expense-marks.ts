@@ -1,6 +1,8 @@
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
+import { z } from "zod";
+import { billingChoice, key as billingKey } from "../../../core/billing/contracts.ts";
 import {
-  CompensationError, compensationTotals, requestCompensation, revertCompensation, settleCompensation, withdrawCompensation,
+  CompensationError, closeCandidates, compensationTotals, requestCompensation, revertCompensation, settleCompensation, withdrawCompensation,
   type BankLink,
 } from "../../../core/expenses/compensation.ts";
 import { generalExpenseProject, type Expense, type Original } from "../../../core/expenses/contracts.ts";
@@ -62,14 +64,26 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
     });
   }
 
+  function ledger() {
+    const originals = expenses.allOriginals();
+    return expenses.all().map(value => row(value, originals.filter(item =>
+      item.projectId === value.projectId && item.expenseId === value.id)));
+  }
+
+  /** What the month close of a contract offers: its client's expenses «к компенсации» dated up to the month's end. */
+  function candidates(contractId: string, month: string) {
+    const client = db.prepare("SELECT json_extract(body, '$.clientId') AS client FROM ledger_registry_records WHERE kind='contract' AND id=?")
+      .get(contractId)?.client;
+    if (typeof client !== "string") return [];
+    return closeCandidates(ledger().map(item => ({ ...item, id: item.expense.id, date: item.expense.date })), client, month);
+  }
+
   const withCompensation = (stored: StoredMarks, compensation: StoredMarks["compensation"]) =>
     ({ ...stored.spent ? { spent: stored.spent } : {}, compensation });
 
   bb.rpc.register(defineRpcContract(expenseMarkSchemas), {
     "expenses.compensationLedger"({ year }) {
-      const originals = expenses.allOriginals();
-      const rows = expenses.all().map(value => row(value, originals.filter(item =>
-        item.projectId === value.projectId && item.expenseId === value.id)));
+      const rows = ledger();
       const totals = compensationTotals(rows.map(item => ({ ...item.expense, compensation: item.compensation })), year);
       return { rows, totals };
     },
@@ -106,7 +120,29 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
     }),
   }, { experimental_discoverable: false });
 
+  bb.rpc.register(defineRpcContract({
+    "expenses.billingChoices": { input: billingKey, output: z.array(billingChoice) },
+  }), {
+    "expenses.billingChoices": ({ contractId, month }) => candidates(contractId, month).map(({ expense: value, originals }) => ({
+      projectId: value.projectId, expenseId: value.id, supplier: value.supplier, date: value.date,
+      currency: value.currency, minor: value.minor, originalIds: originals.slice(0, 20).map(item => item.id),
+    })),
+  }, { experimental_discoverable: false });
+
   return {
+    /**
+     * The close's compensation in EUR: the expenses on offer and those this calculation already holds; other
+     * currencies need the owner's conversion.
+     */
+    summary(month: string, contractId: string) {
+      const held = ledger().filter(item => item.compensation.state === "invoiced"
+        && item.compensation.invoice.contractId === contractId && item.compensation.invoice.month === month);
+      const values = [...candidates(contractId, month), ...held].map(item => item.expense);
+      return {
+        compensationEurMinor: values.reduce((sum, value) => value.currency === "EUR" ? sum + BigInt(value.minor) : sum, 0n).toString(),
+        compensationNeedsConversion: values.some(value => value.currency !== "EUR"),
+      };
+    },
     /** A confirmed calculation holds the expense: its fields and project stay as they are. */
     locked: (key: Key) => marks.claim(key) !== null,
     marks,

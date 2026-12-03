@@ -7,6 +7,7 @@ import { createImporter } from "../../src/adapters/bb/import.ts";
 import { sha256 } from "../../src/adapters/bb/mactower-snapshot.ts";
 import { readItqOfficialRates } from "../../src/adapters/bb/billing-fx/cbr.ts";
 import { openExpenseStore } from "../../src/adapters/bb/expenses/store.ts";
+import { openExpenseMarks } from "../../src/adapters/bb/expenses/marks.ts";
 import type { z } from "zod";
 import { billingSchemas } from "../../src/core/billing/contracts.ts";
 import { registerBillingRoutes } from "../../src/adapters/bb/billing/routes.ts";
@@ -108,6 +109,8 @@ test("BB-host рассчитывает, закрывает и хранит сч�
     kind: "receipt", name: "receipt.pdf", format: "application/pdf", size: originalBytes.length,
     sha256: sha256(originalBytes), provenance: { kind: "manual", verification: "manual" } }, originalBytes);
   assert.ok(original);
+  openExpenseMarks({ exec: sql => db.exec(sql), prepare: sql => db.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql) })
+    .save({ projectId: "be", expenseId: "ai" }, { compensation: { state: "due", clientId: "client" } });
   const selection = { ...scope, compensations: [{ projectId: "be", expenseId: "ai", eurMinor: "900",
     originalIds: [original.id], basis: "Согласовано 9 EUR" }] };
   await assert.rejects(call("billing.preview", selection), { code: "conflict" });
@@ -119,7 +122,7 @@ test("BB-host рассчитывает, закрывает и хранит сч�
   const confirmed = { ...selection, confirmationId: confirmation.id };
   await assert.rejects(call("billing.preview", {
     ...confirmed, compensations: [{ ...selection.compensations[0], projectId: "_general", expenseId: "general" }],
-  }), { code: "invalid", message: "Общий расход не компенсируется клиентом." });
+  }), { code: "not_found", message: "Расход для компенсации не найден." });
   const preview = await call("billing.preview", confirmed);
   assert.ok(preview.calculation.kind === "calculated");
   assert.equal(preview.calculation.totalEurMinor, "7000");

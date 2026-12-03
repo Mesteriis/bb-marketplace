@@ -132,7 +132,7 @@ test("обзор читает рабочие проверки месяца, ис
   await assert.rejects(rpc("workspace.activity", {}), { code: "forbidden" });
 });
 
-test("проверки месяца учитывают неподтверждённый чек трудового договора без ставки", async t => {
+test("неподтверждённый чек трудового договора больше не держит проверки месяца", async t => {
   const { quarterFixture, scope } = await import("./quarter-fixture.ts");
   const { rpc, token, pdf } = await quarterFixture(t);
   const contractId = "itq";
@@ -158,6 +158,6 @@ test("проверки месяца учитывают неподтверждё�
   await assert.rejects(rpc("billing.preview", { token, contractId, month, compensations: [] }), forbidden);
   const checks = await rpc("workspace.monthChecks", { token, month, contractId }) as { id: string; completed: boolean }[];
   assert.deepEqual(checks.map(({ id, completed }) => [id, completed]), [
-    ["time", true], ["meetings", true], ["expenses", false], ["bank", true],
+    ["time", true], ["meetings", true], ["expenses", true], ["bank", true],
   ]);
 });

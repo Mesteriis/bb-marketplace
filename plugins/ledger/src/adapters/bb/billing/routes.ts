@@ -7,7 +7,6 @@ import { BillingError, billingSchemas, calculation, contractPolicy, staleCalcula
 import type { BillingKey, CalendarMonth, Compensation, selection } from "../../../core/billing/contracts.ts";
 import type { BillingRatesResult } from "../../../core/billing-fx/rates.ts";
 import { lastWorkingDate, type BillingCalendar } from "../../../core/billing-fx/calendar.ts";
-import { generalExpenseProject } from "../../../core/expenses/contracts.ts";
 import { timeSchemas } from "../../../core/time/contract.ts";
 import { conversionCurrencyMessage, id, RegistryError, type Actor, type Settlement } from "../../../core/registry/model.ts";
 import { readItqOfficialRates } from "../billing-fx/cbr.ts";
@@ -16,7 +15,8 @@ import { openExpenseStore } from "../expenses/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { createRegistryStore } from "../registry/store.ts";
-import { expenseEligibility } from "./compensations.ts";
+import { expenseClaim } from "./compensations.ts";
+import { openExpenseMarks } from "../expenses/marks.ts";
 import { importedInvoices } from "./imported.ts";
 import { billingVersionFor, contractPolicyFor } from "./policy.ts";
 import { prepareInvoicePdf } from "./pdf.ts";
@@ -61,6 +61,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
   const registry = deps.registry ?? createRegistryStore(db);
   const expenses = openExpenseStore(storage);
   const store = openBillingStore(db);
+  const marks = openExpenseMarks(db);
 
   const now = deps.now ?? (() => new Date());
 
@@ -105,44 +106,27 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
     return handleBilling(() => handle(authorize(key, context, calculating)));
   }
 
-  function findProject(actor: Actor, projectId: string) {
-    let after: number | undefined;
-    do {
-      const page = registry.list(actor, "project", { after, limit: 100 });
-      const value = page.items.find(row => row.kind === "project" && row.id === projectId);
-      if (value?.kind === "project") return value;
-      after = page.next ?? undefined;
-    } while (after !== undefined);
-    return refuse("not_found", "Связанная запись реестра не найдена.");
-  }
-
-  function collect(input: z.infer<typeof selection>, actor: Actor, clientId: string): Compensation[] {
+  /** Expenses the owner picked for the close: marked «к компенсации» to this client, or already held by this month. */
+  function collect(input: z.infer<typeof selection>, clientId: string): Compensation[] {
     const seen = new Set<string>();
+    const end = `${input.month}-31`;
     return input.compensations.map(({ projectId, expenseId, eurMinor, basis, originalIds }) => {
-      const project = findProject(actor, projectId);
-      if (project.clientId !== clientId) refuse("invalid", "Расход относится к другому клиенту.");
       const expenseKey = JSON.stringify([projectId, expenseId]);
       if (seen.has(expenseKey)) refuse("invalid", "Расход включён в компенсации несколько раз.");
       seen.add(expenseKey);
       if (new Set(originalIds).size !== originalIds.length) refuse("invalid", "Оригинал указан несколько раз.");
-      let after = "";
-      let expense;
-      do {
-        const page = expenses.list(projectId, after);
-        expense = page.find(row => row.id === expenseId);
-        after = page.at(-1)?.id ?? "";
-      } while (!expense && after && after < expenseId);
-      if (!expense) return refuse("not_found", "Расход для компенсации не найден.");
-      const eligibility = expenseEligibility(db, input, { projectId, expenseId, date: expense.date });
-      if (eligibility === "claimed") refuse("conflict", "Расход уже включён в другой расчёт.");
-      if (eligibility === "unavailable") {
-        refuse("invalid", "Для расхода нет ставки по этому договору на дату расхода.");
+      const expense = expenses.find(projectId, expenseId) ?? refuse("not_found", "Расход для компенсации не найден.");
+      const claim = expenseClaim(db, input, { projectId, expenseId });
+      if (claim === "other") refuse("conflict", "Расход уже включён в другой расчёт.");
+      const mark = marks.view({ projectId, expenseId }).compensation;
+      if (claim === "free" && (mark.state !== "due" || mark.clientId !== clientId)) {
+        refuse("invalid", "Трата не отмечена к компенсации этому клиенту.");
       }
+      if (expense.date > end) refuse("invalid", "Трата позже конца расчётного месяца.");
       const requested = new Set(originalIds);
       const originals = [];
-      for (const { bytes: _bytes, ...original } of expenses.readOriginals(projectId)) {
-        if (original.expenseId === expenseId && requested.delete(original.id)) originals.push(original);
-        if (!requested.size) break;
+      for (const original of expenses.listOriginals(projectId, expenseId)) {
+        if (requested.delete(original.id)) originals.push(original);
       }
       if (requested.size) refuse("not_found", "Оригинал не относится к выбранному расходу или отсутствует.");
       return { projectId, expenseId, eurMinor, basis, expense, originals };
@@ -175,9 +159,6 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
   async function preview(input: z.infer<typeof selection>, context: ExperimentalPluginRpcHandlerContext, initial: ReturnType<typeof authorize>) {
     const signal = context.experimental_signal;
     const key = { contractId: input.contractId, month: input.month };
-    if (input.compensations.some(row => row.projectId === generalExpenseProject)) {
-      refuse("invalid", "Общий расход не компенсируется клиентом.");
-    }
     const initialPolicy = requirePolicy(key, initial);
     const [calendar, exchange] = await Promise.all([
       readCalendar(input.month, signal),
@@ -201,7 +182,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
       assertDirectCompensationsAllowed(policy.currency, input.compensations.length);
       value = calculateDirect({
         ...base, contractId: input.contractId, versionId: policy.versionId, currency: policy.currency,
-        compensations: collect(input, actor, settlement.clientId),
+        compensations: collect(input, settlement.clientId),
       }, rateOn);
     } else {
       if (!exchange) refuse("conflict", "Курс для расчёта отсутствует.");
@@ -213,7 +194,7 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
       }
       value = calculateItq({
         ...base, contract: policy.contract, fx: confirmation ?? exchange,
-        compensations: collect(input, actor, settlement.clientId),
+        compensations: collect(input, settlement.clientId),
       }, rateOn);
     }
     const snapshot = calculation.parse(value);
