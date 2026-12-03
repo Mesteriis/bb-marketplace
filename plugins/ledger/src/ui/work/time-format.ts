@@ -1,5 +1,6 @@
 /** Time on the screen reads in hours and minutes; seconds stay in the data. */
 export function hoursMinutes(seconds: number) {
+  if (seconds > 0 && seconds < 60) return "меньше минуты";
   const total = Math.floor(Math.max(0, seconds) / 60);
   const hours = Math.floor(total / 60);
   const minutes = total % 60;

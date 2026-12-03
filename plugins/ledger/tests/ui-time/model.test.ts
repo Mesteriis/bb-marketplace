@@ -9,7 +9,9 @@ test("длительность в часах и минутах, без секу�
   assert.equal(hoursMinutes(7200), "2 ч");
   assert.equal(hoursMinutes(45 * 60), "45 мин");
   assert.equal(hoursMinutes(61), "1 мин");
-  assert.equal(hoursMinutes(29), "0 мин");
+  // Some time, yet under a minute: not «0 мин».
+  assert.equal(hoursMinutes(29), "меньше минуты");
+  assert.equal(hoursMinutes(59), "меньше минуты");
   assert.equal(hoursMinutes(0), "0 мин");
 });
 
