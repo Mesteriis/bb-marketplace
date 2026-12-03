@@ -81,7 +81,7 @@ test("обзор читает рабочие проверки месяца, ис
   const input = { token, month: "2026-11", contractId: "itq" };
   const initial = await rpc("workspace.monthChecks", input) as { id: string; completed: boolean }[];
   assert.deepEqual(initial.map(({ id, completed }) => [id, completed]), [
-    ["time", true], ["expenses", true], ["bank", true],
+    ["time", true], ["meetings", true], ["expenses", true], ["bank", true],
   ]);
   assert.deepEqual(await rpc("workspace.activity", { token }), []);
   const storage = bb.storage.database();
@@ -118,7 +118,7 @@ test("обзор читает рабочие проверки месяца, ис
   await rpc("bank.confirm", { ...payment, confirmation: proposal.token, reason: "partial_payment_with_fee" });
   const resolved = await rpc("workspace.monthChecks", input) as typeof initial;
   assert.deepEqual(resolved.map(({ id, completed }) => [id, completed]), [
-    ["time", true], ["expenses", true], ["bank", true],
+    ["time", true], ["meetings", true], ["expenses", true], ["bank", true],
   ]);
   close("2026-11", 1);
   await attach("2026-11", 1, "2026-12-01");
@@ -158,6 +158,6 @@ test("проверки месяца учитывают неподтверждё�
   await assert.rejects(rpc("billing.preview", { token, contractId, month, compensations: [] }), forbidden);
   const checks = await rpc("workspace.monthChecks", { token, month, contractId }) as { id: string; completed: boolean }[];
   assert.deepEqual(checks.map(({ id, completed }) => [id, completed]), [
-    ["time", true], ["expenses", false], ["bank", true],
+    ["time", true], ["meetings", true], ["expenses", false], ["bank", true],
   ]);
 });

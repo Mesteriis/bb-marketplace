@@ -65,8 +65,8 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
   function monthChecks(period: string, selectedContractId: string, configured: Settlement | null): z.output<typeof monthCheck>[] {
     const time = permitted("time") ? db.prepare(`SELECT json_extract(payload, '$.startedAt') AS startedAt FROM ledger_time_entries
       WHERE json_extract(payload, '$.target.contractId')=? AND state<>'submitted'
-      `).all(selectedContractId).some(row => civilDay(new Date(String(row.startedAt)), timeZone).startsWith(period))
-      || (meetings?.unsettled(period, selectedContractId) ?? 0) > 0 : null;
+      `).all(selectedContractId).some(row => civilDay(new Date(String(row.startedAt)), timeZone).startsWith(period)) : null;
+    const unsettled = permitted("time") ? meetings?.unsettled(period, selectedContractId) ?? 0 : null;
     const receipts = receiptChecks(period, selectedContractId, configured?.contour === "autonomo");
     const bank = permitted("archive") && configured?.contour === "autonomo"
       ? db.prepare(`SELECT DISTINCT b.account, b.currency
@@ -77,7 +77,9 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
         .some(row => row.account === configured.accountId && row.currency === configured.currency)
       : false;
     return [
-      { id: "time", title: "Учесть встречу", detail: "Встречи и записи времени по расчётному договору", completed: time === false },
+      { id: "time", title: "Отправить время", detail: "Черновики и таймеры по расчётному договору", completed: time === false },
+      { id: "meetings", title: "Учесть встречу", completed: unsettled === 0,
+        detail: unsettled ? `Встреч без решения: ${unsettled}` : unsettled === 0 ? "Все встречи месяца разобраны" : "Встречи недоступны" },
       { id: "expenses", title: "Проверить чек", detail: "Чеки по расчётному договору",
         completed: receipts !== null && receipts.every(row => row.ambiguous || row.minor !== null) },
       { id: "bank", title: "Объяснить банковское расхождение", detail: "Входящие платежи за текущий и предыдущий месяц", completed: !bank },
