@@ -1,0 +1,58 @@
+.ledger-steps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--ledger-line, GrayText);
+  border-radius: var(--ledger-radius, 10px);
+  background: var(--ledger-paper, Canvas);
+}
+
+.ledger-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--ledger-gap, 12px);
+  padding: var(--ledger-space-2, 8px) var(--ledger-card-padding, 14px);
+  border-block-start: 1px solid var(--ledger-line, GrayText);
+}
+
+.ledger-step:first-child { border-block-start: 0; }
+
+.ledger-step-mark {
+  display: grid;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border: 1.5px solid var(--ledger-line, GrayText);
+  border-radius: 999px;
+  color: var(--ledger-muted, inherit);
+  font-size: var(--ledger-text-caption, 11px);
+  font-weight: 700;
+}
+
+.ledger-step[data-state="done"] .ledger-step-mark {
+  border-color: var(--ledger-success-ink, currentColor);
+  color: var(--ledger-success-ink, currentColor);
+}
+
+.ledger-step[data-state="active"] .ledger-step-mark {
+  border-color: var(--ledger-accent, Highlight);
+  background: var(--ledger-accent, Highlight);
+  color: var(--ledger-accent-ink, HighlightText);
+}
+
+.ledger-step[data-state="blocked"] .ledger-step-mark {
+  border-color: var(--ledger-warning-ink, currentColor);
+  color: var(--ledger-warning-ink, currentColor);
+}
+
+.ledger-step-body { display: grid; gap: 2px; min-width: 0; }
+.ledger-step-label { font-weight: 650; overflow-wrap: anywhere; }
+.ledger-step-state, .ledger-step-detail { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); font-weight: 400; }
+.ledger-step[data-state="waiting"] .ledger-step-label { color: var(--ledger-muted, inherit); }
+
+@container (max-width: 480px) {
+  .ledger-step { grid-template-columns: auto minmax(0, 1fr); }
+  .ledger-step-action { grid-column: 2; }
+}

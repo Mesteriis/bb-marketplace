@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { recordKind, registryRecord, rate, rateAt, settlement, settlementForContract, updateInput } from "../../../core/registry/model.ts";
 import { timeSchemas, type Target } from "../../../core/time/contract.ts";
-import type { JiraOperations, RegistryOperations, TaskChoice, TimeOperations } from "../../../ui/work/types.ts";
+import type { JiraOperations, MeetingOperations, RegistryOperations, TaskChoice, TimeOperations } from "../../../ui/work/types.ts";
+import { meetingSchemas } from "../../../core/meetings/contract.ts";
 import { jiraConnectionSchemas, jiraProjectSchemas } from "../jira/contract.ts";
 
 export type WorkScreenRights = Readonly<{
@@ -14,7 +15,8 @@ export type WorkScreenRights = Readonly<{
 
 type RegistryMethod = "registry.list" | "registry.add" | "registry.update" | "registry.closeRate" | "registry.file" | "registry.rateOn"
   | "registry.settlementForContract" | "registry.setSettlement";
-type Method = RegistryMethod | keyof typeof timeSchemas | keyof typeof jiraConnectionSchemas | keyof typeof jiraProjectSchemas;
+type Method = RegistryMethod | keyof typeof timeSchemas | keyof typeof meetingSchemas | keyof typeof jiraConnectionSchemas
+  | keyof typeof jiraProjectSchemas;
 
 /** Bound to the current authenticated session by the caller. Rejects on RPC refusal. */
 export type WorkScreenRpc = (method: Method, input: object, signal: AbortSignal) => Promise<unknown>;
@@ -126,8 +128,20 @@ export function createWorkScreenOperations(
     assign: input => invoke("time.assign", input, timeSchemas["time.assign"].output, timeWrite),
   };
 
+  const m = meetingSchemas;
+  const meetingQueue: MeetingOperations = {
+    meetingQueue: input => invoke("time.meetingQueue", input, m["time.meetingQueue"].output, rights.time),
+    meetingBind: input => invoke("time.meetingBind", input, m["time.meetingBind"].output, timeWrite),
+    meetingUnbind: input => invoke("time.meetingUnbind", input, m["time.meetingUnbind"].output, timeWrite),
+    meetingSkip: input => invoke("time.meetingSkip", input, m["time.meetingSkip"].output, timeWrite),
+    meetingReinstate: input => invoke("time.meetingReinstate", input, m["time.meetingReinstate"].output, timeWrite),
+    meetingTasks: input => invoke("time.meetingTasks", input, m["time.meetingTasks"].output, rights.time),
+    meetingTaskAdd: input => invoke("time.meetingTaskAdd", input, m["time.meetingTaskAdd"].output, timeWrite),
+    meetingTaskRemove: input => invoke("time.meetingTaskRemove", input, m["time.meetingTaskRemove"].output, timeWrite),
+  };
+
   return {
-    registry, time, jira,
+    registry, time, jira, meetingQueue,
     list: (kind: z.infer<typeof recordKind>, after?: number) => invoke(
       "registry.list", { kind, ...(after === undefined ? {} : { after }), limit: 100 }, registryPage,
       rights.registry && (kind !== "signedFile" || rights.signedFiles),

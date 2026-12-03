@@ -1,5 +1,6 @@
 import type { JiraConnection, RecordInput, RegistryRecord, Rate, rateAt, Settlement, settlementForContract, updateInput } from "../../core/registry/model.ts";
 import type { JiraIssue, Target, timeSchemas } from "../../core/time/contract.ts";
+import type { meetingSchemas } from "../../core/meetings/contract.ts";
 
 type TimeSchemas = typeof timeSchemas;
 type TimeMethod = keyof TimeSchemas;
@@ -9,6 +10,13 @@ type TimeOutput<K extends TimeMethod> = TimeSchemas[K]["output"]["_output"];
 export type TimeOperations = {
   [K in TimeMethod as K extends `time.${infer N}` ? N : never]:
     (input: TimeInput<K>) => Promise<TimeOutput<K>>;
+};
+
+type MeetingSchemas = typeof meetingSchemas;
+/** The meeting queue and its bindings, skips and per-project meeting tasks (`time.meeting*`). */
+export type MeetingOperations = {
+  [K in keyof MeetingSchemas as K extends `time.${infer N}` ? N : never]:
+    (input: MeetingSchemas[K]["input"]["_input"]) => Promise<MeetingSchemas[K]["output"]["_output"]>;
 };
 
 export type RegistryOperations = {
@@ -57,6 +65,8 @@ export type WorkScreensProps = {
   };
   time: {
     operations: TimeOperations;
+    /** Absent without the time scope or in hosts without the meeting queue. */
+    meetingQueue?: MeetingOperations;
     resolveTargets?: (taskId: string, startedAt?: string) => Promise<Target[]>;
     draftTaskIds?: readonly string[];
     tasks: readonly TaskChoice[];

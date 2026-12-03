@@ -71,6 +71,7 @@ function WorkSession({ screen, showHeading, rpc, rights, targets, meetings, reso
     jira: rights.registry ? operations.jira : undefined,
   }} time={{
     operations: operations.time, resolveTargets, draftTaskIds,
+    meetingQueue: rights.time ? operations.meetingQueue : undefined,
     tasks,
     meetings: rights.time ? meetings ?? [] : [],
     canEdit: rights.time && rights.timeEdit,

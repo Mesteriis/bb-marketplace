@@ -1,0 +1,17 @@
+.ledger-time-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
+}
+
+.ledger-time-summary {
+  margin: 0;
+  color: var(--ledger-muted, inherit);
+  font-size: var(--ledger-text, 13px);
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-time-summary strong { color: var(--ledger-ink, inherit); font-size: var(--ledger-title-section, 15px); }
+.ledger-time-review { margin: 0; color: var(--ledger-warning-ink, inherit); }

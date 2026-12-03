@@ -1,0 +1,37 @@
+.ledger-minutes {
+  inline-size: 72px;
+  min-height: var(--ledger-control-compact, 24px);
+  padding: 0 var(--ledger-space-1, 4px);
+  border: 1px solid var(--ledger-input, GrayText);
+  border-radius: var(--ledger-radius-control, 6px);
+  background: var(--ledger-paper, Canvas);
+  color: var(--ledger-paper-ink, CanvasText);
+  font: inherit;
+  font-size: var(--ledger-text, 13px);
+  text-align: end;
+}
+
+.ledger-meeting-task { display: grid; }
+.ledger-meeting-source, .ledger-meeting-note { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-meeting-note { flex-basis: 100%; text-align: end; }
+
+.ledger-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ledger-space-1, 4px) var(--ledger-gap, 12px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: var(--ledger-text, 13px);
+  font-weight: 400;
+}
+
+/* Doubled classes win over the screens' generic `form > label` grids. */
+.ledger-choice.ledger-choice > label, label.ledger-choice.ledger-choice {
+  display: inline-flex; align-items: center; gap: 6px; margin: 0; color: inherit; font-size: var(--ledger-text, 13px); font-weight: 400;
+}
+.ledger-choice > legend { padding: 0; margin-block-end: var(--ledger-space-1, 4px); }
+fieldset.ledger-choice { display: grid; justify-items: start; }
+
+@container (max-width: 640px) { .ledger-meeting-note { text-align: start; } }

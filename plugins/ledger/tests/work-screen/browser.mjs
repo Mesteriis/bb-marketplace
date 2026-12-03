@@ -112,7 +112,7 @@ test("the mounted WorkScreens save client settlement and discard private data on
   await contractDetails.getByText("Версия 1", { exact: true }).waitFor();
 
   await button("Маршрут времени").click();
-  await page.getByRole("heading", { name: "Учтённое время" }).waitFor();
+  await page.getByRole("tablist", { name: "Время и встречи" }).waitFor();
   await button("Обновить оболочку").click();
   delayFirstCalendar = true;
   await button("Обновить время").click();
@@ -122,7 +122,7 @@ test("the mounted WorkScreens save client settlement and discard private data on
   release();
   await client.waitFor();
   assert.equal(await client.inputValue(), "");
-  await page.getByRole("heading", { name: "Учтённое время" }).waitFor();
+  await page.getByRole("tablist", { name: "Время и встречи" }).waitFor();
   assert.equal(calls.filter(call => call.sessionId === "second" && call.method === "time.calendar").length, 1);
   assert.equal(calls.some(call => call.sessionId === "second" && call.input.kind === "signedFile"), false);
   await button("Маршрут клиентов").click();

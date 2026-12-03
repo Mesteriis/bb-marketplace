@@ -6,6 +6,7 @@ import { Contracts } from "./contracts.tsx";
 import { BusinessForm, ClientForm, ProjectForm } from "./registry-forms/index.tsx";
 import { JiraConnections, useJiraConnections } from "./jira-connections/index.tsx";
 import { Time } from "./time.tsx";
+import { MeetingTasks } from "./meetings/tasks.tsx";
 import { Card, Empty, Row, describeIssue } from "./primitives.tsx";
 import type { WorkScreensProps } from "./types.ts";
 import "./work.css";
@@ -79,6 +80,7 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
     </div>}
     {screen === "clients" && registryReady && <Card title={clientTitle}>
       <ClientRegistry key={`registry:${client?.id ?? ""}`} {...{ registry, businesses, client, projects, project }}
+        meetings={time.meetingQueue} canEditTime={time.canEdit}
         hasClients={clients.length > 0} />
       {client && settlementForContract && <AccountingProfile clientId={client.id}
         contracts={contracts} selectedContractId={workspace?.contractId} selectContract={workspace?.selectContract}
@@ -95,11 +97,22 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
   </div>;
 }
 
+/** A folding block whose content mounts, and loads, only when opened. */
+function LazyDetails({ summary, children }: { summary: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{summary}</summary>
+    {open && children}
+  </details>;
+}
+
 type ClientRecord<K extends "business" | "client" | "project"> =
   Extract<WorkScreensProps["registry"]["records"][number], { kind: K }>;
 
-function ClientRegistry({ registry, businesses, client, projects, project, hasClients }: {
+function ClientRegistry({ registry, businesses, client, projects, project, hasClients, meetings, canEditTime }: {
   registry: WorkScreensProps["registry"];
+  meetings?: WorkScreensProps["time"]["meetingQueue"];
+  canEditTime: boolean;
   businesses: readonly ClientRecord<"business">[];
   client?: ClientRecord<"client">;
   projects: readonly ClientRecord<"project">[];
@@ -153,12 +166,17 @@ function ClientRegistry({ registry, businesses, client, projects, project, hasCl
         : "В реестре пока нет клиентов."}</Empty>}
     {client && !projects.length && <Empty>У клиента пока нет проектов.</Empty>}
     {client && (project ? [project] : projects).map(item =>
-      <Row key={item.id} title={item.name} detail={item.jiraInstance ?? "Без Jira"}>
-        <div className="lw-actions">
-          {item.jiraProjectKey && <span className="lw-badge">{item.jiraProjectKey}</span>}
-          {canUpdate && action("project", "Изменить проект", item.id)}
-        </div>
-      </Row>)}
+      <div key={item.id}>
+        <Row title={item.name} detail={item.jiraInstance ?? "Без Jira"}>
+          <div className="lw-actions">
+            {item.jiraProjectKey && <span className="lw-badge">{item.jiraProjectKey}</span>}
+            {canUpdate && action("project", "Изменить проект", item.id)}
+          </div>
+        </Row>
+        {meetings && <LazyDetails summary="Задачи для встреч">
+          <MeetingTasks operations={meetings} projectId={item.id} projectName={item.name} canEdit={canEditTime} />
+        </LazyDetails>}
+      </div>)}
     {client && canEdit && editor?.kind === "project" && (!editor.id || canUpdate && editedProject) &&
       <ProjectForm key={editor.id ? `edit:${editor.id}` : "create"} value={editedProject} clientId={client.id} jira={projectJira} {...formProps} />}
     {client && jira && <JiraConnections clientId={client.id} jira={jira} canEdit={canEdit} projects={projects}

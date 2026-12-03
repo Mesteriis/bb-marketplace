@@ -114,7 +114,8 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
   }
   // Time opens on the month.
   await go("Время и встречи");
-  assert.equal(await page.getByRole("button", { name: "Месяц", exact: true }).getAttribute("aria-pressed"), "true");
+  await page.getByRole("tablist", { name: "Время и встречи" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Сегодня", exact: true }).count(), 0);
 
   await go("Клиенты");
   await context.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("employer-test");

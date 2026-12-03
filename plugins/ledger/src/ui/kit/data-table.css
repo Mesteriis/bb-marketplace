@@ -1,0 +1,51 @@
+.ledger-data-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--ledger-text, 13px);
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-data-table :is(th, td) {
+  padding: 6px var(--ledger-space-2, 8px);
+  border-block-end: 1px solid var(--ledger-line, GrayText);
+  text-align: start;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.ledger-data-table thead th {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  color: var(--ledger-muted, inherit);
+  font-size: var(--ledger-text-secondary, 12px);
+  font-weight: 650;
+}
+
+.ledger-data-table [data-align="end"] { text-align: end; }
+
+.ledger-data-table .ledger-table-group th {
+  padding-block: var(--ledger-space-2, 8px) var(--ledger-space-1, 4px);
+  color: var(--ledger-ink, inherit);
+  font-size: var(--ledger-text-secondary, 12px);
+  font-weight: 650;
+}
+
+.ledger-data-table tr[data-muted] td { color: var(--ledger-muted, inherit); }
+.ledger-data-table .ledger-table-detail td { padding-block: var(--ledger-space-2, 8px) var(--ledger-gap, 12px); }
+
+.ledger-cell-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ledger-space-1, 4px); }
+
+@container (max-width: 640px) {
+  .ledger-data-table, .ledger-data-table :is(tbody, tr, td) { display: block; }
+  .ledger-data-table thead { display: none; }
+  .ledger-data-table tr { padding-block: var(--ledger-space-2, 8px); border-block-end: 1px solid var(--ledger-line, GrayText); }
+  .ledger-data-table :is(td, th) { border: 0; }
+  .ledger-data-table td { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--ledger-space-2, 8px); padding-block: 2px; }
+  .ledger-data-table td[data-align="end"] { text-align: start; }
+  .ledger-data-table td::before { content: attr(data-label); color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+  .ledger-data-table .ledger-table-group { display: block; border: 0; }
+  .ledger-data-table .ledger-table-group th { display: block; }
+  .ledger-data-table .ledger-table-detail td { display: block; }
+  .ledger-data-table .ledger-table-detail td::before { content: none; }
+  .ledger-cell-actions { justify-content: flex-start; }
+}

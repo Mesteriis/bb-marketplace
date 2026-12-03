@@ -249,22 +249,23 @@ async function verifyContractAssignment() {
     await page.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("client");
     await page.getByRole("combobox", { name: "Проект", exact: true }).selectOption("project");
     await page.getByRole("button", { name: "Маршрут времени", exact: true }).click();
-    const row = page.locator(".lw-record").filter({ hasText: "TEST-2" });
-    await row.getByText("Привязать запись", { exact: true }).click({ timeout: 5000 });
-    await row.getByRole("combobox", { name: "Задача", exact: true }).selectOption('["project","task-2"]');
-    const contract = row.getByRole("combobox", { name: "Договор", exact: true });
+    const records = page.getByRole("table", { name: "Записи времени за месяц" });
+    const row = records.locator("tr").filter({ hasText: "TEST-2" });
+    const detail = records.locator(".ledger-table-detail");
+    await row.getByRole("button", { name: "Привязать запись", exact: true }).click({ timeout: 5000 });
+    await detail.getByRole("combobox", { name: "Задача", exact: true }).selectOption('["project","task-2"]');
+    const contract = detail.getByRole("combobox", { name: "Договор", exact: true });
     assert.deepEqual(await contract.getByRole("option").allTextContents(), ["Выберите договор", "T-01", "T-02"]);
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await contract.selectOption("contract-2");
-    await row.getByRole("button", { name: "Сохранить привязку", exact: true }).click();
+    await detail.getByRole("button", { name: "Сохранить привязку", exact: true }).click();
     await page.getByText("Запись привязана.", { exact: true }).waitFor();
-    const review = page.getByRole("heading", { name: "Неразобранные записи" }).locator("..").locator("..");
-    const single = review.locator(".lw-record").filter({ hasText: "TEST-1" });
-    await single.getByText("Привязать запись", { exact: true }).click();
-    await single.getByRole("combobox", { name: "Задача", exact: true }).selectOption('["project","task"]');
-    assert.equal(await single.getByRole("combobox", { name: "Договор", exact: true }).count(), 0);
-    await single.getByRole("button", { name: "Сохранить привязку", exact: true }).click();
+    const single = records.locator("tr").filter({ hasText: "TEST-1" }).filter({ has: page.getByRole("button", { name: "Привязать запись" }) });
+    await single.getByRole("button", { name: "Привязать запись", exact: true }).click();
+    await detail.getByRole("combobox", { name: "Задача", exact: true }).selectOption('["project","task"]');
+    assert.equal(await detail.getByRole("combobox", { name: "Договор", exact: true }).count(), 0);
+    await detail.getByRole("button", { name: "Сохранить привязку", exact: true }).click();
     await page.waitForFunction(() => window.ledgerTestCalls.filter(([method]) => method === "assign").length === 2);
     assert.deepEqual(await page.evaluate(() => window.ledgerTestCalls
       .filter(([method]) => method === "assign").map(([, input]) => input)), [
@@ -272,21 +273,20 @@ async function verifyContractAssignment() {
         taskId: "task-2", contractId: "contract-2" },
       { instance: "fake", issueKey: "TEST-1", remoteId: "single", day: "2026-11-02", projectId: "project", taskId: "task" },
     ]);
-    for (const [summary, submit, method] of [
-      ["Записать вручную", "Добавить черновик", "manual"],
-      ["Встречи", "Учесть встречу", "meeting"],
-      ["Таймер", "Запустить таймер", "timerStart"],
-    ]) {
-      await page.getByText(summary, { exact: true }).click();
-      const form = page.locator("form").filter({ has: page.getByRole("button", { name: submit, exact: true }) });
+    await page.setViewportSize({ width: 1440, height: 960 });
+    for (const [submit, method] of [["Добавить черновик", "manual"], ["Запустить таймер", "timerStart"]]) {
+      if (!await page.getByRole("form", { name: "Добавить время" }).count()) {
+        await page.getByRole("button", { name: "Добавить время", exact: true }).click();
+      }
+      const form = page.getByRole("form", { name: "Добавить время" });
       await form.getByLabel("Задача").selectOption('["project","task-2"]');
       await form.getByLabel("Договор").selectOption("contract-2");
       if (method === "manual") {
-        await form.getByLabel("Начало (местное время)").fill("2026-11-02T10:00");
-        await form.getByLabel("Длительность, секунд").fill("60");
+        await form.getByLabel("Дата", { exact: true }).fill("02.11.2026");
+        await form.getByLabel("Длительность, минут").fill("1");
       }
-      if (method === "meeting") await form.getByLabel("Встреча").selectOption("meeting");
       await form.getByRole("button", { name: submit }).click();
+      await page.waitForFunction(name => window.ledgerTestCalls.some(([call]) => call === name), method);
       assert.equal(await page.evaluate(method => window.ledgerTestCalls.find(([name]) => name === method)?.[1].contractId, method), "contract-2");
     }
     console.log("PASS: multiple and single contract assignment");
@@ -471,36 +471,29 @@ async function verifyExistingScreens() {
   console.log("PASS: client and project, contract version, signed file, dated rate, access refusal");
 
   await button("Маршрут времени").click();
-  await heading("Учтённое время").waitFor();
+  const records = page.getByRole("table", { name: "Записи времени за месяц" });
+  const record = text => records.locator("tr").filter({ hasText: text });
+  await records.waitFor();
   // The screen opens on the month; the switcher reads the loaded month in Russian and pages it.
   assert.deepEqual(await calls("calendar"), [{ view: "month" }]);
-  assert.equal(await button("Месяц").getAttribute("aria-pressed"), "true");
-  await heading("Внешние записи").waitFor();
-  await heading("Неразобранные записи").waitFor();
-  await shown("TEST-2");
+  await record("TEST-2").first().waitFor();
   const monthSwitcher = page.getByRole("group", { name: "Выбрать месяц" });
   assert.equal(await monthSwitcher.locator("output").textContent(), "Ноябрь 2026");
   await monthSwitcher.getByRole("button", { name: "Следующий месяц" }).click();
-  await heading("Учтённое время").waitFor();
+  await records.waitFor();
   assert.deepEqual((await calls("calendar")).at(-1), { view: "month", anchor: "2026-12-01" });
   await monthSwitcher.getByRole("button", { name: "Предыдущий месяц" }).click();
-  await heading("Учтённое время").waitFor();
+  await records.waitFor();
   assert.deepEqual((await calls("calendar")).at(-1), { view: "month", anchor: "2026-11-01" });
-  await button("Сегодня").click();
-  await heading("Учтённое время").waitFor();
-  assert.deepEqual((await calls("calendar")).at(-1), { view: "today" });
-  await button("Месяц").click();
-  await heading("Учтённое время").waitFor();
 
   await select("Проект").selectOption("");
   await select("Клиент").selectOption("");
-  const unmatched = page.locator(".lw-record").filter({ hasText: "TEST-3" });
+  const unmatched = record("TEST-3");
   await unmatched.getByText("Для этой записи нет доступной задачи с тем же ключом и экземпляром Jira.").waitFor();
   assert.equal(await unmatched.getByText("Привязать запись", { exact: true }).count(), 0);
   await select("Клиент").selectOption("client");
-  const recordToAssign = page.locator(".lw-record").filter({ hasText: "TEST-2" });
-  await recordToAssign.getByText("Привязать запись", { exact: true }).click();
-  const assignment = select("Задача", recordToAssign);
+  await record("TEST-2").getByRole("button", { name: "Привязать запись" }).click();
+  const assignment = select("Задача", page.locator(".ledger-table-detail"));
   assert.deepEqual(await assignment.getByRole("option").allTextContents(), [
     "Выберите задачу", "Задача для привязки · Синтетический проект",
   ], "Assignment must match both the full issue key and the Jira instance");
@@ -513,18 +506,21 @@ async function verifyExistingScreens() {
   ]);
   console.log("PASS: Jira assignment matches full issue key and instance; no action for unmatched issue");
 
-  await page.getByText("Записать вручную", { exact: true }).click();
-  await task(form("Добавить черновик"));
-  await field("Начало (местное время)").fill("2026-11-02T10:00");
-  await field("Длительность, секунд").fill("0");
+  await button("Добавить время").click();
+  const add = page.getByRole("form", { name: "Добавить время" });
+  await task(add);
+  await field("Дата", add).fill("02.11.2026");
+  await field("Начало, чч:мм", add).fill("10:00");
+  await field("Длительность, минут", add).fill("0");
   await button("Добавить черновик").click();
+  assert.equal(await field("Длительность, минут", add).evaluate(input => input.validity.rangeUnderflow), true);
   assert.deepEqual(await calls("manual"), []);
-  await field("Длительность, секунд").fill("61");
+  await field("Длительность, минут", add).fill("1");
   await button("Добавить черновик").click();
   await button("Списать время").waitFor();
   const [manual] = await calls("manual");
   assert.deepEqual({ ...manual, id: undefined }, {
-    id: undefined, projectId: "project", taskId: "task", startedAt: "2026-11-02T10:00:00.000Z", seconds: 61, comment: "",
+    id: undefined, projectId: "project", taskId: "task", startedAt: "2026-11-02T10:00:00.000Z", seconds: 60, comment: "",
   });
   await button("Списать время").click();
   await shown("Списание пока не подтверждено Jira. Проверьте его статус перед повторной отправкой.");
@@ -533,20 +529,13 @@ async function verifyExistingScreens() {
   assert.deepEqual(await calls("submit"), [{ id: manual.id }]);
   assert.deepEqual(await calls("recover"), [{ id: manual.id }]);
 
-  await page.getByText("Таймер", { exact: true }).click();
-  await task(form("Запустить таймер"));
+  await task(page.getByRole("form", { name: "Добавить время" }));
   await button("Запустить таймер").click();
   await heading("Активный таймер").waitFor();
   await button("Остановить таймер").click();
   await heading("Активный таймер").waitFor({ state: "hidden" });
   assert.deepEqual(await calls("timerStop"), [{ id: (await calls("timerStart"))[0].id }]);
 
-  await page.getByText("Встречи", { exact: true }).click();
-  await task(form("Учесть встречу"));
-  await select("Встреча").selectOption("meeting");
-  await button("Учесть встречу").click();
-  await shown("Черновик добавлен.");
-  assert.equal((await calls("meeting"))[0].meetingId, "meeting");
   await button("Сменить доступность Jira").click();
   await shown("Jira недоступна. Данные могут быть неполными.");
   assert.ok(await button("Списать время").first().isDisabled());
@@ -564,5 +553,5 @@ async function verifyExistingScreens() {
   await button("Обновить время").click();
   await shown("Jira недоступна. Повторите попытку позже.");
   assert.deepEqual(errors, []);
-  console.log("PASS: Today/Month, external assignment, duration boundary, timer, meeting, submit/recover, Jira outage, mobile overflow");
+  console.log("PASS: month paging, external assignment, duration boundary, timer, submit/recover, Jira outage, mobile overflow");
 }
