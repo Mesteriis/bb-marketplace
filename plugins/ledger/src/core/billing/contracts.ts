@@ -9,6 +9,8 @@ import { expense, original, maxOriginalBytes } from "../expenses/contracts.ts";
 export const billingChoice = z.object({
   projectId: expense.shape.projectId, expenseId: expense.shape.id, supplier: expense.shape.supplier, date: expense.shape.date,
   currency: expense.shape.currency, minor: expense.shape.minor, originalIds: z.array(original.shape.id).max(20),
+  /** The latest version of this month already holds it: offered ticked, with the amount and basis chosen then. */
+  included: z.boolean(), eurMinor: z.string().regex(/^[1-9][0-9]{0,29}$/).optional(), basis: z.string().trim().min(1).max(2000).optional(),
 });
 export const month = z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/);
 export const key = z.strictObject({ contractId: id, month });

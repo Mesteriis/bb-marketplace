@@ -78,6 +78,18 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
     return closeCandidates(ledger().map(item => ({ ...item, id: item.expense.id, date: item.expense.date })), client, month);
   }
 
+  /** The compensations the latest version of a contract's month holds, as the owner chose them then. */
+  function held(contractId: string, month: string) {
+    if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_billing_versions'").get()) return [];
+    const row = db.prepare("SELECT body FROM ledger_billing_versions WHERE contract_id=? AND month=? ORDER BY version DESC LIMIT 1")
+      .get(contractId, month);
+    if (!row) return [];
+    const body = JSON.parse(String(row.body)) as { calculation: { compensations: {
+      projectId: string; expenseId: string; eurMinor: string; basis: string; originals: { id: string }[];
+    }[] } };
+    return body.calculation.compensations;
+  }
+
   const withCompensation = (stored: StoredMarks, compensation: StoredMarks["compensation"]) =>
     ({ ...stored.spent ? { spent: stored.spent } : {}, compensation });
 
@@ -123,10 +135,25 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
   bb.rpc.register(defineRpcContract({
     "expenses.billingChoices": { input: billingKey, output: z.array(billingChoice) },
   }), {
-    "expenses.billingChoices": ({ contractId, month }) => candidates(contractId, month).map(({ expense: value, originals }) => ({
-      projectId: value.projectId, expenseId: value.id, supplier: value.supplier, date: value.date,
-      currency: value.currency, minor: value.minor, originalIds: originals.slice(0, 20).map(item => item.id),
-    })),
+    "expenses.billingChoices"({ contractId, month }) {
+      // A new version of the month starts from the one before: what it holds is offered again, already ticked.
+      const kept = held(contractId, month);
+      const rows = ledger();
+      const keptRows = kept.flatMap(entry => {
+        const item = rows.find(other => other.expense.projectId === entry.projectId && other.expense.id === entry.expenseId);
+        return item ? [{ item, entry }] : [];
+      });
+      const offered = candidates(contractId, month).filter(item =>
+        !kept.some(entry => entry.projectId === item.expense.projectId && entry.expenseId === item.expense.id));
+      return [...keptRows.map(({ item, entry }) => ({ item, entry })), ...offered.map(item => ({ item, entry: undefined }))]
+        .sort((a, b) => a.item.expense.date.localeCompare(b.item.expense.date) || a.item.expense.id.localeCompare(b.item.expense.id))
+        .map(({ item: { expense: value, originals }, entry }) => ({
+          projectId: value.projectId, expenseId: value.id, supplier: value.supplier, date: value.date,
+          currency: value.currency, minor: value.minor,
+          originalIds: entry ? entry.originals.map(original => original.id) : originals.slice(0, 20).map(original => original.id),
+          included: !!entry, ...entry ? { eurMinor: entry.eurMinor, basis: entry.basis } : {},
+        }));
+    },
   }, { experimental_discoverable: false });
 
   return {

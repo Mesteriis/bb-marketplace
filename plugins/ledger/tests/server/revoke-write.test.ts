@@ -160,7 +160,26 @@ test("production billing close does not persist a version after the session is r
   assert.equal(saved.version, 1);
   assert.equal(saved.calculation.totalEurMinor, "2499");
   assert.deepEqual(await choices(other.contractId, newToken), []);
-  assert.deepEqual(await choices(scope.contractId, newToken), []);
+  // The closed month offers its own expense again, so a new version keeps it.
+  assert.deepEqual(await choices(scope.contractId, newToken), ["synthetic-expense"]);
+  await t.test("сводка второго договора исключает компенсацию первого", async () => {
+    assert.deepEqual(await rpc("billing.overview", { token: newToken, contractId: other.contractId, month: other.month }), {
+      seconds: 3600, servicesRubMinor: "330000", compensationEurMinor: "0", compensationNeedsConversion: false,
+    });
+  });
+  await t.test("посторонний подтверждённый чек общего расхода не попадает в обзор и выбор", async () => {
+    const general = { projectId: "_general", expenseId: "general-receipt" };
+    await rpc("expense_save", { ...expense, token: newToken, projectId: general.projectId, id: general.expenseId,
+      minor: "8470", vat: { baseMinor: "7000", rate: "21", vatMinor: "1470" } });
+    const generalReceipt = await rpc("expense_original_upload", { ...upload, ...general, token: newToken,
+      source: { kind: "manual" } }) as { id: string };
+    storage.prepare(`INSERT INTO ledger_confirmed_compensations VALUES
+      ('_general', 'general-receipt', ?, '8470', 'EUR', '2026-11-30T00:00:00Z')`).run(generalReceipt.id);
+    assert.deepEqual(await choices(other.contractId, newToken), []);
+    assert.deepEqual(await rpc("billing.overview", { token: newToken, contractId: other.contractId, month: other.month }), {
+      seconds: 3600, servicesRubMinor: "330000", compensationEurMinor: "0", compensationNeedsConversion: false,
+    });
+  });
   await assert.rejects(rpc("billing.preview", { ...other, token: newToken, compensations: selection.compensations }),
     { code: "conflict", message: "Расход уже включён в другой расчёт." });
   await rpc("expense_save", { ...expense, token: newToken, id: "чек 12" });
@@ -169,5 +188,5 @@ test("production billing close does not persist a version after the session is r
   // An earlier receipt confirmation reads as «к компенсации» of the project's client.
   await rpc("expenses.confirmCompensation", { token: newToken, projectId, expenseId: "чек 12",
     receiptId: legacy.id, minor: "2499", currency: "EUR" });
-  assert.deepEqual(await choices(scope.contractId, newToken), ["чек 12"]);
+  assert.deepEqual(await choices(scope.contractId, newToken), ["synthetic-expense", "чек 12"]);
 });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ComponentProps } from "react";
 import { z } from "zod";
 import { currencyPlaces } from "../../../core/money.ts";
@@ -34,6 +34,13 @@ export function CloseWithCompensations({ projects: _projects, ...props }: Omit<C
     }));
   });
   const offered = data.status === "ready" ? data.value : [];
+  // A new version starts from the latest one: what it holds stays chosen with the amount and basis chosen then.
+  useEffect(() => {
+    if (data.status !== "ready") return;
+    setClaims(data.value.flatMap(row => row.included && row.eurMinor && row.basis ? [{
+      projectId: row.projectId, expenseId: row.expenseId, eurMinor: row.eurMinor, basis: row.basis, originalIds: row.originalIds,
+    }] : []));
+  }, [data]);
   const included = new Set(claims.map(keyOf));
   const adjustments = allowExpenses && <details className="ledger-close-adjustments" open={offered.length > 0 || undefined}>
     <summary>Компенсации месяца{claims.length ? ` · выбрано ${claims.length}` : ""}</summary>
@@ -57,7 +64,9 @@ export function CloseWithCompensations({ projects: _projects, ...props }: Omit<C
           }
         }
         const parsed = selection.shape.compensations.element.safeParse({
-          projectId: row.projectId, expenseId: row.expenseId, originalIds: row.originalIds, eurMinor, basis,
+          projectId: row.projectId, expenseId: row.expenseId, originalIds: row.originalIds, eurMinor,
+          // An expense the latest version holds keeps the basis it was invoiced with.
+          basis: row.included && row.basis ? row.basis : basis,
         });
         if (!parsed.success) {
           setError("Укажите основание компенсации и положительную сумму в евро.");
@@ -70,12 +79,13 @@ export function CloseWithCompensations({ projects: _projects, ...props }: Omit<C
     }}>
       <ul className="ledger-close-compensations">
         {offered.map((row, index) => <li key={keyOf(row)} className="ledger-check">
-          <input type="checkbox" id={`take-${index}`} name={`take-${index}`} defaultChecked={included.has(keyOf(row))} />
+          <input type="checkbox" id={`take-${index}`} name={`take-${index}`} defaultChecked={included.has(keyOf(row))} key={String(included.has(keyOf(row)))} />
           <label htmlFor={`take-${index}`}>
             {row.supplier} · {formatDay(row.date)} · {amount(row.minor, row.currency, currencyPlaces(row.currency))}
           </label>
           {row.currency !== "EUR" && <Field label="В евро">{control =>
-            <input {...control} name={`euro-${index}`} inputMode="decimal" maxLength={24} />}</Field>}
+            <input {...control} name={`euro-${index}`} inputMode="decimal" maxLength={24}
+              defaultValue={row.eurMinor ? `${row.eurMinor.slice(0, -2) || "0"}.${row.eurMinor.slice(-2).padStart(2, "0")}` : undefined} />}</Field>}
         </li>)}
       </ul>
       <FieldGrid>

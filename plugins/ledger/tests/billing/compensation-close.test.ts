@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { registerBillingRoutes } from "../../src/adapters/bb/billing/routes.ts";
 import { registerExpenseMarks } from "../../src/adapters/bb/composition/expense-marks.ts";
@@ -13,7 +13,7 @@ import { timeSchemas } from "../../src/core/time/contract.ts";
 
 type Row = { expense: { id: string }; compensation: Record<string, unknown>; locked: boolean };
 
-test("закрытие месяца включает выбранные траты «к компенсации», не даёт включить их дважды и закрывает оплатой", async t => {
+async function fixture(t: TestContext) {
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
   t.after(() => harness.lifecycle.dispose());
   const storage = bb.storage.database();
@@ -54,11 +54,16 @@ test("закрытие месяца включает выбранные трат
     expenses.save(value);
     await call("expenses.requestCompensation", { projectId: value.projectId, expenseId: value.id, clientId: "client-k" });
   }
+  const pick = (value: typeof rows[number]) => ({ projectId: value.projectId, expenseId: value.id, eurMinor: value.minor,
+    basis: "Возмещение учебной траты", originalIds: [] as string[] });
+  return { call, db, expenses, marks, base, rows, pick };
+}
+
+test("закрытие месяца включает выбранные траты «к компенсации», не даёт включить их дважды и закрывает оплатой", async t => {
+  const { call, db, expenses, base, rows, pick } = await fixture(t);
   const october = { contractId: "direct", month: "2026-10" };
   const choices = await call("expenses.billingChoices", october) as { expenseId: string; minor: string }[];
   assert.deepEqual(choices.map(row => [row.expenseId, row.minor]), [["oct-a", "45000"], ["oct-b", "24000"]]);
-  const pick = (value: typeof rows[number]) => ({ projectId: value.projectId, expenseId: value.id, eurMinor: value.minor,
-    basis: "Возмещение учебной траты", originalIds: [] });
   const selection = { ...october, compensations: [pick(rows[0]), pick(rows[1])] };
   const preview = await call("billing.preview", selection) as { digest: string; calculation: { compensationMinor: string; totalMinor: string } };
   assert.equal(preview.calculation.compensationMinor, "69000");
@@ -107,4 +112,27 @@ test("закрытие месяца включает выбранные трат
     settledOn: "2026-11-25", invoice: { contractId: "direct", month: "2026-10" }, automatic: true });
   assert.deepEqual((await call("expenses.compensationLedger", { year: 2026 }) as { totals: unknown }).totals,
     [{ clientId: "client-k", currency: "EUR", dueMinor: "10000", settledMinor: "69000" }]);
+});
+
+type Choice = { expenseId: string; minor: string; included: boolean; eurMinor?: string; basis?: string };
+
+test("пересчёт месяца сохраняет сумму компенсаций: включённые траты снова предложены и отмечены", async t => {
+  const { call, rows, pick } = await fixture(t);
+  const october = { contractId: "direct", month: "2026-10" };
+  const first = { ...october, compensations: [{ ...pick(rows[0]), basis: "Первое основание" }, pick(rows[1])] };
+  const preview = await call("billing.preview", first) as { digest: string };
+  await call("billing.close", { ...first, expectedVersion: 0, expectedDigest: preview.digest });
+  const choices = await call("expenses.billingChoices", october) as Choice[];
+  assert.deepEqual(choices.map(row => [row.expenseId, row.included, row.eurMinor, row.basis]), [
+    ["oct-a", true, "45000", "Первое основание"], ["oct-b", true, "24000", "Возмещение учебной траты"],
+  ]);
+  const again = { ...october, compensations: choices.filter(row => row.included).map(row => ({
+    projectId: rows.find(item => item.id === row.expenseId)!.projectId, expenseId: row.expenseId,
+    eurMinor: row.eurMinor!, basis: row.expenseId === "oct-a" ? "Второе основание" : row.basis!, originalIds: [] })) };
+  const second = await call("billing.preview", again) as { digest: string; calculation: { compensationMinor: string } };
+  assert.equal(second.calculation.compensationMinor, "69000");
+  const saved = await call("billing.close", { ...again, expectedVersion: 1, expectedDigest: second.digest }) as { version: number };
+  assert.equal(saved.version, 2);
+  const ledger = await call("expenses.compensationLedger", { year: 2026 }) as { rows: Row[] };
+  assert.deepEqual(ledger.rows.filter(row => row.expense.id.startsWith("oct")).map(row => row.compensation.state), ["invoiced", "invoiced"]);
 });
