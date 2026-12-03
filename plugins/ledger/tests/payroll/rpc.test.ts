@@ -41,11 +41,11 @@ test("выписка PDF: предпросмотр, импорт, архив д�
   const applied = await call("payroll.applyImport", { ...pdf, confirmation: preview.token }) as { document: string };
   assert.match(applied.document, /^statement-[0-9a-f]{24}$/u);
   assert.deepEqual(db.prepare("SELECT id, date, minor, currency FROM ledger_bank_operations WHERE account='employment-account' ORDER BY date").all(), [
-    { id: "tbank:2026-10-01T08:00/2026-10-01T08:01/-120050/-", date: "2026-10-01", minor: "-120050", currency: "RUB" },
+    { id: "tbank:2026-10-01T08:00/2026-10-01T08:01/-120050/4321", date: "2026-10-01", minor: "-120050", currency: "RUB" },
     { id: ids.oct06, date: "2026-10-06", minor: "4250000", currency: "RUB" },
     { id: ids.oct21, date: "2026-10-21", minor: "4250000", currency: "RUB" },
     { id: ids.nov05, date: "2026-11-05", minor: "5950000", currency: "RUB" },
-    { id: "tbank:2026-11-29T22:37/2026-11-30T04:13/-4900/-", date: "2026-11-29", minor: "-4900", currency: "RUB" },
+    { id: "tbank:2026-11-29T22:37/2026-11-30T04:13/-4900/9629", date: "2026-11-29", minor: "-4900", currency: "RUB" },
   ]);
   const { items } = await call("documents.list") as { items: { id: string; title: string; type: string; counterparty: string; name: string; date: string }[] };
   assert.deepEqual(items.map(({ id, title, type, counterparty, name, date }) => ({ id, title, type, counterparty, name, date })), [{
@@ -141,7 +141,7 @@ test("ручные отметки: не зарплата, зарплата за 
   assert.deepEqual(view.months[0].payments[0], { ...view.months[0].payments[0], operation: { id: ids.oct06, date: "2026-10-06" }, manual: true });
   assert.deepEqual(view.unmatched.map(row => [row.id, row.similar]), [[ids.oct21, true]]);
   await assert.rejects(mark("missing-operation", { kind: "notSalary" }), { code: "invalid", message: "Поступление не найдено на счёте договора." });
-  await assert.rejects(mark("tbank:2026-11-29T22:37/2026-11-30T04:13/-4900/-", { kind: "notSalary" }),
+  await assert.rejects(mark("tbank:2026-11-29T22:37/2026-11-30T04:13/-4900/9629", { kind: "notSalary" }),
     { code: "invalid", message: "Поступление не найдено на счёте договора." });
   await assert.rejects(mark(ids.oct21, { kind: "link", payment: "999/2026-10-20/1" }),
     { code: "invalid", message: "Выплата не найдена в листках договора." });

@@ -11,9 +11,34 @@ test("справка: операции по строкам, перенос оп�
   });
 });
 
-test("справка: тот же результат из синтетического PDF на двух страницах", async () => {
-  const lines = await pdfLines(statementPdf());
-  assert.deepEqual(parseTbankStatement(lines).operations, expectedOperations);
+test("справка: тот же результат из синтетического PDF на двух страницах, с итогами в обеих формах", async () => {
+  for (const layout of ["split", "inline"] as const) {
+    const lines = await pdfLines(statementPdf(undefined, layout));
+    assert.deepEqual(parseTbankStatement(lines).operations, expectedOperations, layout);
+  }
+});
+
+test("справка: итоги в любом порядке — подписи и суммы отдельными строками или «сумма ₽ Подпись:» в одной строке", () => {
+  const totals = { incomingMinor: "14450000", outgoingMinor: "124950" };
+  for (const layout of ["amountsFirst", "inline"] as const) {
+    assert.deepEqual(parseTbankStatement(statementLines(undefined, layout)), { operations: expectedOperations, totals }, layout);
+  }
+  assert.throws(() => parseTbankStatement(statementLines(["144 500,00 ₽", "1 249,49 ₽"], "inline")), {
+    message: "Итоги справки не совпали с операциями: расходы 1 249,49 ₽ в справке, 1 249,50 ₽ в операциях.",
+  });
+});
+
+test("справка: блок операции кончается там, где начинается следующая; карта — четыре цифры в конце описания", () => {
+  const lines = ["29.11.2026", "21:34", "30.11.2026", "07:05", "-25.00 ₽ -25.00 ₽ Transfer 9629",
+    "29.11.2026", "10:00", "29.11.2026", "10:01", "-10.00 ₽ -10.00 ₽ Payment in Synthetic", "MOSCOW RU",
+    "28.11.2026", "09:00", "28.11.2026", "09:00", "+35.00 ₽ +35.00 ₽ Refund", "—",
+    "35,00 ₽ Replenishment:", "35,00 ₽ Expenses:"];
+  assert.deepEqual(parseTbankStatement(lines).operations, [
+    { date: "2026-11-29", time: "21:34", processedOn: "2026-11-30", processedAt: "07:05", minor: "-2500", description: "Transfer", card: "9629" },
+    { date: "2026-11-29", time: "10:00", processedOn: "2026-11-29", processedAt: "10:01", minor: "-1000",
+      description: "Payment in Synthetic MOSCOW RU", card: null },
+    { date: "2026-11-28", time: "09:00", processedOn: "2026-11-28", processedAt: "09:00", minor: "3500", description: "Refund", card: null },
+  ]);
 });
 
 test("справка: итоги не совпали — отказ с причиной", () => {
@@ -37,11 +62,11 @@ test("справка: неразрывные пробелы в суммах", ()
 test("справка: стабильные идентификаторы операций и валюта счёта", () => {
   const operations = statementOperations("employment-account", parseTbankStatement(statementLines()));
   assert.deepEqual(operations.map(row => row.id), [
-    "tbank:2026-11-29T22:37/2026-11-30T04:13/-4900/-",
+    "tbank:2026-11-29T22:37/2026-11-30T04:13/-4900/9629",
     "tbank:2026-11-05T12:40/2026-11-05T12:40/5950000/1234",
     "tbank:2026-10-21T10:00/2026-10-21T10:02/4250000/1234",
     "tbank:2026-10-06T09:15/2026-10-06T09:15/4250000/1234",
-    "tbank:2026-10-01T08:00/2026-10-01T08:01/-120050/-",
+    "tbank:2026-10-01T08:00/2026-10-01T08:01/-120050/4321",
   ]);
   assert.deepEqual(operations[1], { account: "employment-account", id: "tbank:2026-11-05T12:40/2026-11-05T12:40/5950000/1234",
     date: "2026-11-05", minor: "5950000", currency: "RUB", description: "External bank transfer PAO \"Bank PSB\"" });

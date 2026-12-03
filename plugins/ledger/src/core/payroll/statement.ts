@@ -70,47 +70,78 @@ function startsOperation(lines: readonly string[], at: number) {
   return Boolean(money && isoDate(day) && time.test(clock) && isoDate(processed) && time.test(processedClock) && amounts.test(money));
 }
 
+const label = /^(Replenishment|Expenses):$/;
+const labelled = /^(?:(Replenishment|Expenses): ?(.+)|(.+?) ?(Replenishment|Expenses):)$/;
+/** A totals label, a labelled sum, or a bare «3 696 253,23 ₽» (operation amounts use a dot and a sign). */
+const isTotals = (line: string) => line.startsWith("Replenishment:") || line.startsWith("Expenses:") || labelled.test(line) || total.test(line);
+
+/**
+ * The closing totals after the last operation: «Replenishment:»/«Expenses:» with their sums, either on one line
+ * (sum before or after the label) or labels and sums on separate lines in any order, matched by position.
+ */
 function readTotals(lines: readonly string[]) {
-  const start = lines.findIndex(line => line.startsWith("Replenishment:"));
-  const values = start < 0 ? [] : lines.slice(start).flatMap(line => {
-    const text = line.replace(/^(Replenishment|Expenses):/, "").trim();
+  const found: Partial<Record<"Replenishment" | "Expenses", string>> = {};
+  const labels: ("Replenishment" | "Expenses")[] = [];
+  const sums: string[] = [];
+  for (const line of lines) {
+    const own = label.exec(line);
+    if (own) {
+      labels.push(own[1] as "Replenishment" | "Expenses");
+      continue;
+    }
+    const inline = labelled.exec(line);
+    const text = inline ? (inline[2] ?? inline[3]) : line;
     const match = total.exec(text);
-    return match ? [kopecks("", match[1], match[2])] : [];
-  });
-  if (values.length < 2 || !lines.slice(start).some(line => line.startsWith("Expenses:"))) {
+    if (!match) continue;
+    if (inline) found[(inline[1] ?? inline[4]) as "Replenishment" | "Expenses"] ??= kopecks("", match[1], match[2]);
+    else sums.push(kopecks("", match[1], match[2]));
+  }
+  labels.forEach((name, index) => { if (sums[index] !== undefined) found[name] ??= sums[index]; });
+  if (found.Replenishment === undefined || found.Expenses === undefined) {
     throw new ReconciliationError("В справке не найдены итоги «Replenishment» и «Expenses».");
   }
-  return { incomingMinor: values[0], outgoingMinor: values[1] };
+  return { incomingMinor: found.Replenishment, outgoingMinor: found.Expenses };
 }
 
 export function parseTbankStatement(source: readonly string[]): ParsedStatement {
   const lines = clean(source);
   const operations: StatementOperation[] = [];
+  let end = 0;
   for (let index = 0; index < lines.length;) {
-    if (lines[index].startsWith("Replenishment:")) break;
+    if (isTotals(lines[index])) break;
     if (!startsOperation(lines, index)) {
       index++;
       continue;
     }
     const money = amounts.exec(lines[index + 4])!;
     const description = money[7] ? [money[7]] : [];
+    // A block ends at its card line, or where the next operation or the totals begin.
     let next = index + 5;
-    while (next < lines.length && !card.test(lines[next]) && !startsOperation(lines, next) && !lines[next].startsWith("Replenishment:")) {
+    while (next < lines.length && !card.test(lines[next]) && !startsOperation(lines, next) && !isTotals(lines[next])) {
       description.push(lines[next++]);
     }
-    if (!card.test(lines[next] ?? "")) {
-      throw new ReconciliationError(`Не удалось разобрать операцию №${operations.length + 1} справки.`);
+    let text = description.join(" ");
+    let number: string | null = null;
+    if (card.test(lines[next] ?? "")) {
+      number = lines[next] === "—" ? null : lines[next];
+      next++;
+    } else {
+      // Without a card line the card's last four digits close the description.
+      const trailing = / (\d{4})$/.exec(text);
+      if (trailing) {
+        number = trailing[1];
+        text = text.slice(0, trailing.index);
+      }
     }
-    const text = description.join(" ");
     if (!text || text.length > 4096) throw new ReconciliationError(`Не удалось разобрать операцию №${operations.length + 1} справки.`);
     operations.push({
       date: isoDate(lines[index])!, time: lines[index + 1], processedOn: isoDate(lines[index + 2])!, processedAt: lines[index + 3],
-      minor: kopecks(money[4], money[5], money[6]), description: text, card: lines[next] === "—" ? null : lines[next],
+      minor: kopecks(money[4], money[5], money[6]), description: text, card: number,
     });
-    index = next + 1;
+    index = end = next;
   }
   if (!operations.length) throw new ReconciliationError("В справке не найдено ни одной операции.");
-  const totals = readTotals(lines);
+  const totals = readTotals(lines.slice(end));
   let incoming = 0n;
   let outgoing = 0n;
   for (const operation of operations) {
