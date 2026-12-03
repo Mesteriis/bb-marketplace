@@ -137,7 +137,8 @@ function RegionBlock(props: SubscriptionsScreenProps & { region: "ES" | "RU"; ro
         cells: {
           title: <span className="ledger-subscriptions-lines">
             <span className="ledger-subscriptions-clamp" title={row.title}>{row.title}</span>
-            {row.origin === "manual" && <span className="ledger-subscriptions-muted">заведена вручную</span>}</span>,
+            {row.origin === "manual" && <span className="ledger-subscriptions-muted">заведена вручную</span>}
+            {row.orphan && <span className="ledger-subscriptions-muted">операции не найдены</span>}</span>,
           sphere: <span className="ledger-subscriptions-nowrap">{subscriptionSphereLabels[row.sphere]}</span>,
           category: <span className="ledger-subscriptions-words">{categoryName(catalog, row.category)}</span>,
           period: periodLabels[row.period],

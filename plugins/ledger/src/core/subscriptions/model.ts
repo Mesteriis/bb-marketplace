@@ -41,6 +41,8 @@ export const subscriptionView = z.strictObject({
   afterCancel: z.int().nonnegative(),
   /** Found subscriptions merged into this one; `part` is what «Разъединить» takes. */
   parts: z.array(z.strictObject({ part: z.string(), title: z.string(), operations: z.int().nonnegative() })),
+  /** A decision whose operations are all gone: kept among the hidden ones, «операции не найдены». */
+  orphan: z.boolean(),
   /** Fields the owner set himself: a recount does not touch them. */
   edited: z.array(z.enum(["title", "period", "minor", "sphere", "category"])),
 });
@@ -61,6 +63,8 @@ const applied = z.strictObject({ token: z.hash("sha256"), changed: z.int().nonne
 export const detectedDecision = z.strictObject({
   id: z.string().min(1).max(64), kind: z.literal("detected"), anchor: opRef.array().min(1).max(5000),
   merged: z.array(z.strictObject({ from: z.string().min(1).max(64), anchor: opRef.array().min(1).max(5000) })).max(50).optional(),
+  /** What the owner saw when he first decided: names the subscription if its operations are ever all gone. */
+  seen: z.strictObject({ title, currency, region, period }).optional(),
   title: title.optional(), period: period.optional(), minor: positiveMinor.optional(),
   sphere: subscriptionSphere.optional(), category: categoryId.nullable().optional(),
   hidden: z.literal(true).optional(), cancelled: z.iso.date().optional(),

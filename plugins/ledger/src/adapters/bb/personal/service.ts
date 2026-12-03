@@ -52,6 +52,8 @@ export function createPersonal(deps: {
   zenmoney?: { hints(): ReadonlyMap<string, string>; hidden(): ReadonlySet<string> };
   /** The subscription of each operation (by `keyOf`), found over all the labelled operations. */
   subscriptions?(rows: readonly PersonalOperation[]): ReadonlyMap<string, { id: string; title: string }>;
+  /** The last index found, without a new search: for the answer of a label change (the page is read again after it). */
+  recentSubscriptions?(): ReadonlyMap<string, { id: string; title: string }>;
 }) {
   const { db, store, accounts } = deps;
   const keyOf = store.keyOf;
@@ -307,8 +309,11 @@ export function createPersonal(deps: {
             clear: Boolean(input.clear) });
         }
         const after = facts();
-        const all = after.operations.map(row => rowOf(row, after, salary));
-        return { changed, rows: linked(unique.map(key => rowOf(byKey.get(keyOf(key.account, key.id))!, after, salary)), all) };
+        const recent = deps.recentSubscriptions?.() ?? new Map<string, { id: string; title: string }>();
+        return { changed, rows: unique.map(key => {
+          const row = rowOf(byKey.get(keyOf(key.account, key.id))!, after, salary);
+          return { ...row, subscription: recent.get(keyOf(row.account, row.id)) ?? null };
+        }) };
       });
     },
 

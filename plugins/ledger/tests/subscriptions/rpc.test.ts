@@ -206,3 +206,19 @@ test("ревью 1: дата отмены — не позже чем через 
   const year = await call<Forecast>("subscriptions.forecast", { horizon: "12m" });
   assert.deepEqual(year.payments.map(row => row.date), ["2026-12-20", "2027-01-20"]);
 });
+
+test("ревью 2: правки видны в журнале; скрытое решение без операций — в скрытых, «операции не найдены»", async t => {
+  const { call, es, db } = await profile(t);
+  await csv(call, es, ["a1,2026-09-20,-20.00,EUR,Synthetic AI sub", "a2,2026-10-20,-20.00,EUR,Synthetic AI sub",
+    "a3,2026-11-20,-20.00,EUR,Synthetic AI sub"]);
+  const [found] = (await list(call)).rows;
+  await call("subscriptions.update", { id: found.id, title: "ИИ", sphere: "business" });
+  await call("subscriptions.hide", { id: found.id, hidden: true });
+  const journal = db.prepare("SELECT action, detail FROM ledger_subscription_journal ORDER BY sequence").all()
+    .map(row => [String((row as { action: string }).action), JSON.parse(String((row as { detail: string }).detail))]);
+  assert.deepEqual(journal, [["update", { id: found.id, title: "ИИ", sphere: "business" }], ["hide", { id: found.id }]]);
+  // Its operations leave the search («не учитывать»): the decision is kept among the hidden ones.
+  await call("personal.label", { operations: ["a1", "a2", "a3"].map(id => ({ account: es, id })), sphere: "excluded", reason: "Синтетика" });
+  const hidden = await call<{ rows: (View & { orphan: boolean })[] }>("subscriptions.list", { hidden: true });
+  assert.deepEqual(hidden.rows.map(row => [row.id, row.title, row.orphan, row.currency]), [[found.id, "ИИ", true, "EUR"]]);
+});

@@ -287,14 +287,16 @@ export default function plugin(bb: BbPluginApi) {
   let zenmoneyHints: ReturnType<typeof registerZenmoneyScreen>["personal"] | undefined;
   // Bound once the subscriptions open below: «Личные финансы» show each operation's subscription.
   let subscriptionIndex: ReturnType<typeof openSubscriptions>["index"] | undefined;
+  let recentSubscriptionIndex: ReturnType<typeof openSubscriptions>["recentIndex"] | undefined;
   const personal = openPersonal(db, accounts, payroll, actor, {
     hints: () => zenmoneyHints?.hints() ?? new Map(), hidden: () => zenmoneyHints?.hidden() ?? new Set(),
-  }, rows => subscriptionIndex?.(rows) ?? new Map());
+  }, rows => subscriptionIndex?.(rows) ?? new Map(), () => recentSubscriptionIndex?.() ?? new Map());
   labelNew = personal.labelNew;
   registerPersonalRpc(owner.scoped("archive"), personal, requireArchive);
   const subscriptions = openSubscriptions(db, { personal, accounts, today: () => civilDay(new Date(), timeZone),
     waiting: () => zenmoneyHints?.waiting() ?? new Set() });
   subscriptionIndex = subscriptions.index;
+  recentSubscriptionIndex = subscriptions.recentIndex;
   registerSubscriptionsRpc(owner.scoped("archive"), subscriptions, requireArchive);
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
     db, opened: zenmoney, accounts: () => accounts.views(), stored: () => labelNew?.(), resolveActor: requireArchive,

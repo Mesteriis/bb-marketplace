@@ -45,7 +45,7 @@ function Facts({ row }: { row: SubscriptionView }) {
   const rise = riseText(row);
   return <>
     <p className="ledger-subscriptions-muted">
-      {row.origin === "manual" ? "Заведена вручную" : "Найдена по операциям"}
+      {row.origin === "manual" ? "Заведена вручную" : row.orphan ? "Операции не найдены: решение сохранено" : "Найдена по операциям"}
       {" · "}за 12 месяцев {amount(row.total12mMinor, row.currency)}
       {row.cancelledOn ? ` · отменена с ${formatDay(row.cancelledOn)}` : ""}
       {row.edited.length && row.origin === "detected" ? " · есть ваши правки" : ""}

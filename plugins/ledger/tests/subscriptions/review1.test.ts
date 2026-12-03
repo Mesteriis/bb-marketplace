@@ -44,10 +44,10 @@ test("1: цепочка C→A→T — одна подписка со всеми 
   // The bank renamed every description: the stable operation keys keep the decision where it was.
   const renamed = [...t, ...a, ...c].map(row => ({ ...row, description: row.description.toUpperCase() + " · NEW NAME" }));
   assert.deepEqual(resolveSubscriptions(renamed, decisions, "2026-07-01").map(row => [row.id, row.operations.length]), [["d-t", 18]]);
-  // Operations of the decision are gone: it orphans, it is not carried to another subscription.
+  // Operations of the decision are gone: it is not carried to another subscription; it stays hidden, «операции не найдены».
   const other = monthly(13, 6, "15", "-700", "Unrelated Delta");
-  assert.deepEqual(resolveSubscriptions(other, decisions, "2026-07-01").map(row => [row.id.startsWith("d-t"), row.sphere]),
-    [[false, "personal"]]);
+  assert.deepEqual(resolveSubscriptions(other, decisions, "2026-07-01").map(row => [row.id, row.sphere, row.hidden, row.orphan]),
+    [["d-t", "business", true, true], [detect(other, "2026-07-01")[0].id, "personal", false, false]]);
 });
 
 test("4: одно отличительное имя — Netflix, Яндекс Плюс, Disney Plus, Google One пишутся по-разному, подписка одна", () => {

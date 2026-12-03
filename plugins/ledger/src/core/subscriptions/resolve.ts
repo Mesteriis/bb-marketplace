@@ -49,7 +49,7 @@ function manualView(decision: ManualDecision, rows: Charge[], today: string): Su
     state: cancelledNow ? "cancelled" : measured?.state ?? "active",
     priceRise: measured?.priceRise ?? false, priceHistory: measured?.priceHistory ?? [], total12mMinor: measured?.total12mMinor ?? "0",
     doubleCharges: measured?.doubleCharges ?? [], hidden: Boolean(decision.hidden), cancelledOn: decision.cancelled ?? null,
-    afterCancel, parts: [], edited: ["title", "period", "minor", "sphere", "category"], operations,
+    afterCancel, parts: [], orphan: false, edited: ["title", "period", "minor", "sphere", "category"], operations,
   };
 }
 
@@ -77,6 +77,21 @@ function detectedView(found: Subscription, decision: DetectedDecision, parts: re
     state: cancelledNow ? "cancelled" : measured.state,
     hidden: Boolean(decision.hidden), cancelledOn: decision.cancelled ?? null, afterCancel, edited, operations,
     parts: parts.map(item => ({ part: item.part, title: item.found?.title ?? "Операций нет", operations: item.found?.operations.length ?? 0 })),
+  };
+}
+
+/**
+ * A decision none of whose operations is found any more (deleted from ZenMoney, become transfers): it is not lost
+ * silently but kept among the hidden ones, «операции не найдены», under what the owner saw when he decided.
+ */
+function orphanView(decision: DetectedDecision, today: string): Subscription {
+  const seen = decision.seen ?? { title: "Подписка без операций", currency: "EUR", region: "ES" as const, period: "month" as const };
+  return {
+    id: decision.id, origin: "detected", title: decision.title ?? seen.title, key: null, currency: seen.currency, region: seen.region,
+    period: decision.period ?? seen.period, sphere: decision.sphere ?? "personal", category: decision.category ?? null,
+    amount: { kind: "stable" }, expectedMinor: decision.minor ?? "0", lastDate: null, lastMinor: null, nextDate: today,
+    state: "likely_cancelled", priceRise: false, priceHistory: [], total12mMinor: "0", doubleCharges: [], hidden: true,
+    cancelledOn: decision.cancelled ?? null, afterCancel: 0, parts: [], orphan: true, edited: [], operations: [],
   };
 }
 
@@ -138,7 +153,10 @@ export function resolveSubscriptions(charges: readonly Charge[], decisions: read
   });
   for (const decision of detectedDecisions) {
     const parts = assigned.get(decision.id);
-    if (!parts) continue;
+    if (!parts) {
+      result.push(orphanView(decision, today));
+      continue;
+    }
     const base = parts.get(null) ?? [...parts.values()][0];
     const merged = (decision.merged ?? []).map(part => ({ part: part.from, found: parts.get(part.from) }))
       .filter(item => item.found !== base);

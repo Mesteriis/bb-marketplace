@@ -41,19 +41,49 @@ export function createSubscriptions(deps: {
   const { db, store } = deps;
 
   const view = ({ operations: _, ...row }: Subscription): SubscriptionView => row;
+  const indexes = new WeakMap<readonly Subscription[], Map<string, { id: string; title: string }>>();
+  function indexOf(subscriptions: readonly Subscription[]) {
+    let result = indexes.get(subscriptions);
+    if (result) return result;
+    result = new Map();
+    for (const row of subscriptions) {
+      if (row.hidden) continue;
+      for (const item of row.operations) result.set(keyOf(item.account, item.id), { id: row.id, title: row.title });
+    }
+    indexes.set(subscriptions, result);
+    return result;
+  }
   const chargeOf = (row: PersonalOperation): Charge => ({ account: row.account, id: row.id, date: row.date, minor: row.minor,
     currency: row.currency, description: row.description, region: row.region, sphere: row.sphere, category: row.category });
 
+  /**
+   * The database's version as this connection sees it: every write of operations, labels, transfers, ZenMoney links or
+   * decisions changes it, so a search over an unchanged base is reused (`personal.operations` asks on every page).
+   */
+  const version = () => Number(db.prepare("SELECT total_changes() AS changes").get()?.changes ?? 0);
+  let cached: { version: number; today: string; rows: readonly PersonalOperation[]; result: ReturnType<typeof search> } | undefined;
+
   function compute(rows: readonly PersonalOperation[]) {
+    const today = deps.today();
+    const now = version();
+    if (cached && cached.version === now && cached.today === today) return cached.result;
+    const result = search(rows, today);
+    cached = { version: now, today, rows, result };
+    return result;
+  }
+
+  function search(rows: readonly PersonalOperation[], today: string) {
     const waiting = deps.waiting?.() ?? new Set<string>();
     const charges = rows.filter(row => !waiting.has(keyOf(row.account, row.id))).map(chargeOf);
     const decisions = store.decisions();
     // The owner's own «Табак» is a habit like the built-in groceries or café: not proposed by itself.
     const excludedCategories = new Set(deps.categories().filter(row => /табак/iu.test(row.name)).map(row => row.id));
-    return { decisions, subscriptions: resolveSubscriptions(charges, decisions, deps.today(), { excludedCategories }) };
+    return { decisions, subscriptions: resolveSubscriptions(charges, decisions, today, { excludedCategories }) };
   }
 
   async function state() {
+    // An unchanged base needs neither the operations read again nor the search.
+    if (cached && cached.version === version() && cached.today === deps.today()) return { rows: cached.rows, ...cached.result };
     const rows = await deps.operations();
     return { rows, ...compute(rows) };
   }
@@ -90,12 +120,14 @@ export function createSubscriptions(deps: {
    */
   function decisionFor(decisions: readonly Decision[], row: Subscription): Decision {
     const stored = decisions.find(item => item.id === row.id);
-    return stored ?? { id: row.id, kind: "detected", anchor: refsOf(row) };
+    return stored ?? { id: row.id, kind: "detected", anchor: refsOf(row),
+      seen: { title: row.title, currency: row.currency, region: row.region, period: row.period } };
   }
 
   /** Writes the decisions that changed (and removes `remove`) and journals them; the subscription after the change. */
   async function write(actor: Actor, id: string, action: string,
-    edit: (current: Decision, row: Subscription, all: readonly Subscription[], decisions: readonly Decision[]) => { save: Decision[]; remove?: string[] }) {
+    edit: (current: Decision, row: Subscription, all: readonly Subscription[], decisions: readonly Decision[]) => { save: Decision[]; remove?: string[] },
+    detail: Record<string, unknown> = {}) {
     const rows = await deps.operations();
     registryTransaction(db, () => {
       const { decisions, subscriptions } = compute(rows);
@@ -104,7 +136,8 @@ export function createSubscriptions(deps: {
       let written = 0;
       for (const item of next.save) if (store.save(item)) written++;
       for (const item of next.remove ?? []) if (store.remove(item)) written++;
-      if (written) store.record(actor.id, action, { id });
+      // The journal keeps what the owner changed: it stays readable if the subscription's operations are ever gone.
+      if (written) store.record(actor.id, action, { id, ...detail });
     });
     return view(find(compute(rows).subscriptions, id));
   }
@@ -129,12 +162,12 @@ export function createSubscriptions(deps: {
   return {
     /** For «Личные финансы»: the visible subscription of each operation (by `keyOf`). */
     index(rows: readonly PersonalOperation[]) {
-      const result = new Map<string, { id: string; title: string }>();
-      for (const row of compute(rows).subscriptions) {
-        if (row.hidden) continue;
-        for (const item of row.operations) result.set(keyOf(item.account, item.id), { id: row.id, title: row.title });
-      }
-      return result;
+      compute(rows);
+      return indexOf(cached!.result.subscriptions);
+    },
+    /** The index of the last search, whatever has changed since: for the answer of a label change. */
+    recentIndex() {
+      return cached ? indexOf(cached.result.subscriptions) : new Map<string, { id: string; title: string }>();
     },
 
     async list(filter: SubscriptionFilter) {
@@ -200,7 +233,7 @@ export function createSubscriptions(deps: {
         if (input.match === null) delete next.match;
         else if (input.match !== undefined) next.match = input.match;
         return { save: [next as Decision] };
-      });
+      }, Object.fromEntries(Object.entries(input).filter(([field]) => field !== "id")));
     },
 
     /**
@@ -219,7 +252,7 @@ export function createSubscriptions(deps: {
         const merged = [...current.merged ?? [], { from: other, anchor: absorbed.anchor }, ...absorbed.merged ?? []];
         if (merged.length > 50) throw new SubscriptionError("invalid", "В одной подписке не больше 50 объединённых.");
         return { save: [{ ...current, merged }], remove: decisions.some(item => item.id === other) ? [other] : [] };
-      });
+      }, { other });
     },
 
     /** «Разъединить»: the part leaves the subscription and is shown on its own again (without the decisions it had). */
@@ -231,7 +264,7 @@ export function createSubscriptions(deps: {
         if (merged.length) next.merged = merged;
         else delete next.merged;
         return { save: [next] };
-      });
+      }, { part });
     },
 
     hide(actor: Actor, id: string, hidden: boolean) {
@@ -253,7 +286,7 @@ export function createSubscriptions(deps: {
         if (date) next.cancelled = date;
         else delete next.cancelled;
         return { save: [next] };
-      });
+      }, { date });
     },
 
     async previewApply(id: string, overwriteManual = false) {
