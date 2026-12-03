@@ -20,13 +20,20 @@ const css = bundle.outputFiles.find(file => file.path.endsWith(".css")).text;
 const js = bundle.outputFiles.find(file => file.path.endsWith(".js")).text;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 
+// BB's palette, as the native-workspace stand sets it: without it accents fall back to the system Highlight.
+const palette = `:root { --background: #f7f7f9; --foreground: rgb(25, 30, 35); --card: white; --border: #d7dadf;
+  --primary: #424eb3; --primary-foreground: white; --muted-foreground: #5c6170; }
+@media (prefers-color-scheme: dark) { :root { --background: #171922; --foreground: rgb(225, 230, 235); --card: #21242e;
+  --border: #414554; --primary: #abb6ff; --primary-foreground: #11121a; --muted-foreground: #a3a8b8; } }
+body { background: var(--background); color: var(--foreground); }`;
+
 async function open(width, colorScheme, screen = "time") {
   const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme, timezoneId: "Europe/Madrid" });
   page.setDefaultTimeout(4000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.route("https://ledger.test/**", route => route.fulfill({ contentType: "text/html",
-    body: `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><style>${css}</style><div id="root"></div><script>${js}</script></html>` }));
+    body: `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><style>${palette}${css}</style><div id="root"></div><script>${js}</script></html>` }));
   await page.goto(`https://ledger.test/?screen=${screen}`);
   await page.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("client");
   return { page, errors };
@@ -57,6 +64,8 @@ try {
   if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, "time-records-1440-light.png") });
   await page.getByRole("button", { name: "Закрыть", exact: true }).click();
 
+  // The stand carries BB's palette: the counter wears the theme's accent, not the system Highlight.
+  assert.equal(await tab("Встречи").locator(".ledger-tab-count").evaluate(node => getComputedStyle(node).backgroundColor), "rgb(66, 78, 179)");
   // Meetings tab: the counter counts by the close rule for the client's projects — ready, needing review and
   // with several tasks; a meeting without a task and another client's meeting do not count.
   assert.equal(await tab("Встречи").locator(".ledger-tab-count").textContent(), "3");
