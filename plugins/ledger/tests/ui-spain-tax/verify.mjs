@@ -139,3 +139,31 @@ test("налоги Испании: 303 по casillas, классификация
   await screen.getByRole("region", { name: "Модель 303 · 3 квартал 2026" }).waitFor();
   assert.deepEqual(errors, []);
 });
+
+test("налоги Испании: пустой профиль — пустые состояния, без ошибок, ширины", { timeout: 180_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const { post, rpc } = await setup(t);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath);
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  await page.locator("#body").locator('[data-envelope="taxes"]').getByText("IVA не считается: нет данных", { exact: true }).waitFor();
+  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "Налоги Испании", exact: true }).click();
+  const screen = page.locator("#body").getByRole("region", { name: "Налоги Испании" });
+  await screen.getByText("В квартале нет счетов клиентам и деловых списаний.", { exact: true }).waitFor();
+  await screen.getByText("За год нет расходов Ledger со счетами поставщиков.", { exact: true }).waitFor();
+  await screen.getByText("Все деловые списания года подкреплены счетами.", { exact: true }).waitFor();
+  await screen.getByRole("region", { name: "Модель 349" }).getByText("Контрагентов из ЕС в квартале нет: 349 не нужна.", { exact: true }).waitFor();
+  const reconcile = screen.getByRole("region", { name: "Сверка с поданным" });
+  await reconcile.getByText("Срок подачи 30.01.2027", { exact: true }).first().waitFor();
+  assert.deepEqual(await metrics(screen.getByRole("region", { name: "Модель 303 · 4 квартал 2026" })), [
+    ["Начислено (27)", `0,00${nb}€`], ["К вычету (45)", `0,00${nb}€`], ["Результат (71)", `0,00${nb}€`], ["Данные квартала", "неполные"],
+  ]);
+  for (const [width, theme] of [[1440, "light"], [1440, "dark"], [390, "light"]]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+    await page.waitForTimeout(150);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `горизонтальная прокрутка · ${width}`);
+    if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `spain-tax-empty-${width}-${theme}.png`) });
+  }
+  assert.deepEqual(errors, []);
+});

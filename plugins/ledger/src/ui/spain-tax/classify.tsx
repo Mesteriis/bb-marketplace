@@ -53,7 +53,7 @@ export function InvoicesBlock({ invoices, classifyInvoice }: SpainTaxScreenProps
           setOpen(undefined);
         }} /> : undefined,
       };
-    }) }]} /> : <EmptyState>За год нет расходов Ledger, связанных с деловыми списаниями.</EmptyState>)}
+    }) }]} /> : <EmptyState>За год нет расходов Ledger со счетами поставщиков.</EmptyState>)}
   </section>;
 }
 
