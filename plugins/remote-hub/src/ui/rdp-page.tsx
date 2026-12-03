@@ -346,6 +346,8 @@ export function RdpPage(props: RdpPageProps) {
 
   const ready = view?.state === "desktop_ready";
   const prompt = view?.prompt ?? null;
+  const compact = props.embedded === true && ready && view?.attach != null;
+  const inputHint = "Щёлкните по рабочему столу, чтобы печатать в нём. Пока он в фокусе, клавиши уходят на удалённую машину (включая Tab и Escape); чтобы выйти, нажмите Ctrl+Alt+Shift+Escape или щёлкните вне его.";
 
   const { onStatus, actionsRef } = props;
   const deskState: RdpPageStatus["state"] =
@@ -361,6 +363,20 @@ export function RdpPage(props: RdpPageProps) {
       actionsRef.current = null;
     };
   }, [actionsRef, disconnect]);
+
+  const desktopActions = view === null ? null : (
+    <>
+      <button type="button" onClick={() => setFit(fit === "fit" ? "actual" : "fit")} aria-pressed={fit === "actual"}>
+        {fit === "fit" ? "1:1" : "Вписать"}
+      </button>
+      <button type="button" onClick={() => canvasHandle.current?.sendCtrlAltDel()} disabled={!ready || view.attach === null}>
+        Ctrl+Alt+Del
+      </button>
+      <button type="button" onClick={() => void screenshot()} disabled={!ready}>
+        Снимок экрана
+      </button>
+    </>
+  );
 
   return (
     <div className={props.embedded === true ? "rh-page rh-embedded-rdp" : "rh-page"}>
@@ -422,41 +438,46 @@ export function RdpPage(props: RdpPageProps) {
             </>
           )}
         </form>
-        <div className="rh-header">
+        <div className={compact ? "rh-header rh-rdp-toolbar rh-rdp-toolbar-compact" : "rh-header rh-rdp-toolbar"}>
           {view !== null && (
-            <span>
-              адрес: <strong>{view.endpoint}</strong>
+            <span className="rh-rdp-toolbar-endpoint" title={view.endpoint}>
+              {!compact && "адрес: "}<strong>{view.endpoint}</strong>
             </span>
           )}
-          <span data-testid="rdp-state" role="status" aria-live="polite">
+          <span className="rh-rdp-toolbar-state" data-testid="rdp-state" role="status" aria-live="polite">
             состояние: <strong>{view !== null && view.detached && state !== "closed" ? "экран отсоединён" : stateText(state)}</strong>
           </span>
           {connecting !== null && view !== null && <span data-testid="rdp-connecting">подключение к {connecting}…</span>}
-          {view !== null && view.attach !== null && view.state !== "closed" && <ControlBadge control={view.control} />}
+          {view !== null && view.attach !== null && view.state !== "closed" && (!compact || view.control.owner !== "human") && <ControlBadge control={view.control} />}
           {view !== null && view.state === "closed" && view.closeReason !== null && <span data-testid="rdp-exit">{closeReasonText(view.closeReason)}</span>}
           {view?.desktop != null && (
-            <span>
+            <span className="rh-rdp-toolbar-resolution">
               рабочий стол: {view.desktop.width}×{view.desktop.height}
             </span>
           )}
-          {view !== null && (
-            <>
-              <button type="button" onClick={() => setFit(fit === "fit" ? "actual" : "fit")} aria-pressed={fit === "actual"}>
-                {fit === "fit" ? "1:1" : "Вписать"}
-              </button>
-              <button type="button" onClick={() => canvasHandle.current?.sendCtrlAltDel()} disabled={!ready || view.attach === null}>
-                Ctrl+Alt+Del
-              </button>
-              <button type="button" onClick={() => void screenshot()} disabled={!ready}>
-                Снимок экрана
-              </button>
-            </>
+          {compact ? (
+            <details className="rh-rdp-session-actions"
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || !event.currentTarget.open) return;
+                event.preventDefault();
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector("summary")?.focus();
+              }}>
+              <summary>Управление</summary>
+              <div className="rh-rdp-relay-panel">
+                <div className="rh-relay-row">{desktopActions}</div>
+                <p className="rh-hint">{inputHint}</p>
+              </div>
+            </details>
+          ) : desktopActions}
+          {ready && view !== null && props.onRelay !== undefined && (
+            <RdpRelay key={`${view.handle.generation}.${view.handle.sessionId}`} handle={view.handle} action={props.onRelay}
+              {...(view.relayPort === null ? {} : { initialPort: view.relayPort })} />
           )}
         </div>
-        {ready && view !== null && props.onRelay !== undefined && (
-          <RdpRelay key={`${view.handle.generation}.${view.handle.sessionId}`} handle={view.handle} action={props.onRelay}
-            {...(view.relayPort === null ? {} : { initialPort: view.relayPort })} />
-        )}
         {notice !== null && <p className="rh-notice">{notice}</p>}
         {error !== null && (
           <p className="rh-error" role="alert">
@@ -487,9 +508,7 @@ export function RdpPage(props: RdpPageProps) {
                 />
               </div>
             </AgentStage>
-            <p className="rh-hint">
-              Щёлкните по рабочему столу, чтобы печатать в нём. Пока он в фокусе, клавиши уходят на удалённую машину (включая Tab и Escape); чтобы выйти, нажмите Ctrl+Alt+Shift+Escape или щёлкните вне его.
-            </p>
+            {!compact && <p className="rh-hint">{inputHint}</p>}
           </>
         )}
       </div>

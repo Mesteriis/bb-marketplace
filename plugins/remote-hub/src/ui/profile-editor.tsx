@@ -185,21 +185,39 @@ export function ProfileEditor(props: ProfileEditorProps) {
     }
   };
 
+  const organization = (
+    <>
+      <label>
+        Группа
+        <input value={group} onChange={(e) => setGroup(e.target.value)} />
+      </label>
+      <label>
+        Метки
+        <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="через запятую" />
+      </label>
+      <label className="rh-check">
+        <input type="checkbox" checked={favorite} onChange={(e) => setFavorite(e.target.checked)} />
+        Избранное
+      </label>
+    </>
+  );
+
   return (
     <form
-      className="rh-editor"
+      className={protocol === "ssh" ? "rh-editor rh-editor-ssh" : "rh-editor"}
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
-      <fieldset aria-label="Подключение">
+      {protocol === "ssh" && <h1 className="rh-ssh-profile-title">Профиль SSH</h1>}
+      <fieldset aria-label="Подключение" className="rh-editor-connection">
         <legend>Подключение</legend>
-        <label>
+        <label className="rh-editor-name">
           Название
           <input value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        <label>
+        <label className="rh-editor-protocol">
           Протокол
           <select value={protocol} onChange={(e) => choose(e.target.value as ProfileFields["protocol"])}>
             <option value="ssh">SSH</option>
@@ -207,15 +225,15 @@ export function ProfileEditor(props: ProfileEditorProps) {
             <option value="pve">Proxmox VE</option>
           </select>
         </label>
-        <label>
+        <label className="rh-editor-host">
           Адрес
           <input value={host} onChange={(e) => setHost(e.target.value)} />
         </label>
-        <label>
+        <label className="rh-editor-port">
           Порт
           <input value={port} onChange={(e) => setPort(e.target.value)} placeholder={rdp ? "3389" : pve ? "8006" : "22"} />
         </label>
-        <label>
+        <label className="rh-editor-user">
           {pve ? (effectiveAuth === "token" ? "Идентификатор токена API (user@realm!name)" : "Пользователь (name@realm)") : "Пользователь"}
           <input value={username} onChange={(e) => setUsername(e.target.value)} />
         </label>
@@ -225,18 +243,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
             <input value={domain} onChange={(e) => setDomain(e.target.value)} />
           </label>
         )}
-        <label>
-          Группа
-          <input value={group} onChange={(e) => setGroup(e.target.value)} />
-        </label>
-        <label>
-          Метки
-          <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="через запятую" />
-        </label>
-        <label className="rh-check">
-          <input type="checkbox" checked={favorite} onChange={(e) => setFavorite(e.target.checked)} />
-          Избранное
-        </label>
+        {protocol !== "ssh" && organization}
       </fieldset>
 
       <fieldset aria-label="Вход">
@@ -303,14 +310,17 @@ export function ProfileEditor(props: ProfileEditorProps) {
       {protocol === "ssh" && (
         <fieldset aria-label="Обратный SSH-туннель">
           <legend>Обратный SSH-туннель</legend>
-          <label>
-            Порт сервиса на ноутбуке
-            <input type="number" min={1} max={65535} value={sshLocalPort} onChange={(event) => setSshLocalPort(event.target.value)} />
-          </label>
-          <label>
-            Порт на Linux
-            <input type="number" min={1024} max={65535} value={sshRemotePort} onChange={(event) => setSshRemotePort(event.target.value)} />
-          </label>
+          <p className="rh-hint">Приложение на Linux получает доступ к сервису на ноутбуке, пока открыт SSH-сеанс.</p>
+          <div className="rh-ssh-ports">
+            <label>
+              Порт на Linux
+              <input type="number" min={1024} max={65535} value={sshRemotePort} onChange={(event) => setSshRemotePort(event.target.value)} />
+            </label>
+            <label>
+              Порт сервиса на ноутбуке
+              <input type="number" min={1} max={65535} value={sshLocalPort} onChange={(event) => setSshLocalPort(event.target.value)} />
+            </label>
+          </div>
           {sshPortsFilled && (
             <label className="rh-check">
               <input type="checkbox" disabled={proposedConfirmation === null} checked={proposedConfirmation === sshConfirmation}
@@ -397,6 +407,12 @@ export function ProfileEditor(props: ProfileEditorProps) {
         </fieldset>
       )}
 
+      {protocol === "ssh" && (
+        <fieldset aria-label="Организация">
+          <legend>Организация</legend>
+          {organization}
+        </fieldset>
+      )}
       {props.agentAccess !== undefined && <AgentAccessSection api={props.agentAccess.api} profileId={props.agentAccess.profileId} />}
 
       <fieldset aria-label="Источник">

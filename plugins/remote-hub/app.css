@@ -1256,3 +1256,225 @@
     border-inline-end: 1px solid var(--border);
   }
 }
+
+/* The relay panel sits over the desktop and leaves its viewport in place. */
+.rh-rdp-toolbar {
+  container-type: inline-size;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.rh-page.rh-embedded-rdp:has(.rh-rdp-wrap) {
+  padding: 0;
+}
+
+.rh-embedded-rdp .rh-rdp-toolbar {
+  padding: 4px 8px;
+}
+
+.rh-embedded-rdp .rh-rdp-main {
+  gap: 4px;
+}
+
+.rh-embedded-rdp .rh-rdp-wrap {
+  border-radius: 0;
+  border-inline: 0;
+}
+
+.rh-embedded-rdp .rh-rdp-main > .rh-hint {
+  padding: 0 8px 4px;
+}
+
+.rh-rdp-relay {
+  position: relative;
+  margin-inline-start: auto;
+  flex: none;
+  color: var(--foreground, #edf0f6);
+}
+
+.rh-rdp-relay .rh-rdp-relay-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  background: var(--surface-recessed-solid, #191d24);
+  color: inherit;
+  border: 1px solid var(--border, #343a45);
+  border-radius: 6px;
+}
+
+.rh-rdp-relay-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted-foreground, #8491a4);
+}
+
+.rh-rdp-relay-dot[data-active="true"] {
+  background: var(--success, #8edfc1);
+}
+
+.rh-rdp-relay-panel:not([hidden]) {
+  display: grid;
+  gap: 10px;
+}
+
+.rh-rdp-relay-panel {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  width: min(342px, calc(100cqw - 8px));
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid var(--border, #343a45);
+  border-radius: 8px;
+  background: var(--popover, var(--background, #191d24));
+  box-shadow: 0 10px 24px #0005;
+  color: var(--foreground, #edf0f6);
+}
+
+.rh-rdp-relay-panel button,
+.rh-rdp-relay-panel input {
+  background: var(--surface-recessed-solid, #191d24);
+  color: inherit;
+  border: 1px solid var(--border, #343a45);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font: inherit;
+}
+
+.rh-rdp-relay-panel input {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+}
+
+.rh-rdp-relay-panel .rh-relay-stop {
+  color: var(--destructive, #ffaeaa);
+}
+
+.rh-relay-row {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+}
+
+.rh-relay-field {
+  display: grid;
+  gap: 4px;
+  color: var(--muted-foreground, #a9b3c4);
+}
+
+.rh-relay-field code {
+  color: var(--foreground, #edf0f6);
+  user-select: text;
+}
+
+/* SSH opens directly on the editable profile with the tunnel near the connection fields. */
+.rh-editor-ssh {
+  font-family: var(--font-sans, system-ui, sans-serif);
+  max-width: 800px;
+  margin-inline: auto;
+  padding: 0;
+  gap: 14px;
+}
+
+.rh-ssh-profile-title {
+  color: var(--foreground, #edf0f6);
+  font-size: 24px;
+  font-weight: 650;
+  margin: 0;
+}
+
+.rh-editor-ssh fieldset {
+  border-radius: 8px;
+  padding: 10px 14px 14px;
+}
+
+.rh-editor-ssh legend {
+  color: var(--foreground, #edf0f6);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.rh-editor-ssh input:not([type="checkbox"]),
+.rh-editor-ssh select {
+  padding: 6px 8px;
+}
+
+.rh-editor-ssh .rh-editor-connection,
+.rh-ssh-ports {
+  display: grid;
+  gap: 8px 10px;
+}
+
+.rh-editor-ssh .rh-editor-connection {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.rh-editor-ssh .rh-editor-name { grid-column: span 4; }
+.rh-editor-ssh .rh-editor-protocol,
+.rh-editor-ssh .rh-editor-user { grid-column: span 2; }
+.rh-editor-ssh .rh-editor-host { grid-column: span 3; }
+.rh-editor-ssh .rh-editor-port { grid-column: span 1; }
+
+.rh-ssh-ports {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.rh-editor-ssh .rh-editor-actions {
+  justify-content: flex-end;
+}
+
+.rh-editor-ssh .rh-editor-actions button {
+  padding: 5px 12px;
+}
+
+.rh-editor-ssh .rh-editor-actions button[type="submit"] {
+  background: var(--primary, #c5b4ff);
+  color: var(--primary-foreground, #211737);
+}
+
+@container (max-width: 520px) {
+  .rh-editor-ssh .rh-editor-connection,
+  .rh-ssh-ports {
+    grid-template-columns: 1fr;
+  }
+
+  .rh-editor-ssh .rh-editor-connection > label {
+    grid-column: auto;
+  }
+}
+
+.rh-rdp-toolbar-compact .rh-rdp-toolbar-endpoint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 0;
+}
+
+.rh-rdp-toolbar-compact .rh-rdp-toolbar-state,
+.rh-rdp-toolbar-compact .rh-rdp-toolbar-resolution {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.rh-rdp-toolbar-compact {
+  position: relative;
+}
+
+.rh-rdp-session-actions summary {
+  cursor: pointer;
+}
+
+.rh-rdp-session-actions .rh-rdp-relay-panel {
+  inset-inline-end: 8px;
+}
