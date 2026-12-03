@@ -96,7 +96,8 @@ function fits(rows: readonly Charge[], period: Period, strict = false) {
 }
 
 const order: readonly Period[] = ["week", "month", "quarter", "year"];
-const busyOrder: readonly Period[] = ["week", "month"];
+/** At a busy payee only months: a weekly «subscription» there is a habit (a café's 1,80); the owner may add one himself. */
+const busyOrder: readonly Period[] = ["month"];
 /** Every amount within `percent` of the median. */
 function stableAmounts(rows: readonly Charge[], percent: bigint) {
   const sorted = rows.map(row => BigInt(absolute(row.minor))).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
@@ -187,7 +188,7 @@ function firstIndex(days: readonly number[], value: number) {
   }
   return low;
 }
-type Lanes = { first: number; lanes: ({ items: Item[]; days: number[] } | undefined)[] };
+type Lanes = { first: number; lanes: ({ items: Item[]; days: number[] } | undefined)[]; days: number[] };
 /** The group's charges by size lane, each lane in day order; an array from the smallest lane. */
 function lanesOf(items: readonly Item[]): Lanes {
   let first = Infinity;
@@ -199,7 +200,7 @@ function lanesOf(items: readonly Item[]): Lanes {
     found.items.push(item);
     found.days.push(item.day);
   }
-  return { first, lanes };
+  return { first, lanes, days: items.map(item => item.day) };
 }
 const near = (size: number, reference: number) => Math.abs(size - reference) * 100 <= reference * amountTolerance;
 /** A payee with more charges than this per month is busy (a supermarket, a café, a marketplace). */
@@ -223,22 +224,30 @@ function runs(items: readonly Item[], lanes: Lanes, period: Period, taken: Set<I
   dense: boolean, product: boolean) {
   const { tolerance, minimum } = periods[period];
   // A week needs a steady price (±2 %): only such charges are linked, instead of building long runs to throw away. At a
-  // busy payee a run is a fixed price (±5 %): a price rise there is two runs joined afterwards.
-  const percent = period === "week" ? 2 : dense ? 5 : amountTolerance;
+  // busy payee a run is a fixed price (±2 %) too: a price change there continues it as a tail (below) or joins two runs.
+  const percent = period === "week" || dense ? 2 : amountTolerance;
   // A run with a fixed price (three charges within 2 %) takes the next one within 5 % only: a purchase of a near amount
   // does not stick to it; a price rise starts a run of its own, joined afterwards.
   let fixed = false;
   const close = (size: number, reference: number) =>
     Math.abs(size - reference) * 100 <= reference * (fixed ? Math.min(percent, 5) : percent);
+  /**
+   * Look-alikes count within 15 % — at a busy payee within 2 %, the same price: a neighbouring subscription of a near
+   * amount (8,55 beside 9,62) is no look-alike there, a purchase of the very price is.
+   */
+  const lookalike = dense ? (size: number, reference: number) => Math.abs(size - reference) * 100 <= reference * 2 : near;
   /** Charges within 15 % of `reference` from day `from` to day `to`, in lanes of neighbouring sizes; `visit` stops on true. */
-  const scan = (reference: number, from: number, to: number, visit: (item: Item) => boolean | void, link = false) => {
+  const scan = (reference: number, from: number, to: number, visit: (item: Item) => boolean | void, link = false, wide = false) => {
     const lane = laneOf(reference) - lanes.first;
-    for (let index = Math.max(lane - 2, 0); index <= lane + 2 && index < lanes.lanes.length; index++) {
+    // Lanes are 7,5 % wide: within 2 % the next lane on each side is enough, within 15 % two.
+    const span = (link ? percent : dense && !wide ? 2 : amountTolerance) <= 5 ? 1 : 2;
+    for (let index = Math.max(lane - span, 0); index <= lane + span && index < lanes.lanes.length; index++) {
       const found = lanes.lanes[index];
       if (!found) continue;
       for (let at = firstIndex(found.days, from); at < found.items.length && found.days[at] <= to; at++) {
         const item = found.items[at];
-        if ((link ? close(item.size, reference) : near(item.size, reference)) && visit(item) === true) return;
+        if ((link ? close(item.size, reference) : wide ? near(item.size, reference) : lookalike(item.size, reference))
+          && visit(item) === true) return;
       }
     }
   };
@@ -247,10 +256,11 @@ function runs(items: readonly Item[], lanes: Lanes, period: Period, taken: Set<I
    * a run could not be told apart from them (weekly shopping seen month by month, a marketplace's frequent 4,99).
    * A charge on the very same day is another seat or plan, not a look-alike. Counting stops past `limit`.
    */
-  const reach = Math.floor(periods[period].average / 2);
-  const crowd = (item: Item, reference: number, run: ReadonlySet<Item>, limit = Infinity) => {
+  // At a busy payee the habit is judged over half a month around each charge, whatever the period: a café's weekly 1,80.
+  const reach = Math.max(Math.floor(periods[period].average / 2), dense ? 15 : 0);
+  const crowd = (item: Item, reference: number, run: ReadonlySet<Item>, limit = Infinity, wide = false) => {
     let count = 0;
-    scan(reference, item.day - reach, item.day + reach, other => other.day !== item.day && !run.has(other) && ++count > limit);
+    scan(reference, item.day - reach, item.day + reach, other => other.day !== item.day && !run.has(other) && ++count > limit, false, wide);
     return count;
   };
   const found: { run: Item[]; tier: Tier }[] = [];
@@ -258,7 +268,9 @@ function runs(items: readonly Item[], lanes: Lanes, period: Period, taken: Set<I
     // Crowded at a shorter period's tolerance is crowded at every longer one: remembered across periods.
     if (taken.has(start) || habitual.has(start)) continue;
     // No run starts from a purchase with look-alikes all around it (a supermarket's day-to-day buying).
-    if (crowd(start, start.size, empty, 1) > 1) {
+    // A start with look-alikes within 15 % on both sides is a purchase among purchases: the run, if any, is picked up from
+    // its next charge (a cheap cut for a supermarket's thousands of purchases).
+    if (crowd(start, start.size, empty, 1, true) > 1) {
       habitual.add(start);
       continue;
     }
@@ -269,13 +281,16 @@ function runs(items: readonly Item[], lanes: Lanes, period: Period, taken: Set<I
     let low = 0;
     let high = 0;
     for (;;) {
-      const reference = medianOf(run.map(item => item.size));
-      fixed = run.length >= 3 && run.every(item => Math.abs(item.size - reference) * 100 <= reference * 2);
+      // A busy payee's run is a fixed price: its first charge is the reference, no median to recount at every step.
+      const reference = dense ? start.size : medianOf(run.map(item => item.size));
+      fixed = run.length >= 3 && (dense || run.every(item => Math.abs(item.size - reference) * 100 <= reference * 2));
       let best: { item: Item; step: number; offset: number; score: number } | undefined;
       for (const ahead of period === "week" ? [1] : [1, 2]) {
         const target = at(step + ahead);
-        const from = target + high - 2 * tolerance;
-        const to = target + low + 2 * tolerance;
+        // Within the tolerance of the schedule's middle so far, and the whole run within two tolerances.
+        const middle = (low + high) / 2;
+        const from = Math.max(target + high - 2 * tolerance, Math.ceil(target + middle - tolerance));
+        const to = Math.min(target + low + 2 * tolerance, Math.floor(target + middle + tolerance));
         scan(reference, from, to, item => {
           if (taken.has(item) || members.has(item)) return;
           const offset = item.day - target;
@@ -301,9 +316,64 @@ function runs(items: readonly Item[], lanes: Lanes, period: Period, taken: Set<I
     const reference = medianOf(run.map(item => item.size));
     // Charges with look-alikes around them (about the same amount on another day less than half a period away).
     const crowded = run.filter(item => crowd(item, reference, members, 0) > 0).length;
-    const tier = tierOf({ rows, crowded, dense, product, period });
+    let tier = tierOf({ rows, crowded, dense, product, period });
     // A run with no tier leaves its charges free for the next start and the next period.
     if (!tier) continue;
+    if (fixed && period !== "week") {
+      const before = run.length;
+      // A fixed price that changed by more than the link allows (36,37 → 41,72): the run goes on with the new price when it
+      // holds on the same schedule for two charges at least; a single purchase of another amount is no price change.
+      const extend = () => {
+        const tail: Item[] = [];
+        const base = medianOf(run.map(member => member.size));
+        let tailStep = step;
+        let tailLow = low;
+        let tailHigh = high;
+        let price = 0;
+        for (;;) {
+          let pick: { item: Item; step: number; offset: number; score: number } | undefined;
+          for (const ahead of [1, 2]) {
+            const target = at(tailStep + ahead);
+            const from = target + tailHigh - 2 * tolerance;
+            const to = target + tailLow + 2 * tolerance;
+            for (let index = firstIndex(lanes.days, from); index < items.length && lanes.days[index] <= to; index++) {
+              const item = items[index];
+              if (taken.has(item) || members.has(item) || tail.includes(item)) continue;
+              const fits = price ? Math.abs(item.size - price) * 100 <= price * 2
+                : Math.abs(item.size - base) * 100 <= base * 25 && Math.abs(item.size - base) * 100 > base * 5;
+              if (!fits) continue;
+              const offset = item.day - target;
+              const score = Math.abs(offset - (tailLow + tailHigh) / 2);
+              if (!pick || score < pick.score) pick = { item, step: tailStep + ahead, offset, score };
+            }
+            if (pick) break;
+          }
+          if (!pick) break;
+          tail.push(pick.item);
+          price = price || pick.item.size;
+          tailStep = pick.step;
+          tailLow = Math.min(tailLow, pick.offset);
+          tailHigh = Math.max(tailHigh, pick.offset);
+        }
+        if (tail.length >= 2) {
+          for (const item of tail) {
+            run.push(item);
+            members.add(item);
+          }
+          step = tailStep;
+          low = tailLow;
+          high = tailHigh;
+        }
+      };
+      extend();
+      if (run.length > before) {
+        // The longer run is judged again (each charge against its own price); one that breaks the schedule drops the tail.
+        const crowdedNow = run.filter(item => crowd(item, item.size, members, 0) > 0).length;
+        const longer = valid(run, dense) ? tierOf({ rows: run.map(item => item.row), crowded: crowdedNow, dense, product, period }) : null;
+        if (longer) tier = longer;
+        else for (const item of run.splice(before)) members.delete(item);
+      }
+    }
     for (const item of run) taken.add(item);
     found.push({ run, tier });
   }
@@ -448,7 +518,7 @@ export function detect(charges: readonly Charge[], today: string, options: { exc
       const lanes = lanesOf(items);
       const taken = new Set<Item>();
       const habitual = new Set<Item>();
-      // At a busy payee a quarter or a year apart always has look-alikes: only weeks and months are searched there.
+      // At a busy payee only months are searched (see `busyOrder`).
       for (const period of dense ? busyOrder : order) {
         const valid = (run: readonly Item[], strict = false) => validRows(run.map(item => item.row).sort(byDate), period, strict);
         for (const { run, tier } of joined(runs(items, lanes, period, taken, habitual, valid, dense, key.includes(" ")), period)) {

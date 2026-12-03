@@ -45,7 +45,7 @@ async function seed(rpc, token) {
     "h1,2026-11-21,-7.00,EUR,Pago con tarjeta · SYNTHETIC HOSTING · Tarjeta •• 1111",
     // A busy payee: 4,99 every month among purchases under the same text — «Похоже на подписку».
     ...months.flatMap((month, index) => [`am${index},${month}-03,-4.99,EUR,AMZN Mktp ES`,
-      ...[8, 12, 17, 21, 26].map((day, at) => `ab${index}x${at},${month}-${String(day).padStart(2, "0")},-${[1.2, 7.9, 2.3, 9.1, 6.6, 3.1, 8.4, 1.9, 2.8, 7.2, 1.5, 4.7][(index * 5 + at) % 12].toFixed(2)},EUR,AMZN Mktp ES`)]),
+      ...[8, 12, 17, 21, 26].map((day, at) => `ab${index}x${at},${month}-${String(day).padStart(2, "0")},-${[1.2, 7.9, 2.3, 4.99, 6.6, 3.1, 8.4, 1.9, 2.8, 7.2, 1.5, 9.1][(index * 5 + at) % 12].toFixed(2)},EUR,AMZN Mktp ES`)]),
   ]);
   await load(rub.id, months.slice(1).map((month, index) => `r${index},${month}-15,-299.00,RUB,Синтетический Кинотеатр`));
   // The yearly IDE is a business tool: its charges are already labelled Autónomo.

@@ -227,7 +227,8 @@ test("две ступени: «Похоже» — в списке, вне про
   const { call, es } = await profile(t);
   // A busy payee: a 4,99 every month among purchases of 1–10 € under the same text.
   const lines: string[] = [];
-  const amounts = [1.2, 7.9, 2.3, 9.1, 6.6, 3.1, 8.4, 1.9, 2.8, 7.2, 1.5, 4.7];
+  // Now and then a purchase of the very price: the 4,99 cannot be told apart for sure.
+  const amounts = [4.99, 7.9, 2.3, 4.99, 6.6, 3.1, 8.4, 1.9, 2.8, 7.2, 1.5, 9.1];
   for (let month = 1; month <= 11; month++) {
     const mm = String(month).padStart(2, "0");
     lines.push(`p${month},2026-${mm}-03,-4.99,EUR,AMZN Mktp ES`);

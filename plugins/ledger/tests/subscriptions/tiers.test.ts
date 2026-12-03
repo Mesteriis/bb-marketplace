@@ -149,8 +149,9 @@ for (const seed of [9, 10, 11, 12, 13, 14]) {
 }
 
 test("«Похоже» не входит в прогноз; подтверждённая владельцем — подписка", () => {
+  // Purchases of the very price now and then: the 4,99 cannot be told apart for sure.
   const rows = [...months(3, 12, jitter).map(date => charge(date, 499, "AMZN Mktp ES")),
-    ...purchases(4, 0.13, "AMZN Mktp ES", random => 100 + Math.floor(random() * 900), 365)];
+    ...purchases(4, 0.13, "AMZN Mktp ES", random => random() < 0.3 ? 499 : 100 + Math.floor(random() * 900), 365)];
   const doubtful = detect(rows, "2025-12-20").find(row => row.expectedMinor === "499" && row.confidence === "medium");
   assert.ok(doubtful, "нужна подписка «Похоже» для проверки");
   assert.deepEqual(forecast(resolveSubscriptions(rows, [], "2025-12-20"), "2025-12-20", "30d").payments, []);
