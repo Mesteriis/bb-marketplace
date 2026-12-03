@@ -11,14 +11,16 @@ import { Field, FieldGrid } from "../kit/field.tsx";
 import { amount } from "../kit/money.ts";
 import { noCategory, suggestedText } from "../personal/model.ts";
 import type { SubscriptionsScreenProps } from "./index.tsx";
-import { majorText, minorOf, periodLabels, regionTitles, subscriptionSphereLabels } from "./model.ts";
+import { dayOf, majorText, minorOf, periodLabels, regionTitles, subscriptionSphereLabels, toleranceOf, type ClientChoice } from "./model.ts";
 
 type Draft = {
   title: string; kind: "contains" | "pattern"; text: string; account: string; minor: string; currency: string; region: Region;
   period: Period; nextDate?: string; sphere: SubscriptionSphere; category: string;
+  /** Template bounds: an amount range and a day of the period with a tolerance; empty — no bound. */
+  minMinor: string; maxMinor: string; day: string; tolerance: string; reimbursedBy: string;
 };
 const empty: Draft = { title: "", kind: "contains", text: "", account: "", minor: "", currency: "EUR", region: "ES", period: "month",
-  sphere: "personal", category: "subscriptions" };
+  sphere: "personal", category: "subscriptions", minMinor: "", maxMinor: "", day: "", tolerance: "3", reimbursedBy: "" };
 
 /** A month after a day, the day pulled in to the month's end. */
 function monthAfter(date: string) {
@@ -29,8 +31,8 @@ function monthAfter(date: string) {
 }
 
 /** «Найти и добавить вручную»: search the operations, take one as a start, or fill the form for one without history. */
-export function ManualPanel(props: SubscriptionsScreenProps & { close(): void }) {
-  const { search, create, accounts, categories, close } = props;
+export function ManualPanel(props: SubscriptionsScreenProps & { clients: readonly ClientChoice[]; close(): void }) {
+  const { search, create, accounts, categories, clients, close } = props;
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<readonly PersonalOperation[]>();
   const [draft, setDraft] = useState<Draft>(empty);
@@ -41,7 +43,14 @@ export function ManualPanel(props: SubscriptionsScreenProps & { close(): void })
   const catalog = categories.status === "ready" ? categories.value.filter(row => row.type === "expense" && !row.hidden) : [];
   const minor = minorOf(draft.minor);
   const account = accounts.find(row => row.id === draft.account);
-  const ready = Boolean(draft.title.trim() && minor && /^[A-Z]{3}$/u.test(draft.currency) && draft.nextDate);
+  const low = draft.minMinor.trim() ? minorOf(draft.minMinor) : undefined;
+  const high = draft.maxMinor.trim() ? minorOf(draft.maxMinor) : undefined;
+  const ordered = !low || !high || BigInt(low) <= BigInt(high);
+  const dated = draft.period !== "week";
+  const day = dated && draft.day.trim() ? dayOf(draft.day) : undefined;
+  const tolerance = toleranceOf(draft.tolerance);
+  const bounds = low !== null && high !== null && ordered && day !== null && (day === undefined || tolerance !== null);
+  const ready = Boolean(draft.title.trim() && minor && /^[A-Z]{3}$/u.test(draft.currency) && draft.nextDate && bounds);
 
   const find = (event: FormEvent) => {
     event.preventDefault();
@@ -88,6 +97,8 @@ export function ManualPanel(props: SubscriptionsScreenProps & { close(): void })
           ...draft.account ? { account: draft.account } : { region: draft.region },
           minor: minor!, currency: draft.currency, period: draft.period, nextDate: draft.nextDate!, sphere: draft.sphere,
           category: draft.category === "none" ? null : draft.category,
+          ...low ? { minMinor: low } : {}, ...high ? { maxMinor: high } : {},
+          ...day ? { day: { day, tolerance: tolerance! } } : {}, ...draft.reimbursedBy ? { reimbursedBy: draft.reimbursedBy } : {},
         });
         setDraft(empty);
         setDateKey(value => value + 1);
@@ -115,6 +126,12 @@ export function ManualPanel(props: SubscriptionsScreenProps & { close(): void })
         </select>}</Field>}
         <Field label="Сумма" error={draft.minor && !minor ? "Введите сумму больше нуля, например 20,00." : undefined}>{control =>
           <input {...control} inputMode="decimal" value={draft.minor} onChange={event => setDraft({ ...draft, minor: event.target.value })} />}</Field>
+        <Field label="Сумма от" hint="Необязательно: списания меньше не её." error={low === null ? "Введите сумму, например 150,00." : undefined}>
+          {control => <input {...control} inputMode="decimal" value={draft.minMinor}
+            onChange={event => setDraft({ ...draft, minMinor: event.target.value })} />}</Field>
+        <Field label="Сумма до" error={high === null ? "Введите сумму, например 220,00." : ordered ? undefined : "Верхняя граница меньше нижней."}>
+          {control => <input {...control} inputMode="decimal" value={draft.maxMinor}
+            onChange={event => setDraft({ ...draft, maxMinor: event.target.value })} />}</Field>
         <Field label="Валюта">{control => <select {...control} value={draft.currency}
           onChange={event => setDraft({ ...draft, currency: event.target.value })}>
           {["EUR", "RUB", "USD"].map(code => <option key={code} value={code}>{code}</option>)}
@@ -123,6 +140,11 @@ export function ManualPanel(props: SubscriptionsScreenProps & { close(): void })
           onChange={event => setDraft({ ...draft, period: event.target.value as Period })}>
           {(Object.keys(periodLabels) as Period[]).map(item => <option key={item} value={item}>{periodLabels[item]}</option>)}
         </select>}</Field>
+        {dated && <Field label="День списания" hint="Необязательно: при нескольких подписках на один шаблон спорное списание уходит к ближайшему дню."
+          error={day === null ? "День месяца от 1 до 31." : undefined}>{control => <input {...control} inputMode="numeric" value={draft.day}
+            onChange={event => setDraft({ ...draft, day: event.target.value })} />}</Field>}
+        {dated && <Field label="Допуск, дней" error={tolerance === null ? "От 0 до 10 дней." : undefined}>{control =>
+          <input {...control} inputMode="numeric" value={draft.tolerance} onChange={event => setDraft({ ...draft, tolerance: event.target.value })} />}</Field>}
         <Field label="Следующее списание">{control => <DateField key={dateKey} {...control} defaultValue={draft.nextDate}
           onChange={day => setDraft(current => ({ ...current, nextDate: day }))} />}</Field>
         <Field label="Сфера">{control => <select {...control} value={draft.sphere}
@@ -134,6 +156,11 @@ export function ManualPanel(props: SubscriptionsScreenProps & { close(): void })
           onChange={event => setDraft({ ...draft, category: event.target.value })}>
           <option value="none">{noCategory}</option>
           {catalog.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+        </select>}</Field>
+        <Field label="Возмещает" hint="Клиент из реестра; сфера тогда — autónomo.">{control => <select {...control} value={draft.reimbursedBy}
+          onChange={event => setDraft({ ...draft, reimbursedBy: event.target.value })}>
+          <option value="">Никто</option>
+          {clients.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
         </select>}</Field>
       </FieldGrid>
       <div className="ledger-subscriptions-actions">

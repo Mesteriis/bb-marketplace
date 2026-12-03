@@ -309,7 +309,9 @@ export function createPersonal(deps: {
             clear: Boolean(input.clear) });
         }
         const after = facts();
-        const recent = deps.recentSubscriptions?.() ?? new Map<string, { id: string; title: string }>();
+        // A fresh search over the base as it is after the change: the answer links the subscription it lands in now.
+        const recent = changed && deps.subscriptions ? deps.subscriptions(after.operations.map(row => rowOf(row, after, salary)))
+          : deps.recentSubscriptions?.() ?? new Map<string, { id: string; title: string }>();
         return { changed, rows: unique.map(key => {
           const row = rowOf(byKey.get(keyOf(key.account, key.id))!, after, salary);
           return { ...row, subscription: recent.get(keyOf(row.account, row.id)) ?? null };

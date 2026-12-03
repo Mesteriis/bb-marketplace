@@ -79,8 +79,8 @@ test("6: «возможно отменена» — отдельной строк
   assert.deepEqual(subscriptions.map(row => [row.title, row.state]),
     [["Gimnasio Sintesis", "maybe_cancelled"], ["Synthetic Stream", "active"]]);
   const month = forecast(subscriptions, "2026-11-10", "30d");
-  assert.deepEqual(month.totals, [{ region: "ES", currency: "EUR", sphere: "personal", minor: "999", count: 1 }]);
-  assert.deepEqual(month.doubtful, [{ region: "ES", currency: "EUR", sphere: "personal", minor: "3500", count: 1 }]);
+  assert.deepEqual(month.totals, [{ region: "ES", currency: "EUR", sphere: "personal", minor: "999", count: 1, reimbursableMinor: "0" }]);
+  assert.deepEqual(month.doubtful, [{ region: "ES", currency: "EUR", sphere: "personal", minor: "3500", count: 1, reimbursableMinor: "0" }]);
   const year = forecast(subscriptions, "2026-11-10", "12m");
   // Last charge 01.10.2026: three periods later is 01.01.2027 — no gym payment after it.
   assert.deepEqual(year.payments.filter(row => row.title === "Gimnasio Sintesis").map(row => row.date), ["2026-12-01", "2027-01-01"]);

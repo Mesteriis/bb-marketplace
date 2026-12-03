@@ -53,3 +53,32 @@ test("копии: новый снимок с решениями восстана
   target.db.exec("UPDATE ledger_subscription_decisions SET body='{\"kind\":\"manual\"}'");
   assert.throws(() => capture(target.db, "2026-12-03T12:00:00.000Z", 10_000_000), /целостность/u);
 });
+
+test("копии, срез 2: «Возмещает», границы суммы и день ручной подписки переживают снимок; чужое поле отклоняется", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const source = await profile(t);
+  restore(source.db, decode(oldSnapshot));
+  await source.call("registry.add", { kind: "business", id: "biz-synth", name: "Синтетическое дело" });
+  await source.call("registry.add", { kind: "client", id: "client-itq", businessId: "biz-synth", name: "Клиент Синтез" });
+  const [found] = (await source.call<List>("subscriptions.list")).rows;
+  await source.call("subscriptions.update", { id: found.id, reimbursedBy: "client-itq" });
+  await source.call("subscriptions.create", { id: "5f0c1d6e-0000-4000-8000-000000000006", title: "Синтетический ИИ", minor: "19000",
+    match: { kind: "contains", text: "synthai" }, minMinor: "15000", maxMinor: "22000", day: { day: 13, tolerance: 3 },
+    currency: "EUR", region: "ES", period: "month", nextDate: "2026-12-13", sphere: "business", category: null, reimbursedBy: "client-itq" });
+  const bytes = capture(source.db, "2026-12-03T12:00:00.000Z", 10_000_000);
+
+  const target = await profile(t);
+  restore(target.db, decode(bytes));
+  type Row = { title: string; sphere: string; reimbursedBy: string | null };
+  const { rows } = await target.call<{ rows: Row[] }>("subscriptions.list");
+  assert.deepEqual(rows.map(row => [row.title, row.sphere, row.reimbursedBy]),
+    [["Синтетический ИИ", "business", "client-itq"], ["Streamly Synthetic", "business", "client-itq"]]);
+  const body = target.db.prepare("SELECT body FROM ledger_subscription_decisions WHERE id=?").get("5f0c1d6e-0000-4000-8000-000000000006");
+  const manual = JSON.parse(String(body?.body)) as Record<string, unknown>;
+  assert.deepEqual([manual.minMinor, manual.maxMinor, manual.day, manual.reimbursedBy],
+    ["15000", "22000", { day: 13, tolerance: 3 }, "client-itq"]);
+
+  target.db.exec(`UPDATE ledger_subscription_decisions SET body=json_set(body, '$.day', json('{"day":40,"tolerance":3}'))
+    WHERE id='5f0c1d6e-0000-4000-8000-000000000006'`);
+  assert.throws(() => capture(target.db, "2026-12-03T12:00:00.000Z", 10_000_000), /целостность/u);
+});

@@ -51,8 +51,8 @@ test("подписки находятся по операциям; у опера
     ["NETFLIX.COM", "month", "999", "EUR", "ES", "2026-12-07", "active"],
   ]);
   assert.deepEqual(upcoming.totals, [
-    { region: "ES", currency: "EUR", sphere: "personal", minor: "999", count: 1 },
-    { region: "RU", currency: "RUB", sphere: "personal", minor: "29900", count: 1 },
+    { region: "ES", currency: "EUR", sphere: "personal", minor: "999", count: 1, reimbursableMinor: "0" },
+    { region: "RU", currency: "RUB", sphere: "personal", minor: "29900", count: 1, reimbursableMinor: "0" },
   ]);
   const { rows: operations } = await call<{ rows: { id: string; subscription: { title: string } | null }[] }>("personal.operations");
   assert.deepEqual(operations.filter(row => row.subscription).map(row => [row.id, row.subscription!.title]).sort(), [
@@ -121,7 +121,7 @@ test("ручная подписка, повтор создания, «это н�
   ]);
   await call("subscriptions.cancel", { id: created.id, date: "2026-12-01" });
   assert.deepEqual((await call<Forecast>("subscriptions.forecast", { horizon: "30d" })).totals,
-    [{ region: "ES", currency: "EUR", sphere: "personal", minor: "100", count: 1 }]);
+    [{ region: "ES", currency: "EUR", sphere: "personal", minor: "100", count: 1, reimbursableMinor: "0" }]);
   const journal = () => db.prepare("SELECT action FROM ledger_subscription_journal ORDER BY sequence").all().map(row => (row as { action: string }).action);
   assert.deepEqual(journal(), ["create", "hide", "merge", "cancel"]);
   await call("subscriptions.cancel", { id: created.id, date: "2026-12-01" });
@@ -249,4 +249,49 @@ test("две ступени: «Похоже» — в списке, вне про
   await call("subscriptions.confirm", { id: prime.id, confirmed: false });
   await call("subscriptions.hide", { id: prime.id, hidden: true });
   assert.equal((await list(call)).rows.some(row => row.id === prime.id), false);
+});
+
+test("срез 2: ручные с границами суммы и днём делят операции; «Возмещает» — клиент реестра, в списке и прогнозе", async t => {
+  const { call, es } = await profile(t);
+  await call("registry.add", { kind: "business", id: "biz-synth", name: "Синтетическое дело" });
+  await call("registry.add", { kind: "client", id: "client-itq", businessId: "biz-synth", name: "Клиент Синтез" });
+  await csv(call, es, ["m1,2026-10-03,-190.00,EUR,ANTHROPIC CLAUDE", "m2,2026-11-03,-185.00,EUR,ANTHROPIC CLAUDE",
+    "m3,2026-11-14,-200.00,EUR,ANTHROPIC CLAUDE", "m4,2026-11-20,-20.00,EUR,ANTHROPIC CREDITS"]);
+  const base = { match: { kind: "contains", text: "anthropic" }, minMinor: "15000", maxMinor: "22000", minor: "19000",
+    currency: "EUR", region: "ES", period: "month", sphere: "business", category: "subscriptions", reimbursedBy: "client-itq" };
+  await call("subscriptions.create", { ...base, id: "5f0c1d6e-0000-4000-8000-0000000000d3", title: "Claude A",
+    day: { day: 3, tolerance: 3 }, nextDate: "2026-12-03" });
+  await call("subscriptions.create", { ...base, id: "5f0c1d6e-0000-4000-8000-0000000000d4", title: "Claude B",
+    day: { day: 13, tolerance: 3 }, nextDate: "2026-12-13" });
+  const result = await call<{ rows: (View & { reimbursedBy: string | null })[]; clients: { id: string; name: string }[];
+    upcoming: { payments: { title: string; reimbursedBy: string | null }[]; totals: { reimbursableMinor: string }[] } }>("subscriptions.list");
+  assert.deepEqual(result.clients, [{ id: "client-itq", name: "Клиент Синтез" }]);
+  assert.deepEqual(result.rows.map(row => [row.title, row.sphere, row.reimbursedBy]),
+    [["Claude A", "business", "client-itq"], ["Claude B", "business", "client-itq"]]);
+  const operations = async (id: string) => (await call<{ operations: { id: string }[] }>("subscriptions.get", { id })).operations.map(row => row.id);
+  assert.deepEqual(await operations("5f0c1d6e-0000-4000-8000-0000000000d3"), ["m2", "m1"]);
+  assert.deepEqual(await operations("5f0c1d6e-0000-4000-8000-0000000000d4"), ["m3"]);
+  assert.deepEqual(result.upcoming.payments.map(row => [row.title, row.reimbursedBy]), [["Claude A", "client-itq"], ["Claude B", "client-itq"]]);
+  assert.deepEqual(result.upcoming.totals.map(row => row.reimbursableMinor), ["38000"]);
+  // Not a registry client, a bound out of order, a day on a weekly one: refused.
+  await assert.rejects(call("subscriptions.update", { id: "5f0c1d6e-0000-4000-8000-0000000000d4", reimbursedBy: "nobody" }), /Клиент не найден/);
+  await assert.rejects(call("subscriptions.update", { id: "5f0c1d6e-0000-4000-8000-0000000000d4", minMinor: "30000" }), /Нижняя граница/);
+  await assert.rejects(call("subscriptions.update", { id: "5f0c1d6e-0000-4000-8000-0000000000d4", period: "week" }), /не для недели/);
+  // `null` takes «Возмещает» away: the sphere is the owner's again.
+  const changed = await call<View & { reimbursedBy: string | null }>("subscriptions.update",
+    { id: "5f0c1d6e-0000-4000-8000-0000000000d4", reimbursedBy: null, sphere: "personal" });
+  assert.deepEqual([changed.reimbursedBy, changed.sphere], [null, "personal"]);
+});
+
+test("срез 2: personal.label сразу после изменения отдаёт свежую ссылку на подписку", async t => {
+  const { call, es } = await profile(t);
+  await csv(call, es, ["g1,2026-09-08,-30.00,EUR,Synthetic Gym", "g2,2026-10-08,-30.00,EUR,Synthetic Gym",
+    "g3,2026-11-08,-30.00,EUR,Synthetic Gym"]);
+  const [gym] = (await list(call)).rows;
+  const answer = await call<{ rows: { id: string; subscription: { id: string; title: string } | null }[] }>("personal.label",
+    { operations: [{ account: es, id: "g1" }], category: "subscriptions" });
+  assert.deepEqual(answer.rows.map(row => [row.id, row.subscription]), [["g1", { id: gym.id, title: "Synthetic Gym" }]]);
+  const excluded = await call<{ rows: { id: string; subscription: unknown }[] }>("personal.label",
+    { operations: ["g1", "g2", "g3"].map(id => ({ account: es, id })), sphere: "excluded", reason: "Синтетика" });
+  assert.deepEqual(excluded.rows.map(row => row.subscription), [null, null, null]);
 });
