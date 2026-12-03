@@ -27,6 +27,16 @@ async function readStatement(file: File): Promise<AccountStatement> {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+/** The server's own refusal text where it explains the conflict (a duplicate account, another account's statement). */
+async function explained<T>(request: Promise<T>) {
+  try {
+    return await request;
+  } catch (error) {
+    if (error instanceof LedgerClientError && error.code === "conflict" && error.reason) throw new Error(error.reason);
+    throw error;
+  }
+}
+
 /** «Банковские счета»: the accounts RPC behind the screen. Requisites reach the page only on «Показать» or «Копировать». */
 export function ConnectedAccounts({ call, session }: LedgerScreenProps) {
   const [selected, select] = useState<string>();
@@ -46,14 +56,14 @@ function AccountsData({ call, selected, select, changed }: Pick<LedgerScreenProp
     list, selected, select, today: today(),
     card: card.status === "ready" ? (card.value ? { status: "ready", value: card.value } : undefined) : card,
     async create(payload) {
-      return accountsRpcSchemas["accounts.create"].output.parse(await call("accounts.create", payload)).id;
+      return accountsRpcSchemas["accounts.create"].output.parse(await explained(call("accounts.create", payload))).id;
     },
     async update(id, payload) {
-      await call("accounts.update", { ...payload, id });
+      await explained(call("accounts.update", { ...payload, id }));
       changed();
     },
     async close(id, closedOn) {
-      await call("accounts.close", { id, closedOn });
+      await explained(call("accounts.close", { id, closedOn }));
       changed();
     },
     async reveal(id, currency) {
@@ -66,16 +76,10 @@ function AccountsData({ call, selected, select, changed }: Pick<LedgerScreenProp
     },
     readStatement,
     async previewImport(id, statement) {
-      try {
-        return accountsRpcSchemas["accounts.previewImport"].output.parse(await call("accounts.previewImport", { id, ...statement }));
-      } catch (error) {
-        // A statement of another account or kind: the server names what does not match.
-        if (error instanceof LedgerClientError && error.code === "conflict" && error.reason) throw new Error(error.reason);
-        throw error;
-      }
+      return accountsRpcSchemas["accounts.previewImport"].output.parse(await explained(call("accounts.previewImport", { id, ...statement })));
     },
     async applyImport(id, statement, confirmation) {
-      await call("accounts.applyImport", { id, ...statement, confirmation });
+      await explained(call("accounts.applyImport", { id, ...statement, confirmation }));
       await refresh();
     },
     async decideTransfer(pair, confirm) {

@@ -208,3 +208,22 @@ test("квартальный пакет: оплата счёта клиента 
   assert.deepEqual(snapshot.confirmed.map(row => [row.account, row.id, row.net_minor, row.archive, row.number]),
     [[id, "p1", "717500", "arch", 1]]);
 });
+
+test("повтор создания счёта с тем же номером — конфликт; повтор решения по переводу возвращает прежний результат", async t => {
+  const { call, db } = await profile(t);
+  const first = await call("accounts.create", personal) as { id: string };
+  await assert.rejects(call("accounts.create", personal), { code: "conflict", message: "Счёт с этим номером уже есть: BBVA •• 1332." });
+  assert.deepEqual((await call("accounts.list") as { accounts: { id: string }[] }).accounts.map(row => row.id).sort(),
+    ["bbva-autonomo", first.id].sort());
+  db.exec(`INSERT INTO ledger_bank_operations VALUES
+    ('bbva-autonomo','out','2026-11-03','-50000','EUR','Перевод себе'),
+    ('${first.id}','in','2026-11-04','50000','EUR','Перевод от себя'),
+    ('bbva-autonomo','out2','2026-11-10','-7000','EUR','Перевод себе'),
+    ('${first.id}','in2','2026-11-10','7000','EUR','Перевод от себя')`);
+  const pair = { from: { account: "bbva-autonomo", id: "out" }, to: { account: first.id, id: "in" } };
+  const confirmed = await call("accounts.confirmTransfer", pair);
+  assert.deepEqual(await call("accounts.confirmTransfer", pair), confirmed);
+  const other = { from: { account: "bbva-autonomo", id: "out2" }, to: { account: first.id, id: "in2" } };
+  const rejected = await call("accounts.rejectTransfer", other);
+  assert.deepEqual(await call("accounts.rejectTransfer", other), rejected);
+});

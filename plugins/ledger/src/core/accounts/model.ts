@@ -119,6 +119,10 @@ export const accountView = z.strictObject({
 });
 export type AccountView = z.output<typeof accountView>;
 
+/** «BBVA •• 1332»: the bank and the masked number, or the bank alone. */
+export const accountTitle = (account: Pick<AccountView, "bank" | "mask">) =>
+  account.mask ? `${account.bank} ${account.mask}` : account.bank;
+
 /** The masked view: no full number, BIC, tax codes or contract number. */
 export function viewOf(account: OwnerAccount, origin: AccountOrigin): AccountView {
   const { requisites: own, credit: loan, archived, ...open } = account;

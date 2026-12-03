@@ -1,7 +1,7 @@
 // The owner's accounts in the Ledger database, and their migration from settlement keys of earlier versions.
 import { randomUUID } from "node:crypto";
 import {
-  AccountError, accountInput, ownerAccount, transferText, viewOf,
+  AccountError, accountInput, accountTitle, ownerAccount, transferText, viewOf,
   type AccountInput, type AccountOrigin, type AccountView, type OwnerAccount,
 } from "../../../core/accounts/model.ts";
 import { compactIban } from "../../../core/accounts/checks.ts";
@@ -170,6 +170,18 @@ export function openAccountStore(db: ImportDatabase) {
     return stored;
   }
 
+  /** An account with the same IBAN, Russian account number or credit contract. */
+  function sameNumber(account: OwnerAccount) {
+    const numbers = (value: OwnerAccount) => [
+      value.requisites?.scheme === "sepa" ? `iban:${value.requisites.iban}` : value.requisites ? `ru:${value.requisites.account}` : "",
+      value.credit ? `contract:${value.credit.contractNumber}` : "",
+    ].filter(Boolean);
+    const wanted = new Set(numbers(account));
+    if (!wanted.size) return null;
+    return db.prepare(`SELECT * FROM ${ownerAccountsTable} WHERE requisites IS NOT NULL AND id<>?`).all(account.id).map(decode)
+      .find(stored => numbers(stored.account).some(number => wanted.has(number))) ?? null;
+  }
+
   function keyInUse(id: string) {
     return (tableExists("ledger_bank_operations") && db.prepare("SELECT 1 FROM ledger_bank_operations WHERE account=? LIMIT 1").get(id))
       || (tableExists("ledger_registry_records") && db.prepare(`SELECT 1 FROM ledger_registry_records WHERE kind='settlement'
@@ -205,6 +217,9 @@ export function openAccountStore(db: ImportDatabase) {
         const id = `acct-${randomUUID().slice(0, 8)}`;
         if (find(id) || keyInUse(id)) throw new AccountError("conflict", "Повторите создание счёта.");
         const account = parseInput({ ...input, id }, true);
+        // A repeated request (e.g. after a lost answer) must not add the same account twice.
+        const twin = sameNumber(account);
+        if (twin) throw new AccountError("conflict", `Счёт с этим номером уже есть: ${accountTitle(viewOf(twin.account, twin.origin))}.`);
         write(account, "owner");
         const view = viewOf(account, "owner");
         journal(actor, "create", view);
@@ -220,6 +235,8 @@ export function openAccountStore(db: ImportDatabase) {
           ? { ...value, requisites: stored.account.requisites, credit: value.kind === "credit" ? stored.account.credit : undefined }
           : value;
         const account = parseInput(merged, stored.origin === "owner" || Boolean(merged.requisites));
+        const twin = sameNumber(account);
+        if (twin) throw new AccountError("conflict", `Счёт с этим номером уже есть: ${accountTitle(viewOf(twin.account, twin.origin))}.`);
         const dropped = currenciesInUse(account.id).filter(currency => !account.currencies.includes(currency));
         if (dropped.length) throw new AccountError("conflict", `У счёта есть операции в валюте ${dropped.join(", ")}.`);
         write(account, stored.origin);

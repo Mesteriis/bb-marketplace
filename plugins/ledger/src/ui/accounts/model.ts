@@ -20,8 +20,7 @@ export const kindLabels: Record<AccountView["kind"], string> = { current: "Те�
 export const accountNumber = (account: Pick<AccountView, "mask" | "complete">) =>
   account.mask ?? (account.complete ? "—" : "Реквизиты не заполнены");
 
-export const accountTitle = (account: Pick<AccountView, "bank" | "mask">) =>
-  account.mask ? `${account.bank} ${account.mask}` : account.bank;
+export { accountTitle } from "../../core/accounts/model.ts";
 
 /** One balance as the owner reads it: the sum and its date; a credit card's debt and limit instead of a balance. */
 export function balanceText(row: BalanceRow, limitMinor?: string | null) {

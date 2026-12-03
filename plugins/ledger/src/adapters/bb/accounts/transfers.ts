@@ -41,6 +41,9 @@ export function openTransfers(db: ImportDatabase) {
 
   function decide(author: string, from: OperationKey, to: OperationKey, state: Decision["state"], manual: boolean): Decision {
     return registryTransaction(db, () => {
+      // A repeated decision (e.g. after a lost answer) returns the one already stored.
+      const prior = decided().find(row => same(row.from, from) && same(row.to, to) && row.state === state);
+      if (prior) return prior;
       if (!manual && !suggested().some(row => same(row.from, from) && same(row.to, to))) {
         throw new AccountError("conflict", "Пара больше не предлагается как перевод.");
       }
