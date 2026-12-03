@@ -3,6 +3,7 @@ import type { LedgerSection } from "../shell/sections.ts";
 export const ledgerSectionIcons = {
   overview: "GridView",
   history: "TimeSchedule",
+  personal: "Wallet",
   clients: "UserRound",
   accounts: "CreditCard",
   migration: "ArrowUpDown",

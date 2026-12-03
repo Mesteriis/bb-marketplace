@@ -1,0 +1,184 @@
+// «Личные финансы» against the real server: operations of all owner accounts with filters, a batch label, a business
+// spend on a personal card turned into an expense, a rule made from an operation and applied to the past, an unsafe
+// expression refused, the month's totals for Spain and Russia apart, and the categories. 1440 and 390 px, light and
+// dark. Run with the native-workspace stand variables (tests/native-workspace/README.md); LEDGER_PERSONAL_SHOTS saves
+// screenshots into that directory.
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { test } from "node:test";
+import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { setup } from "../server/fixture.ts";
+
+const shots = process.env.LEDGER_PERSONAL_SHOTS;
+const nb = " ";
+const allowedFontSizes = [11, 12, 13, 15, 20, 22];
+
+async function seed(rpc, token) {
+  const call = (method, input = {}) => rpc(method, { token, ...input });
+  const personal = await call("accounts.create", {
+    bank: "BBVA", holder: "Синтетический Владелец", country: "ES", purpose: "personal", kind: "current", currencies: ["EUR"],
+    requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" },
+  });
+  const rub = await call("accounts.create", {
+    bank: "Т-Банк", holder: "Синтетический Владелец", country: "RU", purpose: "personal", kind: "current", currencies: ["RUB"],
+    requisites: { scheme: "ru", account: "40702810700000004321", bik: "044525999", correspondentAccount: "30101810600000000999",
+      inn: "7700000000", kpp: "770001001", bankName: "АО «Синтетический банк»" },
+  });
+  const load = async (id, lines) => {
+    const content = ["id,date,amount,currency,description", ...lines].join("\n") + "\n";
+    const preview = await call("accounts.previewImport", { id, format: "csv", content });
+    await call("accounts.applyImport", { id, format: "csv", content, confirmation: preview.token });
+  };
+  await load(personal.id, [
+    "m1,2026-11-02,-42.50,EUR,Pago con tarjeta · MERCADONA SINTESIS · Tarjeta •• 1111",
+    "m2,2026-11-09,-18.20,EUR,Pago con tarjeta · MERCADONA SINTESIS · Tarjeta •• 1111",
+    "m3,2026-11-16,-25.00,EUR,Pago con tarjeta · MERCADONA SINTESIS · Tarjeta •• 1111",
+    "b1,2026-11-07,-60.50,EUR,Pago con tarjeta · AMAZON BUSINESS EU · Tarjeta •• 1111",
+    "r1,2026-11-10,12.50,EUR,Devolución · MERCADONA SINTESIS",
+    "c1,2026-10-12,-30.00,EUR,Pago con tarjeta · Café Síntesis · Tarjeta •• 1111",
+    "s1,2026-11-25,2500.00,EUR,Nómina sintética",
+  ]);
+  await load(rub.id, ["t1,2026-11-06,-1500.00,RUB,Пятёрочка синтетика", "t2,2026-11-12,-990.00,RUB,Связь синтетика"]);
+  return { personal: personal.id, rub: rub.id };
+}
+
+test("личные финансы: операции, разметка пачкой, расход, правило, итоги, категории", { timeout: 240_000 }, async t => {
+  const { post, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  await seed(rpc, token);
+  await post("/owner/revoke", token);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T05:00:00Z" }, workspacePath);
+  await page.addStyleTag({ content: ":root { --success: #1f8a5b; --warning: #b26b00; --destructive: #c4314b; }" +
+    ":root.dark { --success: #4cc38a; --warning: #f0b357; --destructive: #ff6b81; }" });
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  const body = page.locator("#body");
+  const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
+  await nav.getByRole("button", { name: "Личные финансы", exact: true }).click();
+  await body.getByRole("heading", { name: "Личные финансы", level: 1, exact: true }).waitFor();
+  const table = body.getByRole("table", { name: "Операции всех счетов" });
+  await table.waitFor();
+  const rowsOf = locator => locator.locator("tbody tr:not(.ledger-table-detail)").evaluateAll(rows => rows
+    .map(row => [...row.cells].map(cell => cell.innerText.trim())));
+  const rows = await rowsOf(table);
+  assert.equal(rows.length, 9);
+  assert.deepEqual(rows[0].slice(1, 7), ["25.11.2026", "BBVA •• 1332", "Nómina sintética", `2${nb}500,00${nb}€`,
+    "Личное\nпо умолчанию", "Без категории"]);
+
+  async function shoot(name) {
+    for (const [width, theme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+      await page.waitForTimeout(150);
+      const facts = await page.evaluate(sizes => {
+        const node = document.querySelector(".ledger-personal");
+        const odd = [...node.querySelectorAll("*")].filter(item => item.checkVisibility() && [...item.childNodes]
+          .some(child => child.nodeType === 3 && child.textContent.trim()))
+          .map(item => [item.tagName, item.textContent.trim().slice(0, 30), parseFloat(getComputedStyle(item).fontSize)])
+          .filter(([, , size]) => !sizes.includes(size));
+        return { overflow: document.documentElement.scrollWidth - innerWidth, odd };
+      }, allowedFontSizes);
+      assert.equal(facts.overflow <= 0, true, `горизонтальная прокрутка · ${name} ${width} ${theme}`);
+      assert.deepEqual(facts.odd, [], `размеры текста вне шкалы · ${name} ${width} ${theme}`);
+      if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `personal-${name}-${width}-${theme}.png`) });
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  }
+  if (shots) await mkdir(shots, { recursive: true });
+  await shoot("operations");
+
+  // Filters: Russia only, then search.
+  const filters = body.getByRole("search", { name: "Фильтры операций" });
+  await filters.getByRole("combobox", { name: "Страна" }).selectOption("RU");
+  await body.getByText("Страница 1 из 1 · операций: 2", { exact: true }).waitFor();
+  await filters.getByRole("button", { name: "Сбросить фильтры" }).click();
+  await filters.getByRole("searchbox", { name: "Поиск по описанию" }).fill("mercadona");
+  await filters.getByRole("button", { name: "Найти" }).click();
+  await body.getByText("Страница 1 из 1 · операций: 4", { exact: true }).waitFor();
+
+  // Two purchases in one batch.
+  await table.getByRole("checkbox", { name: /^Выбрать операцию 02\.11\.2026/u }).check();
+  await table.getByRole("checkbox", { name: /^Выбрать операцию 09\.11\.2026/u }).check();
+  const batch = body.getByRole("region", { name: "Разметка выбранных" });
+  await batch.getByText("Выбрано: 2", { exact: true }).waitFor();
+  await batch.getByRole("combobox", { name: "Категория" }).selectOption("groceries");
+  await shoot("batch");
+  await batch.getByRole("button", { name: "Разметить выбранные" }).click();
+  await body.getByText("Изменено операций: 2.", { exact: true }).waitFor();
+  assert.deepEqual((await rowsOf(table)).filter(row => row[6] === "Продукты").map(row => row[1]), ["09.11.2026", "02.11.2026"]);
+
+  // A business spend on the personal card: Autónomo, then an expense linked as «Потрачено».
+  await filters.getByRole("button", { name: "Сбросить фильтры" }).click();
+  await table.getByRole("button", { name: /^Разметить операцию 07\.11\.2026/u }).click();
+  let panel = table.getByRole("group", { name: "Разметка операции" });
+  await panel.getByRole("combobox", { name: "Сфера" }).selectOption("business");
+  await panel.getByRole("combobox", { name: "Категория" }).selectOption("business-costs");
+  await panel.getByRole("button", { name: "Сохранить" }).click();
+  await panel.waitFor({ state: "detached" });
+  await table.getByRole("button", { name: /^Разметить операцию 07\.11\.2026/u }).click();
+  panel = table.getByRole("group", { name: "Разметка операции" });
+  await panel.getByRole("button", { name: "Создать расход" }).click();
+  assert.equal(await panel.getByRole("textbox", { name: "Поставщик" }).inputValue(), "AMAZON BUSINESS EU");
+  await panel.getByRole("combobox", { name: "Вид расхода" }).selectOption("equipment");
+  await shoot("expense");
+  await panel.getByRole("button", { name: "Создать и связать" }).click();
+  await table.getByText(/^Расход: bank-[0-9a-f]{24}$/u).waitFor();
+
+  // A rule from an operation, applied to the past: the purchase left unlabelled and the refund (it lowers «Продукты»).
+  await table.getByRole("button", { name: /^Разметить операцию 16\.11\.2026/u }).click();
+  await table.getByRole("button", { name: "Создать правило из этой операции" }).click();
+  const form = body.getByRole("form", { name: "Правило разметки" });
+  assert.equal(await form.getByRole("textbox", { name: "Подстрока" }).inputValue(), "MERCADONA SINTESIS");
+  await form.getByRole("combobox", { name: "Поставить категорию" }).selectOption("groceries");
+  await form.getByRole("button", { name: "Сохранить правило" }).click();
+  const rules = body.getByRole("table", { name: "Правила разметки" });
+  await rules.getByText("Содержит «MERCADONA SINTESIS»", { exact: true }).waitFor();
+  await rules.getByRole("button", { name: "Применить к прошлым" }).click();
+  const preview = rules.getByRole("group", { name: "Предпросмотр правила" });
+  await preview.getByText("Изменится операций: 2", { exact: true }).waitFor();
+  await shoot("rules");
+  await preview.getByRole("button", { name: "Применить к 2" }).click();
+  await body.getByText("Правило применено: 2.", { exact: true }).waitFor();
+
+  // An unsafe expression is named before it is sent.
+  await body.getByRole("button", { name: "Новое правило" }).click();
+  const evil = body.getByRole("form", { name: "Правило разметки" });
+  await evil.getByRole("combobox", { name: "Условие" }).selectOption("regex");
+  await evil.getByRole("textbox", { name: "Выражение" }).fill("(a+)+$");
+  await evil.getByRole("combobox", { name: "Поставить категорию" }).selectOption("groceries");
+  await evil.getByRole("button", { name: "Сохранить правило" }).click();
+  await evil.getByText("Вложенные повторы в регулярном выражении могут зависнуть.", { exact: true }).waitFor();
+  await evil.getByRole("button", { name: "Отмена" }).click();
+
+  // The month's totals: Spain and Russia apart; the refund lowers «Продукты», the business spend is not personal.
+  await body.getByRole("tab", { name: "Итоги" }).click();
+  await body.getByRole("group", { name: "Расчётный месяц" }).getByRole("button", { name: "Предыдущий месяц" }).click();
+  await body.getByText(/^Итоги за ноябрь 2026/u).waitFor();
+  const spain = body.getByRole("region", { name: "Итоги: Испания" });
+  const russia = body.getByRole("region", { name: "Итоги: Россия" });
+  await spain.getByRole("table", { name: "Категории · EUR" }).waitFor();
+  assert.deepEqual((await rowsOf(spain.getByRole("table", { name: "Категории · EUR" }))).filter(row => row.length > 1), [
+    ["Продукты", `73,20${nb}€`, `54,7${nb}%`], ["Бизнес-расходы", `60,50${nb}€`, `45,3${nb}%`],
+    ["Без категории", `2${nb}500,00${nb}€`, `100${nb}%`],
+  ]);
+  assert.deepEqual((await rowsOf(spain.getByRole("table", { name: "Сферы · EUR" }))), [
+    ["Личное", `2${nb}500,00${nb}€`, `73,20${nb}€`, `2${nb}426,80${nb}€`],
+    ["Autónomo", `0,00${nb}€`, `60,50${nb}€`, `−60,50${nb}€`],
+  ]);
+  await russia.getByText(`2${nb}490,00${nb}₽`).first().waitFor();
+  await shoot("summary");
+
+  // Categories: an own one is added, a starting one hidden.
+  await body.getByRole("tab", { name: "Категории" }).click();
+  const create = body.getByRole("form", { name: "Новая категория" });
+  await create.getByRole("textbox", { name: "Новая категория" }).fill("Кошка");
+  await create.getByRole("button", { name: "Добавить" }).click();
+  const categories = body.getByRole("table", { name: "Категории" });
+  await categories.getByRole("cell", { name: "Кошка", exact: true }).waitFor();
+  await categories.getByRole("button", { name: "Скрыть «Наличные»" }).click();
+  await categories.getByRole("button", { name: "Показать «Наличные»" }).waitFor();
+  await shoot("categories");
+  assert.deepEqual(errors, []);
+});

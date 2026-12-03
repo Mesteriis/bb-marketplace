@@ -2,6 +2,7 @@ export const sectionGroups = [
   { title: "Рабочий стол", items: [
     { id: "overview", title: "Обзор", symbol: "◈" },
     { id: "history", title: "История", symbol: "◷" },
+    { id: "personal", title: "Личные финансы", symbol: "◑" },
   ] },
   { title: "Реестр", items: [
     { id: "clients", title: "Клиенты", symbol: "◇" },
