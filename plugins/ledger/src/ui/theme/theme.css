@@ -175,7 +175,8 @@
     border-color: var(--ledger-line);
   }
 
-  & :is(.ledger-badge, .lo-badge, .lw-badge, .ledger-announcement[role="status"] p) {
+  /* Split so the plain badge stays below the toned ones below in specificity. */
+  & :is(.ledger-badge, .lo-badge, .lw-badge), & .ledger-announcement[role="status"] p {
     color: var(--ledger-selected-ink);
     /* Tinted with the accent, so a badge stands apart even where BB's accent wash equals the surface. */
     background: color-mix(in oklab, var(--ledger-accent) 20%, var(--ledger-accent-wash));

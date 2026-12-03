@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { linkChoices, monthLabel, paymentState } from "../../src/ui/payroll/model.ts";
+
+const nb = " ";
+const payment = (state: "received" | "late" | "expected" | "missing", delayDays: number | null, manual = false) =>
+  ({ key: "1/2026-10-05/4250000", number: "1", date: "2026-10-05", minor: "4250000", operation: null, state, delayDays, manual });
+
+test("состояние выплаты по-русски с тоном", () => {
+  assert.deepEqual(paymentState(payment("received", 1)), { text: "Получено", tone: "success" });
+  assert.deepEqual(paymentState(payment("late", 13)), { text: "Получено с задержкой 13 дней", tone: "warning" });
+  assert.deepEqual(paymentState(payment("late", 21)), { text: "Получено с задержкой 21 день", tone: "warning" });
+  assert.deepEqual(paymentState(payment("late", 3)), { text: "Получено с задержкой 3 дня", tone: "warning" });
+  assert.deepEqual(paymentState(payment("expected", null)), { text: "Ожидается", tone: undefined });
+  assert.deepEqual(paymentState(payment("missing", null)), { text: "Не получено", tone: "error" });
+  assert.deepEqual(paymentState(payment("received", -14, true)), { text: "Получено · вручную", tone: "success" });
+});
+
+test("заголовок месяца листка", () => {
+  assert.equal(monthLabel({ month: "2026-10", status: "parsed" }), "Октябрь 2026");
+  assert.equal(monthLabel({ month: "2026-09", status: "unrecognized" }), "Сентябрь 2026 · листок не распознан, в сверке не участвует");
+  assert.equal(monthLabel({ month: "2026-12", status: "missing" }), "Декабрь 2026 · нет листка");
+});
+
+test("поступления для ручной привязки: сначала с той же суммой, затем ближайшие по дате", () => {
+  const unmatched = [
+    { id: "far", date: "2026-12-20", minor: "4250000", description: "A", similar: true, mark: null },
+    { id: "other", date: "2026-10-06", minor: "100", description: "B", similar: false, mark: null },
+    { id: "near", date: "2026-10-07", minor: "4250000", description: "C", similar: true, mark: null },
+    { id: "not", date: "2026-10-05", minor: "4250000", description: "D", similar: false, mark: { kind: "notSalary" as const } },
+  ];
+  assert.deepEqual(linkChoices(unmatched, payment("missing", null), "RUB").map(row => [row.id, row.label]), [
+    ["near", `07.10.2026 · 42${nb}500,00${nb}₽ · C`],
+    ["far", `20.12.2026 · 42${nb}500,00${nb}₽ · A`],
+    ["not", `05.10.2026 · 42${nb}500,00${nb}₽ · D`],
+    ["other", `06.10.2026 · 1,00${nb}₽ · B`],
+  ]);
+});

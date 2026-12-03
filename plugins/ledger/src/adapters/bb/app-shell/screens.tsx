@@ -24,6 +24,7 @@ import { EmptyState } from "../../../ui/kit/empty-state.tsx";
 import { Field, FieldGrid } from "../../../ui/kit/field.tsx";
 import { Notice } from "../../../ui/kit/notice.tsx";
 import { BackupPanel } from "./backup.tsx";
+import { ConnectedPayroll } from "./payroll.tsx";
 import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
 
 
@@ -164,7 +165,9 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     }
     case "bank":
       panel = context.client
-        ? (catalog?.settlement && scope
+        ? (catalog?.settlement?.contour === "employment" && scope
+          ? <ConnectedPayroll call={call} {...scope} account={catalog.settlement.accountId} currency={catalog.settlement.currency} />
+          : catalog?.settlement && scope
           ? <LedgerOperationScreen client={client} screen="bank" month={month} bankContext={scope} bankAccounts={bankAccounts} invoiceKeys={invoiceKeys} />
           : unavailable("В карточке клиента выберите договор и настройте расчётный счёт."))
         : <>
