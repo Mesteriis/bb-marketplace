@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { experimental_PluginRpcCallError } from "@get-bb/plugin-sdk/app";
+import { sessionRefusedMessage } from "../../src/adapters/bb/access/session-refusal.ts";
 
 const require = createRequire(import.meta.url);
 const nodePaths = (process.env.LEDGER_TEST_MODULES ?? process.env.UI_NODE_MODULES ?? "").split(":");
@@ -120,7 +121,8 @@ export async function openLedger(t, { post, rpc, trusted = false, context = {}, 
       const { token: _token, ...logged } = input ?? {};
       calls.log.push({ method, input: logged });
       // Every session was dropped (a plugin restart): the server refuses the old token.
-      const refusal = control?.lost ? { code: "forbidden", message: "Требуется действующий доступ к Ledger." } : fail?.(method, logged);
+      // As owner-rpc.ts answers before the handler: the request did nothing.
+      const refusal = control?.lost ? { code: "forbidden", message: sessionRefusedMessage } : fail?.(method, logged);
       if (refusal) return route.fulfill({ json: { ok: false, error: refusal } });
       try {
         const value = await rpc(method, input);
