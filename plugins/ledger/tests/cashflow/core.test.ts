@@ -13,11 +13,14 @@ const op = (fields: Partial<CashOperation> & Pick<CashOperation, "date" | "minor
   region: "ES", sphere: "personal", category: null, invoice: null, expense: null, subscription: null, ...fields,
 });
 const invoice = { archive: "a", year: 2026, number: 1 };
+const normal = { method: "normal" as const, activity: "professional" as const, startsOn: null, source: "Синтетический режим", confirmed: false };
+const simplified = { method: "simplified" as const, activity: "professional" as const, startsOn: "2026-06-02",
+  source: "Профиль IRPF: синтетическая gestoría, модель 036", confirmed: true };
 
 function input(over: Partial<CashflowInput> = {}): CashflowInput {
   return {
     today, accounts: [], balances: [], operations: [], subscriptions: [], upcoming: [], compensations: [], archivePayments: [],
-    vat: null, ...over,
+    vat: null, regime: normal, ...over,
   };
 }
 const envelope = (region: { envelopes: { id: string }[] }, id: string) => {
@@ -259,4 +262,24 @@ test("20 000 операций — не дольше 150 мс", () => {
   cashflowView(data);
   const spent = performance.now() - started;
   assert.ok(spent <= 150, `${spent.toFixed(1)} мс`);
+});
+
+test("estimación directa simplificada с начала деятельности: 5 % gastos de difícil justificación, до начала — пусто", () => {
+  const operations = [
+    op({ date: "2026-03-10", minor: "900000", invoice }),
+    op({ date: "2026-05-20", minor: "-70000", sphere: "business" }),
+    op({ date: "2026-07-10", minor: "3500000", invoice }),
+    op({ date: "2026-08-01", minor: "-500000", sphere: "business" }),
+  ];
+  const third = cashflowView(input({ today: "2026-09-15", operations, regime: simplified })).taxTarget;
+  assert.deepEqual([third.incomeMinor, third.expensesMinor, third.netMinor, third.allowanceMinor, third.advanceMinor],
+    ["3500000", "500000", "3000000", "150000", "570000"]);
+  assert.deepEqual(third.regime, { method: "simplified", startsOn: "2026-06-02", source: "Профиль IRPF: синтетическая gestoría, модель 036", confirmed: true });
+  assert.equal(third.quarter?.dueOn, "2026-10-20");
+  assert.equal(third.assumptions[0], "Авансы 20 % по модели 130 с начала года деятельности (02.06.2026).");
+  // The fourth quarter of 2026: tax-forecast takes 10 % up to 3 000 € (RDL 43/2026).
+  const fourth = cashflowView(input({ operations, regime: simplified })).taxTarget;
+  assert.deepEqual([fourth.allowanceMinor, fourth.advanceMinor], ["300000", "540000"]);
+  // Under the normal method there is no allowance.
+  assert.equal(cashflowView(input({ operations })).taxTarget.allowanceMinor, null);
 });

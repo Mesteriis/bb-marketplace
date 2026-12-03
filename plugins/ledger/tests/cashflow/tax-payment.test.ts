@@ -21,3 +21,12 @@ test("налоговый платёж по умолчанию — «Налоги
   assert.deepEqual(effectiveLabel({ ...base, minor: "150000", purpose: "personal", taxPayment: true }),
     { sphere: "personal", category: null, reason: null, source: "default" });
 });
+
+test("gastos de difícil justificación: 5 % до 2 000 €, в IV квартале 2026 — 10 % до 3 000 € (RDL 43/2026)", async () => {
+  const { simplifiedAllowance } = await import("../../src/core/tax-forecast/irpf.ts");
+  assert.equal(simplifiedAllowance(3_000_000n, 2026, 3), 150_000n);
+  assert.equal(simplifiedAllowance(5_000_000n, 2026, 2), 200_000n);
+  assert.equal(simplifiedAllowance(3_000_000n, 2026, 4), 300_000n);
+  assert.equal(simplifiedAllowance(2_000_000n, 2026, 4), 200_000n);
+  assert.equal(simplifiedAllowance(-100n, 2026, 3), 0n);
+});

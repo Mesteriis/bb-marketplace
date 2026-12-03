@@ -7,9 +7,9 @@ import {
   accountsEnvelope, creditEnvelope, freeEnvelope, reimbursableEnvelope, setAsideFor, socialEnvelope, subscriptionsEnvelope,
   taxesEnvelope, type Compensation,
 } from "./envelopes.ts";
-import { quarterVat, yearTaxTarget, type ArchivePayment, type CashOperation, type SubscriptionFact } from "./tax.ts";
+import { quarterVat, yearTaxTarget, type ArchivePayment, type CashOperation, type SubscriptionFact, type TaxRegime } from "./tax.ts";
 
-export type { ArchivePayment, CashAccount, CashBalance, CashOperation, Compensation, SubscriptionFact };
+export type { ArchivePayment, CashAccount, CashBalance, CashOperation, Compensation, SubscriptionFact, TaxRegime };
 export type CashflowInput = {
   today: string; accounts: readonly CashAccount[]; balances: readonly CashBalance[]; operations: readonly CashOperation[];
   subscriptions: readonly SubscriptionFact[];
@@ -19,13 +19,15 @@ export type CashflowInput = {
   archivePayments: readonly ArchivePayment[];
   /** Confirmed IVA quotas of the current quarter; `null` — no IVA data. */
   vat: readonly VatEntry[] | null;
+  regime: TaxRegime;
 };
 
 export function cashflowView(input: CashflowInput): CashflowView {
   const { today } = input;
   const facts = new Map(input.subscriptions.map(row => [row.id, row]));
   const money = regionLines(input.accounts, input.balances, today);
-  const taxTarget = yearTaxTarget({ today, operations: input.operations, subscriptions: facts, archivePayments: input.archivePayments });
+  const taxTarget = yearTaxTarget({ today, operations: input.operations, subscriptions: facts, archivePayments: input.archivePayments,
+    regime: input.regime });
 
   const esAccounts = accountsEnvelope("ES", money.ES);
   const taxes = taxesEnvelope(taxTarget, quarterVat(today, input.vat));

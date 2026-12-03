@@ -1,6 +1,15 @@
 import { nonnegative, ratio, readMinor } from "./money.ts";
 import type { DirectIrpf } from "./types.ts";
 
+/** Gastos de difícil justificación of the simplified method on a positive net: 5 % up to EUR 2,000, 10 % up to EUR 3,000 in Q4 2026. */
+export function simplifiedAllowance(net: bigint, year: number, quarter: number) {
+  if (net <= 0n) return 0n;
+  const enhanced = year === 2026 && quarter === 4;
+  const cap = enhanced ? 300_000n : 200_000n;
+  const calculated = ratio(net, enhanced ? 10n : 5n, 100n);
+  return calculated > cap ? cap : calculated;
+}
+
 export function directAdvance(input: DirectIrpf, year: number, quarter: number, issues: string[]) {
   if (input.activity === "other") {
     issues.push("unsupported-irpf-activity");
@@ -48,12 +57,7 @@ export function directAdvance(input: DirectIrpf, year: number, quarter: number, 
   let allowance = 0n;
   if (input.method === "simplified") {
     if (input.excludeSimplifiedAllowance === undefined) issues.push("excludeSimplifiedAllowance");
-    if (input.excludeSimplifiedAllowance === false && net !== null && net > 0n) {
-      const enhanced = year === 2026 && quarter === 4;
-      const cap = enhanced ? 300_000n : 200_000n;
-      const calculated = ratio(net, enhanced ? 10n : 5n, 100n);
-      allowance = calculated > cap ? cap : calculated;
-    }
+    if (input.excludeSimplifiedAllowance === false && net !== null) allowance = simplifiedAllowance(net, year, quarter);
   }
 
   if (net === null || withholding === null || priorAdvances === null || previous === null || issues.length) {

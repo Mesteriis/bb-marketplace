@@ -63,7 +63,13 @@ export const taxTarget = z.strictObject({
   review: needsReview, year: z.int(),
   /** `estimated` — the year's rules are known; otherwise the advance is not counted. */
   status: z.enum(["estimated", "unsupported"]),
+  /** The IRPF regime the figures follow and where it comes from (a tax planning profile or the default). */
+  regime: z.strictObject({
+    method: z.enum(["normal", "simplified"]), startsOn: day.nullable(), source: z.string(), confirmed: z.boolean(),
+  }),
   incomeMinor: unsignedMinor, expensesMinor: unsignedMinor, netMinor: signedMinor,
+  /** Gastos de difícil justificación of the simplified method (`tax-forecast`); `null` under the normal one. */
+  allowanceMinor: unsignedMinor.nullable(),
   /** 20 % of the net year to date (model 130, cumulative). */
   advanceMinor: unsignedMinor.nullable(),
   paidMinor: unsignedMinor, paidKnown: z.boolean(),

@@ -34,7 +34,16 @@ test("cashflow.view: остатки по регионам, налоговый п
   const { rows } = await call<{ rows: { id: string; sphere: string; category: string | null }[] }>("personal.operations");
   assert.deepEqual(rows.filter(row => row.id === "tax1").map(row => [row.sphere, row.category]), [["business", "taxes"]]);
 
+  const before = await call<CashflowView>("cashflow.view");
+  assert.equal(before.taxTarget.regime.method, "simplified");
+  assert.equal(before.taxTarget.regime.confirmed, false);
+  db.prepare("INSERT INTO ledger_tax_planning_profiles (id, taxpayer_id, family, body) VALUES (?, ?, ?, ?)").run("irpf-1", "biz", "irpf",
+    JSON.stringify({ id: "irpf-1", taxpayerId: "biz", startsOn: "2026-06-02", endsBefore: null,
+      regime: { rule: "irpf-direct", territory: "common", method: "simplified", activity: "professional" },
+      verification: { checkedOn: "2026-06-05", gestor: "Синтетическая gestoría", reference: "Modelo 036" } }));
   const view = await call<CashflowView>("cashflow.view");
+  assert.deepEqual(view.taxTarget.regime, { method: "simplified", startsOn: "2026-06-02", confirmed: true,
+    source: "Профиль IRPF «Налогового планирования»: estimación directa simplificada с 02.06.2026, подтверждён 05.06.2026: Синтетическая gestoría, Modelo 036." });
   assert.equal(view.today, "2026-12-03");
   assert.deepEqual(view.spain.totals, [{ currency: "EUR", minor: "500000", partial: false }]);
   assert.deepEqual(view.spain.lines.map(row => [row.minor, row.on, row.stale]), [["500000", "2026-11-20", true]]);

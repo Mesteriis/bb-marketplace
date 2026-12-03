@@ -1,0 +1,53 @@
+// Texts of «Кешфлоу»: sums in their own currency, dates as dd.mm.yyyy, «нет данных» never shown as zero.
+import type { BalanceLine, CashflowTarget, CashflowView, Envelope, TaxTarget } from "../../core/cashflow/contract.ts";
+import { formatDay } from "../kit/dates.ts";
+import { amount } from "../kit/money.ts";
+
+const dayText = (date: string) => date.split("-").reverse().join(".");
+const roman = ["I", "II", "III", "IV"];
+
+export function figure(envelope: Envelope) {
+  if (envelope.minor === null) return "нет данных";
+  const text = amount(envelope.minor, envelope.currency);
+  return envelope.incoming && BigInt(envelope.minor) > 0n ? `+${text}` : text;
+}
+
+export function balanceStatus(line: BalanceLine) {
+  if (line.minor === null || line.on === null) return "нет данных: загрузите выписку";
+  return line.stale ? `устарел: на ${dayText(line.on)}` : `на ${dayText(line.on)}`;
+}
+
+export const targetActions: Record<CashflowTarget, string> = {
+  accounts: "К счетам", subscriptions: "К подпискам", personal: "К личным финансам", expenses: "К компенсациям",
+  tax: "К налоговому планированию",
+};
+
+/** Per cent of the needed sum already on the autónomo account. */
+export function coverage(aside: NonNullable<CashflowView["setAside"]>) {
+  const needed = BigInt(aside.neededMinor);
+  return needed === 0n ? 100 : Number(BigInt(aside.reservedMinor) * 100n / needed);
+}
+
+export function setAsideText(aside: NonNullable<CashflowView["setAside"]>) {
+  const due = dayText(aside.dueOn);
+  if (aside.monthlyMinor === "0") return `Откладывать не нужно: к ${due} на счёте autónomo хватает`;
+  return `Отложить в этом месяце: ${amount(aside.monthlyMinor, "EUR")} — по столько же до ${due} (месяцев: ${aside.months})`;
+}
+
+export function taxMetrics(target: Pick<TaxTarget, "incomeMinor" | "expensesMinor" | "netMinor" | "advanceMinor" | "paidMinor" | "paidKnown" | "dueMinor">) {
+  const eur = (minor: string | null, empty: string) => minor === null ? empty : amount(minor, "EUR");
+  return [
+    { id: "net", label: "Чистый доход с начала года", value: eur(target.netMinor, ""),
+      note: `оплаты ${amount(target.incomeMinor, "EUR")} − расходы ${amount(target.expensesMinor, "EUR")}` },
+    { id: "advance", label: "Аванс 130 за год (20 %)", value: eur(target.advanceMinor, "не считается") },
+    { id: "paid", label: "Внесено", value: target.paidKnown ? amount(target.paidMinor, "EUR") : "нет данных об уплате" },
+    { id: "due", label: "К уплате до конца года", value: eur(target.dueMinor, "не считается"), tone: "warning" as const },
+  ];
+}
+
+export function quarterText(quarter: NonNullable<TaxTarget["quarter"]>) {
+  const index = Math.ceil(Number(quarter.through.slice(5, 7)) / 3);
+  return `${roman[index - 1]} квартал · Modelo ${quarter.form} · срок ${dayText(quarter.dueOn)} (${quarter.certainty === "published" ? "по календарю AEAT" : "нормативный"})`;
+}
+
+export const sourceDay = formatDay;

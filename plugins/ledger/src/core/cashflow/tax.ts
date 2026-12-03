@@ -4,6 +4,7 @@
 import { isAeatTaxPayment } from "../personal/tax-payment.ts";
 import { filingDeadline, periodFor } from "../tax-forecast/calendar.ts";
 import { forecastTax, type VatEntry } from "../tax-forecast/index.ts";
+import { simplifiedAllowance } from "../tax-forecast/irpf.ts";
 import type { TaxTarget } from "./contract.ts";
 
 export type CashOperation = {
@@ -20,17 +21,27 @@ export type ArchivePayment = {
   id: string; model: string; year: number; paidOn: string; minor: string; bank: { account: string; operationId: string } | null;
 };
 
+/** The IRPF regime of the activity: from a tax planning profile when there is one. */
+export type TaxRegime = {
+  method: "normal" | "simplified"; activity: "business" | "professional"; startsOn: string | null; source: string; confirmed: boolean;
+};
+
 const scenario = { kind: "scenario", id: "cashflow-owner-irpf-130" } as const;
 /** No art. 110.3(c) reduction: the last year's net income is taken as above EUR 12,000 (an assumption for PBA). */
 const previousAboveReduction = "1200001";
 const sourceLimit = 50;
-export const assumptions = [
-  "Обычный IRPF, estimación directa normal: авансы 20 % по модели 130.",
-  "Клиенты не удерживают IRPF: удержания 0.",
-  "Уменьшение по ст. 110.3(c) не применяется: доход прошлого года считается выше 12 000 €.",
-  "Вычеты — только расходы autónomo в Ledger и подписки autónomo; амортизация, Amazon Business и IVA поставщиков — в части «Налоги Испании».",
-  "Российский контур (зарплата, НДФЛ у работодателя) не входит.",
-];
+export function assumptionsFor(regime: TaxRegime, year: number) {
+  return [
+    `Авансы 20 % по модели 130 с начала года${regime.startsOn && regime.startsOn > `${year}-01-01` ? ` деятельности (${regime.startsOn.split("-").reverse().join(".")})` : ""}.`,
+    ...regime.method === "simplified" ? [
+      "Gastos de difícil justificación (estimación directa simplificada): 5 % чистого дохода до 2 000 € в год; tax-forecast в IV квартале 2026 применяет 10 % до 3 000 € (RDL 43/2026) — ждёт PBA.",
+    ] : [],
+    "Клиенты не удерживают IRPF: удержания 0.",
+    "Уменьшение по ст. 110.3(c) не применяется: доход прошлого года считается выше 12 000 €.",
+    "Вычеты — только расходы autónomo в Ledger и подписки autónomo; амортизация, Amazon Business и IVA поставщиков — в части «Налоги Испании».",
+    "Российский контур (зарплата, НДФЛ у работодателя) не входит.",
+  ];
+}
 export const romanQuarter = ["I", "II", "III", "IV"] as const;
 
 /** The nearest quarterly AEAT deadline on or after a payment's day: the period it most likely paid. */
@@ -52,11 +63,13 @@ const abs = (minor: string) => minor.startsWith("-") ? minor.slice(1) : minor;
 
 export function yearTaxTarget(input: {
   today: string; operations: readonly CashOperation[]; subscriptions: ReadonlyMap<string, SubscriptionFact>;
-  archivePayments: readonly ArchivePayment[];
+  archivePayments: readonly ArchivePayment[]; regime: TaxRegime;
 }): TaxTarget {
-  const { today } = input;
+  const { today, regime } = input;
   const year = Number(today.slice(0, 4));
-  const from = `${year}-01-01`;
+  const yearStart = `${year}-01-01`;
+  // Before the activity began there is nothing of it to count (the empty quarters before the alta).
+  const from = regime.startsOn && regime.startsOn > yearStart ? regime.startsOn : yearStart;
   const matched = new Set(input.archivePayments.flatMap(row => row.bank ? [`${row.bank.account}\u0000${row.bank.operationId}`] : []));
   const income: TaxTarget["sources"]["income"]["rows"] = [];
   const expenses: TaxTarget["sources"]["expenses"]["rows"] = [];
@@ -102,14 +115,17 @@ export function yearTaxTarget(input: {
   }
   const net = incomeTotal - expenseTotal;
   const result = forecastTax({
-    rule: "irpf-direct", basis: scenario, territory: "common", date: today, method: "normal", activity: "professional",
+    rule: "irpf-direct", basis: scenario, territory: "common", date: today, method: regime.method, activity: regime.activity,
     withholdingShareBps: 0, netBeforeAllowanceMinor: net.toString(), withholdingYtdMinor: "0",
+    ...regime.method === "simplified" ? { excludeSimplifiedAllowance: false } : {},
     priorAdvanceBeforeReductionMinor: "0", previousNetIncomeMinor: previousAboveReduction,
   });
   const advance = result.estimate ? BigInt(result.estimate.amountMinor) : null;
   const paid = payments.reduce((sum, row) => sum + BigInt(row.minor), 0n);
   const splitUnknown = payments.some(row => row.kind === "bank");
+  const allowance = regime.method === "simplified" ? simplifiedAllowance(net, year, Math.ceil(Number(today.slice(5, 7)) / 3)) : null;
   const notes: string[] = [];
+  if (regime.startsOn && regime.startsOn > today) notes.push("Деятельность ещё не началась: авансов нет.");
   if (!result.estimate) {
     notes.push(result.issues.includes("unsupported-year") ? `Правила IRPF ${year} года не заведены: аванс не считается.`
       : `Аванс не считается: не хватает данных (${result.issues.join(", ")}) — ждёт PBA.`);
@@ -120,11 +136,13 @@ export function yearTaxTarget(input: {
   const { period, deadline, form } = result;
   return {
     review: "needs_review", year, status: result.estimate ? "estimated" : "unsupported",
+    regime: { method: regime.method, startsOn: regime.startsOn, source: regime.source, confirmed: regime.confirmed },
+    allowanceMinor: allowance?.toString() ?? null,
     incomeMinor: incomeTotal.toString(), expensesMinor: expenseTotal.toString(), netMinor: net.toString(),
     advanceMinor: advance?.toString() ?? null, paidMinor: paid.toString(), paidKnown: payments.length > 0, splitUnknown,
     dueMinor: advance === null ? null : positive(advance - paid).toString(),
     quarter: period && deadline && form ? { form, from: period.from, through: period.through, dueOn: deadline.dueOn, certainty: deadline.status } : null,
-    assumptions, notes,
+    assumptions: assumptionsFor(regime, year), notes,
     sources: { income: latest(income), expenses: latest(expenses), payments: latest(payments) },
   };
 }
