@@ -124,3 +124,11 @@ test("встречи без задачи: шаг выполнен, справк�
     detail: "Все встречи месяца разобраны · без задачи: 3, закрытию не мешают",
     action: { kind: "task", target: "meetings", label: "Открыть очередь" } });
 });
+
+test("ручной курс можно подтвердить и до времени и встреч: шаг не текущий, но действие есть", () => {
+  const manual: CloseFacts = { ...base, checks: allChecks(["time"]), rate: { status: "manual", lastWorkingDay: "2026-11-30" }, calculation: "waiting" };
+  const rate = closeSteps(manual)[2];
+  assert.deepEqual([rate.state, rate.action], ["waiting", { kind: "rate", label: "Подтвердить курс" }]);
+  // On the current rate step the form is already open: no separate action.
+  assert.equal(closeSteps({ ...manual, checks: allChecks() })[2].action, undefined);
+});

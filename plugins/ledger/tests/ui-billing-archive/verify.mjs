@@ -41,9 +41,15 @@ try {
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
   const button = name => page.getByRole("button", { name, exact: true });
   const label = name => page.getByLabel(name, { exact: true });
-  // With time and meetings done, the unconfirmed rate is the current step and its form is shown.
+  // Time is not collected yet: the rate step waits, yet the rate can be confirmed now.
   const steps = page.getByRole("list", { name: "Закрытие месяца" });
   await steps.waitFor();
+  assert.equal(await steps.locator(":scope > li").nth(2).getAttribute("data-state"), "waiting");
+  assert.equal(await page.getByText("Форма ручного курса стенда", { exact: true }).count(), 0);
+  await steps.getByRole("button", { name: "Подтвердить курс", exact: true }).click();
+  await steps.locator(":scope > li").nth(2).getByText("Форма ручного курса стенда", { exact: true }).waitFor();
+  await button("Собрать время").click();
+  // With time and meetings done, the unconfirmed rate is the current step and its form is shown.
   assert.deepEqual(await steps.locator(":scope > li").evaluateAll(items => items.map(item =>
     [item.querySelector(".ledger-step-label").firstChild.textContent, item.dataset.state])), [
     ["Время собрано", "done"], ["Встречи разобраны", "done"], ["Курс подтверждён", "active"], ["Расчёт", "waiting"], ["Закрыт", "waiting"],

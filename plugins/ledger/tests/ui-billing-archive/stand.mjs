@@ -62,11 +62,13 @@ function Stand() {
   const [archive, setArchive] = useState(records);
   const [failOpen, setFailOpen] = useState(false);
   const [sameCurrency, setSameCurrency] = useState(false);
+  const [timeDone, setTimeDone] = useState(false);
   const previewCalculation = sameCurrency ? direct : calculation;
   const closed = sameCurrency ? { ...saved, calculation: direct } : saved;
   return h("main", { className: "ledger-theme" },
     h("button", { onClick: () => setSameCurrency(current => !current) }, "Сменить вид расчёта"),
     h("button", { onClick: () => setVerified(true) }, "Проверенный курс"),
+    h("button", { onClick: () => setTimeDone(true) }, "Собрать время"),
     h("button", { onClick: async () => {
       await window.revokeArchive();
       window.archiveSession = null;
@@ -77,7 +79,7 @@ function Stand() {
     h("button", { onClick: () => setFailOpen(true) }, "Запретить открытие"),
     h(MonthClose, {
       access, checks: ready([
-        { id: "time", title: "Отправить время", detail: "", completed: true },
+        { id: "time", title: "Отправить время", detail: "", completed: timeDone },
         { id: "meetings", title: "Учесть встречу", detail: "Все встречи месяца разобраны", completed: true },
       ]),
       rateForm: h("p", null, "Форма ручного курса стенда"), projectName: id => id === "A" ? "Проект A Золотая запись долгосрочного сопровождения" : id,

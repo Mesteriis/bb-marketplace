@@ -20,7 +20,9 @@ export interface CloseFacts {
   late: boolean;
 }
 
-export type CloseStepAction = { kind: "task"; target: string; label: string } | { kind: "invoices"; label: string };
+export type CloseStepAction = { kind: "task"; target: string; label: string } | { kind: "invoices"; label: string }
+  /** Opens the manual rate form on a rate step that is not the current one: the rate can be confirmed any time. */
+  | { kind: "rate"; label: string };
 
 export interface CloseStep {
   id: "time" | "meetings" | "rate" | "calculation" | "closed";
@@ -100,6 +102,8 @@ export function closeSteps(facts: CloseFacts): CloseStep[] {
     if (state === "done") return { ...step, state };
     const current = clear && state === "open";
     clear = false;
-    return { ...step, state: state === "blocked" ? "blocked" : current ? "active" : "waiting" };
+    const result: CloseStep = { ...step, state: state === "blocked" ? "blocked" : current ? "active" : "waiting" };
+    if (step.id === "rate" && state === "open" && !current) result.action = { kind: "rate", label: "Подтвердить курс" };
+    return result;
   });
 }

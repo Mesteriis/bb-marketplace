@@ -202,8 +202,10 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
             {(ready, checks) => <CloseWithCompensations client={client} clientId={contract.clientId} contract={contract} month={month}
               closeAllowed={ready} checks={checks}
               onAction={action => {
-                if (action.kind === "task" && action.target === "meetings") props.setContext(current => ({ ...current, timeTab: "meetings" }));
-                navigate(action.kind === "invoices" ? "invoices" : checkSection(action.target as CheckId));
+                if (action.kind === "invoices") return navigate("invoices");
+                if (action.kind !== "task") return;
+                if (action.target === "meetings") props.setContext(current => ({ ...current, timeTab: "meetings" }));
+                navigate(checkSection(action.target as CheckId));
               }}
               projects={projects.filter(row => row.clientId === contract.clientId).map(row => row.id)}
               projectName={id => projects.find(row => row.id === id)?.name ?? id} />}

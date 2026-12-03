@@ -65,6 +65,7 @@ function ClosePath({ preview: loaded, rate: pending, projectName, closeAllowed =
   const action = useScreenAction();
   const [confirmed, setConfirmed] = useState(false);
   const [saved, setSaved] = useState<Saved | null>(null);
+  const [rateOpen, setRateOpen] = useState(false);
   if (action.denied) return accessStatus("denied");
   const calc = loaded?.preview.calculation;
   const savedVersion = loaded?.preview.savedVersion ?? 0;
@@ -81,7 +82,7 @@ function ClosePath({ preview: loaded, rate: pending, projectName, closeAllowed =
   const open = state("calculation") === "active" || state("calculation") === "blocked";
 
   function content(id: string): ReactNode {
-    if (id === "rate" && state("rate") === "active") return rateForm;
+    if (id === "rate" && (state("rate") === "active" || rateOpen && facts.rate.status === "manual")) return rateForm;
     if (id === "rate" && calc && calc.kind === "calculated") return details([
       ["Договорная надбавка", `${calc.contract.eurSurcharge} RUB/EUR · ${calc.contract.surchargeSource}`],
       ["Согласованный курс (RUB/EUR)", `${calc.effectiveEurRate.numerator} / ${calc.effectiveEurRate.denominator}`],
@@ -123,7 +124,9 @@ function ClosePath({ preview: loaded, rate: pending, projectName, closeAllowed =
 
   const items: StepItem[] = steps.map(step => ({
     id: step.id, label: step.label, state: step.state, detail: step.detail, content: content(step.id),
-    action: step.action && onAction && <Button rank={step.state === "active" ? "primary" : step.state === "done" ? "quiet" : "secondary"}
+    action: step.action?.kind === "rate"
+      ? <Button rank="secondary" aria-expanded={rateOpen} onClick={() => setRateOpen(open => !open)}>{step.action.label}</Button>
+      : step.action && onAction && <Button rank={step.state === "active" ? "primary" : step.state === "done" ? "quiet" : "secondary"}
       onClick={() => onAction(step.action!)}>{step.action.label}</Button>,
   }));
   return <div className="ledger-month-close">
