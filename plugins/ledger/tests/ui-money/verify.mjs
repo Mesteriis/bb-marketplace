@@ -310,6 +310,18 @@ test("деньги и отчётность: таблицы, валюты, зап
         await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
         await page.waitForTimeout(100);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${name} · ${tag} · ${width} · ${theme}: прокрутка вбок`);
+        // A date in a kit table stays on one line: «31.10.2026», never «31.10.20» over «26».
+        assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".ledger-data-table td")].flatMap(cell => {
+          const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          const wrapped = [];
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!/^\d{2}\.\d{2}\.\d{4}$/.test(node.textContent.trim())) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size > 1) wrapped.push(node.textContent);
+          }
+          return wrapped;
+        })), [], `${name} · ${tag} · ${width} · ${theme}: дата переносится`);
         assert.ok((await primaries()).length <= 1, `${name} · ${tag} · ${width}: одна главная кнопка (${await primaries()})`);
         // Figures are never cut by their column, and a badge in a stacked row keeps its own width.
         assert.deepEqual(await body.locator(".ledger-metric dd").evaluateAll(values => values.filter(value => {

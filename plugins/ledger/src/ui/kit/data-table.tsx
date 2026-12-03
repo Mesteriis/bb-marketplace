@@ -16,6 +16,9 @@ export interface TableRow {
   detail?: ReactNode;
 }
 
+/** «31.10.2026»: a day is read whole, so its cell never breaks it across lines. */
+const isDay = (cell: ReactNode) => typeof cell === "string" && /^\d{2}\.\d{2}\.\d{4}$/.test(cell);
+
 export interface TableGroup {
   id: string;
   label?: ReactNode;
@@ -33,7 +36,8 @@ export function DataTable({ label, columns, groups }: { label: string; columns: 
       {group.label && <tr className="ledger-table-group"><th scope="rowgroup" colSpan={columns.length}>{group.label}</th></tr>}
       {group.rows.map(row => <Fragment key={row.id}>
         <tr data-muted={row.muted || undefined}>
-          {columns.map(column => <td key={column.key} data-label={column.label} data-align={column.align}>{row.cells[column.key]}</td>)}
+          {columns.map(column => <td key={column.key} data-label={column.label} data-align={column.align}
+            data-nowrap={isDay(row.cells[column.key]) || undefined}>{row.cells[column.key]}</td>)}
         </tr>
         {row.detail && <tr className="ledger-table-detail"><td colSpan={columns.length}>{row.detail}</td></tr>}
       </Fragment>)}

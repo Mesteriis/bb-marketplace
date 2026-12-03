@@ -42,7 +42,8 @@ async function scrollsToLastRow(page, label) {
   assert.ok((await last.boundingBox()).y > viewport.height, `${label}: последняя строка сразу видна, проверка ничего не докажет`);
   const box = await page.locator(".ledger-app").first().boundingBox();
   await page.mouse.move(box.x + box.width / 2, Math.min(box.y + box.height, viewport.height) - 40);
-  for (let i = 0; i < 40 && (await last.boundingBox()).y + 20 > viewport.height; i++) {
+  const outside = async () => { const row = await last.boundingBox(); return row.y + row.height > viewport.height; };
+  for (let i = 0; i < 40 && await outside(); i++) {
     await page.mouse.wheel(0, 400);
     await page.waitForTimeout(30);
   }
@@ -100,6 +101,13 @@ test("раздел в рамке BB с навигацией BB прокручи�
   }
   await page.emulateMedia({ colorScheme: "light" });
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  // BB's columns leave the section narrower than the window: the table squeezes, its dates must not wrap.
+  await page.locator("#toggle-details").click();
+  for (const width of [1280, 1100, 1024, 900, 820, 760, 701]) {
+    await page.setViewportSize({ width, height: 900 });
+    await datesOnOneLine(page, `BB с панелью деталей · ${width}`);
+  }
+  await page.locator("#toggle-details").click();
   await page.setViewportSize(sizes[0]);
   // A form opened at the bottom edge: its select and buttons are reachable, nothing is clipped.
   const lastRow = page.getByRole("table", { name: "Расходы за ноябрь 2026" }).locator("tbody tr")
@@ -180,11 +188,15 @@ test("раздел в рамке BB без навигации BB прокруч�
       const label = `Ledger · ${size.width} · ${theme}`;
       await page.setViewportSize(size);
       await scroller(page).evaluate(node => { node.scrollTop = 0; });
-      const sidebar = page.locator(".ledger-sidebar");
+      // Beside the section on a wide pane; on a narrow one the menu button in Ledger's header is the navigation.
+      const sidebar = page.locator(size.width > 720 ? ".ledger-sidebar" : ".ledger-header");
       const before = await sidebar.boundingBox();
       await scrollsToLastRow(page, label);
-      // Ledger's own navigation stays in place while the section scrolls under it.
-      assert.equal((await sidebar.boundingBox()).y, before.y, `${label}: навигация Ledger уехала`);
+      // Ledger's own navigation stays in view while the section scrolls under it: in place beside the section,
+      // pinned to the top when the narrow layout puts it above the section.
+      const after = await sidebar.boundingBox();
+      if (size.width > 720) assert.equal(after.y, before.y, `${label}: навигация Ledger уехала`);
+      else assert.ok(after.y === 0 && after.height > 0, `${label}: навигация Ledger ушла из вида (${after.y})`);
       await datesOnOneLine(page, label);
     }
   }
