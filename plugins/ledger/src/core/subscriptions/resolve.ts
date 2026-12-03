@@ -26,25 +26,37 @@ function claimed(decision: ManualDecision, charges: readonly Charge[]) {
     && (!decision.account || row.account === decision.account) && test(row.description));
 }
 
+const refsSet = (anchor: readonly (readonly [string, string])[]) => new Set(anchor.map(([account, id]) => JSON.stringify([account, id])));
+
+/** Cancellation in force on `today`, and charges dated after the cancellation day. */
+function cancellation(cancelled: string | undefined, operations: readonly Charge[], today: string) {
+  return {
+    cancelledNow: Boolean(cancelled && cancelled <= today),
+    afterCancel: cancelled ? operations.filter(row => row.date > cancelled).length : 0,
+  };
+}
+
 function manualView(decision: ManualDecision, rows: Charge[], today: string): Subscription {
   const operations = [...rows].sort(byDate);
   const measured = operations.length ? measure(operations, decision.period, today) : null;
   const nextDate = measured?.nextDate ?? rolled(decision.nextDate, decision.period, today);
+  const { cancelledNow, afterCancel } = cancellation(decision.cancelled, operations, today);
   return {
     id: decision.id, origin: "manual", title: decision.title, key: null, currency: decision.currency, region: decision.region,
     period: decision.period, sphere: decision.sphere, category: decision.category,
     amount: measured?.amount ?? { kind: "stable" }, expectedMinor: decision.minor,
     lastDate: measured?.lastDate ?? null, lastMinor: measured?.lastMinor ?? null, nextDate,
-    state: decision.cancelled ? "cancelled" : measured?.state ?? "active",
+    state: cancelledNow ? "cancelled" : measured?.state ?? "active",
     priceRise: measured?.priceRise ?? false, priceHistory: measured?.priceHistory ?? [], total12mMinor: measured?.total12mMinor ?? "0",
-    hidden: Boolean(decision.hidden), cancelledOn: decision.cancelled ?? null,
-    edited: ["title", "period", "minor", "sphere", "category"], operations,
+    doubleCharges: measured?.doubleCharges ?? [], hidden: Boolean(decision.hidden), cancelledOn: decision.cancelled ?? null,
+    afterCancel, parts: [], edited: ["title", "period", "minor", "sphere", "category"], operations,
   };
 }
 
-/** A found subscription with the owner's fields over the found ones, its merged subscriptions' charges included. */
-function detectedView(found: Subscription, decision: DetectedDecision | undefined, absorbed: readonly Subscription[], today: string) {
-  if (!decision) return found;
+/** A found subscription with the owner's fields over the found ones, its merged parts' charges included. */
+function detectedView(found: Subscription, decision: DetectedDecision, parts: readonly { part: string; found?: Subscription }[],
+  today: string): Subscription {
+  const absorbed = parts.flatMap(item => item.found ? [item.found] : []);
   const operations = [...found.operations, ...absorbed.flatMap(row => row.operations)].sort(byDate);
   const period = decision.period ?? found.period;
   const measured = measure(operations, period, today);
@@ -55,21 +67,25 @@ function detectedView(found: Subscription, decision: DetectedDecision | undefine
   if (decision.minor !== undefined) edited.push("minor");
   if (decision.sphere !== undefined) edited.push("sphere");
   if (decision.category !== undefined) edited.push("category");
+  const { cancelledNow, afterCancel } = cancellation(decision.cancelled, operations, today);
   return {
     ...found, ...measured, id: decision.id, period,
     title: decision.title ?? found.title,
     expectedMinor: decision.minor ?? measured.lastMinor,
     sphere: decision.sphere ?? defaults.sphere,
     category: decision.category !== undefined ? decision.category : defaults.category,
-    state: decision.cancelled ? "cancelled" as const : measured.state,
-    hidden: Boolean(decision.hidden), cancelledOn: decision.cancelled ?? null, edited, operations,
+    state: cancelledNow ? "cancelled" : measured.state,
+    hidden: Boolean(decision.hidden), cancelledOn: decision.cancelled ?? null, afterCancel, edited, operations,
+    parts: parts.map(item => ({ part: item.part, title: item.found?.title ?? "Операций нет", operations: item.found?.operations.length ?? 0 })),
   };
 }
 
 /**
- * Found subscriptions and the owner's decisions. A decision keeps to the found subscription with its id, or else to the
- * one that shares most of its operations (the id moves when older statements arrive); the subscription keeps the
- * decision's id. Debits a manual template takes are not searched for subscriptions.
+ * Found subscriptions and the owner's decisions. Every anchor (a decision's own and each merged part) claims the found
+ * subscription sharing most of its operations, the largest overlaps first, each found subscription once: the computed id
+ * plays no part, so older statements, renamed descriptions or another split of tariffs keep a decision where it was, and
+ * a decision whose operations are gone is left out rather than carried to another subscription. A decided subscription
+ * shows the decision's id. Debits a manual template takes are not searched for subscriptions.
  */
 export function resolveSubscriptions(charges: readonly Charge[], decisions: readonly Decision[], today: string,
   options: { excludedCategories?: ReadonlySet<string> } = {}): Subscription[] {
@@ -78,52 +94,55 @@ export function resolveSubscriptions(charges: readonly Charge[], decisions: read
   const claimedRefs = new Set([...taken.values()].flatMap(rows => rows.map(refOf)));
   const found = detect(claimedRefs.size ? charges.filter(row => !claimedRefs.has(refOf(row))) : charges, today, options);
 
-  const byId = new Map(found.map(row => [row.id, row]));
+  const owner = new Map<string, number>();
+  found.forEach((row, index) => { for (const item of row.operations) owner.set(refOf(item), index); });
   const detectedDecisions = decisions.filter((row): row is DetectedDecision => row.kind === "detected");
-  const decisionById = new Map(detectedDecisions.map(row => [row.id, row]));
-  const foundOf = new Map<string, Subscription>();
-  const used = new Set<Subscription>();
-  // Decisions whose id is still found first, then the rest by overlap of operations.
-  for (const decision of detectedDecisions) {
-    const same = byId.get(decision.id);
-    if (same && !used.has(same)) {
-      foundOf.set(decision.id, same);
-      used.add(same);
+  type Claim = { decision: DetectedDecision; part: string | null };
+  const pairs: { claim: Claim; index: number; overlap: number; order: number }[] = [];
+  let order = 0;
+  const claim = (item: Claim, anchor: DetectedDecision["anchor"]) => {
+    const counts = new Map<number, number>();
+    for (const ref of refsSet(anchor)) {
+      const index = owner.get(ref);
+      if (index !== undefined) counts.set(index, (counts.get(index) ?? 0) + 1);
     }
+    const position = order++;
+    for (const [index, overlap] of counts) pairs.push({ claim: item, index, overlap, order: position });
+  };
+  for (const decision of detectedDecisions) {
+    claim({ decision, part: null }, decision.anchor);
+    for (const part of decision.merged ?? []) claim({ decision, part: part.from }, part.anchor);
   }
-  for (const decision of detectedDecisions) {
-    if (foundOf.has(decision.id)) continue;
-    const refs = new Set(decision.operations.map(([account, id]) => refOf({ account, id })));
-    let best: Subscription | undefined;
-    let overlap = 0;
-    for (const row of found) {
-      if (used.has(row)) continue;
-      const shared = row.operations.filter(item => refs.has(refOf(item))).length;
-      if (shared > overlap) {
-        best = row;
-        overlap = shared;
-      }
-    }
-    if (best) {
-      foundOf.set(decision.id, best);
-      used.add(best);
-    }
+  pairs.sort((a, b) => b.overlap - a.overlap || a.order - b.order || a.index - b.index);
+  const usedFound = new Set<number>();
+  const usedClaim = new Set<string>();
+  const assigned = new Map<string, Map<string | null, Subscription>>();
+  for (const pair of pairs) {
+    const key = JSON.stringify([pair.claim.decision.id, pair.claim.part]);
+    if (usedFound.has(pair.index) || usedClaim.has(key)) continue;
+    usedFound.add(pair.index);
+    usedClaim.add(key);
+    const parts = assigned.get(pair.claim.decision.id) ?? new Map<string | null, Subscription>();
+    parts.set(pair.claim.part, found[pair.index]);
+    assigned.set(pair.claim.decision.id, parts);
   }
 
-  const absorbed = new Map<string, Subscription[]>();
-  const mergedAway = new Set<Subscription>();
-  for (const [id, row] of foundOf) {
-    const decision = decisionById.get(id)!;
-    if (!decision.mergedInto || !foundOf.has(decision.mergedInto) || decision.mergedInto === decision.id) continue;
-    absorbed.set(decision.mergedInto, [...absorbed.get(decision.mergedInto) ?? [], row]);
-    mergedAway.add(row);
-  }
-  const decisionOf = new Map([...foundOf].map(([id, row]) => [row, decisionById.get(id)!]));
+  const decisionIds = new Set(decisions.map(row => row.id));
   const result: Subscription[] = [];
-  for (const row of found) {
-    if (mergedAway.has(row)) continue;
-    const decision = decisionOf.get(row);
-    result.push(detectedView(row, decision, decision ? absorbed.get(decision.id) ?? [] : [], today));
+  found.forEach((row, index) => {
+    if (usedFound.has(index)) return;
+    // An undecided subscription never takes an id a decision already shows.
+    let id = row.id;
+    for (let suffix = 2; decisionIds.has(id); suffix++) id = `${row.id}-${suffix}`;
+    result.push({ ...row, id });
+  });
+  for (const decision of detectedDecisions) {
+    const parts = assigned.get(decision.id);
+    if (!parts) continue;
+    const base = parts.get(null) ?? [...parts.values()][0];
+    const merged = (decision.merged ?? []).map(part => ({ part: part.from, found: parts.get(part.from) }))
+      .filter(item => item.found !== base);
+    result.push(detectedView(base, decision, merged, today));
   }
   for (const decision of manual) result.push(manualView(decision, taken.get(decision.id) ?? [], today));
   return result.sort(listOrder);

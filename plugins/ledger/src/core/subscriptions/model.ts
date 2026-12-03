@@ -35,6 +35,12 @@ export const subscriptionView = z.strictObject({
   amount: amountKind, expectedMinor: unsignedMinor, lastDate: z.iso.date().nullable(), lastMinor: unsignedMinor.nullable(),
   nextDate: z.iso.date(), state: subscriptionState, priceRise: z.boolean(), priceHistory: priceChange.array(),
   total12mMinor: unsignedMinor, hidden: z.boolean(), cancelledOn: z.iso.date().nullable(),
+  /** Days with a second charge of the same subscription: a double charge to look at, the run goes on. */
+  doubleCharges: z.iso.date().array(),
+  /** Charges dated after the owner's cancellation date. */
+  afterCancel: z.int().nonnegative(),
+  /** Found subscriptions merged into this one; `part` is what «Разъединить» takes. */
+  parts: z.array(z.strictObject({ part: z.string(), title: z.string(), operations: z.int().nonnegative() })),
   /** Fields the owner set himself: a recount does not touch them. */
   edited: z.array(z.enum(["title", "period", "minor", "sphere", "category"])),
 });
@@ -46,14 +52,18 @@ export const title = z.string().trim().min(1).max(120);
 export const descriptionMatch = z.strictObject({ kind: z.enum(["contains", "pattern"]), text: z.string().min(1).max(200) });
 const applied = z.strictObject({ token: z.hash("sha256"), changed: z.int().nonnegative() });
 
-/** The owner's word on a found subscription; `operations` keeps it attached when the found id moves. */
+/**
+ * The owner's word on a found subscription. `anchor` — the operations it was about when he first decided: a recount finds
+ * the subscription by the most shared operations, never by the computed id, so older statements, new descriptions or
+ * another split of tariffs do not move the decision. `merged` — anchors of found subscriptions joined into this one
+ * (`from` is the id the owner saw; «Разъединить» removes the part).
+ */
 export const detectedDecision = z.strictObject({
-  id: z.string().min(1).max(64), kind: z.literal("detected"), operations: opRef.array().max(5000),
+  id: z.string().min(1).max(64), kind: z.literal("detected"), anchor: opRef.array().min(1).max(5000),
+  merged: z.array(z.strictObject({ from: z.string().min(1).max(64), anchor: opRef.array().min(1).max(5000) })).max(50).optional(),
   title: title.optional(), period: period.optional(), minor: positiveMinor.optional(),
   sphere: subscriptionSphere.optional(), category: categoryId.nullable().optional(),
   hidden: z.literal(true).optional(), cancelled: z.iso.date().optional(),
-  /** The decision id of the subscription this one was merged into. */
-  mergedInto: z.string().min(1).max(64).optional(),
   applied: applied.optional(),
 });
 /** A subscription the owner added himself; with a template its operations are the debits that match it. */

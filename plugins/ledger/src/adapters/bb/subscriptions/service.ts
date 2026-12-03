@@ -4,6 +4,7 @@ import type { PersonalOperation } from "../../../core/personal/contract.ts";
 import { RuleError, textMatcher } from "../../../core/personal/rules.ts";
 import { regionOf } from "../../../core/personal/summary.ts";
 import type { ManualInput, SubscriptionChange, SubscriptionFilter } from "../../../core/subscriptions/contract.ts";
+import { addMonths } from "../../../core/subscriptions/dates.ts";
 import { forecast, type Horizon } from "../../../core/subscriptions/forecast.ts";
 import type { Charge, Decision, DetectedDecision, Subscription, SubscriptionView } from "../../../core/subscriptions/model.ts";
 import { resolveSubscriptions } from "../../../core/subscriptions/resolve.ts";
@@ -33,7 +34,7 @@ export function createSubscriptions(deps: {
   categories(): readonly Category[];
   accounts(): readonly { id: string; country: string; archived?: boolean }[];
   /** «Личные финансы» labels as the owner: the way «Применить к её операциям» changes operations. */
-  label(actor: Actor, input: { operations: Key[]; sphere: "personal" | "business"; category?: string }): Promise<unknown>;
+  label(actor: Actor, input: { operations: Key[]; sphere: "personal" | "business"; category?: string }): Promise<{ changed: number }>;
   /** Operations ZenMoney holds a decision for (by `keyOf`): they wait, out of the subscriptions. */
   waiting?(): ReadonlySet<string>;
 }) {
@@ -83,34 +84,46 @@ export function createSubscriptions(deps: {
 
   const refsOf = (row: Subscription) => row.operations.slice(-maxRefs).map(item => [item.account, item.id] as [string, string]);
 
-  /** The stored decision of a subscription, or a fresh one for a found subscription the owner has not touched yet. */
+  /**
+   * The stored decision of a subscription, or a fresh one for a found subscription the owner has not touched yet: its
+   * anchor is the operations he sees now, and stays as it is on later changes.
+   */
   function decisionFor(decisions: readonly Decision[], row: Subscription): Decision {
     const stored = decisions.find(item => item.id === row.id);
-    if (stored?.kind === "manual") return stored;
-    return { ...stored, id: row.id, kind: "detected", operations: refsOf(row) } as DetectedDecision;
+    return stored ?? { id: row.id, kind: "detected", anchor: refsOf(row) };
   }
 
-  /** Writes the decisions that changed and journals them; the subscription after the change. */
-  async function write(actor: Actor, id: string, action: string, edit: (current: Decision, row: Subscription, all: readonly Subscription[]) => Decision[]) {
+  /** Writes the decisions that changed (and removes `remove`) and journals them; the subscription after the change. */
+  async function write(actor: Actor, id: string, action: string,
+    edit: (current: Decision, row: Subscription, all: readonly Subscription[], decisions: readonly Decision[]) => { save: Decision[]; remove?: string[] }) {
     const rows = await deps.operations();
     registryTransaction(db, () => {
       const { decisions, subscriptions } = compute(rows);
       const row = find(subscriptions, id);
-      const next = edit(decisionFor(decisions, row), row, subscriptions);
+      const next = edit(decisionFor(decisions, row), row, subscriptions, decisions);
       let written = 0;
-      for (const item of next) if (store.save(item)) written++;
+      for (const item of next.save) if (store.save(item)) written++;
+      for (const item of next.remove ?? []) if (store.remove(item)) written++;
       if (written) store.record(actor.id, action, { id });
     });
     return view(find(compute(rows).subscriptions, id));
   }
 
-  function previewOf(row: Subscription, rows: readonly PersonalOperation[]) {
+  /**
+   * What «Применить к её операциям» would change: its operations whose sphere or category differ from the subscription's.
+   * Operations the owner labelled by hand are counted apart and left alone unless `overwriteManual`. The token covers the
+   * current labels and the last application, so a preview after the owner relabelled by hand is a new one.
+   */
+  function previewOf(row: Subscription, rows: readonly PersonalOperation[], stored: Decision | undefined, overwriteManual: boolean) {
     const own = new Set(row.operations.map(item => keyOf(item.account, item.id)));
-    const writes = rows.filter(item => own.has(keyOf(item.account, item.id))
-      && (item.sphere !== row.sphere || (row.category !== null && item.category !== row.category)))
-      .map(item => ({ account: item.account, id: item.id }));
-    const token = sha256(JSON.stringify(["subscription-apply-v1", row.id, row.sphere, row.category, writes]));
-    return { writes, result: { id: row.id, count: writes.length, sphere: row.sphere, category: row.category, token } };
+    const differing = rows.filter(item => own.has(keyOf(item.account, item.id))
+      && (item.sphere !== row.sphere || (row.category !== null && item.category !== row.category)));
+    const manual = differing.filter(item => item.source === "owner").length;
+    const chosen = overwriteManual ? differing : differing.filter(item => item.source !== "owner");
+    const writes = chosen.map(item => ({ account: item.account, id: item.id }));
+    const token = sha256(JSON.stringify(["subscription-apply-v2", row.id, row.sphere, row.category, overwriteManual,
+      stored?.applied?.token ?? null, chosen.map(item => [item.account, item.id, item.sphere, item.category, item.source])]));
+    return { writes, result: { id: row.id, count: writes.length, manual, overwriteManual, sphere: row.sphere, category: row.category, token } };
   }
 
   return {
@@ -186,24 +199,38 @@ export function createSubscriptions(deps: {
         }
         if (input.match === null) delete next.match;
         else if (input.match !== undefined) next.match = input.match;
-        return [next as Decision];
+        return { save: [next as Decision] };
       });
     },
 
+    /**
+     * `other` becomes a part of `id`: its anchor and its own parts join `id`'s, its decision goes (a chain C→A→T ends as one
+     * subscription). A repeat after a lost answer finds the part already there and writes nothing.
+     */
     merge(actor: Actor, id: string, other: string) {
       if (id === other) throw new SubscriptionError("invalid", "Подписку нельзя объединить саму с собой.");
-      return write(actor, id, "merge", (current, row, all) => {
-        const decisions = store.decisions();
-        const earlier = decisions.find(item => item.id === other);
-        // A repeat after a lost answer: the other one is already part of this one.
-        if (earlier?.kind === "detected" && earlier.mergedInto === id) return [];
+      return write(actor, id, "merge", (current, row, all, decisions) => {
+        if (current.kind !== "detected") throw new SubscriptionError("invalid", "Объединяются только найденные подписки.");
+        if ((current.merged ?? []).some(part => part.from === other)) return { save: [] };
         const second = find(all, other);
-        if (current.kind !== "detected" || second.origin !== "detected") {
-          throw new SubscriptionError("invalid", "Объединяются только найденные подписки.");
-        }
+        if (second.origin !== "detected") throw new SubscriptionError("invalid", "Объединяются только найденные подписки.");
         if (second.currency !== row.currency) throw new SubscriptionError("invalid", "Подписки в разных валютах не объединяются.");
         const absorbed = decisionFor(decisions, second) as DetectedDecision;
-        return [current, { ...absorbed, operations: refsOf(second), mergedInto: id }];
+        const merged = [...current.merged ?? [], { from: other, anchor: absorbed.anchor }, ...absorbed.merged ?? []];
+        if (merged.length > 50) throw new SubscriptionError("invalid", "В одной подписке не больше 50 объединённых.");
+        return { save: [{ ...current, merged }], remove: decisions.some(item => item.id === other) ? [other] : [] };
+      });
+    },
+
+    /** «Разъединить»: the part leaves the subscription and is shown on its own again (without the decisions it had). */
+    unmerge(actor: Actor, id: string, part: string) {
+      return write(actor, id, "unmerge", current => {
+        if (current.kind !== "detected" || !(current.merged ?? []).some(item => item.from === part)) return { save: [] };
+        const merged = (current.merged ?? []).filter(item => item.from !== part);
+        const next = { ...current } as DetectedDecision;
+        if (merged.length) next.merged = merged;
+        else delete next.merged;
+        return { save: [next] };
       });
     },
 
@@ -212,42 +239,51 @@ export function createSubscriptions(deps: {
         const next = { ...current } as Decision & { hidden?: true };
         if (hidden) next.hidden = true;
         else delete next.hidden;
-        return [next];
+        return { save: [next] };
       });
     },
 
+    /** «Отменена» from a day no later than a year ahead; charges before a future day stay in the forecast. */
     cancel(actor: Actor, id: string, date: string | null) {
+      if (date && date > addMonths(deps.today(), 12)) {
+        throw new SubscriptionError("invalid", "Дата отмены — не позже чем через год от сегодняшнего дня.");
+      }
       return write(actor, id, date ? "cancel" : "resume", current => {
         const next = { ...current } as Decision & { cancelled?: string };
         if (date) next.cancelled = date;
         else delete next.cancelled;
-        return [next];
+        return { save: [next] };
       });
     },
 
-    async previewApply(id: string) {
-      const { subscriptions, rows } = await state();
-      return previewOf(find(subscriptions, id), rows).result;
+    async previewApply(id: string, overwriteManual = false) {
+      const { subscriptions, rows, decisions } = await state();
+      return previewOf(find(subscriptions, id), rows, decisions.find(item => item.id === id), overwriteManual).result;
     },
 
-    /** Labels the subscription's operations with its sphere and category as the owner would, after the preview. */
-    async applyToOperations(actor: Actor, id: string, confirmation: string) {
+    /**
+     * Labels the subscription's operations with its sphere and category as the owner would, after the preview; answers
+     * with the number of operations «Личные финансы» actually changed.
+     */
+    async applyToOperations(actor: Actor, id: string, confirmation: string, overwriteManual = false) {
       const { subscriptions, rows, decisions } = await state();
       const row = find(subscriptions, id);
       const stored = decisions.find(item => item.id === id);
       // A repeat of the applied request (e.g. after a lost answer) returns what it did then.
       if (stored?.applied?.token === confirmation) return { id, changed: stored.applied.changed };
-      const { writes, result } = previewOf(row, rows);
+      const { writes, result } = previewOf(row, rows, stored, overwriteManual);
       if (result.token !== confirmation) throw new SubscriptionError("conflict", "Предпросмотр устарел: посмотрите его снова.");
+      let changed = 0;
       for (let start = 0; start < writes.length; start += labelBatch) {
-        await deps.label(actor, { operations: writes.slice(start, start + labelBatch), sphere: row.sphere,
+        const answer = await deps.label(actor, { operations: writes.slice(start, start + labelBatch), sphere: row.sphere,
           ...row.category ? { category: row.category } : {} });
+        changed += answer.changed;
       }
       registryTransaction(db, () => {
-        store.save({ ...decisionFor(store.decisions(), row), applied: { token: confirmation, changed: writes.length } } as Decision);
-        store.record(actor.id, "apply", { id, changed: writes.length });
+        store.save({ ...decisionFor(store.decisions(), row), applied: { token: confirmation, changed } } as Decision);
+        store.record(actor.id, "apply", { id, changed });
       });
-      return { id, changed: writes.length };
+      return { id, changed };
     },
 
     async forecast(range: Horizon) {

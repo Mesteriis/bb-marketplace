@@ -60,6 +60,10 @@ function SubscriptionsData({ call }: Pick<LedgerScreenProps, "call">) {
       await explained(call("subscriptions.merge", { id, other }));
       await refresh();
     },
+    async unmerge(id, part) {
+      await explained(call("subscriptions.unmerge", { id, part }));
+      await refresh();
+    },
     async hide(id, hidden) {
       await explained(call("subscriptions.hide", { id, hidden }));
       await refresh();
@@ -68,12 +72,12 @@ function SubscriptionsData({ call }: Pick<LedgerScreenProps, "call">) {
       await explained(call("subscriptions.cancel", { id, date }));
       await refresh();
     },
-    async previewApply(id) {
-      return schemas["subscriptions.previewApply"].output.parse(await explained(call("subscriptions.previewApply", { id })));
+    async previewApply(id, overwriteManual) {
+      return schemas["subscriptions.previewApply"].output.parse(await explained(call("subscriptions.previewApply", { id, overwriteManual })));
     },
-    async apply(id, token) {
+    async apply(id, token, overwriteManual) {
       const result = schemas["subscriptions.applyToOperations"].output.parse(await explained(call("subscriptions.applyToOperations",
-        { id, confirmation: token })));
+        { id, confirmation: token, overwriteManual })));
       await refresh();
       return result.changed;
     },

@@ -148,3 +148,61 @@ test("своя категория «Табак» — как продукты: о
     category: "5f0c1d6e-0000-4000-8000-0000000000aa" });
   assert.deepEqual((await list(call)).rows, []);
 });
+
+test("ревью 1: цепочка объединений C→A→T — одна подписка с 18 операциями; «Разъединить» возвращает часть", async t => {
+  const { call, es } = await profile(t);
+  const lines = (prefix: string, day: string, amount: string, text: string) =>
+    ["06", "07", "08", "09", "10", "11"].map((month, index) => `${prefix}${index},2026-${month}-${day},-${amount},EUR,${text}`);
+  await csv(call, es, [...lines("t", "03", "5.00", "Synthetic Tee"), ...lines("a", "12", "9.00", "Other Alpha"),
+    ...lines("c", "21", "15.00", "Third Gamma")]);
+  const byTitle = async (title: string) => (await list(call)).rows.find(row => row.title === title)!;
+  const [tee, alpha, gamma] = [await byTitle("Synthetic Tee"), await byTitle("Other Alpha"), await byTitle("Third Gamma")];
+  await call("subscriptions.merge", { id: alpha.id, other: gamma.id });
+  const merged = await call<View & { parts: { part: string; operations: number }[] }>("subscriptions.merge", { id: tee.id, other: alpha.id });
+  assert.deepEqual(merged.parts.map(part => [part.part, part.operations]), [[alpha.id, 6], [gamma.id, 6]]);
+  assert.deepEqual((await list(call)).rows.map(row => row.title), ["Synthetic Tee"]);
+  assert.equal((await call<{ operations: unknown[] }>("subscriptions.get", { id: tee.id })).operations.length, 18);
+  // A repeat after a lost answer changes nothing.
+  assert.deepEqual(await call("subscriptions.merge", { id: tee.id, other: alpha.id }), merged);
+  const split = await call<View & { parts: { part: string }[] }>("subscriptions.unmerge", { id: tee.id, part: gamma.id });
+  assert.deepEqual(split.parts.map(part => part.part), [alpha.id]);
+  assert.deepEqual((await list(call)).rows.map(row => row.title), ["Synthetic Tee", "Third Gamma"]);
+  assert.deepEqual(await call("subscriptions.unmerge", { id: tee.id, part: gamma.id }), split);
+});
+
+test("ревью 1: после ручного возврата разметки — новый токен, применение меняет и отвечает фактом; ручная по умолчанию не трогается", async t => {
+  const { call, es } = await profile(t);
+  await csv(call, es, ["a1,2026-09-20,-20.00,EUR,Synthetic AI sub", "a2,2026-10-20,-20.00,EUR,Synthetic AI sub",
+    "a3,2026-11-20,-20.00,EUR,Synthetic AI sub"]);
+  // The owner labelled one charge by hand before.
+  await call("personal.label", { operations: [{ account: es, id: "a1" }], category: "telecom" });
+  const [found] = (await list(call)).rows;
+  await call("subscriptions.update", { id: found.id, sphere: "business", category: "subscriptions" });
+  type Preview = { count: number; manual: number; token: string };
+  const first = await call<Preview>("subscriptions.previewApply", { id: found.id });
+  assert.deepEqual([first.count, first.manual], [2, 1]);
+  assert.deepEqual(await call("subscriptions.applyToOperations", { id: found.id, confirmation: first.token }), { id: found.id, changed: 2 });
+  const labels = async () => (await call<{ rows: { id: string; sphere: string; category: string | null }[] }>("personal.operations"))
+    .rows.map(row => [row.id, row.sphere, row.category]);
+  assert.deepEqual(await labels(), [["a3", "business", "subscriptions"], ["a2", "business", "subscriptions"], ["a1", "personal", "telecom"]]);
+  // The owner puts the two back by hand: a new preview is a new token, applying really changes them.
+  await call("personal.label", { operations: [{ account: es, id: "a2" }, { account: es, id: "a3" }], sphere: "personal", category: "other" });
+  const again = await call<Preview>("subscriptions.previewApply", { id: found.id, overwriteManual: true });
+  assert.notEqual(again.token, first.token);
+  assert.deepEqual([again.count, again.manual], [3, 3]);
+  assert.deepEqual(await call("subscriptions.applyToOperations", { id: found.id, confirmation: again.token, overwriteManual: true }),
+    { id: found.id, changed: 3 });
+  assert.deepEqual(await labels(), [["a3", "business", "subscriptions"], ["a2", "business", "subscriptions"], ["a1", "business", "subscriptions"]]);
+});
+
+test("ревью 1: дата отмены — не позже чем через год", async t => {
+  const { call, es } = await profile(t);
+  await csv(call, es, ["a1,2026-09-20,-20.00,EUR,Synthetic AI sub", "a2,2026-10-20,-20.00,EUR,Synthetic AI sub",
+    "a3,2026-11-20,-20.00,EUR,Synthetic AI sub"]);
+  const [found] = (await list(call)).rows;
+  await assert.rejects(call("subscriptions.cancel", { id: found.id, date: "9999-12-31" }), { code: "invalid" });
+  const later = await call<View & { cancelledOn: string }>("subscriptions.cancel", { id: found.id, date: "2027-02-01" });
+  assert.deepEqual([later.state, later.cancelledOn], ["active", "2027-02-01"]);
+  const year = await call<Forecast>("subscriptions.forecast", { horizon: "12m" });
+  assert.deepEqual(year.payments.map(row => row.date), ["2026-12-20", "2027-01-20"]);
+});

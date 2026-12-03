@@ -51,6 +51,9 @@ function Facts({ row }: { row: SubscriptionView }) {
       {row.edited.length && row.origin === "detected" ? " · есть ваши правки" : ""}
     </p>
     {rise && <Notice tone="warning">{rise}.</Notice>}
+    {row.doubleCharges.length > 0 && <Notice tone="warning">Двойное списание: {row.doubleCharges.map(formatDay).join(", ")}.</Notice>}
+    {row.afterCancel > 0 && row.cancelledOn && <Notice tone="warning">После отмены с {formatDay(row.cancelledOn)} прошло
+      списаний: {row.afterCancel}.</Notice>}
   </>;
 }
 
@@ -60,6 +63,17 @@ function EditForm({ row, catalog, update, previewApply, apply, reload }: Props &
     nextDate: row.nextDate as string | undefined, match: "",
   });
   const [preview, setPreview] = useState<ApplyPreview>();
+  // The box answers at once; the preview for it follows.
+  const [overwrite, setOverwrite] = useState(false);
+  const ask = (overwrite: boolean) => action.run(async () => {
+    setOverwrite(overwrite);
+    const result = await previewApply(row.id, overwrite);
+    if (!result.count && !result.manual) {
+      setPreview(undefined);
+      return "Все её операции уже стоят в этой сфере и категории.";
+    }
+    setPreview(result);
+  });
   const action = useAction();
   const minor = minorOf(value.minor);
   const manual = row.origin === "manual";
@@ -102,32 +116,41 @@ function EditForm({ row, catalog, update, previewApply, apply, reload }: Props &
     </FieldGrid>
     <div className="ledger-subscriptions-actions">
       <Button rank="primary" disabled={action.busy || !minor || !value.title.trim() || (manual && !value.nextDate)} onClick={save}>Сохранить</Button>
-      {row.lastDate && <Button disabled={action.busy} onClick={() => action.run(async () => {
-        const result = await previewApply(row.id);
-        if (!result.count) return "Все её операции уже стоят в этой сфере и категории.";
-        setPreview(result);
-      })}>Применить к её операциям</Button>}
+      {row.lastDate && <Button disabled={action.busy} onClick={() => void ask(false)}>Применить к её операциям</Button>}
     </div>
     {action.feedback}
     {preview && <ConfirmDialog title="Применить к её операциям" confirm={`Разметить: ${preview.count}`} busy={action.busy}
-      onCancel={() => setPreview(undefined)} onConfirm={() => action.run(async () => {
-        const changed = await apply(row.id, preview.token);
+      canConfirm={preview.count > 0 && preview.overwriteManual === overwrite} onCancel={() => setPreview(undefined)} onConfirm={() => action.run(async () => {
+        const changed = await apply(row.id, preview.token, preview.overwriteManual);
         setPreview(undefined);
         reload();
         return `Размечено операций: ${changed}.`;
       })}>
       <p>Операций, у которых изменится разметка: {preview.count}. Они получат сферу «{subscriptionSphereLabels[preview.sphere]}»
         {preview.category ? ` и категорию «${categoryName(catalog, preview.category)}»` : ""} как ручную разметку в «Личных финансах».</p>
+      {preview.manual > 0 && <label className="ledger-subscriptions-check">
+        <input type="checkbox" checked={overwrite} disabled={action.busy} onChange={event => void ask(event.target.checked)} />
+        Перезаписать и вашу ручную разметку ({preview.manual} {preview.overwriteManual ? "входят в число выше" : "сейчас не трогаются"})
+      </label>}
     </ConfirmDialog>}
   </section>;
 }
 
-function Decisions({ row, rows, merge, hide, cancel, close }: Props & { row: SubscriptionView }) {
+function Decisions({ row, rows, merge, unmerge, hide, cancel, close }: Props & { row: SubscriptionView }) {
   const [other, setOther] = useState("");
   const [cancelOn, setCancelOn] = useState<string | undefined>();
   const action = useAction();
   const mergeable = rows.filter(item => item.id !== row.id && item.origin === "detected" && item.currency === row.currency);
   return <section className="ledger-subscriptions-form" aria-label="Решения по подписке">
+    {row.parts.length > 0 && <ul className="ledger-subscriptions-parts" aria-label="Объединённые подписки">
+      {row.parts.map(part => <li key={part.part}>
+        <span>{part.title} · списаний: {part.operations}</span>
+        <Button rank="quiet" disabled={action.busy} aria-label={`Разъединить «${part.title}»`} onClick={() => action.run(async () => {
+          await unmerge(row.id, part.part);
+          close();
+        })}>Разъединить</Button>
+      </li>)}
+    </ul>}
     {row.origin === "detected" && mergeable.length > 0 && <div className="ledger-subscriptions-inline">
       <Field label="Объединить с">{control => <select {...control} value={other} onChange={event => setOther(event.target.value)}>
         <option value="">Выберите подписку</option>
@@ -171,7 +194,8 @@ function History({ data, catalog }: { data: SubscriptionCardData; catalog: reado
       ]} groups={[{ id: "charges", rows: operations.map(item => ({
         id: `${item.account}/${item.id}`,
         cells: {
-          date: formatDay(item.date), account: <span className="ledger-subscriptions-nowrap">{item.accountTitle}</span>,
+          date: row.cancelledOn && item.date > row.cancelledOn ? <span className="ledger-subscriptions-lines">
+            <span>{formatDay(item.date)}</span><span className="ledger-subscriptions-rise">после отмены</span></span> : formatDay(item.date), account: <span className="ledger-subscriptions-nowrap">{item.accountTitle}</span>,
           description: <span className="ledger-subscriptions-clamp" title={item.description}>{item.description}</span>,
           amount: <span className="ledger-subscriptions-amount">{amount(item.minor, item.currency)}</span>,
           label: <span className="ledger-subscriptions-lines ledger-subscriptions-words"><span>{sphereLabels[item.sphere]}</span>

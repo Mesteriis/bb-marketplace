@@ -26,8 +26,10 @@ export function registerSubscriptions(bb: BbPluginApi, subscriptions: Subscripti
     "subscriptions.merge": ({ id, other }) => run(actor => subscriptions.merge(actor, id, other)),
     "subscriptions.hide": ({ id, hidden }) => run(actor => subscriptions.hide(actor, id, hidden)),
     "subscriptions.cancel": ({ id, date }) => run(actor => subscriptions.cancel(actor, id, date)),
-    "subscriptions.previewApply": ({ id }) => run(() => subscriptions.previewApply(id)),
-    "subscriptions.applyToOperations": ({ id, confirmation }) => run(actor => subscriptions.applyToOperations(actor, id, confirmation)),
+    "subscriptions.unmerge": ({ id, part }) => run(actor => subscriptions.unmerge(actor, id, part)),
+    "subscriptions.previewApply": ({ id, overwriteManual }) => run(() => subscriptions.previewApply(id, overwriteManual)),
+    "subscriptions.applyToOperations": ({ id, confirmation, overwriteManual }) =>
+      run(actor => subscriptions.applyToOperations(actor, id, confirmation, overwriteManual)),
     "subscriptions.forecast": ({ horizon }) => run(() => subscriptions.forecast(horizon)),
   });
 }

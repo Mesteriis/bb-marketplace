@@ -27,8 +27,9 @@ test("копии: снимок 4f6193a6 восстанавливается, ре
   assert.deepEqual([counts.ledger_bank_operations, counts.ledger_personal_labels, counts.ledger_subscription_decisions], [4, 4, 0]);
   restore(target.db, snapshot);
   const { rows } = await target.call<List>("subscriptions.list");
+  // One charge of three is labelled «Подписки и сервисы»: not more than half, so the subscription has no category (review 1).
   assert.deepEqual(rows.map(row => [row.title, row.category, row.nextDate, row.state]),
-    [["Streamly Synthetic", "subscriptions", "2026-12-05", "active"]]);
+    [["Streamly Synthetic", null, "2026-12-05", "active"]]);
 });
 
 test("копии: новый снимок с решениями восстанавливается; испорченное решение отклоняется проверкой", async t => {

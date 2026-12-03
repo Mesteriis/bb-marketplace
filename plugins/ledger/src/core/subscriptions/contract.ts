@@ -35,7 +35,12 @@ export const subscriptionOperation = charge.extend({ accountTitle: z.string() })
 export type SubscriptionOperation = z.output<typeof subscriptionOperation>;
 
 const applyPreview = z.strictObject({
-  id, count: z.int().nonnegative(), sphere: subscriptionSphere, category: categoryId.nullable(), token: z.hash("sha256"),
+  id,
+  /** Operations that will change. */
+  count: z.int().nonnegative(),
+  /** Of the differing operations, those the owner labelled by hand: changed only with `overwriteManual`. */
+  manual: z.int().nonnegative(), overwriteManual: z.boolean(),
+  sphere: subscriptionSphere, category: categoryId.nullable(), token: z.hash("sha256"),
 });
 export type ApplyPreview = z.output<typeof applyPreview>;
 
@@ -57,10 +62,12 @@ export const subscriptionRpcSchemas = {
   "subscriptions.hide": { input: z.strictObject({ id, hidden: z.boolean() }), output: subscriptionView },
   /** «Отменена» from a date; `date: null` resumes it. */
   "subscriptions.cancel": { input: z.strictObject({ id, date: z.iso.date().nullable() }), output: subscriptionView },
+  /** «Разъединить»: the merged part (`part` from `parts`) is shown on its own again. */
+  "subscriptions.unmerge": { input: z.strictObject({ id, part: id }), output: subscriptionView },
   /** «Применить к её операциям»: how many of its operations would take its sphere and category. */
-  "subscriptions.previewApply": { input: z.strictObject({ id }), output: applyPreview },
+  "subscriptions.previewApply": { input: z.strictObject({ id, overwriteManual: z.boolean().optional() }), output: applyPreview },
   "subscriptions.applyToOperations": {
-    input: z.strictObject({ id, confirmation: z.hash("sha256") }),
+    input: z.strictObject({ id, confirmation: z.hash("sha256"), overwriteManual: z.boolean().optional() }),
     output: z.strictObject({ id, changed: z.int().nonnegative() }),
   },
   "subscriptions.forecast": { input: z.strictObject({ horizon }), output: forecastSchema },

@@ -19,7 +19,7 @@ export function addMonths(date: string, months: number) {
 
 /** Length, tolerance in days and average length of each period. */
 export const periods: Record<Period, { tolerance: number; average: number; minimum: number }> = {
-  week: { tolerance: 2, average: 7, minimum: 3 },
+  week: { tolerance: 1, average: 7, minimum: 4 },
   month: { tolerance: 4, average: 30.436875, minimum: 3 },
   quarter: { tolerance: 7, average: 91.310625, minimum: 3 },
   year: { tolerance: 10, average: 365.2425, minimum: 2 },

@@ -26,6 +26,12 @@ export function openSubscriptionStore(db: ImportDatabase) {
         ON CONFLICT(id) DO UPDATE SET body=excluded.body, at=excluded.at`).run(value.id, body, new Date().toISOString());
       return true;
     },
+    /** Removes a decision; false when there was none. */
+    remove(id: string) {
+      const known = Boolean(db.prepare(`SELECT 1 FROM ${subscriptionDecisionsTable} WHERE id=?`).get(id));
+      db.prepare(`DELETE FROM ${subscriptionDecisionsTable} WHERE id=?`).run(id);
+      return known;
+    },
     record(actor: string, action: string, detail: unknown) {
       db.prepare(`INSERT INTO ${subscriptionJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`)
         .run(actor, new Date().toISOString(), action, JSON.stringify(detail));

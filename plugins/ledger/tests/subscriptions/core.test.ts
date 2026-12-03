@@ -16,10 +16,10 @@ const brief = (row: { title: string; period: string; expectedMinor: string; next
   [row.title, row.period, row.expectedMinor, row.nextDate];
 
 test("получатель: маска карты, регистр и служебные слова не различают; разные имена — разные", () => {
-  assert.equal(payeeKey("Anthropic* claude sub · Pago con tarjeta · •• 1234"), "anthropic claude sub");
-  assert.equal(payeeKey("ANTHROPIC* CLAUDE SUB"), "anthropic claude sub");
+  assert.equal(payeeKey("Anthropic* claude sub · Pago con tarjeta · •• 1234"), "anthropic");
+  assert.equal(payeeKey("ANTHROPIC* CLAUDE SUB"), "anthropic");
   assert.equal(payeeKey("Compra tarjeta 4567 NETFLIX.COM 20261105 Madrid"), "netflix");
-  assert.equal(payeeKey("SPOTIFY P3A1B2C9D Stockholm"), "spotify stocholm");
+  assert.equal(payeeKey("SPOTIFY P3A1B2C9D Stockholm"), "spotify");
   assert.equal(payeeKey("•• 1234 · 05.11.2026"), null);
 });
 
@@ -97,10 +97,10 @@ test("решения владельца: ручная без истории в �
     ...monthly(months, "-49900", "Яндекс Плюс", { currency: "RUB", region: "RU", account: "acct-ru" })];
   const detected = detect(charges, "2026-12-01");
   const netflix = detected.find(row => row.key === "netflix")!;
-  const video = detected.find(row => row.key === "synthetic video")!;
+  const video = detected.find(row => row.title === "Synthetic Video")!;
   const decisions = decisionsFor([
-    { id: netflix.id, kind: "detected", operations: netflix.operations.map(row => [row.account, row.id]), hidden: true },
-    { id: video.id, kind: "detected", operations: video.operations.map(row => [row.account, row.id]), cancelled: "2026-11-20" },
+    { id: netflix.id, kind: "detected", anchor: netflix.operations.map(row => [row.account, row.id]), hidden: true },
+    { id: video.id, kind: "detected", anchor: video.operations.map(row => [row.account, row.id]), cancelled: "2026-11-20" },
     { id: "5f0c1d6e-0000-4000-8000-000000000001", kind: "manual", title: "Synthetic Hosting", minor: "1500", currency: "EUR",
       region: "ES", period: "month", nextDate: "2026-12-20", sphere: "business", category: "subscriptions" },
   ]);
@@ -138,12 +138,12 @@ test("правка, объединение и шаблон ручной подп
   const charges = [...monthly(months, "-999", "Synthetic Cloud EU"), ...monthly(months, "-300", "SYNTH CLOUD STORAGE"),
     ...monthly(months, "-450", "Gym Synthetic Club")];
   const detected = detect(charges, "2026-12-01");
-  const cloud = detected.find(row => row.key === "synthetic cloud")!;
-  const storage = detected.find(row => row.key === "synth cloud storage")!;
+  const cloud = detected.find(row => row.title === "Synthetic Cloud EU")!;
+  const storage = detected.find(row => row.title === "SYNTH CLOUD STORAGE")!;
   const decisions: Decision[] = [
-    { id: cloud.id, kind: "detected", operations: cloud.operations.map(row => [row.account, row.id]), title: "Облако", period: "month",
-      sphere: "business", category: "subscriptions" },
-    { id: storage.id, kind: "detected", operations: storage.operations.map(row => [row.account, row.id]), mergedInto: cloud.id },
+    { id: cloud.id, kind: "detected", anchor: cloud.operations.map(row => [row.account, row.id]), title: "Облако", period: "month",
+      sphere: "business", category: "subscriptions",
+      merged: [{ from: storage.id, anchor: storage.operations.map(row => [row.account, row.id]) }] },
     { id: "5f0c1d6e-0000-4000-8000-000000000002", kind: "manual", title: "Спортзал", match: { kind: "pattern", text: "gym*club" },
       minor: "450", currency: "EUR", region: "ES", period: "month", nextDate: "2026-12-10", sphere: "personal", category: null },
   ];
@@ -159,7 +159,7 @@ test("решение переходит к найденной подписке �
   const months = ["2026-08-10", "2026-09-10", "2026-10-10", "2026-11-10"];
   const charges = monthly(months, "-999", "Synthetic Radio");
   const [first] = detect(charges, "2026-12-01");
-  const decision: Decision = { id: first.id, kind: "detected", operations: first.operations.map(row => [row.account, row.id]),
+  const decision: Decision = { id: first.id, kind: "detected", anchor: first.operations.map(row => [row.account, row.id]),
     title: "Радио" };
   const older = charge("2026-07-10", "-999", "SYNTHETIC RADIO");
   const result = resolveSubscriptions([older, ...charges], [decision], "2026-12-01");
@@ -199,6 +199,7 @@ test("неделя — только со стабильной суммой: по
   const shop = ["2026-11-02", "2026-11-09", "2026-11-16"].map((date, index) =>
     charge(date, ["-4250", "-1820", "-2500"][index], "Pago con tarjeta · MERCADONA SINTESIS · Tarjeta •• 1111"));
   assert.deepEqual(detect(shop, "2026-11-20"), []);
-  const lessons = ["2026-11-02", "2026-11-09", "2026-11-16"].map(date => charge(date, "-1500", "Pago con tarjeta · Synthetic Yoga Studio · Tarjeta •• 1111"));
+  // From review 1: a week needs four charges at least.
+  const lessons = ["2026-10-26", "2026-11-02", "2026-11-09", "2026-11-16"].map(date => charge(date, "-1500", "Pago con tarjeta · Synthetic Yoga Studio · Tarjeta •• 1111"));
   assert.deepEqual(detect(lessons, "2026-11-20").map(brief), [["Synthetic Yoga Studio", "week", "1500", "2026-11-23"]]);
 });

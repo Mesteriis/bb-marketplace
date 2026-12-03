@@ -36,6 +36,10 @@ async function seed(rpc, token) {
     ...months.map((month, index) => `pro${index},${month}-08,-200.00,EUR,Pago con tarjeta · SYNTHETIC AI LABS · Tarjeta •• 1111`),
     ...months.slice(2).map((month, index) => `st${index},${month}-05,-9.99,EUR,Pago con tarjeta · STREAMLY SINTETICO · Tarjeta •• 1111`),
     ...months.slice(0, 4).map((month, index) => `gym${index},${month}-01,-35.00,EUR,Recibo · GIMNASIO SINTESIS CLUB`),
+    // Charged twice on one day.
+    "st9,2026-10-05,-9.99,EUR,Pago con tarjeta · STREAMLY SINTETICO · Tarjeta •• 1111",
+    // Possibly cancelled, still within three periods: «под вопросом».
+    ...months.slice(0, 5).map((month, index) => `ra${index},${month}-20,-9.50,EUR,Pago con tarjeta · SYNTHETIC RADIO · Tarjeta •• 1111`),
     "y1,2024-12-20,-99.00,EUR,Pago con tarjeta · SYNTHETIC IDE YEARLY · Tarjeta •• 1111",
     "y2,2025-12-19,-99.00,EUR,Pago con tarjeta · SYNTHETIC IDE YEARLY · Tarjeta •• 1111",
     "h1,2026-11-21,-7.00,EUR,Pago con tarjeta · SYNTHETIC HOSTING · Tarjeta •• 1111",
@@ -43,6 +47,8 @@ async function seed(rpc, token) {
   await load(rub.id, months.slice(1).map((month, index) => `r${index},${month}-15,-299.00,RUB,Синтетический Кинотеатр`));
   // The yearly IDE is a business tool: its charges are already labelled Autónomo.
   await call("personal.label", { operations: ["y1", "y2"].map(id => ({ account: personal.id, id })), sphere: "business" });
+  // One AI charge the owner labelled by hand: «Применить к её операциям» leaves it unless asked.
+  await call("personal.label", { operations: [{ account: personal.id, id: "ai0" }], category: "telecom" });
   return { personal: personal.id, rub: rub.id };
 }
 
@@ -69,10 +75,11 @@ test("подписки: найденные, прогноз, карточка, с
     .map(row => [...row.cells].map(cell => cell.innerText.trim())));
   assert.deepEqual((await rowsOf(spain)).map(row => row.slice(0, 8)), [
     ["GIMNASIO SINTESIS CLUB", "Личное", "Без категории", "Месяц", `35,00${nb}€\n01.09.2026`, `35,00${nb}€`, "01.10.2026", "Возможно отменена"],
-    ["STREAMLY SINTETICO", "Личное", "Без категории", "Месяц", `9,99${nb}€\n05.11.2026`, `9,99${nb}€`, "05.12.2026", "Активна"],
+    ["STREAMLY SINTETICO", "Личное", "Без категории", "Месяц", `9,99${nb}€\n05.11.2026`, `9,99${nb}€\nдвойное списание`, "05.12.2026", "Активна"],
     ["SYNTHETIC AI LABS", "Личное", "Без категории", "Месяц", `22,00${nb}€\n14.11.2026`, `22,00${nb}€\n↑ рост цены`, "14.12.2026", "Активна"],
     ["SYNTHETIC AI LABS", "Личное", "Без категории", "Месяц", `200,00${nb}€\n08.11.2026`, `200,00${nb}€`, "08.12.2026", "Активна"],
     ["SYNTHETIC IDE YEARLY", "Autónomo", "Без категории", "Год", `99,00${nb}€\n19.12.2025`, `99,00${nb}€`, "19.12.2026", "Активна"],
+    ["SYNTHETIC RADIO", "Личное", "Без категории", "Месяц", `9,50${nb}€\n20.10.2026`, `9,50${nb}€`, "20.11.2026", "Возможно отменена"],
   ]);
   assert.deepEqual((await rowsOf(russia)).map(row => row.slice(0, 8)), [
     ["Синтетический Кинотеатр", "Личное", "Без категории", "Месяц", `299,00${nb}₽\n15.11.2026`, `299,00${nb}₽`, "15.12.2026", "Активна"],
@@ -81,8 +88,11 @@ test("подписки: найденные, прогноз, карточка, с
   const metrics = async () => (await upcoming.locator(".ledger-metric").evaluateAll(items => items.map(item => item.innerText.trim()
     .replace(/\s+/gu, " "))));
   assert.deepEqual(await metrics(), [
-    `Испания · Личное 266,99 € списаний: 4`, `Испания · Autónomo 99,00 € списаний: 1`, `Россия · Личное 299,00 ₽ списаний: 1`,
+    `Испания · Личное 231,99 € списаний: 3`, `Испания · Autónomo 99,00 € списаний: 1`, `Россия · Личное 299,00 ₽ списаний: 1`,
   ]);
+  // Possibly cancelled: the radio (next 20.12) is apart from the totals; the gym is three months past its last charge.
+  assert.equal((await upcoming.getByRole("note", { name: "Под вопросом" }).innerText()).replace(/\s+/gu, " "),
+    "Под вопросом (возможно отменены, в итог не входят): Испания · Личное 9,50 € (1).");
 
   async function shoot(name) {
     for (const [width, theme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]]) {
@@ -122,11 +132,26 @@ test("подписки: найденные, прогноз, карточка, с
   await shoot("card");
   await card.getByRole("button", { name: "Применить к её операциям" }).click();
   const dialog = page.getByRole("dialog", { name: "Применить к её операциям" });
-  await dialog.getByText(/^Операций, у которых изменится разметка: 6\./u).waitFor();
+  await dialog.getByText(/^Операций, у которых изменится разметка: 5\./u).waitFor();
   await shoot("apply");
+  await dialog.getByRole("checkbox", { name: /^Перезаписать и вашу ручную разметку \(1/u }).check();
+  await dialog.getByText(/^Операций, у которых изменится разметка: 6\./u).waitFor();
   await dialog.getByRole("button", { name: "Разметить: 6" }).click();
   await card.getByText("Размечено операций: 6.", { exact: true }).waitFor();
   assert.deepEqual((await metrics())[1], `Испания · Autónomo 121,00 € списаний: 2`);
+
+  // Merge the radio into the stream, then «Разъединить».
+  await spain.getByRole("button", { name: "Открыть подписку STREAMLY SINTETICO" }).click();
+  let stream = spain.getByRole("group", { name: "Подписка STREAMLY SINTETICO" });
+  await stream.getByRole("combobox", { name: "Объединить с" }).selectOption({ label: `SYNTHETIC RADIO · 9,50${nb}€` });
+  await stream.getByRole("button", { name: "Объединить", exact: true }).click();
+  await spain.getByRole("button", { name: "Открыть подписку SYNTHETIC RADIO" }).waitFor({ state: "detached" });
+  await spain.getByRole("button", { name: "Открыть подписку STREAMLY SINTETICO" }).click();
+  stream = spain.getByRole("group", { name: "Подписка STREAMLY SINTETICO" });
+  await stream.getByRole("list", { name: "Объединённые подписки" }).getByText("SYNTHETIC RADIO · списаний: 5", { exact: true }).waitFor();
+  await shoot("merged");
+  await stream.getByRole("button", { name: "Разъединить «SYNTHETIC RADIO»" }).click();
+  await spain.getByRole("button", { name: "Открыть подписку SYNTHETIC RADIO" }).waitFor();
 
   // «Это не подписка» for the gym, «Отменена» for the cinema.
   await spain.getByRole("button", { name: "Открыть подписку GIMNASIO SINTESIS CLUB" }).click();

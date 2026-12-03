@@ -36,10 +36,11 @@ export interface SubscriptionsScreenProps {
   create(input: Omit<ManualInput, "id">): Promise<void>;
   update(change: SubscriptionChange): Promise<void>;
   merge(id: string, other: string): Promise<void>;
+  unmerge(id: string, part: string): Promise<void>;
   hide(id: string, hidden: boolean): Promise<void>;
   cancel(id: string, date: string | null): Promise<void>;
-  previewApply(id: string): Promise<ApplyPreview>;
-  apply(id: string, token: string): Promise<number>;
+  previewApply(id: string, overwriteManual: boolean): Promise<ApplyPreview>;
+  apply(id: string, token: string, overwriteManual: boolean): Promise<number>;
 }
 
 const columns = [
@@ -115,6 +116,10 @@ function Upcoming({ forecast }: { forecast: Forecast }) {
         })}
       </div>
       : <EmptyState>Списаний по подпискам до {formatDay(forecast.to)} не ожидается.</EmptyState>}
+    {forecast.doubtful.length > 0 && <p className="ledger-subscriptions-muted" role="note" aria-label="Под вопросом">
+      Под вопросом (возможно отменены, в итог не входят): {forecast.doubtful.map(row =>
+        `${regionTitles[row.region]} · ${subscriptionSphereLabels[row.sphere]} ${amount(row.minor, row.currency)} (${row.count})`).join("; ")}.
+    </p>}
   </section>;
 }
 
@@ -141,7 +146,9 @@ function RegionBlock(props: SubscriptionsScreenProps & { region: "ES" | "RU"; ro
             <span className="ledger-subscriptions-muted">{formatDay(row.lastDate)}</span></span> : "—",
           expected: <span className="ledger-subscriptions-lines ledger-subscriptions-end">
             <span className="ledger-subscriptions-amount">{expectedText(row)}</span>
-            {rise && <span className="ledger-subscriptions-rise" title={rise}>↑ рост цены</span>}</span>,
+            {rise && <span className="ledger-subscriptions-rise" title={rise}>↑ рост цены</span>}
+            {row.doubleCharges.length > 0 && <span className="ledger-subscriptions-rise"
+              title={`Двойное списание: ${row.doubleCharges.map(formatDay).join(", ")}`}>двойное списание</span>}</span>,
           next: row.state === "cancelled" ? "—" : formatDay(row.nextDate),
           state: <span className="ledger-subscriptions-state" data-state={row.state}>{stateLabels[row.state]}</span>,
           action: <Button rank="quiet" className="ledger-subscriptions-nowrap" aria-expanded={open === row.id}

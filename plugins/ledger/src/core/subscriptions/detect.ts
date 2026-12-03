@@ -9,14 +9,16 @@ export type { Charge } from "./model.ts";
 const numbered = /\d.*\d.*\d/u;
 
 /**
- * The payee of a description: its first three name words in order and the kinds of place it names. Card masks, numbers,
- * dates, cities and words about how it was paid drop out; null when no name is left.
+ * The payee of a description: its distinctive name — the first name word (transliterated and brought to one spelling by
+ * `payeeWords`), or a known abbreviation's whole name — and the kinds of place it names. Tails that vary («Amsterdam NL»,
+ * «g.co/helppay», «Plus» against «+»), card masks, numbers, dates, cities and words about how it was paid do not split a
+ * subscription: several subscriptions of one payee are told apart by amount and day, not by the key. Null without a name.
  */
 export function payeeKey(description: string): string | null {
-  const { names, kinds } = payeeWords(description);
-  const kept = names.filter(word => !numbered.test(word)).slice(0, 3);
-  if (!kept.length) return null;
-  return [...kept, ...[...kinds].sort()].join(" ");
+  const { names, whole, kinds } = payeeWords(description);
+  const name = names.find(word => !numbered.test(word)) ?? whole[0];
+  if (!name) return null;
+  return [name, ...[...kinds].sort()].join(" ");
 }
 
 /**
@@ -76,15 +78,16 @@ function fits(rows: readonly Charge[], period: Period) {
     high = Math.max(high, offset);
     if (high - low > 2 * tolerance) return false;
   }
-  return gaps <= Math.floor((rows.length - 1) / 4);
+  // A week has no missed steps: a weekly habit with gaps is shopping, not a subscription.
+  return period === "week" ? gaps === 0 : gaps <= Math.floor((rows.length - 1) / 4);
 }
 
 const order: readonly Period[] = ["week", "month", "quarter", "year"];
-/** Spread of the amounts within a fifth of their median. */
-function stableAmounts(rows: readonly Charge[]) {
+/** Every amount within `percent` of the median. */
+function stableAmounts(rows: readonly Charge[], percent: bigint) {
   const sorted = rows.map(row => BigInt(absolute(row.minor))).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
   const median = sorted[Math.floor((sorted.length - 1) / 2)];
-  return (sorted[sorted.length - 1] - sorted[0]) * 100n <= median * 20n;
+  return sorted.every(value => (value > median ? value - median : median - value) * 100n <= median * percent);
 }
 
 function majority<T extends string>(values: readonly T[], fallback: T | null) {
@@ -98,7 +101,9 @@ export function defaultsOf(rows: readonly Charge[]) {
   const business = rows.filter(row => row.sphere === "business").length;
   const personal = rows.filter(row => row.sphere !== "business").length;
   const sphere: SubscriptionSphere = business > personal ? "business" : "personal";
-  const category = majority(rows.flatMap(row => row.category ? [row.category] : []), null);
+  // A category stands for the subscription when more than half of its charges have it: one hand-labelled charge does not.
+  const common = majority(rows.flatMap(row => row.category ? [row.category] : []), null);
+  const category = common !== null && rows.filter(row => row.category === common).length * 2 > rows.length ? common : null;
   const ru = rows.filter(row => row.region === "RU").length;
   const region: Region = ru > rows.length - ru ? "RU" : "ES";
   return { sphere, category, region };
@@ -134,10 +139,11 @@ export function measure(rows: readonly Charge[], period: Period, today: string) 
   const priceRise = Boolean(lastChange && BigInt(lastChange.toMinor) > BigInt(lastChange.fromMinor) && heldBefore >= 2);
   const lastDate = rows[rows.length - 1].date;
   const nextDate = addPeriods(lastDate, period, 1);
+  const doubleCharges = [...new Set(rows.filter((row, index) => index > 0 && rows[index - 1].date === row.date).map(row => row.date))];
   const since = addPeriods(today, "year", -1);
   const total = rows.reduce((sum, row) => row.date > since && row.date <= today ? sum + BigInt(absolute(row.minor)) : sum, 0n);
   return {
-    amount, lastDate, lastMinor: last.toString(), nextDate, priceHistory, priceRise, total12mMinor: total.toString(),
+    amount, lastDate, lastMinor: last.toString(), nextDate, priceHistory, priceRise, total12mMinor: total.toString(), doubleCharges,
     state: stateOf(lastDate, nextDate, period, today),
   };
 }
@@ -165,7 +171,7 @@ const medianOf = (values: readonly number[]) => [...values].sort((a, b) => a - b
  * amounts become separate runs; a purchase that fits no schedule stays alone. A run where other charges of the same size
  * crowd its days is a habit (a bakery every morning), not a subscription.
  */
-function runs(items: readonly Item[], period: Period, taken: Set<Item>, habitual: Set<Item>) {
+function runs(items: readonly Item[], period: Period, taken: Set<Item>, habitual: Set<Item>, valid: (run: readonly Item[]) => boolean) {
   const { tolerance, minimum } = periods[period];
   const days = items.map(item => item.day);
   const firstAt = (value: number) => {
@@ -203,7 +209,7 @@ function runs(items: readonly Item[], period: Period, taken: Set<Item>, habitual
     for (;;) {
       const reference = medianOf(run.map(item => item.size));
       let best: { item: Item; step: number; offset: number; score: number } | undefined;
-      for (const ahead of [1, 2]) {
+      for (const ahead of period === "week" ? [1] : [1, 2]) {
         const target = dayNumber(addPeriods(start.row.date, period, step + ahead));
         const from = target + high - 2 * tolerance;
         const to = target + low + 2 * tolerance;
@@ -226,7 +232,8 @@ function runs(items: readonly Item[], period: Period, taken: Set<Item>, habitual
     if (run.length < minimum) continue;
     const reference = medianOf(run.map(item => item.size));
     const crowded = run.reduce((sum, item) => sum + crowd(item, reference, members), 0);
-    if (crowded * 2 > run.length) continue;
+    // A run that fails the period's checks leaves its charges free for the next start and the next period.
+    if (crowded * 2 > run.length || !valid(run)) continue;
     for (const item of run) taken.add(item);
     found.push(run);
   }
@@ -255,8 +262,15 @@ function joined(found: Item[][], period: Period) {
 
 /** Categories that are spending habits, not subscriptions: proposed only when the owner adds one himself. */
 export const habitCategories: ReadonlySet<string> = new Set(["groceries", "cafe", "transport", "cash"]);
-/** A credit card paid off from the current account is a repayment, not a subscription. */
-const repayment = /adeudo mensual( de)? tarjeta|pago (de )?tarjeta de cr[eé]dito|погашени|перевод на карту|card repayment/iu;
+/**
+ * Not a subscription whatever its regularity: a credit card paid off, money sent to people (Bizum, a transfer, a transfer
+ * by phone number or SBP, to another contract) and prepaid cards topped up — rent or a taxi driver paid by transfer too.
+ */
+const notSubscription = new RegExp([
+  "adeudo mensual( de)? tarjeta", "pago (de )?tarjeta de cr[eé]dito", "погашени", "перевод на карту", "card repayment",
+  "bizum", "transferencia (realizada|emitida|enviada|inmediata)", "перевод по номеру телефона", "сбп",
+  "internal transfer to contract", "recarga de tarjetas? prepago",
+].join("|"), "iu");
 
 /**
  * Subscriptions found in the debits as they are, without the owner's decisions. Runs whose charges mostly stand in a
@@ -267,7 +281,7 @@ export function detect(charges: readonly Charge[], today: string, options: { exc
   const groups = new Map<string, Item[]>();
   const keys = new Map<string, string | null>();
   for (const row of charges) {
-    if (!eligible(row) || repayment.test(row.description)) continue;
+    if (!eligible(row) || notSubscription.test(row.description)) continue;
     let key = keys.get(row.description);
     if (key === undefined) {
       key = payeeKey(row.description);
@@ -288,18 +302,28 @@ export function detect(charges: readonly Charge[], today: string, options: { exc
     const taken = new Set<Item>();
     const habitual = new Set<Item>();
     for (const period of order) {
-      for (const run of joined(runs(items, period, taken, habitual), period)) {
+      const valid = (run: readonly Item[]) => {
         const rows = run.map(item => item.row).sort(byDate);
-        if (!fits(rows, period) || (period === "week" && !stableAmounts(rows))) continue;
-        const defaults = defaultsOf(rows);
+        return fits(rows, period) && (period !== "week" || stableAmounts(rows, 2n));
+      };
+      for (const run of joined(runs(items, period, taken, habitual, valid), period)) {
+        const schedule = run.map(item => item.row).sort(byDate);
+        if (!fits(schedule, period)) continue;
+        const defaults = defaultsOf(schedule);
         if (defaults.category !== null && excluded.has(defaults.category)) continue;
+        // A second charge of about the same amount on a day of the run is a double charge of this subscription.
+        const reference = medianOf(run.map(item => item.size));
+        const onDays = new Set(run.map(item => item.day));
+        const doubles = items.filter(item => !taken.has(item) && onDays.has(item.day) && near(item.size, reference));
+        for (const item of doubles) taken.add(item);
+        const rows = [...schedule, ...doubles.map(item => item.row)].sort(byDate);
         const latest = rows[rows.length - 1];
         const measured = measure(rows, period, today);
         found.push({
           id: `d-${shortHash(JSON.stringify([key, latest.currency, rows[0].account, rows[0].id]))}`,
           origin: "detected", title: titleOf(latest.description), key, currency: latest.currency, region: defaults.region, period,
           sphere: defaults.sphere, category: defaults.category, expectedMinor: measured.lastMinor, ...measured,
-          hidden: false, cancelledOn: null, edited: [], operations: rows,
+          hidden: false, cancelledOn: null, afterCancel: 0, parts: [], edited: [], operations: rows,
         });
       }
     }
