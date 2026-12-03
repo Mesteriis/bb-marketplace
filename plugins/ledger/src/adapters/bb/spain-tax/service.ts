@@ -119,13 +119,13 @@ export function createSpainTax(deps: SpainTaxDeps) {
     });
   }
 
-  function declarations(year: number): (FiledDeclaration & { id: string })[] {
+  function declarations(year: number): FiledDeclaration[] {
     const results = new Map(store.filed.all().map(row => [row.declarationId, row]));
     const payments = archivePayments(db);
     return archiveDeclarations(db).flatMap(row => {
       if (row.year !== year || row.quarter === null || (row.model !== "303" && row.model !== "130")) return [];
       const result = results.get(row.id);
-      return [{ id: row.id, model: row.model, quarter: row.quarter,
+      return [{ declarationId: row.id, model: row.model, quarter: row.quarter,
         payments: payments.filter(payment => payment.declarationId === row.id).map(payment => payment.minor),
         result: result ? { resultMinor: result.resultMinor, pendingMinor: result.pendingMinor } : null }];
     });

@@ -84,6 +84,8 @@ export type FiledInput = z.output<typeof filedInput>;
 
 export const reconcileRow = z.strictObject({
   quarter, model: z.enum(["303", "130"]),
+  /** The filed declaration of the archive; `null` when none. */
+  declarationId: z.string().nullable(),
   ledgerMinor: signedMinor.nullable(), filedMinor: signedMinor.nullable(),
   /** Ledger − filed; `null` when either is unknown. */
   differenceMinor: signedMinor.nullable(),

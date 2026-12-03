@@ -7,6 +7,8 @@ import { euro } from "./text.ts";
 export type FiledDeclaration = {
   model: "303" | "130"; quarter: number; payments: readonly string[];
   result: { resultMinor: string; pendingMinor: string } | null;
+  /** The archive record, for entering its result. */
+  declarationId?: string;
 };
 type Input = {
   year: number; quarters: readonly number[]; vat: readonly VatQuarterView[];
@@ -16,17 +18,18 @@ type Input = {
 const notFiled = "Не подана: в архиве AEAT нет декларации";
 const paid = "Платежи декларации в архиве AEAT";
 
-function filedOf(model: "303" | "130", quarter: number, filed: Input["filed"]): { minor: string | null; source: string } {
+function filedOf(model: "303" | "130", quarter: number, filed: Input["filed"]): { minor: string | null; source: string; id: string | null } {
   const own = filed.filter(row => row.model === model && row.quarter === quarter);
-  if (!own.length) return { minor: null, source: notFiled };
+  if (!own.length) return { minor: null, source: notFiled, id: null };
+  const id = own[0].declarationId ?? null;
   const entered = own.find(row => row.result);
-  if (entered?.result) return { minor: entered.result.resultMinor, source: "Результат поданной декларации (casilla 71), внесён владельцем" };
+  if (entered?.result) return { minor: entered.result.resultMinor, source: "Результат поданной декларации (casilla 71), внесён владельцем", id };
   const payments = own.flatMap(row => row.payments);
   const total = payments.reduce((sum, minor) => sum + BigInt(minor), 0n);
   // A 130 negativa is paid with 0; a 303 a compensar has no payment at all, so its 0 says nothing of the result.
-  if (payments.length && (model === "130" || total > 0n)) return { minor: total.toString(), source: paid };
+  if (payments.length && (model === "130" || total > 0n)) return { minor: total.toString(), source: paid, id };
   return { minor: null, source: model === "303" ? "Декларация в архиве, результат не внесён: внесите casilla 71"
-    : "Декларация в архиве, платёж не внесён" };
+    : "Декларация в архиве, платёж не внесён", id };
 }
 
 function vatReasons(view: VatQuarterView): string[] {
@@ -71,7 +74,7 @@ export function reconcileYear(input: Input): ReconcileView {
     for (const [model, ledgerMinor, reasons] of pairs) {
       const filed = filedOf(model, quarter, input.filed);
       const differenceMinor = ledgerMinor === null || filed.minor === null ? null : (BigInt(ledgerMinor) - BigInt(filed.minor)).toString();
-      rows.push({ quarter, model, ledgerMinor, filedMinor: filed.minor, differenceMinor, filedSource: filed.source,
+      rows.push({ quarter, model, declarationId: filed.id, ledgerMinor, filedMinor: filed.minor, differenceMinor, filedSource: filed.source,
         reasons: differenceMinor === null || differenceMinor === "0" ? [] : reasons() });
     }
   }

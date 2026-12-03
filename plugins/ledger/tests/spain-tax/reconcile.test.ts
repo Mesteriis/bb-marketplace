@@ -15,7 +15,7 @@ test("сверка 3T: 303 подано −14,11, оценка Ledger 0,00 — �
   const view = reconcileYear({ year: 2026, quarters: [3], vat: [q3],
     irpf: [{ quarter: 3, estimateMinor: "287221" }],
     filed: [
-      { model: "303", quarter: 3, payments: [], result: { resultMinor: "-1411", pendingMinor: "0" } },
+      { model: "303", quarter: 3, payments: [], result: { resultMinor: "-1411", pendingMinor: "0" }, declarationId: "dec-303" },
       { model: "130", quarter: 3, payments: ["281785"], result: null },
     ] });
   assert.deepEqual(view.rows.map(row => [row.quarter, row.model, row.ledgerMinor, row.filedMinor, row.differenceMinor, row.filedSource]), [
@@ -34,6 +34,7 @@ test("сверка 3T: 303 подано −14,11, оценка Ledger 0,00 — �
     "Доход в оценке — по дате поступления оплаты, в декларации — по дате счёта.",
   ]);
   assert.equal(view.review, "needs_review");
+  assert.deepEqual(view.rows.map(row => row.declarationId), ["dec-303", null]);
 });
 
 test("сверка: декларации нет — «не подана»; 303 без результата и платежа — разница неизвестна; 130 negativa — 0", () => {
