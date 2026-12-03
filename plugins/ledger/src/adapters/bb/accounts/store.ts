@@ -161,7 +161,8 @@ export function openAccountStore(db: ImportDatabase) {
     sync,
     find,
     views(): AccountView[] {
-      return db.prepare(`SELECT * FROM ${ownerAccountsTable} ORDER BY id`).all().map(decode)
+      return db.prepare(`SELECT * FROM ${ownerAccountsTable}
+        ORDER BY json_extract(body, '$.closedOn') IS NOT NULL, json_extract(body, '$.bank'), id`).all().map(decode)
         .map(({ account, origin }) => viewOf(account, origin));
     },
     view(id: string) {

@@ -25,15 +25,16 @@ import { Field, FieldGrid } from "../../../ui/kit/field.tsx";
 import { Notice } from "../../../ui/kit/notice.tsx";
 import { BackupPanel } from "./backup.tsx";
 import { ConnectedPayroll } from "./payroll.tsx";
+import { ConnectedAccounts } from "./accounts.tsx";
 import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
 
 
 type Screens = LedgerAppShellProps["screens"];
-type Section = Exclude<ConnectedSection, "backup" | "migration">;
+type Section = Exclude<ConnectedSection, "backup" | "migration" | "accounts">;
 const sections: Section[] = ["overview", "history", "close", "invoices", "documents", "expenses", "bank", "tax", "quarter", "archive"];
 
 export function ledgerScreens(client: LedgerClient): Screens {
-  const screens: Screens = { backup: BackupPanel };
+  const screens: Screens = { backup: BackupPanel, accounts: ConnectedAccounts };
   for (const section of sections) {
     // Reporting follows the taxpayer, the other sections the client.
     screens[section] = props => <ConnectedScreen key={(reportingPeriods[section] ? props.context.business?.id : props.context.client?.id) ?? ""}

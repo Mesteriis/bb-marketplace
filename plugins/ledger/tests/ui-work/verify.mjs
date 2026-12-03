@@ -58,7 +58,7 @@ async function verifyRegistry(width, colorScheme) {
 
     await button("Сохранить предпринимателя").waitFor();
     await keyboardForm("Сохранить предпринимателя",
-      ["Название", "Налоговый номер", "Адрес", "Банк", "IBAN", "BIC"], "business");
+      ["Название", "Налоговый номер", "Адрес", "Банк"], "business");
     await field("Название").fill("Тестовый предприниматель");
     await button("Сохранить предпринимателя").click();
     await keyboardForm("Сохранить клиента",

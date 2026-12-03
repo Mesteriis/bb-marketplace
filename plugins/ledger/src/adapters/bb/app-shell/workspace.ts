@@ -1,4 +1,6 @@
 import { createElement as h, Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { accountsRpcSchemas } from "../../../core/accounts/contract.ts";
+import { accountTitle } from "../../../ui/accounts/model.ts";
 import { WorkSelection } from "../../../ui/work/index.tsx";
 import { ConfirmDialog } from "../../../ui/kit/dialog.tsx";
 import { LedgerContentHeading } from "../../../ui/shell/content-heading.ts";
@@ -80,6 +82,14 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
     return call(method, input);
   }, [call]);
 
+  // The contract card picks its settlement account from the owner's accounts when the session may read them.
+  const canReadAccounts = session.scopes.includes("archive");
+  const accountChoices = useCallback(async () => {
+    const { accounts } = accountsRpcSchemas["accounts.list"].output.parse(await call("accounts.list", {}));
+    return accounts.map(account => ({ id: account.id, label: `${accountTitle(account)} · ${account.currencies.join(", ")}`,
+      closed: Boolean(account.closedOn) })).sort((a, b) => a.label.localeCompare(b.label, "ru"));
+  }, [call]);
+
   const employmentCall = useCallback(async (method: string, input: object, signal: AbortSignal) => {
     signal.throwIfAborted();
     const response = await call(method, input);
@@ -105,6 +115,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       // Only the bar's month, which follows the registry's time zone; until it is known the server picks the month.
       month: context.period?.id,
       employmentCall: registry ? employmentCall : undefined,
+      accountChoices: canReadAccounts ? accountChoices : undefined,
       contractId: context.contract?.id,
       timeTab: context.timeTab,
       clearTimeTab: () => setContext(current => current.timeTab ? { ...current, timeTab: undefined } : current),
