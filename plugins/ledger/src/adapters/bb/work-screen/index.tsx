@@ -19,6 +19,8 @@ export type LedgerWorkScreenProps = Pick<WorkScreensProps, "screen" | "showHeadi
   jiraUnavailable?: boolean;
   jiraNotices?: WorkScreensProps["time"]["jiraNotices"];
   runningTimer?: WorkScreensProps["time"]["runningTimer"];
+  /** Told after every registry write, e.g. so the host's context bar reads the registry again. */
+  onRegistryChange?: () => void;
 };
 
 const denied = { code: "forbidden" };
@@ -27,11 +29,14 @@ const emptyRecords: WorkScreensProps["registry"]["records"] = [];
 
 type RegistryState = Pick<WorkScreensProps["registry"], "records" | "loading" | "error">;
 
-function WorkSession({ screen, showHeading, rpc, rights, targets, meetings, resolveTargets, draftTaskIds, jiraUnavailable, jiraNotices, runningTimer }: LedgerWorkScreenProps) {
+function WorkSession({ screen, showHeading, rpc, rights, targets, meetings, resolveTargets, draftTaskIds, jiraUnavailable, jiraNotices, runningTimer,
+  onRegistryChange }: LedgerWorkScreenProps) {
   const [revision, revise] = useState(0);
   const [data, setData] = useState<RegistryState>({ records: emptyRecords, loading: rights.registry });
   const session = useRef<AbortSignal>(closedSession);
   const transport = useRef(rpc);
+  const changed = useRef(onRegistryChange);
+  useLayoutEffect(() => { changed.current = onRegistryChange; }, [onRegistryChange]);
 
   useLayoutEffect(() => {
     const controller = new AbortController();
@@ -43,7 +48,10 @@ function WorkSession({ screen, showHeading, rpc, rights, targets, meetings, reso
   // The key changes when any permission changes, so these operations belong to one scope.
   const [operations] = useState(() => createWorkScreenOperations(
     (method, input, signal) => transport.current(method, input, signal),
-    { ...rights }, () => session.current, () => revise(previous => previous + 1),
+    { ...rights }, () => session.current, () => {
+      revise(previous => previous + 1);
+      changed.current?.();
+    },
   ));
 
   useEffect(() => {

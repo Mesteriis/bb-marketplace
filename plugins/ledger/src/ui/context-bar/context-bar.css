@@ -1,31 +1,47 @@
 .ledger-context-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--ledger-space-2, 8px) var(--ledger-space-4, 16px);
+  display: grid;
+  gap: var(--ledger-space-2, 8px);
   min-width: 0;
   margin-block-end: var(--ledger-gap, 12px);
   padding-block-end: var(--ledger-gap, 12px);
   border-block-end: 1px solid var(--ledger-line, GrayText);
 }
 
+/* The month keeps its place at the end of the first line; the other fields wrap beside it. */
+.ledger-context-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--ledger-space-2, 8px) var(--ledger-space-4, 16px);
+}
+
+.ledger-context-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--ledger-space-2, 8px) var(--ledger-space-4, 16px);
+  min-width: 0;
+}
+
 .ledger-context-item {
   display: grid;
   gap: 2px;
   min-width: 0;
-  max-width: 260px;
+  max-width: 240px;
+  margin: 0;
 }
 
-.ledger-context-item > span {
+.ledger-context-item > :is(span, dt) {
   color: var(--ledger-muted, inherit);
   font-size: var(--ledger-text-caption, 11px);
   font-weight: 650;
 }
 
-.ledger-context-item > strong {
+.ledger-context-item > dd {
   display: flex;
   align-items: center;
   min-height: var(--ledger-control, 28px);
+  margin: 0;
   font-weight: 650;
   overflow-wrap: anywhere;
 }
@@ -41,10 +57,8 @@
   font-size: var(--ledger-text, 13px);
 }
 
-.ledger-context-month { margin-inline-start: auto; }
-
 @container (max-width: 560px) {
+  .ledger-context-fields { grid-template-columns: minmax(0, 1fr); }
   .ledger-context-item { max-width: none; flex: 1 1 140px; }
   .ledger-context-item > select { width: 100%; }
-  .ledger-context-month { margin-inline-start: 0; }
 }

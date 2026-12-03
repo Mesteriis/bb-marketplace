@@ -24,6 +24,8 @@ export interface LedgerContext {
   readonly period?: ContextChoice;
   /** The settlement account of the chosen contract, shown in the context bar and the details panel. */
   readonly account?: ContextChoice;
+  /** The once-per-session automatic client choice has run; the owner's later choice, «Все клиенты» included, stays. */
+  readonly autoChecked?: boolean;
 }
 
 export interface LedgerScreenProps {

@@ -5,7 +5,7 @@ import { LedgerShell } from "../../../ui/shell/ledger-shell.ts";
 import { sectionTitles, type LedgerSection } from "../../../ui/shell/sections.ts";
 import { LedgerClientError } from "../client/index.ts";
 import { ConnectedWork } from "./work.tsx";
-import { ConnectedContextBar, defaultMonth } from "./context-bar.tsx";
+import { ConnectedContextBar, markRegistryChanged } from "./context-bar.tsx";
 import { LedgerWorkScreen, type LedgerWorkScreenProps } from "../work-screen/index.tsx";
 import type { LedgerAppShellProps, LedgerContext, LedgerScreenProps, WorkSection } from "./index.ts";
 
@@ -73,7 +73,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
     const time = session.scopes.includes("time");
     const { session: sourceSession, ...options } = work ?? {};
     const workProps = {
-      screen: section, sessionId, showHeading: false, rpc: workRpc,
+      screen: section, sessionId, showHeading: false, rpc: workRpc, onRegistryChange: () => markRegistryChanged(session),
       rights: { registry, registryEdit: registry, signedFiles: registry, time, timeEdit: time },
     };
     const workScreen = section === "time" && sourceSession !== session
@@ -81,7 +81,8 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       : h(LedgerWorkScreen, { ...(sourceSession === session ? options : undefined), ...workProps });
     screen = h(WorkSelection.Provider, { value: {
       external: true,
-      month: context.period?.id ?? defaultMonth(),
+      // Only the bar's month, which follows the registry's time zone; until it is known the server picks the month.
+      month: context.period?.id,
       employmentCall: registry ? employmentCall : undefined,
       contractId: context.contract?.id,
       selectContract: contract => setContext({ ...context, contract: contract && { id: contract.id, label: contract.reference } }),
@@ -103,7 +104,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   const actions = onLogout && h("div", { key: "session", className: "ledger-session-actions" },
     h("button", { type: "button", onClick: onLogout }, "Выйти"));
   const content = h(LedgerContentHeading.Provider, { key: "screen", value: "h2" }, screen);
-  const bar = h(ConnectedContextBar, { key: "context", session, context, setContext, call, section });
+  const bar = h(ConnectedContextBar, { key: "context", session, context, setContext, call });
 
   if (navigation) return h("div", { ref: root, className: "ledger-app ledger-theme @container min-w-0 bg-background text-foreground" },
     h("main", { className: "ledger-main", "aria-labelledby": titleId, tabIndex: -1 },

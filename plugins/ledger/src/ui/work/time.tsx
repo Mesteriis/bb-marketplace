@@ -20,8 +20,10 @@ type Project = Extract<RegistryRecord, { kind: "project" }>;
 type Load = { state: "loading" } | { state: "ready"; calendar: Calendar } | { state: "error"; message: string };
 
 /** «Время и встречи»: the month's line, its records and its meeting queue. */
-export function Time({ time, projects, contracts, projectIds, allowAssignments, month: shared }: {
+export function Time({ time, projects, contracts, projectIds, allowAssignments, month: shared, external }: {
   time: TimeProps;
+  /** The host's context bar picks the month; until it has one the server's current month is shown. */
+  external?: boolean;
   /** The month of the host's context bar; without it the screen has its own switcher. */
   month?: string;
   projects: readonly Project[];
@@ -87,7 +89,7 @@ export function Time({ time, projects, contracts, projectIds, allowAssignments, 
         <span> · на проверку: {review}</span>
       </p>}
       <div className="lw-actions">
-        {shared === undefined && (month || result) && <MonthSwitcher label="Выбрать месяц"
+        {!external && shared === undefined && (month || result) && <MonthSwitcher label="Выбрать месяц"
           month={month || (result?.from ?? "").slice(0, 7)} onChange={selected => {
             setLoad({ state: "loading" });
             setQueue({ status: "loading" });

@@ -58,14 +58,18 @@ const bundle = await build({
   bundle: true, jsx: "automatic", write: false, outdir: "out", nodePaths,
   alias: { react: resolve(nodePaths[0], "react"), "react-dom": resolve(nodePaths[0], "react-dom") },
 });
-export async function openLedger(t, { post, rpc, trusted = false, context = {}, time }, startPath = workspacePath) {
+/**
+ * `calls.log` keeps every protected RPC as `{ method, input }` without the session token. `fail(method, input)`
+ * may return `{ code, message }` to refuse a call on the stand; `respond(method, value)` may replace an answer.
+ */
+export async function openLedger(t, { post, rpc, trusted = false, context = {}, time, fail, respond }, startPath = workspacePath) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, ...context });
   const errors = [];
   page.setDefaultTimeout(5000);
   page.on("pageerror", error => errors.push(error.message));
-  const calls = { unlocks: 0, protected: 0 };
+  const calls = { unlocks: 0, protected: 0, log: [] };
   await page.route(origin + "/**", async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -81,8 +85,13 @@ export async function openLedger(t, { post, rpc, trusted = false, context = {}, 
     if (path === "/rpc") {
       const { method, input } = request.postDataJSON();
       calls.protected++;
+      const { token: _token, ...logged } = input ?? {};
+      calls.log.push({ method, input: logged });
+      const refusal = fail?.(method, logged);
+      if (refusal) return route.fulfill({ json: { ok: false, error: refusal } });
       try {
-        return route.fulfill({ json: { ok: true, value: await rpc(method, input) } });
+        const value = await rpc(method, input);
+        return route.fulfill({ json: { ok: true, value: respond ? respond(method, value) : value } });
       } catch (error) {
         if (!(error instanceof experimental_PluginRpcCallError)) throw error;
         return route.fulfill({ json: { ok: false, error: { code: error.code, message: error.message } } });

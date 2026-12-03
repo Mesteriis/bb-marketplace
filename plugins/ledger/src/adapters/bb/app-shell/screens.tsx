@@ -88,8 +88,9 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     [records, context.client?.id]);
   const projectIds = useMemo(() => projects.map(row => row.id), [projects]);
   // With a client chosen, the project comes from the context bar; a client's only project counts as chosen.
+  // The project comes from the context bar; only a chosen client's single project counts as chosen.
   const project = projects.find(row => row.id === context.project?.id)
-    ?? (context.client ? (projects.length === 1 ? projects[0] : undefined) : projects[0]);
+    ?? (context.client && projects.length === 1 ? projects[0] : undefined);
   const period = useMemo(() => contract ? { contractId: contract.id, month } : undefined, [contract, month]);
   const bankAccounts = useMemo(() => [...new Set([...(catalog?.accounts ?? []), ...(account ? [account] : [])])], [account, catalog]);
   const invoiceKeys = useMemo(() => catalog?.invoices ?? [], [catalog]);
@@ -240,7 +241,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
         };
         panel = <SelectedQuarter client={client} input={input} openArchive={() => navigate("archive")} />;
       } else {
-        panel = unavailable("Для квартального пакета выберите проект и налогоплательщика.");
+        panel = unavailable(!project ? "Выберите проект в строке над разделом." : "Для квартального пакета выберите проект и налогоплательщика.");
       }
       break;
     case "archive":
@@ -267,15 +268,6 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   }
 
   return <>
-    {section === "quarter" && !context.client && <><label>Налогоплательщик <select value={quarterTaxpayer}
-      onChange={event => setTaxpayer(event.target.value)}>
-      {!quarterTaxpayer && <option value="">Выберите налогоплательщика</option>}
-      {businesses.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-    </select></label>
-      {quarterClient?.kind === "client" && quarterTaxpayer !== quarterClient.businessId && <p role="status">
-        Выберите налогоплательщика расчётного договора.
-      </p>}
-    </>}
     {section === "tax" && !context.client && <label>Налогоплательщик <input value={taxpayerId}
       onChange={event => setTaxpayer(event.target.value)} /></label>}
     {section === "bank" && catalog?.invoiceConflicts.length ? <section role="status">

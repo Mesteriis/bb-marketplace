@@ -427,23 +427,25 @@ test("подключённые экраны проводят от проверо
   assert.deepEqual([...new Set(billingSelections.map(([, id]) => id))].sort(), ["itq", "second"]);
   assert.ok(billingSelections.some(([rpc, id]) => rpc === "billing.latest" && id === "second"));
 
+  // The quarter needs a project: with «Все клиенты» it asks for one, and choosing it chooses its client,
+  // whose business is the taxpayer.
   await section("Клиенты").click();
   await client.selectOption("");
   await section("Квартальный пакет").click();
-  const taxpayer = page.getByRole("combobox", { name: "Налогоплательщик" });
-  await taxpayer.selectOption("another-tax");
-  await page.getByText("Пакет можно собрать после выставления счетов за квартал.", { exact: true }).waitFor();
-  assert.equal(await button("Собрать пакет").isDisabled(), true);
-  await taxpayer.selectOption("test-tax");
+  await page.getByText("Выберите проект в строке над разделом.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("combobox", { name: "Налогоплательщик" }).count(), 0);
+  const quarterBar = page.getByRole("region", { name: "Контекст расчётов" });
+  await quarterBar.getByRole("combobox", { name: "Проект", exact: true }).selectOption(scope.projectId);
+  assert.equal(await client.inputValue(), "customer");
+  await quarterBar.getByRole("combobox", { name: "Договор", exact: true }).selectOption("itq");
   await button("Собрать пакет").click();
   await button("Подтвердить выпуск").click();
   await button("Сохранить в архив AEAT").click();
   await button("Открыть архив").waitFor();
-  await taxpayer.selectOption("another-tax");
-  await taxpayer.selectOption("test-tax");
-  await button("Открыть архив").waitFor();
   assert.equal(await button("Собрать пакет").isDisabled(), true);
   await button("Открыть архив").click();
+  // The package archive across clients.
+  await client.selectOption("");
   await heading("Архив пакетов").waitFor();
   const download = page.waitForEvent("download");
   await button("Открыть пакет").click();
