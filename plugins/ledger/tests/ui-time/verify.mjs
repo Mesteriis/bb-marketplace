@@ -57,12 +57,14 @@ try {
   if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, "time-records-1440-light.png") });
   await page.getByRole("button", { name: "Закрыть", exact: true }).click();
 
-  // Meetings tab: the counter shows the four meetings waiting for action; one plate for the problems.
-  assert.equal(await tab("Встречи").locator(".ledger-tab-count").textContent(), "4");
+  // Meetings tab: the counter counts by the close rule for the client's projects — ready, needing review and
+  // with several tasks; a meeting without a task and another client's meeting do not count.
+  assert.equal(await tab("Встречи").locator(".ledger-tab-count").textContent(), "3");
   await tab("Встречи").click();
   await page.getByText("Календарь встреч не обновился: синтетическая причина", { exact: true }).waitFor();
   assert.equal(await page.getByRole("status", { name: "Очередь встреч может быть неполной" }).count(), 1);
   assert.equal(await row("Учтённая встреча").count(), 0);
+  assert.equal(await row("Чужая встреча OTH-1").count(), 0, "Встреча другого клиента не в очереди клиента");
   await page.getByText("Показать учтённые и пропущенные (2)", { exact: true }).waitFor();
 
   assert.deepEqual(await actions("Синк ABC-1"), ["Списать", "Выбрать задачу", "Пропустить"]);
@@ -100,7 +102,8 @@ try {
   assert.deepEqual({ ...recorded, id: undefined }, {
     id: undefined, taskId: "ABC-1", projectId: "project", contractId: "contract", meetingId: "rec-1", minutes: 35,
   });
-  assert.equal(await tab("Встречи").locator(".ledger-tab-count").textContent(), "2");
+  // Left: the meeting with several tasks.
+  assert.equal(await tab("Встречи").locator(".ledger-tab-count").textContent(), "1");
 
   // Series binding exists only for a meeting in a series; meeting tasks are managed from the picker.
   await row("Разбор ABC-1 ABC-2").getByRole("button", { name: "Выбрать задачу: Разбор ABC-1 ABC-2" }).click();
@@ -168,6 +171,12 @@ try {
   assert.deepEqual((await calls(page, "meetingSkip")).at(-1), { subject: "ev-free", skipped: true });
   assert.equal(await button("Пропустить все без задачи (1)").count(), 0);
   await row("Планёрка").getByRole("button", { name: "Вернуть: Планёрка" }).waitFor();
+  // «Все клиенты»: every meeting is listed and counted.
+  // Left by now: the meeting with several tasks, the reinstated one (needs review) and the other client's ready meeting.
+  await page.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("");
+  await tab("Встречи").click();
+  await row("Чужая встреча OTH-1").waitFor();
+  assert.equal(await tab("Встречи").locator(".ledger-tab-count").textContent(), "3");
   assert.deepEqual(errors, []);
   await page.close();
   console.log("PASS 1440: ч/мин, одна таблица записей, действия по состоянию, подтверждение длительности, серия, найденные задачи, пропуск");

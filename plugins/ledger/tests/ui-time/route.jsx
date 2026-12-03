@@ -9,6 +9,9 @@ const registry = [
   { kind: "project", id: "project", clientId: "client", name: "Синтетический проект" },
   { kind: "contract", id: "contract", clientId: "client", reference: "T-01" },
   { kind: "contract", id: "contract-2", clientId: "client", reference: "T-02" },
+  { kind: "client", id: "other-client", businessId: "business", name: "Другой клиент" },
+  { kind: "project", id: "other-project", clientId: "other-client", name: "Чужой проект" },
+  { kind: "contract", id: "other-contract", clientId: "other-client", reference: "O-01" },
 ];
 const target = taskId => ({ projectId: "project", contractId: "contract", taskId, jira: null });
 const base = { eventKeys: [], series: null, recorded: false, minutes: 30, entry: null, meetingId: null };
@@ -27,6 +30,8 @@ let items = [
   item("ev-done", "Учтённая встреча", "2026-11-02T08:00:00.000Z", "submitted", {
     recorded: true, meetingId: "rec-done", entry: { id: "done", state: "submitted" } }),
   item("ev-skip", "Пропущенная встреча", "2026-11-01T08:00:00.000Z", "skipped"),
+  item("ev-other", "Чужая встреча OTH-1", "2026-11-09T09:00:00.000Z", "ready", { recorded: true, meetingId: "rec-other",
+    match: { kind: "matched", source: "issueKey", target: { projectId: "other-project", contractId: "other-contract", taskId: "OTH-1", jira: null } } }),
 ];
 const tasksByProject = { project: [{ key: "ABC-7", title: "Встречи с клиентом" }] };
 const calls = [];

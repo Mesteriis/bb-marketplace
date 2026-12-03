@@ -5,6 +5,7 @@ import { Button } from "../../kit/button.tsx";
 import { DataTable, type TableRow } from "../../kit/data-table.tsx";
 import { EmptyState } from "../../kit/empty-state.tsx";
 import { Notice } from "../../kit/notice.tsx";
+import { meetingInScope } from "../../../core/meetings/settled.ts";
 import { describeIssue, useRequestId } from "../primitives.tsx";
 import { hoursMinutes } from "../time-format.ts";
 import type { MeetingOperations, WorkScreensProps } from "../types.ts";
@@ -107,8 +108,10 @@ export function MeetingQueue({ queue, operations, time, projects, projectIds, ca
 
   if (queue.status === "loading") return <p role="status">Загружается очередь встреч…</p>;
   if (queue.status === "error") return <Notice tone="error">{queue.message}</Notice>;
-  const items = queue.items.filter(item => showSettled || !settledStates.includes(item.state));
-  const hidden = queue.items.length - items.length;
+  // A chosen client's queue holds its own meetings and those without a task; all clients see every meeting.
+  const own = queue.items.filter(item => meetingInScope(item, { projectIds }));
+  const items = own.filter(item => showSettled || !settledStates.includes(item.state));
+  const hidden = own.length - items.length;
   const bind = (input: Parameters<MeetingOperations["meetingBind"]>[0]) => act(() => operations.meetingBind(input), "Задача встречи сохранена.");
 
   function toRow(item: QueueItemView): TableRow {
@@ -156,7 +159,7 @@ export function MeetingQueue({ queue, operations, time, projects, projectIds, ca
     };
   }
 
-  const unassigned = queue.items.filter(item => item.state === "unassigned");
+  const unassigned = own.filter(item => item.state === "unassigned");
   function skipUnassigned() {
     void act(async () => {
       for (const item of unassigned) await operations.meetingSkip({ subject: meetingSubject(item), skipped: true });
@@ -191,6 +194,6 @@ export function MeetingQueue({ queue, operations, time, projects, projectIds, ca
         { key: "minutes", label: "Длительность", align: "end" }, { key: "recorded", label: "Запись" },
         { key: "task", label: "Задача" }, { key: "state", label: "Состояние" }, { key: "action", label: "Действия", align: "end" },
       ]} />
-      : <EmptyState>{queue.items.length ? "Все встречи месяца учтены или пропущены." : "Встреч за месяц нет."}</EmptyState>}
+      : <EmptyState>{own.length ? "Все встречи месяца учтены или пропущены." : "Встреч за месяц нет."}</EmptyState>}
   </div>;
 }

@@ -6,7 +6,7 @@ import { Notice } from "../kit/notice.tsx";
 import { Tabs } from "../kit/tabs.tsx";
 import { JiraNotices } from "./jira-notices.tsx";
 import { MeetingQueue, type QueueState } from "./meetings/queue.tsx";
-import { waitingStates } from "./meetings/model.ts";
+import { blockingMeetings } from "../../core/meetings/settled.ts";
 import { describeIssue } from "./primitives.tsx";
 import { ActiveTimer, AddTime } from "./time-add.tsx";
 import { TimeEntries, taskKey } from "./time-entries.tsx";
@@ -78,7 +78,8 @@ export function Time({ time, projects, contracts, projectIds, allowAssignments, 
   const summary = monthSummary(rows.filter(row => row.state === "submitted" || row.origin !== "ledger"), name);
   const review = rows.filter(row => row.needsReview).length;
   const queueItems = queue.status === "ready" ? queue.items : [];
-  const waiting = queueItems.filter(item => waitingStates.includes(item.state)).length;
+  // The same rule as the close step, for the chosen client's projects; with all clients, every meeting.
+  const waiting = blockingMeetings(queueItems, { projectIds });
   const meetingEntries = useMemo(() => new Set(queueItems.flatMap(item => item.entry ? [item.entry.id] : [])), [queueItems]);
 
   return <div className="lw-stack">
