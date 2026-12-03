@@ -6,7 +6,9 @@ import { regionOf } from "../../../core/personal/summary.ts";
 import type { ManualInput, SubscriptionChange, SubscriptionFilter } from "../../../core/subscriptions/contract.ts";
 import { addMonths } from "../../../core/subscriptions/dates.ts";
 import { forecast, type Horizon } from "../../../core/subscriptions/forecast.ts";
-import type { Charge, Decision, DetectedDecision, Subscription, SubscriptionView } from "../../../core/subscriptions/model.ts";
+import type { Charge, Decision, DetectedDecision, ManualDecision, Subscription, SubscriptionView } from "../../../core/subscriptions/model.ts";
+
+type ManualDecisionShape = ManualDecision;
 import { resolveSubscriptions } from "../../../core/subscriptions/resolve.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
@@ -35,6 +37,8 @@ export function createSubscriptions(deps: {
   accounts(): readonly { id: string; country: string; archived?: boolean }[];
   /** «Личные финансы» labels as the owner: the way «Применить к её операциям» changes operations. */
   label(actor: Actor, input: { operations: Key[]; sphere: "personal" | "business"; category?: string }): Promise<{ changed: number }>;
+  /** Registry clients: who may reimburse a subscription. */
+  clients?(): readonly { id: string; name: string }[];
   /** Operations ZenMoney holds a decision for (by `keyOf`): they wait, out of the subscriptions. */
   waiting?(): ReadonlySet<string>;
 }) {
@@ -78,7 +82,8 @@ export function createSubscriptions(deps: {
     const decisions = store.decisions();
     // The owner's own «Табак» is a habit like the built-in groceries or café: not proposed by itself.
     const excludedCategories = new Set(deps.categories().filter(row => /табак/iu.test(row.name)).map(row => row.id));
-    return { decisions, subscriptions: resolveSubscriptions(charges, decisions, today, { excludedCategories }) };
+    return { decisions, subscriptions: resolveSubscriptions(charges, decisions, today,
+      { excludedCategories, ...deps.clients ? { clients: new Set(deps.clients().map(row => row.id)) } : {} }) };
   }
 
   async function state() {
@@ -110,6 +115,18 @@ export function createSubscriptions(deps: {
       if (error instanceof RuleError) throw new SubscriptionError("invalid", error.message);
       throw error;
     }
+  }
+
+  /** Amount bounds in order; a day of the period only for months, quarters and years. */
+  function checkConstraints(period: string, minMinor?: string, maxMinor?: string, day?: { day: number; tolerance: number }) {
+    if (minMinor && maxMinor && BigInt(minMinor) > BigInt(maxMinor)) {
+      throw new SubscriptionError("invalid", "Нижняя граница суммы больше верхней.");
+    }
+    if (day && period === "week") throw new SubscriptionError("invalid", "День задаётся для месяца, квартала или года, не для недели.");
+  }
+
+  function requireClient(id: string | null | undefined) {
+    if (id && !(deps.clients?.() ?? []).some(row => row.id === id)) throw new SubscriptionError("invalid", "Клиент не найден в реестре.");
   }
 
   const refsOf = (row: Subscription) => row.operations.slice(-maxRefs).map(item => [item.account, item.id] as [string, string]);
@@ -180,15 +197,21 @@ export function createSubscriptions(deps: {
       const rows = subscriptions.filter(row => (filter.hidden ? row.hidden : !row.hidden)
         && (!filter.region || row.region === filter.region) && (!filter.sphere || row.sphere === filter.sphere)
         && (!filter.state || row.state === filter.state));
-      return { today, rows: rows.map(view), upcoming: forecast(subscriptions, today, "30d") };
+      return { today, rows: rows.map(view), upcoming: forecast(subscriptions, today, "30d"),
+        clients: (deps.clients?.() ?? []).map(({ id, name }) => ({ id, name })) };
     },
 
     async get(id: string) {
       const { subscriptions, rows } = await state();
       const row = find(subscriptions, id);
       const byKey = new Map(rows.map(item => [keyOf(item.account, item.id), item]));
+      const stored = row.origin === "manual" ? store.decisions().find(item => item.id === row.id) : undefined;
       return {
         subscription: view(row),
+        // A manual one's template bounds: the card edits them in place.
+        template: stored?.kind === "manual" ? { ...stored.match ? { match: stored.match } : {},
+          ...stored.minMinor ? { minMinor: stored.minMinor } : {}, ...stored.maxMinor ? { maxMinor: stored.maxMinor } : {},
+          ...stored.day ? { day: stored.day } : {} } : null,
         operations: [...row.operations].reverse().map(item => ({ ...item,
           accountTitle: byKey.get(keyOf(item.account, item.id))?.accountTitle ?? item.account })),
       };
@@ -197,6 +220,8 @@ export function createSubscriptions(deps: {
     async create(actor: Actor, input: ManualInput) {
       requireCategory(input.category);
       checkMatch(input.match);
+      checkConstraints(input.period, input.minMinor, input.maxMinor, input.day);
+      requireClient(input.reimbursedBy);
       const account = input.account ? deps.accounts().find(row => row.id === input.account) : undefined;
       if (input.account && !account) throw new SubscriptionError("invalid", "Счёт не найден.");
       const region = account ? regionOf(account.country) : input.region;
@@ -208,6 +233,8 @@ export function createSubscriptions(deps: {
         id: input.id, kind: "manual", title: input.title, ...input.match ? { match: input.match } : {},
         ...input.account ? { account: input.account } : {}, minor: input.minor, currency: input.currency, region,
         period: input.period, nextDate: input.nextDate, sphere: input.sphere, category: input.category,
+        ...input.minMinor ? { minMinor: input.minMinor } : {}, ...input.maxMinor ? { maxMinor: input.maxMinor } : {},
+        ...input.day ? { day: input.day } : {}, ...input.reimbursedBy ? { reimbursedBy: input.reimbursedBy } : {},
       };
       const rows = await deps.operations();
       registryTransaction(db, () => {
@@ -227,15 +254,25 @@ export function createSubscriptions(deps: {
       requireCategory(input.category);
       checkMatch(input.match);
       return write(actor, input.id, "update", current => {
-        if (current.kind === "detected" && (input.nextDate !== undefined || input.match !== undefined)) {
-          throw new SubscriptionError("invalid", "Дата и шаблон меняются только у подписки, заведённой вручную.");
+        // A client gone from the registry stays on the subscription: other fields save, a new client must exist.
+        if (input.reimbursedBy !== current.reimbursedBy) requireClient(input.reimbursedBy);
+        if (current.kind === "detected" && (input.nextDate !== undefined || input.match !== undefined || input.minMinor !== undefined
+          || input.maxMinor !== undefined || input.day !== undefined)) {
+          throw new SubscriptionError("invalid", "Дата, шаблон, границы суммы и день меняются только у подписки, заведённой вручную.");
         }
         const next = { ...current } as Record<string, unknown>;
         for (const field of ["title", "period", "minor", "sphere", "category", "nextDate"] as const) {
           if (input[field] !== undefined) next[field] = input[field];
         }
-        if (input.match === null) delete next.match;
-        else if (input.match !== undefined) next.match = input.match;
+        // `null` takes a template field or «Возмещает» away.
+        for (const field of ["match", "minMinor", "maxMinor", "day", "reimbursedBy"] as const) {
+          if (input[field] === null) delete next[field];
+          else if (input[field] !== undefined) next[field] = input[field];
+        }
+        if (current.kind === "manual") {
+          const changed = next as ManualDecisionShape;
+          checkConstraints(changed.period, changed.minMinor, changed.maxMinor, changed.day);
+        }
         return { save: [next as Decision] };
       }, Object.fromEntries(Object.entries(input).filter(([field]) => field !== "id")));
     },

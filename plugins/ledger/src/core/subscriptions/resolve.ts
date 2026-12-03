@@ -1,7 +1,7 @@
 // The owner's subscriptions: what is found in the debits with his decisions on top, and the ones he added himself.
 import { textMatcher } from "../personal/rules.ts";
 import { addPeriods } from "./dates.ts";
-import { defaultsOf, detect, eligible, listOrder, measure } from "./detect.ts";
+import { defaultsOf, detect, eligible, listOrder, measure, payeeBrand } from "./detect.ts";
 import type { Charge, Decision, DetectedDecision, ManualDecision, Subscription } from "./model.ts";
 
 export type { Decision } from "./model.ts";
@@ -18,12 +18,83 @@ function rolled(date: string, period: Subscription["period"], today: string) {
   return next;
 }
 
-/** The debits a manual subscription's template takes: matching description, and its account and currency if set. */
-function claimed(decision: ManualDecision, charges: readonly Charge[]) {
-  if (!decision.match) return [];
-  const test = textMatcher(decision.match);
-  return charges.filter(row => eligible(row) && row.currency === decision.currency
-    && (!decision.account || row.account === decision.account) && test(row.description));
+const monthLength = (year: number, month: number) => month === 2 ? (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28)
+  : [4, 6, 9, 11].includes(month) ? 30 : 31;
+
+/**
+ * Days from a charge to the nearest `day` of its month or a neighbouring one (the 31st and the 1st are neighbours); a day
+ * past a month's end is that month's last day. Plain arithmetic: it runs for every charge a template takes.
+ */
+function dayDistance(date: string, day: number) {
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  const charged = Number(date.slice(8, 10));
+  const length = monthLength(year, month);
+  const before = month === 1 ? monthLength(year - 1, 12) : monthLength(year, month - 1);
+  const after = month === 12 ? monthLength(year + 1, 1) : monthLength(year, month + 1);
+  return Math.min(Math.abs(charged - Math.min(day, length)), charged + before - Math.min(day, before),
+    length - charged + Math.min(day, after));
+}
+
+/**
+ * The debits the manual templates take: matching description, and — if set — account, currency, amount bounds and day.
+ * A charge two templates take goes to the one whose day is nearest (one without a day comes last; then by id), so four
+ * subscriptions on one template «anthropic» on the 3rd, 13th, 16th and 19th share nothing. The templates are compiled
+ * once and tried once per distinct description: the payee's charges repeat it.
+ */
+function claimedAll(decisions: readonly ManualDecision[], charges: readonly Charge[]) {
+  const tests = decisions.map(decision => decision.match ? textMatcher(decision.match) : null);
+  const taken = new Map<string, Charge[]>(decisions.map(decision => [decision.id, []]));
+  if (!tests.some(Boolean)) return taken;
+  const bounds = decisions.map(decision => ({ min: decision.minMinor ? BigInt(decision.minMinor) : null,
+    max: decision.maxMinor ? BigInt(decision.maxMinor) : null }));
+  const byDescription = new Map<string, readonly number[]>();
+  for (const row of charges) {
+    if (!eligible(row)) continue;
+    let candidates = byDescription.get(row.description);
+    if (!candidates) {
+      candidates = tests.flatMap((test, index) => test && test(row.description) ? [index] : []);
+      byDescription.set(row.description, candidates);
+    }
+    if (!candidates.length) continue;
+    const size = BigInt(row.minor.slice(1));
+    let best: { id: string; distance: number } | undefined;
+    for (const index of candidates) {
+      const decision = decisions[index];
+      if (row.currency !== decision.currency || (decision.account && row.account !== decision.account)) continue;
+      const { min, max } = bounds[index];
+      if ((min !== null && size < min) || (max !== null && size > max)) continue;
+      const distance = decision.day ? dayDistance(row.date, decision.day.day) : 1000;
+      if (decision.day && distance > decision.day.tolerance) continue;
+      if (!best || distance < best.distance || (distance === best.distance && decision.id < best.id)) best = { id: decision.id, distance };
+    }
+    if (best) taken.get(best.id)!.push(row);
+  }
+  return taken;
+}
+
+/** A found subscription of the manual one's payee: its template takes the description, or the title names the same brand. */
+function samePayee(decision: ManualDecision, test: ((text: string) => boolean) | null, row: Subscription) {
+  const last = row.operations[row.operations.length - 1];
+  if (!last || row.currency !== decision.currency) return false;
+  if (decision.account && !row.operations.some(item => item.account === decision.account)) return false;
+  if (test) return test(last.description);
+  const brand = payeeBrand(decision.title);
+  return brand !== null && brand === payeeBrand(last.description);
+}
+
+/** The found one is what the owner meant: same period, its price within the bounds (±15 % without them), its day near his. */
+function withinBounds(decision: ManualDecision, row: Subscription) {
+  if (row.period !== decision.period || !row.lastDate) return false;
+  const price = BigInt(row.expectedMinor);
+  if (decision.minMinor || decision.maxMinor) {
+    if ((decision.minMinor && price < BigInt(decision.minMinor)) || (decision.maxMinor && price > BigInt(decision.maxMinor))) return false;
+  } else {
+    const own = BigInt(decision.minor);
+    const gap = price > own ? price - own : own - price;
+    if (gap * 100n > own * 15n) return false;
+  }
+  return !decision.day || dayDistance(row.lastDate, decision.day.day) <= decision.day.tolerance;
 }
 
 const refsSet = (anchor: readonly (readonly [string, string])[]) => new Set(anchor.map(([account, id]) => JSON.stringify([account, id])));
@@ -43,7 +114,8 @@ function manualView(decision: ManualDecision, rows: Charge[], today: string): Su
   const { cancelledNow, afterCancel } = cancellation(decision.cancelled, operations, today);
   return {
     id: decision.id, origin: "manual", title: decision.title, key: null, currency: decision.currency, region: decision.region,
-    period: decision.period, sphere: decision.sphere, category: decision.category,
+    period: decision.period, sphere: decision.reimbursedBy ? "business" : decision.sphere, category: decision.category,
+    reimbursedBy: decision.reimbursedBy ?? null, clientGone: false, duplicateOf: null,
     amount: measured?.amount ?? { kind: "stable" }, expectedMinor: decision.minor,
     lastDate: measured?.lastDate ?? null, lastMinor: measured?.lastMinor ?? null, nextDate,
     state: cancelledNow ? "cancelled" : measured?.state ?? "active",
@@ -72,7 +144,9 @@ function detectedView(found: Subscription, decision: DetectedDecision, parts: re
     ...found, ...measured, id: decision.id, period,
     title: decision.title ?? found.title,
     expectedMinor: decision.minor ?? measured.lastMinor,
-    sphere: decision.sphere ?? defaults.sphere,
+    // A subscription a client reimburses is the autónomo's expense.
+    sphere: decision.reimbursedBy ? "business" : decision.sphere ?? defaults.sphere,
+    reimbursedBy: decision.reimbursedBy ?? null,
     category: decision.category !== undefined ? decision.category : defaults.category,
     state: cancelledNow ? "cancelled" : measured.state,
     hidden: Boolean(decision.hidden), cancelledOn: decision.cancelled ?? null, afterCancel, edited, operations,
@@ -90,7 +164,8 @@ function orphanView(decision: DetectedDecision, today: string): Subscription {
   const seen = decision.seen ?? { title: "Подписка без операций", currency: "EUR", region: "ES" as const, period: "month" as const };
   return {
     id: decision.id, origin: "detected", title: decision.title ?? seen.title, key: null, currency: seen.currency, region: seen.region,
-    period: decision.period ?? seen.period, sphere: decision.sphere ?? "personal", category: decision.category ?? null,
+    period: decision.period ?? seen.period, sphere: decision.reimbursedBy ? "business" : decision.sphere ?? "personal",
+    reimbursedBy: decision.reimbursedBy ?? null, clientGone: false, duplicateOf: null, category: decision.category ?? null,
     amount: { kind: "stable" }, expectedMinor: decision.minor ?? "0", lastDate: null, lastMinor: null, nextDate: today,
     state: "likely_cancelled", priceRise: false, priceHistory: [], total12mMinor: "0", doubleCharges: [], hidden: true,
     cancelledOn: decision.cancelled ?? null, afterCancel: 0, parts: [], orphan: true, confidence: "high", edited: [], operations: [],
@@ -105,9 +180,9 @@ function orphanView(decision: DetectedDecision, today: string): Subscription {
  * shows the decision's id. Debits a manual template takes are not searched for subscriptions.
  */
 export function resolveSubscriptions(charges: readonly Charge[], decisions: readonly Decision[], today: string,
-  options: { excludedCategories?: ReadonlySet<string> } = {}): Subscription[] {
+  options: { excludedCategories?: ReadonlySet<string>; clients?: ReadonlySet<string> } = {}): Subscription[] {
   const manual = decisions.filter((row): row is ManualDecision => row.kind === "manual");
-  const taken = new Map(manual.map(row => [row.id, claimed(row, charges)]));
+  const taken = claimedAll(manual, charges);
   const claimedRefs = new Set([...taken.values()].flatMap(rows => rows.map(refOf)));
   const found = detect(claimedRefs.size ? charges.filter(row => !claimedRefs.has(refOf(row))) : charges, today, options);
 
@@ -146,12 +221,15 @@ export function resolveSubscriptions(charges: readonly Charge[], decisions: read
 
   const decisionIds = new Set(decisions.map(row => row.id));
   const result: Subscription[] = [];
+  const undecided = new Set<Subscription>();
   found.forEach((row, index) => {
     if (usedFound.has(index)) return;
     // An undecided subscription never takes an id a decision already shows.
     let id = row.id;
     for (let suffix = 2; decisionIds.has(id); suffix++) id = `${row.id}-${suffix}`;
-    result.push({ ...row, id });
+    const shown = { ...row, id };
+    undecided.add(shown);
+    result.push(shown);
   });
   for (const decision of detectedDecisions) {
     const parts = assigned.get(decision.id);
@@ -164,6 +242,28 @@ export function resolveSubscriptions(charges: readonly Charge[], decisions: read
       .filter(item => item.found !== base);
     result.push(detectedView(base, decision, merged, today));
   }
-  for (const decision of manual) result.push(manualView(decision, taken.get(decision.id) ?? [], today));
-  return result.sort(listOrder);
+  // A manual one that took no charge is not counted twice beside a found one of its payee: within its bounds and undecided,
+  // the found one's charges are its own; otherwise it is marked a possible twin and stays out of the forecast.
+  manual.forEach(decision => {
+    const own = taken.get(decision.id) ?? [];
+    if (own.length || decision.hidden || decision.cancelled) {
+      result.push(manualView(decision, own, today));
+      return;
+    }
+    const test = decision.match ? textMatcher(decision.match) : null;
+    const twins = result.filter(row => row.origin === "detected" && !row.hidden && row.confidence === "high"
+      && row.state !== "cancelled" && row.state !== "likely_cancelled" && samePayee(decision, test, row));
+    const absorbed = twins.find(row => undecided.has(row) && withinBounds(decision, row));
+    if (absorbed) {
+      result.splice(result.indexOf(absorbed), 1);
+      undecided.delete(absorbed);
+      result.push(manualView(decision, [...absorbed.operations], today));
+      return;
+    }
+    const view = manualView(decision, [], today);
+    result.push(twins.length ? { ...view, duplicateOf: { id: twins[0].id, title: twins[0].title } } : view);
+  });
+  const clients = options.clients;
+  const shown = clients ? result.map(row => row.reimbursedBy && !clients.has(row.reimbursedBy) ? { ...row, clientGone: true } : row) : result;
+  return shown.sort(listOrder);
 }

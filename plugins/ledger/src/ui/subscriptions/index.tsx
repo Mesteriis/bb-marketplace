@@ -18,11 +18,15 @@ import type { Data } from "../personal/index.tsx";
 import { categoryName } from "../personal/model.ts";
 import { SubscriptionCard } from "./card.tsx";
 import { ManualPanel } from "./manual.tsx";
-import { expectedText, periodLabels, regionTitles, riseText, stateLabels, subscriptionSphereLabels } from "./model.ts";
+import { clientName, expectedText, periodLabels, regionTitles, riseText, stateLabels, subscriptionSphereLabels, type ClientChoice }
+  from "./model.ts";
 import "./subscriptions.css";
 
-export type SubscriptionList = { today: string; rows: readonly SubscriptionView[]; upcoming: Forecast };
-export type SubscriptionCardData = { subscription: SubscriptionView; operations: readonly SubscriptionOperation[] };
+export type SubscriptionList = { today: string; rows: readonly SubscriptionView[]; upcoming: Forecast; clients: readonly ClientChoice[] };
+export type SubscriptionCardData = {
+  subscription: SubscriptionView; operations: readonly SubscriptionOperation[];
+  template: { minMinor?: string; maxMinor?: string; day?: { day: number; tolerance: number } } | null;
+};
 export type AccountChoice = { id: string; title: string; region: "ES" | "RU" };
 
 export interface SubscriptionsScreenProps {
@@ -61,7 +65,7 @@ export function SubscriptionsScreen(props: SubscriptionsScreenProps) {
     <p className="ledger-subscriptions-note">Подписки найдены по повторяющимся списаниям всех счетов владельца. Испания и
       Россия считаются отдельно, валюты не пересчитываются. Ваши правки не меняются при пересчёте.</p>
     <Toolbar {...props} adding={adding} toggleAdding={() => setAdding(value => !value)} />
-    {adding && <ManualPanel {...props} close={() => setAdding(false)} />}
+    {adding && <ManualPanel {...props} clients={list.status === "ready" ? list.value.clients : []} close={() => setAdding(false)} />}
     {list.status === "loading" && <p role="status">Загрузка подписок…</p>}
     {list.status === "error" && <Notice tone="error">{list.message}</Notice>}
     {list.status === "ready" && <>
@@ -115,7 +119,8 @@ function Upcoming({ forecast }: { forecast: Forecast }) {
           if (!totals.length) return null;
           return <Metrics key={region} label={`Ожидаемые списания · ${regionTitles[region]}`} items={totals.map(row => ({
             id: `${row.currency}:${row.sphere}`, label: `${regionTitles[region]} · ${subscriptionSphereLabels[row.sphere]}`,
-            value: amount(row.minor, row.currency), note: `списаний: ${row.count}`,
+            value: amount(row.minor, row.currency),
+            note: `списаний: ${row.count}${row.reimbursableMinor !== "0" ? ` · к возмещению ${amount(row.reimbursableMinor, row.currency)}` : ""}`,
           }))} />;
         })}
       </div>
@@ -174,7 +179,10 @@ function RegionBlock(props: SubscriptionsScreenProps & { region: "ES" | "RU"; ro
           title: <span className="ledger-subscriptions-lines">
             <span className="ledger-subscriptions-clamp" title={row.title}>{row.title}</span>
             {row.origin === "manual" && <span className="ledger-subscriptions-muted">заведена вручную</span>}
-            {row.orphan && <span className="ledger-subscriptions-muted">операции не найдены</span>}</span>,
+            {row.orphan && <span className="ledger-subscriptions-muted">операции не найдены</span>}
+            {row.reimbursedBy && <span className="ledger-subscriptions-muted">{row.clientGone ? "клиент удалён"
+              : `возмещает ${clientName(list.clients, row.reimbursedBy)}`}</span>}
+            {row.duplicateOf && <span className="ledger-subscriptions-muted">возможно, дубль найденной</span>}</span>,
           sphere: <span className="ledger-subscriptions-nowrap">{subscriptionSphereLabels[row.sphere]}</span>,
           category: <span className="ledger-subscriptions-words">{categoryName(catalog, row.category)}</span>,
           period: periodLabels[row.period],
@@ -192,7 +200,7 @@ function RegionBlock(props: SubscriptionsScreenProps & { region: "ES" | "RU"; ro
             aria-label={`Открыть подписку ${row.title}`} onClick={() => setOpen(current => current === row.id ? undefined : row.id)}>
             {open === row.id ? "Свернуть" : "Открыть"}</Button>,
         },
-        detail: open === row.id ? <SubscriptionCard {...props} id={row.id} rows={list.rows} catalog={catalog}
+        detail: open === row.id ? <SubscriptionCard {...props} id={row.id} rows={list.rows} clients={list.clients} catalog={catalog}
           close={() => setOpen(undefined)} /> : undefined,
       };
     }) }]} /> : <EmptyState>{props.filter.hidden ? "Скрытых здесь нет." : "Подписок не найдено."}</EmptyState>}

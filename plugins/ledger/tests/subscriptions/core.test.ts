@@ -124,9 +124,9 @@ test("прогноз 30 дней: EUR и RUB раздельно, личные и
   ];
   const plan = forecast(resolveSubscriptions(charges, [], "2026-11-20"), "2026-11-20", "30d");
   assert.deepEqual(plan.totals, [
-    { region: "ES", currency: "EUR", sphere: "personal", minor: "2000", count: 1 },
-    { region: "ES", currency: "EUR", sphere: "business", minor: "1500", count: 2 },
-    { region: "RU", currency: "RUB", sphere: "personal", minor: "29900", count: 1 },
+    { region: "ES", currency: "EUR", sphere: "personal", minor: "2000", count: 1, reimbursableMinor: "0" },
+    { region: "ES", currency: "EUR", sphere: "business", minor: "1500", count: 2, reimbursableMinor: "0" },
+    { region: "RU", currency: "RUB", sphere: "personal", minor: "29900", count: 1, reimbursableMinor: "0" },
   ]);
   assert.deepEqual([plan.from, plan.to], ["2026-11-20", "2026-12-20"]);
   const year = forecast(resolveSubscriptions(charges, [], "2026-11-20"), "2026-11-20", "12m");

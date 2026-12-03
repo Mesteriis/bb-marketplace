@@ -22,12 +22,21 @@ const productAliases: Record<string, string> = { plyus: "plus", premium: "premiu
  * several subscriptions of one payee are told apart by amount and day. Null without a name.
  */
 export function payeeKey(description: string): string | null {
+  const parts = payeeParts(description);
+  return parts && [parts.brand, ...parts.product ? [parts.product] : [], ...parts.kinds].join(" ");
+}
+
+/** The payee's brand: the first name word of a description or a title; null without a name. */
+export const payeeBrand = (description: string) => payeeParts(description)?.brand ?? null;
+
+/** The payee's brand, product word and kinds of place; null without a name. */
+function payeeParts(description: string) {
   const { names, whole, kinds } = payeeWords(description.replace(/\+/gu, " plus "));
   const kept = names.filter(word => !numbered.test(word));
   const brand = kept[0] ?? whole[0];
   if (!brand) return null;
   const product = kept.slice(1).map(word => productAliases[word] ?? word).find(word => productWords.has(word));
-  return [brand, ...product ? [product] : [], ...[...kinds].sort()].join(" ");
+  return { brand, product, kinds: [...kinds].sort() };
 }
 
 /**
@@ -174,7 +183,8 @@ export const overdue = (nextDate: string, period: Period, today: string) => days
 
 /** A run may stray from the median of its amounts by this many percent (a price in USD charged in EUR). */
 const amountTolerance = 15;
-type Item = { row: Charge; day: number; size: number; order: number };
+/** `name` — the payee key with the product word («amazon prime»): it splits a busy brand into its products. */
+type Item = { row: Charge; day: number; size: number; order: number; name: string };
 /** Sizes in lanes of 7,5 % (log scale): charges within 15 % of each other are at most two lanes apart. */
 const laneStep = Math.log(1.075);
 const laneOf = (size: number) => Math.floor(Math.log(Math.max(size, 1)) / laneStep);
@@ -457,41 +467,46 @@ export function detect(charges: readonly Charge[], today: string, options: { exc
   const excluded = new Set([...habitCategories, ...options.excludedCategories ?? []]);
   const groups = new Map<string, Item[]>();
   // One look per currency and distinct description: its group, or null (transfers to people, top-ups, no name).
-  const groupOf = new Map<string, Map<string, Item[] | null>>();
+  const groupOf = new Map<string, Map<string, { list: Item[]; name: string } | null>>();
   // Thousands of charges share a few hundred dates.
   const dayOf = new Map<string, number>();
   for (const row of charges) {
     if (!eligible(row)) continue;
     let byDescription = groupOf.get(row.currency);
     if (!byDescription) groupOf.set(row.currency, byDescription = new Map());
-    let list = byDescription.get(row.description);
-    if (list === undefined) {
-      const key = notSubscription.test(row.description) ? null : payeeKey(row.description);
-      if (key === null) list = null;
+    let found = byDescription.get(row.description);
+    if (found === undefined) {
+      // Grouped by brand: «SPOTIFY P1234» and «Spotify Premium», «Яндекс» and «Яндекс Плюс» are one payee; a busy brand
+      // is split by its products below (Amazon Prime apart from the purchases).
+      const parts = notSubscription.test(row.description) ? null : payeeParts(row.description);
+      if (parts === null) found = null;
       else {
-        const group = `${key}\u0000${row.currency}`;
-        list = groups.get(group) ?? [];
+        const group = `${[parts.brand, ...parts.kinds].join(" ")}\u0000${row.currency}`;
+        const list = groups.get(group) ?? [];
         groups.set(group, list);
+        found = { list, name: [parts.brand, ...parts.product ? [parts.product] : [], ...parts.kinds].join(" ") };
       }
-      byDescription.set(row.description, list);
+      byDescription.set(row.description, found);
     }
-    if (list === null) continue;
+    if (found === null) continue;
     // `eligible` keeps debits only: the amount is the minor units after the minus.
     let day = dayOf.get(row.date);
     if (day === undefined) {
       day = dayNumber(row.date);
       dayOf.set(row.date, day);
     }
-    list.push({ row, day, size: Number(row.minor.slice(1)), order: 0 });
+    found.list.push({ row, day, size: Number(row.minor.slice(1)), order: 0, name: found.name });
   }
-  const found: Subscription[] = [];
+  const result: Subscription[] = [];
   const busy = (items: readonly Item[]) => {
     const months = (items[items.length - 1].day - items[0].day) / periods.month.average + 1;
     return new Set(items.map(item => item.day)).size > busyPerMonth * months;
   };
-  for (const [group, items] of groups) {
+  const queue = [...groups].map(([group, items]) => ({ key: group.slice(0, group.indexOf("\u0000")), items, split: false }));
+  for (let next = queue.shift(); next; next = queue.shift()) {
+    const { items } = next;
+    let { key } = next;
     if (items.length < 2) continue;
-    const key = group.slice(0, group.indexOf("\u0000"));
     // The sort is stable: charges of one day keep the order they came in (the same input gives the same runs).
     // By day, then in the order they came (the same input gives the same runs): a numeric sort of day and index.
     const keys = new Float64Array(items.length);
@@ -502,6 +517,14 @@ export function detect(charges: readonly Charge[], today: string, options: { exc
       items[index] = ordered[index];
       items[index].order = index;
     }
+    const names = new Set(items.map(item => item.name));
+    // A busy brand with several products is searched product by product (Amazon Prime among the Amazon purchases).
+    if (!next.split && names.size > 1 && busy(items)) {
+      for (const name of names) queue.push({ key: name, items: items.filter(item => item.name === name), split: true });
+      continue;
+    }
+    // The product word counts when the whole group carries it.
+    if (names.size === 1) key = [...names][0];
     const validRows = (rows: readonly Charge[], period: Period, dense = false) =>
       rows.length >= (dense ? Math.max(periods[period].minimum, busyMinimum) : periods[period].minimum) && fits(rows, period, dense)
       && (period !== "week" || stableAmounts(rows, 2n));
@@ -541,13 +564,15 @@ export function detect(charges: readonly Charge[], today: string, options: { exc
       const rows = [...schedule, ...doubles].sort(byDate);
       const latest = rows[rows.length - 1];
       const measured = measure(rows, period, today);
-      found.push({
+      result.push({
         id: `d-${shortHash(JSON.stringify([key, latest.currency, rows[0].account, rows[0].id]))}`,
         origin: "detected", title: titleOf(latest.description), key, currency: latest.currency, region: defaults.region, period,
         sphere: defaults.sphere, category: defaults.category, expectedMinor: measured.lastMinor, ...measured,
-        hidden: false, cancelledOn: null, afterCancel: 0, parts: [], edited: [], orphan: false, confidence: tier, operations: rows,
+        hidden: false, cancelledOn: null, afterCancel: 0, parts: [], edited: [], orphan: false, confidence: tier, reimbursedBy: null,
+        clientGone: false, duplicateOf: null,
+        operations: rows,
       });
     }
   }
-  return found.sort(listOrder);
+  return result.sort(listOrder);
 }

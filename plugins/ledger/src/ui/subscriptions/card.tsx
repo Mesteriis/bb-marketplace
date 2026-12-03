@@ -14,9 +14,12 @@ import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import { categoryName, noCategory, sphereLabels } from "../personal/model.ts";
 import type { SubscriptionCardData, SubscriptionsScreenProps } from "./index.tsx";
-import { majorText, minorOf, periodLabels, riseText, subscriptionSphereLabels } from "./model.ts";
+import { clientName, dayOf, majorText, minorOf, periodLabels, riseText, subscriptionSphereLabels, toleranceOf, type ClientChoice }
+  from "./model.ts";
 
-type Props = SubscriptionsScreenProps & { id: string; rows: readonly SubscriptionView[]; catalog: readonly Category[]; close(): void };
+type Props = SubscriptionsScreenProps & {
+  id: string; rows: readonly SubscriptionView[]; clients: readonly ClientChoice[]; catalog: readonly Category[]; close(): void;
+};
 
 /** The card under a subscription's row: its charges and prices, the owner's corrections and decisions. */
 export function SubscriptionCard(props: Props) {
@@ -34,14 +37,14 @@ export function SubscriptionCard(props: Props) {
   if (failed) return <Notice tone="error">{failed}</Notice>;
   if (!data) return <p role="status">Загрузка подписки…</p>;
   return <div className="ledger-subscriptions-card" role="group" aria-label={`Подписка ${data.subscription.title}`}>
-    <Facts row={data.subscription} />
-    <EditForm {...props} row={data.subscription} reload={() => setVersion(value => value + 1)} />
+    <Facts row={data.subscription} clients={props.clients} />
+    <EditForm {...props} row={data.subscription} template={data.template} reload={() => setVersion(value => value + 1)} />
     <Decisions {...props} row={data.subscription} />
     <History data={data} catalog={props.catalog} />
   </div>;
 }
 
-function Facts({ row }: { row: SubscriptionView }) {
+function Facts({ row, clients }: { row: SubscriptionView; clients: readonly ClientChoice[] }) {
   const rise = riseText(row);
   return <>
     <p className="ledger-subscriptions-muted">
@@ -49,7 +52,11 @@ function Facts({ row }: { row: SubscriptionView }) {
       {" · "}за 12 месяцев {amount(row.total12mMinor, row.currency)}
       {row.cancelledOn ? ` · отменена с ${formatDay(row.cancelledOn)}` : ""}
       {row.edited.length && row.origin === "detected" ? " · есть ваши правки" : ""}
+      {row.reimbursedBy ? ` · возмещает ${clientName(clients, row.reimbursedBy)}${row.clientGone ? " (клиент удалён)" : ""}` : ""}
     </p>
+    {row.duplicateOf && <Notice tone="warning">Возможно, дубль найденной «{row.duplicateOf.title}»: её списания не подошли под
+      границы этой подписки. В прогнозе — только найденная.</Notice>}
+    {row.clientGone && <Notice tone="warning">Клиент «Возмещает» удалён из реестра: к возмещению подписка не считается.</Notice>}
     {rise && <Notice tone="warning">{rise}.</Notice>}
     {row.doubleCharges.length > 0 && <Notice tone="warning">Двойное списание: {row.doubleCharges.map(formatDay).join(", ")}.</Notice>}
     {row.afterCancel > 0 && row.cancelledOn && <Notice tone="warning">После отмены с {formatDay(row.cancelledOn)} прошло
@@ -57,10 +64,16 @@ function Facts({ row }: { row: SubscriptionView }) {
   </>;
 }
 
-function EditForm({ row, catalog, update, previewApply, apply, reload }: Props & { row: SubscriptionView; reload(): void }) {
+function EditForm({ row, catalog, clients, update, previewApply, apply, reload, template }: Props & {
+  row: SubscriptionView; reload(): void;
+  /** A manual one's stored bounds, as the card reads them. */
+  template?: SubscriptionCardData["template"];
+}) {
   const [value, setValue] = useState({
     title: row.title, period: row.period, minor: majorText(row.expectedMinor), sphere: row.sphere, category: row.category ?? "none",
-    nextDate: row.nextDate as string | undefined, match: "",
+    nextDate: row.nextDate as string | undefined, match: "", reimbursedBy: row.reimbursedBy ?? "",
+    minMinor: template?.minMinor ? majorText(template.minMinor) : "", maxMinor: template?.maxMinor ? majorText(template.maxMinor) : "",
+    day: template?.day ? String(template.day.day) : "", tolerance: String(template?.day?.tolerance ?? 3),
   });
   const [preview, setPreview] = useState<ApplyPreview>();
   // The box answers at once; the preview for it follows.
@@ -77,6 +90,13 @@ function EditForm({ row, catalog, update, previewApply, apply, reload }: Props &
   const action = useAction();
   const minor = minorOf(value.minor);
   const manual = row.origin === "manual";
+  const low = value.minMinor.trim() ? minorOf(value.minMinor) : undefined;
+  const high = value.maxMinor.trim() ? minorOf(value.maxMinor) : undefined;
+  const ordered = !low || !high || BigInt(low) <= BigInt(high);
+  const dated = value.period !== "week";
+  const day = dated && value.day.trim() ? dayOf(value.day) : undefined;
+  const tolerance = toleranceOf(value.tolerance);
+  const bounds = !manual || (low !== null && high !== null && ordered && day !== null && (day === undefined || tolerance !== null));
   const offered = catalog.filter(item => item.type === "expense" && (!item.hidden || item.id === row.category));
   const save = () => action.run(async () => {
     await update({
@@ -84,6 +104,8 @@ function EditForm({ row, catalog, update, previewApply, apply, reload }: Props &
       category: value.category === "none" ? null : value.category,
       ...manual && value.nextDate ? { nextDate: value.nextDate } : {},
       ...manual && value.match.trim() ? { match: { kind: "contains" as const, text: value.match.trim() } } : {},
+      ...manual ? { minMinor: low ?? null, maxMinor: high ?? null, day: day ? { day, tolerance: tolerance! } : null } : {},
+      reimbursedBy: value.reimbursedBy || null,
     });
     reload();
     return "Сохранено. Операции не переразмечены: для этого — «Применить к её операциям».";
@@ -113,9 +135,25 @@ function EditForm({ row, catalog, update, previewApply, apply, reload }: Props &
         onChange={day => setValue(current => ({ ...current, nextDate: day }))} />}</Field>}
       {manual && <Field label="Описание содержит" hint="Новый текст для поиска её операций; пусто — оставить как есть.">{control =>
         <input {...control} value={value.match} maxLength={200} onChange={event => setValue({ ...value, match: event.target.value })} />}</Field>}
+      {manual && <Field label={`Сумма от, ${row.currency}`} error={low === null ? "Введите сумму, например 150,00." : undefined}>{control =>
+        <input {...control} inputMode="decimal" value={value.minMinor} onChange={event => setValue({ ...value, minMinor: event.target.value })} />}</Field>}
+      {manual && <Field label={`Сумма до, ${row.currency}`}
+        error={high === null ? "Введите сумму, например 220,00." : ordered ? undefined : "Верхняя граница меньше нижней."}>{control =>
+        <input {...control} inputMode="decimal" value={value.maxMinor} onChange={event => setValue({ ...value, maxMinor: event.target.value })} />}</Field>}
+      {manual && dated && <Field label="День списания" hint="Пусто — любой день." error={day === null ? "День месяца от 1 до 31." : undefined}>
+        {control => <input {...control} inputMode="numeric" value={value.day} onChange={event => setValue({ ...value, day: event.target.value })} />}</Field>}
+      {manual && dated && <Field label="Допуск, дней" error={tolerance === null ? "От 0 до 10 дней." : undefined}>{control =>
+        <input {...control} inputMode="numeric" value={value.tolerance} onChange={event => setValue({ ...value, tolerance: event.target.value })} />}</Field>}
+      <Field label="Возмещает" hint="Клиент из реестра; сфера тогда — autónomo.">{control => <select {...control} value={value.reimbursedBy}
+        onChange={event => setValue({ ...value, reimbursedBy: event.target.value })}>
+        <option value="">Никто</option>
+        {clients.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        {value.reimbursedBy && !clients.some(item => item.id === value.reimbursedBy) &&
+          <option value={value.reimbursedBy}>{value.reimbursedBy} (клиент удалён)</option>}
+      </select>}</Field>
     </FieldGrid>
     <div className="ledger-subscriptions-actions">
-      <Button rank="primary" disabled={action.busy || !minor || !value.title.trim() || (manual && !value.nextDate)} onClick={save}>Сохранить</Button>
+      <Button rank="primary" disabled={action.busy || !minor || !value.title.trim() || (manual && !value.nextDate) || !bounds} onClick={save}>Сохранить</Button>
       {row.lastDate && <Button disabled={action.busy} onClick={() => void ask(false)}>Применить к её операциям</Button>}
     </div>
     {action.feedback}

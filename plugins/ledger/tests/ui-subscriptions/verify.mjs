@@ -50,6 +50,9 @@ async function seed(rpc, token) {
   await load(rub.id, months.slice(1).map((month, index) => `r${index},${month}-15,-299.00,RUB,Синтетический Кинотеатр`));
   // The yearly IDE is a business tool: its charges are already labelled Autónomo.
   await call("personal.label", { operations: ["y1", "y2"].map(id => ({ account: personal.id, id })), sphere: "business" });
+  // A registry client who reimburses the hosting added by hand below.
+  await call("registry.add", { kind: "business", id: "biz-synth", name: "Синтетическое дело" });
+  await call("registry.add", { kind: "client", id: "client-synth", businessId: "biz-synth", name: "Клиент Синтез" });
   // One AI charge the owner labelled by hand: «Применить к её операциям» leaves it unless asked.
   await call("personal.label", { operations: [{ account: personal.id, id: "ai0" }], category: "telecom" });
   return { personal: personal.id, rub: rub.id };
@@ -180,11 +183,27 @@ test("подписки: найденные, прогноз, карточка, с
   assert.equal(await form.getByRole("textbox", { name: "Название" }).inputValue(), "SYNTHETIC HOSTING");
   assert.equal(await form.getByRole("textbox", { name: "Следующее списание" }).inputValue(), "21.12.2026");
   await form.getByRole("combobox", { name: "Сфера" }).selectOption("business");
+  // Template bounds: an amount range and the day; a client who reimburses it.
+  await form.getByRole("textbox", { name: "Сумма от" }).fill("5,00");
+  await form.getByRole("textbox", { name: "Сумма до" }).fill("4,00");
+  await form.getByText("Верхняя граница меньше нижней.", { exact: true }).waitFor();
+  assert.equal(await form.getByRole("button", { name: "Добавить подписку" }).isDisabled(), true);
+  await form.getByRole("textbox", { name: "Сумма до" }).fill("10,00");
+  await form.getByRole("textbox", { name: "День списания" }).fill("21");
+  await form.getByRole("combobox", { name: "Возмещает" }).selectOption("client-synth");
   await shoot("manual");
   await form.getByRole("button", { name: "Добавить подписку" }).click();
   await manual.waitFor({ state: "detached" });
   await spain.getByText("заведена вручную", { exact: true }).waitFor();
-  assert.deepEqual((await metrics())[1], `Испания · Autónomo 128,00 € списаний: 3`);
+  await spain.getByText("возмещает Клиент Синтез", { exact: true }).waitFor();
+  assert.deepEqual((await metrics())[1], `Испания · Autónomo 128,00 € списаний: 3 · к возмещению 7,00 €`);
+  // The card keeps the bounds it was made with.
+  await spain.getByRole("button", { name: "Открыть подписку SYNTHETIC HOSTING" }).click();
+  const hosting = spain.getByRole("group", { name: "Подписка SYNTHETIC HOSTING" });
+  assert.deepEqual(await Promise.all(["Сумма от, EUR", "Сумма до, EUR", "День списания"].map(name =>
+    hosting.getByRole("textbox", { name }).inputValue())), ["5,00", "10,00", "21"]);
+  assert.equal(await hosting.getByRole("combobox", { name: "Возмещает" }).inputValue(), "client-synth");
+  await spain.getByRole("button", { name: "Открыть подписку SYNTHETIC HOSTING" }).click();
   await shoot("after");
 
   // «Проверьте»: the busy payee's 4,99 waits for the owner's word, then becomes a subscription.

@@ -45,6 +45,12 @@ export const subscriptionView = z.strictObject({
   orphan: z.boolean(),
   /** `high` — «Подписка» (in the forecast); `medium` — «Похоже на подписку», shown in «Проверьте», out of the forecast. */
   confidence: z.enum(["high", "medium"]),
+  /** The client who reimburses it (a registry client id): its charges are «к возмещению», its sphere is autónomo. */
+  reimbursedBy: z.string().nullable(),
+  /** The «Возмещает» client is gone from the registry: kept for the owner to see, not counted as reimbursable. */
+  clientGone: z.boolean(),
+  /** A manual one that took no charge while a found one of its payee stands: shown, out of the forecast. */
+  duplicateOf: z.strictObject({ id: z.string(), title: z.string() }).nullable(),
   /** How many charges it has (the view carries no operations). */
   operationsCount: z.int().nonnegative(),
   /** Fields the owner set himself: a recount does not touch them. */
@@ -74,11 +80,17 @@ export const detectedDecision = z.strictObject({
   hidden: z.literal(true).optional(), cancelled: z.iso.date().optional(),
   /** «Да, подписка»: a subscription whatever the search thinks of it. */
   confirmed: z.literal(true).optional(),
+  reimbursedBy: z.string().min(1).max(64).optional(),
   applied: applied.optional(),
 });
 /** A subscription the owner added himself; with a template its operations are the debits that match it. */
+/** A day of the period with a tolerance: the template takes only charges this close to it (the 31st and the 1st are neighbours). */
+export const dayWindow = z.strictObject({ day: z.int().min(1).max(31), tolerance: z.int().min(0).max(10) });
 export const manualDecision = z.strictObject({
   id: z.uuid(), kind: z.literal("manual"), title, match: descriptionMatch.optional(), account: z.string().min(1).max(256).optional(),
+  /** Bounds of the charge's amount (minor units, both inclusive) and its day: four subscriptions on one template share nothing. */
+  minMinor: positiveMinor.optional(), maxMinor: positiveMinor.optional(), day: dayWindow.optional(),
+  reimbursedBy: z.string().min(1).max(64).optional(),
   minor: positiveMinor, currency, region, period, nextDate: z.iso.date(), sphere: subscriptionSphere, category: categoryId.nullable(),
   hidden: z.literal(true).optional(), cancelled: z.iso.date().optional(), applied: applied.optional(),
 });

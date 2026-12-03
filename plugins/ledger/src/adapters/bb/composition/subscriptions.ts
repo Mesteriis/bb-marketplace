@@ -18,6 +18,11 @@ export function openSubscriptions(db: ImportDatabase, deps: {
     accounts: () => deps.accounts.views(),
     label: (actor, input) => deps.personal.label(actor, input),
     waiting: deps.waiting,
+    // Read when used: the registry may be unavailable while the accounts still work.
+    clients: () => db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_registry_records'").get()
+      ? db.prepare("SELECT id, json_extract(body, '$.name') AS name FROM ledger_registry_records WHERE kind='client' ORDER BY id").all()
+        .map(row => ({ id: String(row.id), name: String(row.name ?? row.id) }))
+      : [],
   });
 }
 
