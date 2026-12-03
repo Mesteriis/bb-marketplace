@@ -1,0 +1,62 @@
+import { z } from "zod";
+import { month } from "../billing/contracts.ts";
+import { settlement } from "../registry/model.ts";
+
+const minor = z.string().regex(/^-?\d+$/);
+
+/** The owner's overview of one contract and month; read-only, from data Ledger already keeps. */
+export const overviewSummary = z.strictObject({
+  currency: settlement.shape.currency,
+  contour: settlement.shape.contour,
+  /** The chosen month and the five before it, oldest first, in the contract's currency. */
+  months: z.array(z.strictObject({ id: month, receivedMinor: minor, spentMinor: minor })),
+  /** The chosen month's expenses in other currencies: shown apart, never added to the contract's currency. */
+  otherExpenses: z.array(z.strictObject({ currency: z.string(), minor })),
+  /** Incoming operations on the contract's account not yet reconciled, by month (the chosen and the previous). */
+  bank: z.array(z.strictObject({ month, count: z.int().positive(), minor })),
+  /** The chosen month's close for an autónomo contract once the month is over. */
+  close: z.strictObject({ version: z.int().positive().nullable(), step: z.enum(["time", "meetings", "calculation", "closed"]) }).nullable(),
+  /** Calendar meetings of the month still waiting for the owner; null without the time scope or for employment. */
+  meetings: z.int().nonnegative().nullable(),
+  /** Closed months without an issued invoice, up to the chosen month. */
+  invoicesToIssue: z.array(z.strictObject({ month, version: z.int().positive() })),
+});
+export type OverviewSummary = z.output<typeof overviewSummary>;
+
+export const overviewInput = z.strictObject({ clientId: z.string(), contractId: z.string(), month });
+
+/** The chosen month and the five months before it, oldest first. */
+export function overviewMonths(last: string, count = 6) {
+  const [year, number] = last.split("-").map(Number);
+  return Array.from({ length: count }, (_, index) => {
+    const date = new Date(Date.UTC(year, number - 1 - (count - 1 - index), 1));
+    return date.toISOString().slice(0, 7);
+  });
+}
+
+/**
+ * Expenses by month in the contract's currency, and the chosen month's expenses in other currencies apart:
+ * amounts in different currencies are never summed together.
+ */
+export function expenseTotals(rows: readonly { date: string; minor: string; currency: string }[], currency: string,
+  months: readonly string[], chosen: string) {
+  const spent = new Map<string, bigint>();
+  const other = new Map<string, bigint>();
+  for (const row of rows) {
+    const period = row.date.slice(0, 7);
+    if (!months.includes(period)) continue;
+    if (row.currency === currency) spent.set(period, (spent.get(period) ?? 0n) + BigInt(row.minor));
+    else if (period === chosen) other.set(row.currency, (other.get(row.currency) ?? 0n) + BigInt(row.minor));
+  }
+  return {
+    spent,
+    other: [...other].sort(([a], [b]) => a.localeCompare(b)).map(([code, value]) => ({ currency: code, minor: value.toString() })),
+  };
+}
+
+/** Where an unclosed month stands on the close path, from its checks. The rate is known only to the close screen. */
+export function closeStepOf(version: number | null, checks: readonly { id: string; completed: boolean }[]) {
+  if (version !== null) return "closed" as const;
+  const open = (id: string) => checks.some(check => check.id === id && !check.completed);
+  return open("time") ? "time" as const : open("meetings") ? "meetings" as const : "calculation" as const;
+}

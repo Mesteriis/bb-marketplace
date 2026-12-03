@@ -3,6 +3,8 @@ import { reportingSchema } from "./src/adapters/bb/app-shell/reporting-contract.
 import { accountingContext } from "./src/adapters/bb/reconciliation/accounting.ts";
 import { id } from "./src/core/registry/model.ts";
 import { registerWorkspaceActivity } from "./src/adapters/bb/composition/workspace-activity.ts";
+import { overviewOf } from "./src/adapters/bb/composition/workspace-overview.ts";
+import { overviewInput, overviewSummary } from "./src/core/workspace/overview.ts";
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { join } from "node:path";
 import { z } from "zod";
@@ -327,6 +329,39 @@ export default function plugin(bb: BbPluginApi) {
         settlement: current ?? null,
         insights: current ? workspace.confirmedInsights(current, invoiceArchive, config.archive, invoices, bank.balance) : [],
       };
+    },
+  });
+
+  // The owner's overview: one read of what the plugin already keeps for a contract's month.
+  owner.scoped("archive").rpc.register(defineRpcContract({
+    "workspace.overview": { input: overviewInput, output: overviewSummary },
+  }), {
+    "workspace.overview"(input) {
+      const permitted = (scope: LedgerScope) => {
+        try {
+          access.requireScope(owner.token(), scope);
+          return true;
+        } catch (error) {
+          if (error instanceof experimental_PluginRpcRefusal && error.code === "forbidden") return false;
+          throw error;
+        }
+      };
+      return overviewOf({
+        db, timeZone, permitted,
+        settlement(clientId, contractId) {
+          const owned = accounting.contract(contractId);
+          return owned?.clientId === clientId ? accounting.current({ clientId, contractId }) ?? null : null;
+        },
+        received(binding) {
+          const selection = { clientId: binding.clientId, contractId: binding.contractId };
+          const { invoices } = bank.invoiceCatalog(selection);
+          const [insight] = workspace.confirmedInsights(binding, accounting.invoiceArchive(selection), config.archive, invoices, bank.balance);
+          return new Map((insight?.periods ?? []).map(row => [row.id, BigInt(row.receivedMinor ?? "0")]));
+        },
+        unmatched: (account, binding) => bank.unmatched(account, { clientId: binding.clientId, contractId: binding.contractId }),
+        monthChecks: workspace.monthChecks,
+        unsettledMeetings: meetingQueue.unsettled,
+      }, input);
     },
   });
 
