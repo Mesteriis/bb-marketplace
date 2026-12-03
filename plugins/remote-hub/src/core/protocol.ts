@@ -15,6 +15,7 @@ import { sftpRequestSchemas, sftpResponseSchemas } from "./sftp-protocol.ts";
 import { knownHostsRequestSchemas, knownHostsResponseSchemas } from "./known-hosts-protocol.ts";
 import { sshAskpassRequestSchemas, sshAskpassResponseSchemas } from "./ssh-askpass-protocol.ts";
 import { z } from "zod";
+import { sshRelayPortsSchema } from "./ssh-relay.ts";
 import {
   openRdpRequestSchema,
   rdpAckSchema,
@@ -25,6 +26,8 @@ import {
   rdpInputRejectedSchema,
   rdpInputRequestSchema,
   rdpRefreshRequestSchema,
+  rdpRelayRequestSchema,
+  rdpRelayStateSchema,
   rdpRequestSchemas,
   rdpResponseSchemas,
   rdpScreenshotChunkSchema,
@@ -76,6 +79,7 @@ export const openSshRequestSchema = z.object({
   cwd: z.string().nullable(),
   /** A saved credential whose secret prompt the helper answers from the Keychain (stage 3b-2). */
   askpass: z.object({ credentialRef: z.string().min(1).max(96) }).optional(),
+  relay: sshRelayPortsSchema.optional(),
 });
 /** Maximum UTF-8 bytes a single session.input may carry (matches Rust PENDING_INPUT_CAP). */
 export const MAX_SESSION_INPUT_BYTES = 262_144;
@@ -278,6 +282,8 @@ export const controlMessageSchema = z.union([
     rdpInputRequestSchema,
     rdpUpdateAckRequestSchema,
     rdpRefreshRequestSchema,
+    rdpRelayRequestSchema,
+    rdpRelayStateSchema,
     rdpAckSchema,
     rdpStateSchema,
     rdpCertPromptSchema,

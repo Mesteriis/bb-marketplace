@@ -13,9 +13,11 @@ import type { PveAnswer, PveProvisionAnswer } from "../../core/pve-targets.ts";
 import type { SshAskpassEvent } from "../../core/ssh-askpass-protocol.ts";
 import type { RdpOptions } from "../../core/rdp-options.ts";
 import type { KnownHostsOverlay } from "../../core/import-book.ts";
+import type { SshRelayPorts } from "../../core/ssh-relay.ts";
 import { buildSshExecSpawn, buildSshSftpSpawn, buildSshSpawn, type SshTarget } from "../../core/ssh-args.ts";
 import { HelperProcess, type HelperStatus, HelperRuntimeError, HelperRequestError, PveRequestFailure, type PveSessionEvent, type RdpHelperEvent, type SftpSink } from "./helper-process.ts";
 import type { SftpStream } from "../../core/sftp-channels.ts";
+import type { RdpRelayStatus } from "../../core/rdp-protocol.ts";
 import type { RdpInfo, RdpTarget, SessionHandle } from "../../core/rpc.ts";
 import { parseUpdateChunk, RDP_STATES, type RdpInputEvent } from "../../core/rdp-protocol.ts";
 import type { RdpDecision } from "../../core/rpc.ts";
@@ -129,7 +131,7 @@ export interface RemoteHubService {
   echoOpen(cols: number, rows: number): Promise<SessionHandle>;
   echoInput(handle: SessionHandle, data: string): Promise<{ output: string; truncated: boolean }>;
   echoClose(handle: SessionHandle): Promise<{ closed: boolean }>;
-  sshOpen(target: SshTarget, cols: number, rows: number, profileId?: string, askpass?: { credentialRef: string }): Promise<SessionHandle>;
+  sshOpen(target: SshTarget, cols: number, rows: number, profileId?: string, askpass?: { credentialRef: string }, relay?: SshRelayPorts): Promise<SessionHandle>;
   /** Runs ONE remote command (ssh without a pty) with a saved credential. Returns the run's helper id. */
   execRun(target: SshTarget, command: string, credentialRef: string, timeoutMs: number, maxBytes: number): Promise<ExecHandle>;
   execRead(handle: ExecHandle, stdoutFrom: number, stderrFrom: number, max: number): Promise<ExecSnapshot>;
@@ -152,6 +154,7 @@ export interface RemoteHubService {
   /** Certificates trusted for good (stage 3c-2). */
   rdpTrustedList(): TrustedRdpCert[];
   rdpTrustedForget(host: string, port: number, fingerprint: string): boolean;
+  rdpRelay(handle: SessionHandle, port?: number | null): Promise<RdpRelayStatus>;
   rdpScreenshot(handle: SessionHandle): Promise<ScreenshotResult>;
   rdpAttach(handle: SessionHandle, viewId: string, sink: RdpViewSink): RdpAttachment;
   /** Test/inspection: the runtime view of one RDP session (never holds a password). */
@@ -706,6 +709,11 @@ export function createRemoteHubService(deps: RemoteHubServiceDeps): RemoteHubSer
     }
     const rdp = info.rdp;
     switch (event.type) {
+      case "rdp.relay_state": {
+        const { type: _type, ...status } = event;
+        if (rdp.state === "desktop_ready") rdp.relay = status;
+        return;
+      }
       case "rdp.state": {
         if (event.state.startsWith("stats ")) {
           // Picture-completeness counters (numbers only): one line, replaced as it changes, so the trace stays short.
@@ -1024,10 +1032,10 @@ export function createRemoteHubService(deps: RemoteHubServiceDeps): RemoteHubSer
       execFinishedListeners.add(cb);
       return () => void execFinishedListeners.delete(cb);
     },
-    sshOpen: tracked(async (target, cols, rows, profileId, askpass) => {
+    sshOpen: tracked(async (target, cols, rows, profileId, askpass, relay) => {
       const hp = await start();
       const spec = buildSshSpawn(target, deps.env ?? process.env);
-      const handle = await hp.openSsh(spec, cols, rows, askpass);
+      const handle = await (relay === undefined ? hp.openSsh(spec, cols, rows, askpass) : hp.openSsh(spec, cols, rows, askpass, relay));
       await startDrain(hp, handle);
       if (askpass !== undefined) brokered.add(keyOf(handle));
       sessions.set(keyOf(handle), {
@@ -1110,6 +1118,18 @@ export function createRemoteHubService(deps: RemoteHubServiceDeps): RemoteHubSer
     },
     rdpTrustedList: () => trust.listAlways(),
     rdpTrustedForget: (host, port, fingerprint) => trust.forget(host, port, fingerprint),
+    async rdpRelay(handle, port) {
+      requireGeneration(handle);
+      const rdp = rdpRecord(keyOf(handle))?.rdp;
+      if (rdp === undefined) throw new HelperRequestError("session_not_found", "unknown RDP session");
+      if (port !== undefined) {
+        if (rdp.state !== "desktop_ready") throw new HelperRequestError("not_ready", "the desktop is not ready yet");
+        const hp = await start();
+        await hp.rdpRelay(handle, port);
+      }
+      if (rdp.state === "closed") return { state: "closed", port: null };
+      return rdp.relay ?? { state: "off", port: null };
+    },
     async rdpScreenshot(handle) {
       requireGeneration(handle);
       const hp = await start();

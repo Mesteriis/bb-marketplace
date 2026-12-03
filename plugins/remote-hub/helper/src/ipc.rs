@@ -166,6 +166,7 @@ fn request_id(req: &Request) -> Option<u64> {
         | Request::RdpInput { id, .. }
         | Request::RdpScreenshot { id, .. }
         | Request::RdpUpdateAck { id, .. }
+        | Request::RdpRelay { id, .. }
         | Request::RdpRefresh { id, .. }
         | Request::SessionInput { id, .. }
         | Request::SessionSetOwner { id, .. }
@@ -741,14 +742,14 @@ fn handle(
             env,
             cwd,
             askpass,
+            relay,
         } => {
             // Production only: the ssh kind may only run the strict OpenSSH
             // shape built by src/core/ssh-args.ts. Free-form programs remain
             // reachable with test-hooks (the feature gate compiles this check
             // away), where the Rust tests exercise them.
-            #[cfg(not(feature = "test-hooks"))]
-            if cwd.is_some()
-                || crate::ssh_args::validate_ssh_spawn(&program, &argv, &env).is_err()
+            if (!cfg!(feature = "test-hooks") || relay.is_some())
+                && (cwd.is_some() || crate::ssh_args::validate_ssh_spawn(&program, &argv, &env).is_err())
             {
                 return Ok(protocol::encode_response(&Response::Error {
                     id: Some(id),
@@ -833,6 +834,17 @@ fn handle(
             if askpass.is_none() && program == "/usr/bin/ssh" {
                 // No saved secret: the user's configuration applies, but a new host key is still the owner's decision.
                 argv = crate::ssh_args::with_plain_session_options(&argv);
+            }
+            if let Some(relay) = relay {
+                argv = match crate::ssh_args::with_reverse_relay(&argv, relay.local_port, relay.remote_port) {
+                    Ok(args) => args,
+                    Err(code) => {
+                        if let Some(copy) = host_key_copy.take() {
+                            let _ = std::fs::remove_file(&copy.path);
+                        }
+                        return Ok(rdp_error(id, &code, "invalid ports or external configuration for SSH relay".to_owned()));
+                    }
+                };
             }
             let spec = build_spawn_spec(program, argv, env, cwd);
             match spec {
@@ -1158,6 +1170,12 @@ fn handle(
             }
             rdp_command(rdp, id, session_id, &EngineCommand::Ack { frame_id })
         }
+        Request::RdpRelay { id, session_id, port } => {
+            if let Some(refusal) = rdp_not_ready(rdp, id, session_id) {
+                return Ok(refusal);
+            }
+            rdp_command(rdp, id, session_id, &EngineCommand::Relay { port })
+        }
         Request::RdpRefresh { id, session_id } => {
             if let Some(refusal) = rdp_not_ready(rdp, id, session_id) {
                 return Ok(refusal);
@@ -1302,6 +1320,9 @@ fn relay_rdp_frames(rdp: &mut RdpManager, outbox: &mut VecDeque<u8>, current_exe
         match frame {
             RdpFrame::Event(EngineEvent::State { state }) => {
                 outbox.extend(protocol::encode_response(&Response::RdpState { session_id: rid, state }));
+            }
+            RdpFrame::Event(EngineEvent::RelayState { state, port }) => {
+                outbox.extend(protocol::encode_response(&Response::RdpRelayState { session_id: rid, state, port }));
             }
             RdpFrame::Event(EngineEvent::CertPrompt { host, port, fingerprint, subject, issuer, not_before, not_after, reason, detail, first_use }) => {
                 outbox.extend(protocol::encode_response(&Response::RdpCertPrompt {

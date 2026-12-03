@@ -25,6 +25,12 @@ Copyright (c) 2020 Matteo Bruni. MIT licence (the text below). Version 4.6.0 (th
 bundles), loaded lazily the first time an agent holds a session, to draw the dots of the agent overlay.
 Source: https://github.com/tsparticles/tsparticles
 
+## @get-bb/plugin-sdk
+
+Version 0.6.132. Used for the BB host adapter and plugin build. The installed
+BB host supplies the SDK runtime. Source package: `packages/plugin-sdk` in
+https://github.com/get-bb/bb.
+
 ## BB plugin UI registry (vendored)
 
 MIT License. Copyright (c) 2026 Michael Yong.

@@ -175,6 +175,7 @@ async fn run(
                 None => return Ok(()),
                 Some(Control::Ack(frame_id)) => desk.ack(&out, frame_id)?,
                 Some(Control::Screenshot) => desk.screenshot(&out)?,
+                Some(Control::Relay(_)) => {},
                 Some(Control::Refresh) => desk.refresh(&out)?,
                 Some(Control::Input { generation, events }) => {
                     if driver.accepts(generation) {

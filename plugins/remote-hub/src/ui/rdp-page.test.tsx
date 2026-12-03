@@ -619,3 +619,25 @@ describe("RdpPage: who drives the session (stage 4b-1)", () => {
     expect(screen.queryByRole("button", { name: "Взять управление" })).toBeNull();
   });
 });
+
+describe("RdpPage: relay panel", () => {
+  it("shows a running relay before opening the panel and restores focus on Escape", async () => {
+    const onRelay = vi.fn(async () => ({ state: "listening" as const, port: 52124 }));
+    const { say } = await connect(props({ onRelay, embedded: true }));
+    await say({ type: "state", state: "desktop_ready" });
+    await flush();
+
+    const trigger = screen.getByRole("button", { name: /ретрансляция.*активна/i });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Остановить" })).toBeNull();
+
+    fireEvent.click(trigger);
+    const stop = screen.getByRole("button", { name: "Остановить" });
+    expect(screen.getByText("127.0.0.1:52124")).toBeTruthy();
+    stop.focus();
+    fireEvent.keyDown(stop, { key: "Escape" });
+
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  });
+});

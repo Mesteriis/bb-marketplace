@@ -4,6 +4,7 @@ import { SFTP_LEVELS, sftpMethods } from "./sftp-contract.ts";
 import { z } from "zod";
 import { credentialBindSchema } from "./credential.ts";
 import { profileInputSchema, profileSchema } from "./profile.ts";
+import { rdpRelayStatusSchema, relayPortSchema } from "./rdp-protocol.ts";
 import { rdpOptionsSchema } from "./rdp-options.ts";
 import { PVE_OUTCOMES } from "./pve-targets.ts";
 import { PVE_ACL_ACTIONS, PVE_ROLE_ACTIONS, PVE_USER_ACTIONS, pveNodeSchema, pvePlanExtrasSchema, pveStepsSchema } from "./pve-protocol.ts";
@@ -141,6 +142,7 @@ export const rdpInfoSchema = z.object({
   desktop: z.object({ frameId: z.number().int(), width: z.number().int(), height: z.number().int() }).nullable(),
   /** Every state seen so far, in order (a trace the integration tests assert on). */
   trace: z.array(z.string()),
+  relay: rdpRelayStatusSchema.optional(),
 });
 
 export const pveConsoleInfoSchema = z.object({
@@ -289,6 +291,7 @@ export const rpcSchemas = {
   },
   ssh_open: {
     input: z.object({
+      useProfileRelay: z.literal(true).optional(),
       target: sshTargetSchema,
       cols: sizeSchema.default(80),
       rows: sizeSchema.default(24),
@@ -468,6 +471,10 @@ export const rpcSchemas = {
   rdp_trusted_forget: {
     input: z.object({ host: z.string().min(1).max(255), port: z.number().int().min(1).max(65535), fingerprint: z.string().min(1).max(95) }).strict(),
     output: z.object({ removed: z.boolean() }),
+  },
+  rdp_relay: {
+    input: sessionHandleSchema.extend({ port: relayPortSchema.nullable().optional() }).strict(),
+    output: rdpRelayStatusSchema,
   },
   rdp_screenshot: {
     input: sessionHandleSchema,

@@ -7,6 +7,8 @@
 // experimental_execHostFile from "@get-bb/plugin-sdk/process"
 // (bundled-types/bb-plugin-sdk-process.d.ts:46-54); both wrap Node's
 // child_process, which is what the BB server itself runs on.
+import type { SshRelayPorts } from "../../core/ssh-relay.ts";
+import type { RdpRelayStatus } from "../../core/rdp-protocol.ts";
 import type { ExecFinishedMessage, ExecStateMessage } from "../../core/exec-protocol.ts";
 import type { SftpChannelEnd } from "../../core/sftp-protocol.ts";
 import type { CredentialBind } from "../../core/credential.ts";
@@ -103,6 +105,7 @@ export class HelperRequestError extends Error {
 /** An RDP event the helper sent without being asked (state, prompt, desktop...). */
 export type RdpHelperEvent =
   | { type: "rdp.state"; state: string }
+  | ({ type: "rdp.relay_state" } & RdpRelayStatus)
   | {
       type: "rdp.cert_prompt";
       host: string;
@@ -533,6 +536,7 @@ export class HelperProcess {
   private handleRdpControl(resp: ResponseMessage): boolean {
     switch (resp.type) {
       case "rdp.state":
+      case "rdp.relay_state":
       case "rdp.cert_prompt":
       case "rdp.certificate":
       case "rdp.input_rejected":
@@ -831,7 +835,7 @@ export class HelperProcess {
     if (resp.type === "error") throw new Error(resp.message);
   }
 
-  async openSsh(spec: SshSpawnSpec, cols: number, rows: number, askpass?: { credentialRef: string }): Promise<SessionHandle> {
+  async openSsh(spec: SshSpawnSpec, cols: number, rows: number, askpass?: { credentialRef: string }, relay?: SshRelayPorts): Promise<SessionHandle> {
     const resp = await this.request({
       type: "session.open_ssh",
       cols,
@@ -841,6 +845,7 @@ export class HelperProcess {
       env: spec.env,
       cwd: null,
       ...(askpass !== undefined ? { askpass } : {}),
+      ...(relay === undefined ? {} : { relay }),
     } as RequestMessage);
     if (resp.type === "error") throw new HelperRequestError(resp.code, resp.message);
     if (resp.type !== "session.opened") throw new Error("unexpected helper response: " + resp.type);
@@ -1176,6 +1181,11 @@ export class HelperProcess {
   async rdpUpdateAck(handle: SessionHandle, frameId: number): Promise<void> {
     this.assertGeneration(handle);
     this.expectAck(await this.request({ type: "rdp.update_ack", sessionId: handle.sessionId, frameId } as RequestMessage));
+  }
+
+  async rdpRelay(handle: SessionHandle, port: number | null): Promise<void> {
+    this.assertGeneration(handle);
+    this.expectAck(await this.request({ type: "rdp.relay", sessionId: handle.sessionId, port } as RequestMessage));
   }
 
   async rdpRefresh(handle: SessionHandle): Promise<void> {

@@ -173,7 +173,12 @@ export function SshPage(props: SshPageProps) {
   }, [props.launch, open]);
 
   const disconnect = useCallback(async () => {
-    if (session === null) return;
+    latest.current += 1;
+    setPending(null);
+    if (session === null) {
+      setState("closed");
+      return;
+    }
     try {
       await onClose(session.handle);
       setState("closed");

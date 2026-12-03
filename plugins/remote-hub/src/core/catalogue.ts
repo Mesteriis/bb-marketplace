@@ -82,6 +82,7 @@ export interface RdpFormValues {
   domain: string | null;
   width: number | null;
   height: number | null;
+  relayPort?: number;
   /** The profile's saved credential; the password itself is never here. */
   credentialRef: string | null;
 }
@@ -95,6 +96,7 @@ export function profileToRdpForm(p: Profile): RdpFormValues {
     domain: p.domain,
     width: p.rdpWidth,
     height: p.rdpHeight,
+    ...(p.relayPort != null ? { relayPort: p.relayPort } : {}),
     credentialRef: p.credentialRef,
   };
 }

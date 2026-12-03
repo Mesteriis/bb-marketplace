@@ -5,6 +5,7 @@
 // state at once and never shown again.
 import { PRESET_LABELS, RDP_PRESETS, type RdpOptions, type RdpPreset } from "../core/rdp-options.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { RdpRelay, type RdpRelayAction } from "./rdp-relay.tsx";
 import type { FitMode } from "../core/rdp-geometry.ts";
 import { closeReasonText, errorCodeText, errorTextFromMessage, stateText } from "../core/rdp-texts.ts";
 import type { RdpCertPromptInfo, RdpDecision, SessionHandle } from "../core/rpc.ts";
@@ -50,6 +51,7 @@ export interface RdpPrefill {
   height: number | null;
   /** The profile's saved credential, if it has one. */
   credentialRef?: string | null;
+  relayPort?: number;
 }
 
 export interface RdpPageProps {
@@ -62,6 +64,7 @@ export interface RdpPageProps {
   onClose: (handle: SessionHandle) => Promise<{ reason?: string | null } | void>;
   onDecision: (handle: SessionHandle, fingerprint: string, accept: RdpDecision) => Promise<void>;
   onScreenshot: (handle: SessionHandle) => Promise<RdpScreenshotResult>;
+  onRelay?: RdpRelayAction;
   /** The owner takes the session back from an agent at once. */
   onTakeover?: (handle: SessionHandle) => Promise<void>;
   /** Save a PNG for the user; the browser download by default. */
@@ -99,6 +102,7 @@ interface SessionView {
   handle: SessionHandle;
   attach: RdpAttach | null;
   endpoint: string;
+  relayPort: number | null;
   state: string;
   prompt: RdpCertPromptInfo | null;
   desktop: { width: number; height: number } | null;
@@ -133,7 +137,7 @@ export function RdpPage(props: RdpPageProps) {
   // True while an open call is in flight: a second submit must not open a second session.
   const opening = useRef(false);
   // The saved profile the form currently stands for; editing the endpoint ends it.
-  const linked = useRef<{ profileId: string; size: { width: number; height: number } | null } | null>(null);
+  const linked = useRef<{ profileId: string; size: { width: number; height: number } | null; relayPort: number | null } | null>(null);
   // The saved credential in use; ends with the link when the endpoint is edited.
   const [savedRef, setSavedRef] = useState<string | null>(null);
   const edit = (set: (value: string) => void) => (value: string) => {
@@ -152,7 +156,11 @@ export function RdpPage(props: RdpPageProps) {
     setUsername(fill.username);
     setDomain(fill.domain ?? "");
     setPassword("");
-    linked.current = { profileId: fill.profileId, size: fill.width !== null && fill.height !== null ? { width: fill.width, height: fill.height } : null };
+    linked.current = {
+      profileId: fill.profileId,
+      size: fill.width !== null && fill.height !== null ? { width: fill.width, height: fill.height } : null,
+      relayPort: fill.relayPort ?? null,
+    };
     setSavedRef(fill.credentialRef ?? null);
     setMigrationRef(null);
     passwordInput.current?.focus();
@@ -225,6 +233,7 @@ export function RdpPage(props: RdpPageProps) {
     const endpoint = username + "@" + host + ":" + portNumber;
     setConnecting(endpoint);
     let handle: SessionHandle;
+    const link = linked.current;
     opening.current = true;
     try {
       const target: RdpConnectTarget = {
@@ -234,7 +243,6 @@ export function RdpPage(props: RdpPageProps) {
         ...(useSaved ? { credentialRef: savedRef as string } : { password: secret }),
         ...(domain !== "" ? { domain } : {}),
       };
-      const link = linked.current;
       handle = await onRdpOpen(target, link?.size ?? DESKTOP_SIZE, link?.profileId, link === null ? RDP_PRESETS[preset] : undefined);
     } catch (e) {
       opening.current = false;
@@ -251,7 +259,7 @@ export function RdpPage(props: RdpPageProps) {
     opening.current = false;
     // The session is open: it is now THE session on screen, whether or not the
     // first attach works (a failed attach leaves Reattach and Disconnect available).
-    setView({ handle, attach: null, endpoint, state: "connecting", prompt: null, desktop: null, closeReason: null, detached: false, control: HUMAN_CONTROL });
+    setView({ handle, attach: null, endpoint, relayPort: link?.relayPort ?? null, state: "connecting", prompt: null, desktop: null, closeReason: null, detached: false, control: HUMAN_CONTROL });
     setConnecting(null);
     try {
       const attach = await onAttach(handle);
@@ -338,6 +346,8 @@ export function RdpPage(props: RdpPageProps) {
 
   const ready = view?.state === "desktop_ready";
   const prompt = view?.prompt ?? null;
+  const compact = props.embedded === true && ready && view?.attach != null;
+  const inputHint = "Щёлкните по рабочему столу, чтобы печатать в нём. Пока он в фокусе, клавиши уходят на удалённую машину (включая Tab и Escape); чтобы выйти, нажмите Ctrl+Alt+Shift+Escape или щёлкните вне его.";
 
   const { onStatus, actionsRef } = props;
   const deskState: RdpPageStatus["state"] =
@@ -353,6 +363,20 @@ export function RdpPage(props: RdpPageProps) {
       actionsRef.current = null;
     };
   }, [actionsRef, disconnect]);
+
+  const desktopActions = view === null ? null : (
+    <>
+      <button type="button" onClick={() => setFit(fit === "fit" ? "actual" : "fit")} aria-pressed={fit === "actual"}>
+        {fit === "fit" ? "1:1" : "Вписать"}
+      </button>
+      <button type="button" onClick={() => canvasHandle.current?.sendCtrlAltDel()} disabled={!ready || view.attach === null}>
+        Ctrl+Alt+Del
+      </button>
+      <button type="button" onClick={() => void screenshot()} disabled={!ready}>
+        Снимок экрана
+      </button>
+    </>
+  );
 
   return (
     <div className={props.embedded === true ? "rh-page rh-embedded-rdp" : "rh-page"}>
@@ -414,35 +438,44 @@ export function RdpPage(props: RdpPageProps) {
             </>
           )}
         </form>
-        <div className="rh-header">
+        <div className={compact ? "rh-header rh-rdp-toolbar rh-rdp-toolbar-compact" : "rh-header rh-rdp-toolbar"}>
           {view !== null && (
-            <span>
-              адрес: <strong>{view.endpoint}</strong>
+            <span className="rh-rdp-toolbar-endpoint" title={view.endpoint}>
+              {!compact && "адрес: "}<strong>{view.endpoint}</strong>
             </span>
           )}
-          <span data-testid="rdp-state" role="status" aria-live="polite">
+          <span className="rh-rdp-toolbar-state" data-testid="rdp-state" role="status" aria-live="polite">
             состояние: <strong>{view !== null && view.detached && state !== "closed" ? "экран отсоединён" : stateText(state)}</strong>
           </span>
           {connecting !== null && view !== null && <span data-testid="rdp-connecting">подключение к {connecting}…</span>}
-          {view !== null && view.attach !== null && view.state !== "closed" && <ControlBadge control={view.control} />}
+          {view !== null && view.attach !== null && view.state !== "closed" && (!compact || view.control.owner !== "human") && <ControlBadge control={view.control} />}
           {view !== null && view.state === "closed" && view.closeReason !== null && <span data-testid="rdp-exit">{closeReasonText(view.closeReason)}</span>}
           {view?.desktop != null && (
-            <span>
+            <span className="rh-rdp-toolbar-resolution">
               рабочий стол: {view.desktop.width}×{view.desktop.height}
             </span>
           )}
-          {view !== null && (
-            <>
-              <button type="button" onClick={() => setFit(fit === "fit" ? "actual" : "fit")} aria-pressed={fit === "actual"}>
-                {fit === "fit" ? "1:1" : "Вписать"}
-              </button>
-              <button type="button" onClick={() => canvasHandle.current?.sendCtrlAltDel()} disabled={!ready || view.attach === null}>
-                Ctrl+Alt+Del
-              </button>
-              <button type="button" onClick={() => void screenshot()} disabled={!ready}>
-                Снимок экрана
-              </button>
-            </>
+          {compact ? (
+            <details className="rh-rdp-session-actions"
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || !event.currentTarget.open) return;
+                event.preventDefault();
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector("summary")?.focus();
+              }}>
+              <summary>Управление</summary>
+              <div className="rh-rdp-relay-panel">
+                <div className="rh-relay-row">{desktopActions}</div>
+                <p className="rh-hint">{inputHint}</p>
+              </div>
+            </details>
+          ) : desktopActions}
+          {ready && view !== null && props.onRelay !== undefined && (
+            <RdpRelay key={`${view.handle.generation}.${view.handle.sessionId}`} handle={view.handle} action={props.onRelay}
+              {...(view.relayPort === null ? {} : { initialPort: view.relayPort })} />
           )}
         </div>
         {notice !== null && <p className="rh-notice">{notice}</p>}
@@ -475,9 +508,7 @@ export function RdpPage(props: RdpPageProps) {
                 />
               </div>
             </AgentStage>
-            <p className="rh-hint">
-              Щёлкните по рабочему столу, чтобы печатать в нём. Пока он в фокусе, клавиши уходят на удалённую машину (включая Tab и Escape); чтобы выйти, нажмите Ctrl+Alt+Shift+Escape или щёлкните вне его.
-            </p>
+            {!compact && <p className="rh-hint">{inputHint}</p>}
           </>
         )}
       </div>

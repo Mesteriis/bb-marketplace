@@ -1,6 +1,7 @@
 // Host-free profile editor (stage 3a). Sections: Connection, Authentication,
 // the protocol's own fields, Source. No secret field exists here: a password is
 // typed when connecting, and the credential reference is carried through as it was.
+import { sshRelayConfirmation, sshRelayPortsSchema } from "../core/ssh-relay.ts";
 import { COLOR_DEPTHS, PRESET_LABELS, RDP_PRESETS, effectiveRdpOptions, presetOf, type RdpOptions } from "../core/rdp-options.ts";
 import { AgentAccessSection } from "./agent-access-section.tsx";
 import type { AgentApi } from "./agent-panel.tsx";
@@ -66,6 +67,8 @@ const FIELD_LABELS: Record<string, string> = {
   domain: "Домен",
   identityFile: "Файл ключа",
   rdpWidth: "Ширина рабочего стола",
+  relayPort: "Порт сервиса на ноутбуке",
+  sshRelay: "Обратный SSH-туннель",
   authType: "Способ входа",
   color: "Цвет",
   group: "Группа",
@@ -85,6 +88,10 @@ export function ProfileEditor(props: ProfileEditorProps) {
   const [domain, setDomain] = useState(start.domain ?? "");
   const [authType, setAuthType] = useState<ProfileFields["authType"]>(start.authType);
   const [identityFile, setIdentityFile] = useState(start.identityFile ?? "");
+  const [sshLocalPort, setSshLocalPort] = useState(start.sshRelay?.localPort.toString() ?? "");
+  const [sshRemotePort, setSshRemotePort] = useState(start.sshRelay?.remotePort.toString() ?? "");
+  const [sshConfirmation, setSshConfirmation] = useState(start.sshRelay?.confirmation ?? "");
+  const [relayPort, setRelayPort] = useState(start.relayPort == null ? "" : String(start.relayPort));
   const [width, setWidth] = useState(start.rdpWidth === null ? "" : String(start.rdpWidth));
   const [height, setHeight] = useState(start.rdpHeight === null ? "" : String(start.rdpHeight));
   // Connection quality (RDP): a profile saved without options shows, and keeps, the default.
@@ -122,6 +129,13 @@ export function ProfileEditor(props: ProfileEditorProps) {
     if (next === "rdp" || next === "pve") setAuthType("password");
   };
 
+  const sshPortsFilled = sshLocalPort.trim() !== "" || sshRemotePort.trim() !== "";
+  const sshPorts = { localPort: numberOrNull(sshLocalPort), remotePort: numberOrNull(sshRemotePort) };
+  const parsedSshPorts = sshRelayPortsSchema.safeParse(sshPorts);
+  const proposedConfirmation = parsedSshPorts.success
+    ? sshRelayConfirmation({ host, port: numberOrNull(port), username: orNull(username) }, parsedSshPorts.data)
+    : null;
+
   const save = async () => {
     const candidate = {
       name,
@@ -143,6 +157,8 @@ export function ProfileEditor(props: ProfileEditorProps) {
       rdpWidth: rdp ? numberOrNull(width) : null,
       rdpHeight: rdp ? numberOrNull(height) : null,
       rdpOptions: rdp ? rdpOpts : null,
+      ...(protocol === "ssh" && sshPortsFilled ? { sshRelay: { ...sshPorts, confirmation: sshConfirmation } } : {}),
+      ...(rdp && relayPort.trim() !== "" ? { relayPort: numberOrNull(relayPort) } : {}),
       ...(pve ? { pveTrust } : {}),
     };
     const parsed = profileFieldsSchema.safeParse(candidate);
@@ -169,21 +185,39 @@ export function ProfileEditor(props: ProfileEditorProps) {
     }
   };
 
+  const organization = (
+    <>
+      <label>
+        Группа
+        <input value={group} onChange={(e) => setGroup(e.target.value)} />
+      </label>
+      <label>
+        Метки
+        <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="через запятую" />
+      </label>
+      <label className="rh-check">
+        <input type="checkbox" checked={favorite} onChange={(e) => setFavorite(e.target.checked)} />
+        Избранное
+      </label>
+    </>
+  );
+
   return (
     <form
-      className="rh-editor"
+      className={protocol === "ssh" ? "rh-editor rh-editor-ssh" : "rh-editor"}
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
-      <fieldset aria-label="Подключение">
+      {protocol === "ssh" && <h1 className="rh-ssh-profile-title">Профиль SSH</h1>}
+      <fieldset aria-label="Подключение" className="rh-editor-connection">
         <legend>Подключение</legend>
-        <label>
+        <label className="rh-editor-name">
           Название
           <input value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        <label>
+        <label className="rh-editor-protocol">
           Протокол
           <select value={protocol} onChange={(e) => choose(e.target.value as ProfileFields["protocol"])}>
             <option value="ssh">SSH</option>
@@ -191,15 +225,15 @@ export function ProfileEditor(props: ProfileEditorProps) {
             <option value="pve">Proxmox VE</option>
           </select>
         </label>
-        <label>
+        <label className="rh-editor-host">
           Адрес
           <input value={host} onChange={(e) => setHost(e.target.value)} />
         </label>
-        <label>
+        <label className="rh-editor-port">
           Порт
           <input value={port} onChange={(e) => setPort(e.target.value)} placeholder={rdp ? "3389" : pve ? "8006" : "22"} />
         </label>
-        <label>
+        <label className="rh-editor-user">
           {pve ? (effectiveAuth === "token" ? "Идентификатор токена API (user@realm!name)" : "Пользователь (name@realm)") : "Пользователь"}
           <input value={username} onChange={(e) => setUsername(e.target.value)} />
         </label>
@@ -209,18 +243,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
             <input value={domain} onChange={(e) => setDomain(e.target.value)} />
           </label>
         )}
-        <label>
-          Группа
-          <input value={group} onChange={(e) => setGroup(e.target.value)} />
-        </label>
-        <label>
-          Метки
-          <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="через запятую" />
-        </label>
-        <label className="rh-check">
-          <input type="checkbox" checked={favorite} onChange={(e) => setFavorite(e.target.checked)} />
-          Избранное
-        </label>
+        {protocol !== "ssh" && organization}
       </fieldset>
 
       <fieldset aria-label="Вход">
@@ -284,9 +307,36 @@ export function ProfileEditor(props: ProfileEditorProps) {
         </p>
       </fieldset>
 
+      {protocol === "ssh" && (
+        <fieldset aria-label="Обратный SSH-туннель">
+          <legend>Обратный SSH-туннель</legend>
+          <p className="rh-hint">Приложение на Linux получает доступ к сервису на ноутбуке, пока открыт SSH-сеанс.</p>
+          <div className="rh-ssh-ports">
+            <label>
+              Порт на Linux
+              <input type="number" min={1024} max={65535} value={sshRemotePort} onChange={(event) => setSshRemotePort(event.target.value)} />
+            </label>
+            <label>
+              Порт сервиса на ноутбуке
+              <input type="number" min={1} max={65535} value={sshLocalPort} onChange={(event) => setSshLocalPort(event.target.value)} />
+            </label>
+          </div>
+          {sshPortsFilled && (
+            <label className="rh-check">
+              <input type="checkbox" disabled={proposedConfirmation === null} checked={proposedConfirmation === sshConfirmation}
+                onChange={(event) => setSshConfirmation(event.target.checked ? proposedConfirmation ?? "" : "")} />
+              Подтверждаю, что sshd разрешает обратный проброс и GatewayPorts установлен в no или clientspecified
+            </label>
+          )}
+        </fieldset>
+      )}
       {rdp && (
         <fieldset aria-label="RDP">
           <legend>RDP</legend>
+          <label>
+            Порт сервиса на ноутбуке
+            <input type="number" min={1} max={65535} value={relayPort} onChange={(event) => setRelayPort(event.target.value)} />
+          </label>
           <label>
             Ширина рабочего стола
             <input value={width} onChange={(e) => setWidth(e.target.value)} placeholder="1280" />
@@ -357,6 +407,12 @@ export function ProfileEditor(props: ProfileEditorProps) {
         </fieldset>
       )}
 
+      {protocol === "ssh" && (
+        <fieldset aria-label="Организация">
+          <legend>Организация</legend>
+          {organization}
+        </fieldset>
+      )}
       {props.agentAccess !== undefined && <AgentAccessSection api={props.agentAccess.api} profileId={props.agentAccess.profileId} />}
 
       <fieldset aria-label="Источник">

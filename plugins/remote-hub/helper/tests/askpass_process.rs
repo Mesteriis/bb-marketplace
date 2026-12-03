@@ -106,6 +106,7 @@ impl Fixture {
         let mut env = HashMap::new();
         env.insert("PATH".to_string(), "/usr/bin:/bin".to_string());
         self.h().send(&Request::OpenSsh {
+            relay: None,
             id,
             cols: 200,
             rows: 24,
@@ -319,6 +320,7 @@ fn a_locked_keychain_refuses_the_open_itself_with_its_code() {
     let status = std::process::Command::new("/usr/bin/security").arg("lock-keychain").arg(&f.path).status().unwrap();
     assert!(status.success());
     f.h().send(&Request::OpenSsh {
+        relay: None,
         id: 60,
         cols: 80,
         rows: 24,
@@ -335,6 +337,7 @@ fn a_locked_keychain_refuses_the_open_itself_with_its_code() {
 fn a_reference_that_is_not_ours_is_refused_at_open() {
     let mut f = Fixture::new("badref", &[]);
     f.h().send(&Request::OpenSsh {
+        relay: None,
         id: 40,
         cols: 80,
         rows: 24,
@@ -423,6 +426,7 @@ sleep 1;
 /// Opens a REAL-shaped ssh session (program /usr/bin/ssh); every case here is refused before anything is spawned.
 fn open_real_shaped(f: &mut Fixture, id: u64, argv: &[&str]) -> Response {
     f.h().send(&Request::OpenSsh {
+        relay: None,
         id,
         cols: 80,
         rows: 24,
@@ -626,6 +630,7 @@ fn a_second_open_to_a_server_whose_first_host_key_is_being_decided_is_refused_un
         let mut env = HashMap::new();
         env.insert("PATH".to_string(), "/usr/bin:/bin".to_string());
         f.h().send(&Request::OpenSsh {
+            relay: None,
             id,
             cols: 80,
             rows: 24,
@@ -662,6 +667,7 @@ fn a_server_with_a_key_in_the_overlay_is_not_held() {
         let mut env = HashMap::new();
         env.insert("PATH".to_string(), "/usr/bin:/bin".to_string());
         f.h().send(&Request::OpenSsh {
+            relay: None,
             id,
             cols: 80,
             rows: 24,

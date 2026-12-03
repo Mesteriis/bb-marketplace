@@ -94,6 +94,32 @@ pub fn with_plain_session_options(argv: &[String]) -> Vec<String> {
     out
 }
 
+/// Add one fixed-address remote forward to an already validated terminal argv.
+pub fn with_reverse_relay(argv: &[String], local_port: u16, remote_port: u16) -> Result<Vec<String>, String> {
+    if local_port == 0 || remote_port < 1024 || argv.len() < 4 {
+        return Err(ssh_option_rejected());
+    }
+    let at = argv.len() - 2;
+    if argv[at + 1].contains(['@', '/']) || !argv[..at].windows(2).any(|args| args[0] == "-l") {
+        return Err(ssh_option_rejected());
+    }
+    let config = argv[..at].windows(2).find(|args| args[0] == "-F").map(|args| args[1].as_str());
+    if config.is_some_and(|value| value != "none") {
+        return Err("ssh_relay_external_config".to_owned());
+    }
+    let mut result = argv[..at].to_vec();
+    if config.is_none() {
+        result.extend(["-F", "none"].map(str::to_owned));
+    }
+    result.extend([
+        "-S", "none", "-o", "ExitOnForwardFailure=yes",
+        "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2", "-R",
+    ].map(str::to_owned));
+    result.push(format!("127.0.0.1:{remote_port}:127.0.0.1:{local_port}"));
+    result.extend_from_slice(&argv[at..]);
+    Ok(result)
+}
+
 /// An SFTP channel's argv as the client sends it: `ssh -T <session options> -- <host>`, with no command (the helper adds
 /// the subsystem itself, so a channel can never run anything else). Returns the `-tt` form `validate_ssh_spawn` checks.
 pub fn split_sftp_argv(argv: &[String]) -> Result<Vec<String>, String> {
@@ -594,5 +620,33 @@ mod tests {
         assert!(split_exec_argv(&["ssh".to_string(), "-T".to_string(), "--".to_string(), "h".to_string(), long]).is_err());
         let exact = "x".repeat(EXEC_COMMAND_MAX);
         assert!(split_exec_argv(&["ssh".to_string(), "-T".to_string(), "--".to_string(), "h".to_string(), exact]).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod reverse_relay_tests {
+    use super::*;
+
+    #[test]
+    fn one_forward_is_pinned_to_loopback_on_both_sides() {
+        let argv = ["ssh", "-tt", "-l", "user", "--", "linux.test"].map(str::to_owned);
+        let result = with_reverse_relay(&argv, 8080, 18080).unwrap();
+        assert_eq!(result, [
+            "ssh", "-tt", "-l", "user", "-F", "none", "-S", "none", "-o", "ExitOnForwardFailure=yes",
+            "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2",
+            "-R", "127.0.0.1:18080:127.0.0.1:8080", "--", "linux.test"
+        ]);
+    }
+
+    #[test]
+    fn relay_rejects_bad_ports_and_an_external_configuration() {
+        let argv = ["ssh", "-tt", "-l", "user", "--", "linux.test"].map(str::to_owned);
+        let config = ["ssh", "-tt", "-l", "user", "-F", "/tmp/ssh.conf", "--", "linux.test"].map(str::to_owned);
+        assert!(with_reverse_relay(&argv, 0, 18080).is_err());
+        assert!(with_reverse_relay(&argv, 8080, 1023).is_err());
+        assert!(with_reverse_relay(&config, 8080, 18080).is_err());
+        let mut uri = argv;
+        *uri.last_mut().unwrap() = "ssh://other@linux.test:2222".to_owned();
+        assert!(with_reverse_relay(&uri, 8080, 18080).is_err());
     }
 }

@@ -18,6 +18,11 @@ pub mod options;
 pub mod protocol;
 pub mod pump;
 pub mod reasons;
+mod relay_dvc;
+mod relay_host;
+mod relay_stream;
+mod relay_tcp;
+mod relay_wire;
 
 /// Synthetic engines for the integration tests (never in a release helper).
 #[cfg(feature = "test-hooks")]

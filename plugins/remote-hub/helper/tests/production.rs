@@ -66,6 +66,7 @@ fn production_rejects_freeform_open_ssh() {
     ];
     for (program, argv) in cases {
         send_req(&mut stdin, &Request::OpenSsh {
+            relay: None,
             id: 1,
             cols: 80,
             rows: 24,

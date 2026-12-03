@@ -67,6 +67,7 @@ pub enum Control {
     Screenshot,
     Ack(u64),
     Refresh,
+    Relay(Option<std::num::NonZeroU16>),
 }
 
 /// Set once, by the first cause: the helper asked to close, or it went away.
@@ -194,6 +195,11 @@ pub(crate) fn spawn_reader_with_capacity(mut stream: UnixStream, capacity: usize
                         }
                         EngineCommand::Screenshot => {
                             if !forward(&ctl_tx, Control::Screenshot, &thread_cancel, &dec_tx) {
+                                break;
+                            }
+                        }
+                        EngineCommand::Relay { port } => {
+                            if !forward(&ctl_tx, Control::Relay(port), &thread_cancel, &dec_tx) {
                                 break;
                             }
                         }

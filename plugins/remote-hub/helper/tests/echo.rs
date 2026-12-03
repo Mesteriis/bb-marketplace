@@ -817,6 +817,7 @@ fn s4a_live_child_with_closed_tty_is_reaped() {
 /// client does) and collect its output until `session.closed`.
 fn run_short_lived(helper: &mut Helper, program: &str, argv: &[&str]) -> (Vec<u8>, Option<i32>) {
     helper.send(&Request::OpenSsh {
+        relay: None,
         id: 1,
         cols: 80,
         rows: 24,
@@ -1473,6 +1474,7 @@ fn b3_credit_isolates_sessions() {
     helper.hello();
 
     helper.send(&Request::OpenSsh {
+        relay: None,
         id: 1,
         cols: 80,
         rows: 24,
@@ -1652,6 +1654,7 @@ fn c2_ctrl_c_interrupts_foreground_sleep_in_ssh_kind_session() {
     h.hello();
 
     h.send(&Request::OpenSsh {
+        relay: None,
         id: 1,
         cols: 80,
         rows: 24,
@@ -1716,6 +1719,7 @@ fn c2_ssh_exit_255_reports_ssh_error() {
     h.hello();
 
     h.send(&Request::OpenSsh {
+        relay: None,
         id: 1,
         cols: 80,
         rows: 24,
@@ -1749,6 +1753,7 @@ fn v1_env_values_reach_execve_intact() {
     env.insert("C".to_string(), "\u{03b4}".to_string());
 
     h.send(&Request::OpenSsh {
+        relay: None,
         id: 1,
         cols: 80,
         rows: 24,
@@ -1935,6 +1940,7 @@ fn w4_hup_does_not_block_the_loop() {
         send_req(
             &mut stdin,
             &Request::OpenSsh {
+                relay: None,
                 id: 10 + i,
                 cols: 80,
                 rows: 24,

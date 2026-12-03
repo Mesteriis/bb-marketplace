@@ -54,6 +54,13 @@ pub struct PveConnect {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SshRelayPorts {
+    pub local_port: u16,
+    pub remote_port: u16,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum Request {
     #[serde(rename = "hello")]
@@ -74,6 +81,8 @@ pub enum Request {
         /// A saved credential whose secret prompt the helper answers from the Keychain.
         #[serde(default)]
         askpass: Option<AskpassSpec>,
+        #[serde(default)]
+        relay: Option<SshRelayPorts>,
     },
     /// Runs ONE remote command with ssh and NO pty: stdin is closed, stdout and stderr are kept apart and bounded (stage 4b-2).
     /// The argv is the same strict ssh shape as `session.open_ssh` with `-T` and the command as the last word.
@@ -312,6 +321,13 @@ pub enum Request {
         id: u64,
         #[serde(rename = "sessionId")]
         session_id: u32,
+    },
+    #[serde(rename = "rdp.relay")]
+    RdpRelay {
+        id: u64,
+        #[serde(rename = "sessionId")]
+        session_id: u32,
+        port: Option<std::num::NonZeroU16>,
     },
     /// Resend the whole framebuffer as the next update (a new or lagging view).
     #[serde(rename = "rdp.refresh")]
@@ -596,6 +612,13 @@ pub enum Response {
         #[serde(rename = "sessionId")]
         session_id: u32,
         state: String,
+    },
+    #[serde(rename = "rdp.relay_state")]
+    RdpRelayState {
+        #[serde(rename = "sessionId")]
+        session_id: u32,
+        state: String,
+        port: Option<u16>,
     },
     #[serde(rename = "rdp.cert_prompt")]
     RdpCertPrompt {
