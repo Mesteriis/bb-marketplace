@@ -79,10 +79,11 @@ test("mounted operations apply an import, confirm a receipt, download verified b
   const button = name => page.getByRole("button", { name, exact: true });
   await button("Открыть сеанс").click();
   await page.getByText("Учебный поставщик", { exact: true }).waitFor();
-  await page.getByText("test.pdf", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Открыть оригинал test.pdf", exact: true }).waitFor();
+  await button("Сверить чек").click();
   await page.getByLabel("Сумма по чеку").fill("24,99");
   await button("Подтвердить чек").click();
-  await page.getByText("Компенсация подтверждена", { exact: true }).waitFor();
+  await page.getByRole("table", { name: "Расходы за октябрь 2026" }).getByText("Подтверждена", { exact: true }).waitFor();
   assert.equal((await rpc("expenses.compensations", { token: externalToken, projectId, expenseId }))[0].status, "confirmed");
 
   await button("Перенос").click();

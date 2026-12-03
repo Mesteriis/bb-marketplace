@@ -102,3 +102,15 @@
   border-color: currentColor;
   font-weight: 650;
 }
+
+.ledger-expenses { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; container-type: inline-size; }
+.ledger-expenses-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
+.ledger-expenses-head h2 { margin: 0; font-size: var(--ledger-title-section, 15px); font-weight: var(--ledger-title-weight, 650); }
+.ledger-expense-form fieldset, .ledger-expense-check fieldset { display: grid; gap: var(--ledger-gap, 12px); margin: 0; padding: 0; border: 0; min-width: 0; }
+.ledger-expense-check p { margin: 0; }
+.ledger-expense-actions { display: flex; flex-wrap: wrap; gap: var(--ledger-space-2, 8px); }
+.ledger-expense-supplier { display: grid; min-width: 0; }
+.ledger-expense-supplier small { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-expense-total { display: block; }
+.ledger-expense-screen { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; }
+.ledger-expense-sources { display: flex; justify-content: flex-end; }

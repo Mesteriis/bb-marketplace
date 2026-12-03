@@ -30,6 +30,8 @@ export type LedgerOperationScreenProps = {
   projectIds?: readonly string[];
   projectId?: string;
   generalExpenses?: boolean;
+  /** The context bar's month: the expenses table shows it. */
+  month?: string;
   bankAccounts?: readonly string[];
   bankContext?: AccountingSelection;
   invoiceKeys?: readonly InvoiceKey[];
@@ -51,7 +53,7 @@ export function LedgerOperationScreen(props: LedgerOperationScreenProps) {
     id = ++sessionCount;
     sessionKeys.set(session, id);
   }
-  const key = JSON.stringify([id, screen, props.generalExpenses, projectId, projectIds, bankAccounts, bankContext, invoiceKeys, period]);
+  const key = JSON.stringify([id, screen, props.generalExpenses, props.month, projectId, projectIds, bankAccounts, bankContext, invoiceKeys, period]);
   return h(OperationSession, { ...props, session, key });
 }
 
@@ -62,7 +64,7 @@ function unavailable(screen: LedgerOperationScreenProps["screen"]) {
   return h("p", { role: "alert" }, "Недостаточно прав для выбранного раздела Ledger.");
 }
 
-function OperationSession({ client, session, screen, projectId, projectIds = empty, generalExpenses, period, navigation, summary,
+function OperationSession({ client, session, screen, projectId, projectIds = empty, generalExpenses, month, period, navigation, summary,
   bankAccounts = empty, bankContext, invoiceKeys = empty }: LedgerOperationScreenProps & { session: LedgerSession }) {
   const mounted = useRef(false);
   useLayoutEffect(() => {
@@ -85,11 +87,11 @@ function OperationSession({ client, session, screen, projectId, projectIds = emp
     case "expenses":
     case "documents": {
       if (generalExpenses && session.scopes.includes("expenses")) {
-        return h(ExpenseProject, { call, projectId: generalExpenseProject, active, screen });
+        return h(ExpenseProject, { call, projectId: generalExpenseProject, active, screen, month });
       }
       const selected = projectId ?? (projectIds.length === 1 ? projectIds[0] : undefined);
       return session.scopes.includes("expenses") && selected && projectIds.includes(selected)
-        ? h(ExpenseProject, { call, projectId: selected, active, screen }) : unavailable(screen);
+        ? h(ExpenseProject, { call, projectId: selected, active, screen, month }) : unavailable(screen);
     }
     case "bank":
       return session.scopes.includes("archive") && bankAccounts.length
@@ -209,15 +211,17 @@ function Migration({ call, screen }: { call: OperationCall; screen: "mactower" |
 
 const unavailableImport = async () => ({ ok: false, code: "unavailable" } as const);
 
-function ExpenseProject({ call, projectId, screen, active }: {
-  call: OperationCall; projectId: string; screen: "expenses" | "documents"; active: () => void;
+function ExpenseProject({ call, projectId, screen, active, month }: {
+  call: OperationCall; projectId: string; screen: "expenses" | "documents"; active: () => void; month?: string;
 }) {
   const reads = useMemo(() => createExpenseReads(call, projectId), [call, projectId]);
   const [expenses, refreshExpenses] = useData(reads.expenses);
   const items = expenses.status === "ready" ? expenses.data : empty;
   const loadCompensations = useCallback(() => screen === "expenses" && projectId !== generalExpenseProject
     ? reads.compensations(items) : Promise.resolve([]), [reads, items, screen, projectId]);
-  const loadOriginals = useCallback(() => screen === "documents" ? reads.originals(items) : Promise.resolve([]), [reads, items, screen]);
+  // The expenses table opens the originals of its month's expenses; the documents screen lists them all.
+  const loadOriginals = useCallback(() => screen === "documents" ? reads.originals(items)
+    : reads.originals(items.filter(row => !!month && row.date.startsWith(`${month}-`))), [reads, items, screen, month]);
   const [compensations, refreshCompensations] = useData(loadCompensations);
   const [originals, refreshOriginals] = useData(loadOriginals);
 
@@ -236,7 +240,12 @@ function ExpenseProject({ call, projectId, screen, active }: {
     },
   });
   return h(Expenses, {
-    projectId, expenses: listState(expenses),
+    projectId, month: month ?? new Date().toISOString().slice(0, 7), expenses: listState(expenses),
+    originals: listState<Original>(expenses.status === "ready" ? originals : { status: expenses.status }),
+    openOriginal: selected => {
+      if (selected.projectId !== projectId) throw new LedgerClientError("forbidden");
+      return downloadOriginal(reads, selected, active);
+    },
     compensations: listState<Compensation>(expenses.status === "ready" ? compensations : { status: expenses.status }),
     newExpenseId: () => crypto.randomUUID(),
     saveExpense: async value => {

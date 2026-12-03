@@ -88,9 +88,11 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   const clients = nav.getByRole("button", { name: "Клиенты", exact: true });
   assert.equal(await clients.locator('[data-icon="UserRound"]').count(), 1);
   const expensesNav = nav.getByRole("button", { name: "Расходы и компенсации", exact: true });
-  const general = page.getByRole("button", { name: "Общие расходы", exact: true });
+  const general = page.getByRole("tab", { name: "Общие расходы", exact: true });
+  const newExpense = page.locator("#body").getByRole("button", { name: "Новый расход", exact: true });
   await expensesNav.click();
   await general.click();
+  await newExpense.click();
   await page.getByLabel("База", { exact: true }).waitFor();
   await clients.click();
   assert.equal(new URL(page.url()).pathname, workspacePath + "/clients");
@@ -119,6 +121,7 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   await yearFilter.clear();
   await page.getByRole("button", { name: "Скачать payroll-test.pdf" }).waitFor();
   await expensesNav.click();
+  await newExpense.click();
   await page.getByLabel("Сумма расхода", { exact: true }).waitFor();
   assert.equal(await general.count(), 0);
   await clients.click();
@@ -127,6 +130,7 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   assert.equal(await page.getByText("payroll-test.pdf", { exact: true }).count(), 0);
   await expensesNav.click();
   await general.click();
+  await newExpense.click();
   await page.getByLabel("База", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Открыть входящие документы" }).click();
   await page.getByLabel("Расход для документа").waitFor();

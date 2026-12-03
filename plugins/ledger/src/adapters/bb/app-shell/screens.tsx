@@ -12,7 +12,8 @@ import { validateBankKey } from "../../../core/reconciliation/csv.ts";
 import { InvoiceYearPanel } from "../finance-screens/index.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import { LedgerOperationScreen } from "../operation-screens/index.ts";
-import { ExpenseScopePicker } from "../../../ui/expense-reconciliation/expenses.ts";
+import { ExpenseScope } from "../../../ui/expense-reconciliation/index.ts";
+import { Button } from "../../../ui/kit/button.tsx";
 import { DocumentSources } from "./document-sources.tsx";
 import { CloseWithCompensations } from "./compensations.tsx";
 import { MonthChecks, checkSection, type CheckId } from "./activity.tsx";
@@ -135,16 +136,19 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     case "expenses": {
       const allowGeneral = session.scopes.includes("expenses") && (!context.client || binding?.contour === "autonomo");
       const generalExpenses = allowGeneral && general;
-      panel = <>
-        <ExpenseScopePicker visible={allowGeneral} general={generalExpenses} onChange={setGeneral} />
-        <button type="button" aria-pressed={documents} onClick={() => setDocuments(value => !value)}>
-          {documents ? "Показать расходы" : "Открыть входящие документы"}
-        </button>
-        {project || generalExpenses ? (documents ? <DocumentSources key={generalExpenses ? generalExpenseProject : project?.id} session={session} call={call}>
-          <LedgerOperationScreen {...common} generalExpenses={generalExpenses} screen="documents" />
-        </DocumentSources> : <LedgerOperationScreen {...common} generalExpenses={generalExpenses} screen="expenses" />)
-          : unavailable(projects.length ? "Выберите проект в строке над разделом." : "Добавьте проект в реестре.")}
-      </>;
+      panel = <ExpenseScope visible={allowGeneral} general={generalExpenses} onChange={setGeneral}>
+        <div className="ledger-expense-screen">
+          <div className="ledger-expense-sources">
+            <Button rank="secondary" aria-pressed={documents} onClick={() => setDocuments(value => !value)}>
+              {documents ? "Показать расходы" : "Открыть входящие документы"}
+            </Button>
+          </div>
+          {project || generalExpenses ? (documents ? <DocumentSources key={generalExpenses ? generalExpenseProject : project?.id} session={session} call={call}>
+            <LedgerOperationScreen {...common} generalExpenses={generalExpenses} screen="documents" />
+          </DocumentSources> : <LedgerOperationScreen {...common} month={month} generalExpenses={generalExpenses} screen="expenses" />)
+            : <EmptyState>{projects.length ? "Выберите проект в строке над разделом." : "Добавьте проект в реестре."}</EmptyState>}
+        </div>
+      </ExpenseScope>;
       break;
     }
     case "bank":

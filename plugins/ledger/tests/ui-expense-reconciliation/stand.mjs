@@ -1,9 +1,8 @@
 import { createElement as h, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LedgerOperationScreen } from "../../src/adapters/bb/operation-screens/index.ts";
-import { ExpenseScopePicker } from "../../src/ui/expense-reconciliation/expenses.ts";
 import "../../src/ui/theme/theme.css";
-import { BankReconciliation, Documents, Expenses } from "../../src/ui/expense-reconciliation/index.ts";
+import { BankReconciliation, Documents, Expenses, ExpenseScope } from "../../src/ui/expense-reconciliation/index.ts";
 
 const session = { scopes: ["expenses"], expiresAt: Date.now() + 600_000 };
 const client = { getSession: () => session, subscribe: () => () => {}, call: (...args) => window.expenseRpc(...args) };
@@ -11,8 +10,8 @@ const client = { getSession: () => session, subscribe: () => () => {}, call: (..
 function Stand() {
   const [general, setGeneral] = useState(false);
   return h("main", { className: "ledger-theme" },
-    h(ExpenseScopePicker, { visible: true, general, onChange: setGeneral }),
-    general ? h(LedgerOperationScreen, { client, generalExpenses: true, screen: "expenses" }) : null,
+    h(ExpenseScope, { visible: true, general, onChange: setGeneral },
+      general ? h(LedgerOperationScreen, { client, generalExpenses: true, screen: "expenses", month: "2026-11" }) : null),
     h(ProjectFixture, { hidden: general }));
 }
 
@@ -33,7 +32,8 @@ function ProjectFixture({ hidden }) {
     h("button", { type: "button", onClick: async () => setConfirmation(await window.readCompensation()) },
       "Обновить компенсации на стенде"),
     h(Expenses, {
-      projectId, expenses: data(expenses), newExpenseId: () => "expense-1",
+      projectId, month: "2026-11", expenses: data(expenses), newExpenseId: () => "expense-1",
+      originals: data(originals), openOriginal: ({ id }) => window.openOriginal(id),
       compensations: data(compensations),
       confirmCompensation: input => window.confirmCompensation(input),
       saveExpense: async value => {

@@ -99,6 +99,9 @@ try {
   const label = name => page.getByLabel(name, { exact: true });
   const shown = name => page.getByText(name, { exact: true }).waitFor();
 
+  // «Новый расход» opens the form; the table is the month's.
+  await page.getByText("За ноябрь 2026 расходов нет.", { exact: true }).waitFor();
+  await button("Новый расход").click();
   await label("Поставщик").fill("Тестовый поставщик");
   await label("Дата расхода").fill("2026-11-24");
   await label("Сумма расхода").fill("0");
@@ -151,6 +154,10 @@ try {
   assert.deepEqual([...archive.readOriginals(projectId)].find(item => item.provenance.kind === "telegram")?.provenance,
     { kind: "telegram", chatId: "-123", messageId: "42", verification: "manual" });
 
+  // The compensation is a row state with its action: «Сверить чек» opens the check under the row.
+  const projectTable = page.locator(".project-fixture").getByRole("table", { name: "Расходы за ноябрь 2026" });
+  await projectTable.getByText("Ждёт подтверждения", { exact: true }).waitFor();
+  await button("Сверить чек").click();
   await label("Сумма по чеку").fill("19.06");
   await button("Подтвердить чек").click();
   await page.getByRole("alert").filter({ hasText: "Сумма отличается от чека." }).waitFor();
@@ -158,13 +165,17 @@ try {
   await label("Сумма по чеку").fill("19.07");
   await button("Подтвердить чек").click();
   await page.getByRole("alert").filter({ hasText: "Подтверждение отклонено." }).waitFor();
-  assert.equal(await page.getByText("Компенсация подтверждена", { exact: true }).count(), 0);
+  assert.equal(await projectTable.getByText("Подтверждена", { exact: true }).count(), 0);
   await button("Подтвердить чек").click();
   await page.waitForFunction(async () => Boolean(await window.readCompensation()) && [...document.querySelectorAll("button")]
     .some(node => node.textContent === "Подтвердить чек" && !node.matches(":disabled")));
-  assert.equal(await page.getByText("Компенсация подтверждена", { exact: true }).count(), 0);
+  assert.equal(await projectTable.getByText("Подтверждена", { exact: true }).count(), 0);
   await button("Обновить компенсации на стенде").click();
-  await shown("Компенсация подтверждена");
+  await projectTable.getByText("Подтверждена", { exact: true }).waitFor();
+  assert.equal(await button("Сверить чек").count(), 0);
+  // The original opens from its row with the same request as on the documents screen.
+  await projectTable.getByRole("button", { name: "Открыть оригинал test.png" }).first().click();
+  assert.equal(opens.at(-1), manual.id);
   assert.deepEqual(compensationRequests, Array(2).fill({
     projectId, expenseId: "expense-1", receiptId: manual.id, minor: "1907", currency: "EUR",
   }));
@@ -217,14 +228,16 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Горизонтальная прокрутка при ширине ${width}`);
     if (process.env.UI_SCREENSHOTS) await page.screenshot({ path: resolve(process.env.UI_SCREENSHOTS, `ledger-${width}.png`), fullPage: true });
   }
-  await button("Общие расходы").click();
-  assert.equal(await button("Общие расходы").getAttribute("aria-pressed"), "true");
-  assert.equal(await page.getByRole("heading", { name: "Компенсации по чекам" }).count(), 0);
+  await page.getByRole("tab", { name: "Общие расходы" }).click();
+  assert.equal(await page.getByRole("tab", { name: "Общие расходы" }).getAttribute("aria-selected"), "true");
+  const generalScreen = page.getByRole("region", { name: "Общие расходы" });
+  await generalScreen.getByText("За ноябрь 2026 расходов нет.", { exact: true }).waitFor();
+  await generalScreen.getByRole("button", { name: "Новый расход" }).click();
   const form = page.locator("form").filter({ has: page.getByLabel("База", { exact: true }) });
   const field = name => form.getByLabel(name, { exact: true });
   await field("Поставщик").fill("Тестовая gestoría");
   await field("Категория").selectOption("accountant");
-  await field("Дата расхода").fill("2026-10-31");
+  await field("Дата расхода").fill("2026-11-30");
   await field("Основание").fill("Абонентская плата");
   assert.deepEqual(await field("Ставка IVA").locator("option").allTextContents(), ["0 %", "4 %", "10 %", "21 %"]);
   await field("Ставка IVA").selectOption("10");
@@ -285,9 +298,11 @@ try {
   assert.equal(saved.minor, "7705");
   assert.equal(saved.currency, "USD");
   assert.equal(await field("База").inputValue(), "");
-  const generalRow = page.locator(".ledger-record-row").filter({ hasText: "Абонентская плата" });
-  assert.equal((await generalRow.innerText()).replace(/\s+/g, " ").trim(),
-    "Тестовый поставщик 2026-10-31 · Бухгалтер · Абонентская плата База 70,05 USD · IVA 10 % 7,00 USD 77,05 USD");
+  const generalRow = generalScreen.locator("tbody tr").filter({ hasText: "Абонентская плата" });
+  const nb = "\u00a0";
+  assert.deepEqual(await generalRow.locator("td").evaluateAll(cells => cells.slice(0, 7).map(cell => cell.textContent)),
+    ["30.11.2026", "Тестовый поставщикАбонентская плата", "Бухгалтер", `77,05${nb}$`, `70,05${nb}$ · 10 % · 7,00${nb}$`, "—", "—"]);
+  assert.equal(await generalScreen.getByRole("button", { name: "Сверить чек" }).count(), 0);
   for (const colorScheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme });
     for (const width of [1440, 390]) {
@@ -301,11 +316,10 @@ try {
   }
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await button("Расходы проекта").click();
-  const projectRow = page.locator(".project-fixture .ledger-record-row").filter({ hasText: "Подписка по чеку" }).first();
-  assert.equal((await projectRow.innerText()).replace(/\s+/g, " ").trim(),
-    "Тестовый поставщик 2026-11-24 · Прочее · Подписка по чеку 19,07 EUR");
-  await page.getByRole("heading", { name: "Компенсации по чекам" }).waitFor();
+  await page.getByRole("tab", { name: "Расходы проекта" }).click();
+  const projectRow = projectTable.locator("tbody tr").filter({ hasText: "Подписка по чеку" }).first();
+  assert.deepEqual(await projectRow.locator("td").evaluateAll(cells => cells.slice(0, 7).map(cell => cell.textContent)),
+    ["24.11.2026", "Тестовый поставщикПодписка по чеку", "Прочее", `19,07${nb}€`, "—", "Открыть", "Подтверждена"]);
   await label("Поставщик").fill("Тестовый поставщик");
   await label("Дата расхода").fill("2026-11-24");
   await label("Основание").fill("Подписка по чеку");
