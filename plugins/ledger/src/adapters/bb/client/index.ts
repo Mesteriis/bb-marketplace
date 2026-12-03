@@ -41,6 +41,11 @@ interface LedgerClientOptions<Contract extends PluginRpcContract> {
 }
 
 const renewMarginMs = 60_000;
+/** A renewed token's life by the local clock when the server's end reads as past (the clocks disagree). */
+const skewedLifetimeMs = 4 * 60_000;
+
+/** The token's end by the local clock: the server's end, or a safe lifetime from now when the clocks disagree. */
+const localDeadline = (expiresAt: number) => expiresAt > Date.now() ? expiresAt : Date.now() + skewedLifetimeMs;
 const retryDelay = (attempt: number) => Math.min(30_000, 500 * 2 ** attempt);
 
 function isSecureOrigin(origin: string) {
@@ -116,10 +121,11 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
         }
         if (response?.ok) {
           const decoded = unlockedSession.safeParse(await response.json().catch(() => null));
-          if (decoded.success && decoded.data.expiresAt > Date.now()) {
+          if (decoded.success) {
             const previous = session.token;
-            session = { ...session, token: decoded.data.token, expires: decoded.data.expiresAt };
-            scheduleRenewal(decoded.data.expiresAt);
+            const expires = localDeadline(decoded.data.expiresAt);
+            session = { ...session, token: decoded.data.token, expires };
+            scheduleRenewal(expires);
             setReconnecting(false);
             void revoke(previous).catch(() => undefined);
             return;
@@ -192,7 +198,9 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
       void revoke(granted.token).catch(() => undefined);
       throw new LedgerClientError("session_ended");
     }
-    const { token, expiresAt, scopes } = granted;
+    const { token, scopes } = granted;
+    // Trusted BB renews by the local clock, so a server end that reads as past only means the clocks disagree.
+    const expiresAt = action === "enter" ? localDeadline(granted.expiresAt) : granted.expiresAt;
     const remaining = expiresAt - Date.now();
     if (remaining <= 0) throw new LedgerClientError("session_ended");
     trustedEntry = action === "enter";

@@ -11,14 +11,14 @@ const credential = "A".repeat(43);
  * A synthetic Ledger server behind the client: `/owner/enter` (trusted BB) or `/owner/unlock` (key), session checks,
  * revocation and one protected RPC. `restart()` drops every session as a plugin reload does.
  */
-async function harness(t: TestContext, mode: "trusted" | "key") {
+async function harness(t: TestContext, mode: "trusted" | "key", serverBehindMs = 0) {
   const { createLedgerClient } = await import("../../src/adapters/bb/client/index.ts");
   const tokens = new Map<string, number>();
   const server = { enters: 0, unlocks: 0, rpcs: 0, down: 0 };
   const issue = () => {
     const token = randomBytes(32).toString("base64url");
-    const expiresAt = Date.now() + lifetime;
-    tokens.set(token, expiresAt);
+    const expiresAt = Date.now() - serverBehindMs + lifetime;
+    tokens.set(token, Date.now() + lifetime);
     return Response.json({ token, expiresAt, scopes: ["registry"] });
   };
   const valid = (token: unknown) => typeof token === "string" && (tokens.get(token) ?? 0) > Date.now();
@@ -133,4 +133,16 @@ test("вход по ключу: сброс сеансов на сервере в
   await assert.rejects(client.call("registry.read"), { code: "session_ended" });
   assert.equal(client.getSession(), null);
   assert.deepEqual([server.enters, server.unlocks, server.rpcs], [1, 1, 1]);
+});
+
+test("доверенный режим: токены принимаются и при расхождении часов браузера и сервера", async t => {
+  // The server's clock is six minutes behind: every end it gives reads as already past in the browser.
+  const { client, server, restart } = await harness(t, "trusted", 6 * 60_000);
+  const session = await client.enter();
+  assert.ok(session);
+  restart();
+  assert.equal(await client.call("registry.read"), "synthetic ledger data");
+  assert.equal(client.getSession(), session);
+  assert.equal(client.isReconnecting(), false);
+  assert.equal(server.enters, 2);
 });

@@ -78,25 +78,37 @@ const bundle = await build({
   alias: { react: resolve(nodePaths[0], "react"), "react-dom": resolve(nodePaths[0], "react-dom") },
 });
 /**
+ * `control` (trusted stand): `lost = true` drops every session as a plugin restart does, `down = n` refuses the next
+ * n entries. `clock: "install"` lets a test move the browser's clock forward.
  * `frame: "bb"` draws the section inside BB's own non-scrolling frame instead of an ordinary scrolling document.
  * `calls.log` keeps every protected RPC as `{ method, input }` without the session token. `fail(method, input)`
  * may return `{ code, message }` to refuse a call on the stand; `respond(method, value)` may replace an answer.
  */
-export async function openLedger(t, { post, rpc, trusted = false, context = {}, time, fail, respond, frame }, startPath = workspacePath) {
+export async function openLedger(t, { post, rpc, trusted = false, context = {}, time, clock, fail, respond, frame, control }, startPath = workspacePath) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, ...context });
   const errors = [];
   page.setDefaultTimeout(5000);
   page.on("pageerror", error => errors.push(error.message));
-  const calls = { unlocks: 0, protected: 0, log: [] };
+  const calls = { unlocks: 0, enters: 0, protected: 0, log: [] };
   await page.route(origin + "/**", async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path.includes("/http/owner/")) {
       const endpoint = path.slice(path.indexOf("/owner/"));
       if (endpoint === "/owner/enter" && !trusted) return route.fulfill({ status: 404 });
+      if (endpoint === "/owner/enter") {
+        calls.enters++;
+        // A plugin restart: BB does not answer yet.
+        if (control?.down > 0) {
+          control.down--;
+          return route.abort("connectionrefused");
+        }
+      }
+      if (endpoint === "/owner/session" && control?.lost) return route.fulfill({ status: 403 });
       if (endpoint === "/owner/unlock") calls.unlocks++;
+      if (endpoint === "/owner/enter" && control) control.lost = false;
       const response = endpoint === "/owner/enter"
         ? await post("/owner/unlock", "A".repeat(43))
         : await post(endpoint, request.headers().authorization.slice(7));
@@ -107,7 +119,8 @@ export async function openLedger(t, { post, rpc, trusted = false, context = {}, 
       calls.protected++;
       const { token: _token, ...logged } = input ?? {};
       calls.log.push({ method, input: logged });
-      const refusal = fail?.(method, logged);
+      // Every session was dropped (a plugin restart): the server refuses the old token.
+      const refusal = control?.lost ? { code: "forbidden", message: "Требуется действующий доступ к Ledger." } : fail?.(method, logged);
       if (refusal) return route.fulfill({ json: { ok: false, error: refusal } });
       try {
         const value = await rpc(method, input);
@@ -119,7 +132,8 @@ export async function openLedger(t, { post, rpc, trusted = false, context = {}, 
     }
     return route.fulfill({ contentType: "text/html", body: frame === "bb" ? bbFrameMarkup : hostMarkup });
   });
-  if (time) await page.clock.setFixedTime(new Date(time));
+  if (time && clock === "install") await page.clock.install({ time: new Date(time) });
+  else if (time) await page.clock.setFixedTime(new Date(time));
   await page.goto(origin + startPath);
   await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
