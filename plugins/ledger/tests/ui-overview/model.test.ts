@@ -48,6 +48,9 @@ test("месяцы графика: три последних всегда, ещ�
   ]);
   const odd = chartGroups({ ...base, months: months([["2026-11", "73550", "149"]]) }).at(-1)?.values.map(value => value.short);
   assert.deepEqual(odd, [`736${nb}€`, `1${nb}€`]);
+  // Under one unit a non-zero bar reads «< 1 €», not «0 €».
+  const small = chartGroups({ ...base, months: months([["2026-11", "40", "0"]]) }).at(-1)?.values.map(value => value.short);
+  assert.deepEqual(small, [`<${nb}1${nb}€`, `0${nb}€`]);
 });
 
 test("ближайшие сверки: состав и порядок для заданного состояния, одна главная", () => {

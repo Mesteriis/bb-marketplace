@@ -29,7 +29,11 @@ export function metrics(summary: OverviewSummary): Metric[] {
 }
 
 /** Whole currency units, rounded half up, for a bar's label. */
-const whole = (minor: string, currency: string) => amount(((BigInt(minor) + 50n) / 100n).toString(), currency, 0);
+const whole = (minor: string, currency: string) => {
+  const value = BigInt(minor);
+  if (value > 0n && value < 100n) return `<\u00a0${amount("1", currency, 0)}`;
+  return amount(((value + 50n) / 100n).toString(), currency, 0);
+};
 
 /** The business's general expenses when several autónomo clients share them: shown apart, deducted from none. */
 export function generalLine(summary: OverviewSummary) {
