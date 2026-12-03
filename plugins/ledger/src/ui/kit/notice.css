@@ -24,7 +24,7 @@
 .ledger-notice li + li { margin-top: var(--ledger-space-1, 4px); }
 
 /* Older screen-specific plates take the same shape; their colours come from theme.css. */
-:is(.ledger-shell, .ledger-theme) :is(.lw-notice, .lo-notice, .ledger-backup-error, .ledger-quarter-warnings,
+:is(.ledger-shell, .ledger-theme) :is(.lw-notice, .lo-notice,
   .ledger-record-card [role="alert"], .ledger-tax [role="alert"], .ledger-feedback[role="alert"]) {
   border: 1px solid color-mix(in oklab, currentColor 18%, transparent);
   border-radius: var(--ledger-radius-control, 6px);

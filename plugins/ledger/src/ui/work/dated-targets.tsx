@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { RegistryRecord } from "../../core/registry/model.ts";
 import type { Target } from "../../core/time/contract.ts";
 import type { WorkScreensProps } from "./types.ts";
+import { Field } from "../kit/field.tsx";
 
 type Project = Extract<RegistryRecord, { kind: "project" }>;
 type Selection = { startedAt?: string; targets: Target[]; project: string; contract: string; failed?: boolean };
@@ -45,17 +46,17 @@ export function DatedTargets({ taskId, startedAt, resolve, projects }: {
   const prompt = !result ? "Загрузка проектов…" : result.failed ? "Не удалось загрузить проекты" :
     !ids.length ? "На эту дату нет ставки" : "Выберите проект";
   return <>
-    <label>Проект<select required name="project" value={result?.project ?? ""} onChange={event => {
+    <Field label="Проект">{control => <select {...control} required name="project" value={result?.project ?? ""} onChange={event => {
       const project = event.currentTarget.value;
       if (result) setSelection({ ...result, project, contract: selectId(contractIds(result.targets, project)) });
     }}>
       <option value="">{prompt}</option>
       {ids.map(id => <option key={id} value={id}>{projects.find(project => project.id === id)?.name ?? id}</option>)}
-    </select></label>
-    {result && contracts.length > 1 && <label>Договор<select required name="contract" value={result.contract}
+    </select>}</Field>
+    {result && contracts.length > 1 && <Field label="Договор">{control => <select {...control} required name="contract" value={result.contract}
       onChange={event => setSelection({ ...result, contract: event.currentTarget.value })}>
       <option value="">Выберите договор</option>
       {contracts.map(id => <option key={id} value={id}>{id}</option>)}
-    </select></label>}
+    </select>}</Field>}
   </>;
 }

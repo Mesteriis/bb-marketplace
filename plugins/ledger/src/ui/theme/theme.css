@@ -169,21 +169,10 @@
     outline-offset: -2px;
   }
 
-  & :is(.ledger-mark, .ledger-menu, .lo-hero) {
+  & :is(.ledger-mark, .ledger-menu) {
     color: var(--ledger-paper-ink);
     background: var(--ledger-paper);
     border-color: var(--ledger-line);
-  }
-
-  & .lo-hero small {
-    color: var(--ledger-muted);
-  }
-
-  & :is(.ledger-access-card button, .lo-primary, .lw-primary, .ledger-backup-primary, .ledger-record-primary,
-         .ledger-work button[aria-pressed="true"], .ledger-tax button[type="submit"]) {
-    color: var(--ledger-accent-ink);
-    background: var(--ledger-accent);
-    border-color: var(--ledger-accent);
   }
 
   & :is(.ledger-badge, .lo-badge, .lw-badge, .ledger-announcement[role="status"] p) {
@@ -192,30 +181,22 @@
     background: color-mix(in oklab, var(--ledger-accent) 20%, var(--ledger-accent-wash));
   }
 
-  & :is(.ledger-badge[data-tone="success"], .ledger-backup-badge, .ledger-quarter-entry-status[data-tone="ready"],
-         [data-ledger-tone="success"]) {
+  & :is(.ledger-badge[data-tone="success"], [data-ledger-tone="success"]) {
     color: var(--ledger-success-ink);
     background: var(--ledger-success-wash);
   }
 
-  & :is(.ledger-badge[data-tone="warning"], .ledger-quarter-entry-status[data-tone="pending"],
+  & :is(.ledger-badge[data-tone="warning"],
          .lw-warning, .ledger-tax-tag[data-certainty="statutory"], [data-ledger-tone="warning"]) {
     color: var(--ledger-warning-ink);
     background: var(--ledger-warning-wash);
   }
 
   & :is(.ledger-badge[data-tone="error"], .ledger-announcement[role="alert"] p, .ledger-access-message:not(:empty),
-         .ledger-tax [role="alert"], .ledger-record-card [role="alert"], .ledger-backup-error, .lo-notice,
+         .ledger-tax [role="alert"], .ledger-record-card [role="alert"], .lo-notice,
          .ledger-work .lw-notice, .ledger-feedback[role="alert"], [data-ledger-tone="error"]) {
     color: var(--ledger-error-ink);
     background: var(--ledger-error-wash);
-  }
-
-
-  & :is(.lo-secondary,
-         .ledger-record-card button:not(.ledger-record-primary), .ledger-backup button:not(.ledger-backup-primary),
-         .ledger-tax button:not([type="submit"], [aria-current="true"])) {
-    border-color: var(--ledger-input);
   }
 
   & dialog::backdrop {

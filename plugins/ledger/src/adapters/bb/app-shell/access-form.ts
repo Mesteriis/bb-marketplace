@@ -1,5 +1,7 @@
 import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { Button } from "../../../ui/kit/button.tsx";
+import { Field } from "../../../ui/kit/field.tsx";
 
 interface AccessFormProps {
   native?: boolean;
@@ -33,12 +35,10 @@ export function AccessForm({ native, pending, trusted, retrySeconds, message, on
     : "ledger-shell ledger-access" },
     h("form", { className: "ledger-access-card", onSubmit: submit, "aria-busy": pending },
       h("h1", null, "Макош Расчёты"),
-      !trusted && h("label", null, "Ключ доступа",
-        h("input", { ref: credential, type: "password", required: true,
-          autoComplete: "off", disabled: pending, spellCheck: false }),
-      ),
+      !trusted && h(Field, { label: "Ключ доступа", children: (control: { id: string }) => h("input", { ...control, ref: credential, type: "password",
+        required: true, autoComplete: "off", disabled: pending, spellCheck: false }) }),
       h("p", { role: "alert", className: "ledger-access-message" }, message),
-      h("button", { type: "submit", disabled: pending || retrySeconds > 0 },
+      h(Button, { rank: "primary", type: "submit", disabled: pending || retrySeconds > 0 },
         trusted ? (pending ? "Вход в Ledger…" : "Открыть Ledger") : (pending ? "Проверка ключа…" : "Войти")),
       h("p", { role: "status" }, limited ? "Повторный вход временно недоступен."
         : wasLimited ? "Повторный вход доступен." : ""),

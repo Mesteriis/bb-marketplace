@@ -30,22 +30,6 @@
   font-weight: var(--ledger-title-weight);
 }
 
-.ledger-access-card label {
-  display: grid;
-  gap: var(--ledger-space-1);
-}
-
-.ledger-access-card input {
-  box-sizing: border-box;
-  min-width: 0;
-  width: 100%;
-  min-height: var(--ledger-control);
-  padding: var(--ledger-control-padding);
-  border: 1px solid var(--ledger-muted);
-  border-radius: var(--ledger-radius-control);
-  font: inherit;
-  line-height: var(--ledger-leading-tight);
-}
 
 .ledger-access-message:empty {
   margin: calc(-1 * var(--ledger-gap)) 0 0;
@@ -55,37 +39,12 @@
   color: #96262a;
 }
 
-.ledger-access-card button,
-.ledger-session-actions button {
-  min-height: var(--ledger-control);
-  padding: var(--ledger-control-padding);
-  border-radius: var(--ledger-radius-control);
-  font: inherit;
-  line-height: var(--ledger-leading-tight);
-  cursor: pointer;
-}
-
-.ledger-access-card button {
-  border: 1px solid var(--ledger-accent);
-  background: var(--ledger-accent);
-  color: white;
-}
-
-.ledger-access-card button:disabled {
-  opacity: .65;
-  cursor: default;
-}
 
 .ledger-session-actions {
   display: flex;
   justify-content: flex-end;
 }
 
-.ledger-session-actions button {
-  background: var(--ledger-paper);
-  color: var(--ledger-ink);
-  border: 1px solid var(--ledger-line);
-}
 
 .ledger-app .ledger-content > label,
 .ledger-app .ledger-content > form,
@@ -111,9 +70,6 @@
   max-width: 480px;
 }
 
-.ledger-app .ledger-content > form > button {
-  justify-self: start;
-}
 
 /* The work area takes the pane's full width up to a readable maximum; columns come from container queries. */
 .ledger-app.ledger-theme .ledger-main {
@@ -157,7 +113,7 @@
   margin-block: 0;
 }
 
-.ledger-page-content > :is(button, label), .ledger-context-actions {
+.ledger-page-content > label, .ledger-context-actions {
   justify-self: start;
   max-inline-size: 100%;
   overflow-wrap: anywhere;
@@ -168,7 +124,7 @@
   gap: var(--ledger-space-1);
 }
 
-.ledger-page-content :is(h2, h3, button) { overflow-wrap: anywhere; }
+.ledger-page-content :is(h2, h3) { overflow-wrap: anywhere; }
 
 .ledger-page-content > form:not(.ledger-inline-form),
 .ledger-page-content > details {
@@ -189,17 +145,9 @@
   color: var(--ledger-muted);
 }
 
-.ledger-page-content > :is(button, form button) {
-  min-height: var(--ledger-control);
-  padding: var(--ledger-control-padding);
-  border: 1px solid var(--ledger-line);
-  border-radius: var(--ledger-radius-control);
-}
-
-.ledger-page-content > :is(button, form button):hover { background: var(--ledger-hover); }
 
 @container (max-width: 400px) {
-  .ledger-page-content :is(input, select, button) { white-space: normal; }
+  .ledger-page-content :is(input, select) { white-space: normal; }
 }
 
 .ledger-native-nav {
@@ -307,3 +255,5 @@
   margin-block-start: var(--ledger-space-2);
 }
 .ledger-legacy-account { display: grid; gap: var(--ledger-gap, 12px); }
+.ledger-close-adjustments form, .ledger-document-sources form { display: grid; gap: var(--ledger-gap, 12px); margin-block: var(--ledger-gap, 12px); }
+.ledger-check { display: flex; align-items: start; gap: var(--ledger-space-2, 8px); }

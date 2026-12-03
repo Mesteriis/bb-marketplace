@@ -24,7 +24,6 @@ function Route() {
     <button onClick={() => setScreen("documents")}>Документы</button>
     <button onClick={() => setScreen("mactower")}>Перенос</button>
     <button onClick={() => setScreen("import-journal")}>Журнал</button>
-    <button onClick={() => setScreen("overview")}>Обзор Ledger</button>
     <button onClick={() => setScreen("bank")}>Сверка</button>
     <LedgerOperationScreen client={client} screen={screen} projectIds={["demo-project"]} month="2026-10"
       bankAccounts={["bank-demo"]} invoiceKeys={[{ archive: "demo", year: 2026, number: 5 }]} />

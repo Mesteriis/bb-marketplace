@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "../kit/dialog.tsx";
+import { Field, FieldGrid } from "../kit/field.tsx";
+import { Notice } from "../kit/notice.tsx";
 import { AccountingProfile } from "./accounting-profile/index.tsx";
 import { EmploymentDocuments, type EmploymentDocumentsProps } from "./employment-documents/index.tsx";
 import { Contracts } from "./contracts.tsx";
@@ -80,22 +82,18 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
   return <div className="ledger-work">
     {showHeading && <header className="lw-intro"><p>{eyebrow}</p><h1>{title}</h1></header>}
     {registry.loading && <p role="status">Загружается реестр…</p>}
-    {registry.error && <p className="lw-notice" role="alert">{describeIssue(registry.error)}</p>}
-    {registryReady && !workspace?.external && <div className="lw-fields lw-scope">
-      <label>Клиент
-        <select value={client?.id ?? ""} onChange={event => requestSelect({ client: event.target.value, project: "" })}>
-          <option value="">Выберите клиента</option>
-          {clients.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-      </label>
-      <label>Проект
-        <select value={project?.id ?? ""} disabled={!client || !projects.length}
-          onChange={event => select({ client: client?.id ?? "", project: event.target.value })}>
-          <option value="">{client && !projects.length ? "У клиента нет проектов" : "Все проекты клиента"}</option>
-          {projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-      </label>
-    </div>}
+    {registry.error && <Notice tone="error">{describeIssue(registry.error)}</Notice>}
+    {registryReady && !workspace?.external && <div className="lw-scope"><FieldGrid>
+      <Field label="Клиент">{control => <select {...control} value={client?.id ?? ""} onChange={event => requestSelect({ client: event.target.value, project: "" })}>
+        <option value="">Выберите клиента</option>
+        {clients.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>}</Field>
+      <Field label="Проект">{control => <select {...control} value={project?.id ?? ""} disabled={!client || !projects.length}
+        onChange={event => select({ client: client?.id ?? "", project: event.target.value })}>
+        <option value="">{client && !projects.length ? "У клиента нет проектов" : "Все проекты клиента"}</option>
+        {projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>}</Field>
+    </FieldGrid></div>}
     {screen === "clients" && registryReady && <ClientsScreen key={client?.id ?? ""} registry={registry} client={client} project={project}
       meetings={time.meetingQueue} canEditTime={time.canEdit} select={id => requestSelect({ client: id, project: "" })} onUnsaved={onUnsaved} businessLink={workspace?.settingsLink}>
       {client && settlementForContract && <AccountingProfile clientId={client.id}

@@ -13,10 +13,10 @@ type TimeProps = WorkScreensProps["time"];
 
 function ContractField({ ids }: { ids: readonly string[] }) {
   if (ids.length === 1) return null;
-  return <label>Договор<select required name="contract" defaultValue="">
+  return <Field label="Договор">{control => <select {...control} required name="contract" defaultValue="">
     <option value="">Выберите договор</option>
     {ids.map(id => <option key={id} value={id}>{id}</option>)}
-  </select></label>;
+  </select>}</Field>;
 }
 
 /** `чч:мм` on the chosen day in the browser's zone; undefined when either part is not valid. */

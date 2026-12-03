@@ -2,6 +2,8 @@ import { createElement as h, useRef, useState, type FormEvent } from "react";
 import { Card, LoadState, Screen } from "./primitives.ts";
 import { ImportSummaryView } from "./summary.ts";
 import type { ImportMapping, ImportResult, ImportSource, ImportSummary, MacTowerImportProps } from "./types.ts";
+import { Button } from "../kit/button.tsx";
+import { Field } from "../kit/field.tsx";
 
 const operatorId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const tokenPattern = /^[a-f0-9]{64}$/;
@@ -18,18 +20,18 @@ function MappingFields({ connections, mapping, change }: {
   mapping: ImportMapping;
   change: (mapping: ImportMapping) => void;
 }) {
-  return h("div", { className: "lo-fields" },
-    h("label", null, "Идентификатор архива", h("input", {
+  return h("div", { className: "ledger-field-grid" },
+    h(Field, { label: "Идентификатор архива", children: (control: { id: string }) => h("input", { ...control,
       value: mapping.archive, maxLength: 128, required: true,
-      onChange: event => change({ ...mapping, archive: event.currentTarget.value }),
-    })),
-    connections.map(connection => h("label", { key: connection }, `Экземпляр Jira для ${connection}`, h("input", {
+      onChange: (event: React.ChangeEvent<HTMLInputElement>) => change({ ...mapping, archive: event.currentTarget.value }),
+    }) }),
+    connections.map(connection => h(Field, { key: connection, label: `Экземпляр Jira для ${connection}`, children: (control: { id: string }) => h("input", { ...control,
       value: Object.hasOwn(mapping.connections, connection) ? mapping.connections[connection] : "",
       maxLength: 128, required: true,
-      onChange: event => change({
+      onChange: (event: React.ChangeEvent<HTMLInputElement>) => change({
         ...mapping, connections: { ...mapping.connections, [connection]: event.currentTarget.value },
       }),
-    }))),
+    }) })),
   );
 }
 
@@ -108,8 +110,8 @@ function ImportBatch({ data, preview, apply }: Pick<MacTowerImportProps, "previe
           h(MappingFields, { connections: source.connections, mapping, change }),
           !valid && h("p", { className: "lo-help" }, "Укажите идентификаторы из латинских букв, цифр, точек, дефисов или подчёркиваний. Первый символ — буква или цифра."),
           h("div", { className: "lo-actions" },
-            h("button", { type: "submit", className: "lo-secondary", disabled: !valid }, "Просмотреть перенос"),
-            h("button", { type: "button", className: "lo-primary", disabled: !canApply, onClick: confirm }, "Подтвердить перенос")))),
+            h(Button, { rank: "secondary", type: "submit", disabled: !valid }, "Просмотреть перенос"),
+            h(Button, { rank: "primary", disabled: !canApply, onClick: confirm }, "Подтвердить перенос")))),
       h("div", { key: "status", role: "status" }, pending === "preview" ? "Готовится предпросмотр…"
         : pending === "apply" ? "Импорт выполняется…" : receipt ? "Перенос подтверждён." : null),
       message && h("p", { key: "problem", role: "alert", className: "lo-notice" }, message),

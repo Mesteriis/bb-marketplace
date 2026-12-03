@@ -36,31 +36,9 @@
   border-radius: var(--ledger-radius, 10px);
   background: var(--tax-paper);
 }
-.ledger-tax .ledger-tax-accent { background: var(--tax-accent-wash); border-color: transparent; }
-.ledger-tax-metric strong { font-size: var(--ledger-metric, 20px); font-weight: 650; line-height: var(--ledger-leading-tight, 1.25); font-variant-numeric: tabular-nums; }
 .ledger-tax .ledger-tax-fields { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ledger-space-2, 8px) var(--ledger-gap, 12px); min-width: 0; }
 .ledger-tax fieldset { border: 0; padding: 0; }
 .ledger-tax legend { margin-bottom: var(--ledger-space-2, 8px); padding: 0; }
-.ledger-tax .ledger-tax-field { gap: var(--ledger-space-1, 4px); flex: 1 1 145px; font-size: var(--ledger-text-secondary, 12px); }
-.ledger-tax :is(button, input, select) {
-  box-sizing: border-box;
-  min-height: var(--ledger-control, 28px);
-  min-width: 0;
-  max-width: 100%;
-  border: 1px solid #b8b0c4;
-  border-radius: var(--ledger-radius-control, 6px);
-  padding: var(--ledger-control-padding, 2px 10px);
-  color: var(--tax-ink);
-  background: var(--tax-paper);
-  font: inherit;
-  font-size: var(--ledger-text, 13px);
-  line-height: var(--ledger-leading-tight, 1.25);
-}
-.ledger-tax button { cursor: pointer; justify-self: start; text-align: start; }
-.ledger-tax button[type="submit"] { background: var(--tax-accent); border-color: var(--tax-accent); color: white; }
-.ledger-tax button[aria-current="true"] { border-color: var(--tax-accent); background: var(--tax-accent-wash); }
-.ledger-tax :is(button, input, select):disabled { cursor: default; opacity: .58; }
-.ledger-tax :is(a, button, input, select, summary):focus-visible { outline: 2px solid var(--tax-accent); outline-offset: 3px; }
 .ledger-tax a { color: var(--tax-accent); text-decoration: underline; }
 .ledger-tax [role="alert"] { color: #96243d; }
 .ledger-tax .ledger-tax-tag { justify-self: start; border-radius: 999px; padding: 1px var(--ledger-space-2, 8px); background: var(--tax-accent-wash); color: var(--tax-ink); font-size: var(--ledger-text-secondary, 12px); }

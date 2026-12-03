@@ -27,34 +27,9 @@ try {
   const preview = button("Просмотреть перенос");
   const apply = button("Подтвердить перенос");
 
-  for (const fact of ["Февраль 2030", "0 €", "Пропущен документ", "Закрытие января"]) {
-    await page.getByRole("main").getByText(fact, { exact: true }).first().waitFor();
-  }
+  // The old overview screen is gone (the app's «Обзор» is ui/overview); the import screens remain.
   const main = page.getByRole("main");
-  const openTask = main.getByRole("button", { name: "Открыть задачу «Пропущен документ»", exact: true });
-  const openHistory = main.getByRole("button", { name: "Вся история", exact: true });
-  assert.equal(await openTask.count(), 1, "Незавершённая задача должна открываться из обзора");
-  assert.equal(await main.getByRole("button", { name: /^Открыть задачу/ }).count(), 1);
-  await shown("Готово");
-  for (const [status, message] of [
-    ["loading", "Загрузка…"],
-    ["forbidden", "Недостаточно прав."],
-    ["empty", "Нет данных за период."],
-    ["error", "Не удалось загрузить данные."],
-  ]) {
-    await button(`Статус: ${status}`).click();
-    await shown(message);
-    assert.equal(await openTask.count(), 0);
-    assert.equal(await openHistory.count(), 0);
-  }
-  await button("Статус: ready").click();
-  const lastNavButton = button("delayed");
-  await lastNavButton.focus();
-  await page.keyboard.press("Tab");
-  assert.equal(await openTask.evaluate(el => el === document.activeElement), true);
-  await page.keyboard.press("Space");
   await main.getByRole("heading", { name: "Перенос MacTower", exact: true }).waitFor();
-  assert.deepEqual(await calls(), [["openTask", "migration"]]);
 
   assert.equal(await apply.isDisabled(), true);
   const jira = page.getByLabel("Экземпляр Jira для old-jira", { exact: true });
@@ -118,16 +93,11 @@ try {
   assert.equal(await apply.isDisabled(), true);
   assert.equal((await calls()).filter(([name]) => name === "apply").length, 2);
 
-  await button("overview").click();
-  await lastNavButton.focus();
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
-  assert.equal(await openHistory.evaluate(el => el === document.activeElement), true);
-  await page.keyboard.press("Enter");
+  await button("history").click();
   await page.getByRole("heading", { name: "Журнал импорта" }).waitFor();
   assert.equal(await page.locator("time").getAttribute("datetime"), "2030-02-01T10:00:00.000Z");
   await page.setViewportSize({ width: 360, height: 800 });
-  for (const route of ["history", "migration", "overview"]) {
+  for (const route of ["history", "migration"]) {
     await button(route).click();
     assert.equal(await page.getByRole("main").evaluate(el => el.scrollWidth <= el.clientWidth), true, route);
   }
@@ -137,7 +107,7 @@ try {
   await button("Статус: forbidden").click();
   await shown("Недостаточно прав.");
   assert.deepEqual(errors, []);
-  console.log("Chromium: переходы обзора с клавиатуры, состояния, предпросмотр, подтверждение, журнал и ширина 360 px — PASS");
+  console.log("Chromium: состояния, предпросмотр, подтверждение, журнал и ширина 360 px — PASS");
 } finally {
   await browser.close();
 }

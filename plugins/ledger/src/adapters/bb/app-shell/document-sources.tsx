@@ -5,6 +5,9 @@ import { expenseRouteSchemas as routes, expense } from "../../../core/expenses/c
 import { telegramChatId } from "../../../core/expenses/telegram.ts";
 import { DocumentSearchContext } from "../../../ui/expense-reconciliation/documents.ts";
 import type { LedgerScreenProps } from "./index.ts";
+import { Button } from "../../../ui/kit/button.tsx";
+import { Field, FieldGrid } from "../../../ui/kit/field.tsx";
+import { Notice } from "../../../ui/kit/notice.tsx";
 
 export function DocumentSources({ session, call, children }: Pick<LedgerScreenProps, "session" | "call"> & { children: ReactNode }) {
   const [accounts, setAccounts] = useState<{ id: string; label: string }[]>([]);
@@ -14,7 +17,7 @@ export function DocumentSources({ session, call, children }: Pick<LedgerScreenPr
   if (!session.scopes.includes("expenses")) return children;
 
   return <>
-    <details>
+    <details className="ledger-document-sources">
       <summary>Источники поиска оригиналов</summary>
       <form onSubmit={event => {
         event.preventDefault();
@@ -27,8 +30,10 @@ export function DocumentSources({ session, call, children }: Pick<LedgerScreenPr
         setError("");
         setAccounts([{ id: selected.data, label: selected.data }]);
       }}>
-        <label>Идентификатор аккаунта Mail <input name="account" required maxLength={256} /></label>
-        <button type="submit">Выбрать Mail</button>
+        <FieldGrid>
+          <Field label="Идентификатор аккаунта Mail">{control => <input {...control} name="account" required maxLength={256} />}</Field>
+        </FieldGrid>
+        <div><Button rank="secondary" type="submit">Выбрать Mail</Button></div>
       </form>
       {session.scopes.includes("telegram") && <form onSubmit={async event => {
         event.preventDefault();
@@ -48,13 +53,15 @@ export function DocumentSources({ session, call, children }: Pick<LedgerScreenPr
           setBinding(false);
         }
       }}>
-        <label>Проект BB <input name="projectId" required maxLength={256} /></label>
-        <label>Тред BB <input name="threadId" required maxLength={256} /></label>
-        <label>Чат Telegram <input name="chatId" required /></label>
-        <label><input type="checkbox" required /> Разрешаю этому треду BB выполнить поиск через Telegram</label>
-        <button type="submit" disabled={binding || !!telegram}>Разрешить поиск в треде</button>
+        <FieldGrid>
+          <Field label="Проект BB">{control => <input {...control} name="projectId" required maxLength={256} />}</Field>
+          <Field label="Тред BB">{control => <input {...control} name="threadId" required maxLength={256} />}</Field>
+          <Field label="Чат Telegram">{control => <input {...control} name="chatId" required />}</Field>
+        </FieldGrid>
+        <label className="ledger-check"><input type="checkbox" required /> Разрешаю этому треду BB выполнить поиск через Telegram</label>
+        <div><Button rank="secondary" type="submit" disabled={binding || !!telegram}>Разрешить поиск в треде</Button></div>
       </form>}
-      {error && <p role="alert">{error}</p>}
+      {error && <Notice tone="error">{error}</Notice>}
       {telegram && <p role="status">Поиск разрешён для выбранного треда BB.</p>}
     </details>
     <DocumentSearchContext.Provider value={{

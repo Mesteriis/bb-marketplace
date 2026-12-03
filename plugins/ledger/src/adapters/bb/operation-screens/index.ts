@@ -1,13 +1,11 @@
-import { currencyPlaces } from "../../../core/money.ts";
 import "../../../ui/overview-import/overview-import.css";
 import type { AccountingSelection } from "../reconciliation/accounting.ts";
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { OverviewScreen, MacTowerImportScreen, ImportJournalScreen } from "../../../ui/overview-import/index.ts";
-import type { ImportJournalEntry, ImportSource, OverviewData, OverviewProps, ScreenState } from "../../../ui/overview-import/index.ts";
+import { MacTowerImportScreen, ImportJournalScreen } from "../../../ui/overview-import/index.ts";
+import type { ImportJournalEntry, ImportSource, ScreenState } from "../../../ui/overview-import/index.ts";
 import { BankReconciliation, Documents, Expenses } from "../../../ui/expense-reconciliation/index.ts";
 import type { Compensation, Rows } from "../../../ui/expense-reconciliation/index.ts";
-import { money } from "../../../ui/expense-reconciliation/controls.ts";
-import { billingSchemas, type BillingKey } from "../../../core/billing/contracts.ts";
+import type { BillingKey } from "../../../core/billing/contracts.ts";
 import { expense, generalExpenseProject, original, type Original } from "../../../core/expenses/contracts.ts";
 import type { BankOperation } from "../../../core/reconciliation/csv.ts";
 import type { InvoiceKey } from "../../../core/reconciliation/payment.ts";
@@ -17,15 +15,12 @@ import { createBankActions, loadInvoiceChoices } from "./bank.ts";
 import { createExpenseReads, downloadOriginal } from "./expenses.ts";
 import { createImportActions } from "./migration.ts";
 import { createOperationCall, type OperationCall, type OperationTransport } from "./session.ts";
-import { monthTitle } from "../../../ui/kit/dates.ts";
 
 type Client = OperationTransport & { subscribe: (listener: () => void) => () => void };
-type WorkspaceSummary = { tasks: OverviewData["tasks"]; history: OverviewData["history"] };
-type Navigation = Pick<OverviewProps, "openClose" | "openTask" | "openHistory">;
 
 export type LedgerOperationScreenProps = {
   client: Client;
-  screen: "overview" | "mactower" | "import-journal" | "expenses" | "documents" | "bank";
+  screen: "mactower" | "import-journal" | "expenses" | "documents" | "bank";
   /** Catalogs contain only contexts selected by the shell for this owner session. */
   projectIds?: readonly string[];
   projectId?: string;
@@ -36,8 +31,6 @@ export type LedgerOperationScreenProps = {
   bankContext?: AccountingSelection;
   invoiceKeys?: readonly InvoiceKey[];
   period?: BillingKey;
-  navigation?: Navigation;
-  summary?: WorkspaceSummary;
 };
 
 const sessionKeys = new WeakMap<LedgerSession, number>();
@@ -59,12 +52,11 @@ export function LedgerOperationScreen(props: LedgerOperationScreenProps) {
 
 function unavailable(screen: LedgerOperationScreenProps["screen"]) {
   const state = { status: "forbidden" } as const;
-  if (screen === "overview") return h(OverviewScreen, { state });
   if (screen === "import-journal") return h(ImportJournalScreen, { state });
   return h("p", { role: "alert" }, "Недостаточно прав для выбранного раздела Ledger.");
 }
 
-function OperationSession({ client, session, screen, projectId, projectIds = empty, generalExpenses, month, period, navigation, summary,
+function OperationSession({ client, session, screen, projectId, projectIds = empty, generalExpenses, month,
   bankAccounts = empty, bankContext, invoiceKeys = empty }: LedgerOperationScreenProps & { session: LedgerSession }) {
   const mounted = useRef(false);
   useLayoutEffect(() => {
@@ -79,8 +71,6 @@ function OperationSession({ client, session, screen, projectId, projectIds = emp
   };
 
   switch (screen) {
-    case "overview":
-      return h(Overview, { call, period, navigation, summary, billing: session.scopes.includes("time"), archive: session.scopes.includes("archive") });
     case "mactower":
     case "import-journal":
       return session.scopes.includes("archive") ? h(Migration, { call, screen }) : unavailable(screen);
@@ -126,69 +116,6 @@ function listState<T>(state: ScreenState<T[]>): Rows<T> {
   if (state.status === "ready") return { status: "ready", rows: state.data };
   if (state.status === "loading") return { status: "loading" };
   return { status: "error", message: "Не удалось загрузить данные Ledger." };
-}
-
-function formatHours(seconds: number) {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor(seconds % 3600 / 60);
-  const remainder = seconds % 60;
-  return [`${hours} ч`, minutes ? `${minutes} мин` : "", remainder ? `${remainder} с` : ""].filter(Boolean).join(" ");
-}
-
-function Overview({ call, period, navigation, summary, billing, archive }: {
-  call: OperationCall; period?: BillingKey; navigation?: Navigation; summary?: WorkspaceSummary; billing: boolean; archive: boolean;
-}) {
-  const load = useCallback(async (): Promise<OverviewData> => {
-    const [closed, journal] = await Promise.all([
-      billing && period ? call("time", "billing.latest", period).then(value => billingSchemas["billing.latest"].output.parse(value)) : null,
-      archive && !summary ? call<ImportJournalEntry[]>("archive", "import.journal") : [],
-    ]);
-    const estimate = !closed && billing && period && summary
-      ? await call("time", "billing.overview", period)
-        .then(value => billingSchemas["billing.overview"].output.parse(value))
-        .catch(error => {
-          if (error instanceof LedgerClientError && (error.code === "forbidden" || error.code === "session_ended")) throw error;
-          return null;
-        })
-      : null;
-    const calculation = closed?.calculation;
-    const seconds = calculation?.lines.reduce((sum, line) =>
-      line.rates.reduce((lineSum, item) => lineSum + item.seconds, sum), 0) ?? estimate?.seconds;
-    const direct = calculation?.kind === "calculated_direct" ? calculation : null;
-    const services = direct?.servicesMinor
-      ?? (calculation?.kind === "calculated" ? calculation.servicesRubMinor : estimate?.services?.minor ?? estimate?.servicesRubMinor);
-    const servicesCurrency = direct?.currency ?? estimate?.services?.currency ?? "RUB";
-    const compensationCurrency = direct?.currency ?? "EUR";
-    const compensation = direct?.compensationMinor
-      ?? (calculation?.kind === "calculated" ? calculation.compensationEurMinor : estimate?.compensationEurMinor);
-    const metrics = billing && period ? [
-      { label: "Часы", value: seconds === undefined ? "Недоступно" : formatHours(seconds) },
-      { label: "Начисления", value: services == null ? "Недоступно" : money(services, servicesCurrency, currencyPlaces(servicesCurrency)),
-        detail: closed ? "За закрытый месяц" : "По подтверждённым часам" },
-      { label: "Компенсации", value: compensation == null ? "Недоступно" : money(compensation, compensationCurrency, currencyPlaces(compensationCurrency)),
-        detail: estimate?.compensationNeedsConversion ? "Для чеков в другой валюте требуется пересчёт" : undefined },
-    ] : [];
-    const tasks = summary?.tasks ?? (billing && period ? [{
-      id: "close-month", title: "Закрытие месяца", detail: closed ? `Версия ${closed.version}` : "Сверить и подтвердить расчёт",
-      completed: closed !== null,
-    }] : []);
-    const history = summary?.history ?? journal.map(entry => ({
-      id: entry.token, title: "Перенос MacTower", detail: entry.appliedAt.slice(0, 10), status: "Подтверждён",
-    }));
-    return {
-      period: billing && period ? { label: monthTitle(period.month), status: closed ? "Месяц закрыт" : summary ? (tasks.some(task => !task.completed)
-        ? `Осталось проверить: ${tasks.filter(task => !task.completed).length}` : "Все проверки пройдены") : "Месяц открыт" } : null,
-      metrics, tasks, history,
-    };
-  }, [call, period?.contractId, period?.month, billing, archive, summary]);
-  const [state] = useData(load);
-  return h(OverviewScreen, {
-    state: billing || archive ? state : { status: "forbidden" },
-    showTitle: summary === undefined,
-    openClose: billing && period ? navigation?.openClose : undefined,
-    openTask: (summary || billing && period) ? navigation?.openTask : undefined,
-    openHistory: archive ? navigation?.openHistory : undefined,
-  });
 }
 
 function Migration({ call, screen }: { call: OperationCall; screen: "mactower" | "import-journal" }) {

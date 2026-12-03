@@ -24,18 +24,6 @@
   background: var(--ledger-paper, #fff);
 }
 
-.lo-hero {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  background: #312146;
-  color: white;
-}
-
-.lo-hero small { color: #e1d3eb; }
-.lo-metrics, .lo-grid { display: grid; gap: var(--ledger-gap, 12px); align-items: start; }
-.lo-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
-.lo-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
-.lo-value { font-size: var(--ledger-metric, 20px); font-weight: 650; line-height: var(--ledger-leading-tight, 1.25); font-variant-numeric: tabular-nums; }
 .lo-row {
   display: flex;
   justify-content: space-between;
@@ -58,48 +46,16 @@
 
 .lo-screen fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .lo-screen legend { margin-bottom: var(--ledger-space-2, 8px); padding: 0; font-size: var(--ledger-title-card, 13px); font-weight: 700; }
-.lo-fields, .lo-counts {
+.lo-counts {
   display: grid;
   gap: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
 }
-.lo-fields label { display: grid; align-content: start; gap: var(--ledger-space-1, 4px); min-width: 0; font-size: var(--ledger-text-secondary, 12px); }
-.lo-fields input {
-  min-width: 0;
-  min-height: var(--ledger-control, 28px);
-  padding: 0 var(--ledger-space-2, 8px);
-  border: 1px solid #bcb2cb;
-  border-radius: var(--ledger-radius-control, 6px);
-  background: var(--ledger-paper, #fff);
-  color: inherit;
-  font: inherit;
-  font-size: var(--ledger-text, 13px);
-}
 
 .lo-actions { display: flex; flex-wrap: wrap; gap: var(--ledger-space-2, 8px); margin-top: var(--ledger-gap, 12px); }
-.lo-screen button {
-  min-height: var(--ledger-control, 28px);
-  max-width: 100%;
-  border: 1px solid transparent;
-  border-radius: var(--ledger-radius-control, 6px);
-  padding: var(--ledger-control-padding, 2px 10px);
-  font: inherit;
-  font-size: var(--ledger-text, 13px);
-  font-weight: 650;
-  line-height: var(--ledger-leading-tight, 1.25);
-}
-.lo-screen button:disabled, .lo-fields input:disabled { opacity: .58; }
-.lo-screen :is(button, input, summary):focus-visible { outline: 3px solid #7952ce; outline-offset: 3px; }
-.lo-primary { background: var(--ledger-accent, #5833a5); color: #fff; }
-.lo-hero .lo-primary { background: #e2cfff; color: #2e174d; }
-.lo-screen .lo-secondary { border-color: #bcb2cb; background: var(--ledger-paper, #fff); color: inherit; }
 .lo-summary { display: grid; gap: var(--ledger-gap, 12px); }
 .lo-period { padding-block: var(--ledger-space-1, 4px); }
 .lo-counts dd { font-size: var(--ledger-metric, 20px); font-weight: 700; font-variant-numeric: tabular-nums; }
 .lo-journal { margin: 0; padding: 0; list-style: none; }
 .lo-journal li { border-top: 1px solid var(--ledger-line, #e6e1ea); padding-block: var(--ledger-space-2, 8px); }
 .lo-journal time { display: block; margin-bottom: var(--ledger-space-1, 4px); font-weight: 700; }
-
-@media (max-width: 560px) {
-  .lo-hero { grid-template-columns: minmax(0, 1fr); justify-items: start; }
-}

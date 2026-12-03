@@ -27,32 +27,8 @@
 
 .ledger-record-card fieldset { border: 0; padding: 0; }
 .ledger-record-card .ledger-record-field { gap: var(--ledger-space-1, 4px); align-content: start; }
-.ledger-record-card label { font-size: var(--ledger-text-secondary, 12px); font-weight: 650; color: var(--ledger-muted, #655f73); }
-.ledger-record-card :is(input, select, textarea, button) {
-  box-sizing: border-box;
-  min-width: 0;
-  max-width: 100%;
-  min-height: var(--ledger-control, 28px);
-  padding: var(--ledger-control-padding, 2px 10px);
-  font: inherit;
-  font-size: var(--ledger-text, 13px);
-  line-height: var(--ledger-leading-tight, 1.25);
-  color: var(--ledger-ink, #242132);
-  background: var(--ledger-paper, #fff);
-  border: 1px solid #bcb2cb;
-  border-radius: var(--ledger-radius-control, 6px);
-}
 
-.ledger-record-card textarea { resize: vertical; padding-block: var(--ledger-space-1, 4px); }
-.ledger-record-card button { justify-self: start; font-weight: 650; cursor: pointer; }
-.ledger-record-card button:disabled { opacity: .58; cursor: default; }
-.ledger-record-card button.ledger-record-primary {
-  background: var(--ledger-accent, #5833a5);
-  border-color: transparent;
-  color: #fff;
-}
 
-.ledger-record-card :focus-visible { outline: 3px solid #7952ce; outline-offset: 3px; }
 .ledger-record-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
@@ -79,29 +55,6 @@
   border-radius: var(--ledger-radius-control, 6px);
 }
 
-.ledger-expense-scope {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ledger-space-2, 8px);
-}
-
-.ledger-expense-scope button {
-  min-height: var(--ledger-control, 28px);
-  padding: var(--ledger-control-padding, 2px 10px);
-  font: inherit;
-  font-size: var(--ledger-text, 13px);
-  line-height: var(--ledger-leading-tight, 1.25);
-  color: var(--ledger-ink, #242132);
-  background: var(--ledger-paper, #fff);
-  border: 1px solid var(--ledger-line, #e6e1ea);
-  border-radius: var(--ledger-radius-control, 6px);
-  cursor: pointer;
-}
-
-.ledger-expense-scope button[aria-pressed="true"] {
-  border-color: currentColor;
-  font-weight: 650;
-}
 
 .ledger-expenses { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; container-type: inline-size; }
 .ledger-expenses-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); }

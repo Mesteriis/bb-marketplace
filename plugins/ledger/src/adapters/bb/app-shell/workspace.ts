@@ -9,6 +9,7 @@ import { ConnectedWork } from "./work.tsx";
 import { ConnectedContextBar, markRegistryChanged } from "./context-bar.tsx";
 import { LedgerWorkScreen, type LedgerWorkScreenProps } from "../work-screen/index.tsx";
 import type { LedgerAppShellProps, LedgerContext, LedgerScreenProps, WorkSection } from "./index.ts";
+import { Button } from "../../../ui/kit/button.tsx";
 
 export type WorkspaceWorkOptions = Pick<LedgerWorkScreenProps,
   "targets" | "meetings" | "jiraUnavailable" | "runningTimer">;
@@ -120,7 +121,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
 
   const titleId = sessionId + "-section";
   const actions = onLogout && h("div", { key: "session", className: "ledger-session-actions" },
-    h("button", { type: "button", onClick: onLogout }, "Выйти"));
+    h(Button, { rank: "secondary", type: "button", onClick: onLogout }, "Выйти"));
   const content = h(LedgerContentHeading.Provider, { key: "screen", value: "h2" }, screen);
   const bar = h(Fragment, { key: "context" }, h(ConnectedContextBar, { session, context, setContext: barContext, call, section }),
     pendingContext && h(ConfirmDialog, {

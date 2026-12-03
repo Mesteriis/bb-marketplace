@@ -54,13 +54,12 @@
 .ledger-work :is(.lw-notice, .lw-warning) { background: #fff0d6; color: #654112; }
 .ledger-work form { margin: var(--ledger-space-2, 8px) 0 var(--ledger-gap, 12px); }
 .ledger-work fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-.ledger-work fieldset button { margin-top: var(--ledger-gap, 12px); }
 .ledger-work label:not(.ledger-choice, .ledger-choice > label) { display: grid; align-content: start; gap: var(--ledger-space-1, 4px); color: var(--lw-muted); font-size: var(--ledger-text-secondary, 12px); font-weight: 650; min-width: 0; }
-.ledger-work :is(button, input, select, textarea) { font: inherit; font-size: var(--ledger-text, 13px); line-height: var(--ledger-leading-tight, 1.25); max-width: 100%; }
+.ledger-work :is(input, select, textarea) { font: inherit; font-size: var(--ledger-text, 13px); line-height: var(--ledger-leading-tight, 1.25); max-width: 100%; }
 .ledger-work :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { min-width: 0; min-height: var(--ledger-control, 28px); padding: var(--ledger-control-padding, 2px 10px); padding-inline: var(--ledger-space-2, 8px); border: 1px solid var(--ledger-input, GrayText); border-radius: var(--ledger-radius-control, 6px); background: var(--lw-paper); color: var(--lw-ink); font-weight: 400; }
 .ledger-work textarea { padding-block: var(--ledger-space-1, 4px); }
-.ledger-work :is(button, summary) { cursor: pointer; }
-.ledger-work :is(button, input, select, textarea, summary):focus-visible { outline: 3px solid var(--ledger-focus, CanvasText); outline-offset: 3px; }
+.ledger-work summary { cursor: pointer; }
+.ledger-work :is(input, select, textarea, summary):focus-visible { outline: 3px solid var(--ledger-focus, CanvasText); outline-offset: 3px; }
 .ledger-work :disabled { opacity: .58; cursor: default; }
 .ledger-work details { margin: var(--ledger-space-1, 4px) 0; }
 .ledger-work summary { color: var(--lw-accent); padding: var(--ledger-space-1, 4px) 0; font-weight: 650; }

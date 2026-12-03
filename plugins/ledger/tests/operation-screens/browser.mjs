@@ -105,8 +105,6 @@ test("mounted operations apply an import, confirm a receipt, download verified b
   await button("Журнал").click();
   await page.getByText("Подтверждённые партии", { exact: true }).waitFor();
   assert.equal((await rpc("import.journal", { token: externalToken })).length, 1);
-  await button("Обзор Ledger").click();
-  await page.getByText("Перенос MacTower", { exact: true }).waitFor();
 
   await button("Сверка").click();
   await page.getByText("Несверенных операций по счёту нет.", { exact: true }).waitFor();

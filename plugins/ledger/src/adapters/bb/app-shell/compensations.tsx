@@ -4,6 +4,9 @@ import { z } from "zod";
 import { billingChoice, selection } from "../../../core/billing/contracts.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import { ClosePanel } from "./close.tsx";
+import { Button } from "../../../ui/kit/button.tsx";
+import { Field, FieldGrid } from "../../../ui/kit/field.tsx";
+import { Notice } from "../../../ui/kit/notice.tsx";
 
 type CloseProps = ComponentProps<typeof ClosePanel>;
 type Allocation = z.infer<typeof selection>["compensations"][number];
@@ -41,20 +44,22 @@ export function CloseWithCompensations({ projects, ...props }: Omit<CloseProps, 
         setError("");
         setClaims(previous => [...previous.filter(item => item.expenseId !== row.expenseId || item.projectId !== row.projectId), parsed.data]);
       }}>
-        <label>Подтверждённый чек <select name="receipt">
-          {eligible.map((row, i) => <option key={row.receiptId} value={i}>
-            {row.supplier} · {row.receiptName} · {row.currency}{row.ambiguous ? " · выберите договор" : ""}
-          </option>)}
-        </select></label>
-        <label>Сумма в евроцентах для чека в другой валюте <input name="euro" inputMode="numeric" /></label>
-        <label>Основание компенсации <input name="basis" required maxLength={2000} /></label>
-        <button type="submit">Включить в расчёт</button>
+        <FieldGrid>
+          <Field label="Подтверждённый чек">{control => <select {...control} name="receipt">
+            {eligible.map((row, i) => <option key={row.receiptId} value={i}>
+              {row.supplier} · {row.receiptName} · {row.currency}{row.ambiguous ? " · выберите договор" : ""}
+            </option>)}
+          </select>}</Field>
+          <Field label="Сумма в евроцентах для чека в другой валюте">{control => <input {...control} name="euro" inputMode="numeric" />}</Field>
+          <Field label="Основание компенсации" wide>{control => <input {...control} name="basis" required maxLength={2000} />}</Field>
+        </FieldGrid>
+        <div><Button rank="secondary" type="submit">Включить в расчёт</Button></div>
       </form>}
       {claims.length > 0 && <ul>{claims.map(claim => <li key={JSON.stringify([claim.projectId, claim.expenseId])}>
         {eligible.find(row => row.receiptId === claim.originalIds[0])?.receiptName ?? claim.expenseId} · {claim.eurMinor} евроцентов
-        <button type="button" onClick={() => setClaims(previous => previous.filter(item => item !== claim))}>Убрать из расчёта</button>
+        <Button rank="quiet" onClick={() => setClaims(previous => previous.filter(item => item !== claim))}>Убрать из расчёта</Button>
       </li>)}</ul>}
-      {error && <p role="alert">{error}</p>}
+      {error && <Notice tone="error">{error}</Notice>}
     </details>;
   return <ClosePanel key={JSON.stringify(claims)} {...props} compensations={claims} adjustments={adjustments || undefined} />;
 }

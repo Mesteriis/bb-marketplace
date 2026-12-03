@@ -3,6 +3,7 @@ import { maxOriginalBytes, expenseRouteSchemas, type Expense, type Original, typ
 import { DocumentSearch, type DocumentSearchProps, type SearchSource } from "./document-search.ts";
 import { card, field, listState, rows, useAction, type Rows } from "./controls.ts";
 import { FileField } from "../kit/file-field.tsx";
+import { Button } from "../kit/button.tsx";
 
 export type { DocumentSearchProps };
 export const DocumentSearchContext = createContext<DocumentSearchProps | undefined>(undefined);
@@ -56,7 +57,7 @@ function ProjectDocuments({ projectId, expenses, originals, openOriginal, upload
         h("div", null, h("strong", null, kinds[selected.kind]),
           h("small", null, sources[selected.provenance.kind]),
           h("small", null, `${selected.format} · ${selected.size} Б`)),
-        h("button", {
+        h(Button, { rank: "secondary",
           type: "button", disabled: opening.busy || attaching.busy,
           onClick: () => void opening.run(async () => { await openOriginal(selected); return "Оригинал открыт."; }),
         }, "Открыть оригинал")),
@@ -105,7 +106,7 @@ function ProjectDocuments({ projectId, expenses, originals, openOriginal, upload
             field("Файл оригинала", id => h(FileField, { id, name: "file", accept: formats, required: true }))),
           selection && h("div", { className: "ledger-record-row" },
             h("p", { role: "status" }, `Источник оригинала: ${selection.label}. Выберите скачанный оригинал.`),
-            h("button", { type: "button", onClick: () => setSelection(undefined) }, "Снять выбор источника")),
-          h("button", { type: "submit", className: "ledger-record-primary" }, "Приложить оригинал")),
+            h(Button, { rank: "secondary", type: "button", onClick: () => setSelection(undefined) }, "Снять выбор источника")),
+          h(Button, { rank: "primary", type: "submit" }, "Приложить оригинал")),
         attaching.feedback)));
 }

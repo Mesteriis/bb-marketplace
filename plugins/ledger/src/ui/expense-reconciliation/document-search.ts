@@ -4,6 +4,7 @@ import type { expenseRouteSchemas, OriginalUpload } from "../../core/expenses/co
 import { telegramSearchScope, type TelegramSearchResult } from "../../core/expenses/telegram.ts";
 import { dataValue, field, useAction } from "./controls.ts";
 import { DateField } from "../kit/date-field.tsx";
+import { Button } from "../kit/button.tsx";
 
 type Routes = typeof expenseRouteSchemas;
 type SearchInput = z.input<Routes["expense_source_search"]["input"]>;
@@ -106,12 +107,12 @@ export function DocumentSearch({ search, projectId, disabled, onSelect }: {
           field("Запрос", id => h("input", { id, name: "query", required: true, maxLength: channel === "mail" ? 480 : 128 })),
           channel === "telegram" && field("Дата с", id => h(DateField, { id, name: "dateFrom", required: true })),
           channel === "telegram" && field("Дата по", id => h(DateField, { id, name: "dateTo", required: true }))),
-        h("button", { type: "submit" }, "Найти документы"))),
+        h(Button, { rank: "secondary", type: "submit" }, "Найти документы"))),
     action.busy && h("p", { role: "status" }, "Выполняется запрос…"),
     action.feedback,
     page?.status === "results" && h("div", { className: "ledger-search-results" },
       page.messages.length === 0 && h("p", null, "На этой странице писем нет."),
-      ...page.messages.map(message => h("button", {
+      ...page.messages.map(message => h(Button, { rank: "secondary",
         type: "button", disabled: locked, key: JSON.stringify([message.accountId, message.id]),
         onClick: () => {
           onSelect();
@@ -125,7 +126,7 @@ export function DocumentSearch({ search, projectId, disabled, onSelect }: {
       ...attachments.rows.map(entry => {
         const label = `${entry.name || "Вложение"} · ${entry.size} Б`;
         const { accountId, messageId } = attachments.query;
-        return h("button", {
+        return h(Button, { rank: "secondary",
           type: "button", key: entry.index, disabled: locked,
           onClick: () => onSelect({ kind: "mail", accountId, messageId, attachmentIndex: entry.index }, label),
         }, label);
@@ -135,16 +136,16 @@ export function DocumentSearch({ search, projectId, disabled, onSelect }: {
         telegram?.status === "unavailable" ? "Результат Telegram недоступен. Повторите поиск."
           : telegram?.status === "results" ? "Результаты из разрешённой ветки Telegram."
             : "Поиск передан в разрешённую ветку Telegram."),
-      (!telegram || telegram.status === "pending") && h("button", {
+      (!telegram || telegram.status === "pending") && h(Button, { rank: "secondary",
         type: "button", disabled: locked, onClick: () => readTelegram(page.requestId),
       }, "Проверить результаты Telegram"),
       telegram?.status === "results" && (telegram.messages.length
-        ? telegram.messages.map(message => h("button", {
+        ? telegram.messages.map(message => h(Button, { rank: "secondary",
           type: "button", disabled: locked, key: message.id,
           onClick: () => onSelect({ kind: "telegram", chatId: telegram.chatId, messageId: message.id }, `Сообщение ${message.id}`),
         }, `Сообщение ${message.id}`))
         : h("p", null, "На этой странице сообщений нет."))),
-    cursor && request && h("button", {
+    cursor && request && h(Button, { rank: "secondary",
       type: "button", disabled: locked, onClick: () => runSearch(() => ({ ...request, cursor })),
     }, "Следующая страница"));
 }
