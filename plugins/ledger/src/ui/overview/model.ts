@@ -24,14 +24,17 @@ export function metrics(summary: OverviewSummary): Metric[] {
   ];
 }
 
+/** Whole currency units, rounded half up, for a bar's label. */
+const whole = (minor: string, currency: string) => amount(((BigInt(minor) + 50n) / 100n).toString(), currency, 0);
+
 /** Bars by month: the last three always, the three before them only where the chart is wide. */
 export function chartGroups(summary: OverviewSummary) {
   const count = summary.months.length;
   return summary.months.map((row, index) => ({
     id: row.id, label: monthTitle(row.id).split(" ")[0], wide: index < count - 3,
     values: [
-      { series: "received" as const, minor: row.receivedMinor, label: amount(row.receivedMinor, summary.currency) },
-      { series: "spent" as const, minor: row.spentMinor, label: amount(row.spentMinor, summary.currency) },
+      { series: "received" as const, minor: row.receivedMinor, label: amount(row.receivedMinor, summary.currency), short: whole(row.receivedMinor, summary.currency) },
+      { series: "spent" as const, minor: row.spentMinor, label: amount(row.spentMinor, summary.currency), short: whole(row.spentMinor, summary.currency) },
     ],
   }));
 }

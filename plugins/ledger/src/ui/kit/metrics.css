@@ -12,9 +12,10 @@
 .ledger-metric dt { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
 .ledger-metric dd { margin: 0; font-size: var(--ledger-metric, 20px); font-weight: 700; line-height: var(--ledger-leading-tight, 1.25);
   font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ledger-metric dd[data-tone="success"] { color: var(--ledger-success-ink, inherit); }
-.ledger-metric dd[data-tone="warning"] { color: var(--ledger-warning-ink, inherit); }
-.ledger-metric dd[data-tone="error"] { color: var(--ledger-error-ink, inherit); }
+/* BB's status inks; without them, a green, an amber and a red that keep 4.5:1 on the card in either scheme. */
+.ledger-metric dd[data-tone="success"] { color: var(--success-text, var(--success, light-dark(#17724d, #7bdcaa))); }
+.ledger-metric dd[data-tone="warning"] { color: var(--warning-text, var(--warning, light-dark(#8a5600, #eac178))); }
+.ledger-metric dd[data-tone="error"] { color: var(--destructive-text, var(--destructive, light-dark(#b42318, #ff9b8f))); }
 .ledger-metric dd.ledger-metric-note { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); font-weight: 400; white-space: normal; }
 
 @container (max-width: 440px) {

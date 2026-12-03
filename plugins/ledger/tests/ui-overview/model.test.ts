@@ -41,10 +41,13 @@ test("месяцы графика: три последних всегда, ещ�
     ["2026-06", "Июнь", true], ["2026-07", "Июль", true], ["2026-08", "Август", true],
     ["2026-09", "Сентябрь", false], ["2026-10", "Октябрь", false], ["2026-11", "Ноябрь", false],
   ]);
+  // Bars carry whole units, rounded half up; the text table keeps the exact sums.
   assert.deepEqual(chartGroups(base).at(-1)?.values, [
-    { series: "received", minor: "640000", label: `6${nb}400,00${nb}€` },
-    { series: "spent", minor: "185000", label: `1${nb}850,00${nb}€` },
+    { series: "received", minor: "640000", label: `6${nb}400,00${nb}€`, short: `6${nb}400${nb}€` },
+    { series: "spent", minor: "185000", label: `1${nb}850,00${nb}€`, short: `1${nb}850${nb}€` },
   ]);
+  const odd = chartGroups({ ...base, months: months([["2026-11", "73550", "149"]]) }).at(-1)?.values.map(value => value.short);
+  assert.deepEqual(odd, [`736${nb}€`, `1${nb}€`]);
 });
 
 test("ближайшие сверки: состав и порядок для заданного состояния, одна главная", () => {

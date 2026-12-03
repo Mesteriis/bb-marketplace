@@ -7,7 +7,8 @@ export interface BarGroup {
   label: string;
   /** Shown only where the chart is wide; the text table always lists it. */
   wide?: boolean;
-  values: readonly { series: string; minor: string; label: string }[];
+  /** `label` goes to the text table; `short`, when given, is drawn on the bar. */
+  values: readonly { series: string; minor: string; label: string; short?: string }[];
 }
 
 /** A rounded axis top: 4 even steps of 1, 2 or 5 times a power of ten. */
@@ -40,7 +41,7 @@ export function BarChart({ title, caption, series, groups, tick, empty }: {
       <div className="ledger-bar-groups">{groups.map(group => <div key={group.id} className="ledger-bar-group" data-wide={group.wide || undefined}>
         <div className="ledger-bar-columns">{group.values.map(value => <div key={value.series} className="ledger-bar" data-series={value.series}
           style={{ "--bar-height": `${Number(BigInt(value.minor) * 10_000n / top) / 100}%` } as CSSProperties}>
-          <span>{value.label}</span>
+          {BigInt(value.minor) !== 0n && <span>{value.short ?? value.label}</span>}
         </div>)}</div>
         <span className="ledger-bar-label">{group.label}</span>
       </div>)}</div>

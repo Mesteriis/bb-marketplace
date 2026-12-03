@@ -8,8 +8,9 @@
   border: 1px solid var(--ledger-line, GrayText);
   border-radius: var(--ledger-radius, 10px);
   background: var(--ledger-paper, Canvas);
-  --bar-received: var(--ledger-success-ink, #187552);
-  --bar-spent: var(--ledger-warning-ink, #885800);
+  /* BB's status colours when the theme has them; otherwise a green and an amber that read in either scheme. */
+  --bar-received: var(--success, light-dark(#2f9e6e, #6fd3a0));
+  --bar-spent: var(--warning, light-dark(#d08a1c, #e8b665));
 }
 .ledger-bar-chart figcaption { display: grid; gap: 2px; }
 .ledger-bar-chart h2 { margin: 0; font-size: var(--ledger-title-section, 15px); font-weight: var(--ledger-title-weight, 650); }
