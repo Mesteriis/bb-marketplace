@@ -4,7 +4,7 @@ import { AccountError } from "../../../core/accounts/model.ts";
 import { parseRevolut } from "../../../core/accounts/revolut.ts";
 import type { AccountStatement } from "../../../core/accounts/statement.ts";
 import type { StatementFormat } from "../../../core/accounts/contract.ts";
-import { parseTbankStatement, statementOperations } from "../../../core/payroll/statement.ts";
+import { tbankStatementFor } from "../../../core/accounts/tbank.ts";
 import { parseStatement } from "../../../core/reconciliation/csv.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { pdfLines } from "../payroll/pdf-text.ts";
@@ -32,7 +32,7 @@ export function createAccountImport(deps: {
     if (format === "csv") statement = { operations: parseStatement(id, content), balances: [] };
     else if (format === "revolut-csv") statement = parseRevolut(id, content);
     else if (format === "bbva-xlsx") statement = parseBbvaWorkbook(id, bytesOf(content));
-    else statement = { operations: statementOperations(id, parseTbankStatement(await pdfLines(bytesOf(content)))), balances: [] };
+    else statement = tbankStatementFor(stored.account, await pdfLines(bytesOf(content)));
     const foreign = [...new Set(statement.operations.map(row => row.currency))]
       .filter(currency => !stored.account.currencies.includes(currency));
     if (foreign.length) {

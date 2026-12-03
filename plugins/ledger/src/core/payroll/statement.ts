@@ -116,7 +116,8 @@ export function parseTbankStatement(source: readonly string[]): ParsedStatement 
   const operations: StatementOperation[] = [];
   let end = 0;
   for (let index = 0; index < lines.length;) {
-    if (isTotals(lines[index])) break;
+    // A header amount («Amount of available balance …: 342 914.21 ₽» split onto its own line) is not the totals yet.
+    if (operations.length && isTotals(lines[index])) break;
     if (!startsOperation(lines, index)) {
       index++;
       continue;

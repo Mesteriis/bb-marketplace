@@ -137,9 +137,35 @@ test("справка Т-Банка PDF в личный рублёвый счёт
   const { statementPdf } = await import("../payroll/statement-fixture.ts");
   const { call } = await profile(t);
   const { credit: _, ...current } = credit;
+  // The synthetic statement's account number; BIC 044525001 makes its check digit valid.
   const { id } = await call("accounts.create", { ...current, kind: "current",
-    requisites: { ...credit.requisites, account: "40817810600001234567" } }) as { id: string };
+    requisites: { ...credit.requisites, account: "40817810000000000000", bik: "044525001" } }) as { id: string };
   const input = { id, format: "tbank-pdf", content: Buffer.from(statementPdf()).toString("base64") };
   assert.deepEqual((await importStatement(call, input)).applied, { insert: 5, same: 0, conflict: 0 });
   assert.deepEqual((await importStatement(call, input)).preview, { insert: 0, same: 5, conflict: 0 });
+});
+
+test("справка кредитной карты Т-Банка: импорт в счёт кредитки, долг по лимиту, погашение с текущего счёта — пара", async t => {
+  const { creditPdf } = await import("./tbank-credit-fixture.ts");
+  const { call, db } = await profile(t);
+  const { id } = await call("accounts.create", { ...credit, limitMinor: undefined,
+    requisites: { ...credit.requisites, account: "40817810800000005678" },
+    credit: { ...credit.credit, limitMinor: "50000000" } }) as { id: string };
+  const wrong = { id, format: "tbank-pdf", content: Buffer.from(creditPdf({ account: "40817810000000000000", contract: "9999999999" })).toString("base64") };
+  await assert.rejects(call("accounts.previewImport", wrong), { code: "conflict",
+    message: "Справка относится к другому счёту: в справке счёт •• 0000 и договор •• 9999, в карточке — счёт •• 5678 и договор •• 6789." });
+  const input = { id, format: "tbank-pdf", content: Buffer.from(creditPdf()).toString("base64") };
+  assert.deepEqual(await importStatement(call, input), {
+    preview: { insert: 4, same: 0, conflict: 0 }, applied: { insert: 4, same: 0, conflict: 0 },
+  });
+  assert.deepEqual((await importStatement(call, input)).preview, { insert: 0, same: 4, conflict: 0 });
+  const card = await call("accounts.get", { id }) as { balances: unknown };
+  assert.deepEqual(card.balances, [{ currency: "RUB", product: "", on: "2026-12-03", minor: "-15708579", debtMinor: "15708579" }]);
+  // Paying the card off from a current account is a transfer pair.
+  const { credit: _, ...plain } = credit;
+  const current = await call("accounts.create", { ...plain, kind: "current" }) as { id: string };
+  db.prepare("INSERT INTO ledger_bank_operations VALUES (?, 'payoff', '2026-11-19', '-5000000', 'RUB', 'Погашение кредитки')").run(current.id);
+  const { suggested } = await call("accounts.transfers") as { suggested: { from: { account: string; id: string }; to: { account: string; id: string } }[] };
+  assert.deepEqual(suggested.map(row => [row.from, row.to]), [[{ account: current.id, id: "payoff" },
+    { account: id, id: "tbank:2026-11-20T14:05/2026-11-20T14:05/5000000/1234" }]]);
 });

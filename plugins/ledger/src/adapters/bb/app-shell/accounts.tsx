@@ -4,6 +4,7 @@ import { AccountsScreen, type AccountStatement, type AccountsScreenProps } from 
 import { statementFormatOf } from "../../../ui/accounts/model.ts";
 import { Notice } from "../../../ui/kit/notice.tsx";
 import { useFinanceData } from "../finance-screens/resource.ts";
+import { LedgerClientError } from "../client/index.ts";
 import type { LedgerScreenProps } from "./index.ts";
 
 const maxStatementBytes = 10 * 1024 * 1024;
@@ -65,7 +66,13 @@ function AccountsData({ call, selected, select, changed }: Pick<LedgerScreenProp
     },
     readStatement,
     async previewImport(id, statement) {
-      return accountsRpcSchemas["accounts.previewImport"].output.parse(await call("accounts.previewImport", { id, ...statement }));
+      try {
+        return accountsRpcSchemas["accounts.previewImport"].output.parse(await call("accounts.previewImport", { id, ...statement }));
+      } catch (error) {
+        // A statement of another account or kind: the server names what does not match.
+        if (error instanceof LedgerClientError && error.code === "conflict" && error.reason) throw new Error(error.reason);
+        throw error;
+      }
     },
     async applyImport(id, statement, confirmation) {
       await call("accounts.applyImport", { id, ...statement, confirmation });
