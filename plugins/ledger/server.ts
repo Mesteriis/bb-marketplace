@@ -26,6 +26,7 @@ import { ledgerConfig } from "./src/adapters/bb/composition/config.ts";
 import { guardJira, ledgerTimeZone, resolveLedgerTarget } from "./src/adapters/bb/composition/time.ts";
 import { financials, issuedBilling, registerQuarterExports } from "./src/adapters/bb/composition/financials.ts";
 import { registerCompensations } from "./src/adapters/bb/composition/compensations.ts";
+import { registerExpenseMarks } from "./src/adapters/bb/composition/expense-marks.ts";
 import { openExpenseStore } from "./src/adapters/bb/expenses/store.ts";
 import { openBillingStore } from "./src/adapters/bb/billing/store.ts";
 import { registerBillingRoutes } from "./src/adapters/bb/billing/routes.ts";
@@ -229,10 +230,12 @@ export default function plugin(bb: BbPluginApi) {
     });
   }));
   registerCompensations(owner.scoped("expenses"), db, expenses);
+  const expenseMarks = registerExpenseMarks(owner.scoped("expenses"), db, expenses);
 
   // The expenses scope grants the owner access to project expenses and the reserved general ledger.
   registerExpenseRoutes(owner.scoped("expenses"), () => requireExpenses().role === "owner", {
     beforeOriginalWrite: requireExpenses,
+    locked: expenseMarks.locked,
     telegramSession: owner.token,
     authorizeTelegramThread: (scope, token) => access.allowsTelegramThread(token, scope),
   });

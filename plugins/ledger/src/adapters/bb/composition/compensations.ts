@@ -1,6 +1,7 @@
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { expense, generalExpenseProject, original } from "../../../core/expenses/contracts.ts";
+import { legacyCompensationsTable } from "../expenses/marks.ts";
 import type { openExpenseStore } from "../expenses/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
@@ -13,12 +14,7 @@ const amount = z.strictObject({ minor: expense.shape.minor, currency: expense.sh
 const claim = selection.extend({ receiptName: original.shape.name, status: z.enum(["pending", "confirmed"]) });
 
 export function registerCompensations(bb: BbPluginApi, db: ImportDatabase, expenses: ReturnType<typeof openExpenseStore>) {
-  db.exec(`CREATE TABLE IF NOT EXISTS ledger_confirmed_compensations (
-    project_id TEXT NOT NULL, expense_id TEXT NOT NULL, receipt_id TEXT NOT NULL,
-    minor TEXT NOT NULL, currency TEXT NOT NULL, confirmed_at TEXT NOT NULL,
-    PRIMARY KEY (project_id, expense_id, receipt_id),
-    FOREIGN KEY (project_id, receipt_id) REFERENCES ledger_expense_originals(project_id, id)
-  ) STRICT`);
+  db.exec(legacyCompensationsTable);
   const lookup = db.prepare("SELECT minor,currency FROM ledger_confirmed_compensations WHERE project_id=? AND expense_id=? AND receipt_id=?");
   const insert = db.prepare("INSERT INTO ledger_confirmed_compensations VALUES (?, ?, ?, ?, ?, ?)");
   const expenseById = db.prepare("SELECT details FROM ledger_expenses WHERE project_id=? AND id=?");
