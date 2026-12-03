@@ -16,3 +16,14 @@
 @container (max-width: 640px) {
   .ledger-spain-tax .ledger-spain-tax-end { justify-items: start; }
 }
+/* 303 as one line per casilla at every width: code, concept, sum — no card per row on a narrow pane. */
+.ledger-spain-tax .ledger-spain-tax-boxes { display: grid; gap: var(--ledger-space-1, 4px); min-width: 0; }
+.ledger-spain-tax .ledger-spain-tax-boxes h3 { margin: 0; font-size: var(--ledger-text-secondary, 12px); color: var(--ledger-muted, inherit); }
+.ledger-spain-tax .ledger-spain-tax-boxes dl { margin: 0; display: grid; }
+.ledger-spain-tax .ledger-spain-tax-boxes dl > div {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--ledger-space-2, 8px);
+  padding-block: var(--ledger-space-1, 4px); border-block-end: 1px solid var(--ledger-line, GrayText);
+}
+.ledger-spain-tax .ledger-spain-tax-boxes dt { display: flex; gap: var(--ledger-space-2, 8px); min-width: 0; overflow-wrap: anywhere; }
+.ledger-spain-tax .ledger-spain-tax-boxes dt > .ledger-spain-tax-box { flex: 0 0 3ch; }
+.ledger-spain-tax .ledger-spain-tax-boxes dd { margin: 0; }

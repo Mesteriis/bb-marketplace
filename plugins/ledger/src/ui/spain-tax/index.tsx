@@ -66,13 +66,13 @@ function QuarterBlock({ view }: { view: VatQuarterView }) {
     <section className="ledger-spain-tax-block" aria-label="Модель 303">
       <h2>Модель 303</h2>
       <p className="ledger-spain-tax-muted">{view.carry.note} Резидентство: {view.residence.source}</p>
-      <DataTable label="Casillas модели 303" columns={[
-        { key: "box", label: "Casilla" }, { key: "label", label: "Concepto" }, { key: "value", label: "Сумма", align: "end" },
-      ]} groups={sectionsOf(view).map(section => ({ id: section.id, label: section.title, rows: section.rows.map(row => ({
-        id: row.box,
-        cells: { box: <span className="ledger-spain-tax-box">{row.box}</span>, label: row.label,
-          value: <span className="ledger-spain-tax-amount">{boxValue(row)}</span> },
-      })) }))} />
+      {sectionsOf(view).map(section => <section key={section.id} className="ledger-spain-tax-boxes" aria-label={section.title}>
+        <h3>{section.title}</h3>
+        <dl>{section.rows.map(row => <div key={row.box} data-box={row.box}>
+          <dt><span className="ledger-spain-tax-box">{row.box}</span><span>{row.label}</span></dt>
+          <dd className="ledger-spain-tax-amount">{boxValue(row)}</dd>
+        </div>)}</dl>
+      </section>)}
     </section>
     <SourcesBlock view={view} />
     <Form349Block view={view} />

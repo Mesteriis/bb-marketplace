@@ -52,7 +52,7 @@ test("налоги Испании: 303 по casillas, классификация
 
   // «Обзор»: the envelope says how many suppliers wait for their place.
   const taxes = body.locator('[data-envelope="taxes"]');
-  await taxes.getByText("IVA: 1 поставщик не классифицирован", { exact: true }).waitFor();
+  await taxes.getByText("IVA: не классифицировано — 1 поставщик, 1 счёт", { exact: true }).waitFor();
 
   await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "Налоги Испании", exact: true }).click();
   const screen = body.getByRole("region", { name: "Налоги Испании" });
@@ -125,6 +125,9 @@ test("налоги Испании: 303 по casillas, классификация
     });
     assert.ok(layout.sizes.every(size => scale.has(size)), `шкала текста ${layout.sizes} · ${width} ${theme}`);
     assert.equal(layout.overflow, 0, `выход за край экрана · ${width} ${theme}`);
+    // The 303 stays a line per casilla: 24 lines take well under 1 200 px even at 390.
+    const boxes = await screen.getByRole("region", { name: "Модель 303", exact: true }).evaluate(node => node.getBoundingClientRect().height);
+    assert.ok(boxes < 1200, `высота 303 ${Math.round(boxes)} px · ${width}`);
     if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `spain-tax-${width}-${theme}.png`) });
     console.log(`PASS ${width} ${theme}: кегли ${layout.sizes.sort((a, b) => a - b).join("/")}`);
   }
