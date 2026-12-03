@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { manual } from "../../../core/billing/contracts.ts";
 import { expense, original } from "../../../core/expenses/contracts.ts";
+import { storedMarks } from "../expenses/marks.ts";
 import { journalEntry } from "../../../core/registry/model.ts";
 import { entry as timeEntry } from "../../../core/time/contract.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -55,5 +56,8 @@ export function verifyPersistedData(db: ImportDatabase) {
     requireIntegrity(compensation.safeParse({ minor: row.minor, currency: row.currency, confirmedAt: row.confirmed_at }).success);
     const receipt = original.safeParse(parseJson(row.details));
     requireIntegrity(row.expense_id === row.original_expense_id && receipt.success && receipt.data.kind === "receipt");
+  }
+  for (const row of db.prepare("SELECT body FROM main.ledger_expense_marks").all()) {
+    requireIntegrity(storedMarks.safeParse(parseJson(row.body)).success);
   }
 }

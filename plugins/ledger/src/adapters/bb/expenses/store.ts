@@ -2,6 +2,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { expense, original, type Expense, type Original } from "../../../core/expenses/contracts.ts";
 import { sha256 } from "../mactower-snapshot.ts";
+import { marksSchema } from "./marks.ts";
 
 type StoredOriginal = Original & { bytes: Buffer };
 type OriginalRow = { id: string; expense_id: string; details: string; bytes: Uint8Array };
@@ -22,6 +23,7 @@ export function openExpenseStore(db: ReturnType<BbPluginApi["storage"]["database
       PRIMARY KEY (project_id, id),
       FOREIGN KEY (project_id, expense_id) REFERENCES ledger_expenses(project_id, id)
     ) STRICT;
+    ${marksSchema}
   `);
   const save = db.prepare<[string, string, string]>(`
     INSERT INTO ledger_expenses VALUES (?, ?, ?)
