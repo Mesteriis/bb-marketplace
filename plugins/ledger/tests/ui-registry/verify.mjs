@@ -36,6 +36,13 @@ async function seed(rpc, token) {
     { id: "doc-closed", title: "Старая справка", type: "certificate", date: "2025-03-01" },
   ]) await rpc("documents.add", { token, ...doc, name: `${doc.id}.pdf`, contentBase64: pdf });
   await rpc("documents.close", { token, id: "doc-closed" });
+  // A second list page: a hundred other documents, then the only registration document.
+  for (let index = 0; index < 100; index++) {
+    await rpc("documents.add", { token, id: `zz-${String(index).padStart(3, "0")}`, title: `Прочий документ ${index}`, type: "other",
+      date: "2026-01-05", name: `zz-${index}.pdf`, contentBase64: pdf });
+  }
+  await rpc("documents.add", { token, id: "zzz-registration", title: "Учебная постановка на учёт", type: "registration",
+    date: "2026-01-10", name: "registration.pdf", contentBase64: pdf });
 }
 
 test("реестр и документы: колонки, форматы, действия строк и формы на трёх ширинах", { timeout: 300_000 }, async t => {
@@ -114,9 +121,17 @@ test("реестр и документы: колонки, форматы, дей
   const documents = body.getByRole("table", { name: "Документы" });
   await documents.getByText("Учебное письмо", { exact: true }).waitFor();
   assert.deepEqual(await documents.locator("thead th").allTextContents(), ["Дата", "Название", "Тип", "Контрагент", "Действия"]);
-  assert.deepEqual(await cells(documents, 4), [
+  assert.deepEqual((await cells(documents, 4)).slice(0, 2), [
     ["02.12.2026", "Учебный договор", "Договор", "Клиент проверки"], ["15.11.2026", "Учебное письмо", "Письмо", "—"],
   ]);
+  // The type filter reads the remaining pages: the registration document sits on the second one.
+  await body.getByLabel("Тип документов", { exact: true }).selectOption({ label: "Постановка на учёт" });
+  await documents.getByText("Учебная постановка на учёт", { exact: true }).waitFor();
+  assert.deepEqual(await cells(documents, 2), [["10.01.2026", "Учебная постановка на учёт"]]);
+  assert.deepEqual(calls.log.filter(call => call.method === "documents.list").map(call => call.input),
+    [{ includeClosed: false, query: "" }, { includeClosed: false, query: "", after: "zz-047" }, { includeClosed: false, query: "", after: "zz-097" }]);
+  await body.getByLabel("Тип документов", { exact: true }).selectOption({ label: "Справка" });
+  await body.getByText("Документов этого типа нет.", { exact: true }).waitFor();
   await body.getByLabel("Тип документов", { exact: true }).selectOption({ label: "Письмо" });
   assert.deepEqual(await cells(documents, 2), [["15.11.2026", "Учебное письмо"]]);
   await body.getByLabel("Тип документов", { exact: true }).selectOption({ index: 0 });

@@ -64,6 +64,15 @@ export function Documents({ actions }: { actions: DocumentActions }) {
     return () => { listGeneration.current++; };
   }, [actions, query, includeClosed, revision]);
 
+  // documents.list has no type: with a type chosen, the remaining pages are read so no document of it stays unseen.
+  const reading = useRef<string>(undefined);
+  useEffect(() => {
+    const next = page?.next;
+    if (!type || !next || reading.current === next) return;
+    reading.current = next;
+    void more(next);
+  }, [type, page?.next]);
+
   async function more(after: string) {
     const generation = listGeneration.current;
     await run(async () => {
@@ -91,7 +100,7 @@ export function Documents({ actions }: { actions: DocumentActions }) {
     uploadButton.current?.focus();
   }
 
-  // The type filter applies to the documents loaded so far; «Показать ещё» brings more.
+  // The type filter applies to the documents read; with a type chosen every page is read (above).
   const items = page?.items.filter(item => !type || item.type === type) ?? [];
   const rows: TableRow[] = items.map(item => ({
     id: item.id,
@@ -141,7 +150,8 @@ export function Documents({ actions }: { actions: DocumentActions }) {
     {listError && <Notice tone="error">{listError}</Notice>}
     {actionError && <Notice tone="error">{actionError}</Notice>}
     {!page && !listError && <p role="status">Загрузка документов…</p>}
-    {page && !items.length && <EmptyState>Документы не найдены.</EmptyState>}
+    {page && !items.length && (type && page.next ? <p role="status">Загрузка документов…</p>
+      : <EmptyState>{type ? "Документов этого типа нет." : "Документы не найдены."}</EmptyState>)}
     {rows.length > 0 && <DataTable label="Документы" columns={columns} groups={[{ id: "documents", rows }]} />}
     {page?.next && <div><Button rank="quiet" disabled={busy} onClick={() => void more(page.next!)}>Показать ещё</Button></div>}
   </section>;

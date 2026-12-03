@@ -159,7 +159,7 @@ async function verify(width, colorScheme) {
       ["26.10.2026", "Письмо из Gestoría Убран Напомнить в ноябре", "Письмо", "Бухгалтерия"]);
     // The type filter keeps only letters; another type finds nothing.
     await page.getByLabel("Тип документов").selectOption("contract");
-    await page.getByText("Документы не найдены.").waitFor();
+    await page.getByText("Документов этого типа нет.", { exact: true }).waitFor();
     await page.getByLabel("Тип документов").selectOption("letter");
     await entry.waitFor();
     assert.equal(await button("Убрать из списка").count(), 0);
