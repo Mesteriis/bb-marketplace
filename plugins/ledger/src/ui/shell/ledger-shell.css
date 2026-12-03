@@ -43,6 +43,11 @@
 
 .ledger-sidebar {
   grid-area: sidebar;
+  /* Ledger's own navigation stays in place while its section scrolls. */
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  align-self: start;
   padding: var(--ledger-space-4, 16px) var(--ledger-space-2, 8px);
   background: #221a32;
   color: #f6eefc;
@@ -242,7 +247,15 @@
   }
 
   .ledger-sidebar {
+    position: static;
     padding: 0;
+  }
+
+  /* The narrow layout puts the menu button in the header: the header stays pinned instead. */
+  .ledger-header {
+    position: sticky;
+    z-index: 1;
+    top: 0;
   }
 
   .ledger-brand,

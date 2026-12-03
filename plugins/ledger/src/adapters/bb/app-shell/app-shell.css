@@ -1,5 +1,14 @@
+/*
+ * BB puts a plugin section into a fixed-height flex column with `overflow: hidden` (a `display: contents` element in
+ * between), so the section is its own scroll area. In an ordinary document the height stays automatic and the page
+ * scrolls instead: there is one scroll area either way.
+ */
 .ledger-app {
-  min-height: 100%;
+  flex: 1 1 0%;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .ledger-access {
