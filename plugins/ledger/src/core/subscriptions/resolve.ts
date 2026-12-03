@@ -49,7 +49,7 @@ function manualView(decision: ManualDecision, rows: Charge[], today: string): Su
     state: cancelledNow ? "cancelled" : measured?.state ?? "active",
     priceRise: measured?.priceRise ?? false, priceHistory: measured?.priceHistory ?? [], total12mMinor: measured?.total12mMinor ?? "0",
     doubleCharges: measured?.doubleCharges ?? [], hidden: Boolean(decision.hidden), cancelledOn: decision.cancelled ?? null,
-    afterCancel, parts: [], orphan: false, edited: ["title", "period", "minor", "sphere", "category"], operations,
+    afterCancel, parts: [], orphan: false, confidence: "high", edited: ["title", "period", "minor", "sphere", "category"], operations,
   };
 }
 
@@ -76,6 +76,8 @@ function detectedView(found: Subscription, decision: DetectedDecision, parts: re
     category: decision.category !== undefined ? decision.category : defaults.category,
     state: cancelledNow ? "cancelled" : measured.state,
     hidden: Boolean(decision.hidden), cancelledOn: decision.cancelled ?? null, afterCancel, edited, operations,
+    // The owner's «Да, подписка» outweighs the search; a merged part found sure makes the whole sure.
+    confidence: decision.confirmed || found.confidence === "high" || absorbed.some(row => row.confidence === "high") ? "high" : "medium",
     parts: parts.map(item => ({ part: item.part, title: item.found?.title ?? "Операций нет", operations: item.found?.operations.length ?? 0 })),
   };
 }
@@ -91,7 +93,7 @@ function orphanView(decision: DetectedDecision, today: string): Subscription {
     period: decision.period ?? seen.period, sphere: decision.sphere ?? "personal", category: decision.category ?? null,
     amount: { kind: "stable" }, expectedMinor: decision.minor ?? "0", lastDate: null, lastMinor: null, nextDate: today,
     state: "likely_cancelled", priceRise: false, priceHistory: [], total12mMinor: "0", doubleCharges: [], hidden: true,
-    cancelledOn: decision.cancelled ?? null, afterCancel: 0, parts: [], orphan: true, edited: [], operations: [],
+    cancelledOn: decision.cancelled ?? null, afterCancel: 0, parts: [], orphan: true, confidence: "high", edited: [], operations: [],
   };
 }
 

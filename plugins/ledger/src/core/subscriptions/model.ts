@@ -43,11 +43,15 @@ export const subscriptionView = z.strictObject({
   parts: z.array(z.strictObject({ part: z.string(), title: z.string(), operations: z.int().nonnegative() })),
   /** A decision whose operations are all gone: kept among the hidden ones, «операции не найдены». */
   orphan: z.boolean(),
+  /** `high` — «Подписка» (in the forecast); `medium` — «Похоже на подписку», shown in «Проверьте», out of the forecast. */
+  confidence: z.enum(["high", "medium"]),
+  /** How many charges it has (the view carries no operations). */
+  operationsCount: z.int().nonnegative(),
   /** Fields the owner set himself: a recount does not touch them. */
   edited: z.array(z.enum(["title", "period", "minor", "sphere", "category"])),
 });
 export type SubscriptionView = z.output<typeof subscriptionView>;
-export type Subscription = SubscriptionView & { operations: Charge[] };
+export type Subscription = Omit<SubscriptionView, "operationsCount"> & { operations: Charge[] };
 
 export const opRef = z.tuple([z.string().min(1).max(256), z.string().min(1).max(256)]);
 export const title = z.string().trim().min(1).max(120);
@@ -68,6 +72,8 @@ export const detectedDecision = z.strictObject({
   title: title.optional(), period: period.optional(), minor: positiveMinor.optional(),
   sphere: subscriptionSphere.optional(), category: categoryId.nullable().optional(),
   hidden: z.literal(true).optional(), cancelled: z.iso.date().optional(),
+  /** «Да, подписка»: a subscription whatever the search thinks of it. */
+  confirmed: z.literal(true).optional(),
   applied: applied.optional(),
 });
 /** A subscription the owner added himself; with a template its operations are the debits that match it. */

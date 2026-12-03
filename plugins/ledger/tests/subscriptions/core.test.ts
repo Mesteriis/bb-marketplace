@@ -16,8 +16,8 @@ const brief = (row: { title: string; period: string; expectedMinor: string; next
   [row.title, row.period, row.expectedMinor, row.nextDate];
 
 test("получатель: маска карты, регистр и служебные слова не различают; разные имена — разные", () => {
-  assert.equal(payeeKey("Anthropic* claude sub · Pago con tarjeta · •• 1234"), "anthropic");
-  assert.equal(payeeKey("ANTHROPIC* CLAUDE SUB"), "anthropic");
+  assert.equal(payeeKey("Anthropic* claude sub · Pago con tarjeta · •• 1234"), "anthropic sub");
+  assert.equal(payeeKey("ANTHROPIC* CLAUDE SUB"), "anthropic sub");
   assert.equal(payeeKey("Compra tarjeta 4567 NETFLIX.COM 20261105 Madrid"), "netflix");
   assert.equal(payeeKey("SPOTIFY P3A1B2C9D Stockholm"), "spotify");
   assert.equal(payeeKey("•• 1234 · 05.11.2026"), null);

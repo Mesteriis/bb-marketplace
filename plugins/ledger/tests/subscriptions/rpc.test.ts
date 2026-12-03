@@ -222,3 +222,30 @@ test("ревью 2: правки видны в журнале; скрытое р
   const hidden = await call<{ rows: (View & { orphan: boolean })[] }>("subscriptions.list", { hidden: true });
   assert.deepEqual(hidden.rows.map(row => [row.id, row.title, row.orphan, row.currency]), [[found.id, "ИИ", true, "EUR"]]);
 });
+
+test("две ступени: «Похоже» — в списке, вне прогноза; «Да, подписка» — в прогнозе; «Нет» — скрыта", async t => {
+  const { call, es } = await profile(t);
+  // A busy payee: a 4,99 every month among purchases of 1–10 € under the same text.
+  const lines: string[] = [];
+  const amounts = [1.2, 7.9, 2.3, 9.1, 6.6, 3.1, 8.4, 1.9, 2.8, 7.2, 1.5, 4.7];
+  for (let month = 1; month <= 11; month++) {
+    const mm = String(month).padStart(2, "0");
+    lines.push(`p${month},2026-${mm}-03,-4.99,EUR,AMZN Mktp ES`);
+    for (const [index, day] of [8, 12, 17, 21, 26].entries()) {
+      lines.push(`b${month}x${index},2026-${mm}-${String(day).padStart(2, "0")},-${amounts[(month + index) % 12].toFixed(2)},EUR,AMZN Mktp ES`);
+    }
+  }
+  await csv(call, es, lines);
+  type Row = View & { confidence: string };
+  const { rows, upcoming } = await call<{ rows: Row[]; upcoming: Forecast }>("subscriptions.list");
+  const prime = rows.find(row => row.expectedMinor === "499")!;
+  assert.equal(prime.confidence, "medium");
+  assert.deepEqual(upcoming.payments, []);
+  const confirmed = await call<Row>("subscriptions.confirm", { id: prime.id, confirmed: true });
+  assert.equal(confirmed.confidence, "high");
+  assert.deepEqual((await call<Forecast>("subscriptions.forecast", { horizon: "30d" })).payments.map(row => [row.date, row.minor]),
+    [["2026-12-03", "499"]]);
+  await call("subscriptions.confirm", { id: prime.id, confirmed: false });
+  await call("subscriptions.hide", { id: prime.id, hidden: true });
+  assert.equal((await list(call)).rows.some(row => row.id === prime.id), false);
+});

@@ -43,6 +43,9 @@ async function seed(rpc, token) {
     "y1,2024-12-20,-99.00,EUR,Pago con tarjeta · SYNTHETIC IDE YEARLY · Tarjeta •• 1111",
     "y2,2025-12-19,-99.00,EUR,Pago con tarjeta · SYNTHETIC IDE YEARLY · Tarjeta •• 1111",
     "h1,2026-11-21,-7.00,EUR,Pago con tarjeta · SYNTHETIC HOSTING · Tarjeta •• 1111",
+    // A busy payee: 4,99 every month among purchases under the same text — «Похоже на подписку».
+    ...months.flatMap((month, index) => [`am${index},${month}-03,-4.99,EUR,AMZN Mktp ES`,
+      ...[8, 12, 17, 21, 26].map((day, at) => `ab${index}x${at},${month}-${String(day).padStart(2, "0")},-${[1.2, 7.9, 2.3, 9.1, 6.6, 3.1, 8.4, 1.9, 2.8, 7.2, 1.5, 4.7][(index * 5 + at) % 12].toFixed(2)},EUR,AMZN Mktp ES`)]),
   ]);
   await load(rub.id, months.slice(1).map((month, index) => `r${index},${month}-15,-299.00,RUB,Синтетический Кинотеатр`));
   // The yearly IDE is a business tool: its charges are already labelled Autónomo.
@@ -183,6 +186,13 @@ test("подписки: найденные, прогноз, карточка, с
   await spain.getByText("заведена вручную", { exact: true }).waitFor();
   assert.deepEqual((await metrics())[1], `Испания · Autónomo 128,00 € списаний: 3`);
   await shoot("after");
+
+  // «Проверьте»: the busy payee's 4,99 waits for the owner's word, then becomes a subscription.
+  const review = body.getByRole("table", { name: "Похоже на подписку" });
+  assert.deepEqual((await rowsOf(review)).map(row => row.slice(0, 6)), [["AMZN Mktp ES", "Испания", "Месяц", `4,99${nb}€`, "03.11.2026", "6"]]);
+  await review.getByRole("button", { name: "Да, подписка: AMZN Mktp ES" }).click();
+  await review.waitFor({ state: "detached" });
+  await spain.getByRole("button", { name: "Открыть подписку AMZN Mktp ES" }).waitFor();
 
   // «Личные финансы» show each operation's subscription.
   await nav.getByRole("button", { name: "Личные финансы", exact: true }).click();

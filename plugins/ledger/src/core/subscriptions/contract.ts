@@ -58,7 +58,9 @@ export const subscriptionRpcSchemas = {
   "subscriptions.update": { input: subscriptionChange, output: subscriptionView },
   /** `other` becomes part of `id`: its charges join, its own subscription is no longer shown. */
   "subscriptions.merge": { input: z.strictObject({ id, other: id }), output: subscriptionView },
-  /** «Это не подписка»: not shown nor forecast; `hidden: false` brings it back. */
+  /** «Да, подписка» for one «Похоже на подписку»: a subscription whatever the search thinks; `false` takes it back. */
+  "subscriptions.confirm": { input: z.strictObject({ id, confirmed: z.boolean() }), output: subscriptionView },
+  /** «Это не подписка» («Нет»): not shown nor forecast; `hidden: false` brings it back. */
   "subscriptions.hide": { input: z.strictObject({ id, hidden: z.boolean() }), output: subscriptionView },
   /** «Отменена» from a date; `date: null` resumes it. */
   "subscriptions.cancel": { input: z.strictObject({ id, date: z.iso.date().nullable() }), output: subscriptionView },

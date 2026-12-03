@@ -50,3 +50,8 @@
 .ledger-subscriptions .ledger-subscriptions-parts { display: grid; gap: var(--ledger-space-1, 4px); margin: 0; padding: 0; list-style: none; }
 .ledger-subscriptions .ledger-subscriptions-parts > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-2, 8px); }
 .ledger-dialog .ledger-subscriptions-check { display: flex; align-items: center; gap: var(--ledger-space-2, 8px); }
+.ledger-subscriptions .ledger-subscriptions-review { display: grid; gap: var(--ledger-space-2, 8px); min-width: 0; }
+.ledger-subscriptions .ledger-subscriptions-end-actions { justify-content: flex-end; flex-wrap: nowrap; }
+@container (max-width: 640px) {
+  .ledger-subscriptions .ledger-subscriptions-end-actions { justify-content: flex-start; }
+}

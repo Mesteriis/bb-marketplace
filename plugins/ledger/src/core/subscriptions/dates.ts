@@ -14,9 +14,17 @@ const leap = (year: number) => (year % 4 === 0 && year % 100 !== 0) || year % 40
 const monthDays = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const lastDay = (year: number, month: number) => month === 2 && leap(year) ? 29 : monthDays[month - 1];
 const parts = (date: string) => [Number(date.slice(0, 4)), Number(date.slice(5, 7)), Number(date.slice(8, 10))] as const;
+// Charges share a few thousand dates at most: each is parsed once.
+const numbers = new Map<string, number>();
 export const dayNumber = (date: string) => {
-  const [year, month, day] = parts(date);
-  return civilDay(year, month, day);
+  let found = numbers.get(date);
+  if (found === undefined) {
+    const [year, month, day] = parts(date);
+    found = civilDay(year, month, day);
+    if (numbers.size > 100_000) numbers.clear();
+    numbers.set(date, found);
+  }
+  return found;
 };
 const fromNumber = (day: number) => new Date(day * dayMs).toISOString().slice(0, 10);
 export const addDays = (date: string, days: number) => fromNumber(dayNumber(date) + days);
@@ -53,4 +61,19 @@ export function periodsDay(date: string, period: Period, count: number) {
   const targetYear = Math.floor(index / 12);
   const targetMonth = index - targetYear * 12 + 1;
   return civilDay(targetYear, targetMonth, Math.min(day, lastDay(targetYear, targetMonth)));
+}
+
+/** The schedule of a date: `count` periods later as a day number, the date parsed once. */
+export function scheduleOf(date: string, period: Period) {
+  const [year, month, day] = parts(date);
+  const start = civilDay(year, month, day);
+  if (period === "week") return (count: number) => start + 7 * count;
+  const base = year * 12 + (month - 1);
+  const months = period === "month" ? 1 : period === "quarter" ? 3 : 12;
+  return (count: number) => {
+    const index = base + count * months;
+    const targetYear = Math.floor(index / 12);
+    const targetMonth = index - targetYear * 12 + 1;
+    return civilDay(targetYear, targetMonth, Math.min(day, lastDay(targetYear, targetMonth)));
+  };
 }

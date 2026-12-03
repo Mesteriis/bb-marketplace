@@ -40,7 +40,7 @@ export function createSubscriptions(deps: {
 }) {
   const { db, store } = deps;
 
-  const view = ({ operations: _, ...row }: Subscription): SubscriptionView => row;
+  const view = ({ operations, ...row }: Subscription): SubscriptionView => ({ ...row, operationsCount: operations.length });
   const indexes = new WeakMap<readonly Subscription[], Map<string, { id: string; title: string }>>();
   function indexOf(subscriptions: readonly Subscription[]) {
     let result = indexes.get(subscriptions);
@@ -165,9 +165,13 @@ export function createSubscriptions(deps: {
       compute(rows);
       return indexOf(cached!.result.subscriptions);
     },
-    /** The index of the last search, whatever has changed since: for the answer of a label change. */
+    /**
+     * For the answer of a label change: the index of a search over the base as it is now, or none — never a stale one
+     * (the page is read again right after the change, with a fresh search).
+     */
     recentIndex() {
-      return cached ? indexOf(cached.result.subscriptions) : new Map<string, { id: string; title: string }>();
+      return cached && cached.version === version() && cached.today === deps.today() ? indexOf(cached.result.subscriptions)
+        : new Map<string, { id: string; title: string }>();
     },
 
     async list(filter: SubscriptionFilter) {
@@ -265,6 +269,17 @@ export function createSubscriptions(deps: {
         else delete next.merged;
         return { save: [next] };
       }, { part });
+    },
+
+    /** «Да, подписка»: the decision, anchored on the operations as every other, makes it a subscription in the forecast. */
+    confirm(actor: Actor, id: string, confirmed: boolean) {
+      return write(actor, id, confirmed ? "confirm" : "unconfirm", current => {
+        if (current.kind !== "detected") return { save: [] };
+        const next = { ...current } as DetectedDecision;
+        if (confirmed) next.confirmed = true;
+        else delete next.confirmed;
+        return { save: [next] };
+      });
     },
 
     hide(actor: Actor, id: string, hidden: boolean) {

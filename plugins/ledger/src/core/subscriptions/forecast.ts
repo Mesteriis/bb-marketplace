@@ -34,11 +34,13 @@ const sphereOrder = { personal: 0, business: 1 } as const;
  * after that they are «likely cancelled» and out, like cancelled ones.
  */
 export function forecast(subscriptions: readonly Pick<Subscription, "id" | "title" | "nextDate" | "period" | "expectedMinor"
-  | "currency" | "region" | "sphere" | "state" | "hidden" | "lastDate" | "cancelledOn">[], today: string, range: Horizon): Forecast {
+  | "currency" | "region" | "sphere" | "state" | "hidden" | "lastDate" | "cancelledOn" | "confidence">[], today: string, range: Horizon): Forecast {
   const to = range === "30d" ? addDays(today, 30) : addMonths(today, 12);
   const payments: ExpectedPayment[] = [];
   for (const row of subscriptions) {
-    if (row.hidden || row.state === "cancelled" || row.state === "likely_cancelled" || row.expectedMinor === "0") continue;
+    // «Похоже на подписку» waits for the owner's word: out of the forecast until he confirms it.
+    if (row.hidden || row.confidence !== "high" || row.state === "cancelled" || row.state === "likely_cancelled"
+      || row.expectedMinor === "0") continue;
     const lifetime = row.state === "maybe_cancelled" && row.lastDate ? addPeriods(row.lastDate, row.period, 3) : null;
     for (let step = 0, date = row.nextDate; date <= to && step < 5000; date = addPeriods(row.nextDate, row.period, ++step)) {
       if (date < today) continue;

@@ -13,6 +13,7 @@ import { Field, FieldGrid } from "../kit/field.tsx";
 import { Metrics } from "../kit/metrics.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
+import { useAction } from "../expense-reconciliation/controls.ts";
 import type { Data } from "../personal/index.tsx";
 import { categoryName } from "../personal/model.ts";
 import { SubscriptionCard } from "./card.tsx";
@@ -38,6 +39,8 @@ export interface SubscriptionsScreenProps {
   merge(id: string, other: string): Promise<void>;
   unmerge(id: string, part: string): Promise<void>;
   hide(id: string, hidden: boolean): Promise<void>;
+  /** «Да, подписка» for one «Похоже на подписку». */
+  confirm(id: string): Promise<void>;
   cancel(id: string, date: string | null): Promise<void>;
   previewApply(id: string, overwriteManual: boolean): Promise<ApplyPreview>;
   apply(id: string, token: string, overwriteManual: boolean): Promise<number>;
@@ -63,6 +66,7 @@ export function SubscriptionsScreen(props: SubscriptionsScreenProps) {
     {list.status === "error" && <Notice tone="error">{list.message}</Notice>}
     {list.status === "ready" && <>
       {!filter.hidden && <Upcoming forecast={list.value.upcoming} />}
+      {!filter.hidden && <Review {...props} rows={list.value.rows.filter(row => row.confidence === "medium")} />}
       <div className="ledger-subscriptions-regions">
         {(["ES", "RU"] as const).map(region => <RegionBlock key={region} {...props} region={region} rows={list.value} />)}
       </div>
@@ -123,11 +127,43 @@ function Upcoming({ forecast }: { forecast: Forecast }) {
   </section>;
 }
 
+/** «Проверьте»: charges that look like a subscription; the owner says yes or no, they stay out of the forecast till then. */
+function Review({ rows, confirm, hide }: SubscriptionsScreenProps & { rows: readonly SubscriptionView[] }) {
+  const action = useAction();
+  if (!rows.length) return null;
+  return <section className="ledger-subscriptions-review" aria-label="Проверьте">
+    <h2>Проверьте</h2>
+    <p className="ledger-subscriptions-note">Похоже на подписку, но уверенности нет: рядом бывают покупки той же суммы или
+      списаний пока мало. В «В ближайшие 30 дней» они не входят, пока вы не ответите.</p>
+    <DataTable label="Похоже на подписку" columns={[
+      { key: "title", label: "Подписка" }, { key: "region", label: "Страна" }, { key: "period", label: "Период" },
+      { key: "amount", label: "Сумма", align: "end" }, { key: "last", label: "Последняя" }, { key: "count", label: "Списаний", align: "end" },
+      { key: "action", label: "Действия", align: "end" },
+    ]} groups={[{ id: "review", rows: rows.map(row => ({
+      id: row.id,
+      cells: {
+        title: <span className="ledger-subscriptions-clamp" title={row.title}>{row.title}</span>,
+        region: regionTitles[row.region], period: periodLabels[row.period],
+        amount: <span className="ledger-subscriptions-amount">{expectedText(row)}</span>,
+        last: row.lastDate ? formatDay(row.lastDate) : "—", count: String(row.operationsCount),
+        action: <span className="ledger-subscriptions-actions ledger-subscriptions-end-actions">
+          <Button rank="quiet" disabled={action.busy} aria-label={`Да, подписка: ${row.title}`}
+            onClick={() => action.run(() => confirm(row.id))}>Да, подписка</Button>
+          <Button rank="quiet" disabled={action.busy} aria-label={`Нет, не подписка: ${row.title}`}
+            onClick={() => action.run(() => hide(row.id, true))}>Нет</Button>
+        </span>,
+      },
+    })) }]} />
+    {action.feedback}
+  </section>;
+}
+
 function RegionBlock(props: SubscriptionsScreenProps & { region: "ES" | "RU"; rows: SubscriptionList }) {
   const { region, rows: list, categories } = props;
   const [open, setOpen] = useState<string>();
   const catalog = categories.status === "ready" ? categories.value : [];
-  const items = list.rows.filter(row => row.region === region);
+  // «Похоже на подписку» waits in «Проверьте» until the owner answers.
+  const items = list.rows.filter(row => row.region === region && (props.filter.hidden || row.confidence === "high"));
   return <section className="ledger-subscriptions-region" aria-label={`Подписки: ${regionTitles[region]}`}>
     <h2>{regionTitles[region]}</h2>
     {items.length ? <DataTable label={`Подписки · ${regionTitles[region]}`} columns={columns} groups={[{ id: region, rows: items.map(row => {

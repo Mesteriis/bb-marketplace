@@ -64,6 +64,10 @@ function SubscriptionsData({ call }: Pick<LedgerScreenProps, "call">) {
       await explained(call("subscriptions.unmerge", { id, part }));
       await refresh();
     },
+    async confirm(id) {
+      await explained(call("subscriptions.confirm", { id, confirmed: true }));
+      await refresh();
+    },
     async hide(id, hidden) {
       await explained(call("subscriptions.hide", { id, hidden }));
       await refresh();

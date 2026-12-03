@@ -24,6 +24,7 @@ export function registerSubscriptions(bb: BbPluginApi, subscriptions: Subscripti
     "subscriptions.create": input => run(actor => subscriptions.create(actor, input)),
     "subscriptions.update": input => run(actor => subscriptions.update(actor, input)),
     "subscriptions.merge": ({ id, other }) => run(actor => subscriptions.merge(actor, id, other)),
+    "subscriptions.confirm": ({ id, confirmed }) => run(actor => subscriptions.confirm(actor, id, confirmed)),
     "subscriptions.hide": ({ id, hidden }) => run(actor => subscriptions.hide(actor, id, hidden)),
     "subscriptions.cancel": ({ id, date }) => run(actor => subscriptions.cancel(actor, id, date)),
     "subscriptions.unmerge": ({ id, part }) => run(actor => subscriptions.unmerge(actor, id, part)),

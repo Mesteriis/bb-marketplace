@@ -1,6 +1,6 @@
 // Finding subscriptions in the owner's debits: the same payee and currency, charged again and again on a schedule.
 import { payeeWords } from "../text/payee.ts";
-import { addPeriods, dayNumber, daysBetween, periods, periodsDay } from "./dates.ts";
+import { addPeriods, dayNumber, daysBetween, periods, periodsDay, scheduleOf } from "./dates.ts";
 import type { Charge, Period, Region, Subscription, SubscriptionSphere } from "./model.ts";
 
 export type { Charge } from "./model.ts";
@@ -8,17 +8,26 @@ export type { Charge } from "./model.ts";
 /** Words with three digits or more (references, dates, card tails) never tell two payees apart. */
 const numbered = /\d.*\d.*\d/u;
 
+/** Words that name a product of a payee: «Amazon Prime» is not an Amazon purchase, «Google One» is not Google Play. */
+const productWords = new Set(["prime", "one", "plus", "premium", "pro", "subscription", "subscr", "sub", "suscripcion", "membership",
+  "family", "pass", "music", "cloud", "storage"]);
+/** Spellings of a product word transliteration gives («Плюс» → plyus). */
+const productAliases: Record<string, string> = { plyus: "plus", premium: "premium", prem: "premium" };
+
 /**
- * The payee of a description: its distinctive name — the first name word (transliterated and brought to one spelling by
- * `payeeWords`), or a known abbreviation's whole name — and the kinds of place it names. Tails that vary («Amsterdam NL»,
- * «g.co/helppay», «Plus» against «+»), card masks, numbers, dates, cities and words about how it was paid do not split a
- * subscription: several subscriptions of one payee are told apart by amount and day, not by the key. Null without a name.
+ * The payee of a description: its distinctive name — the payee's first name word (transliterated and brought to one
+ * spelling by `payeeWords`, or a known abbreviation's whole name), then its product word if it names one («amazon prime»,
+ * «google one», «disney plus»; «+» reads as «plus»), then the kinds of place. Tails that vary («Amsterdam NL»,
+ * «g.co/helppay»), card masks, numbers, dates, cities and words about how it was paid do not split a subscription;
+ * several subscriptions of one payee are told apart by amount and day. Null without a name.
  */
 export function payeeKey(description: string): string | null {
-  const { names, whole, kinds } = payeeWords(description);
-  const name = names.find(word => !numbered.test(word)) ?? whole[0];
-  if (!name) return null;
-  return [name, ...[...kinds].sort()].join(" ");
+  const { names, whole, kinds } = payeeWords(description.replace(/\+/gu, " plus "));
+  const kept = names.filter(word => !numbered.test(word));
+  const brand = kept[0] ?? whole[0];
+  if (!brand) return null;
+  const product = kept.slice(1).map(word => productAliases[word] ?? word).find(word => productWords.has(word));
+  return [brand, ...product ? [product] : [], ...[...kinds].sort()].join(" ");
 }
 
 /**
@@ -64,6 +73,7 @@ function fits(rows: readonly Charge[], period: Period, strict = false) {
   if (rows.length < minimum) return false;
   const first = rows[0].date;
   const firstDay = dayNumber(first);
+  const at = scheduleOf(first, period);
   let previous = 0;
   let gaps = 0;
   let low = 0;
@@ -76,7 +86,7 @@ function fits(rows: readonly Charge[], period: Period, strict = false) {
     if (step <= previous) return false;
     if (step - previous > 1) gaps++;
     previous = step;
-    const offset = current - periodsDay(first, period, step);
+    const offset = current - at(step);
     low = Math.min(low, offset);
     high = Math.max(high, offset);
     if (high - low > 2 * tolerance) return false;
@@ -177,23 +187,27 @@ function firstIndex(days: readonly number[], value: number) {
   }
   return low;
 }
-/** The group's charges by size lane, each lane in day order. */
-function lanesOf(items: readonly Item[]) {
-  const lanes = new Map<number, { items: Item[]; days: number[] }>();
+type Lanes = { first: number; lanes: ({ items: Item[]; days: number[] } | undefined)[] };
+/** The group's charges by size lane, each lane in day order; an array from the smallest lane. */
+function lanesOf(items: readonly Item[]): Lanes {
+  let first = Infinity;
+  for (const item of items) first = Math.min(first, laneOf(item.size));
+  const lanes: Lanes["lanes"] = [];
   for (const item of items) {
-    const lane = laneOf(item.size);
-    const found = lanes.get(lane) ?? { items: [], days: [] };
+    const index = laneOf(item.size) - first;
+    const found = lanes[index] ?? (lanes[index] = { items: [], days: [] });
     found.items.push(item);
     found.days.push(item.day);
-    lanes.set(lane, found);
   }
-  return lanes;
+  return { first, lanes };
 }
 const near = (size: number, reference: number) => Math.abs(size - reference) * 100 <= reference * amountTolerance;
 /** A payee with more charges than this per month is busy (a supermarket, a café, a marketplace). */
 const busyPerMonth = 2;
-/** At a busy payee a run needs half a year of charges without a gap. */
-const denseMinimum = 6;
+/** A run at a busy payee needs four charges without a gap to be shown at all («Похоже»). */
+const busyMinimum = 4;
+/** Half a year of charges: enough for «Подписка» where the evidence is otherwise thin. */
+const confident = 6;
 const empty: ReadonlySet<Item> = new Set();
 const medianOf = (values: readonly number[]) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) / 2)];
 
@@ -204,19 +218,23 @@ const medianOf = (values: readonly number[]) => [...values].sort((a, b) => a - b
  * amounts become separate runs; a purchase that fits no schedule stays alone. A run where other charges of the same size
  * crowd its days is a habit (a bakery every morning), not a subscription.
  */
-function runs(items: readonly Item[], period: Period, taken: Set<Item>, habitual: Set<Item>,
+function runs(items: readonly Item[], lanes: Lanes, period: Period, taken: Set<Item>, habitual: Set<Item>,
   valid: (run: readonly Item[], strict: boolean) => boolean,
-  dense: boolean) {
+  dense: boolean, product: boolean) {
   const { tolerance, minimum } = periods[period];
-  // A week needs a steady price (±2 %): only such charges are linked, instead of building long runs to throw away.
-  const percent = period === "week" ? 2 : amountTolerance;
-  const close = (size: number, reference: number) => Math.abs(size - reference) * 100 <= reference * percent;
-  const lanes = lanesOf(items);
+  // A week needs a steady price (±2 %): only such charges are linked, instead of building long runs to throw away. At a
+  // busy payee a run is a fixed price (±5 %): a price rise there is two runs joined afterwards.
+  const percent = period === "week" ? 2 : dense ? 5 : amountTolerance;
+  // A run with a fixed price (three charges within 2 %) takes the next one within 5 % only: a purchase of a near amount
+  // does not stick to it; a price rise starts a run of its own, joined afterwards.
+  let fixed = false;
+  const close = (size: number, reference: number) =>
+    Math.abs(size - reference) * 100 <= reference * (fixed ? Math.min(percent, 5) : percent);
   /** Charges within 15 % of `reference` from day `from` to day `to`, in lanes of neighbouring sizes; `visit` stops on true. */
   const scan = (reference: number, from: number, to: number, visit: (item: Item) => boolean | void, link = false) => {
-    const lane = laneOf(reference);
-    for (let index = lane - 2; index <= lane + 2; index++) {
-      const found = lanes.get(index);
+    const lane = laneOf(reference) - lanes.first;
+    for (let index = Math.max(lane - 2, 0); index <= lane + 2 && index < lanes.lanes.length; index++) {
+      const found = lanes.lanes[index];
       if (!found) continue;
       for (let at = firstIndex(found.days, from); at < found.items.length && found.days[at] <= to; at++) {
         const item = found.items[at];
@@ -235,31 +253,35 @@ function runs(items: readonly Item[], period: Period, taken: Set<Item>, habitual
     scan(reference, item.day - reach, item.day + reach, other => other.day !== item.day && !run.has(other) && ++count > limit);
     return count;
   };
-  const found: Item[][] = [];
+  const found: { run: Item[]; tier: Tier }[] = [];
   for (const start of items) {
     // Crowded at a shorter period's tolerance is crowded at every longer one: remembered across periods.
     if (taken.has(start) || habitual.has(start)) continue;
-    // A busy payee (a supermarket) starts no run from a purchase with look-alikes around it.
-    if (crowd(start, start.size, empty, 1) > (dense ? 0 : 1)) {
+    // No run starts from a purchase with look-alikes all around it (a supermarket's day-to-day buying).
+    if (crowd(start, start.size, empty, 1) > 1) {
       habitual.add(start);
       continue;
     }
     const run = [start];
     const members = new Set([start]);
+    const at = scheduleOf(start.row.date, period);
     let step = 0;
     let low = 0;
     let high = 0;
     for (;;) {
       const reference = medianOf(run.map(item => item.size));
+      fixed = run.length >= 3 && run.every(item => Math.abs(item.size - reference) * 100 <= reference * 2);
       let best: { item: Item; step: number; offset: number; score: number } | undefined;
       for (const ahead of period === "week" ? [1] : [1, 2]) {
-        const target = periodsDay(start.row.date, period, step + ahead);
+        const target = at(step + ahead);
         const from = target + high - 2 * tolerance;
         const to = target + low + 2 * tolerance;
         scan(reference, from, to, item => {
           if (taken.has(item) || members.has(item)) return;
           const offset = item.day - target;
-          const score = Math.abs(offset - (low + high) / 2) + Math.abs(item.size - reference) / reference * 10;
+          // A day off the schedule costs a point, 10 % off the amount four: a purchase of another amount near the day
+          // does not take the place of the subscription's own charge.
+          const score = Math.abs(offset - (low + high) / 2) + Math.abs(item.size - reference) / reference * 40;
           // Ties go to the earlier charge, as a scan by day would.
           if (!best || score < best.score || (score === best.score && item.order < best.item.order)) {
             best = { item, step: step + ahead, offset, score };
@@ -274,39 +296,72 @@ function runs(items: readonly Item[], period: Period, taken: Set<Item>, habitual
       low = Math.min(low, best.offset);
       high = Math.max(high, best.offset);
     }
-    if (run.length < (dense ? Math.max(minimum, denseMinimum) : minimum)) continue;
-    // A short run — under half a year — needs a steady price: three purchases a month apart are not a subscription.
-    if (run.length < denseMinimum && !stableAmounts(run.map(item => item.row), 5n)) continue;
+    if (run.length < (dense ? Math.max(minimum, busyMinimum) : minimum) || !valid(run, dense)) continue;
+    const rows = run.map(item => item.row);
     const reference = medianOf(run.map(item => item.size));
-    // Charges with look-alikes around them: none, or — at a quiet payee, four charges at least of a steady price (180 € a
-    // month beside separate payments of about 187 €) — at most half of them.
+    // Charges with look-alikes around them (about the same amount on another day less than half a period away).
     const crowded = run.filter(item => crowd(item, reference, members, 0) > 0).length;
-    const steady = !dense && period !== "year" && run.length >= 4 && stableAmounts(run.map(item => item.row), 5n)
-      && crowded * 2 <= run.length;
-    // A run that fails the period's checks leaves its charges free for the next start and the next period.
-    if ((crowded > 0 && !steady) || !valid(run, dense)) continue;
+    const tier = tierOf({ rows, crowded, dense, product, period });
+    // A run with no tier leaves its charges free for the next start and the next period.
+    if (!tier) continue;
     for (const item of run) taken.add(item);
-    found.push(run);
+    found.push({ run, tier });
   }
   return found;
+}
+
+type Tier = "high" | "medium";
+
+/** The amounts change by more than 2 % at most once: a fixed price, or one price change. */
+function onePrice(rows: readonly Charge[]) {
+  let changes = 0;
+  for (let index = 1; index < rows.length; index++) {
+    const before = Number(rows[index - 1].minor.slice(1));
+    if (Math.abs(Number(rows[index].minor.slice(1)) - before) * 100 > before * 2 && ++changes > 1) return false;
+  }
+  return true;
+}
+
+/**
+ * How sure the run is a subscription. «Подписка» (`high`): at a quiet payee — no look-alikes and, under half a year, a
+ * steady price (±5 %), or four charges and more of a steady price with look-alikes around half of them at most (180 € a
+ * month beside separate payments of about 187 €); at a busy payee — half a year of charges, look-alikes around a quarter
+ * of them at most (the same 8,99 bought on another day is noise), and a fixed price with one change at most or a product
+ * word in the name («prime», «one»). «Похоже» (`medium`): look-alikes around half the charges at most. Otherwise none.
+ */
+function tierOf({ rows, crowded, dense, product, period }: { rows: readonly Charge[]; crowded: number; dense: boolean; product: boolean;
+  period: Period }): Tier | null {
+  const length = rows.length;
+  if (dense) {
+    if (length >= confident && crowded * 4 <= length && (product || onePrice(rows))) return "high";
+    return crowded * 2 <= length ? "medium" : null;
+  }
+  if (crowded === 0 && (length >= confident || stableAmounts(rows, 5n))) return "high";
+  if (period !== "year" && length >= 4 && stableAmounts(rows, 5n) && crowded * 2 <= length) return "high";
+  return crowded * 2 <= length ? "medium" : null;
 }
 
 /**
  * Runs of one period where one starts a period or two after the other ends: one subscription whose price changed by
  * more than the run allows (a plan moved from 20 € to 30 €).
  */
-function joined(found: Item[][], period: Period) {
+function joined(found: readonly { run: Item[]; tier: Tier }[], period: Period) {
   const { tolerance } = periods[period];
-  const sorted = [...found].sort((a, b) => a[0].day - b[0].day);
-  const result: Item[][] = [];
-  for (const run of sorted) {
+  const sorted = [...found].sort((a, b) => a.run[0].day - b.run[0].day);
+  const result: { run: Item[]; tier: Tier }[] = [];
+  for (const next of sorted) {
     const before = result.find(earlier => {
-      const last = earlier[earlier.length - 1];
-      return last.day < run[0].day && [1, 2].some(ahead =>
-        Math.abs(run[0].day - periodsDay(last.row.date, period, ahead)) <= 2 * tolerance);
+      const last = earlier.run[earlier.run.length - 1];
+      if (!(last.day < next.run[0].day && [1, 2].some(ahead =>
+        Math.abs(next.run[0].day - periodsDay(last.row.date, period, ahead)) <= 2 * tolerance))) return false;
+      // Joined only if the whole still keeps the schedule: a plan that ended and another one with a wandering day stay
+      // two subscriptions (the first one as history).
+      return fits([...earlier.run, ...next.run].map(item => item.row), period);
     });
-    if (before) before.push(...run);
-    else result.push(run);
+    if (before) {
+      before.run.push(...next.run);
+      if (next.tier === "high") before.tier = "high";
+    } else result.push({ run: [...next.run], tier: next.tier });
   }
   return result;
 }
@@ -320,7 +375,7 @@ export const habitCategories: ReadonlySet<string> = new Set(["groceries", "cafe"
 const notSubscription = new RegExp([
   "adeudo mensual( de)? tarjeta", "pago (de )?tarjeta de cr[eé]dito", "погашени", "перевод на карту", "card repayment",
   "bizum", "transferencia (realizada|emitida|enviada|inmediata)", "перевод по номеру телефона", "сбп",
-  "internal transfer to contract", "recarga de tarjetas? prepago", "transferencia a ", "alquiler", "перевод между счетами",
+  "internal transfer to contract", "recarga de tarjetas? prepago", "transferencia a ", "traspaso", "перевод между счетами",
   "top-?up", "пополнени",
 ].join("|"), "iu");
 
@@ -331,68 +386,86 @@ const notSubscription = new RegExp([
 export function detect(charges: readonly Charge[], today: string, options: { excludedCategories?: ReadonlySet<string> } = {}): Subscription[] {
   const excluded = new Set([...habitCategories, ...options.excludedCategories ?? []]);
   const groups = new Map<string, Item[]>();
-  const keys = new Map<string, string | null>();
+  // One look per currency and distinct description: its group, or null (transfers to people, top-ups, no name).
+  const groupOf = new Map<string, Map<string, Item[] | null>>();
   // Thousands of charges share a few hundred dates.
   const dayOf = new Map<string, number>();
   for (const row of charges) {
     if (!eligible(row)) continue;
-    // One look per distinct description: transfers to people and top-ups have no key.
-    let key = keys.get(row.description);
-    if (key === undefined) {
-      key = notSubscription.test(row.description) ? null : payeeKey(row.description);
-      keys.set(row.description, key);
+    let byDescription = groupOf.get(row.currency);
+    if (!byDescription) groupOf.set(row.currency, byDescription = new Map());
+    let list = byDescription.get(row.description);
+    if (list === undefined) {
+      const key = notSubscription.test(row.description) ? null : payeeKey(row.description);
+      if (key === null) list = null;
+      else {
+        const group = `${key}\u0000${row.currency}`;
+        list = groups.get(group) ?? [];
+        groups.set(group, list);
+      }
+      byDescription.set(row.description, list);
     }
-    if (key === null) continue;
-    const group = `${key}\u0000${row.currency}`;
+    if (list === null) continue;
     // `eligible` keeps debits only: the amount is the minor units after the minus.
     let day = dayOf.get(row.date);
     if (day === undefined) {
       day = dayNumber(row.date);
       dayOf.set(row.date, day);
     }
-    const item = { row, day, size: Number(row.minor.slice(1)), order: 0 };
-    const list = groups.get(group);
-    if (list) list.push(item);
-    else groups.set(group, [item]);
+    list.push({ row, day, size: Number(row.minor.slice(1)), order: 0 });
   }
   const found: Subscription[] = [];
+  const busy = (items: readonly Item[]) => {
+    const months = (items[items.length - 1].day - items[0].day) / periods.month.average + 1;
+    return new Set(items.map(item => item.day)).size > busyPerMonth * months;
+  };
   for (const [group, items] of groups) {
     if (items.length < 2) continue;
     const key = group.slice(0, group.indexOf("\u0000"));
     // The sort is stable: charges of one day keep the order they came in (the same input gives the same runs).
-    items.sort((a, b) => a.day - b.day);
-    items.forEach((item, index) => { item.order = index; });
+    // By day, then in the order they came (the same input gives the same runs): a numeric sort of day and index.
+    const keys = new Float64Array(items.length);
+    for (let index = 0; index < items.length; index++) keys[index] = items[index].day * 1_048_576 + index;
+    keys.sort();
+    const ordered = Array.from(keys, key => items[key % 1_048_576]);
+    for (let index = 0; index < ordered.length; index++) {
+      items[index] = ordered[index];
+      items[index].order = index;
+    }
     const validRows = (rows: readonly Charge[], period: Period, dense = false) =>
-      rows.length >= (dense ? Math.max(periods[period].minimum, denseMinimum) : periods[period].minimum) && fits(rows, period, dense)
+      rows.length >= (dense ? Math.max(periods[period].minimum, busyMinimum) : periods[period].minimum) && fits(rows, period, dense)
       && (period !== "week" || stableAmounts(rows, 2n));
-    const accepted: { rows: Charge[]; period: Period; doubles: Charge[] }[] = [];
+    const accepted: { rows: Charge[]; period: Period; doubles: Charge[]; tier: Tier }[] = [];
     // A payee charged once a period on a steady day is one subscription whatever its amounts (a utility bill).
     const all = items.map(item => item.row);
     // Under half a year of charges, their amounts must agree within the run's 15 %.
-    const whole = order.find(period => validRows(all, period) && (all.length >= denseMinimum || stableAmounts(all, 15n)));
-    if (whole) accepted.push({ rows: all, period: whole, doubles: [] });
+    const whole = order.find(period => validRows(all, period) && (all.length >= confident || stableAmounts(all, 15n)));
+    if (whole) accepted.push({ rows: all, period: whole, doubles: [], tier: "high" });
     else {
       // Busy: more days with a purchase than two a month (several plans charged on one day do not make a payee busy).
-      const months = (items[items.length - 1].day - items[0].day) / periods.month.average + 1;
-      const dense = new Set(items.map(item => item.day)).size > busyPerMonth * months;
+      const dense = busy(items);
+      // Built once per payee: every period's search looks charges up by size lane.
+      const lanes = lanesOf(items);
       const taken = new Set<Item>();
       const habitual = new Set<Item>();
       // At a busy payee a quarter or a year apart always has look-alikes: only weeks and months are searched there.
       for (const period of dense ? busyOrder : order) {
         const valid = (run: readonly Item[], strict = false) => validRows(run.map(item => item.row).sort(byDate), period, strict);
-        for (const run of joined(runs(items, period, taken, habitual, valid, dense), period)) {
+        for (const { run, tier } of joined(runs(items, lanes, period, taken, habitual, valid, dense, key.includes(" ")), period)) {
           const schedule = run.map(item => item.row).sort(byDate);
           if (!fits(schedule, period)) continue;
           // A second charge of about the same amount on a day of the run is a double charge of this subscription.
           const reference = medianOf(run.map(item => item.size));
           const onDays = new Set(run.map(item => item.day));
-          const doubles = items.filter(item => !taken.has(item) && onDays.has(item.day) && near(item.size, reference));
+          // A double charge is the same amount again (±2 %), not another purchase that day.
+          const doubles = items.filter(item => !taken.has(item) && onDays.has(item.day)
+            && Math.abs(item.size - reference) * 100 <= reference * 2);
           for (const item of doubles) taken.add(item);
-          accepted.push({ rows: schedule, period, doubles: doubles.map(item => item.row) });
+          accepted.push({ rows: schedule, period, doubles: doubles.map(item => item.row), tier });
         }
       }
     }
-    for (const { rows: schedule, period, doubles } of accepted) {
+    for (const { rows: schedule, period, doubles, tier } of accepted) {
       const defaults = defaultsOf(schedule);
       if (defaults.category !== null && excluded.has(defaults.category)) continue;
       const rows = [...schedule, ...doubles].sort(byDate);
@@ -402,7 +475,7 @@ export function detect(charges: readonly Charge[], today: string, options: { exc
         id: `d-${shortHash(JSON.stringify([key, latest.currency, rows[0].account, rows[0].id]))}`,
         origin: "detected", title: titleOf(latest.description), key, currency: latest.currency, region: defaults.region, period,
         sphere: defaults.sphere, category: defaults.category, expectedMinor: measured.lastMinor, ...measured,
-        hidden: false, cancelledOn: null, afterCancel: 0, parts: [], edited: [], orphan: false, operations: rows,
+        hidden: false, cancelledOn: null, afterCancel: 0, parts: [], edited: [], orphan: false, confidence: tier, operations: rows,
       });
     }
   }
