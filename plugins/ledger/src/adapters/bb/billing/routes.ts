@@ -123,6 +123,9 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
         refuse("invalid", "Трата не отмечена к компенсации этому клиенту.");
       }
       if (expense.date > end) refuse("invalid", "Трата позже конца расчётного месяца.");
+      if (expense.currency === "EUR" && eurMinor !== expense.minor) {
+        refuse("invalid", "Сумма компенсации в EUR должна совпадать с суммой траты.");
+      }
       const requested = new Set(originalIds);
       const originals = [];
       for (const original of expenses.listOriginals(projectId, expenseId)) {

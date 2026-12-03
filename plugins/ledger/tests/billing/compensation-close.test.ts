@@ -32,6 +32,7 @@ async function fixture(t: TestContext) {
   registerExpenseRoutes(bb, () => true, { locked: marks.locked });
   registerBillingRoutes(bb, {
     archive: "test", resolveActor: () => actor, now: () => new Date("2026-11-02T10:00:00Z"),
+    compensationSummary: (month, contractId) => marks.summary(month, contractId),
     readCalendar: async month => timeSchemas["time.calendar"].output.parse(
       await harness.behavior.callRpc("time.calendar", { view: "month", anchor: `${month}-01` })),
   });
@@ -135,4 +136,20 @@ test("пересчёт месяца сохраняет сумму компенс
   assert.equal(saved.version, 2);
   const ledger = await call("expenses.compensationLedger", { year: 2026 }) as { rows: Row[] };
   assert.deepEqual(ledger.rows.filter(row => row.expense.id.startsWith("oct")).map(row => row.compensation.state), ["invoiced", "invoiced"]);
+});
+
+test("сводка месяца считает только включённые в расчёт траты; для траты в EUR сумма компенсации равна сумме траты", async t => {
+  const { call, rows, pick } = await fixture(t);
+  const october = { contractId: "direct", month: "2026-10" };
+  const summary = async () => {
+    const value = await call("billing.overview", october) as { compensationEurMinor: string | null; compensationNeedsConversion: boolean };
+    return [value.compensationEurMinor, value.compensationNeedsConversion];
+  };
+  assert.deepEqual(await summary(), ["0", false]);
+  await assert.rejects(call("billing.preview", { ...october, compensations: [{ ...pick(rows[0]), eurMinor: "1" }] }),
+    { code: "invalid", message: "Сумма компенсации в EUR должна совпадать с суммой траты." });
+  const selection = { ...october, compensations: [pick(rows[0])] };
+  const preview = await call("billing.preview", selection) as { digest: string };
+  await call("billing.close", { ...selection, expectedVersion: 0, expectedDigest: preview.digest });
+  assert.deepEqual(await summary(), ["45000", false]);
 });

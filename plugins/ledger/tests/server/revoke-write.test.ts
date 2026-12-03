@@ -136,8 +136,9 @@ test("production billing close does not persist a version after the session is r
     const checks = await rpc("workspace.monthChecks", { token, contractId: id, month: scope.month }) as { id: string; completed: boolean }[];
     assert.equal(checks.find(row => row.id === "expenses")?.completed, true);
   }
+  // Offered expenses are not counted until a close includes them.
   assert.deepEqual(await rpc("billing.overview", { ...scope, token }), {
-    seconds: 0, servicesRubMinor: "0", compensationEurMinor: "2499", compensationNeedsConversion: false,
+    seconds: 0, servicesRubMinor: "0", compensationEurMinor: "0", compensationNeedsConversion: false,
   });
 
   async function choices(id: string, token: string) {
@@ -159,6 +160,9 @@ test("production billing close does not persist a version after the session is r
   const saved = await rpc("billing.close", { ...input, token: newToken }) as { version: number; calculation: { totalEurMinor: string } };
   assert.equal(saved.version, 1);
   assert.equal(saved.calculation.totalEurMinor, "2499");
+  assert.deepEqual(await rpc("billing.overview", { ...scope, token: newToken }), {
+    seconds: 0, servicesRubMinor: "0", compensationEurMinor: "2499", compensationNeedsConversion: false,
+  });
   assert.deepEqual(await choices(other.contractId, newToken), []);
   // The closed month offers its own expense again, so a new version keeps it.
   assert.deepEqual(await choices(scope.contractId, newToken), ["synthetic-expense"]);

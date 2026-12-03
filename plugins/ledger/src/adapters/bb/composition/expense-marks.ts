@@ -169,17 +169,11 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
         due: totals.filter(row => row.clientId === clientId && row.dueMinor !== "0")
           .map(row => ({ currency: row.currency, minor: row.dueMinor })) };
     },
-    /**
-     * The close's compensation in EUR: the expenses on offer and those this calculation already holds; other
-     * currencies need the owner's conversion.
-     */
+    /** The close's compensation in EUR: what the latest version of this contract's month includes, nothing on offer. */
     summary(month: string, contractId: string) {
-      const held = ledger().filter(item => item.compensation.state === "invoiced"
-        && item.compensation.invoice.contractId === contractId && item.compensation.invoice.month === month);
-      const values = [...candidates(contractId, month), ...held].map(item => item.expense);
       return {
-        compensationEurMinor: values.reduce((sum, value) => value.currency === "EUR" ? sum + BigInt(value.minor) : sum, 0n).toString(),
-        compensationNeedsConversion: values.some(value => value.currency !== "EUR"),
+        compensationEurMinor: held(contractId, month).reduce((sum, entry) => sum + BigInt(entry.eurMinor), 0n).toString(),
+        compensationNeedsConversion: false,
       };
     },
     /** A confirmed calculation holds the expense: its fields and project stay as they are. */
