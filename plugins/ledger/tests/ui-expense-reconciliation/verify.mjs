@@ -6,6 +6,11 @@ import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { registerExpenseRoutes } from "../../src/adapters/bb/expenses/routes.ts";
+import { registerExpenseMarks } from "../../src/adapters/bb/composition/expense-marks.ts";
+import { openExpenseStore } from "../../src/adapters/bb/expenses/store.ts";
+import { openBillingStore } from "../../src/adapters/bb/billing/store.ts";
+import { createImporter } from "../../src/adapters/bb/import.ts";
+import { registerRegistryRoutes } from "../../src/adapters/bb/registry/routes.ts";
 import { createReconciliation } from "../../src/adapters/bb/reconciliation/service.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -29,10 +34,17 @@ const projectId = "autoname-test";
 const threadId = "test-thread";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jA3sAAAAASUVORK5CYII=", "base64");
 const host = createFakePluginHost({ pluginId: "makosh-ledger" });
+const storage = host.bb.storage.database();
+const hostDb = { exec: sql => storage.exec(sql), prepare: sql => storage.prepare(sql) };
+createImporter(hostDb, ".");
+registerRegistryRoutes(host.bb, () => ({ id: "owner", role: "owner" }));
+createReconciliation(hostDb);
+const marks = registerExpenseMarks(host.bb, hostDb, openExpenseStore(storage));
 const archive = registerExpenseRoutes(host.bb, ({ projectId: target, context }) =>
-  [projectId, "_general"].includes(target) && context.experimental_caller.kind === "client", {
+  [projectId, "second-test", "_general"].includes(target) && context.experimental_caller.kind === "client", {
   telegramSession: () => "synthetic-browser-session",
   authorizeTelegramThread: scope => scope.projectId === projectId && scope.threadId === threadId,
+  locked: marks.locked,
 });
 const mailHit = { id: "message-1", accountId: "test-mail", subject: "Тестовое письмо", date: null };
 host.harness.sdk.stub("plugins.callRpc", async ({ pluginId, method, input, outputSchema }) => {
@@ -49,10 +61,31 @@ host.harness.sdk.stub("plugins.callRpc", async ({ pluginId, method, input, outpu
 host.harness.sdk.stub("threads.get", async () => ({ id: threadId, projectId }));
 host.harness.sdk.stub("threads.send", async () => ({ ok: true, delivery: "sent", messageSequence: 1 }));
 const call = (action, input) => host.harness.behavior.callRpc(action, input);
+// Synthetic rows of a second project in every compensation state the screen draws.
+for (const row of [
+  { kind: "business", id: "business", name: "Учебное дело" },
+  { kind: "client", id: "client-k", businessId: "business", name: "Клиент К" },
+  { kind: "contract", id: "deal", clientId: "client-k", reference: "Учебный договор" },
+  { kind: "project", id: projectId, clientId: "client-k", name: "Autoname" },
+  { kind: "project", id: "second-test", clientId: "client-k", name: "Второй проект" },
+]) await call("registry.add", row);
+const seeded = (id, supplier, date, minor) => ({ projectId: "second-test", id, supplier, category: "other", date, minor,
+  currency: "EUR", basis: `Учебная трата ${id}` });
+for (const value of [seeded("plain", "Учебная канцелярия", "2026-11-02", "1250"), seeded("billed", "Учебная поездка", "2026-11-10", "45000"),
+  seeded("paid", "Учебный хостинг", "2026-11-05", "24000"), seeded("manual", "Учебная связь", "2026-11-12", "3990")]) {
+  await call("expense_save", value);
+}
+for (const id of ["billed", "paid", "manual"]) await call("expenses.requestCompensation", { projectId: "second-test", expenseId: id, clientId: "client-k" });
+openBillingStore(hostDb);
+const claim = (month, expenseId) => JSON.stringify({ calculation: { compensations: [{ projectId: "second-test", expenseId }] } });
+hostDb.prepare("INSERT INTO ledger_billing_versions VALUES (?, ?, ?, ?)").run("deal", "2026-11", 1, claim("2026-11", "billed"));
+hostDb.prepare("INSERT INTO ledger_billing_versions VALUES (?, ?, ?, ?)").run("deal", "2026-10", 1, claim("2026-10", "paid"));
+hostDb.prepare("INSERT INTO ledger_billing_documents VALUES (?, ?, ?, ?, ?, ?)").run("deal", "2026-10", 1, 1, JSON.stringify({ kind: "issued" }), Buffer.from("%PDF"));
+hostDb.prepare("INSERT INTO ledger_bank_operations VALUES (?, ?, ?, ?, ?, ?)").run("bank", "in-1", "2026-11-20", "24000", "EUR", "Учебное поступление");
+hostDb.prepare("INSERT INTO ledger_bank_payments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run("bank", "in-1", "test", 2026, "3", "24000", "0", "t",
+  JSON.stringify({ balance: { remainingMinor: "0" }, issued: { contractId: "deal", month: "2026-10", version: 1, revision: 1, sha256: "0".repeat(64) } }));
 const opens = [];
-const compensationRequests = [];
 const reasons = [];
-let sourceConfirmation;
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(5000);
@@ -63,12 +96,6 @@ try {
     reasons.push(args[4]);
     return reconciliation.confirm(...args.slice(0, 4));
   });
-  await page.exposeFunction("confirmCompensation", input => {
-    compensationRequests.push(input);
-    if (compensationRequests.length === 1) throw new Error("Подтверждение отклонено.");
-    sourceConfirmation = { ...input, status: "confirmed" };
-  });
-  await page.exposeFunction("readCompensation", () => sourceConfirmation);
   await page.exposeFunction("expenseRpc", async (action, input) => {
     const value = await call(action, input);
     if (value?.status === "telegram_pending") {
@@ -99,9 +126,14 @@ try {
   const label = name => page.getByLabel(name, { exact: true });
   const shown = name => page.getByText(name, { exact: true }).waitFor();
 
-  // «Новый расход» opens the form; the table is the month's.
-  await page.getByText("За ноябрь 2026 расходов нет.", { exact: true }).waitFor();
+  // «Новый расход» opens the form in the chosen project's tab; the table is the month's.
+  const screen = page.getByRole("region", { name: "Расходы и компенсации" });
+  await screen.getByText("За ноябрь 2026 расходов нет.", { exact: true }).waitFor();
+  assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Все", "Общие", "Autoname", "Второй проект"]);
   await button("Новый расход").click();
+  assert.equal(await label("Где учитывать").inputValue(), projectId);
+  assert.equal(await label("Компенсирует клиент").inputValue(), "client-k");
+  await label("Компенсирует клиент").selectOption("");
   await label("Поставщик").fill("Тестовый поставщик");
   await label("Дата расхода").fill("2026-11-24");
   await label("Сумма расхода").fill("0");
@@ -112,11 +144,14 @@ try {
   await label("Сумма расхода").fill("19.07");
   await button("Сохранить расход").click();
   await shown("Расход сохранён.");
-  assert.deepEqual(await call("expense_list", { projectId }), [{
-    id: "expense-1", projectId: "autoname-test", supplier: "Тестовый поставщик",
+  const [first] = await call("expense_list", { projectId });
+  assert.deepEqual(first, {
+    id: first.id, projectId: "autoname-test", supplier: "Тестовый поставщик",
     date: "2026-11-24", minor: "1907", currency: "EUR", category: "other", basis: "Подписка по чеку",
-  }]);
-  await label("Расход для документа").selectOption("expense-1");
+  });
+  await screen.getByRole("button", { name: "Отменить", exact: true }).click();
+  await button("Обновить расходы на стенде").click();
+  await label("Расход для документа").selectOption(first.id);
   const file = { name: "test.png", mimeType: "image/png", buffer: png };
   await label("Файл оригинала").setInputFiles(file);
   await button("Приложить оригинал").click();
@@ -154,31 +189,91 @@ try {
   assert.deepEqual([...archive.readOriginals(projectId)].find(item => item.provenance.kind === "telegram")?.provenance,
     { kind: "telegram", chatId: "-123", messageId: "42", verification: "manual" });
 
-  // The compensation is a row state with its action: «Сверить чек» opens the check under the row.
-  const projectTable = page.locator(".project-fixture").getByRole("table", { name: "Расходы за ноябрь 2026" });
-  await projectTable.getByText("Ждёт подтверждения", { exact: true }).waitFor();
-  await button("Сверить чек").click();
-  await label("Сумма по чеку").fill("19.06");
-  await button("Подтвердить чек").click();
-  await page.getByRole("alert").filter({ hasText: "Сумма отличается от чека." }).waitFor();
-  assert.deepEqual(compensationRequests, []);
-  await label("Сумма по чеку").fill("19.07");
-  await button("Подтвердить чек").click();
-  await page.getByRole("alert").filter({ hasText: "Подтверждение отклонено." }).waitFor();
-  assert.equal(await projectTable.getByText("Подтверждена", { exact: true }).count(), 0);
-  await button("Подтвердить чек").click();
-  await page.waitForFunction(async () => Boolean(await window.readCompensation()) && [...document.querySelectorAll("button")]
-    .some(node => node.textContent === "Подтвердить чек" && !node.matches(":disabled")));
-  assert.equal(await projectTable.getByText("Подтверждена", { exact: true }).count(), 0);
-  await button("Обновить компенсации на стенде").click();
-  await projectTable.getByText("Подтверждена", { exact: true }).waitFor();
-  assert.equal(await button("Сверить чек").count(), 0);
-  // The original opens from its row with the same request as on the documents screen.
-  await projectTable.getByRole("button", { name: "Открыть оригинал test.png" }).first().click();
-  assert.equal(opens.at(-1), manual.id);
-  assert.deepEqual(compensationRequests, Array(2).fill({
-    projectId, expenseId: "expense-1", receiptId: manual.id, minor: "1907", currency: "EUR",
-  }));
+  // Every screen state in both themes at 1440 and 390 px, without horizontal scrolling.
+  const nb = "\u00a0";
+  async function shot(name, target = page) {
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          `Горизонтальная прокрутка: ${name}, ${width}, ${colorScheme}`);
+        if (process.env.UI_SCREENSHOTS) await target.screenshot({
+          path: resolve(process.env.UI_SCREENSHOTS, `expenses-${name}-${colorScheme}-${width}.png`), ...target === page ? { fullPage: true } : {},
+        });
+      }
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+  const cellsOf = row => row.locator("td").evaluateAll(cells => cells.slice(0, 6).map(cell => cell.textContent));
+  const projectTable = screen.getByRole("table", { name: "Расходы за ноябрь 2026" });
+  const firstRow = projectTable.locator("tbody tr").filter({ hasText: "Подписка по чеку" }).first();
+  // «К компенсации» marks the expense for the context's client in one step; no receipt is needed.
+  await firstRow.getByRole("button", { name: "К компенсации", exact: true }).click();
+  await shown("Трата отмечена к компенсации.");
+  assert.deepEqual(await cellsOf(firstRow),
+    ["24.11.2026", "Тестовый поставщикПодписка по чеку", `19,07${nb}€`, "✓", "✓Открыть", "К компенсацииКлиент К"]);
+  // The invoice opens from its row with the same request as on the documents screen.
+  await firstRow.getByRole("button", { name: /^Открыть инвойс / }).click();
+  assert.ok([...archive.readOriginals(projectId)].some(item => item.id === opens.at(-1)));
+  // All states side by side on «Все»: none, due, invoiced, settled by reconciliation, and one to settle by hand.
+  await page.getByRole("tab", { name: "Все", exact: true }).click();
+  const row = text => projectTable.locator("tbody tr").filter({ hasText: text }).first();
+  const manualRow = row("Учебная связь");
+  await manualRow.getByRole("button", { name: "Компенсировано", exact: true }).click();
+  const settleForm = page.getByRole("form", { name: "Компенсировано: Учебная связь" });
+  assert.equal(await settleForm.getByLabel("Дата возмещения", { exact: true }).inputValue(), "03.12.2026");
+  await shot("settle-form");
+  await settleForm.getByLabel("Дата возмещения", { exact: true }).fill("2026-11-30");
+  await settleForm.getByRole("button", { name: "Отметить компенсированной" }).click();
+  await shown("Трата отмечена компенсированной.");
+  assert.deepEqual(await Promise.all(["Тестовый поставщик", "Учебная связь", "Учебная поездка", "Учебный хостинг", "Учебная канцелярия"]
+    .map(async text => (await cellsOf(row(text))).slice(3))), [
+    ["✓", "✓Открыть", "К компенсацииКлиент К"],
+    ["✓", "нет", "Компенсировано 30.11.2026Клиент К"],
+    ["✓", "нет", "В счёте за ноябрь 2026Клиент К"],
+    ["✓", "нет", "Компенсировано 20.11.2026Клиент К · оплата счёта по сверке"],
+    ["✓", "нет", "Не нужна"],
+  ]);
+  const actionsOf = async text => row(text).locator("td").last().getByRole("button").allTextContents();
+  assert.deepEqual(await Promise.all(["Тестовый поставщик", "Учебная связь", "Учебная поездка", "Учебный хостинг", "Учебная канцелярия"]
+    .map(actionsOf)), [
+    ["Компенсировано", "Вернуть", "Изменить"], ["Вернуть", "Изменить"], ["Компенсировано"], [], ["К компенсации", "Изменить"],
+  ]);
+  const summary = screen.getByRole("list", { name: "Итог компенсаций" });
+  assert.deepEqual(await summary.locator("li").allTextContents(),
+    [`К компенсации Клиент К: 469,07${nb}€ · Компенсировано в 2026: 279,90${nb}€`]);
+  await shot("states");
+  // «Вернуть» takes one step back.
+  await manualRow.getByRole("button", { name: "Вернуть", exact: true }).click();
+  await shown("Отметка возвращена.");
+  assert.deepEqual((await cellsOf(manualRow)).slice(5), ["К компенсацииКлиент К"]);
+  // A confirmed calculation holds «Учебная поездка»: it cannot be changed.
+  assert.deepEqual(await marks.locked({ projectId: "second-test", expenseId: "billed" }), true);
+  // The «К компенсации» filter: what still waits for the client's money, from any month.
+  await screen.getByRole("button", { name: "К компенсации", exact: true }).first().click();
+  const dueTable = screen.getByRole("table", { name: "Траты к компенсации" });
+  assert.deepEqual(await dueTable.locator("tbody tr td:nth-child(2) strong").allTextContents(),
+    ["Тестовый поставщик", "Учебная связь", "Учебная поездка"]);
+  await shot("filter");
+  await screen.getByRole("button", { name: "К компенсации", exact: true }).first().click();
+  // «Изменить» corrects the fields and moves the expense between a project and the general ledger.
+  await manualRow.getByRole("button", { name: "Изменить", exact: true }).click();
+  const editForm = page.getByRole("form", { name: "Изменить расход Учебная связь" });
+  assert.equal(await editForm.getByLabel("Сумма расхода", { exact: true }).inputValue(), "39.90");
+  await editForm.getByLabel("Где учитывать", { exact: true }).selectOption("_general");
+  await editForm.getByLabel("База", { exact: true }).fill("39.90");
+  await editForm.getByLabel("Ставка IVA", { exact: true }).selectOption("0");
+  await shot("edit-form");
+  await editForm.getByRole("button", { name: "Сохранить изменения" }).click();
+  await shown("Изменения сохранены.");
+  assert.deepEqual(await call("expense_list", { projectId: "second-test" }).then(rows => rows.map(item => item.id)), ["billed", "paid", "plain"]);
+  const [moved] = await call("expense_list", { projectId: "_general" });
+  assert.deepEqual([moved.id, moved.vat], ["manual", { baseMinor: "3990", rate: "0", vatMinor: "0" }]);
+  await page.getByRole("tab", { name: "Общие", exact: true }).click();
+  assert.deepEqual((await cellsOf(row("Учебная связь"))).slice(5), ["К компенсацииКлиент К"]);
+  await page.getByRole("tab", { name: "Autoname", exact: true }).click();
 
   const csv = amount => ({ name: "statement.csv", mimeType: "text/csv", buffer: Buffer.from(
     "id,date,amount,currency,description\nbank-1,2026-11-28," + amount + ",EUR,Поступление") });
@@ -233,10 +328,10 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Горизонтальная прокрутка при ширине ${width}`);
     if (process.env.UI_SCREENSHOTS) await page.screenshot({ path: resolve(process.env.UI_SCREENSHOTS, `ledger-${width}.png`), fullPage: true });
   }
-  await page.getByRole("tab", { name: "Общие расходы" }).click();
-  assert.equal(await page.getByRole("tab", { name: "Общие расходы" }).getAttribute("aria-selected"), "true");
-  const generalScreen = page.getByRole("region", { name: "Общие расходы" });
-  await generalScreen.getByText("За ноябрь 2026 расходов нет.", { exact: true }).waitFor();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("tab", { name: "Общие", exact: true }).click();
+  assert.equal(await page.getByRole("tab", { name: "Общие", exact: true }).getAttribute("aria-selected"), "true");
+  const generalScreen = screen;
   await generalScreen.getByRole("button", { name: "Новый расход" }).click();
   const form = page.locator("form").filter({ has: page.getByLabel("База", { exact: true }) });
   const field = name => form.getByLabel(name, { exact: true });
@@ -268,7 +363,7 @@ try {
     assert.equal(await field("База").inputValue(), "70.05");
     await field("Поставщик").fill("Тестовый поставщик");
     assert.equal(await generalCurrency.evaluate(input => input.validationMessage), "Укажите поддерживаемый код валюты.");
-    assert.deepEqual(await call("expense_list", { projectId: "_general" }), []);
+    assert.deepEqual((await call("expense_list", { projectId: "_general" })).map(item => item.id), ["manual"]);
   }
   await generalCurrency.clear();
   await generalCurrency.pressSequentially("USD");
@@ -292,21 +387,21 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         `Горизонтальная прокрутка при ширине ${width} и теме ${colorScheme}`);
       if (process.env.UI_SCREENSHOTS) await page.screenshot({
-        path: resolve(process.env.UI_SCREENSHOTS, `ledger-general-${colorScheme}-${width}.png`), fullPage: true,
+        path: resolve(process.env.UI_SCREENSHOTS, `expenses-new-general-form-${colorScheme}-${width}.png`), fullPage: true,
       });
     }
   }
   await form.getByRole("button", { name: "Сохранить расход" }).click();
   await form.getByRole("status").filter({ hasText: "Расход сохранён." }).waitFor();
-  const [saved] = await call("expense_list", { projectId: "_general" });
+  const saved = (await call("expense_list", { projectId: "_general" })).find(item => item.basis === "Абонентская плата");
   assert.deepEqual(saved.vat, { baseMinor: "7005", rate: "10", vatMinor: "700" });
   assert.equal(saved.minor, "7705");
   assert.equal(saved.currency, "USD");
   assert.equal(await field("База").inputValue(), "");
   const generalRow = generalScreen.locator("tbody tr").filter({ hasText: "Абонентская плата" });
-  const nb = "\u00a0";
-  assert.deepEqual(await generalRow.locator("td").evaluateAll(cells => cells.slice(0, 7).map(cell => cell.textContent)),
-    ["30.11.2026", "Тестовый поставщикАбонентская плата", "Бухгалтер", `77,05${nb}$`, `70,05${nb}$ · 10 % · 7,00${nb}$`, "—", "—"]);
+  // A new expense takes the context's client by default: it is «к компенсации» right away.
+  assert.deepEqual(await cellsOf(generalRow),
+    ["30.11.2026", "Тестовый поставщикАбонентская плата", `77,05${nb}$`, "✓", "нет", "К компенсацииКлиент К"]);
   assert.equal(await generalScreen.getByRole("button", { name: "Сверить чек" }).count(), 0);
   for (const colorScheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme });
@@ -315,16 +410,16 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         `Горизонтальная прокрутка списка общих расходов при ширине ${width} и теме ${colorScheme}`);
       if (process.env.UI_SCREENSHOTS) await generalRow.screenshot({
-        path: resolve(process.env.UI_SCREENSHOTS, `general-expense-row-${colorScheme}-${width}.png`),
+        path: resolve(process.env.UI_SCREENSHOTS, `expenses-general-row-${colorScheme}-${width}.png`),
       });
     }
   }
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole("tab", { name: "Расходы проекта" }).click();
+  await page.getByRole("tab", { name: "Autoname", exact: true }).click();
   const projectRow = projectTable.locator("tbody tr").filter({ hasText: "Подписка по чеку" }).first();
-  assert.deepEqual(await projectRow.locator("td").evaluateAll(cells => cells.slice(0, 7).map(cell => cell.textContent)),
-    ["24.11.2026", "Тестовый поставщикПодписка по чеку", "Прочее", `19,07${nb}€`, "—", "Открыть", "Подтверждена"]);
+  assert.deepEqual(await cellsOf(projectRow),
+    ["24.11.2026", "Тестовый поставщикПодписка по чеку", `19,07${nb}€`, "✓", "✓Открыть", "К компенсацииКлиент К"]);
   await label("Поставщик").fill("Тестовый поставщик");
   await label("Дата расхода").fill("2026-11-24");
   await label("Основание").fill("Подписка по чеку");
@@ -341,16 +436,16 @@ try {
     await button("Сохранить расход").click();
     assert.equal(await projectCurrency.evaluate(input => input.validationMessage), "Укажите поддерживаемый код валюты.");
     assert.equal(await projectAmount.inputValue(), "19.07");
-    assert.equal((await call("expense_list", { projectId }))[0].currency, "EUR");
+    assert.deepEqual((await call("expense_list", { projectId })).map(item => item.currency), ["EUR"]);
   }
   await projectCurrency.clear();
   await projectCurrency.pressSequentially("USD");
   assert.equal(await projectAmount.inputValue(), "19.07");
   await button("Сохранить расход").click();
   await shown("Расход сохранён.");
-  assert.equal((await call("expense_list", { projectId }))[0].currency, "USD");
+  assert.deepEqual((await call("expense_list", { projectId })).map(item => item.currency).sort(), ["EUR", "USD"]);
   assert.deepEqual(errors, []);
-  console.log("PASS Chromium: согласованная компенсация по чеку, обязательная причина расхождения, расход, ручной оригинал, поиск Mail/Telegram и отказ доступа, повтор CSV, конфликт, частичная оплата с комиссией, общие расходы и редактируемый IVA, ширины 1440/390 в светлой и тёмной темах.");
+  console.log("PASS Chromium: отметки трат и компенсация без чека (к компенсации, компенсировано, вернуть, фильтр, перенос в общие), обязательная причина расхождения, расход, ручной оригинал, поиск Mail/Telegram и отказ доступа, повтор CSV, конфликт, частичная оплата с комиссией, общие расходы и редактируемый IVA, ширины 1440/390 в светлой и тёмной темах.");
 } finally {
   await browser.close();
   db.close();

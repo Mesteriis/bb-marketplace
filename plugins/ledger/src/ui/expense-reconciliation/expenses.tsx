@@ -107,7 +107,10 @@ export function Expenses(props: ExpensesProps) {
       submit={async (value, clientId) => {
         await props.updateExpense(key, value, clientId);
         setOpen(undefined);
-        return moved(value.date) ?? "Изменения сохранены.";
+        // The form closes with the row: the screen says what happened.
+        const text = moved(value.date) ?? "Изменения сохранены.";
+        void action.run(async () => text);
+        return "";
       }} onCancel={() => setOpen(undefined)} />;
     return <form className="ledger-expense-check" aria-label={`${open.kind === "settle" ? "Компенсировано" : "К компенсации"}: ${row.supplier}`}
       onSubmit={event => {
@@ -170,7 +173,7 @@ export function Expenses(props: ExpensesProps) {
       </div>
     </div>
     {lines.length > 0 && <ul className="ledger-expense-summary" aria-label="Итог компенсаций">{lines.map(line => <li key={line}>{line}</li>)}</ul>}
-    {creating && <ExpenseForm place={place} projects={projects} generalAllowed={props.generalAllowed} clients={clients}
+    {creating && <ExpenseForm key={place} place={place} projects={projects} generalAllowed={props.generalAllowed} clients={clients}
       initialClient={props.defaultClientId} newExpenseId={props.newExpenseId}
       submit={async (value, clientId) => {
         await props.createExpense(value, clientId);
