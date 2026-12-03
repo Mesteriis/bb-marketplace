@@ -66,7 +66,8 @@ export function overviewOf(deps: OverviewDeps, input: { clientId: string; contra
     return {
       months: months.map(id => ({ id, receivedMinor: (received.get(id) ?? 0n).toString(), spentMinor: (spent.get(id) ?? 0n).toString() })),
       otherExpenses: other,
-      general: share === "hidden" || !canExpenses ? null : { minor: generalMonth.toString(), included: share === "included" },
+      general: share === "hidden" || !canExpenses ? null
+        : { minor: generalMonth.toString(), included: share === "included", ...share === "unassigned" ? { among: "businesses" as const } : {} },
     };
   }, { months: months.map(id => ({ id, receivedMinor: "0", spentMinor: "0" })), otherExpenses: [], general: null });
 

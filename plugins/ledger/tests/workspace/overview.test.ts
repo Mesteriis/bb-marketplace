@@ -36,6 +36,8 @@ test("общие расходы: только autónomo своего предп�
   assert.equal(generalShare({ contour: "autonomo", business: "biz", client: "a", autonomo }), "unallocated");
   assert.equal(generalShare({ contour: "autonomo", business: "biz", client: "a", autonomo: [autonomo[0]] }), "included");
   assert.equal(generalShare({ contour: "employment", business: "biz", client: "e", autonomo }), "hidden");
-  assert.equal(generalShare({ contour: "autonomo", business: "other", client: "x", autonomo: [...autonomo, { business: "other", client: "x" }] }), "hidden");
-  assert.equal(generalShare({ contour: "autonomo", business: "biz", client: "a", autonomo: [...autonomo, { business: "other", client: "x" }] }), "hidden");
+  // Autónomo clients of two businesses: the expenses are no one's to bear, but every autónomo client sees them apart.
+  assert.equal(generalShare({ contour: "autonomo", business: "other", client: "x", autonomo: [...autonomo, { business: "other", client: "x" }] }), "unassigned");
+  assert.equal(generalShare({ contour: "autonomo", business: "biz", client: "a", autonomo: [...autonomo, { business: "other", client: "x" }] }), "unassigned");
+  assert.equal(generalShare({ contour: "autonomo", business: "biz", client: "z", autonomo: [...autonomo, { business: "other", client: "x" }] }), "hidden");
 });

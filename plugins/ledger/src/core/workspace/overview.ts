@@ -25,7 +25,7 @@ export const overviewSummary = z.strictObject({
    * client's (the business's only autónomo client), otherwise shown apart and not deducted; null when not this
    * client's to see.
    */
-  general: z.strictObject({ minor, included: z.boolean() }).nullable(),
+  general: z.strictObject({ minor, included: z.boolean(), among: z.literal("businesses").optional() }).nullable(),
   /** Closed months without an issued invoice, up to the chosen month. */
   invoicesToIssue: z.array(z.strictObject({ month, version: z.int().positive() })),
   /** The month's open checks other than time and meetings (those have their own rows), e.g. «Проверить чек». */
@@ -67,18 +67,19 @@ export function expenseTotals(rows: readonly { date: string; minor: string; curr
 }
 
 /**
- * Whose general expenses these are. They are the owner's autónomo costs: they belong to the one business that has
- * autónomo clients (with several such businesses nobody can tell, and they stay hidden). Its only autónomo client
- * bears them; with several autónomo clients they are shown but not split. Employment and other businesses do not see them.
+ * Whose general expenses these are. A general expense carries no business: it is the autónomo business's cost when
+ * there is one such business, and its only autónomo client bears it; with several autónomo clients it is shown but
+ * not split. With several autónomo businesses it is shown apart at every autónomo client, deducted from none.
+ * Employment contracts do not see them.
  */
 export function generalShare({ contour, business, client, autonomo }: {
   contour: string; business: string; client: string; autonomo: readonly { business: string; client: string }[];
-}): "included" | "unallocated" | "hidden" {
-  if (contour !== "autonomo") return "hidden";
-  const owners = [...new Set(autonomo.map(row => row.business))];
-  if (owners.length !== 1 || owners[0] !== business) return "hidden";
-  const clients = new Set(autonomo.filter(row => row.business === business).map(row => row.client));
-  if (!clients.has(client)) return "hidden";
+}): "included" | "unallocated" | "unassigned" | "hidden" {
+  if (contour !== "autonomo" || !autonomo.some(row => row.business === business && row.client === client)) return "hidden";
+  const owners = new Set(autonomo.map(row => row.business));
+  // Several autónomo businesses: whose they are is unknown, so every autónomo client sees them apart, never silently lost.
+  if (owners.size > 1) return "unassigned";
+  const clients = new Set(autonomo.map(row => row.client));
   return clients.size === 1 ? "included" : "unallocated";
 }
 

@@ -105,4 +105,6 @@ test("общие расходы: «в том числе общие» или от
   assert.equal(generalLine(apart), `Общие расходы предпринимателя: 101,00${nb}€, не распределены`);
   assert.equal(generalLine({ ...base, general: { minor: "0", included: false } }), undefined);
   assert.equal(generalLine(base), undefined);
+  assert.equal(generalLine({ ...base, general: { minor: "10100", included: false, among: "businesses" } }),
+    `Общие расходы: 101,00${nb}€, не распределены между предпринимателями`);
 });

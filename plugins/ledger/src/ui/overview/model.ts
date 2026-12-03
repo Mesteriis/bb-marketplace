@@ -39,6 +39,7 @@ const whole = (minor: string, currency: string) => {
 export function generalLine(summary: OverviewSummary) {
   const general = summary.general;
   if (!general || general.included || BigInt(general.minor) === 0n) return undefined;
+  if (general.among === "businesses") return `Общие расходы: ${amount(general.minor, summary.currency)}, не распределены между предпринимателями`;
   return `Общие расходы предпринимателя: ${amount(general.minor, summary.currency)}, не распределены`;
 }
 

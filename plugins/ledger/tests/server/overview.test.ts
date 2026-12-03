@@ -121,4 +121,9 @@ test("общие расходы на 101,00 €: у двух клиентов au
   // With one autónomo client the business's general expenses are that client's.
   await call("registry.setSettlement", { clientId: "b", contractId: "cb", contour: "employment", currency: "EUR", accountId: "bank-b" });
   assert.deepEqual(await general("a", "ca"), ["10100", { minor: "10100", included: true }]);
+  // With autónomo clients of two businesses nobody knows whose they are: shown apart at each, deducted from none.
+  await call("registry.setSettlement", { clientId: "x", contractId: "cx", contour: "autonomo", currency: "EUR", accountId: "bank-x" });
+  assert.deepEqual(await general("a", "ca"), ["0", { minor: "10100", included: false, among: "businesses" }]);
+  assert.deepEqual(await general("x", "cx"), ["0", { minor: "10100", included: false, among: "businesses" }]);
+  assert.deepEqual(await general("e", "ce"), ["0", null]);
 });
