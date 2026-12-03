@@ -95,6 +95,9 @@ test("обзор: показатели, движение денег, ближа�
     ["Объяснить банковское расхождение", "Проверка месяца · ноябрь 2026"],
   ]);
   await pending.getByText("Ожидает действия, по данным на 02.12.2026", { exact: true }).waitFor();
+  // Row actions line up whether or not the row has a sum.
+  const edges = await pending.locator(".ledger-row-action").evaluateAll(buttons => buttons.map(button => Math.round(button.getBoundingClientRect().right)));
+  assert.equal(new Set(edges).size, 1, `Края действий строк: ${edges}`);
 
   // 5. The side column: confirmed receipts and their state, hours by project, the last events.
   const side = body.getByRole("complementary", { name: "Месяц в деталях" });

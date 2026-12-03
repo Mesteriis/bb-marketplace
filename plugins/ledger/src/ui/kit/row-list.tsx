@@ -18,7 +18,8 @@ export function RowList({ label, items }: { label?: string; items: readonly RowI
         <span className="ledger-row-title">{item.title}</span>
         {item.detail && <small className="ledger-row-detail">{item.detail}</small>}
       </div>
-      {item.meta && <div className="ledger-row-meta">{item.meta}</div>}
+      {/* An empty value cell keeps a row's action in the same column as its neighbours'. */}
+      {(item.meta || item.action) && <div className="ledger-row-meta">{item.meta}</div>}
       {item.action && <button type="button" className="ledger-row-action" disabled={item.action.disabled}
         aria-label={item.action.accessibleName} onClick={item.action.onClick}>{item.action.label}</button>}
     </li>)}
