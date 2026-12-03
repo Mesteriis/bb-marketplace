@@ -7,7 +7,8 @@ import type { Charge, Decision, DetectedDecision, ManualDecision, Subscription }
 export type { Decision } from "./model.ts";
 
 const refOf = (row: { account: string; id: string }) => JSON.stringify([row.account, row.id]);
-const byDate = (a: Charge, b: Charge) => a.date.localeCompare(b.date) || a.account.localeCompare(b.account) || a.id.localeCompare(b.id);
+const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+const byDate = (a: Charge, b: Charge) => compare(a.date, b.date) || compare(a.account, b.account) || compare(a.id, b.id);
 
 /** Rolls a date forward by whole periods until it is today or later. */
 function rolled(date: string, period: Subscription["period"], today: string) {

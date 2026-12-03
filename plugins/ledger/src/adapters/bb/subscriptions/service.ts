@@ -1,0 +1,258 @@
+// The owner's subscriptions: found in the labelled operations of «Личные финансы» on every read, decisions stored.
+import type { Category } from "../../../core/personal/categories.ts";
+import type { PersonalOperation } from "../../../core/personal/contract.ts";
+import { RuleError, textMatcher } from "../../../core/personal/rules.ts";
+import { regionOf } from "../../../core/personal/summary.ts";
+import type { ManualInput, SubscriptionChange, SubscriptionFilter } from "../../../core/subscriptions/contract.ts";
+import { forecast, type Horizon } from "../../../core/subscriptions/forecast.ts";
+import type { Charge, Decision, DetectedDecision, Subscription, SubscriptionView } from "../../../core/subscriptions/model.ts";
+import { resolveSubscriptions } from "../../../core/subscriptions/resolve.ts";
+import type { ImportDatabase } from "../import.ts";
+import { sha256 } from "../mactower-snapshot.ts";
+import { registryTransaction } from "../registry/migration.ts";
+import type { SubscriptionStore } from "./store.ts";
+
+export class SubscriptionError extends Error {
+  readonly code: "invalid" | "not_found" | "conflict";
+  constructor(code: "invalid" | "not_found" | "conflict", message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+type Actor = { id: string };
+type Key = { account: string; id: string };
+const keyOf = (account: string, id: string) => JSON.stringify([account, id]);
+const maxRefs = 5000;
+const labelBatch = 500;
+
+export function createSubscriptions(deps: {
+  db: ImportDatabase; store: SubscriptionStore; today(): string;
+  /** Every operation of the owner's accounts with its labels (ZenMoney-deleted ones already left out). */
+  operations(): Promise<PersonalOperation[]>;
+  categories(): readonly Category[];
+  accounts(): readonly { id: string; country: string; archived?: boolean }[];
+  /** «Личные финансы» labels as the owner: the way «Применить к её операциям» changes operations. */
+  label(actor: Actor, input: { operations: Key[]; sphere: "personal" | "business"; category?: string }): Promise<unknown>;
+  /** Operations ZenMoney holds a decision for (by `keyOf`): they wait, out of the subscriptions. */
+  waiting?(): ReadonlySet<string>;
+}) {
+  const { db, store } = deps;
+
+  const view = ({ operations: _, ...row }: Subscription): SubscriptionView => row;
+  const chargeOf = (row: PersonalOperation): Charge => ({ account: row.account, id: row.id, date: row.date, minor: row.minor,
+    currency: row.currency, description: row.description, region: row.region, sphere: row.sphere, category: row.category });
+
+  function compute(rows: readonly PersonalOperation[]) {
+    const waiting = deps.waiting?.() ?? new Set<string>();
+    const charges = rows.filter(row => !waiting.has(keyOf(row.account, row.id))).map(chargeOf);
+    const decisions = store.decisions();
+    return { decisions, subscriptions: resolveSubscriptions(charges, decisions, deps.today()) };
+  }
+
+  async function state() {
+    const rows = await deps.operations();
+    return { rows, ...compute(rows) };
+  }
+
+  function find(subscriptions: readonly Subscription[], id: string) {
+    const found = subscriptions.find(row => row.id === id);
+    if (!found) throw new SubscriptionError("not_found", "Подписка не найдена.");
+    return found;
+  }
+
+  function requireCategory(id: string | null | undefined) {
+    if (!id) return;
+    const found = deps.categories().find(row => row.id === id);
+    if (!found) throw new SubscriptionError("invalid", "Категория не найдена.");
+    if (found.type !== "expense") throw new SubscriptionError("invalid", "Подписка — расход: категория дохода не подходит.");
+    if (found.hidden) throw new SubscriptionError("invalid", "Категория скрыта.");
+  }
+
+  function checkMatch(match: ManualInput["match"] | null | undefined) {
+    if (!match) return;
+    try {
+      textMatcher(match);
+    } catch (error) {
+      if (error instanceof RuleError) throw new SubscriptionError("invalid", error.message);
+      throw error;
+    }
+  }
+
+  const refsOf = (row: Subscription) => row.operations.slice(-maxRefs).map(item => [item.account, item.id] as [string, string]);
+
+  /** The stored decision of a subscription, or a fresh one for a found subscription the owner has not touched yet. */
+  function decisionFor(decisions: readonly Decision[], row: Subscription): Decision {
+    const stored = decisions.find(item => item.id === row.id);
+    if (stored?.kind === "manual") return stored;
+    return { ...stored, id: row.id, kind: "detected", operations: refsOf(row) } as DetectedDecision;
+  }
+
+  /** Writes the decisions that changed and journals them; the subscription after the change. */
+  async function write(actor: Actor, id: string, action: string, edit: (current: Decision, row: Subscription, all: readonly Subscription[]) => Decision[]) {
+    const rows = await deps.operations();
+    registryTransaction(db, () => {
+      const { decisions, subscriptions } = compute(rows);
+      const row = find(subscriptions, id);
+      const next = edit(decisionFor(decisions, row), row, subscriptions);
+      let written = 0;
+      for (const item of next) if (store.save(item)) written++;
+      if (written) store.record(actor.id, action, { id });
+    });
+    return view(find(compute(rows).subscriptions, id));
+  }
+
+  function previewOf(row: Subscription, rows: readonly PersonalOperation[]) {
+    const own = new Set(row.operations.map(item => keyOf(item.account, item.id)));
+    const writes = rows.filter(item => own.has(keyOf(item.account, item.id))
+      && (item.sphere !== row.sphere || (row.category !== null && item.category !== row.category)))
+      .map(item => ({ account: item.account, id: item.id }));
+    const token = sha256(JSON.stringify(["subscription-apply-v1", row.id, row.sphere, row.category, writes]));
+    return { writes, result: { id: row.id, count: writes.length, sphere: row.sphere, category: row.category, token } };
+  }
+
+  return {
+    /** For «Личные финансы»: the visible subscription of each operation (by `keyOf`). */
+    index(rows: readonly PersonalOperation[]) {
+      const result = new Map<string, { id: string; title: string }>();
+      for (const row of compute(rows).subscriptions) {
+        if (row.hidden) continue;
+        for (const item of row.operations) result.set(keyOf(item.account, item.id), { id: row.id, title: row.title });
+      }
+      return result;
+    },
+
+    async list(filter: SubscriptionFilter) {
+      const { subscriptions } = await state();
+      const today = deps.today();
+      const rows = subscriptions.filter(row => (filter.hidden ? row.hidden : !row.hidden)
+        && (!filter.region || row.region === filter.region) && (!filter.sphere || row.sphere === filter.sphere)
+        && (!filter.state || row.state === filter.state));
+      return { today, rows: rows.map(view), upcoming: forecast(subscriptions, today, "30d") };
+    },
+
+    async get(id: string) {
+      const { subscriptions, rows } = await state();
+      const row = find(subscriptions, id);
+      const byKey = new Map(rows.map(item => [keyOf(item.account, item.id), item]));
+      return {
+        subscription: view(row),
+        operations: [...row.operations].reverse().map(item => ({ ...item,
+          accountTitle: byKey.get(keyOf(item.account, item.id))?.accountTitle ?? item.account })),
+      };
+    },
+
+    async create(actor: Actor, input: ManualInput) {
+      requireCategory(input.category);
+      checkMatch(input.match);
+      const account = input.account ? deps.accounts().find(row => row.id === input.account) : undefined;
+      if (input.account && !account) throw new SubscriptionError("invalid", "Счёт не найден.");
+      const region = account ? regionOf(account.country) : input.region;
+      if (!region) throw new SubscriptionError("invalid", "Укажите регион: Испания или Россия.");
+      if (account && input.region && input.region !== region) {
+        throw new SubscriptionError("invalid", "Регион подписки не совпадает со страной счёта.");
+      }
+      const body: Decision = {
+        id: input.id, kind: "manual", title: input.title, ...input.match ? { match: input.match } : {},
+        ...input.account ? { account: input.account } : {}, minor: input.minor, currency: input.currency, region,
+        period: input.period, nextDate: input.nextDate, sphere: input.sphere, category: input.category,
+      };
+      const rows = await deps.operations();
+      registryTransaction(db, () => {
+        const existing = store.decisions().find(row => row.id === input.id);
+        if (existing) {
+          const { hidden: _, cancelled: __, applied: ___, ...plain } = existing as Decision & { hidden?: true; cancelled?: string; applied?: unknown };
+          if (JSON.stringify(plain) !== JSON.stringify(body)) throw new SubscriptionError("conflict", "Подписка с этим идентификатором уже есть.");
+          return;
+        }
+        store.save(body);
+        store.record(actor.id, "create", { id: input.id });
+      });
+      return view(find(compute(rows).subscriptions, input.id));
+    },
+
+    update(actor: Actor, input: SubscriptionChange) {
+      requireCategory(input.category);
+      checkMatch(input.match);
+      return write(actor, input.id, "update", current => {
+        if (current.kind === "detected" && (input.nextDate !== undefined || input.match !== undefined)) {
+          throw new SubscriptionError("invalid", "Дата и шаблон меняются только у подписки, заведённой вручную.");
+        }
+        const next = { ...current } as Record<string, unknown>;
+        for (const field of ["title", "period", "minor", "sphere", "category", "nextDate"] as const) {
+          if (input[field] !== undefined) next[field] = input[field];
+        }
+        if (input.match === null) delete next.match;
+        else if (input.match !== undefined) next.match = input.match;
+        return [next as Decision];
+      });
+    },
+
+    merge(actor: Actor, id: string, other: string) {
+      if (id === other) throw new SubscriptionError("invalid", "Подписку нельзя объединить саму с собой.");
+      return write(actor, id, "merge", (current, row, all) => {
+        const decisions = store.decisions();
+        const earlier = decisions.find(item => item.id === other);
+        // A repeat after a lost answer: the other one is already part of this one.
+        if (earlier?.kind === "detected" && earlier.mergedInto === id) return [];
+        const second = find(all, other);
+        if (current.kind !== "detected" || second.origin !== "detected") {
+          throw new SubscriptionError("invalid", "Объединяются только найденные подписки.");
+        }
+        if (second.currency !== row.currency) throw new SubscriptionError("invalid", "Подписки в разных валютах не объединяются.");
+        const absorbed = decisionFor(decisions, second) as DetectedDecision;
+        return [current, { ...absorbed, operations: refsOf(second), mergedInto: id }];
+      });
+    },
+
+    hide(actor: Actor, id: string, hidden: boolean) {
+      return write(actor, id, hidden ? "hide" : "show", current => {
+        const next = { ...current } as Decision & { hidden?: true };
+        if (hidden) next.hidden = true;
+        else delete next.hidden;
+        return [next];
+      });
+    },
+
+    cancel(actor: Actor, id: string, date: string | null) {
+      return write(actor, id, date ? "cancel" : "resume", current => {
+        const next = { ...current } as Decision & { cancelled?: string };
+        if (date) next.cancelled = date;
+        else delete next.cancelled;
+        return [next];
+      });
+    },
+
+    async previewApply(id: string) {
+      const { subscriptions, rows } = await state();
+      return previewOf(find(subscriptions, id), rows).result;
+    },
+
+    /** Labels the subscription's operations with its sphere and category as the owner would, after the preview. */
+    async applyToOperations(actor: Actor, id: string, confirmation: string) {
+      const { subscriptions, rows, decisions } = await state();
+      const row = find(subscriptions, id);
+      const stored = decisions.find(item => item.id === id);
+      // A repeat of the applied request (e.g. after a lost answer) returns what it did then.
+      if (stored?.applied?.token === confirmation) return { id, changed: stored.applied.changed };
+      const { writes, result } = previewOf(row, rows);
+      if (result.token !== confirmation) throw new SubscriptionError("conflict", "Предпросмотр устарел: посмотрите его снова.");
+      for (let start = 0; start < writes.length; start += labelBatch) {
+        await deps.label(actor, { operations: writes.slice(start, start + labelBatch), sphere: row.sphere,
+          ...row.category ? { category: row.category } : {} });
+      }
+      registryTransaction(db, () => {
+        store.save({ ...decisionFor(store.decisions(), row), applied: { token: confirmation, changed: writes.length } } as Decision);
+        store.record(actor.id, "apply", { id, changed: writes.length });
+      });
+      return { id, changed: writes.length };
+    },
+
+    async forecast(range: Horizon) {
+      const { subscriptions } = await state();
+      return forecast(subscriptions, deps.today(), range);
+    },
+  };
+}
+
+export type Subscriptions = ReturnType<typeof createSubscriptions>;

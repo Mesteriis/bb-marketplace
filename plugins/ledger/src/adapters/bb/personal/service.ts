@@ -50,6 +50,8 @@ export function createPersonal(deps: {
   salary(): Promise<ReadonlySet<string>>;
   /** ZenMoney: categories its tags suggest, and operations it deleted that stay for their references (both by `keyOf`). */
   zenmoney?: { hints(): ReadonlyMap<string, string>; hidden(): ReadonlySet<string> };
+  /** The subscription of each operation (by `keyOf`), found over all the labelled operations. */
+  subscriptions?(rows: readonly PersonalOperation[]): ReadonlyMap<string, { id: string; title: string }>;
 }) {
   const { db, store, accounts } = deps;
   const keyOf = store.keyOf;
@@ -120,8 +122,15 @@ export function createPersonal(deps: {
     return {
       ...operation, accountTitle: accountTitle(view), region: regionOf(view.country), ...label,
       ruleId: label.source === "rule" ? stored?.rule?.ruleId ?? null : null,
-      invoice: known.payments.get(key) ?? null, expense: known.expenses.get(key) ?? null,
+      invoice: known.payments.get(key) ?? null, expense: known.expenses.get(key) ?? null, subscription: null,
     };
+  }
+
+  /** Each row with its subscription; `all` are every operation, which the subscriptions are found in. */
+  function linked(rows: readonly PersonalOperation[], all: readonly PersonalOperation[]) {
+    const index = deps.subscriptions?.(all);
+    if (!index?.size) return [...rows];
+    return rows.map(row => ({ ...row, subscription: index.get(keyOf(row.account, row.id)) ?? null }));
   }
 
   async function allRows() {
@@ -222,6 +231,9 @@ export function createPersonal(deps: {
   }
 
   return {
+    /** Every operation of the owner's accounts with its labels: what the subscriptions are found in. */
+    all: async () => (await allRows()).rows,
+
     /** For the import hook: after the import has committed, in its own transaction. */
     labelNew: () => registryTransaction(db, sweep),
 
@@ -236,7 +248,7 @@ export function createPersonal(deps: {
         && (!needle || row.description.toLocaleLowerCase("ru").includes(needle)));
       const page = filter.page ?? 0;
       return {
-        rows: selected.slice(page * operationsPageSize, (page + 1) * operationsPageSize),
+        rows: linked(selected.slice(page * operationsPageSize, (page + 1) * operationsPageSize), rows),
         total: selected.length, page, pages: Math.ceil(selected.length / operationsPageSize),
         accounts: [...known.views.values()].filter(view => !view.archived)
           .map(view => ({ id: view.id, title: accountTitle(view), region: regionOf(view.country) })),
@@ -295,7 +307,8 @@ export function createPersonal(deps: {
             clear: Boolean(input.clear) });
         }
         const after = facts();
-        return { changed, rows: unique.map(key => rowOf(byKey.get(keyOf(key.account, key.id))!, after, salary)) };
+        const all = after.operations.map(row => rowOf(row, after, salary));
+        return { changed, rows: linked(unique.map(key => rowOf(byKey.get(keyOf(key.account, key.id))!, after, salary)), all) };
       });
     },
 

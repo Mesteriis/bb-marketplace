@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { sessionRefusedMessage } from "../../src/adapters/bb/access/session-refusal.ts";
+import { setup } from "../server/fixture.ts";
+
+const esAccount = {
+  bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "personal", kind: "current", currencies: ["EUR"],
+  requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" },
+};
+const ruAccount = {
+  bank: "Т-Банк", holder: "Синтетический Держатель", country: "RU", purpose: "personal", kind: "current", currencies: ["RUB"],
+  requisites: { scheme: "ru", account: "40702810700000004321", bik: "044525999", correspondentAccount: "30101810600000000999",
+    inn: "7700000000", kpp: "770001001", bankName: "АО «Синтетический банк»" },
+};
+type Call = <T = unknown>(method: string, input?: object) => Promise<T>;
+type View = { id: string; title: string; period: string; sphere: string; category: string | null; state: string; hidden: boolean;
+  expectedMinor: string; nextDate: string; currency: string; region: string; origin: string; edited: string[] };
+type Forecast = { payments: { title: string; date: string; minor: string; currency: string; region: string; sphere: string }[];
+  totals: { region: string; currency: string; sphere: string; minor: string; count: number }[] };
+
+async function profile(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const { bb, rpc, unlock, post } = await setup(t);
+  const token = await unlock();
+  const call: Call = (method, input = {}) => rpc(method, { token, ...input }) as never;
+  const { id: es } = await call<{ id: string }>("accounts.create", esAccount);
+  const { id: ru } = await call<{ id: string }>("accounts.create", ruAccount);
+  return { call, rpc, post, token, db: bb.storage.database(), es, ru };
+}
+
+async function csv(call: Call, id: string, lines: string[]) {
+  const content = ["id,date,amount,currency,description", ...lines].join("\n") + "\n";
+  const preview = await call<{ token: string }>("accounts.previewImport", { id, format: "csv", content });
+  await call("accounts.applyImport", { id, format: "csv", content, confirmation: preview.token });
+}
+const list = async (call: Call, filter: object = {}) => (await call<{ rows: View[]; upcoming: Forecast }>("subscriptions.list", filter));
+
+test("подписки находятся по операциям; у операции видна подписка; переводы и «не учитывать» не участвуют", async t => {
+  const { call, es, ru } = await profile(t);
+  await csv(call, es, [
+    "n1,2026-09-07,-9.99,EUR,NETFLIX.COM · Pago con tarjeta · •• 1234", "n2,2026-10-07,-9.99,EUR,Netflix.com",
+    "n3,2026-11-07,-9.99,EUR,NETFLIX.COM", "t1,2026-09-01,-500.00,EUR,Traspaso", "t2,2026-10-01,-500.00,EUR,Traspaso",
+    "t3,2026-11-01,-500.00,EUR,Traspaso", "c1,2026-11-12,-3.50,EUR,Café Síntesis",
+  ]);
+  await csv(call, ru, ["r1,2026-09-15,-299.00,RUB,Синтетический Кинотеатр", "r2,2026-10-15,-299.00,RUB,Синтетический Кинотеатр",
+    "r3,2026-11-15,-299.00,RUB,Синтетический Кинотеатр"]);
+  await call("personal.label", { operations: ["t1", "t2", "t3"].map(id => ({ account: es, id })), sphere: "excluded", reason: "Синтетика" });
+  const { rows, upcoming } = await list(call);
+  assert.deepEqual(rows.map(row => [row.title, row.period, row.expectedMinor, row.currency, row.region, row.nextDate, row.state]), [
+    ["Синтетический Кинотеатр", "month", "29900", "RUB", "RU", "2026-12-15", "active"],
+    ["NETFLIX.COM", "month", "999", "EUR", "ES", "2026-12-07", "active"],
+  ]);
+  assert.deepEqual(upcoming.totals, [
+    { region: "ES", currency: "EUR", sphere: "personal", minor: "999", count: 1 },
+    { region: "RU", currency: "RUB", sphere: "personal", minor: "29900", count: 1 },
+  ]);
+  const { rows: operations } = await call<{ rows: { id: string; subscription: { title: string } | null }[] }>("personal.operations");
+  assert.deepEqual(operations.filter(row => row.subscription).map(row => [row.id, row.subscription!.title]).sort(), [
+    ["n1", "NETFLIX.COM"], ["n2", "NETFLIX.COM"], ["n3", "NETFLIX.COM"],
+    ["r1", "Синтетический Кинотеатр"], ["r2", "Синтетический Кинотеатр"], ["r3", "Синтетический Кинотеатр"],
+  ]);
+  const card = await call<{ operations: { id: string; accountTitle: string }[] }>("subscriptions.get", { id: rows[1].id });
+  assert.deepEqual(card.operations.map(row => row.id), ["n3", "n2", "n1"]);
+  assert.deepEqual(await list(call, { region: "RU" }).then(value => value.rows.map(row => row.title)), ["Синтетический Кинотеатр"]);
+});
+
+test("смена сферы подписки — без молчаливой переразметки; «Применить к её операциям» с предпросмотром и повтором", async t => {
+  const { call, es } = await profile(t);
+  await csv(call, es, ["a1,2026-09-20,-20.00,EUR,Synthetic AI sub", "a2,2026-10-20,-20.00,EUR,Synthetic AI sub",
+    "a3,2026-11-20,-20.00,EUR,Synthetic AI sub"]);
+  const [found] = (await list(call)).rows;
+  assert.deepEqual([found.sphere, found.category], ["personal", null]);
+  const updated = await call<View>("subscriptions.update", { id: found.id, sphere: "business", category: "subscriptions" });
+  assert.deepEqual([updated.sphere, updated.category, updated.edited], ["business", "subscriptions", ["sphere", "category"]]);
+  const spheres = async () => (await call<{ rows: { id: string; sphere: string; category: string | null }[] }>("personal.operations"))
+    .rows.map(row => [row.id, row.sphere, row.category]);
+  assert.deepEqual(await spheres(), [["a3", "personal", null], ["a2", "personal", null], ["a1", "personal", null]]);
+
+  const preview = await call<{ count: number; token: string; sphere: string }>("subscriptions.previewApply", { id: found.id });
+  assert.deepEqual([preview.count, preview.sphere], [3, "business"]);
+  await assert.rejects(call("subscriptions.applyToOperations", { id: found.id, confirmation: "0".repeat(64) }), { code: "conflict" });
+  assert.deepEqual(await call("subscriptions.applyToOperations", { id: found.id, confirmation: preview.token }), { id: found.id, changed: 3 });
+  assert.deepEqual(await spheres(), [["a3", "business", "subscriptions"], ["a2", "business", "subscriptions"], ["a1", "business", "subscriptions"]]);
+  // A repeat after a lost answer returns what it did then.
+  assert.deepEqual(await call("subscriptions.applyToOperations", { id: found.id, confirmation: preview.token }), { id: found.id, changed: 3 });
+  assert.equal((await call<{ count: number }>("subscriptions.previewApply", { id: found.id })).count, 0);
+});
+
+test("ручная подписка, повтор создания, «это не подписка», «отменена», объединение; прогноз по валютам и сферам", async t => {
+  const { call, es, db } = await profile(t);
+  await csv(call, es, ["s1,2026-09-03,-4.00,EUR,Synthetic Storage EU", "s2,2026-10-03,-4.00,EUR,Synthetic Storage EU",
+    "s3,2026-11-03,-4.00,EUR,Synthetic Storage EU", "x1,2026-09-04,-1.00,EUR,SYNTH STORAGE EXTRA", "x2,2026-10-04,-1.00,EUR,SYNTH STORAGE EXTRA",
+    "x3,2026-11-04,-1.00,EUR,SYNTH STORAGE EXTRA", "f1,2026-09-10,-30.00,EUR,Synthetic Fuel Club", "f2,2026-10-10,-30.00,EUR,Synthetic Fuel Club",
+    "f3,2026-11-10,-30.00,EUR,Synthetic Fuel Club"]);
+  const manual = { id: "5f0c1d6e-0000-4000-8000-000000000003", title: "Синтетический хостинг", minor: "1500", currency: "EUR",
+    region: "ES", period: "month", nextDate: "2026-12-20", sphere: "business", category: "subscriptions" };
+  const created = await call<View>("subscriptions.create", manual);
+  assert.deepEqual([created.origin, created.state, created.nextDate], ["manual", "active", "2026-12-20"]);
+  assert.deepEqual(await call("subscriptions.create", manual), created);
+  await assert.rejects(call("subscriptions.create", { ...manual, minor: "1600" }), { code: "conflict" });
+  await assert.rejects(call("subscriptions.create", { ...manual, id: "5f0c1d6e-0000-4000-8000-000000000004", region: undefined }),
+    { code: "invalid" });
+
+  const byTitle = async (title: string) => (await list(call)).rows.find(row => row.title === title)!;
+  const fuel = await byTitle("Synthetic Fuel Club");
+  await call("subscriptions.hide", { id: fuel.id, hidden: true });
+  assert.equal((await list(call)).rows.some(row => row.title === "Synthetic Fuel Club"), false);
+  assert.deepEqual((await list(call, { hidden: true })).rows.map(row => row.title), ["Synthetic Fuel Club"]);
+
+  const storage = await byTitle("Synthetic Storage EU");
+  const extra = await byTitle("SYNTH STORAGE EXTRA");
+  const merged = await call<View>("subscriptions.merge", { id: storage.id, other: extra.id });
+  assert.equal(merged.id, storage.id);
+  assert.deepEqual(await call("subscriptions.merge", { id: storage.id, other: extra.id }), merged);
+  assert.equal((await call<{ operations: unknown[] }>("subscriptions.get", { id: storage.id })).operations.length, 6);
+  assert.deepEqual((await list(call)).rows.map(row => row.title), ["Синтетический хостинг", "Synthetic Storage EU"]);
+
+  const forecast = await call<Forecast>("subscriptions.forecast", { horizon: "30d" });
+  assert.deepEqual(forecast.payments.map(row => [row.title, row.date, row.minor, row.sphere]), [
+    ["Synthetic Storage EU", "2026-12-04", "100", "personal"], ["Синтетический хостинг", "2026-12-20", "1500", "business"],
+  ]);
+  await call("subscriptions.cancel", { id: created.id, date: "2026-12-01" });
+  assert.deepEqual((await call<Forecast>("subscriptions.forecast", { horizon: "30d" })).totals,
+    [{ region: "ES", currency: "EUR", sphere: "personal", minor: "100", count: 1 }]);
+  const journal = () => db.prepare("SELECT action FROM ledger_subscription_journal ORDER BY sequence").all().map(row => (row as { action: string }).action);
+  assert.deepEqual(journal(), ["create", "hide", "merge", "cancel"]);
+  await call("subscriptions.cancel", { id: created.id, date: "2026-12-01" });
+  assert.deepEqual(journal(), ["create", "hide", "merge", "cancel"]);
+});
+
+test("отказ сеанса до обработчика ничего не меняет", async t => {
+  const { call, rpc, post, token, es, db } = await profile(t);
+  await csv(call, es, ["a1,2026-09-20,-20.00,EUR,Synthetic AI sub", "a2,2026-10-20,-20.00,EUR,Synthetic AI sub",
+    "a3,2026-11-20,-20.00,EUR,Synthetic AI sub"]);
+  const [found] = (await list(call)).rows;
+  await post("/owner/revoke", token);
+  await assert.rejects(rpc("subscriptions.hide", { token, id: found.id, hidden: true }), { code: "forbidden", message: sessionRefusedMessage });
+  assert.equal((db.prepare("SELECT count(*) AS n FROM ledger_subscription_decisions").get() as { n: number }).n, 0);
+});

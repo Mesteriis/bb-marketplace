@@ -19,6 +19,8 @@ export const personalOperation = operationKey.extend({
   invoice: z.strictObject({ archive: z.string(), year: z.int(), number: z.union([z.int(), z.string()]) }).nullable(),
   /** The expense whose «Потрачено» names this debit. */
   expense: z.strictObject({ projectId: z.string(), expenseId: z.string() }).nullable(),
+  /** The subscription this debit belongs to (part 4); null when none. */
+  subscription: z.strictObject({ id: z.string(), title: z.string() }).nullable(),
 });
 export type PersonalOperation = z.output<typeof personalOperation>;
 

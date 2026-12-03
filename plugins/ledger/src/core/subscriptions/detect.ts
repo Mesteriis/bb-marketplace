@@ -38,7 +38,8 @@ export function shortHash(text: string) {
 }
 
 const absolute = (minor: string) => minor.replace(/^-/u, "");
-const byDate = (a: Charge, b: Charge) => a.date.localeCompare(b.date) || a.account.localeCompare(b.account) || a.id.localeCompare(b.id);
+const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+const byDate = (a: Charge, b: Charge) => compare(a.date, b.date) || compare(a.account, b.account) || compare(a.id, b.id);
 
 /** Debits that may be a subscription's: not a transfer between own accounts, not «не учитывать». */
 export const eligible = (row: Charge) => row.minor.startsWith("-") && row.minor !== "-0"
@@ -133,16 +134,15 @@ export const overdue = (nextDate: string, period: Period, today: string) => days
  * last; tariffs that never run at the same time are one subscription whose price changed.
  */
 function tariffs(rows: readonly Charge[]) {
-  const bySize = [...rows].sort((a, b) => {
-    const difference = BigInt(absolute(a.minor)) - BigInt(absolute(b.minor));
-    return difference < 0n ? -1 : difference > 0n ? 1 : byDate(a, b);
-  });
+  // Minor units of a charge fit a double exactly far beyond any real price; the sort runs on numbers.
+  const sized = rows.map(row => ({ row, size: Number(absolute(row.minor)) }))
+    .sort((a, b) => a.size - b.size || byDate(a.row, b.row));
   const chains: Charge[][] = [];
-  for (const row of bySize) {
-    const chain = chains[chains.length - 1];
-    const previous = chain?.[chain.length - 1];
-    if (previous && BigInt(absolute(row.minor)) * 2n <= BigInt(absolute(previous.minor)) * 3n) chain.push(row);
+  let previous = -1;
+  for (const { row, size } of sized) {
+    if (previous >= 0 && size * 2 <= previous * 3) chains[chains.length - 1].push(row);
     else chains.push([row]);
+    previous = size;
   }
   const spans = chains.map(chain => [...chain].sort(byDate)).sort((a, b) => byDate(a[0], b[0]));
   const merged: Charge[][] = [];

@@ -92,6 +92,11 @@ export function createZenmoneyService(deps: {
     personal: {
       hints: hintsByOperation,
       hidden: () => new Set(ledger.hidden().map(row => keyOf(row.account, row.id))),
+      /** Operations in Ledger with an open «Требует решения»: the subscriptions leave them out until it is settled. */
+      waiting() {
+        const open = new Set(ledger.decisions().map(row => row.key));
+        return new Set(ledger.links().filter(link => open.has(link.key)).map(link => keyOf(link.account, link.id)));
+      },
     },
     running: () => running !== undefined,
     sync(): Promise<ApplyCounts> {

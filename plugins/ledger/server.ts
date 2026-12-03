@@ -28,6 +28,7 @@ import { registerAccounts } from "./src/adapters/bb/accounts/rpc.ts";
 import { openTransfers } from "./src/adapters/bb/accounts/transfers.ts";
 import { maskStoredCards } from "./src/adapters/bb/accounts/mask-migration.ts";
 import { openPersonal, registerPersonalRpc } from "./src/adapters/bb/composition/personal.ts";
+import { openSubscriptions, registerSubscriptionsRpc } from "./src/adapters/bb/composition/subscriptions.ts";
 import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composition/zenmoney.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.ts";
@@ -284,11 +285,17 @@ export default function plugin(bb: BbPluginApi) {
     imports: createAccountImport({ store: accounts, bank, accounting }),
   });
   let zenmoneyHints: ReturnType<typeof registerZenmoneyScreen>["personal"] | undefined;
+  // Bound once the subscriptions open below: «Личные финансы» show each operation's subscription.
+  let subscriptionIndex: ReturnType<typeof openSubscriptions>["index"] | undefined;
   const personal = openPersonal(db, accounts, payroll, actor, {
     hints: () => zenmoneyHints?.hints() ?? new Map(), hidden: () => zenmoneyHints?.hidden() ?? new Set(),
-  });
+  }, rows => subscriptionIndex?.(rows) ?? new Map());
   labelNew = personal.labelNew;
   registerPersonalRpc(owner.scoped("archive"), personal, requireArchive);
+  const subscriptions = openSubscriptions(db, { personal, accounts, today: () => civilDay(new Date(), timeZone),
+    waiting: () => zenmoneyHints?.waiting() ?? new Set() });
+  subscriptionIndex = subscriptions.index;
+  registerSubscriptionsRpc(owner.scoped("archive"), subscriptions, requireArchive);
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
     db, opened: zenmoney, accounts: () => accounts.views(), stored: () => labelNew?.(), resolveActor: requireArchive,
     session: () => owner.token(), sessionAlive: token => permittedSession(token),
