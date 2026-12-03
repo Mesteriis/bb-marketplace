@@ -641,3 +641,33 @@ describe("RdpPage: relay panel", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
   });
 });
+
+it("keeps the relay action focusable while starting, so Escape dismisses the panel", async () => {
+  let finish!: () => void;
+  const request = new Promise<{ state: "waiting"; port: null }>((resolve) => {
+    finish = () => resolve({ state: "waiting", port: null });
+  });
+  const onRelay = vi.fn(async (_handle: SessionHandle, port?: number | null) =>
+    port === 8080 ? request : { state: "off" as const, port: null });
+  const { say } = await connect(props({ onRelay, embedded: true }));
+  await say({ type: "state", state: "desktop_ready" });
+  await flush();
+
+  const trigger = screen.getByRole("button", { name: /ретрансляция.*выключена/i });
+  fireEvent.click(trigger);
+  type("Порт сервиса на ноутбуке", "8080");
+  const start = screen.getByRole<HTMLButtonElement>("button", { name: "Включить" });
+  start.focus();
+  fireEvent.click(start);
+
+  expect(start.disabled).toBe(false);
+  expect(start.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(start);
+  expect(onRelay.mock.calls.filter(([, port]) => port === 8080)).toHaveLength(1);
+  fireEvent.keyDown(start, { key: "Escape" });
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(trigger);
+
+  await act(async () => finish());
+  expect(document.activeElement).toBe(trigger);
+});

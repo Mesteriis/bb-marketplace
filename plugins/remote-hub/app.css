@@ -1351,6 +1351,11 @@
   width: 100%;
 }
 
+.rh-rdp-relay-panel button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .rh-rdp-relay-panel .rh-relay-stop {
   color: var(--destructive, #ffaeaa);
 }
