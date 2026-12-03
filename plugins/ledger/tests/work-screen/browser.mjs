@@ -95,7 +95,8 @@ test("the mounted WorkScreens save client settlement and discard private data on
   await client.selectOption("other");
   await profile.getByText("Расчёты по этому договору не настроены.").waitFor();
   assert.equal(await profile.getByText("synthetic-account", { exact: true }).count(), 0);
-  assert.deepEqual(calls.at(-1), {
+  // The client card reads its Jira connections too; the settlement read is the last one of its kind.
+  assert.deepEqual(calls.filter(call => /settlement/i.test(call.method)).at(-1), {
     sessionId: "first", method: "registry.settlementForContract", input: { clientId: "other", contractId: "other-contract" },
   });
   await client.selectOption("client");

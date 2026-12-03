@@ -544,11 +544,11 @@ test("История читает старый журнал и все виды �
     const rows = feed.locator("tbody tr:not(.ledger-table-group)");
     assert.equal(await rows.count(), 30);
     assert.deepEqual(await rows.evaluateAll(list => list.slice(0, 5).map(row => [...row.cells].slice(1).map(cell => cell.textContent))), [
-      ["Завершена ставка", "Реестр", "dated"], ["Добавлена ставка", "Реестр", "dated"], ["Добавлен проект", "Реестр", "Без Jira"],
+      ["Завершена ставка", "Реестр", "Ставка · Без Jira"], ["Добавлена ставка", "Реестр", "Ставка · Без Jira"], ["Добавлен проект", "Реестр", "Без Jira"],
       ["Изменён проект", "Реестр", "Учебный проект"], ["Изменён проект", "Реестр", "Новое название"],
     ]);
     // The object leads to its section.
-    await rows.first().getByRole("button", { name: "Открыть: dated" }).click();
+    await rows.first().getByRole("button", { name: "Открыть: Ставка · Без Jira" }).click();
     await page.getByRole("heading", { name: "Договоры", level: 1, exact: true }).waitFor();
     await section("История").click();
     await page.getByText("Журнал переноса MacTower", { exact: true }).click();
