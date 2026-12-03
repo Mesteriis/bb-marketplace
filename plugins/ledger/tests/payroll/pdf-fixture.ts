@@ -85,14 +85,18 @@ export function compressedBombPdf(deflate: (data: Uint8Array) => Uint8Array, rep
   return pdfWithStream(deflate(new TextEncoder().encode("BT /F1 9 Tf 10 10 Td (a) Tj ET\n".repeat(repeat))));
 }
 
-/** A one-page PDF whose content is the given Flate-compressed bytes (for raw-byte bombs). */
-export function pdfWithStream(content: Uint8Array) {
+/**
+ * A one-page PDF whose content stream is `content` with the given stream dictionary entries (default: Flate).
+ * `indirectLength` puts /Length in its own object, as some producers do.
+ */
+export function pdfWithStream(content: Uint8Array, entries = "/Filter /FlateDecode", indirectLength = false) {
   const head = assemble([
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
-    `<< /Length ${content.length} /Filter /FlateDecode >>\nstream\n@@STREAM@@\nendstream`,
+    `<< /Length ${indirectLength ? "6 0 R" : content.length} ${entries} >>\nstream\n@@STREAM@@\nendstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    String(content.length),
   ]);
   // Offsets were counted with a placeholder; rebuild with the binary stream in its place and fixed offsets.
   const [before, after] = head.split("@@STREAM@@");
@@ -103,3 +107,54 @@ export function pdfWithStream(content: Uint8Array) {
   const bytes = (text: string) => new Uint8Array([...text].map(char => char.charCodeAt(0)));
   return new Uint8Array([...bytes(before), ...content, ...bytes(fixed)]);
 }
+
+/**
+ * LZW as PDF's LZWDecode reads it (EarlyChange 1), kept at 9-bit codes by a clear code before the table grows: enough
+ * for tests, simple to trust (pdf.js reads it back in the tests).
+ */
+export function lzw(data: Uint8Array) {
+  const out: number[] = [];
+  let buffer = 0;
+  let bits = 0;
+  const put = (code: number) => {
+    buffer = (buffer << 9) | code;
+    bits += 9;
+    while (bits >= 8) {
+      out.push((buffer >> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+    buffer &= (1 << bits) - 1;
+  };
+  let table = new Map<number, number>();
+  let next = 258;
+  put(256);
+  let current = -1;
+  for (const byte of data) {
+    if (current < 0) {
+      current = byte;
+      continue;
+    }
+    const key = current * 256 + byte;
+    const known = table.get(key);
+    if (known !== undefined) {
+      current = known;
+      continue;
+    }
+    put(current);
+    table.set(key, next++);
+    current = byte;
+    if (next >= 500) {
+      put(current);
+      put(256);
+      table = new Map();
+      next = 258;
+      current = -1;
+    }
+  }
+  if (current >= 0) put(current);
+  put(257);
+  if (bits > 0) out.push((buffer << (8 - bits)) & 0xff);
+  return new Uint8Array(out);
+}
+
+export const hex = (data: Uint8Array) => new TextEncoder().encode(Buffer.from(data).toString("hex") + ">");

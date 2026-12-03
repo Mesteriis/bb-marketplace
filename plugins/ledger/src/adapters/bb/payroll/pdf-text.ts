@@ -5,12 +5,16 @@
 // - Before pdf.js, the child inflates every Flate stream under a total budget: a decompression bomb is refused cheaply.
 // - The parent measures the child's resident memory and kills it past the limit, and kills it on the timer: pdf.js
 //   inflates outside the JS heap, so only a separate process and the parent's own watch bound it.
+// - The child dies with the parent: a watchdog thread in the child checks the parent every 200 ms and kills its own
+//   process (pdf.js inflates synchronously, so the child's main thread cannot notice); the parent also kills the
+//   child when the plugin is disposed or the host exits.
 // - The child's output is discarded, so nothing from a PDF reaches the plugin log.
-import { execFile, fork } from "node:child_process";
+import { execFile, fork, type ChildProcess } from "node:child_process";
+import { Worker } from "node:worker_threads";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { inflateSync } from "node:zlib";
 import { ReconciliationError } from "../../../core/reconciliation/payment.ts";
+import { withinDecodeBudget } from "./pdf-budget.ts";
 
 /** `lasting`: the same file will fail again (not a PDF, password, too big); otherwise a limit, a crash or the clock. */
 export class PdfTextError extends ReconciliationError {
@@ -27,6 +31,9 @@ export type PdfTextOptions = {
   inflateBudgetMb?: number;
   /** The child's resident memory past which the parent kills it. */
   rssLimitMb?: number;
+  /** Tests only: told the child's pid once it runs; another module to start as the child. */
+  onChild?(pid: number): void;
+  childModule?: string;
 };
 
 export const pdfTimeoutMs = 20_000;
@@ -37,47 +44,32 @@ const childFlag = "LEDGER_PDF_TEXT_CHILD";
 const watchEveryMs = 100;
 
 type Failure = "encrypted" | "unreadable" | "pages" | "bomb";
-const failures: Record<Failure | "limit" | "unavailable", PdfTextError> = {
+const failures: Record<Failure | "memory" | "limit" | "unavailable", PdfTextError> = {
   encrypted: new PdfTextError("PDF защищён паролем.", true),
   unreadable: new PdfTextError("Файл не читается как PDF.", true),
   pages: new PdfTextError("В PDF слишком много страниц.", true),
   bomb: new PdfTextError("PDF слишком велик или сложен для разбора.", true),
+  // The same file grows the same way: past the memory limit is a property of the file, remembered for payslips.
+  memory: new PdfTextError("PDF слишком велик или сложен для разбора.", true),
   limit: new PdfTextError("PDF слишком велик или сложен для разбора.", false),
   unavailable: new PdfTextError("Чтение PDF на сервере сейчас недоступно.", false),
 };
 
 type Piece = [text: string, height: number, endsLine: boolean];
 type Request = { pdf: string; maxPages: number; inflateBudget: number | null };
-type Answer = { pages: Piece[][] } | { failed: Failure };
+type Answer = { pages: Piece[][] } | { failed: Failure } | { ready: true };
 
-/** Inflates each Flate stream with what is left of the budget; false when the file would inflate beyond it. */
-function withinInflateBudget(bytes: Buffer, budget: number) {
-  const text = bytes.toString("latin1");
-  const start = /stream\r?\n/g;
-  let left = budget;
-  for (let match = start.exec(text); match; match = start.exec(text)) {
-    const before = text.lastIndexOf("<<", match.index);
-    const dictionary = before < 0 ? "" : text.slice(before, match.index);
-    if (!/\/FlateDecode/.test(dictionary) || !/>>\s*$/.test(dictionary)) continue;
-    const begin = match.index + match[0].length;
-    const length = /\/Length (\d+)(?! \d+ R)/.exec(dictionary);
-    const end = length ? begin + Number(length[1]) : text.indexOf("endstream", begin);
-    if (end <= begin) continue;
-    try {
-      left -= inflateSync(bytes.subarray(begin, end), { maxOutputLength: Math.max(1, left) }).length;
-    } catch (error) {
-      if (error instanceof RangeError || (error as { code?: string }).code === "ERR_BUFFER_TOO_LARGE") return false;
-      // Encrypted or damaged streams cannot be measured here; pdf.js decides, under the parent's watch.
-    }
-    if (left <= 0) return false;
-    start.lastIndex = end;
-  }
-  return true;
-}
+/** Runs on its own thread in the child, so it fires even while pdf.js holds the child's main thread. */
+const watchdogSource = String.raw`
+const { workerData } = require("node:worker_threads");
+setInterval(() => {
+  if (process.ppid !== workerData.parent) process.kill(process.pid, "SIGKILL");
+}, 200);
+`;
 
 async function answer({ pdf, maxPages, inflateBudget }: Request): Promise<Answer> {
   const bytes = Buffer.from(pdf, "base64");
-  if (inflateBudget !== null && !withinInflateBudget(bytes, inflateBudget)) return { failed: "bomb" };
+  if (inflateBudget !== null && !withinDecodeBudget(bytes, inflateBudget)) return { failed: "bomb" };
   let document;
   try {
     const { getDocumentProxy } = await import("unpdf");
@@ -104,8 +96,11 @@ async function answer({ pdf, maxPages, inflateBudget }: Request): Promise<Answer
   }
 }
 
-// The child: answer one request and leave.
+// The child: watch the parent, say it runs, answer one request and leave.
 if (process.env[childFlag] === "1" && process.send) {
+  new Worker(watchdogSource, { eval: true, workerData: { parent: process.ppid } }).unref();
+  process.once("disconnect", () => process.exit(1));
+  process.send({ ready: true } satisfies Answer);
   process.once("message", (request: Request) => {
     void answer(request).catch((): Answer => ({ failed: "unreadable" }))
       .then(result => process.send!(result, () => process.exit(0)));
@@ -119,17 +114,30 @@ async function residentMb(pid: number): Promise<number | null> {
     const match = /VmRSS:\s+(\d+) kB/.exec(status);
     if (match) return Number(match[1]) / 1024;
   } catch {}
-  return new Promise(resolve => execFile("ps", ["-o", "rss=", "-p", String(pid)], { timeout: 2000 }, (error, stdout) => {
+  return new Promise(resolve => execFile("/bin/ps", ["-o", "rss=", "-p", String(pid)], { timeout: 2000 }, (error, stdout) => {
     const kb = Number(String(stdout).trim());
     resolve(error || !Number.isFinite(kb) || kb <= 0 ? null : kb / 1024);
   }));
 }
 
+const running = new Set<ChildProcess>();
+let exitHook = false;
+
+/** Kills the reader children still running: on plugin dispose, and when the host process exits. */
+export function stopPdfReading() {
+  for (const child of running) if (child.exitCode === null) child.kill("SIGKILL");
+  running.clear();
+}
+
 function extract(bytes: Uint8Array, options: PdfTextOptions): Promise<Piece[][]> {
+  if (!exitHook) {
+    exitHook = true;
+    process.once("exit", stopPdfReading);
+  }
   return new Promise((resolve, reject) => {
-    let child: ReturnType<typeof fork>;
+    let child: ChildProcess;
     try {
-      const module = fileURLToPath(import.meta.url);
+      const module = options.childModule ?? fileURLToPath(import.meta.url);
       child = fork(module, [], {
         execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"],
         env: { [childFlag]: "1", ELECTRON_RUN_AS_NODE: "1", PATH: process.env.PATH ?? "" },
@@ -138,12 +146,16 @@ function extract(bytes: Uint8Array, options: PdfTextOptions): Promise<Piece[][]>
       reject(failures.unavailable);
       return;
     }
+    running.add(child);
+    if (child.pid !== undefined) options.onChild?.(child.pid);
     let settled = false;
+    let ready = false;
     const finish = (outcome: () => void) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       clearInterval(watch);
+      running.delete(child);
       if (child.exitCode === null) child.kill("SIGKILL");
       outcome();
     };
@@ -155,14 +167,19 @@ function extract(bytes: Uint8Array, options: PdfTextOptions): Promise<Piece[][]>
       measuring = true;
       void residentMb(child.pid).then(size => {
         measuring = false;
-        if (size !== null && size > limit) finish(() => reject(failures.limit));
+        if (size !== null && size > limit) finish(() => reject(failures.memory));
       });
     }, watchEveryMs);
-    child.once("message", (message: Answer) => finish(() =>
-      "pages" in message ? resolve(message.pages) : reject(failures[message.failed] ?? failures.unreadable)));
-    // A crash or an exit before the answer: a limit, not a property of the file.
-    child.once("error", () => finish(() => reject(failures.limit)));
-    child.once("exit", () => finish(() => reject(failures.limit)));
+    child.on("message", (message: Answer) => {
+      if ("ready" in message) {
+        ready = true;
+        return;
+      }
+      finish(() => "pages" in message ? resolve(message.pages) : reject(failures[message.failed] ?? failures.unreadable));
+    });
+    // Gone before saying it runs: the reader could not start (e.g. no plugin SDK beside it). Gone later: a crash.
+    child.once("error", () => finish(() => reject(ready ? failures.limit : failures.unavailable)));
+    child.once("exit", () => finish(() => reject(ready ? failures.limit : failures.unavailable)));
     const budget = options.inflateBudgetMb ?? pdfInflateBudgetMb;
     child.send({
       pdf: Buffer.from(bytes).toString("base64"), maxPages: pdfMaxPages,

@@ -2,6 +2,7 @@ import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } fr
 import { payrollRpcSchemas } from "../../../core/payroll/contract.ts";
 import { ReconciliationError } from "../../../core/reconciliation/payment.ts";
 import type { Actor } from "../../../core/registry/model.ts";
+import { stopPdfReading } from "../payroll/pdf-text.ts";
 import type { Payroll } from "../payroll/service.ts";
 
 /** The owner's payroll RPC; `bb` is already scoped to the owner's archive right. */
@@ -16,6 +17,7 @@ export function registerPayroll(bb: BbPluginApi, payroll: Payroll, resolveActor:
     }
   }
   const selection = ({ clientId, contractId }: { clientId: string; contractId: string }) => ({ clientId, contractId });
+  bb.onDispose(stopPdfReading);
   bb.rpc.register(defineRpcContract(payrollRpcSchemas), {
     "payroll.view": input => run(actor => payroll.view(selection(input), actor)),
     "payroll.previewImport": input => run(() => payroll.previewImport(input)),
