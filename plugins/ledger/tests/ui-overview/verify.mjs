@@ -36,6 +36,7 @@ async function seed(bb, rpc, token) {
   let number = 0;
   const expense = (date, minor, currency = "EUR") => rpc("expense_save", { token, projectId: "project", id: `e${++number}`,
     supplier: "Поставщик проверки", category: "other", date, minor, currency, basis: "Проверка" });
+  await expense("2026-07-10", "10000");
   await expense("2026-09-05", "160000");
   await expense("2026-10-05", "248000");
   await expense("2026-11-03", "120000");
@@ -81,7 +82,7 @@ test("обзор: показатели, движение денег, ближа�
   // 3. Money by month: a figure with a hidden table for screen readers, six months listed.
   const chart = body.getByRole("figure", { name: "Движение денег" });
   assert.deepEqual(await chart.locator("table tbody tr").evaluateAll(rows => rows.map(row => [...row.cells].map(cell => cell.textContent))), [
-    ["Июнь", `0,00${nb}€`, `0,00${nb}€`], ["Июль", `0,00${nb}€`, `0,00${nb}€`], ["Август", `0,00${nb}€`, `0,00${nb}€`],
+    ["Июнь", `0,00${nb}€`, `0,00${nb}€`], ["Июль", `0,00${nb}€`, `100,00${nb}€`], ["Август", `0,00${nb}€`, `0,00${nb}€`],
     ["Сентябрь", `5${nb}200,00${nb}€`, `1${nb}600,00${nb}€`], ["Октябрь", `7${nb}350,00${nb}€`, `2${nb}480,00${nb}€`],
     ["Ноябрь", `6${nb}400,00${nb}€`, `1${nb}850,00${nb}€`],
   ]);

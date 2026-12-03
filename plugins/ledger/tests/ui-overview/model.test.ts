@@ -36,8 +36,13 @@ test("показатели месяца: тон по знаку разницы",
     note: `и 9${nb}900,00${nb}₽ в другой валюте, не пересчитаны` });
 });
 
-test("месяцы графика: три последних всегда, ещё три — только на широком экране", () => {
+test("месяцы графика: три последних всегда, ещё три — только на широком экране и только с данными", () => {
+  // June to August are empty: the chart shows September to November only.
   assert.deepEqual(chartGroups(base).map(group => [group.id, group.label, group.wide]), [
+    ["2026-09", "Сентябрь", false], ["2026-10", "Октябрь", false], ["2026-11", "Ноябрь", false],
+  ]);
+  const july = { ...base, months: base.months.map(row => row.id === "2026-07" ? { ...row, spentMinor: "10000" } : row) };
+  assert.deepEqual(chartGroups(july).map(group => [group.id, group.label, group.wide]), [
     ["2026-06", "Июнь", true], ["2026-07", "Июль", true], ["2026-08", "Август", true],
     ["2026-09", "Сентябрь", false], ["2026-10", "Октябрь", false], ["2026-11", "Ноябрь", false],
   ]);

@@ -42,10 +42,13 @@ export function generalLine(summary: OverviewSummary) {
   return `Общие расходы предпринимателя: ${amount(general.minor, summary.currency)}, не распределены`;
 }
 
-/** Bars by month: the last three always, the three before them only where the chart is wide. */
+/** Bars by month: the last three always, the three before them only where the chart is wide and they hold data. */
 export function chartGroups(summary: OverviewSummary) {
-  const count = summary.months.length;
-  return summary.months.map((row, index) => ({
+  // The earlier months join only when they hold something: three empty months would take half the chart.
+  const earlier = summary.months.slice(0, -3);
+  const shown = earlier.some(row => row.receivedMinor !== "0" || row.spentMinor !== "0") ? summary.months : summary.months.slice(-3);
+  const count = shown.length;
+  return shown.map((row, index) => ({
     id: row.id, label: monthTitle(row.id).split(" ")[0], wide: index < count - 3,
     values: [
       { series: "received" as const, minor: row.receivedMinor, label: amount(row.receivedMinor, summary.currency), short: whole(row.receivedMinor, summary.currency) },
