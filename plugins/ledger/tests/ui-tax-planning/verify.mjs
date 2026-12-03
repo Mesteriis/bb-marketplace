@@ -155,7 +155,7 @@ try {
   await page.getByRole("alert").waitFor();
   await shown("Прогноз временно недоступен");
   refusePreview = false;
-  await page.getByRole("button", { name: /III квартал|2026-09-30/ }).click();
+  await page.getByRole("button", { name: /^30\.09\.2026 · / }).click();
   await metric("Резерв", "140,00 €");
   await page.waitForFunction(() => document.activeElement?.textContent?.startsWith("Версия прогноза"));
 
