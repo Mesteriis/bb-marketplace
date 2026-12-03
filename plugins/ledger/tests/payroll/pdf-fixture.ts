@@ -1,0 +1,55 @@
+// Builds small synthetic PDFs for tests: every page is a list of text cells written in stream order.
+// A single-byte font with a ToUnicode map carries any characters (₽, Cyrillic) without embedding a font.
+
+export type Cell = { text: string; x: number; y: number };
+
+export function syntheticPdf(pages: readonly (readonly Cell[])[]): Uint8Array {
+  const chars = [...new Set(pages.flatMap(page => page.flatMap(cell => [...cell.text])))];
+  if (chars.length > 250) throw new Error("Слишком много разных символов для синтетического PDF.");
+  const code = new Map(chars.map((char, index) => [char, index + 1]));
+  const hex = (value: number, width: number) => value.toString(16).toUpperCase().padStart(width, "0");
+  const encode = (text: string) => [...text].map(char => hex(code.get(char)!, 2)).join("");
+  const unicode = (char: string) => Array.from({ length: char.length }, (_, i) => hex(char.charCodeAt(i), 4)).join("");
+  const cmap = [
+    "/CIDInit /ProcSet findresource begin 12 dict begin begincmap",
+    "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
+    "/CMapName /Synthetic def /CMapType 2 def",
+    "1 begincodespacerange <00> <FF> endcodespacerange",
+    `${chars.length} beginbfchar`,
+    ...chars.map(char => `<${hex(code.get(char)!, 2)}> <${unicode(char)}>`),
+    "endbfchar endcmap CMapName currentdict /CMap defineresource pop end end",
+  ].join("\n");
+
+  const objects: string[] = [];
+  const add = (body: string) => objects.push(body);
+  const pageIds = pages.map((_, index) => 5 + index * 2);
+  add("<< /Type /Catalog /Pages 2 0 R >>");
+  add(`<< /Type /Pages /Kids [${pageIds.map(id => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`);
+  add(`<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 1 /LastChar ${chars.length} ` +
+    `/Widths [${chars.map(() => 500).join(" ")}] /ToUnicode 4 0 R >>`);
+  add(`<< /Length ${cmap.length} >>\nstream\n${cmap}\nendstream`);
+  for (const [index, page] of pages.entries()) {
+    const content = page.map(cell => `BT /F1 9 Tf ${cell.x} ${cell.y} Td <${encode(cell.text)}> Tj ET`).join("\n");
+    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> ` +
+      `/Contents ${pageIds[index] + 1} 0 R >>`);
+    add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  }
+
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  for (const [index, body] of objects.entries()) {
+    offsets.push(out.length);
+    out += `${index + 1} 0 obj\n${body}\nendobj\n`;
+  }
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  out += offsets.map(offset => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new Uint8Array([...out].map(char => char.charCodeAt(0)));
+}
+
+/** Lays lines out top to bottom; a line given as an array becomes cells on one row, left to right. */
+export function page(lines: readonly (string | readonly string[])[]): Cell[] {
+  return lines.flatMap((line, row) => (typeof line === "string" ? [line] : line)
+    .map((text, column) => ({ text, x: 40 + column * 120, y: 800 - row * 12 })));
+}
