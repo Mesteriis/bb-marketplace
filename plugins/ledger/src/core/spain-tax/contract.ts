@@ -18,6 +18,7 @@ export const vatTreatment = z.enum([
 ]);
 /** Where a purchase's regime comes from: the owner's word on the invoice, a hint from the expense, the supplier's place. */
 export const vatBasis = z.enum(["invoice", "invoice_hint", "supplier", "none"]);
+export type VatBasis = z.output<typeof vatBasis>;
 export type VatTreatment = z.output<typeof vatTreatment>;
 
 export const vatRow = z.strictObject({
