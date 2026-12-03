@@ -94,7 +94,10 @@ test("BBVA XLSX в личный счёт: три операции, повтор 
 
 test("счёт клиента оплачен на личный счёт: сопоставлен, «Обзор» показывает оплату", async t => {
   const { call, db } = await profile(t);
-  db.exec("INSERT INTO imported_invoices VALUES ('arch',2026,1,'2026-10','EUR','717500',X'00','x',X'00','y')");
+  // The archived invoice carries real digests of its record and PDF, as the backup checks them.
+  const { createHash } = await import("node:crypto");
+  const digest = createHash("sha256").update(Buffer.from([0])).digest("hex");
+  db.prepare("INSERT INTO imported_invoices VALUES ('arch',2026,1,'2026-10','EUR','717500',X'00',?,X'00',?)").run(digest, digest);
   const { id } = await call("accounts.create", personal) as { id: string };
   await importStatement(call, { id, format: "csv",
     content: "id,date,amount,currency,description\np1,2026-11-10,7175.00,EUR,Оплата счёта № 1\n" });
@@ -111,6 +114,11 @@ test("счёт клиента оплачен на личный счёт: соп�
   assert.deepEqual(overview.months.at(-1), { id: "2026-11", receivedMinor: "717500", spentMinor: "0" });
   // A personal account is never part of the legacy pool.
   assert.equal((await call("workspace.reporting") as { accounts: string[] }).accounts.includes(id), false);
+  // The payment is in the history and the profile still backs up: the receipt checks accept an owner's account.
+  assert.ok((await call("workspace.activity") as { title: string }[]).some(row => row.title === "Подтверждена банковская сверка"));
+  const { capture } = await import("../../src/adapters/bb/backup/snapshot.ts");
+  const wrapped = { exec: (sql: string) => db.exec(sql), prepare: (sql: string) => db.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql) };
+  assert.ok(capture(wrapped, "2026-12-03T10:00:00.000Z", 10_000_000).length > 0);
 });
 
 test("перевод между своими счетами: предложен, подтверждён, не ждёт сверки; обмен валют не предлагается", async t => {
@@ -177,4 +185,26 @@ test("справка кредитной карты Т-Банка: импорт �
   const { suggested } = await call("accounts.transfers") as { suggested: { from: { account: string; id: string }; to: { account: string; id: string } }[] };
   assert.deepEqual(suggested.map(row => [row.from, row.to]), [[{ account: current.id, id: "payoff" },
     { account: id, id: "tbank:2026-11-20T14:05/2026-11-20T14:05/5000000/1234" }]]);
+});
+
+test("квартальный пакет: оплата счёта клиента на личный счёт попадает в сверенные платежи", async t => {
+  const { quarterSnapshot } = await import("../../src/adapters/bb/export/sources.ts");
+  const { call, db } = await profile(t);
+  db.exec("INSERT INTO imported_invoices VALUES ('arch',2026,1,'2026-10','EUR','717500',X'00','x',X'00','y')");
+  const { id } = await call("accounts.create", personal) as { id: string };
+  await importStatement(call, { id, format: "csv", content: "id,date,amount,currency,description\np1,2026-11-10,7175.00,EUR,Оплата счёта № 1\n" });
+  const input = { ...contract, operation: { account: id, id: "p1" }, invoice: { archive: "arch", year: 2026, number: 1 }, feeMinor: "0" };
+  const proposal = await call("bank.propose", input) as { token: string };
+  await call("bank.confirm", { ...input, confirmation: proposal.token, reason: null });
+  const wrapped = { exec: (sql: string) => db.exec(sql), prepare: (sql: string) => db.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql) };
+  const sources = {
+    expenses: { list: () => [], readOriginals: () => [] },
+    taxArchive: { list: () => ({ items: [], next: null }), get: () => null, file: () => ({ contentBase64: "" }) },
+    reconciliation: { unmatched: () => [] },
+    billing: { readIssued: () => [], readExpected: () => [] },
+  } as unknown as Parameters<typeof quarterSnapshot>[1];
+  const snapshot = quarterSnapshot(wrapped, sources, { id: "owner", role: "owner" },
+    { projectId: "project", taxpayerId: "biz", year: 2026, quarter: 4, id: "q", accounts: ["bbva-autonomo"], questions: [], expenseTax: [] }, []);
+  assert.deepEqual(snapshot.confirmed.map(row => [row.account, row.id, row.net_minor, row.archive, row.number]),
+    [[id, "p1", "717500", "arch", 1]]);
 });

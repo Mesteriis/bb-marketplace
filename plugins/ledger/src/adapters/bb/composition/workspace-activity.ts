@@ -80,7 +80,8 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
           : db.prepare(`SELECT * FROM (${sql}) ORDER BY at DESC, id DESC`).all().filter(row => {
             const account = String(row.account);
             const binding = accounting.byAccount(account);
-            return binding ? binding.contour === "autonomo" && binding.currency === row.currency : accounting.legacy(account);
+            return binding ? binding.contour === "autonomo" && binding.currency === row.currency
+              : accounting.legacy(account) || accounting.ownAccount(account);
           }).slice(0, 100);
         return rows.map(row => ({
           id: `${kind}:${row.id}`, title, at: row.at === null ? null : String(row.at), detail: String(row.detail ?? ""),
