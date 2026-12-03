@@ -27,17 +27,18 @@ import { BackupPanel } from "./backup.tsx";
 import { ConnectedPayroll } from "./payroll.tsx";
 import { ConnectedAccounts } from "./accounts.tsx";
 import { ConnectedPersonal } from "./personal.tsx";
+import { ConnectedSubscriptions } from "./subscriptions.tsx";
 import { ConnectedZenmoney } from "./zenmoney.tsx";
 import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
 
 
 type Screens = LedgerAppShellProps["screens"];
-type Section = Exclude<ConnectedSection, "backup" | "migration" | "accounts" | "personal" | "zenmoney">;
+type Section = Exclude<ConnectedSection, "backup" | "migration" | "accounts" | "personal" | "subscriptions" | "zenmoney">;
 const sections: Section[] = ["overview", "history", "close", "invoices", "documents", "expenses", "bank", "tax", "quarter", "archive"];
 
 export function ledgerScreens(client: LedgerClient): Screens {
   const screens: Screens = { backup: BackupPanel, accounts: ConnectedAccounts, personal: ConnectedPersonal,
-    zenmoney: ConnectedZenmoney };
+    subscriptions: ConnectedSubscriptions, zenmoney: ConnectedZenmoney };
   for (const section of sections) {
     // Reporting follows the taxpayer, the other sections the client.
     screens[section] = props => <ConnectedScreen key={(reportingPeriods[section] ? props.context.business?.id : props.context.client?.id) ?? ""}

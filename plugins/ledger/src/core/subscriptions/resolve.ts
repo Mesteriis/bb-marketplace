@@ -1,7 +1,7 @@
 // The owner's subscriptions: what is found in the debits with his decisions on top, and the ones he added himself.
 import { textMatcher } from "../personal/rules.ts";
 import { addPeriods } from "./dates.ts";
-import { defaultsOf, detect, eligible, measure } from "./detect.ts";
+import { defaultsOf, detect, eligible, listOrder, measure } from "./detect.ts";
 import type { Charge, Decision, DetectedDecision, ManualDecision, Subscription } from "./model.ts";
 
 export type { Decision } from "./model.ts";
@@ -125,5 +125,5 @@ export function resolveSubscriptions(charges: readonly Charge[], decisions: read
     result.push(detectedView(row, decision, decision ? absorbed.get(decision.id) ?? [] : [], today));
   }
   for (const decision of manual) result.push(manualView(decision, taken.get(decision.id) ?? [], today));
-  return result.sort((a, b) => a.title.localeCompare(b.title, "ru") || a.id.localeCompare(b.id));
+  return result.sort(listOrder);
 }

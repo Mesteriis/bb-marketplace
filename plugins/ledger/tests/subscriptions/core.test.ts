@@ -194,3 +194,11 @@ test("20 000 операций обрабатываются не дольше 200
   assert.ok(result.some(row => row.title === "Synthetic Stream"));
   assert.ok(elapsed <= 200, `обработка заняла ${elapsed.toFixed(0)} мс`);
 });
+
+test("неделя — только со стабильной суммой: покупки продуктов раз в неделю не подписка", () => {
+  const shop = ["2026-11-02", "2026-11-09", "2026-11-16"].map((date, index) =>
+    charge(date, ["-4250", "-1820", "-2500"][index], "Pago con tarjeta · MERCADONA SINTESIS · Tarjeta •• 1111"));
+  assert.deepEqual(detect(shop, "2026-11-20"), []);
+  const lessons = ["2026-11-02", "2026-11-09", "2026-11-16"].map(date => charge(date, "-1500", "Pago con tarjeta · Synthetic Yoga Studio · Tarjeta •• 1111"));
+  assert.deepEqual(detect(lessons, "2026-11-20").map(brief), [["Synthetic Yoga Studio", "week", "1500", "2026-11-23"]]);
+});

@@ -19,10 +19,14 @@ export function payeeKey(description: string): string | null {
   return [...kept, ...[...kinds].sort()].join(" ");
 }
 
-/** The first part of the latest description, without the card mask: what the owner reads as the name. */
+/**
+ * The first part of the latest description that names a payee («Pago con tarjeta · MERCADONA · Tarjeta •• 1111» →
+ * «MERCADONA»), without the card mask: what the owner reads as the name.
+ */
 export function titleOf(description: string) {
-  const head = description.split(" · ")[0].replace(/•+\s*\d+/gu, "").replace(/\s+/gu, " ").trim();
-  return (head || description.trim()).slice(0, 120);
+  const parts = description.split(" · ").map(part => part.replace(/•+\s*\d+/gu, "").replace(/\s+/gu, " ").trim()).filter(Boolean);
+  const named = parts.find(part => payeeKey(part) !== null) ?? parts[0];
+  return (named || description.trim()).slice(0, 120);
 }
 
 /** A short stable id: two FNV-1a passes over the text (the core has no crypto). */
@@ -40,6 +44,13 @@ export function shortHash(text: string) {
 const absolute = (minor: string) => minor.replace(/^-/u, "");
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 const byDate = (a: Charge, b: Charge) => compare(a.date, b.date) || compare(a.account, b.account) || compare(a.id, b.id);
+
+/** Title, then currency, then the cheaper tariff first, then id: two tariffs of one payee keep their places. */
+export function listOrder(a: Subscription, b: Subscription) {
+  const minor = BigInt(a.expectedMinor) - BigInt(b.expectedMinor);
+  return a.title.localeCompare(b.title, "ru") || compare(a.currency, b.currency) || (minor < 0n ? -1 : minor > 0n ? 1 : 0)
+    || compare(a.id, b.id);
+}
 
 /** Debits that may be a subscription's: not a transfer between own accounts, not «не учитывать». */
 export const eligible = (row: Charge) => row.minor.startsWith("-") && row.minor !== "-0"
@@ -69,7 +80,16 @@ function fits(rows: readonly Charge[], period: Period) {
 }
 
 const order: readonly Period[] = ["week", "month", "quarter", "year"];
-export const periodOf = (rows: readonly Charge[]) => order.find(period => fits(rows, period)) ?? null;
+/** Spread of the amounts within a fifth of their median. */
+function stableAmounts(rows: readonly Charge[]) {
+  const sorted = rows.map(row => BigInt(absolute(row.minor))).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+  const median = sorted[Math.floor((sorted.length - 1) / 2)];
+  return (sorted[sorted.length - 1] - sorted[0]) * 100n <= median * 20n;
+}
+
+/** The shortest period the charges keep to; a week only with a steady amount (weekly shopping is not a subscription). */
+export const periodOf = (rows: readonly Charge[]) =>
+  order.find(period => fits(rows, period) && (period !== "week" || stableAmounts(rows))) ?? null;
 
 function majority<T extends string>(values: readonly T[], fallback: T | null) {
   const counts = new Map<T, number>();
@@ -189,5 +209,5 @@ export function detect(charges: readonly Charge[], today: string): Subscription[
       });
     }
   }
-  return found.sort((a, b) => a.title.localeCompare(b.title, "ru") || a.id.localeCompare(b.id));
+  return found.sort(listOrder);
 }

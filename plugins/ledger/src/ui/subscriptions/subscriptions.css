@@ -1,0 +1,49 @@
+.ledger-subscriptions { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; container-type: inline-size; }
+.ledger-subscriptions h2,
+.ledger-subscriptions h3 { margin: 0; }
+.ledger-subscriptions .ledger-subscriptions-note { margin: 0; color: var(--ledger-muted, inherit); max-width: 72ch; }
+.ledger-subscriptions .ledger-subscriptions-toolbar {
+  display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
+}
+.ledger-subscriptions .ledger-subscriptions-filters { flex: 1 1 420px; min-width: 0; }
+.ledger-subscriptions .ledger-subscriptions-upcoming,
+.ledger-subscriptions .ledger-subscriptions-region,
+.ledger-subscriptions .ledger-subscriptions-card,
+.ledger-subscriptions .ledger-subscriptions-form,
+.ledger-subscriptions .ledger-subscriptions-manual { display: grid; gap: var(--ledger-space-2, 8px); min-width: 0; }
+.ledger-subscriptions .ledger-subscriptions-regions {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--ledger-gap, 12px); align-items: start;
+}
+/* The tables have nine columns: each country takes the whole width. */
+.ledger-subscriptions > .ledger-subscriptions-regions { grid-template-columns: minmax(0, 1fr); }
+.ledger-subscriptions .ledger-subscriptions-manual {
+  padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
+  border: 1px solid var(--ledger-line, GrayText); border-radius: var(--ledger-radius-control, 6px);
+}
+.ledger-subscriptions .ledger-subscriptions-card { padding-block: var(--ledger-space-2, 8px); }
+.ledger-subscriptions .ledger-subscriptions-card > .ledger-subscriptions-form + .ledger-subscriptions-form {
+  padding-block-start: var(--ledger-space-2, 8px); border-block-start: 1px solid var(--ledger-line, GrayText);
+}
+.ledger-subscriptions .ledger-subscriptions-actions,
+.ledger-subscriptions .ledger-subscriptions-inline { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ledger-space-2, 8px); }
+.ledger-subscriptions .ledger-subscriptions-inline > .ledger-field { flex: 0 1 320px; min-width: 0; }
+.ledger-subscriptions .ledger-subscriptions-lines { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ledger-subscriptions .ledger-subscriptions-end { justify-items: end; }
+.ledger-subscriptions .ledger-subscriptions-muted { margin: 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-subscriptions .ledger-subscriptions-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger-subscriptions .ledger-subscriptions-rise {
+  color: var(--ledger-warning-ink, inherit); font-size: var(--ledger-text-secondary, 12px); font-weight: 650; white-space: nowrap;
+}
+.ledger-subscriptions .ledger-subscriptions-state { white-space: nowrap; }
+.ledger-subscriptions .ledger-subscriptions-state[data-state="maybe_cancelled"] { color: var(--ledger-warning-ink, inherit); font-weight: 650; }
+.ledger-subscriptions .ledger-subscriptions-state[data-state="cancelled"] { color: var(--ledger-muted, inherit); }
+.ledger-subscriptions .ledger-subscriptions-nowrap { white-space: nowrap; }
+.ledger-subscriptions .ledger-subscriptions-words { white-space: nowrap; overflow-wrap: normal; }
+.ledger-subscriptions .ledger-subscriptions-words > span { white-space: nowrap; overflow-wrap: normal; }
+.ledger-subscriptions .ledger-subscriptions-clamp {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+}
+/* A narrow pane turns the table into blocks with captions: amount and date start at the value column together. */
+@container (max-width: 640px) {
+  .ledger-subscriptions .ledger-subscriptions-end { justify-items: start; }
+}
