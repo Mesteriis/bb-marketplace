@@ -4,7 +4,7 @@ import { DataTable, type TableGroup } from "../kit/data-table.tsx";
 import { EmptyState } from "../kit/empty-state.tsx";
 import { Field } from "../kit/field.tsx";
 import { Notice } from "../kit/notice.tsx";
-import { historySections, type HistoryItem, type HistoryTarget } from "./model.ts";
+import { historySections, type HistoryItem, type HistoryScope, type HistoryTarget } from "./model.ts";
 import "./history.css";
 
 type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
@@ -19,7 +19,8 @@ export function History({ items, problems = [], navigate, more, children }: {
   items: Resource<readonly HistoryItem[]>;
   /** Sources that could not be read, e.g. the backup history. */
   problems?: readonly string[];
-  navigate(target: HistoryTarget): void;
+  /** Opens the object's section with its client, contract and month. */
+  navigate(target: HistoryTarget, scope?: HistoryScope): void;
   /** Older registry journal pages not read yet. */
   more?: { pending: boolean; load(): void };
   /** Detail blocks under the feed, e.g. the MacTower import journal. */
@@ -39,7 +40,7 @@ export function History({ items, problems = [], navigate, more, children }: {
     (group.rows as unknown[]).push({ id: item.id, cells: {
       time: item.time, text: item.text, section: item.section,
       object: item.object && (item.object.target === "history" ? item.object.label
-        : <Button rank="quiet" aria-label={`Открыть: ${item.object.label}`} onClick={() => navigate(item.object!.target)}>{item.object.label}</Button>),
+        : <Button rank="quiet" aria-label={`Открыть: ${item.object.label}`} onClick={() => navigate(item.object!.target, item.object!.scope)}>{item.object.label}</Button>),
     } });
   }
   return <section className="ledger-history" aria-label="Лента событий">

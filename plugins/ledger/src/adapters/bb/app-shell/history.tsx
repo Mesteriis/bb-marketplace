@@ -4,7 +4,9 @@ import { journalEntry } from "../../../core/registry/model.ts";
 import { activityRow } from "../../../core/workspace/activity.ts";
 import { Disclosure } from "../../../ui/disclosure/index.ts";
 import { History } from "../../../ui/history/index.tsx";
-import { historyItems, type ActivityItem } from "../../../ui/history/model.ts";
+import { historyItems, type ActivityItem, type HistoryScope, type HistoryTarget } from "../../../ui/history/model.ts";
+import { monthTitle } from "../../../ui/kit/dates.ts";
+import { sessionRegistry } from "./context-bar.tsx";
 import { backupRpcContract } from "../backup-host/contract.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import type { LedgerScreenProps } from "./index.ts";
@@ -13,8 +15,23 @@ const page = z.object({ items: journalEntry.array(), next: z.int().positive().nu
 type Entry = z.output<typeof journalEntry>;
 
 /** Loads «История»: workspace events, the backup history and the registry journal, each as the session may see. */
-export function ConnectedHistory({ call, session, navigate, timeZone, importJournal }:
-  Pick<LedgerScreenProps, "call" | "session" | "navigate"> & { timeZone: string; importJournal?: React.ReactNode }) {
+export function ConnectedHistory({ call, session, navigate, setContext, timeZone, importJournal }:
+  Pick<LedgerScreenProps, "call" | "session" | "navigate" | "setContext"> & { timeZone: string; importJournal?: React.ReactNode }) {
+  // An object opens its section with the record's client, contract and month, named as the registry names them.
+  async function open(target: HistoryTarget, scope: HistoryScope = {}) {
+    if (target !== "history" && (scope.clientId || scope.month)) {
+      const registry = scope.clientId && session.scopes.includes("registry") ? await sessionRegistry(session, call).catch(() => undefined) : undefined;
+      const client = registry?.clients.find(row => row.kind === "client" && row.id === scope.clientId);
+      const contract = registry?.contracts.find(row => row.kind === "contract" && row.id === scope.contractId);
+      setContext(current => ({
+        ...current,
+        ...client?.kind === "client" ? { client: { id: client.id, label: client.name }, project: undefined, account: undefined,
+          contract: contract?.kind === "contract" ? { id: contract.id, label: contract.reference } : undefined } : {},
+        ...scope.month ? { period: { id: scope.month, label: monthTitle(scope.month) } } : {},
+      }));
+    }
+    navigate(target);
+  }
   // Older journal pages read with «Показать ещё»: the cursor of the next one, or null once the journal is read through.
   const [older, setOlder] = useState<{ entries: Entry[]; next: number | null; pending: boolean; error?: string }>();
   const { data } = useFinanceData(async () => {
@@ -52,7 +69,7 @@ export function ConnectedHistory({ call, session, navigate, timeZone, importJour
     ? { status: "ready" as const, value: historyItems({ activity: data.value.activity, journal, timeZone, complete: next === null }) } : data;
   return <History items={items} problems={data.status === "ready" ? [...data.value.problems, ...older?.error ? [older.error] : []] : []}
     more={next === null ? undefined : { pending: !!older?.pending, load: () => void more() }}
-    navigate={target => navigate(target === "history" ? "history" : target)}>
+    navigate={(target, scope) => void open(target, scope)}>
     {importJournal && <Disclosure label="Журнал переноса MacTower">{importJournal}</Disclosure>}
   </History>;
 }

@@ -12,8 +12,11 @@ export interface HistoryItem {
   time: string;
   text: string;
   section: string;
-  object?: { label: string; target: HistoryTarget };
+  /** `scope`: the client, contract and month the object belongs to, set before its section opens. */
+  object?: { label: string; target: HistoryTarget; scope?: HistoryScope };
 }
+
+export interface HistoryScope { clientId?: string; contractId?: string; month?: string }
 
 const activityKinds: Record<string, { section: string; label: string; target: HistoryTarget }> = {
   import: { section: "Перенос MacTower", label: "Журнал переноса", target: "history" },
@@ -74,6 +77,25 @@ function objectLabel(entry: Pick<JournalEntry, "kind" | "recordId" | "after">, n
   return entry.recordId;
 }
 
+/** The `2026-11` month of an event in the given zone, or none for an undated one. */
+function monthOf(at: string | null, timeZone: string) {
+  if (!at) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(at)) return at.slice(0, 7);
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit" }).formatToParts(new Date(at));
+  return `${parts.find(part => part.type === "year")?.value}-${parts.find(part => part.type === "month")?.value}`;
+}
+
+/** The client and contract a journal record belongs to, from its own fields or its contract's. */
+function recordScope(entry: Pick<JournalEntry, "kind" | "recordId" | "after">, contractClients: ReadonlyMap<string, string>) {
+  const after = entry.after as Record<string, unknown>;
+  const text = (key: string) => typeof after[key] === "string" ? String(after[key]) : undefined;
+  if (entry.kind === "client") return { clientId: entry.recordId };
+  if (entry.kind === "contract") return { clientId: text("clientId"), contractId: entry.recordId };
+  const contractId = text("contractId");
+  const clientId = text("clientId") ?? (contractId ? contractClients.get(contractId) : undefined);
+  return { ...clientId ? { clientId } : {}, ...contractId ? { contractId } : {} };
+}
+
 /** `02.12.2026` and `10:05` in the given zone; a bare day has no time. */
 function when(at: string | null, timeZone: string) {
   if (!at) return { day: "Без даты", time: "—" };
@@ -96,18 +118,22 @@ export function historyItems({ activity, journal, timeZone, complete = true }: {
     const kind = row.source === "backup" ? backupKind : activityKinds[row.id.split(":")[0] ?? ""] ?? backupKind;
     items.push({ id: `activity:${row.id}`, at: row.at, ...when(row.at, timeZone), order: 0,
       text: row.detail ? `${row.title} · ${row.detail}` : row.title, section: kind.section,
-      object: { label: kind.label, target: kind.target } });
+      object: { label: kind.label, target: kind.target, scope: monthOf(row.at, timeZone) ? { month: monthOf(row.at, timeZone) } : {} } });
   }
   // Names of projects and contracts as the journal last saw them, for records that only point at them.
   const named = new Map<string, string>();
+  const contractClients = new Map<string, string>();
   for (const entry of journal) {
+    const clientId = (entry.after as Record<string, unknown>).clientId;
+    if (entry.kind === "contract" && typeof clientId === "string") contractClients.set(entry.recordId, clientId);
     const name = ownName(entry.after as Record<string, unknown>);
     if (name && (entry.kind === "project" || entry.kind === "contract")) named.set(`${entry.kind}:${entry.recordId}`, name);
   }
   for (const entry of journal) {
     items.push({ id: `journal:${entry.sequence}`, at: entry.at, ...when(entry.at, timeZone), order: entry.sequence,
       text: journalText(entry), section: "Реестр",
-      object: { label: objectLabel(entry, named), target: journalTargets[entry.kind] ?? "clients" } });
+      object: { label: objectLabel(entry, named), target: journalTargets[entry.kind] ?? "clients",
+        scope: { ...recordScope(entry, contractClients), ...monthOf(entry.at, timeZone) ? { month: monthOf(entry.at, timeZone) } : {} } } });
   }
   // Undated events go last; equal times keep the journal's order, newest first.
   const key = (item: { at: string | null }) => item.at === null ? "" : item.at.length === 10 ? `${item.at}T00:00:00.000Z` : new Date(item.at).toISOString();

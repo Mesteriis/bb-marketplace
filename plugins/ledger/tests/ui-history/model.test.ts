@@ -63,3 +63,29 @@ test("пока журнал прочитан не до начала, событ�
   });
   assert.deepEqual(items.map(item => item.text), ["Выпуск счёта", "Добавлен клиент"]);
 });
+
+test("объект записи журнала знает клиента, договор и месяц записи, чтобы открыть их", () => {
+  const items = historyItems({
+    activity: [{ id: "invoice:3", title: "Выпуск счёта", detail: "№ 7", at: "2026-11-30T23:30:00.000Z" }],
+    journal: [
+      entry(1, "2026-10-01T08:00:00.000Z", "contract", "add", { reference: "Договор проверки", clientId: "c" }, "deal"),
+      entry(2, "2026-10-02T08:00:00.000Z", "project", "add", { name: "Проект", clientId: "c" }, "p"),
+      entry(3, "2026-10-03T08:00:00.000Z", "rate", "add", { projectId: "p", contractId: "deal" }, "rate-1"),
+      entry(4, "2026-10-04T08:00:00.000Z", "contractVersion", "add", { version: 2, contractId: "deal" }, "v2"),
+      entry(5, "2026-10-05T08:00:00.000Z", "settlement", "setSettlement", { clientId: "c", contractId: "deal" }, "deal"),
+      entry(6, "2026-10-06T08:00:00.000Z", "client", "update", { name: "Клиент" }, "c"),
+      entry(7, "2026-10-07T08:00:00.000Z", "business", "add", { name: "Предприниматель" }, "b"),
+    ],
+    timeZone: "Europe/Madrid",
+  });
+  assert.deepEqual(items.map(item => [item.text, item.object?.scope ?? null]), [
+    ["Выпуск счёта · № 7", { month: "2026-12" }],
+    ["Добавлен предприниматель", { month: "2026-10" }],
+    ["Изменён клиент", { clientId: "c", month: "2026-10" }],
+    ["Изменены расчёты договора", { clientId: "c", contractId: "deal", month: "2026-10" }],
+    ["Добавлена версия договора", { clientId: "c", contractId: "deal", month: "2026-10" }],
+    ["Добавлена ставка", { clientId: "c", contractId: "deal", month: "2026-10" }],
+    ["Добавлен проект", { clientId: "c", month: "2026-10" }],
+    ["Добавлен договор", { clientId: "c", contractId: "deal", month: "2026-10" }],
+  ]);
+});

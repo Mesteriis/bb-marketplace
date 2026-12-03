@@ -537,6 +537,8 @@ test("История читает старый журнал и все виды �
   const { page, section } = await openConnected(t, rpc, post);
   for (let visit = 0; visit < 2; visit++) {
     await section("История").click();
+    const historyBar = page.getByRole("region", { name: "Контекст расчётов" });
+    await historyBar.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("");
     // One feed by day: the invoice event and the registry journal in people's words, with section and object.
     const feed = page.getByRole("region", { name: "Лента событий" });
     await feed.getByRole("cell", { name: /^Выпуск счёта · № / }).first().waitFor();
@@ -548,9 +550,12 @@ test("История читает старый журнал и все виды �
       ["Завершена ставка", "Реестр", "Ставка · Без Jira"], ["Добавлена ставка", "Реестр", "Ставка · Без Jira"], ["Добавлен проект", "Реестр", "Без Jira"],
       ["Изменён проект", "Реестр", "Учебный проект"], ["Изменён проект", "Реестр", "Новое название"],
     ]);
-    // The object leads to its section.
+    // The object leads to its section with its client and contract chosen, whatever was chosen before.
     await rows.first().getByRole("button", { name: "Открыть: Ставка · Без Jira" }).click();
     await page.getByRole("heading", { name: "Договоры", level: 1, exact: true }).waitFor();
+    assert.equal(await historyBar.getByRole("combobox", { name: "Клиент", exact: true }).inputValue(), "customer");
+    assert.equal(await historyBar.getByRole("combobox", { name: "Договор", exact: true }).inputValue(), "itq");
+    await page.getByRole("region", { name: "Договор ITQ" }).waitFor();
     await section("История").click();
     await page.getByText("Журнал переноса MacTower", { exact: true }).click();
     await page.getByText("Подтверждённых партий пока нет.", { exact: true }).waitFor();

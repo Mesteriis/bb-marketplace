@@ -129,7 +129,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
           : !selected ? "Выберите договор autónomo." : "Сначала настройте расчётный контур договора.");
       break;
     case "history":
-      panel = <ConnectedHistory call={call} session={session} navigate={navigate} timeZone={records?.timeZone ?? "Europe/Moscow"}
+      panel = <ConnectedHistory call={call} session={session} navigate={navigate} setContext={props.setContext} timeZone={records?.timeZone ?? "Europe/Moscow"}
         importJournal={session.scopes.includes("archive") && <LedgerOperationScreen {...common} screen="import-journal" />} />;
       break;
     case "expenses": {
