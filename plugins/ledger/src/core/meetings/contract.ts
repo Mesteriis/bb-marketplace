@@ -42,6 +42,8 @@ export const meetingSchemas = {
     input: z.object({ month }).strict(),
     output: z.object({
       month, items: z.array(queueItem),
+      /** The accounting time zone the queue's days are counted in; starts are shown in it too. */
+      timeZone: z.string().optional(),
       /** Why the queue may be incomplete: Meetings unreachable or its calendar failing. Empty when complete. */
       problems: z.array(z.string()),
     }).strict(),

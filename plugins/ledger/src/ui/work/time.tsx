@@ -65,7 +65,7 @@ export function Time({ time, projects, contracts, projectIds, allowAssignments, 
     if (!meetings || !queueMonth) return;
     let current = true;
     meetings.meetingQueue({ month: queueMonth }).then(
-      value => { if (current) setQueue({ status: "ready", items: value.items, problems: value.problems }); },
+      value => { if (current) setQueue({ status: "ready", items: value.items, problems: value.problems, timeZone: value.timeZone }); },
       error => { if (current) setQueue({ status: "error", message: describeIssue(error) }); },
     );
     return () => { current = false; };

@@ -79,7 +79,7 @@ const operations = {
 const meetingQueue = {
   async meetingQueue(input) {
     calls.push(["meetingQueue", input]);
-    return { month: input.month, items, problems: ["Календарь встреч не обновился: синтетическая причина"] };
+    return { month: input.month, items, timeZone: "Europe/Moscow", problems: ["Календарь встреч не обновился: синтетическая причина"] };
   },
   async meetingBind(input) {
     calls.push(["meetingBind", input]);

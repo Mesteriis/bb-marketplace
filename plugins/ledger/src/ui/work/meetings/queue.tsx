@@ -17,7 +17,7 @@ import "./queue.css";
 type Project = Extract<RegistryRecord, { kind: "project" }>;
 type TimeOperations = WorkScreensProps["time"]["operations"];
 export type QueueState = { status: "loading" } | { status: "error"; message: string }
-  | { status: "ready"; items: QueueItemView[]; problems: string[] };
+  | { status: "ready"; items: QueueItemView[]; problems: string[]; timeZone?: string };
 
 const labels: Record<MeetingAction, string> = {
   write: "Списать", confirmWrite: "Списать…", chooseTask: "Выбрать задачу", chooseCandidate: "Выбрать из найденных",
@@ -25,11 +25,11 @@ const labels: Record<MeetingAction, string> = {
 };
 const opens: readonly MeetingAction[] = ["confirmWrite", "chooseTask", "chooseCandidate"];
 
-/** `05.11.2026 13:00` in the owner's local time. */
-function startTime(value: string) {
+/** `05.11.2026 13:00` in the accounting time zone, the one the queue's months are counted in. */
+function startTime(value: string, timeZone?: string) {
   const date = new Date(value);
-  return `${date.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" })} ${
-    date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}`;
+  return `${date.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone })} ${
+    date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone })}`;
 }
 
 /** The month's meetings: what waits for the owner first, written and skipped ones only on request. */
@@ -112,6 +112,7 @@ export function MeetingQueue({ queue, operations, time, projects, projectIds, ca
   const own = queue.items.filter(item => meetingInScope(item, { projectIds }));
   const items = own.filter(item => showSettled || !settledStates.includes(item.state));
   const hidden = own.length - items.length;
+  const zone = queue.timeZone;
   const bind = (input: Parameters<MeetingOperations["meetingBind"]>[0]) => act(() => operations.meetingBind(input), "Задача встречи сохранена.");
 
   function toRow(item: QueueItemView): TableRow {
@@ -127,7 +128,7 @@ export function MeetingQueue({ queue, operations, time, projects, projectIds, ca
       id: item.subjects.join("|") || subject,
       muted: settledStates.includes(item.state) || item.state === "cancelled",
       cells: {
-        start: startTime(item.startedAt),
+        start: startTime(item.startedAt, zone),
         title: item.title || "Без названия",
         minutes: writable
           ? <input className="ledger-minutes" type="number" min="1" max="1440" step="1" value={value}

@@ -119,7 +119,7 @@ export function registerMeetingRpc(bb: BbPluginApi, {
         events: store.events(from, to), recordings: found.recordings, recordingsComplete: found.complete,
         bindings: store.bindings(), skips: store.skips(), claims: claims(),
       });
-      return { month, items, problems: [...new Set(problems)] };
+      return { month, items, timeZone, problems: [...new Set(problems)] };
     },
     "time.meetingBind"({ scope, subject, taskId, projectId, contractId }) {
       authorize();

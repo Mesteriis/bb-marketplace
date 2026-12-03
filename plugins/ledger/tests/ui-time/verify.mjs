@@ -67,6 +67,8 @@ try {
   assert.equal(await row("Чужая встреча OTH-1").count(), 0, "Встреча другого клиента не в очереди клиента");
   await page.getByText("Показать учтённые и пропущенные (2)", { exact: true }).waitFor();
 
+  // The browser runs in Madrid; the start reads in the accounting zone the queue names (Moscow).
+  assert.equal(await row("Синк ABC-1").locator("td[data-label='Дата и время']").textContent(), "03.11.2026 12:00");
   assert.deepEqual(await actions("Синк ABC-1"), ["Списать", "Выбрать задачу", "Пропустить"]);
   assert.deepEqual(await actions("Обзор ABC-1"), ["Списать…", "Выбрать задачу", "Пропустить"]);
   assert.deepEqual(await actions("Планёрка"), ["Выбрать задачу", "Пропустить"]);
