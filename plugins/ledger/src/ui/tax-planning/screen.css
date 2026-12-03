@@ -1,4 +1,5 @@
 .ledger-tax {
+  container-type: inline-size;
   --tax-ink: var(--ledger-ink, #242132);
   --tax-muted: var(--ledger-muted, #655f73);
   --tax-line: var(--ledger-line, #e6e1ea);

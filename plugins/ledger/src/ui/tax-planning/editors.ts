@@ -2,6 +2,8 @@ import { createElement as h, useState, type ChangeEvent, type FormEvent } from "
 import { profile as profileSchema, scenario as scenarioSchema, type Profile, type Scenario } from "../../core/tax-planning/model.ts";
 import { euroMinor, field, fieldValue, option, profileLabel, useAction, useWriteId } from "./controls.ts";
 import { DateField } from "../kit/date-field.tsx";
+import { Button } from "../kit/button.tsx";
+import { Disclosure } from "../kit/disclosure.tsx";
 
 export function ProfileConfirmation({ profiles, save, busy }: {
   profiles: readonly Profile[];
@@ -23,8 +25,7 @@ export function ProfileConfirmation({ profiles, save, busy }: {
       },
     });
   }
-  return h("section", { className: "ledger-tax-card" },
-    h("h2", null, "Подтверждение gestoría"),
+  return h(Disclosure, { label: "Подтверждение gestoría" },
     profiles.length === 0 ? h("p", null, "Нет профилей, ожидающих подтверждения.") :
       h("form", { onSubmit: submit, className: "ledger-tax-form" },
         h("p", null, "Укажите дату и основание уже полученного подтверждения режима."),
@@ -39,7 +40,7 @@ export function ProfileConfirmation({ profiles, save, busy }: {
             field("Gestoría", id => h("input", { id, name: "gestor", maxLength: 500, required: true })),
             field("Основание подтверждения", id => h("input", { id, name: "reference", maxLength: 500, required: true })),
           ),
-          h("button", { type: "submit", disabled: !draft }, "Сохранить подтверждение"),
+          h("div", null, h(Button, { rank: "secondary", type: "submit", disabled: !draft }, "Сохранить подтверждение")),
         ),
       ),
   );
@@ -74,15 +75,14 @@ export function ScenarioEditor({ taxpayerId, newId, busy, save }: {
       return "Сценарий сохранён.";
     });
   }
-  return h("section", { className: "ledger-tax-card" },
-    h("h2", null, "Сценарий доходов и расходов"),
+  return h(Disclosure, { label: "Новый сценарий доходов и расходов" },
     h("form", { onSubmit: submit, className: "ledger-tax-form" },
       h("p", null, "Для прямой оценки IRPF укажите, на сколько изменятся доходы и расходы. Отрицательная сумма уменьшает показатель."),
       h("fieldset", { disabled: busy || action.busy, className: "ledger-tax-fields" },
         field("Описание сценария", id => h("input", { id, name: "reason", required: true, maxLength: 500 })),
         field("Изменение доходов, €", id => h("input", { id, name: "income", inputMode: "decimal", maxLength: 34 })),
         field("Изменение расходов, €", id => h("input", { id, name: "expenses", inputMode: "decimal", maxLength: 34 })),
-        h("button", { type: "submit" }, "Сохранить сценарий"),
+        h("div", null, h(Button, { rank: "secondary", type: "submit" }, "Сохранить сценарий")),
       ),
       action.feedback,
     ),

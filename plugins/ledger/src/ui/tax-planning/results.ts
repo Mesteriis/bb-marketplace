@@ -1,8 +1,12 @@
-import { createElement as h, useId } from "react";
+import { createElement as h } from "react";
 import type { SavedForecast } from "../../core/tax-planning/model.ts";
 import type { CalendarEntry, Comparison, Forecast } from "./contracts.ts";
-import { AmountChart, type ChartColumn } from "../insights/amount-chart.ts";
-import { comparableVersions, taxAmounts } from "../insights/tax.ts";
+import { BarChart } from "../kit/bar-chart.tsx";
+import { Button } from "../kit/button.tsx";
+import { DataTable } from "../kit/data-table.tsx";
+import { Disclosure } from "../kit/disclosure.tsx";
+import { EmptyState } from "../kit/empty-state.tsx";
+import { comparableVersions, taxAmounts } from "./amounts.ts";
 import { money, profileLabel } from "./controls.ts";
 
 const issues: Record<string, string> = {
@@ -48,11 +52,6 @@ function explain(issue: string) {
   return `Ядро сообщило о недостающих или некорректных данных (${issue}).`;
 }
 
-export function Metric({ title, value, note, accent }: { title: string; value?: string | null; note: string; accent?: boolean }) {
-  const titleId = useId();
-  return h("section", { className: `ledger-tax-card ledger-tax-metric${accent ? " ledger-tax-accent" : ""}`, "aria-labelledby": titleId },
-    h("h2", { id: titleId }, title), h("strong", null, money(value)), h("p", null, note));
-}
 
 function DateValue({ value }: { value: string }) {
   return h("time", { dateTime: value }, value);
@@ -84,24 +83,38 @@ export function versionLabel(version: SavedForecast) {
   return [period?.through ?? version.selection.on, version.scenario?.reason ?? "Базовый прогноз", version.recordedAt].join(" · ");
 }
 
+const day = (value: string) => value.split("-").reverse().join(".");
+
+/** The coming payment deadlines as a table with their state; the sources fold below. */
 export function Calendar({ entries, open, busy }: {
   entries: readonly CalendarEntry[];
   open: (id: string) => void;
   busy: boolean;
 }) {
-  return h("section", { className: "ledger-tax-card" },
-    h("h2", null, "Налоговый календарь"),
-    h("p", null, "Нормативные даты рассчитаны по правилам. Опубликованные даты сверены с календарём AEAT."),
-    entries.length ? h("ul", { className: "ledger-tax-list" }, ...entries.map(entry =>
-      h("li", { key: entry.forecastId },
-        h("h3", null, `${entry.period.from} — ${entry.period.through}`),
-        h("p", null, entry.forms.length ? `Модели ${entry.forms.join(", ")}` : "Без опубликованного номера формы"),
+  return h("section", { className: "ledger-tax-card", "aria-label": "Сроки платежей" },
+    h("h2", null, "Сроки платежей"),
+    entries.length ? h(DataTable, {
+      label: "Сроки платежей",
+      columns: [
+        { key: "period", label: "Период" }, { key: "forms", label: "Модели" }, { key: "due", label: "Срок" },
+        { key: "state", label: "Состояние" }, { key: "action", label: "Действия", align: "end" },
+      ],
+      groups: [{ id: "deadlines", rows: entries.map(entry => ({ id: entry.forecastId, cells: {
+        period: `${day(entry.period.from)} — ${day(entry.period.through)}`,
+        forms: entry.forms.length ? entry.forms.join(", ") : "—",
+        due: day(entry.deadline.dueOn) + (entry.deadline.event === "automatic-charge" ? " · списание" : " · подача"),
+        state: h("span", { className: "ledger-badge", "data-tone": entry.deadline.status === "published" ? "success" : undefined },
+          entry.deadline.status === "published" ? "Опубликовано AEAT" : "Нормативный срок"),
+        action: h(Button, { rank: "quiet", disabled: busy, "aria-label": `Открыть прогноз: ${day(entry.period.through)}`,
+          onClick: () => open(entry.forecastId) }, "Открыть прогноз"),
+      } })) }],
+    }) : h(EmptyState, null, "Сроки появятся после сохранения прогнозов по подтверждённым профилям."),
+    entries.length > 0 && h(Disclosure, { label: "Источники сроков" },
+      h("p", null, "Нормативные даты рассчитаны по правилам. Опубликованные даты сверены с календарём AEAT."),
+      ...entries.map(entry => h("div", { key: entry.forecastId },
+        h("p", null, `${day(entry.period.through)} · правила ${entry.version}, проверено ${entry.checkedOn}`),
         h(Deadline, { deadline: entry.deadline }),
-        h("details", null, h("summary", null, "Источники срока"),
-          h("p", null, `Правила ${entry.version}, проверено ${entry.checkedOn}`),
-          h(Sources, { sources: entry.sources })),
-        h("button", { type: "button", disabled: busy, onClick: () => open(entry.forecastId) }, "Открыть прогноз из календаря"),
-      ))) : h("p", null, "Сроки появятся после сохранения прогнозов по подтверждённым профилям."),
+        h(Sources, { sources: entry.sources })))),
   );
 }
 
@@ -136,12 +149,8 @@ export function ForecastDetails({ forecast }: { forecast: Forecast }) {
   );
 }
 
-const forecastColumns = [
-  { label: "Расчёт", series: "forecast" },
-  { label: "Резерв", series: "threshold" },
-] as const satisfies readonly ChartColumn[];
-
-export function ForecastCharts({ forecast, saved, versions, payment, paymentModel }: {
+/** Forecast, reserve and payment of the shown forecast, and comparable saved versions, on the overview's bar chart. */
+export function ForecastCharts({ forecast, saved, versions, payment }: {
   forecast: Forecast;
   saved?: SavedForecast;
   versions: readonly SavedForecast[];
@@ -149,32 +158,21 @@ export function ForecastCharts({ forecast, saved, versions, payment, paymentMode
   paymentModel?: string;
 }) {
   const { period } = forecast.result;
-  const label = period ? `${period.from} — ${period.through}` : forecast.selection.on;
+  const label = period ? `${day(period.from)} — ${day(period.through)}` : day(forecast.selection.on);
+  const [estimate, reserve, paid] = taxAmounts(forecast, payment);
   const alternatives = saved ? comparableVersions(saved, versions) : [];
-  const columns = [
-    ...forecastColumns,
-    { label: payment && paymentModel ? `Фактическая оплата · ${paymentModel}` : "Фактическая оплата", series: "actual" },
-    { label: "Оплата минус расчёт" },
-    { label: "Остаток к уплате" },
-  ] as const satisfies readonly ChartColumn[];
-  return h("div", { className: "ledger-tax-body" },
-    h(AmountChart, {
-      title: "Расчёт, резерв и оплата",
-      note: [profileLabel(forecast.profile), label, forecast.scenario?.reason].filter(Boolean).join(" · "),
-      rowTitle: "Период", columns, format: money,
-      rows: [{ id: "forecast", label, values: taxAmounts(forecast, payment) }],
-    }),
-    saved && alternatives.length > 0 && h(AmountChart, {
-      title: "Сравнение версий",
-      note: "Сохранённые прогнозы одного профиля и сопоставимых периодов.",
-      rowTitle: "Версия", columns: forecastColumns, format: money,
-      rows: [saved, ...alternatives].map((version, index) => ({
-        id: version.id,
-        label: index === 0 ? `Выбрана · ${versionLabel(version)}` : versionLabel(version),
-        values: [version.result.estimate?.amountMinor ?? null, version.reserveMinor],
-      })),
-    }),
-  );
+  const value = (series: string, minor: string | null) => ({ series, minor: minor && BigInt(minor) > 0n ? minor : "0", label: money(minor) });
+  const groups = [
+    { id: "forecast", label, values: [value("forecast", estimate), value("reserve", reserve), value("paid", paid)] },
+    ...alternatives.map(version => ({ id: version.id, label: versionLabel(version),
+      values: [value("forecast", version.result.estimate?.amountMinor ?? null), value("reserve", version.reserveMinor), value("paid", null)] })),
+  ];
+  return h(BarChart, {
+    title: "Расчёт, резерв и оплата",
+    caption: [profileLabel(forecast.profile), forecast.scenario?.reason, alternatives.length ? "со сравнимыми версиями" : undefined].filter(Boolean).join(" · "),
+    series: [{ id: "forecast", label: "Расчёт" }, { id: "reserve", label: "Резерв" }, { id: "paid", label: "Фактическая оплата" }],
+    groups, rowTitle: "Период", tick: minor => money(minor).replace(/,00(?=\u00a0€)/, ""), empty: "У прогноза нет сумм для графика.",
+  });
 }
 
 export function PaymentDetails({ comparison }: { comparison: Comparison }) {

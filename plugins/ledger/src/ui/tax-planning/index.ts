@@ -4,10 +4,15 @@ import { LedgerContentHeading } from "../shell/content-heading.ts";
 import { createElement as h, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { selection as selectionSchema, type SavedForecast, type Selection } from "../../core/tax-planning/model.ts";
 import type { Comparison, Forecast, TaxPlanningScreenProps } from "./contracts.ts";
-import { acceptsScenario, euroMinor, field, fieldValue, option, profileLabel, useAction, useWriteId } from "./controls.ts";
+import { acceptsScenario, euroMinor, field, fieldValue, money, option, profileLabel, useAction, useWriteId } from "./controls.ts";
 import { ProfileConfirmation, ScenarioEditor, verifiedProfile } from "./editors.ts";
 import { ProfileClosure, TaxNotices, TaxPaymentActions } from "./follow-up.tsx";
-import { Calendar, ForecastCharts, Metric, PaymentDetails, versionLabel } from "./results.ts";
+import { Calendar, ForecastCharts, PaymentDetails, versionLabel } from "./results.ts";
+import { Button } from "../kit/button.tsx";
+import { DataTable } from "../kit/data-table.tsx";
+import { EmptyState } from "../kit/empty-state.tsx";
+import { Metrics } from "../kit/metrics.tsx";
+import { Notice } from "../kit/notice.tsx";
 import "./screen.css";
 
 export type { TaxPeriodOption, TaxPlanningData, TaxPlanningOperations, TaxPlanningScreenProps } from "./contracts.ts";
@@ -21,7 +26,7 @@ export function TaxPlanningScreen(props: TaxPlanningScreenProps) {
     h("header", null, h(titleTag, null, "Налоговое планирование"),
       h("p", null, "Прогноз, резерв, фактические платежи и сроки по Autoname.")),
     data.status === "loading" && h("p", { role: "status" }, "Загрузка налогового планирования…"),
-    data.status === "error" && h("p", { role: "alert" }, data.message),
+    data.status === "error" && h(Notice, { tone: "error", children: data.message }),
     data.status === "ready" && h(Planning, { ...props, data, key: props.taxpayerId }),
   );
 }
@@ -174,10 +179,12 @@ function Planning({ taxpayerId, data, periods, operations, newId }: TaxPlanningS
           id, value: selectedScenario?.id ?? "", disabled: !selected,
           onChange: (event: ChangeEvent<HTMLSelectElement>) => { setScenarioId(event.currentTarget.value); clearResult(); },
         }, option("", "Базовый прогноз"), ...scenarios.map(item => option(item.id, item.reason)))),
-        h("button", { type: "submit", disabled: !canPreview }, "Рассчитать"),
+        h("div", null, h(Button, { rank: "primary", type: "submit", disabled: !canPreview }, "Рассчитать")),
       ),
-      !confirmed.length && h("p", null, "Для прогноза нужен профиль с подтверждением gestoría."),
-      selected && !availablePeriods.length && h("p", null, "Нет доступных периодов для выбранного профиля."),
+      !confirmed.length && h(EmptyState, null, write
+        ? "Для прогноза нужен профиль режима, подтверждённый gestoría. Подтвердите профиль в блоке «Подтверждение gestoría» ниже."
+        : "Для прогноза нужен профиль режима, подтверждённый gestoría. Подтвердить его можно с правом записи налогового планирования."),
+      selected && !availablePeriods.length && h(EmptyState, null, "У выбранного профиля нет периодов в этом году: выберите другой год в строке над разделом."),
     ),
     action.busy && h("p", { role: "status" }, "Выполняется запрос…"),
     action.feedback,
@@ -185,13 +192,12 @@ function Planning({ taxpayerId, data, periods, operations, newId }: TaxPlanningS
       h("h2", { ref: resultHeading, tabIndex: -1 }, saved ? "Версия прогноза · " + versionLabel(saved) : "Предпросмотр прогноза"),
       h("p", null, profileLabel(view.forecast.profile)),
     ),
-    h("div", { className: "ledger-tax-metrics" },
-      h(Metric, { title: "Оценка ядра", value: view?.forecast.result.estimate?.amountMinor,
-        note: "Расчёт по выбранной версии налоговых правил" }),
-      h(Metric, { title: "Резерв", value: view?.forecast.reserveMinor, accent: true,
-        note: view?.forecast.correction ? "С учётом ручной корректировки" : "Плановая сумма к резервированию" }),
-      h(Metric, { title: "Фактическая оплата", value: payment?.paidMinor, note: "По документам из архива AEAT" }),
-    ),
+    h(Metrics, { label: "Сводка прогноза", items: [
+      { id: "estimate", label: "Оценка ядра", value: money(view?.forecast.result.estimate?.amountMinor), note: "Расчёт по выбранной версии налоговых правил" },
+      { id: "reserve", label: "Резерв", value: money(view?.forecast.reserveMinor), tone: view ? "warning" : undefined,
+        note: view?.forecast.correction ? "С учётом ручной корректировки" : "Плановая сумма к резервированию" },
+      { id: "paid", label: "Фактическая оплата", value: money(payment?.paidMinor), tone: payment ? "success" : undefined, note: "По документам из архива AEAT" },
+    ] }),
     view && h(ForecastCharts, { forecast: view.forecast, saved, versions, payment, paymentModel }),
     view && h(TaxForecastDisclosure, { forecast: view.forecast }),
     write && view?.kind === "preview" && h("form", { className: "ledger-tax-card ledger-tax-form", onSubmit: saveVersion },
@@ -199,14 +205,14 @@ function Planning({ taxpayerId, data, periods, operations, newId }: TaxPlanningS
         h("legend", null, "Новая версия прогноза"),
         view.forecast.result.estimate && field("Ручной резерв, €", id => h("input", { id, name: "reserve", inputMode: "decimal", maxLength: 34 })),
         view.forecast.result.estimate && field("Основание резерва", id => h("input", { id, name: "reason", maxLength: 500 })),
-        h("button", { type: "submit" }, "Сохранить версию"),
+        h("div", null, h(Button, { rank: "secondary", type: "submit" }, "Сохранить версию")),
       )),
     canCompare && h("div", { className: "ledger-tax-card ledger-tax-fields" },
       forms.length > 1 && field("Модель AEAT для сверки", id => h("select", {
           id, value: model, disabled: action.busy,
         onChange: (event: ChangeEvent<HTMLSelectElement>) => { setModel(event.currentTarget.value); clearReconciliation(); },
       }, option("", "Выберите модель"), ...forms.map(form => option(form, form)))),
-      h("button", { type: "button", onClick: comparePayment, disabled: action.busy || (!annualComparison && !paymentModel) }, "Сверить оплату"),
+      h("div", null, h(Button, { rank: "secondary", onClick: comparePayment, disabled: action.busy || (!annualComparison && !paymentModel) }, "Сверить оплату")),
     ),
     payment && h(PaymentDetails, { comparison: payment }),
     saved && canCompare && operations.payments && (annualComparison || (paymentModel && payment)) && (() => {
@@ -217,16 +223,19 @@ function Planning({ taxpayerId, data, periods, operations, newId }: TaxPlanningS
     h("div", { className: "ledger-tax-grid" },
       data.notices && h(TaxNotices, { notices: data.notices, acknowledge: write?.acknowledge }),
       h(Calendar, { entries: data.calendar, open: openVersion, busy: action.busy }),
-      h("section", { className: "ledger-tax-card" },
+      h("section", { className: "ledger-tax-card", "aria-label": "Версии прогноза" },
         h("h2", null, "Версии прогноза"),
-        versions.length ? h("ul", { className: "ledger-tax-list" }, ...versions.map(item =>
-          h("li", { key: item.id }, h("button", {
-            type: "button", disabled: action.busy, "aria-current": item.id === saved?.id ? "true" : undefined,
-            onClick: () => openVersion(item.id),
-          }, versionLabel(item))))) : h("p", null, "Сохранённых версий пока нет."),
-        moreVersions && h("button", {
-          type: "button", disabled: action.busy, onClick: () => void action.run(moreVersions),
-        }, "Загрузить ещё версии"),
+        versions.length ? h(DataTable, {
+          label: "Версии прогноза",
+          columns: [{ key: "version", label: "Версия" }, { key: "action", label: "Действия", align: "end" }],
+          groups: [{ id: "versions", rows: versions.map(item => ({ id: item.id, muted: false, cells: {
+            version: item.id === saved?.id ? h("strong", null, versionLabel(item)) : versionLabel(item),
+            action: h(Button, { rank: "quiet", disabled: action.busy, "aria-current": item.id === saved?.id ? "true" : undefined,
+              "aria-label": versionLabel(item), onClick: () => openVersion(item.id) }, item.id === saved?.id ? "Открыта" : "Открыть"),
+          } })) }],
+        }) : h(EmptyState, null, "Сохранённых версий пока нет."),
+        moreVersions && h("div", null, h(Button, { rank: "quiet", disabled: action.busy, onClick: () => void action.run(moreVersions) },
+          "Загрузить ещё версии")),
       ),
     ),
     write && h("div", { className: "ledger-tax-grid" },

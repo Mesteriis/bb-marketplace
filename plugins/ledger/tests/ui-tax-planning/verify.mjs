@@ -81,9 +81,13 @@ try {
     });
     if (!await disclosure.evaluate(node => node.open)) await disclosure.locator("summary").click();
   };
+  // The summary is a kit Metrics card: a label over its value; sums carry a no-break space before the sign.
+  const nb = text => text.replace(/ €/g, "\u00a0€");
+  const metricIn = (target, label) => target.getByRole("region", { name: "Сводка прогноза" }).locator(".ledger-metric")
+    .filter({ has: target.locator("dt", { hasText: label }) }).locator("dd").first();
   const metric = async (label, expected) => {
-    const item = page.getByRole("region", { name: label, exact: true });
-    await item.getByText(expected, { exact: true }).waitFor();
+    await page.waitForFunction(([name, value]) => [...document.querySelectorAll(".ledger-metric")]
+      .some(item => item.querySelector("dt")?.textContent === name && item.querySelector("dd")?.textContent === value), [label, nb(expected)]);
   };
   assert.deepEqual(await label("Подтверждённый профиль").locator("option").evaluateAll(items => items.map(item => item.value)), ["", "iva"]);
   await label("Подтверждённый профиль").selectOption("iva");
@@ -91,6 +95,10 @@ try {
   await click("Рассчитать");
   await metric("Оценка ядра", "168,00 €");
   await metric("Фактическая оплата", "Нет данных");
+  // The forecast chart is the overview's kit bar chart: its text table lists forecast, reserve and payment.
+  const chart = page.getByRole("figure", { name: "Расчёт, резерв и оплата" });
+  assert.deepEqual(await chart.locator("table thead th").allTextContents(), ["Период", "Расчёт", "Резерв", "Фактическая оплата"]);
+  assert.deepEqual((await chart.locator("table tbody tr").first().locator("td").allTextContents()), [nb("168,00 €"), nb("168,00 €"), "Нет данных"]);
   await label("Ручной резерв, €").fill("140,00");
   await label("Основание резерва").fill("Задокументированное решение");
   await click("Сохранить версию");
@@ -101,11 +109,13 @@ try {
   await metric("Резерв", "140,00 €");
   await click("Сверить оплату");
   await metric("Фактическая оплата", "150,00 €");
-  await shown("−18,00 €");
+  await shown(nb("−18,00 €"));
   await openForecast();
   await shown("Опубликовано AEAT");
   await page.getByText("2026-10-20", { exact: true }).first().waitFor();
 
+  // Profile confirmation and scenarios fold away as kit disclosures.
+  await page.locator("summary", { hasText: "Подтверждение gestoría" }).click();
   await label("Профиль для подтверждения").selectOption("direct");
   await label("Дата подтверждения").fill("2026-01-05");
   await label("Gestoría").fill("Gestoría de prueba");
@@ -116,6 +126,7 @@ try {
   await label("Подтверждённый профиль").selectOption("direct");
   await label("Период").selectOption("2026-03-31");
 
+  await page.locator("summary", { hasText: "Новый сценарий доходов и расходов" }).click();
   await label("Описание сценария").fill("Новые заказы и подряд");
   await label("Изменение доходов, €").fill("250,00");
   await label("Изменение расходов, €").fill("100,001");
@@ -150,8 +161,8 @@ try {
 
   const mobile = await open(390, true);
   await mobile.getByText("Только просмотр", { exact: true }).waitFor();
-  await mobile.getByRole("button", { name: "Открыть прогноз из календаря" }).click();
-  await mobile.getByRole("region", { name: "Оценка ядра" }).getByText("168,00 €").waitFor();
+  await mobile.getByRole("button", { name: /^Открыть прогноз: / }).first().click();
+  await mobile.waitForFunction(value => [...document.querySelectorAll(".ledger-metric dd")].some(node => node.textContent === value), nb("168,00 €"));
   assert.equal(await mobile.getByRole("button", { name: "Сохранить версию" }).count(), 0);
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth), 390);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1440);

@@ -237,12 +237,14 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await taxpayer.selectOption("stand-business");
   await text(/^За 2026 год у предпринимателя нет подтверждённых налоговых периодов\./).waitFor();
   await taxpayer.selectOption("synthetic-business");
+  await page.locator("summary", { hasText: "Подтверждение gestoría" }).click();
   await page.getByLabel("Профиль для подтверждения").selectOption("draft");
   await page.getByLabel("Дата подтверждения").fill("2026-11-01");
   await page.getByLabel("Gestoría", { exact: true }).fill("Gestoría стенда");
   await page.getByLabel("Основание подтверждения").fill("036 стенда");
   await button("Сохранить подтверждение").click();
   await page.getByLabel("Подтверждённый профиль").selectOption("draft");
+  await page.locator("summary", { hasText: "Новый сценарий доходов и расходов" }).click();
   await page.getByLabel("Описание сценария").fill("Сценарий стенда");
   await page.getByLabel("Изменение расходов, €").fill("100");
   await button("Сохранить сценарий").click();
@@ -279,7 +281,7 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   assert.equal(await button("Импортировать выписку").isDisabled(), true);
 
   await button("Налоговое планирование").click();
-  await page.locator("button").filter({ hasText: /2026.*09/ }).last().click();
+  await page.getByRole("button", { name: /2026-09/ }).last().click();
   await button("Сверить оплату").click();
   await page.getByRole("heading", { name: "Списания для оплаты q3-receipt" }).waitFor();
   await optionSelect("synthetic-account").selectOption("synthetic-account");
@@ -303,7 +305,7 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await taxpayer.selectOption("annual-taxpayer");
   const reportingYear = page.getByRole("region", { name: "Контекст расчётов" }).getByRole("group", { name: "Год отчётности" });
   await reportingYear.getByRole("button", { name: "Следующий год" }).click();
-  await page.locator("button").filter({ hasText: /2027.*12/ }).last().click();
+  await page.getByRole("button", { name: /2027-12/ }).last().click();
   await button("Найти оплаты в архиве AEAT").click();
   await optionSelect("annual-payment").selectOption("annual-payment");
   await page.getByLabel("Основание привязки").fill("Квитанция подтверждает аванс стенда");

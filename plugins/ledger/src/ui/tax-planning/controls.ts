@@ -1,4 +1,6 @@
-import { createElement as h, useId, useRef, useState, type ReactNode } from "react";
+import { createElement as h, useRef, useState, type ReactElement } from "react";
+import { Field } from "../kit/field.tsx";
+import { amount } from "../kit/money.ts";
 import { minor, type Profile, type Scenario } from "../../core/tax-planning/model.ts";
 
 const regimeNames: Record<Profile["regime"]["rule"], string> = {
@@ -28,20 +30,14 @@ export function acceptsScenario(scenario: Scenario, profile: Profile, component?
     && (rule === "vat-cash" || scenario.cashEntries === undefined);
 }
 
+/** A euro amount with no-break spaces, or «Нет данных». */
 export function money(value?: string | null) {
-  if (value == null) return "Нет данных";
-  const amount = BigInt(value);
-  const absolute = amount < 0n ? -amount : amount;
-  return `${amount < 0n ? "−" : ""}${(absolute / 100n).toLocaleString("ru-RU")},${(absolute % 100n).toString().padStart(2, "0")} €`;
+  return value == null ? "Нет данных" : amount(value, "EUR");
 }
 
-export function field(label: string, control: (id: string) => ReactNode) {
-  return h(LabeledField, { label, control });
-}
-
-function LabeledField({ label, control }: { label: string; control: (id: string) => ReactNode }) {
-  const id = useId();
-  return h("div", { className: "ledger-tax-field" }, h("label", { htmlFor: id }, label), control(id));
+/** A kit field: the label, then the control the callback draws with the field's id. */
+export function field(label: string, control: (id: string) => ReactElement) {
+  return h(Field, { label, key: label, children: (props: { id: string }) => control(props.id) });
 }
 
 export function option(value: string, label: string) {

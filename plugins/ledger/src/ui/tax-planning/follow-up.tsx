@@ -5,6 +5,11 @@ import type { Profile } from "../../core/tax-planning/model.ts";
 import type { AnnualPayment, BankChoice, Comparison, Notice, TaxPlanningOperations } from "./contracts.ts";
 import { useAction } from "./controls.ts";
 import { DateField } from "../kit/date-field.tsx";
+import { Button } from "../kit/button.tsx";
+import { Disclosure } from "../kit/disclosure.tsx";
+import { EmptyState } from "../kit/empty-state.tsx";
+import { Field, FieldGrid } from "../kit/field.tsx";
+import { RowList } from "../kit/row-list.tsx";
 
 const noticeNames = {
   filing: "Подача декларации", "direct-debit": "Поручение на списание", "automatic-charge": "Автоматическое списание",
@@ -12,16 +17,19 @@ const noticeNames = {
 
 export function TaxNotices({ notices, acknowledge }: { notices: readonly Notice[]; acknowledge?: (id: string) => Promise<void> }) {
   const action = useAction();
-  return <section className="ledger-tax-card">
+  return <section className="ledger-tax-card" aria-label="Налоговые напоминания">
     <h2>Налоговые напоминания</h2>
-    {notices.length ? <ul className="ledger-tax-list">{notices.map(notice => <li key={notice.id}>
-      <span>{noticeNames[notice.kind]} · {notice.dueOn}{notice.forms.length ? ` · Modelo ${notice.forms.join(", ")}` : ""}</span>
-      <span>{notice.status === "overdue" ? "Срок прошёл" : "Срок приближается"} · {notice.certainty === "published" ? "Опубликован" : "По правилу"}</span>
-      {acknowledge && <button type="button" disabled={action.busy} onClick={() => void action.run(async () => {
+    {notices.length ? <RowList label="Налоговые напоминания" items={notices.map(notice => ({
+      id: notice.id,
+      title: `${noticeNames[notice.kind]} · ${notice.dueOn.split("-").reverse().join(".")}${notice.forms.length ? ` · Modelo ${notice.forms.join(", ")}` : ""}`,
+      detail: `${notice.certainty === "published" ? "Опубликован" : "По правилу"}`,
+      meta: <span className="ledger-badge" data-tone={notice.status === "overdue" ? "error" : "warning"}>
+        {notice.status === "overdue" ? "Срок прошёл" : "Срок приближается"}</span>,
+      action: acknowledge ? { label: "Отметить напоминание", disabled: action.busy, onClick: () => void action.run(async () => {
         await acknowledge(notice.id);
         return "Напоминание отмечено.";
-      })}>Отметить напоминание</button>}
-    </li>)}</ul> : <p>Нет активных напоминаний.</p>}
+      }) } : undefined,
+    }))} /> : <EmptyState>Нет активных напоминаний.</EmptyState>}
     {action.feedback}
   </section>;
 }
@@ -46,21 +54,22 @@ export function ProfileClosure({ taxpayerId, profiles, save }: {
       return "Срок действия профиля завершён.";
     });
   }
-  return <details className="ledger-tax-card">
-    <summary>Завершить действие профиля</summary>
+  return <Disclosure label="Завершить действие профиля">
     <form className="ledger-tax-form" onSubmit={submit}>
-      <fieldset disabled={action.busy}>
-        <label>Профиль для завершения <select value={profile?.id ?? ""} onChange={event => select(event.target.value)} required>
-          <option value="">Выберите профиль</option>
-          {open.map(row => <option key={row.id} value={row.id}>{row.regime.rule} · с {row.startsOn}</option>)}
-        </select></label>
-        <DateField label="Действует до (исключая)" name="end" min={profile?.startsOn} required />
-        <label>Причина завершения <input name="reason" maxLength={500} required /></label>
-        <button type="submit" disabled={!profile}>Завершить профиль</button>
+      <fieldset disabled={action.busy} className="ledger-tax-fields">
+        <FieldGrid>
+          <Field label="Профиль для завершения">{control => <select {...control} value={profile?.id ?? ""} onChange={event => select(event.target.value)} required>
+            <option value="">Выберите профиль</option>
+            {open.map(row => <option key={row.id} value={row.id}>{row.regime.rule} · с {row.startsOn}</option>)}
+          </select>}</Field>
+          <Field label="Действует до (исключая)">{control => <DateField {...control} name="end" min={profile?.startsOn} required />}</Field>
+          <Field label="Причина завершения" wide>{control => <input {...control} name="reason" maxLength={500} required />}</Field>
+        </FieldGrid>
+        <div><Button rank="secondary" type="submit" disabled={!profile}>Завершить профиль</Button></div>
       </fieldset>
     </form>
     {action.feedback}
-  </details>;
+  </Disclosure>;
 }
 
 type PaymentActions = NonNullable<TaxPlanningOperations["payments"]>;
@@ -87,17 +96,19 @@ export function TaxPaymentActions({ selection, payment, annual, operations, refr
   return <>
     {annual && <section className="ledger-tax-card">
       <h2>Оплата годового обязательства IVA</h2>
-      {!annualRows && <button type="button" disabled={action.busy}
-        onClick={() => void action.run(async () => setAnnualRows(await operations.annualChoices(selection.id)))}>Найти оплаты в архиве AEAT</button>}
+      {!annualRows && <div><Button rank="secondary" disabled={action.busy}
+        onClick={() => void action.run(async () => setAnnualRows(await operations.annualChoices(selection.id)))}>Найти оплаты в архиве AEAT</Button></div>}
       {annualRows && !available.length && <p>Нет доступных квитанций за этот год.</p>}
       {!!available.length && <form className="ledger-tax-form" onSubmit={link}>
-        <fieldset disabled={action.busy}>
-          <label>Годовая оплата из архива <select name="payment" required>
-            <option value="">Выберите оплату</option>
-            {available.map(row => <option key={row.id} value={row.id}>{row.paidOn} · {row.reference}</option>)}
-          </select></label>
-          <label>Основание привязки <input name="reason" required maxLength={500} /></label>
-          <button type="submit">Привязать годовую оплату</button>
+        <fieldset disabled={action.busy} className="ledger-tax-fields">
+          <FieldGrid>
+            <Field label="Годовая оплата из архива">{control => <select {...control} name="payment" required>
+              <option value="">Выберите оплату</option>
+              {available.map(row => <option key={row.id} value={row.id}>{row.paidOn} · {row.reference}</option>)}
+            </select>}</Field>
+            <Field label="Основание привязки">{control => <input {...control} name="reason" required maxLength={500} />}</Field>
+          </FieldGrid>
+          <div><Button rank="secondary" type="submit">Привязать годовую оплату</Button></div>
         </fieldset>
       </form>}
       {action.feedback}
@@ -127,24 +138,28 @@ function BankMatch({ selection, paymentId, reference, operations, refresh }: {
 
   return <section className="ledger-tax-card">
     <h3>Списания для оплаты {reference}</h3>
-    <label>Счёт для оплаты <select value={account} onChange={event => {
-      select(event.target.value);
-      setChoices(undefined);
-    }} disabled={action.busy}>
-      <option value="">Выберите счёт</option>
-      {operations.accounts.map(item => <option key={item} value={item}>{item}</option>)}
-    </select></label>
-    <button type="button" disabled={action.busy || !account} onClick={() => void action.run(async () =>
-      setChoices(await operations.bankChoices(selection, paymentId, account)))}>Найти списание</button>
+    <FieldGrid>
+      <Field label="Счёт для оплаты">{control => <select {...control} value={account} onChange={event => {
+        select(event.target.value);
+        setChoices(undefined);
+      }} disabled={action.busy}>
+        <option value="">Выберите счёт</option>
+        {operations.accounts.map(item => <option key={item} value={item}>{item}</option>)}
+      </select>}</Field>
+    </FieldGrid>
+    <div><Button rank="secondary" disabled={action.busy || !account} onClick={() => void action.run(async () =>
+      setChoices(await operations.bankChoices(selection, paymentId, account)))}>Найти списание</Button></div>
     {choices && !choices.length && <p>Совпадающих списаний в EUR нет.</p>}
     {!!choices?.length && <form className="ledger-tax-form" onSubmit={confirm}>
-      <fieldset disabled={action.busy}>
-        <label>Банковское списание <select name="operation" required>
-          <option value="">Выберите списание</option>
-          {choices.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
-        </select></label>
-        <label>Причина сверки оплаты <input name="reason" required maxLength={500} /></label>
-        <button type="submit">Подтвердить списание</button>
+      <fieldset disabled={action.busy} className="ledger-tax-fields">
+        <FieldGrid>
+          <Field label="Банковское списание">{control => <select {...control} name="operation" required>
+            <option value="">Выберите списание</option>
+            {choices.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
+          </select>}</Field>
+          <Field label="Причина сверки оплаты">{control => <input {...control} name="reason" required maxLength={500} />}</Field>
+        </FieldGrid>
+        <div><Button rank="secondary" type="submit">Подтвердить списание</Button></div>
       </fieldset>
     </form>}
     {action.feedback}

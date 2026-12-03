@@ -25,8 +25,10 @@ function axisTop(maximum: bigint) {
  * Grouped bars with value labels, an axis and a legend, drawn with CSS. The drawing is hidden from screen
  * readers; a table with the same figures stands in for it.
  */
-export function BarChart({ title, caption, series, groups, tick, empty }: {
+export function BarChart({ title, caption, series, groups, tick, empty, rowTitle = "Месяц" }: {
   title: string; caption?: string; series: readonly BarSeries[]; groups: readonly BarGroup[];
+  /** The heading of the text table's first column. */
+  rowTitle?: string;
   /** Axis label for a value in minor units. */
   tick(minor: string): string;
   /** One line shown instead of the bars when every value is zero. */
@@ -48,7 +50,7 @@ export function BarChart({ title, caption, series, groups, tick, empty }: {
     </div>}
     <ul className="ledger-bar-legend" aria-hidden="true">{series.map(entry => <li key={entry.id}><i data-series={entry.id} />{entry.label}</li>)}</ul>
     <table className="ledger-bar-table" aria-labelledby={heading}>
-      <thead><tr><th scope="col">Месяц</th>{series.map(entry => <th key={entry.id} scope="col">{entry.label}</th>)}</tr></thead>
+      <thead><tr><th scope="col">{rowTitle}</th>{series.map(entry => <th key={entry.id} scope="col">{entry.label}</th>)}</tr></thead>
       <tbody>{groups.map(group => <tr key={group.id}>
         <th scope="row">{group.label}</th>
         {series.map(entry => <td key={entry.id}>{group.values.find(value => value.series === entry.id)?.label ?? ""}</td>)}

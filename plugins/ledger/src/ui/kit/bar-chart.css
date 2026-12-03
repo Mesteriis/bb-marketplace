@@ -1,5 +1,6 @@
 .ledger-bar-chart {
   position: relative;
+  overflow-x: clip;
   container-type: inline-size;
   display: grid;
   gap: var(--ledger-gap, 12px);
@@ -43,7 +44,8 @@
 .ledger-bar-legend i[data-series="spent"] { background: var(--bar-spent); }
 
 /* The figures for screen readers: out of sight, not out of the accessibility tree. */
-.ledger-bar-table { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The screen-reader table: a table grows past a 1px width, so it sits at the figure's start and the figure clips it. */
+.ledger-bar-table { position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @container (max-width: 640px) {
   .ledger-bar-group[data-wide] { display: none; }

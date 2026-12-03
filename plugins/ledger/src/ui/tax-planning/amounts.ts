@@ -1,5 +1,5 @@
 import type { SavedForecast } from "../../core/tax-planning/model.ts";
-import type { Comparison, Forecast } from "../tax-planning/contracts.ts";
+import type { Comparison, Forecast } from "./contracts.ts";
 
 export function taxAmounts(forecast: Forecast, comparison?: Comparison) {
   const estimate = forecast.result.estimate?.amountMinor ?? null;
