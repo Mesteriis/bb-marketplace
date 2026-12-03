@@ -137,6 +137,53 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
   await rateDate.pressSequentially("02122026");
   assert.equal(await rateDate.inputValue(), "02.12.2026");
   assert.equal(await rateDate.getAttribute("placeholder"), "дд.мм.гггг");
+  // A wrong day is marked on the field and explained under it, not only in the browser's bubble.
+  await rateDate.fill("31.02.2026");
+  await rateDate.blur();
+  assert.equal(await rateDate.getAttribute("aria-invalid"), "true");
+  const dateError = page.getByText("Введите дату в формате дд.мм.гггг.", { exact: true });
+  await dateError.waitFor();
+  assert.ok((await rateDate.getAttribute("aria-describedby")).split(" ").includes(await dateError.getAttribute("id")));
+  await rateDate.fill("02.12.2026");
+  await rateDate.blur();
+  assert.equal(await rateDate.getAttribute("aria-invalid"), null);
+  assert.equal(await dateError.count(), 0);
+  // At most one primary action on «Договоры», even with every block open.
+  assert.ok(await page.locator("#body").locator(".lw-primary, .ledger-record-primary, [data-rank='primary']")
+    .filter({ visible: true }).count() <= 1);
+
+  // «Счета»: a lone card spans the row; the contour badge stands apart from the bar and reads clearly.
+  await go("Счета");
+  const lone = await page.locator("#body .ledger-billing-grid").first().evaluate(grid =>
+    [grid.getBoundingClientRect().width, grid.children.length, grid.firstElementChild.getBoundingClientRect().width]);
+  if (lone[1] === 1) assert.ok(lone[2] >= lone[0] - 1, `Карточка «Счетов» уже строки: ${lone}`);
+  for (const dark of [false, true]) {
+  await page.evaluate(value => document.documentElement.classList.toggle("dark", value), dark);
+  const badge = await context.locator(".ledger-badge").first().evaluate(node => {
+    // Computed colours may be oklab() or color(); a canvas pixel gives sRGB bytes for any of them.
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const parse = value => {
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = value;
+      canvas.fillRect(0, 0, 1, 1);
+      return [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    };
+    const luminance = rgb => {
+      const [r, g, b] = rgb.map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const style = getComputedStyle(node);
+    let surface = node.parentElement;
+    while (surface && getComputedStyle(surface).backgroundColor === "rgba(0, 0, 0, 0)") surface = surface.parentElement;
+    const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const [fg, bg] = [luminance(parse(style.color)), luminance(parse(style.backgroundColor))];
+    const under = luminance(parse(getComputedStyle(surface ?? document.body).backgroundColor));
+    return { contrast: ratio(fg, bg), differs: ratio(bg, under) >= 1.15 };
+  });
+  assert.ok(badge.contrast >= 4.5, `Контраст значка ${badge.contrast}, тёмная: ${dark}`);
+  assert.equal(badge.differs, true, `Значок не отличается от фона строки, тёмная: ${dark}`);
+  }
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
 
   // Details panel: chosen values only, no empty rows; the work area stays wide next to it.
   await page.getByRole("button", { name: "Детали", exact: true }).click();

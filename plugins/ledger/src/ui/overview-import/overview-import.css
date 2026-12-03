@@ -54,7 +54,6 @@
   font-size: var(--ledger-text-secondary, 12px);
 }
 
-.lo-screen .lo-empty { padding: var(--ledger-space-4, 16px); border: 1px dashed #d5c9e2; border-radius: var(--ledger-radius, 10px); text-align: center; }
 .lo-screen .lo-notice { padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px); border-radius: var(--ledger-radius-control, 6px); background: #fff2db; color: #654112; }
 
 .lo-screen fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }

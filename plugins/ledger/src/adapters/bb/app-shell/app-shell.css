@@ -115,36 +115,6 @@
   justify-self: start;
 }
 
-.ledger-context-card {
-  margin-block-end: var(--ledger-gap);
-  overflow-wrap: anywhere;
-}
-
-.ledger-context-card > .ledger-record-row {
-  border-top: 0;
-  padding: 0;
-}
-
-.ledger-context-field {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ledger-space-2);
-}
-
-.ledger-context-field :is(input, select) {
-  min-height: var(--ledger-control);
-  padding: var(--ledger-control-padding);
-  border: 1px solid var(--ledger-line);
-  border-radius: var(--ledger-radius-control);
-  font: inherit;
-  line-height: var(--ledger-leading-tight);
-}
-
-.ledger-content > .ledger-context-field {
-  margin-block-end: var(--ledger-gap);
-}
-
 /* The work area takes the pane's full width up to a readable maximum; columns come from container queries. */
 .ledger-app.ledger-theme .ledger-main {
   max-width: 1100px;
@@ -183,9 +153,7 @@
   gap: var(--ledger-gap);
 }
 
-.ledger-app .ledger-page-content > :is(label, form, details),
-.ledger-app .ledger-page-content > .ledger-context-field,
-.ledger-page-content > .ledger-context-card {
+.ledger-app .ledger-page-content > :is(label, form, details) {
   margin-block: 0;
 }
 
@@ -195,7 +163,7 @@
   overflow-wrap: anywhere;
 }
 
-.ledger-page-content > label:not(.ledger-context-field) {
+.ledger-page-content > label {
   display: grid;
   gap: var(--ledger-space-1);
 }
@@ -215,13 +183,10 @@
 .ledger-page-content > :is(form, details) > summary,
 .ledger-page-content > form > label { color: var(--ledger-ink); }
 
-.ledger-page-content > [role="status"], .ledger-cash-overview > [role="status"],
-.ledger-cash-overview > .lo-empty {
+/* Statuses and empty states in the page flow are one muted line (src/ui/kit/empty-state.css). */
+.ledger-page-content > [role="status"], .ledger-cash-overview > [role="status"] {
   margin: 0;
-  padding: var(--ledger-gap) var(--ledger-card-padding);
   color: var(--ledger-muted);
-  border: 1px dashed var(--ledger-line);
-  border-radius: var(--ledger-radius);
 }
 
 .ledger-page-content > :is(button, form button) {

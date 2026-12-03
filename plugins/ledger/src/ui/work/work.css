@@ -50,7 +50,6 @@
 .ledger-work .lw-record + .lw-record, .ledger-work .lw-row + .lw-row { border-top: 1px solid var(--lw-line); }
 .ledger-work .lw-badge { border-radius: 999px; padding: 1px var(--ledger-space-2, 8px); background: var(--lw-accent-wash); color: #573287; font-size: var(--ledger-text-secondary, 12px); font-weight: 650; }
 .ledger-work .lw-actions { justify-content: flex-start; }
-.ledger-work .lw-empty { padding: var(--ledger-space-4, 16px) var(--ledger-gap, 12px); border: 1px dashed #d5c9e2; border-radius: var(--ledger-radius, 10px); color: var(--lw-muted); text-align: center; }
 .ledger-work .lw-notice { margin: var(--ledger-space-2, 8px) 0; padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px); border-radius: var(--ledger-radius-control, 6px); }
 .ledger-work :is(.lw-notice, .lw-warning) { background: #fff0d6; color: #654112; }
 .ledger-work form { margin: var(--ledger-space-2, 8px) 0 var(--ledger-gap, 12px); }

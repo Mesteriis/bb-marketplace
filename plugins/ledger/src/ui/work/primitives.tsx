@@ -79,9 +79,11 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="lw-empty">{children}</p>;
 }
 
-export function Form({ children, label, pending, submit, resetOnSuccess = true }: {
+export function Form({ children, label, pending, submit, resetOnSuccess = true, rank = "primary" }: {
   children: ReactNode;
   label: string;
+  /** One primary action per screen: forms inside a list of records submit with a secondary button. */
+  rank?: "primary" | "secondary";
   pending: boolean;
   resetOnSuccess?: boolean;
   submit: (data: FormData) => Promise<boolean>;
@@ -95,7 +97,7 @@ export function Form({ children, label, pending, submit, resetOnSuccess = true }
   return <form onSubmit={handleSubmit}>
     <fieldset disabled={pending}>
       <div className="lw-fields">{children}</div>
-      <button className="lw-primary" type="submit">{label}</button>
+      <button className={rank === "primary" ? "lw-primary" : undefined} type="submit">{label}</button>
     </fieldset>
   </form>;
 }

@@ -36,7 +36,7 @@ function RateLookup({ contractId, projectId, projects, lookup }: {
   const choices = projects.filter(project => !projectId || project.id === projectId);
   return <details>
     <summary>Проверить ставку на дату</summary>
-    <Form label="Найти ставку" pending={mutation.pending} submit={data => mutation.run(async () => {
+    <Form rank="secondary" label="Найти ставку" pending={mutation.pending} submit={data => mutation.run(async () => {
       const query = rateAt.parse({ contractId, projectId: value(data, "rateProject"), on: value(data, "rateDate") });
       const project = choices.find(row => row.id === query.projectId);
       if (!project) throw new Error("Выберите проект договора.");
@@ -47,7 +47,7 @@ function RateLookup({ contractId, projectId, projects, lookup }: {
         <option value="">Выберите проект</option>
         {choices.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
       </select></label>
-      <label>Дата проверки ставки<DateField name="rateDate" required /></label>
+      <DateField label="Дата проверки ставки" name="rateDate" required />
     </Form>
     {result && <p role="status">{result.project} · {result.on} · {result.rate ? formatRate(result.rate) : "Ставка не найдена"}</p>}
     <Feedback mutation={mutation} />
@@ -114,7 +114,7 @@ function ContractDetails({ contract, registry, projects, projectId }: {
               </Row>)}
             {canEdit && canAccessSignedFiles && <details>
               <summary>Приложить подписанный файл</summary>
-              <Form label="Загрузить файл" pending={mutation.pending} submit={data => mutation.run(async () => {
+              <Form rank="secondary" label="Загрузить файл" pending={mutation.pending} submit={data => mutation.run(async () => {
                 const file = data.get("file");
                 if (!(file instanceof File)) throw new Error("Выберите подписанный файл.");
                 const fields = {
@@ -128,19 +128,19 @@ function ContractDetails({ contract, registry, projects, projectId }: {
                 request.clear();
               }, "Подписанный файл добавлен.")}>
                 <FileField label="Подписанный файл" name="file" required />
-                <label>Дата подписания<DateField name="signedOn" required /></label>
+                <DateField label="Дата подписания" name="signedOn" required />
               </Form>
             </details>}
           </div>)}
           {!canAccessSignedFiles && <p>Подписанные файлы доступны владельцу.</p>}
           {canEdit && <details>
             <summary>Добавить версию</summary>
-            <Form label="Сохранить версию" pending={mutation.pending} submit={data => add({
+            <Form rank="secondary" label="Сохранить версию" pending={mutation.pending} submit={data => add({
               kind: "contractVersion", contractId: contract.id, version: Number(value(data, "version")),
               startsOn: value(data, "startsOn"), source: value(data, "source"),
             }, "Версия добавлена.")}>
               <label>Номер версии<input name="version" type="number" min="1" step="1" required /></label>
-              <label>Дата начала версии<DateField name="startsOn" required /></label>
+              <DateField label="Дата начала версии" name="startsOn" required />
               <label>Источник версии<input name="source" maxLength={500} required /></label>
             </Form>
           </details>}
@@ -158,10 +158,10 @@ function ContractDetails({ contract, registry, projects, projectId }: {
                 {rate.endsBefore && <> до <DateLabel date={rate.endsBefore} /> (исключая)</>}
                 {canEdit && rate.startsOn && !rate.endsBefore && <details>
                   <summary>Закрыть ставку</summary>
-                  <Form label="Сохранить окончание" pending={mutation.pending} submit={data =>
+                  <Form rank="secondary" label="Сохранить окончание" pending={mutation.pending} submit={data =>
                     mutation.run(() => operations.closeRate({ id: rate.id, endsBefore: value(data, "endsBefore") }),
                       "Период ставки закрыт.")}>
-                    <label>Действует до (исключая)<DateField name="endsBefore" min={rate.startsOn} required /></label>
+                    <DateField label="Действует до (исключая)" name="endsBefore" min={rate.startsOn} required />
                   </Form>
                 </details>}
               </td>
@@ -170,7 +170,7 @@ function ContractDetails({ contract, registry, projects, projectId }: {
           </table>}
           {canEdit && !!projects.length && <details key={`rate-add:${projectId ?? ""}`}>
             <summary>Добавить ставку</summary>
-            <Form label="Сохранить ставку" pending={mutation.pending} submit={data => add({
+            <Form rank="secondary" label="Сохранить ставку" pending={mutation.pending} submit={data => add({
               kind: "rate", contractId: contract.id, projectId: value(data, "projectId"), minor: value(data, "minor"),
               currency: value(data, "currency").toUpperCase(), unit: "hour", source: value(data, "source"),
               startsOn: value(data, "startsOn"), endsBefore: value(data, "endsBefore") || null,
@@ -182,8 +182,8 @@ function ContractDetails({ contract, registry, projects, projectId }: {
               </select></label>
               <label>Тариф в минимальных единицах валюты<input name="minor" inputMode="numeric" pattern="[1-9][0-9]{0,29}" required /></label>
               <label>Код валюты<input name="currency" pattern="[A-Za-z]{3}" required /></label>
-              <label>Действует с<DateField name="startsOn" required /></label>
-              <label>Действует до (исключая)<DateField name="endsBefore" /></label>
+              <DateField label="Действует с" name="startsOn" required />
+              <DateField label="Действует до (исключая)" name="endsBefore" />
               <label>Источник ставки<input name="source" maxLength={500} required /></label>
             </Form>
           </details>}

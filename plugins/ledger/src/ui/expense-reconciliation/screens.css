@@ -71,12 +71,6 @@
 }
 
 .ledger-record-row small { display: block; color: var(--ledger-muted, #655f73); font-size: var(--ledger-text-secondary, 12px); }
-.ledger-record-card .ledger-empty {
-  padding: var(--ledger-gap, 12px);
-  border: 1px dashed #d5c9e2;
-  border-radius: var(--ledger-radius, 10px);
-  color: var(--ledger-muted, #655f73);
-}
 
 .ledger-record-card [role="alert"] {
   padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);

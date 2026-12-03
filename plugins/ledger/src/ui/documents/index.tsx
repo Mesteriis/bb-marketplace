@@ -184,7 +184,7 @@ function UploadForm({ actions, onCancel, onSaved }: { actions: DocumentActions; 
             {documentType.options.map(type => <option key={type} value={type}>{types[type]}</option>)}
           </select>
         </div>
-        <label className="ledger-record-field">Дата <DateField name="date" min="0001-01-01" max="9999-12-31" required /></label>
+        <DateField label="Дата" name="date" min="0001-01-01" max="9999-12-31" required />
         <label className="ledger-record-field">Контрагент <input name="counterparty" maxLength={500} /></label>
       </div>
       <label className="ledger-record-field">Заметка <textarea name="note" maxLength={2000} rows={3} /></label>

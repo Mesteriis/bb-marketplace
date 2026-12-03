@@ -8,3 +8,16 @@
   max-inline-size: 140px;
   font-variant-numeric: tabular-nums;
 }
+
+.ledger-date-error {
+  color: var(--ledger-error-ink, inherit);
+  font-size: var(--ledger-text-secondary, 12px);
+  font-weight: 400;
+}
+
+.ledger-date-labeled {
+  display: grid;
+  align-content: start;
+  gap: var(--ledger-space-1, 4px);
+  min-width: 0;
+}

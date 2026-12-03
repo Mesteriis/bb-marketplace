@@ -5,6 +5,8 @@
   align-items: start;
 }
 .ledger-billing-grid > * { min-width: 0; overflow-wrap: anywhere; }
+/* A screen with one card, such as «Счета» without a closed month, uses the whole row. */
+.ledger-billing-grid > :only-child { grid-column: 1 / -1; }
 .ledger-billing-details { display: grid; gap: var(--ledger-space-2, 8px); margin: var(--ledger-gap, 12px) 0; }
 .ledger-billing-details > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: var(--ledger-space-2, 8px); }
 .ledger-billing-details dd { margin: 0; font-variant-numeric: tabular-nums; }

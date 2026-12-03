@@ -54,7 +54,7 @@ export function ProfileClosure({ taxpayerId, profiles, save }: {
           <option value="">Выберите профиль</option>
           {open.map(row => <option key={row.id} value={row.id}>{row.regime.rule} · с {row.startsOn}</option>)}
         </select></label>
-        <label>Действует до (исключая) <DateField name="end" min={profile?.startsOn} required /></label>
+        <DateField label="Действует до (исключая)" name="end" min={profile?.startsOn} required />
         <label>Причина завершения <input name="reason" maxLength={500} required /></label>
         <button type="submit" disabled={!profile}>Завершить профиль</button>
       </fieldset>

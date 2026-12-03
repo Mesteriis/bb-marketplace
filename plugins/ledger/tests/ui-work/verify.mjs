@@ -353,8 +353,8 @@ async function verifyExistingScreens() {
   });
   await field("Дата подписания").filter({ visible: true }).fill("2026-11-02");
   await button("Загрузить файл").click();
-  // The chosen name is on screen before the upload; the download button appears only after it.
-  await button("Скачать").waitFor();
+  // The chosen name is on screen before the upload; the uploaded file is listed under its name with a download.
+  await page.locator(".lw-row").filter({ hasText: "signed.txt" }).getByRole("button", { name: "Скачать", exact: true }).waitFor();
   const [, file] = await calls("add");
   assert.equal(file.versionId, version.id);
   assert.equal(file.contentBase64, "YWJj");
