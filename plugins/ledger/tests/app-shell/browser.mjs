@@ -662,15 +662,18 @@ test("Клиенты: список с контуром по данным сер�
   assert.equal(await client.inputValue(), "employer", "Выбор в списке меняет клиента в контексте");
   await captureSchemes(page, "clients-employment-card");
 
-  // The client registry and the employment documents share one card; both must follow every client switch.
+  // The client registry and the employment documents share one card; both must follow every client switch, and
+  // the employment block reads no contracts of a client without an employment contract.
   const documents = page.getByRole("heading", { name: "Документы по трудовому договору", exact: true });
   const clientCard = name => page.getByRole("heading", { name, exact: true });
   for (const [id, name] of [["employer", "Synthetic employer"], ["customer", "Synthetic client"],
     ["employer", "Synthetic employer"], ["customer", "Synthetic client"], ["employer", "Synthetic employer"]]) {
     await client.selectOption(id);
     await clientCard(name).waitFor();
-    await documents.waitFor();
-    assert.equal(await documents.count(), 1, `Блоки трудовых документов у клиента ${id}`);
+    // Only a client with an employment contract has the employment documents block.
+    if (id === "employer") await documents.waitFor();
+    await page.getByText("Загружаются трудовые договоры…", { exact: true }).waitFor({ state: "detached" });
+    assert.equal(await documents.count(), id === "employer" ? 1 : 0, `Блоки трудовых документов у клиента ${id}`);
     assert.equal(await page.getByRole("button", { name: "Новый проект", exact: true }).count(), 1, `Реестр клиента ${id}`);
   }
   assert.deepEqual(errors, []);

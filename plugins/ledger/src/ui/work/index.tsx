@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import { AccountingProfile } from "./accounting-profile/index.tsx";
 import { EmploymentDocuments, type EmploymentDocumentsProps } from "./employment-documents/index.tsx";
 import { Contracts } from "./contracts.tsx";
@@ -54,6 +54,10 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
   const { settlementForContract, setSettlement } = registry.operations;
   const contracts = useMemo(() => registry.records.filter(record => record.kind === "contract")
     .filter(record => record.clientId === client?.id), [registry.records, client?.id]);
+  // The client's contracts in the employment contour, from the settlements the registry already holds.
+  const employmentContracts = useMemo(() => contracts.filter(contract => registry.records.some(record =>
+    record.kind === "settlement" && record.contractId === contract.id && record.clientId === contract.clientId && record.contour === "employment")),
+  [contracts, registry.records]);
   const [eyebrow, title] = headings[screen];
 
   return <div className="ledger-work">
@@ -80,8 +84,8 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
       {client && settlementForContract && <AccountingProfile clientId={client.id}
         contracts={contracts} selectedContractId={workspace?.contractId} selectContract={workspace?.selectContract}
         settlementForContract={settlementForContract} setSettlement={registry.canEdit ? setSettlement : undefined} />}
-      {client && settlementForContract && workspace?.employmentCall && <ClientEmploymentDocuments key={`employment:${client.id}`}
-        clientId={client.id} contracts={contracts} lookup={settlementForContract} call={workspace.employmentCall} />}
+      {client && workspace?.employmentCall && employmentContracts.length > 0 && <EmploymentDocuments key={`employment:${client.id}`}
+        clientId={client.id} contracts={employmentContracts} call={workspace.employmentCall} />}
     </ClientsScreen>}
     {screen === "contracts" && registryReady && (client
       ? <Contracts key={client.id} registry={registry} client={client} projects={projects} projectId={project?.id} />
@@ -91,29 +95,4 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
       projectIds={registryReady && client ? new Set(project ? [project.id] : projects.map(item => item.id)) : undefined}
       allowAssignments={registryReady && !!client} />}
   </div>;
-}
-
-function ClientEmploymentDocuments({ clientId, contracts, lookup, call }: EmploymentDocumentsProps & {
-  lookup: NonNullable<WorkScreensProps["registry"]["operations"]["settlementForContract"]>;
-}) {
-  const [eligible, setEligible] = useState<{ source: typeof contracts; rows: typeof contracts }>();
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    let current = true;
-    setError(false);
-    void Promise.all(contracts.map(async contract => {
-      const binding = await lookup({ clientId, contractId: contract.id });
-      return binding?.contour === "employment" && binding.clientId === clientId &&
-        binding.contractId === contract.id ? contract : null;
-    })).then(rows => {
-      if (current) setEligible({ source: contracts, rows: rows.filter(row => row !== null) });
-    }, () => {
-      if (current) setError(true);
-    });
-    return () => { current = false; };
-  }, [clientId, contracts, lookup]);
-
-  if (error) return <p role="alert">Не удалось загрузить список трудовых договоров.</p>;
-  if (eligible?.source !== contracts) return <p role="status">Загружаются трудовые договоры…</p>;
-  return <EmploymentDocuments clientId={clientId} contracts={eligible.rows} call={call} />;
 }
