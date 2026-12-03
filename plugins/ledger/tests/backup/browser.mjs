@@ -46,11 +46,17 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   const token = await unlock();
   const add = input => rpc("registry.add", { token, ...input });
   await add({ kind: "business", id: "synthetic-business", name: "Synthetic company" });
-  await add({ kind: "client", id: "saved-client", businessId: "synthetic-business", name: "Клиент из копии" });
+  // The client's own business keeps synthetic-business a taxpayer outside settlements, read with no client chosen.
+  await add({ kind: "business", id: "stand-business", name: "Stand company" });
+  await add({ kind: "client", id: "saved-client", businessId: "stand-business", name: "Клиент из копии" });
   await add({ kind: "project", id: "synthetic-project", clientId: "saved-client", name: "Проект стенда",
     jiraInstance: "synthetic-jira", jiraProjectKey: "TEST" });
-  await add({ kind: "contract", id: "itq", clientId: "saved-client", reference: "ITQ" });
+  await add({ kind: "contract", id: "itq", clientId: "saved-client", reference: "ITQ", importedArchive: "synthetic-archive",
+    conversion: { kind: "cbr_surcharge", surcharge: "0", source: "Договор стенда" } });
   await add({ kind: "contractVersion", id: "v1", contractId: "itq", version: 1, startsOn: "2026-11-01", source: "Договор стенда" });
+  // Since 28d419c5 the month is calculated for the chosen contract with its settlement, not for a configured one.
+  await rpc("registry.setSettlement", { token, clientId: "saved-client", contractId: "itq", contour: "autonomo",
+    currency: "EUR", accountId: "synthetic-bank" });
   await add({ kind: "rate", id: "synthetic-rate", contractId: "itq", projectId: "synthetic-project", startsOn: "2026-11-01",
     endsBefore: null, currency: "RUB", unit: "hour", minor: "100000", source: "Договор стенда" });
   const storage = bb.storage.database();
@@ -91,7 +97,15 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await text("Зашифрованная копия сохранена локально.").waitFor();
   await button("Синхронизировать с Git").click();
   await page.getByText("Снимок синхронизирован", { exact: false }).waitFor();
-  await add({ kind: "client", id: "current-client", businessId: "synthetic-business", name: "Клиент рабочего профиля" });
+  // A client added after the copy, through the screen, so the context bar learns of it like the owner would.
+  await button("Клиенты").click();
+  await button("Новый клиент").click();
+  const newClient = page.locator("form").filter({ has: button("Сохранить клиента") });
+  await newClient.getByRole("combobox", { name: "Предприниматель" }).selectOption("synthetic-business");
+  await newClient.getByLabel("Название", { exact: true }).fill("Клиент рабочего профиля");
+  await button("Сохранить клиента").click();
+  await page.locator("select").locator('option[value="klient-rabochego-profilya"]').first().waitFor({ state: "attached" });
+  await button("Резервные копии").click();
   await button("Проверить копию").click();
   await text("Проверка пройдена.").waitFor();
   await button("Подготовить восстановление").click();
@@ -99,13 +113,13 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await button("Восстановить в отдельный профиль").click();
   await button("Открыть восстановленную копию").click();
   await restored("Клиент из копии").waitFor();
-  assert.equal(await text("Клиент рабочего профиля").count(), 0);
+  assert.equal(await restored("Клиент рабочего профиля").count(), 0);
   await button("Вернуться в рабочий профиль").click();
   await button("Открыть ранее восстановленный профиль").click();
   await restored("Клиент из копии").waitFor();
   await button("Вернуться в рабочий профиль").click();
   await button("Клиенты").click();
-  await page.locator("select").filter({ has: page.locator("option[value=current-client]") }).selectOption("current-client");
+  await page.locator("select").filter({ has: page.locator('option[value="klient-rabochego-profilya"]') }).selectOption("klient-rabochego-profilya");
   await page.getByRole("heading", { name: "Клиент рабочего профиля" }).waitFor();
   assert.equal(await page.getByRole("heading", { level: 1 }).count(), 1);
   const optionSelect = value => page.locator("select").filter({ has: page.locator(`option[value="${value}"]`) });
@@ -120,8 +134,6 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await button("История").click();
   await page.getByRole("region", { name: "Журнал реестра" }).getByText(/synthetic-rate/).waitFor();
 
-  await button("Клиенты").click();
-  await optionSelect("saved-client").selectOption("");
   await button("Обзор").click();
   await goToMonth("2026-11");
   const metric = label => page.locator("article").filter({ has: page.getByRole("heading", { name: label, exact: true }) });
@@ -139,11 +151,12 @@ test("вход BB: финансы, повтор CSV, отдельное восс
 
   await button("Закрытие месяца").click();
   await goToMonth("2026-09");
-  await page.getByText("Данные Ledger изменились.", { exact: false }).waitFor();
+  // September is before the contract version of 01.11.2026: the refusal names it.
+  await page.getByText("Условия договора не подтверждены.", { exact: true }).waitFor();
   assert.equal(await button("Подтвердить ручной курс").count(), 0);
   await goToMonth("2026-11");
   async function confirmRate() {
-    await page.getByLabel("Последний рабочий день").fill("2026-11-30");
+    await page.getByLabel("Последний рабочий день").fill("30.11.2026");
     await page.getByLabel("Источник календаря").fill("Календарь стенда");
     await page.getByLabel("Источник котировок").fill("Источник стенда");
     await page.getByLabel("Причина ручного подтверждения").fill("Синтетическое подтверждение");
@@ -168,7 +181,7 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   assert.equal(closed.calculation.fx.source, "Источник стенда");
 
   async function download(control) {
-    const pending = page.waitForEvent("download");
+    const pending = page.waitForEvent("download", { timeout: 20_000 });
     await button(control).click();
     return readFile(await (await pending).path());
   }
@@ -177,6 +190,8 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await goToMonth("2026-10");
   assert.deepEqual(await download("Открыть архивный оригинал"), pdf);
 
+  // Tax archive, tax planning and old accounts belong to no settlement: the rest of the walk has no client chosen.
+  await optionSelect("saved-client").selectOption("");
   await button("Архив AEAT").click();
   await text("В архиве AEAT пока нет периодов.").waitFor();
   await page.getByLabel("Налогоплательщик").fill("synthetic-business");
@@ -287,16 +302,18 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await button("Привязать годовую оплату").click();
   await text("Квитанция подтверждает аванс стенда").waitFor();
 
+  // The quarter is built for a chosen project; choosing it chooses its client and that client's taxpayer.
   await button("Квартальный пакет").click();
-  await page.getByRole("combobox", { name: "Налогоплательщик" }).selectOption("synthetic-business");
-  assert.equal(await optionSelect("synthetic-project").inputValue(), "synthetic-project");
+  await text("Выберите проект в строке над разделом.").waitFor();
+  await optionSelect("synthetic-project").selectOption("synthetic-project");
+  assert.equal(await optionSelect("saved-client").first().inputValue(), "saved-client");
   await text("Ожидается").waitFor();
   assert.equal(await button("Собрать пакет").isDisabled(), true);
   await button("Счета").click();
   await goToMonth("2026-11");
   await button("Выставить счёт").click({ timeout: 5000 });
   await page.getByLabel("Номер счёта").fill("6");
-  await page.getByLabel("Дата выставления").fill("2026-12-01");
+  await page.getByLabel("Дата выставления").fill("01.12.2026");
   await page.getByLabel("Подтверждение выпуска").fill("Синтетический выпуск");
   const original = page.getByLabel("Оригинал счёта PDF");
   await original.setInputFiles({ name: "bad.pdf", mimeType: "application/pdf", buffer: Buffer.from("Not a PDF") });
@@ -310,6 +327,10 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   const disclosure = page.locator(".ledger-disclosure[open] .ledger-disclosure-body");
   assert.equal(await disclosure.evaluate(node => getComputedStyle(node).animationName), "none");
   assert.deepEqual(await download("Открыть выпущенный оригинал"), pdf);
+  // The day typed as 01.12.2026 reached the server as an ISO day.
+  const issuedDocument = JSON.parse(String(storage.prepare(
+    "SELECT body FROM ledger_billing_documents WHERE json_extract(body, '$.kind')='issued'").get().body));
+  assert.equal(issuedDocument.issuedOn, "2026-12-01");
   await button("Квартальный пакет").click();
   await text("Выставлен").waitFor();
   await button("Собрать пакет").click();
@@ -333,6 +354,7 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   const scoped = { token, clientId: "saved-client", contractId: "itq" };
+  await optionSelect("saved-client").first().selectOption("");
   await button("Банковская сверка").click();
   await page.getByText(/Счёт с операциями без подтверждённой привязки нельзя назначить/).waitFor();
   await assert.rejects(rpc("registry.setSettlement", { ...scoped, contour: "autonomo",
