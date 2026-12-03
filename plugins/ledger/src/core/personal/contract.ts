@@ -9,7 +9,7 @@ const signedMinor = z.string().regex(/^-?(0|[1-9][0-9]*)$/u);
 export const operationKey = z.strictObject({ account: z.string().min(1).max(256), id: z.string().min(1).max(256) });
 export type OperationKey = z.output<typeof operationKey>;
 const region = z.enum(["ES", "RU"]);
-const labelSource = z.enum(["transfer", "owner", "rule", "default"]);
+const labelSource = z.enum(["transfer", "owner", "rule", "zenmoney", "default"]);
 
 export const personalOperation = operationKey.extend({
   date: z.iso.date(), minor: signedMinor, currency: z.string(), description: z.string(),

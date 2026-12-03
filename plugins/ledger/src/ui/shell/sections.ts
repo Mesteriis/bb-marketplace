@@ -7,6 +7,7 @@ export const sectionGroups = [
   { title: "Реестр", items: [
     { id: "clients", title: "Клиенты", symbol: "◇" },
     { id: "accounts", title: "Банковские счета", symbol: "▭" },
+    { id: "zenmoney", title: "ZenMoney", symbol: "⟳" },
   ] },
   { title: "Операции", items: [
     { id: "migration", title: "Перенос MacTower", symbol: "⇄" },
@@ -35,3 +36,6 @@ export type LedgerSection = (typeof sectionGroups)[number]["items"][number]["id"
 export const sectionTitles = Object.fromEntries(
   sectionGroups.flatMap(({ items }) => [...items]).map(({ id, title }) => [id, title]),
 ) as Record<LedgerSection, string>;
+
+/** Sections that do not depend on the client, contract or settlement month: no context bar above them. */
+export const contextFreeSections: ReadonlySet<LedgerSection> = new Set<LedgerSection>(["zenmoney"]);

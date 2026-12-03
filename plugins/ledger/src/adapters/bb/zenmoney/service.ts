@@ -1,0 +1,220 @@
+// The ZenMoney screen's server side: one sync at a time, the owner's mappings, decisions and tag categories.
+import { accountTitle, AccountError, type AccountView } from "../../../core/accounts/model.ts";
+import { diffRequest, parseDiff } from "../../../core/zenmoney/api.ts";
+import type { ZenmoneyView } from "../../../core/zenmoney/contract.ts";
+import { lastDigits, suggestAccount } from "../../../core/zenmoney/match.ts";
+import { minorOf } from "../../../core/zenmoney/money.ts";
+import { tagCategories } from "../../../core/zenmoney/tags.ts";
+import type { ImportDatabase } from "../import.ts";
+import { sha256 } from "../mactower-snapshot.ts";
+import { registryTransaction } from "../registry/migration.ts";
+import type { ApplyCounts, LedgerAccountInfo, ZenmoneyLedger } from "./apply.ts";
+import { ZenmoneyStateError, type ZenmoneyConnection } from "./connection.ts";
+import type { ZenmoneyStore } from "./store.ts";
+import { ZenmoneyError, type ZenmoneyTransport } from "./transport.ts";
+import { ZenmoneyVaultUnavailable } from "./vault.ts";
+
+type Category = { id: string; name: string; type: "expense" | "income"; hidden: boolean };
+const keyOf = (account: string, id: string) => JSON.stringify([account, id]);
+const transactionOf = (key: string) => key.replace(/:(out|in)$/u, "");
+
+export function createZenmoneyService(deps: {
+  db: ImportDatabase; store: ZenmoneyStore; ledger: ZenmoneyLedger; connection: ZenmoneyConnection; transport: ZenmoneyTransport;
+  accounts(): AccountView[]; categories(): Category[];
+  /** After operations were added: label them with the owner's rules. */
+  stored(): void;
+  now?: () => number; warn?(message: string): void;
+}) {
+  const { db, store, ledger, connection, transport } = deps;
+  const now = deps.now ?? Date.now;
+  let running: Promise<ApplyCounts> | undefined;
+
+  const ledgerAccounts = (): LedgerAccountInfo[] => deps.accounts().map(view => ({ id: view.id, title: accountTitle(view),
+    currencies: view.currencies, closedOn: view.closedOn ?? null }));
+
+  async function applied() {
+    const counts = await ledger.run(ledgerAccounts());
+    if (counts.created || counts.linked) {
+      try {
+        deps.stored();
+      } catch (error) {
+        deps.warn?.(`Операции ZenMoney перенесены, но не размечены правилами: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    return counts;
+  }
+
+  async function syncOnce(): Promise<ApplyCounts> {
+    const state = store.state();
+    if (state.needsReconnect) throw new ZenmoneyStateError(state.lastError ?? "Нужно переподключить ZenMoney.");
+    if (!state.connected) throw new ZenmoneyStateError("ZenMoney не подключён.");
+    try {
+      const body = () => diffRequest(store.state().serverTimestamp, now());
+      let answer: unknown;
+      try {
+        answer = await transport.diff(await connection.accessToken(), body());
+      } catch (error) {
+        if (!(error instanceof ZenmoneyError) || error.failure !== "rejected") throw error;
+        answer = await transport.diff(await connection.accessToken(true), body());
+      }
+      // Record by record: one broken record is left out with its reason, the rest and the timestamp move on.
+      const titles = new Map(store.accounts().map(row => [row.id, row.title]));
+      const parsed = parseDiff(answer, id => titles.get(id));
+      if (!parsed) throw new ZenmoneyError("invalid");
+      store.saveDiff(parsed.diff, parsed.rejected);
+      const counts = await applied();
+      store.setState({ lastSyncAt: new Date(now()).toISOString(), lastError: null });
+      return counts;
+    } catch (error) {
+      const known = error instanceof ZenmoneyError || error instanceof ZenmoneyStateError || error instanceof ZenmoneyVaultUnavailable;
+      store.setState({ lastError: known ? error.message : "Синхронизация ZenMoney не выполнена." });
+      throw error;
+    }
+  }
+
+  function linkedCount(zmAccount: string) {
+    const keys = new Set(ledger.links().map(link => transactionOf(link.key)));
+    return store.transactions().filter(tx => keys.has(tx.id) && (tx.incomeAccount === zmAccount || tx.outcomeAccount === zmAccount)).length;
+  }
+
+  function hintsByOperation() {
+    const categories = tagCategories(store.tags(), store.tagCategories(), deps.categories());
+    const result = new Map<string, string>();
+    for (const [key, row] of ledger.tagsByOperation()) {
+      const category = row.tags.map(tag => categories.get(tag)?.category).find(value => value);
+      if (category) result.set(key, category);
+    }
+    return result;
+  }
+
+  return {
+    /** For «Личные финансы»: tag hints and operations ZenMoney deleted that stay for their references. */
+    personal: {
+      hints: hintsByOperation,
+      hidden: () => new Set(ledger.hidden().map(row => keyOf(row.account, row.id))),
+    },
+    running: () => running !== undefined,
+    sync(): Promise<ApplyCounts> {
+      if (running) return Promise.reject(new ZenmoneyStateError("Синхронизация ZenMoney уже идёт."));
+      const current = syncOnce();
+      running = current;
+      return current.finally(() => {
+        running = undefined;
+      });
+    },
+    view(): ZenmoneyView {
+      const state = store.state();
+      const instruments = store.instruments();
+      const views = deps.accounts().filter(view => !view.archived);
+      const titles = new Map(deps.accounts().map(view => [view.id, accountTitle(view)]));
+      const choices = views.map(view => ({ id: view.id, bank: view.bank, mask: view.mask, currencies: view.currencies,
+        closed: Boolean(view.closedOn) }));
+      const mappings = store.mappings();
+      const taken = new Set([...mappings.values()].map(row => `${row.account}\u0000${row.currency}`));
+      const operationOf = (account: string, id: string) => {
+        const row = db.prepare("SELECT * FROM ledger_bank_operations WHERE account=? AND id=?").get(account, id);
+        return row ? { id: String(row.id), date: String(row.date), minor: String(row.minor), currency: String(row.currency),
+          description: String(row.description) } : null;
+      };
+      const categories = deps.categories();
+      const tagMap = tagCategories(store.tags(), store.tagCategories(), categories);
+      return {
+        status: {
+          configured: state.configured, connected: state.connected, needsReconnect: state.needsReconnect, running: running !== undefined,
+          redirectUri: connection.redirectUri(), callbackUri: connection.callbackUri,
+          redirectCustom: state.redirectUri !== null, lastSyncAt: state.lastSyncAt, lastError: state.lastError, synced: state.serverTimestamp > 0,
+          hold: store.transactions().filter(tx => tx.hold === true && !tx.deleted).length,
+          problems: state.problems.map(row => row.text),
+        },
+        accounts: store.accounts().map(account => {
+          const currency = account.instrument === null ? null : instruments.get(account.instrument) ?? null;
+          const mapped = mappings.get(account.id)?.account ?? null;
+          const suggestion = mapped || account.removed ? null : suggestAccount({ ...account, currency }, choices);
+          return {
+            id: account.id, title: account.title, type: account.type, currency, digits: lastDigits(account),
+            balanceMinor: account.balance === null || !currency ? null : minorOf(account.balance, currency),
+            archive: account.archive, removed: account.removed, mapped,
+            suggestion: suggestion && currency && !taken.has(`${suggestion}\u0000${currency}`) ? suggestion : null,
+            operations: linkedCount(account.id),
+          };
+        }),
+        ledgerAccounts: views.map(view => ({ id: view.id, title: accountTitle(view), currencies: view.currencies, closed: Boolean(view.closedOn) })),
+        decisions: ledger.decisions().map(decision => {
+          const account = decision.kind === "duplicate" ? decision.planned.account : decision.account;
+          const planned = decision.kind === "deleted" || decision.kind === "problem" ? null : (({ id, date, minor, currency, description }) =>
+            ({ id, date, minor, currency, description }))(decision.planned);
+          const current = decision.kind === "changed" || decision.kind === "deleted" ? operationOf(decision.account, decision.id)
+            : decision.kind === "duplicate" && decision.existing ? operationOf(decision.planned.account, decision.planned.id) : null;
+          return {
+            key: decision.key, kind: decision.kind, account, accountTitle: account === null ? null : titles.get(account) ?? account,
+            reason: decision.kind === "problem" ? decision.reason : null, planned: decision.kind === "duplicate" && decision.existing ? null : planned,
+            current,
+            candidates: decision.kind === "duplicate" ? decision.candidates.flatMap(id => (decision.existing
+              ? ledger.pending(decision.planned.account, id) : operationOf(decision.planned.account, id)) ?? []) : [],
+          };
+        }),
+        tags: store.tags().map(tag => ({ ...tag, ...tagMap.get(tag.id)! })),
+        categories: categories.filter(row => !row.hidden).map(({ id, name, type }) => ({ id, name, type })),
+      };
+    },
+    /**
+     * The owner account a ZenMoney account goes to. It may change or go at any time: operations already taken over stay
+     * with the account they went to, new ones follow the new mapping. A closed account takes no new mapping.
+     */
+    previewMove(zmAccount: string, account: string) {
+      const { movable, kept } = ledger.movePlan(zmAccount, account);
+      return { movable: movable.length, kept, token: sha256(JSON.stringify(["zenmoney-move-v1", zmAccount, account,
+        movable.map(link => [link.account, link.id])])) };
+    },
+    async map(actor: string, zmAccount: string, account: string | null, move?: string): Promise<ApplyCounts> {
+      const counts = registryTransaction(db, () => {
+        const source = store.accounts().find(row => row.id === zmAccount);
+        if (!source || source.removed) throw new AccountError("not_found", "Счёт ZenMoney не найден.");
+        const current = store.mappings().get(zmAccount) ?? null;
+        if ((current?.account ?? null) === account) return null;
+        if (account === null) {
+          store.setMapping(zmAccount, null);
+        } else {
+          const view = deps.accounts().find(row => row.id === account && !row.archived);
+          if (!view) throw new AccountError("not_found", "Счёт владельца не найден.");
+          if (view.closedOn) throw new AccountError("conflict", `Счёт закрыт ${view.closedOn.split("-").reverse().join(".")}: сопоставлять можно только открытый счёт.`);
+          const currency = source.instrument === null ? undefined : store.instruments().get(source.instrument);
+          if (!currency || !view.currencies.includes(currency)) {
+            throw new AccountError("invalid", `У счёта ${accountTitle(view)} нет валюты ${currency ?? "счёта ZenMoney"}.`);
+          }
+          const other = [...store.mappings()].find(([id, row]) => id !== zmAccount && row.account === account && row.currency === currency);
+          if (other) throw new AccountError("conflict", `Счёт ${accountTitle(view)} в ${currency} уже сопоставлен с другим счётом ZenMoney.`);
+          store.setMapping(zmAccount, { account, currency });
+          if (move !== undefined) {
+            const { movable } = ledger.movePlan(zmAccount, account);
+            const token = sha256(JSON.stringify(["zenmoney-move-v1", zmAccount, account, movable.map(link => [link.account, link.id])]));
+            if (token !== move) throw new AccountError("conflict", "Предпросмотр переноса устарел: откройте его ещё раз.");
+            ledger.move(movable, account);
+          }
+        }
+        store.record(actor, "map", { zmAccount, account });
+        return true;
+      });
+      return counts === null ? { created: 0, linked: 0, updated: 0, deleted: 0, decisions: 0, problems: 0, hold: 0 } : applied();
+    },
+    mapTag(actor: string, tag: string, category: string | null) {
+      if (!store.tags().some(row => row.id === tag)) throw new AccountError("not_found", "Тег ZenMoney не найден.");
+      if (category !== null && !deps.categories().some(row => row.id === category && !row.hidden)) {
+        throw new AccountError("invalid", "Категория не найдена.");
+      }
+      store.setTagCategory(tag, category);
+      store.record(actor, "mapTag", { tag, category });
+      return { tag, category };
+    },
+    resolve(actor: string, key: string, action: "link" | "separate" | "dismiss", candidate?: string) {
+      const result = ledger.resolve(key, action, candidate);
+      if (result === false) throw new AccountError("not_found", "Решение уже принято или больше не нужно.");
+      if (result === null) throw new AccountError("invalid", "Это действие к решению не подходит.");
+      store.record(actor, "resolve", { key, action });
+      if (action !== "dismiss") deps.stored();
+      return { resolved: true as const };
+    },
+  };
+}
+
+export type ZenmoneyService = ReturnType<typeof createZenmoneyService>;

@@ -6,6 +6,7 @@ import { invoiceIndex, migratePaymentNumbers, paymentTable, usesLegacyPaymentNum
 import { payrollMarksDdl } from "../payroll/marks.ts";
 import { accountTablesDdl } from "../accounts/schema.ts";
 import { personalTablesDdl } from "../personal/schema.ts";
+import { zenmoneyTablesDdl } from "../zenmoney/schema.ts";
 import { maskCards } from "../../../core/accounts/statement.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
@@ -42,8 +43,16 @@ function sameOperation(stored: BankOperation, incoming: BankOperation) {
  * `stored` runs after an import that saved new operations has committed, e.g. to label them with the owner's rules. Its
  * failure leaves the import as it is: `warn` tells the plugin log, the operations stay unlabelled until the next read.
  */
+type TwinHook = { same: ReadonlyMap<string, string>; pending: ReadonlySet<string>; doubts: ReadonlyMap<string, unknown> };
+
+/**
+ * `twins` names statement rows that are operations ZenMoney already brought (statement id → that operation's id): the
+ * import counts them `same` and `recordTwins` keeps the pairs in the import's transaction.
+ */
 export function createReconciliation(db: ImportDatabase, context?: { accounting: AccountingContext; issuedArchive: string },
-  hooks?: { stored?(): void; warn?(message: string): void }) {
+  hooks?: { stored?(): void; warn?(message: string): void;
+    twins?(account: string, incoming: BankOperation[]): TwinHook;
+    recordTwins?(account: string, twins: TwinHook, incoming: BankOperation[]): void }) {
   const accounting = context?.accounting;
   db.exec(`
     CREATE TABLE IF NOT EXISTS ledger_bank_operations (
@@ -61,6 +70,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${payrollMarksDdl}
     ${accountTablesDdl}
     ${personalTablesDdl}
+    ${zenmoneyTablesDdl}
   `);
   if (usesLegacyPaymentNumbers(db)) registryTransaction(db, () => {
     if (usesLegacyPaymentNumbers(db)) migratePaymentNumbers(db);
@@ -119,12 +129,19 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     const currency = accountCurrency(account, scope);
     checkCurrency(operations, currency);
     const inserted = new Map<string, BankOperation>();
-    const counts = { insert: 0, same: 0, conflict: 0 };
+    const counts: { insert: number; same: number; conflict: number; pending?: number } = { insert: 0, same: 0, conflict: 0 };
     const conflicts: string[] = [];
+    const twins = hooks?.twins?.(account, operations.filter(row => !findOperation.get(row.account, row.id)))
+      ?? { same: new Map<string, string>(), pending: new Set<string>(), doubts: new Map<string, unknown>() };
     for (const operation of operations) {
       const stored = findOperation.get(operation.account, operation.id);
       const current = inserted.get(operation.id) ?? (stored && bankOperation(stored));
-      if (!current) {
+      if (!current && twins.same.has(operation.id)) {
+        counts.same++;
+      } else if (!current && twins.pending.has(operation.id)) {
+        // Waits for the owner's decision on a ZenMoney operation: out of the ledger until then.
+        counts.pending = (counts.pending ?? 0) + 1;
+      } else if (!current) {
         counts.insert++;
         inserted.set(operation.id, operation);
       } else if (sameOperation(current, operation)) {
@@ -134,8 +151,9 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
         conflicts.push(operation.id);
       }
     }
-    const token = sha256(JSON.stringify(["ledger-bank-csv-v1", operations, ...(scope ? [scope, currency] : [])]));
-    return { inserted, preview: { counts, conflicts, token } };
+    const token = sha256(JSON.stringify(["ledger-bank-csv-v1", operations, ...(scope ? [scope, currency] : []),
+      ...(twins.same.size || twins.pending.size ? [[...twins.same], [...twins.pending]] : [])]));
+    return { inserted, twins, preview: { counts, conflicts, token } };
   }
 
   function readInvoice(key: InvoiceKey, scope?: AccountingSelection, account?: string,
@@ -228,12 +246,13 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     applyOperations<T = undefined>(account: string, operations: BankOperation[], token: string, scope?: AccountingSelection,
       alongside?: () => T) {
       const { saved, ...result } = inTransaction("BEGIN IMMEDIATE", () => {
-        const { inserted, preview } = planImport(account, operations, scope);
+        const { inserted, twins, preview } = planImport(account, operations, scope);
         if (preview.token !== token) throw new ReconciliationError("Предпросмотр импорта устарел.");
         if (preview.counts.conflict) throw new ReconciliationError("В выписке есть конфликт идентификаторов.");
         for (const row of inserted.values()) {
           storeOperation.run(row.account, row.id, row.date, row.minor, row.currency, row.description);
         }
+        if (twins.same.size || twins.pending.size) hooks?.recordTwins?.(account, twins, operations);
         return { ...preview, alongside: alongside?.(), saved: inserted.size };
       });
       if (saved && hooks?.stored) {

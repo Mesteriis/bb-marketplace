@@ -14,7 +14,8 @@ const operationOf = (row: Record<string, unknown>): BankOperation => ({
 });
 const same = (a: OperationKey, b: OperationKey) => a.account === b.account && a.id === b.id;
 
-export function openTransfers(db: ImportDatabase) {
+/** `proposed`: pairs another source already knows are one transfer (both sides of a ZenMoney transfer), in any currency. */
+export function openTransfers(db: ImportDatabase, proposed: () => { from: OperationKey; to: OperationKey }[] = () => []) {
   // Operations of owner accounts not yet explained otherwise: not an invoice payment, not accounted, not payroll.
   const open = db.prepare(`SELECT o.* FROM ledger_bank_operations o JOIN ${ownerAccountsTable} a ON a.id=o.account
     WHERE NOT EXISTS (SELECT 1 FROM ledger_bank_payments p WHERE p.account=o.account AND p.id=o.id)
@@ -36,7 +37,18 @@ export function openTransfers(db: ImportDatabase) {
     const all = decided();
     const taken = new Set(all.filter(row => row.state === "confirmed").flatMap(row => [operationRef(row.from), operationRef(row.to)]));
     const rejected = new Set(all.filter(row => row.state === "rejected").map(row => pairRef(row.from, row.to)));
-    return suggestTransfers(open.all().map(operationOf), taken, rejected);
+    const operations = open.all().map(operationOf);
+    const byRef = new Map(operations.map(row => [operationRef(row), row]));
+    const known: TransferSuggestion[] = [];
+    for (const { from, to } of proposed()) {
+      const debit = byRef.get(operationRef(from));
+      const credit = byRef.get(operationRef(to));
+      if (!debit || !credit || taken.has(operationRef(from)) || taken.has(operationRef(to)) || rejected.has(pairRef(from, to))) continue;
+      taken.add(operationRef(from));
+      taken.add(operationRef(to));
+      known.push({ from, to, minor: (-BigInt(debit.minor)).toString(), currency: debit.currency, fromDate: debit.date, toDate: credit.date });
+    }
+    return [...known, ...suggestTransfers(operations, taken, rejected)];
   }
 
   function decide(author: string, from: OperationKey, to: OperationKey, state: Decision["state"], manual: boolean): Decision {

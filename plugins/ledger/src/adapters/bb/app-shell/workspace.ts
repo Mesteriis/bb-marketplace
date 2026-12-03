@@ -5,7 +5,7 @@ import { WorkSelection } from "../../../ui/work/index.tsx";
 import { ConfirmDialog } from "../../../ui/kit/dialog.tsx";
 import { LedgerContentHeading } from "../../../ui/shell/content-heading.ts";
 import { LedgerShell } from "../../../ui/shell/ledger-shell.ts";
-import { sectionTitles, type LedgerSection } from "../../../ui/shell/sections.ts";
+import { contextFreeSections, sectionTitles, type LedgerSection } from "../../../ui/shell/sections.ts";
 import { LedgerClientError } from "../client/index.ts";
 import { ConnectedWork } from "./work.tsx";
 import { ConnectedContextBar, markRegistryChanged } from "./context-bar.tsx";
@@ -140,7 +140,8 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   const actions = onLogout && h("div", { key: "session", className: "ledger-session-actions" },
     h(Button, { rank: "secondary", type: "button", onClick: onLogout }, "Выйти"));
   const content = h(LedgerContentHeading.Provider, { key: "screen", value: "h2" }, screen);
-  const bar = h(Fragment, { key: "context" }, h(ConnectedContextBar, { session, context, setContext: barContext, call, section }),
+  const bar = contextFreeSections.has(section) ? null : h(Fragment, { key: "context" },
+    h(ConnectedContextBar, { session, context, setContext: barContext, call, section }),
     pendingContext && h(ConfirmDialog, {
       title: "Несохранённые изменения", confirm: "Открыть без сохранения",
       onCancel: () => setPendingContext(undefined),

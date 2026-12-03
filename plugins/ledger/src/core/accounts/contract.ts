@@ -27,7 +27,9 @@ const statement = z.strictObject({
   content: z.string().min(1).max(Math.max(20_000_000, 4 * Math.ceil(maxDocumentBytes / 3))),
 });
 const importPreview = z.strictObject({
-  counts: z.strictObject({ insert: z.int().nonnegative(), same: z.int().nonnegative(), conflict: z.int().nonnegative() }),
+  counts: z.strictObject({ insert: z.int().nonnegative(), same: z.int().nonnegative(), conflict: z.int().nonnegative(),
+    /** Rows waiting for the owner's decision on a ZenMoney operation; present when there are any. */
+    pending: z.int().nonnegative().optional() }),
   conflicts: z.array(z.string()), token: z.hash("sha256"), operations: z.int().nonnegative(),
   balances: z.array(z.strictObject({ currency: accountCurrency, product: z.string(), on: z.iso.date(), minor: signedMinor })),
   skipped: z.record(z.string(), z.int().nonnegative()),

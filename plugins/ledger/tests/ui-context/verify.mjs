@@ -160,6 +160,25 @@ test("правка реестра обновляет список клиенто
   assert.deepEqual(errors, []);
 });
 
+test("строки контекста нет там, где клиент и месяц ни на что не влияют: «ZenMoney»", { timeout: 90_000 }, async t => {
+  const { post, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  await seed(rpc, token);
+  await post("/owner/revoke", token);
+  const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-11-20T10:00:00Z" });
+  await enter(page);
+  const { bar, go } = helpers(page, calls);
+  await go("Банковские счета");
+  await bar.waitFor();
+  await go("ZenMoney");
+  await page.locator("#body").getByRole("region", { name: "Состояние ZenMoney" }).waitFor();
+  assert.equal(await bar.count(), 0, "строка контекста на «ZenMoney»");
+  assert.equal(await page.locator("#body").getByRole("button", { name: /Декабрь|Ноябрь/u }).count(), 0, "переключатель месяца на «ZenMoney»");
+  await go("Личные финансы");
+  await bar.waitFor();
+  assert.deepEqual(errors, []);
+});
+
 test("месяц по умолчанию — по часовому поясу реестра", { timeout: 90_000 }, async t => {
   const { post, rpc, unlock } = await setup(t);
   const token = await unlock();

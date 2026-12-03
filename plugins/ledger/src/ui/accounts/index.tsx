@@ -30,7 +30,7 @@ export type AccountCard = {
   more: boolean; transfers: readonly TransferSuggestion[];
 };
 export type AccountStatement = { format: StatementFormat; content: string };
-export type ImportPreview = { counts: { insert: number; same: number; conflict: number }; conflicts: readonly string[];
+export type ImportPreview = { counts: { insert: number; same: number; conflict: number; pending?: number }; conflicts: readonly string[];
   token: string; operations: number; skipped: Readonly<Record<string, number>> };
 
 export interface AccountsScreenProps {
@@ -283,7 +283,8 @@ function StatementImport({ account, readStatement, previewImport, applyImport, d
     </fieldset>
     {preview && <div className="ledger-bank-preview">
       <p role="status">{formatLabels[preview.statement.format]} · Операций: {preview.result.operations} · Новые: {preview.result.counts.insert}
-        {" "}· Повторы: {preview.result.counts.same}</p>
+        {" "}· Повторы: {preview.result.counts.same}
+        {preview.result.counts.pending ? ` · Ждут решения в «ZenMoney»: ${preview.result.counts.pending}` : ""}</p>
       {skipped.length > 0 && <p className="ledger-account-muted">Пропущены: {skipped.map(([state, count]) => `${state} — ${count}`).join(", ")}</p>}
       {preview.result.counts.conflict > 0 && <Notice tone="error">Конфликт идентификаторов: {preview.result.conflicts.join(", ")}</Notice>}
       <div><Button rank="secondary" disabled={action.busy || preview.result.counts.conflict > 0}

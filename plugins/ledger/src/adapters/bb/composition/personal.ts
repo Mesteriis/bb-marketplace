@@ -9,7 +9,8 @@ import { registerPersonal } from "../personal/rpc.ts";
 import { createPersonal } from "../personal/service.ts";
 import { openPersonalStore } from "../personal/store.ts";
 
-export function openPersonal(db: ImportDatabase, accounts: AccountStore, payroll: Payroll, actor: Actor) {
+export function openPersonal(db: ImportDatabase, accounts: AccountStore, payroll: Payroll, actor: Actor,
+  zenmoney?: { hints(): ReadonlyMap<string, string>; hidden(): ReadonlySet<string> }) {
   const store = openPersonalStore(db);
   // Read when used: the registry may be unavailable while the accounts still work.
   const employment = () => db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_registry_records'").get()
@@ -35,7 +36,7 @@ export function openPersonal(db: ImportDatabase, accounts: AccountStore, payroll
     }
     return keys;
   }
-  return createPersonal({ db, store, accounts, salary });
+  return createPersonal({ db, store, accounts, salary, zenmoney });
 }
 
 export function registerPersonalRpc(bb: BbPluginApi, personal: ReturnType<typeof openPersonal>, resolveActor: () => Actor) {

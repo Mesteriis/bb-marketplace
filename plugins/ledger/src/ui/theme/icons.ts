@@ -6,6 +6,7 @@ export const ledgerSectionIcons = {
   personal: "Wallet",
   clients: "UserRound",
   accounts: "CreditCard",
+  zenmoney: "ArrowReloadHorizontal",
   migration: "ArrowUpDown",
   time: "Clock",
   close: "CalendarCheckOut02",
