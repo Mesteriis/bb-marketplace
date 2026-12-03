@@ -3,9 +3,12 @@ import { z } from "zod";
 import { backupRpcContract } from "../backup-host/contract.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import { GithubBackupHistory, useGithubBackupHistory } from "./github-backups.tsx";
-import { BackupScreen } from "../../../ui/backup/index.ts";
+import { BackupScreen } from "../../../ui/backup/index.tsx";
 import { registryRecord } from "../../../core/registry/model.ts";
 import type { LedgerScreenProps } from "./index.ts";
+import { Button } from "../../../ui/kit/button.tsx";
+import { EmptyState } from "../../../ui/kit/empty-state.tsx";
+import { Notice } from "../../../ui/kit/notice.tsx";
 
 const restoredPage = z.object({
   label: z.string(), items: z.array(registryRecord), next: z.int().positive().nullable(),
@@ -22,14 +25,14 @@ function ConfiguredBackup({ call }: Pick<LedgerScreenProps, "call">) {
   if (history.data.status !== "ready" || !history.data.value.enabled) return <ActiveBackup call={call} />;
   return <>
     <GithubBackupHistory call={call} records={history.data.value.records} refresh={history.refresh} />
-    <details onToggle={event => setLocal(event.currentTarget.open)}>
+    <details className="ledger-disclosure" onToggle={event => setLocal(event.currentTarget.open)}>
       <summary>Локальные зашифрованные копии</summary>
-      {local && <ActiveBackup call={call} />}
+      <div className="ledger-disclosure-body">{local && <ActiveBackup call={call} primary={false} />}</div>
     </details>
   </>;
 }
 
-function ActiveBackup({ call }: Pick<LedgerScreenProps, "call">) {
+function ActiveBackup({ call, primary = true }: Pick<LedgerScreenProps, "call"> & { primary?: boolean }) {
   const [profile, showProfile] = useState<string>();
   const [notice, setNotice] = useState("");
   const { data: previousProfile, refresh: refreshProfile } = useFinanceData(async () =>
@@ -40,7 +43,7 @@ function ActiveBackup({ call }: Pick<LedgerScreenProps, "call">) {
     backupRpcContract["backup.list"].output.parse(await call("backup.list", {})));
   if (profile) return <RestoredProfile key={profile} targetId={profile} call={call} leave={() => showProfile(undefined)} />;
   if (status.status === "loading") return <BackupScreen access="checking" />;
-  if (status.status === "error") return <p role="alert">{status.message}</p>;
+  if (status.status === "error") return <Notice tone="error">{status.message}</Notice>;
   async function mutate(method: string, input: object = {}) {
     try {
       return await call(method, input);
@@ -55,13 +58,13 @@ function ActiveBackup({ call }: Pick<LedgerScreenProps, "call">) {
     showProfile(confirmed.targetId);
   }
   return <>
-    {previousProfile.status === "ready" && previousProfile.value && <button type="button" onClick={() => {
+    {previousProfile.status === "ready" && previousProfile.value && <Button rank="quiet" onClick={() => {
       const targetId = previousProfile.value?.targetId;
       if (targetId) void openRestored(targetId).catch(() => setNotice("Не удалось открыть отдельный профиль."));
-    }}>Открыть ранее восстановленный профиль</button>}
-    {notice && <p role="alert">{notice}</p>}
+    }}>Открыть ранее восстановленный профиль</Button>}
+    {notice && <Notice tone="error">{notice}</Notice>}
     <p>Резервная копия всего профиля Ledger.</p>
-    <BackupScreen access="allowed" {...status.value}
+    <BackupScreen access="allowed" primary={primary} {...status.value}
     snapshots={snapshots.status === "ready" ? snapshots : { status: snapshots.status }}
     save={async () => { await mutate("backup.save"); }}
     retry={async () => { await mutate("backup.retry"); }}
@@ -77,7 +80,7 @@ function RestoredProfile({ targetId, call, leave }: Pick<LedgerScreenProps, "cal
   const back = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => back.current?.focus(), []);
   return <section aria-label="Восстановленный профиль">
-    <button ref={back} type="button" onClick={leave}>Вернуться в рабочий профиль</button>
+    <Button ref={back} rank="secondary" onClick={leave}>Вернуться в рабочий профиль</Button>
     <RestoredClients key={after} targetId={targetId} call={call} after={after} next={setAfter} />
   </section>;
 }
@@ -88,14 +91,14 @@ function RestoredClients({ targetId, call, after, next }: Pick<LedgerScreenProps
   const { data } = useFinanceData(async () =>
     restoredPage.parse(await call("backup.readRestored", { targetId, after })));
   if (data.status === "loading") return <p role="status">Загрузка восстановленной копии…</p>;
-  if (data.status === "error") return <p role="alert">{data.message}</p>;
+  if (data.status === "error") return <Notice tone="error">{data.message}</Notice>;
   const { label, items, next: cursor } = data.value;
   const clients = items.filter(item => item.kind === "client");
   return <>
     <h2>{label}</h2>
     <p>Восстановленная копия · Только чтение</p>
     <h3>Клиенты</h3>
-    {clients.length ? <ul>{clients.map(record => <li key={record.id}>{record.name}</li>)}</ul> : <p>В копии нет клиентов.</p>}
-    {cursor !== null && <button type="button" onClick={() => next(cursor)}>Следующая страница</button>}
+    {clients.length ? <ul>{clients.map(record => <li key={record.id}>{record.name}</li>)}</ul> : <EmptyState>В копии нет клиентов.</EmptyState>}
+    {cursor !== null && <div><Button rank="quiet" onClick={() => next(cursor)}>Следующая страница</Button></div>}
   </>;
 }

@@ -1,6 +1,6 @@
 import { createElement as h, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BackupScreen } from "../../src/ui/backup/index.ts";
+import { BackupScreen } from "../../src/ui/backup/index.tsx";
 
 const first = { snapshotId: "snapshot-a", capturedAt: "2026-11-30T19:45:00Z" };
 const second = { snapshotId: "snapshot-b", capturedAt: "2026-11-29T18:00:00Z" };

@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
-assert.ok(existsSync(resolve(here, "../../src/ui/backup/index.ts")), "Экран резервных копий ещё не реализован");
+assert.ok(existsSync(resolve(here, "../../src/ui/backup/index.tsx")), "Экран резервных копий ещё не реализован");
 
 const require = createRequire(import.meta.url);
 const modules = resolve(process.env.UI_NODE_MODULES);
@@ -34,7 +34,9 @@ try {
   const restore = button("Восстановить в отдельный профиль");
   const openRestored = button("Открыть восстановленную копию");
   const confirm = page.getByLabel("Подтверждаю восстановление в отдельный пустой профиль");
-  const snapshots = page.getByLabel("Снимок");
+  // The copies are a table; a row's «Выбрать» picks the copy the check, sync and restore act on.
+  const snapshots = page.getByRole("table", { name: "Снимки" });
+  const pick = id => button(`Выбрать копию ${id}`).click();
   const dialog = page.getByRole("dialog");
   await verify.waitFor();
   assert.equal(await prepare.isDisabled(), true);
@@ -54,12 +56,11 @@ try {
   await confirm.check();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
-  await snapshots.focus();
-  await snapshots.selectOption("snapshot-b");
-  assert.equal(await snapshots.evaluate(field => field === document.activeElement), true);
+  await pick("snapshot-b");
+  await snapshots.locator("tr", { hasText: "snapshot-b" }).getByText("Выбрана", { exact: true }).waitFor();
   assert.equal(await prepare.isDisabled(), true);
   assert.equal(await button("Синхронизировать с Git").isDisabled(), true);
-  await snapshots.selectOption("snapshot-a");
+  await pick("snapshot-a");
   assert.equal(await prepare.isDisabled(), true);
 
   await button("Изменить состояние профиля").click();
@@ -70,7 +71,7 @@ try {
   assert.equal(await prepare.isDisabled(), true);
 
   await button("Включить сбой восстановления").click();
-  await snapshots.selectOption("snapshot-b");
+  await pick("snapshot-b");
   await verify.click();
   await prepare.click();
   assert.equal(await confirm.isChecked(), false);
@@ -95,7 +96,7 @@ try {
   assert.equal(await prepare.isDisabled(), true);
   await verify.click();
   await page.getByText("Проверка копии не пройдена.").waitFor();
-  await snapshots.selectOption("snapshot-a");
+  await pick("snapshot-a");
   await button("Изменить состояние профиля").click();
   assert.equal(await prepare.isDisabled(), true);
   await openRestored.click();
