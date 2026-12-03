@@ -2,6 +2,7 @@
 // estimación directa normal, 20 % of the net income of the activity year to date, through `tax-forecast`. Every
 // figure is an estimate waiting for the gestoría (PBA). The Russian contour (salary, НДФЛ) never enters.
 import { isAeatTaxPayment } from "../personal/tax-payment.ts";
+import { autonomoReason } from "./autonomo.ts";
 import { addDays, daysBetween } from "../subscriptions/dates.ts";
 import { filingDeadline, periodFor } from "../tax-forecast/calendar.ts";
 import { forecastTax, type VatEntry } from "../tax-forecast/index.ts";
@@ -158,10 +159,8 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     const subscription = row.subscription ? input.subscriptions.get(row.subscription.id) : undefined;
     // A charge the client reimburses comes back: it does not lower the base.
     if (subscription?.reimbursedBy) continue;
-    // Deductions: Ledger expenses, autónomo subscriptions and what the owner (or his rule) marked autónomo — not the
-    // default sphere of the autónomo account, which takes every coffee paid from it.
-    const marked = row.sphere === "business" && (row.source === "owner" || row.source === "rule");
-    const reason = row.expense ? "expense" : subscription?.sphere === "business" ? "subscription" : marked ? "business" : null;
+    // Deductions: Ledger expenses, autónomo subscriptions and what the owner (or his rule) marked autónomo.
+    const reason = autonomoReason(row, subscription);
     if (reason) expenses.push({ ...source, reason });
   }
   const total = (rows: readonly { minor: string }[]) => rows.reduce((sum, row) => sum + BigInt(row.minor), 0n);

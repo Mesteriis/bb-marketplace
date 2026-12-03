@@ -30,6 +30,7 @@ import { maskStoredCards } from "./src/adapters/bb/accounts/mask-migration.ts";
 import { openPersonal, registerPersonalRpc } from "./src/adapters/bb/composition/personal.ts";
 import { openSubscriptions, registerSubscriptionsRpc } from "./src/adapters/bb/composition/subscriptions.ts";
 import { registerCashflowRpc } from "./src/adapters/bb/composition/cashflow.ts";
+import { openSpainTaxRpc } from "./src/adapters/bb/composition/spain-tax.ts";
 import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composition/zenmoney.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.ts";
@@ -299,8 +300,11 @@ export default function plugin(bb: BbPluginApi) {
   subscriptionIndex = subscriptions.index;
   recentSubscriptionIndex = subscriptions.recentIndex;
   registerSubscriptionsRpc(owner.scoped("archive"), subscriptions, requireArchive);
+  const spainTax = openSpainTaxRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal,
+    subscriptions, tax: config.tax, expenses, billing: openBillingStore(db) }, requireArchive);
   registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
-    tax: config.tax, due: clientId => permitted("expenses") ? expenseMarks.due(clientId) : { client: clientId, due: [] } }, requireArchive);
+    tax: config.tax, due: clientId => permitted("expenses") ? expenseMarks.due(clientId) : { client: clientId, due: [] },
+    vatLine: input => spainTax.envelopeLine(input) }, requireArchive);
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
     db, opened: zenmoney, accounts: () => accounts.views(), stored: () => labelNew?.(), resolveActor: requireArchive,
     session: () => owner.token(), sessionAlive: token => permittedSession(token),

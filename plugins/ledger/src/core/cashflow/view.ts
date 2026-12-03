@@ -23,6 +23,8 @@ export type CashflowInput = {
   archiveDeclarations?: readonly ArchiveDeclaration[];
   /** Confirmed IVA quotas of the current quarter; `null` — no IVA data. */
   vat: readonly VatEntry[] | null;
+  /** Without confirmed quotas: the IVA line counted by «Налоги Испании» (`minor: null` — not counted, says why). */
+  vatLine?: { minor: string | null; label: string } | null;
   regime: TaxRegime;
 };
 
@@ -34,7 +36,7 @@ export function cashflowView(input: CashflowInput): CashflowView {
     archiveDeclarations: input.archiveDeclarations, regime: input.regime });
 
   const esAccounts = accountsEnvelope("ES", money.ES);
-  const taxes = taxesEnvelope(taxTarget, quarterVat(today, input.vat));
+  const taxes = taxesEnvelope(taxTarget, input.vat ? quarterVat(today, input.vat) : input.vatLine ?? null);
   const social = socialEnvelope(today, input.upcoming, facts, input.operations);
   const esSubscriptions = subscriptionsEnvelope("ES", input.upcoming, facts);
   const reimbursable = reimbursableEnvelope(input.upcoming, input.compensations, input.clients ?? []);

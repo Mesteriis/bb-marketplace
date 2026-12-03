@@ -19,6 +19,8 @@ export type CashflowSourceDeps = {
   /** Confirmed tax data of the deployment (`ledger.tax`): IVA quotas come from here. */
   tax: readonly { rule: string; from: string; through: string; component?: string; verifiedOn: string;
     snapshot: { data: { entries?: readonly VatEntry[] } } }[];
+  /** The IVA line of «Налоги» counted from Ledger's own data («Налоги Испании»); `null` — nothing to count. */
+  vatLine?(input: CashflowInput): { minor: string | null; label: string } | null;
 };
 
 const tableExists = (db: ImportDatabase, name: string) =>
