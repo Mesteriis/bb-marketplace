@@ -14,6 +14,8 @@ import { registerBackupRoutes } from "./src/adapters/bb/backup-host/index.ts";
 import { backupHost } from "./src/adapters/bb/backup/host.ts";
 import { registerGithubBackups } from "./src/adapters/bb/github-backup/jobs.ts";
 import { registerBank } from "./src/adapters/bb/composition/bank.ts";
+import { registerPayroll } from "./src/adapters/bb/composition/payroll.ts";
+import { createPayroll } from "./src/adapters/bb/payroll/service.ts";
 import { createOwnerRpc } from "./src/adapters/bb/composition/owner-rpc.ts";
 import { registerExpenseRoutes } from "./src/adapters/bb/expenses/routes.ts";
 import { createImporter, StaleImport } from "./src/adapters/bb/import.ts";
@@ -239,6 +241,8 @@ export default function plugin(bb: BbPluginApi) {
   registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive);
   registerDocumentRoutes(owner.scoped("archive"), db, requireArchive);
   registerBank(owner.scoped("archive"), bank, requireArchive);
+  const payroll = createPayroll({ db, registry, accounting, bank, today: () => civilDay(new Date(), timeZone) });
+  registerPayroll(owner.scoped("archive"), payroll, requireArchive);
   const backup = backupHost(bb, db);
   registerBackupRoutes({ owner, access, actor, ...backup });
   const backupDirectory = join(bb.server.experimental_dataDir, "plugins", bb.pluginId);

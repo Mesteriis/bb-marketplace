@@ -63,3 +63,9 @@ export const expectedOperations = [
   { date: "2026-10-01", time: "08:00", processedOn: "2026-10-01", processedAt: "08:01", minor: "-120050",
     description: "Payment in Synthetic shop", card: null },
 ];
+
+/** An overlapping statement: the second page alone, with its own totals. */
+export function overlappingPdf() {
+  const second = statementPages()[1].map(line => line === "144 500,00 ₽" ? "42 500,00 ₽" : line === "1 249,50 ₽" ? "1 200,50 ₽" : line);
+  return syntheticPdf([page(second)]);
+}

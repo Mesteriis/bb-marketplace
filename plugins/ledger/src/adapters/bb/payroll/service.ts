@@ -1,0 +1,113 @@
+// Payroll reconciliation of an employment contract: statement import, payslips, matching and the owner's marks.
+import type { z } from "zod";
+import type { payrollRpcSchemas, PayrollAction, PayrollView } from "../../../core/payroll/contract.ts";
+import { paymentKey, reconcilePayroll } from "../../../core/payroll/matching.ts";
+import { parseTbankStatement, statementOperations } from "../../../core/payroll/statement.ts";
+import { parseStatement, type BankOperation } from "../../../core/reconciliation/csv.ts";
+import { ReconciliationError } from "../../../core/reconciliation/payment.ts";
+import type { Actor, Settlement } from "../../../core/registry/model.ts";
+import { DocumentError, openDocumentStore } from "../documents/store.ts";
+import type { ImportDatabase } from "../import.ts";
+import { sha256 } from "../mactower-snapshot.ts";
+import type { AccountingContext } from "../reconciliation/accounting.ts";
+import type { createReconciliation } from "../reconciliation/service.ts";
+import type { createRegistryStore } from "../registry/store.ts";
+import { openPayrollMarks } from "./marks.ts";
+import { openPayslips } from "./payslips.ts";
+import { pdfLines } from "./pdf-text.ts";
+
+type Selection = { clientId: string; contractId: string };
+type Statement = z.output<typeof payrollRpcSchemas["payroll.previewImport"]["input"]>;
+const dotted = (date: string) => date.split("-").reverse().join(".");
+
+export function createPayroll(deps: {
+  db: ImportDatabase;
+  registry: ReturnType<typeof createRegistryStore>;
+  accounting: AccountingContext;
+  bank: ReturnType<typeof createReconciliation>;
+  today(): string;
+}) {
+  const { db, accounting, bank } = deps;
+  const payslips = openPayslips(db, deps.registry);
+  const marks = openPayrollMarks(db);
+  const documents = openDocumentStore(db);
+  const incoming = db.prepare(`SELECT id, date, minor, description FROM ledger_bank_operations
+    WHERE account=? AND currency=? ORDER BY date, id`);
+
+  function settlement(selection: Selection): Settlement {
+    const owned = accounting.contract(selection.contractId);
+    const current = owned?.clientId === selection.clientId ? accounting.current(selection) : null;
+    if (current?.contour !== "employment") {
+      throw new ReconciliationError("Сверка зарплаты доступна трудовому договору с настроенным счётом.");
+    }
+    return current;
+  }
+
+  async function read(input: Statement) {
+    const binding = settlement(input);
+    const scope = { clientId: input.clientId, contractId: input.contractId };
+    if (input.format === "csv") return { binding, scope, operations: parseStatement(binding.accountId, input.content) };
+    const bytes = Buffer.from(input.content, "base64");
+    const operations = statementOperations(binding.accountId, parseTbankStatement(await pdfLines(bytes)));
+    return { binding, scope, operations, pdf: bytes };
+  }
+
+  /** The statement PDF goes to the owner's document archive under a title made from its dates only. */
+  function keep(pdf: Buffer, operations: BankOperation[]) {
+    const dates = operations.map(row => row.date).sort();
+    const [from, to] = [dates[0], dates[dates.length - 1]];
+    const id = `statement-${sha256(pdf).slice(0, 24)}`;
+    try {
+      documents.add({ id, title: `Выписка трудового счёта · ${dotted(from)}–${dotted(to)}`, type: "certificate", date: to,
+        counterparty: "Т-Банк", name: `tbank-statement-${from}-${to}.pdf`, contentBase64: pdf.toString("base64") });
+    } catch (error) {
+      if (!(error instanceof DocumentError)) throw error;
+      if (error.code !== "conflict") throw new ReconciliationError(error.message);
+    }
+    return id;
+  }
+
+  async function view(selection: Selection, actor: Actor): Promise<PayrollView> {
+    const binding = settlement(selection);
+    const slips = await payslips.forContract(actor, selection);
+    const operations = incoming.all(binding.accountId, binding.currency).map(row => ({
+      id: String(row.id), date: String(row.date), minor: String(row.minor), description: String(row.description),
+    }));
+    const today = deps.today();
+    return { ...reconcilePayroll({ payslips: slips, operations, marks: marks.forAccount(binding.accountId), today }), today };
+  }
+
+  return {
+    view,
+    async previewImport(input: Statement) {
+      const { binding, scope, operations } = await read(input);
+      return { ...bank.previewOperations(binding.accountId, operations, scope), operations: operations.length };
+    },
+    async applyImport(input: Statement & { confirmation: string }) {
+      const { binding, scope, operations, pdf } = await read(input);
+      const { alongside, ...preview } = bank.applyOperations(binding.accountId, operations, input.confirmation, scope,
+        () => pdf ? keep(pdf, operations) : null);
+      return { ...preview, operations: operations.length, document: alongside ?? null };
+    },
+    async mark(selection: Selection, operation: string, action: PayrollAction, actor: Actor) {
+      const binding = settlement(selection);
+      const row = db.prepare("SELECT minor FROM ledger_bank_operations WHERE account=? AND id=? AND currency=?")
+        .get(binding.accountId, operation, binding.currency);
+      if (!row || BigInt(String(row.minor)) <= 0n) throw new ReconciliationError("Поступление не найдено на счёте договора.");
+      if (action.kind === "link" || action.kind === "unlink") {
+        const known = (await payslips.forContract(actor, selection)).some(slip => slip.payments?.some(payment => paymentKey(payment) === action.payment));
+        if (!known) throw new ReconciliationError("Выплата не найдена в листках договора.");
+      }
+      marks.apply(binding.accountId, operation, action, { selection: { clientId: selection.clientId, contractId: selection.contractId }, author: actor.id });
+      return view(selection, actor);
+    },
+    /** Received salary by month and what waits for the owner, for the overview; null for other contours. */
+    async summary(selection: Selection, actor: Actor) {
+      const owned = accounting.contract(selection.contractId);
+      const current = owned?.clientId === selection.clientId ? accounting.current(selection) : null;
+      return current?.contour === "employment" ? view(selection, actor) : null;
+    },
+  };
+}
+
+export type Payroll = ReturnType<typeof createPayroll>;
