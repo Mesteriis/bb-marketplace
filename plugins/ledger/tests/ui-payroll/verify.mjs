@@ -98,6 +98,32 @@ test("сверка зарплаты: загрузка справки, выпла
     ["06.10.2026", "External bank transfer PAO \"Bank PSB\"", `42${nb}500,00${nb}₽`, "Похоже на зарплату", "Зарплата за месяц\nНе зарплата"],
   ]);
 
+  /** Badge ink against its painted background, composited up the tree, for every toned badge on the page. */
+  const contrasts = () => page.evaluate(() => {
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const paint = value => { canvas.fillStyle = value; canvas.fillRect(0, 0, 1, 1); return [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)]; };
+    const lum = rgb => rgb.map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    return [...document.querySelectorAll(".ledger-badge, .lw-badge, [data-ledger-tone]")].filter(node => node.checkVisibility())
+      .map(node => {
+        canvas.clearRect(0, 0, 1, 1);
+        const layers = [];
+        for (let at = node; at; at = at.parentElement) layers.push(getComputedStyle(at).backgroundColor);
+        let bg;
+        for (const layer of layers.reverse()) bg = paint(layer);
+        const fg = paint(getComputedStyle(node).color);
+        const [a, b] = [lum(bg), lum(fg)];
+        return [node.textContent.trim().slice(0, 30), Math.round((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) * 100) / 100];
+      });
+  });
+  const assertContrast = async where => {
+    const measured = await contrasts();
+    assert.ok(measured.length >= 4, `${where}: значков ${measured.length}`);
+    const weak = measured.filter(([, ratio]) => ratio < 4.5);
+    assert.deepEqual(weak, [], `${where}: контраст значков ниже 4.5`);
+    console.log(`PASS ${where}: значков ${measured.length}, наименьший контраст ${Math.min(...measured.map(([, ratio]) => ratio))}`);
+  };
+
   async function look(name) {
     for (const [width, theme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]]) {
       await page.setViewportSize({ width, height: 1000 });
@@ -112,6 +138,7 @@ test("сверка зарплаты: загрузка справки, выпла
       }, allowedFontSizes);
       assert.equal(facts.overflow <= 0, true, `горизонтальная прокрутка · ${name} ${width} ${theme}`);
       assert.deepEqual(facts.odd, [], `размеры текста вне шкалы · ${name} ${width} ${theme}`);
+      await assertContrast(`${name} ${width} ${theme}`);
       if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `payroll-${name}-${width}-${theme}.png`) });
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -121,6 +148,13 @@ test("сверка зарплаты: загрузка справки, выпла
   const tones = await screen.locator(".ledger-badge").evaluateAll(nodes => Object.fromEntries(nodes.map(node =>
     [node.dataset.tone ?? "plain", getComputedStyle(node).backgroundColor])));
   assert.equal(new Set(Object.values(tones)).size, Object.keys(tones).length, JSON.stringify(tones));
+  // Toned badges of other screens (time entries, Jira, the meetings queue) as samples beside the real ones.
+  await page.locator(".ledger-payroll").evaluate(node => {
+    const sample = document.createElement("p");
+    sample.innerHTML = '<span class="lw-badge lw-warning">Требует проверки</span> <span class="ledger-badge" data-tone="error">Не получено</span>' +
+      ' <span class="ledger-badge" data-ledger-tone="success">Учтено</span> <span class="ledger-badge" data-ledger-tone="warning">Ждёт</span>';
+    node.append(sample);
+  });
   if (shots) await mkdir(shots, { recursive: true });
   await look("imported");
 
@@ -169,6 +203,19 @@ test("сверка зарплаты: загрузка справки, выпла
       await page.waitForTimeout(150);
       await page.screenshot({ fullPage: true, path: resolve(shots, `overview-employment-${width}-${theme}.png`) });
     }
+  }
+  // Without BB's status colours (the plain stand host) the tones still read at 4.5:1 in both themes.
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await nav.getByRole("button", { name: "Банковская сверка", exact: true }).click();
+  await screen.getByRole("button", { name: "Все месяцы" }).click();
+  await page.evaluate(() => document.querySelectorAll("style").forEach(node => {
+    if (node.textContent.includes("--success: #1f8a5b")) node.remove();
+  }));
+  for (const theme of ["light", "dark"]) {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+    await page.waitForTimeout(150);
+    await assertContrast(`без токенов BB ${theme}`);
   }
   assert.deepEqual(errors, []);
 });
