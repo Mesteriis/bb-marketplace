@@ -53,7 +53,9 @@ globalThis.__bbPluginRuntime = {
     useRpc: () => rpc,
     experimental_Icon: ({ name, ...props }) => <span {...props} data-icon={name} />,
     useBbNavigate: () => ({ toPluginPanel: (path, opts) => navigate(
-      "/plugins/makosh-ledger/" + path + (opts?.subPath ? "/" + opts.subPath : "")) }),
+      "/plugins/makosh-ledger/" + path + (opts?.subPath ? "/" + opts.subPath : "")),
+      // External pages are recorded, not opened: a test reads them from `window.__bbOpened`.
+      openUrl: url => { (globalThis.__bbOpened ??= []).push(url); return true; } }),
     UrlLink: ({href, ...props}) => <a {...props} href={href} onClick={event => {
       event.preventDefault();
       navigate(href);

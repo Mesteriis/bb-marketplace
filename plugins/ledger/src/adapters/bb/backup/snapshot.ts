@@ -10,6 +10,7 @@ import { marksTable } from "../expenses/marks.ts";
 import { payrollMarksTable, verifyPayrollMarks } from "../payroll/marks.ts";
 import { accountTables, verifyAccountRows } from "../accounts/schema.ts";
 import { personalTables, verifyPersonalRows } from "../personal/schema.ts";
+import { verifyZenmoneyRows, zenmoneyTables } from "../zenmoney/schema.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
 import { verifyLedgerData } from "./verify.ts";
@@ -38,7 +39,9 @@ const beforeAccounts = [...beforePayroll, payrollMarksTable] as const;
 // The owner's accounts came after payroll marks (64effd78): older snapshots restore without them.
 const beforePersonal = [...beforeAccounts, ...accountTables] as const;
 // Personal labels, categories and rules came after the accounts (b8f67950).
-const tables = [...beforePersonal, ...personalTables] as const;
+const beforeZenmoney = [...beforePersonal, ...personalTables] as const;
+// The ZenMoney sync came after the personal operations (f33851d6).
+const tables = [...beforeZenmoney, ...zenmoneyTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -82,7 +85,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
@@ -154,6 +157,7 @@ function verify(db: ImportDatabase) {
   verifyNonInvoiceReceipts(db);
   verifyPayrollMarks(db);
   verifyPersonalRows(db);
+  verifyZenmoneyRows(db);
   verifyAccountRows(db, row => {
     try {
       const secret = row.requisites === null ? {} : JSON.parse(String(row.requisites));
@@ -234,7 +238,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
       for (const object of layout.objects.filter(row =>
         (row.tbl_name === nonInvoiceTable || row.tbl_name === documentsTable || row.tbl_name === marksTable ||
           row.tbl_name === payrollMarksTable || accountTables.some(table => table === row.tbl_name) ||
-          personalTables.some(table => table === row.tbl_name) ||
+          personalTables.some(table => table === row.tbl_name) || zenmoneyTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

@@ -31,7 +31,9 @@ const balance = z.strictObject({
   feeMinor: signedMinor, remainingMinor: signedMinor,
 });
 const importPreview = z.strictObject({
-  counts: z.strictObject({ insert: z.int().nonnegative(), same: z.int().nonnegative(), conflict: z.int().nonnegative() }),
+  counts: z.strictObject({ insert: z.int().nonnegative(), same: z.int().nonnegative(), conflict: z.int().nonnegative(),
+    /** Rows waiting for the owner's decision on a ZenMoney operation; present when there are any. */
+    pending: z.int().nonnegative().optional() }),
   conflicts: z.array(key), token: confirmation,
 });
 const proposal = z.strictObject({

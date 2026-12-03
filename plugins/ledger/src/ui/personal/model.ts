@@ -11,7 +11,7 @@ export const sphereLabels: Record<Sphere, string> = {
 };
 export const settableSpheres = ["personal", "business", "employment", "excluded"] as const;
 export const sourceLabels: Record<PersonalOperation["source"], string> = {
-  transfer: "подтверждённый перевод", owner: "размечено вручную", rule: "по правилу", default: "по умолчанию",
+  transfer: "подтверждённый перевод", owner: "размечено вручную", rule: "по правилу", zenmoney: "подсказка ZenMoney", default: "по умолчанию",
 };
 export const regionLabels = { ES: "Испания", RU: "Россия" } as const;
 export const noCategory = "Без категории";

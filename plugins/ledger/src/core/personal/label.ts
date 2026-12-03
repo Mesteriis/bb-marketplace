@@ -1,4 +1,5 @@
-// The sphere and category of one operation: a confirmed transfer, then the owner, then a rule, then the defaults.
+// The sphere and category of one operation: a confirmed transfer, then the owner, then a rule, then a ZenMoney tag hint,
+// then the defaults.
 import { z } from "zod";
 import { categoryId } from "./categories.ts";
 
@@ -15,13 +16,15 @@ export const ownerLabel = z.strictObject({
 });
 export type OwnerLabel = z.output<typeof ownerLabel>;
 export type RuleLabel = { sphere: SettableSphere | null; category: string | null; ruleId: string; reason?: string | null };
-export type LabelSource = "transfer" | "owner" | "rule" | "default";
+export type LabelSource = "transfer" | "owner" | "rule" | "zenmoney" | "default";
 export type EffectiveLabel = { sphere: Sphere; category: string | null; reason: string | null; source: LabelSource };
 
 export function effectiveLabel(input: {
   minor: string; purpose: "personal" | "business" | "employment";
   transfer: boolean; clientPayment: boolean; salary: boolean;
   owner: OwnerLabel | null; rule: RuleLabel | null;
+  /** The category a ZenMoney tag suggests; below the rules, above the defaults. */
+  hint?: string | null;
 }): EffectiveLabel {
   if (input.transfer) return { sphere: "transfer", category: null, reason: null, source: "transfer" };
   const incoming = !input.minor.startsWith("-") && input.minor !== "0";
@@ -32,9 +35,9 @@ export function effectiveLabel(input: {
   const { owner, rule } = input;
   const sphere = owner?.sphere ?? rule?.sphere ?? fallback.sphere;
   const category = owner && owner.category !== undefined ? owner.category
-    : rule?.category ?? (rule?.sphere ? null : fallback.category);
+    : rule?.category ?? (rule?.sphere ? null : input.hint ?? fallback.category);
   const source: LabelSource = owner && (owner.sphere !== undefined || owner.category !== undefined) ? "owner"
-    : rule ? "rule" : "default";
+    : rule ? "rule" : input.hint ? "zenmoney" : "default";
   // The reason comes from whoever set «Не учитывать»: the owner's own, or the rule's.
   const reason = sphere !== "excluded" ? null : owner?.sphere === "excluded" ? owner.reason ?? null : rule?.reason ?? null;
   return { sphere, category, reason, source };

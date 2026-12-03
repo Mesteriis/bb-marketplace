@@ -36,7 +36,9 @@ const statement = settlementForContract.extend({
   content: z.string().min(1).max(4 * Math.ceil(maxDocumentBytes / 3)),
 });
 const preview = z.strictObject({
-  counts: z.strictObject({ insert: z.int().nonnegative(), same: z.int().nonnegative(), conflict: z.int().nonnegative() }),
+  counts: z.strictObject({ insert: z.int().nonnegative(), same: z.int().nonnegative(), conflict: z.int().nonnegative(),
+    /** Rows waiting for the owner's decision on a ZenMoney operation; present when there are any. */
+    pending: z.int().nonnegative().optional() }),
   conflicts: z.array(operationId),
   token: z.hash("sha256"),
   operations: z.int().positive(),

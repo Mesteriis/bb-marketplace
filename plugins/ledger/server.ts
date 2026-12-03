@@ -28,6 +28,7 @@ import { registerAccounts } from "./src/adapters/bb/accounts/rpc.ts";
 import { openTransfers } from "./src/adapters/bb/accounts/transfers.ts";
 import { maskStoredCards } from "./src/adapters/bb/accounts/mask-migration.ts";
 import { openPersonal, registerPersonalRpc } from "./src/adapters/bb/composition/personal.ts";
+import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composition/zenmoney.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.ts";
 
@@ -84,8 +85,12 @@ export default function plugin(bb: BbPluginApi) {
   const accounting = accountingContext(registryDb, registry, actor);
   // New statement operations pass the owner's labelling rules right after the import (bound once personal opens below).
   let labelNew: (() => void) | undefined;
+  // Statement rows ZenMoney already brought are counted `same` and remembered as its twins.
+  const zenmoney = openZenmoney(db);
   const bank = createReconciliation(db, { accounting, issuedArchive: config.archive },
-    { stored: () => labelNew?.(), warn: message => bb.log.warn(message) });
+    { stored: () => labelNew?.(), warn: message => bb.log.warn(message),
+      twins: (account, incoming) => zenmoney.ledger.twins(account, incoming),
+      recordTwins: (account, twins, incoming) => zenmoney.ledger.recordTwins(account, twins as ReturnType<typeof zenmoney.ledger.twins>, incoming) });
   const expenses = openExpenseStore(storage);
   const archive = createTaxArchiveStore(db);
   const billing = issuedBilling(openBillingStore(db), registry, actor, config);
@@ -161,6 +166,14 @@ export default function plugin(bb: BbPluginApi) {
         ...(timer ? { runningTimer: { id: timer.id, startedAt: timer.startedAt } } : {}) };
     },
   });
+  function permittedSession(token: string) {
+    try {
+      access.requireScope(token, "archive");
+      return true;
+    } catch {
+      return false;
+    }
+  }
   function permitted(scope: LedgerScope) {
     try {
       access.requireScope(owner.token(), scope);
@@ -267,12 +280,19 @@ export default function plugin(bb: BbPluginApi) {
     bb.log.warn(`Счета владельца не перенесены: ${error instanceof Error ? error.message : String(error)}`);
   }
   registerAccounts(owner.scoped("archive"), {
-    db, store: accounts, transfers: openTransfers(db), resolveActor: requireArchive,
+    db, store: accounts, transfers: openTransfers(db, () => zenmoney.ledger.transferPairs()), resolveActor: requireArchive,
     imports: createAccountImport({ store: accounts, bank, accounting }),
   });
-  const personal = openPersonal(db, accounts, payroll, actor);
+  let zenmoneyHints: ReturnType<typeof registerZenmoneyScreen>["personal"] | undefined;
+  const personal = openPersonal(db, accounts, payroll, actor, {
+    hints: () => zenmoneyHints?.hints() ?? new Map(), hidden: () => zenmoneyHints?.hidden() ?? new Set(),
+  });
   labelNew = personal.labelNew;
   registerPersonalRpc(owner.scoped("archive"), personal, requireArchive);
+  zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
+    db, opened: zenmoney, accounts: () => accounts.views(), stored: () => labelNew?.(), resolveActor: requireArchive,
+    session: () => owner.token(), sessionAlive: token => permittedSession(token),
+  }).personal;
   const backup = backupHost(bb, db);
   registerBackupRoutes({ owner, access, actor, ...backup });
   const backupDirectory = join(bb.server.experimental_dataDir, "plugins", bb.pluginId);

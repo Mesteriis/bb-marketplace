@@ -48,6 +48,8 @@ export function createPersonal(deps: {
   db: ImportDatabase; store: PersonalStore; accounts: AccountStore;
   /** Keys (`store.keyOf`) of incoming operations matched with a payslip's payment or marked «зарплата». */
   salary(): Promise<ReadonlySet<string>>;
+  /** ZenMoney: categories its tags suggest, and operations it deleted that stay for their references (both by `keyOf`). */
+  zenmoney?: { hints(): ReadonlyMap<string, string>; hidden(): ReadonlySet<string> };
 }) {
   const { db, store, accounts } = deps;
   const keyOf = store.keyOf;
@@ -72,11 +74,12 @@ export function createPersonal(deps: {
   /** Everything a label depends on, read once. */
   function facts() {
     const views = new Map(accounts.views().map(view => [view.id, view]));
+    const hidden = deps.zenmoney?.hidden() ?? new Set<string>();
     const operations = db.prepare(`SELECT account, id, date, minor, currency, description FROM ledger_bank_operations
       ORDER BY date DESC, account DESC, id DESC`).all().map(row => ({
       account: String(row.account), id: String(row.id), date: String(row.date), minor: String(row.minor),
       currency: String(row.currency), description: String(row.description),
-    })).filter(row => views.has(row.account));
+    })).filter(row => views.has(row.account) && !hidden.has(keyOf(row.account, row.id)));
     const transfers = new Set(tableExists(db, "ledger_account_transfers")
       ? db.prepare("SELECT from_account, from_id, to_account, to_id FROM ledger_account_transfers WHERE state='confirmed'").all()
         .flatMap(row => [keyOf(String(row.from_account), String(row.from_id)), keyOf(String(row.to_account), String(row.to_id))])
@@ -92,9 +95,18 @@ export function createPersonal(deps: {
           { projectId: String(row.project_id), expenseId: String(row.expense_id) }])
       : []);
     const byKey = new Map(operations.map(row => [keyOf(row.account, row.id), row]));
-    return { views, operations, byKey, transfers, payments, expenses, labels: store.labels() };
+    const types = new Map<string, CategoryType>(categories().map(row => [row.id, row.type]));
+    return { views, operations, byKey, transfers, payments, expenses, labels: store.labels(), types,
+      hints: deps.zenmoney?.hints() ?? new Map<string, string>() };
   }
   type Facts = ReturnType<typeof facts>;
+
+  /** A ZenMoney tag's category, when the category exists and fits the sign (no income category on a debit). */
+  function hintFor(known: Facts, key: string, minor: string) {
+    const category = known.hints.get(key);
+    const type = category === undefined ? undefined : known.types.get(category);
+    return category !== undefined && type !== undefined && signAllows(type, minor) ? category : null;
+  }
 
   function rowOf(operation: Operation, known: Facts, salary: ReadonlySet<string>): PersonalOperation {
     const key = keyOf(operation.account, operation.id);
@@ -103,7 +115,7 @@ export function createPersonal(deps: {
     const label = effectiveLabel({
       minor: operation.minor, purpose: view.purpose, transfer: known.transfers.has(key),
       clientPayment: known.payments.has(key), salary: salary.has(key),
-      owner: stored?.owner ?? null, rule: stored?.rule ?? null,
+      owner: stored?.owner ?? null, rule: stored?.rule ?? null, hint: hintFor(known, key, operation.minor),
     });
     return {
       ...operation, accountTitle: accountTitle(view), region: regionOf(view.country), ...label,
