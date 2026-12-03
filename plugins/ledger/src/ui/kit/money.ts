@@ -7,3 +7,10 @@ export function money(minor: string, currency: string, places = 2) {
   const fraction = places ? "," + (absolute % scale).toString().padStart(places, "0") : "";
   return `${value < 0n ? "−" : ""}${whole}${fraction} ${currency}`;
 }
+
+const signs: Record<string, string> = { RUB: "₽", EUR: "€", USD: "$", GBP: "£" };
+
+/** `7 175,00 €`: the sum with the currency's sign, every space a no-break one. */
+export function amount(minor: string, currency: string, places = 2) {
+  return `${money(minor, "", places).trimEnd()} ${signs[currency] ?? currency}`;
+}

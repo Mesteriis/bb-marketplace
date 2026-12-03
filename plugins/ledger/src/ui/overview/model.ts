@@ -1,0 +1,93 @@
+import type { OverviewSummary } from "../../core/workspace/overview.ts";
+import { formatDay, monthTitle } from "../kit/dates.ts";
+import { amount } from "../kit/money.ts";
+
+export type Tone = "success" | "warning" | "error";
+export type OverviewTarget = "bank" | "close" | "time" | "invoices" | "tax";
+
+export interface Metric { id: "received" | "spent" | "difference"; label: string; value: string; tone: Tone; note?: string }
+
+const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+const monthText = (id: string) => lower(monthTitle(id));
+const chosen = (summary: OverviewSummary) => summary.months.at(-1) ?? { id: "", receivedMinor: "0", spentMinor: "0" };
+
+/** «Поступления», «Расходы», «Разница» of the chosen month in the contract's currency. */
+export function metrics(summary: OverviewSummary): Metric[] {
+  const { receivedMinor, spentMinor } = chosen(summary);
+  const difference = BigInt(receivedMinor) - BigInt(spentMinor);
+  const other = summary.otherExpenses.map(row => amount(row.minor, row.currency)).join(", ");
+  return [
+    { id: "received", label: "Поступления", value: amount(receivedMinor, summary.currency), tone: "success" },
+    { id: "spent", label: "Расходы", value: amount(spentMinor, summary.currency), tone: "warning",
+      ...other ? { note: `и ${other} в другой валюте, не пересчитаны` } : {} },
+    { id: "difference", label: "Разница", value: amount(difference.toString(), summary.currency), tone: difference < 0n ? "error" : "success" },
+  ];
+}
+
+/** Bars by month: the last three always, the three before them only where the chart is wide. */
+export function chartGroups(summary: OverviewSummary) {
+  const count = summary.months.length;
+  return summary.months.map((row, index) => ({
+    id: row.id, label: monthTitle(row.id).split(" ")[0], wide: index < count - 3,
+    values: [
+      { series: "received" as const, minor: row.receivedMinor, label: amount(row.receivedMinor, summary.currency) },
+      { series: "spent" as const, minor: row.spentMinor, label: amount(row.spentMinor, summary.currency) },
+    ],
+  }));
+}
+
+export interface PendingRow { id: string; title: string; detail: string; value?: string; status?: string; target: OverviewTarget }
+
+const plural = (count: number, one: string, few: string, many: string) => {
+  const tens = count % 100;
+  const units = count % 10;
+  return tens >= 11 && tens <= 14 ? many : units === 1 ? one : units >= 2 && units <= 4 ? few : many;
+};
+const stepLabels = { time: "Время собрано", meetings: "Встречи разобраны", calculation: "Расчёт" } as const;
+
+/**
+ * What waits for the owner, most urgent first: unreconciled statements, the unclosed month and its step,
+ * waiting meetings, invoices to issue and to be paid, tax dates within 30 days.
+ */
+export function pendingRows(summary: OverviewSummary, extra: {
+  account: string; month: string; today: string;
+  unpaid?: { unpaid: number; partial: number } | null;
+  taxDates?: readonly string[];
+}): PendingRow[] {
+  const rows: PendingRow[] = [];
+  for (const row of [...summary.bank].sort((a, b) => b.month.localeCompare(a.month))) {
+    rows.push({ id: `bank:${row.month}`, title: `${extra.account} · ${summary.currency}`, detail: `Выписка за ${monthText(row.month)}`,
+      value: amount(row.minor, summary.currency),
+      status: `Ожидает подтверждения · ${row.count} ${plural(row.count, "операция", "операции", "операций")}`, target: "bank" });
+  }
+  if (summary.close && summary.close.step !== "closed") {
+    rows.push({ id: "close", title: `Закрытие · ${monthText(extra.month)}`, detail: `Шаг «${stepLabels[summary.close.step]}»`, target: "close" });
+  }
+  if (summary.meetings) rows.push({ id: "meetings", title: "Встречи ждут действия", detail: `Без решения: ${summary.meetings}`, target: "time" });
+  for (const invoice of summary.invoicesToIssue) {
+    rows.push({ id: `issue:${invoice.month}`, title: "Счёт к выставлению",
+      detail: `Расчёт за ${monthText(invoice.month)} · версия ${invoice.version}`, target: "invoices" });
+  }
+  if (extra.unpaid && extra.unpaid.unpaid + extra.unpaid.partial > 0) {
+    rows.push({ id: "unpaid", title: "Счета к оплате", detail: `Не оплачено: ${extra.unpaid.unpaid} · частично: ${extra.unpaid.partial}`, target: "bank" });
+  }
+  const horizon = new Date(`${extra.today}T00:00:00Z`);
+  horizon.setUTCDate(horizon.getUTCDate() + 30);
+  const until = horizon.toISOString().slice(0, 10);
+  for (const day of [...new Set(extra.taxDates ?? [])].sort()) {
+    if (day >= extra.today && day <= until) rows.push({ id: `tax:${day}`, title: "Налоговый срок", detail: formatDay(day), target: "tax" });
+  }
+  return rows;
+}
+
+const actions: Record<OverviewTarget, string> = {
+  bank: "К сверке", close: "К закрытию месяца", time: "К встречам", invoices: "К счетам", tax: "К налоговому планированию",
+};
+
+/** The screen's one primary action: the reconciliation when a statement waits, otherwise the most urgent row. */
+export function primaryRow(rows: readonly PendingRow[]) {
+  const first = rows.find(row => row.target === "bank") ?? rows[0];
+  return first ? { label: actions[first.target], target: first.target } : null;
+}
+
+export const targetAction = (target: OverviewTarget) => actions[target];

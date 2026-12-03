@@ -9,7 +9,6 @@ import { downloadFinanceFile } from "../finance-screens/resource.ts";
 import { settlement, type RegistryRecord } from "../../../core/registry/model.ts";
 import { registrySchema } from "./registry-catalog.ts";
 import { reportingSchema } from "./reporting-contract.ts";
-import { OverviewInsights } from "../../../ui/insights/overview.ts";
 import { validateBankKey } from "../../../core/reconciliation/csv.ts";
 import { ImportedInvoicesPanel } from "../finance-screens/billing.ts";
 import { OutgoingInvoicesPanel, TaxArchivePanel, TaxPlanningPanel, QuarterExportPanel } from "../finance-screens/index.ts";
@@ -18,8 +17,8 @@ import { LedgerOperationScreen } from "../operation-screens/index.ts";
 import { ExpenseScopePicker } from "../../../ui/expense-reconciliation/expenses.ts";
 import { DocumentSources } from "./document-sources.tsx";
 import { CloseWithCompensations } from "./compensations.tsx";
-import { WorkspaceSummary, MonthChecks, ActivityHistory, checkSection, type CheckId } from "./activity.tsx";
-import { OverviewReconciliation } from "./overview-reconciliation.tsx";
+import { MonthChecks, ActivityHistory, checkSection, type CheckId } from "./activity.tsx";
+import { ConnectedOverview } from "./overview.tsx";
 import { RegistryHistory } from "./registry-history.tsx";
 import { EmptyState } from "../../../ui/kit/empty-state.tsx";
 import { RowList } from "../../../ui/kit/row-list.tsx";
@@ -130,29 +129,16 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   let panel;
   switch (section) {
     case "overview":
-      panel = <>
-        {!context.client && <section className="ledger-record-card" aria-label="Контекст обзора">
-          <h2>Расчёты по договору</h2>
-          <p>Выберите клиента и договор, чтобы увидеть подтверждённые операции по его счёту.</p>
-          <div className="ledger-context-actions">
-            <button type="button" className="ledger-record-primary" onClick={() => navigate("clients")}>К клиентам</button>
-          </div>
-        </section>}
-        {selected && !binding && billingUnavailable()}
-        <OverviewInsights month={month} state={catalog?.insights?.length
-          ? { status: "ready", data: catalog.insights.map(row => ({
-            ...row, periods: row.periods.filter(period => period.id <= month),
-          })) } : { status: "empty" }} />
-        {scope && catalog?.settlement && <OverviewReconciliation key={JSON.stringify([catalog.settlement.accountId, month])}
-          call={call} navigate={navigate} account={catalog.settlement.accountId} {...scope} month={month} />}
-        {(!context.client || selected) &&
-          <WorkspaceSummary key={month} {...props} month={month} contractId={binding?.contractId} showHistory={!context.client}>
-            {summary => <LedgerOperationScreen {...common} screen="overview" summary={summary}
-              navigation={{ openClose: () => navigate("close"), openTask: id => {
-                if (id === "time" || id === "meetings" || id === "expenses" || id === "bank") navigate(checkSection(id));
-              }, openHistory: () => navigate("history") }} />}
-          </WorkspaceSummary>}
-      </>;
+      panel = !session.scopes.includes("archive") ? unavailable("Обзор доступен с доступом к архиву Ledger.")
+        : !selected
+        ? <EmptyState>{!context.client ? "Выберите клиента и договор в строке над разделом, чтобы увидеть обзор месяца."
+          : "Выберите договор в строке над разделом."}</EmptyState>
+        : !binding || !catalog
+          ? billingUnavailable()
+          : <ConnectedOverview key={JSON.stringify([selected.id, month])} call={call} session={session} navigate={navigate}
+            month={month} timeZone={records?.timeZone ?? "Europe/Moscow"} clientId={selected.clientId} contractId={selected.id}
+            subtitle={[context.client?.label, selected.reference, binding.currency].filter(Boolean).join(" · ")}
+            reporting={catalog} projects={projects} />;
       break;
     case "documents":
       panel = contract

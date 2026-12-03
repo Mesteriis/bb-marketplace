@@ -38,23 +38,8 @@ function useActivity({ call, session }: Access, enabled = true) {
   });
 }
 
-function eventDetail(event: Events[number]) {
+export function eventDetail(event: Events[number]) {
   return [event.at?.slice(0, 10), event.detail].filter(Boolean).join(" · ");
-}
-
-export function WorkspaceSummary(props: Access & CheckSelection & {
-  showHistory: boolean; children: (data: Pick<OverviewData, "tasks" | "history">) => ReactNode;
-}) {
-  const checks = useChecks(props).data;
-  const activity = useActivity(props, props.showHistory).data;
-  if (checks.status === "loading" || activity.status === "loading") return <p role="status">Загрузка обзора…</p>;
-  if (checks.status === "error" || activity.status === "error") return <p role="alert">Не удалось загрузить обзор Ledger.</p>;
-  return <>
-    {props.children({
-      tasks: checks.value.map(check => ({ ...check, status: check.completed ? "Готово" : undefined })),
-      history: activity.value.events.slice(0, 4).map(event => ({ ...event, detail: eventDetail(event) })),
-    })}
-  </>;
 }
 
 export type CheckId = z.output<typeof monthCheck>["id"];

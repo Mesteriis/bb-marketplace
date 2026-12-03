@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { amount } from "../../src/ui/kit/money.ts";
+import { chartGroups, metrics, pendingRows, primaryRow } from "../../src/ui/overview/model.ts";
+import type { OverviewSummary } from "../../src/core/workspace/overview.ts";
+
+// Thousands and the currency sign are separated by a no-break space; the literals below spell it as " ".
+const nb = " ";
+const months = (rows: [string, string, string][]) => rows.map(([id, receivedMinor, spentMinor]) => ({ id, receivedMinor, spentMinor }));
+const base: OverviewSummary = {
+  currency: "EUR", contour: "autonomo",
+  months: months([["2026-06", "0", "0"], ["2026-07", "0", "0"], ["2026-08", "0", "0"],
+    ["2026-09", "520000", "160000"], ["2026-10", "735000", "248000"], ["2026-11", "640000", "185000"]]),
+  otherExpenses: [], bank: [], close: null, meetings: 0, invoicesToIssue: [],
+};
+
+test("суммы с символом валюты и неразрывными пробелами", () => {
+  assert.equal(amount("717500", "EUR"), `7${nb}175,00${nb}€`);
+  assert.equal(amount("-5000", "RUB"), `−50,00${nb}₽`);
+  assert.equal(amount("0", "EUR"), `0,00${nb}€`);
+});
+
+test("показатели месяца: тон по знаку разницы", () => {
+  assert.deepEqual(metrics(base), [
+    { id: "received", label: "Поступления", value: `6${nb}400,00${nb}€`, tone: "success" },
+    { id: "spent", label: "Расходы", value: `1${nb}850,00${nb}€`, tone: "warning" },
+    { id: "difference", label: "Разница", value: `4${nb}550,00${nb}€`, tone: "success" },
+  ]);
+  const loss = metrics({ ...base, months: months([["2026-11", "100000", "250000"]]) });
+  assert.deepEqual(loss[2], { id: "difference", label: "Разница", value: `−1${nb}500,00${nb}€`, tone: "error" });
+  const empty = metrics({ ...base, months: months([["2026-05", "0", "0"]]) });
+  assert.deepEqual(empty.map(item => item.value), [`0,00${nb}€`, `0,00${nb}€`, `0,00${nb}€`]);
+  // An expense in another currency is not added: the spent metric names it apart.
+  const foreign = metrics({ ...base, otherExpenses: [{ currency: "RUB", minor: "990000" }] });
+  assert.deepEqual(foreign[1], { id: "spent", label: "Расходы", value: `1${nb}850,00${nb}€`, tone: "warning",
+    note: `и 9${nb}900,00${nb}₽ в другой валюте, не пересчитаны` });
+});
+
+test("месяцы графика: три последних всегда, ещё три — только на широком экране", () => {
+  assert.deepEqual(chartGroups(base).map(group => [group.id, group.label, group.wide]), [
+    ["2026-06", "Июнь", true], ["2026-07", "Июль", true], ["2026-08", "Август", true],
+    ["2026-09", "Сентябрь", false], ["2026-10", "Октябрь", false], ["2026-11", "Ноябрь", false],
+  ]);
+  assert.deepEqual(chartGroups(base).at(-1)?.values, [
+    { series: "received", minor: "640000", label: `6${nb}400,00${nb}€` },
+    { series: "spent", minor: "185000", label: `1${nb}850,00${nb}€` },
+  ]);
+});
+
+test("ближайшие сверки: состав и порядок для заданного состояния, одна главная", () => {
+  const rows = pendingRows({
+    ...base,
+    bank: [{ month: "2026-10", count: 1, minor: "735000" }, { month: "2026-11", count: 2, minor: "640000" }],
+    close: { version: null, step: "meetings" }, meetings: 1,
+    invoicesToIssue: [{ month: "2026-10", version: 2 }],
+  }, { account: "BBVA", month: "2026-11", unpaid: { unpaid: 1, partial: 1 },
+    taxDates: ["2026-11-30", "2026-12-20", "2027-03-01"], today: "2026-12-02" });
+  assert.deepEqual(rows.map(row => [row.title, row.detail, row.value ?? "", row.status ?? "", row.target]), [
+    ["BBVA · EUR", "Выписка за ноябрь 2026", `6${nb}400,00${nb}€`, "Ожидает подтверждения · 2 операции", "bank"],
+    ["BBVA · EUR", "Выписка за октябрь 2026", `7${nb}350,00${nb}€`, "Ожидает подтверждения · 1 операция", "bank"],
+    ["Закрытие · ноябрь 2026", "Шаг «Встречи разобраны»", "", "", "close"],
+    ["Встречи ждут действия", "Без решения: 1", "", "", "time"],
+    ["Счёт к выставлению", "Расчёт за октябрь 2026 · версия 2", "", "", "invoices"],
+    ["Счета к оплате", "Не оплачено: 1 · частично: 1", "", "", "bank"],
+    ["Налоговый срок", "20.12.2026", "", "", "tax"],
+  ]);
+  assert.deepEqual(primaryRow(rows), { label: "К сверке", target: "bank" });
+  const quiet = pendingRows({ ...base, close: { version: null, step: "time" } },
+    { account: "BBVA", month: "2026-11", today: "2026-12-02" });
+  assert.deepEqual(quiet.map(row => row.title), ["Закрытие · ноябрь 2026"]);
+  assert.deepEqual(primaryRow(quiet), { label: "К закрытию месяца", target: "close" });
+  assert.deepEqual(primaryRow(pendingRows(base, { account: "BBVA", month: "2026-11", today: "2026-12-02" })), null);
+});
+
+test("трудовой контур: без встреч, закрытия и счетов", () => {
+  const rows = pendingRows({ ...base, contour: "employment", meetings: null,
+    bank: [{ month: "2026-11", count: 1, minor: "250000" }] },
+  { account: "Зарплатный", month: "2026-11", today: "2026-12-02" });
+  assert.deepEqual(rows.map(row => row.target), ["bank"]);
+});
