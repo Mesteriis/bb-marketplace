@@ -76,6 +76,7 @@ test("закрытие месяца: ведомый путь, встречи д�
 
   // The unsettled meeting keeps «Встречи разобраны» current; the calculation waits behind it.
   await path.getByText("Встреч без решения: 1 · без задачи: 1, закрытию не мешают", { exact: true }).waitFor();
+  await path.getByText("Расчёт в валюте договора, курс не нужен.", { exact: true }).waitFor();
   assert.deepEqual(await steps(), [
     ["Время собрано", "done", "Все записи месяца отправлены."],
     ["Встречи разобраны", "active", "Встреч без решения: 1 · без задачи: 1, закрытию не мешают"],

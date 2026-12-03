@@ -73,7 +73,9 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   await page.waitForFunction(() => document.querySelector('[aria-label="Контекст расчётов"] select')?.value === "autonomo-test");
   await overview.getByRole("region", { name: "Контекст расчётов" }).getByRole("combobox", { name: "Клиент", exact: true }).selectOption("");
   await overview.getByRole("heading", { name: "Последние события" }).waitFor();
-  assert.equal(await overview.locator(".lo-grid").evaluate(node => getComputedStyle(node).display), "grid");
+  // Without a client the overview names the choice in one line and keeps the last events.
+  await overview.getByText("Выберите клиента и договор в строке над разделом, чтобы увидеть обзор месяца.", { exact: true }).waitFor();
+  assert.equal(await overview.locator(".ledger-overview").evaluate(node => getComputedStyle(node).display), "grid");
   assert.equal(await overview.getByRole("heading", { name: "Обзор", exact: true }).count(), 1);
   assert.equal(await overview.getByText("Готово", { exact: true }).count(), 0);
   assert.equal(await overview.getByText("Период не выбран", { exact: true }).count(), 0);
@@ -170,20 +172,20 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
     await months.getByRole("button", { name: await shownIndex() > target ? "Предыдущий месяц" : "Следующий месяц" }).click();
   }
   assert.equal(await months.locator("output").textContent(), "Октябрь 2026");
-  const cash = page.getByRole("region", { name: "Поступления и расходы · RUB" });
-  await cash.getByText("Данные таблицей", { exact: true }).press("Enter");
+  // The employment overview: the payment counts as received; the unrecognised operation waits in «Ближайшие сверки».
+  const cash = page.getByRole("figure", { name: "Движение денег" });
   const chart = cash.getByRole("table");
-  await chart.getByText(/59,50/).waitFor();
-  const totals = page.getByRole("region", { name: "Подтверждённые итоги месяца · RUB" });
-  await totals.getByText(/59,50/).waitFor({ timeout: 1500 });
+  await chart.getByRole("row", { name: /Октябрь/ }).getByText(/59,50/).waitFor();
+  const totals = page.getByRole("region", { name: "Итоги месяца · RUB" });
+  await totals.getByText(/59,50/).first().waitFor({ timeout: 1500 });
   assert.equal(await totals.getByText(/88,00/).count(), 0);
-  assert.equal(await cash.locator(".ledger-cash-plot").count(), 1);
-  const pending = page.getByRole("region", { name: "Операции к сверке", exact: true });
-  await pending.getByText("Unrecognized receipt", { exact: true }).waitFor({ timeout: 1500 });
-  assert.equal(await pending.getByText("Confirmed receipt", { exact: true }).count(), 0);
+  assert.equal(await cash.locator(".ledger-bar-plot").count(), 1);
+  const pending = page.getByRole("region", { name: "Ближайшие сверки", exact: true });
+  await pending.getByText("Выписка за октябрь 2026", { exact: true }).waitFor({ timeout: 1500 });
+  assert.equal(await pending.getByText(/Встречи|Закрытие/).count(), 0);
 
   assert.equal(await chart.getByText(/88,00/).count(), 0);
-  assert.ok(await page.locator('[data-ledger-series="actual"]').count() > 0);
+  assert.ok(await page.locator('.ledger-bar[data-series="received"]').count() > 0);
   await page.emulateMedia({ reducedMotion: "reduce" });
   assert.equal(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches), true);
   await switchTheme(false);
