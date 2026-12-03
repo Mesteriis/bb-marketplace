@@ -1,6 +1,7 @@
 // One purchase counts once: a Ledger expense (the supplier's invoice) by its date, and the bank debit that paid it out of
-// IVA. The debit is the expense's when linked («Потрачено»), or when it is the same supplier within five days — with the
-// same EUR amount, or the only such debit for an invoice in another currency (then it gives the EUR base).
+// IVA. The debit is the expense's when linked («Потрачено», in any currency), or for an EUR invoice when it is the same
+// supplier within five days with the same EUR amount. An invoice in another currency is never matched by guess: without
+// an official rate in Ledger any nearby debit could be another purchase; only its link gives the EUR base.
 import { daysBetween } from "../subscriptions/dates.ts";
 import type { VatDebit, VatExpense } from "./quarter.ts";
 import { supplierBrand } from "./suppliers.ts";
@@ -23,14 +24,13 @@ export function matchDebits(expenses: readonly VatExpense[], debits: readonly Va
     else byBrand.set(brand, [row]);
   }
   const matched = expenses.map(row => {
-    if (row.debit) return row;
+    if (row.debit || row.currency !== "EUR") return row;
     const brand = supplierBrand(row.supplier);
-    const candidates = (brand ? byBrand.get(brand) ?? [] : []).filter(item => !taken.has(item)
-      && Math.abs(daysBetween(row.date, item.date)) <= nearDays && (row.currency !== "EUR" || abs(item.minor) === row.minor));
-    if (!candidates.length || (row.currency !== "EUR" && candidates.length > 1)) return row;
-    const [found] = candidates;
+    const found = (brand ? byBrand.get(brand) ?? [] : []).find(item => !taken.has(item)
+      && Math.abs(daysBetween(row.date, item.date)) <= nearDays && abs(item.minor) === row.minor);
+    if (!found) return row;
     taken.add(found);
-    return { ...row, debit: { account: found.account, id: found.id, minor: abs(found.minor) } };
+    return { ...row, debit: { account: found.account, id: found.id, minor: abs(found.minor), currency: "EUR" } };
   });
   return { expenses: matched, debits: debits.filter(row => !linked.has(keyOf(row.account, row.id)) && !taken.has(row)) };
 }

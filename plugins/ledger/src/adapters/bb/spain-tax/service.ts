@@ -113,11 +113,12 @@ export function createSpainTax(deps: SpainTaxDeps) {
    */
   function context(cash: CashflowInput) {
     const facts = new Map(cash.subscriptions.map(row => [row.id, row]));
-    const paidBy = new Map<string, { account: string; id: string; minor: string }>();
+    const paidBy = new Map<string, { account: string; id: string; minor: string; currency: string }>();
     const debits: VatDebit[] = [];
     for (const row of cash.operations) {
       const link = row.expense as { projectId: string; expenseId: string } | null;
-      if (link && row.currency === "EUR" && row.minor.startsWith("-")) paidBy.set(invoiceId(link), { account: row.account, id: row.id, minor: abs(row.minor) });
+      // A linked debit in any currency is the invoice's payment; only an EUR one gives a base.
+      if (link && row.minor.startsWith("-")) paidBy.set(invoiceId(link), { account: row.account, id: row.id, minor: abs(row.minor), currency: row.currency });
       const subscription = row.subscription ? facts.get(row.subscription.id) : undefined;
       const reason = vatDebitReason(row, subscription);
       if (reason) debits.push({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency, description: row.description,
@@ -216,7 +217,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
       return ctx.expenses.filter(inYear(year)).filter(row => !outsideExpenseKinds.has(row.category)).map(row => {
         const raw = ctx.raw.get(invoiceId(row))!;
         return { projectId: row.projectId, expenseId: row.expenseId, supplier: row.supplier, date: row.date, currency: row.currency, minor: row.minor,
-          debitMinor: row.debit?.minor ?? null, vat: raw.vat ?? null,
+          debitMinor: row.debit?.currency === "EUR" ? row.debit.minor : null, vat: raw.vat ?? null,
           originals: deps.expenses.listOriginals(row.projectId, row.expenseId).map(item => item.name),
           decision: ctx.invoices.get(invoiceId(row)) ?? null, hint: invoiceHint(row) };
       }).sort((a, b) => Number(Boolean(a.decision)) - Number(Boolean(b.decision)) || a.date.localeCompare(b.date) || a.expenseId.localeCompare(b.expenseId));

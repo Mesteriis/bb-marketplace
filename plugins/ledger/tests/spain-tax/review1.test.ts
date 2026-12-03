@@ -35,7 +35,7 @@ test("C: неподтверждённая подсказка счёта — ко
 
 test("D: счёт в валюте — база по курсу банка с пометкой ст. 79.Once, причина в проблемах квартала", () => {
   const usd: VatExpense = { projectId: "p", expenseId: "e1", supplier: "SYNTHMIND IRELAND LTD", basis: "Factura", vat: null,
-    date: "2026-11-01", currency: "USD", minor: "11000", category: "ai_subscription", debit: { account: "a", id: "d1", minor: "10000" } };
+    date: "2026-11-01", currency: "USD", minor: "11000", category: "ai_subscription", debit: { account: "a", id: "d1", minor: "10000", currency: "EUR" } };
   const view = vatQuarter({ ...base, expenses: [usd], invoices: new Map([[invoiceId(usd), { projectId: "p", expenseId: "e1", regime: "eu_reverse",
     supplierName: "Synthmind Ireland Ltd", country: "IE", vatNumber: "IE9999999X", reference: "SM-11" }]]) });
   assert.deepEqual(view.rows.map(row => [row.baseMinor, row.outputMinor, row.note]), [["10000", "2100",

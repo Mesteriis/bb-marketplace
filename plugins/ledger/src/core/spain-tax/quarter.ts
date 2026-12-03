@@ -26,7 +26,7 @@ export type VatDebit = {
 /** A Ledger expense — the supplier's invoice — counted by its own date; `debit` is the bank debit that paid it (EUR). */
 export type VatExpense = InvoiceExpense & {
   date: string; currency: string; minor: string; category: string;
-  debit: { account: string; id: string; minor: string } | null;
+  debit: { account: string; id: string; minor: string; currency: string } | null;
 };
 export type VatSale = { id: string; number: string; date: string; client: VatClient | null; currency: string; minor: string };
 /** The result of a filed 303 (casilla 71) and the earlier credit still pending after it (casilla 87). */
@@ -119,12 +119,12 @@ const reimbursedNote = "Возмещает клиент: IVA учтён как �
 const empty = { outputMinor: "0", deductibleMinor: "0", boxes: [] as string[], country: null, vatNumber: null, note: null, reference: null };
 
 function expenseRow(expense: VatExpense, input: Input, known: ReadonlyMap<string, KnownSupplier>): VatRow {
-  const amount = expense.currency === "EUR" ? expense.minor : expense.debit?.minor ?? null;
+  const amount = expense.currency === "EUR" ? expense.minor : expense.debit?.currency === "EUR" ? expense.debit.minor : null;
   const base: Draft = { ...empty, kind: "purchase", id: expense.expenseId, account: expense.debit?.account ?? null, date: expense.date,
     title: expense.supplier, key: supplierKey(expense.supplier), basis: "none",
     expense: { projectId: expense.projectId, expenseId: expense.expenseId }, baseMinor: amount ?? expense.minor };
   if (amount === null) {
-    return { ...base, treatment: "foreign_currency", note: `Счёт в ${expense.currency}: нет списания в EUR — нужна сумма в EUR.` };
+    return { ...base, treatment: "foreign_currency", note: `Счёт в ${expense.currency}: курс неизвестен — свяжите его со списанием в EUR («Потрачено»).` };
   }
   const vat = expense.currency === "EUR" ? expense.vat : null;
   const converted = (row: VatRow): VatRow => expense.currency !== "EUR" && (row.treatment === "eu_services" || row.treatment === "isp")

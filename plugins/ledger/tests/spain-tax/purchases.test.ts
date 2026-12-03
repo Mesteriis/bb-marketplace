@@ -23,7 +23,7 @@ test("расход со счётом входит в квартал по дат�
 });
 
 test("списание банка по счёту второй раз не входит: связь linkSpent, или та же сумма ±5 дней и тот же поставщик", () => {
-  const linked = expense("e1", "SYNTHMIND IRELAND LTD", "2026-11-01", "10000", { debit: { account: "acc", id: "d1", minor: "10000" } });
+  const linked = expense("e1", "SYNTHMIND IRELAND LTD", "2026-11-01", "10000", { debit: { account: "acc", id: "d1", minor: "10000", currency: "EUR" } });
   const matched = expense("e2", "Synthcloud Inc", "2026-11-10", "20000");
   const far = expense("e3", "Papelería Síntesis", "2026-11-01", "1500");
   const { expenses, debits } = matchDebits([linked, matched, far], [
@@ -33,20 +33,40 @@ test("списание банка по счёту второй раз не вх�
     debit("d4", "SYNTHCLOUD INC", "2026-11-12", "-19999"),
   ]);
   assert.deepEqual(expenses.map(row => [row.expenseId, row.debit]), [
-    ["e1", { account: "acc", id: "d1", minor: "10000" }], ["e2", { account: "acc", id: "d2", minor: "20000" }], ["e3", null],
+    ["e1", { account: "acc", id: "d1", minor: "10000", currency: "EUR" }], ["e2", { account: "acc", id: "d2", minor: "20000", currency: "EUR" }], ["e3", null],
   ]);
   assert.deepEqual(debits.map(row => row.id), ["d3", "d4"]);
 });
 
-test("счёт в USD: база самоначисления — списание в EUR того же поставщика рядом по дате; без него — «нужна сумма в EUR»", () => {
+test("счёт в USD: база — только связанное списание в EUR; без связи — «курс неизвестен», чужое списание не берётся", () => {
   const usd = expense("e1", "SYNTHMIND IRELAND LTD", "2026-11-01", "11000", { currency: "USD" });
-  const { expenses } = matchDebits([usd], [debit("d1", "SYNTHMIND IRELAND LTD", "2026-11-03", "-10000")]);
-  const view = vatQuarter({ year: 2026, quarter: 4, sales: [], expenses, debits: [], decisions: new Map(),
-    invoices: new Map([[invoiceId(usd), decided(usd, "eu_reverse", "IE", "IE9999999X")]]), filed: [] });
-  assert.deepEqual(view.rows.map(row => [row.treatment, row.baseMinor, row.outputMinor, row.account]), [["eu_services", "10000", "2100", "acc"]]);
-  const alone = vatQuarter({ year: 2026, quarter: 4, sales: [], expenses: [usd], debits: [], decisions: new Map(),
-    invoices: new Map([[invoiceId(usd), decided(usd, "eu_reverse", "IE", "IE9999999X")]]), filed: [] });
-  assert.deepEqual(alone.rows.map(row => [row.treatment, row.note]), [["foreign_currency", "Счёт в USD: нет списания в EUR — нужна сумма в EUR."]]);
+  const decision = new Map([[invoiceId(usd), decided(usd, "eu_reverse", "IE", "IE9999999X")]]);
+  const quarter = (rows: VatExpense[], debits: VatDebit[]) =>
+    vatQuarter({ year: 2026, quarter: 4, sales: [], expenses: rows, debits, decisions: new Map(), invoices: decision,
+      filed: [{ year: 2026, quarter: 3, resultMinor: "0", pendingMinor: "0" }] });
+  const linked = matchDebits([{ ...usd, debit: { account: "acc", id: "d1", minor: "10000", currency: "EUR" } }],
+    [debit("d1", "SYNTHMIND IRELAND LTD", "2026-11-03", "-10000")]);
+  assert.deepEqual(quarter(linked.expenses, linked.debits).rows.map(row => [row.id, row.treatment, row.baseMinor, row.outputMinor]),
+    [["e1", "eu_services", "10000", "2100"]]);
+  // An unlinked top-up of the same brand nearby is another purchase, never the invoice's base.
+  const alone = matchDebits([usd], [debit("t1", "SYNTHMIND IRELAND LTD API TOPUP", "2026-11-03", "-4500")]);
+  const view = quarter(alone.expenses, alone.debits);
+  assert.deepEqual(view.rows.map(row => [row.id, row.treatment, row.baseMinor, row.note]), [
+    ["e1", "foreign_currency", "11000", "Счёт в USD: курс неизвестен — свяжите его со списанием в EUR («Потрачено»)."],
+    ["t1", "unclassified", "4500", "Поставщик не классифицирован: укажите, где он."],
+  ]);
+  assert.equal(view.complete, false);
+});
+
+test("счёт в EUR, связанный со списанием с USD-счёта: списание погашено строкой счёта, квартал полный", () => {
+  const invoice = expense("e1", "Asesoría Síntesis S.L.", "2026-11-02", "12100", { vat: { baseMinor: "10000", rate: "21", vatMinor: "2100" },
+    debit: { account: "usd", id: "u1", minor: "14000", currency: "USD" } });
+  const matched = matchDebits([invoice],
+    [{ account: "usd", id: "u1", date: "2026-11-02", minor: "-14000", currency: "USD", description: "Asesoría Síntesis S.L.", reason: "business" }]);
+  const view = vatQuarter({ year: 2026, quarter: 4, sales: [], ...matched, decisions: new Map(),
+    invoices: new Map([[invoiceId(invoice), decided(invoice, "es_vat", "ES")]]), filed: [{ year: 2026, quarter: 3, resultMinor: "0", pendingMinor: "0" }] });
+  assert.deepEqual(view.rows.map(row => [row.id, row.treatment, row.baseMinor, row.deductibleMinor]), [["e1", "es_vat", "10000", "2100"]]);
+  assert.equal(view.complete, true);
 });
 
 test("подсказка по другому счёту того же поставщика: страна и юр. лицо из счёта, а не из таблицы сервисов", () => {

@@ -185,3 +185,20 @@ test("spainTax: решение и журнал — одна транзакция
   db.exec("ALTER TABLE ledger_spain_tax_journal_away RENAME TO ledger_spain_tax_journal");
   assert.deepEqual(db.prepare("SELECT count(*) AS n FROM ledger_spain_tax_suppliers").get(), { n: 0 });
 });
+
+test("spainTax: списание с USD-счёта, связанное со счётом в EUR, погашено им — отдельной строки «не в EUR» нет", async t => {
+  const { call } = await stand(t);
+  const { id: usd } = await call<{ id: string }>("accounts.create", { ...business, bank: "Revolut", currencies: ["USD"],
+    requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" } });
+  const content = "id,date,amount,currency,description\nu1,2026-11-03,-140.00,USD,Asesoría Síntesis S.L.\n";
+  const preview = await call<{ token: string }>("accounts.previewImport", { id: usd, format: "csv", content });
+  await call("accounts.applyImport", { id: usd, format: "csv", content, confirmation: preview.token });
+  await call("personal.label", { operations: [{ account: usd, id: "u1" }], sphere: "business" });
+  await call("expenses.create", { clientId: null, expense: { projectId: "_general", id: "gest-11", supplier: "Asesoría Síntesis S.L.",
+    category: "accountant", date: "2026-11-02", minor: "12100", currency: "EUR", basis: "Factura", vat: { baseMinor: "10000", rate: "21", vatMinor: "2100" } } });
+  await call("expenses.linkSpent", { projectId: "_general", expenseId: "gest-11", spent: { account: usd, operationId: "u1" } });
+  const view = await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(view.rows.filter(row => row.id === "gest-11" || row.id === "u1").map(row => [row.id, row.treatment, row.baseMinor, row.account]),
+    [["gest-11", "es_vat", "10000", usd]]);
+  assert.equal(view.issues.some(issue => issue.startsWith("Списания не в EUR")), false);
+});
