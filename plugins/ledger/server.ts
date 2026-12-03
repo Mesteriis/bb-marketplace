@@ -16,6 +16,7 @@ import { registerGithubBackups } from "./src/adapters/bb/github-backup/jobs.ts";
 import { registerBank } from "./src/adapters/bb/composition/bank.ts";
 import { createOwnerRpc } from "./src/adapters/bb/composition/owner-rpc.ts";
 import { registerExpenseRoutes } from "./src/adapters/bb/expenses/routes.ts";
+import { expensePlaceExists } from "./src/adapters/bb/expenses/place.ts";
 import { createImporter, StaleImport } from "./src/adapters/bb/import.ts";
 import { ImportError, importSource, mappingSchema } from "./src/adapters/bb/mactower-snapshot.ts";
 import { createReconciliation } from "./src/adapters/bb/reconciliation/service.ts";
@@ -236,6 +237,7 @@ export default function plugin(bb: BbPluginApi) {
   registerExpenseRoutes(owner.scoped("expenses"), () => requireExpenses().role === "owner", {
     beforeOriginalWrite: requireExpenses,
     locked: expenseMarks.locked,
+    placeExists: projectId => expensePlaceExists(db, projectId),
     telegramSession: owner.token,
     authorizeTelegramThread: (scope, token) => access.allowsTelegramThread(token, scope),
   });

@@ -33,3 +33,10 @@ export async function setup(t: TestContext, dataDir?: string, configPath?: strin
   }
   return { bb, harness, post, unlock, rpc: harness.behavior.callRpc.bind(harness.behavior) };
 }
+
+/** A registry project (with its own synthetic business and client) for expenses saved through the server. */
+export async function addProject(rpc: (method: string, input?: unknown) => Promise<unknown>, token: string, projectId: string) {
+  await rpc("registry.add", { token, kind: "business", id: `${projectId}-business`, name: "Учебное дело" });
+  await rpc("registry.add", { token, kind: "client", id: `${projectId}-client`, businessId: `${projectId}-business`, name: "Учебный клиент" });
+  await rpc("registry.add", { token, kind: "project", id: projectId, clientId: `${projectId}-client`, name: "Учебный проект" });
+}

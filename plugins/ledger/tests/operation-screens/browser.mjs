@@ -21,6 +21,7 @@ test("mounted operations apply an import, confirm a receipt, download verified b
   const externalToken = await unlock();
   await rpc("registry.add", { token: externalToken, kind: "business", id: "demo-business", name: "Учебное дело" });
   await rpc("registry.add", { token: externalToken, kind: "client", id: "demo-client", businessId: "demo-business", name: "Учебный клиент" });
+  await rpc("registry.add", { token: externalToken, kind: "project", id: "demo-project", clientId: "demo-client", name: "Демо" });
   const projectId = "demo-project";
   const expenseId = "fixture-expense";
   await rpc("expense_save", {

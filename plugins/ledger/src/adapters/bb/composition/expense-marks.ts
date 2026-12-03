@@ -9,6 +9,7 @@ import { generalExpenseProject, type Expense, type Original } from "../../../cor
 import { expenseMarkSchemas, type ExpenseLedgerRow } from "../../../core/expenses/marks-contract.ts";
 import { openExpenseMarks, type StoredMarks } from "../expenses/marks.ts";
 import { moveExpense } from "../expenses/move.ts";
+import { expensePlaceExists, missingPlaceMessage } from "../expenses/place.ts";
 import type { openExpenseStore } from "../expenses/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
@@ -136,9 +137,7 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
       return { compensation: stored.compensation, ...spent ? { spent } : {} };
     }),
     "expenses.create": ({ expense: value, clientId }) => registryTransaction(db, () => {
-      if (value.projectId !== generalExpenseProject && !record.get("project", value.projectId)) {
-        refuse("not_found", "Проект не найден в реестре.");
-      }
+      if (!expensePlaceExists(db, value.projectId)) refuse("not_found", missingPlaceMessage);
       if (!expenses.create(value)) refuse("conflict", "Расход с таким идентификатором уже существует.");
       const key = { projectId: value.projectId, expenseId: value.id };
       applyClient(key, clientId);
@@ -151,9 +150,7 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
       if (value.projectId === key.projectId) {
         expenses.save(value);
       } else {
-        if (value.projectId !== generalExpenseProject && !record.get("project", value.projectId)) {
-          refuse("not_found", "Проект не найден в реестре.");
-        }
+        if (!expensePlaceExists(db, value.projectId)) refuse("not_found", missingPlaceMessage);
         if (expenses.find(value.projectId, value.id)) refuse("conflict", "В выбранном месте уже есть трата с таким идентификатором.");
         if (marks.everCalculated(key)) refuse("conflict", "Трата входила в расчёт месяца: её нельзя перенести в другой проект.");
         // The marks read from an earlier receipt confirmation follow the old project's client: keep them as they read now.

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { createTimeStore } from "../../src/adapters/bb/time/store.ts";
-import { setup } from "./fixture.ts";
+import { addProject, setup } from "./fixture.ts";
 
 const projectId = "synthetic-project";
 const expenseId = "synthetic-expense";
@@ -37,6 +37,7 @@ test("production Mail upload does not persist a receipt after the session is rev
   });
 
   const token = await unlock();
+  await addProject(rpc, token, projectId);
   await rpc("expense_save", { ...expense, token });
   const input = {
     ...upload, source: { kind: "mail", accountId: "synthetic-account", messageId: "synthetic-message", attachmentIndex: 0 },

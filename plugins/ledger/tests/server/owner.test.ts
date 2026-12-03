@@ -252,3 +252,17 @@ test("an unsupported registry schema leaves the time calendar available in Mosco
   assert.equal(calendar.totalSeconds, 600);
   assert.deepEqual(calendar.entries.map(({ day, seconds }) => [day, seconds]), [["2026-04-01", 600]]);
 });
+
+test("expense_create, expense_save и expenses.create одинаково требуют проект из реестра или общие расходы", async t => {
+  const { unlock, rpc } = await setup(t);
+  const token = await unlock();
+  const value = { projectId: "nope", id: "stray", supplier: "Учебный поставщик", category: "other",
+    date: "2026-10-12", minor: "2499", currency: "EUR", basis: "Учебная трата" };
+  const missing = { code: "not_found", message: "Проект не найден в реестре." };
+  await assert.rejects(rpc("expense_create", { token, ...value }), missing);
+  await assert.rejects(rpc("expense_save", { token, ...value }), missing);
+  await assert.rejects(rpc("expenses.create", { token, expense: value, clientId: null }), missing);
+  assert.deepEqual(await rpc("expense_list", { token, projectId: "nope" }), []);
+  await rpc("expense_save", { token, ...value, projectId: "_general" });
+  assert.equal((await rpc("expense_list", { token, projectId: "_general" }) as unknown[]).length, 1);
+});
