@@ -27,6 +27,9 @@ export const WorkSelection = createContext<{
   selection: Selection;
   employmentCall?: EmploymentDocumentsProps["call"];
   contractId?: string;
+  /** Open «Время и встречи» on this tab once. */
+  timeTab?: "meetings";
+  clearTimeTab?(): void;
   selectContract?: (contract: EmploymentDocumentsProps["contracts"][number] | undefined) => void;
   select(next: Selection, names: { client?: string; project?: string }): void;
 } | undefined>(undefined);
@@ -91,7 +94,8 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
     {screen === "contracts" && registryReady && (client
       ? <Contracts key={client.id} registry={registry} client={client} projects={projects} projectId={project?.id} />
       : <Empty>Выберите клиента, чтобы увидеть договоры.</Empty>)}
-    {screen === "time" && <Time key={client?.id ?? ""} time={time} month={workspace?.month} external={workspace?.external} contracts={contracts} projects={registry.records.filter(record => record.kind === "project")}
+    {screen === "time" && <Time key={client?.id ?? ""} time={time} month={workspace?.month}
+      initialTab={workspace?.timeTab} onInitialTab={workspace?.clearTimeTab} external={workspace?.external} contracts={contracts} projects={registry.records.filter(record => record.kind === "project")}
       projectIds={registryReady && client ? new Set(project ? [project.id] : projects.map(item => item.id)) : undefined}
       allowAssignments={registryReady && !!client} />}
   </div>;

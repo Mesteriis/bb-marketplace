@@ -26,6 +26,8 @@ export interface LedgerContext {
   readonly account?: ContextChoice;
   /** The once-per-session automatic client choice has run; the owner's later choice, «Все клиенты» included, stays. */
   readonly autoChecked?: boolean;
+  /** «Время и встречи» opens on this tab, e.g. from «Разобрать встречи», until the owner picks a tab or leaves the section. */
+  readonly timeTab?: "meetings";
 }
 
 export interface LedgerScreenProps {

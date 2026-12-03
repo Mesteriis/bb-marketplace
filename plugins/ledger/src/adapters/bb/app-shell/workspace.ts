@@ -1,4 +1,4 @@
-import { createElement as h, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { createElement as h, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { WorkSelection } from "../../../ui/work/index.tsx";
 import { LedgerContentHeading } from "../../../ui/shell/content-heading.ts";
 import { LedgerShell } from "../../../ui/shell/ledger-shell.ts";
@@ -50,6 +50,10 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   const navigate = useCallback((next: LedgerSection) => {
     if (sessionIsCurrent()) changeSection(next);
   }, [sessionIsCurrent, changeSection]);
+  // A requested time tab lasts while the owner stays on «Время и встречи», whichever way the section changed.
+  useEffect(() => {
+    if (section !== "time" && context.timeTab) changeContext(current => current.timeTab ? { ...current, timeTab: undefined } : current);
+  }, [section, context.timeTab, changeContext]);
   const setContext = useCallback((next: Parameters<LedgerScreenProps["setContext"]>[0]) => {
     if (sessionIsCurrent()) changeContext(next);
   }, [sessionIsCurrent, changeContext]);
@@ -85,6 +89,8 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       month: context.period?.id,
       employmentCall: registry ? employmentCall : undefined,
       contractId: context.contract?.id,
+      timeTab: context.timeTab,
+      clearTimeTab: () => setContext(current => current.timeTab ? { ...current, timeTab: undefined } : current),
       selectContract: contract => setContext({ ...context, contract: contract && { id: contract.id, label: contract.reference } }),
       selection: { client: context.client?.id ?? "", project: context.project?.id ?? "" },
       select: (next, names) => setContext({ ...context,

@@ -20,7 +20,10 @@ type Project = Extract<RegistryRecord, { kind: "project" }>;
 type Load = { state: "loading" } | { state: "ready"; calendar: Calendar } | { state: "error"; message: string };
 
 /** «Время и встречи»: the month's line, its records and its meeting queue. */
-export function Time({ time, projects, contracts, projectIds, allowAssignments, month: shared, external }: {
+export function Time({ time, projects, contracts, projectIds, allowAssignments, month: shared, external, initialTab, onInitialTab }: {
+  /** The tab to open on until the owner picks one; `onInitialTab` tells the host the owner did. */
+  initialTab?: "meetings";
+  onInitialTab?(): void;
   time: TimeProps;
   /** The host's context bar picks the month; until it has one the server's current month is shown. */
   external?: boolean;
@@ -37,7 +40,9 @@ export function Time({ time, projects, contracts, projectIds, allowAssignments, 
   const [stoppedId, setStoppedId] = useState<string>();
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [queue, setQueue] = useState<QueueState>({ status: "loading" });
-  const [tab, setTab] = useState("entries");
+  const [chosenTab, setTab] = useState<string>();
+  // The host's tab holds until the owner picks one here.
+  const tab = chosenTab ?? initialTab ?? "entries";
   const [adding, setAdding] = useState(false);
   const calendar = time.operations.calendar;
   const meetings = time.meetingQueue;
@@ -114,7 +119,7 @@ export function Time({ time, projects, contracts, projectIds, allowAssignments, 
     {load.state === "loading" && <p role="status">Загружается время…</p>}
     {load.state === "error" && <Notice tone="error">{load.message}</Notice>}
     {result && !result.readyToClose && <p className="ledger-time-review">Период требует проверки перед закрытием.</p>}
-    {result && <Tabs label="Время и встречи" active={meetings ? tab : "entries"} onChange={setTab} tabs={[
+    {result && <Tabs label="Время и встречи" active={meetings ? tab : "entries"} onChange={next => { setTab(next); onInitialTab?.(); }} tabs={[
       { id: "entries", label: "Записи" },
       ...(meetings ? [{ id: "meetings", label: "Встречи", count: waiting }] : []),
     ]}>

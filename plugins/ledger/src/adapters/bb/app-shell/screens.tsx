@@ -136,6 +136,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
         : !binding || !catalog
           ? billingUnavailable()
           : <ConnectedOverview key={JSON.stringify([selected.id, month])} call={call} session={session} navigate={navigate}
+            setContext={props.setContext}
             month={month} timeZone={records?.timeZone ?? "Europe/Moscow"} clientId={selected.clientId} contractId={selected.id}
             subtitle={[context.client?.label, selected.reference, binding.currency].filter(Boolean).join(" · ")}
             reporting={catalog} projects={projects} />;
@@ -200,7 +201,10 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
         ? <MonthChecks key={month} {...props} month={month} contractId={contract.id}>
             {(ready, checks) => <CloseWithCompensations client={client} clientId={contract.clientId} contract={contract} month={month}
               closeAllowed={ready} checks={checks}
-              onAction={action => navigate(action.kind === "invoices" ? "invoices" : checkSection(action.target as CheckId))}
+              onAction={action => {
+                if (action.kind === "task" && action.target === "meetings") props.setContext(current => ({ ...current, timeTab: "meetings" }));
+                navigate(action.kind === "invoices" ? "invoices" : checkSection(action.target as CheckId));
+              }}
               projects={projects.filter(row => row.clientId === contract.clientId).map(row => row.id)}
               projectName={id => projects.find(row => row.id === id)?.name ?? id} />}
           </MonthChecks>

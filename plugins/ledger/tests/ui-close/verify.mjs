@@ -8,6 +8,8 @@ import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_CLOSE_SHOTS;
 const meeting = "uid-close#2026-11-10T10:00:00.000Z";
+const free = "uid-free#2026-11-11T10:00:00.000Z";
+const foreign = "uid-foreign#2026-11-12T10:00:00.000Z";
 
 async function seed(bb, rpc, token) {
   for (const row of [
@@ -18,6 +20,11 @@ async function seed(bb, rpc, token) {
     { kind: "project", id: "project", clientId: "client", name: "Проект проверки" },
     { kind: "rate", id: "rate", contractId: "direct", projectId: "project", minor: "4500", currency: "EUR", unit: "hour",
       source: "Учебная ставка", startsOn: "2026-11-01", endsBefore: null },
+    { kind: "client", id: "other-client", businessId: "biz", name: "Другой клиент" },
+    { kind: "contract", id: "other", clientId: "other-client", reference: "Другой договор" },
+    { kind: "project", id: "other-project", clientId: "other-client", name: "Другой проект" },
+    { kind: "rate", id: "other-rate", contractId: "other", projectId: "other-project", minor: "5000", currency: "EUR", unit: "hour",
+      source: "Учебная ставка", startsOn: "2026-11-01", endsBefore: null },
   ]) await rpc("registry.add", { token, ...row });
   await rpc("registry.setSettlement", { token, clientId: "client", contractId: "direct", contour: "autonomo", currency: "EUR", accountId: "Учебный счёт" });
   const { createTimeStore } = await import("../../src/adapters/bb/time/store.ts");
@@ -27,10 +34,19 @@ async function seed(bb, rpc, token) {
     target: { projectId: "project", contractId: "direct", taskId: "local-task", jira: null },
     startedAt: "2026-11-12T08:00:00Z", seconds: 7200, comment: "",
   });
-  // A finished calendar meeting without a task: it waits for the owner.
-  db.prepare(`INSERT INTO ledger_meeting_events (key, series, title, starts_at, ends_at, meeting_id, seen_at, removed)
-    VALUES (?, NULL, 'Учебная встреча', ?, ?, NULL, ?, 0)`)
-    .run(meeting, Date.parse("2026-11-10T10:00:00Z"), Date.parse("2026-11-10T10:30:00Z"), Date.parse("2026-11-10T09:00:00Z"));
+  // Three finished meetings: one bound to this contract's task (it holds the close), one without a task
+  // (information only) and a ready recorded meeting of another contract (it does not concern this close).
+  const event = db.prepare(`INSERT INTO ledger_meeting_events (key, series, title, starts_at, ends_at, meeting_id, seen_at, removed)
+    VALUES (?, NULL, ?, ?, ?, ?, ?, 0)`);
+  const at = (day, hour) => Date.parse(`2026-11-${day}T${String(hour).padStart(2, "0")}:00:00Z`);
+  event.run(meeting, "Учебная встреча", at(10, 10), at(10, 10) + 1_800_000, null, at(10, 9));
+  event.run(free, "Личное событие", at(11, 10), at(11, 10) + 1_800_000, null, at(11, 9));
+  event.run(foreign, "Чужая встреча", at(12, 10), at(12, 10) + 1_800_000, "rec-foreign", at(12, 9));
+  db.prepare("INSERT INTO ledger_meeting_recordings VALUES (?, ?, ?, ?, ?)")
+    .run("rec-foreign", foreign, at(12, 10), at(12, 10) + 1_500_000, 1500);
+  const bind = db.prepare("INSERT INTO ledger_meeting_bindings VALUES ('meeting', ?, ?, ?, ?)");
+  bind.run(meeting, "local-task", "project", "direct");
+  bind.run(foreign, "other-task", "other-project", "other");
 }
 
 test("закрытие месяца: ведомый путь, встречи держат шаг, расчёт и закрытие", { timeout: 180_000 }, async t => {
@@ -59,10 +75,10 @@ test("закрытие месяца: ведомый путь, встречи д�
   await bar.getByText("Ноябрь 2026", { exact: true }).waitFor();
 
   // The unsettled meeting keeps «Встречи разобраны» current; the calculation waits behind it.
-  await path.getByText("Встреч без решения: 1", { exact: true }).waitFor();
+  await path.getByText("Встреч без решения: 1 · без задачи: 1, закрытию не мешают", { exact: true }).waitFor();
   assert.deepEqual(await steps(), [
     ["Время собрано", "done", "Все записи месяца отправлены."],
-    ["Встречи разобраны", "active", "Встреч без решения: 1"],
+    ["Встречи разобраны", "active", "Встреч без решения: 1 · без задачи: 1, закрытию не мешают"],
     ["Курс подтверждён", "done", "Расчёт в валюте договора, курс не нужен."],
     ["Расчёт", "waiting", "Проверьте часы и суммы по проектам и подтвердите расчёт."],
     ["Закрыт", "waiting", "Месяц ещё не закрыт."],
@@ -81,13 +97,17 @@ test("закрытие месяца: ведомый путь, встречи д�
   // The step's action opens the meeting queue.
   await path.getByRole("button", { name: "Разобрать встречи", exact: true }).click();
   await body.getByRole("tablist", { name: "Время и встречи" }).waitFor();
+  // The guided path lands on the queue itself, not on the records.
+  assert.equal(await body.getByRole("tab", { name: /^Встречи/ }).getAttribute("aria-selected"), "true");
+  await body.getByRole("table", { name: "Встречи за месяц" }).waitFor();
 
   // A skipped meeting no longer blocks: the calculation is the current step with the table by project.
   await body.getByRole("tab", { name: /^Встречи/ }).click();
   await body.getByRole("button", { name: "Пропустить: Учебная встреча", exact: true }).click();
   await body.getByText("Встреча пропущена.", { exact: true }).waitFor();
   await go("Закрытие месяца");
-  await path.getByText("Все встречи месяца разобраны", { exact: true }).waitFor();
+  // The other contract's ready meeting and the meeting without a task leave the step done.
+  await path.getByText("Все встречи месяца разобраны · без задачи: 1, закрытию не мешают", { exact: true }).waitFor();
   assert.deepEqual((await steps()).map(([label, state]) => [label, state]), [
     ["Время собрано", "done"], ["Встречи разобраны", "done"], ["Курс подтверждён", "done"], ["Расчёт", "active"], ["Закрыт", "waiting"],
   ]);

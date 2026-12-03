@@ -15,8 +15,8 @@ type Reporting = z.output<typeof reportingSchema>;
 type Project = Extract<RegistryRecord, { kind: "project" }>;
 
 /** Loads the overview of the chosen contract's month; the screen itself is `ui/overview`. */
-export function ConnectedOverview({ call, session, navigate, month, timeZone, clientId, contractId, subtitle, reporting, projects }:
-  Pick<LedgerScreenProps, "call" | "session" | "navigate"> & {
+export function ConnectedOverview({ call, session, navigate, setContext, month, timeZone, clientId, contractId, subtitle, reporting, projects }:
+  Pick<LedgerScreenProps, "call" | "session" | "navigate" | "setContext"> & {
     month: string; timeZone: string; clientId: string; contractId: string; subtitle: string;
     reporting: Reporting; projects: readonly Project[];
   }) {
@@ -39,5 +39,9 @@ export function ConnectedOverview({ call, session, navigate, month, timeZone, cl
     unpaid={payments && { unpaid: payments.unpaid, partial: payments.partial }}
     taxDates={reporting.taxDates.map(row => row.on)}
     hours={canTime ? hours : undefined} events={events}
-    navigate={target => navigate(target)} />;
+    navigate={target => {
+      // Meeting rows lead to the queue itself.
+      if (target === "time") setContext(current => ({ ...current, timeTab: "meetings" }));
+      navigate(target);
+    }} />;
 }
