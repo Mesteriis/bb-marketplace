@@ -21,7 +21,7 @@ test("лента: события и журнал по времени, челов
     timeZone: "UTC",
   });
   assert.deepEqual(items.map(item => [item.day, item.time, item.text, item.section, item.object?.label ?? null, item.object?.target ?? null]), [
-    ["02.12.2026", "10:05", "Завершена ставка", "Реестр", "rate-p", "contracts"],
+    ["02.12.2026", "10:05", "Завершена ставка", "Реестр", "Ставка", "contracts"],
     ["02.12.2026", "10:00", "Добавлена версия договора", "Реестр", "Версия 2", "contracts"],
     ["02.12.2026", "09:15", "Выпуск счёта · № 7 · 2026-11", "Счета", "Счета", "invoices"],
     ["01.12.2026", "20:00", "Создана зашифрованная копия · snapshot-1", "Резервные копии", "Резервные копии", "backup"],
@@ -30,4 +30,22 @@ test("лента: события и журнал по времени, челов
     ["Без даты", "—", "Налоговое напоминание отмечено · biz", "Налоги", "Налоговое планирование", "tax"],
   ]);
   assert.deepEqual(historySections(items), ["Реестр", "Счета", "Резервные копии", "Банковская сверка", "Налоги"]);
+});
+
+test("объект в ленте назван по реестру, а не внутренним ключом", () => {
+  const items = historyItems({
+    activity: [],
+    journal: [
+      entry(1, "2026-12-01T08:00:00.000Z", "project", "add", { name: "Проект Альфа", clientId: "c" }, "alpha"),
+      entry(2, "2026-12-01T08:01:00.000Z", "contract", "add", { reference: "Договор проверки", clientId: "c" }, "deal"),
+      entry(3, "2026-12-01T08:02:00.000Z", "rate", "add", { projectId: "alpha", contractId: "deal" }, "rate-1"),
+      entry(4, "2026-12-01T08:03:00.000Z", "settlement", "setSettlement", { contractId: "deal", clientId: "c" }, "deal"),
+      entry(5, "2026-12-01T08:04:00.000Z", "rate", "add", { projectId: "gone", contractId: "deal" }, "rate-2"),
+      entry(6, "2026-12-01T08:05:00.000Z", "settlement", "setSettlement", { contractId: "gone", clientId: "c" }, "gone"),
+    ],
+    timeZone: "UTC",
+  });
+  assert.deepEqual(items.map(item => item.object?.label), [
+    "Расчёты договора", "Ставка", "Расчёты · Договор проверки", "Ставка · Проект Альфа", "Договор проверки", "Проект Альфа",
+  ]);
 });

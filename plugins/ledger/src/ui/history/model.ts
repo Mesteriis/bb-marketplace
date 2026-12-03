@@ -55,10 +55,22 @@ function journalText(entry: Pick<JournalEntry, "kind" | "action">) {
   return texts ? texts[entry.action === "add" ? "add" : "update"] : "Изменение реестра";
 }
 
-function objectLabel(entry: Pick<JournalEntry, "recordId" | "after">) {
-  const after = entry.after as Record<string, unknown>;
+type Named = ReadonlyMap<string, string>;
+
+function ownName(after: Record<string, unknown>) {
   for (const key of ["name", "reference", "title"]) if (typeof after[key] === "string" && after[key]) return String(after[key]);
+  return undefined;
+}
+
+/** The object as people know it: its own name, or the project or contract it belongs to; never a bare key. */
+function objectLabel(entry: Pick<JournalEntry, "kind" | "recordId" | "after">, named: Named) {
+  const after = entry.after as Record<string, unknown>;
+  const own = ownName(after);
+  if (own) return own;
   if (typeof after.version === "number") return `Версия ${after.version}`;
+  const of = (key: string) => typeof after[key] === "string" ? named.get(`${key === "projectId" ? "project" : "contract"}:${after[key]}`) : undefined;
+  if (entry.kind === "rate") return of("projectId") ? `Ставка · ${of("projectId")}` : "Ставка";
+  if (entry.kind === "settlement") return of("contractId") ? `Расчёты · ${of("contractId")}` : "Расчёты договора";
   return entry.recordId;
 }
 
@@ -84,10 +96,16 @@ export function historyItems({ activity, journal, timeZone }: {
       text: row.detail ? `${row.title} · ${row.detail}` : row.title, section: kind.section,
       object: { label: kind.label, target: kind.target } });
   }
+  // Names of projects and contracts as the journal last saw them, for records that only point at them.
+  const named = new Map<string, string>();
+  for (const entry of journal) {
+    const name = ownName(entry.after as Record<string, unknown>);
+    if (name && (entry.kind === "project" || entry.kind === "contract")) named.set(`${entry.kind}:${entry.recordId}`, name);
+  }
   for (const entry of journal) {
     items.push({ id: `journal:${entry.sequence}`, at: entry.at, ...when(entry.at, timeZone), order: entry.sequence,
       text: journalText(entry), section: "Реестр",
-      object: { label: objectLabel(entry), target: journalTargets[entry.kind] ?? "clients" } });
+      object: { label: objectLabel(entry, named), target: journalTargets[entry.kind] ?? "clients" } });
   }
   // Undated events go last; equal times keep the journal's order, newest first.
   const key = (item: { at: string | null }) => item.at === null ? "" : item.at.length === 10 ? `${item.at}T00:00:00.000Z` : new Date(item.at).toISOString();
