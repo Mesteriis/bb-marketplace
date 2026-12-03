@@ -149,9 +149,9 @@ test("справка кредитной карты Т-Банка: импорт �
   const { creditPdf } = await import("./tbank-credit-fixture.ts");
   const { call, db } = await profile(t);
   const { id } = await call("accounts.create", { ...credit, limitMinor: undefined,
-    requisites: { ...credit.requisites, account: "40817810800000005678" },
+    requisites: { ...credit.requisites, account: "47427810400000005678" },
     credit: { ...credit.credit, limitMinor: "50000000" } }) as { id: string };
-  const wrong = { id, format: "tbank-pdf", content: Buffer.from(creditPdf({ account: "40817810000000000000", contract: "9999999999" })).toString("base64") };
+  const wrong = { id, format: "tbank-pdf", content: Buffer.from(creditPdf({ account: "47427810000000000000", contract: "9999999999" })).toString("base64") };
   await assert.rejects(call("accounts.previewImport", wrong), { code: "conflict",
     message: "Справка относится к другому счёту: в справке счёт •• 0000 и договор •• 9999, в карточке — счёт •• 5678 и договор •• 6789." });
   const input = { id, format: "tbank-pdf", content: Buffer.from(creditPdf()).toString("base64") };

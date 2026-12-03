@@ -13,7 +13,8 @@ import { accountBalancesTable, accountTablesDdl, ownerAccountJournalTable, owner
 
 type Actor = { id: string };
 type Stored = { account: OwnerAccount; origin: AccountOrigin };
-type Candidate = { currencies: Set<string>; contour?: "autonomo" | "employment"; clientId?: string };
+/** `current`: a settlement binds the key now or it has operations; otherwise it is known from replaced history only. */
+type Candidate = { currencies: Set<string>; contour?: "autonomo" | "employment"; clientId?: string; current?: boolean };
 
 const parseJson = (value: unknown) => JSON.parse(String(value)) as Record<string, unknown>;
 
@@ -52,7 +53,7 @@ export function openAccountStore(db: ImportDatabase) {
       const current = found.get(id) ?? { currencies: new Set<string>() };
       if (currency) current.currencies.add(currency);
       found.set(id, { ...rest, ...current, currencies: current.currencies, contour: current.contour ?? rest.contour,
-        clientId: current.clientId ?? rest.clientId });
+        clientId: current.clientId ?? rest.clientId, current: Boolean(current.current || rest.current) });
     };
     if (tableExists("ledger_registry_records")) {
       const settlements = db.prepare("SELECT body FROM ledger_registry_records WHERE kind='settlement' ORDER BY sequence").all()
@@ -60,16 +61,27 @@ export function openAccountStore(db: ImportDatabase) {
       const released = db.prepare(`SELECT after_body AS body FROM ledger_registry_journal WHERE kind='settlement'
         UNION ALL SELECT before_body FROM ledger_registry_journal WHERE kind='settlement' AND before_body IS NOT NULL`).all()
         .map(row => parseJson(row.body));
-      for (const row of [...settlements, ...released]) {
+      for (const row of settlements) {
+        add(String(row.accountId), String(row.currency), { contour: row.contour as Candidate["contour"],
+          clientId: String(row.clientId), current: true });
+      }
+      for (const row of released) {
         add(String(row.accountId), String(row.currency), { contour: row.contour as Candidate["contour"], clientId: String(row.clientId) });
       }
     }
     if (tableExists("ledger_bank_operations")) {
       for (const row of db.prepare("SELECT DISTINCT account, currency FROM ledger_bank_operations ORDER BY account, currency").all()) {
-        add(String(row.account), String(row.currency));
+        add(String(row.account), String(row.currency), { current: true });
       }
     }
     return found;
+  }
+
+  /** The day a settlement stopped using the key: the latest journal entry that moved away from it. */
+  function replacedOn(id: string) {
+    const at = db.prepare(`SELECT max(at) AS at FROM ledger_registry_journal WHERE kind='settlement'
+      AND json_extract(before_body, '$.accountId')=? AND json_extract(after_body, '$.accountId')<>?`).get(id, id)?.at;
+    return typeof at === "string" ? at.slice(0, 10) : new Date().toISOString().slice(0, 10);
   }
 
   function businessOf(clientId: string | undefined) {
@@ -112,13 +124,22 @@ export function openAccountStore(db: ImportDatabase) {
   }
 
   function sync() {
-    const missing = [...candidates()].filter(([id]) => !find(id));
+    const found = candidates();
+    const missing = [...found].filter(([id]) => !find(id));
+    // An archived account used again (bound or with operations) opens again.
+    const revived = [...found].filter(([id, candidate]) => candidate.current && find(id)?.account.archived);
     const ibans = tableExists("ledger_registry_records") ? db.prepare(`SELECT 1 FROM ledger_registry_records b WHERE kind='business'
       AND json_type(body, '$.iban')='text' AND NOT EXISTS (SELECT 1 FROM ${ownerAccountsTable} a
         WHERE replace(upper(json_extract(a.requisites, '$.requisites.iban')), ' ', '')=replace(upper(json_extract(b.body, '$.iban')), ' ', ''))
       LIMIT 1`).get() : undefined;
-    if (!missing.length && !ibans) return [];
+    if (!missing.length && !revived.length && !ibans) return [];
     return registryTransaction(db, () => {
+      for (const [id] of revived) {
+        const stored = find(id);
+        if (!stored) continue;
+        const { archived: _, closedOn: __, ...open } = stored.account;
+        write(ownerAccount.parse(open), stored.origin);
+      }
       for (const [id, candidate] of [...candidates()].filter(([key]) => !find(key))) {
         const currencies = [...candidate.currencies].sort();
         const account = ownerAccount.parse({
@@ -126,6 +147,7 @@ export function openAccountStore(db: ImportDatabase) {
           purpose: candidate.contour === "employment" ? "employment" : "business",
           ...(businessOf(candidate.clientId) ? { businessId: businessOf(candidate.clientId) } : {}),
           kind: "current", currencies: currencies.length ? currencies : ["EUR"],
+          ...(candidate.current ? {} : { archived: true, closedOn: replacedOn(id) }),
         });
         write(account, "migrated");
       }

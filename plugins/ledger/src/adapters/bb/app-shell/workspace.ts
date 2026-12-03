@@ -86,7 +86,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   const canReadAccounts = session.scopes.includes("archive");
   const accountChoices = useCallback(async () => {
     const { accounts } = accountsRpcSchemas["accounts.list"].output.parse(await call("accounts.list", {}));
-    return accounts.map(account => ({ id: account.id, label: `${accountTitle(account)} · ${account.currencies.join(", ")}`,
+    return accounts.filter(account => !account.archived).map(account => ({ id: account.id, label: `${accountTitle(account)} · ${account.currencies.join(", ")}`,
       closed: Boolean(account.closedOn) })).sort((a, b) => a.label.localeCompare(b.label, "ru"));
   }, [call]);
 

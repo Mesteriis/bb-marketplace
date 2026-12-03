@@ -12,7 +12,7 @@ const footer = [
 ];
 
 /** `split` puts every header label and its value on separate lines, as another text extraction may. */
-export function creditPages({ account = "40817810800000005678", contract = "0123456789", split = false } = {}) {
+export function creditPages({ account = "47427810400000005678", contract = "0123456789", split = false } = {}) {
   const product = split
     ? ["About the product", "Date of conclusion of the contract:", "03.09.2026", "Contract number:", contract,
       "Personal account number:", account, "Amount of available balance as 03.12.2026:", "342 914.21 ₽"]

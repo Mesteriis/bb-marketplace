@@ -37,7 +37,8 @@ export function registerAccounts(bb: BbPluginApi, deps: {
     "accounts.list": () => run(() => {
       const problems = store.sync();
       const accounts = store.views();
-      return { accounts, balances: balanceSummary(accounts, store.balances()), problems };
+      // Archived accounts (only in replaced settlement history) keep no balances.
+      return { accounts, balances: balanceSummary(accounts.filter(account => !account.archived), store.balances()), problems };
     }),
     "accounts.get": ({ id }) => run(() => {
       store.sync();

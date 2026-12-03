@@ -1,12 +1,14 @@
-// T-Bank «Bank Statement» for an owner account: the kind of statement (a credit card has «About the product»), the
-// account and contract it belongs to, and the available balance it reports. Header labels and values may come on one
-// line or on separate ones, so the header is read from the whole text with spaces normalised.
+// T-Bank «Bank Statement» for an owner account: the account and contract it belongs to and the available balance it
+// reports. Statements of current accounts and credit cards both carry «About the product», so a statement is accepted
+// by its numbers only; the account prefix merely hints at the kind in a refusal. Header labels and values may come on
+// one line or on separate ones, so the header is read from the whole text with spaces normalised.
 import { parseTbankStatement, statementOperations } from "../payroll/statement.ts";
 import { AccountError, type OwnerAccount } from "./model.ts";
 import type { AccountStatement } from "./statement.ts";
 
 export type TbankHeader = {
-  kind: "credit" | "current";
+  /** 40817/40820 are current accounts of individuals; another prefix (a credit card's 47427) suggests a card. */
+  kindHint: "credit" | "current" | null;
   contractNumber: string | null;
   accountNumber: string | null;
   /** «Amount of available balance as <date>»: for a credit card, what is left of the limit. */
@@ -22,7 +24,7 @@ export function tbankHeader(lines: readonly string[]): TbankHeader {
   const account = /Personal account number: ?(\d{20})\b/.exec(text);
   const available = /Amount of available balance as (\d{2}\.\d{2}\.\d{4}): ?([+-]?)(\d{1,3}(?: \d{3})+|\d+)[.,](\d{2}) ?₽/.exec(text);
   return {
-    kind: /About the product/.test(text) ? "credit" : "current",
+    kindHint: account ? (/^408(17|20)/.test(account[1]) ? "current" : "credit") : null,
     contractNumber: contract?.[1] ?? null,
     accountNumber: account?.[1] ?? null,
     available: available ? { on: isoDay(available[1]),
@@ -33,12 +35,6 @@ export function tbankHeader(lines: readonly string[]): TbankHeader {
 /** Operations and the balance of a T-Bank statement, refused unless it is the chosen account's statement. */
 export function tbankStatementFor(account: OwnerAccount, lines: readonly string[]): AccountStatement {
   const header = tbankHeader(lines);
-  if (header.kind === "credit" && account.kind !== "credit") {
-    throw new AccountError("conflict", "Это справка кредитной карты (есть блок «About the product»), а выбран текущий счёт.");
-  }
-  if (header.kind === "current" && account.kind === "credit") {
-    throw new AccountError("conflict", "Это справка текущего счёта, а выбран счёт кредитной карты.");
-  }
   const own = account.requisites?.scheme === "ru" ? account.requisites.account : null;
   const contract = account.credit?.contractNumber ?? null;
   if (!own && !contract) {
@@ -50,8 +46,11 @@ export function tbankStatementFor(account: OwnerAccount, lines: readonly string[
   if (!sameAccount && !sameContract) {
     const describe = (number: string | null, agreement: string | null) => [number && `счёт ${lastFour(number)}`,
       agreement && `договор ${lastFour(agreement)}`].filter(Boolean).join(" и ") || "номер не найден";
+    const hint = header.kindHint === "credit" && account.kind !== "credit"
+      ? " Похоже, это справка кредитной карты, а выбран текущий счёт."
+      : header.kindHint === "current" && account.kind === "credit" ? " Похоже, это справка текущего счёта, а выбран счёт кредитной карты." : "";
     throw new AccountError("conflict", `Справка относится к другому счёту: в справке ${describe(header.accountNumber,
-      header.contractNumber)}, в карточке — ${describe(own, contract)}.`);
+      header.contractNumber)}, в карточке — ${describe(own, contract)}.${hint}`);
   }
   const operations = statementOperations(account.id, parseTbankStatement(lines));
   const available = header.available && BigInt(header.available.minor);

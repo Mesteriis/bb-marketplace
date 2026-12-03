@@ -23,6 +23,8 @@ async function seed(rpc, token, storage) {
     { kind: "client", id: "client", businessId: "biz", name: "Клиент проверки" },
     { kind: "contract", id: "deal", clientId: "client", reference: "Договор проверки" },
   ]) await call("registry.add", row);
+  // A key the contract used before: only in the settlement history, so it becomes an archived account.
+  await call("registry.setSettlement", { clientId: "client", contractId: "deal", contour: "autonomo", currency: "EUR", accountId: "Прежний счёт" });
   await call("registry.setSettlement", { clientId: "client", contractId: "deal", contour: "autonomo", currency: "EUR", accountId: "BBVA autónomo" });
   const personal = await call("accounts.create", {
     bank: "BBVA", holder: "Синтетический Владелец", country: "ES", purpose: "personal", kind: "current", currencies: ["EUR"],
@@ -71,12 +73,14 @@ test("банковские счета: список, карточка, рекв�
   const rowsOf = table => table.locator("tr").evaluateAll(rows => rows.map(row => [...row.cells].map(cell => cell.innerText.trim()))
     .filter(cells => cells.length));
   const rows = await rowsOf(list);
-  assert.deepEqual(rows.filter(row => row.length === 1).map(([label]) => label), ["Испания", "Литва", "Россия"]);
+  assert.deepEqual(rows.filter(row => row.length === 1).map(([label]) => label), ["Испания", "Литва", "Россия", "Архив"]);
   const byBank = Object.fromEntries(rows.filter(row => row.length > 1).map(row => [row[0].split("\n")[0], row.slice(1)]));
   assert.deepEqual(byBank.Revolut, ["•• 8901", "Личный · EUR, USD",
     `100,00${nb}€ · на 01.11.2026\n21,50${nb}$ · на 02.11.2026`, "Открыт", "Открыть"]);
   assert.deepEqual(byBank["Т-Банк"], ["•• 4321", "Личный · RUB", "Нет выписки", "Открыт", "Открыть"]);
   assert.deepEqual(byBank["BBVA autónomo"], ["Реквизиты не заполнены", "Предпринимательский · EUR", "Нет выписки", "Открыт", "Открыть"]);
+  assert.deepEqual(byBank["Прежний счёт"], ["Реквизиты не заполнены", "Предпринимательский · EUR", "Только в истории договора",
+    "Закрыт 03.12.2026", "Открыть"]);
   assert.equal((await body.innerText()).includes(iban), false, "полный IBAN не должен быть виден в списке");
 
   async function shoot(name, root) {

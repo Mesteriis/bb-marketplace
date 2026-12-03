@@ -94,3 +94,24 @@ test("миграция профиля 64effd78: счета договоров и
   assert.equal((await third.call("accounts.list") as { accounts: unknown[] }).accounts.length, 3);
   assert.deepEqual(dump(third.db), rowsBefore);
 });
+
+test("миграция: счёт только из истории привязок заводится архивным, без остатков и выбора расчётного счёта", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-02T10:00:00Z") });
+  const first = await start(t);
+  for (const row of [
+    { kind: "business", id: "biz", name: "Синтетический предприниматель" },
+    { kind: "client", id: "employer", businessId: "biz", name: "Синтетический работодатель" },
+    { kind: "contract", id: "employment", clientId: "employer", reference: "T-1" },
+  ]) await first.call("registry.add", row);
+  await first.call("registry.setSettlement", { ...employment, contour: "employment", currency: "RUB", accountId: "Сбербанк •• 6715" });
+  await first.call("registry.setSettlement", { ...employment, contour: "employment", currency: "RUB", accountId: "Т-Банк •• 9692" });
+  for (const table of accountTables) first.db.exec(`DROP TABLE IF EXISTS ${table}`);
+  const second = await restart(first.harness);
+  const { accounts, balances } = await second.call("accounts.list") as {
+    accounts: Record<string, unknown>[]; balances: { accounts: { id: string }[] }[] };
+  assert.deepEqual(accounts.map(({ id, closedOn, archived }) => ({ id, closedOn, archived })), [
+    { id: "Т-Банк •• 9692", closedOn: undefined, archived: false },
+    { id: "Сбербанк •• 6715", closedOn: "2026-12-02", archived: true },
+  ]);
+  assert.deepEqual(balances.flatMap(group => group.accounts.map(row => row.id)), ["Т-Банк •• 9692"]);
+});

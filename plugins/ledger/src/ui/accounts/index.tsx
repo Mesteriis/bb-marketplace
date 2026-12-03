@@ -92,26 +92,30 @@ export function AccountsScreen(props: AccountsScreenProps) {
 
 function AccountTable({ value, select }: AccountsScreenProps & { value: AccountList }) {
   const byId = new Map(value.accounts.map(account => [account.id, account]));
+  const row = (account: AccountView, rows: readonly BalanceRow[]): TableRow => ({
+    id: account.id, muted: Boolean(account.closedOn),
+    cells: {
+      bank: <span className="ledger-account-lines"><strong>{account.bank}</strong>
+        {account.holder && <span className="ledger-account-muted">{account.holder}</span>}</span>,
+      number: accountNumber(account),
+      purpose: `${purposeLabels[account.purpose]} · ${account.currencies.join(", ")}`,
+      balance: account.archived ? <span className="ledger-account-muted">Только в истории договора</span>
+        : <Balances rows={rows} limitMinor={account.credit?.limitMinor ?? null} />,
+      state: <State account={account} />,
+      action: <Button rank="quiet" aria-label={`Открыть счёт ${accountTitle(account)}`} onClick={() => select(account.id)}>Открыть</Button>,
+    },
+  });
   const groups = value.balances.map(country => ({
     id: country.country,
     label: countryName(country.country),
-    rows: country.accounts.flatMap(({ id, rows }): TableRow[] => {
+    rows: country.accounts.flatMap(({ id, rows }) => {
       const account = byId.get(id);
-      if (!account) return [];
-      return [{
-        id, muted: Boolean(account.closedOn),
-        cells: {
-          bank: <span className="ledger-account-lines"><strong>{account.bank}</strong>
-            {account.holder && <span className="ledger-account-muted">{account.holder}</span>}</span>,
-          number: accountNumber(account),
-          purpose: `${purposeLabels[account.purpose]} · ${account.currencies.join(", ")}`,
-          balance: <Balances rows={rows} limitMinor={account.credit?.limitMinor ?? null} />,
-          state: <State account={account} />,
-          action: <Button rank="quiet" aria-label={`Открыть счёт ${accountTitle(account)}`} onClick={() => select(id)}>Открыть</Button>,
-        },
-      }];
+      return account ? [row(account, rows)] : [];
     }),
   }));
+  // Accounts known only from replaced settlements: kept for history, without balances.
+  const archived = value.accounts.filter(account => account.archived);
+  if (archived.length) groups.push({ id: "archive", label: "Архив", rows: archived.map(account => row(account, [])) });
   return <>
     {value.problems.map(problem => <Notice key={problem} tone="warning">{problem}</Notice>)}
     {groups.length

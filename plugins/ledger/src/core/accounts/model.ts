@@ -62,6 +62,8 @@ const fields = z.strictObject({
   id: accountKey, bank: text, holder: text.optional(), country: z.string().regex(/^[A-Z]{2}$/), purpose: accountPurpose,
   businessId: recordId.optional(), openedOn: z.iso.date().optional(), closedOn: z.iso.date().optional(), kind: accountKind,
   currencies: accountCurrency.array().min(1).max(10), requisites: requisites.optional(), credit: credit.optional(),
+  /** Known only from replaced settlement history: no current binding and no operations. */
+  archived: z.literal(true).optional(),
 });
 type Fields = z.output<typeof fields>;
 
@@ -69,6 +71,7 @@ function consistent(value: Fields, context: z.RefinementCtx) {
   const issue = (path: string, message: string) => context.addIssue({ code: "custom", path: [path], message });
   if (new Set(value.currencies).size !== value.currencies.length) issue("currencies", "Валюты счёта повторяются.");
   if (value.openedOn && value.closedOn && value.closedOn < value.openedOn) issue("closedOn", "Счёт закрыт раньше, чем открыт.");
+  if (value.archived && !value.closedOn) issue("closedOn", "Архивный счёт должен быть закрыт.");
   if (value.kind === "credit" && !value.credit) issue("credit", "Для кредитного счёта нужны договор, лимит и реквизиты пополнения.");
   if (value.kind === "current" && value.credit) issue("credit", "Договор и лимит бывают только у кредитного счёта.");
   const own = value.requisites;
@@ -111,16 +114,16 @@ export const accountView = z.strictObject({
   id: accountKey, bank: text, holder: text.optional(), country: z.string(), purpose: accountPurpose,
   businessId: recordId.optional(), openedOn: z.iso.date().optional(), closedOn: z.iso.date().optional(), kind: accountKind,
   currencies: accountCurrency.array(), origin: accountOrigin, scheme: z.enum(["sepa", "ru"]).nullable(),
-  mask: z.string().nullable(), complete: z.boolean(),
+  mask: z.string().nullable(), complete: z.boolean(), archived: z.boolean(),
   credit: z.strictObject({ limitMinor: minor, contractMask: z.string() }).nullable(),
 });
 export type AccountView = z.output<typeof accountView>;
 
 /** The masked view: no full number, BIC, tax codes or contract number. */
 export function viewOf(account: OwnerAccount, origin: AccountOrigin): AccountView {
-  const { requisites: own, credit: loan, ...open } = account;
+  const { requisites: own, credit: loan, archived, ...open } = account;
   return {
-    ...open, origin, scheme: own?.scheme ?? null, mask: maskOf(account), complete: Boolean(own),
+    ...open, origin, archived: Boolean(archived), scheme: own?.scheme ?? null, mask: maskOf(account), complete: Boolean(own),
     credit: loan ? { limitMinor: loan.limitMinor, contractMask: lastFour(loan.contractNumber) } : null,
   };
 }
