@@ -91,6 +91,25 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
     return body.calculation.compensations;
   }
 
+  /** The form's client: marks, changes or withdraws «к компенсации»; a reimbursed expense keeps its client. */
+  function applyClient(key: Key, clientId: string | null | undefined) {
+    if (clientId === undefined) return;
+    const now = current(key).compensation;
+    const owner = now.state === "none" ? null : now.clientId;
+    if (owner === clientId) return;
+    if (now.state === "invoiced" || now.state === "settled") {
+      refuse("conflict", clientId === null ? "Компенсированную трату нельзя снять с компенсации."
+        : "Компенсированную трату нельзя передать другому клиенту.");
+    }
+    const stored = marks.stored(key);
+    if (clientId === null) {
+      marks.save(key, withCompensation(stored, { state: "none" }));
+      return;
+    }
+    if (!record.get("client", clientId)) refuse("not_found", "Клиент не найден в реестре.");
+    marks.save(key, withCompensation(stored, { state: "due", clientId }));
+  }
+
   const withCompensation = (stored: StoredMarks, compensation: StoredMarks["compensation"]) =>
     ({ ...stored.spent ? { spent: stored.spent } : {}, compensation });
 
@@ -116,7 +135,16 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
       if (spent) requireOperation(spent, "debit");
       return { compensation: stored.compensation, ...spent ? { spent } : {} };
     }),
-    "expenses.update": ({ expense: value, ...key }) => registryTransaction(db, () => {
+    "expenses.create": ({ expense: value, clientId }) => registryTransaction(db, () => {
+      if (value.projectId !== generalExpenseProject && !record.get("project", value.projectId)) {
+        refuse("not_found", "Проект не найден в реестре.");
+      }
+      if (!expenses.create(value)) refuse("conflict", "Расход с таким идентификатором уже существует.");
+      const key = { projectId: value.projectId, expenseId: value.id };
+      applyClient(key, clientId);
+      return current(key);
+    }),
+    "expenses.update": ({ expense: value, clientId, ...key }) => registryTransaction(db, () => {
       const before = current(key);
       if (value.id !== key.expenseId) refuse("invalid", "Идентификатор траты не меняется.");
       if (before.locked) refuse("conflict", lockedMessage);
@@ -132,7 +160,9 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
         marks.save(key, marks.stored(key));
         moveExpense(db, key.projectId, value);
       }
-      return current({ projectId: value.projectId, expenseId: value.id });
+      const moved = { projectId: value.projectId, expenseId: value.id };
+      applyClient(moved, clientId);
+      return current(moved);
     }),
   }, { experimental_discoverable: false });
 

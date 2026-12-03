@@ -178,3 +178,25 @@ test("«компенсировано по сверке» учитывает оп
   assert.deepEqual((await row("_general", "general-1"))?.compensation, { state: "settled", clientId: "client-k",
     settledOn: "2026-11-20", invoice: { contractId: "deal", month: "2026-10" }, automatic: true });
 });
+
+test("создание и изменение траты вместе с клиентом компенсации — один запрос и одна транзакция", async t => {
+  const { call, expenses, row } = await fixture(t);
+  await assert.rejects(call("expenses.create", { expense: general, clientId: "missing" }), { code: "not_found" });
+  assert.deepEqual(expenses.all(), []);
+  const created = await call("expenses.create", { expense: general, clientId: "client-k" }) as Row;
+  assert.deepEqual(created.compensation, { state: "due", clientId: "client-k" });
+  await assert.rejects(call("expenses.create", { expense: general, clientId: null }), { code: "conflict" });
+  const key = { projectId: general.projectId, expenseId: general.id };
+  await call("expenses.settleCompensation", { ...key, on: "2026-11-20" });
+  await call("registry.add", { kind: "client", id: "client-m", businessId: "business", name: "Клиент М" });
+  await assert.rejects(call("expenses.update", { ...key, expense: { ...general, supplier: "Другой" }, clientId: "client-m" }),
+    { code: "conflict", message: "Компенсированную трату нельзя передать другому клиенту." });
+  assert.equal(expenses.find("_general", general.id)?.supplier, "Учебный поставщик");
+  await call("expenses.revertCompensation", key);
+  const withdrawn = await call("expenses.update", { ...key, expense: { ...general, supplier: "Другой" }, clientId: null }) as Row;
+  assert.deepEqual([withdrawn.expense.id && (withdrawn.expense as { supplier?: string }).supplier, withdrawn.compensation],
+    ["Другой", { state: "none" }]);
+  const moved = await call("expenses.update", { ...key, expense: { ...general, supplier: "Другой" }, clientId: "client-m" }) as Row;
+  assert.deepEqual(moved.compensation, { state: "due", clientId: "client-m" });
+  assert.deepEqual((await row("_general", general.id))?.compensation, { state: "due", clientId: "client-m" });
+});

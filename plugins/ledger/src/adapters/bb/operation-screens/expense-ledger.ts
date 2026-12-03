@@ -1,5 +1,5 @@
 import { createElement as h, useCallback, useEffect, useRef, useState } from "react";
-import { expense, type Expense, type Original } from "../../../core/expenses/contracts.ts";
+import type { Expense, Original } from "../../../core/expenses/contracts.ts";
 import { expenseMarkSchemas, type CompensationTotal, type ExpenseLedgerRow } from "../../../core/expenses/marks-contract.ts";
 import { Expenses, type ExpenseKey, type Rows } from "../../../ui/expense-reconciliation/index.ts";
 import { LedgerClientError } from "../client/errors.ts";
@@ -48,14 +48,6 @@ export function ExpenseLedger(props: ExpenseLedgerProps) {
   };
   const current = (key: ExpenseKey) => state.ledger.status === "ready"
     ? state.ledger.rows.find(row => row.expense.projectId === key.projectId && row.expense.id === key.expenseId) : undefined;
-  /** Brings the compensation client in line with the form: mark, change or withdraw. */
-  async function syncClient(key: ExpenseKey, clientId: string | null, before?: ExpenseLedgerRow["compensation"]) {
-    const state = before?.state ?? "none";
-    const now = state === "none" ? null : before && "clientId" in before ? before.clientId : null;
-    if (clientId === now) return;
-    if (clientId && (state === "none" || state === "due")) await rpc("expenses.requestCompensation", { ...key, clientId });
-    else if (!clientId && state === "due") await rpc("expenses.withdrawCompensation", key);
-  }
   async function after<T>(work: () => Promise<T>) {
     try {
       return await work();
@@ -70,15 +62,10 @@ export function ExpenseLedger(props: ExpenseLedgerProps) {
     defaultClientId: props.defaultClientId, showMonth: props.showMonth,
     newExpenseId: () => crypto.randomUUID(),
     openOriginal: (selected: Original) => downloadOriginal(createExpenseReads(call, selected.projectId), selected, active),
-    createExpense: (value: Expense, clientId: string | null) => after(async () => {
-      expense.parse(await call("expenses", "expense_save", value));
-      await syncClient({ projectId: value.projectId, expenseId: value.id }, clientId);
-    }),
-    updateExpense: (key: ExpenseKey, value: Expense, clientId: string | null) => after(async () => {
-      const before = current(key)?.compensation;
-      await rpc("expenses.update", { ...key, expense: value });
-      await syncClient({ projectId: value.projectId, expenseId: value.id }, clientId, before);
-    }),
+    // The expense and its compensation client change in one server transaction.
+    createExpense: (value: Expense, clientId: string | null) => after(() => rpc("expenses.create", { expense: value, clientId })),
+    updateExpense: (key: ExpenseKey, value: Expense, clientId: string | null) =>
+      after(() => rpc("expenses.update", { ...key, expense: value, clientId })),
     requestCompensation: (key: ExpenseKey, clientId: string) => after(() => rpc("expenses.requestCompensation", { ...key, clientId })),
     settleCompensation: (key: ExpenseKey, on: string) => after(() => rpc("expenses.settleCompensation", { ...key, on })),
     revertCompensation: (key: ExpenseKey) => after(async () => {

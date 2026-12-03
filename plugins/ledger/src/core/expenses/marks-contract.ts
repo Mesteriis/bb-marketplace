@@ -32,8 +32,13 @@ export const expenseMarkSchemas = {
   },
   "expenses.revertCompensation": { input: key, output: expenseLedgerRow },
   "expenses.linkSpent": { input: key.extend({ spent: bankLink.nullable() }), output: expenseLedgerRow },
-  /** Corrects the fields; another `projectId` moves the expense with its originals, marks and links. */
-  "expenses.update": { input: key.extend({ expense }), output: expenseLedgerRow },
+  /** A new expense and, in the same transaction, the client who reimburses it (null: none). */
+  "expenses.create": { input: z.strictObject({ expense, clientId: id.nullable() }), output: expenseLedgerRow },
+  /**
+   * Corrects the fields; another `projectId` moves the expense with its originals, marks and links. `clientId`, when
+   * given, marks or withdraws «к компенсации» in the same transaction.
+   */
+  "expenses.update": { input: key.extend({ expense, clientId: id.nullable().optional() }), output: expenseLedgerRow },
 } as const;
 
 export type ExpenseLedgerRow = z.infer<typeof expenseLedgerRow>;
