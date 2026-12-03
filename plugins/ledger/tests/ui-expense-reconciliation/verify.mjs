@@ -244,6 +244,11 @@ try {
   const summary = screen.getByRole("list", { name: "Итог компенсаций" });
   assert.deepEqual(await summary.locator("li").allTextContents(),
     [`К компенсации Клиент К: 469,07${nb}€ · Компенсировано в 2026: 279,90${nb}€`]);
+  // A row without actions has no empty «Действия» caption on a narrow pane.
+  await page.setViewportSize({ width: 390, height: 900 });
+  assert.equal(await row("Учебный хостинг").locator('td[data-label="Действия"]').isVisible(), false);
+  assert.equal(await row("Учебная поездка").locator('td[data-label="Действия"]').isVisible(), true);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await shot("states");
   // «Вернуть» takes one step back.
   await manualRow.getByRole("button", { name: "Вернуть", exact: true }).click();
@@ -401,7 +406,7 @@ try {
   const generalRow = generalScreen.locator("tbody tr").filter({ hasText: "Абонентская плата" });
   // A new expense takes the context's client by default: it is «к компенсации» right away.
   assert.deepEqual(await cellsOf(generalRow),
-    ["30.11.2026", "Тестовый поставщикАбонентская плата", `77,05${nb}$`, "✓", "нет", "К компенсацииКлиент К"]);
+    ["30.11.2026", "Тестовый поставщикАбонентская плата", `77,05${nb}$IVA 10 %: 7,00${nb}$ с базы 70,05${nb}$`, "✓", "нет", "К компенсацииКлиент К"]);
   assert.equal(await generalScreen.getByRole("button", { name: "Сверить чек" }).count(), 0);
   for (const colorScheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme });

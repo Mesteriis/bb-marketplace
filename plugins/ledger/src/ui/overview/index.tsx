@@ -1,3 +1,4 @@
+import { currencyPlaces } from "../../core/money.ts";
 import type { ReactNode } from "react";
 import type { OverviewSummary } from "../../core/workspace/overview.ts";
 import { BarChart } from "../kit/bar-chart.tsx";
@@ -109,7 +110,7 @@ export function Overview(props: OverviewProps) {
           action={<Button rank="quiet" onClick={() => navigate("compensation")}>Открыть траты</Button>}>
           <p className="ledger-overview-muted">{value.compensation.client}</p>
           <p className="ledger-overview-figure">{value.compensation.due.map(row =>
-            <strong key={row.currency}>{amount(row.minor, row.currency)}</strong>)}</p>
+            <strong key={row.currency}>{amount(row.minor, row.currency, currencyPlaces(row.currency))}</strong>)}</p>
         </Card>}
         {props.hours && <Card title="Часы месяца" action={props.onRefreshHours &&
           <Button rank="quiet" onClick={props.onRefreshHours}>Обновить часы</Button>}>{loading(props.hours, hours => <>

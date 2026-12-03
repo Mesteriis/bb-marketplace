@@ -71,3 +71,10 @@ test("расход другого месяца: таблица переходи�
   assert.deepEqual(savedMonth("2027-05-02", "2026-11"), { month: "2027-05", notice: "Расход сохранён в мае 2027." });
   assert.equal(savedMonth("2026-11-02", "2026-11"), undefined);
 });
+
+test("IVA общей траты виден в строке под суммой", () => {
+  const withVat = [{ ...rows[0], expense: { ...rows[0].expense, vat: { baseMinor: "10000", rate: "21", vatMinor: "2100" } } }] as ExpenseLedgerRow[];
+  const [row] = ledgerRows({ rows: withVat, tab: "all", dueOnly: false, month: "2026-11", clients });
+  assert.equal(row.vat, `IVA 21 %: 21,00${nb}€ с базы 100,00${nb}€`);
+  assert.equal(ledgerRows({ rows, tab: "p", dueOnly: false, month: "2026-11", clients })[0].vat, "");
+});

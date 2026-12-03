@@ -83,6 +83,8 @@ export function Expenses(props: ExpensesProps) {
 
   function actionsOf(row: ExpenseRow): ReactNode {
     const key = keyOf(row);
+    // No actions, no cell: a narrow pane shows no empty «Действия» caption.
+    if (!row.actions.length) return undefined;
     return <span className="ledger-expense-row-actions">{row.actions.map(kind => {
       switch (kind) {
         case "request": return <Button key={kind} rank="quiet" disabled={action.busy} aria-expanded={props.defaultClientId ? undefined : open?.id === row.id && open.kind === "request"}
@@ -146,7 +148,7 @@ export function Expenses(props: ExpensesProps) {
     id: row.id,
     cells: {
       date: row.date, supplier: <span className="ledger-expense-supplier"><strong>{row.supplier}</strong><small>{row.basis}</small></span>,
-      amount: row.amount,
+      amount: row.vat ? <span className="ledger-expense-supplier"><span>{row.amount}</span><small>{row.vat}</small></span> : row.amount,
       spent: <span className="ledger-expense-mark" aria-label={row.spent === "✓" ? "Потрачено" : "Потрачено, связано со списанием из выписки"}>{row.spent}</span>,
       invoice: row.original && props.openOriginal
         ? <span className="ledger-expense-mark"><span aria-hidden="true">✓</span>

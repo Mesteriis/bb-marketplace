@@ -120,3 +120,9 @@ test("ближайшие сверки: «К компенсации» клиен�
   assert.deepEqual(pendingRows({ ...base, compensation: { client: "Клиент К", due: [] } },
     { account: "BBVA", month: "2026-11", today: "2026-12-02" }), []);
 });
+
+test("«К компенсации» на обзоре: знаки после запятой по валюте", () => {
+  const rows = pendingRows({ ...base, compensation: { client: "Клиент К", due: [{ currency: "JPY", minor: "1200" }] } },
+    { account: "BBVA", month: "2026-11", today: "2026-12-02" });
+  assert.equal(rows[0].value, `1${nb}200${nb}JPY`);
+});

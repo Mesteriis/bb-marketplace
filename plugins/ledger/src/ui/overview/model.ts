@@ -1,3 +1,4 @@
+import { currencyPlaces } from "../../core/money.ts";
 import type { OverviewSummary } from "../../core/workspace/overview.ts";
 import { formatDay, monthTitle } from "../kit/dates.ts";
 import { amount } from "../kit/money.ts";
@@ -97,7 +98,7 @@ export function pendingRows(summary: OverviewSummary, extra: {
   }
   if (summary.compensation?.due.length) {
     rows.push({ id: "compensation", title: "К компенсации", detail: `${summary.compensation.client} · траты ждут возмещения`,
-      value: summary.compensation.due.map(row => amount(row.minor, row.currency)).join(" · "), target: "compensation" });
+      value: summary.compensation.due.map(row => amount(row.minor, row.currency, currencyPlaces(row.currency))).join(" · "), target: "compensation" });
   }
   for (const invoice of summary.invoicesToIssue) {
     rows.push({ id: `issue:${invoice.month}`, title: "Счёт к выставлению",
