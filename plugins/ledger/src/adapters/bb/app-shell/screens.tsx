@@ -19,6 +19,7 @@ import { DocumentSources } from "./document-sources.tsx";
 import { CloseWithCompensations } from "./compensations.tsx";
 import { MonthChecks, checkSection, type CheckId } from "./activity.tsx";
 import { ConnectedHistory } from "./history.tsx";
+import { ConnectedCashflow } from "./cashflow.tsx";
 import { ConnectedEvents, ConnectedOverview } from "./overview.tsx";
 import { EmptyState } from "../../../ui/kit/empty-state.tsx";
 import { Field, FieldGrid } from "../../../ui/kit/field.tsx";
@@ -117,9 +118,9 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const common = { client, period, projectIds, projectId: project?.id, bankAccounts, invoiceKeys };
   let panel;
   switch (section) {
-    case "overview":
+    case "overview": {
       // The overview shows what the session may see: the registry names the contract, other rights add their parts.
-      panel = !session.scopes.includes("registry") ? unavailable("Обзор доступен с доступом к реестру Ledger.")
+      const contractPanel = !session.scopes.includes("registry") ? unavailable("Обзор доступен с доступом к реестру Ledger.")
         : !selected
         ? <div className="ledger-overview">
           <EmptyState>{!context.client ? "Выберите клиента и договор в строке над разделом, чтобы увидеть обзор месяца."
@@ -133,7 +134,15 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
             month={month} timeZone={records?.timeZone ?? "Europe/Moscow"} clientId={selected.clientId} contractId={selected.id}
             subtitle={[context.client?.label, selected.reference, binding.currency].filter(Boolean).join(" · ")}
             reporting={catalog} projects={projects} accountId={binding.accountId} />;
+      // The owner's money does not depend on the chosen contract: it stands above the month's overview.
+      panel = session.scopes.includes("archive")
+        ? <div className="ledger-overview-stack">
+          <ConnectedCashflow call={call} navigate={navigate} setContext={props.setContext} />
+          {contractPanel}
+        </div>
+        : contractPanel;
       break;
+    }
     case "documents":
       panel = contract
         ? <DocumentArchive call={call} />

@@ -1,0 +1,120 @@
+// «Кешфлоу» on «Обзор» against the real server, on the native-workspace stand (variables: tests/native-workspace/README.md):
+// Spain and Russia apart in their own currencies, the envelopes, the year's tax target with its review plate, the text
+// scale, no horizontal scroll, beside or under one another by width, and the way to a figure's source.
+// LEDGER_CASHFLOW_SHOTS saves the screenshots at 1440, 1163 and 390 px in both themes.
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { test } from "node:test";
+import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { setup } from "../server/fixture.ts";
+
+const shots = process.env.LEDGER_CASHFLOW_SHOTS;
+const nb = "\u00a0";
+const scale = new Set([11, 12, 13, 15, 20, 22]);
+const ruBank = { scheme: "ru", account: "40702810700000004321", bik: "044525999", correspondentAccount: "30101810600000000999",
+  inn: "7700000000", kpp: "770001001", bankName: "АО «Синтетический банк»" };
+
+async function seed(bb, rpc, token) {
+  const call = (method, input = {}) => rpc(method, { token, ...input });
+  const { id: business } = await call("accounts.create", { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "business",
+    kind: "current", currencies: ["EUR"], requisites: { scheme: "sepa", iban: "ES7921000813610123456789", bic: "BBVAESMMXXX" } });
+  const { id: personal } = await call("accounts.create", { bank: "Revolut", holder: "Synthetic Holder", country: "ES", purpose: "personal",
+    kind: "current", currencies: ["EUR", "USD"], requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" } });
+  const { id: current } = await call("accounts.create", { bank: "Т-Банк", holder: "Синтетический Держатель", country: "RU",
+    purpose: "personal", kind: "current", currencies: ["RUB"], requisites: ruBank });
+  const { id: card } = await call("accounts.create", { bank: "Т-Банк Кредитка", holder: "Синтетический Держатель", country: "RU",
+    purpose: "personal", kind: "credit", currencies: ["RUB"], requisites: { ...ruBank, account: "40817810400000001234" },
+    credit: { contractNumber: "0000-01", limitMinor: "10000000", topUp: { account: ruBank.account, purpose: "Пополнение по договору 0000-01" } } });
+  const csv = async (id, lines) => {
+    const content = ["id,date,amount,currency,description", ...lines].join("\n") + "\n";
+    const preview = await call("accounts.previewImport", { id, format: "csv", content });
+    await call("accounts.applyImport", { id, format: "csv", content, confirmation: preview.token });
+  };
+  await csv(business, ["inc1,2026-07-10,10000.00,EUR,Synthetic Client invoice 1",
+    "tax1,2026-10-20,-1500.00,EUR,Pago de impuestos · Nrc. 0000AAAA1111 · NRC. 0000AAAA1111"]);
+  await csv(personal, ["n1,2026-09-07,-9.99,EUR,NETFLIX.COM", "n2,2026-10-07,-9.99,EUR,NETFLIX.COM", "n3,2026-11-07,-9.99,EUR,NETFLIX.COM"]);
+  await csv(current, ["r1,2026-09-15,-299.00,RUB,Синтетический Кинотеатр", "r2,2026-10-15,-299.00,RUB,Синтетический Кинотеатр",
+    "r3,2026-11-15,-299.00,RUB,Синтетический Кинотеатр"]);
+  const db = bb.storage.database();
+  db.prepare(`INSERT INTO ledger_bank_payments (account, id, archive, year, number, net_minor, fee_minor, token, receipt)
+    VALUES (?, 'inc1', 'synthetic', 2026, 1, '1000000', '0', ?, 'Синтетика')`).run(business, "0".repeat(64));
+  const balance = db.prepare("INSERT INTO ledger_account_balances (account, currency, product, on_date, minor) VALUES (?, ?, ?, ?, ?)");
+  balance.run(business, "EUR", "main", "2026-12-02", "300000");
+  balance.run(personal, "EUR", "main", "2026-11-20", "700000");
+  balance.run(personal, "USD", "main", "2026-12-02", "50000");
+  balance.run(current, "RUB", "main", "2026-12-02", "9000000");
+  balance.run(card, "RUB", "card", "2026-12-02", "-3000000");
+}
+
+const figures = region => region.locator(".ledger-cashflow-envelope").evaluateAll(cards => cards.map(card =>
+  [card.querySelector("h3").firstChild.textContent, card.querySelector(".ledger-cashflow-figure").textContent]));
+
+test("кешфлоу: регионы порознь, конверты, налоговая цель с плашкой, ширины и переход к источнику", { timeout: 180_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const { bb, post, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  await seed(bb, rpc, token);
+  await post("/owner/revoke", token);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath);
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  const body = page.locator("#body");
+  const spain = body.getByRole("region", { name: "Испания · EUR" });
+  const russia = body.getByRole("region", { name: "Россия · RUB" });
+  await spain.waitFor();
+
+  // Spain: EUR only, USD apart and not converted; the stale balance shows its date.
+  assert.deepEqual(await figures(spain), [
+    ["На счетах", `10${nb}000,00${nb}€`], ["Налоги", `300,00${nb}€`], ["Соцстрах", "нет данных"], ["Подписки", `9,99${nb}€`],
+    ["К возмещению", `0,00${nb}€`], ["Свободно", `9${nb}690,01${nb}€`],
+  ]);
+  await spain.getByText(`Отдельно, не пересчитано: 500,00${nb}$`, { exact: true }).waitFor();
+  await spain.getByText("устарел: на 20.11.2026", { exact: true }).waitFor();
+  await spain.getByText("Откладывать не нужно: к 30.01.2027 на счёте autónomo хватает", { exact: false }).waitFor();
+  // Russia: the card is a minus inside «На счетах» and is not taken twice from «Свободно».
+  assert.deepEqual(await figures(russia), [
+    ["На счетах", `60${nb}000,00${nb}₽`], ["Подписки", `299,00${nb}₽`], ["Кредитка", `−30${nb}000,00${nb}₽`], ["Свободно", `59${nb}701,00${nb}₽`],
+  ]);
+  await russia.getByText("Налогов нет: НДФЛ удерживает работодатель.", { exact: true }).waitFor();
+
+  // The tax target: an estimate waiting for PBA; the bank tax payment counted with its caveat.
+  const goal = body.getByRole("region", { name: "Налоговая цель года" });
+  await goal.getByText("Оценка, ждёт PBA", { exact: true }).waitFor();
+  assert.deepEqual(await goal.locator(".ledger-metric").evaluateAll(items => items.map(item =>
+    [item.querySelector("dt").textContent, item.querySelector("dd").textContent])), [
+    ["Чистый доход с начала года", `10${nb}000,00${nb}€`], ["Аванс 130 за год (20 %)", `1${nb}800,00${nb}€`],
+    ["Внесено", `1${nb}500,00${nb}€`], ["К уплате до конца года", `300,00${nb}€`],
+  ]);
+  await goal.getByText("Распределение банковских платежей между 130 и 303 неизвестно без декларации — ждёт PBA.", { exact: true }).waitFor();
+  await goal.getByText("IV квартал · Modelo 130 · срок 30.01.2027 (нормативный)", { exact: true }).waitFor();
+  await goal.locator("summary", { hasText: "Источники: оплаты 1, расходы 0, платежи 1" }).click();
+  await goal.getByRole("list", { name: "Оплаты клиентов" }).getByText("Synthetic Client invoice 1", { exact: true }).waitFor();
+  await goal.locator("summary", { hasText: "Допущения расчёта" }).click();
+
+  for (const [width, theme] of [[1440, "light"], [1440, "dark"], [1163, "light"], [390, "light"], [390, "dark"]]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+    await page.waitForTimeout(150);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `горизонтальная прокрутка · ${width}`);
+    const layout = await body.locator(".ledger-cashflow-regions").evaluate(root => {
+      const [es, ru] = [...root.children].map(node => node.getBoundingClientRect());
+      const sizes = [...root.querySelectorAll("*")].filter(node => node.childNodes.length && [...node.childNodes].some(child =>
+        child.nodeType === 3 && child.textContent.trim()) && node.getClientRects().length).map(node => parseFloat(getComputedStyle(node).fontSize));
+      const clipped = [...root.querySelectorAll(".ledger-cashflow-figure")].filter(node => node.scrollWidth > node.clientWidth + 1).length;
+      return { beside: ru.left >= es.right - 1, sameTop: Math.abs(ru.top - es.top) < 1, sizes: [...new Set(sizes)], clipped };
+    });
+    if (width >= 1163) assert.deepEqual([layout.beside, layout.sameTop], [true, true], `рядом · ${width}`);
+    if (width === 390) assert.equal(layout.beside, false, "друг под другом · 390");
+    assert.ok(layout.sizes.every(size => scale.has(size)), `шкала текста ${layout.sizes} · ${width} ${theme}`);
+    assert.equal(layout.clipped, 0, `обрезанные суммы · ${width}`);
+    if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `cashflow-${width}-${theme}.png`) });
+    console.log(`PASS ${width} ${theme}: рядом ${layout.beside}, кегли ${layout.sizes.sort((a, b) => a - b).join("/")}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+
+  // A figure leads to its source: «Подписки» of Spain opens the subscriptions.
+  await spain.getByRole("button", { name: "К подпискам: Подписки" }).click();
+  await body.getByRole("heading", { name: "Подписки", level: 1, exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+});

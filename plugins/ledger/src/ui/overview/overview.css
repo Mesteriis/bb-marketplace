@@ -27,3 +27,4 @@
 @container (min-width: 900px) {
   .ledger-overview-grid { grid-template-columns: minmax(0, 1fr) minmax(240px, 300px); }
 }
+.ledger-overview-stack { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; }
