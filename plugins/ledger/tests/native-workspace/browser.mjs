@@ -135,8 +135,7 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   await page.getByRole("button", { name: "Открыть входящие документы" }).click();
   await page.getByLabel("Расход для документа").waitFor();
   await nav.getByRole("button", { name: "Банковская сверка", exact: true }).press("Enter");
-  await page.getByLabel("Банковский счёт", { exact: true }).waitFor();
-  assert.equal(await page.getByLabel("Банковский счёт", { exact: true }).inputValue(), "BBVA •• 1234");
+  await page.getByRole("region", { name: "Банковская сверка" }).getByText("BBVA •• 1234", { exact: true }).waitFor();
   await clients.press("Enter");
   await pickClient("client-test");
   await pickEmployment();
@@ -157,13 +156,14 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   assert.ok(calls.protected > 0);
   await nav.getByRole("button", { name: "Банковская сверка", exact: true }).press("Enter");
   assert.equal(await page.getByRole("combobox", { name: "Договор", exact: true }).inputValue(), "employment-test");
-  await page.getByRole("button", { name: "Загрузить операции" }).click();
-  await page.getByLabel("Операция выписки").selectOption("receipt");
+  // The operations are read at once; the receipt row's «Сопоставить» opens the match, here accounted without an invoice.
+  const operationsTable = page.getByRole("table", { name: "Операции к сверке" });
+  await operationsTable.locator("tbody tr").filter({ hasText: "Confirmed receipt" }).getByRole("button", { name: /^Сопоставить/ }).click();
   await page.getByLabel("Причина учёта без счёта").fill("Подтверждённое поступление");
   await page.getByRole("button", { name: "Учесть без выставленного счёта" }).click();
   await page.getByText("Поступление учтено без выставленного счёта.").waitFor();
-  assert.equal(await page.getByRole("option", { name: /Confirmed receipt/ }).count(), 0);
-  assert.equal(await page.getByRole("option", { name: /Unrecognized receipt/ }).count(), 1);
+  assert.equal(await operationsTable.getByText("Confirmed receipt").count(), 0);
+  assert.equal(await operationsTable.getByText("Unrecognized receipt").count(), 1);
   await nav.getByRole("button", { name: "Обзор", exact: true }).press("Enter");
   const months = page.getByRole("group", { name: "Расчётный месяц" });
   const names = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];

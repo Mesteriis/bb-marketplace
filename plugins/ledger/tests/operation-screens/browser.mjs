@@ -109,14 +109,15 @@ test("mounted operations apply an import, confirm a receipt, download verified b
   await page.getByText("Перенос MacTower", { exact: true }).waitFor();
 
   await button("Сверка").click();
-  await page.getByLabel("Банковский счёт").fill("bank-demo");
+  await page.getByText("Несверенных операций по счёту нет.", { exact: true }).waitFor();
+  await button("Загрузить выписку").click();
   await page.getByLabel("Выписка CSV").setInputFiles({
     name: "bank.csv", mimeType: "text/csv",
     buffer: Buffer.from("id,date,amount,currency,description\nop,2026-10-12,59.50,EUR,Synthetic"),
   });
   await button("Просмотреть выписку").click();
   await button("Импортировать выписку").click();
-  await page.getByLabel("Операция выписки").selectOption("op");
+  await page.getByRole("table", { name: "Операции к сверке" }).getByRole("button", { name: /^Сопоставить операцию 12\.10\.2026/ }).click();
   await page.getByLabel("Счёт к оплате").selectOption({ label: "№ 5 · 2026 · demo" });
   await page.getByLabel("Комиссия банка", { exact: true }).fill("0,50");
   await button("Просмотреть связь").click();

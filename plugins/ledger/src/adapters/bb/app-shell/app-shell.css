@@ -306,3 +306,4 @@
   justify-content: flex-end;
   margin-block-start: var(--ledger-space-2);
 }
+.ledger-legacy-account { display: grid; gap: var(--ledger-gap, 12px); }

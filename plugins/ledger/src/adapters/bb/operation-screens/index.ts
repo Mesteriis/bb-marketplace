@@ -95,7 +95,7 @@ function OperationSession({ client, session, screen, projectId, projectIds = emp
     }
     case "bank":
       return session.scopes.includes("archive") && bankAccounts.length
-        ? h(Bank, { call, accounts: bankAccounts, keys: invoiceKeys, context: bankContext }) : unavailable(screen);
+        ? h(Bank, { call, accounts: bankAccounts, keys: invoiceKeys, context: bankContext, month }) : unavailable(screen);
   }
 }
 
@@ -267,12 +267,12 @@ function ExpenseProject({ call, projectId, screen, active, month }: {
   });
 }
 
-function Bank({ call, accounts, keys, context }: {
-  call: OperationCall; accounts: readonly string[]; keys: readonly InvoiceKey[]; context?: AccountingSelection;
+function Bank({ call, accounts, keys, context, month }: {
+  call: OperationCall; accounts: readonly string[]; keys: readonly InvoiceKey[]; context?: AccountingSelection; month?: string;
 }) {
   const [operations, setOperations] = useState<Rows<BankOperation>>({ status: "ready", rows: [] });
   const load = useCallback(() => loadInvoiceChoices(call, keys, context), [call, keys, context]);
   const [invoices] = useData(load);
   const actions = useMemo(() => createBankActions(call, accounts, keys, setOperations, context), [call, accounts, keys, context]);
-  return h(BankReconciliation, { defaultAccount: context ? accounts[0] : undefined, invoices: listState(invoices), operations, ...actions });
+  return h(BankReconciliation, { accounts, month, invoices: listState(invoices), operations, ...actions });
 }

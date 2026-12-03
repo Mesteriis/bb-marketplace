@@ -20,6 +20,8 @@ import { MonthChecks, checkSection, type CheckId } from "./activity.tsx";
 import { ConnectedHistory } from "./history.tsx";
 import { ConnectedEvents, ConnectedOverview } from "./overview.tsx";
 import { EmptyState } from "../../../ui/kit/empty-state.tsx";
+import { Field, FieldGrid } from "../../../ui/kit/field.tsx";
+import { Notice } from "../../../ui/kit/notice.tsx";
 import { BackupPanel } from "./backup.tsx";
 import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
 
@@ -154,13 +156,11 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     case "bank":
       panel = context.client
         ? (catalog?.settlement && scope
-          ? <LedgerOperationScreen client={client} screen="bank" bankContext={scope} bankAccounts={bankAccounts} invoiceKeys={invoiceKeys} />
+          ? <LedgerOperationScreen client={client} screen="bank" month={month} bankContext={scope} bankAccounts={bankAccounts} invoiceKeys={invoiceKeys} />
           : unavailable("В карточке клиента выберите договор и настройте расчётный счёт."))
         : <>
-          <p>Операции прежних счетов отображаются отдельно. Счёт с операциями без подтверждённой привязки нельзя назначить расчётному контуру.</p>
-          <form onSubmit={event => {
-            event.preventDefault();
-            const value = String(new FormData(event.currentTarget).get("account") ?? "").trim();
+          <Notice tone="info">Операции прежних счетов отображаются отдельно. Счёт с операциями без подтверждённой привязки нельзя назначить расчётному контуру.</Notice>
+          <LegacyAccount known={bankAccounts.length > 0} choose={value => {
             try {
               validateBankKey(value);
               setAccount(value);
@@ -168,11 +168,8 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
             } catch {
               setFormError("Введите допустимый идентификатор банковского счёта.");
             }
-          }}>
-            <label>Идентификатор счёта <input name="account" required maxLength={256} /></label>
-            <button type="submit">Выбрать счёт</button>
-          </form>
-          {bankAccounts.length ? <LedgerOperationScreen {...common} screen="bank" /> : unavailable("Выберите счёт для загрузки выписки.")}
+          }} />
+          {bankAccounts.length ? <LedgerOperationScreen {...common} month={month} screen="bank" /> : <EmptyState>Выберите счёт для загрузки выписки.</EmptyState>}
         </>;
       break;
     case "close":
@@ -201,13 +198,27 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   }
 
   return <>
-    {section === "bank" && catalog?.invoiceConflicts.length ? <section role="status">
+    {section === "bank" && catalog?.invoiceConflicts.length ? <Notice tone="warning" label="Счета с неоднозначным номером">
       <p>Сверка недоступна для счетов с неоднозначным номером.</p>
       <ul>{catalog.invoiceConflicts.map(({ archive, year, number }) =>
         <li key={JSON.stringify([archive, year, number])}>№ {number} · {year} · {archive}</li>)}</ul>
-    </section> : null}
-    {!!formError && <p role="alert">{formError}</p>}
+    </Notice> : null}
+    {!!formError && <Notice tone="error">{formError}</Notice>}
     {panel}
   </>;
 }
 
+/** An old account outside settlements, typed by its identifier; behind a button once some account is known. */
+function LegacyAccount({ known, choose }: { known: boolean; choose(value: string): void }) {
+  const [open, setOpen] = useState(!known);
+  if (!open) return <div><Button rank="quiet" onClick={() => setOpen(true)}>Другой счёт</Button></div>;
+  return <form className="ledger-legacy-account" onSubmit={event => {
+    event.preventDefault();
+    choose(String(new FormData(event.currentTarget).get("account") ?? "").trim());
+  }}>
+    <FieldGrid>
+      <Field label="Идентификатор счёта">{control => <input {...control} name="account" required maxLength={256} />}</Field>
+    </FieldGrid>
+    <div><Button rank="secondary" type="submit">Выбрать счёт</Button></div>
+  </form>;
+}

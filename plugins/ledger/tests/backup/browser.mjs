@@ -265,17 +265,17 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await button("Банковская сверка").click();
   await page.getByLabel("Идентификатор счёта").fill("synthetic-account");
   await button("Выбрать счёт").click();
-  await page.getByLabel("Банковский счёт").fill("synthetic-account");
-  await button("Загрузить операции").click();
+  await page.getByText("Несверенных операций по счёту нет.", { exact: true }).waitFor();
+  await button("Загрузить выписку").click();
   const csv = { name: "stand.csv", mimeType: "text/csv", buffer: Buffer.from(
     "id,date,amount,currency,description\nstand-01,2026-10-12,59.50,EUR,Synthetic statement\nstand-tax,2026-10-12,-90.00,EUR,Synthetic tax charge\n") };
   await page.getByLabel("Выписка CSV").setInputFiles(csv);
   await button("Просмотреть выписку").click();
-  await text("Новые: 2").waitFor();
+  await text("Новые: 2 · Повторы: 0").waitFor();
   await button("Импортировать выписку").click();
   await text("Выписка импортирована.").waitFor();
   await button("Просмотреть выписку").click();
-  await text("Повторы: 2").waitFor();
+  await text("Новые: 0 · Повторы: 2").waitFor();
   assert.equal(await button("Импортировать выписку").isDisabled(), true);
 
   await button("Налоговое планирование").click();
@@ -378,15 +378,16 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await button("Клиенты").click();
   await optionSelect("saved-client").selectOption("saved-client");
   await button("Банковская сверка").click();
-  assert.equal(await page.getByLabel("Банковский счёт").inputValue(), "scoped-account");
-  await button("Загрузить операции").click();
-  await page.getByLabel("Операция выписки").selectOption("stand-interest");
+  const bankScreen = page.getByRole("region", { name: "Банковская сверка" });
+  await bankScreen.getByText("scoped-account", { exact: true }).waitFor();
+  const operationsTable = bankScreen.getByRole("table", { name: "Операции к сверке" });
+  await operationsTable.locator("tbody tr").filter({ hasText: "Bank interest" }).getByRole("button", { name: /^Сопоставить/ }).click();
   await page.getByLabel("Причина учёта без счёта").fill("Банковские проценты");
   await button("Учесть без выставленного счёта").click();
   await text("Поступление учтено без выставленного счёта.").waitFor();
-  assert.equal(await page.getByRole("option", { name: /Bank interest/ }).count(), 0);
-  assert.equal(await page.getByRole("option", { name: /Unrecognized receipt/ }).count(), 1);
-  assert.equal(await page.getByRole("option", { name: /Synthetic statement/ }).count(), 0);
+  assert.equal(await operationsTable.getByText("Bank interest").count(), 0);
+  assert.equal(await operationsTable.getByText("Unrecognized receipt").count(), 1);
+  assert.equal(await operationsTable.getByText("Synthetic statement").count(), 0);
   const recorded = JSON.parse(storage.prepare("SELECT receipt FROM ledger_bank_non_invoice").get().receipt);
   assert.equal(recorded.reason, "Банковские проценты");
   assert.equal(recorded.author, "ledger-owner");
@@ -400,8 +401,8 @@ test("вход BB: финансы, повтор CSV, отдельное восс
     csv: `id,date,amount,currency,description\nissued-six,2026-12-05,${amount},EUR,Ledger invoice 6` };
   const proposal = await rpc("bank.previewImport", issuedPayment);
   await rpc("bank.applyImport", { ...issuedPayment, confirmation: proposal.token });
-  await button("Загрузить операции").click();
-  await page.getByLabel("Операция выписки").selectOption("issued-six");
+  await button("Обновить операции").click();
+  await operationsTable.locator("tbody tr").filter({ hasText: "Ledger invoice 6" }).getByRole("button", { name: /^Сопоставить/ }).click();
   await page.getByLabel("Счёт к оплате").selectOption(JSON.stringify(issued));
   await button("Просмотреть связь").click();
   await button("Подтвердить связь").click();

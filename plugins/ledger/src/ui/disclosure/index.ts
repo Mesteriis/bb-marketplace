@@ -1,7 +1,7 @@
 import { createElement as h, Fragment, type ReactNode } from "react";
 import type { output } from "zod";
 import type { document as invoiceDocument } from "../../core/billing/contracts.ts";
-import type { PaymentProposal } from "../expense-reconciliation/bank.ts";
+import type { PaymentProposal } from "../expense-reconciliation/bank.tsx";
 import { money } from "../expense-reconciliation/controls.ts";
 import type { Forecast } from "../tax-planning/contracts.ts";
 import { money as taxMoney } from "../tax-planning/controls.ts";

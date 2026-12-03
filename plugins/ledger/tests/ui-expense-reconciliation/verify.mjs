@@ -182,21 +182,26 @@ try {
 
   const csv = amount => ({ name: "statement.csv", mimeType: "text/csv", buffer: Buffer.from(
     "id,date,amount,currency,description\nbank-1,2026-11-28," + amount + ",EUR,Поступление") });
-  await label("Банковский счёт").fill("test-bank");
+  // One flow: the account on top, operations read at once, the statement upload behind a button.
+  await page.getByText("Несверенных операций по счёту нет.", { exact: true }).waitFor();
+  await button("Загрузить выписку").click();
   await label("Выписка CSV").setInputFiles(csv("20.00"));
   await button("Просмотреть выписку").click();
-  await shown("Новые: 1");
+  await shown("Новые: 1 · Повторы: 0");
   await button("Импортировать выписку").click();
   await shown("Выписка импортирована.");
   await button("Просмотреть выписку").click();
-  await shown("Повторы: 1");
+  await shown("Новые: 0 · Повторы: 1");
   assert.ok(await button("Импортировать выписку").isDisabled());
   await label("Выписка CSV").setInputFiles(csv("30.00"));
   await button("Просмотреть выписку").click();
   await shown("Конфликт идентификаторов: bank-1");
   assert.ok(await button("Импортировать выписку").isDisabled());
 
-  await label("Операция выписки").selectOption("bank-1");
+  const operationsTable = page.getByRole("table", { name: "Операции к сверке" });
+  assert.deepEqual(await operationsTable.locator("tbody tr").first().locator("td").evaluateAll(cells => cells.slice(0, 5).map(cell => cell.textContent)),
+    ["28.11.2026", "Поступление", "20,00\u00a0€", "—", "—"]);
+  await operationsTable.getByRole("button", { name: /^Сопоставить операцию 28\.11\.2026/ }).click();
   await label("Счёт к оплате").selectOption({ label: "Тестовый счёт" });
   await button("Просмотреть связь").click();
   const payment = page.locator("details").filter({ hasText: "Платёж · 2026-11-28" });

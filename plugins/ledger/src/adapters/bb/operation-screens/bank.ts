@@ -23,7 +23,7 @@ export function createBankActions(
   invoices: readonly InvoiceKey[],
   setOperations: (rows: Rows<BankOperation>) => void,
   context?: AccountingSelection,
-): Omit<BankReconciliationProps, "invoices" | "operations"> {
+): Omit<BankReconciliationProps, "invoices" | "operations" | "accounts" | "month"> {
   let load = 0;
   function accountAllowed(account: string) {
     if (!accounts.includes(account)) throw new LedgerClientError("forbidden");

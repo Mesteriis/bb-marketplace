@@ -114,3 +114,12 @@
 .ledger-expense-total { display: block; }
 .ledger-expense-screen { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; }
 .ledger-expense-sources { display: flex; justify-content: flex-end; }
+.ledger-bank { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; container-type: inline-size; }
+.ledger-bank-scope, .ledger-bank-toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--ledger-space-2, 8px) var(--ledger-gap, 12px); }
+.ledger-bank-account { display: grid; gap: 2px; margin: 0; }
+.ledger-bank-account dt { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-bank-account dd { margin: 0; font-weight: 650; }
+.ledger-bank-import fieldset, .ledger-bank-match fieldset { display: grid; gap: var(--ledger-gap, 12px); margin: 0; padding: 0; border: 0; min-width: 0; }
+.ledger-bank-match, .ledger-bank-proposal, .ledger-bank-preview { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; }
+.ledger-bank-actions { display: flex; flex-wrap: wrap; gap: var(--ledger-space-2, 8px); }
+.ledger-bank-preview p, .ledger-bank-note { margin: 0; }

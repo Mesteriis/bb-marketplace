@@ -59,6 +59,7 @@ function ProjectFixture({ hidden }) {
       },
     }),
     h(BankReconciliation, {
+      accounts: ["test-bank"], month: "2026-11",
       invoices: data([{ archive: "test", year: 2026, number: 1, currency: "EUR", minor: "5000", label: "Тестовый счёт" }]),
       operations: data(operations),
       loadOperations: async account => setOperations(await window.bank("unmatched", account)),
