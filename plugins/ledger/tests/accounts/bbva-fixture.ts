@@ -2,7 +2,9 @@
 import { writeZip } from "../../src/adapters/bb/export/zip.ts";
 
 type Cell = string | number | null;
-const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+// Excel writes control characters, which XML cannot hold, as `_xHHHH_`.
+const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+  .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, char => `_x${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`);
 
 export const bbvaRows: Cell[][] = [
   ["F.Valor", "Fecha", "Concepto", "Movimiento", "Importe", "Divisa", "Disponible", "Divisa", "Observaciones"],

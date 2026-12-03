@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { deflateRawSync } from "node:zlib";
 import { parseBbvaWorkbook } from "../../src/adapters/bb/accounts/bbva-xlsx.ts";
 import { readZip } from "../../src/adapters/bb/accounts/zip-reader.ts";
+import { writeZip } from "../../src/adapters/bb/export/zip.ts";
 import { bbvaRows, bbvaWorkbook } from "./bbva-fixture.ts";
 
 test("BBVA XLSX: три операции, id по прежнему правилу, карта в описании скрыта", () => {
@@ -48,4 +49,28 @@ test("zip: распакованный объём ограничен", () => {
   const zip = Buffer.concat([local, name, huge, central, name, end]);
   assert.equal(readZip(zip, { maxEntryBytes: 4 * 1024 * 1024 }).get("xl/worksheets/sheet1.xml")?.length, 2 * 1024 * 1024);
   assert.throws(() => readZip(zip, { maxEntryBytes: 1024 * 1024 }), /превышает/u);
+});
+
+const titles = ["F.Valor", "Fecha", "Concepto", "Movimiento", "Importe", "Divisa", "Disponible", "Divisa", "Observaciones"];
+
+test("BBVA XLSX: выписка одного дня — остаток самой новой (верхней) строки; управляющие символы срезаются как в Python", () => {
+  const statement = parseBbvaWorkbook("bbva", bbvaWorkbook([titles,
+    ["01/09/2026", "02/09/2026", "Pago con tarjeta\x1f", "\x85Café", -1, "EUR", 98, "EUR", null],
+    ["01/09/2026", "02/09/2026", "Transferencia", "Otra", -1, "EUR", 99, "EUR", null],
+  ]));
+  // Identifiers computed once with the earlier Python rule; str.strip() removes \x1f and \x85.
+  assert.deepEqual(statement.operations.map(row => [row.id, row.description]), [
+    ["bbva-e6b87a515831bf8809e1cc98bfd99344", "Pago con tarjeta · Café"],
+    ["bbva-e60be7a75e475fc505aabb107d0a8333", "Transferencia · Otra"],
+  ]);
+  assert.deepEqual(statement.balances, [{ currency: "EUR", product: "", on: "2026-09-02", minor: "9800" }]);
+});
+
+test("BBVA XLSX: 80 000 незакрытых <row> отклоняются быстро", () => {
+  const text = (value: string) => new TextEncoder().encode(value);
+  const zip = writeZip([{ path: "xl/worksheets/sheet1.xml",
+    bytes: text(`<worksheet><sheetData>${"<row r=\"1\">".repeat(80_000)}</sheetData></worksheet>`) }]);
+  const started = performance.now();
+  assert.throws(() => parseBbvaWorkbook("bbva", zip), /повреждён|не закрыт/u);
+  assert.ok(performance.now() - started < 500, `разбор занял ${Math.round(performance.now() - started)} мс`);
 });
