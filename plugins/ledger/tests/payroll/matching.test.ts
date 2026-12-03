@@ -116,3 +116,20 @@ test("привязка к несуществующей выплате не де�
   const result = reconcilePayroll({ payslips, operations, marks, today });
   assert.deepEqual(result.unmatched.find(row => row.id === "sim")?.mark, null);
 });
+
+test("окно сопоставления: с дня до даты ведомости по 20-й день после неё, обе границы", () => {
+  const slips = [{ month: "2026-10", document: "oct", payments: [
+    { number: "1", date: "2026-10-20", minor: "100" }, { number: "2", date: "2026-10-20", minor: "200" },
+    { number: "3", date: "2026-10-20", minor: "300" }, { number: "4", date: "2026-10-20", minor: "400" },
+  ] }];
+  const ops = [
+    { id: "day-before", date: "2026-10-19", minor: "100", description: "S" },
+    { id: "two-days-before", date: "2026-10-18", minor: "200", description: "S" },
+    { id: "day-20", date: "2026-11-09", minor: "300", description: "S" },
+    { id: "day-21", date: "2026-11-10", minor: "400", description: "S" },
+  ];
+  const result = reconcilePayroll({ payslips: slips, operations: ops, marks: [], today: "2026-12-03" });
+  assert.deepEqual(result.months.find(row => row.month === "2026-10")?.payments.map(row => [row.number, row.operation?.id ?? null, row.state, row.delayDays]), [
+    ["1", "day-before", "received", -1], ["2", null, "missing", null], ["3", "day-20", "late", 20], ["4", null, "missing", null],
+  ]);
+});

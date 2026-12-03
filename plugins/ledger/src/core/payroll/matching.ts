@@ -1,7 +1,9 @@
 // Payroll reconciliation: bank payments of parsed payslips against incoming operations of the employment account.
 import type { PayslipPayment } from "./payslip.ts";
 
+/** A receipt may come from the day before the payroll date up to 20 days after it. */
 export const matchWindowDays = 20;
+export const matchLeadDays = 1;
 export const onTimeDays = 2;
 
 export type PayrollLabel =
@@ -49,9 +51,10 @@ export function reconcilePayroll({ payslips, operations, marks, today }: {
   // Then each payment, oldest first, takes the nearest unused operation with its amount within the window.
   for (const payment of payments) {
     if (closing.has(payment.key)) continue;
+    const from = addDays(payment.date, -matchLeadDays);
     const until = addDays(payment.date, matchWindowDays);
     const match = incoming.filter(row => !used.has(row.id) && !labels.get(row.id) && row.minor === payment.minor &&
-      row.date >= payment.date && row.date <= until && !unlinked.get(row.id)?.has(payment.key))
+      row.date >= from && row.date <= until && !unlinked.get(row.id)?.has(payment.key))
       .sort((a, b) => day(a.date) - day(b.date) || a.id.localeCompare(b.id))[0];
     if (!match) continue;
     closing.set(payment.key, { operation: match, manual: false });
