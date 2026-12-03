@@ -6,12 +6,17 @@ import { ContextBar } from "../../../ui/context-bar/index.tsx";
 import { monthTitle } from "../../../ui/kit/dates.ts";
 import type { LedgerSession } from "../client/index.ts";
 import { registrySchema, type RegistryCatalog } from "./registry-catalog.ts";
+import { taxpayerChoices } from "../../../core/workspace/taxpayers.ts";
+import type { LedgerSection } from "../../../ui/shell/sections.ts";
 import type { LedgerContext, LedgerScreenProps } from "./index.ts";
 
 type Settlement = z.output<typeof settlement>;
 type Loaded = { catalog: RegistryCatalog; settlements: ReadonlyMap<string, Settlement | null>; problems: string[] };
 type BarState = { status: "loading" } | { status: "ready"; value: Loaded } | { status: "error" };
 type Props = Pick<LedgerScreenProps, "session" | "context" | "setContext" | "call">;
+
+/** Sections about the taxpayer rather than a client, and the period they page by. */
+export const reportingPeriods: Partial<Record<LedgerSection, "quarter" | "year">> = { tax: "year", quarter: "quarter", archive: "year" };
 
 // One read per session and registry revision: the bar remounts with every route, the registry does not change with it.
 const revisions = new WeakMap<LedgerSession, number>();
@@ -72,7 +77,12 @@ export function sessionRegistry(session: LedgerSession, call: Props["call"]) {
   return sessionRead(session, revisions.get(session) ?? 0, call).then(value => value.catalog);
 }
 
-export function ConnectedContextBar({ session, context, setContext, call }: Props) {
+/** The registry and the contracts' settlements from the same read. */
+export function sessionSettlements(session: LedgerSession, call: Props["call"]) {
+  return sessionRead(session, revisions.get(session) ?? 0, call);
+}
+
+export function ConnectedContextBar({ session, context, setContext, call, section }: Props & { section?: LedgerSection }) {
   const canRead = session.scopes.includes("registry");
   const revision = useSyncExternalStore(subscribe, () => revisions.get(session) ?? 0);
   const [state, setState] = useState<BarState>({ status: "loading" });
@@ -101,6 +111,8 @@ export function ConnectedContextBar({ session, context, setContext, call }: Prop
     return [{ id: row.id, label: owner ? `${row.name} · ${owner}` : row.name, clientId: row.clientId }];
   }) ?? [], [catalog, clients]);
   const month = context.period?.id ?? defaultMonth(catalog?.timeZone);
+  const taxpayers = useMemo(() => catalog ? taxpayerChoices(catalog, settlements) : { options: [], auto: undefined }, [catalog, settlements]);
+  const reporting = section ? reportingPeriods[section] : undefined;
 
   // Fill what can be decided without asking. The update reads the current context, so a choice made while this
   // effect was pending is kept, and the once-per-session automatic client is remembered in the session context.
@@ -115,6 +127,11 @@ export function ConnectedContextBar({ session, context, setContext, call }: Prop
     setContext(current => {
       const next: { -readonly [K in keyof LedgerContext]: LedgerContext[K] } = { ...current };
       if (!next.period) next.period = { id: month, label: monthTitle(month) };
+      // The taxpayer is chosen once, from the only autónomo business; clients and projects do not change it.
+      if (catalog && !next.business && taxpayers.auto) {
+        const business = taxpayers.options.find(item => item.id === taxpayers.auto);
+        if (business) next.business = business;
+      }
       if (catalog && !next.autoChecked) {
         next.autoChecked = true;
         if (!next.client && autoClient) next.client = autoClient;
@@ -127,7 +144,7 @@ export function ConnectedContextBar({ session, context, setContext, call }: Prop
       next.account = binding ? { id: binding.accountId, label: `${binding.accountId} · ${binding.currency}` } : undefined;
       return JSON.stringify(next) === JSON.stringify(current) ? current : next;
     });
-  }, [canRead, state.status, catalog, settlements, clients, contractsOf, projectsOf, context, month, setContext]);
+  }, [canRead, state.status, catalog, settlements, clients, contractsOf, projectsOf, context, month, setContext, taxpayers]);
 
   const projects = projectsOf(context.client?.id);
   const projectName = (id: string) => catalog?.projects.flatMap(row => row.kind === "project" && row.id === id ? [row.name] : [])[0];
@@ -136,7 +153,7 @@ export function ConnectedContextBar({ session, context, setContext, call }: Prop
     clients={clients} clientId={context.client?.id}
     onClient={id => {
       const client = clients.find(item => item.id === id);
-      setContext({ period: context.period, autoChecked: context.autoChecked, client });
+      setContext({ period: context.period, autoChecked: context.autoChecked, business: context.business, client });
     }}
     contracts={contractsOf(context.client?.id)} contractId={context.contract?.id}
     onContract={id => setContext({ ...context, contract: contractsOf(context.client?.id).find(item => item.id === id), account: undefined })}
@@ -156,6 +173,9 @@ export function ConnectedContextBar({ session, context, setContext, call }: Prop
         project: { id: project.id, label: projectName(project.id) ?? project.label } });
     }}
     month={month}
+    period={reporting ?? "month"}
+    taxpayers={reporting ? { options: taxpayers.options, id: context.business?.id,
+      onChange: id => setContext({ ...context, business: taxpayers.options.find(item => item.id === id) }) } : undefined}
     onMonth={id => setContext({ ...context, period: { id, label: monthTitle(id) } })}
     problems={problems} />;
 }

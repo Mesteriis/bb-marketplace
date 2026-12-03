@@ -1,0 +1,5 @@
+.ledger-reporting { display: grid; gap: var(--ledger-space-4, 16px); min-width: 0; }
+.ledger-reporting-block { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; }
+.ledger-reporting-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
+.ledger-reporting-head h2 { margin: 0; font-size: var(--ledger-title-section, 15px); font-weight: var(--ledger-title-weight, 650); }
+.ledger-reporting-form { display: grid; gap: var(--ledger-gap, 12px); margin: 0; padding: 0; border: 0; min-width: 0; }

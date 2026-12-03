@@ -110,7 +110,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   const actions = onLogout && h("div", { key: "session", className: "ledger-session-actions" },
     h("button", { type: "button", onClick: onLogout }, "Выйти"));
   const content = h(LedgerContentHeading.Provider, { key: "screen", value: "h2" }, screen);
-  const bar = h(ConnectedContextBar, { key: "context", session, context, setContext, call });
+  const bar = h(ConnectedContextBar, { key: "context", session, context, setContext, call, section });
 
   if (navigation) return h("div", { ref: root, className: "ledger-app ledger-theme @container min-w-0 bg-background text-foreground" },
     h("main", { className: "ledger-main", "aria-labelledby": titleId, tabIndex: -1 },

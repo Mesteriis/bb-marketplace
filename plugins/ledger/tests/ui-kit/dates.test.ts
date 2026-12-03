@@ -32,3 +32,12 @@ test("ввод даты: маска, русский формат и вставк
   assert.equal(parseDay("2.12.2026"), undefined);
   assert.equal(parseDay(""), undefined);
 });
+
+test("квартал месяца: название и сдвиг через границу года", async () => {
+  const { quarterTitle, shiftQuarter } = await import("../../src/ui/kit/dates.ts");
+  assert.equal(quarterTitle("2026-11"), "4 квартал 2026");
+  assert.equal(quarterTitle("2026-01"), "1 квартал 2026");
+  assert.equal(shiftQuarter("2026-11", 1), "2027-01");
+  assert.equal(shiftQuarter("2026-02", -1), "2025-10");
+  assert.equal(shiftQuarter("2026-05", 0), "2026-04");
+});

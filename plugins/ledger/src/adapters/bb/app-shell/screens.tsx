@@ -1,17 +1,15 @@
 import { DocumentArchive } from "../documents/panel.tsx";
-import { useMemo, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import { useMemo, useState } from "react";
 import { z } from "zod";
 import { generalExpenseProject } from "../../../core/expenses/contracts.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
-import { quarterRpcSchemas, type QuarterRequest } from "../../../core/export/model.ts";
-import { downloadFinanceFile } from "../finance-screens/resource.ts";
 import { settlement, type RegistryRecord } from "../../../core/registry/model.ts";
 import { registrySchema } from "./registry-catalog.ts";
-import { sessionRegistry } from "./context-bar.tsx";
+import { reportingPeriods, sessionRegistry } from "./context-bar.tsx";
+import { TaxpayerScreen } from "./reporting.tsx";
 import { reportingSchema } from "./reporting-contract.ts";
 import { validateBankKey } from "../../../core/reconciliation/csv.ts";
-import { InvoiceYearPanel, TaxArchivePanel, TaxPlanningPanel, QuarterExportPanel } from "../finance-screens/index.ts";
+import { InvoiceYearPanel } from "../finance-screens/index.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import { LedgerOperationScreen } from "../operation-screens/index.ts";
 import { ExpenseScopePicker } from "../../../ui/expense-reconciliation/expenses.ts";
@@ -21,7 +19,6 @@ import { MonthChecks, checkSection, type CheckId } from "./activity.tsx";
 import { ConnectedHistory } from "./history.tsx";
 import { ConnectedEvents, ConnectedOverview } from "./overview.tsx";
 import { EmptyState } from "../../../ui/kit/empty-state.tsx";
-import { RowList } from "../../../ui/kit/row-list.tsx";
 import { BackupPanel } from "./backup.tsx";
 import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
 
@@ -33,7 +30,9 @@ const sections: Section[] = ["overview", "history", "close", "invoices", "docume
 export function ledgerScreens(client: LedgerClient): Screens {
   const screens: Screens = { backup: BackupPanel };
   for (const section of sections) {
-    screens[section] = props => <ConnectedScreen key={props.context.client?.id ?? ""} {...props} client={client} section={section} />;
+    // Reporting follows the taxpayer, the other sections the client.
+    screens[section] = props => <ConnectedScreen key={(reportingPeriods[section] ? props.context.business?.id : props.context.client?.id) ?? ""}
+      {...props} client={client} section={section} />;
   }
   return screens;
 }
@@ -44,6 +43,7 @@ type Contract = Extract<RegistryRecord, { kind: "contract" }>;
 
 function ConnectedScreen(props: ConnectedProps) {
   const { call, session, context, section } = props;
+  if (section === "tax" || section === "quarter" || section === "archive") return <TaxpayerScreen {...props} section={section} />;
   if (section === "documents") {
     if (!session.scopes.includes("archive")) return <p role="status">Архив документов недоступен.</p>;
     if (!context.client) return <DocumentArchive call={call} />;
@@ -75,8 +75,6 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     session.scopes.includes("registry")
     ? settlement.nullable().parse(await call("registry.settlementForContract", scope)) : undefined);
   const [account, setAccount] = useState("");
-  const [taxpayer, setTaxpayer] = useState("");
-  const [periodId, setPeriodId] = useState("");
   const [documents, setDocuments] = useState(false);
   const [general, setGeneral] = useState(false);
   const [formError, setFormError] = useState("");
@@ -95,30 +93,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const period = useMemo(() => contract ? { contractId: contract.id, month } : undefined, [contract, month]);
   const bankAccounts = useMemo(() => [...new Set([...(catalog?.accounts ?? []), ...(account ? [account] : [])])], [account, catalog]);
   const invoiceKeys = useMemo(() => catalog?.invoices ?? [], [catalog]);
-  const periods = catalog?.periods.filter(row => row.kind === "period") ?? [];
-  const selectedPeriod = periods.find(row => row.id === periodId) ?? periods[0];
-  const businesses = records?.businesses.filter(row => row.kind === "business") ?? [];
-  const quarterClient = records?.clients.find(row => row.kind === "client" && row.id === (selected?.clientId ?? project?.clientId));
-  const quarterTaxpayer = businesses.find(row => row.id === taxpayer)?.id
-    ?? (quarterClient?.kind === "client" ? quarterClient.businessId : "");
-  const taxpayerId = taxpayer || selectedPeriod?.taxpayerId || catalog?.taxDates[0]?.taxpayerId || "";
-  const taxDates = [...new Set(catalog?.taxDates.filter(row => row.taxpayerId === taxpayerId).map(row => row.on))].sort();
   const unavailable = (message: string) => <p role="status">{message}</p>;
-
-  async function addPeriod(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const values = new FormData(event.currentTarget);
-    const id = crypto.randomUUID();
-    try {
-      await call("taxArchive.add", { kind: "period", id, taxpayerId: values.get("taxpayer"),
-        year: Number(values.get("year")), code: values.get("code") });
-      setFormError("");
-      setPeriodId(id);
-      await refresh();
-    } catch (error) {
-      setFormError(error instanceof Error ? error.message : "Не удалось создать период AEAT.");
-    }
-  }
 
   if (reporting.status === "loading" || registrySettlement.status === "loading") return unavailable("Загрузка данных Ledger…");
   if (reporting.status === "error" || registrySettlement.status === "error") return <p role="alert">Не удалось загрузить данные Ledger.</p>;
@@ -219,50 +194,9 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
           outgoingNote={contract ? undefined : "Исходящие счета появятся после выбора договора autónomo в строке над разделом."} />
         : billingUnavailable();
       break;
-    case "tax":
-      panel = taxpayerId && taxDates.length
-        ? <TaxPlanningPanel client={client} taxpayerId={taxpayerId} bankAccounts={bankAccounts} context={scope}
-          periods={taxDates.map(on => ({ on, label: on }))} />
-        : unavailable("Нет подтверждённых налоговых периодов для планирования.");
-      break;
-    case "quarter":
-      if (project && quarterTaxpayer && (!context.client || (catalog?.settlement?.contour === "autonomo" && catalog.settlement.currency === "EUR"))) {
-        const input = {
-          projectId: project.id, taxpayerId: quarterTaxpayer, year: Number(month.slice(0, 4)),
-          quarter: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).parse(Math.ceil(Number(month.slice(5)) / 3)),
-          accounts: bankAccounts, questions: [],
-        };
-        panel = <SelectedQuarter client={client} input={input} openArchive={() => navigate("archive")} />;
-      } else {
-        panel = unavailable(!project ? "Выберите проект в строке над разделом." : "Для квартального пакета выберите проект и налогоплательщика.");
-      }
-      break;
-    case "archive":
-      if (context.client && !taxpayerId) {
-        panel = unavailable("Для выбранного договора нет подтверждённых периодов AEAT.");
-        break;
-      }
-      panel = <>
-        <ArchivedQuarters call={call} projectIds={context.client ? projectIds : undefined} taxpayerId={context.client ? taxpayerId : undefined} openQuarter={() => navigate("quarter")} />
-        <form onSubmit={event => void addPeriod(event)}>
-          <label>Налогоплательщик <input name="taxpayer" defaultValue={taxpayerId} readOnly={!!scope} required /></label>
-          <label>Год <input name="year" type="number" defaultValue={month.slice(0, 4)} min="1" max="9999" required /></label>
-          <label>Код периода <input name="code" placeholder="4T" required /></label>
-          <button type="submit">Создать период AEAT</button>
-        </form>
-        {periods.length > 0 && <label>Период AEAT <select value={selectedPeriod?.id ?? ""} onChange={event => setPeriodId(event.target.value)}>
-          {periods.map(row => <option key={row.id} value={row.id}>{row.taxpayerId} · {row.year} · {row.code}</option>)}
-        </select></label>}
-        {selectedPeriod
-          ? <TaxArchivePanel client={client} periodId={selectedPeriod.id} taxpayerId={selectedPeriod.taxpayerId} />
-          : unavailable("В архиве AEAT пока нет периодов.")}
-      </>;
-      break;
   }
 
   return <>
-    {section === "tax" && !context.client && <label>Налогоплательщик <input value={taxpayerId}
-      onChange={event => setTaxpayer(event.target.value)} /></label>}
     {section === "bank" && catalog?.invoiceConflicts.length ? <section role="status">
       <p>Сверка недоступна для счетов с неоднозначным номером.</p>
       <ul>{catalog.invoiceConflicts.map(({ archive, year, number }) =>
@@ -273,51 +207,3 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   </>;
 }
 
-function SelectedQuarter({ client, input, openArchive }: {
-  client: LedgerClient; input: Omit<QuarterRequest, "id">; openArchive(): void;
-}) {
-  const requests = useRef(new Map<string, string>());
-  const key = JSON.stringify(input);
-  let id = requests.current.get(key);
-  if (!id) {
-    id = crypto.randomUUID();
-    requests.current.set(key, id);
-  }
-  return <QuarterExportPanel client={client} request={{ ...input, id }} openArchive={openArchive} />;
-}
-
-function ArchivedQuarters({ call, openQuarter, projectIds, taxpayerId }: Pick<LedgerScreenProps, "call"> & {
-  openQuarter(): void; projectIds?: readonly string[]; taxpayerId?: string;
-}) {
-  const { data } = useFinanceData(async () =>
-    quarterRpcSchemas["export.listArchivedQuarters"].output.parse(await call("export.listArchivedQuarters", {}))
-      .filter(row => !projectIds || (projectIds.includes(row.projectId) && row.taxpayerId === taxpayerId)));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function open(id: string) {
-    setBusy(true);
-    setError("");
-    try {
-      const file = quarterRpcSchemas["export.readQuarter"].output.parse(await call("export.readQuarter", { id, format: "zip" }));
-      if (!file || file.metadata.id !== id) throw new Error("Сохранённая версия пакета недоступна.");
-      const { year, quarter, version } = file.metadata;
-      downloadFinanceFile(`gestoria-${year}-Q${quarter}-v${version}.zip`, file.contentBase64, "application/zip");
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Не удалось открыть пакет.");
-    } finally {
-      setBusy(false);
-    }
-  }
-  return <section className="ledger-record-card" aria-label="Архив пакетов">
-    <h2>Архив пакетов</h2>
-    {data.status === "loading" && <p role="status">Загрузка пакетов…</p>}
-    {data.status === "error" && <p role="alert">{data.message}</p>}
-    {data.status === "ready" && (data.value.length === 0 ? <EmptyState>В архиве пока нет пакетов.</EmptyState> :
-      <RowList items={data.value.map(row => ({
-        id: row.id, title: `${row.year} · ${row.quarter} квартал`, detail: `${row.taxpayerId} · ${row.projectId}`,
-        meta: `версия ${row.version}`, action: { label: "Открыть пакет", disabled: busy, onClick: () => void open(row.id) },
-      }))} />)}
-    <button type="button" onClick={openQuarter}>К квартальному пакету</button>
-    {error && <p role="alert">{error}</p>}
-  </section>;
-}

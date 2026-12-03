@@ -48,6 +48,8 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   await add({ kind: "business", id: "synthetic-business", name: "Synthetic company" });
   // The client's own business keeps synthetic-business a taxpayer outside settlements, read with no client chosen.
   await add({ kind: "business", id: "stand-business", name: "Stand company" });
+  // Reporting is chosen by business: the annual VAT taxpayer is one too.
+  await add({ kind: "business", id: "annual-taxpayer", name: "Annual company" });
   await add({ kind: "client", id: "saved-client", businessId: "stand-business", name: "Клиент из копии" });
   await add({ kind: "project", id: "synthetic-project", clientId: "saved-client", name: "Проект стенда",
     jiraInstance: "synthetic-jira", jiraProjectKey: "TEST" });
@@ -194,9 +196,13 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   // Tax archive, tax planning and old accounts belong to no settlement: the rest of the walk has no client chosen.
   await optionSelect("saved-client").selectOption("");
   await button("Архив AEAT").click();
-  await text("В архиве AEAT пока нет периодов.").waitFor();
-  await page.getByLabel("Налогоплательщик").fill("synthetic-business");
-  await page.getByLabel("Год").fill("2026");
+  // Reporting belongs to a business: the bar asks for the taxpayer, here the one without settlements.
+  const taxpayer = page.getByRole("region", { name: "Контекст расчётов" }).getByRole("combobox", { name: "Предприниматель", exact: true });
+  await taxpayer.selectOption("synthetic-business");
+  await text("За 2026 год в архиве AEAT нет периодов этого предпринимателя.").waitFor();
+  await button("Новый период").click();
+  assert.equal(await page.getByLabel("Налогоплательщик").inputValue(), "synthetic-business");
+  await page.getByLabel("Год", { exact: true }).fill("2026");
   await page.getByLabel("Код периода").fill("4T");
   await button("Создать период AEAT").click();
   await page.getByRole("heading", { name: "Архив AEAT · 2026 / 4T" }).waitFor();
@@ -228,9 +234,9 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   assert.deepEqual(Buffer.from(payload.contentBase64, "base64"), pdf);
 
   await button("Налоговое планирование").click();
-  await page.getByLabel("Налогоплательщик").fill("another-taxpayer");
-  await text("Нет подтверждённых налоговых периодов для планирования.").waitFor();
-  await page.getByLabel("Налогоплательщик").fill("synthetic-business");
+  await taxpayer.selectOption("stand-business");
+  await text(/^За 2026 год у предпринимателя нет подтверждённых налоговых периодов\./).waitFor();
+  await taxpayer.selectOption("synthetic-business");
   await page.getByLabel("Профиль для подтверждения").selectOption("draft");
   await page.getByLabel("Дата подтверждения").fill("2026-11-01");
   await page.getByLabel("Gestoría", { exact: true }).fill("Gestoría стенда");
@@ -273,7 +279,6 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   assert.equal(await button("Импортировать выписку").isDisabled(), true);
 
   await button("Налоговое планирование").click();
-  await page.getByLabel("Налогоплательщик").fill("synthetic-business");
   await page.locator("button").filter({ hasText: /2026.*09/ }).last().click();
   await button("Сверить оплату").click();
   await page.getByRole("heading", { name: "Списания для оплаты q3-receipt" }).waitFor();
@@ -295,22 +300,25 @@ test("вход BB: финансы, повтор CSV, отдельное восс
     verification: { checkedOn: "2027-01-01", gestor: "Стенд", reference: "Стенд" } });
   await rpc("taxPlanning.saveForecast", { token, id: "annual-advance", taxpayerId: "annual-taxpayer",
     profileId: "annual-profile", on: "2027-04-03", component: "advance" });
-  await page.getByLabel("Налогоплательщик").fill("annual-taxpayer");
+  await taxpayer.selectOption("annual-taxpayer");
+  const reportingYear = page.getByRole("region", { name: "Контекст расчётов" }).getByRole("group", { name: "Год отчётности" });
+  await reportingYear.getByRole("button", { name: "Следующий год" }).click();
   await page.locator("button").filter({ hasText: /2027.*12/ }).last().click();
   await button("Найти оплаты в архиве AEAT").click();
   await optionSelect("annual-payment").selectOption("annual-payment");
   await page.getByLabel("Основание привязки").fill("Квитанция подтверждает аванс стенда");
   await button("Привязать годовую оплату").click();
   await text("Квитанция подтверждает аванс стенда").waitFor();
+  await reportingYear.getByRole("button", { name: "Предыдущий год" }).click();
 
-  // The quarter is built for a chosen project; choosing it chooses its client and that client's taxpayer.
+  // The quarter belongs to the taxpayer; its only autónomo project in euros is the package's project.
   await button("Квартальный пакет").click();
-  await text("Выберите проект в строке над разделом.").waitFor();
-  await optionSelect("synthetic-project").selectOption("synthetic-project");
-  assert.equal(await optionSelect("saved-client").first().inputValue(), "saved-client");
+  await taxpayer.selectOption("stand-business");
   await text("Ожидается").waitFor();
   assert.equal(await button("Собрать пакет").isDisabled(), true);
   await button("Счета").click();
+  // Invoices follow the client, which the reporting sections did not need.
+  await optionSelect("saved-client").first().selectOption("saved-client");
   await goToMonth("2026-11");
   await button("Выставить счёт").click({ timeout: 5000 });
   await page.getByLabel("Номер счёта").fill("6");

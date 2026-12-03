@@ -24,6 +24,8 @@ export interface LedgerContext {
   readonly period?: ContextChoice;
   /** The settlement account of the chosen contract, shown in the context bar and the details panel. */
   readonly account?: ContextChoice;
+  /** The taxpayer of the reporting sections (tax planning, quarterly package, AEAT archive); clients do not change it. */
+  readonly business?: ContextChoice;
   /** The once-per-session automatic client choice has run; the owner's later choice, «Все клиенты» included, stays. */
   readonly autoChecked?: boolean;
   /** «Время и встречи» opens on this tab, e.g. from «Разобрать встречи», until the owner picks a tab or leaves the section. */

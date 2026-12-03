@@ -41,3 +41,15 @@ export function parseDay(text: string): string | undefined {
   if (!year || !month || !day || !validDay(Number(year), Number(month), Number(day))) return undefined;
   return `${year}-${month}-${day}`;
 }
+
+/** `4 квартал 2026` for a month id of the quarter. */
+export function quarterTitle(id: string) {
+  const [year, month] = id.split("-").map(Number);
+  return `${Math.ceil(month / 3)} квартал ${year}`;
+}
+
+/** The first month of the quarter `delta` quarters away from the month's quarter. */
+export function shiftQuarter(id: string, delta: number) {
+  const [, month] = id.split("-").map(Number);
+  return shiftMonth(id, (Math.ceil(month / 3) - 1) * 3 + 1 - month + delta * 3);
+}
