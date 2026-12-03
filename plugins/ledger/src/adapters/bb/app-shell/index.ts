@@ -30,6 +30,8 @@ export interface LedgerContext {
   readonly autoChecked?: boolean;
   /** «Время и встречи» opens on this tab, e.g. from «Разобрать встречи», until the owner picks a tab or leaves the section. */
   readonly timeTab?: "meetings";
+  /** «Расходы и компенсации» opens with the «К компенсации» filter, e.g. from the overview, until the owner changes it. */
+  readonly expenseFilter?: "compensation";
 }
 
 export interface LedgerScreenProps {

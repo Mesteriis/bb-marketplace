@@ -81,7 +81,8 @@ function MonthOverview({ call, session, navigate, setContext, month, timeZone, c
       // A row opens its own month; meeting rows lead to the queue itself.
       setContext(current => ({ ...current,
         ...rowMonth && rowMonth !== current.period?.id ? { period: { id: rowMonth, label: monthTitle(rowMonth) } } : {},
-        ...target === "time" ? { timeTab: "meetings" as const } : {} }));
-      navigate(target);
+        ...target === "time" ? { timeTab: "meetings" as const } : {},
+        ...target === "compensation" ? { expenseFilter: "compensation" as const } : {} }));
+      navigate(target === "compensation" ? "expenses" : target);
     }} />;
 }

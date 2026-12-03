@@ -105,6 +105,12 @@ export function Overview(props: OverviewProps) {
               : !problem("bank") && <span className="ledger-badge" data-tone="success">Подтверждено</span>}
           </p>
         </Card>}
+        {value?.compensation && value.compensation.due.length > 0 && <Card title="К компенсации"
+          action={<Button rank="quiet" onClick={() => navigate("compensation")}>Открыть траты</Button>}>
+          <p className="ledger-overview-muted">{value.compensation.client}</p>
+          <p className="ledger-overview-figure">{value.compensation.due.map(row =>
+            <strong key={row.currency}>{amount(row.minor, row.currency)}</strong>)}</p>
+        </Card>}
         {props.hours && <Card title="Часы месяца" action={props.onRefreshHours &&
           <Button rank="quiet" onClick={props.onRefreshHours}>Обновить часы</Button>}>{loading(props.hours, hours => <>
           <p className="ledger-overview-figure"><strong>{hours.total}</strong></p>

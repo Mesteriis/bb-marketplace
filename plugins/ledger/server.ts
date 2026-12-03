@@ -353,7 +353,7 @@ export default function plugin(bb: BbPluginApi) {
         }
       };
       return overviewOf({
-        db, timeZone, permitted,
+        db, timeZone, permitted, compensationDue: clientId => expenseMarks.due(clientId),
         settlement(clientId, contractId) {
           const owned = accounting.contract(contractId);
           return owned?.clientId === clientId ? accounting.current({ clientId, contractId }) ?? null : null;

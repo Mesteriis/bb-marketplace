@@ -130,6 +130,15 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
   }, { experimental_discoverable: false });
 
   return {
+    /** The client's name and what it still has to reimburse (marked and invoiced, unpaid), per currency. */
+    due(clientId: string) {
+      const name = db.prepare("SELECT json_extract(body, '$.name') AS name FROM ledger_registry_records WHERE kind='client' AND id=?")
+        .get(clientId)?.name;
+      const totals = compensationTotals(ledger().map(item => ({ ...item.expense, compensation: item.compensation })), 0);
+      return { client: typeof name === "string" ? name : clientId,
+        due: totals.filter(row => row.clientId === clientId && row.dueMinor !== "0")
+          .map(row => ({ currency: row.currency, minor: row.dueMinor })) };
+    },
     /**
      * The close's compensation in EUR: the expenses on offer and those this calculation already holds; other
      * currencies need the owner's conversion.
