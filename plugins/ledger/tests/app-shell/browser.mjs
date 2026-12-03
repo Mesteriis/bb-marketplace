@@ -111,7 +111,7 @@ test("entry enforces Retry-After, preserves WorkScreens navigation and clears pr
   const client = page.getByRole("combobox", { name: "Клиент", exact: true });
   await client.selectOption("client");
   await section("Договоры").click();
-  await page.getByText("Открыть T-01", { exact: true }).waitFor();
+  await page.getByRole("region", { name: "Договор T-01" }).waitFor();
   assert.equal(await client.inputValue(), "client");
 
   for (const screen of ["Закрытие месяца", "Счета"]) {
@@ -121,7 +121,7 @@ test("entry enforces Retry-After, preserves WorkScreens navigation and clears pr
   }
   assert.deepEqual(billingCalls, []);
   await section("Договоры").click();
-  await page.getByText("Открыть T-01", { exact: true }).waitFor();
+  await page.getByRole("region", { name: "Договор T-01" }).waitFor();
 
   await page.setViewportSize({ width: 390, height: 844 });
   const menu = button("Меню разделов");

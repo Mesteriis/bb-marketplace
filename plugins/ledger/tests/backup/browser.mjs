@@ -125,12 +125,12 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   const optionSelect = value => page.locator("select").filter({ has: page.locator(`option[value="${value}"]`) });
   await optionSelect("saved-client").selectOption("saved-client");
   await button("Договоры").click();
-  await text("Открыть ITQ").click();
+  await page.getByRole("region", { name: "Договор ITQ" }).waitFor();
   await text("Проверить ставку на дату").click();
   await page.getByLabel("Проект для проверки ставки").selectOption("synthetic-project");
   await page.getByLabel("Дата проверки ставки").fill("2026-11-20");
   await button("Найти ставку").click();
-  await page.getByText(/^Проект стенда · 2026-11-20 · /).waitFor();
+  await page.getByText(/^Проект стенда · 20\.11\.2026 · /).waitFor();
   await button("История").click();
   await page.getByRole("region", { name: "Лента событий" }).getByText(/synthetic-rate/).first().waitFor();
 

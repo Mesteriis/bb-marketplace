@@ -85,3 +85,12 @@
   .ledger-work .lw-fields { grid-template-columns: minmax(0, 1fr); }
   .ledger-work .lw-card { padding: var(--ledger-gap, 12px); }
 }
+.ledger-work .lw-form { display: grid; gap: var(--ledger-gap, 12px); margin: 0; padding: 0; border: 0; min-width: 0; }
+.ledger-contract { display: grid; gap: var(--ledger-gap, 12px); }
+.ledger-contract-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: var(--ledger-space-2, 8px) var(--ledger-gap, 12px); margin: 0; }
+.ledger-contract-facts div { display: grid; gap: 2px; min-width: 0; }
+.ledger-contract-facts dt { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-contract-facts dd { margin: 0; overflow-wrap: anywhere; }
+.ledger-contract-source { white-space: pre-line; }
+.ledger-contract-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
+.ledger-contract-head h3 { margin: 0; font-size: var(--ledger-title-card, 13px); font-weight: var(--ledger-title-weight, 650); }

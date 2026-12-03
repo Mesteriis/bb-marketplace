@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Field } from "../../kit/field.tsx";
 import { conversionCurrencyMessage, updateInput } from "../../../core/registry/model.ts";
 import { isTimeZone } from "../../../core/time/time-zone.ts";
 import { Feedback, Form, useMutation, value as fieldValue } from "../primitives.tsx";
@@ -18,7 +19,9 @@ type FormProps<K extends Editable["kind"]> = {
 
 /** `wide` spans the whole field row so long names and addresses stay readable. */
 function TextField({ label, wide, ...input }: ComponentProps<"input"> & { label: string; wide?: boolean }) {
-  return <label className={wide ? "lw-field-wide" : undefined}>{label}<input {...input} /></label>;
+  return <Field label={label} wide={wide}>{control => <input {...input} {...control}
+    aria-describedby={[input["aria-describedby"], control["aria-describedby"]].filter(Boolean).join(" ") || undefined}
+    aria-invalid={input["aria-invalid"] ?? control["aria-invalid"]} />}</Field>;
 }
 
 function readText(data: FormData, key: string, previous?: string) {

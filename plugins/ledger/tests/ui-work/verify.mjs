@@ -124,7 +124,7 @@ async function verifyRegistry(width, colorScheme) {
     await field("Надбавка, ₽ за евро").fill("2");
     await field("Основание").fill("Условие договора");
     await button("Сохранить договор").click();
-    await page.getByText("Открыть T-02", { exact: true }).waitFor();
+    await page.getByRole("heading", { name: "T-02", exact: true }).waitFor();
     assert.deepEqual(await inputs("add"), [
       { kind: "business", id: "testovyy-predprinimatel", name: "Тестовый предприниматель" },
       { kind: "client", id: "testovyy-klient", businessId: "testovyy-predprinimatel",
@@ -202,7 +202,7 @@ async function verifyRegistry(width, colorScheme) {
     assert.equal(await field("Надбавка, ₽ за евро").inputValue(), "2");
     await field("Номер договора").fill("T-02b");
     await button("Сохранить договор").click();
-    await page.getByText("Открыть T-02b", { exact: true }).waitFor();
+    await page.getByRole("heading", { name: "T-02b", exact: true }).waitFor();
     assert.deepEqual((await inputs("update")).at(-1), {
       kind: "contract", id: "t-02", clientId: "testovyy-klient", reference: "T-02b", paymentTermDays: 0,
       conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Условие договора" },
@@ -223,7 +223,7 @@ async function verifyRegistry(width, colorScheme) {
     await button("Сменить права").click();
     assert.equal(await button("Новый договор").count(), 0);
     assert.equal(await button("Изменить договор").count(), 0);
-    await page.getByText("Открыть T-02b", { exact: true }).waitFor();
+    await page.getByRole("heading", { name: "T-02b", exact: true }).waitFor();
     assert.deepEqual(errors, []);
     console.log(`PASS: registry create/edit and keyboard at ${width}px, ${colorScheme}`);
   } finally {
@@ -334,36 +334,44 @@ async function verifyExistingScreens() {
   await shown("TEST");
   await button("Маршрут договоров").click();
   await heading("Договоры").waitFor();
-  await page.getByText("Открыть T-01", { exact: true }).click();
-  await shown("Версия 1");
-  await page.getByText("Добавить версию", { exact: true }).click();
+  // The contract card is open at once: facts, versions and rates.
+  const card = page.getByRole("region", { name: "Договор T-01" });
+  assert.deepEqual(await card.locator(".ledger-contract-facts div").evaluateAll(rows => rows.map(row => [row.querySelector("dt").textContent, row.querySelector("dd").textContent])), [
+    ["Номер", "T-01"], ["Срок оплаты", "Не указан"], ["Правило пересчёта", "Курс ЦБ РФ с надбавкой 2 ₽ за евро"], ["Основание правила", "Условие\nдоговора"],
+  ]);
+  const versionTable = card.getByRole("table", { name: "Версии договора" });
+  assert.deepEqual(await versionTable.locator("thead th").allTextContents(), ["Номер", "Дата начала", "Основание", "Подписанный файл", "Действия"]);
+  await versionTable.getByRole("cell", { name: "Версия 1", exact: true }).waitFor();
+  await button("Новая версия").click();
   await field("Номер версии").fill("2");
   await field("Дата начала версии").fill("2026-11-01");
   await field("Источник версии").fill("Дополнение");
   await button("Сохранить версию").click();
-  await shown("Версия 2");
+  await versionTable.getByRole("cell", { name: "Версия 2", exact: true }).waitFor();
+  assert.deepEqual(await versionTable.locator("tbody tr").first().locator("td").evaluateAll(cells => cells.slice(0, 3).map(cell => cell.textContent)),
+    ["Версия 2", "01.11.2026", "Дополнение"]);
   const [version] = await calls("add");
   assert.deepEqual({ ...version, id: undefined }, {
     id: undefined, kind: "contractVersion", contractId: "contract", version: 2, startsOn: "2026-11-01", source: "Дополнение",
   });
 
-  await page.getByText("Приложить подписанный файл", { exact: true }).first().click();
+  await versionTable.getByRole("button", { name: "Приложить подписанный файл" }).first().click();
   await field("Подписанный файл").filter({ visible: true }).setInputFiles({
     name: "signed.txt", mimeType: "text/plain", buffer: Buffer.from("abc"),
   });
   await field("Дата подписания").filter({ visible: true }).fill("2026-11-02");
   await button("Загрузить файл").click();
   // The chosen name is on screen before the upload; the uploaded file is listed under its name with a download.
-  await page.locator(".lw-row").filter({ hasText: "signed.txt" }).getByRole("button", { name: "Скачать", exact: true }).waitFor();
+  await versionTable.getByRole("button", { name: "Открыть signed.txt", exact: true }).waitFor();
   const [, file] = await calls("add");
   assert.equal(file.versionId, version.id);
   assert.equal(file.contentBase64, "YWJj");
-  const [download] = await Promise.all([page.waitForEvent("download"), button("Скачать").click()]);
+  const [download] = await Promise.all([page.waitForEvent("download"), button("Открыть signed.txt").click()]);
   assert.equal(download.suggestedFilename(), "signed.txt");
   assert.equal(await readFile(await download.path(), "utf8"), "abc");
   assert.deepEqual(await calls("file"), [{ id: file.id }]);
 
-  await page.getByText("Добавить ставку", { exact: true }).click();
+  await button("Новая ставка").click();
   await field("Тариф в минимальных единицах валюты").fill("123401");
   await field("Код валюты").fill("EUR");
   await field("Действует с").fill("2026-11-01");
@@ -379,7 +387,9 @@ async function verifyExistingScreens() {
   assert.equal(rate.minor, "123401");
   assert.equal(rate.projectId, "project");
   assert.equal(rate.endsBefore, null);
-  await page.getByText("Закрыть ставку", { exact: true }).click();
+  const rateTable = card.getByRole("table", { name: "Ставки договора" });
+  assert.deepEqual(await rateTable.locator("thead th").allTextContents(), ["Проект", "Ставка", "С", "До (исключая)", "Основание", "Действия"]);
+  await rateTable.getByRole("button", { name: "Закрыть ставку" }).first().click();
   await field("Действует до (исключая)").first().fill("2026-12-01");
   await button("Сохранить окончание").click();
   await shown("Период ставки закрыт.");
@@ -402,13 +412,13 @@ async function verifyExistingScreens() {
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       assert.equal(await rateChecks(), 1, `Блок проверки ставки при ширине ${width}, тема ${colorScheme}`);
-      const tariffLines = await page.getByRole("cell", { name: "1 234,01 €/ч", exact: true }).evaluate(cell => {
+      const tariffLines = await page.getByRole("table", { name: "Ставки договора" }).locator("td", { hasText: "1\u00a0234,01\u00a0€/ч" }).first().evaluate(cell => {
         const range = document.createRange();
         range.selectNodeContents(cell);
         return new Set([...range.getClientRects()].filter(rect => rect.width > 0).map(rect => Math.round(rect.top))).size;
       });
       assert.equal(tariffLines, 1, `Тариф ставки в одну строку при ширине ${width}, тема ${colorScheme}`);
-      const brokenWords = await page.locator("table.lw-rates").evaluate(table => [...table.querySelectorAll("th, td")]
+      const brokenWords = await page.getByRole("table", { name: "Ставки договора" }).evaluate(table => [...table.querySelectorAll("th, td")]
         .flatMap(cell => [...cell.textContent.matchAll(/[^\s]+/g)].filter(match => {
           const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
           let offset = 0;
@@ -447,7 +457,7 @@ async function verifyExistingScreens() {
   await source.evaluate(node => node.setSelectionRange("Условие\n".length, node.value.length));
   await page.keyboard.insertText("соглашения");
   await button("Сохранить договор").click();
-  await shown("Открыть T-01b");
+  await page.getByRole("heading", { name: "T-01b", exact: true }).waitFor();
   assert.deepEqual(await calls("update"), [{
     kind: "contract", id: "contract", reference: "T-01b", clientId: "client", importedArchive: "synthetic-archive",
     conversion: { kind: "cbr_surcharge", surcharge: "2", source: "Условие\nсоглашения" },
@@ -456,6 +466,8 @@ async function verifyExistingScreens() {
   console.log("PASS: edited the second line of the conversion source and kept its line break");
 
   await button("Ошибка сохранения").click();
+  // A saved version closes its form; it opens again from «Новая версия».
+  await button("Новая версия").click();
   await field("Номер версии").fill("3");
   await field("Дата начала версии").fill("2026-12-01");
   await field("Источник версии").fill("Дополнение");
@@ -464,7 +476,7 @@ async function verifyExistingScreens() {
   assert.equal(await page.getByText("Версия 3", { exact: true }).count(), 0);
   await button("Сменить права").click();
   await shown("Подписанные файлы доступны владельцу.");
-  assert.equal(await button("Скачать").count(), 0);
+  assert.equal(await page.getByRole("button", { name: /^Открыть .*signed/ }).count(), 0);
   assert.equal(await button("Сохранить версию").count(), 0);
   await button("Сменить права").click();
   if (process.env.LEDGER_WORK_CAPTURE) await page.screenshot({ path: process.env.LEDGER_WORK_CAPTURE + "/contracts.png" });

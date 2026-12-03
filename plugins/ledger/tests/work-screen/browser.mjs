@@ -101,10 +101,8 @@ test("the mounted WorkScreens save client settlement and discard private data on
   await client.selectOption("client");
   assert.equal(await contract.inputValue(), "");
   await button("Маршрут договоров").click();
-  const firstContract = page.getByText("Открыть T-01", { exact: true });
-  await firstContract.click();
-  const contractDetails = page.locator("details").filter({ has: firstContract });
-  await contractDetails.getByText("Добавить версию", { exact: true }).click();
+  const contractDetails = page.getByRole("region", { name: "Договор T-01" });
+  await contractDetails.getByRole("button", { name: "Новая версия", exact: true }).click();
   await contractDetails.getByLabel("Номер версии").fill("1");
   await contractDetails.getByLabel("Дата начала версии").fill("2026-01-01");
   await contractDetails.getByLabel("Источник версии").fill("Договор");

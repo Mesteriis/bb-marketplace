@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { Button } from "../kit/button.tsx";
 import { rateAt, recordInput, validateRatePeriod, type RegistryRecord } from "../../core/registry/model.ts";
-import { Card, DateLabel, Empty, Feedback, Form, Row, useMutation, useRequestId, value } from "./primitives.tsx";
+import { currencyPlaces } from "../../core/money.ts";
+import { DataTable, type TableRow } from "../kit/data-table.tsx";
+import { formatDay } from "../kit/dates.ts";
+import { Field } from "../kit/field.tsx";
+import { Disclosure } from "../disclosure/index.ts";
+import { amount } from "../kit/money.ts";
+import { Card, Empty, Feedback, Form, useMutation, useRequestId, value } from "./primitives.tsx";
 import { ContractForm } from "./registry-forms/index.tsx";
 import type { WorkScreensProps } from "./types.ts";
 import { DateField } from "../kit/date-field.tsx";
@@ -10,12 +16,7 @@ import { FileField } from "../kit/file-field.tsx";
 type RecordOf<K extends RegistryRecord["kind"]> = Extract<RegistryRecord, { kind: K }>;
 
 function formatRate(rate: RecordOf<"rate">) {
-  const format = new Intl.NumberFormat("ru", { style: "currency", currency: rate.currency });
-  const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
-  const minor = BigInt(rate.minor);
-  const divisor = 10n ** BigInt(digits);
-  return format.formatToParts(minor / divisor).map(part => part.type === "fraction"
-    ? (minor % divisor).toString().padStart(digits, "0") : part.value).join("") + "/ч";
+  return `${amount(rate.minor, rate.currency, currencyPlaces(rate.currency))}/ч`;
 }
 
 async function encodeFile(file: File) {
@@ -35,8 +36,7 @@ function RateLookup({ contractId, projectId, projects, lookup }: {
   const mutation = useMutation();
   const [result, setResult] = useState<{ on: string; project: string; rate: RecordOf<"rate"> | null }>();
   const choices = projects.filter(project => !projectId || project.id === projectId);
-  return <details>
-    <summary>Проверить ставку на дату</summary>
+  return <Disclosure label="Проверить ставку на дату">
     <Form rank="secondary" label="Найти ставку" pending={mutation.pending} submit={data => mutation.run(async () => {
       const query = rateAt.parse({ contractId, projectId: value(data, "rateProject"), on: value(data, "rateDate") });
       const project = choices.find(row => row.id === query.projectId);
@@ -44,16 +44,24 @@ function RateLookup({ contractId, projectId, projects, lookup }: {
       setResult(undefined);
       setResult({ on: query.on, project: project.name, rate: await lookup(query) });
     }, "Проверка ставки завершена.")}>
-      <label>Проект для проверки ставки<select name="rateProject" required defaultValue={projectId ?? ""}>
+      <Field label="Проект для проверки ставки">{control => <select {...control} name="rateProject" required defaultValue={projectId ?? ""}>
         <option value="">Выберите проект</option>
         {choices.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-      </select></label>
-      <DateField label="Дата проверки ставки" name="rateDate" required />
+      </select>}</Field>
+      <Field label="Дата проверки ставки">{control => <DateField {...control} name="rateDate" required />}</Field>
     </Form>
-    {result && <p role="status">{result.project} · {result.on} · {result.rate ? formatRate(result.rate) : "Ставка не найдена"}</p>}
+    {result && <p role="status">{result.project} · {formatDay(result.on)} · {result.rate ? formatRate(result.rate) : "Ставка не найдена"}</p>}
     <Feedback mutation={mutation} />
-  </details>;
+  </Disclosure>;
 }
+
+function conversionText(contract: RecordOf<"contract">) {
+  const rule = contract.conversion;
+  if (!rule || rule.kind === "none") return { rule: "Без пересчёта", source: "—" };
+  return { rule: `Курс ЦБ РФ с надбавкой ${rule.surcharge} ₽ за евро`, source: rule.source };
+}
+
+type Opened = { what: "version" | "rate" | "file" | "close"; id?: string };
 
 function ContractDetails({ contract, registry, projects, projectId }: {
   contract: RecordOf<"contract">;
@@ -69,7 +77,10 @@ function ContractDetails({ contract, registry, projects, projectId }: {
   const mutation = useMutation();
   const request = useRequestId();
   const [editing, setEditing] = useState(false);
+  const [opened, setOpened] = useState<Opened>();
   const { operations, canEdit, canAccessSignedFiles } = registry;
+  const toggle = (next: Opened) => setOpened(current => current?.what === next.what && current.id === next.id ? undefined : next);
+  const isOpen = (what: Opened["what"], id?: string) => opened?.what === what && opened.id === id;
 
   async function add(fields: object, success: string) {
     const saved = await mutation.run(async () => {
@@ -95,103 +106,118 @@ function ContractDetails({ contract, registry, projects, projectId }: {
   }
 
   const edit = canEdit && operations.update;
-  return <Card title={contract.reference} badge={edit && <Button rank="quiet" aria-expanded={editing}
-    onClick={() => setEditing(previous => !previous)}>Изменить договор</Button>}>
-    {edit && editing && <ContractForm value={contract} operations={operations} records={registry.records}
-      onDone={() => setEditing(false)} />}
-    <details className="lw-details">
-      <summary>Открыть {contract.reference}</summary>
-      <Feedback mutation={mutation} />
-      <div className="lw-grid">
-        <Card title="Версии договора">
-          {!versions.length && <Empty>Версий пока нет.</Empty>}
-          {versions.map(version => <div className="lw-record" key={version.id}>
-            <Row title={`Версия ${version.version}`} detail={<><DateLabel date={version.startsOn} /> · {version.source}</>} />
-            {canAccessSignedFiles && files.filter(file => file.versionId === version.id).map(file =>
-              <Row key={file.id} title={file.name} detail={<>Подписан <DateLabel date={file.signedOn} /></>}>
-                <Button rank="quiet" disabled={mutation.pending} onClick={() => void mutation.run(() => download(file), "Файл получен.")}>
-                  Скачать
-                </Button>
-              </Row>)}
-            {canEdit && canAccessSignedFiles && <details>
-              <summary>Приложить подписанный файл</summary>
-              <Form rank="secondary" label="Загрузить файл" pending={mutation.pending} submit={data => mutation.run(async () => {
-                const file = data.get("file");
-                if (!(file instanceof File)) throw new Error("Выберите подписанный файл.");
-                const fields = {
-                  kind: "signedFile", versionId: version.id, name: file.name,
-                  signedOn: value(data, "signedOn"), contentType: file.type || "application/octet-stream",
-                  contentBase64: await encodeFile(file),
-                };
-                const result = recordInput.safeParse({ ...fields, id: request.identify(fields) });
-                if (!result.success) throw new Error("Проверьте дату подписания, имя и тип файла.");
-                await operations.add(result.data);
-                request.clear();
-              }, "Подписанный файл добавлен.")}>
-                <FileField label="Подписанный файл" name="file" required />
-                <DateField label="Дата подписания" name="signedOn" required />
-              </Form>
-            </details>}
-          </div>)}
-          {!canAccessSignedFiles && <p>Подписанные файлы доступны владельцу.</p>}
-          {canEdit && <details>
-            <summary>Добавить версию</summary>
-            <Form rank="secondary" label="Сохранить версию" pending={mutation.pending} submit={data => add({
-              kind: "contractVersion", contractId: contract.id, version: Number(value(data, "version")),
-              startsOn: value(data, "startsOn"), source: value(data, "source"),
-            }, "Версия добавлена.")}>
-              <label>Номер версии<input name="version" type="number" min="1" step="1" required /></label>
-              <DateField label="Дата начала версии" name="startsOn" required />
-              <label>Источник версии<input name="source" maxLength={500} required /></label>
-            </Form>
-          </details>}
-        </Card>
-        <Card title="Ставки по проектам">
-          {!rates.length && <Empty>Для выбранных проектов ставок пока нет.</Empty>}
-          {operations.rateOn && !!projects.length && <RateLookup key={`rate-lookup:${projectId ?? ""}`} contractId={contract.id}
-            projectId={projectId} projects={projects} lookup={operations.rateOn} />}
-          {!!rates.length && <table className="lw-rates">
-            <thead><tr><th scope="col">Проект</th><th scope="col">Период ставки</th><th scope="col">Тариф за час</th></tr></thead>
-            <tbody>{rates.map(rate => <tr key={rate.id}>
-              <td>{projects.find(project => project.id === rate.projectId)?.name ?? rate.projectId}</td>
-              <td>
-                {rate.startsOn ? <>с <DateLabel date={rate.startsOn} /></> : "Начало неизвестно"}
-                {rate.endsBefore && <> до <DateLabel date={rate.endsBefore} /> (исключая)</>}
-                {canEdit && rate.startsOn && !rate.endsBefore && <details>
-                  <summary>Закрыть ставку</summary>
-                  <Form rank="secondary" label="Сохранить окончание" pending={mutation.pending} submit={data =>
-                    mutation.run(() => operations.closeRate({ id: rate.id, endsBefore: value(data, "endsBefore") }),
-                      "Период ставки закрыт.")}>
-                    <DateField label="Действует до (исключая)" name="endsBefore" min={rate.startsOn} required />
-                  </Form>
-                </details>}
-              </td>
-              <td>{formatRate(rate)}</td>
-            </tr>)}</tbody>
-          </table>}
-          {canEdit && !!projects.length && <details key={`rate-add:${projectId ?? ""}`}>
-            <summary>Добавить ставку</summary>
-            <Form rank="secondary" label="Сохранить ставку" pending={mutation.pending} submit={data => add({
-              kind: "rate", contractId: contract.id, projectId: value(data, "projectId"), minor: value(data, "minor"),
-              currency: value(data, "currency").toUpperCase(), unit: "hour", source: value(data, "source"),
-              startsOn: value(data, "startsOn"), endsBefore: value(data, "endsBefore") || null,
-            }, "Ставка добавлена.")}>
-              <label>Проект ставки<select name="projectId" required defaultValue={projectId ?? ""}>
-                <option value="">Выберите проект</option>
-                {projects.filter(project => !projectId || project.id === projectId).map(project =>
-                  <option key={project.id} value={project.id}>{project.name}</option>)}
-              </select></label>
-              <label>Тариф в минимальных единицах валюты<input name="minor" inputMode="numeric" pattern="[1-9][0-9]{0,29}" required /></label>
-              <label>Код валюты<input name="currency" pattern="[A-Za-z]{3}" required /></label>
-              <DateField label="Действует с" name="startsOn" required />
-              <DateField label="Действует до (исключая)" name="endsBefore" />
-              <label>Источник ставки<input name="source" maxLength={500} required /></label>
-            </Form>
-          </details>}
-        </Card>
-      </div>
-    </details>
-  </Card>;
+  const conversion = conversionText(contract);
+  const projectName = (id: string) => projects.find(project => project.id === id)?.name ?? id;
+  const versionRows: TableRow[] = versions.map(version => {
+    const signed = files.filter(file => file.versionId === version.id);
+    return {
+      id: version.id,
+      cells: {
+        number: `Версия ${version.version}`, startsOn: formatDay(version.startsOn), source: version.source,
+        file: !canAccessSignedFiles ? "—" : signed.length ? <span className="ledger-cell-actions">{signed.map(file =>
+          <Button key={file.id} rank="quiet" disabled={mutation.pending} aria-label={`Открыть ${file.name}`}
+            onClick={() => void mutation.run(() => download(file), "Файл получен.")}>Открыть</Button>)}</span> : "—",
+        action: canEdit && canAccessSignedFiles ? <Button rank="quiet" aria-expanded={isOpen("file", version.id)}
+          onClick={() => toggle({ what: "file", id: version.id })}>Приложить подписанный файл</Button> : null,
+      },
+      detail: canEdit && canAccessSignedFiles && isOpen("file", version.id) ? <Form rank="secondary" label="Загрузить файл" pending={mutation.pending} submit={data => mutation.run(async () => {
+        const file = data.get("file");
+        if (!(file instanceof File)) throw new Error("Выберите подписанный файл.");
+        const fields = {
+          kind: "signedFile", versionId: version.id, name: file.name,
+          signedOn: value(data, "signedOn"), contentType: file.type || "application/octet-stream",
+          contentBase64: await encodeFile(file),
+        };
+        const result = recordInput.safeParse({ ...fields, id: request.identify(fields) });
+        if (!result.success) throw new Error("Проверьте дату подписания, имя и тип файла.");
+        await operations.add(result.data);
+        request.clear();
+        setOpened(undefined);
+      }, "Подписанный файл добавлен.")}>
+        <Field label="Подписанный файл" wide>{control => <FileField {...control} name="file" required />}</Field>
+        <Field label="Дата подписания">{control => <DateField {...control} name="signedOn" required />}</Field>
+      </Form> : undefined,
+    };
+  });
+  const rateRows: TableRow[] = rates.map(rate => ({
+    id: rate.id,
+    cells: {
+      project: projectName(rate.projectId), rate: formatRate(rate),
+      startsOn: rate.startsOn ? formatDay(rate.startsOn) : "Неизвестно",
+      endsBefore: rate.endsBefore ? formatDay(rate.endsBefore) : "—", source: rate.source,
+      action: canEdit && rate.startsOn && !rate.endsBefore ? <Button rank="quiet" aria-expanded={isOpen("close", rate.id)}
+        onClick={() => toggle({ what: "close", id: rate.id })}>Закрыть ставку</Button> : null,
+    },
+    detail: canEdit && isOpen("close", rate.id) && rate.startsOn ? <Form rank="secondary" label="Сохранить окончание" pending={mutation.pending} submit={data =>
+      mutation.run(async () => {
+        await operations.closeRate({ id: rate.id, endsBefore: value(data, "endsBefore") });
+        setOpened(undefined);
+      }, "Период ставки закрыт.")}>
+      <Field label="Действует до (исключая)">{control => <DateField {...control} name="endsBefore" min={rate.startsOn!} required />}</Field>
+    </Form> : undefined,
+  }));
+
+  return <section className="lw-card ledger-contract" aria-label={`Договор ${contract.reference}`}>
+    <div className="lw-card-head"><h2>{contract.reference}</h2>
+      {edit && <Button rank="quiet" aria-expanded={editing} onClick={() => setEditing(previous => !previous)}>Изменить договор</Button>}</div>
+    {edit && editing ? <ContractForm value={contract} operations={operations} records={registry.records} onDone={() => setEditing(false)} />
+      : <dl className="ledger-contract-facts">
+        <div><dt>Номер</dt><dd>{contract.reference}</dd></div>
+        <div><dt>Срок оплаты</dt><dd>{contract.paymentTermDays === undefined ? "Не указан" : `${contract.paymentTermDays} дн.`}</dd></div>
+        <div><dt>Правило пересчёта</dt><dd>{conversion.rule}</dd></div>
+        <div><dt>Основание правила</dt><dd className="ledger-contract-source">{conversion.source}</dd></div>
+      </dl>}
+    <Feedback mutation={mutation} />
+
+    <div className="ledger-contract-head"><h3>Версии договора</h3>
+      {canEdit && <Button aria-expanded={isOpen("version")} onClick={() => toggle({ what: "version" })}>Новая версия</Button>}</div>
+    {canEdit && isOpen("version") && <Form rank="secondary" label="Сохранить версию" pending={mutation.pending} submit={async data => {
+      const saved = await add({
+        kind: "contractVersion", contractId: contract.id, version: Number(value(data, "version")),
+        startsOn: value(data, "startsOn"), source: value(data, "source"),
+      }, "Версия добавлена.");
+      if (saved) setOpened(undefined);
+      return saved;
+    }}>
+      <Field label="Номер версии">{control => <input {...control} name="version" type="number" min="1" step="1" required />}</Field>
+      <Field label="Дата начала версии">{control => <DateField {...control} name="startsOn" required />}</Field>
+      <Field label="Источник версии" wide>{control => <input {...control} name="source" maxLength={500} required />}</Field>
+    </Form>}
+    {versionRows.length ? <DataTable label="Версии договора" columns={[
+      { key: "number", label: "Номер" }, { key: "startsOn", label: "Дата начала" }, { key: "source", label: "Основание" },
+      { key: "file", label: "Подписанный файл" }, { key: "action", label: "Действия", align: "end" },
+    ]} groups={[{ id: "versions", rows: versionRows }]} /> : <Empty>Версий пока нет.</Empty>}
+    {!canAccessSignedFiles && <p>Подписанные файлы доступны владельцу.</p>}
+
+    <div className="ledger-contract-head"><h3>Ставки по проектам</h3>
+      {canEdit && !!projects.length && <Button aria-expanded={isOpen("rate")} onClick={() => toggle({ what: "rate" })}>Новая ставка</Button>}</div>
+    {canEdit && isOpen("rate") && <Form rank="secondary" label="Сохранить ставку" pending={mutation.pending} submit={async data => {
+      const saved = await add({
+        kind: "rate", contractId: contract.id, projectId: value(data, "projectId"), minor: value(data, "minor"),
+        currency: value(data, "currency").toUpperCase(), unit: "hour", source: value(data, "source"),
+        startsOn: value(data, "startsOn"), endsBefore: value(data, "endsBefore") || null,
+      }, "Ставка добавлена.");
+      if (saved) setOpened(undefined);
+      return saved;
+    }}>
+      <Field label="Проект ставки">{control => <select {...control} name="projectId" required defaultValue={projectId ?? ""}>
+        <option value="">Выберите проект</option>
+        {projects.filter(project => !projectId || project.id === projectId).map(project =>
+          <option key={project.id} value={project.id}>{project.name}</option>)}
+      </select>}</Field>
+      <Field label="Тариф в минимальных единицах валюты">{control => <input {...control} name="minor" inputMode="numeric" pattern="[1-9][0-9]{0,29}" required />}</Field>
+      <Field label="Код валюты">{control => <input {...control} name="currency" pattern="[A-Za-z]{3}" required />}</Field>
+      <Field label="Действует с">{control => <DateField {...control} name="startsOn" required />}</Field>
+      <Field label="Действует до (исключая)">{control => <DateField {...control} name="endsBefore" />}</Field>
+      <Field label="Источник ставки" wide>{control => <input {...control} name="source" maxLength={500} required />}</Field>
+    </Form>}
+    {rateRows.length ? <DataTable label="Ставки договора" columns={[
+      { key: "project", label: "Проект" }, { key: "rate", label: "Ставка", align: "end" }, { key: "startsOn", label: "С" },
+      { key: "endsBefore", label: "До (исключая)" }, { key: "source", label: "Основание" }, { key: "action", label: "Действия", align: "end" },
+    ]} groups={[{ id: "rates", rows: rateRows }]} /> : <Empty>Для выбранных проектов ставок пока нет.</Empty>}
+    {operations.rateOn && !!projects.length && <RateLookup key={`rate-lookup:${projectId ?? ""}`} contractId={contract.id}
+      projectId={projectId} projects={projects} lookup={operations.rateOn} />}
+  </section>;
 }
 
 export function Contracts({ client, registry, projects, projectId }: {

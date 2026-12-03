@@ -1,4 +1,6 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { EmptyState } from "../kit/empty-state.tsx";
+import { FieldGrid } from "../kit/field.tsx";
 import { Button } from "../kit/button.tsx";
 import type { WorkIssue } from "./types.ts";
 
@@ -77,7 +79,7 @@ export function Row({ title, detail, children }: { title: ReactNode; detail: Rea
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="lw-empty">{children}</p>;
+  return <EmptyState>{children}</EmptyState>;
 }
 
 export function Form({ children, label, pending, submit, resetOnSuccess = true, rank = "primary" }: {
@@ -96,9 +98,9 @@ export function Form({ children, label, pending, submit, resetOnSuccess = true, 
   }
 
   return <form onSubmit={handleSubmit}>
-    <fieldset disabled={pending}>
-      <div className="lw-fields">{children}</div>
-      <Button rank={rank === "primary" ? "primary" : "secondary"} type="submit">{label}</Button>
+    <fieldset className="lw-form" disabled={pending}>
+      <FieldGrid>{children}</FieldGrid>
+      <div><Button rank={rank === "primary" ? "primary" : "secondary"} type="submit">{label}</Button></div>
     </fieldset>
   </form>;
 }
