@@ -102,7 +102,7 @@ function Reconciliation({ value, currency, mark }: PayrollReconciliationProps & 
   const toggle = (id: string) => { action.clear(); setOpen(current => current === id ? undefined : id); };
 
   const groups = value.months.map(month => ({
-    id: month.month,
+    id: `${month.month}:${month.document ?? "none"}`,
     label: monthLabel(month),
     rows: month.payments.map((payment): TableRow => {
       const state = paymentState(payment);

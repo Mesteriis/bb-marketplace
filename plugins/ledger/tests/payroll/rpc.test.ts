@@ -98,7 +98,7 @@ async function imported(t: TestContext) {
 }
 
 type View = {
-  months: { month: string; status: string; payments: { key: string; operation: { id: string } | null; state: string; delayDays: number | null; manual: boolean }[] }[];
+  months: { month: string; document: string | null; status: string; payments: { key: string; operation: { id: string } | null; state: string; delayDays: number | null; manual: boolean }[] }[];
   unmatched: { id: string; similar: boolean; mark: unknown }[];
   missingPayslips: string[]; received: { month: string; minor: string }[];
 };
@@ -222,4 +222,15 @@ test("обзор: поступление, учтённое «без счёта»
   assert.deepEqual(await november(), { id: "2026-11", receivedMinor: "100000", spentMinor: "0" });
   await call("payroll.mark", { ...employment, operation: "own-1", action: { kind: "notSalary" } });
   assert.deepEqual(await november(), { id: "2026-11", receivedMinor: "0", spentMinor: "0" });
+});
+
+test("более новый нераспознанный листок того же месяца не вытесняет распознанный: видны оба, сверка по распознанному", async t => {
+  const { call, upload } = await imported(t);
+  await upload("october-scan", 10, payslipPdf(["Скан без текста"]));
+  const view = await call("payroll.view", employment) as View;
+  assert.deepEqual(view.months.map(row => [row.month, row.document, row.status, row.payments.map(p => p.operation?.id ?? null)]), [
+    ["2026-10", "october", "parsed", [ids.oct21, ids.nov05]],
+    ["2026-10", "october-scan", "unrecognized", []],
+    ["2026-09", "september", "unrecognized", []],
+  ]);
 });

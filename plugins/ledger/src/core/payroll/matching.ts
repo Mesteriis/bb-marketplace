@@ -105,7 +105,8 @@ export function reconcilePayroll({ payslips, operations, marks, today }: {
       payments: payments.filter(row => slip.payments?.some(own => paymentKey(own) === row.key)).map(view),
     })),
     ...[...missing].map(month => ({ month, document: null, status: "missing" as const, payments: [] })),
-  ].sort((a, b) => b.month.localeCompare(a.month));
+  // Newest month first; within a month the recognized payslip comes before an unrecognized one.
+  ].sort((a, b) => b.month.localeCompare(a.month) || Number(a.status === "unrecognized") - Number(b.status === "unrecognized"));
 
   return {
     months,
