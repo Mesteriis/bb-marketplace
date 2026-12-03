@@ -178,21 +178,35 @@ export function createSpainTax(deps: SpainTaxDeps) {
   }
 
   const input = () => cashflowInput(deps.cashflow);
+  // The context is counted again only when the data changed (any write on the plugin's database, as the subscriptions
+  // cache does) or the day turned: «Обзор» opened again reuses it.
+  const version = () => Number(db.prepare("SELECT total_changes() AS changes").get()?.changes ?? 0);
+  let cached: { version: number; today: string; ctx: Context } | undefined;
+  const fresh = (today: string) => cached && cached.version === version() && cached.today === today ? cached.ctx : null;
+  function remember(today: string, ctx: Context) {
+    cached = { version: version(), today, ctx };
+    return ctx;
+  }
+  async function current() {
+    const today = deps.today();
+    return fresh(today) ?? remember(today, context(await input()));
+  }
   const inYear = (year: number) => (row: { date: string }) => row.date.startsWith(`${year}-`);
 
   return {
     async quarter(year: number, quarter: number) {
-      return quarterFrom(context(await input()), year, quarter);
+      return quarterFrom(await current(), year, quarter);
     },
     /** The IVA line of «Налоги» on «Обзор» for today's quarter; `null` when the quarter has nothing of the autónomo. */
     envelopeLine(cash: CashflowInput) {
       const today = cash.today;
-      const view = quarterFrom(context(cash), Number(today.slice(0, 4)), Math.ceil(Number(today.slice(5, 7)) / 3));
+      const ctx = fresh(today) ?? remember(today, context(cash));
+      const view = quarterFrom(ctx, Number(today.slice(0, 4)), Math.ceil(Number(today.slice(5, 7)) / 3));
       return view.rows.length ? envelopeVat(view) : null;
     },
     /** Suppliers the invoice does not decide: debits without a Ledger expense, expenses of unknown regime. */
     async suppliers(year: number): Promise<SupplierView[]> {
-      const ctx = context(await input());
+      const ctx = await current();
       const groups = new Map<string, SupplierView & { description: string }>();
       const add = (description: string, date: string, minor: string) => {
         const key = supplierKey(description);
@@ -213,7 +227,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
     },
     /** Every Ledger expense of the year: the supplier's invoice, counted by its date. */
     async invoices(year: number): Promise<InvoiceView[]> {
-      const ctx = context(await input());
+      const ctx = await current();
       return ctx.expenses.filter(inYear(year)).filter(row => !outsideExpenseKinds.has(row.category)).map(row => {
         const raw = ctx.raw.get(invoiceId(row))!;
         return { projectId: row.projectId, expenseId: row.expenseId, supplier: row.supplier, date: row.date, currency: row.currency, minor: row.minor,
@@ -258,7 +272,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const target = yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
         archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime });
       const quarters = [1, 2, 3, 4].filter(quarter => periodFor(year, quarter * 3, "quarterly").from <= today);
-      const ctx = context(cash);
+      const ctx = fresh(today) ?? remember(today, context(cash));
       const view = reconcileYear({ year, quarters, today, activityFrom: cash.regime.startsOn, vat: quarters.map(quarter => quarterFrom(ctx, year, quarter)),
         irpf: target.year === year ? target.quarters.map(row => ({ quarter: row.quarter, estimateMinor: row.estimateMinor })) : [],
         filed: declarations(year) });

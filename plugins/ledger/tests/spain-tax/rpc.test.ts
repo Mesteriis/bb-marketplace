@@ -202,3 +202,16 @@ test("spainTax: списание с USD-счёта, связанное со сч
     [["gest-11", "es_vat", "10000", usd]]);
   assert.equal(view.issues.some(issue => issue.startsWith("Списания не в EUR")), false);
 });
+
+test("spainTax: кэш по версии данных — правка клиента в реестре сразу меняет квартал", async t => {
+  const { bb, call } = await stand(t);
+  await call("registry.add", { kind: "business", id: "biz", name: "Синтетическое дело" });
+  await call("registry.add", { kind: "client", id: "cl", businessId: "biz", name: "Cliente Síntesis" });
+  await call("registry.add", { kind: "contract", id: "ct", clientId: "cl", reference: "C-1", importedArchive: "arch" });
+  bb.storage.database().prepare(`INSERT INTO imported_invoices VALUES ('arch', 2026, 7, '2026-11', 'EUR', '500000', x'00', 'h', x'00', 'p')`).run();
+  const before = await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(before.rows.filter(row => row.kind === "sale").map(row => [row.date, row.treatment]), [["2026-11-30", "unknown_client"]]);
+  await call("registry.update", { kind: "client", id: "cl", businessId: "biz", name: "Cliente Síntesis", country: "US", taxKind: "non_eu_business" });
+  const after = await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(after.rows.filter(row => row.kind === "sale").map(row => [row.treatment, row.boxes]), [["non_eu", ["120"]]]);
+});
