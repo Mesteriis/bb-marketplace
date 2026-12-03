@@ -26,7 +26,7 @@ export interface ZenmoneyScreenProps {
   copy(text: string): Promise<void>;
   /** `move`: the token of `previewMove` — operations already taken over go to the new account too. */
   map(zmAccount: string, account: string | null, move?: string): Promise<SyncCounts>;
-  previewMove(zmAccount: string, account: string): Promise<{ movable: number; kept: number; token: string }>;
+  previewMove(zmAccount: string, account: string): Promise<{ movable: number; kept: number; waiting: number; token: string }>;
   resolve(key: string, action: "link" | "separate" | "dismiss", candidate?: string): Promise<void>;
   mapTag(tag: string, category: string | null): Promise<void>;
 }

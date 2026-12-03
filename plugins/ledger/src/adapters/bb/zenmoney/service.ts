@@ -162,8 +162,8 @@ export function createZenmoneyService(deps: {
      * with the account they went to, new ones follow the new mapping. A closed account takes no new mapping.
      */
     previewMove(zmAccount: string, account: string) {
-      const { movable, kept } = ledger.movePlan(zmAccount, account);
-      return { movable: movable.length, kept, token: sha256(JSON.stringify(["zenmoney-move-v1", zmAccount, account,
+      const { movable, kept, waiting } = ledger.movePlan(zmAccount, account);
+      return { movable: movable.length, kept, waiting, token: sha256(JSON.stringify(["zenmoney-move-v1", zmAccount, account,
         movable.map(link => [link.account, link.id])])) };
     },
     async map(actor: string, zmAccount: string, account: string | null, move?: string): Promise<ApplyCounts> {
@@ -186,7 +186,11 @@ export function createZenmoneyService(deps: {
           if (other) throw new AccountError("conflict", `Счёт ${accountTitle(view)} в ${currency} уже сопоставлен с другим счётом ZenMoney.`);
           store.setMapping(zmAccount, { account, currency });
           if (move !== undefined) {
-            const { movable } = ledger.movePlan(zmAccount, account);
+            const { movable, waiting } = ledger.movePlan(zmAccount, account);
+            if (waiting) {
+              throw new AccountError("conflict", `Сначала решите «Требует решения» по ${waiting} операци${waiting === 1 ? "и" : "ям"} этого счёта: `
+                + "строки выписки ждут ответа и останутся у прежнего счёта.");
+            }
             const token = sha256(JSON.stringify(["zenmoney-move-v1", zmAccount, account, movable.map(link => [link.account, link.id])]));
             if (token !== move) throw new AccountError("conflict", "Предпросмотр переноса устарел: откройте его ещё раз.");
             ledger.move(movable, account);

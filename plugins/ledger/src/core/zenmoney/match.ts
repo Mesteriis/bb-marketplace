@@ -47,7 +47,7 @@ export function suggestAccount(account: { type: string; currency: string | null;
 // Russian ones are written in Latin letters.
 const serviceWords = new Set([
   "compra", "tarjeta", "tarj", "pago", "pagos", "card", "payment", "transfer", "transferencia", "recibo", "bizum", "adeudo",
-  "cargo", "abono", "com", "www", "http", "https", "del", "las", "los", "con", "por", "para", "the", "and", "mktp", "online",
+  "cargo", "abono", "time", "com", "www", "http", "https", "del", "las", "los", "con", "por", "para", "the", "and", "mktp", "online",
   "internet", "oplata", "pokupka", "perevod", "karta", "karty", "operatsiya", "spisanie", "zachislenie", "zenmoney",
   // Cities and countries banks print after the payee.
   "barcelona", "madrid", "valencia", "sevilla", "malaga", "bilbao", "zaragoza", "alicante", "palma", "girona", "tarragona",
@@ -57,7 +57,7 @@ const serviceWords = new Set([
 // Words that say what kind of place it is. They never make two descriptions alike on their own, and when both sides
 // name a kind, the kinds must agree («Яндекс Еда» is not «Яндекс Такси»).
 const kindWords = new Set([
-  "bar", "cafe", "cafeteria", "kafe", "restaurante", "restaurant", "restoran", "farmacia", "pharmacy", "apteka", "hotel", "otel",
+  "bar", "cafe", "cafeteria", "kafe", "coffee", "kofe", "restaurante", "restaurant", "restoran", "farmacia", "pharmacy", "apteka", "hotel", "otel",
   "supermercado", "supermarket", "super", "tienda", "shop", "store", "magazin", "eats", "eda", "taxi", "taksi", "trip", "gasolinera",
   "gas", "station", "azs", "parking", "parkovka", "market", "mercado",
 ]);
@@ -68,6 +68,8 @@ const cyrillic: Record<string, string> = {
 };
 /** Short names banks print for well-known payees, as the whole name (two words written together). */
 const abbreviations: Record<string, string> = { amzn: "amazon", eci: "corteingles", bk: "burgerking", mcd: "mcdonalds" };
+/** Usual spellings of a known name brought to one («Макдоналдс» → mcdonalds). */
+const aliases: Record<string, string> = { makdonalds: "mcdonalds" };
 /** One spelling for sounds transliteration writes two ways («yandeks» and «yandex», «taksi» and «taxi»). */
 const canonical = (word: string) => word.replace(/ks/gu, "x").replace(/kh/gu, "h");
 
@@ -77,18 +79,20 @@ const canonical = (word: string) => word.replace(/ks/gu, "x").replace(/kh/gu, "h
  */
 function words(text: string) {
   const latin = text.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase("ru").replace(/[а-я]/gu, letter => cyrillic[letter] ?? letter);
-  const raw = latin.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  // An apostrophe joins its word («McDonald's» → «mcdonalds»).
+  const raw = latin.replace(/['’`ʼ]/gu, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(word => aliases[word] ?? word);
   const names = new Set<string>();
   const whole = new Set<string>();
   const kinds = new Set<string>();
-  const nameLike = (word: string) => word.length >= 3 && !/^\d+$/u.test(word) && !serviceWords.has(word) && !kindWords.has(word);
   raw.forEach((word, index) => {
     const expanded = abbreviations[word];
     if (expanded) {
       whole.add(expanded);
       return;
     }
-    if (index && nameLike(word) && nameLike(raw[index - 1])) whole.add(canonical(raw[index - 1] + word));
+    // Two-letter parts count here («Mc Donalds» → «mcdonalds»), not as names of their own.
+    const part = (item: string) => /^\p{L}{2,}$/u.test(item) && !serviceWords.has(item) && !kindWords.has(item);
+    if (index && part(word) && part(raw[index - 1])) whole.add(canonical(raw[index - 1] + word));
     if (word.length < 3 || /^\d+$/u.test(word) || serviceWords.has(word)) return;
     if (kindWords.has(word) || kindWords.has(canonical(word))) kinds.add(canonical(word));
     else names.add(canonical(word));

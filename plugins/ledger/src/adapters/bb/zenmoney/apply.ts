@@ -164,11 +164,11 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
       }
     }
     /** The ZenMoney operation behind a doubt changed its sum, date or currency: its waiting rows are matched again. */
-    function recheck(link: Link, op: Stored) {
+    function recheck(link: Link, op: Stored): Link {
       const decision = known.get(link.key);
-      if (decision?.kind !== "duplicate" || !decision.existing) return;
+      if (decision?.kind !== "duplicate" || !decision.existing) return link;
       const before = decision.planned;
-      if (before.date === op.date && before.minor === op.minor && before.currency === op.currency) return;
+      if (before.date === op.date && before.minor === op.minor && before.currency === op.currency) return link;
       const waiting = decision.candidates.flatMap(id => {
         const row = db.prepare(`SELECT * FROM ${zmPendingTable} WHERE account=? AND id=?`).get(link.account, id);
         return row ? [{ id, date: String(row.date), minor: String(row.minor), currency: String(row.currency), description: String(row.description) }] : [];
@@ -176,7 +176,14 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
       const { pairs, doubts } = pairStatements([{ key: link.key, date: op.date, minor: op.minor, currency: op.currency, text: op.match ?? "" }], waiting);
       const pair = pairs.get(link.key);
       const still = doubts.get(link.key) ?? [];
+      let result = link;
       if (pair) {
+        // The changed operation is that waiting row: it takes ZenMoney's new values first, then the row confirms it.
+        db.prepare("UPDATE ledger_bank_operations SET date=?, minor=?, currency=?, description=? WHERE account=? AND id=?")
+          .run(op.date, op.minor, op.currency, op.description, link.account, link.id);
+        result = { ...link, state: "active", applied: op };
+        putLink(result);
+        counts.updated++;
         db.prepare(`INSERT INTO ${zmTwinsTable} (account, statement_id, id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`).run(link.account, pair, link.id);
         db.prepare(`DELETE FROM ${zmPendingTable} WHERE account=? AND id=?`).run(link.account, pair);
       }
@@ -184,6 +191,7 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
       else dropDecision(link.key);
       known.delete(link.key);
       release(link.account, waiting.map(row => row.id).filter(id => id !== pair && !still.includes(id)), still.length ? "" : link.key);
+      return result;
     }
 
     /** Why the operation cannot go to its owner account as it is, if it cannot. */
@@ -271,8 +279,8 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
         if (planned) {
           // A mapping moved to another owner account: what was taken over stays where it is.
           if ((link.applied.zmAccount ?? planned.zmAccount) === planned.zmAccount) {
-            recheck(link, { ...planned, account: link.account });
-            change(link, { ...planned, account: link.account }, tx.changed);
+            const current = recheck(link, { ...planned, account: link.account });
+            change(current, { ...planned, account: link.account }, tx.changed);
           } else {
             // The operation moved to another ZenMoney account: it leaves the old owner account.
             remove(link);
@@ -436,6 +444,7 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
       const transactions = new Map(store.transactions().map(tx => [tx.id, tx]));
       const movable: Link[] = [];
       let kept = 0;
+      const doubted = new Set(decisions().flatMap(row => row.kind === "duplicate" && row.existing ? [row.key] : []));
       for (const link of links()) {
         const tx = transactions.get(transactionOf(link.key));
         if (!tx || link.state !== "active" || link.account === target
@@ -443,7 +452,8 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
         if (link.origin === "zenmoney" && !referenced(link.account, link.id)) movable.push(link);
         else kept++;
       }
-      return { movable, kept };
+      // Statement rows waiting on one of them stay with the old account: those must be decided before a move.
+      return { movable, kept, waiting: movable.filter(link => doubted.has(link.key)).length };
     },
     /** Moves the operations of `movePlan` to `target` with their labels; inside the caller's transaction. */
     move(links: readonly Link[], target: string) {
@@ -471,7 +481,7 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
             const waiting = decision.candidates.filter(id => db.prepare(`SELECT 1 FROM ${zmPendingTable} WHERE account=? AND id=?`)
               .get(planned.account, id));
             if (action === "link") {
-              if (!candidate || !waiting.includes(candidate)) return null;
+              if (!candidate || !waiting.includes(candidate) || !operation.get(planned.account, planned.id)) return null;
               db.prepare(`INSERT INTO ${zmTwinsTable} (account, statement_id, id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`)
                 .run(planned.account, candidate, planned.id);
               db.prepare(`DELETE FROM ${zmPendingTable} WHERE account=? AND id=?`).run(planned.account, candidate);

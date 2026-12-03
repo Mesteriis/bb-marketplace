@@ -11,7 +11,7 @@ import { accountTypes } from "./model.ts";
 export function AccountsTab({ view, map, previewMove }: ZenmoneyTabProps) {
   const action = useAction();
   /** A new owner account for a ZenMoney account with operations already taken over: move them too, or only new ones. */
-  const [moving, setMoving] = useState<{ zmAccount: string; account: string; movable: number; kept: number; token: string }>();
+  const [moving, setMoving] = useState<{ zmAccount: string; account: string; movable: number; kept: number; waiting: number; token: string }>();
   if (!view.accounts.length) return <EmptyState>Счета появятся после первой синхронизации.</EmptyState>;
   const titles = new Map(view.ledgerAccounts.map(row => [row.id, row.title]));
   const apply = (id: string, account: string | null, move?: string) => action.run(async () => {
@@ -49,9 +49,10 @@ export function AccountsTab({ view, map, previewMove }: ZenmoneyTabProps) {
           </select>
           {moving?.zmAccount === account.id ? <span className="ledger-zenmoney-move" role="group" aria-label={`Смена счёта для «${account.title}»`}>
             <span className="ledger-zenmoney-muted">Новый счёт: {titles.get(moving.account)}. Перенести уже перенесённые операции:
-              {` ${moving.movable}`}{moving.kept ? `; ${moving.kept} связаны со сверкой, переводом или выпиской и останутся` : ""}.</span>
+              {` ${moving.movable}`}{moving.kept ? `; ${moving.kept} связаны со сверкой, переводом или выпиской и останутся` : ""}.
+              {moving.waiting ? ` Сначала решите «Требует решения» по ${moving.waiting} из них.` : ""}</span>
             <span className="ledger-zenmoney-actions">
-              <Button rank="primary" disabled={action.busy} onClick={() => apply(account.id, moving.account, moving.token)}>
+              <Button rank="primary" disabled={action.busy || moving.waiting > 0} onClick={() => apply(account.id, moving.account, moving.token)}>
                 Перенести и сопоставить</Button>
               <Button rank="secondary" disabled={action.busy} onClick={() => apply(account.id, moving.account)}>Только новые</Button>
               <Button rank="quiet" disabled={action.busy} onClick={() => setMoving(undefined)}>Отмена</Button>

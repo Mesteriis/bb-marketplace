@@ -56,7 +56,9 @@ export const zenmoneyRpcSchemas = {
   /** How many operations already taken over would move with a new mapping, and how many stay (reconciled, in a transfer). */
   "zenmoney.previewMove": {
     input: z.strictObject({ zmAccount: z.string().min(1).max(64), account: z.string().min(1).max(256) }),
-    output: z.strictObject({ movable: z.int().nonnegative(), kept: z.int().nonnegative(), token: z.hash("sha256") }),
+    /** `waiting`: movable operations with statement rows waiting on them — decide those first. */
+    output: z.strictObject({ movable: z.int().nonnegative(), kept: z.int().nonnegative(), waiting: z.int().nonnegative(),
+      token: z.hash("sha256") }),
   },
   /** `move`: the token of `zenmoney.previewMove` — the operations taken over move to the new account too. */
   "zenmoney.map": {

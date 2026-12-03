@@ -318,3 +318,12 @@ test("ревью 3: адрес возврата хранится нормали�
     assert.equal(checkRedirectUri(bad), null, JSON.stringify(bad));
   }
 });
+
+test("ревью 4: McDonald's и его написания; Coffee Shop не Coffee Time", () => {
+  for (const name of ["McDonald's", "Mc Donalds", "McDonalds", "Макдоналдс", "MCDONALD’S"]) {
+    assert.equal(similarDescription(name, "MCD 1234 MADRID"), true, name);
+    assert.equal(similarDescription("McDonalds", name), true, name);
+  }
+  assert.equal(similarDescription("Coffee Shop", "COFFEE TIME"), false);
+  assert.equal(similarDescription("Mercadona", "MERCADONA SINTESIS"), true);
+});
