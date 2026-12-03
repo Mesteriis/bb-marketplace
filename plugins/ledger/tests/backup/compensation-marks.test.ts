@@ -52,3 +52,64 @@ test("новая копия хранит отметки траты, восста
   restore(fresh, snapshot);
   assert.deepEqual(openExpenseMarks(fresh).view(key).compensation, { state: "due", clientId: "client-k" });
 });
+
+async function withVersions(t: import("node:test").TestContext) {
+  const { quarterFixture, scope } = await import("../server/quarter-fixture.ts");
+  const { calculation: calculationSchema } = await import("../../src/core/billing/contracts.ts");
+  const { calculateItq } = await import("../../src/core/billing/calculation.ts");
+  const { calendarWindow } = await import("../../src/core/time/calendar.ts");
+  const { openBillingStore } = await import("../../src/adapters/bb/billing/store.ts");
+  const { sha256 } = await import("../../src/adapters/bb/mactower-snapshot.ts");
+  const host = await quarterFixture(t);
+  const { rpc, token } = host;
+  await rpc("registry.add", { token, kind: "project", id: scope.projectId, clientId: "customer", name: "Synthetic project" });
+  const storage = host.bb.storage.database();
+  const db = { exec: (sql: string) => storage.exec(sql),
+    prepare: (sql: string) => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql) };
+  const value = { projectId: scope.projectId, id: "billed-once", supplier: "Учебный поставщик", category: "other",
+    date: "2026-10-10", minor: "45000", currency: "EUR", basis: "Учебная трата" };
+  await rpc("expense_save", { token, ...value });
+  const original = await rpc("expense_original_upload", { token, projectId: scope.projectId, expenseId: value.id, kind: "invoice",
+    name: "invoice.pdf", source: { kind: "manual" }, content: Buffer.from("%PDF-1.7\nУчебный счёт\n%%EOF\n").toString("base64") }) as { id: string };
+  const [stored] = [...(await import("../../src/adapters/bb/expenses/store.ts")).openExpenseStore(storage).readOriginals(scope.projectId)];
+  const day = "2026-10-01";
+  const close = (version: number, compensations: unknown[]) => {
+    const calculation = calculationSchema.parse(calculateItq({
+      month: "2026-10", contract: { contractId: "itq", versionId: "v1", source: "Договор", eurSurcharge: "2",
+        surchargeSource: "Договор", issuanceChannel: "accounting" },
+      calendar: { ...calendarWindow("month", day), totalSeconds: 3600, readyToClose: true,
+        entries: [{ day, seconds: 3600, startedAt: `${day}T08:00:00Z`, origin: "jira", state: "submitted",
+          target: { projectId: scope.projectId, contractId: "itq", taskId: "TEST-1", jira: null },
+          jira: { instance: "test", issueKey: "TEST-1" }, remoteId: "1", localId: null, needsReview: false }] },
+      fx: { status: "official", date: "2026-10-28", source: "Источник", calendarSource: "Календарь", baseCurrency: "RUB",
+        rates: { RUB: { nominal: 1, value: "1" }, EUR: { nominal: 1, value: "98" }, USD: { nominal: 1, value: "90" } } },
+      compensations: compensations as never,
+    }, () => ({ kind: "rate", id: "rate", contractId: "itq", projectId: scope.projectId, startsOn: day,
+      endsBefore: null, currency: "RUB", unit: "hour", minor: String(290000 + version), source: "Ставка" })));
+    openBillingStore(db).close({ contractId: "itq", month: "2026-10", calculation, digest: sha256(JSON.stringify(calculation)),
+      confirmationId: null, closedAt: "2026-10-28T00:00:00Z", closedBy: "ledger-owner" }, version - 1);
+  };
+  const { bytes: _bytes, ...metadata } = stored;
+  return { ...host, db, scope, value, original, close, metadata };
+}
+
+test("трату из любой прежней версии расчёта нельзя перенести: копии продолжают сниматься", async t => {
+  const { rpc, token, db, value, original, close, metadata } = await withVersions(t);
+  assert.ok(original.id);
+  close(1, [{ projectId: value.projectId, expenseId: value.id, eurMinor: "45000", basis: "Учебное основание", expense: value, originals: [metadata] }]);
+  close(2, []);
+  const key = { projectId: value.projectId, expenseId: value.id };
+  await assert.rejects(rpc("expenses.update", { token, ...key, expense: { ...value, projectId: "_general" } }),
+    { code: "conflict", message: "Трата входила в расчёт месяца: её нельзя перенести в другой проект." });
+  await rpc("expenses.update", { token, ...key, expense: { ...value, supplier: "Исправленный поставщик" } });
+  assert.ok(capture(db, "2026-12-01T00:00:00Z", 5_000_000).length > 0);
+});
+
+test("копия снимается после переноса траты, которая не входила в расчёт", async t => {
+  const { rpc, token, db, value } = await withVersions(t);
+  const key = { projectId: value.projectId, expenseId: value.id };
+  await rpc("expenses.update", { token, ...key, expense: { ...value, projectId: "_general" } });
+  const snapshot = decode(capture(db, "2026-12-01T00:00:00Z", 5_000_000));
+  assert.equal(snapshot.tables.ledger_expense_originals.length, 1);
+  assert.equal(snapshot.tables.ledger_expense_originals[0][0], "_general");
+});

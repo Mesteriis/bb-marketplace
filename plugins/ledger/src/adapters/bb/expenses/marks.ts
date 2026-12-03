@@ -80,6 +80,13 @@ export function openExpenseMarks(db: ImportDatabase) {
     return row && row.date !== null && Number(row.remaining) <= 0 ? String(row.date) : null;
   }
 
+  /** Any version of any calculation names the expense: backups check its originals under that project. */
+  function everCalculated({ projectId, expenseId }: Key) {
+    if (!tableExists(db, "ledger_billing_versions")) return false;
+    return Boolean(db.prepare(`SELECT 1 FROM ledger_billing_versions v JOIN json_each(v.body, '$.calculation.compensations') e
+      WHERE json_extract(e.value, '$.projectId')=? AND json_extract(e.value, '$.expenseId')=? LIMIT 1`).get(projectId, expenseId));
+  }
+
   function view(key: Key): { stored: StoredMarks; compensation: CompensationMark; locked: boolean } {
     const own = stored(key);
     const held = claim(key);
@@ -87,7 +94,7 @@ export function openExpenseMarks(db: ImportDatabase) {
   }
 
   return {
-    stored, claim, view,
+    stored, claim, view, everCalculated,
     save({ projectId, expenseId }: Key, value: { compensation: StoredCompensation; spent?: StoredMarks["spent"] }) {
       write.run(projectId, expenseId, JSON.stringify(storedMarks.parse(value)));
     },
