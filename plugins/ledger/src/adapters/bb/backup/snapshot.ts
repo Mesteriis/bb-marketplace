@@ -6,6 +6,7 @@ import { migratePaymentNumbers, usesLegacyPaymentNumbers } from "../reconciliati
 import { registryTransaction } from "../registry/migration.ts";
 import { migrateTimeAssignments } from "../time/store.ts";
 import { meetingTables } from "../meetings/store.ts";
+import { marksTable } from "../expenses/marks.ts";
 import { payrollMarksTable, verifyPayrollMarks } from "../payroll/marks.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
 import { verifyLedgerData } from "./verify.ts";
@@ -27,7 +28,9 @@ const previousTables = [
 const documentsTable = "ledger_documents";
 const beforeDocuments = [...previousTables, nonInvoiceTable] as const;
 const beforeMeetings = [...beforeDocuments, documentsTable] as const;
-const beforePayroll = [...beforeMeetings, ...meetingTables] as const;
+// Expense marks shipped before payroll marks: a snapshot may hold both, marks only, or neither.
+const beforeMarks = [...beforeMeetings, ...meetingTables] as const;
+const beforePayroll = [...beforeMarks, marksTable] as const;
 const tables = [...beforePayroll, payrollMarksTable] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
@@ -72,7 +75,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforePayroll, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
@@ -213,7 +216,8 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
     }
     if (schema(target, present).digest === expected.digest) {
       for (const object of layout.objects.filter(row =>
-        (row.tbl_name === nonInvoiceTable || row.tbl_name === documentsTable || row.tbl_name === payrollMarksTable ||
+        (row.tbl_name === nonInvoiceTable || row.tbl_name === documentsTable || row.tbl_name === marksTable ||
+          row.tbl_name === payrollMarksTable ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

@@ -7,6 +7,7 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { createMailSource } from "./mail-source.ts";
 import { decodeOriginal } from "./original-format.ts";
 import { openExpenseStore } from "./store.ts";
+import { missingPlaceMessage } from "./place.ts";
 import { createTelegramSource, type AuthorizeTelegramThread } from "./telegram-source.ts";
 
 export const expenseRoutes = defineRpcContract(expenseRouteSchemas);
@@ -34,6 +35,10 @@ export function registerExpenseRoutes(bb: BbPluginApi, authorize: Authorize, opt
   authorizeTelegramThread?: AuthorizeTelegramThread;
   telegramSession?: (context: ExperimentalPluginRpcHandlerContext) => string | undefined;
   beforeOriginalWrite?: () => void;
+  /** The general ledger or a registry project: the same check as `expenses.create` (see `place.ts`). */
+  placeExists?: (projectId: string) => boolean;
+  /** A confirmed calculation holds the expense: saving over it is refused. */
+  locked?: (key: { projectId: string; expenseId: string }) => boolean;
 }) {
   const store = openExpenseStore(bb.storage.database());
   const mail = createMailSource(bb.sdk.plugins);
@@ -81,10 +86,15 @@ export function registerExpenseRoutes(bb: BbPluginApi, authorize: Authorize, opt
   bb.rpc.register(expenseRoutes, {
     async expense_create(value, context) {
       await check("expense_create", value.projectId, context);
+      if (options?.placeExists && !options.placeExists(value.projectId)) refuse("not_found", missingPlaceMessage);
       return store.create(value) ?? refuse("conflict", "Расход с таким идентификатором уже существует.");
     },
     async expense_save(value, context) {
       await check("expense_save", value.projectId, context);
+      if (options?.placeExists && !options.placeExists(value.projectId)) refuse("not_found", missingPlaceMessage);
+      if (options?.locked?.({ projectId: value.projectId, expenseId: value.id })) {
+        refuse("conflict", "Трата вошла в подтверждённый расчёт: её нельзя изменить или перенести.");
+      }
       return store.save(value);
     },
     async expense_list({ projectId, after }, context) {

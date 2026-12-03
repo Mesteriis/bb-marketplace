@@ -106,8 +106,9 @@ test("обзор читает рабочие проверки месяца, ис
     token, projectId: scope.projectId, expenseId: "receipt-expense", kind: "receipt", name: "test.pdf",
     source: { kind: "manual" }, content: pdf.toString("base64"),
   }) as { id: string };
-  await rpc("expenses.confirmCompensation", { token, projectId: scope.projectId, expenseId: "receipt-expense",
-    receiptId, minor: "2499", currency: "EUR" });
+  // An earlier version's receipt confirmation: history still shows it.
+  storage.prepare("INSERT INTO ledger_confirmed_compensations VALUES (?, 'receipt-expense', ?, '2499', 'EUR', '2026-11-13T00:00:00.000Z')")
+    .run(scope.projectId, receiptId);
   const invoice = { archive: "test-archive", year: 2026, number: 5 };
   storage.prepare("INSERT INTO imported_invoices VALUES ('test-archive', 2026, 5, '2026-10', 'EUR', '10000', X'', 'record', X'', 'pdf')").run();
   const statement = { token, account: "test-bank", csv: "id,date,amount,currency,description\nop,2026-10-12,59.50,EUR,Synthetic" };
@@ -132,7 +133,7 @@ test("обзор читает рабочие проверки месяца, ис
   await assert.rejects(rpc("workspace.activity", {}), { code: "forbidden" });
 });
 
-test("проверки месяца учитывают неподтверждённый чек трудового договора без ставки", async t => {
+test("неподтверждённый чек трудового договора больше не держит проверки месяца", async t => {
   const { quarterFixture, scope } = await import("./quarter-fixture.ts");
   const { rpc, token, pdf } = await quarterFixture(t);
   const contractId = "itq";
@@ -158,6 +159,6 @@ test("проверки месяца учитывают неподтверждё�
   await assert.rejects(rpc("billing.preview", { token, contractId, month, compensations: [] }), forbidden);
   const checks = await rpc("workspace.monthChecks", { token, month, contractId }) as { id: string; completed: boolean }[];
   assert.deepEqual(checks.map(({ id, completed }) => [id, completed]), [
-    ["time", true], ["meetings", true], ["expenses", false], ["bank", true],
+    ["time", true], ["meetings", true], ["expenses", true], ["bank", true],
   ]);
 });

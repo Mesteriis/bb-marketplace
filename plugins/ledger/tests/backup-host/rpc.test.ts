@@ -10,7 +10,7 @@ import { registerLedgerAccess, type LedgerScope } from "../../src/adapters/bb/ac
 import { registerBackupRoutes, type BackupTarget } from "../../src/adapters/bb/backup-host/index.ts";
 import { createOwnerRpc } from "../../src/adapters/bb/composition/owner-rpc.ts";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
-import { setup } from "../server/fixture.ts";
+import { addProject, setup } from "../server/fixture.ts";
 
 const credential = "A".repeat(43);
 
@@ -81,7 +81,9 @@ async function fixture(t: TestContext, scopes: LedgerScope[] = ["git-backup"]) {
   const rpc = (method: string, input = {}) => harness.behavior.callRpc(`backup.${method}`, { token, ...input });
   const expense = { projectId: "fixture", id: "expense", supplier: "Учебный поставщик",
     category: "other", date: "2026-10-12", minor: "2499", currency: "EUR", basis: "Учебный чек" };
-  await source.rpc("expense_save", { token: await source.unlock(), ...expense });
+  const sourceToken = await source.unlock();
+  await addProject(source.rpc, sourceToken, expense.projectId);
+  await source.rpc("expense_save", { token: sourceToken, ...expense });
   return {
     rpc, mainDb, targetDb, primaryId, targetId, remote, gitDir,
     reads: () => readCount,
@@ -91,7 +93,11 @@ async function fixture(t: TestContext, scopes: LedgerScope[] = ["git-backup"]) {
     failSync: (value: boolean) => { syncFails = value; },
     beforeKeyRead: (hook: () => Promise<void>) => { onKeyRead = hook; },
     revoke: () => access.revokeAll(),
-    occupy: async () => target.rpc("expense_save", { token: await target.unlock(), ...expense, id: "target-expense" }),
+    occupy: async () => {
+      const targetToken = await target.unlock();
+      await addProject(target.rpc, targetToken, expense.projectId);
+      return target.rpc("expense_save", { token: targetToken, ...expense, id: "target-expense" });
+    },
   };
 }
 

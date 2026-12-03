@@ -49,12 +49,20 @@ async function fixture(t: TestContext) {
   const confirm = { ...payment, confirmation: proposal.token, reason: "partial_payment_with_fee" };
   const receipt = await rpc("bank.confirm", { token, ...confirm });
 
+  for (const row of [
+    { kind: "business", id: "business", name: "Учебное дело" },
+    { kind: "client", id: "client", businessId: "business", name: "Учебный клиент" },
+    { kind: "project", id: "test", clientId: "client", name: "Учебный проект" },
+  ]) await rpc("registry.add", { token, ...row });
   const expense = { projectId: "test", expenseId: "expense" };
   await rpc("expense_save", { token, projectId: expense.projectId, id: expense.expenseId, supplier: "Учебный поставщик",
     category: "other", date: "2026-10-12", minor: "2499", currency: "EUR", basis: "Учебный чек" });
   const { id: receiptId } = await rpc("expense_original_upload", { token, ...expense, kind: "receipt", name: "test.pdf",
     source: { kind: "manual" }, content: pdf.toString("base64") }) as { id: string };
-  const compensation = await rpc("expenses.confirmCompensation", { token, ...expense, receiptId, minor: "2499", currency: "EUR" });
+  // An earlier version's receipt confirmation, as it lies in the database.
+  source.db.prepare("INSERT INTO ledger_confirmed_compensations VALUES (?, ?, ?, '2499', 'EUR', '2026-10-13T00:00:00.000Z')")
+    .run(expense.projectId, expense.expenseId, receiptId);
+  const compensation = { state: "due", clientId: "client" };
   return { source, target, gitDir, key, confirm, receipt, expense, compensation };
 }
 
@@ -68,7 +76,9 @@ test("сервер повторяет confirm с исходной причино
   await target.backup.restore(owner, saved.snapshotId);
   assert.deepEqual(await target.rpc("bank.confirm", { token: target.token, ...confirm }), receipt);
   await assert.rejects(target.rpc("bank.confirm", { token: target.token, ...confirm, reason: null }), { code: "invalid" });
-  assert.deepEqual(await target.rpc("expenses.compensations", { token: target.token, ...expense }), [compensation]);
+  const { rows } = await target.rpc("expenses.compensationLedger", { token: target.token, year: 2026 }) as
+    { rows: { expense: { id: string }; compensation: unknown }[] };
+  assert.deepEqual(rows.find(row => row.expense.id === expense.expenseId)?.compensation, compensation);
 });
 
 test("битая квитанция, несовпадение строки и неправильная причина блокируют предпросмотр и восстановление", async t => {
@@ -103,7 +113,7 @@ test("проверяются JSON журнала импорта, журнала 
   const at = "2026-10-12T10:00:00Z";
   const invalidRecords = [
     ["mactower_import_runs", ["a".repeat(64), at, "{}"]],
-    ["ledger_registry_journal", [1, "owner", at, "business", "test", "add", null, "{}"]],
+    ["ledger_registry_journal", [999, "owner", at, "business", "test", "add", null, "{}"]],
     ["ledger_time_entries", ["test", "draft", null, null, null, "{}"]],
     ["ledger_billing_confirmations", [randomUUID(), "test", "2026-10", "{}"]],
   ] as const;

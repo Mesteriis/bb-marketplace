@@ -42,3 +42,10 @@ test("открытые проверки месяца, кроме времени 
   ]);
   assert.deepEqual([limited.meetings, limited.checks], [2, [{ id: "expenses", title: "Проверить чек" }]]);
 });
+
+test("обзор: «К компенсации» клиента договора, без права расходов — нет строки", () => {
+  const due = () => ({ client: "Клиент К", due: [{ currency: "EUR", minor: "120000" }] });
+  assert.deepEqual(overviewOf(deps({ compensationDue: due }), input).compensation,
+    { client: "Клиент К", due: [{ currency: "EUR", minor: "120000" }] });
+  assert.equal(overviewOf(deps({ compensationDue: due, permitted: scope => scope !== "expenses" }), input).compensation, null);
+});

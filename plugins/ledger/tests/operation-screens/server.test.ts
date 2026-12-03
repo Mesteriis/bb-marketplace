@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setup } from "../server/fixture.ts";
+import { addProject, setup } from "../server/fixture.ts";
 import { prepareSnapshot } from "./snapshot.ts";
 
 test("MacTower confirmation is bound to the mapping and to the current snapshot", async t => {
@@ -31,6 +31,7 @@ test("original reads require a live session and exact project, expense and origi
   const token = await unlock();
   const projectId = "demo-project";
   const expenseId = "demo-expense";
+  await addProject(rpc, token, projectId);
   await rpc("expense_save", {
     token, projectId, id: expenseId, supplier: "Учебный поставщик", category: "other",
     date: "2026-10-12", minor: "2499", currency: "EUR", basis: "Учебный чек",

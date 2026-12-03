@@ -234,3 +234,18 @@ test("более новый нераспознанный листок того �
     ["2026-09", "september", "unrecognized", []],
   ]);
 });
+
+test("обзор трудового договора после слияния: и траты к компенсации клиента, и сверка зарплаты", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const { call, db } = await imported(t);
+  await call("registry.add", { kind: "project", id: "project", clientId: "client", name: "Учебный проект" });
+  await call("expense_save", { projectId: "project", id: "taxi", supplier: "Учебное такси", category: "other",
+    date: "2026-11-03", minor: "120000", currency: "RUB", basis: "Синтетическая поездка" });
+  db.prepare("INSERT INTO ledger_expense_marks VALUES (?, ?, ?)").run("project", "taxi", JSON.stringify({ compensation: { state: "due", clientId: "client" } }));
+  const summary = await call("workspace.overview", { ...employment, month: "2026-11" }) as { compensation: unknown; payroll: unknown };
+  assert.deepEqual(summary.compensation, { client: "Учебный клиент", due: [{ currency: "RUB", minor: "120000" }] });
+  assert.deepEqual(summary.payroll, {
+    missingPayslips: [], notReceived: { count: 0, minor: "0" }, late: { count: 0, minor: "0", maxDays: 0 },
+    withoutPayslip: { count: 1, minor: "4250000" },
+  });
+});

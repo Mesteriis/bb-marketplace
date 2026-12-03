@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { createTimeStore } from "../../src/adapters/bb/time/store.ts";
-import { setup } from "./fixture.ts";
+import { addProject, setup } from "./fixture.ts";
 
 const projectId = "synthetic-project";
 const expenseId = "synthetic-expense";
@@ -37,6 +37,7 @@ test("production Mail upload does not persist a receipt after the session is rev
   });
 
   const token = await unlock();
+  await addProject(rpc, token, projectId);
   await rpc("expense_save", { ...expense, token });
   const input = {
     ...upload, source: { kind: "mail", accountId: "synthetic-account", messageId: "synthetic-message", attachmentIndex: 0 },
@@ -48,13 +49,11 @@ test("production Mail upload does not persist a receipt after the session is rev
   await assert.rejects(pending, { code: "forbidden" });
   const newToken = await unlock();
   const lookup = { projectId, expenseId, token: newToken };
-  assert.deepEqual(await rpc("expenses.compensations", lookup), []);
+  assert.deepEqual(await rpc("expense_original_list", lookup), []);
 
   await rpc("expense_original_upload", { ...input, token: newToken });
-  const saved = await rpc("expenses.compensations", lookup) as Array<{ receiptName: string; status: string }>;
-  assert.deepEqual(saved.map(({ receiptName, status }) => ({ receiptName, status })), [
-    { receiptName: upload.name, status: "pending" },
-  ]);
+  const saved = await rpc("expense_original_list", lookup) as Array<{ name: string; kind: string }>;
+  assert.deepEqual(saved.map(({ name, kind }) => ({ name, kind })), [{ name: upload.name, kind: "receipt" }]);
 });
 
 function billingConfig(t: TestContext) {
@@ -126,58 +125,28 @@ test("production billing close does not persist a version after the session is r
   await rpc("expense_save", { ...expense, token });
   const receipt = await rpc("expense_original_upload", { ...upload, token, source: { kind: "manual" } }) as { id: string };
   const scope = { contractId, month: "2026-11" };
+  await rpc("expenses.requestCompensation", { token, projectId, expenseId, clientId: "synthetic-client" });
   const selection = { ...scope, compensations: [{ projectId, expenseId, eurMinor: "2499",
     basis: "Synthetic compensation", originalIds: [receipt.id] }] };
   const preview = await rpc("billing.preview", { ...selection, token }) as { digest: string };
   const input = { ...selection, expectedDigest: preview.digest, expectedVersion: 0 };
-
-  await assert.rejects(rpc("billing.close", { ...input, token }), { code: "conflict" });
-  assert.equal(await rpc("billing.latest", { ...scope, token }), null);
   const other = { token, contractId: "other-contract", month: "2026-11", compensations: [] };
-  await t.test("расход без ставки по второму договору недоступен в его расчёте", async () => {
-    await assert.rejects(rpc("billing.preview", { ...other, compensations: selection.compensations }),
-      { code: "invalid", message: "Для расхода нет ставки по этому договору на дату расхода." });
-  });
-  const general = { token, projectId: "_general", expenseId: "general-receipt" };
-  await rpc("expense_save", { ...expense, token, projectId: general.projectId, id: general.expenseId,
-    minor: "8470", vat: { baseMinor: "7000", rate: "21", vatMinor: "1470" } });
-  const generalReceipt = await rpc("expense_original_upload", { ...upload, ...general, source: { kind: "manual" } }) as { id: string };
-  const checks = await rpc("workspace.monthChecks", { token, contractId: other.contractId, month: other.month }) as
-    { id: string; completed: boolean }[];
-  assert.equal(checks.find(row => row.id === "expenses")?.completed, true);
-  // A stray confirmed receipt in persisted data must not enter any contract overview.
-  storage.prepare(`INSERT INTO ledger_confirmed_compensations VALUES
-    ('_general', 'general-receipt', ?, '8470', 'EUR', '2026-11-30T00:00:00Z')`).run(generalReceipt.id);
-  const otherPreview = await rpc("billing.preview", other) as { digest: string };
-  await t.test("незавершённый чек первого договора не блокирует закрытие второго", async () => {
-    const otherSaved = await rpc("billing.close", { ...other, expectedVersion: 0, expectedDigest: otherPreview.digest }) as
-      { version: number; calculation: { totalEurMinor: string } };
-    assert.equal(otherSaved.version, 1);
-    assert.equal(otherSaved.calculation.totalEurMinor, "3000");
-  });
-  await rpc("registry.add", { token, kind: "rate", id: "shared", contractId: other.contractId, projectId,
-    minor: "330000", currency: "RUB", unit: "hour", source: "Synthetic rate", startsOn: "2026-11-12", endsBefore: null });
   for (const id of [scope.contractId, other.contractId]) {
     const checks = await rpc("workspace.monthChecks", { token, contractId: id, month: scope.month }) as { id: string; completed: boolean }[];
     assert.equal(checks.find(row => row.id === "expenses")?.completed, true);
   }
-  await rpc("expenses.confirmCompensation", { token, projectId, expenseId, receiptId: receipt.id, minor: "2499", currency: "EUR" });
+  // Offered expenses are not counted until a close includes them.
   assert.deepEqual(await rpc("billing.overview", { ...scope, token }), {
     seconds: 0, servicesRubMinor: "0", compensationEurMinor: "0", compensationNeedsConversion: false,
   });
 
-  await t.test("сводка второго договора исключает компенсацию первого", async () => {
-    assert.deepEqual(await rpc("billing.overview", { token, contractId: other.contractId, month: other.month }), {
-      seconds: 3600, servicesRubMinor: "330000", compensationEurMinor: "0", compensationNeedsConversion: false,
-    });
-  });
-
   async function choices(id: string, token: string) {
-    const rows = await rpc("expenses.billingChoices", { token, contractId: id, month: scope.month }) as { expenseId: string; ambiguous: boolean }[];
-    return rows.map(row => [row.expenseId, row.ambiguous]);
+    const rows = await rpc("expenses.billingChoices", { token, contractId: id, month: scope.month }) as { expenseId: string }[];
+    return rows.map(row => row.expenseId);
   }
-  assert.deepEqual(await choices(scope.contractId, token), [["synthetic-expense", true]]);
-  assert.deepEqual(await choices(other.contractId, token), [["synthetic-expense", true]]);
+  // Both contracts belong to the expense's client: each close offers it until one of them includes it.
+  assert.deepEqual(await choices(scope.contractId, token), ["synthetic-expense"]);
+  assert.deepEqual(await choices(other.contractId, token), ["synthetic-expense"]);
   pause = true;
   const pending = rpc("billing.close", { ...input, token });
   await Promise.race([started.reached, pending]);
@@ -190,12 +159,37 @@ test("production billing close does not persist a version after the session is r
   const saved = await rpc("billing.close", { ...input, token: newToken }) as { version: number; calculation: { totalEurMinor: string } };
   assert.equal(saved.version, 1);
   assert.equal(saved.calculation.totalEurMinor, "2499");
+  assert.deepEqual(await rpc("billing.overview", { ...scope, token: newToken }), {
+    seconds: 0, servicesRubMinor: "0", compensationEurMinor: "2499", compensationNeedsConversion: false,
+  });
   assert.deepEqual(await choices(other.contractId, newToken), []);
-  assert.deepEqual(await choices(scope.contractId, newToken), [["synthetic-expense", false]]);
+  // The closed month offers its own expense again, so a new version keeps it.
+  assert.deepEqual(await choices(scope.contractId, newToken), ["synthetic-expense"]);
+  await t.test("сводка второго договора исключает компенсацию первого", async () => {
+    assert.deepEqual(await rpc("billing.overview", { token: newToken, contractId: other.contractId, month: other.month }), {
+      seconds: 3600, servicesRubMinor: "330000", compensationEurMinor: "0", compensationNeedsConversion: false,
+    });
+  });
+  await t.test("посторонний подтверждённый чек общего расхода не попадает в обзор и выбор", async () => {
+    const general = { projectId: "_general", expenseId: "general-receipt" };
+    await rpc("expense_save", { ...expense, token: newToken, projectId: general.projectId, id: general.expenseId,
+      minor: "8470", vat: { baseMinor: "7000", rate: "21", vatMinor: "1470" } });
+    const generalReceipt = await rpc("expense_original_upload", { ...upload, ...general, token: newToken,
+      source: { kind: "manual" } }) as { id: string };
+    storage.prepare(`INSERT INTO ledger_confirmed_compensations VALUES
+      ('_general', 'general-receipt', ?, '8470', 'EUR', '2026-11-30T00:00:00Z')`).run(generalReceipt.id);
+    assert.deepEqual(await choices(other.contractId, newToken), []);
+    assert.deepEqual(await rpc("billing.overview", { token: newToken, contractId: other.contractId, month: other.month }), {
+      seconds: 3600, servicesRubMinor: "330000", compensationEurMinor: "0", compensationNeedsConversion: false,
+    });
+  });
+  await assert.rejects(rpc("billing.preview", { ...other, token: newToken, compensations: selection.compensations }),
+    { code: "conflict", message: "Расход уже включён в другой расчёт." });
   await rpc("expense_save", { ...expense, token: newToken, id: "чек 12" });
   const legacy = await rpc("expense_original_upload", { ...upload, expenseId: "чек 12", token: newToken,
     source: { kind: "manual" } }) as { id: string };
-  await rpc("expenses.confirmCompensation", { token: newToken, projectId, expenseId: "чек 12",
-    receiptId: legacy.id, minor: "2499", currency: "EUR" });
-  assert.deepEqual((await choices(scope.contractId, newToken)).sort(), [["synthetic-expense", false], ["чек 12", true]]);
+  // An earlier receipt confirmation reads as «к компенсации» of the project's client.
+  storage.prepare("INSERT INTO ledger_confirmed_compensations VALUES (?, 'чек 12', ?, '2499', 'EUR', '2026-11-30T00:00:00Z')")
+    .run(projectId, legacy.id);
+  assert.deepEqual(await choices(scope.contractId, newToken), ["synthetic-expense", "чек 12"]);
 });

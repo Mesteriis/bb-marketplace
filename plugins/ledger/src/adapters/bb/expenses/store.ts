@@ -2,6 +2,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { expense, original, type Expense, type Original } from "../../../core/expenses/contracts.ts";
 import { sha256 } from "../mactower-snapshot.ts";
+import { marksSchema } from "./marks.ts";
 
 type StoredOriginal = Original & { bytes: Buffer };
 type OriginalRow = { id: string; expense_id: string; details: string; bytes: Uint8Array };
@@ -22,6 +23,7 @@ export function openExpenseStore(db: ReturnType<BbPluginApi["storage"]["database
       PRIMARY KEY (project_id, id),
       FOREIGN KEY (project_id, expense_id) REFERENCES ledger_expenses(project_id, id)
     ) STRICT;
+    ${marksSchema}
   `);
   const save = db.prepare<[string, string, string]>(`
     INSERT INTO ledger_expenses VALUES (?, ?, ?)
@@ -51,6 +53,12 @@ export function openExpenseStore(db: ReturnType<BbPluginApi["storage"]["database
   `);
   const nextOriginal = db.prepare<[string, string], OriginalRow>(`
     SELECT id, expense_id, details, bytes FROM ledger_expense_originals WHERE project_id=? AND id>? ORDER BY id LIMIT 1
+  `);
+
+  const listAll = db.prepare<[], { details: string }>("SELECT details FROM ledger_expenses ORDER BY project_id, id");
+  const findExpense = db.prepare<[string, string], { details: string }>("SELECT details FROM ledger_expenses WHERE project_id=? AND id=?");
+  const listAllOriginals = db.prepare<[], Omit<OriginalRow, "bytes"> & { project_id: string }>(`
+    SELECT project_id, id, expense_id, details FROM ledger_expense_originals ORDER BY project_id, expense_id, id
   `);
 
   const nextSelectedOriginal = db.prepare<[string, string, string], OriginalRow>(`
@@ -88,6 +96,18 @@ export function openExpenseStore(db: ReturnType<BbPluginApi["storage"]["database
     },
     list(projectId: string, after = "") {
       return list.all(projectId, after).map(row => expense.parse(JSON.parse(row.details)));
+    },
+    /** Every expense of every project and the general ledger: the owner's compensation screen reads them together. */
+    all() {
+      return listAll.all().map(row => expense.parse(JSON.parse(row.details)));
+    },
+    find(projectId: string, id: string) {
+      const row = findExpense.get(projectId, id);
+      return row ? expense.parse(JSON.parse(row.details)) : undefined;
+    },
+    /** Metadata of every original, without the bytes. */
+    allOriginals() {
+      return listAllOriginals.all().map(row => describe(row, row.project_id));
     },
     listOriginals(projectId: string, expenseId: string, after = "") {
       return listOriginals.all(projectId, expenseId, after).map(row => describe(row, projectId));

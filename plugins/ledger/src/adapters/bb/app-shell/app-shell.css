@@ -1,5 +1,14 @@
+/*
+ * BB puts a plugin section into a fixed-height flex column with `overflow: hidden` (a `display: contents` element in
+ * between), so the section is its own scroll area. In an ordinary document the height stays automatic and the page
+ * scrolls instead: there is one scroll area either way.
+ */
 .ledger-app {
-  min-height: 100%;
+  flex: 1 1 0%;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .ledger-access {
@@ -257,3 +266,13 @@
 .ledger-legacy-account { display: grid; gap: var(--ledger-gap, 12px); }
 .ledger-close-adjustments form, .ledger-document-sources form { display: grid; gap: var(--ledger-gap, 12px); margin-block: var(--ledger-gap, 12px); }
 .ledger-check { display: flex; align-items: start; gap: var(--ledger-space-2, 8px); }
+
+/* A quiet line while the client enters again; it takes no room from the section when it goes. */
+.ledger-reconnecting {
+  flex: none;
+  margin: 0;
+  padding: var(--ledger-space-1, 4px) var(--ledger-space-4, 16px);
+  color: var(--ledger-muted, inherit);
+  background: var(--ledger-wash, transparent);
+  font-size: var(--ledger-text-secondary, 12px);
+}

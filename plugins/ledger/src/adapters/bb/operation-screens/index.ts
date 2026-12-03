@@ -3,8 +3,9 @@ import type { AccountingSelection } from "../reconciliation/accounting.ts";
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { MacTowerImportScreen, ImportJournalScreen } from "../../../ui/overview-import/index.ts";
 import type { ImportJournalEntry, ImportSource, ScreenState } from "../../../ui/overview-import/index.ts";
-import { BankReconciliation, Documents, Expenses } from "../../../ui/expense-reconciliation/index.ts";
-import type { Compensation, Rows } from "../../../ui/expense-reconciliation/index.ts";
+import { BankReconciliation, Documents } from "../../../ui/expense-reconciliation/index.ts";
+import type { Rows } from "../../../ui/expense-reconciliation/index.ts";
+import { ExpenseLedger } from "./expense-ledger.ts";
 import type { BillingKey } from "../../../core/billing/contracts.ts";
 import { expense, generalExpenseProject, original, type Original } from "../../../core/expenses/contracts.ts";
 import type { BankOperation } from "../../../core/reconciliation/csv.ts";
@@ -33,6 +34,18 @@ export type LedgerOperationScreenProps = {
   bankContext?: AccountingSelection;
   invoiceKeys?: readonly InvoiceKey[];
   period?: BillingKey;
+  /** The expenses screen: projects shown as tabs, clients who may reimburse, and how it opens. */
+  ledger?: {
+    projects: readonly { id: string; name: string }[];
+    clients: readonly { id: string; name: string }[];
+    /** Every client's name, for expenses marked to a client outside the context. */
+    clientNames?: readonly { id: string; name: string }[];
+    generalAllowed: boolean;
+    defaultClientId?: string;
+    initialTab?: string;
+    initialDueOnly?: boolean;
+    today: string;
+  };
 };
 
 const sessionKeys = new WeakMap<LedgerSession, number>();
@@ -48,7 +61,8 @@ export function LedgerOperationScreen(props: LedgerOperationScreenProps) {
     id = ++sessionCount;
     sessionKeys.set(session, id);
   }
-  const key = JSON.stringify([id, screen, props.generalExpenses, props.month, projectId, projectIds, bankAccounts, bankContext, invoiceKeys, period]);
+  const key = JSON.stringify([id, screen, props.generalExpenses, props.month, projectId, projectIds, bankAccounts, bankContext, invoiceKeys, period,
+    screen === "expenses" ? props.ledger : null]);
   return h(OperationSession, { ...props, session, key });
 }
 
@@ -59,7 +73,7 @@ function unavailable(screen: LedgerOperationScreenProps["screen"]) {
 }
 
 function OperationSession({ client, session, screen, projectId, projectIds = empty, generalExpenses, month, showMonth,
-  bankAccounts = empty, bankContext, invoiceKeys = empty }: LedgerOperationScreenProps & { session: LedgerSession }) {
+  bankAccounts = empty, bankContext, invoiceKeys = empty, ledger }: LedgerOperationScreenProps & { session: LedgerSession }) {
   const mounted = useRef(false);
   useLayoutEffect(() => {
     mounted.current = true;
@@ -77,13 +91,15 @@ function OperationSession({ client, session, screen, projectId, projectIds = emp
     case "import-journal":
       return session.scopes.includes("archive") ? h(Migration, { call, screen }) : unavailable(screen);
     case "expenses":
+      return session.scopes.includes("expenses") && ledger
+        ? h(ExpenseLedger, { call, active, month: month ?? ledger.today.slice(0, 7), showMonth, ...ledger }) : unavailable(screen);
     case "documents": {
       if (generalExpenses && session.scopes.includes("expenses")) {
-        return h(ExpenseProject, { call, projectId: generalExpenseProject, active, screen, month, showMonth });
+        return h(ExpenseProject, { call, projectId: generalExpenseProject, active });
       }
       const selected = projectId ?? (projectIds.length === 1 ? projectIds[0] : undefined);
       return session.scopes.includes("expenses") && selected && projectIds.includes(selected)
-        ? h(ExpenseProject, { call, projectId: selected, active, screen, month, showMonth }) : unavailable(screen);
+        ? h(ExpenseProject, { call, projectId: selected, active }) : unavailable(screen);
     }
     case "bank":
       return session.scopes.includes("archive") && bankAccounts.length
@@ -140,22 +156,14 @@ function Migration({ call, screen }: { call: OperationCall; screen: "mactower" |
 
 const unavailableImport = async () => ({ ok: false, code: "unavailable" } as const);
 
-function ExpenseProject({ call, projectId, screen, active, month, showMonth }: {
-  call: OperationCall; projectId: string; screen: "expenses" | "documents"; active: () => void; month?: string;
-  showMonth?: (month: string, notice: string) => void;
-}) {
+/** Incoming documents of one project or the general ledger: originals attach to its expenses. */
+function ExpenseProject({ call, projectId, active }: { call: OperationCall; projectId: string; active: () => void }) {
   const reads = useMemo(() => createExpenseReads(call, projectId), [call, projectId]);
-  const [expenses, refreshExpenses] = useData(reads.expenses);
+  const [expenses] = useData(reads.expenses);
   const items = expenses.status === "ready" ? expenses.data : empty;
-  const loadCompensations = useCallback(() => screen === "expenses" && projectId !== generalExpenseProject
-    ? reads.compensations(items) : Promise.resolve([]), [reads, items, screen, projectId]);
-  // The expenses table opens the originals of its month's expenses; the documents screen lists them all.
-  const loadOriginals = useCallback(() => screen === "documents" ? reads.originals(items)
-    : reads.originals(items.filter(row => !!month && row.date.startsWith(`${month}-`))), [reads, items, screen, month]);
-  const [compensations, refreshCompensations] = useData(loadCompensations);
+  const loadOriginals = useCallback(() => reads.originals(items), [reads, items]);
   const [originals, refreshOriginals] = useData(loadOriginals);
-
-  if (screen === "documents") return h(Documents, {
+  return h(Documents, {
     projectId, expenses: listState(expenses), originals: listState<Original>(expenses.status === "ready" ? originals : { status: expenses.status }),
     openOriginal: selected => {
       if (selected.projectId !== projectId) throw new LedgerClientError("forbidden");
@@ -167,32 +175,6 @@ function ExpenseProject({ call, projectId, screen, active, month, showMonth }: {
       const rows = await refreshOriginals();
       if (!rows.some(row => row.id === saved.id && row.expenseId === saved.expenseId)) throw new LedgerClientError("invalid_response");
       return saved;
-    },
-  });
-  return h(Expenses, {
-    projectId, month: month ?? new Date().toISOString().slice(0, 7), expenses: listState(expenses), showMonth,
-    originals: listState<Original>(expenses.status === "ready" ? originals : { status: expenses.status }),
-    openOriginal: selected => {
-      if (selected.projectId !== projectId) throw new LedgerClientError("forbidden");
-      return downloadOriginal(reads, selected, active);
-    },
-    compensations: listState<Compensation>(expenses.status === "ready" ? compensations : { status: expenses.status }),
-    newExpenseId: () => crypto.randomUUID(),
-    saveExpense: async value => {
-      if (value.projectId !== projectId) throw new LedgerClientError("forbidden");
-      const saved = expense.parse(await reads.read("expense_save", value));
-      const rows = await refreshExpenses();
-      if (!rows.some(row => row.id === value.id && row.projectId === projectId)) throw new LedgerClientError("invalid_response");
-      return saved;
-    },
-    confirmCompensation: async value => {
-      if (value.projectId !== projectId || !items.some(row => row.id === value.expenseId)) throw new LedgerClientError("forbidden");
-      await reads.read("expenses.confirmCompensation", value);
-      const rows = await refreshCompensations();
-      if (!rows.some(row => row.expenseId === value.expenseId && row.receiptId === value.receiptId
-        && row.currency === value.currency && row.minor === value.minor && row.status === "confirmed")) {
-        throw new LedgerClientError("invalid_response");
-      }
     },
   });
 }

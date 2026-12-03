@@ -22,6 +22,8 @@ export interface OverviewDeps {
   unsettledMeetings?(month: string, contractId: string): { blocking: number; unassigned: number };
   /** The employment contract's payroll reconciliation for the month; throws when it could not be read. */
   payroll?(binding: Settlement): PayrollPending | undefined;
+  /** The client's name and its expenses still to reimburse, per currency. */
+  compensationDue?(clientId: string): NonNullable<OverviewSummary["compensation"]>;
 }
 
 /** Builds the owner's overview of a contract's month. It only reads: no data or calculation changes here. */
@@ -110,10 +112,12 @@ export function overviewOf(deps: OverviewDeps, input: { clientId: string; contra
     .flatMap(check => !check.completed && (check.id === "expenses" || check.id === "bank") ? [{ id: check.id, title: check.title }] : []), []);
   const payroll = archive && binding.contour === "employment"
     ? part("bank", "Не удалось прочитать сверку зарплаты.", () => deps.payroll?.(binding), undefined) : undefined;
+  const compensation = deps.permitted("expenses") && deps.compensationDue
+    ? part("checks", "Не удалось прочитать траты к компенсации.", () => deps.compensationDue!(input.clientId), null) : null;
   return {
     ...payroll ? { payroll } : {},
     currency: binding.currency, contour: binding.contour,
-    checks,
+    checks, compensation,
     ...money,
     bank,
     ...billing,

@@ -1,9 +1,11 @@
+import { currencyPlaces } from "../../core/money.ts";
 import type { OverviewSummary } from "../../core/workspace/overview.ts";
 import { formatDay, monthTitle } from "../kit/dates.ts";
 import { amount } from "../kit/money.ts";
 
 export type Tone = "success" | "warning" | "error";
-export type OverviewTarget = "bank" | "close" | "time" | "invoices" | "tax" | "expenses";
+/** `compensation`: the expenses screen filtered to «К компенсации». */
+export type OverviewTarget = "bank" | "close" | "time" | "invoices" | "tax" | "expenses" | "compensation";
 
 export interface Metric { id: "received" | "spent" | "difference"; label: string; value: string; tone: Tone; note?: string }
 
@@ -95,6 +97,10 @@ export function pendingRows(summary: OverviewSummary, extra: {
     rows.push({ id: `check:${check.id}`, title: check.title, detail: `Проверка месяца · ${monthText(extra.month)}`,
       target: check.id === "expenses" ? "expenses" : "bank", month: extra.month });
   }
+  if (summary.compensation?.due.length) {
+    rows.push({ id: "compensation", title: "К компенсации", detail: `${summary.compensation.client} · траты ждут возмещения`,
+      value: summary.compensation.due.map(row => amount(row.minor, row.currency, currencyPlaces(row.currency))).join(" · "), target: "compensation" });
+  }
   for (const invoice of summary.invoicesToIssue) {
     rows.push({ id: `issue:${invoice.month}`, title: "Счёт к выставлению",
       detail: `Расчёт за ${monthText(invoice.month)} · версия ${invoice.version}`, target: "invoices", month: invoice.month });
@@ -135,7 +141,7 @@ function payrollRows({ payroll, currency }: OverviewSummary): PendingRow[] {
 
 const actions: Record<OverviewTarget, string> = {
   bank: "К сверке", close: "К закрытию месяца", time: "К встречам", invoices: "К счетам", tax: "К налоговому планированию",
-  expenses: "К расходам",
+  expenses: "К расходам", compensation: "К тратам к компенсации",
 };
 
 /** The screen's one primary action: the reconciliation when a statement waits, otherwise the most urgent row. */
