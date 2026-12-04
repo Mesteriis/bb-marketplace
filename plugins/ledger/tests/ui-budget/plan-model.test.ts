@@ -18,11 +18,13 @@ test("«что если»: процент, сумма со знаком, раз�
   const base = emptyScenario("2026-12");
   assert.deepEqual(scenarioOf("ES", base), { scenario: null, error: null });
   assert.deepEqual(scenarioOf("ES", { ...base, incomeMode: "percent", incomeValue: "−20", incomeFrom: "2027-02" }).scenario,
-    { region: "ES", income: { from: "2027-02", percent: -20, minor: null }, oneOff: null, goal: null });
+    { region: "ES", income: { from: "2027-02", percent: -20, minor: null }, oneOff: null, goal: null, exchange: null });
   assert.deepEqual(scenarioOf("RU", { ...base, incomeMode: "sum", incomeValue: "-5 000" }).scenario?.income,
     { from: "2026-12", percent: null, minor: "-500000" });
   assert.deepEqual(scenarioOf("ES", { ...base, oneOffSum: "1000", oneOffMonth: "2027-03", oneOffLabel: "Ремонт", goal: "car", goalSum: "0" }).scenario,
-    { region: "ES", income: null, oneOff: { month: "2027-03", minor: "100000", label: "Ремонт" }, goal: { id: "car", minor: "0" } });
+    { region: "ES", income: null, oneOff: { month: "2027-03", minor: "100000", label: "Ремонт" }, goal: { id: "car", minor: "0" }, exchange: null });
+  assert.deepEqual(scenarioOf("RU", { ...base, exchangeRub: "120 000", exchangeEur: "1300" }).scenario?.exchange, { RU: "12000000", ES: "130000" });
+  assert.equal(scenarioOf("RU", { ...base, exchangeEur: "abc" }).error, "Обмен в месяц — сумма или 0, например 120000 ₽ и 1300 €.");
   assert.equal(scenarioOf("ES", { ...base, incomeMode: "percent", incomeValue: "abc" }).error, "Процент — целое число от −100 до 500, например −20.");
   assert.equal(scenarioOf("ES", { ...base, oneOffSum: "-3" }).error, "Разовая трата — сумма больше нуля.");
 });

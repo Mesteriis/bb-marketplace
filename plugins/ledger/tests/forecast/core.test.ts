@@ -132,3 +132,42 @@ test("EUR и RUB не складываются: рубли в Испании и 
   const view = forecastRegion({ region: "ES", opening: { minor: "0", lines: [] }, months: es, goals: [], cushionMinor: null });
   assert.equal(view.currency, "EUR");
 });
+
+const plain = (fields: { income: string; budget: string; exchange: ForecastMonthInput["exchange"] }): ForecastMonthInput[] => months.map(month => ({
+  month, income: term(fields.income), mandatory: term("0"), taxes: term("0"), budget: { ...term(fields.budget), byAverage: false },
+  exchange: fields.exchange, taxesMissing: [],
+}));
+
+test("обмен валюты: Россия 100 000 ₽ + 200 000 − 50 000 − обмен 120 000 → 130 000; Испания 1 000 € − 800 + 1 300 → 1 500; ноль — строки нет", () => {
+  const ru = forecastRegion({ region: "RU", opening: { minor: "10000000", lines: [] }, goals: [], cushionMinor: null,
+    months: plain({ income: "20000000", budget: "5000000", exchange: { minor: "-12000000", sources: [{ label: "Обмен валюты: по среднему", minor: "-12000000" }], byAverage: true } }) });
+  assert.deepEqual([ru.rows[0].exchangeMinor, ru.rows[0].exchangeByAverage, ru.rows[0].endMinor, ru.rows[0].sources.exchange.length], ["-12000000", true, "13000000", 1]);
+  const es = forecastRegion({ region: "ES", opening: { minor: "100000", lines: [] }, goals: [], cushionMinor: null,
+    months: plain({ income: "0", budget: "80000", exchange: { minor: "130000", sources: [{ label: "Обмен валюты", minor: "130000" }], byAverage: false } }) });
+  assert.deepEqual([es.rows[0].exchangeMinor, es.rows[0].endMinor], ["130000", "150000"]);
+  const none = forecastRegion({ region: "ES", opening: { minor: "100000", lines: [] }, goals: [], cushionMinor: null,
+    months: plain({ income: "0", budget: "80000", exchange: null }) });
+  assert.deepEqual([none.rows[0].exchangeMinor, none.rows[0].sources.exchange, none.rows[0].endMinor], [null, [], "20000"]);
+});
+
+test("обмен валюты: среднее трёх полных месяцев (ушло − пришло) в валюте региона «по среднему»; «что если» — ₽ и € отдельно", () => {
+  const operations = [
+    row("2026-09-05", "-12000000", { region: "RU", sphere: "exchange" }), row("2026-10-05", "-12000000", { region: "RU", sphere: "exchange" }),
+    row("2026-11-05", "-15000000", { region: "RU", sphere: "exchange" }), row("2026-11-07", "3000000", { region: "RU", sphere: "exchange" }),
+    row("2026-11-09", "130000", { sphere: "exchange" }), row("2026-10-09", "-500", { sphere: "exchange", currency: "RUB" }),
+  ];
+  const ru = forecastMonths({ today: "2026-12-04", region: "RU", operations, categories, mandatoryRefs: new Set(), limits: [], mandatory: new Map(),
+    receipts: [], payslips: [] });
+  assert.deepEqual([ru[1].exchange?.minor, ru[1].exchange?.byAverage, ru[1].exchange?.sources[0].label],
+    ["-12000000", true, "Обмен валюты: среднее за 09.2026–11.2026 (ушло − пришло)"]);
+  const es = forecastMonths({ today: "2026-12-04", region: "ES", operations, categories, mandatoryRefs: new Set(), limits: [], mandatory: new Map(),
+    receipts: [], payslips: [] });
+  // 1 300 € in three months: 433,33 € a month; the rubles of an exchange in Spain are not there.
+  assert.equal(es[1].exchange?.minor, "43333");
+  const ruView = forecastRegion({ region: "RU", opening: { minor: "10000000", lines: [] }, goals: [], cushionMinor: null, months: ru },
+    { region: "ES", income: null, oneOff: null, goal: null, exchange: { RU: "10000000", ES: "100000" } });
+  assert.deepEqual([ruView.rows[1].exchangeMinor, ruView.rows[1].exchangeByAverage], ["-10000000", false]);
+  const esView = forecastRegion({ region: "ES", opening: { minor: "0", lines: [] }, goals: [], cushionMinor: null, months: es },
+    { region: "ES", income: null, oneOff: null, goal: null, exchange: { RU: "10000000", ES: "100000" } });
+  assert.equal(esView.rows[1].exchangeMinor, "100000");
+});

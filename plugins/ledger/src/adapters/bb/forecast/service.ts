@@ -85,7 +85,8 @@ export function createForecast(deps: ForecastDeps) {
       const data = await gather(true);
       const pair = (region: Region) => {
         const input = regionInput(region, data);
-        return { base: forecastRegion(input), scenario: scenario && scenario.region === region ? forecastRegion(input, scenario) : null };
+        const touched = scenario && (scenario.region === region || (scenario.exchange?.[region] ?? null) !== null);
+        return { base: forecastRegion(input), scenario: touched ? forecastRegion(input, scenario) : null };
       };
       const notes = [...data.notes];
       for (const region of regions) {

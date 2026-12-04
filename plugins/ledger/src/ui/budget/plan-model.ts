@@ -51,14 +51,17 @@ export function dipText(forecast: Pick<RegionForecastView, "firstDip" | "currenc
 }
 
 export type ScenarioForm = { incomeMode: "none" | "percent" | "sum"; incomeValue: string; incomeFrom: string; oneOffMonth: string; oneOffSum: string;
-  oneOffLabel: string; goal: string; goalSum: string };
+  oneOffLabel: string; goal: string; goalSum: string;
+  /** An exchange a month: rubles leaving Russia and euros coming to Spain, each typed in its own currency. */
+  exchangeRub: string; exchangeEur: string };
 export const emptyScenario = (month: string): ScenarioForm => ({ incomeMode: "none", incomeValue: "", incomeFrom: month, oneOffMonth: month,
-  oneOffSum: "", oneOffLabel: "", goal: "", goalSum: "" });
+  oneOffSum: "", oneOffLabel: "", goal: "", goalSum: "", exchangeRub: "", exchangeEur: "" });
 
 /** The scenario the form describes, or the first error in words. Nothing at all — `null` (no scenario). */
 export function scenarioOf(region: "ES" | "RU", form: ScenarioForm):
   { scenario: { region: "ES" | "RU"; income: { from: string; percent: number | null; minor: string | null } | null;
-    oneOff: { month: string; minor: string; label: string } | null; goal: { id: string; minor: string } | null } | null; error: string | null } {
+    oneOff: { month: string; minor: string; label: string } | null; goal: { id: string; minor: string } | null;
+    exchange: { RU: string | null; ES: string | null } | null } | null; error: string | null } {
   let income = null;
   if (form.incomeMode === "percent") {
     const percent = Number(form.incomeValue.replace(/[\s%+]/gu, "").replace("−", "-"));
@@ -85,6 +88,13 @@ export function scenarioOf(region: "ES" | "RU", form: ScenarioForm):
     if (minor === null) return { scenario: null, error: "Взнос — сумма или 0." };
     goal = { id: form.goal, minor };
   }
-  if (!income && !oneOff && !goal) return { scenario: null, error: null };
-  return { scenario: { region, income, oneOff, goal }, error: null };
+  const exchangeOf = (text: string) => !text.trim() ? null : text.trim() === "0" ? "0" : parseSum(text);
+  const rub = exchangeOf(form.exchangeRub);
+  const eur = exchangeOf(form.exchangeEur);
+  if ((form.exchangeRub.trim() && rub === null) || (form.exchangeEur.trim() && eur === null)) {
+    return { scenario: null, error: "Обмен в месяц — сумма или 0, например 120000 ₽ и 1300 €." };
+  }
+  const exchange = rub === null && eur === null ? null : { RU: rub, ES: eur };
+  if (!income && !oneOff && !goal && !exchange) return { scenario: null, error: null };
+  return { scenario: { region, income, oneOff, goal, exchange }, error: null };
 }

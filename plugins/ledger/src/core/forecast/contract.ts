@@ -13,14 +13,17 @@ export const forecastScenario = z.strictObject({
     .refine(row => (row.percent === null) !== (row.minor === null), "Изменение поступлений — процент или сумма.").nullable(),
   oneOff: z.strictObject({ month, minor: z.string().regex(/^[1-9][0-9]{0,17}$/u), label: z.string().trim().min(1).max(80) }).nullable(),
   goal: z.strictObject({ id: z.string().min(1).max(64), minor: unsignedMinor }).nullable(),
+  /** An exchange a month, each in its own currency: rubles leaving Russia, euros coming to Spain; no rate. */
+  exchange: z.strictObject({ RU: unsignedMinor.nullable(), ES: unsignedMinor.nullable() }).nullable().optional(),
 });
 
 export const forecastRow = z.strictObject({
   month, startMinor: signedMinor.nullable(), incomeMinor: unsignedMinor.nullable(), incomeMissing: z.boolean(),
   mandatoryMinor: unsignedMinor, taxesMinor: unsignedMinor, budgetMinor: unsignedMinor, budgetByAverage: z.boolean(), goalsMinor: unsignedMinor,
-  oneOffMinor: unsignedMinor, endMinor: signedMinor.nullable(), negative: z.boolean(), belowCushion: z.boolean(),
+  oneOffMinor: unsignedMinor, exchangeMinor: signedMinor.nullable(), exchangeByAverage: z.boolean(), taxesMissing: z.string().array(),
+  endMinor: signedMinor.nullable(), negative: z.boolean(), belowCushion: z.boolean(),
   sources: z.strictObject({ income: source.array(), mandatory: source.array(), taxes: source.array(), budget: source.array(), goals: source.array(),
-    oneOff: source.array() }),
+    oneOff: source.array(), exchange: source.array() }),
 });
 export const regionForecast = z.strictObject({
   region, currency: z.string(), opening: z.strictObject({ minor: signedMinor.nullable(), lines: source.array() }), cushionMinor: unsignedMinor.nullable(),

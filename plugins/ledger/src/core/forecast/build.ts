@@ -41,11 +41,21 @@ export function forecastMonths(input: {
   const currentSpend = new Map<string | null, bigint>();
   let earlierSpend = 0n;
   let currentTotal = 0n;
+  let earlierExchange = 0n;
+  let currentExchange = 0n;
+  const currency = region === "ES" ? "EUR" : "RUB";
   for (const row of input.operations) {
     if (row.region !== region) continue;
     const period = row.date.slice(0, 7);
     const now = period === current;
     if (!now && !earlier.has(period)) continue;
+    // «Обмен валюты»: own money leaving or coming, in the region's currency only (no rate, nothing converted).
+    if (row.sphere === "exchange") {
+      if (row.currency !== currency) continue;
+      if (now) currentExchange += BigInt(row.minor);
+      else earlierExchange += BigInt(row.minor);
+      continue;
+    }
     const flow = flowOf(row, types, input.mandatoryRefs, input.waitingRefs);
     if (!flow) continue;
     if (flow.side === "income") {
@@ -65,6 +75,7 @@ export function forecastMonths(input: {
     }
   }
   const averageSpend = positive(earlierSpend / 3n);
+  const averageExchange = earlierExchange / 3n;
 
   // Receipts: the payslips in Russia, otherwise the average of three full months; invoices put in their own month.
   const slips = [...new Map(input.payslips.map(row => [row.month, row])).values()].sort((a, b) => a.month.localeCompare(b.month)).slice(-3);
@@ -109,6 +120,19 @@ export function forecastMonths(input: {
       budget = { ...termOf(averageSpend ? [{ label: now && currentTotal > 0n ? `Среднее трат за ${rangeText(before)} − потрачено`
         : `Среднее трат за ${rangeText(before)}`, minor: left.toString() }] : []), byAverage: true };
     }
-    return { month, income, mandatory, taxes, budget };
+    let exchange: ForecastMonthInput["exchange"] = null;
+    if (averageExchange !== 0n) {
+      const label = `Обмен валюты: среднее за ${rangeText(before)} (ушло − пришло)`;
+      let minor = averageExchange;
+      const sources: ForecastSource[] = [{ label, minor: averageExchange.toString() }];
+      if (now && currentExchange !== 0n) {
+        // What already went this month is in the balance: only the rest of the average in the same direction.
+        const rest = averageExchange - currentExchange;
+        minor = (rest < 0n) === (averageExchange < 0n) ? rest : 0n;
+        sources.push({ label: "Уже обменяно в этом месяце", minor: (minor - averageExchange).toString() });
+      }
+      if (minor !== 0n) exchange = { minor: minor.toString(), sources, byAverage: true };
+    }
+    return { month, income, mandatory, taxes, budget, exchange };
   });
 }

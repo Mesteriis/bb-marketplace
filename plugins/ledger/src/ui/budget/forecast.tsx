@@ -20,6 +20,7 @@ export interface ForecastActions { onScenario(scenario: Scenario | null): void }
 const terms = [
   { key: "income", label: "Поступления" }, { key: "mandatory", label: "Обязательные" }, { key: "taxes", label: "Налоги" },
   { key: "budget", label: "Бюджет" }, { key: "goals", label: "Взносы в цели" }, { key: "oneOff", label: "Разовая трата" },
+  { key: "exchange", label: "Обмен валюты" },
 ] as const;
 
 /** The end balances as a line; the table under it carries the same figures for screen readers. */
@@ -49,6 +50,7 @@ function Sources({ row, currency }: { row: RegionForecastView["rows"][number]; c
     {terms.flatMap(term => row.sources[term.key].map((source, index) => <div key={`${term.key}-${index}`}>
       <dt>{term.label}: {source.label}</dt><dd>{amount(source.minor, currency)}</dd></div>))}
     {row.incomeMissing && <div><dt>Поступления</dt><dd>нет данных</dd></div>}
+    {row.taxesMissing.map(label => <div key={label}><dt>Налоги: {label}</dt><dd>нет оценки, не учтено</dd></div>)}
   </dl>;
 }
 
@@ -70,12 +72,16 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
     return <span data-tone={row.negative ? "error" : row.belowCushion ? "warning" : undefined} className="ledger-forecast-end">
       {signedAmount(row.endMinor, currency)}{marks ? ` · ${marks}` : ""}</span>;
   };
+  const exchangeShown = [...base.rows, ...scenario?.rows ?? []].some(row => row.exchangeMinor !== null);
+  const exchangeCell = (row: RegionForecastView["rows"][number]) => row.exchangeMinor === null ? "—"
+    : `${row.exchangeMinor.startsWith("-") ? "" : "+"}${amount(row.exchangeMinor, currency)}${row.exchangeByAverage ? " · по среднему" : ""}`;
   const rows: TableRow[] = base.rows.map((row, index) => ({
     id: row.month,
     cells: {
       month: monthShort(row.month), start: signedAmount(row.startMinor, currency),
       income: row.incomeMissing ? "нет данных" : amount(row.incomeMinor!, currency), mandatory: amount(row.mandatoryMinor, currency),
-      taxes: amount(row.taxesMinor, currency), budget: `${amount(row.budgetMinor, currency)}${row.budgetByAverage ? " · по среднему" : ""}`,
+      taxes: `${amount(row.taxesMinor, currency)}${row.taxesMissing.length ? " · не всё учтено" : ""}`,
+      ...exchangeShown ? { exchange: exchangeCell(row) } : {}, budget: `${amount(row.budgetMinor, currency)}${row.budgetByAverage ? " · по среднему" : ""}`,
       goals: amount(row.goalsMinor, currency), end: end(row),
       ...scenario ? { scenario: end(scenario.rows[index]) } : {},
       more: <Button rank="quiet" aria-expanded={opened === row.month} aria-label={`Источники: ${monthShort(row.month)}`}
@@ -111,6 +117,7 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
       <DataTable label={`Прогноз по месяцам · ${regionTitles[region]}`} columns={[
         { key: "month", label: "Месяц" }, { key: "start", label: "Начало", align: "end" }, { key: "income", label: "Поступления", align: "end" },
         { key: "mandatory", label: "Обязательные", align: "end" }, { key: "taxes", label: "Налоги", align: "end" },
+        ...exchangeShown ? [{ key: "exchange", label: "Обмен", align: "end" as const }] : [],
         { key: "budget", label: "Бюджет", align: "end" }, { key: "goals", label: "Взносы", align: "end" }, { key: "end", label: "Конец", align: "end" },
         ...scenario ? [{ key: "scenario", label: "Что если", align: "end" as const }] : [], { key: "more", label: "" },
       ]} groups={[{ id: "months", rows }]} />
@@ -133,6 +140,10 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
         <Field label="Что за трата">{control => <input {...control} maxLength={80} value={values.oneOffLabel} onChange={event => set({ oneOffLabel: event.currentTarget.value })} />}</Field>
         {goals.length > 0 && <Field label="Взнос в цель">{control => <select {...control} value={values.goal} onChange={event => set({ goal: event.currentTarget.value })}>
           <option value="">Без изменений</option>{goals.map(goal => <option key={goal.id} value={goal.id}>{goal.title}</option>)}</select>}</Field>}
+        <Field label="Обмен: ушло ₽ в месяц" hint="Россия; пусто — по среднему.">{control => <input {...control} inputMode="decimal"
+          value={values.exchangeRub} onChange={event => set({ exchangeRub: event.currentTarget.value })} />}</Field>
+        <Field label="Обмен: пришло € в месяц" hint="Испания; без пересчёта курса.">{control => <input {...control} inputMode="decimal"
+          value={values.exchangeEur} onChange={event => set({ exchangeEur: event.currentTarget.value })} />}</Field>
         {values.goal && <Field label={`Новый взнос, ${currency === "EUR" ? "€" : "₽"}`} hint="0 — без взноса.">{control => <input {...control} inputMode="decimal"
           value={values.goalSum} onChange={event => set({ goalSum: event.currentTarget.value })} />}</Field>}
       </FieldGrid>
