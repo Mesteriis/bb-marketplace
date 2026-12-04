@@ -29,6 +29,8 @@ const batchPreview = z.strictObject({
   deposits: z.strictObject({ count: z.int().nonnegative(), minor: unsignedMinor }),
   /** What the wallet lacks after the batch, from its last count: to be explained by a source of cash. */
   shortMinor: unsignedMinor, shortSince: z.iso.date().nullable(),
+  /** Spending by month before and after the batch: a withdrawal stays spent in cash until a count. */
+  months: z.strictObject({ month: z.string(), beforeMinor: signedMinor, afterMinor: signedMinor }).array(),
   /** The earliest operation of the batch: inside the last count's period the batch needs `recount`. */
   earliest: z.iso.date().nullable(), token: z.hash("sha256"),
 });

@@ -23,10 +23,9 @@ export function cashflowState(deps: CashflowSourceDeps) {
       const vat = deps.vatLine?.(input) ?? null;
       return { input, vat, view: cashflowView(input.vat || !deps.vatLine ? input : { ...input, vatLine: vat }) };
     })() };
-    // A read labels new operations once: the version after it is the one the next request sees.
-    entry.value.then(() => { if (cached === entry) cached = { ...entry, stamp: `${dataVersion(deps.db)}:${deps.today()}` }; }, () => {
-      if (cached === entry) cached = undefined;
-    });
+    // Valid for the version it started on only: the accounts are read before the first read labels and syncs them, so a
+    // read that wrote anything is counted again by the next request.
+    entry.value.catch(() => { if (cached === entry) cached = undefined; });
     cached = entry;
     return entry.value;
   };

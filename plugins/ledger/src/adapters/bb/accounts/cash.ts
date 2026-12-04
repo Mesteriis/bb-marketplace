@@ -97,8 +97,11 @@ export function openCash({ db, accounts, personal }: CashDeps) {
   };
 
   /** The wallet's own movements (transfers and sources), not the operations its counts spread. */
-  const movementsOf = (id: string) => db.prepare(`SELECT date, minor FROM ledger_bank_operations WHERE account=? AND id NOT LIKE 'count:%'`).all(id)
-    .map(row => ({ date: String(row.date), minor: String(row.minor) }));
+  const movementsOf = (id: string) => db.prepare(`SELECT date, minor FROM ledger_bank_operations WHERE account=? AND id NOT LIKE 'count:%'
+    AND id NOT LIKE 'spent:%'`).all(id).map(row => ({ date: String(row.date), minor: String(row.minor) }));
+  /** The wallet as the budget sees it before a count: withdrawals spent («потрачено, не разнесено»), sources and deposits. */
+  const balanceMovementsOf = (id: string) => db.prepare(`SELECT date, minor FROM ledger_bank_operations WHERE account=? AND id NOT LIKE 'count:%'`)
+    .all(id).map(row => ({ date: String(row.date), minor: String(row.minor) }));
   const lastCount = (id: string) => {
     const last = counts(id).at(-1);
     return last ? { on: last.on, minor: last.minor } : null;
@@ -113,6 +116,14 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     db.prepare("INSERT INTO ledger_bank_operations (account, id, date, minor, currency, description) VALUES (?, ?, ?, ?, ?, ?)")
       .run(mirror.account, mirror.id, source.date, withdrawal ? amount : `-${amount}`, source.currency,
         `Наличные: ${withdrawal ? "снятие" : "внесение"} · ${source.description}`.slice(0, 4096));
+    if (withdrawal) {
+      // Withdrawn cash stays spent in its month (as the card debit was) until a count says how much is still in the wallet.
+      const spent = `spent:${mirror.id.slice("cash:".length)}`;
+      db.prepare("INSERT INTO ledger_bank_operations (account, id, date, minor, currency, description) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(mirror.account, spent, source.date, `-${amount}`, source.currency, `Наличные: потрачено, не разнесено · ${source.description}`.slice(0, 4096));
+      db.prepare(`INSERT INTO ${personalLabelsTable} (account, id, rule, owner, at) VALUES (?, ?, NULL, ?, ?)`)
+        .run(mirror.account, spent, JSON.stringify({ category: "cash" }), new Date().toISOString());
+    }
     const key = { account: source.account, id: source.id };
     const [from, to] = withdrawal ? [key, mirror] : [mirror, key];
     db.prepare(`INSERT INTO ${accountTransfersTable} VALUES (?, ?, ?, ?, 'confirmed', 1, ?, ?)`)
@@ -130,10 +141,15 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     };
     const added = items.map(row => ({ date: row.operation.date, minor: row.kind === "withdrawal" ? row.operation.minor.replace(/^-/u, "")
       : `-${row.operation.minor}` }));
-    const shortage = cashShortage(walletId ? lastCount(walletId) : null, [...walletId ? movementsOf(walletId) : [], ...added]);
+    const spentNow = items.filter(row => row.kind === "withdrawal").map(row => ({ date: row.operation.date, minor: row.operation.minor }));
+    const shortage = cashShortage(walletId ? lastCount(walletId) : null, [...walletId ? balanceMovementsOf(walletId) : [], ...added, ...spentNow]);
+    // Spending by month: the card debits before, the cash «потрачено, не разнесено» after — the same sums.
+    const months = new Map<string, bigint>();
+    for (const row of spentNow) months.set(row.date.slice(0, 7), (months.get(row.date.slice(0, 7)) ?? 0n) - BigInt(row.minor));
     const token = sha256(JSON.stringify(["cash-batch-v1", input.region, input.from ?? null, input.through ?? null, walletId,
       items.map(row => [row.operation.account, row.operation.id, row.kind])]));
     return { items, preview: { region: input.region, currency, wallet: walletId, withdrawals: sum("withdrawal"), deposits: sum("deposit"),
+      months: [...months].sort(([a], [b]) => a.localeCompare(b)).map(([month, minor]) => ({ month, beforeMinor: minor.toString(), afterMinor: minor.toString() })),
       shortMinor: shortage.shortMinor, shortSince: shortage.since, earliest: items.map(row => row.operation.date).sort()[0] ?? null, token } };
   }
 
@@ -179,7 +195,7 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     walletLines(region: Region) {
       return wallets().filter(view => regionOf(view.country) === region).map(view => {
         const last = counts(view.id).at(-1);
-        const shortage = cashShortage(last ? { on: last.on, minor: last.minor } : null, movementsOf(view.id));
+        const shortage = cashShortage(last ? { on: last.on, minor: last.minor } : null, balanceMovementsOf(view.id));
         return { id: view.id, title: accountTitle(view), currency: view.currencies[0], minor: last?.minor ?? null, on: last?.on ?? null,
           shortMinor: shortage.shortMinor, shortSince: shortage.since, staleOn: last?.body.stale ? last.on : null };
       });
@@ -324,6 +340,11 @@ export function openCash({ db, accounts, personal }: CashDeps) {
           db.prepare(`DELETE FROM ${cashCountsTable} WHERE wallet=? AND on_date=?`).run(input.wallet, input.on);
         }
         const stamp = version > 1 ? `v${version}:` : "";
+        // The count replaces «потрачено, не разнесено» of its period with the owner's split.
+        db.prepare(`DELETE FROM ${personalLabelsTable} WHERE account=? AND id LIKE 'spent:%' AND id IN (SELECT id FROM ledger_bank_operations
+          WHERE account=? AND id LIKE 'spent:%' AND date <= ? AND date > ?)`).run(input.wallet, input.wallet, input.on, preview.previous?.on ?? "");
+        db.prepare("DELETE FROM ledger_bank_operations WHERE account=? AND id LIKE 'spent:%' AND date <= ? AND date > ?")
+          .run(input.wallet, input.on, preview.previous?.on ?? "");
         const allocation = allocate(preview.spentMinor, input.lines, input.explanation);
         const names = new Map(personal.categories().categories.map(row => [row.id, row.name]));
         const at = new Date().toISOString();

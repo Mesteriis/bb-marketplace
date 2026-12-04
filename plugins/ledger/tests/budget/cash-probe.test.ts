@@ -46,9 +46,9 @@ test("проба 1: без кошелька — предложения по вс
   const quiet = changes();
   const batch = await call<Batch>("accounts.previewCashBatch", { region: "ES", from: "2026-10-01", through: "2026-11-30" });
   assert.equal(changes(), quiet);
-  // 50 + 30 withdrawn, 200 deposited: the wallet lacked 150 on 05.11.
+  // 50 + 30 withdrawn stay spent until a count (review 2, Н-1): the 200 deposited lacked a source entirely.
   assert.deepEqual([batch.wallet, batch.withdrawals, batch.deposits, batch.shortMinor],
-    [null, { count: 2, minor: "8000" }, { count: 1, minor: "20000" }, "15000"]);
+    [null, { count: 2, minor: "8000" }, { count: 1, minor: "20000" }, "20000"]);
   const done = await call<{ confirmed: number; wallet: string }>("accounts.confirmCashBatch",
     { region: "ES", from: "2026-10-01", through: "2026-11-30", confirmation: batch.token });
   assert.equal(done.confirmed, 3);
@@ -68,8 +68,8 @@ test("проба 2: внесений больше, чем было — «не х
   const batch = await call<Batch>("accounts.previewCashBatch", { region: "ES" });
   const { wallet } = await call<{ wallet: string }>("accounts.confirmCashBatch", { region: "ES", confirmation: batch.token });
   const month = async () => (await call<BudgetMonthView>("budget.month", { month: "2026-11" })).ES;
-  // −50 +200 ... as the wallet sees it: +50 on 02.10, −200 on 05.11 → short 150 since 05.11 (+30 and +40 later).
-  assert.deepEqual((await month()).cash.wallets.map(row => [row.shortMinor, row.shortSince]), [["15000", "2026-11-05"]]);
+  // Withdrawals stay spent until a count, so the wallet holds nothing: the 200 deposited on 05.11 lack a source.
+  assert.deepEqual((await month()).cash.wallets.map(row => [row.shortMinor, row.shortSince]), [["20000", "2026-11-05"]]);
   // The deposits are transfers: not income while the source waits for the owner.
   assert.equal((await month()).income.actualMinor, "0");
 
@@ -79,13 +79,13 @@ test("проба 2: внесений больше, чем было — «не х
     reason: "Перевод от себя из РФ" };
   assert.equal((await call<{ created: boolean }>("accounts.addCashSource", source)).created, true);
   assert.equal((await call<{ created: boolean }>("accounts.addCashSource", source)).created, false);
-  assert.deepEqual((await month()).cash.wallets.map(row => [row.shortMinor, row.shortSince]), [["5000", "2026-11-05"]]);
+  assert.deepEqual((await month()).cash.wallets.map(row => [row.shortMinor, row.shortSince]), [["10000", "2026-11-05"]]);
   assert.equal((await month()).income.actualMinor, "0");
-  await call("accounts.addCashSource", { id: "7d2a7a4f-3a2b-4b9c-8d3e-2f1a0b9c8d7e", wallet, on: "2026-11-04", minor: "5000", kind: "income",
+  await call("accounts.addCashSource", { id: "7d2a7a4f-3a2b-4b9c-8d3e-2f1a0b9c8d7e", wallet, on: "2026-11-04", minor: "10000", kind: "income",
     category: "income-other" });
   const after = await month();
   assert.deepEqual(after.cash.wallets.map(row => [row.shortMinor, row.shortSince]), [["0", null]]);
-  assert.equal(after.income.actualMinor, "5000");
+  assert.equal(after.income.actualMinor, "10000");
   const { rows } = await call<{ rows: { id: string; sphere: string; reason: string | null }[] }>("personal.operations");
   assert.deepEqual(rows.filter(row => row.id.startsWith("source:")).map(row => [row.sphere, row.reason]).sort(),
     [["excluded", "Перевод от себя из РФ"], ["personal", null]]);

@@ -87,7 +87,8 @@ export type CountResult = { opening: boolean; inMinor: string; outMinor: string;
  */
 export function cashCount(input: { previous: { on: string; minor: string } | null; on: string; minor: string;
   movements: readonly { date: string; minor: string }[] }): CountResult {
-  const { previous } = input;
+  // The first count opens the wallet unless cash moved through it before: then it counts from zero.
+  const previous = input.previous ?? (input.movements.some(row => row.date <= input.on) ? { on: "0000-01-01", minor: "0" } : null);
   if (!previous) return { opening: true, inMinor: "0", outMinor: "0", spentMinor: "0" };
   if (input.on <= previous.on) throw new CashError("conflict", "Новая сверка должна быть позже прежней.");
   let incoming = 0n;

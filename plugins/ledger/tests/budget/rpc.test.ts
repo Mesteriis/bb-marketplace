@@ -72,8 +72,9 @@ test("кошелёк EUR: 300 € на 01.11, снятие 200 € (перево
   const november = await count(call, wallet.id, "2026-11-30", "12000");
   assert.deepEqual([november.preview.previous, november.preview.inMinor, november.preview.outMinor, november.preview.spentMinor, november.preview.pending],
     [{ on: "2026-11-01", minor: "30000" }, "20000", "0", "38000", 0]);
+  // Until the count the withdrawn 200 € stay spent in cash («потрачено, не разнесено», review 2 Н-1).
   const before = await expenses(call, "2026-11", "ES");
-  assert.deepEqual(before, [["EUR", [[null, "3000"]]]]);
+  assert.deepEqual(before, [["EUR", [["cash", "20000"], [null, "3000"]]]]);
   await assert.rejects(call("accounts.applyCashCount", { wallet: wallet.id, on: "2026-11-30", minor: "12000", confirmation: november.preview.token,
     lines: [{ category: "groceries", minor: "25000" }] }), { code: "invalid", message: "Сумма строк 250,00 не равна потраченному 380,00." });
   const lines = [{ category: "groceries", minor: "25000" }, { category: "cafe", minor: "13000" }];
