@@ -19,7 +19,7 @@ async function seed(bb, rpc, token) {
     bank: "BBVA", holder: "Синтетический Владелец", country: "ES", purpose: "personal", kind: "current", currencies: ["EUR"],
     requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" },
   });
-  await call("accounts.create", { bank: "Т-Банк", holder: "Синтетический Держатель", country: "RU", purpose: "personal", kind: "current",
+  const tbank = await call("accounts.create", { bank: "Т-Банк", holder: "Синтетический Держатель", country: "RU", purpose: "personal", kind: "current",
     currencies: ["RUB"], requisites: { scheme: "ru", account: "40702810700000004321", bik: "044525999", correspondentAccount: "30101810600000000999",
       inn: "7700000000", kpp: "770001001", bankName: "АО «Синтетический банк»" } });
   const content = ["id,date,amount,currency,description",
@@ -30,6 +30,12 @@ async function seed(bb, rpc, token) {
   const preview = await call("accounts.previewImport", { id: bank.id, format: "csv", content });
   await call("accounts.applyImport", { id: bank.id, format: "csv", content, confirmation: preview.token });
   await call("personal.label", { operations: ["g9", "g10", "g11"].map(id => ({ account: bank.id, id })), category: "groceries" });
+  // Rubles to an acquaintance for euros: «Обмен валюты», 120 000 ₽ a month.
+  const rubles = ["id,date,amount,currency,description", "x9,2026-09-15,-120000.00,RUB,Перевод знакомому", "x10,2026-10-15,-120000.00,RUB,Перевод знакомому",
+    "x11,2026-11-15,-120000.00,RUB,Перевод знакомому"].join("\n") + "\n";
+  const ruPreview = await call("accounts.previewImport", { id: tbank.id, format: "csv", content: rubles });
+  await call("accounts.applyImport", { id: tbank.id, format: "csv", content: rubles, confirmation: ruPreview.token });
+  await call("personal.label", { operations: ["x9", "x10", "x11"].map(id => ({ account: tbank.id, id })), sphere: "exchange" });
   await call("subscriptions.create", { id: "5f0c7a51-8a39-4c71-9d0b-3b7b4f3f9a10", title: "Аренда квартиры", minor: "150000", currency: "EUR",
     region: "ES", period: "month", nextDate: "2026-12-28", sphere: "personal", category: "housing" });
   bb.storage.database().prepare("INSERT INTO ledger_account_balances (account, currency, product, on_date, minor) VALUES (?, ?, ?, ?, ?)")
@@ -141,6 +147,9 @@ test("цели, прогноз, «что если», карточка «Обзо
   const ru = body.getByRole("table", { name: "Прогноз по месяцам · Россия" });
   await ru.locator("tbody tr").first().waitFor();
   assert.equal(await text(ru.locator("tbody tr").first().locator("td").nth(2)), "нет данных");
+  // The rubles going to the exchange move Russia's balance: a column of its own, by the average.
+  await ru.getByRole("columnheader", { name: "Обмен" }).waitFor();
+  assert.equal(await text(ru.locator("tbody tr").nth(1).locator("td").nth(5)), "−120 000,00 ₽ · по среднему");
 
   // «IRPF» → «Модель 100»: both filings side by side; the owner's choice moves the main result.
   await nav.getByRole("button", { name: "IRPF", exact: true }).click();

@@ -171,3 +171,28 @@ test("обмен валюты: среднее трёх полных месяце
     { region: "ES", income: null, oneOff: null, goal: null, exchange: { RU: "10000000", ES: "100000" } });
   assert.equal(esView.rows[1].exchangeMinor, "100000");
 });
+
+test("налоги будущих кварталов: авансы 130 −100 (не считается), 2 817,85 и 1 856,40 → апрель, июль, октябрь по 2 337,13 «по прошлым кварталам»", () => {
+  const built = forecastMonths({ today: "2026-12-04", region: "ES", operations: [], categories, mandatoryRefs: new Set(), limits: [], mandatory: new Map(),
+    receipts: [], payslips: [], pastTaxes: { m130: ["-10000", "281785", "185640"], m303: [] } });
+  // (2 817,85 + 1 856,40) / 2 = 2 337,125 → half a cent up: 2 337,13.
+  assert.deepEqual(built.map(item => [item.month, item.taxes.minor]).filter(([, minor]) => minor !== "0"),
+    [["2027-04", "233713"], ["2027-07", "233713"], ["2027-10", "233713"]]);
+  assert.deepEqual(built[4].taxes.sources, [{ label: "Модель 130 · I квартал 2027 — оценка по прошлым кварталам, ждёт PBA", minor: "233713" }]);
+  // 303 has no past quarters: the month says the tax is not counted.
+  assert.deepEqual([built[4].taxesMissing, built[1].taxesMissing], [["Модель 303 · I квартал 2027"], []]);
+});
+
+test("налоги будущих кварталов: 303 к возмещению — как 0 и не в среднем; срок с настоящей строкой не оценивается; Россия без налогов", () => {
+  const mandatory = new Map([["2027-04", mandatoryOf([
+    { key: "130:2027-04-20", kind: "tax", title: "Модель 130 · I квартал", date: "2027-04-20", minor: "50000", minMinor: null, maxMinor: null, currency: "EUR",
+      status: "expected", source: null, subscriptionId: null, category: null, review: "needs_review", note: null },
+  ])]]);
+  const built = forecastMonths({ today: "2026-12-04", region: "ES", operations: [], categories, mandatoryRefs: new Set(), limits: [], mandatory,
+    receipts: [], payslips: [], pastTaxes: { m130: ["100000"], m303: ["-5000", "40000", "0", "60000"] } });
+  assert.deepEqual(built[4].taxes.sources.map(source => [source.label, source.minor]), [
+    ["Модель 130 · I квартал", "50000"], ["Модель 303 · I квартал 2027 — оценка по прошлым кварталам, ждёт PBA", "50000"]]);
+  const ru = forecastMonths({ today: "2026-12-04", region: "RU", operations: [], categories, mandatoryRefs: new Set(), limits: [], mandatory: new Map(),
+    receipts: [], payslips: [], pastTaxes: { m130: ["100000"], m303: ["40000"] } });
+  assert.ok(ru.every(item => item.taxes.minor === "0" && !item.taxesMissing?.length));
+});

@@ -15,6 +15,32 @@ export const forecastMonthList = (today: string) =>
 /** An expected receipt in the region's currency: an invoice to a client waiting for payment. */
 export type ExpectedReceipt = { date: string; minor: string; label: string };
 export type PayslipFigure = { month: string; payableMinor: string };
+/** Results of past quarters, oldest first: model 130 advances and 303 quotas (signed; ≤ 0 is not an amount to pay). */
+export type PastTaxes = { m130: readonly string[]; m303: readonly string[] };
+
+const romans = ["I", "II", "III", "IV"];
+/** The average of the last up to four quarters with a result to pay, half a cent up; `null` — none. */
+export function pastAverage(values: readonly string[]) {
+  const paid = values.map(value => BigInt(value)).filter(value => value > 0n).slice(-4);
+  if (!paid.length) return null;
+  const sum = paid.reduce((total, value) => total + value, 0n);
+  const count = BigInt(paid.length);
+  return ((sum * 2n + count) / (2n * count)).toString();
+}
+
+/**
+ * The quarter whose 130/303 deadline falls in `month` (20 April, July, October; 30 January for the IV quarter), when it
+ * starts after the current quarter: such quarters have no estimate of their own yet.
+ */
+function futureQuarter(month: string, current: string) {
+  const index = Number(month.slice(5, 7));
+  if (![1, 4, 7, 10].includes(index)) return null;
+  const year = index === 1 ? Number(month.slice(0, 4)) - 1 : Number(month.slice(0, 4));
+  const quarter = index === 1 ? 4 : (index - 1) / 3;
+  const startsOn = `${year}-${String((quarter - 1) * 3 + 1).padStart(2, "0")}`;
+  const currentStart = `${current.slice(0, 4)}-${String(Math.floor((Number(current.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, "0")}`;
+  return startsOn > currentStart ? { year, quarter } : null;
+}
 
 const monthText = (month: string) => `${month.slice(5, 7)}.${month.slice(0, 4)}`;
 const rangeText = (months: readonly string[]) => `${monthText(months[0])}–${monthText(months[months.length - 1])}`;
@@ -28,6 +54,8 @@ export function forecastMonths(input: {
   /** The F1 mandatory rows of each month for this region (recurring, tax, credit). */
   mandatory: ReadonlyMap<string, MandatoryRegion>;
   receipts: readonly ExpectedReceipt[]; payslips: readonly PayslipFigure[];
+  /** Spain: the past quarters' 130 and 303 for the quarters ahead without an estimate. */
+  pastTaxes?: PastTaxes;
 }): ForecastMonthInput[] {
   const { region } = input;
   const current = input.today.slice(0, 7);
@@ -105,7 +133,21 @@ export function forecastMonths(input: {
     const due = rows.filter(row => row.minor !== null && (row.status === "expected" || row.status === "overdue"));
     const line = (row: (typeof rows)[number]) => ({ label: row.date ? `${row.title} · ${row.date.split("-").reverse().join(".")}` : row.title, minor: row.minor! });
     const mandatory = termOf(due.filter(row => row.kind === "recurring").map(line));
-    const taxes = termOf(due.filter(row => row.kind === "tax").map(row => ({ label: row.title, minor: row.minor! })));
+    const taxRows = due.filter(row => row.kind === "tax");
+    const taxSources: ForecastSource[] = taxRows.map(row => ({ label: row.title, minor: row.minor! }));
+    const taxesMissing: string[] = [];
+    const ahead = region === "ES" && input.pastTaxes ? futureQuarter(month, current) : null;
+    if (ahead && input.pastTaxes) {
+      for (const model of ["130", "303"] as const) {
+        // A deadline of the month with a figure of its own (the tax target's, «Налоги Испании») is never estimated over.
+        if (rows.some(row => row.kind === "tax" && row.key.startsWith(`${model}:`))) continue;
+        const label = `Модель ${model} · ${romans[ahead.quarter - 1]} квартал ${ahead.year}`;
+        const average = pastAverage(model === "130" ? input.pastTaxes.m130 : input.pastTaxes.m303);
+        if (average === null) taxesMissing.push(label);
+        else taxSources.push({ label: `${label} — оценка по прошлым кварталам, ждёт PBA`, minor: average });
+      }
+    }
+    const taxes = termOf(taxSources);
     const limits = limitsIn(input.limits, region, month);
     let budget: ForecastMonthInput["budget"];
     if (limits.size) {
@@ -133,6 +175,6 @@ export function forecastMonths(input: {
       }
       if (minor !== 0n) exchange = { minor: minor.toString(), sources, byAverage: true };
     }
-    return { month, income, mandatory, taxes, budget, exchange };
+    return { month, income, mandatory, taxes, budget, exchange, taxesMissing };
   });
 }
