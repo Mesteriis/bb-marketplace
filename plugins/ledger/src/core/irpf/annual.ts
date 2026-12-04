@@ -8,6 +8,7 @@ import { euro, romanQuarter } from "../spain-tax/text.ts";
 import type { residenceFor } from "../spain-tax/residence.ts";
 import type { AnnualView } from "./contract.ts";
 import { cuotaIntegra, cuotaOf, scalesFor, type Scale } from "./scales.ts";
+import { filingFor, jointReduction, type FamilyStatus, type FilingKind } from "./family.ts";
 import type { IrpfYearSettings } from "./settings.ts";
 
 export type AnnualQuarter = { quarter: number; filedMinor: string | null; estimateMinor: string | null; state: string };
@@ -23,6 +24,8 @@ export type AnnualInput = {
   issues?: readonly string[];
   /** ЭКОС of the year from the payslips in euros (Bank of Russia rate); without it the owner's figures of the year. */
   foreignWork?: { incomeMinor: string; taxMinor: string; source: string; complete: boolean } | null;
+  /** The family questionnaire and the owner's variant of the year; absent — individual only, as before F2. */
+  filing?: { family: FamilyStatus | null; selected: FilingKind | null };
 };
 
 /** Other expenses of work income (art. 19.2.f LIRPF), for the Russian reference line. */
@@ -31,7 +34,8 @@ const workExpensesMinor = 200_000n;
 export const annualAssumptions = [
   "Испанская часть: доход деятельности — оплаты счетов клиентам в EUR; вычеты — модель вычетов IRPF и амортизация (срез B).",
   "Gastos de difícil justificación 2026: 10 % чистого дохода, не больше 3 000 € (DA 67 LIRPF; AEAT связывает 10 % для 2026 и с RDL 22/2026; RDL 43/2026 ждёт convalidación в Конгрессе) — ждёт PBA, перепроверить после convalidación.",
-  "Reducciones ст. 32.2 LIRPF и семейные минимумы не применяются; mínimo personal 5 550 € (ст. 57 LIRPF).",
+  "Reducciones ст. 32.2 LIRPF и семейные минимумы не применяются; mínimo personal 5 550 € (ст. 57 LIRPF), при общей подаче — один на семью (ст. 84.2.2.º).",
+  "Общая подача (tributación conjunta): база уменьшается на 3 400 € — сначала общая, без отрицательной, остаток — база сбережений (ст. 84.2.3.º LIRPF); доход супруги — по анкете; база сбережений в оценке 0.",
   "Шкалы 2026: государственная (ст. 63 LIRPF) и Cataluña (ст. 611-1 libro sexto Codi tributari, Decret-llei 5/2025).",
   "Авансы — поданные 130 года из архива AEAT (сумма платежей); неподанные кварталы не вычитаются.",
   "Удержания — поле владельца (по умолчанию 0: клиенты не удерживают IRPF).",
@@ -39,6 +43,10 @@ export const annualAssumptions = [
 ];
 
 const zeroScale = (label: string) => ({ label, scaleMinor: "0", minimumScaleMinor: "0", cuotaMinor: "0" });
+
+type Scales = NonNullable<ReturnType<typeof scalesFor>>;
+const cuotaFor = (scales: Scales, base: bigint) =>
+  cuotaIntegra(scales.state, base, scales.minimumMinor) + cuotaIntegra(scales.catalonia, base, scales.minimumMinor);
 
 export function annualEstimate(input: AnnualInput): AnnualView {
   const { year, residence, settings } = input;
@@ -49,6 +57,12 @@ export function annualEstimate(input: AnnualInput): AnnualView {
   const net = previous - allowance;
   const base = net > 0n ? net : 0n;
   const withholding = BigInt(settings.withholdingMinor);
+  const option = input.filing ? filingFor(year, input.filing.family, input.filing.selected)
+    : { available: false, selected: "individual" as const, reason: "Общая подача не рассматривается." };
+  const spouse = option.available && input.filing?.family ? BigInt(input.filing.family.spouseIncomeMinor) : 0n;
+  const reduction = option.available ? jointReduction(base + spouse, 0n) : null;
+  const jointBase = reduction ? reduction.generalMinor : null;
+  const selectedBase = option.selected === "joint" && jointBase !== null ? jointBase : base;
 
   const advances = input.quarters.map(row => ({
     quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor,
@@ -59,13 +73,25 @@ export function annualEstimate(input: AnnualInput): AnnualView {
   }));
   const advancesTotal = advances.reduce((sum, row) => sum + BigInt(row.filedMinor ?? "0"), 0n);
   const scales = scalesFor(year);
+  const variant = (variantBase: bigint) => {
+    const cuota = scales ? cuotaFor(scales, variantBase) : null;
+    return { baseMinor: variantBase.toString(), minimumMinor: (scales?.minimumMinor ?? 0n).toString(), cuotaMinor: cuota === null ? null : cuota.toString(),
+      resultMinor: cuota === null ? null : (cuota - advancesTotal - withholding).toString() };
+  };
+  const individual = variant(base);
+  const jointView = reduction && jointBase !== null ? { ...variant(jointBase), reductionMinor: (base + spouse - jointBase).toString(),
+    unusedMinor: reduction.unusedMinor.toString(), spouseIncomeMinor: spouse.toString() } : null;
+  const filing = { available: option.available, selected: option.selected, reason: option.reason, individual, joint: jointView,
+    differenceMinor: jointView?.resultMinor != null && individual.resultMinor !== null
+      ? (BigInt(jointView.resultMinor) - BigInt(individual.resultMinor)).toString() : null,
+    children: input.filing?.family?.children.length ?? 0 };
   const minimum = scales?.minimumMinor ?? 0n;
   const residenceView = { country: residence.country, source: residence.source, includeForeign: residence.includeForeign, stored: residence.stored };
   const common = {
     year, review: "needs_review" as const, residence: residenceView,
     incomeMinor: income.toString(), expensesMinor: expenses.toString(), netPreviousMinor: previous.toString(),
-    allowanceMinor: allowance.toString(), netMinor: net.toString(), baseMinor: base.toString(), minimumMinor: minimum.toString(),
-    advancesMinor: advancesTotal.toString(), withholdingMinor: withholding.toString(), advances, assumptions: annualAssumptions,
+    allowanceMinor: allowance.toString(), netMinor: net.toString(), baseMinor: selectedBase.toString(), minimumMinor: minimum.toString(),
+    advancesMinor: advancesTotal.toString(), withholdingMinor: withholding.toString(), advances, assumptions: annualAssumptions, filing,
   };
   const notes: string[] = [];
   if (residence.es.status !== "resident") {
@@ -78,8 +104,8 @@ export function annualEstimate(input: AnnualInput): AnnualView {
       resultMinor: null, lines: [], foreign: { state: "off" },
       notes: [`Шкалы IRPF ${year} года не заведены: годовая оценка не считается — ждёт PBA.`] };
   }
-  const scaleOf = (label: string, scale: Scale) => ({ label, scaleMinor: cuotaOf(scale, base).toString(),
-    minimumScaleMinor: cuotaOf(scale, minimum < base ? minimum : base).toString(), cuotaMinor: cuotaIntegra(scale, base, minimum).toString() });
+  const scaleOf = (label: string, scale: Scale) => ({ label, scaleMinor: cuotaOf(scale, selectedBase).toString(),
+    minimumScaleMinor: cuotaOf(scale, minimum < selectedBase ? minimum : selectedBase).toString(), cuotaMinor: cuotaIntegra(scale, selectedBase, minimum).toString() });
   const state = scaleOf("Estatal", scales.state);
   const region = scaleOf("Cataluña", scales.catalonia);
   const cuota = BigInt(state.cuotaMinor) + BigInt(region.cuotaMinor);
@@ -87,6 +113,9 @@ export function annualEstimate(input: AnnualInput): AnnualView {
   const pending = advances.filter(row => row.filedMinor === null && row.estimateMinor !== null && row.estimateMinor !== "0");
   if (pending.length) notes.push(`Не поданы 130 за ${pending.map(row => romanQuarter[row.quarter - 1]).join(", ")} квартал: их авансы не вычтены.`);
   if (!residence.stored) notes.push(residence.source);
+  if (option.selected === "joint") notes.push("Общая подача: оценка, ждёт PBA.");
+  if (option.selected === "joint" && filing.children) notes.push("Минимум по детям (ст. 58 LIRPF) не применяется — ждёт PBA.");
+  if (jointView && jointView.unusedMinor !== "0") notes.push("Уменьшение 3 400 € больше общей базы: остаток не использован (база сбережений в оценке 0).");
   notes.push(...input.issues ?? []);
 
   const lines = [
@@ -96,8 +125,13 @@ export function annualEstimate(input: AnnualInput): AnnualView {
     { key: "allowance", label: "Provisiones y gastos de difícil justificación", minor: allowance.toString(),
       note: input.method === "simplified" ? "10 %, не больше 3 000 € (DA 67 LIRPF)" : "Только estimación directa simplificada." },
     { key: "net", label: "Rendimiento neto", minor: net.toString(), note: null },
-    { key: "base", label: "Base liquidable general", minor: base.toString(), note: null },
-    { key: "minimum", label: "Mínimo personal y familiar", minor: minimum.toString(), note: "Только mínimo del contribuyente." },
+    ...option.selected === "joint" && jointView ? [
+      ...spouse ? [{ key: "spouse", label: "Rendimientos del cónyuge", minor: spouse.toString(), note: "По анкете семьи." }] : [],
+      { key: "joint", label: "Reducción por tributación conjunta", minor: jointView.reductionMinor, note: "Ст. 84.2.3.º LIRPF: 3 400 € — ждёт PBA." },
+    ] : [],
+    { key: "base", label: "Base liquidable general", minor: selectedBase.toString(), note: null },
+    { key: "minimum", label: "Mínimo personal y familiar", minor: minimum.toString(),
+      note: option.selected === "joint" ? "Один на семью (ст. 84.2.2.º LIRPF)." : "Только mínimo del contribuyente." },
     { key: "state", label: "Cuota íntegra estatal", minor: state.cuotaMinor, note: null },
     { key: "region", label: "Cuota íntegra autonómica (Cataluña)", minor: region.cuotaMinor, note: null },
     { key: "cuota", label: "Cuota líquida", minor: cuota.toString(), note: "Без вычетов (deducciones) — ждёт PBA." },
@@ -115,7 +149,7 @@ export function annualEstimate(input: AnnualInput): AnnualView {
     if (figures) {
       const gross = BigInt(figures.incomeMinor);
       const workNet = gross > workExpensesMinor ? gross - workExpensesMinor : 0n;
-      const baseWith = base + workNet;
+      const baseWith = selectedBase + workNet;
       const cuotaWith = cuotaIntegra(scales.state, baseWith, minimum) + cuotaIntegra(scales.catalonia, baseWith, minimum);
       // Art. 80 LIRPF: the lesser of the tax paid abroad and the average effective rate on the part taxed abroad; the
       // average rate as a percentage with two decimals (art. 80.2), in basis points.
