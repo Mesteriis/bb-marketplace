@@ -108,9 +108,17 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
       for (let at = month; at <= until && months.length < 24; at = shift(at, 1)) months.push(at);
       reserve = { months, minor: (BigInt(aside.monthlyMinor) + BigInt(aside.overdueMinor)).toString() };
     }
-    // Past quarters for the forecast's quarters ahead: what the tax target says of its year, 303 as the archive paid it.
-    const m130 = target.quarters.filter(row => row.dueOn < input.today && row.state !== "before_start")
-      .flatMap(row => { const value = row.filedMinor ?? row.accruedMinor; return value === null ? [] : [value]; });
+    // Past quarters for the forecast's quarters ahead, across the turn of the year: 130 of earlier years as the AEAT archive
+    // paid them, then what the tax target says of its own year (filed, else accrued); 303 as the archive paid it.
+    const paid130 = new Map<string, bigint>();
+    for (const row of archive) {
+      if (row.model !== "130" || row.quarter === null || row.year >= target.year) continue;
+      const key = `${row.year}-${row.quarter}`;
+      paid130.set(key, (paid130.get(key) ?? 0n) + BigInt(row.minor));
+    }
+    const m130 = [...[...paid130].sort(([a], [b]) => a.localeCompare(b)).map(([, minor]) => minor.toString()),
+      ...target.quarters.filter(row => row.dueOn < input.today && row.state !== "before_start")
+        .flatMap(row => { const value = row.filedMinor ?? row.accruedMinor; return value === null ? [] : [value]; })];
     const quotas = new Map<string, bigint>();
     for (const row of archive) {
       if (row.model !== "303" || row.quarter === null) continue;
