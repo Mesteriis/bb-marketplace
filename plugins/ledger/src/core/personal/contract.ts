@@ -39,6 +39,9 @@ const ruleView = rule.extend({ position: z.int().nonnegative() });
 const preview = z.strictObject({
   ruleId: z.string(), count: z.int().nonnegative(),
   byCategory: z.array(z.strictObject({ sphere: settableSphere.nullable(), category: categoryId.nullable(), count: z.int().positive() })),
+  /** Matching operations the rule does not reach, and why: a confirmed transfer, a client's payment, a payslip's salary, a
+   * Ledger expense. */
+  excluded: z.array(z.strictObject({ reason: z.enum(["transfer", "client_payment", "salary", "expense"]), count: z.int().positive() })),
   token: z.hash("sha256"),
 });
 // Sums are signed: refunds in an expense category may outweigh its purchases in a month.
