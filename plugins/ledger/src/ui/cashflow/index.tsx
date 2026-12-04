@@ -17,7 +17,7 @@ export interface CashflowProps {
   navigate(target: CashflowTarget): void;
 }
 
-const reasonText = { expense: "расход Ledger", subscription: "подписка autónomo", business: "размечено владельцем" } as const;
+const reasonText = { expense: "расход Ledger", subscription: "подписка autónomo", business: "размечено владельцем", asset: "амортизация" } as const;
 
 function EnvelopeCard({ envelope, navigate }: { envelope: Envelope; navigate: CashflowProps["navigate"] }) {
   const { target } = envelope;

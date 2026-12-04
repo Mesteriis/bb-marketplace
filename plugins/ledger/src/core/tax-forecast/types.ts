@@ -44,6 +44,8 @@ export type DirectIrpf = Context & {
   previousNetIncomeMinor?: Minor;
   /** Unused art. 110.3(c) reduction from earlier quarters of the same year. */
   unusedSmallIncomeReductionMinor?: Minor;
+  /** 2027 only, without `comparison`: the rate the owner set (19 or 20 %), waiting for PBA. */
+  ownerRatePercent?: 19 | 20;
   comparison?:
     | { year: number; noActivity: true }
     | { year: number; annualizedTurnoverMinor: Minor; differentialMinor?: Minor; advancesMinor?: Minor };

@@ -1,0 +1,35 @@
+// The owner's word on an IRPF year: the advance rate of 2027 (19 or 20 %, waits for PBA), withholdings, and the
+// figures of the income from Russia for the reference line of the annual estimate.
+import { z } from "zod";
+
+const unsignedMinor = z.string().regex(/^(0|[1-9][0-9]{0,29})$/u);
+
+export const foreignIncome = z.strictObject({
+  /** Income from Russia of the year (ЭКОС, gross), EUR cents. */
+  incomeMinor: unsignedMinor,
+  /** Tax paid in Russia on it (НДФЛ withheld), EUR cents. */
+  taxMinor: unsignedMinor,
+  /** Where the figures come from (a 2-НДФЛ statement, the payslips, the rate used). */
+  source: z.string().trim().min(1).max(500),
+});
+export type ForeignIncome = z.output<typeof foreignIncome>;
+
+export const irpfYearSettings = z.strictObject({
+  year: z.int().min(2000).max(2100),
+  /** The model 130 rate of the year when it depends on an earlier year's turnover (2027: art. 101.11 LIRPF); `null` — unknown. */
+  advanceRatePercent: z.union([z.literal(19), z.literal(20)]).nullable(),
+  /** IRPF withheld by clients over the year, cents. */
+  withholdingMinor: unsignedMinor,
+  foreign: foreignIncome.nullable(),
+  /** `needs_review` until PBA confirms. */
+  review: z.enum(["needs_review", "confirmed"]),
+});
+export type IrpfYearSettings = z.output<typeof irpfYearSettings>;
+
+export const defaultSettings = (year: number): IrpfYearSettings =>
+  ({ year, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review" });
+
+export function settingsFor(rows: readonly IrpfYearSettings[], year: number): IrpfYearSettings & { stored: boolean } {
+  const own = rows.find(row => row.year === year);
+  return own ? { ...own, stored: true } : { ...defaultSettings(year), stored: false };
+}

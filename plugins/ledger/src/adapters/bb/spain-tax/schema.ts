@@ -1,6 +1,6 @@
 // Tables of «Налоги Испании»: only the owner's word — suppliers, invoice regimes, filed results, tax residence — and
 // their journal. Everything else is counted again from the operations, expenses and invoices.
-import { invoiceDecision, invoiceId } from "../../../core/spain-tax/invoices.ts";
+import { invoiceId, readInvoiceDecision } from "../../../core/spain-tax/invoices.ts";
 import { filedInput } from "../../../core/spain-tax/contract.ts";
 import { taxResidence } from "../../../core/spain-tax/residence.ts";
 import { supplierDecision } from "../../../core/spain-tax/suppliers.ts";
@@ -38,7 +38,7 @@ export function verifySpainTaxRows(db: ImportDatabase) {
     requireIntegrity(supplierDecision.safeParse(parseJson(row.body)).data?.key === row.key);
   }
   for (const row of db.prepare(`SELECT id, body FROM main.${spainInvoicesTable}`).all()) {
-    const parsed = invoiceDecision.safeParse(parseJson(row.body)).data;
+    const parsed = readInvoiceDecision(parseJson(row.body));
     requireIntegrity(parsed && invoiceId(parsed) === row.id);
   }
   for (const row of db.prepare(`SELECT declaration_id, body FROM main.${spainFiledTable}`).all()) {

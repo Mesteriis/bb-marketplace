@@ -94,7 +94,7 @@ test("переход года: до 30 января виден аванс IV к�
   assert.equal(march.taxTarget.status, "needs_data");
   assert.equal(march.taxTarget.incomeMinor, "1000000");
   assert.equal(march.taxTarget.advanceMinor, null);
-  assert.ok(march.taxTarget.notes.includes("Авансы 2027: ставка 19 или 20 % зависит от оборота 2025 года (ст. 101.11 LIRPF) — ждёт PBA."));
+  assert.ok(march.taxTarget.notes.includes("Ставка аванса 2027 — 19 или 20 %: зависит от оборота 2025 года (ст. 101.11 LIRPF), Ledger его не знает — ждёт PBA. Когда gestoría подтвердит, укажите её в «IRPF» → «Решения года»; до того аванс не считается."));
   assert.equal(march.spain.envelopes.find(row => row.id === "taxes")!.minor, null);
 });
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { invoiceDecision, invoiceHint, invoiceId, type InvoiceDecision } from "../../src/core/spain-tax/invoices.ts";
+import { invoiceDecision, invoiceHint, invoiceId, readInvoiceDecision, type InvoiceDecision } from "../../src/core/spain-tax/invoices.ts";
 import { vatQuarter, type VatExpense } from "../../src/core/spain-tax/quarter.ts";
 
 type Expense = VatExpense;
@@ -44,7 +44,7 @@ test("режим 3: ирландский поставщик начислил и�
 
 test("режим 4: продавец из Гонконга, ISP 0 % на товар в Испании — 12/13 и 28/29, в 349 не идёт", () => {
   const result = quarter([debit("d4", "2026-12-01", "-3000", expense("e4", "SYNTH TRADING HK", { baseMinor: "3000", rate: "0", vatMinor: "0" }))],
-    confirmed(decision("e4", "non_eu_reverse", "HK")));
+    confirmed(decision("e4", "foreign_reverse", "HK")));
   assert.deepEqual(["12", "13", "28", "29", "46"].map(code => box(result, code)), ["3000", "630", "3000", "630", "0"]);
   assert.equal(result.form349.needed, false);
 });
@@ -85,6 +85,24 @@ test("решение по счёту: ЕС — страна ЕС кроме Ис
   assert.equal(invoiceDecision.safeParse(decision("x", "eu_reverse", "IE", "IE9999999X")).success, true);
   assert.equal(invoiceDecision.safeParse(decision("x", "eu_charged", "US")).success, false);
   assert.equal(invoiceDecision.safeParse(decision("x", "eu_reverse", "IE", "DE123456789")).success, false);
-  assert.equal(invoiceDecision.safeParse(decision("x", "non_eu_reverse", "FR")).success, false);
   assert.equal(invoiceDecision.safeParse({ ...decision("x", "es_vat", "ES"), reference: "" }).success, false);
+});
+
+test("режим 4 по смыслу: продавец не установлен в Испании (ст. 84.Uno.2º) — FR с испанским N-номером допустим, ISP 12/13, не в 349", () => {
+  assert.equal(invoiceDecision.safeParse(decision("fr", "foreign_reverse", "FR", "ESN0012345A")).success, true);
+  assert.equal(invoiceDecision.safeParse(decision("fr", "foreign_reverse", "FR", "FR12345678901")).success, true);
+  assert.equal(invoiceDecision.safeParse(decision("fr", "foreign_reverse", "FR", "DE123456789")).success, false);
+  assert.equal(invoiceDecision.safeParse(decision("es", "foreign_reverse", "ES")).success, false);
+  const result = quarter([debit("fr", "2026-11-03", "-5000", expense("fr", "SYNTHVENTE SAS", { baseMinor: "5000", rate: "0", vatMinor: "0" }))],
+    confirmed(decision("fr", "foreign_reverse", "FR", "ESN0012345A")));
+  assert.deepEqual(result.rows.map(row => [row.treatment, row.boxes]), [["isp", ["12", "13", "28", "29"]]]);
+  assert.deepEqual(["12", "13", "28", "29", "10", "36"].map(code => box(result, code)), ["5000", "1050", "5000", "1050", "0", "0"]);
+  assert.deepEqual([result.form349.needed, result.form349.rows], [false, []]);
+});
+
+test("старое имя режима 4 (af0c7694) читается как новое", () => {
+  const old = { ...decision("hk", "foreign_reverse", "HK"), regime: "non_eu_reverse" };
+  assert.equal(invoiceDecision.safeParse(old).success, false);
+  assert.deepEqual(readInvoiceDecision(old), decision("hk", "foreign_reverse", "HK"));
+  assert.equal(readInvoiceDecision({ ...old, country: "ES" }), null);
 });

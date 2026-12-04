@@ -41,15 +41,17 @@ const scenario = { kind: "scenario", id: "cashflow-owner-irpf-130" } as const;
 /** No art. 110.3(c) reduction: the last year's net income is taken as above EUR 12,000 (an assumption for PBA). */
 const previousAboveReduction = "1200001";
 const sourceLimit = 50;
-export function assumptionsFor(regime: TaxRegime, year: number) {
+export function assumptionsFor(regime: TaxRegime, year: number, deductions = false, rate: number | null = null) {
   return [
-    `Авансы 20 % по модели 130 с начала года${regime.startsOn && regime.startsOn > `${year}-01-01` ? ` деятельности (${regime.startsOn.split("-").reverse().join(".")})` : ""}.`,
+    `Авансы ${rate ?? 20} % по модели 130 с начала года${regime.startsOn && regime.startsOn > `${year}-01-01` ? ` деятельности (${regime.startsOn.split("-").reverse().join(".")})` : ""}.`,
     ...regime.method === "simplified" ? [
       "Gastos de difícil justificación (estimación directa simplificada): 5 % чистого дохода до 2 000 € в год (ст. 30.2.4 RIRPF); на 2026 год +5 п. п. до 3 000 € (DA 67 LIRPF, RDL 43/2026), в авансе IV квартала 2026.",
     ] : [],
     "Клиенты не удерживают IRPF: удержания 0.",
     "Уменьшение по ст. 110.3(c) не применяется: доход прошлого года считается выше 12 000 €.",
-    "Вычеты — расходы Ledger, подписки autónomo и операции, размеченные владельцем как autónomo; амортизация, Amazon Business и IVA поставщиков — в части «Налоги Испании».",
+    deductions
+      ? "Вычеты — модель вычетов IRPF («IRPF»): расходы без IVA, вычтенного в 303, по дате счёта; RETA и комиссии банка; амортизация основных средств по дням; возмещаемые клиентом — брутто."
+      : "Вычеты — расходы Ledger, подписки autónomo и операции, размеченные владельцем как autónomo; амортизация, Amazon Business и IVA поставщиков — в части «Налоги Испании».",
     "Поданная 130 из архива AEAT главнее оценки Ledger: аванс квартала — сумма её платежей (negativa — 0).",
     "Без архива «Pago de impuestos» на сумму оценки в окне срока — аванс 130; единственное другое в окне — «вероятно, аванс», ждёт декларации в архиве.",
     "Российский контур (зарплата, НДФЛ у работодателя) не входит.",
@@ -89,9 +91,20 @@ export function targetYear(today: string) {
   return today <= quarterOf(year - 1, 4).dueOn ? year - 1 : year;
 }
 
+/** The IRPF deductions of «IRPF» (slice B): dated expense rows of every year and depreciation on any day. Without them the
+ * target counts the autónomo's EUR debits as they are (the old simplification). */
+export type TaxDeductions = {
+  rows: readonly { date: string; minor: string; account: string; accountTitle: string; id: string; description: string;
+    reason: "expense" | "subscription" | "business" | "asset" }[];
+  depreciationThrough(date: string): { minor: bigint; rows: readonly { id: string; title: string; minor: bigint }[] };
+};
+
 type TargetInput = {
   today: string; operations: readonly CashOperation[]; subscriptions: ReadonlyMap<string, SubscriptionFact>;
   archivePayments: readonly ArchivePayment[]; archiveDeclarations?: readonly ArchiveDeclaration[]; regime: TaxRegime;
+  deductions?: TaxDeductions;
+  /** The owner's advance rate of a year that depends on an earlier one's turnover (2027), waiting for PBA. */
+  advanceRates?: ReadonlyMap<number, 19 | 20>;
 };
 
 /** The year in play, and the quarters of the year before still not paid after their deadline: a debt does not vanish
@@ -135,6 +148,8 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   const linked = new Set(input.archivePayments.flatMap(row => row.bank ? [`${row.bank.account}\u0000${row.bank.operationId}`] : []));
   const income: TaxTarget["sources"]["income"]["rows"] = [];
   const expenses: TaxTarget["sources"]["expenses"]["rows"] = [];
+  const model = input.deductions;
+  if (model) for (const row of model.rows) if (row.date >= from && row.date <= until) expenses.push({ ...row });
   const bankTaxes: CashOperation[] = [];
   let foreignIncome = 0;
   for (const row of input.operations) {
@@ -156,6 +171,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
       continue;
     }
     if (!debit || row.currency !== "EUR" || row.category === "taxes" || row.sphere === "transfer" || row.sphere === "excluded") continue;
+    if (model) continue;
     const subscription = row.subscription ? input.subscriptions.get(row.subscription.id) : undefined;
     // A charge the client reimburses comes back: it does not lower the base.
     if (subscription?.reimbursedBy) continue;
@@ -164,7 +180,10 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     if (reason) expenses.push({ ...source, reason });
   }
   const total = (rows: readonly { minor: string }[]) => rows.reduce((sum, row) => sum + BigInt(row.minor), 0n);
-  const netThrough = (date: string) => total(income.filter(row => row.date <= date)) - total(expenses.filter(row => row.date <= date));
+  // Depreciation of the year to a day (the activity's days only): the model gives it; the old way has none.
+  const depreciation = (date: string) => model && date >= from ? model.depreciationThrough(date).minor : 0n;
+  const netThrough = (date: string) => total(income.filter(row => row.date <= date)) - total(expenses.filter(row => row.date <= date))
+    - depreciation(date);
 
   // A filed 130 outranks the estimate: the quarter's advance is what its payments carry (a negative or zero result has
   // none). Later quarters take the filed sums as the earlier advances.
@@ -201,8 +220,10 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
       continue;
     }
     const on = quarter === currentQuarter && until < period.through ? until : period.through;
+    const ownerRate = input.advanceRates?.get(year);
     const result = forecastTax({
       rule: "irpf-direct", basis: scenario, territory: "common", date: on, method: regime.method, activity: regime.activity,
+      ...ownerRate ? { ownerRatePercent: ownerRate } : {},
       withholdingShareBps: 0, netBeforeAllowanceMinor: netThrough(on).toString(), withholdingYtdMinor: "0",
       ...regime.method === "simplified" ? { excludeSimplifiedAllowance: false } : {},
       priorAdvanceBeforeReductionMinor: "0", previousNetIncomeMinor: previousAboveReduction,
@@ -309,6 +330,12 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
       unpaidMinor: unpaid === null ? null : unpaid.toString(), state };
   });
 
+  if (model && until >= from) {
+    for (const row of model.depreciationThrough(until).rows) {
+      expenses.push({ account: "", accountTitle: "Основные средства", id: row.id, date: until, description: `Амортизация: ${row.title}`,
+        minor: row.minor.toString(), reason: "asset" });
+    }
+  }
   const incomeTotal = total(income);
   const expenseTotal = total(expenses);
   const net = incomeTotal - expenseTotal;
@@ -322,7 +349,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   if (regime.startsOn && regime.startsOn > today) notes.push("Деятельность ещё не началась: авансов нет.");
   if (status === "unsupported") notes.push(`Правила IRPF ${year} года не заведены: аванс не считается.`);
   else if (status === "needs_data" && issues.has("comparison")) {
-    notes.push(`Авансы ${year}: ставка 19 или 20 % зависит от оборота ${year - 2} года (ст. 101.11 LIRPF) — ждёт PBA.`);
+    notes.push(`Ставка аванса ${year} — 19 или 20 %: зависит от оборота ${year - 2} года (ст. 101.11 LIRPF), Ledger его не знает — ждёт PBA. Когда gestoría подтвердит, укажите её в «IRPF» → «Решения года»; до того аванс не считается.`);
   } else if (status === "needs_data") notes.push(`Аванс не считается: не хватает данных (${[...issues].join(", ")}) — ждёт PBA.`);
   if (!payments.some(row => row.kind === "archive" || row.kind === "bank")) notes.push("Нет данных об уплате авансов: внесено считается 0.");
   if (other > 0n) notes.push("Другие налоговые платежи не отнесены к авансам 130: renta, 303 или иное — ждёт PBA.");
@@ -353,7 +380,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
       : quarters.reduce((sum, row) => sum + BigInt(row.unpaidMinor!), 0n).toString(),
     quarter: next && nextFull ? { form: "130", quarter: next.quarter, year, from: next.from, through: next.through, dueOn: next.dueOn,
       certainty: nextFull.certainty } : null,
-    quarters, carryover: [], assumptions: assumptionsFor(regime, year), notes,
+    quarters, carryover: [], assumptions: assumptionsFor(regime, year, Boolean(model), input.advanceRates?.get(year) ?? null), notes,
     sources: { income: latest(income), expenses: latest(expenses), payments: latest(payments) },
   };
 }
