@@ -8,6 +8,7 @@ import { accountTablesDdl } from "../accounts/schema.ts";
 import { personalTablesDdl } from "../personal/schema.ts";
 import { subscriptionTablesDdl } from "../subscriptions/schema.ts";
 import { spainTaxTablesDdl } from "../spain-tax/schema.ts";
+import { irpfTablesDdl } from "../irpf/schema.ts";
 import { zenmoneyTablesDdl } from "../zenmoney/schema.ts";
 import { maskCards } from "../../../core/accounts/statement.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -75,6 +76,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${zenmoneyTablesDdl}
     ${subscriptionTablesDdl}
     ${spainTaxTablesDdl}
+    ${irpfTablesDdl}
   `);
   if (usesLegacyPaymentNumbers(db)) registryTransaction(db, () => {
     if (usesLegacyPaymentNumbers(db)) migratePaymentNumbers(db);

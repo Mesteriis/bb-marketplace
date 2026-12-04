@@ -76,3 +76,15 @@ test("ноутбук стал основным средством: расход 
   assert.deepEqual([after.expensesMinor, after.depreciationMinor, after.totalMinor], ["50000", "19660", "69660"]);
   assert.deepEqual(after.quarters.map(row => [row.expensesMinor, row.depreciationMinor]), [["0", "0"], ["0", "0"], ["50000", "9830"], ["0", "9830"]]);
 });
+
+test("вне IVA, но расход IRPF: RETA и комиссия банка autónomo; налог и личное — нет", async () => {
+  const { irpfOutsideVatReason } = await import("../../src/core/irpf/scope.ts");
+  const op = (description: string, category: string | null, sphere = "business", minor = "-29400") => ({ account: "a", id: "x", date: "2026-08-31",
+    minor, currency: "EUR", description, accountTitle: "BBVA", region: "ES" as const, sphere, category, source: "owner", invoice: null, expense: null,
+    subscription: null });
+  assert.equal(irpfOutsideVatReason(op("SEGURIDAD SOCIAL RETA", "social-security"), undefined), "business");
+  assert.equal(irpfOutsideVatReason(op("COMISION MANTENIMIENTO", "bank-fees"), undefined), "business");
+  assert.equal(irpfOutsideVatReason(op("Pago de impuestos", "taxes"), undefined), null);
+  assert.equal(irpfOutsideVatReason(op("SEGURIDAD SOCIAL RETA", "social-security", "personal"), undefined), null);
+  assert.equal(irpfOutsideVatReason(op("SYNTHCLOUD INC", null), undefined), null);
+});

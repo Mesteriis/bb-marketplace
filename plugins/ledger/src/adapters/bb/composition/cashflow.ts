@@ -13,6 +13,8 @@ export function registerCashflowRpc(bb: BbPluginApi, deps: {
   tax: CashflowSourceDeps["tax"];
   /** The IVA line of «Налоги» from «Налоги Испании» when no confirmed snapshot covers the quarter. */
   vatLine?: CashflowSourceDeps["vatLine"];
+  /** The IRPF deductions model and advance rates of «IRPF» for the tax target. */
+  targetExtras?: CashflowSourceDeps["targetExtras"];
   /** What a client still has to reimburse; `null` without the expenses right. */
   due: ((clientId: string) => { client: string; due: { currency: string; minor: string }[] }) | null;
 }, resolveActor: () => Actor) {
@@ -26,5 +28,5 @@ export function registerCashflowRpc(bb: BbPluginApi, deps: {
     });
   };
   registerCashflow(bb, { db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
-    compensations, tax: deps.tax, vatLine: deps.vatLine }, resolveActor);
+    compensations, tax: deps.tax, vatLine: deps.vatLine, targetExtras: deps.targetExtras }, resolveActor);
 }

@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import type { CashflowView } from "../../src/core/cashflow/contract.ts";
+import type { AnnualView, AssetPreview, DeductionsView } from "../../src/core/irpf/contract.ts";
+import { setup } from "../server/fixture.ts";
+
+type Call = <T = unknown>(method: string, input?: object) => Promise<T>;
+const business = { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "business", kind: "current", currencies: ["EUR"],
+  requisites: { scheme: "sepa", iban: "ES7921000813610123456789", bic: "BBVAESMMXXX" } };
+
+async function stand(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-04T10:00:00Z") });
+  const { rpc, unlock } = await setup(t);
+  const token = await unlock();
+  const call: Call = (method, input = {}) => rpc(method, { token, ...input }) as never;
+  const { id } = await call<{ id: string }>("accounts.create", business);
+  const content = ["id,date,amount,currency,description",
+    "lap,2026-07-01,-1815.00,EUR,AMAZON BUSINESS EU SARL",
+    "s1,2026-10-05,-200.00,EUR,SYNTHCLOUD INC"].join("\n") + "\n";
+  const preview = await call<{ token: string }>("accounts.previewImport", { id, format: "csv", content });
+  await call("accounts.applyImport", { id, format: "csv", content, confirmation: preview.token });
+  await call("personal.label", { operations: [{ account: id, id: "lap" }, { account: id, id: "s1" }], sphere: "business" });
+  const expense = { projectId: "_general", id: "inv-lap", supplier: "AMAZON BUSINESS EU SARL", category: "equipment", date: "2026-07-01",
+    minor: "181500", currency: "EUR", basis: "Portátil (sintético)", vat: { baseMinor: "150000", rate: "21", vatMinor: "31500" } };
+  await call("expenses.create", { expense, clientId: null });
+  await call("expenses.linkSpent", { projectId: "_general", expenseId: "inv-lap", spent: { account: id, operationId: "lap" } });
+  return { call, account: id };
+}
+
+const fromExpense = { id: null, title: "Ноутбук (синтетика)", group: "information", inServiceOn: "2026-07-01", isNew: true,
+  source: { projectId: "_general", expenseId: "inv-lap" }, costMinor: null };
+
+test("irpf: ноутбук Amazon Business — кандидат; перевод в основное средство только кнопкой, с предпросмотром; цель 130 видит амортизацию", async t => {
+  const { call } = await stand(t);
+  const before = await call<DeductionsView>("irpf.deductions", { year: 2026 });
+  assert.deepEqual(before.rows.map(row => [row.id, row.treatment, row.basis, row.irpfMinor, row.assetId, row.candidate !== null]),
+    [["inv-lap", "es_vat", "invoice_hint", "150000", null, true], ["s1", "unclassified", "none", "20000", null, false]]);
+  assert.deepEqual([before.expensesMinor, before.depreciationMinor], ["170000", "0"]);
+
+  const preview = await call<AssetPreview>("irpf.previewAsset", fromExpense);
+  assert.deepEqual([preview.asset.costMinor, preview.expenseMinor, preview.firstYearMinor, preview.differenceMinor, preview.text], ["150000", "150000",
+    "19660", "-130340", "расход 2026 −1 500,00 €, амортизация 2026 +196,60 €: вычеты 2026 −1 303,40 €. Остаток 1 303,40 € — в следующие годы."]);
+  // The preview writes nothing.
+  assert.equal((await call<DeductionsView>("irpf.deductions", { year: 2026 })).depreciation.length, 0);
+
+  const saved = await call<{ asset: { id: string }; changed: boolean }>("irpf.saveAsset", fromExpense);
+  assert.deepEqual([saved.asset.id, saved.changed], ["expense:_general:inv-lap", true]);
+  assert.equal((await call<{ changed: boolean }>("irpf.saveAsset", fromExpense)).changed, false);
+  const after = await call<DeductionsView>("irpf.deductions", { year: 2026 });
+  assert.deepEqual(after.rows.map(row => [row.id, row.assetId]), [["inv-lap", "expense:_general:inv-lap"], ["s1", null]]);
+  assert.deepEqual([after.expensesMinor, after.depreciationMinor, after.totalMinor], ["20000", "19660", "39660"]);
+
+  const target = (await call<CashflowView>("cashflow.view")).taxTarget;
+  // Depreciation to 04.12.2026: 1 500 × 26 % × 157/365 = 167,75.
+  assert.deepEqual(target.sources.expenses.rows.map(row => [row.id, row.minor, row.reason]),
+    [["s1", "20000", "business"], ["expense:_general:inv-lap", "16775", "asset"]]);
+  assert.equal(target.expensesMinor, "36775");
+
+  assert.deepEqual(await call("irpf.removeAsset", { id: saved.asset.id }), { removed: true });
+  assert.deepEqual(await call("irpf.removeAsset", { id: saved.asset.id }), { removed: false });
+  await assert.rejects(call("irpf.saveAsset", { ...fromExpense, source: { projectId: "_general", expenseId: "missing" } }), { code: "not_found" });
+  await assert.rejects(call("irpf.saveAsset", { ...fromExpense, source: null }), { code: "invalid" });
+});
+
+test("irpf: решения года и резидентство идемпотентны; ставка вне 19/20 отклоняется; 100 читает резидентство и авансы архива", async t => {
+  const { call } = await stand(t);
+  assert.deepEqual(await call("irpf.settings", { year: 2027 }),
+    { year: 2027, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review", stored: false });
+  const settings = { year: 2026, advanceRatePercent: null, withholdingMinor: "0", review: "needs_review",
+    foreign: { incomeMinor: "2000000", taxMinor: "260000", source: "Синтетика" } };
+  assert.deepEqual(await call("irpf.saveSettings", settings), { settings, changed: true });
+  assert.deepEqual(await call("irpf.saveSettings", settings), { settings, changed: false });
+  await assert.rejects(call("irpf.saveSettings", { ...settings, advanceRatePercent: 21 }), { code: "invalid" });
+
+  const residence = await call<{ rows: { year: number; country: string; stored: boolean }[] }>("irpf.residence");
+  assert.deepEqual(residence.rows.map(row => [row.year, row.country, row.stored]), [[2026, "ES", false]]);
+
+  const add = (input: object) => call("taxArchive.add", input);
+  await add({ kind: "period", id: "per-3t", taxpayerId: "tp", year: 2026, code: "3T" });
+  await add({ kind: "document", id: "doc-130", periodId: "per-3t", name: "130.pdf", contentType: "application/pdf", issuedOn: "2026-10-20",
+    contentBase64: Buffer.from("%PDF-130").toString("base64") });
+  await add({ kind: "declaration", id: "dec-130", periodId: "per-3t", documentId: "doc-130", model: "130", formVersion: "2026", filingYear: 2026,
+    filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+  await add({ kind: "payment", id: "pay-130", periodId: "per-3t", documentId: "doc-130", declarationId: "dec-130", paidOn: "2026-10-20",
+    minor: "281785", reference: "NRC-SYNTH" });
+  const annual = await call<AnnualView>("irpf.annual", { year: 2026 });
+  assert.deepEqual([annual.status, annual.advancesMinor, annual.foreign.state], ["estimated", "281785", "off"]);
+  assert.deepEqual(annual.advances.find(row => row.quarter === 3), { quarter: 3, filedMinor: "281785", estimateMinor: "0", note: null });
+
+  const on = { year: 2026, country: "ES", source: "Синтетика: решение владельца", review: "needs_review", includeForeign: true };
+  assert.deepEqual(await call("irpf.saveResidence", on), { residence: on, changed: true });
+  assert.deepEqual(await call("irpf.saveResidence", on), { residence: on, changed: false });
+  const withForeign = await call<AnnualView>("irpf.annual", { year: 2026 });
+  assert.equal(withForeign.foreign.state, "counted");
+  assert.equal(withForeign.resultMinor, annual.resultMinor);
+  await call("irpf.saveResidence", { ...on, country: "RU", includeForeign: false });
+  assert.equal((await call<AnnualView>("irpf.annual", { year: 2026 })).status, "non_resident");
+});

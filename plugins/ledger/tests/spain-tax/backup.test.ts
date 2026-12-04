@@ -51,3 +51,45 @@ test("копии: новый снимок с решениями восстана
   target.db.exec("UPDATE ledger_spain_tax_suppliers SET body=json_set(body, '$.country', 'DE')");
   assert.throws(() => capture(target.db, "2026-12-03T12:00:00.000Z", 10_000_000), /целостность/u);
 });
+
+// Captured with the snapshot code of af0c7694 from a synthetic profile: a business BBVA account (EUR), a Hong Kong seller's
+// invoice of 30,00 € linked to its debit and the owner's regime 4 under its old name `non_eu_reverse`. No «IRPF» tables.
+const af0c7694 = readFileSync(new URL("./fixtures/snapshot-af0c7694.json", import.meta.url));
+
+test("копии af0c7694: восстанавливаются без таблиц IRPF; режим 4 со старым именем читается как foreign_reverse, ISP 12/13", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-04T10:00:00Z") });
+  const target = await profile(t);
+  const snapshot = decode(af0c7694);
+  const counts = preview(target.db, snapshot);
+  assert.deepEqual([counts.ledger_spain_tax_invoices, counts.ledger_irpf_assets, counts.ledger_irpf_years], [1, 0, 0]);
+  restore(target.db, snapshot);
+  const stored = target.db.prepare("SELECT json_extract(body, '$.regime') AS regime FROM ledger_spain_tax_invoices").get();
+  assert.equal(stored?.regime, "foreign_reverse");
+  const view = await target.call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(view.rows.map(row => [row.id, row.treatment, row.basis, row.boxes]), [["inv-hk", "isp", "invoice", ["12", "13", "28", "29"]]]);
+  assert.equal(view.form349.needed, false);
+  const deductions = await target.call<{ rows: { id: string; irpfMinor: string | null }[] }>("irpf.deductions", { year: 2026 });
+  assert.deepEqual(deductions.rows.map(row => [row.id, row.irpfMinor]), [["inv-hk", "3000"]]);
+});
+
+test("копии IRPF: основное средство и решения года входят в снимок и восстанавливаются; испорченное отклоняется", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-04T10:00:00Z") });
+  const source = await profile(t);
+  restore(source.db, decode(af0c7694));
+  const saved = await source.call<{ asset: { id: string } }>("irpf.saveAsset", { id: null, title: "Монитор (синтетика)", group: "information",
+    inServiceOn: "2026-10-05", isNew: true, source: null, costMinor: "45000" });
+  await source.call("irpf.saveSettings", { year: 2027, advanceRatePercent: 19, withholdingMinor: "0", foreign: null, review: "needs_review" });
+  const bytes = capture(source.db, "2026-12-04T12:00:00.000Z", 10_000_000);
+
+  const target = await profile(t);
+  const snapshot = decode(bytes);
+  assert.deepEqual([preview(target.db, snapshot).ledger_irpf_assets, preview(target.db, snapshot).ledger_irpf_years], [1, 1]);
+  restore(target.db, snapshot);
+  const view = await target.call<{ depreciation: { asset: { id: string }; yearMinor: string }[] }>("irpf.deductions", { year: 2026 });
+  // 450 × 26 % × 88/365 = 28,21
+  assert.deepEqual(view.depreciation.map(row => [row.asset.id, row.yearMinor]), [[saved.asset.id, "2821"]]);
+  assert.equal((await target.call<{ advanceRatePercent: number | null }>("irpf.settings", { year: 2027 })).advanceRatePercent, 19);
+
+  target.db.exec("UPDATE ledger_irpf_assets SET body=json_set(body, '$.group', 'spaceship')");
+  assert.throws(() => capture(target.db, "2026-12-04T12:00:00.000Z", 10_000_000), /целостность/u);
+});

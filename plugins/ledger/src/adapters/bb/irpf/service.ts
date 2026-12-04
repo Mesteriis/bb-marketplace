@@ -1,0 +1,176 @@
+// «IRPF» over the plugin's stores: the deductions of a year from the purchases «Налоги Испании» reads, the fixed assets,
+// the annual estimate of model 100 and the owner's word on the year and on tax residence. The owner's word is written
+// idempotently and journalled; nothing turns an expense into an asset but the owner's call.
+import { yearTaxTarget, type TaxDeductions } from "../../../core/cashflow/tax.ts";
+import type { CashflowInput } from "../../../core/cashflow/view.ts";
+import { annualEstimate } from "../../../core/irpf/annual.ts";
+import { depreciationOf, fixedAsset, type FixedAsset } from "../../../core/irpf/assets.ts";
+import type { AnnualView, AssetInput, AssetPreview, DeductionsView } from "../../../core/irpf/contract.ts";
+import { irpfDeductions, taxDeductions } from "../../../core/irpf/deductions.ts";
+import { irpfYearSettings, settingsFor, type IrpfYearSettings } from "../../../core/irpf/settings.ts";
+import type { Actor } from "../../../core/registry/model.ts";
+import { residenceFor, taxResidence, type TaxResidence } from "../../../core/spain-tax/residence.ts";
+import { euro } from "../../../core/spain-tax/text.ts";
+import { invoiceId } from "../../../core/spain-tax/invoices.ts";
+import { cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
+import type { ImportDatabase } from "../import.ts";
+import { registryTransaction } from "../registry/migration.ts";
+import type { SpainTax } from "../spain-tax/service.ts";
+import type { SpainTaxStore } from "../spain-tax/store.ts";
+import type { IrpfStore } from "./store.ts";
+
+export class IrpfError extends Error {
+  readonly code: "not_found" | "invalid";
+
+  constructor(code: IrpfError["code"], message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export type IrpfDeps = {
+  db: ImportDatabase; store: IrpfStore; today(): string; newId(): string;
+  /** Tax residence lives with «Налоги Испании» (slice A laid the table). */
+  residence: SpainTaxStore["residence"];
+  spainTax: Pick<SpainTax, "purchases">;
+  cashflow: CashflowSourceDeps;
+};
+
+export function createIrpf(deps: IrpfDeps) {
+  const { db, store } = deps;
+
+  async function deductionsOf(year: number, cash?: CashflowInput): Promise<{ view: DeductionsView; titles: ReadonlyMap<string, string> }> {
+    const purchases = await deps.spainTax.purchases(cash);
+    const view = irpfDeductions({ year, expenses: purchases.expenses, debits: purchases.debits, outside: purchases.outside,
+      decisions: purchases.decisions, invoices: purchases.invoices, assets: store.assets.all(), activityFrom: purchases.activityFrom });
+    return { view, titles: purchases.accountTitles };
+  }
+
+  /** What the tax target subtracts (this year and the one before, for its carry-over) and the owner's advance rates. */
+  async function targetExtras(cash: CashflowInput): Promise<{ deductions: TaxDeductions; advanceRates: ReadonlyMap<number, 19 | 20> }> {
+    const year = Number(cash.today.slice(0, 4));
+    const views = await Promise.all([year - 1, year].map(async item => (await deductionsOf(item, cash))));
+    const titles = views[1].titles;
+    const rates = new Map(store.years.all().flatMap(row => row.advanceRatePercent ? [[row.year, row.advanceRatePercent] as const] : []));
+    return { deductions: taxDeductions(views.map(item => item.view), store.assets.all(), account => account ? titles.get(account) ?? account : "Счёт поставщика"),
+      advanceRates: rates };
+  }
+
+  /** The asset an input describes: from a Ledger expense its cost is the expense's IRPF amount. */
+  async function assetOf(input: AssetInput): Promise<{ asset: FixedAsset; expenseMinor: bigint; expenseYear: number | null }> {
+    const existing = store.assets.all();
+    if (input.source) {
+      const source = input.source;
+      const year = await findExpenseYear(source);
+      const { view } = await deductionsOf(year);
+      const row = view.rows.find(item => item.expense && invoiceId(item.expense) === invoiceId(source));
+      if (!row) throw new IrpfError("not_found", "Расход не найден среди вычетов IRPF года.");
+      if (row.irpfMinor === null || BigInt(row.irpfMinor) <= 0n) throw new IrpfError("invalid", "У расхода нет суммы IRPF в EUR: сначала свяжите его со списанием в EUR.");
+      const own = existing.find(item => item.source && invoiceId(item.source) === invoiceId(source));
+      const id = input.id ?? own?.id ?? `expense:${source.projectId}:${source.expenseId}`;
+      const asset = parse({ id, title: input.title, group: input.group, inServiceOn: input.inServiceOn, costMinor: row.irpfMinor, isNew: input.isNew,
+        source, review: "needs_review" });
+      return { asset, expenseMinor: BigInt(row.irpfMinor), expenseYear: year };
+    }
+    if (!input.costMinor) throw new IrpfError("invalid", "Укажите стоимость без IVA, вычтенного в 303.");
+    const asset = parse({ id: input.id ?? deps.newId(), title: input.title, group: input.group, inServiceOn: input.inServiceOn, costMinor: input.costMinor,
+      isNew: input.isNew, source: null, review: "needs_review" });
+    return { asset, expenseMinor: 0n, expenseYear: null };
+  }
+
+  function parse(value: FixedAsset) {
+    const parsed = fixedAsset.safeParse(value);
+    if (!parsed.success) throw new IrpfError("invalid", parsed.error.issues.map(issue => issue.message).join(" "));
+    return parsed.data;
+  }
+
+  async function findExpenseYear(source: { projectId: string; expenseId: string }) {
+    const purchases = await deps.spainTax.purchases();
+    const expense = purchases.expenses.find(row => invoiceId(row) === invoiceId(source));
+    if (!expense) throw new IrpfError("not_found", "Расход не найден.");
+    return Number(expense.date.slice(0, 4));
+  }
+
+  const input = () => cashflowInput(deps.cashflow);
+
+  return {
+    targetExtras,
+    async deductions(year: number) {
+      return (await deductionsOf(year)).view;
+    },
+    async previewAsset(value: AssetInput): Promise<AssetPreview> {
+      const { asset, expenseMinor, expenseYear } = await assetOf(value);
+      const firstYear = Number(asset.inServiceOn.slice(0, 4));
+      const others = store.assets.all().filter(row => row.id !== asset.id);
+      const first = depreciationOf([...others, asset], firstYear).find(row => row.asset.id === asset.id)!;
+      const sameYear = expenseYear === firstYear;
+      const difference = BigInt(first.yearMinor) - (sameYear ? expenseMinor : 0n);
+      const parts = [
+        ...expenseMinor > 0n ? [`расход ${expenseYear} −${euro(expenseMinor.toString())}`] : [],
+        `амортизация ${firstYear} +${euro(first.yearMinor)}${first.method === "free" ? " (малоценное — целиком)" : ""}`,
+      ];
+      const rest = BigInt(asset.costMinor) - BigInt(first.yearMinor);
+      return { asset, expenseMinor: expenseMinor.toString(), firstYear, firstYearMinor: first.yearMinor, method: first.method,
+        differenceMinor: difference.toString(),
+        text: `${parts.join(", ")}: вычеты ${firstYear} ${difference < 0n ? "−" : "+"}${euro((difference < 0n ? -difference : difference).toString())}.${
+          rest > 0n ? ` Остаток ${euro(rest.toString())} — в следующие годы.` : ""}${!sameYear && expenseMinor > 0n ? ` Расход ${expenseYear} уходит из вычетов того года.` : ""}` };
+    },
+    async saveAsset(actor: Actor, value: AssetInput) {
+      const { asset } = await assetOf(value);
+      return registryTransaction(db, () => {
+        const changed = store.assets.save(asset);
+        if (changed) store.record(actor.id, "irpf.saveAsset", asset);
+        return { asset, changed };
+      });
+    },
+    removeAsset(actor: Actor, id: string) {
+      return registryTransaction(db, () => {
+        const removed = store.assets.remove(id);
+        if (removed) store.record(actor.id, "irpf.removeAsset", { id });
+        return { removed };
+      });
+    },
+    async annual(year: number): Promise<AnnualView> {
+      const cash = await input();
+      const yearEnd = `${year}-12-31`;
+      const today = cash.today < yearEnd ? cash.today : yearEnd;
+      const extras = await targetExtras({ ...cash, today });
+      const target = yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
+        archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...extras });
+      const own = target.year === year;
+      const view = annualEstimate({ year, residence: residenceFor(deps.residence.all(), year), settings: settingsFor(store.years.all(), year),
+        method: cash.regime.method, incomeMinor: own ? target.incomeMinor : "0", expensesMinor: own ? target.expensesMinor : "0",
+        quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state })) : [] });
+      const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
+      return { ...view, notes: [...partial, ...own ? [] : [`Нет данных ${year} года для налоговой цели.`], ...view.notes] };
+    },
+    settings(year: number) {
+      return settingsFor(store.years.all(), year);
+    },
+    saveSettings(actor: Actor, value: IrpfYearSettings) {
+      const settings = irpfYearSettings.parse(value);
+      return registryTransaction(db, () => {
+        const changed = store.years.save(settings);
+        if (changed) store.record(actor.id, "irpf.saveSettings", settings);
+        return { settings, changed };
+      });
+    },
+    /** Stored years and, without a record, the current one by default (Spain, waiting for PBA and the lawyers). */
+    residence() {
+      const stored = deps.residence.all();
+      const current = Number(deps.today().slice(0, 4));
+      const rows = [...stored.map(row => ({ ...row, stored: true })), ...stored.some(row => row.year === current) ? [] : [residenceFor(stored, current)]];
+      return { rows: rows.sort((a, b) => b.year - a.year) };
+    },
+    saveResidence(actor: Actor, value: TaxResidence) {
+      const residence = taxResidence.parse(value);
+      return registryTransaction(db, () => {
+        const changed = deps.residence.save(residence);
+        if (changed) store.record(actor.id, "irpf.saveResidence", residence);
+        return { residence, changed };
+      });
+    },
+  };
+}
+
+export type Irpf = ReturnType<typeof createIrpf>;

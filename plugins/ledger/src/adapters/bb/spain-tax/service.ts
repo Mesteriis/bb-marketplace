@@ -16,6 +16,7 @@ import { outsideExpenseKinds, vatDebitReason } from "../../../core/spain-tax/sco
 import { reconcileYear, type FiledDeclaration } from "../../../core/spain-tax/reconcile.ts";
 import { supplierBrand, supplierDecision, supplierHint, supplierKey, supplierTitle, type SupplierDecision } from "../../../core/spain-tax/suppliers.ts";
 import { periodFor } from "../../../core/tax-forecast/calendar.ts";
+import { irpfOutsideVatReason } from "../../../core/irpf/scope.ts";
 import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
@@ -115,7 +116,11 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const facts = new Map(cash.subscriptions.map(row => [row.id, row]));
     const paidBy = new Map<string, { account: string; id: string; minor: string; currency: string }>();
     const debits: VatDebit[] = [];
+    // Costs for IRPF outside IVA (RETA, bank fees): «IRPF» reads them from the same context.
+    const outside: VatDebit[] = [];
+    const accountTitles = new Map<string, string>();
     for (const row of cash.operations) {
+      accountTitles.set(row.account, row.accountTitle);
       const link = row.expense as { projectId: string; expenseId: string } | null;
       // A linked debit in any currency is the invoice's payment; only an EUR one gives a base.
       if (link && row.minor.startsWith("-")) paidBy.set(invoiceId(link), { account: row.account, id: row.id, minor: abs(row.minor), currency: row.currency });
@@ -123,6 +128,9 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const reason = vatDebitReason(row, subscription);
       if (reason) debits.push({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency, description: row.description,
         reason, reimbursed: Boolean(subscription?.reimbursedBy) });
+      const cost = reason ? null : irpfOutsideVatReason(row, subscription);
+      if (cost) outside.push({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency, description: row.description,
+        reason: cost, reimbursed: Boolean(subscription?.reimbursedBy) });
     }
     const raw = new Map(deps.expenses.all().map(row => [invoiceId({ projectId: row.projectId, expenseId: row.id }), row]));
     const expenses: VatExpense[] = [...raw.entries()].map(([id, row]) => ({ projectId: row.projectId, expenseId: row.id, supplier: row.supplier,
@@ -130,7 +138,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
       debit: paidBy.get(id) ?? null }));
     const matched = matchDebits(expenses, debits);
     const invoices = new Map(store.invoices.all().map(row => [invoiceId(row), row]));
-    return { ...sales(), ...matched, raw, invoices, decisions: new Map(store.suppliers.all().map(row => [row.key, row])),
+    return { ...sales(), ...matched, outside, accountTitles, raw, invoices, decisions: new Map(store.suppliers.all().map(row => [row.key, row])),
       filed: filedVat(), residence: store.residence.all(), activityFrom: cash.regime.startsOn };
   }
   type Context = ReturnType<typeof context>;
@@ -192,8 +200,16 @@ export function createSpainTax(deps: SpainTaxDeps) {
     return fresh(today) ?? remember(today, context(await input()));
   }
   const inYear = (year: number) => (row: { date: string }) => row.date.startsWith(`${year}-`);
+  // «IRPF» binds its deductions model once it opens: the reconciliation's 130 estimate then uses it as «Кешфлоу» does.
+  let targetExtras: CashflowSourceDeps["targetExtras"];
 
   return {
+    /** What «IRPF» counts from: the purchases of the context, read once per data version and day. */
+    async purchases(cash?: CashflowInput) {
+      const ctx = cash ? fresh(cash.today) ?? remember(cash.today, context(cash)) : await current();
+      return { expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices,
+        activityFrom: ctx.activityFrom, accountTitles: ctx.accountTitles as ReadonlyMap<string, string> };
+    },
     async quarter(year: number, quarter: number) {
       return quarterFrom(await current(), year, quarter);
     },
@@ -266,11 +282,16 @@ export function createSpainTax(deps: SpainTaxDeps) {
         return { filed, changed };
       });
     },
+    useTargetExtras(extras: NonNullable<CashflowSourceDeps["targetExtras"]>) {
+      targetExtras = extras;
+    },
     async reconcile(year: number) {
-      const cash = await input();
+      const raw = await input();
+      const cash = targetExtras ? { ...raw, ...await targetExtras(raw) } : raw;
       const today = cash.today;
       const target = yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
-        archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime });
+        archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime,
+        deductions: cash.deductions, advanceRates: cash.advanceRates });
       const quarters = [1, 2, 3, 4].filter(quarter => periodFor(year, quarter * 3, "quarterly").from <= today);
       const ctx = fresh(today) ?? remember(today, context(cash));
       const view = reconcileYear({ year, quarters, today, activityFrom: cash.regime.startsOn, vat: quarters.map(quarter => quarterFrom(ctx, year, quarter)),
