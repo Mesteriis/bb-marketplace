@@ -56,7 +56,8 @@ const credit = z.strictObject({
   topUp: z.strictObject({ account: z.string().trim().min(1).max(40), purpose: text }),
 });
 export const accountPurpose = z.enum(["personal", "business", "employment"]);
-export const accountKind = z.enum(["current", "credit"]);
+/** `cash` — a wallet of banknotes: no requisites, one currency, its balance comes from the owner's counts. */
+export const accountKind = z.enum(["current", "credit", "cash"]);
 
 const fields = z.strictObject({
   id: accountKey, bank: text, holder: text.optional(), country: z.string().regex(/^[A-Z]{2}$/), purpose: accountPurpose,
@@ -73,7 +74,12 @@ function consistent(value: Fields, context: z.RefinementCtx) {
   if (value.openedOn && value.closedOn && value.closedOn < value.openedOn) issue("closedOn", "Счёт закрыт раньше, чем открыт.");
   if (value.archived && !value.closedOn) issue("closedOn", "Архивный счёт должен быть закрыт.");
   if (value.kind === "credit" && !value.credit) issue("credit", "Для кредитного счёта нужны договор, лимит и реквизиты пополнения.");
-  if (value.kind === "current" && value.credit) issue("credit", "Договор и лимит бывают только у кредитного счёта.");
+  if (value.kind !== "credit" && value.credit) issue("credit", "Договор и лимит бывают только у кредитного счёта.");
+  if (value.kind === "cash") {
+    if (value.requisites) issue("requisites", "У кошелька наличных нет реквизитов.");
+    if (value.currencies.length !== 1) issue("currencies", "У кошелька наличных одна валюта.");
+    if (value.purpose !== "personal") issue("purpose", "Кошелёк наличных — личный.");
+  }
   const own = value.requisites;
   if (own?.scheme === "sepa") {
     const listed = (own.correspondents ?? []).map(row => row.currency);
@@ -94,7 +100,7 @@ export const ownerAccount = fields.superRefine(consistent);
 export type OwnerAccount = z.output<typeof ownerAccount>;
 /** What the owner enters: an open account needs its holder and full requisites, a closed one may keep only history. */
 export const accountInput = fields.superRefine(consistent).superRefine((value, context) => {
-  if (value.closedOn) return;
+  if (value.closedOn || value.kind === "cash") return;
   if (!value.requisites) context.addIssue({ code: "custom", path: ["requisites"], message: "Для открытого счёта нужны полные реквизиты." });
   if (!value.holder) context.addIssue({ code: "custom", path: ["holder"], message: "Укажите получателя, как в банке." });
 });
