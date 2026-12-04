@@ -48,11 +48,7 @@ export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveT
   }
 
   bb.rpc.register(taxArchiveRpcContract, {
-    "taxArchive.add": (input, context) => run(context, actor => {
-      const record = archive.add(actor, input);
-      added?.(record, actor);
-      return record;
-    }),
+    "taxArchive.add": (input, context) => run(context, actor => archive.add(actor, input, record => added?.(record, actor))),
     "taxArchive.get": ({ id }, context) => run(context, actor => archive.get(actor, id)),
     "taxArchive.list": (input, context) => run(context, actor => archive.list(actor, input)),
     "taxArchive.file": ({ id }, context) => run(context, actor => archive.file(actor, id)),

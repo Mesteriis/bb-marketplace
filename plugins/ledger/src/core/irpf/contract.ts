@@ -37,7 +37,10 @@ export type DeductionRow = z.output<typeof deductionRow>;
 export const depreciationRow = z.strictObject({
   asset: fixedAsset, yearMinor: unsignedMinor, method: z.enum(["table", "free"]),
   /** Written off at once by which version; second-hand; over the year's cap. */
-  note: z.string().nullable(), beforeMinor: unsignedMinor, leftMinor: unsignedMinor,
+  note: z.string().nullable(),
+  /** The escaso valor version that decided (priority and basis), those it outranked, a conflict of equal priorities. */
+  rule: z.string().nullable(), overridden: z.string().array(), conflict: z.boolean(),
+  beforeMinor: unsignedMinor, leftMinor: unsignedMinor,
   daysInYear: z.int(), daysInService: z.int(), ratePercent: z.int(), groupLabel: z.string(),
 });
 export type DepreciationRowView = z.output<typeof depreciationRow>;
@@ -113,7 +116,9 @@ export const rulePreview = z.strictObject({
   rule: lowValueRule, ok: z.boolean(), reason: z.string().nullable(), firstOpenDay: day.nullable(),
   /** Assets whose write-off the version changes; those of closed periods never do. */
   affected: z.strictObject({ assetId: z.string(), title: z.string(), inServiceOn: day, before: z.enum(["free", "table"]),
-    after: z.enum(["free", "table"]) }).array(),
+    after: z.enum(["free", "table"]),
+    /** The version that decides it with the new one, its priority and basis, and the versions it outranks. */
+    rule: z.string(), overridden: z.string().array() }).array(),
   text: z.string(),
 });
 export type RulePreview = z.output<typeof rulePreview>;

@@ -3,19 +3,10 @@
 // items up to EUR 300 each are written off in the year they start (art. 12.3.e LIS, EUR 25,000 a year, through art.
 // 28.1 LIRPF). An estimate waiting for PBA.
 import { z } from "zod";
-import { freeNote, lawRules, overCapNote, ruleFor, usedNote, writeOffSnapshot, type LowValueRule } from "./low-value.ts";
+import { chooseRule, conflictNote, freeNote, lawRules, overCapNote, ruleLabel, usedNote, writeOffSnapshot, type LowValueRule } from "./low-value.ts";
 
-/** The groups of the simplified table that an autónomo's activity uses (1–6; livestock and crops are left out). */
-export const assetGroups = {
-  buildings: { number: 1, label: "Edificios y otras construcciones", ratePercent: 3, maxYears: 68 },
-  furniture: { number: 2, label: "Instalaciones, mobiliario, enseres y resto del inmovilizado material", ratePercent: 10, maxYears: 20 },
-  machinery: { number: 3, label: "Maquinaria", ratePercent: 12, maxYears: 18 },
-  transport: { number: 4, label: "Elementos de transporte", ratePercent: 16, maxYears: 14 },
-  information: { number: 5, label: "Equipos para tratamiento de la información y sistemas y programas informáticos", ratePercent: 26, maxYears: 10 },
-  tools: { number: 6, label: "Útiles y herramientas", ratePercent: 30, maxYears: 8 },
-} as const;
-export const assetGroup = z.enum(["buildings", "furniture", "machinery", "transport", "information", "tools"]);
-export type AssetGroup = z.output<typeof assetGroup>;
+export { assetGroup, assetGroups, type AssetGroup } from "./groups.ts";
+import { assetGroup, assetGroups } from "./groups.ts";
 
 const unsignedMinor = z.string().regex(/^(0|[1-9][0-9]{0,29})$/u);
 const id = z.string().min(1).max(256);
@@ -46,10 +37,16 @@ const daysBetween = (from: string, through: string) => through < from ? 0 : dayI
 const share = (cost: bigint, percent: number, days: number, yearDays: number) =>
   (cost * BigInt(percent) * BigInt(days) * 2n + 100n * BigInt(yearDays)) / (200n * BigInt(yearDays));
 
+export type WriteOffDecision = {
+  free: boolean; note: string | null;
+  /** The version that decided and those it outranked (labels); `conflict` — versions of one priority, no choice made. */
+  rule: string | null; overridden: string[]; conflict: boolean;
+};
+
 /** How each asset is written off: frozen as it was when its period closed, otherwise by the version in force on its day —
  * new, up to the unit limit, in order of start, until the year's cap. */
 export function writeOffs(assets: readonly FixedAsset[], rules: readonly LowValueRule[]) {
-  const decided = new Map<string, { free: boolean; note: string | null }>();
+  const decided = new Map<string, WriteOffDecision>();
   const used = new Map<string, bigint>();
   // By the day of putting to use, then by the order the owner added them (stable), the id last for copies without it.
   const order = (asset: FixedAsset) => asset.addedAt ?? "";
@@ -61,25 +58,32 @@ export function writeOffs(assets: readonly FixedAsset[], rules: readonly LowValu
       const free = asset.writeOff.method === "free";
       if (free) used.set(year, (used.get(year) ?? 0n) + cost);
       decided.set(asset.id, { free, note: free ? freeNote({ unitLimitMinor: asset.writeOff.unitLimitMinor, from: asset.writeOff.ruleFrom,
-        source: asset.writeOff.source }) : null });
+        source: asset.writeOff.source }) : null, rule: `зафиксировано при закрытии периода: до ${asset.writeOff.unitLimitMinor} центов, ${asset.writeOff.source}`,
+        overridden: [], conflict: false });
       continue;
     }
-    const rule = ruleFor(rules, asset.inServiceOn);
+    const choice = chooseRule(rules, asset);
+    const base = { rule: choice.rule ? ruleLabel(choice.rule) : null, overridden: choice.overridden.map(ruleLabel), conflict: false };
+    if (choice.conflict.length) {
+      decided.set(asset.id, { ...base, free: false, note: conflictNote(choice.conflict), conflict: true });
+      continue;
+    }
+    const rule = choice.rule;
+    if (!rule) {
+      decided.set(asset.id, { ...base, free: false, note: asset.isNew ? null : usedNote });
+      continue;
+    }
     if (cost > BigInt(rule.unitLimitMinor)) {
-      decided.set(asset.id, { free: false, note: null });
-      continue;
-    }
-    if (!asset.isNew) {
-      decided.set(asset.id, { free: false, note: usedNote });
+      decided.set(asset.id, { ...base, free: false, note: null });
       continue;
     }
     const total = (used.get(year) ?? 0n) + cost;
     if (total > BigInt(rule.annualCapMinor)) {
-      decided.set(asset.id, { free: false, note: overCapNote(rule.annualCapMinor) });
+      decided.set(asset.id, { ...base, free: false, note: overCapNote(rule.annualCapMinor) });
       continue;
     }
     used.set(year, total);
-    decided.set(asset.id, { free: true, note: freeNote(rule) });
+    decided.set(asset.id, { ...base, free: true, note: freeNote(rule) });
   }
   return decided;
 }
@@ -107,8 +111,10 @@ function accrued(asset: FixedAsset, through: string, free: boolean, activityFrom
 
 export type DepreciationRow = {
   asset: FixedAsset; yearMinor: string; method: "table" | "free";
-  /** Why: written off at once by which version, second-hand, over the year's cap. */
+  /** Why: written off at once by which version, second-hand, over the year's cap, a conflict. */
   note: string | null;
+  /** The version that decided (with its priority and basis), the ones it outranked, a conflict of equal priorities. */
+  rule: string | null; overridden: string[]; conflict: boolean;
   /** Depreciated before the year and what is left after it. */
   beforeMinor: string; leftMinor: string; daysInYear: number; daysInService: number;
 };
@@ -124,6 +130,7 @@ export function depreciationOf(assets: readonly FixedAsset[], year: number, acti
     const start = startOf(asset, activityFrom);
     const from = start > `${year}-01-01` ? start : `${year}-01-01`;
     return { asset, yearMinor: (after - before).toString(), method: isFree ? "free" : "table", note: decided.get(asset.id)?.note ?? null,
+      rule: decided.get(asset.id)?.rule ?? null, overridden: decided.get(asset.id)?.overridden ?? [], conflict: decided.get(asset.id)?.conflict ?? false,
       beforeMinor: before.toString(),
       leftMinor: (BigInt(asset.costMinor) - after).toString(), daysInYear: daysIn(year), daysInService: daysBetween(from, `${year}-12-31`) };
   });

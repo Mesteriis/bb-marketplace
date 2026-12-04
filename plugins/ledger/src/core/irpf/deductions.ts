@@ -121,11 +121,13 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
   const foreign = rows.filter(row => row.irpfMinor === null).length;
   const candidates = rows.filter(row => row.candidate).length;
   const reimbursed = rows.filter(row => row.reimbursed).length;
+  const conflicts = depreciation.filter(row => row.conflict).length;
   const issues = [
     ...foreign ? [`Счета в валюте без суммы в EUR: ${foreign} — не вычтены.`] : [],
     ...early && input.activityFrom ? [`До начала деятельности (${dayText(input.activityFrom)}): ${early} — не вычтены (ждёт PBA).`] : [],
     ...candidates ? [`Похоже на оборудование: ${candidates} ${plural(candidates, "расход", "расхода", "расходов")} — проверьте, не амортизировать ли.`] : [],
     ...reimbursed ? [`Возмещаемые клиентом: ${reimbursed} — брутто, ждёт PBA.`] : [],
+    ...conflicts ? [`Конфликт версий порога escaso valor: ${conflicts} — укажите приоритет и основание; расчёт неполный.`] : [],
   ];
   return { year, review: "needs_review", activityFrom: input.activityFrom, quarters, rows, depreciation,
     expensesMinor: expenses.toString(), depreciationMinor: depreciationTotal.toString(), totalMinor: (expenses + depreciationTotal).toString(),

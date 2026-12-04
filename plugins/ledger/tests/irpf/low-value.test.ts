@@ -1,19 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { depreciationOf, type FixedAsset } from "../../src/core/irpf/assets.ts";
-import { checkRule, closedThrough, freezeClosed, lawRules, ruleFor, type LowValueRule } from "../../src/core/irpf/low-value.ts";
+import { checkRule, closedThrough, describeRule, freezeClosed, lawRules, lowValueRule, chooseRule, conflictOf, type LowValueRule } from "../../src/core/irpf/low-value.ts";
 
 const asset = (id: string, costMinor: string, inServiceOn: string, extra: Partial<FixedAsset> = {}): FixedAsset => ({ id, title: id,
   group: "information", inServiceOn, costMinor, isNew: true, source: null, review: "needs_review", ...extra });
-const owner600: LowValueRule = { id: "own-600", from: "2027-01-01", appliedFrom: null, unitLimitMinor: "60000", annualCapMinor: "2500000",
-  source: "Синтетика: решение владельца", setBy: "owner" };
+const owner600: LowValueRule = { id: "own-600", scope: "date", from: "2027-01-01", until: null, appliedFrom: null, unitLimitMinor: "60000", annualCapMinor: "2500000",
+  source: "Синтетика: решение владельца", setBy: "owner",
+  priority: 1, priorityBasis: "Синтетика: решение владельца после письма gestoría", sphere: { groups: null, condition: "new" } };
+const ruleOn = (rules: readonly LowValueRule[], date: string) => chooseRule(rules, { inServiceOn: date, group: "information", isNew: true }).rule ?? lawRules[0];
 const byId = (rows: ReturnType<typeof depreciationOf>) => rows.map(row => [row.asset.id, row.method, row.yearMinor]);
 
 test("закон: с 2015-01-01 — 300 € за единицу, 25 000 € в год (LIS 12.3.e, BOE-A-2014-12328); правило — по дате ввода", () => {
-  assert.deepEqual(lawRules, [{ id: "law-2015-01-01", from: "2015-01-01", appliedFrom: null, unitLimitMinor: "30000", annualCapMinor: "2500000",
-    source: "LIS ст. 12.3.e (Ley 27/2014, BOE-A-2014-12328)", setBy: "law" }]);
-  assert.equal(ruleFor([...lawRules, owner600], "2026-12-31").unitLimitMinor, "30000");
-  assert.equal(ruleFor([...lawRules, owner600], "2027-01-01").unitLimitMinor, "60000");
+  assert.deepEqual(lawRules, [{ id: "law-2015-01-01", scope: "period", from: "2015-01-01", until: null, appliedFrom: null, unitLimitMinor: "30000", annualCapMinor: "2500000",
+    source: "LIS ст. 12.3.e (Ley 27/2014, BOE-A-2014-12328)", setBy: "law",
+    priority: 0, priorityBasis: "общая норма LIS 12.3.e", sphere: { groups: null, condition: "new" } }]);
+  assert.equal(ruleOn([...lawRules, owner600], "2026-12-31").unitLimitMinor, "30000");
+  assert.equal(ruleOn([...lawRules, owner600], "2027-01-01").unitLimitMinor, "60000");
 });
 
 test("250 € 2026 — сразу; 450 € — амортизация 26 %; б/у 250 € — амортизация", () => {
@@ -53,8 +56,8 @@ test("закрытый период: поданная 130 за 3T 2026 — ве�
   assert.equal(checkRule(owner600, closed, null).ok, true);
   // Applied from 01.10: an asset of August keeps the law, one of October takes 600 €.
   const applied = { ...early, appliedFrom: "2026-10-01" };
-  assert.equal(ruleFor([...lawRules, applied], "2026-08-01").unitLimitMinor, "30000");
-  assert.equal(ruleFor([...lawRules, applied], "2026-10-01").unitLimitMinor, "60000");
+  assert.equal(ruleOn([...lawRules, applied], "2026-08-01").unitLimitMinor, "30000");
+  assert.equal(ruleOn([...lawRules, applied], "2026-10-01").unitLimitMinor, "60000");
   // A filed 100 or a year the owner closed closes the whole year.
   assert.equal(closedThrough({ declarations: [{ model: "100", year: 2025, quarter: null }], closedYears: [2026] }), "2026-12-31");
   assert.equal(closedThrough({ declarations: [], closedYears: [] }), null);
@@ -86,4 +89,85 @@ test("лимит 25 000 €: при одной дате ввода — по по
   const rows = new Map(depreciationOf([...early, first, last], 2026, null, lawRules).map(row => [row.asset.id, row.method]));
   // Z-first and m00…m81 fill 83 × 300 = 24 900 €; m82 and A-last are over the cap.
   assert.deepEqual([rows.get("Z-first"), rows.get("m81"), rows.get("m82"), rows.get("A-last")], ["free", "free", "table", "table"]);
+});
+
+const rule = (id: string, scope: "date" | "period", from: string, until: string | null, unit: string): LowValueRule => ({ id, scope, from, until,
+  appliedFrom: null, unitLimitMinor: unit, annualCapMinor: "2500000", source: `Синтетика ${id}`, setBy: "owner", priority: 1,
+  priorityBasis: `Синтетика ${id}`, sphere: { groups: null, condition: "new" } });
+const methodOf = (rules: readonly LowValueRule[], cost: string, date: string) =>
+  depreciationOf([asset("x", cost, date)], Number(date.slice(0, 4)), null, rules)[0].method;
+
+test("по налоговому периоду: версия на 2027 год 600 € — 450 € от 15.03.2027 сразу, от 20.12.2026 по таблице", () => {
+  const period2027 = rule("p27", "period", "2027-01-01", null, "60000");
+  assert.equal(methodOf([...lawRules, period2027], "45000", "2027-03-15"), "free");
+  assert.equal(methodOf([...lawRules, period2027], "45000", "2026-12-20"), "table");
+});
+
+test("по дате: версия с 01.07.2027 600 € — 450 € от 01.06.2027 по таблице, от 01.07.2027 сразу", () => {
+  const date = rule("d27", "date", "2027-07-01", null, "60000");
+  assert.equal(methodOf([...lawRules, date], "45000", "2027-06-01"), "table");
+  assert.equal(methodOf([...lawRules, date], "45000", "2027-07-01"), "free");
+});
+
+test("временная версия только на период 2026 — в 2027 снова закон; временная по датам — после окончания тоже", () => {
+  const only2026 = rule("t26", "period", "2026-01-01", "2026-12-31", "60000");
+  assert.equal(methodOf([...lawRules, only2026], "45000", "2026-11-01"), "free");
+  assert.equal(methodOf([...lawRules, only2026], "45000", "2027-01-02"), "table");
+  assert.equal(ruleOn([...lawRules, only2026], "2027-01-02").id, "law-2015-01-01");
+  const summer = rule("s27", "date", "2027-06-01", "2027-08-31", "60000");
+  assert.deepEqual(["2027-07-15", "2027-09-01"].map(date => methodOf([...lawRules, summer], "45000", date)), ["free", "table"]);
+});
+
+test("lex specialis: специальная для группы information 600 € (p10) с более ранней датой главнее общей; furniture — 300 €", () => {
+  const special: LowValueRule = { ...rule("sp", "date", "2026-01-01", null, "60000"), priority: 10,
+    priorityBasis: "lex specialis: синтетическая норма для equipos informáticos", sphere: { groups: ["information"], condition: "new" } };
+  const general: LowValueRule = { ...rule("gen", "date", "2027-01-01", null, "40000"), priority: 5, priorityBasis: "Синтетика: общая версия" };
+  const rules = [...lawRules, special, general];
+  const pick = (group: "information" | "furniture", date: string) => chooseRule(rules, { inServiceOn: date, group, isNew: true });
+  assert.deepEqual([pick("information", "2027-03-15").rule?.id, pick("furniture", "2027-03-15").rule?.id, pick("furniture", "2026-06-01").rule?.id],
+    ["sp", "gen", "law-2015-01-01"]);
+  // A later version of a lower priority does not outrank: information in 2027 stays with 600 €.
+  assert.deepEqual(pick("information", "2027-03-15").overridden.map(row => row.id), ["law-2015-01-01", "gen"]);
+  const assets = [asset("pc", "55000", "2027-03-15"), asset("desk", "55000", "2027-03-15", { group: "furniture" })];
+  assert.deepEqual(depreciationOf(assets, 2027, null, rules).map(row => [row.asset.id, row.method]), [["pc", "free"], ["desk", "table"]]);
+  const card = depreciationOf(assets, 2027, null, rules)[0];
+  assert.equal(card.rule, "версия владельца 600,00 € за единицу, по дате ввода с 01.01.2026; приоритет 10 (lex specialis: синтетическая норма для equipos informáticos)");
+  assert.deepEqual(card.overridden, ["закон 300,00 € за единицу, по налоговым периодам с 2015; приоритет 0 (общая норма LIS 12.3.e)",
+    "версия владельца 400,00 € за единицу, по дате ввода с 01.01.2027; приоритет 5 (Синтетика: общая версия)"]);
+  assert.equal(describeRule(rule("t", "period", "2026-01-01", "2026-12-31", "60000")), "версия владельца 600,00 € за единицу, по налоговому периоду 2026");
+});
+
+test("одинаковый приоритет при пересечении — конфликт: при сохранении отказ, существующий — на средстве и без выбора", () => {
+  const a = { ...rule("a", "date", "2027-01-01", null, "60000"), priority: 3 };
+  const b = { ...rule("b", "period", "2027-01-01", "2027-12-31", "50000"), priority: 3 };
+  assert.match(conflictOf(b, [...lawRules, a]) ?? "", /^Конфликт: версия владельца 600,00 € за единицу, по дате ввода с 01\.01\.2027 с тем же приоритетом 3/u);
+  // No meeting: another group, or the days do not overlap, or new against used.
+  assert.equal(conflictOf({ ...b, sphere: { groups: ["tools"], condition: "new" } }, [...lawRules, { ...a, sphere: { groups: ["information"], condition: "new" } }]), null);
+  assert.equal(conflictOf({ ...b, from: "2026-01-01", until: "2026-12-31" }, [...lawRules, a]), null);
+  assert.equal(conflictOf({ ...b, sphere: { groups: null, condition: "used" } }, [...lawRules, a]), null);
+  assert.notEqual(conflictOf({ ...rule("z", "date", "2026-06-01", null, "60000"), priority: 0 }, lawRules), null);
+  // A conflict already stored: shown on the asset, by the table, no silent choice.
+  const [row] = depreciationOf([asset("pc", "45000", "2027-03-15")], 2027, null, [...lawRules, a, b]);
+  assert.deepEqual([row.method, row.conflict, row.rule], ["table", true, null]);
+  assert.match(row.note ?? "", /Конфликт версий порога с одинаковым приоритетом 3/u);
+});
+
+test("сфера «б/у»: версия для б/у с приоритетом списывает б/у сразу; закон б/у не касается", () => {
+  const used = { ...rule("u", "date", "2026-01-01", null, "30000"), priority: 2, sphere: { groups: null, condition: "used" as const } };
+  assert.deepEqual(depreciationOf([asset("u1", "25000", "2026-07-01", { isNew: false })], 2026, null, [...lawRules, used]).map(row => row.method), ["free"]);
+  assert.deepEqual(depreciationOf([asset("u1", "25000", "2026-07-01", { isNew: false })], 2026, null, lawRules).map(row => [row.method, row.note]),
+    [["table", "Б/у: libertad de amortización ст. 12.3.e LIS только для новых — по таблице."]]);
+});
+
+test("закрытые периоды: версия по периоду 2026 при закрытом 3T — только с периода 2027; по дате — с первого открытого дня", () => {
+  const period2026 = rule("p26", "period", "2026-01-01", null, "60000");
+  assert.deepEqual(checkRule(period2026, "2026-09-30", null), { ok: false, firstOpenDay: "2027-01-01",
+    reason: "Период по 30.09.2026 закрыт (поданы декларации): версия по налоговому периоду 2026 изменила бы его вычеты. Укажите «применить с налогового периода» не раньше 2027." });
+  assert.equal(checkRule({ ...period2026, appliedFrom: "2027-01-01" }, "2026-09-30", null).ok, true);
+  assert.equal(checkRule(rule("p27", "period", "2027-01-01", null, "60000"), "2026-09-30", null).ok, true);
+  assert.equal(checkRule(rule("d", "date", "2026-10-01", null, "60000"), "2026-09-30", null).ok, true);
+  // A period version is whole years: from 1 January, until 31 December.
+  assert.equal(lowValueRule.safeParse(rule("bad", "period", "2027-03-01", null, "60000")).success, false);
+  assert.equal(lowValueRule.safeParse(rule("bad", "period", "2027-01-01", "2027-06-30", "60000")).success, false);
+  assert.equal(lowValueRule.safeParse(rule("bad", "date", "2027-03-01", "2027-02-01", "60000")).success, false);
 });

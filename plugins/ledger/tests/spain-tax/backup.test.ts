@@ -108,7 +108,8 @@ test("копии 56170d9f: восстанавливаются без верси�
   type Methods = { depreciation: { asset: { id: string }; method: string }[] };
   const methods = async (db: typeof target) => (await db.call<Methods>("irpf.deductions", { year: 2026 })).depreciation.map(row => [row.asset.id, row.method]);
   assert.deepEqual(await methods(target), [["a-mouse", "free"], ["a-screen", "table"]]);
-  const rule = { from: "2026-10-01", appliedFrom: null, unitLimitMinor: "60000", annualCapMinor: "2500000", source: "Синтетика", setBy: "owner" };
+  const rule = { scope: "date", from: "2026-10-01", until: null, appliedFrom: null, priority: 1, priorityBasis: "Синтетика",
+    sphere: { groups: null, condition: "new" }, unitLimitMinor: "60000", annualCapMinor: "2500000", source: "Синтетика", setBy: "owner" };
   await target.call("irpf.saveRule", rule);
   assert.deepEqual(await methods(target), [["a-mouse", "free"], ["a-screen", "free"]]);
   const bytes = capture(target.db, "2026-12-04T12:00:00.000Z", 10_000_000);

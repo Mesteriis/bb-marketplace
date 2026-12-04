@@ -197,6 +197,7 @@ test("IRPF: порог escaso valor — закон, закрытый перио�
   const form = block.getByRole("form", { name: "Новая версия порога" });
   await form.getByLabel("Действует с").fill("01.06.2026");
   await form.getByLabel("Порог за единицу, €").fill("600");
+  await form.getByLabel("Основание приоритета").fill("Синтетика: письмо gestoría");
   await form.getByLabel("Источник").fill("Синтетика: решение владельца");
   await form.getByRole("button", { name: "Показать эффект" }).click();
   const effect = form.getByRole("status", { name: "Что изменит версия" });
@@ -209,8 +210,9 @@ test("IRPF: порог escaso valor — закон, закрытый перио�
   await form.getByRole("button", { name: "Добавить версию" }).click();
   await table.getByText("владелец", { exact: true }).waitFor();
   await table.getByText(`600,00${nb}€`, { exact: true }).waitFor();
-  await table.getByText("01.07.2026", { exact: true }).waitFor();
-  await table.getByText("версия с 01.06.2026", { exact: true }).waitFor();
+  await table.getByText("по дате ввода с 01.07.2026", { exact: true }).waitFor();
+  await table.getByText("применяется с 01.07.2026", { exact: true }).waitFor();
+  await table.getByText("по налоговому периоду 2015 и далее", { exact: true }).waitFor();
   await widths(page, screen, "rules");
   assert.deepEqual(errors, []);
 });

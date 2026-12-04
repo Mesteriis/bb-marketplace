@@ -79,7 +79,8 @@ export function createTaxArchiveStore(db: ImportDatabase) {
   }
 
   return {
-    add(actor: Actor | null, data: ArchiveInput): ArchiveRecord {
+    /** `after` runs in the same transaction once a new record is written (a filed 130 or 100 closes an IRPF period). */
+    add(actor: Actor | null, data: ArchiveInput, after?: (record: ArchiveRecord) => void): ArchiveRecord {
       const author = requireArchiveOwner(actor);
       const input = archiveInput.parse(data);
       return registryTransaction(db, () => {
@@ -96,6 +97,7 @@ export function createTaxArchiveStore(db: ImportDatabase) {
         db.prepare(`INSERT INTO ledger_tax_archive (id, kind, period_id, body, content, author_id, recorded_at)
           VALUES (?, ?, ?, ?, ?, ?, ?)`).run(record.id, record.kind, "periodId" in record ? record.periodId : null,
           body, content, author.id, new Date().toISOString());
+        after?.(record);
         return record;
       });
     },

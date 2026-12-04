@@ -41,7 +41,9 @@ export function AssetsBlock(props: IrpfScreenProps) {
             <span className="ledger-irpf-muted">{row.asset.source ? "из расхода Ledger" : "вручную"}{row.asset.isNew ? "" : " · б/у"}</span></span>,
           group: <span className="ledger-irpf-lines"><span>{row.groupLabel}</span>
             <span className="ledger-irpf-muted">{row.method === "free" ? "escaso valor — целиком" : `${row.ratePercent} % · ${row.daysInService} из ${row.daysInYear} дн.`}</span>
-            {row.note && <span className="ledger-irpf-muted">{row.note}</span>}
+            {row.note && <span className={row.conflict ? "ledger-irpf-check" : "ledger-irpf-muted"}>{row.note}</span>}
+            {row.rule && <span className="ledger-irpf-muted">Правило: {row.rule}</span>}
+            {row.overridden.length > 0 && <span className="ledger-irpf-muted">Перекрыто: {row.overridden.join("; ")}</span>}
             {row.asset.writeOff && <span className="ledger-irpf-muted">Решение закрытого периода зафиксировано {formatDay(row.asset.writeOff.frozenOn)}.</span>}</span>,
           start: formatDay(row.asset.inServiceOn), cost: money(row.asset.costMinor), year: money(row.yearMinor), left: money(row.leftMinor),
           action: <RemoveButton title={row.asset.title} remove={() => props.removeAsset(row.asset.id)} />,
