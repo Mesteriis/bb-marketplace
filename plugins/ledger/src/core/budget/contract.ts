@@ -28,6 +28,8 @@ export const regionBudget = z.strictObject({
   autonomo: z.strictObject({ minor: signedMinor, count: z.int().nonnegative() }),
   income: z.strictObject({ actualMinor: signedMinor, expectedMinor: signedMinor }),
   mandatory: mandatoryRegion, budgetMinor: unsignedMinor, spentMinor: signedMinor, freeMinor: signedMinor,
+  /** Regular payments that are not mandatory now: the owner may mark one. */
+  regular: z.strictObject({ subscriptionId: z.string(), title: z.string(), expectedMinor: unsignedMinor, owner: z.boolean().nullable() }).array(),
   /** The region's wallets and the ATM operations waiting to be confirmed as cash. */
   cash: z.strictObject({ wallets: walletLine.array(), suggestions: cashSuggestionView.array() }),
 });

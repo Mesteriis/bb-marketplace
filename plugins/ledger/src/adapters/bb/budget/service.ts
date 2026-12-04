@@ -6,7 +6,7 @@ import type { BudgetMonthView } from "../../../core/budget/contract.ts";
 import { budgetCurrency, shiftMonth, type BudgetOperation } from "../../../core/budget/flows.ts";
 import { proposeLimits, versionFor, type LimitVersion } from "../../../core/budget/limits.ts";
 import {
-  mandatoryMonth, mandatoryRefs, type CreditDebt, type RecurringPayment, type TaxDue,
+  mandatoryByDefault, mandatoryMonth, mandatoryRefs, type CreditDebt, type RecurringPayment, type TaxDue,
 } from "../../../core/budget/mandatory.ts";
 import { budgetMonth } from "../../../core/budget/month.ts";
 import type { Category } from "../../../core/personal/categories.ts";
@@ -88,11 +88,20 @@ export function createBudget(deps: BudgetDeps) {
       const mandatory = mandatoryMonth({ month, today, categories, recurring: payments, taxes: taxes.rows, credits: credits() });
       const budget = budgetMonth({ month, today, categories, operations, limits: store.limits(), mandatory, mandatoryRefs: refs });
       const suggestions = deps.cash.suggestionsOf(rows);
+      const regular = (region: Region) => payments
+        .filter(row => row.region === region && !(row.owner ?? mandatoryByDefault(row.category, categories)))
+        .map(row => ({ subscriptionId: row.id, title: row.title, expectedMinor: row.expectedMinor, owner: row.owner }))
+        .sort((a, b) => a.title.localeCompare(b.title, "ru"));
       const regionCash = (region: Region) => ({
+        regular: regular(region),
         wallets: deps.cash.walletLines(region),
         suggestions: suggestions.filter(row => row.operation.region === region).map(deps.cash.suggestionView),
       });
-      return { month, today, ES: { ...budget.ES, cash: regionCash("ES") }, RU: { ...budget.RU, cash: regionCash("RU") }, categories,
+      const extras = (region: Region) => {
+        const { regular: list, ...cash } = regionCash(region);
+        return { regular: list, cash };
+      };
+      return { month, today, ES: { ...budget.ES, ...extras("ES") }, RU: { ...budget.RU, ...extras("RU") }, categories,
         notes: taxes.notes };
     },
 

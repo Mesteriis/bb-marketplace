@@ -32,6 +32,8 @@ export interface LedgerContext {
   readonly timeTab?: "meetings";
   /** «Расходы и компенсации» opens with the «К компенсации» filter, e.g. from the overview, until the owner changes it. */
   readonly expenseFilter?: "compensation";
+  /** «Личные финансы» open on these operations, e.g. a category of «Бюджет», until the owner leaves the section. */
+  readonly personalFilter?: { readonly region: "ES" | "RU"; readonly month: string; readonly category: string };
 }
 
 export interface LedgerScreenProps {

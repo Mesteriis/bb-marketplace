@@ -29,6 +29,7 @@ import { ConnectedPayroll } from "./payroll.tsx";
 import { ConnectedAccounts } from "./accounts.tsx";
 import { ConnectedPersonal } from "./personal.tsx";
 import { ConnectedSubscriptions } from "./subscriptions.tsx";
+import { ConnectedBudget, ConnectedBudgetCard } from "./budget.tsx";
 import { ConnectedSpainTax } from "./spain-tax.tsx";
 import { ConnectedIrpf } from "./irpf.tsx";
 import { ConnectedZenmoney } from "./zenmoney.tsx";
@@ -36,11 +37,11 @@ import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenP
 
 
 type Screens = LedgerAppShellProps["screens"];
-type Section = Exclude<ConnectedSection, "backup" | "migration" | "accounts" | "personal" | "subscriptions" | "zenmoney" | "spainTax" | "irpf">;
+type Section = Exclude<ConnectedSection, "backup" | "migration" | "accounts" | "personal" | "budget" | "subscriptions" | "zenmoney" | "spainTax" | "irpf">;
 const sections: Section[] = ["overview", "history", "close", "invoices", "documents", "expenses", "bank", "tax", "quarter", "archive"];
 
 export function ledgerScreens(client: LedgerClient): Screens {
-  const screens: Screens = { backup: BackupPanel, accounts: ConnectedAccounts, personal: ConnectedPersonal,
+  const screens: Screens = { backup: BackupPanel, accounts: ConnectedAccounts, personal: ConnectedPersonal, budget: ConnectedBudget,
     subscriptions: ConnectedSubscriptions, zenmoney: ConnectedZenmoney, spainTax: ConnectedSpainTax,
     irpf: ConnectedIrpf };
   for (const section of sections) {
@@ -141,6 +142,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
       panel = session.scopes.includes("archive")
         ? <div className="ledger-overview-stack">
           <ConnectedCashflow call={call} navigate={navigate} setContext={props.setContext} />
+          <ConnectedBudgetCard call={call} navigate={navigate} />
           {contractPanel}
         </div>
         : contractPanel;

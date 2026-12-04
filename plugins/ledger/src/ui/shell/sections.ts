@@ -3,6 +3,7 @@ export const sectionGroups = [
     { id: "overview", title: "Обзор", symbol: "◈" },
     { id: "history", title: "История", symbol: "◷" },
     { id: "personal", title: "Личные финансы", symbol: "◑" },
+    { id: "budget", title: "Бюджет", symbol: "◔" },
     { id: "subscriptions", title: "Подписки", symbol: "↻" },
   ] },
   { title: "Реестр", items: [
@@ -41,4 +42,4 @@ export const sectionTitles = Object.fromEntries(
 ) as Record<LedgerSection, string>;
 
 /** Sections that do not depend on the client, contract or settlement month: no context bar above them. */
-export const contextFreeSections: ReadonlySet<LedgerSection> = new Set<LedgerSection>(["zenmoney", "subscriptions", "spainTax", "irpf"]);
+export const contextFreeSections: ReadonlySet<LedgerSection> = new Set<LedgerSection>(["zenmoney", "subscriptions", "budget", "spainTax", "irpf"]);

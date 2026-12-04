@@ -33,11 +33,14 @@ async function expenseId(operation: PersonalOperation) {
 export function ConnectedPersonal({ call, session, context }: LedgerScreenProps) {
   if (!session.scopes.includes("archive")) return <Notice tone="warning">Личные финансы доступны с правом на архив.</Notice>;
   // The totals follow the month of the context bar above every section.
-  return <PersonalData call={call} canExpenses={session.scopes.includes("expenses")} month={context.period?.id ?? defaultMonth()} />;
+  return <PersonalData call={call} canExpenses={session.scopes.includes("expenses")} month={context.period?.id ?? defaultMonth()}
+    initial={context.personalFilter} />;
 }
 
-function PersonalData({ call, canExpenses, month }: Pick<LedgerScreenProps, "call"> & { canExpenses: boolean; month: string }) {
-  const [filter, setFilterState] = useState<OperationFilter>({});
+function PersonalData({ call, canExpenses, month, initial }: Pick<LedgerScreenProps, "call"> & { canExpenses: boolean; month: string;
+  initial?: LedgerScreenProps["context"]["personalFilter"] }) {
+  // «Операции» from «Бюджет» open on the category of that month and region.
+  const [filter, setFilterState] = useState<OperationFilter>(() => initial ? initial : {});
   const schemas = personalRpcSchemas;
   const { data: operations, refresh: refreshOperations } = useFinanceData(async () =>
     schemas["personal.operations"].output.parse(await call("personal.operations", filter)));

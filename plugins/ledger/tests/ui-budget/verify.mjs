@@ -1,0 +1,150 @@
+// «Бюджет» against the real server: Spain and Russia apart, the mandatory rent of the month, «Предложить лимиты» saved
+// only by its button, an ATM withdrawal confirmed as cash, «Сверить наличные» with the spent sum split over two
+// categories, «Операции» of a category in «Личные финансы» and the card on «Обзор». 1440 and 390 px, light and dark.
+// Run with the native-workspace stand variables (tests/native-workspace/README.md); LEDGER_BUDGET_SHOTS saves screenshots.
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { test } from "node:test";
+import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { setup } from "../server/fixture.ts";
+
+const shots = process.env.LEDGER_BUDGET_SHOTS;
+const nb = " ";
+const allowedFontSizes = [11, 12, 13, 15, 20, 22];
+
+async function seed(rpc, token) {
+  const call = (method, input = {}) => rpc(method, { token, ...input });
+  const bank = await call("accounts.create", {
+    bank: "BBVA", holder: "Синтетический Владелец", country: "ES", purpose: "personal", kind: "current", currencies: ["EUR"],
+    requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" },
+  });
+  const wallet = await call("accounts.create", { bank: "Наличные EUR", country: "ES", purpose: "personal", kind: "cash", currencies: ["EUR"] });
+  const content = ["id,date,amount,currency,description",
+    "g9,2026-09-10,-512.00,EUR,Mercadona Síntesis", "g10,2026-10-10,-430.00,EUR,Mercadona Síntesis", "g11,2026-11-10,-498.00,EUR,Mercadona Síntesis",
+    "g12,2026-12-03,-450.00,EUR,Mercadona Síntesis", "r12,2026-12-04,20.00,EUR,Mercadona Síntesis devolución",
+    "c12,2026-12-05,-35.00,EUR,Café Síntesis", "atm,2026-12-10,-200.00,EUR,Retirada de efectivo · Cajero BBVA",
+  ].join("\n") + "\n";
+  const preview = await call("accounts.previewImport", { id: bank.id, format: "csv", content });
+  await call("accounts.applyImport", { id: bank.id, format: "csv", content, confirmation: preview.token });
+  await call("personal.label", { operations: ["g9", "g10", "g11", "g12", "r12"].map(id => ({ account: bank.id, id })), category: "groceries" });
+  await call("personal.label", { operations: [{ account: bank.id, id: "c12" }], category: "cafe" });
+  const rent = "0d6f3c2a-5b1e-4f7a-9c3d-2e1f0a9b8c7d";
+  await call("personal.createCategory", { id: rent, name: "Аренда жилья", type: "expense" });
+  await call("subscriptions.create", { id: "5f0c7a51-8a39-4c71-9d0b-3b7b4f3f9a10", title: "Аренда квартиры", minor: "120000", currency: "EUR",
+    region: "ES", period: "month", nextDate: "2026-12-28", sphere: "personal", category: rent, minMinor: "115000", maxMinor: "140000" });
+  const opening = await call("accounts.previewCashCount", { wallet: wallet.id, on: "2026-12-01", minor: "30000" });
+  await call("accounts.applyCashCount", { wallet: wallet.id, on: "2026-12-01", minor: "30000", confirmation: opening.token, lines: [] });
+}
+
+test("бюджет: регионы, обязательные, предложение лимитов, наличные, переход к операциям, карточка «Обзора»", { timeout: 240_000 }, async t => {
+  // The server's day and the page's day are the same, so the pace counts to the 15th whatever day the test runs.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T09:00:00Z") });
+  const { post, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  await seed(rpc, token);
+  await post("/owner/revoke", token);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-15T09:00:00Z" }, workspacePath);
+  await page.addStyleTag({ content: ":root { --success: #1f8a5b; --warning: #b26b00; --destructive: #c4314b; }" +
+    ":root.dark { --success: #4cc38a; --warning: #f0b357; --destructive: #ff6b81; }" });
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  const body = page.locator("#body");
+  const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
+
+  // «Обзор»: the compact card of the month.
+  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  const card = body.getByRole("region", { name: "Бюджет месяца" });
+  await card.getByText("Бюджет месяца · Декабрь 2026", { exact: true }).waitFor();
+  // The ATM withdrawal not yet confirmed as cash still counts as a debit of the card.
+  assert.equal((await card.locator("dd").first().innerText()).replace(/\s+/gu, " "),
+    "потрачено 665,00 €, лимитов нет · обязательных осталось 1 200,00 €");
+  await card.getByRole("button", { name: "Открыть бюджет" }).click();
+  await body.getByRole("heading", { name: "Бюджет", level: 1, exact: true }).waitFor();
+  assert.equal(await body.getByRole("region", { name: "Контекст расчётов" }).count(), 0);
+  assert.equal(await body.getByRole("group", { name: "Месяц бюджета" }).locator("output").innerText(), "Декабрь 2026");
+
+  const spain = body.getByRole("region", { name: "Испания · EUR" });
+  const russia = body.getByRole("region", { name: "Россия · RUB" });
+  const lines = locator => locator.evaluateAll(items => items.map(item => item.innerText.replace(/\s+/gu, " ").trim()));
+  assert.deepEqual(await lines(spain.getByRole("list", { name: "Обязательные платежи · Испания" }).locator("li")),
+    [`Аренда квартиры 28.12 · ожидается · диапазон 1 150,00–1 400,00 € 1 200,00 € Не обязательный`]);
+  await russia.getByText("Обязательных платежей в этом месяце нет.", { exact: true }).waitFor();
+  await russia.getByText("Кошелька нет: наличные RUB не учитываются.", { exact: true }).waitFor();
+  await spain.getByText("Лимитов нет — предложите их по трём прошлым месяцам.", { exact: true }).waitFor();
+
+  async function shoot(name) {
+    for (const [width, theme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+      await page.waitForTimeout(150);
+      const facts = await page.evaluate(sizes => {
+        const node = document.querySelector(".ledger-budget");
+        const odd = [...node.querySelectorAll("*")].filter(item => item.checkVisibility() && [...item.childNodes]
+          .some(child => child.nodeType === 3 && child.textContent.trim()))
+          .map(item => [item.tagName, item.textContent.trim().slice(0, 30), parseFloat(getComputedStyle(item).fontSize)])
+          .filter(([, , size]) => !sizes.includes(size));
+        return { overflow: document.documentElement.scrollWidth - innerWidth, odd };
+      }, allowedFontSizes);
+      assert.equal(facts.overflow <= 0, true, `горизонтальная прокрутка · ${name} ${width} ${theme}`);
+      assert.deepEqual(facts.odd, [], `размеры текста вне шкалы · ${name} ${width} ${theme}`);
+      if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `budget-${name}-${width}-${theme}.png`) });
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  }
+  if (shots) await mkdir(shots, { recursive: true });
+  await shoot("empty");
+
+  // «Предложить лимиты»: 512, 430, 498 → 480; nothing saved by «Отмена».
+  await spain.getByRole("button", { name: "Предложить лимиты", exact: true }).click();
+  let dialog = page.locator("dialog[open]");
+  const groceries = dialog.getByRole("textbox", { name: "Продукты" });
+  await groceries.waitFor();
+  assert.equal(await groceries.inputValue(), "480");
+  await dialog.getByRole("button", { name: "Отмена" }).click();
+  await spain.getByText("Лимитов нет — предложите их по трём прошлым месяцам.", { exact: true }).waitFor();
+  await spain.getByRole("button", { name: "Предложить лимиты", exact: true }).click();
+  dialog = page.locator("dialog[open]");
+  await dialog.getByRole("textbox", { name: "Продукты" }).waitFor();
+  await dialog.getByRole("button", { name: "Сохранить лимиты" }).click();
+  const categories = spain.getByRole("list", { name: "Категории с лимитом · Испания" });
+  await categories.waitFor();
+  assert.deepEqual(await lines(categories.locator("li")), [
+    `Продукты К 15-му ожидалось 232,25 € · перерасход темпа 197,75 € 430,00 € из 480,00 € Осталось 50,00 € Лимит Операции`,
+  ]);
+
+  // The ATM withdrawal is a transfer into the wallet, then the count splits 380 € over two categories.
+  await spain.getByRole("button", { name: "Это наличные" }).click();
+  await spain.getByRole("list", { name: "Снятия и внесения · Испания" }).waitFor({ state: "detached" });
+  await spain.getByRole("button", { name: "Сверить наличные: Наличные EUR" }).click();
+  dialog = page.locator("dialog[open]");
+  await dialog.getByRole("textbox", { name: "Остаток в кошельке, €" }).fill("120");
+  await dialog.getByRole("button", { name: "Посчитать траты" }).click();
+  await dialog.getByText("Потрачено наличными", { exact: true }).waitFor();
+  assert.equal((await dialog.getByRole("definition").last().innerText()).trim(), `380,00${nb}€`);
+  await shoot("count");
+  await dialog.getByRole("combobox", { name: "Категория 1" }).selectOption({ label: "Продукты" });
+  await dialog.getByRole("textbox", { name: "Сумма 1" }).fill("250");
+  await dialog.getByRole("button", { name: "Добавить строку" }).click();
+  await dialog.getByRole("combobox", { name: "Категория 2" }).selectOption({ label: "Кафе и рестораны" });
+  await dialog.getByRole("textbox", { name: "Сумма 2" }).fill("130");
+  await dialog.getByRole("button", { name: "Сохранить сверку" }).click();
+  await dialog.waitFor({ state: "detached" });
+  await categories.getByText(`680,00${nb}€ из 480,00${nb}€`, { exact: true }).waitFor();
+  assert.deepEqual(await lines(spain.getByRole("list", { name: "Кошельки · Испания" }).locator("li")),
+    ["Наличные EUR остаток на 15.12.2026 120,00 € Сверить наличные"]);
+  assert.deepEqual(await lines(spain.getByRole("list", { name: "Вне плана · Испания" }).locator("li")),
+    ["Кафе и рестораны 165,00 € Операции"]);
+  await shoot("after");
+
+  // «Операции» of a category open «Личные финансы» on it.
+  await categories.getByRole("button", { name: "Операции: Продукты" }).click();
+  await body.getByRole("heading", { name: "Личные финансы", level: 1, exact: true }).waitFor();
+  const operations = body.getByRole("table", { name: "Операции всех счетов" });
+  await operations.getByText("Наличные · сверка 15.12.2026 · Продукты", { exact: true }).waitFor();
+  assert.equal(await operations.getByText("Café Síntesis", { exact: true }).count(), 0);
+  await nav.getByRole("button", { name: "Бюджет", exact: true }).click();
+  await body.getByRole("heading", { name: "Бюджет", level: 1, exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+});
