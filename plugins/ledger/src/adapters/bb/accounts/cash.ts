@@ -2,7 +2,7 @@
 // balance becomes the wallet's operations, labelled by the owner's split.
 import { AccountError, accountTitle, type AccountView } from "../../../core/accounts/model.ts";
 import {
-  CashError, cashAllocation, cashCount, cashRef, cashShortage, cashSuggestions, type CashAllocation, type CashLine, type CashSuggestion,
+  CashError, cashAllocation, cashCount, cashKind, cashRef, cashShortage, cashSuggestions, type CashAllocation, type CashLine, type CashSuggestion,
 } from "../../../core/accounts/cash.ts";
 import type { CashCountRecord } from "../../../core/accounts/cash-contract.ts";
 import type { Category } from "../../../core/personal/categories.ts";
@@ -77,14 +77,16 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     const cashAccounts = new Set(accounts.views().filter(view => view.kind === "cash").map(view => view.id));
     const dismissed = new Set(db.prepare(`SELECT account, id FROM ${cashDismissedTable}`).all().map(row => cashRef(String(row.account), String(row.id))));
     const titles = new Map<string, string>();
-    const candidates = rows.filter(row => !cashAccounts.has(row.account) && (!range.from || row.date >= range.from)
-      && (!range.through || row.date <= range.through)).map(row => {
+    // One pass, the cheap test first: only cash-like operations become candidates (a confirmed transfer is not one).
+    const candidates: Parameters<typeof cashSuggestions>[0][number][] = [];
+    for (const row of rows) {
+      if (row.sphere === "transfer" || cashAccounts.has(row.account) || (range.from && row.date < range.from) || (range.through && row.date > range.through)
+        || !cashKind(row.description, row.minor, row.category)) continue;
       titles.set(cashRef(row.account, row.id), row.accountTitle);
-      return { account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency, description: row.description,
-        region: row.region, category: row.category };
-    });
-    const taken = new Set(rows.filter(row => row.sphere === "transfer").map(row => cashRef(row.account, row.id)));
-    return cashSuggestions(candidates, own.map(view => ({ id: view.id, region: regionOf(view.country), currency: view.currencies[0] })), taken, dismissed)
+      candidates.push({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency, description: row.description,
+        region: row.region, category: row.category });
+    }
+    return cashSuggestions(candidates, own.map(view => ({ id: view.id, region: regionOf(view.country), currency: view.currencies[0] })), new Set(), dismissed)
       .map(row => ({ ...row, accountTitle: titles.get(cashRef(row.operation.account, row.operation.id)) ?? row.operation.account }));
   }
 

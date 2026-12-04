@@ -1,5 +1,6 @@
 // The family budget over the plugin's own data: labelled operations, subscriptions, the tax deadlines, credit cards,
 // wallets and the owner's limits. Reads write nothing of their own.
+import { dataVersion } from "../data-version.ts";
 import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
 import { balanceSummary, type StoredBalance } from "../../../core/accounts/balances.ts";
 import type { BudgetMonthView } from "../../../core/budget/contract.ts";
@@ -72,8 +73,8 @@ export function createBudget(deps: BudgetDeps) {
    * The database's version as this connection sees it: any write of operations, labels, subscriptions, limits or marks
    * changes it, so a month read over an unchanged base reuses what was gathered (as «Подписки» do).
    */
-  const version = () => Number(deps.db.prepare("SELECT total_changes() AS changes").get()?.changes ?? 0);
-  let cached: { version: number; today: string; value: Awaited<ReturnType<typeof gather>> } | undefined;
+  const version = () => dataVersion(deps.db);
+  let cached: { version: string; today: string; value: Awaited<ReturnType<typeof gather>> } | undefined;
   async function facts() {
     const today = deps.today();
     if (cached && cached.version === version() && cached.today === today) return cached.value;

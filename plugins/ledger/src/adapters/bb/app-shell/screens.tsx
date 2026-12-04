@@ -141,8 +141,8 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
       // The owner's money does not depend on the chosen contract: it stands above the month's overview.
       panel = session.scopes.includes("archive")
         ? <div className="ledger-overview-stack">
-          <ConnectedCashflow call={call} navigate={navigate} setContext={props.setContext} />
-          <ConnectedBudgetCard call={call} navigate={navigate} />
+          <ConnectedCashflow call={call} navigate={navigate} setContext={props.setContext}
+            after={<ConnectedBudgetCard call={call} navigate={navigate} />} />
           {contractPanel}
         </div>
         : contractPanel;

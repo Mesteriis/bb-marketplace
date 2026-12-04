@@ -1,4 +1,5 @@
 // The owner's personal operations: every operation of every owner account with its sphere and category.
+import { dataVersion } from "../data-version.ts";
 import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
 import { categoryList, signAllows, type Category, type CategoryType } from "../../../core/personal/categories.ts";
 import {
@@ -142,17 +143,27 @@ export function createPersonal(deps: {
    * marks or ZenMoney links changes it. «Обзор», «Бюджет» and the tax target read every labelled operation: an unchanged
    * base gives them the rows of the last read instead of labelling 20 000 operations again.
    */
-  const version = () => Number(db.prepare("SELECT total_changes() AS changes").get()?.changes ?? 0);
-  let cached: { version: number; value: { known: Facts; rows: PersonalOperation[]; salary: ReadonlySet<string> } } | undefined;
-  async function allRows() {
-    if (cached && cached.version === version()) return cached.value;
-    const salary = await deps.salary();
-    ensure();
-    const known = facts();
-    const value = { known, rows: known.operations.map(row => rowOf(row, known, salary)), salary };
-    // Taken after the read: the first read labels new operations, which is a write of its own.
-    cached = { version: version(), value };
-    return value;
+  const version = () => dataVersion(db);
+  type Rows = { known: Facts; rows: PersonalOperation[]; salary: ReadonlySet<string> };
+  // `from` — the version the read started on, `to` — after it (the first read labels new operations, a write of its own).
+  // Requests that come while a read is under way (the cashflow and the budget card of «Обзор») share it: one labelling
+  // of the operations per data version.
+  let cached: { from: string; to: string | null; value: Promise<Rows> } | undefined;
+  function allRows(): Promise<Rows> {
+    const now = version();
+    if (cached && (cached.from === now || cached.to === now)) return cached.value;
+    const entry: { from: string; to: string | null; value: Promise<Rows> } = { from: now, to: null, value: Promise.resolve(null as never) };
+    entry.value = (async () => {
+      const salary = await deps.salary();
+      ensure();
+      const known = facts();
+      const value = { known, rows: known.operations.map(row => rowOf(row, known, salary)), salary };
+      entry.to = version();
+      return value;
+    })();
+    entry.value.catch(() => { if (cached === entry) cached = undefined; });
+    cached = entry;
+    return entry.value;
   }
 
   function requireCategory(id: string, list: readonly Category[]) {

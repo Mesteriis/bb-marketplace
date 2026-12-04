@@ -15,10 +15,12 @@ import type { Subscriptions } from "../subscriptions/service.ts";
 export function registerBudgetRpc(bb: BbPluginApi, deps: {
   db: ImportDatabase; today(): string; accounts: AccountStore; personal: Personal; subscriptions: Subscriptions;
   tax: BudgetTaxDeps["tax"]; vatLine?: BudgetTaxDeps["vatLine"]; targetExtras?: BudgetTaxDeps["targetExtras"]; annual?: BudgetTaxDeps["annual"];
+  cashflow?: BudgetTaxDeps["cashflow"];
 }, resolveActor: () => Actor) {
   const cash = openCash({ db: deps.db, accounts: deps.accounts, personal: deps.personal });
   const taxes = budgetTaxes({ db: deps.db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
-    compensations: () => [], tax: deps.tax, vatLine: deps.vatLine, targetExtras: deps.targetExtras, annual: deps.annual });
+    compensations: () => [], tax: deps.tax, vatLine: deps.vatLine, targetExtras: deps.targetExtras, annual: deps.annual,
+    cashflow: deps.cashflow });
   const exchanges = openExchanges(deps.db, deps.personal);
   const budget = createBudget({ db: deps.db, store: openBudgetStore(deps.db), cash, today: deps.today, personal: deps.personal,
     subscriptions: deps.subscriptions, accounts: deps.accounts, taxes, exchanges });

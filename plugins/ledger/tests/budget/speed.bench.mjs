@@ -1,7 +1,8 @@
 // «Бюджет» and «Обзор» on 20 000 operations (14 000 EUR, 6 000 RUB over three years) through the real RPC of the
-// server: a warm `budget.month` within 150 ms, and «Обзор» — `cashflow.view` with the card `budget.card` side by side, as
-// the screen asks them — no more than 20 ms slower than `cashflow.view` alone. Best of seven warm runs each. Kept out of
-// `npm test`, where parallel files make millisecond bounds flaky: `node --test tests/budget/speed.bench.mjs`.
+// server, warm (an unchanged base) and cold (one label written before every run, as after the owner's edit): `budget.month`
+// within 150 ms warm and at most 100 ms over the cold `cashflow.view`; «Обзор» — `cashflow.view` with the card
+// `budget.card` side by side — no more than 20 ms slower than `cashflow.view` alone, warm and cold. Best of seven runs
+// each. Kept out of `npm test`, where parallel files make millisecond bounds flaky: `node --test tests/budget/speed.bench.mjs`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setup } from "../server/fixture.ts";
@@ -45,6 +46,32 @@ test("скорость: budget.month ≤ 150 мс, «Обзор» с карто�
   const month = await best("budget.month", () => call("budget.month", { month: "2026-11" }));
   const cashflow = await best("cashflow.view", () => call("cashflow.view"));
   const overview = await best("«Обзор»: cashflow.view + budget.card", () => Promise.all([call("cashflow.view"), call("budget.card", { month: "2026-12" })]));
+  // The cold path: one label changed before every run, as after the owner's edit — every cache misses once.
+  let flip = 0;
+  const write = () => call("personal.label", { operations: [{ account: es.id, id: "op1" }], category: flip++ % 2 ? "cafe" : "groceries" });
+  const coldRuns = async (label, run) => {
+    const runs = [];
+    for (let round = 0; round < 7; round++) {
+      await write();
+      const started = performance.now();
+      await run();
+      runs.push(performance.now() - started);
+    }
+    runs.sort((a, b) => a - b);
+    console.log(`${label} (после записи): лучший ${runs[0].toFixed(1)} мс, медиана ${runs[3].toFixed(1)} мс`);
+    return runs[0];
+  };
+  const coldMonth = await coldRuns("budget.month", () => call("budget.month", { month: "2026-11" }));
+  const coldCashflow = await coldRuns("cashflow.view", () => call("cashflow.view"));
+  // The screen asks the card after the cashflow came: «Обзор» waits for the cashflow only.
+  const coldOverview = await coldRuns("«Обзор»: cashflow.view, затем budget.card", async () => { await call("cashflow.view"); await call("budget.card", { month: "2026-12" }); });
+  const coldTogether = await coldRuns("cashflow.view + budget.card одновременно", () => Promise.all([call("cashflow.view"), call("budget.card", { month: "2026-12" })]));
+  console.log(`карточка после кешфлоу: +${(coldOverview - coldCashflow).toFixed(1)} мс; одновременно: +${(coldTogether - coldCashflow).toFixed(1)} мс`);
   assert.ok(month <= 150, `budget.month ${month.toFixed(1)} мс`);
+  // After a write every read labels 20 000 operations again (as `cashflow.view` did before «Бюджет»): the budget's own
+  // share on top of that is bounded, the absolute figure depends on the machine's load and is printed above.
+  console.log(`нагрузка машины: ${(await import("node:os")).loadavg().map(value => value.toFixed(1)).join(" ")}`);
+  assert.ok(coldMonth - coldCashflow <= 100, `budget.month после записи дороже кешфлоу на ${(coldMonth - coldCashflow).toFixed(1)} мс`);
+  assert.ok(coldTogether - coldCashflow <= 20, `«Обзор» после записи медленнее кешфлоу на ${(coldTogether - coldCashflow).toFixed(1)} мс`);
   assert.ok(overview - cashflow <= 20, `«Обзор» медленнее кешфлоу на ${(overview - cashflow).toFixed(1)} мс`);
 });

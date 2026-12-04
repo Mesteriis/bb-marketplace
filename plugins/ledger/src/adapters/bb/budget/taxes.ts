@@ -2,15 +2,19 @@
 // of the current quarter (303) and model 100 of the year before when it is to pay; 303 and 100 are paid by the AEAT archive
 // or a «Pago de impuestos» in their window. Also the month's «отложить на налоги» of the tax target. Every figure waits
 // for PBA. Counted once per data version and day: the tax target rebuilds the cashflow and IRPF input.
+import { dataVersion } from "../data-version.ts";
 import { annualTaxRows, quarterTaxRows, settleTaxes, type TaxDue } from "../../../core/budget/mandatory.ts";
 import { cashflowView, type CashflowInput } from "../../../core/cashflow/view.ts";
 import { isAeatTaxPayment } from "../../../core/personal/tax-payment.ts";
 import { filingDeadline, periodFor } from "../../../core/tax-forecast/calendar.ts";
 import { cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
+import type { CashflowState } from "../cashflow/rpc.ts";
 
 export type BudgetTaxDeps = CashflowSourceDeps & {
   /** Model 100 of a year: to pay (positive) or back; `null` — not counted. */
   annual?(year: number): Promise<string | null>;
+  /** The cashflow «Обзор» counts already (same data version and day): the target is not built a second time. */
+  cashflow?(): Promise<CashflowState>;
 };
 export type BudgetTaxes = { rows: TaxDue[]; notes: string[]; reserve: { months: string[]; minor: string } | null };
 type Base = BudgetTaxes & { paid: Parameters<typeof settleTaxes>[1] };
@@ -22,7 +26,7 @@ const shift = (month: string, by: number) => {
 };
 
 export function budgetTaxes(deps: BudgetTaxDeps) {
-  const version = () => Number(deps.db.prepare("SELECT total_changes() AS changes").get()?.changes ?? 0);
+  const version = () => dataVersion(deps.db);
   let base: { stamp: string; value: Promise<Base> } | undefined;
   const annual = new Map<number, Promise<{ rows: TaxDue[]; notes: string[] }>>();
 
@@ -61,14 +65,19 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
   async function quarters(): Promise<Base> {
     const rows: TaxDue[] = [];
     let input: CashflowInput;
+    let vat: { minor: string | null; label: string } | null;
+    let view: ReturnType<typeof cashflowView>;
     try {
-      const raw = await cashflowInput(deps);
-      input = deps.targetExtras ? { ...raw, ...await deps.targetExtras(raw) } : raw;
+      if (deps.cashflow) ({ input, vat, view } = await deps.cashflow());
+      else {
+        const raw = await cashflowInput(deps);
+        input = deps.targetExtras ? { ...raw, ...await deps.targetExtras(raw) } : raw;
+        vat = deps.vatLine?.(input) ?? null;
+        view = cashflowView(input.vat || !deps.vatLine ? input : { ...input, vatLine: vat });
+      }
     } catch (error) {
       return { rows, notes: [`Налоговые сроки не посчитаны: ${message(error)}`], reserve: null, paid: { archive: [], bank: [] } };
     }
-    const vat = deps.vatLine?.(input) ?? null;
-    const view = cashflowView(input.vat || !deps.vatLine ? input : { ...input, vatLine: vat });
     const target = view.taxTarget;
     rows.push(...quarterTaxRows(target.year, target.quarters));
     if (vat?.minor && vat.minor !== "0") {
