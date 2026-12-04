@@ -53,12 +53,14 @@ test("налоговая цель 2027: без ставки владельца �
   assert.deepEqual([rated.status, rated.quarters[0].estimateMinor], ["estimated", "180500"]);
 });
 
-test("E1 в цели 130 (и значит в 100): возмещённая отдельно подписка — нетто 0; доход не меняется", () => {
-  const ops = [op("in", "2026-08-10", "1000000", { invoice: { id: "i" } }), op("sub", "2026-09-05", "-4000"), op("back", "2026-09-20", "4000")];
-  const model = taxDeductions([irpfDeductions({ year: 2026, expenses: [], decisions: new Map(), invoices: new Map(), outside: [], assets: [],
-    activityFrom: regime.startsOn, debits: [{ account: "acc", id: "sub", date: "2026-09-05", minor: "-4000", currency: "EUR", description: "SYNTH",
-      reason: "subscription", reimbursed: true }],
-    credits: [{ account: "acc", id: "back", date: "2026-09-20", minor: "4000", currency: "EUR" }] })], [], () => "x", regime.startsOn);
-  const target = yearTaxTarget({ today: "2026-12-04", operations: ops, subscriptions: new Map(), archivePayments: [], regime, deductions: model });
-  assert.deepEqual([target.incomeMinor, target.expensesMinor], ["1000000", "0"]);
+test("цель 130 (и значит 100): компенсация, полученная вне счёта, — нетто 0; без отметки — расход полностью", () => {
+  const ops = [op("in", "2026-08-10", "1000000", { invoice: { id: "i" } }), op("pay", "2026-09-05", "-4000", { expense: { projectId: "p", expenseId: "t1" } })];
+  const tool: VatExpense = { projectId: "p", expenseId: "t1", supplier: "SYNTHTOOLS LTD", basis: "Licencia", date: "2026-09-05", currency: "EUR",
+    minor: "4000", category: "other", vat: null, debit: { account: "acc", id: "pay", minor: "4000", currency: "EUR" } };
+  const target = (marks: Map<string, never>) => yearTaxTarget({ today: "2026-12-04", operations: ops, subscriptions: new Map(), archivePayments: [], regime,
+    deductions: taxDeductions([irpfDeductions({ year: 2026, expenses: [tool], debits: [], outside: [], decisions: new Map(), invoices: new Map(),
+      assets: [], activityFrom: regime.startsOn, compensations: marks })], [], () => "x", regime.startsOn) });
+  const settled = new Map([["p\u0000t1", { state: "settled", clientId: "c", settledOn: "2026-09-20", automatic: false } as never]]);
+  assert.deepEqual([target(settled).incomeMinor, target(settled).expensesMinor], ["1000000", "0"]);
+  assert.equal(target(new Map<string, never>()).expensesMinor, "4000");
 });

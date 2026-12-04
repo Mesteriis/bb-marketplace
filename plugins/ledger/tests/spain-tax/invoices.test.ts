@@ -24,7 +24,7 @@ test("режим 1: испанский IVA в счёте маркетплейс�
   assert.equal(box(result, "71"), "-1050");
 });
 
-test("режим 2: поставщик ЕС, inversión del sujeto pasivo 0 % — 10/11 и 36/37 по 21 %, 349 клава I с номером из счёта", () => {
+test("режим 2: поставщик ЕС, inversión del sujeto pasivo 0 % — 10/11 и 36/37 по 21 %, 349 clave I с номером из счёта", () => {
   const result = quarter([debit("d2", "2026-11-05", "-10000", expense("e2", "SYNTHMIND IRELAND LTD", { baseMinor: "10000", rate: "0", vatMinor: "0" }))],
     confirmed(decision("e2", "eu_reverse", "IE", "IE9999999X")));
   assert.deepEqual(["10", "11", "36", "37", "46"].map(code => box(result, code)), ["10000", "2100", "10000", "2100", "0"]);

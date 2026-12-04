@@ -14,6 +14,7 @@ import { euro } from "../../../core/spain-tax/text.ts";
 import { daysBetween } from "../../../core/subscriptions/dates.ts";
 import { invoiceId } from "../../../core/spain-tax/invoices.ts";
 import { cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
+import type { CompensationMark } from "../../../core/expenses/compensation.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTax } from "../spain-tax/service.ts";
@@ -34,18 +35,28 @@ export type IrpfDeps = {
   /** Tax residence lives with «Налоги Испании» (slice A laid the table). */
   residence: SpainTaxStore["residence"];
   spainTax: Pick<SpainTax, "purchases">;
+  /** The compensation mark of a Ledger expense as «Расходы и компенсации» shows it. */
+  compensation(key: { projectId: string; expenseId: string }): CompensationMark;
   cashflow: CashflowSourceDeps;
 };
 
 export function createIrpf(deps: IrpfDeps) {
   const { db, store } = deps;
 
+  /** Compensation marks of the expenses that have one. */
+  function compensationsOf(expenses: readonly { projectId: string; expenseId: string }[]) {
+    return new Map(expenses.flatMap(row => {
+      const mark = deps.compensation(row);
+      return mark.state === "none" ? [] : [[invoiceId(row), mark] as const];
+    }));
+  }
+
   async function deductionsOf(year: number, cash?: CashflowInput):
     Promise<{ view: DeductionsView; titles: ReadonlyMap<string, string>; activityFrom: string | null }> {
     const purchases = await deps.spainTax.purchases(cash);
     const view = irpfDeductions({ year, expenses: purchases.expenses, debits: purchases.debits, outside: purchases.outside,
       decisions: purchases.decisions, invoices: purchases.invoices, assets: store.assets.all(), activityFrom: purchases.activityFrom,
-      credits: purchases.credits });
+      compensations: compensationsOf(purchases.expenses) });
     return { view, titles: purchases.accountTitles, activityFrom: purchases.activityFrom };
   }
 

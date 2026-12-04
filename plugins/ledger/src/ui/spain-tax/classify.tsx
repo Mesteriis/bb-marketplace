@@ -70,7 +70,7 @@ function InvoiceForm({ row, save }: { row: InvoiceView; save(decision: InvoiceDe
       country: orNull(country), vatNumber: orNull(vatNumber), reference: reference.trim() }));
   }}>
     <FieldGrid>
-      <Field label="Режим IVA счёта" wide hint="Услуги от продавца из ЕС — режим 2 (inversión ЕС, 349 клава I); режим 4 — товары и продавцы, не установленные в Испании (в т. ч. из ЕС с испанским номером), не в 349.">{control => <select {...control} value={regime}
+      <Field label="Режим IVA счёта" wide hint="Услуги от продавца из ЕС — режим 2 (inversión ЕС, 349 clave I); режим 4 — товары и продавцы, не установленные в Испании (в т. ч. из ЕС с испанским номером), не в 349.">{control => <select {...control} value={regime}
         onChange={event => setRegime(event.target.value as InvoiceRegime)}>
         {invoiceRegime.options.map(value => <option key={value} value={value}>{regimeLabels[value]}</option>)}
       </select>}</Field>
