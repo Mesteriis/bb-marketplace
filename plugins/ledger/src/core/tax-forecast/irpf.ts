@@ -25,7 +25,9 @@ export function directAdvance(input: DirectIrpf, year: number, quarter: number, 
   let rate = 20n;
   if (year === 2027) {
     const comparison = input.comparison;
-    if (!comparison) {
+    if (!comparison && input.ownerRatePercent !== undefined) {
+      rate = BigInt(input.ownerRatePercent);
+    } else if (!comparison) {
       issues.push("comparison");
     } else if (comparison.year !== 2025) {
       issues.push("invalid-comparison.year");

@@ -21,6 +21,8 @@ export type CashflowSourceDeps = {
     snapshot: { data: { entries?: readonly VatEntry[] } } }[];
   /** The IVA line of «Налоги» counted from Ledger's own data («Налоги Испании»); `null` — nothing to count. */
   vatLine?(input: CashflowInput): { minor: string | null; label: string } | null;
+  /** The IRPF deductions and the owner's advance rates for the tax target («IRPF»). */
+  targetExtras?(input: CashflowInput): Promise<Pick<CashflowInput, "deductions" | "advanceRates">>;
 };
 
 const tableExists = (db: ImportDatabase, name: string) =>

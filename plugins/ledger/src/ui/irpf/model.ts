@@ -1,0 +1,89 @@
+// Words and small helpers of «IRPF»: quarter groups, asset groups, the result of model 100, forms to the wire.
+import type { AnnualView, DeductionRow, DeductionsView } from "../../core/irpf/contract.ts";
+import { assetGroups, type AssetGroup } from "../../core/irpf/assets.ts";
+import type { IrpfYearSettings } from "../../core/irpf/settings.ts";
+import { amount } from "../kit/money.ts";
+import { parseEuro, treatmentLabels } from "../spain-tax/model.ts";
+
+export const romanQuarter = ["I", "II", "III", "IV"] as const;
+
+export const reasonLabels: Record<DeductionRow["reason"], string> = {
+  expense: "расход Ledger", subscription: "подписка autónomo", business: "размечено владельцем",
+};
+
+export function rowTreatment(row: DeductionRow) {
+  return row.treatment === "outside_vat" ? "Вне IVA (RETA, банк)" : treatmentLabels[row.treatment];
+}
+
+/** Short names for the select (a narrow pane cuts long options); the table's own name goes under it. */
+const groupShort: Record<AssetGroup, string> = {
+  buildings: "Здания", furniture: "Мебель, установки, прочее", machinery: "Машины", transport: "Транспорт",
+  information: "Компьютеры и программы", tools: "Инструменты",
+};
+export const groupOptions = (Object.entries(assetGroups) as [AssetGroup, (typeof assetGroups)[AssetGroup]][])
+  .map(([id, group]) => ({ id, label: `${group.number} · ${groupShort[id]} — ${group.ratePercent} %` }));
+/** «Equipos para … — 26 %, до 10 лет» under the select. */
+export const groupHint = (id: AssetGroup) => `${assetGroups[id].label} — ${assetGroups[id].ratePercent} %, до ${assetGroups[id].maxYears} лет`;
+
+/** The quarter groups of the deductions, with their sums for the heading. */
+export function quarterGroups(view: DeductionsView) {
+  return view.quarters.map(quarter => ({
+    quarter: quarter.quarter,
+    label: `${romanQuarter[quarter.quarter - 1]} квартал · расходы ${amount(quarter.expensesMinor, "EUR")} · амортизация ${
+      amount(quarter.depreciationMinor, "EUR")}`,
+    rows: view.rows.filter(row => row.quarter === quarter.quarter),
+  })).filter(group => group.rows.length > 0);
+}
+
+/** «К доплате», «К возврату» or why it is not counted. */
+export function annualResult(view: AnnualView) {
+  if (view.resultMinor === null) {
+    return { value: "не считается", note: view.status === "non_resident" ? "не резидент Испании" : "шкалы года не заведены", tone: "warning" as const };
+  }
+  const minor = BigInt(view.resultMinor);
+  if (minor > 0n) return { value: amount(view.resultMinor, "EUR"), note: "к доплате", tone: "warning" as const };
+  if (minor < 0n) return { value: amount(view.resultMinor.slice(1), "EUR"), note: "к возврату", tone: "success" as const };
+  return { value: amount("0", "EUR"), note: "к доплате нет", tone: undefined };
+}
+
+/** «1 234,56» → cents; empty → "0"; `null` — not a sum (negative is not a sum here). */
+export function euroField(text: string): string | null {
+  if (!text.trim()) return "0";
+  const parsed = parseEuro(text);
+  return parsed === null || parsed.startsWith("-") ? null : parsed;
+}
+
+export type SettingsDraft = { rate: string; withholding: string; income: string; tax: string; source: string };
+
+export const settingsDraft = (settings: IrpfYearSettings): SettingsDraft => ({
+  rate: settings.advanceRatePercent ? String(settings.advanceRatePercent) : "",
+  withholding: settings.withholdingMinor === "0" ? "" : euroText(settings.withholdingMinor),
+  income: settings.foreign ? euroText(settings.foreign.incomeMinor) : "",
+  tax: settings.foreign ? euroText(settings.foreign.taxMinor) : "",
+  source: settings.foreign?.source ?? "",
+});
+
+/** The draft to the wire; a message when a field does not read. Russia's figures go together or not at all. */
+export function settingsOf(year: number, draft: SettingsDraft, review: IrpfYearSettings["review"]): IrpfYearSettings | string {
+  const withholding = euroField(draft.withholding);
+  if (withholding === null) return "Удержания: введите сумму, например 1 234,56.";
+  const foreignGiven = [draft.income, draft.tax, draft.source].some(value => value.trim());
+  let foreign: IrpfYearSettings["foreign"] = null;
+  if (foreignGiven) {
+    const income = euroField(draft.income);
+    const tax = euroField(draft.tax);
+    if (!draft.income.trim() || !draft.tax.trim() || income === null || tax === null || income === "0") {
+      return "Доход из России: укажите доход и налог в EUR.";
+    }
+    if (!draft.source.trim()) return "Доход из России: укажите источник сумм.";
+    foreign = { incomeMinor: income, taxMinor: tax, source: draft.source.trim() };
+  }
+  const rate = draft.rate === "19" ? 19 : draft.rate === "20" ? 20 : null;
+  return { year, advanceRatePercent: rate, withholdingMinor: withholding, foreign, review };
+}
+
+/** «1 234,56» for a form field. */
+export function euroText(minor: string) {
+  const digits = minor.padStart(3, "0");
+  return `${digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/gu, " ")},${digits.slice(-2)}`;
+}

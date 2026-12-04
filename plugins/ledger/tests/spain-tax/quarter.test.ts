@@ -25,7 +25,7 @@ test("клиент третьей страны 5 000 € — no sujeta (casilla 
   assert.equal(result.review, "needs_review");
 });
 
-test("клиент ЕС B2B с номером НДС 2 000 € — casilla 59, 349 клава S, IVA 0", () => {
+test("клиент ЕС B2B с номером НДС 2 000 € — casilla 59, 349 clave S, IVA 0", () => {
   const result = vatQuarter({ ...q4, debits: [], decisions: new Map(),
     sales: [sale("8", { id: "de", name: "Synthetic GmbH", country: "DE", taxId: "DE123456789", taxKind: "eu_business" }, "200000")] });
   assert.deepEqual(result.rows.map(row => [row.treatment, row.outputMinor, row.boxes]), [["eu_b2b", "0", ["59"]]]);
@@ -46,7 +46,7 @@ test("подписка поставщика третьей страны 200 € 
   assert.deepEqual([result.rows[0].basis, result.complete, result.issues], ["supplier", false, ["Без счёта, по классификации поставщика: 1."]]);
 });
 
-test("поставщик ЕС 100 € — adquisición intracomunitaria: 21,00 начислено (10/11) и к вычету (36/37), 349 клава I", () => {
+test("поставщик ЕС 100 € — adquisición intracomunitaria: 21,00 начислено (10/11) и к вычету (36/37), 349 clave I", () => {
   const result = vatQuarter({ ...q4, sales: [], debits: [debit("e1", "SYNTHSOFT LTD", "-10000")],
     decisions: decisions({ key: "synthsoft", place: "eu", country: "IE", vatNumber: "IE1234567X" }) });
   assert.deepEqual(["10", "11", "36", "37", "27", "45", "46"].map(code => box(result, code)),

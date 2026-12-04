@@ -13,6 +13,8 @@ import { personalTables, verifyPersonalRows } from "../personal/schema.ts";
 import { verifyZenmoneyRows, zenmoneyTables } from "../zenmoney/schema.ts";
 import { subscriptionTables, verifySubscriptionRows } from "../subscriptions/schema.ts";
 import { spainTaxTables, verifySpainTaxRows } from "../spain-tax/schema.ts";
+import { irpfTables, verifyIrpfRows } from "../irpf/schema.ts";
+import { migrateInvoiceRegimes } from "../spain-tax/store.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
 import { verifyLedgerData } from "./verify.ts";
@@ -47,7 +49,9 @@ const beforeSubscriptions = [...beforeZenmoney, ...zenmoneyTables] as const;
 // The owner's subscription decisions came after ZenMoney (4f6193a6).
 const beforeSpainTax = [...beforeSubscriptions, ...subscriptionTables] as const;
 // «Налоги Испании» (suppliers, invoice regimes, filed results, tax residence) came after the cashflow (be66eb42).
-const tables = [...beforeSpainTax, ...spainTaxTables] as const;
+const beforeIrpf = [...beforeSpainTax, ...spainTaxTables] as const;
+// «IRPF» (fixed assets, the year's decisions) came after «Налоги Испании» A (af0c7694).
+const tables = [...beforeIrpf, ...irpfTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -91,7 +95,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
@@ -166,6 +170,7 @@ function verify(db: ImportDatabase) {
   verifyZenmoneyRows(db);
   verifySubscriptionRows(db);
   verifySpainTaxRows(db);
+  verifyIrpfRows(db);
   verifyAccountRows(db, row => {
     try {
       const secret = row.requisites === null ? {} : JSON.parse(String(row.requisites));
@@ -222,6 +227,8 @@ export function restore(db: ImportDatabase, snapshot: Snapshot) {
       throw new Error("Для восстановления нужен пустой профиль Ledger.");
     }
     insert(db, columns, snapshot);
+    // Copies up to af0c7694 name regime 4 `non_eu_reverse`.
+    migrateInvoiceRegimes(db);
   });
 }
 
@@ -248,6 +255,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           row.tbl_name === payrollMarksTable || accountTables.some(table => table === row.tbl_name) ||
           personalTables.some(table => table === row.tbl_name) || zenmoneyTables.some(table => table === row.tbl_name) ||
           subscriptionTables.some(table => table === row.tbl_name) || spainTaxTables.some(table => table === row.tbl_name) ||
+          irpfTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

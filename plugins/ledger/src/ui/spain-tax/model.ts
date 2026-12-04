@@ -6,7 +6,7 @@ import { amount } from "../kit/money.ts";
 
 export const treatmentLabels: Record<VatTreatment, string> = {
   domestic: "Испания, IVA 21 %", eu_b2b: "ЕС B2B, без IVA (349 S)", non_eu: "Третья страна, no sujeta", unknown_client: "Клиент без режима IVA",
-  eu_services: "Поставщик ЕС, самоначисление (349 I)", isp: "Вне ЕС, inversión del sujeto pasivo", es_vat: "IVA в счёте, к вычету",
+  eu_services: "Поставщик ЕС, самоначисление (349 I)", isp: "Не установлен в Испании, inversión del sujeto pasivo", es_vat: "IVA в счёте, к вычету",
   eu_charged: "IVA начислен поставщиком ЕС, не вычитается", no_invoice: "Нет фактуры с IVA", missing_vat: "Нет суммы IVA в расходе",
   unclassified: "Не классифицирован", foreign_currency: "Не в EUR",
 };
@@ -17,7 +17,7 @@ export const basisLabels: Record<VatBasis, string> = {
 
 export const regimeLabels: Record<InvoiceRegime, string> = {
   es_vat: "1 · Испанский IVA в счёте", eu_reverse: "2 · ЕС, inversión del sujeto pasivo 0 %",
-  eu_charged: "3 · ЕС начислил IVA без NIF-IVA", non_eu_reverse: "4 · Вне ЕС, inversión del sujeto pasivo 0 %",
+  eu_charged: "3 · ЕС начислил IVA без NIF-IVA", foreign_reverse: "4 · Не установлен в Испании, inversión del sujeto pasivo 0 %",
   no_invoice: "5 · Без выделенного IVA / без счёта",
 };
 

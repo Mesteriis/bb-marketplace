@@ -1,0 +1,23 @@
+// «IRPF» wired to «Налоги Испании» (the purchases and tax residence) and the stores «Кешфлоу» reads.
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import type { Actor } from "../../../core/registry/model.ts";
+import type { CashflowSourceDeps } from "../cashflow/source.ts";
+import { registerIrpf } from "../irpf/rpc.ts";
+import { createIrpf } from "../irpf/service.ts";
+import { openIrpfStore } from "../irpf/store.ts";
+import type { SpainTax } from "../spain-tax/service.ts";
+import { openSpainTaxStore } from "../spain-tax/store.ts";
+import { openExpenseMarks } from "../expenses/marks.ts";
+
+export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "compensations"> & { spainTax: SpainTax }, resolveActor: () => Actor) {
+  const marks = openExpenseMarks(deps.db);
+  const irpf = createIrpf({ db: deps.db, store: openIrpfStore(deps.db), today: deps.today, newId: () => crypto.randomUUID(),
+    compensations: () => {
+      const read = marks.reader();
+      return key => read.view(key).compensation;
+    },
+    residence: openSpainTaxStore(deps.db).residence, spainTax: deps.spainTax, cashflow: { ...deps, compensations: () => [] } });
+  registerIrpf(bb, irpf, resolveActor);
+  deps.spainTax.useTargetExtras(irpf.targetExtras);
+  return irpf;
+}

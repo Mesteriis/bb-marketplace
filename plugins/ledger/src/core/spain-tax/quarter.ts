@@ -48,6 +48,9 @@ type Input = {
   activityFrom?: string | null;
 };
 
+/** What the purchase rows read: invoices, debits and the owner's word on them. */
+type Purchases = Pick<Input, "expenses" | "debits" | "decisions" | "invoices">;
+
 const rate = 21n;
 /** 21 % of a base in cents, half a cent away from zero (a refund's quota is negative). */
 export const quotaOf = (base: bigint): bigint => base < 0n ? -quotaOf(-base) : (base * rate + 50n) / 100n;
@@ -98,7 +101,7 @@ function regimeRow(row: Draft, regime: InvoiceRegime, amount: string, vat: Invoi
       return { ...row, treatment: "eu_services", outputMinor: quota, deductibleMinor: quota, boxes: ["10", "11", "36", "37"] };
     case "eu_charged":
       return { ...row, treatment: "eu_charged", note: chargedByEu };
-    case "non_eu_reverse":
+    case "foreign_reverse":
       return { ...row, treatment: "isp", outputMinor: quota, deductibleMinor: quota, boxes: ["12", "13", "28", "29"] };
     case "no_invoice":
       return { ...row, treatment: "no_invoice", note: noInvoice };
@@ -106,10 +109,10 @@ function regimeRow(row: Draft, regime: InvoiceRegime, amount: string, vat: Invoi
 }
 
 /** Without an invoice: by the owner's word on where the supplier is; not classified otherwise. */
-function bySupplier(row: Draft, input: Input, amount: string, unclassified: string): VatRow {
+function bySupplier(row: Draft, input: Purchases, amount: string, unclassified: string): VatRow {
   const decision = row.key ? input.decisions.get(row.key) : undefined;
   if (!decision || decision.place === "unknown") return { ...row, treatment: "unclassified", note: unclassified };
-  const regime: InvoiceRegime = decision.place === "es" ? "no_invoice" : decision.place === "eu" ? "eu_reverse" : "non_eu_reverse";
+  const regime: InvoiceRegime = decision.place === "es" ? "no_invoice" : decision.place === "eu" ? "eu_reverse" : "foreign_reverse";
   return regimeRow({ ...row, basis: "supplier", country: decision.country, vatNumber: decision.vatNumber }, regime, amount, null);
 }
 
@@ -118,7 +121,7 @@ const reimbursedNote = "Возмещает клиент: IVA учтён как �
 
 const empty = { outputMinor: "0", deductibleMinor: "0", boxes: [] as string[], country: null, vatNumber: null, note: null, reference: null };
 
-function expenseRow(expense: VatExpense, input: Input, known: ReadonlyMap<string, KnownSupplier>): VatRow {
+function expenseRow(expense: VatExpense, input: Purchases, known: ReadonlyMap<string, KnownSupplier>): VatRow {
   const amount = expense.currency === "EUR" ? expense.minor : expense.debit?.currency === "EUR" ? expense.debit.minor : null;
   const base: Draft = { ...empty, kind: "purchase", id: expense.expenseId, account: expense.debit?.account ?? null, date: expense.date,
     title: expense.supplier, key: supplierKey(expense.supplier), basis: "none",
@@ -143,7 +146,7 @@ function expenseRow(expense: VatExpense, input: Input, known: ReadonlyMap<string
   return converted(bySupplier(base, input, amount, "Режим IVA счёта не определён: укажите его."));
 }
 
-function debitRow(debit: VatDebit, input: Input): VatRow {
+function debitRow(debit: VatDebit, input: Purchases): VatRow {
   // A debit is a purchase; a credit here is the supplier's refund and lowers the quarter.
   const amount = debit.minor.startsWith("-") ? debit.minor.slice(1) : `-${debit.minor}`;
   const base: Draft = { ...empty, kind: "purchase", id: debit.id, account: debit.account, date: debit.date, title: supplierTitle(debit.description),
@@ -154,7 +157,7 @@ function debitRow(debit: VatDebit, input: Input): VatRow {
 }
 
 /** The legal entity and country of each supplier (by brand) from the invoices the owner decided. */
-function knownSuppliers(input: Input) {
+function knownSuppliers(input: Purchases) {
   const known = new Map<string, KnownSupplier>();
   for (const expense of input.expenses) {
     const decision = input.invoices.get(invoiceId(expense));
@@ -165,6 +168,16 @@ function knownSuppliers(input: Input) {
     }
   }
   return known;
+}
+
+/** The purchase rows of the days `inside` lets in: every Ledger invoice (not a tax) and every debit no invoice stands
+ * behind, each by its regime. The IRPF deductions (slice B) read the same rows. */
+export function purchaseRows(input: Purchases, inside: (date: string) => boolean): VatRow[] {
+  const known = knownSuppliers(input);
+  return [
+    ...input.expenses.filter(row => inside(row.date) && !outsideExpenseKinds.has(row.category)).map(row => expenseRow(row, input, known)),
+    ...input.debits.filter(row => inside(row.date)).map(row => debitRow(row, input)),
+  ];
 }
 
 const sumOf = (rows: readonly VatRow[], field: "baseMinor" | "outputMinor" | "deductibleMinor", treatments: readonly VatRow["treatment"][]) =>
@@ -192,11 +205,9 @@ export function vatQuarter(input: Input): VatQuarterView {
   const residence = residenceFor(input.residence ?? [], year);
   const period = periodFor(year, quarter * 3, "quarterly");
   const inside = (date: string) => period.from <= date && date <= period.through;
-  const known = knownSuppliers(input);
   const rows = [
     ...input.sales.filter(row => inside(row.date)).map(saleRow),
-    ...input.expenses.filter(row => inside(row.date) && !outsideExpenseKinds.has(row.category)).map(row => expenseRow(row, input, known)),
-    ...input.debits.filter(row => inside(row.date)).map(row => debitRow(row, input)),
+    ...purchaseRows(input, inside),
   ].sort((a, b) => a.kind.localeCompare(b.kind, "en") * -1 || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
 
   const entries: VatEntry[] = rows.flatMap(row => [

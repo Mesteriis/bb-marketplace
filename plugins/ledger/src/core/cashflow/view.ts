@@ -8,7 +8,8 @@ import {
   taxesEnvelope, type Compensation,
 } from "./envelopes.ts";
 import {
-  quarterVat, yearTaxTarget, type ArchiveDeclaration, type ArchivePayment, type CashOperation, type SubscriptionFact, type TaxRegime,
+  quarterVat, yearTaxTarget, type ArchiveDeclaration, type ArchivePayment, type CashOperation, type SubscriptionFact, type TaxDeductions,
+  type TaxRegime,
 } from "./tax.ts";
 
 export type { ArchiveDeclaration, ArchivePayment, CashAccount, CashBalance, CashOperation, Compensation, SubscriptionFact, TaxRegime };
@@ -26,6 +27,10 @@ export type CashflowInput = {
   /** Without confirmed quotas: the IVA line counted by «Налоги Испании» (`minor: null` — not counted, says why). */
   vatLine?: { minor: string | null; label: string } | null;
   regime: TaxRegime;
+  /** The IRPF deductions model («IRPF»); without it the target counts the autónomo's debits as they are. */
+  deductions?: TaxDeductions;
+  /** The owner's advance rate of a year that depends on an earlier one's turnover (2027). */
+  advanceRates?: ReadonlyMap<number, 19 | 20>;
 };
 
 export function cashflowView(input: CashflowInput): CashflowView {
@@ -33,7 +38,7 @@ export function cashflowView(input: CashflowInput): CashflowView {
   const facts = new Map(input.subscriptions.map(row => [row.id, row]));
   const money = regionLines(input.accounts, input.balances, today);
   const taxTarget = yearTaxTarget({ today, operations: input.operations, subscriptions: facts, archivePayments: input.archivePayments,
-    archiveDeclarations: input.archiveDeclarations, regime: input.regime });
+    archiveDeclarations: input.archiveDeclarations, regime: input.regime, deductions: input.deductions, advanceRates: input.advanceRates });
 
   const esAccounts = accountsEnvelope("ES", money.ES);
   const taxes = taxesEnvelope(taxTarget, input.vat ? quarterVat(today, input.vat) : input.vatLine ?? null);
