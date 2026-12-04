@@ -6,6 +6,7 @@ import { vatBasis, vatTreatment } from "../spain-tax/contract.ts";
 import { taxResidence } from "../spain-tax/residence.ts";
 import { assetGroup, fixedAsset } from "./assets.ts";
 import { lowValueRule, lowValueRuleWire } from "./low-value.ts";
+import { familyStatus, filingKind } from "./family.ts";
 import { irpfYearSettings } from "./settings.ts";
 
 const signedMinor = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u);
@@ -168,4 +169,9 @@ export const irpfRpcSchemas = {
   "irpf.saveRule": { input: lowValueRuleWire, output: z.strictObject({ rule: lowValueRule, changed: z.boolean() }) },
   "irpf.removeRule": { input: z.strictObject({ id: z.string().min(1).max(256) }), output: z.strictObject({ removed: z.boolean() }) },
   "irpf.saveResidence": { input: taxResidence, output: z.strictObject({ residence: taxResidence, changed: z.boolean() }) },
+  /** The family questionnaire; `stored: false` — not filled yet. */
+  "irpf.family": { input: z.strictObject({}), output: z.strictObject({ family: familyStatus.nullable(), stored: z.boolean() }) },
+  "irpf.saveFamily": { input: familyStatus, output: z.strictObject({ family: familyStatus, changed: z.boolean() }) },
+  /** The year's filing; refused for a closed year, a year with a filed 100, or where joint is not open. */
+  "irpf.saveFiling": { input: z.strictObject({ year, filing: filingKind }), output: z.strictObject({ year, filing: filingKind, changed: z.boolean() }) },
 } as const;

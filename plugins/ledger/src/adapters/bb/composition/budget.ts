@@ -11,11 +11,20 @@ import { budgetTaxes, type BudgetTaxDeps } from "../budget/taxes.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { Personal } from "../personal/service.ts";
 import type { Subscriptions } from "../subscriptions/service.ts";
+import { registerForecast } from "../forecast/rpc.ts";
+import { createForecast } from "../forecast/service.ts";
+import { expectedInvoices, payslipFigures } from "../forecast/sources.ts";
+import { registerGoals } from "../goals/rpc.ts";
+import { createGoals } from "../goals/service.ts";
+import { openGoalStore } from "../goals/store.ts";
+import type { openBillingStore } from "../billing/store.ts";
 
 export function registerBudgetRpc(bb: BbPluginApi, deps: {
   db: ImportDatabase; today(): string; accounts: AccountStore; personal: Personal; subscriptions: Subscriptions;
   tax: BudgetTaxDeps["tax"]; vatLine?: BudgetTaxDeps["vatLine"]; targetExtras?: BudgetTaxDeps["targetExtras"]; annual?: BudgetTaxDeps["annual"];
   cashflow?: BudgetTaxDeps["cashflow"];
+  /** Issued invoices for the forecast's expected receipts; without it Spain's receipts are the average. */
+  billing?: Pick<ReturnType<typeof openBillingStore>, "version">;
 }, resolveActor: () => Actor) {
   const cash = openCash({ db: deps.db, accounts: deps.accounts, personal: deps.personal });
   const taxes = budgetTaxes({ db: deps.db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
@@ -26,5 +35,12 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
     subscriptions: deps.subscriptions, accounts: deps.accounts, taxes, exchanges });
   registerBudget(bb, { budget, cash, resolveActor });
   registerExchanges(bb, exchanges, resolveActor);
-  return { budget, cash };
+  const goals = createGoals({ db: deps.db, store: openGoalStore(deps.db), today: deps.today, accounts: deps.accounts,
+    cushionBase: () => budget.cushionBase() });
+  registerGoals(bb, goals, resolveActor);
+  const billing = deps.billing;
+  const forecast = createForecast({ today: deps.today, budget, goals, accounts: deps.accounts, taxes,
+    invoices: () => billing ? expectedInvoices(deps.db, billing, deps.today()) : [], payslips: () => payslipFigures(deps.db) });
+  registerForecast(bb, forecast, resolveActor);
+  return { budget, cash, goals, forecast };
 }

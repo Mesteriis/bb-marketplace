@@ -13,6 +13,8 @@ import { zenmoneyTablesDdl } from "../zenmoney/schema.ts";
 import { cashTablesDdl } from "../accounts/cash-schema.ts";
 import { budgetTablesDdl } from "../budget/schema.ts";
 import { exchangeTablesDdl } from "../personal/exchange.ts";
+import { goalTablesDdl } from "../goals/schema.ts";
+import { familyTablesDdl } from "../irpf/family.ts";
 import { maskCards } from "../../../core/accounts/statement.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
@@ -83,6 +85,8 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${cashTablesDdl}
     ${budgetTablesDdl}
     ${exchangeTablesDdl}
+    ${goalTablesDdl}
+    ${familyTablesDdl}
   `);
   if (usesLegacyPaymentNumbers(db)) registryTransaction(db, () => {
     if (usesLegacyPaymentNumbers(db)) migratePaymentNumbers(db);

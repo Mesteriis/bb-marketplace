@@ -119,3 +119,16 @@ test("сборка России: зарплата по листкам — сре
     operations: [row("2026-11-10", "500000", { region: "RU", currency: "EUR" })], payslips: [] });
   assert.equal(empty[1].income, null);
 });
+
+test("EUR и RUB не складываются: рубли в Испании и евро в России не входят ни в поступления, ни в бюджет", () => {
+  const operations = [
+    row("2026-11-10", "300000"), row("2026-11-11", "9900000", { currency: "RUB" }), row("2026-11-12", "-6000000", { currency: "RUB", category: "groceries" }),
+    row("2026-11-13", "-30000", { category: "groceries" }),
+  ];
+  const es = forecastMonths({ today: "2026-12-04", region: "ES", operations, categories, mandatoryRefs: new Set(), limits: [], mandatory: new Map(),
+    receipts: [], payslips: [] });
+  // 3 000 / 3 and 300 / 3: the rubles are not there.
+  assert.deepEqual([es[1].income?.minor, es[1].budget.minor], ["100000", "10000"]);
+  const view = forecastRegion({ region: "ES", opening: { minor: "0", lines: [] }, months: es, goals: [], cushionMinor: null });
+  assert.equal(view.currency, "EUR");
+});

@@ -9,7 +9,7 @@ export const goalId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u, "И�
 export const goalRegion = z.enum(["ES", "RU"]);
 export const goalCurrency = { ES: "EUR", RU: "RUB" } as const;
 
-export const goalBody = z.strictObject({
+export const goalFields = z.strictObject({
   title: z.string().trim().min(1, "Назовите цель.").max(80),
   kind: z.enum(["target", "cushion"]),
   region: goalRegion,
@@ -27,7 +27,8 @@ export const goalBody = z.strictObject({
   /** The day the goal started: the even schedule counts from it. */
   startedOn: z.iso.date(),
   archived: z.boolean(),
-}).superRefine((row, ctx) => {
+});
+export const goalBody = goalFields.superRefine((row, ctx) => {
   if (row.kind === "target" && (row.targetMinor === null || row.cushionMonths !== null)) {
     ctx.addIssue({ code: "custom", path: ["targetMinor"], message: "Цели нужна сумма." });
   }
@@ -35,5 +36,4 @@ export const goalBody = z.strictObject({
     ctx.addIssue({ code: "custom", path: ["cushionMonths"], message: "Подушке нужно число месяцев." });
   }
 });
-export const goal = z.intersection(z.strictObject({ id: goalId }), goalBody);
-export type Goal = { id: string } & z.output<typeof goalBody>;
+export type Goal = { id: string } & z.output<typeof goalFields>;

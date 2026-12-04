@@ -24,6 +24,7 @@ import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTax } from "../spain-tax/service.ts";
 import type { SpainTaxStore } from "../spain-tax/store.ts";
 import type { IrpfStore } from "./store.ts";
+import { filingFor, type FamilyStatus, type FamilyStatusReader, type FilingKind } from "../../../core/irpf/family.ts";
 
 export class IrpfError extends Error {
   readonly code: "not_found" | "invalid";
@@ -44,6 +45,8 @@ export type IrpfDeps = {
   /** The compensation marks as «Расходы и компенсации» shows them, read once: a lookup by expense. */
   compensations(): (key: { projectId: string; expenseId: string }) => CompensationMark;
   cashflow: CashflowSourceDeps;
+  /** The family questionnaire (F2); without it model 100 is individual only. */
+  family?: FamilyStatusReader & { save(author: string, value: FamilyStatus): boolean };
 };
 
 export function createIrpf(deps: IrpfDeps) {
@@ -266,7 +269,8 @@ export function createIrpf(deps: IrpfDeps) {
       const view = annualEstimate({ year, residence: residenceFor(deps.residence.all(), year), settings: settingsFor(store.years.all(), year),
         method: cash.regime.method, incomeMinor: own ? target.incomeMinor : "0", expensesMinor: own ? target.expensesMinor : "0",
         quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state })) : [],
-        issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork: await deps.foreignWork?.(actor, year) ?? null });
+        issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork: await deps.foreignWork?.(actor, year) ?? null,
+        ...deps.family ? { filing: { family: deps.family.familyStatus(), selected: settingsFor(store.years.all(), year).filing ?? null } } : {} });
       const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
       return { ...view, notes: [...partial, ...own ? [] : [`Нет данных ${year} года для налоговой цели.`], ...view.notes] };
     },
@@ -336,8 +340,40 @@ export function createIrpf(deps: IrpfDeps) {
     settings(year: number) {
       return settingsFor(store.years.all(), year);
     },
+    family() {
+      const family = deps.family?.familyStatus() ?? null;
+      return { family, stored: family !== null };
+    },
+    saveFamily(actor: Actor, value: FamilyStatus) {
+      if (!deps.family) throw new IrpfError("invalid", "Анкета семьи недоступна.");
+      const family = deps.family;
+      return registryTransaction(db, () => {
+        const changed = family.save(actor.id, value);
+        if (changed) store.record(actor.id, "irpf.saveFamily", value);
+        return { family: value, changed };
+      });
+    },
+    /** The year's filing: never for a closed year or one whose model 100 is filed; joint only where it is open. */
+    saveFiling(actor: Actor, year: number, filing: FilingKind) {
+      return registryTransaction(db, () => {
+        const settings = settingsFor(store.years.all(), year);
+        if (settings.closed) throw new IrpfError("invalid", `${year} год закрыт: вариант подачи не меняется.`);
+        if (archiveDeclarations(db).some(row => row.model === "100" && row.year === year)) {
+          throw new IrpfError("invalid", `Модель 100 за ${year} подана: вариант подачи не пересчитывается.`);
+        }
+        const option = filingFor(year, deps.family?.familyStatus() ?? null, filing);
+        if (filing === "joint" && !option.available) throw new IrpfError("invalid", option.reason ?? "Общая подача недоступна.");
+        const { stored: _, ...own } = settings;
+        const next = { ...own, filing };
+        const changed = store.years.save(next);
+        if (changed) store.record(actor.id, "irpf.saveFiling", { year, filing });
+        return { year, filing, changed };
+      });
+    },
     saveSettings(actor: Actor, value: IrpfYearSettings) {
-      const settings = irpfYearSettings.parse(value);
+      // The filing has its own call: settings saved without it keep the stored one.
+      const stored = store.years.all().find(row => row.year === value.year);
+      const settings = irpfYearSettings.parse(value.filing === undefined && stored?.filing ? { ...value, filing: stored.filing } : value);
       return registryTransaction(db, () => {
         const changed = store.years.save(settings);
         if (changed) store.record(actor.id, "irpf.saveSettings", settings);
