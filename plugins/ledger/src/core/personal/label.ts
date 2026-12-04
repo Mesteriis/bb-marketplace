@@ -41,12 +41,12 @@ export function effectiveLabel(input: {
     : incoming && input.salary ? { sphere: "employment", category: "income-salary" }
       : !incoming && input.taxPayment ? { sphere: "business", category: "taxes" }
       : { sphere: input.purpose === "business" ? "business" : "personal", category: null };
-  // Reconciliations outrank the rules: a client's payment, a payslip's salary, a Ledger expense keep their labels against
-  // any rule («Обмен валюты» included); only the owner's own word and a confirmed transfer stand above them.
+  // Reconciliations outrank the rules' spheres: a client's payment, a payslip's salary, a Ledger expense keep their sphere
+  // against any rule («Обмен валюты» included). A rule's category and a ZenMoney hint still label them, as before F1.
   const strong = (incoming && (input.clientPayment || input.salary)) || Boolean(input.expense);
   const owner = input.owner;
-  const rule = strong ? null : input.rule;
-  const hint = strong ? null : input.hint;
+  const rule = !strong || !input.rule ? input.rule : input.rule.category !== null ? { ...input.rule, sphere: null } : null;
+  const hint = input.hint;
   const sphere = owner?.sphere ?? rule?.sphere ?? fallback.sphere;
   const category = owner && owner.category !== undefined ? owner.category
     : rule?.category ?? (rule?.sphere ? null : hint ?? fallback.category);

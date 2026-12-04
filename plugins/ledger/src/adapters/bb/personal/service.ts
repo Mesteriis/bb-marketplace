@@ -200,8 +200,9 @@ export function createPersonal(deps: {
       const key = keyOf(operation.account, operation.id);
       const stored = known.labels.get(key);
       if (!stored || match(operation)?.id !== id) continue;
+      // A reconciliation keeps the sphere only: a rule that sets a category still labels the operation (as before F1).
       const strong = strength(operation, key, known, salary);
-      if (strong) {
+      if (strong === "transfer" || (strong && (label?.category ?? null) === null)) {
         excluded.set(strong, (excluded.get(strong) ?? 0) + 1);
         continue;
       }

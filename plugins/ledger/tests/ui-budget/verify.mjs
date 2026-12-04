@@ -67,7 +67,9 @@ test("бюджет: регионы, обязательные, предложен
   const spain = body.getByRole("region", { name: "Испания · EUR" });
   const russia = body.getByRole("region", { name: "Россия · RUB" });
   const lines = locator => locator.evaluateAll(items => items.map(item => item.innerText.replace(/\s+/gu, " ").trim()));
-  assert.deepEqual(await lines(spain.getByRole("list", { name: "Обязательные платежи · Испания" }).locator("li")),
+  const mandatory = spain.getByRole("list", { name: "Обязательные платежи · Испания" });
+  await mandatory.locator("li").first().waitFor();
+  assert.deepEqual(await lines(mandatory.locator("li")),
     [`Аренда квартиры 28.12 · ожидается · диапазон 1 150,00–1 400,00 € 1 200,00 € Не обязательный`]);
   await russia.getByText("Обязательных платежей в этом месяце нет.", { exact: true }).waitFor();
   await russia.getByText("Кошелька нет: наличные RUB не учитываются.", { exact: true }).waitFor();
@@ -117,6 +119,18 @@ test("бюджет: регионы, обязательные, предложен
   assert.deepEqual(await lines(categories.locator("li")), [
     `Продукты К 15-му ожидалось 232,25 € · перерасход темпа 197,75 € 430,00 € из 480,00 € Осталось 50,00 € Лимит Операции`,
   ]);
+
+  // Review 3: «Перенести все в кошелёк» shows the spending by month before and after; a withdrawal stays spent until a count.
+  await spain.getByRole("button", { name: "Перенести все в кошелёк" }).click();
+  dialog = page.locator("dialog[open]");
+  await dialog.getByRole("button", { name: "Посчитать" }).click();
+  const byMonth = dialog.getByRole("definition").filter({ hasText: "→" });
+  await byMonth.first().waitFor();
+  assert.deepEqual(await lines(dialog.locator('dl[aria-label="Траты переносимых снятий по месяцам: было → станет"] > div')),
+    [`Декабрь 2026 200,00 € → 200,00 €`]);
+  await shoot("batch");
+  await dialog.getByRole("button", { name: "Отмена" }).click();
+  await dialog.waitFor({ state: "detached" });
 
   // The ATM withdrawal is a transfer into the wallet, then the count splits 380 € over two categories.
   await spain.getByRole("button", { name: "Это наличные" }).click();

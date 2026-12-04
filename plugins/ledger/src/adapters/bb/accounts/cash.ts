@@ -99,9 +99,6 @@ export function openCash({ db, accounts, personal }: CashDeps) {
   /** The wallet's own movements (transfers and sources), not the operations its counts spread. */
   const movementsOf = (id: string) => db.prepare(`SELECT date, minor FROM ledger_bank_operations WHERE account=? AND id NOT LIKE 'count:%'
     AND id NOT LIKE 'spent:%'`).all(id).map(row => ({ date: String(row.date), minor: String(row.minor) }));
-  /** The wallet as the budget sees it before a count: withdrawals spent («потрачено, не разнесено»), sources and deposits. */
-  const balanceMovementsOf = (id: string) => db.prepare(`SELECT date, minor FROM ledger_bank_operations WHERE account=? AND id NOT LIKE 'count:%'`)
-    .all(id).map(row => ({ date: String(row.date), minor: String(row.minor) }));
   const lastCount = (id: string) => {
     const last = counts(id).at(-1);
     return last ? { on: last.on, minor: last.minor } : null;
@@ -142,7 +139,9 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     const added = items.map(row => ({ date: row.operation.date, minor: row.kind === "withdrawal" ? row.operation.minor.replace(/^-/u, "")
       : `-${row.operation.minor}` }));
     const spentNow = items.filter(row => row.kind === "withdrawal").map(row => ({ date: row.operation.date, minor: row.operation.minor }));
-    const shortage = cashShortage(walletId ? lastCount(walletId) : null, [...walletId ? balanceMovementsOf(walletId) : [], ...added, ...spentNow]);
+    // The shortage reads the cash physically at hand (withdrawals, deposits, sources): «потрачено, не разнесено» is the
+    // budget's view of withdrawn money, not money gone from the wallet.
+    const shortage = cashShortage(walletId ? lastCount(walletId) : null, [...walletId ? movementsOf(walletId) : [], ...added]);
     // Spending by month: the card debits before, the cash «потрачено, не разнесено» after — the same sums.
     const months = new Map<string, bigint>();
     for (const row of spentNow) months.set(row.date.slice(0, 7), (months.get(row.date.slice(0, 7)) ?? 0n) - BigInt(row.minor));
@@ -195,7 +194,7 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     walletLines(region: Region) {
       return wallets().filter(view => regionOf(view.country) === region).map(view => {
         const last = counts(view.id).at(-1);
-        const shortage = cashShortage(last ? { on: last.on, minor: last.minor } : null, balanceMovementsOf(view.id));
+        const shortage = cashShortage(last ? { on: last.on, minor: last.minor } : null, movementsOf(view.id));
         return { id: view.id, title: accountTitle(view), currency: view.currencies[0], minor: last?.minor ?? null, on: last?.on ?? null,
           shortMinor: shortage.shortMinor, shortSince: shortage.since, staleOn: last?.body.stale ? last.on : null };
       });

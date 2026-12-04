@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { BudgetMonthView, RegionBudgetView } from "../../core/budget/contract.ts";
 import { Button } from "../kit/button.tsx";
 import { DateField } from "../kit/date-field.tsx";
-import { formatDay } from "../kit/dates.ts";
+import { formatDay, monthTitle } from "../kit/dates.ts";
 import { ConfirmDialog } from "../kit/dialog.tsx";
 import { EmptyState } from "../kit/empty-state.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
@@ -15,7 +15,9 @@ import { parseSum, sumInput } from "./model.ts";
 type Region = "ES" | "RU";
 type Key = { account: string; id: string };
 export type BatchPreview = { wallet: string | null; withdrawals: { count: number; minor: string }; deposits: { count: number; minor: string };
-  shortMinor: string; shortSince: string | null; earliest: string | null; token: string };
+  shortMinor: string; shortSince: string | null; earliest: string | null; token: string;
+  /** Spending by month before and after the batch. */
+  months: { month: string; beforeMinor: string; afterMinor: string }[] };
 export type SourceKind = "savings" | "exchange" | "income" | "not_income";
 export interface CashBlockActions {
   /** `recount` — the operation is inside the last count's period: that count is to be counted again. */
@@ -150,11 +152,15 @@ function BatchDialog({ region, currency, today, actions, onClose, countedOn }: {
       <div><dt>Снятия</dt><dd>{preview.withdrawals.count} · {amount(preview.withdrawals.minor, currency)}</dd></div>
       <div><dt>Внесения</dt><dd>{preview.deposits.count} · {amount(preview.deposits.minor, currency)}</dd></div>
     </dl>}
+    {preview && preview.months.length > 0 && <dl className="ledger-budget-count" aria-label="Траты переносимых снятий по месяцам: было → станет">
+      {preview.months.map(row => <div key={row.month}><dt>{monthTitle(row.month)}</dt>
+        <dd>{amount(row.beforeMinor, currency)} → {amount(row.afterMinor, currency)}</dd></div>)}
+    </dl>}
     {preview && total === 0 && <Notice tone="info">За этот период переносить нечего.</Notice>}
     {recount && countedOn && <Notice tone="warning">Часть операций — в уже сверенном периоде: сверку {formatDay(countedOn)} нужно будет
       пересчитать.</Notice>}
     {preview && preview.shortMinor !== "0" && <Notice tone="warning">После переноса в кошельке не хватит {amount(preview.shortMinor, currency)}
-      {preview.shortSince ? ` с ${formatDay(preview.shortSince)}` : ""}: внесено больше, чем снято. Укажите потом источник наличных
+      {preview.shortSince ? ` с ${formatDay(preview.shortSince)}` : ""}: внесено больше, чем было на руках. Укажите потом источник наличных
       (накопления, обмен валюты, доход) — до этого он не считается доходом.</Notice>}
     {error && <Notice tone="error">{error}</Notice>}
   </ConfirmDialog>;

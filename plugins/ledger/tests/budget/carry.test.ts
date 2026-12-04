@@ -28,9 +28,11 @@ test("перенос снятий в кошелёк не стирает трат
     "accounts.previewCashBatch", { region: "ES" });
   assert.deepEqual(batch.months, [{ month: "2026-09", beforeMinor: "10000", afterMinor: "10000" },
     { month: "2026-10", beforeMinor: "20000", afterMinor: "20000" }]);
-  // Withdrawn cash counts as spent until a count: the 40 € deposited lacked a source.
-  assert.equal(batch.shortMinor, "4000");
+  // Review 3, М-1: the shortage reads the cash physically at hand — 300 withdrawn, 40 deposited: nothing lacks a source.
+  assert.equal(batch.shortMinor, "0");
   const { wallet } = await call<{ wallet: string }>("accounts.confirmCashBatch", { region: "ES", confirmation: batch.token });
+  const lines = await call<{ ES: { cash: { wallets: { shortMinor: string }[] } } }>("budget.month", { month: "2026-10" });
+  assert.deepEqual(lines.ES.cash.wallets.map(row => row.shortMinor), ["0"]);
   assert.deepEqual([(await spent("2026-09")).expensesMinor, (await spent("2026-10")).expensesMinor], ["10000", "20500"]);
   assert.deepEqual((await spent("2026-10")).expenses, [{ category: "cash", minor: "20000", sharePercent: 97.56 }, { category: null, minor: "500", sharePercent: 2.43 }]);
 
