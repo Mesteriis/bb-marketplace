@@ -39,8 +39,8 @@ test("копии 8efa84d1: восстанавливаются без целей 
   // The debit has no category in that profile: outside the plan.
   assert.deepEqual(month.ES.categories.map(row => [row.category, row.limitMinor, row.factMinor]), [["groceries", "40000", "0"]]);
   assert.deepEqual(month.ES.outsidePlan.rows, [{ category: null, minor: "4500" }]);
-  // 2026 settings of 8efa84d1 have no filing: joint by default, an estimate.
-  assert.equal((await source.call<AnnualView>("irpf.annual", { year: 2026 })).filing.selected, "joint");
+  // 8efa84d1 has no questionnaire: model 100 stays individual, as it was.
+  assert.equal((await source.call<AnnualView>("irpf.annual", { year: 2026 })).filing.selected, "individual");
 
   const [account] = (await source.call<{ accounts: { id: string }[] }>("accounts.list")).accounts;
   await source.call("goals.save", { id: "car", title: "Машина", kind: "target", region: "ES", targetMinor: "600000", cushionMonths: null,

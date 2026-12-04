@@ -39,13 +39,18 @@ export function jointReduction(general: bigint, savings: bigint) {
   return { generalMinor: general - fromGeneral, savingsMinor: savings - fromSavings, unusedMinor: rest - fromSavings };
 }
 
-/** Whether joint filing is open in `year` and the variant in force: the owner's word, else joint when open. */
+/**
+ * Whether joint filing is open in `year` and the variant in force: the owner's word, else joint when open. Open only with
+ * a stored questionnaire married by 31 December of the year with a resident spouse; without one — individual and an
+ * invitation, so an update never changes the year's result by itself.
+ */
 export function filingFor(year: number, family: FamilyStatus | null, chosen: FilingKind | null):
   { available: boolean; selected: FilingKind; reason: string | null } {
   let reason: string | null = null;
   if (article93Years.has(year)) reason = "Общая подача недоступна в годы режима ст. 93 LIRPF (2023–2025, модель 151) — ждёт PBA.";
-  else if (family && (family.marriedOn === null || family.marriedOn > `${year}-12-31`)) reason = `По анкете на 31.12.${year} брака нет: общая подача не предлагается.`;
-  else if (family && !family.spouseResident) reason = "По анкете супруг(а) не налоговый резидент Испании: общая подача не предлагается.";
+  else if (!family) reason = "Общая подача: заполните анкету семьи.";
+  else if ((family.marriedOn === null || family.marriedOn > `${year}-12-31`)) reason = `По анкете на 31.12.${year} брака нет: общая подача не предлагается.`;
+  else if (!family.spouseResident) reason = "По анкете супруг(а) не налоговый резидент Испании: общая подача не предлагается.";
   if (reason) return { available: false, selected: "individual", reason };
   return { available: true, selected: chosen ?? "joint", reason: null };
 }

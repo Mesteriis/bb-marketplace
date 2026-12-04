@@ -122,9 +122,19 @@ test("прогноз: 12 месяцев, Испания в EUR и Россия �
 test("общая декларация: анкета семьи, 2026 по умолчанию общая, выбор индивидуальной, 2025 (ст. 93) — общая недоступна", async t => {
   const { call, changes } = await profile(t);
   assert.deepEqual(await call("irpf.family"), { family: null, stored: false });
+  // No questionnaire: individual, with an invitation; joint is refused until it is filled in.
+  const before = await call<AnnualView>("irpf.annual", { year: 2026 });
+  assert.deepEqual([before.filing.available, before.filing.selected, before.filing.reason], [false, "individual", "Общая подача: заполните анкету семьи."]);
+  await assert.rejects(call("irpf.saveFiling", { year: 2026, filing: "joint" }), { code: "invalid", message: "Общая подача: заполните анкету семьи." });
   const family = { marriedOn: "2025-05-10", spouseResident: true, spouseIncomeMinor: "0", children: [] };
   assert.deepEqual(await call("irpf.saveFamily", family), { family, changed: true });
   assert.deepEqual(await call("irpf.saveFamily", family), { family, changed: false });
+  // A marriage from 2027: not open for 2026, with the reason; then the real questionnaire.
+  await call("irpf.saveFamily", { ...family, marriedOn: "2027-02-01" });
+  assert.equal((await call<AnnualView>("irpf.annual", { year: 2026 })).filing.reason, "По анкете на 31.12.2026 брака нет: общая подача не предлагается.");
+  await call("irpf.saveFamily", { ...family, spouseResident: false });
+  assert.equal((await call<AnnualView>("irpf.annual", { year: 2026 })).filing.reason, "По анкете супруг(а) не налоговый резидент Испании: общая подача не предлагается.");
+  await call("irpf.saveFamily", family);
   const annual = await call<AnnualView>("irpf.annual", { year: 2026 });
   assert.deepEqual([annual.filing.available, annual.filing.selected, annual.filing.joint?.reductionMinor ?? null], [true, "joint", "0"]);
   const quiet = changes();

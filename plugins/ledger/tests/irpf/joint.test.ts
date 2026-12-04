@@ -18,10 +18,14 @@ test("вариант года: 2025 — режим ст. 93, общая недо
     reason: "Общая подача недоступна в годы режима ст. 93 LIRPF (2023–2025, модель 151) — ждёт PBA." });
   assert.deepEqual(filingFor(2026, family, null), { available: true, selected: "joint", reason: null });
   assert.deepEqual(filingFor(2026, family, "individual"), { available: true, selected: "individual", reason: null });
-  assert.equal(filingFor(2026, { ...family, marriedOn: "2027-01-15" }, null).available, false);
-  assert.equal(filingFor(2026, { ...family, spouseResident: false }, null).available, false);
-  // No questionnaire yet: the owner's word for 2026 stands (joint), said as an estimate.
-  assert.deepEqual(filingFor(2026, null, null), { available: true, selected: "joint", reason: null });
+  assert.deepEqual(filingFor(2026, { ...family, marriedOn: "2027-01-15" }, null),
+    { available: false, selected: "individual", reason: "По анкете на 31.12.2026 брака нет: общая подача не предлагается." });
+  assert.deepEqual(filingFor(2026, { ...family, marriedOn: "2026-12-31" }, null).selected, "joint");
+  assert.deepEqual(filingFor(2026, { ...family, spouseResident: false }, null),
+    { available: false, selected: "individual", reason: "По анкете супруг(а) не налоговый резидент Испании: общая подача не предлагается." });
+  // No questionnaire: individual, and an invitation to fill it in; nothing changes by itself after an update.
+  assert.deepEqual(filingFor(2026, null, null), { available: false, selected: "individual", reason: "Общая подача: заполните анкету семьи." });
+  assert.deepEqual(filingFor(2026, null, "joint"), { available: false, selected: "individual", reason: "Общая подача: заполните анкету семьи." });
 });
 
 // Net 30 000 € under the normal method (no allowance), nothing filed: the result is the cuota.
@@ -50,6 +54,13 @@ test("общая база 30 000 €: база 26 600 €, минимум 5 550 
 test("общая база 2 000 €: после уменьшения 0, сбережений в оценке нет — остаток уменьшения 1 400 € не использован", () => {
   const view = annualEstimate({ ...input, incomeMinor: "200000", filing: { family, selected: null } });
   assert.deepEqual(view.filing.joint && [view.filing.joint.baseMinor, view.filing.joint.unusedMinor, view.filing.joint.cuotaMinor], ["0", "140000", "0"]);
+});
+
+test("без анкеты итог 2026 тот же, что у 8efa84d1: 30 000 € → 6 183,25 € (снято кодом 8efa84d1 на том же входе)", () => {
+  const view = annualEstimate({ ...input, filing: { family: null, selected: null } });
+  assert.deepEqual([view.filing.available, view.filing.selected, view.filing.joint, view.baseMinor, view.cuotaMinor, view.resultMinor],
+    [false, "individual", null, "3000000", "618325", "618325"]);
+  assert.equal(view.lines.some(line => line.key === "joint"), false);
 });
 
 test("2025 (режим ст. 93): только индивидуальная, вариант «общая» не считается", () => {
