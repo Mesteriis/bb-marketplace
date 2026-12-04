@@ -61,6 +61,16 @@ export function openIrpfStore(db: ImportDatabase) {
         });
       },
     },
+    /** The journal of one action, oldest first. */
+    journal(action: string): { at: string; detail: unknown }[] {
+      return db.prepare(`SELECT at, detail FROM ${spainJournalTable} WHERE action=? ORDER BY at, rowid`).all(action).map(row => {
+        try {
+          return { at: String(row.at), detail: JSON.parse(String(row.detail)) as unknown };
+        } catch {
+          return { at: String(row.at), detail: null };
+        }
+      });
+    },
     record(actor: string, action: string, detail: unknown) {
       db.prepare(`INSERT INTO ${spainJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`)
         .run(actor, new Date().toISOString(), action, JSON.stringify(detail));

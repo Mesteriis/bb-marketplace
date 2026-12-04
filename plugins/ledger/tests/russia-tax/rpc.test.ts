@@ -86,4 +86,12 @@ test("выключатель выключен: цель 130, конверты, �
   assert.notEqual(on.annual.resultMinor, before.annual.resultMinor);
   assert.equal(on.annual.resultMinor, after.annual.foreign.state === "counted" ? after.annual.foreign.resultWithMinor : null);
   assert.ok(on.annual.lines.some(line => line.key === "credit"));
+
+  const residence = { year: 2026, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: 10 }, review: "needs_review" };
+  await call("irpf.saveResidence", { ...residence, source: "Синтетика: другой источник", includeForeign: true });
+  await call("irpf.saveResidence", { ...residence, source: "Синтетика: выключено", includeForeign: false });
+  const log = (await call<RussiaYearView>("russiaTax.year", { year: 2026 })).switchLog;
+  // Only the switch's turns are its journal: the change of the source alone is not one.
+  assert.deepEqual(log.map(row => row.includeForeign), [true, false]);
+  assert.deepEqual((await call<AnnualView>("irpf.annual", { year: 2026 })).resultMinor, before.annual.resultMinor);
 });

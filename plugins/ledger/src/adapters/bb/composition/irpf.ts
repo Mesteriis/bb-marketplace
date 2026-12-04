@@ -17,9 +17,11 @@ export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "com
   const marks = openExpenseMarks(deps.db);
   const residence = openSpainTaxStore(deps.db).residence;
   // The global fetch is read at call time: tests replace it.
-  const russia = createRussiaTax({ today: deps.today, residence, payroll: deps.payroll, eurRate: cbrEurRates(() => fetch) });
+  const store = openIrpfStore(deps.db);
+  const russia = createRussiaTax({ today: deps.today, residence, payroll: deps.payroll, eurRate: cbrEurRates(() => fetch),
+    residenceJournal: () => store.journal("irpf.saveResidence") });
   registerRussiaTax(bb, russia, resolveActor);
-  const irpf = createIrpf({ db: deps.db, store: openIrpfStore(deps.db), today: deps.today, newId: () => crypto.randomUUID(),
+  const irpf = createIrpf({ db: deps.db, store, today: deps.today, newId: () => crypto.randomUUID(),
     compensations: () => {
       const read = marks.reader();
       return key => read.view(key).compensation;

@@ -29,6 +29,8 @@ export const russiaYearView = z.strictObject({
   ndfl: ndflView,
   /** ЭКОС for the Spanish return: rubles and euros never added together. */
   spain: foreignWorkView.extend({ rateNote: z.string() }),
+  /** When «Учитывать в расчётах» of the year was turned on or off. */
+  switchLog: z.strictObject({ at: z.string(), includeForeign: z.boolean() }).array(),
 });
 export type RussiaYearView = z.output<typeof russiaYearView>;
 
