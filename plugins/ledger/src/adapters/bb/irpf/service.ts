@@ -38,6 +38,8 @@ export type IrpfDeps = {
   /** Tax residence lives with «Налоги Испании» (slice A laid the table). */
   residence: SpainTaxStore["residence"];
   spainTax: Pick<SpainTax, "purchases">;
+  /** ЭКОС of a year in euros from the payslips («Россия и резидентство»); `null` — none. */
+  foreignWork?(actor: Actor, year: number): Promise<{ incomeMinor: string; taxMinor: string; source: string; complete: boolean } | null>;
   /** The compensation marks as «Расходы и компенсации» shows them, read once: a lookup by expense. */
   compensations(): (key: { projectId: string; expenseId: string }) => CompensationMark;
   cashflow: CashflowSourceDeps;
@@ -252,7 +254,7 @@ export function createIrpf(deps: IrpfDeps) {
         return { removed };
       });
     },
-    async annual(year: number): Promise<AnnualView> {
+    async annual(actor: Actor, year: number): Promise<AnnualView> {
       const cash = await input();
       const yearEnd = `${year}-12-31`;
       const today = cash.today < yearEnd ? cash.today : yearEnd;
@@ -263,7 +265,7 @@ export function createIrpf(deps: IrpfDeps) {
       const view = annualEstimate({ year, residence: residenceFor(deps.residence.all(), year), settings: settingsFor(store.years.all(), year),
         method: cash.regime.method, incomeMinor: own ? target.incomeMinor : "0", expensesMinor: own ? target.expensesMinor : "0",
         quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state })) : [],
-        issues: extras.deductions.issuesFor?.(year) ?? [] });
+        issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork: await deps.foreignWork?.(actor, year) ?? null });
       const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
       return { ...view, notes: [...partial, ...own ? [] : [`Нет данных ${year} года для налоговой цели.`], ...view.notes] };
     },

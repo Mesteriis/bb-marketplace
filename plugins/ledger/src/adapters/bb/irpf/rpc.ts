@@ -25,7 +25,7 @@ export function registerIrpf(bb: BbPluginApi, irpf: Irpf, resolveActor: () => Ac
     "irpf.previewAsset": input => run(() => irpf.previewAsset(input)),
     "irpf.saveAsset": input => run(actor => irpf.saveAsset(actor, input)),
     "irpf.removeAsset": ({ id }) => run(actor => irpf.removeAsset(actor, id)),
-    "irpf.annual": ({ year }) => run(() => irpf.annual(year)),
+    "irpf.annual": ({ year }) => run(actor => irpf.annual(actor, year)),
     "irpf.settings": ({ year }) => run(() => irpf.settings(year)),
     "irpf.saveSettings": input => run(actor => irpf.saveSettings(actor, input)),
     "irpf.residence": () => run(() => irpf.residence()),

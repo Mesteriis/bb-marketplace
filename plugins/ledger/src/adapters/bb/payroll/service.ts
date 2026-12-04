@@ -110,6 +110,30 @@ export function createPayroll(deps: {
      * Received salary by month and what waits for the owner, for the overview; null for other contours. Incoming
      * operations the owner accounted without an invoice before this reconciliation existed still count, once.
      */
+    /**
+     * The payslip figures of a year over every employment contract, by month: accrued, НДФЛ and the day of the month's
+     * last payroll payment (the rate day of the Spanish return). For the taxes of Russia; nothing else reads them.
+     */
+    async taxMonths(actor: Actor, year: number) {
+      const rows: { month: string; contractId: string; document: string; accruedMinor: string | null; ndflMinor: string | null;
+        paidOn: string | null }[] = [];
+      let after: number | undefined;
+      do {
+        const page = deps.registry.list(actor, "contract", { after, limit: 100 });
+        for (const record of page.items) {
+          if (record.kind !== "contract") continue;
+          const selection = { clientId: record.clientId, contractId: record.id };
+          if (accounting.current(selection)?.contour !== "employment") continue;
+          for (const row of await payslips.figuresForContract(actor, selection)) {
+            if (!row.month.startsWith(`${year}-`)) continue;
+            rows.push({ month: row.month, contractId: record.id, document: row.document, accruedMinor: row.payslip?.accruedMinor ?? null,
+              ndflMinor: row.payslip?.ndflMinor ?? null, paidOn: row.payslip?.payments.map(payment => payment.date).sort().at(-1) ?? null });
+          }
+        }
+        after = page.next ?? undefined;
+      } while (after !== undefined);
+      return rows;
+    },
     async overview(selection: Selection, actor: Actor, month: string) {
       const owned = accounting.contract(selection.contractId);
       const current = owned?.clientId === selection.clientId ? accounting.current(selection) : null;

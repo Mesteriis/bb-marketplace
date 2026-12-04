@@ -19,7 +19,7 @@ export type NdflView = {
   baseMinor: string; taxMinor: string | null; withheldMinor: string;
   /** Tax − withheld: positive — to pay, negative — to get back; `null` when not counted. */
   differenceMinor: string | null; result: "доплата" | "возврат" | "нет разницы" | null;
-  complete: boolean; deductionsAvailable: boolean; issues: string[]; sources: readonly string[];
+  complete: boolean; deductionsAvailable: boolean; issues: string[]; sources: string[];
 };
 
 const monthText = (month: string) => `${month.slice(5, 7)}.${month.slice(0, 4)}`;
@@ -60,5 +60,5 @@ export function ndflYear(input: NdflInput): NdflView {
   const difference = tax - withheld;
   return { ...common, rule, taxMinor: tax.toString(), differenceMinor: difference.toString(),
     result: difference > 0n ? "доплата" : difference < 0n ? "возврат" : "нет разницы", complete: gaps.length === 0 && months.length > 0,
-    issues: months.length ? issues : ["Расчётных листков за год нет."], sources: rules.sources };
+    issues: months.length ? issues : ["Расчётных листков за год нет."], sources: [...rules.sources] };
 }

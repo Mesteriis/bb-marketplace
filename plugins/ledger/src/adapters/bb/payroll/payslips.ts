@@ -54,24 +54,34 @@ export function openPayslips(db: ImportDatabase, registry: Registry, readLines: 
      * unrecognized one when it came later. An unrecognized newer file never hides a recognized one.
      */
     async forContract(actor: Actor, selection: { clientId: string; contractId: string }): Promise<PayrollPayslip[]> {
-      const records: EmploymentDocument[] = [];
-      let after: number | undefined;
-      do {
-        const page = registry.listEmployment(actor, { clientId: selection.clientId, type: "payslip", after, limit: 100 });
-        records.push(...page.items.filter(row => row.contractId === selection.contractId));
-        after = page.next ?? undefined;
-      } while (after !== undefined);
-      const recognized = new Map<string, PayrollPayslip>();
-      const unrecognized = new Map<string, PayrollPayslip>();
-      for (const record of records) {
-        const parsed = await parse(actor, record);
-        const month = parsed?.month ?? `${String(record.year).padStart(4, "0")}-${String(record.month).padStart(2, "0")}`;
-        if (parsed) {
-          recognized.set(month, { month, document: record.id, payments: parsed.payments });
-          unrecognized.delete(month);
-        } else unrecognized.set(month, { month, document: record.id, payments: null });
-      }
-      return [...recognized.values(), ...unrecognized.values()];
+      return (await latest(actor, selection)).map(row => ({ month: row.month, document: row.document, payments: row.payslip?.payments ?? null }));
+    },
+    /** The same months with the payslip's figures (accrued, НДФЛ): what the taxes of Russia read. */
+    async figuresForContract(actor: Actor, selection: { clientId: string; contractId: string }) {
+      return latest(actor, selection);
     },
   };
+
+  /** Per month: the latest recognized payslip, and the latest unrecognized one when it came later. */
+  async function latest(actor: Actor, selection: { clientId: string; contractId: string }) {
+    const records: EmploymentDocument[] = [];
+    let after: number | undefined;
+    do {
+      const page = registry.listEmployment(actor, { clientId: selection.clientId, type: "payslip", after, limit: 100 });
+      records.push(...page.items.filter(row => row.contractId === selection.contractId));
+      after = page.next ?? undefined;
+    } while (after !== undefined);
+    type Row = { month: string; document: string; payslip: Payslip | null };
+    const recognized = new Map<string, Row>();
+    const unrecognized = new Map<string, Row>();
+    for (const record of records) {
+      const parsed = await parse(actor, record);
+      const month = parsed?.month ?? `${String(record.year).padStart(4, "0")}-${String(record.month).padStart(2, "0")}`;
+      if (parsed) {
+        recognized.set(month, { month, document: record.id, payslip: parsed });
+        unrecognized.delete(month);
+      } else unrecognized.set(month, { month, document: record.id, payslip: null });
+    }
+    return [...recognized.values(), ...unrecognized.values()];
+  }
 }
