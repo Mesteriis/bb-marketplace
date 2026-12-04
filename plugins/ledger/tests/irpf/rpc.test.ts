@@ -71,12 +71,12 @@ test("irpf: решения года и резидентство идемпоте
     { year: 2027, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review", stored: false });
   const settings = { year: 2026, advanceRatePercent: null, withholdingMinor: "0", review: "needs_review",
     foreign: { incomeMinor: "2000000", taxMinor: "260000", source: "Синтетика" } };
-  assert.deepEqual(await call("irpf.saveSettings", settings), { settings, changed: true });
-  assert.deepEqual(await call("irpf.saveSettings", settings), { settings, changed: false });
+  assert.deepEqual(await call("irpf.saveSettings", settings), { settings, changed: true, warnings: [] });
+  assert.deepEqual(await call("irpf.saveSettings", settings), { settings, changed: false, warnings: [] });
   await assert.rejects(call("irpf.saveSettings", { ...settings, advanceRatePercent: 21 }), { code: "invalid" });
 
-  const residence = await call<{ rows: { year: number; country: string; stored: boolean }[] }>("irpf.residence");
-  assert.deepEqual(residence.rows.map(row => [row.year, row.country, row.stored]), [[2026, "ES", false]]);
+  const residence = await call<{ rows: { year: number; es: { status: string }; ru: { status: string }; stored: boolean }[] }>("irpf.residence");
+  assert.deepEqual(residence.rows.map(row => [row.year, row.es.status, row.ru.status, row.stored]), [[2026, "resident", "nonresident", false]]);
 
   const add = (input: object) => call("taxArchive.add", input);
   await add({ kind: "period", id: "per-3t", taxpayerId: "tp", year: 2026, code: "3T" });
@@ -87,16 +87,21 @@ test("irpf: решения года и резидентство идемпоте
   await add({ kind: "payment", id: "pay-130", periodId: "per-3t", documentId: "doc-130", declarationId: "dec-130", paidOn: "2026-10-20",
     minor: "281785", reference: "NRC-SYNTH" });
   const annual = await call<AnnualView>("irpf.annual", { year: 2026 });
-  assert.deepEqual([annual.status, annual.advancesMinor, annual.foreign.state], ["estimated", "281785", "off"]);
+  // The owner's figures of Russia are known: shown beside, the main result without them.
+  assert.deepEqual([annual.status, annual.advancesMinor, annual.foreign.state], ["estimated", "281785", "counted"]);
   assert.deepEqual(annual.advances.find(row => row.quarter === 3), { quarter: 3, filedMinor: "281785", estimateMinor: "0", note: null });
 
-  const on = { year: 2026, country: "ES", source: "Синтетика: решение владельца", review: "needs_review", includeForeign: true };
+  const on = { year: 2026, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: null }, source: "Синтетика: решение владельца",
+    review: "needs_review", includeForeign: true, foreignCredit: "art80" };
+  // On without a variant of the credit: refused with the reason.
+  await assert.rejects(call("irpf.saveResidence", { ...on, foreignCredit: null }), /выберите вариант: с зачётом по ст\. 80 LIRPF или без зачёта/u);
   assert.deepEqual(await call("irpf.saveResidence", on), { residence: on, changed: true });
   assert.deepEqual(await call("irpf.saveResidence", on), { residence: on, changed: false });
   const withForeign = await call<AnnualView>("irpf.annual", { year: 2026 });
   assert.equal(withForeign.foreign.state, "counted");
-  assert.equal(withForeign.resultMinor, annual.resultMinor);
-  await call("irpf.saveResidence", { ...on, country: "RU", includeForeign: false });
+  assert.equal(withForeign.resultMinor, annual.foreign.state === "counted" ? annual.foreign.resultWithMinor : null);
+  assert.notEqual(withForeign.resultMinor, annual.resultMinor);
+  await call("irpf.saveResidence", { ...on, es: { status: "nonresident" }, ru: { status: "resident", daysInRussia: 200 }, includeForeign: false });
   assert.equal((await call<AnnualView>("irpf.annual", { year: 2026 })).status, "non_resident");
 });
 
@@ -314,4 +319,50 @@ test("lex specialis через RPC: специальная для information p1
   assert.equal(rows[0].rule, "версия владельца 600,00 € за единицу, по дате ввода с 01.01.2026; приоритет 10 (lex specialis: синтетическая норма)");
   await assert.rejects(call("irpf.saveRule", { ...version("2026-06-01", null, "50000", 10), sphere: { groups: null, condition: "new" } }), {
     code: "invalid", message: /^Конфликт: версия владельца 600,00 € за единицу, по дате ввода с 01\.01\.2026 с тем же приоритетом 10/u });
+});
+
+test("RPC версии: нарушение формы — причина с полем; старый формат таблицы версий — явный отказ, пустой — пересоздаётся", async t => {
+  const { call, storage } = await stand(t);
+  await assert.rejects(call("irpf.saveRule", { ...version("2027-01-01"), scope: "period", until: "2027-06-30" }), {
+    code: "invalid", message: "По: Налоговый период IRPF — календарный год: конец 31 декабря." });
+  await assert.rejects(call("irpf.previewRule", { ...version("2027-01-01"), scope: "period", appliedFrom: "2027-03-01" }), {
+    code: "invalid", message: "Применить с: Применить можно с налогового периода — с 1 января." });
+  // A row in the shape of a build before 8fa84d00 is refused by name, not dropped.
+  storage.prepare("INSERT INTO ledger_irpf_low_value_rules (id, body, at) VALUES (?, ?, ?)").run("old",
+    JSON.stringify({ from: "2026-01-01", appliedFrom: null, unitLimitMinor: "60000", annualCapMinor: "2500000", source: "Синтетика", setBy: "owner" }),
+    "2026-12-04T10:00:00Z");
+  await assert.rejects(call("irpf.rules"), { code: "invalid",
+    message: "Версии порога escaso valor в формате промежуточной сборки (до 8fa84d00) не читаются: живых данных этого формата нет — восстановите копию 56170d9f или более новую и задайте версии заново." });
+});
+
+test("старая таблица версий по «from»: пустая — пересоздаётся по id, с записями — отказ", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { openIrpfStore, IrpfFormatError } = await import("../../src/adapters/bb/irpf/store.ts");
+  const raw = new DatabaseSync(":memory:");
+  const db = { exec: (sql: string) => raw.exec(sql), prepare: (sql: string) => raw.prepare(sql) } as never;
+  raw.exec(`CREATE TABLE ledger_spain_tax_journal (sequence INTEGER PRIMARY KEY, actor_id TEXT, at TEXT, action TEXT, detail TEXT);
+    CREATE TABLE ledger_irpf_low_value_rules ("from" TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL) STRICT;`);
+  assert.deepEqual(openIrpfStore(db).rules.all(), []);
+  assert.deepEqual(raw.prepare("SELECT name FROM pragma_table_info('ledger_irpf_low_value_rules') ORDER BY cid").all().map(row => row.name), ["id", "body", "at"]);
+  const other = new DatabaseSync(":memory:");
+  const db2 = { exec: (sql: string) => other.exec(sql), prepare: (sql: string) => other.prepare(sql) } as never;
+  other.exec(`CREATE TABLE ledger_irpf_low_value_rules ("from" TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL) STRICT;
+    INSERT INTO ledger_irpf_low_value_rules VALUES ('2026-01-01', '{}', 'x');`);
+  assert.throws(() => openIrpfStore(db2).rules.all(), IrpfFormatError);
+});
+
+test("существующий конфликт: отметка в цели 130 и в модели 100; «Год закрыт» предупреждает и фиксирует «по таблице» с честным основанием", async t => {
+  const { call, storage } = await stand(t);
+  await call("irpf.saveAsset", manual("pc", "45000", "2026-11-02"));
+  // Two versions of one priority written past the checks (as a migration might leave them).
+  for (const id of ["c1", "c2"]) storage.prepare("INSERT INTO ledger_irpf_low_value_rules (id, body, at) VALUES (?, ?, ?)").run(id,
+    JSON.stringify({ id, ...version("2026-01-01", null, "60000", 3) }), "2026-12-04T10:00:00Z");
+  const line = "Конфликт версий порога escaso valor: 1 — укажите приоритет и основание; расчёт неполный.";
+  assert.ok((await call<CashflowView>("cashflow.view")).taxTarget.notes.includes(line));
+  assert.ok((await call<{ notes: string[] }>("irpf.annual", { year: 2026 })).notes.includes(line));
+  const closed = await call<{ warnings: string[] }>("irpf.saveSettings", { year: 2026, advanceRatePercent: null, withholdingMinor: "0", foreign: null,
+    review: "needs_review", closed: true });
+  assert.deepEqual(closed.warnings, ["«pc» (02.11.2026): конфликт версий порога — зафиксировано по таблице."]);
+  const row = (await call<DeductionsView>("irpf.deductions", { year: 2026 })).depreciation.find(item => item.asset.id === "pc")!;
+  assert.deepEqual([row.method, row.rule], ["table", "зафиксировано при закрытии периода: конфликт версий порога с приоритетом 3 — по таблице"]);
 });

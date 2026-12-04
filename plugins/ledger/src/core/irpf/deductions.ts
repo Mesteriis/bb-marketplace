@@ -122,12 +122,14 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
   const candidates = rows.filter(row => row.candidate).length;
   const reimbursed = rows.filter(row => row.reimbursed).length;
   const conflicts = depreciation.filter(row => row.conflict).length;
+  const frozenInConflict = depreciation.filter(row => row.asset.writeOff?.source.startsWith("конфликт версий")).length;
   const issues = [
     ...foreign ? [`Счета в валюте без суммы в EUR: ${foreign} — не вычтены.`] : [],
     ...early && input.activityFrom ? [`До начала деятельности (${dayText(input.activityFrom)}): ${early} — не вычтены (ждёт PBA).`] : [],
     ...candidates ? [`Похоже на оборудование: ${candidates} ${plural(candidates, "расход", "расхода", "расходов")} — проверьте, не амортизировать ли.`] : [],
     ...reimbursed ? [`Возмещаемые клиентом: ${reimbursed} — брутто, ждёт PBA.`] : [],
     ...conflicts ? [`Конфликт версий порога escaso valor: ${conflicts} — укажите приоритет и основание; расчёт неполный.`] : [],
+    ...frozenInConflict ? [`Закрыто при конфликте версий порога: ${frozenInConflict} — зафиксировано по таблице.`] : [],
   ];
   return { year, review: "needs_review", activityFrom: input.activityFrom, quarters, rows, depreciation,
     expensesMinor: expenses.toString(), depreciationMinor: depreciationTotal.toString(), totalMinor: (expenses + depreciationTotal).toString(),
@@ -151,6 +153,8 @@ export type TaxDeductions = {
   rows: readonly { date: string; minor: string; account: string; accountTitle: string; id: string; description: string;
     reason: "expense" | "subscription" | "business" | "asset" }[];
   depreciationThrough(date: string): { minor: bigint; rows: { id: string; title: string; minor: bigint }[] };
+  /** The deductions view's issues of a year (a conflict of escaso valor versions makes it incomplete). */
+  issuesFor(year: number): readonly string[];
 };
 
 /** The tax target's deductions from the model: every year's counted rows, depreciation on any day. */
@@ -161,6 +165,9 @@ export function taxDeductions(views: readonly DeductionsView[], assets: readonly
       date: row.date, minor: row.irpfMinor!, account: row.account ?? "", accountTitle: accountTitle(row.account), id: row.expense ? row.expense.expenseId : row.id,
       description: row.title, reason: row.reason,
     }))),
+    issuesFor(year) {
+      return views.find(view => view.year === year)?.issues.filter(issue => issue.startsWith("Конфликт версий порога")) ?? [];
+    },
     depreciationThrough(date) {
       const result = depreciationThrough(assets, date, activityFrom, rules);
       return { minor: result.minor, rows: result.rows.map(row => ({ id: row.asset.id, title: row.asset.title, minor: row.minor })) };

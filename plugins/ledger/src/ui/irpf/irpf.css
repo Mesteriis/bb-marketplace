@@ -27,3 +27,7 @@
 .ledger-irpf .ledger-irpf-lines-list > div[data-line="result"] dd { font-weight: 650; }
 .ledger-irpf .ledger-irpf-wide { grid-column: 1 / -1; }
 .ledger-irpf .ledger-irpf-end button { white-space: nowrap; }
+.ledger-irpf .ledger-irpf-groups { display: flex; flex-wrap: wrap; gap: var(--ledger-space-1, 4px) var(--ledger-space-3, 12px); margin: 0;
+  padding: 0; border: 0; min-width: 0; }
+.ledger-irpf .ledger-irpf-groups legend { padding: 0; margin-block-end: var(--ledger-space-1, 4px); color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px);
+  font-weight: 650; }

@@ -8,11 +8,11 @@ import { depreciationOf, fixedAsset, type FixedAsset } from "../../../core/irpf/
 import type { AnnualView, AssetInput, AssetPreview, DeductionsView, RulePreview, RulesView } from "../../../core/irpf/contract.ts";
 import { irpfDeductions, taxDeductions } from "../../../core/irpf/deductions.ts";
 import { irpfYearSettings, settingsFor, type IrpfYearSettings } from "../../../core/irpf/settings.ts";
-import { checkRule, chooseRule, closedThrough, conflictOf, effectiveFrom, freezeClosed, lawRules, lowValueRuleInput, ruleLabel, type LowValueRule,
+import { checkRule, chooseRule, closedThrough, conflictOf, effectiveFrom, freezeClosed, frozenConflicts, lawRules, lowValueRuleInput, ruleIssues, ruleLabel, type LowValueRule,
   type LowValueRuleInput } from "../../../core/irpf/low-value.ts";
 import { writeOffs } from "../../../core/irpf/assets.ts";
 import type { Actor } from "../../../core/registry/model.ts";
-import { residenceFor, taxResidence, type TaxResidence } from "../../../core/spain-tax/residence.ts";
+import { residenceFor, residenceInput, type TaxResidence } from "../../../core/spain-tax/residence.ts";
 import { euro } from "../../../core/spain-tax/text.ts";
 import { daysBetween } from "../../../core/subscriptions/dates.ts";
 import { invoiceId } from "../../../core/spain-tax/invoices.ts";
@@ -38,6 +38,8 @@ export type IrpfDeps = {
   /** Tax residence lives with «Налоги Испании» (slice A laid the table). */
   residence: SpainTaxStore["residence"];
   spainTax: Pick<SpainTax, "purchases">;
+  /** ЭКОС of a year in euros from the payslips («Россия и резидентство»); `null` — none. */
+  foreignWork?(actor: Actor, year: number): Promise<{ incomeMinor: string; taxMinor: string; source: string; complete: boolean } | null>;
   /** The compensation marks as «Расходы и компенсации» shows them, read once: a lookup by expense. */
   compensations(): (key: { projectId: string; expenseId: string }) => CompensationMark;
   cashflow: CashflowSourceDeps;
@@ -60,13 +62,16 @@ export function createIrpf(deps: IrpfDeps) {
   const assetsForReading = () => freezeClosed(store.assets.all(), rules(), closed(), deps.today());
 
   /** Writes the frozen decision into the assets of the closed periods; inside the caller's transaction. */
-  function freezeNow(actor: string) {
+  function freezeNow(actor: string): string[] {
     const assets = store.assets.all();
     const through = closed();
+    const conflicts = frozenConflicts(assets, rules(), through);
     const frozen = freezeClosed(assets, rules(), through, deps.today());
     const changed = frozen.filter((row, index) => row !== assets[index]);
     for (const asset of changed) store.assets.save(asset);
-    if (changed.length) store.record(actor, "irpf.freezeWriteOffs", { assets: changed.map(row => row.id), closedThrough: through });
+    if (changed.length) store.record(actor, "irpf.freezeWriteOffs", { assets: changed.map(row => row.id), closedThrough: through,
+      conflicts: conflicts.map(row => row.id) });
+    return conflicts.map(row => `«${row.title}» (${row.inServiceOn.split("-").reverse().join(".")}): конфликт версий порога — зафиксировано по таблице.`);
   }
 
   /** The days of the Ledger expenses assets come from. */
@@ -174,7 +179,7 @@ export function createIrpf(deps: IrpfDeps) {
   /** Only the owner's versions are written; the law's lives in the code. */
   function ownerRule(value: LowValueRuleInput) {
     const parsed = lowValueRuleInput.safeParse(value);
-    if (!parsed.success) throw new IrpfError("invalid", parsed.error.issues.map(issue => issue.message).join(" "));
+    if (!parsed.success) throw new IrpfError("invalid", ruleIssues(parsed.error));
     if (parsed.data.setBy !== "owner") throw new IrpfError("invalid", "Версия закона задаётся в коде: добавьте свою (setBy: owner).");
     if (parsed.data.appliedFrom && parsed.data.appliedFrom < parsed.data.from) throw new IrpfError("invalid", "«Применить с даты» не раньше даты версии.");
     return parsed.data;
@@ -249,7 +254,7 @@ export function createIrpf(deps: IrpfDeps) {
         return { removed };
       });
     },
-    async annual(year: number): Promise<AnnualView> {
+    async annual(actor: Actor, year: number): Promise<AnnualView> {
       const cash = await input();
       const yearEnd = `${year}-12-31`;
       const today = cash.today < yearEnd ? cash.today : yearEnd;
@@ -259,7 +264,8 @@ export function createIrpf(deps: IrpfDeps) {
       const own = target.year === year;
       const view = annualEstimate({ year, residence: residenceFor(deps.residence.all(), year), settings: settingsFor(store.years.all(), year),
         method: cash.regime.method, incomeMinor: own ? target.incomeMinor : "0", expensesMinor: own ? target.expensesMinor : "0",
-        quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state })) : [] });
+        quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state })) : [],
+        issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork: await deps.foreignWork?.(actor, year) ?? null });
       const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
       return { ...view, notes: [...partial, ...own ? [] : [`Нет данных ${year} года для налоговой цели.`], ...view.notes] };
     },
@@ -324,7 +330,7 @@ export function createIrpf(deps: IrpfDeps) {
     /** A closing event (a filed 130 or 100 in the AEAT archive): the decisions of the closed periods are written down, in
      * the transaction that writes the archive record. */
     freezeClosedPeriods(actor: string) {
-      freezeNow(actor);
+      return freezeNow(actor);
     },
     settings(year: number) {
       return settingsFor(store.years.all(), year);
@@ -334,20 +340,23 @@ export function createIrpf(deps: IrpfDeps) {
       return registryTransaction(db, () => {
         const changed = store.years.save(settings);
         if (changed) store.record(actor.id, "irpf.saveSettings", settings);
-        // «Год закрыт» is a closing event.
-        if (settings.closed) freezeNow(actor.id);
-        return { settings, changed };
+        // «Год закрыт» is a closing event: assets in a conflict of versions are frozen by the table — said back.
+        const warnings = settings.closed ? freezeNow(actor.id) : [];
+        return { settings, changed, warnings };
       });
     },
     /** Stored years and, without a record, the current one by default (Spain, waiting for PBA and the lawyers). */
     residence() {
       const stored = deps.residence.all();
       const current = Number(deps.today().slice(0, 4));
-      const rows = [...stored.map(row => ({ ...row, stored: true })), ...stored.some(row => row.year === current) ? [] : [residenceFor(stored, current)]];
+      const fallback = residenceFor(stored, current);
+      const { country: _country, ...defaultRow } = fallback;
+      const rows = [...stored.map(row => ({ ...row, stored: true })), ...stored.some(row => row.year === current) ? [] : [defaultRow]];
       return { rows: rows.sort((a, b) => b.year - a.year) };
     },
     saveResidence(actor: Actor, value: TaxResidence) {
-      const residence = taxResidence.parse(value);
+      // The variant of the credit is checked here, not in the wire schema: its text reaches the owner.
+      const residence = residenceInput.parse(value);
       return registryTransaction(db, () => {
         const changed = deps.residence.save(residence);
         if (changed) store.record(actor.id, "irpf.saveResidence", residence);

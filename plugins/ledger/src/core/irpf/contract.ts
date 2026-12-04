@@ -5,7 +5,7 @@ import { needsReview } from "../cashflow/contract.ts";
 import { vatBasis, vatTreatment } from "../spain-tax/contract.ts";
 import { taxResidence } from "../spain-tax/residence.ts";
 import { assetGroup, fixedAsset } from "./assets.ts";
-import { lowValueRule, lowValueRuleInput } from "./low-value.ts";
+import { lowValueRule, lowValueRuleWire } from "./low-value.ts";
 import { irpfYearSettings } from "./settings.ts";
 
 const signedMinor = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u);
@@ -99,8 +99,17 @@ export const annualView = z.strictObject({
     z.strictObject({ state: z.literal("off") }),
     z.strictObject({ state: z.literal("missing") }),
     z.strictObject({ state: z.literal("counted"), incomeMinor: unsignedMinor, taxMinor: unsignedMinor, source: z.string(),
-      workNetMinor: unsignedMinor, baseWithMinor: unsignedMinor, cuotaWithMinor: unsignedMinor, creditMinor: unsignedMinor,
-      extraMinor: signedMinor }),
+      workNetMinor: unsignedMinor, baseWithMinor: unsignedMinor, cuotaWithMinor: unsignedMinor,
+      /** Art. 80.2 LIRPF: the average rate, a percentage with two decimals, in basis points. */
+      averageRateBps: z.int().min(0), creditMinor: unsignedMinor,
+      extraMinor: signedMinor,
+      /** The variant without the credit (the treaty may leave the Russian tax uncreditable): extra cuota and the result. */
+      noCredit: z.strictObject({ extraMinor: signedMinor, resultMinor: signedMinor }),
+      /** The owner's variant when «Учитывать в расчётах» is on; `null` — not counted. */
+      variant: z.enum(["art80", "none"]).nullable(),
+      /** The year's result with Russia, shown beside the main one; `included` — «Учитывать в расчётах» is on and the main
+       * result is this one. */
+      resultWithMinor: signedMinor, included: z.boolean(), complete: z.boolean() }),
   ]),
   assumptions: z.string().array(), notes: z.string().array(),
 });
@@ -134,14 +143,16 @@ export const irpfRpcSchemas = {
   "irpf.removeAsset": { input: z.strictObject({ id: z.string().min(1).max(256) }), output: z.strictObject({ removed: z.boolean() }) },
   "irpf.annual": { input: z.strictObject({ year }), output: annualView },
   "irpf.settings": { input: z.strictObject({ year }), output: settingsView },
-  "irpf.saveSettings": { input: irpfYearSettings, output: z.strictObject({ settings: irpfYearSettings, changed: z.boolean() }) },
+  /** `warnings` — closing the year froze assets in a conflict of escaso valor versions by the table. */
+  "irpf.saveSettings": { input: irpfYearSettings, output: z.strictObject({ settings: irpfYearSettings, changed: z.boolean(),
+    warnings: z.string().array() }) },
   /** Tax residence by year: stored years and the default of the current one. */
   "irpf.residence": { input: z.strictObject({}), output: residenceView },
   /** «Escaso valor» versions: the law's and the owner's, with the closed periods. */
   "irpf.rules": { input: z.strictObject({}), output: rulesView },
-  "irpf.previewRule": { input: lowValueRuleInput, output: rulePreview },
+  "irpf.previewRule": { input: lowValueRuleWire, output: rulePreview },
   /** An owner's version; refused when it would reach into a closed period. A repeat changes nothing. */
-  "irpf.saveRule": { input: lowValueRuleInput, output: z.strictObject({ rule: lowValueRule, changed: z.boolean() }) },
+  "irpf.saveRule": { input: lowValueRuleWire, output: z.strictObject({ rule: lowValueRule, changed: z.boolean() }) },
   "irpf.removeRule": { input: z.strictObject({ id: z.string().min(1).max(256) }), output: z.strictObject({ removed: z.boolean() }) },
   "irpf.saveResidence": { input: taxResidence, output: z.strictObject({ residence: taxResidence, changed: z.boolean() }) },
 } as const;

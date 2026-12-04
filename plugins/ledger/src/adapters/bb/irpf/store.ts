@@ -34,12 +34,43 @@ function rows<T>(db: ImportDatabase, name: string, column: string, read: (value:
   };
 }
 
+/** A store row that no longer reads: escaso valor versions of a development build before 8fa84d00. Refused, never dropped. */
+export class IrpfFormatError extends Error {}
+const oldRulesFormat = "Версии порога escaso valor в формате промежуточной сборки (до 8fa84d00) не читаются: живых данных этого формата нет — восстановите копию 56170d9f или более новую и задайте версии заново.";
+
 export function openIrpfStore(db: ImportDatabase) {
+  // The table of the builds before 8fa84d00 was keyed by «from»: empty — made again; with rows — refused below.
+  const columns = db.prepare(`SELECT name FROM pragma_table_info('${irpfRulesTable}')`).all().map(row => String(row.name));
+  if (columns.includes("from") && !columns.includes("id") && !db.prepare(`SELECT 1 FROM ${irpfRulesTable} LIMIT 1`).get()) {
+    db.exec(`DROP TABLE ${irpfRulesTable}`);
+  }
+  const oldTable = () => !db.prepare(`SELECT name FROM pragma_table_info('${irpfRulesTable}')`).all().some(row => row.name === "id");
   db.exec(irpfTablesDdl);
   return {
     assets: rows<FixedAsset>(db, irpfAssetsTable, "id", value => fixedAsset.safeParse(value).data, value => value.id),
     years: rows<IrpfYearSettings>(db, irpfYearsTable, "year", value => irpfYearSettings.safeParse(value).data, value => value.year),
-    rules: rows<LowValueRule>(db, irpfRulesTable, "id", value => lowValueRule.safeParse(value).data, value => value.id),
+    rules: {
+      ...rows<LowValueRule>(db, irpfRulesTable, "id", value => lowValueRule.safeParse(value).data, value => value.id),
+      /** Every stored version; one that does not read is a refusal, never a silent drop. */
+      all(): LowValueRule[] {
+        if (oldTable()) throw new IrpfFormatError(oldRulesFormat);
+        return db.prepare(`SELECT id, body FROM ${irpfRulesTable} ORDER BY id`).all().map(row => {
+          const parsed = lowValueRule.safeParse(JSON.parse(String(row.body))).data;
+          if (!parsed || parsed.id !== row.id) throw new IrpfFormatError(oldRulesFormat);
+          return parsed;
+        });
+      },
+    },
+    /** The journal of one action, oldest first. */
+    journal(action: string): { at: string; detail: unknown }[] {
+      return db.prepare(`SELECT at, detail FROM ${spainJournalTable} WHERE action=? ORDER BY at, rowid`).all(action).map(row => {
+        try {
+          return { at: String(row.at), detail: JSON.parse(String(row.detail)) as unknown };
+        } catch {
+          return { at: String(row.at), detail: null };
+        }
+      });
+    },
     record(actor: string, action: string, detail: unknown) {
       db.prepare(`INSERT INTO ${spainJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`)
         .run(actor, new Date().toISOString(), action, JSON.stringify(detail));

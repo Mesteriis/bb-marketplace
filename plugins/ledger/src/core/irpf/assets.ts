@@ -3,6 +3,7 @@
 // items up to EUR 300 each are written off in the year they start (art. 12.3.e LIS, EUR 25,000 a year, through art.
 // 28.1 LIRPF). An estimate waiting for PBA.
 import { z } from "zod";
+import { euro } from "../spain-tax/text.ts";
 import { chooseRule, conflictNote, freeNote, lawRules, overCapNote, ruleLabel, usedNote, writeOffSnapshot, type LowValueRule } from "./low-value.ts";
 
 export { assetGroup, assetGroups, type AssetGroup } from "./groups.ts";
@@ -57,8 +58,11 @@ export function writeOffs(assets: readonly FixedAsset[], rules: readonly LowValu
     if (asset.writeOff) {
       const free = asset.writeOff.method === "free";
       if (free) used.set(year, (used.get(year) ?? 0n) + cost);
-      decided.set(asset.id, { free, note: free ? freeNote({ unitLimitMinor: asset.writeOff.unitLimitMinor, from: asset.writeOff.ruleFrom,
-        source: asset.writeOff.source }) : null, rule: `зафиксировано при закрытии периода: до ${asset.writeOff.unitLimitMinor} центов, ${asset.writeOff.source}`,
+      const snapshot = asset.writeOff;
+      const limit = snapshot.unitLimitMinor;
+      decided.set(asset.id, { free, note: free && limit && snapshot.ruleFrom ? freeNote({ unitLimitMinor: limit, from: snapshot.ruleFrom,
+        source: snapshot.source }) : null,
+        rule: `зафиксировано при закрытии периода: ${limit ? `до ${euro(limit)} за единицу, ` : ""}${snapshot.source}`,
         overridden: [], conflict: false });
       continue;
     }

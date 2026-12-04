@@ -49,6 +49,12 @@ export type LowValueRule = z.output<typeof lowValueRule>;
 /** What the owner sends: the id is given by the store. */
 const { id: _id, ...inputFields } = ruleFields;
 export const lowValueRuleInput = z.strictObject(inputFields).superRefine(ruleShape);
+/** The wire shape of an owner's version: the form rules are checked by the service, which names the field in its refusal. */
+export const lowValueRuleWire = z.strictObject(inputFields);
+const fieldNames: Record<string, string> = { scope: "Как действует", from: "С", until: "По", appliedFrom: "Применить с", unitLimitMinor: "Порог за единицу",
+  annualCapMinor: "Лимит в год", source: "Источник", priority: "Приоритет", priorityBasis: "Основание приоритета", sphere: "Сфера", setBy: "Кем задано" };
+/** «По: Налоговый период IRPF — календарный год: конец 31 декабря.» */
+export const ruleIssues = (error: z.ZodError) => error.issues.map(issue => `${fieldNames[String(issue.path[0])] ?? String(issue.path[0] ?? "Версия")}: ${issue.message}`).join(" ");
 export type LowValueRuleInput = z.output<typeof lowValueRuleInput>;
 
 /** The law in force: LIS art. 12.3.e since the Ley 27/2014 (periods from 1 January 2015), unchanged by RDL 43/2026. */
@@ -58,7 +64,11 @@ export const lawRules: readonly LowValueRule[] = [{ id: "law-2015-01-01", scope:
 
 /** The decision of an asset of a closed period, kept with it. */
 export const writeOffSnapshot = z.strictObject({
-  method: z.enum(["free", "table"]), unitLimitMinor: unsignedMinor, ruleFrom: day, source: z.string(), frozenOn: day,
+  method: z.enum(["free", "table"]),
+  /** The deciding version's unit limit and start; `null` — none decided (a conflict, or no version acted). */
+  unitLimitMinor: unsignedMinor.nullable(), ruleFrom: day.nullable(),
+  /** The deciding version's source, or why none decided. */
+  source: z.string(), frozenOn: day,
 });
 export type WriteOffSnapshot = z.output<typeof writeOffSnapshot>;
 
@@ -171,8 +181,20 @@ export function freezeClosed(assets: readonly FixedAsset[], rules: readonly LowV
   const decided = writeOffs(assets, rules);
   return assets.map(asset => {
     if (asset.writeOff || asset.inServiceOn > closed) return asset;
-    const rule = chooseRule(rules, asset).rule ?? lawRules[0];
-    return { ...asset, writeOff: { method: decided.get(asset.id)?.free ? "free" : "table", unitLimitMinor: rule.unitLimitMinor,
-      ruleFrom: rule.from, source: rule.source, frozenOn: today } };
+    const choice = chooseRule(rules, asset);
+    const method = decided.get(asset.id)?.free ? "free" as const : "table" as const;
+    if (!choice.rule) {
+      const why = choice.conflict.length ? `конфликт версий порога с приоритетом ${choice.conflict[0].priority} — по таблице`
+        : `ни одна версия не действует${asset.isNew ? "" : " (б/у)"} — по таблице`;
+      return { ...asset, writeOff: { method, unitLimitMinor: null, ruleFrom: null, source: why, frozenOn: today } };
+    }
+    return { ...asset, writeOff: { method, unitLimitMinor: choice.rule.unitLimitMinor, ruleFrom: choice.rule.from, source: choice.rule.source,
+      frozenOn: today } };
   });
+}
+
+/** Assets of the closed periods not frozen yet whose versions conflict: closing freezes them by the table — warn. */
+export function frozenConflicts(assets: readonly FixedAsset[], rules: readonly LowValueRule[], closed: string | null) {
+  if (!closed) return [];
+  return assets.filter(asset => !asset.writeOff && asset.inServiceOn <= closed && chooseRule(rules, asset).conflict.length > 0);
 }

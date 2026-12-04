@@ -4,6 +4,7 @@ import { z } from "zod";
 import { irpfRpcSchemas } from "../../../core/irpf/contract.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import { IrpfError, type Irpf } from "./service.ts";
+import { IrpfFormatError } from "./store.ts";
 
 export function registerIrpf(bb: BbPluginApi, irpf: Irpf, resolveActor: () => Actor) {
   async function run<T>(action: (actor: Actor) => T | Promise<T>) {
@@ -12,6 +13,7 @@ export function registerIrpf(bb: BbPluginApi, irpf: Irpf, resolveActor: () => Ac
       return await action(actor);
     } catch (error) {
       if (error instanceof IrpfError) throw new experimental_PluginRpcRefusal({ code: error.code, message: error.message });
+      if (error instanceof IrpfFormatError) throw new experimental_PluginRpcRefusal({ code: "invalid", message: error.message });
       if (error instanceof z.ZodError) {
         throw new experimental_PluginRpcRefusal({ code: "invalid", message: error.issues.map(issue => issue.message).join(" ") });
       }
@@ -23,7 +25,7 @@ export function registerIrpf(bb: BbPluginApi, irpf: Irpf, resolveActor: () => Ac
     "irpf.previewAsset": input => run(() => irpf.previewAsset(input)),
     "irpf.saveAsset": input => run(actor => irpf.saveAsset(actor, input)),
     "irpf.removeAsset": ({ id }) => run(actor => irpf.removeAsset(actor, id)),
-    "irpf.annual": ({ year }) => run(() => irpf.annual(year)),
+    "irpf.annual": ({ year }) => run(actor => irpf.annual(actor, year)),
     "irpf.settings": ({ year }) => run(() => irpf.settings(year)),
     "irpf.saveSettings": input => run(actor => irpf.saveSettings(actor, input)),
     "irpf.residence": () => run(() => irpf.residence()),

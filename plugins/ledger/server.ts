@@ -306,7 +306,7 @@ export default function plugin(bb: BbPluginApi) {
   const spainTax = openSpainTaxRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal,
     subscriptions, tax: config.tax, expenses, billing: openBillingStore(db) }, requireArchive);
   const irpf = openIrpfRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
-    tax: config.tax, spainTax }, requireArchive);
+    tax: config.tax, spainTax, payroll }, requireArchive);
   archiveAdded = (record, actorId) => {
     if (record.kind === "declaration" && (record.model === "130" || record.model === "100")) irpf.freezeClosedPeriods(actorId);
   };

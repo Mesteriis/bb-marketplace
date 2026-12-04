@@ -5,20 +5,24 @@
 import { simplifiedAllowance } from "../tax-forecast/irpf.ts";
 import { ratio } from "../tax-forecast/money.ts";
 import { euro, romanQuarter } from "../spain-tax/text.ts";
-import type { TaxResidence } from "../spain-tax/residence.ts";
+import type { residenceFor } from "../spain-tax/residence.ts";
 import type { AnnualView } from "./contract.ts";
 import { cuotaIntegra, cuotaOf, scalesFor, type Scale } from "./scales.ts";
 import type { IrpfYearSettings } from "./settings.ts";
 
 export type AnnualQuarter = { quarter: number; filedMinor: string | null; estimateMinor: string | null; state: string };
 export type AnnualInput = {
-  year: number; residence: TaxResidence & { stored: boolean }; settings: IrpfYearSettings; method: "normal" | "simplified";
+  year: number; residence: ReturnType<typeof residenceFor>; settings: IrpfYearSettings; method: "normal" | "simplified";
   /** Paid invoices to clients in EUR of the year (as the tax target counts them). */
   incomeMinor: string;
   /** IRPF deductions of the year: expenses and depreciation. */
   expensesMinor: string;
   /** Model 130 of the year by quarter (the tax target's). */
   quarters: readonly AnnualQuarter[];
+  /** What makes the deductions incomplete (a conflict of escaso valor versions). */
+  issues?: readonly string[];
+  /** ЭКОС of the year from the payslips in euros (Bank of Russia rate); without it the owner's figures of the year. */
+  foreignWork?: { incomeMinor: string; taxMinor: string; source: string; complete: boolean } | null;
 };
 
 /** Other expenses of work income (art. 19.2.f LIRPF), for the Russian reference line. */
@@ -31,7 +35,7 @@ export const annualAssumptions = [
   "Шкалы 2026: государственная (ст. 63 LIRPF) и Cataluña (ст. 611-1 libro sexto Codi tributari, Decret-llei 5/2025).",
   "Авансы — поданные 130 года из архива AEAT (сумма платежей); неподанные кварталы не вычитаются.",
   "Удержания — поле владельца (по умолчанию 0: клиенты не удерживают IRPF).",
-  "Доход из России (ЭКОС) не входит; при «Учитывать доход из России» — справочная строка, итог не меняется.",
+  "Доход из России: справочные итоги с зачётом ст. 80 LIRPF и без него; основной итог меняется только при «Учитывать в расчётах» года с выбранным вариантом. Зачёт под вопросом: договор Испания–Россия (ст. 15) облагает такую зарплату только в Испании, Россия приостановила статьи договора (Указ № 585) — ждёт юристов.",
 ];
 
 const zeroScale = (label: string) => ({ label, scaleMinor: "0", minimumScaleMinor: "0", cuotaMinor: "0" });
@@ -64,10 +68,10 @@ export function annualEstimate(input: AnnualInput): AnnualView {
     advancesMinor: advancesTotal.toString(), withholdingMinor: withholding.toString(), advances, assumptions: annualAssumptions,
   };
   const notes: string[] = [];
-  if (residence.country !== "ES") {
+  if (residence.es.status !== "resident") {
     return { ...common, status: "non_resident", state: zeroScale("Estatal"), region: zeroScale("Cataluña"), cuotaMinor: null,
       resultMinor: null, lines: [], foreign: { state: "off" },
-      notes: [`Налоговое резидентство ${year}: ${residence.country} — модель 100 как резидент Испании не считается (${residence.source}).`] };
+      notes: [`Налоговое резидентство ${year}: не резидент Испании — модель 100 как резидент не считается (${residence.source}).`] };
   }
   if (!scales) {
     return { ...common, status: "unsupported", state: zeroScale("Estatal"), region: zeroScale("Cataluña"), cuotaMinor: null,
@@ -83,6 +87,7 @@ export function annualEstimate(input: AnnualInput): AnnualView {
   const pending = advances.filter(row => row.filedMinor === null && row.estimateMinor !== null && row.estimateMinor !== "0");
   if (pending.length) notes.push(`Не поданы 130 за ${pending.map(row => romanQuarter[row.quarter - 1]).join(", ")} квартал: их авансы не вычтены.`);
   if (!residence.stored) notes.push(residence.source);
+  notes.push(...input.issues ?? []);
 
   const lines = [
     { key: "income", label: "Ingresos de la actividad", minor: income.toString(), note: null },
@@ -101,23 +106,47 @@ export function annualEstimate(input: AnnualInput): AnnualView {
     { key: "result", label: result < 0n ? "Resultado: a devolver" : "Resultado: a ingresar", minor: result.toString(), note: null },
   ];
 
-  let foreign: AnnualView["foreign"] = { state: "off" };
-  if (residence.includeForeign) {
-    const figures = settings.foreign;
-    if (!figures) foreign = { state: "missing" };
-    else {
+  // ЭКОС: from the payslips (euros by the Bank of Russia's rate), else the owner's figures. Shown whenever known; it
+  // changes the year's result only when «Учитывать в расчётах» is on.
+  const figures = input.foreignWork ?? (settings.foreign ? { ...settings.foreign, complete: true } : null);
+  let foreign: AnnualView["foreign"] = { state: residence.includeForeign ? "missing" : "off" };
+  let main = result;
+  {
+    if (figures) {
       const gross = BigInt(figures.incomeMinor);
       const workNet = gross > workExpensesMinor ? gross - workExpensesMinor : 0n;
       const baseWith = base + workNet;
       const cuotaWith = cuotaIntegra(scales.state, baseWith, minimum) + cuotaIntegra(scales.catalonia, baseWith, minimum);
-      // Art. 80 LIRPF: the lesser of the tax paid abroad and the average effective rate on the part taxed abroad.
-      const average = baseWith === 0n ? 0n : ratio(cuotaWith, workNet, baseWith);
+      // Art. 80 LIRPF: the lesser of the tax paid abroad and the average effective rate on the part taxed abroad; the
+      // average rate as a percentage with two decimals (art. 80.2), in basis points.
+      const averageBps = baseWith === 0n ? 0n : ratio(cuotaWith, 10_000n, baseWith);
+      const average = ratio(workNet, averageBps, 10_000n);
       const tax = BigInt(figures.taxMinor);
       const credit = tax < average ? tax : average;
+      const extra = cuotaWith - credit - cuota;
+      // The treaty (art. 15) taxes this salary in Spain only, and Russia suspended its articles (Указ № 585): AEAT may
+      // refuse the credit. The variant without it is always shown beside.
+      const extraNoCredit = cuotaWith - cuota;
+      const variant = residence.includeForeign ? residence.foreignCredit : null;
       foreign = { state: "counted", incomeMinor: figures.incomeMinor, taxMinor: figures.taxMinor, source: figures.source,
-        workNetMinor: workNet.toString(), baseWithMinor: baseWith.toString(), cuotaWithMinor: cuotaWith.toString(), creditMinor: credit.toString(),
-        extraMinor: (cuotaWith - credit - cuota).toString() };
+        workNetMinor: workNet.toString(), baseWithMinor: baseWith.toString(), cuotaWithMinor: cuotaWith.toString(),
+        averageRateBps: Number(averageBps), creditMinor: credit.toString(), extraMinor: extra.toString(), resultWithMinor: (result + extra).toString(),
+        noCredit: { extraMinor: extraNoCredit.toString(), resultMinor: (result + extraNoCredit).toString() },
+        included: variant !== null, variant, complete: figures.complete };
+      if (variant !== null) {
+        const counted = variant === "art80" ? credit : 0n;
+        main = result + cuotaWith - counted - cuota;
+        lines.splice(lines.length - 1, 0,
+          { key: "foreign", label: "Rendimientos del trabajo del extranjero (Rusia), cuota adicional", minor: (cuotaWith - cuota).toString(),
+            note: "Учтено владельцем («Учитывать в расчётах»)." },
+          { key: "credit", label: "Deducción por doble imposición internacional (art. 80 LIRPF)", minor: counted.toString(),
+            note: variant === "art80" ? "Вариант владельца: с зачётом — ждёт юристов (договор Испания–Россия, Указ № 585)."
+              : "Вариант владельца: без зачёта — налог России может не приниматься к зачёту (договор, ст. 15)." });
+        lines[lines.length - 1] = { key: "result", label: main < 0n ? "Resultado: a devolver" : "Resultado: a ingresar", minor: main.toString(),
+          note: "С учётом дохода из России." };
+        if (!figures.complete) notes.push("Доход из России учтён не полностью (нет листков или курса) — итог неполный.");
+      }
     }
   }
-  return { ...common, status: "estimated", state, region, cuotaMinor: cuota.toString(), resultMinor: result.toString(), lines, foreign, notes };
+  return { ...common, status: "estimated", state, region, cuotaMinor: cuota.toString(), resultMinor: main.toString(), lines, foreign, notes };
 }

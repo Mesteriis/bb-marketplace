@@ -82,7 +82,7 @@ function RuleForm({ previewRule, saveRule, done }: Pick<IrpfScreenProps, "previe
   const [cap, setCap] = useState("25 000");
   const [priority, setPriority] = useState("1");
   const [basis, setBasis] = useState("");
-  const [group, setGroup] = useState<"" | AssetGroup>("");
+  const [groups, setGroups] = useState<readonly AssetGroup[]>([]);
   const [condition, setCondition] = useState<"new" | "used" | "any">("new");
   const [source, setSource] = useState("");
   const [preview, setPreview] = useState<RulePreview>();
@@ -96,7 +96,7 @@ function RuleForm({ previewRule, saveRule, done }: Pick<IrpfScreenProps, "previe
     if (!basis.trim()) throw new Error("Укажите основание приоритета: «lex specialis: …», норма.");
     if (!source.trim()) throw new Error("Укажите источник: норма, письмо gestoría.");
     const common = { unitLimitMinor: unitMinor, annualCapMinor: capMinor, source: source.trim(), setBy: "owner" as const,
-      priority: Number(priority.trim()), priorityBasis: basis.trim(), sphere: { groups: group ? [group] : null, condition } };
+      priority: Number(priority.trim()), priorityBasis: basis.trim(), sphere: { groups: groups.length ? [...groups] : null, condition } };
     if (scope === "period") {
       const first = year(fromYear);
       if (!first) throw new Error("Укажите налоговый период — год, например 2027.");
@@ -149,11 +149,14 @@ function RuleForm({ previewRule, saveRule, done }: Pick<IrpfScreenProps, "previe
         onChange={event => { setPriority(event.target.value); changed(); }} />}</Field>
       <Field label="Основание приоритета" hint="«lex specialis: …», ссылка на норму">{control => <input {...control} value={basis} maxLength={500}
         onChange={event => { setBasis(event.target.value); changed(); }} />}</Field>
-      <Field label="Группа средств">{control => <select {...control} value={group}
-        onChange={event => { setGroup(event.target.value as "" | AssetGroup); changed(); }}>
-        <option value="">Все группы</option>
-        {(Object.keys(assetGroups) as AssetGroup[]).map(id => <option key={id} value={id}>Группа {assetGroups[id].number}</option>)}
-      </select>}</Field>
+      <fieldset className="ledger-irpf-groups ledger-irpf-wide">
+        <legend>Группы средств — ни одной: все группы</legend>
+        {(Object.keys(assetGroups) as AssetGroup[]).map(id => <label key={id} className="ledger-irpf-check-row">
+          <input type="checkbox" checked={groups.includes(id)} onChange={event => {
+            setGroups(current => event.target.checked ? [...current, id] : current.filter(item => item !== id));
+            changed();
+          }} />Группа {assetGroups[id].number}</label>)}
+      </fieldset>
       <Field label="Состояние средств">{control => <select {...control} value={condition}
         onChange={event => { setCondition(event.target.value as "new" | "used" | "any"); changed(); }}>
         <option value="new">Новые</option><option value="used">Б/у</option><option value="any">Новые и б/у</option>

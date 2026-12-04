@@ -8,15 +8,26 @@ import { openIrpfStore } from "../irpf/store.ts";
 import type { SpainTax } from "../spain-tax/service.ts";
 import { openSpainTaxStore } from "../spain-tax/store.ts";
 import { openExpenseMarks } from "../expenses/marks.ts";
+import { cbrEurRates } from "../russia-tax/cbr-eur.ts";
+import { registerRussiaTax } from "../russia-tax/rpc.ts";
+import { createRussiaTax, type RussiaTaxDeps } from "../russia-tax/service.ts";
 
-export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "compensations"> & { spainTax: SpainTax }, resolveActor: () => Actor) {
+export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "compensations"> & { spainTax: SpainTax;
+  payroll: RussiaTaxDeps["payroll"] }, resolveActor: () => Actor) {
   const marks = openExpenseMarks(deps.db);
-  const irpf = createIrpf({ db: deps.db, store: openIrpfStore(deps.db), today: deps.today, newId: () => crypto.randomUUID(),
+  const residence = openSpainTaxStore(deps.db).residence;
+  // The global fetch is read at call time: tests replace it.
+  const store = openIrpfStore(deps.db);
+  const russia = createRussiaTax({ today: deps.today, residence, payroll: deps.payroll, eurRate: cbrEurRates(() => fetch),
+    residenceJournal: () => store.journal("irpf.saveResidence") });
+  registerRussiaTax(bb, russia, resolveActor);
+  const irpf = createIrpf({ db: deps.db, store, today: deps.today, newId: () => crypto.randomUUID(),
     compensations: () => {
       const read = marks.reader();
       return key => read.view(key).compensation;
     },
-    residence: openSpainTaxStore(deps.db).residence, spainTax: deps.spainTax, cashflow: { ...deps, compensations: () => [] } });
+    residence, spainTax: deps.spainTax, cashflow: { ...deps, compensations: () => [] },
+    foreignWork: (actor, year) => russia.foreignWork(actor, year) });
   registerIrpf(bb, irpf, resolveActor);
   deps.spainTax.useTargetExtras(irpf.targetExtras);
   return irpf;
