@@ -86,7 +86,9 @@ const filingVariant = z.strictObject({ baseMinor: unsignedMinor, minimumMinor: u
   resultMinor: signedMinor.nullable() });
 /** Individual and joint filing side by side (art. 84 LIRPF); the main result follows `selected`. */
 export const filingView = z.strictObject({
-  available: z.boolean(), selected: z.enum(["individual", "joint"]), reason: z.string().nullable(),
+  available: z.boolean(), selected: z.enum(["individual", "joint"]),
+  /** `false` — the variant is the default, not the owner's word. */
+  chosen: z.boolean(), reason: z.string().nullable(),
   individual: filingVariant,
   joint: filingVariant.extend({ reductionMinor: unsignedMinor, unusedMinor: unsignedMinor, spouseIncomeMinor: unsignedMinor }).nullable(),
   /** Joint − individual result: below zero joint pays less. */

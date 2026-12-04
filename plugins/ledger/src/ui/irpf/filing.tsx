@@ -42,8 +42,11 @@ export function FilingBlock({ view, actions }: { view: AnnualView; actions: Fili
     {filing.available && <>
       <div className="ledger-irpf-actions" role="group" aria-label={`Вариант подачи ${view.year}`}>
         {(["individual", "joint"] as const).map(kind => <Button key={kind} rank={filing.selected === kind ? "secondary" : "quiet"} aria-pressed={filing.selected === kind}
-          disabled={busy} onClick={() => filing.selected !== kind && void choose(kind)}>{kind === "joint" ? "Общая (tributación conjunta)" : "Индивидуальная"}</Button>)}
+          disabled={busy} onClick={() => (filing.selected !== kind || !filing.chosen) && void choose(kind)}>{kind === "joint" ? "Общая (tributación conjunta)" : "Индивидуальная"}</Button>)}
       </div>
+      <p className="ledger-irpf-muted" data-filing-default={!filing.chosen || undefined}>{filing.chosen
+        ? `Вариант «${filing.selected === "joint" ? "общая" : "индивидуальная"}» выбран владельцем.`
+        : `Вариант «${filing.selected === "joint" ? "общая" : "индивидуальная"}» — по умолчанию, владелец его не подтверждал: нажмите нужный.`}</p>
       <DataTable label={`Варианты подачи ${view.year}`} columns={[{ key: "line", label: "" }, { key: "individual", label: "Индивидуальная", align: "end" },
         { key: "joint", label: "Общая", align: "end" }]} groups={[{ id: "variants", rows: [
         { id: "base", cells: { line: "Base liquidable general", individual: sum(filing.individual.baseMinor), joint: sum(filing.joint?.baseMinor ?? null) } },

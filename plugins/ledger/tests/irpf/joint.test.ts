@@ -67,3 +67,10 @@ test("2025 (режим ст. 93): только индивидуальная, в�
   const view = annualEstimate({ ...input, year: 2025, filing: { family, selected: "joint" } });
   assert.deepEqual([view.filing.available, view.filing.selected, view.filing.joint], [false, "individual", null]);
 });
+
+test("индивидуальный вариант при базе меньше 3 400 € — без заметки об уменьшении (как 8efa84d1); признак выбора владельца", () => {
+  const view = annualEstimate({ ...input, incomeMinor: "200000", filing: { family, selected: "individual" } });
+  assert.equal(view.notes.some(note => note.includes("3 400")), false);
+  assert.equal(view.filing.chosen, true);
+  assert.equal(annualEstimate({ ...input, filing: { family, selected: null } }).filing.chosen, false);
+});

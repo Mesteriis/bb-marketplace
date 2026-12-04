@@ -126,6 +126,8 @@ test("общая декларация: анкета семьи, 2026 по умо
   const before = await call<AnnualView>("irpf.annual", { year: 2026 });
   assert.deepEqual([before.filing.available, before.filing.selected, before.filing.reason], [false, "individual", "Общая подача: заполните анкету семьи."]);
   await assert.rejects(call("irpf.saveFiling", { year: 2026, filing: "joint" }), { code: "invalid", message: "Общая подача: заполните анкету семьи." });
+  await assert.rejects(call("irpf.saveFiling", { year: 2030, filing: "joint" }), { code: "invalid", message: "Общая подача: заполните анкету семьи." });
+  assert.equal(before.filing.chosen, false);
   const family = { marriedOn: "2025-05-10", spouseResident: true, spouseIncomeMinor: "0", children: [] };
   assert.deepEqual(await call("irpf.saveFamily", family), { family, changed: true });
   assert.deepEqual(await call("irpf.saveFamily", family), { family, changed: false });
@@ -136,14 +138,16 @@ test("общая декларация: анкета семьи, 2026 по умо
   assert.equal((await call<AnnualView>("irpf.annual", { year: 2026 })).filing.reason, "По анкете супруг(а) не налоговый резидент Испании: общая подача не предлагается.");
   await call("irpf.saveFamily", family);
   const annual = await call<AnnualView>("irpf.annual", { year: 2026 });
-  assert.deepEqual([annual.filing.available, annual.filing.selected, annual.filing.joint?.reductionMinor ?? null], [true, "joint", "0"]);
+  // Joint by default — not the owner's word yet: the screen says so.
+  assert.deepEqual([annual.filing.available, annual.filing.selected, annual.filing.chosen, annual.filing.joint?.reductionMinor ?? null], [true, "joint", false, "0"]);
   const quiet = changes();
   await call("irpf.annual", { year: 2026 });
   await call("irpf.family");
   assert.equal(changes(), quiet);
   assert.deepEqual(await call("irpf.saveFiling", { year: 2026, filing: "individual" }), { year: 2026, filing: "individual", changed: true });
   assert.deepEqual(await call("irpf.saveFiling", { year: 2026, filing: "individual" }), { year: 2026, filing: "individual", changed: false });
-  assert.equal((await call<AnnualView>("irpf.annual", { year: 2026 })).filing.selected, "individual");
+  const chosen = await call<AnnualView>("irpf.annual", { year: 2026 });
+  assert.deepEqual([chosen.filing.selected, chosen.filing.chosen], ["individual", true]);
   // Settings saved without the filing keep it.
   await call("irpf.saveSettings", { year: 2026, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review" });
   assert.equal((await call<{ filing?: string }>("irpf.settings", { year: 2026 })).filing, "individual");

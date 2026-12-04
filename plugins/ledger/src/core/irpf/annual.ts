@@ -81,7 +81,8 @@ export function annualEstimate(input: AnnualInput): AnnualView {
   const individual = variant(base);
   const jointView = reduction && jointBase !== null ? { ...variant(jointBase), reductionMinor: (base + spouse - jointBase).toString(),
     unusedMinor: reduction.unusedMinor.toString(), spouseIncomeMinor: spouse.toString() } : null;
-  const filing = { available: option.available, selected: option.selected, reason: option.reason, individual, joint: jointView,
+  const chosen = input.filing?.selected != null && input.filing.selected === option.selected;
+  const filing = { available: option.available, selected: option.selected, chosen, reason: option.reason, individual, joint: jointView,
     differenceMinor: jointView?.resultMinor != null && individual.resultMinor !== null
       ? (BigInt(jointView.resultMinor) - BigInt(individual.resultMinor)).toString() : null,
     children: input.filing?.family?.children.length ?? 0 };
@@ -115,7 +116,7 @@ export function annualEstimate(input: AnnualInput): AnnualView {
   if (!residence.stored) notes.push(residence.source);
   if (option.selected === "joint") notes.push("Общая подача: оценка, ждёт PBA.");
   if (option.selected === "joint" && filing.children) notes.push("Минимум по детям (ст. 58 LIRPF) не применяется — ждёт PBA.");
-  if (jointView && jointView.unusedMinor !== "0") notes.push("Уменьшение 3 400 € больше общей базы: остаток не использован (база сбережений в оценке 0).");
+  if (option.selected === "joint" && jointView && jointView.unusedMinor !== "0") notes.push("Уменьшение 3 400 € больше общей базы: остаток не использован (база сбережений в оценке 0).");
   notes.push(...input.issues ?? []);
 
   const lines = [
