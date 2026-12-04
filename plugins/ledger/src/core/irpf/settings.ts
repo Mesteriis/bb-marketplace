@@ -23,6 +23,8 @@ export const irpfYearSettings = z.strictObject({
   foreign: foreignIncome.nullable(),
   /** `needs_review` until PBA confirms. */
   review: z.enum(["needs_review", "confirmed"]),
+  /** The owner closed the year (the return is filed elsewhere): its deductions are frozen. Absent before thresholds. */
+  closed: z.boolean().optional(),
 });
 export type IrpfYearSettings = z.output<typeof irpfYearSettings>;
 

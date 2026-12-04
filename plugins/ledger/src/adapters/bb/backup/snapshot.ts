@@ -13,7 +13,7 @@ import { personalTables, verifyPersonalRows } from "../personal/schema.ts";
 import { verifyZenmoneyRows, zenmoneyTables } from "../zenmoney/schema.ts";
 import { subscriptionTables, verifySubscriptionRows } from "../subscriptions/schema.ts";
 import { spainTaxTables, verifySpainTaxRows } from "../spain-tax/schema.ts";
-import { irpfTables, verifyIrpfRows } from "../irpf/schema.ts";
+import { irpfFirstTables, irpfRulesTable, irpfTables, verifyIrpfRows } from "../irpf/schema.ts";
 import { migrateInvoiceRegimes } from "../spain-tax/store.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
@@ -51,7 +51,9 @@ const beforeSpainTax = [...beforeSubscriptions, ...subscriptionTables] as const;
 // «Налоги Испании» (suppliers, invoice regimes, filed results, tax residence) came after the cashflow (be66eb42).
 const beforeIrpf = [...beforeSpainTax, ...spainTaxTables] as const;
 // «IRPF» (fixed assets, the year's decisions) came after «Налоги Испании» A (af0c7694).
-const tables = [...beforeIrpf, ...irpfTables] as const;
+const beforeLowValueRules = [...beforeIrpf, ...irpfFirstTables] as const;
+// The owner's escaso valor versions came after 56170d9f.
+const tables = [...beforeLowValueRules, irpfRulesTable] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -95,7 +97,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));

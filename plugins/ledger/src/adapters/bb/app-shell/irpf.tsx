@@ -33,14 +33,25 @@ function IrpfData({ call }: Pick<LedgerScreenProps, "call">) {
     schemas["irpf.settings"].output.parse(await call("irpf.settings", { year })));
   const { data: residence, refresh: refreshResidence } = useFinanceData(async () =>
     schemas["irpf.residence"].output.parse(await call("irpf.residence", {})).rows);
-  const refreshAll = () => Promise.all([refreshDeductions(), refreshAnnual(), refreshSettings(), refreshResidence()]);
+  const { data: rules, refresh: refreshRules } = useFinanceData(async () =>
+    schemas["irpf.rules"].output.parse(await call("irpf.rules", {})));
+  const refreshAll = () => Promise.all([refreshDeductions(), refreshAnnual(), refreshSettings(), refreshResidence(), refreshRules()]);
   const shown = useRef(year);
   useEffect(() => {
     if (shown.current !== year) void refreshAll();
     shown.current = year;
   }, [year]);
 
-  return <IrpfScreen year={year} setYear={setYear} deductions={deductions} annual={annual} settings={settings} residence={residence}
+  return <IrpfScreen year={year} setYear={setYear} deductions={deductions} annual={annual} settings={settings} residence={residence} rules={rules}
+    previewRule={async rule => schemas["irpf.previewRule"].output.parse(await explained(call("irpf.previewRule", rule)))}
+    saveRule={async rule => {
+      await explained(call("irpf.saveRule", rule));
+      await refreshAll();
+    }}
+    removeRule={async id => {
+      await explained(call("irpf.removeRule", { id }));
+      await refreshAll();
+    }}
     previewAsset={async input => schemas["irpf.previewAsset"].output.parse(await explained(call("irpf.previewAsset", input)))}
     saveAsset={async input => {
       await explained(call("irpf.saveAsset", input));

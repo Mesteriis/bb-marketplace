@@ -24,7 +24,10 @@ export const taxArchiveRpcContract = defineRpcContract({
 
 export type ResolveTaxArchiveActor = (context: ExperimentalPluginRpcHandlerContext) => Actor | null;
 
-export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveTaxArchiveActor): void {
+/** Told after a record is added: a filed 130 or 100 closes its period for «IRPF». */
+export type ArchiveAdded = (record: z.output<typeof archiveRecord>, actor: Actor | null) => void;
+
+export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveTaxArchiveActor, added?: ArchiveAdded): void {
   const storage = bb.storage.database();
   const db: ImportDatabase = {
     exec: sql => storage.exec(sql),
@@ -45,7 +48,7 @@ export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveT
   }
 
   bb.rpc.register(taxArchiveRpcContract, {
-    "taxArchive.add": (input, context) => run(context, actor => archive.add(actor, input)),
+    "taxArchive.add": (input, context) => run(context, actor => archive.add(actor, input, record => added?.(record, actor))),
     "taxArchive.get": ({ id }, context) => run(context, actor => archive.get(actor, id)),
     "taxArchive.list": (input, context) => run(context, actor => archive.list(actor, input)),
     "taxArchive.file": ({ id }, context) => run(context, actor => archive.file(actor, id)),

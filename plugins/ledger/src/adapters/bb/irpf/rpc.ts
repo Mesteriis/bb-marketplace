@@ -28,5 +28,9 @@ export function registerIrpf(bb: BbPluginApi, irpf: Irpf, resolveActor: () => Ac
     "irpf.saveSettings": input => run(actor => irpf.saveSettings(actor, input)),
     "irpf.residence": () => run(() => irpf.residence()),
     "irpf.saveResidence": input => run(actor => irpf.saveResidence(actor, input)),
+    "irpf.rules": () => run(() => irpf.rules()),
+    "irpf.previewRule": input => run(() => irpf.previewRule(input)),
+    "irpf.saveRule": input => run(actor => irpf.saveRule(actor, input)),
+    "irpf.removeRule": ({ id }) => run(actor => irpf.removeRule(actor, id)),
   });
 }

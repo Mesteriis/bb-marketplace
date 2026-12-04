@@ -5,6 +5,7 @@ import { needsReview } from "../cashflow/contract.ts";
 import { vatBasis, vatTreatment } from "../spain-tax/contract.ts";
 import { taxResidence } from "../spain-tax/residence.ts";
 import { assetGroup, fixedAsset } from "./assets.ts";
+import { lowValueRule, lowValueRuleInput } from "./low-value.ts";
 import { irpfYearSettings } from "./settings.ts";
 
 const signedMinor = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u);
@@ -34,7 +35,12 @@ export const deductionRow = z.strictObject({
 export type DeductionRow = z.output<typeof deductionRow>;
 
 export const depreciationRow = z.strictObject({
-  asset: fixedAsset, yearMinor: unsignedMinor, method: z.enum(["table", "free"]), beforeMinor: unsignedMinor, leftMinor: unsignedMinor,
+  asset: fixedAsset, yearMinor: unsignedMinor, method: z.enum(["table", "free"]),
+  /** Written off at once by which version; second-hand; over the year's cap. */
+  note: z.string().nullable(),
+  /** The escaso valor version that decided (priority and basis), those it outranked, a conflict of equal priorities. */
+  rule: z.string().nullable(), overridden: z.string().array(), conflict: z.boolean(),
+  beforeMinor: unsignedMinor, leftMinor: unsignedMinor,
   daysInYear: z.int(), daysInService: z.int(), ratePercent: z.int(), groupLabel: z.string(),
 });
 export type DepreciationRowView = z.output<typeof depreciationRow>;
@@ -100,6 +106,23 @@ export const annualView = z.strictObject({
 });
 export type AnnualView = z.output<typeof annualView>;
 
+export const rulesView = z.strictObject({
+  rows: lowValueRule.extend({ effectiveFrom: day }).array(),
+  /** The last day of the closed periods (a filed 130 or 100, a year closed by the owner); `null` — none. */
+  closedThrough: day.nullable(), firstOpenDay: day.nullable(),
+});
+export type RulesView = z.output<typeof rulesView>;
+export const rulePreview = z.strictObject({
+  rule: lowValueRule, ok: z.boolean(), reason: z.string().nullable(), firstOpenDay: day.nullable(),
+  /** Assets whose write-off the version changes; those of closed periods never do. */
+  affected: z.strictObject({ assetId: z.string(), title: z.string(), inServiceOn: day, before: z.enum(["free", "table"]),
+    after: z.enum(["free", "table"]),
+    /** The version that decides it with the new one, its priority and basis, and the versions it outranks. */
+    rule: z.string(), overridden: z.string().array() }).array(),
+  text: z.string(),
+});
+export type RulePreview = z.output<typeof rulePreview>;
+
 export const settingsView = irpfYearSettings.extend({ stored: z.boolean() });
 export const residenceView = z.strictObject({ rows: taxResidence.extend({ stored: z.boolean() }).array() });
 
@@ -114,5 +137,11 @@ export const irpfRpcSchemas = {
   "irpf.saveSettings": { input: irpfYearSettings, output: z.strictObject({ settings: irpfYearSettings, changed: z.boolean() }) },
   /** Tax residence by year: stored years and the default of the current one. */
   "irpf.residence": { input: z.strictObject({}), output: residenceView },
+  /** «Escaso valor» versions: the law's and the owner's, with the closed periods. */
+  "irpf.rules": { input: z.strictObject({}), output: rulesView },
+  "irpf.previewRule": { input: lowValueRuleInput, output: rulePreview },
+  /** An owner's version; refused when it would reach into a closed period. A repeat changes nothing. */
+  "irpf.saveRule": { input: lowValueRuleInput, output: z.strictObject({ rule: lowValueRule, changed: z.boolean() }) },
+  "irpf.removeRule": { input: z.strictObject({ id: z.string().min(1).max(256) }), output: z.strictObject({ removed: z.boolean() }) },
   "irpf.saveResidence": { input: taxResidence, output: z.strictObject({ residence: taxResidence, changed: z.boolean() }) },
 } as const;

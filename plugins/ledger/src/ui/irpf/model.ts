@@ -64,7 +64,7 @@ export const settingsDraft = (settings: IrpfYearSettings): SettingsDraft => ({
 });
 
 /** The draft to the wire; a message when a field does not read. Russia's figures go together or not at all. */
-export function settingsOf(year: number, draft: SettingsDraft, review: IrpfYearSettings["review"]): IrpfYearSettings | string {
+export function settingsOf(year: number, draft: SettingsDraft, review: IrpfYearSettings["review"], closed?: boolean): IrpfYearSettings | string {
   const withholding = euroField(draft.withholding);
   if (withholding === null) return "Удержания: введите сумму, например 1 234,56.";
   const foreignGiven = [draft.income, draft.tax, draft.source].some(value => value.trim());
@@ -79,7 +79,7 @@ export function settingsOf(year: number, draft: SettingsDraft, review: IrpfYearS
     foreign = { incomeMinor: income, taxMinor: tax, source: draft.source.trim() };
   }
   const rate = draft.rate === "19" ? 19 : draft.rate === "20" ? 20 : null;
-  return { year, advanceRatePercent: rate, withholdingMinor: withholding, foreign, review };
+  return { year, advanceRatePercent: rate, withholdingMinor: withholding, foreign, review, ...closed ? { closed } : {} };
 }
 
 /** «1 234,56» for a form field. */

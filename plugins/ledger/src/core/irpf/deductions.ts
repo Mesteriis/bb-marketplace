@@ -12,6 +12,7 @@ import type { SupplierDecision } from "../spain-tax/suppliers.ts";
 import { supplierTitle } from "../spain-tax/suppliers.ts";
 import { dayText, plural } from "../spain-tax/text.ts";
 import { assetGroups, depreciationOf, depreciationThrough, type FixedAsset } from "./assets.ts";
+import { lawRules, type LowValueRule } from "./low-value.ts";
 import type { DeductionRow, DeductionsView } from "./contract.ts";
 
 export type DeductionsInput = {
@@ -27,6 +28,8 @@ export type DeductionsInput = {
   /** The compensation marks of Ledger expenses by `invoiceId` (expenses.compensationLedger): the only word on a client's
    * reimbursement. */
   compensations?: ReadonlyMap<string, CompensationMark>;
+  /** Escaso valor versions (the law's by default). */
+  rules?: readonly LowValueRule[];
 };
 
 /** Equipment sellers: an expense of theirs above EUR 300 is a candidate to depreciate. */
@@ -102,7 +105,7 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
   let before = 0n;
   const quarters = [1, 2, 3, 4].map(quarter => {
     const through = `${year}-${String(quarter * 3).padStart(2, "0")}-${quarter === 1 || quarter === 4 ? "31" : "30"}`;
-    const accrued = depreciationThrough(yearAssets, through, input.activityFrom).minor;
+    const accrued = depreciationThrough(yearAssets, through, input.activityFrom, input.rules ?? lawRules).minor;
     const own = rows.filter(row => row.quarter === quarter);
     const expenses = sum(own);
     const depreciation = accrued - before;
@@ -110,7 +113,7 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
     return { quarter, expensesMinor: expenses.toString(), depreciationMinor: depreciation.toString(), totalMinor: (expenses + depreciation).toString(),
       count: own.filter(counted).length };
   });
-  const depreciation = depreciationOf(yearAssets, year, input.activityFrom).filter(row => row.yearMinor !== "0" || row.asset.inServiceOn.startsWith(`${year}-`))
+  const depreciation = depreciationOf(yearAssets, year, input.activityFrom, input.rules ?? lawRules).filter(row => row.yearMinor !== "0" || row.asset.inServiceOn.startsWith(`${year}-`))
     .map(row => ({ ...row, ratePercent: assetGroups[row.asset.group].ratePercent, groupLabel: assetGroups[row.asset.group].label }));
   const expenses = sum(rows);
   const depreciationTotal = depreciation.reduce((total, row) => total + BigInt(row.yearMinor), 0n);
@@ -118,11 +121,13 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
   const foreign = rows.filter(row => row.irpfMinor === null).length;
   const candidates = rows.filter(row => row.candidate).length;
   const reimbursed = rows.filter(row => row.reimbursed).length;
+  const conflicts = depreciation.filter(row => row.conflict).length;
   const issues = [
     ...foreign ? [`Счета в валюте без суммы в EUR: ${foreign} — не вычтены.`] : [],
     ...early && input.activityFrom ? [`До начала деятельности (${dayText(input.activityFrom)}): ${early} — не вычтены (ждёт PBA).`] : [],
     ...candidates ? [`Похоже на оборудование: ${candidates} ${plural(candidates, "расход", "расхода", "расходов")} — проверьте, не амортизировать ли.`] : [],
     ...reimbursed ? [`Возмещаемые клиентом: ${reimbursed} — брутто, ждёт PBA.`] : [],
+    ...conflicts ? [`Конфликт версий порога escaso valor: ${conflicts} — укажите приоритет и основание; расчёт неполный.`] : [],
   ];
   return { year, review: "needs_review", activityFrom: input.activityFrom, quarters, rows, depreciation,
     expensesMinor: expenses.toString(), depreciationMinor: depreciationTotal.toString(), totalMinor: (expenses + depreciationTotal).toString(),
@@ -150,14 +155,14 @@ export type TaxDeductions = {
 
 /** The tax target's deductions from the model: every year's counted rows, depreciation on any day. */
 export function taxDeductions(views: readonly DeductionsView[], assets: readonly FixedAsset[], accountTitle: (account: string | null) => string,
-  activityFrom: string | null = null): TaxDeductions {
+  activityFrom: string | null = null, rules: readonly LowValueRule[] = lawRules): TaxDeductions {
   return {
     rows: views.flatMap(view => view.rows.filter(row => row.irpfMinor !== null && row.assetId === null).map(row => ({
       date: row.date, minor: row.irpfMinor!, account: row.account ?? "", accountTitle: accountTitle(row.account), id: row.expense ? row.expense.expenseId : row.id,
       description: row.title, reason: row.reason,
     }))),
     depreciationThrough(date) {
-      const result = depreciationThrough(assets, date, activityFrom);
+      const result = depreciationThrough(assets, date, activityFrom, rules);
       return { minor: result.minor, rows: result.rows.map(row => ({ id: row.asset.id, title: row.asset.title, minor: row.minor })) };
     },
   };

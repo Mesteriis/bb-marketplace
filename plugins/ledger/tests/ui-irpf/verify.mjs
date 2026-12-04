@@ -28,7 +28,8 @@ async function seed(rpc, token) {
     vat: { baseMinor: "150000", rate: "21", vatMinor: "31500" } } });
   await call("expenses.linkSpent", { projectId: "_general", expenseId: "inv-lap", spent: { account: id, operationId: "lap" } });
   const pdf = data => Buffer.from(data).toString("base64");
-  await call("taxArchive.add", { kind: "period", id: "per-3t", taxpayerId: "tp", year: 2026, code: "3T" });
+  // The 130 of the II quarter is filed: the period through 30.06.2026 is closed.
+  await call("taxArchive.add", { kind: "period", id: "per-3t", taxpayerId: "tp", year: 2026, code: "2T" });
   await call("taxArchive.add", { kind: "document", id: "doc-130", periodId: "per-3t", name: "130.pdf", contentType: "application/pdf",
     issuedOn: "2026-10-20", contentBase64: pdf("%PDF-130") });
   await call("taxArchive.add", { kind: "declaration", id: "dec-130", periodId: "per-3t", documentId: "doc-130", model: "130",
@@ -171,5 +172,47 @@ test("IRPF: пустой профиль — пустые состояния, б�
     await page.waitForTimeout(150);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `горизонтальная прокрутка · ${width}`);
   }
+  assert.deepEqual(errors, []);
+});
+
+test("IRPF: порог escaso valor — закон, закрытый период, версия владельца с «применить с даты», ширины", { timeout: 300_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-04T10:00:00Z") });
+  const { post, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  await seed(rpc, token);
+  await post("/owner/revoke", token);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-04T10:00:00Z" }, workspacePath);
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "IRPF", exact: true }).click();
+  const screen = page.locator("#body").getByRole("region", { name: "IRPF", exact: true });
+  await screen.getByRole("tab", { name: /Основные средства/u }).click();
+  const block = screen.getByRole("region", { name: "Порог escaso valor" });
+  const table = block.getByRole("table", { name: "Версии порога escaso valor" });
+  await table.getByText("LIS ст. 12.3.e (Ley 27/2014, BOE-A-2014-12328)", { exact: true }).waitFor();
+  await table.getByText(`300,00${nb}€`, { exact: true }).waitFor();
+  await block.getByText(/Закрыто по 30\.06\.2026/u).waitFor();
+
+  await block.getByRole("button", { name: "Добавить версию порога" }).click();
+  const form = block.getByRole("form", { name: "Новая версия порога" });
+  await form.getByLabel("Действует с").fill("01.06.2026");
+  await form.getByLabel("Порог за единицу, €").fill("600");
+  await form.getByLabel("Основание приоритета").fill("Синтетика: письмо gestoría");
+  await form.getByLabel("Источник").fill("Синтетика: решение владельца");
+  await form.getByRole("button", { name: "Показать эффект" }).click();
+  const effect = form.getByRole("status", { name: "Что изменит версия" });
+  await effect.getByText(/не раньше 01\.07\.2026/u).waitFor();
+  assert.equal(await form.getByRole("button", { name: "Показать эффект" }).isDisabled(), true);
+  await widths(page, screen, "rules-refused");
+  await form.getByLabel("Применить с даты").fill("01.07.2026");
+  await form.getByRole("button", { name: "Показать эффект" }).click();
+  await form.getByRole("status", { name: "Что изменит версия" }).getByText(/Закрытые периоды не меняются\./u).waitFor();
+  await form.getByRole("button", { name: "Добавить версию" }).click();
+  await table.getByText("владелец", { exact: true }).waitFor();
+  await table.getByText(`600,00${nb}€`, { exact: true }).waitFor();
+  await table.getByText("по дате ввода с 01.07.2026", { exact: true }).waitFor();
+  await table.getByText("применяется с 01.07.2026", { exact: true }).waitFor();
+  await table.getByText("по налоговому периоду 2015 и далее", { exact: true }).waitFor();
+  await widths(page, screen, "rules");
   assert.deepEqual(errors, []);
 });
