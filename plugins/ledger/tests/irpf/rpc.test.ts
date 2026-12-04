@@ -57,6 +57,8 @@ test("irpf: ноутбук Amazon Business — кандидат; перевод 
   assert.equal(target.expensesMinor, "36775");
 
   assert.deepEqual(await call("irpf.removeAsset", { id: saved.asset.id }), { removed: true });
+  // The tax target's deductions are cached by data version: a removed asset gives the expense back at once.
+  assert.equal((await call<CashflowView>("cashflow.view")).taxTarget.expensesMinor, "170000");
   assert.deepEqual(await call("irpf.removeAsset", { id: saved.asset.id }), { removed: false });
   await assert.rejects(call("irpf.saveAsset", { ...fromExpense, source: { projectId: "_general", expenseId: "missing" } }), { code: "not_found" });
   await assert.rejects(call("irpf.saveAsset", { ...fromExpense, source: null }), { code: "invalid" });

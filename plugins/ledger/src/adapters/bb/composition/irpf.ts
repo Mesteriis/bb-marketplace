@@ -12,7 +12,10 @@ import { openExpenseMarks } from "../expenses/marks.ts";
 export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "compensations"> & { spainTax: SpainTax }, resolveActor: () => Actor) {
   const marks = openExpenseMarks(deps.db);
   const irpf = createIrpf({ db: deps.db, store: openIrpfStore(deps.db), today: deps.today, newId: () => crypto.randomUUID(),
-    compensation: key => marks.view(key).compensation,
+    compensations: () => {
+      const read = marks.reader();
+      return key => read.view(key).compensation;
+    },
     residence: openSpainTaxStore(deps.db).residence, spainTax: deps.spainTax, cashflow: { ...deps, compensations: () => [] } });
   registerIrpf(bb, irpf, resolveActor);
   deps.spainTax.useTargetExtras(irpf.targetExtras);

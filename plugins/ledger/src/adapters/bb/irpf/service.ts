@@ -35,8 +35,8 @@ export type IrpfDeps = {
   /** Tax residence lives with «Налоги Испании» (slice A laid the table). */
   residence: SpainTaxStore["residence"];
   spainTax: Pick<SpainTax, "purchases">;
-  /** The compensation mark of a Ledger expense as «Расходы и компенсации» shows it. */
-  compensation(key: { projectId: string; expenseId: string }): CompensationMark;
+  /** The compensation marks as «Расходы и компенсации» shows them, read once: a lookup by expense. */
+  compensations(): (key: { projectId: string; expenseId: string }) => CompensationMark;
   cashflow: CashflowSourceDeps;
 };
 
@@ -45,8 +45,11 @@ export function createIrpf(deps: IrpfDeps) {
 
   /** Compensation marks of the expenses that have one. */
   function compensationsOf(expenses: readonly { projectId: string; expenseId: string }[]) {
+    // Read once per request, and only when there is an expense to look up.
+    if (!expenses.length) return new Map<string, CompensationMark>();
+    const markOf = deps.compensations();
     return new Map(expenses.flatMap(row => {
-      const mark = deps.compensation(row);
+      const mark = markOf(row);
       return mark.state === "none" ? [] : [[invoiceId(row), mark] as const];
     }));
   }
@@ -60,8 +63,21 @@ export function createIrpf(deps: IrpfDeps) {
     return { view, titles: purchases.accountTitles, activityFrom: purchases.activityFrom };
   }
 
+  type Extras = { deductions: TaxDeductions; advanceRates: ReadonlyMap<number, 19 | 20> };
+  // Counted again only when the data changed (any write on the plugin's database) or the day turned, as the context of
+  // «Налоги Испании»: «Обзор» opened again reuses it.
+  const version = () => Number(db.prepare("SELECT total_changes() AS changes").get()?.changes ?? 0);
+  let cached: { version: number; today: string; value: Extras } | undefined;
+
   /** What the tax target subtracts (this year and the one before, for its carry-over) and the owner's advance rates. */
-  async function targetExtras(cash: CashflowInput): Promise<{ deductions: TaxDeductions; advanceRates: ReadonlyMap<number, 19 | 20> }> {
+  async function targetExtras(cash: CashflowInput): Promise<Extras> {
+    if (cached && cached.version === version() && cached.today === cash.today) return cached.value;
+    const value = await countExtras(cash);
+    cached = { version: version(), today: cash.today, value };
+    return value;
+  }
+
+  async function countExtras(cash: CashflowInput): Promise<Extras> {
     const year = Number(cash.today.slice(0, 4));
     const views = await Promise.all([year - 1, year].map(async item => (await deductionsOf(item, cash))));
     const titles = views[1].titles;
