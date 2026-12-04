@@ -119,6 +119,15 @@ test("цели, прогноз, «что если», карточка «Обзо
   const plan = card.locator(".ledger-budget-card-plan");
   await plan.first().waitFor();
   assert.match(await text(plan.first()), /^цель «Машина»: 1\s500,00\s€ из 6\s000,00\s€ к 30\.06\.2027 · (идёт по плану|отстаёт) · провал с /u);
+  // 390 px: the region names of the card are never broken inside the word.
+  await page.setViewportSize({ width: 390, height: 1000 });
+  const regions = await card.locator("dt").evaluateAll(items => items.map(item => {
+    const range = document.createRange();
+    range.selectNodeContents(item);
+    return [item.textContent, new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size];
+  }));
+  assert.deepEqual(regions, [["Испания", 1], ["Россия", 1]]);
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await card.getByRole("button", { name: "Открыть бюджет" }).click();
   await body.getByRole("heading", { name: "Бюджет", level: 1, exact: true }).waitFor();
   const tabs = body.getByRole("tablist", { name: "Разделы бюджета" });

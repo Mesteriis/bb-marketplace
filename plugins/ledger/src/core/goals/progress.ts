@@ -131,6 +131,13 @@ export function goalViews(input: { today: string; goals: readonly Goal[]; balanc
     const balance = balanceOf(row);
     const neighbours = byAccount.get(row.account) ?? [row];
     const allocated = neighbours.reduce((sum, item) => sum + BigInt(item.allocatedMinor ?? "0"), 0n);
+    // What the goals of the account hold by their allocations, each up to its sum: the rest of the balance is unallocated.
+    const claimed = neighbours.reduce((sum, item) => {
+      if (item.allocatedMinor === null) return sum;
+      const own = BigInt(item.allocatedMinor);
+      const sumOf = targetOf(item);
+      return sum + (sumOf !== null && own > BigInt(sumOf) ? BigInt(sumOf) : own);
+    }, 0n);
     const balanceMinor = balance?.minor ?? null;
     const alone = neighbours.length === 1;
     const target = targetOf(row);
@@ -166,7 +173,7 @@ export function goalViews(input: { today: string; goals: readonly Goal[]; balanc
     const state: GoalState = reached ? "reached"
       : overdue ? "overdue"
       : expected !== null && saved !== null && BigInt(saved) < expected ? "behind" : "on_track";
-    const unallocated = balanceMinor === null ? null : BigInt(balanceMinor) - allocated;
+    const unallocated = balanceMinor === null ? null : BigInt(balanceMinor) - claimed;
     const short = !alone || row.allocatedMinor !== null ? (unallocated !== null && unallocated < 0n ? -unallocated : 0n) : 0n;
     const note = overdue ? "Срок прошёл: задайте новый."
       : row.kind === "cushion" && target === null ? "Подушке не из чего считаться: задайте лимиты или обязательные платежи."

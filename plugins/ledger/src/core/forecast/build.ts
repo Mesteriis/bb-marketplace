@@ -166,7 +166,7 @@ export function forecastMonths(input: {
     }
     let exchange: ForecastMonthInput["exchange"] = null;
     if (averageExchange !== 0n) {
-      const label = `Обмен валюты: среднее за ${rangeText(before)} (ушло − пришло)`;
+      const label = `Обмен валюты: среднее за ${rangeText(before)} (пришло − ушло)`;
       let minor = averageExchange;
       const sources: ForecastSource[] = [{ label, minor: averageExchange.toString() }];
       if (now && currentExchange !== 0n) {

@@ -150,7 +150,7 @@ test("обмен валюты: Россия 100 000 ₽ + 200 000 − 50 000 −
   assert.deepEqual([none.rows[0].exchangeMinor, none.rows[0].sources.exchange, none.rows[0].endMinor], [null, [], "20000"]);
 });
 
-test("обмен валюты: среднее трёх полных месяцев (ушло − пришло) в валюте региона «по среднему»; «что если» — ₽ и € отдельно", () => {
+test("обмен валюты: среднее трёх полных месяцев (пришло − ушло) в валюте региона «по среднему»; «что если» — ₽ и € отдельно", () => {
   const operations = [
     row("2026-09-05", "-12000000", { region: "RU", sphere: "exchange" }), row("2026-10-05", "-12000000", { region: "RU", sphere: "exchange" }),
     row("2026-11-05", "-15000000", { region: "RU", sphere: "exchange" }), row("2026-11-07", "3000000", { region: "RU", sphere: "exchange" }),
@@ -159,7 +159,7 @@ test("обмен валюты: среднее трёх полных месяце
   const ru = forecastMonths({ today: "2026-12-04", region: "RU", operations, categories, mandatoryRefs: new Set(), limits: [], mandatory: new Map(),
     receipts: [], payslips: [] });
   assert.deepEqual([ru[1].exchange?.minor, ru[1].exchange?.byAverage, ru[1].exchange?.sources[0].label],
-    ["-12000000", true, "Обмен валюты: среднее за 09.2026–11.2026 (ушло − пришло)"]);
+    ["-12000000", true, "Обмен валюты: среднее за 09.2026–11.2026 (пришло − ушло)"]);
   const es = forecastMonths({ today: "2026-12-04", region: "ES", operations, categories, mandatoryRefs: new Set(), limits: [], mandatory: new Map(),
     receipts: [], payslips: [] });
   // 1 300 € in three months: 433,33 € a month; the rubles of an exchange in Spain are not there.
@@ -214,4 +214,13 @@ test("бюджет без лимитов и без истории трат — �
   assert.deepEqual([built[1].budget.minor, built[1].budget.byAverage, built[1].budget.missing], ["0", true, true]);
   const view = forecastRegion({ region: "ES", opening: { minor: "0", lines: [] }, months: built, goals: [], cushionMinor: null });
   assert.equal(view.rows[1].budgetMissing, true);
+});
+
+test("«что если» без данных о поступлениях: «нет данных» снимает только положительная сумма; вычитание и ±% оставляют пометку", () => {
+  const input = { region: "RU" as const, opening: { minor: "10000000", lines: [] }, goals: [], cushionMinor: null,
+    months: plain({ income: "0", budget: "3000000", exchange: null }).map(row => ({ ...row, income: null })) };
+  for (const income of [{ from: "2026-12", percent: null, minor: "-500000" }, { from: "2026-12", percent: 50, minor: null }]) {
+    const view = forecastRegion(input, { region: "RU", income, oneOff: null, goal: null });
+    assert.deepEqual([view.rows[0].incomeMinor, view.rows[0].incomeMissing, view.rows[0].endMinor, view.incomeGap], [null, true, null, "2026-12"]);
+  }
 });

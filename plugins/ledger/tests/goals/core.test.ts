@@ -95,3 +95,11 @@ test("подсказки: срок прошёл — «задайте новый�
     goals: [goal({ id: "late", deadline: "2026-11-30" }), goal({ id: "pillow", kind: "cushion", targetMinor: null, cushionMonths: 3, account: "bbva2" })] });
   assert.deepEqual(views.map(row => row.note), ["Срок прошёл: задайте новый.", "Подушке не из чего считаться: задайте лимиты или обязательные платежи."]);
 });
+
+test("нераспределено — от накопленного с пределом суммы цели: 3 000 € на цель в 1 000 € и 500 € другой цели при остатке 10 000 € → 8 500 €", () => {
+  const views = goalViews({ today: "2026-12-04", cushion: { ES: null, RU: null },
+    goals: [goal({ id: "a", targetMinor: "100000", allocatedMinor: "300000" }), goal({ id: "b", allocatedMinor: "50000" })],
+    balances: new Map([["bbva", { currency: "EUR", minor: "1000000", on: "2026-12-01" }]]) });
+  assert.deepEqual(views.map(row => [row.id, row.savedMinor, row.storage.unallocatedMinor, row.storage.over]),
+    [["a", "100000", "850000", false], ["b", "50000", "850000", false]]);
+});

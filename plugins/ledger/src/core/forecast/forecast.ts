@@ -81,6 +81,8 @@ function applyScenario(input: RegionForecastInput, scenario: ForecastScenario | 
     })() };
     const change = own ? scenario.income : null;
     if (!change || row.month < change.from) return row;
+    // No receipts data: only a given positive income replaces it; a percent or a subtraction of nothing stays «нет данных».
+    if (!row.income && (change.percent !== null || BigInt(change.minor ?? "0") <= 0n)) return row;
     const base = row.income ? BigInt(row.income.minor) : 0n;
     const delta = change.percent !== null ? percentOf(base, change.percent) : BigInt(change.minor ?? "0");
     if (delta === 0n) return row;
