@@ -67,6 +67,8 @@ test("скорость: budget.month ≤ 150 мс, «Обзор» с карто�
     return runs[0];
   };
   const coldMonth = await coldRuns("budget.month", () => call("budget.month", { month: "2026-11" }));
+  // F2: the 12-month forecast after a write (taxes of every month, the exchange and the quarters ahead).
+  const coldForecast = await coldRuns("forecast.view", () => call("forecast.view"));
   const coldCashflow = await coldRuns("cashflow.view", () => call("cashflow.view"));
   // The screen asks the card after the cashflow came: «Обзор» waits for the cashflow only.
   const coldOverview = await coldRuns("«Обзор»: cashflow.view, затем budget.card", async () => { await call("cashflow.view"); await call("budget.card", { month: "2026-12" }); });
@@ -88,6 +90,7 @@ test("скорость: budget.month ≤ 150 мс, «Обзор» с карто�
   console.log(`карточка после кешфлоу: +${(coldOverview - coldCashflow).toFixed(1)} мс; одновременно (медианы пар): ` +
     `${median(together).toFixed(1)} мс против ${median(alone).toFixed(1)} мс, × ${ratio.toFixed(2)}`);
   assert.ok(month <= 150, `budget.month ${month.toFixed(1)} мс`);
+  assert.ok(coldForecast <= 100, `forecast.view после записи ${coldForecast.toFixed(1)} мс`);
   // After a write every read labels 20 000 operations again (as `cashflow.view` did before «Бюджет»): the budget's own
   // share on top of that is bounded, the absolute figure depends on the machine's load and is printed above.
   console.log(`нагрузка машины: ${(await import("node:os")).loadavg().map(value => value.toFixed(1)).join(" ")}`);

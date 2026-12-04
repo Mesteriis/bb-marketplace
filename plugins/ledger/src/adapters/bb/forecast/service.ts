@@ -27,13 +27,13 @@ const regions = ["ES", "RU"] as const;
 export function createForecast(deps: ForecastDeps) {
   /** Everything both regions build on; `wait: false` — the tax deadlines only when already counted (the overview card). */
   async function gather(wait: boolean) {
-    const plan = await deps.budget.plan();
-    const { today } = plan;
-    const months = forecastMonthList(today);
+    const months = forecastMonthList(deps.today());
     const notes = new Set<string>();
     let taxesCounted = true;
     let past: BudgetTaxes["past"];
-    const taxes = await Promise.all(months.map(async month => {
+    // The tax deadlines and the budget's facts share one labelling pass per data version: asked together, not one after
+    // the other.
+    const taxesRead = Promise.all(months.map(async month => {
       if (!deps.taxes) return [];
       let value: BudgetTaxes;
       if (!wait) {
@@ -50,6 +50,8 @@ export function createForecast(deps: ForecastDeps) {
       past ??= value.past;
       return value.rows;
     }));
+    const [plan, taxes] = await Promise.all([deps.budget.plan(), taxesRead]);
+    const { today } = plan;
     const mandatory: MandatoryMonth[] = months.map((month, index) =>
       mandatoryMonth({ month, today, categories: plan.categories, recurring: plan.payments, taxes: taxes[index], credits: plan.credits }));
     const goals = await deps.goals.active();

@@ -258,13 +258,15 @@ export function createIrpf(deps: IrpfDeps) {
         return { removed };
       });
     },
-    async annual(actor: Actor, year: number): Promise<AnnualView> {
-      const cash = await input();
+    /** `known` — the cashflow's input and tax target of this data version: the year it counted is not counted again. */
+    async annual(actor: Actor, year: number, known?: { input: CashflowInput; target: ReturnType<typeof yearTaxTarget> }): Promise<AnnualView> {
+      const cash = known?.input ?? await input();
       const yearEnd = `${year}-12-31`;
       const today = cash.today < yearEnd ? cash.today : yearEnd;
       const extras = await targetExtras({ ...cash, today });
-      const target = yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
-        archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...extras });
+      const target = known && known.target.year === year && cash.today <= yearEnd ? known.target
+        : yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
+          archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...extras });
       const own = target.year === year;
       const view = annualEstimate({ year, residence: residenceFor(deps.residence.all(), year), settings: settingsFor(store.years.all(), year),
         method: cash.regime.method, incomeMinor: own ? target.incomeMinor : "0", expensesMinor: own ? target.expensesMinor : "0",

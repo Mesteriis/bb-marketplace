@@ -12,14 +12,16 @@ import type { CashflowState } from "../cashflow/rpc.ts";
 
 export type BudgetTaxDeps = CashflowSourceDeps & {
   /** Model 100 of a year: to pay (positive) or back; `null` — not counted. */
-  annual?(year: number): Promise<string | null>;
+  annual?(year: number, known?: KnownTarget): Promise<string | null>;
   /** The cashflow «Обзор» counts already (same data version and day): the target is not built a second time. */
   cashflow?(): Promise<CashflowState>;
 };
+/** The cashflow input and the tax target already counted for this data version: model 100 of that year reuses them. */
+export type KnownTarget = { input: CashflowInput; target: ReturnType<typeof cashflowView>["taxTarget"] };
 export type BudgetTaxes = { rows: TaxDue[]; notes: string[]; reserve: { months: string[]; minor: string } | null;
   /** Past quarters, oldest first: 130 of the tax target (filed, else accrued) and 303 paid by the AEAT archive. */
   past?: { m130: string[]; m303: string[] } };
-type Base = BudgetTaxes & { paid: Parameters<typeof settleTaxes>[1] };
+type Base = BudgetTaxes & { paid: Parameters<typeof settleTaxes>[1]; known?: KnownTarget };
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 const shift = (month: string, by: number) => {
@@ -43,7 +45,7 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
     let rows = own.rows;
     let notes = own.notes;
     if ((index === 6 || index === 11) && deps.annual) {
-      if (!annual.has(year)) annual.set(year, yearRows(year - 1));
+      if (!annual.has(year)) annual.set(year, yearRows(year - 1, own.known));
       const extra = await annual.get(year)!;
       rows = [...rows, ...extra.rows];
       notes = [...notes, ...extra.notes];
@@ -56,9 +58,9 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
     return base?.stamp === `${version()}:${deps.today()}` ? read(month) : null;
   }
 
-  async function yearRows(year: number) {
+  async function yearRows(year: number, known?: KnownTarget) {
     try {
-      return { rows: annualTaxRows(year, await deps.annual!(year)), notes: [] };
+      return { rows: annualTaxRows(year, await deps.annual!(year, known)), notes: [] };
     } catch (error) {
       return { rows: [], notes: [`Модель 100 за ${year} не посчитана: ${message(error)}`] };
     }
@@ -116,7 +118,7 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
       quotas.set(key, (quotas.get(key) ?? 0n) + BigInt(row.minor));
     }
     const m303 = [...quotas].sort(([a], [b]) => a.localeCompare(b)).map(([, minor]) => minor.toString());
-    return { rows, notes: [], reserve, paid: { archive, bank }, past: { m130, m303 } };
+    return { rows, notes: [], reserve, paid: { archive, bank }, past: { m130, m303 }, known: { input, target } };
   }
 
   return Object.assign(read, { ready });

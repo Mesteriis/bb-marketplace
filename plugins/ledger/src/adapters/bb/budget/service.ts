@@ -100,8 +100,17 @@ export function createBudget(deps: BudgetDeps) {
   }
 
   /** Cash deposits waiting for the owner's word: out of income and spending until then. */
-  const waitingOf = (rows: readonly PersonalOperation[]) => new Set(deps.cash.suggestionsOf(rows).filter(row => row.kind === "deposit")
-    .map(row => JSON.stringify([row.operation.account, row.operation.id])));
+  // Counted once per gathered rows (one data version): the month, the card, the plan and the goals ask the same.
+  const waiting = new WeakMap<readonly PersonalOperation[], Set<string>>();
+  const waitingOf = (rows: readonly PersonalOperation[]) => {
+    let found = waiting.get(rows);
+    if (!found) {
+      found = new Set(deps.cash.suggestionsOf(rows).filter(row => row.kind === "deposit")
+        .map(row => JSON.stringify([row.operation.account, row.operation.id])));
+      waiting.set(rows, found);
+    }
+    return found;
+  };
 
   return {
     /** What the forecast builds on: the labelled operations, regular payments, limits and credit cards (read only). */
