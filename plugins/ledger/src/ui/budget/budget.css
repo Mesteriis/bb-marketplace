@@ -89,3 +89,7 @@
 .ledger-forecast-base, .ledger-forecast-scenario { fill: none; stroke: var(--ledger-accent, Highlight); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .ledger-forecast-scenario { stroke-dasharray: 6 4; opacity: 0.8; }
 .ledger-budget-card-plan { color: var(--ledger-muted, inherit); }
+
+/* Sums break between words («· по среднему»), never inside a number: its spaces are no-break ones. */
+.ledger-forecast-table .ledger-data-table td, .ledger-forecast-table .ledger-data-table td::before { overflow-wrap: normal; }
+.ledger-forecast-table .ledger-button { white-space: nowrap; }

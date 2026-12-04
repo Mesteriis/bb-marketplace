@@ -66,27 +66,78 @@ export type GoalView = Goal & {
   note: string | null;
 };
 
+/**
+ * What each active goal of an account holds. Alone without an allocation — the balance up to the goal's sum (the rest is
+ * free money); otherwise its allocation, never above its sum. When the balance fell below the allocations, each goal is cut
+ * in proportion to its allocation so that together they hold the balance (cents left go to the goals in order).
+ */
+function savedOnAccount(goals: readonly { id: string; allocatedMinor: string | null; target: bigint | null }[], balance: bigint | null) {
+  const result = new Map<string, bigint | null>();
+  if (balance === null) {
+    for (const row of goals) result.set(row.id, row.allocatedMinor === null ? null : BigInt(row.allocatedMinor));
+  } else if (goals.length === 1 && goals[0].allocatedMinor === null) {
+    const [row] = goals;
+    const held = balance > 0n ? balance : 0n;
+    result.set(row.id, row.target === null ? 0n : held < row.target ? held : row.target);
+  } else {
+    const shares = goals.map(row => {
+      const own = BigInt(row.allocatedMinor ?? "0");
+      return { id: row.id, minor: row.target !== null && own > row.target ? row.target : own };
+    });
+    const total = shares.reduce((sum, row) => sum + row.minor, 0n);
+    const held = balance > 0n ? balance : 0n;
+    if (total <= held) for (const row of shares) result.set(row.id, row.minor);
+    else {
+      const cut = shares.map(row => ({ id: row.id, minor: total === 0n ? 0n : row.minor * held / total }));
+      let rest = held - cut.reduce((sum, row) => sum + row.minor, 0n);
+      for (const row of cut) {
+        if (rest > 0n && shares.find(item => item.id === row.id)!.minor > row.minor) {
+          row.minor += 1n;
+          rest -= 1n;
+        }
+        result.set(row.id, row.minor);
+      }
+    }
+  }
+  return result;
+}
+
 /** Every goal with what it saved, needs and how it goes; archived goals too (the screen filters them). */
 export function goalViews(input: { today: string; goals: readonly Goal[]; balances: ReadonlyMap<string, GoalBalance>;
   cushion: Record<Region, CushionBase | null> }): GoalView[] {
+  const targetOf = (row: Goal) => {
+    if (row.kind !== "cushion") return row.targetMinor;
+    const base = input.cushion[row.region];
+    return base ? cushionTarget({ months: row.cushionMonths!, mandatoryMinor: base.mandatoryMinor, budgetMinor: base.budgetMinor }) : null;
+  };
+  const balanceOf = (row: Goal) => {
+    const raw = input.balances.get(row.account);
+    return raw && raw.currency === goalCurrency[row.region] ? raw : null;
+  };
   const active = input.goals.filter(row => !row.archived);
   const byAccount = new Map<string, Goal[]>();
   for (const row of active) byAccount.set(row.account, [...byAccount.get(row.account) ?? [], row]);
+  const held = new Map<string, bigint | null>();
+  for (const [, goals] of byAccount) {
+    const balance = balanceOf(goals[0])?.minor ?? null;
+    for (const [id, minor] of savedOnAccount(goals.map(row => {
+      const target = targetOf(row);
+      return { id: row.id, allocatedMinor: row.allocatedMinor, target: target === null ? null : BigInt(target) };
+    }), balance === null ? null : BigInt(balance))) held.set(id, minor);
+  }
   return input.goals.map(row => {
     const currency = goalCurrency[row.region];
     const raw = input.balances.get(row.account);
-    const balance = raw && raw.currency === currency ? raw : null;
+    const balance = balanceOf(row);
     const neighbours = byAccount.get(row.account) ?? [row];
     const allocated = neighbours.reduce((sum, item) => sum + BigInt(item.allocatedMinor ?? "0"), 0n);
     const balanceMinor = balance?.minor ?? null;
     const alone = neighbours.length === 1;
-    const saved = row.allocatedMinor !== null ? row.allocatedMinor
-      : balanceMinor === null ? null
-      : alone ? (BigInt(balanceMinor) > 0n ? balanceMinor : "0") : "0";
+    const target = targetOf(row);
     const cushion = row.kind === "cushion" ? input.cushion[row.region] : null;
-    const target = row.kind === "cushion"
-      ? cushion ? cushionTarget({ months: row.cushionMonths!, mandatoryMinor: cushion.mandatoryMinor, budgetMinor: cushion.budgetMinor }) : null
-      : row.targetMinor;
+    // An archived goal holds nothing: its allocation as it was, for the history.
+    const savedValue = row.archived ? (row.allocatedMinor === null ? null : BigInt(row.allocatedMinor)) : held.get(row.id) ?? null;
+    const saved = savedValue === null ? null : savedValue.toString();
     const left = target === null || saved === null ? null : (() => {
       const value = BigInt(target) - BigInt(saved);
       return (value > 0n ? value : 0n).toString();
@@ -111,20 +162,24 @@ export function goalViews(input: { today: string; goals: readonly Goal[]; balanc
         expected = value < BigInt(target) ? value : BigInt(target);
       }
     }
+    const overdue = !reached && row.deadline !== null && row.deadline < input.today;
     const state: GoalState = reached ? "reached"
-      : row.deadline && row.deadline < input.today ? "overdue"
+      : overdue ? "overdue"
       : expected !== null && saved !== null && BigInt(saved) < expected ? "behind" : "on_track";
     const unallocated = balanceMinor === null ? null : BigInt(balanceMinor) - allocated;
-    const note = balance === null && raw ? `Счёт не в ${currency}: цель видит только ${currency}.`
+    const short = !alone || row.allocatedMinor !== null ? (unallocated !== null && unallocated < 0n ? -unallocated : 0n) : 0n;
+    const note = overdue ? "Срок прошёл: задайте новый."
+      : row.kind === "cushion" && target === null ? "Подушке не из чего считаться: задайте лимиты или обязательные платежи."
+      : balance === null && raw ? `Счёт не в ${currency}: цель видит только ${currency}.`
       : saved === null ? "Нет данных: у счёта нет остатка."
+      : short > 0n ? `На счёте меньше, чем распределено: ${grouped(short)} — накоплено уменьшено пропорционально.`
       : !alone && row.allocatedMinor === null ? "На счёте несколько целей: распределите остаток."
-      : contribution === null && !reached ? "Задайте взнос или срок."
-      : target === null ? "Подушке не из чего считаться: нет обязательных платежей и бюджета." : null;
+      : contribution === null && !reached ? "Задайте взнос или срок." : null;
     return {
       ...row, currency, targetMinor: target, cushion, savedMinor: saved, leftMinor: left, contribution,
       expectedByTodayMinor: expected === null ? null : expected.toString(), state,
       storage: { id: row.account, balanceMinor, on: balance?.on ?? null, goals: neighbours.length, allocatedMinor: allocated.toString(),
-        unallocatedMinor: unallocated === null ? null : (unallocated > 0n ? unallocated : 0n).toString(), over: unallocated !== null && unallocated < 0n },
+        unallocatedMinor: unallocated === null ? null : (unallocated > 0n ? unallocated : 0n).toString(), over: short > 0n },
       note,
     };
   });

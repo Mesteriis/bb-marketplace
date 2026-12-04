@@ -196,3 +196,22 @@ test("налоги будущих кварталов: 303 к возмещени�
     receipts: [], payslips: [], pastTaxes: { m130: ["100000"], m303: ["40000"] } });
   assert.ok(ru.every(item => item.taxes.minor === "0" && !item.taxesMissing?.length));
 });
+
+test("нет данных о поступлениях: остаток с этого месяца не считается и провал не объявляется; «что если» с доходом снимает пометку", () => {
+  const input = { region: "RU" as const, opening: { minor: "10000000", lines: [] }, goals: [], cushionMinor: null,
+    months: plain({ income: "0", budget: "3000000", exchange: null }).map(row => ({ ...row, income: null })) };
+  const view = forecastRegion(input);
+  assert.deepEqual([view.rows[0].startMinor, view.rows[0].endMinor, view.rows[3].endMinor, view.rows[3].negative, view.firstDip, view.incomeGap],
+    ["10000000", null, null, false, null, "2026-12"]);
+  const scenario = forecastRegion(input, { region: "RU", income: { from: "2026-12", percent: null, minor: "20000000" }, oneOff: null, goal: null });
+  // 100 000 + 200 000 − 30 000 = 270 000 ₽.
+  assert.deepEqual([scenario.rows[0].endMinor, scenario.rows[0].incomeMissing, scenario.incomeGap], ["27000000", false, null]);
+});
+
+test("бюджет без лимитов и без истории трат — «нет данных», а не «0 · по среднему»", () => {
+  const built = forecastMonths({ today: "2026-12-04", region: "ES", operations: [], categories, mandatoryRefs: new Set(), limits: [], mandatory: new Map(),
+    receipts: [], payslips: [] });
+  assert.deepEqual([built[1].budget.minor, built[1].budget.byAverage, built[1].budget.missing], ["0", true, true]);
+  const view = forecastRegion({ region: "ES", opening: { minor: "0", lines: [] }, months: built, goals: [], cushionMinor: null });
+  assert.equal(view.rows[1].budgetMissing, true);
+});

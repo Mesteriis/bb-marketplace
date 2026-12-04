@@ -19,7 +19,7 @@ export const forecastScenario = z.strictObject({
 
 export const forecastRow = z.strictObject({
   month, startMinor: signedMinor.nullable(), incomeMinor: unsignedMinor.nullable(), incomeMissing: z.boolean(),
-  mandatoryMinor: unsignedMinor, taxesMinor: unsignedMinor, budgetMinor: unsignedMinor, budgetByAverage: z.boolean(), goalsMinor: unsignedMinor,
+  mandatoryMinor: unsignedMinor, taxesMinor: unsignedMinor, budgetMinor: unsignedMinor, budgetByAverage: z.boolean(), budgetMissing: z.boolean(), goalsMinor: unsignedMinor,
   oneOffMinor: unsignedMinor, exchangeMinor: signedMinor.nullable(), exchangeByAverage: z.boolean(), taxesMissing: z.string().array(),
   endMinor: signedMinor.nullable(), negative: z.boolean(), belowCushion: z.boolean(),
   sources: z.strictObject({ income: source.array(), mandatory: source.array(), taxes: source.array(), budget: source.array(), goals: source.array(),
@@ -28,6 +28,8 @@ export const forecastRow = z.strictObject({
 export const regionForecast = z.strictObject({
   region, currency: z.string(), opening: z.strictObject({ minor: signedMinor.nullable(), lines: source.array() }), cushionMinor: unsignedMinor.nullable(),
   rows: forecastRow.array(), firstDip: z.strictObject({ month, endMinor: signedMinor }).nullable(),
+  /** The first month without receipts data: from it on the balance is not counted. */
+  incomeGap: month.nullable(),
 });
 export type RegionForecastView = z.output<typeof regionForecast>;
 const regionPair = z.strictObject({ base: regionForecast, scenario: regionForecast.nullable() });

@@ -68,6 +68,7 @@ export function forecastMonths(input: {
   const spend = new Map<string | null, bigint>();
   const currentSpend = new Map<string | null, bigint>();
   let earlierSpend = 0n;
+  let spendSeen = false;
   let currentTotal = 0n;
   let earlierExchange = 0n;
   let currentExchange = 0n;
@@ -99,6 +100,7 @@ export function forecastMonths(input: {
       } else {
         spend.set(flow.category, (spend.get(flow.category) ?? 0n) + flow.minor);
         earlierSpend += flow.minor;
+        spendSeen = true;
       }
     }
   }
@@ -160,7 +162,7 @@ export function forecastMonths(input: {
     } else {
       const left = now ? positive(averageSpend - currentTotal) : averageSpend;
       budget = { ...termOf(averageSpend ? [{ label: now && currentTotal > 0n ? `Среднее трат за ${rangeText(before)} − потрачено`
-        : `Среднее трат за ${rangeText(before)}`, minor: left.toString() }] : []), byAverage: true };
+        : `Среднее трат за ${rangeText(before)}`, minor: left.toString() }] : []), byAverage: true, missing: !spendSeen };
     }
     let exchange: ForecastMonthInput["exchange"] = null;
     if (averageExchange !== 0n) {

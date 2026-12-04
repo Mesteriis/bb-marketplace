@@ -78,14 +78,14 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
   const rows: TableRow[] = base.rows.map((row, index) => ({
     id: row.month,
     cells: {
-      month: monthShort(row.month), start: signedAmount(row.startMinor, currency),
+      month: <Button rank="quiet" aria-expanded={opened === row.month} aria-label={`Источники: ${monthShort(row.month)}`}
+        onClick={() => setOpened(opened === row.month ? null : row.month)}>{monthShort(row.month)}</Button>,
+      start: signedAmount(row.startMinor, currency),
       income: row.incomeMissing ? "нет данных" : amount(row.incomeMinor!, currency), mandatory: amount(row.mandatoryMinor, currency),
       taxes: `${amount(row.taxesMinor, currency)}${row.taxesMissing.length ? " · не всё учтено" : ""}`,
-      ...exchangeShown ? { exchange: exchangeCell(row) } : {}, budget: `${amount(row.budgetMinor, currency)}${row.budgetByAverage ? " · по среднему" : ""}`,
+      ...exchangeShown ? { exchange: exchangeCell(row) } : {}, budget: row.budgetMissing ? "нет данных" : `${amount(row.budgetMinor, currency)}${row.budgetByAverage ? " · по среднему" : ""}`,
       goals: amount(row.goalsMinor, currency), end: end(row),
       ...scenario ? { scenario: end(scenario.rows[index]) } : {},
-      more: <Button rank="quiet" aria-expanded={opened === row.month} aria-label={`Источники: ${monthShort(row.month)}`}
-        onClick={() => setOpened(opened === row.month ? null : row.month)}>Источники</Button>,
     },
     detail: opened === row.month ? <>
       {scenario && <p className="ledger-overview-muted">Базовый прогноз</p>}
@@ -109,18 +109,21 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
         <span className="ledger-overview-muted">Свободно на начало {signedAmount(base.opening.minor, currency)}
           {base.opening.lines.length ? ` = ${base.opening.lines.map(line => `${line.label} ${amount(line.minor, currency)}`).join(" ")}` : ""}</span>
       </header>
+      {base.incomeGap && <Notice tone="warning">Нет данных о поступлениях с {monthShort(base.incomeGap)}: остаток не считается, провал не объявляется.
+        Загрузите листки или выписки — или задайте доход в «Что если».</Notice>}
       {dipText(base) ? <Notice tone="warning">{dipText(base)}{scenario ? ` · что если: ${dipText(scenario) ?? "провала нет"}` : ""}</Notice>
-        : <p className="ledger-overview-muted">Провала нет{scenario ? ` · что если: ${dipText(scenario) ?? "провала нет"}` : ""}.</p>}
+        : base.incomeGap ? null : <p className="ledger-overview-muted">Провала нет{scenario ? ` · что если: ${dipText(scenario) ?? "провала нет"}` : ""}.</p>}
       {base.opening.minor === null && <EmptyState>Нет данных об остатках: загрузите выписку — без неё остатки месяцев не считаются.</EmptyState>}
       <BalanceLine base={base} scenario={scenario} />
       {scenario && <p className="ledger-overview-muted">Сплошная линия — базовый прогноз, пунктир — «что если».</p>}
-      <DataTable label={`Прогноз по месяцам · ${regionTitles[region]}`} columns={[
+      <p className="ledger-overview-muted">Месяц в таблице раскрывает источники каждого числа.</p>
+      <div className="ledger-forecast-table"><DataTable label={`Прогноз по месяцам · ${regionTitles[region]}`} columns={[
         { key: "month", label: "Месяц" }, { key: "start", label: "Начало", align: "end" }, { key: "income", label: "Поступления", align: "end" },
         { key: "mandatory", label: "Обязательные", align: "end" }, { key: "taxes", label: "Налоги", align: "end" },
         ...exchangeShown ? [{ key: "exchange", label: "Обмен", align: "end" as const }] : [],
         { key: "budget", label: "Бюджет", align: "end" }, { key: "goals", label: "Взносы", align: "end" }, { key: "end", label: "Конец", align: "end" },
-        ...scenario ? [{ key: "scenario", label: "Что если", align: "end" as const }] : [], { key: "more", label: "" },
-      ]} groups={[{ id: "months", rows }]} />
+        ...scenario ? [{ key: "scenario", label: "Что если", align: "end" as const }] : [],
+      ]} groups={[{ id: "months", rows }]} /></div>
     </section>
     <Disclosure label="Что если" defaultOpen={Boolean(scenario)}>
       <p className="ledger-overview-muted">Сценарий только считается рядом с базовым и не сохраняется.</p>

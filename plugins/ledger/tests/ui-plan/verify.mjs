@@ -36,6 +36,9 @@ async function seed(bb, rpc, token) {
   const ruPreview = await call("accounts.previewImport", { id: tbank.id, format: "csv", content: rubles });
   await call("accounts.applyImport", { id: tbank.id, format: "csv", content: rubles, confirmation: ruPreview.token });
   await call("personal.label", { operations: ["x9", "x10", "x11"].map(id => ({ account: tbank.id, id })), sphere: "exchange" });
+  // Seven-digit sums in Russia: the forecast's numbers must not break inside at 1163 px.
+  bb.storage.database().prepare("INSERT INTO ledger_account_balances (account, currency, product, on_date, minor) VALUES (?, ?, ?, ?, ?)")
+    .run(tbank.id, "RUB", "account", "2026-12-01", "868696000");
   await call("subscriptions.create", { id: "5f0c7a51-8a39-4c71-9d0b-3b7b4f3f9a10", title: "Аренда квартиры", minor: "150000", currency: "EUR",
     region: "ES", period: "month", nextDate: "2026-12-28", sphere: "personal", category: "housing" });
   bb.storage.database().prepare("INSERT INTO ledger_account_balances (account, currency, product, on_date, minor) VALUES (?, ?, ?, ?, ?)")
@@ -60,6 +63,33 @@ test("цели, прогноз, «что если», карточка «Обзо
   const body = page.locator("#body");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
   const text = async locator => (await locator.innerText()).replace(/\s+/gu, " ").trim();
+
+  /** Sums split over two lines inside a number, and stacked captions wider than their column. */
+  const breaks = (selector) => page.evaluate(query => {
+    const broken = [];
+    const sum = /[−-]?\d{1,3}(?:\u00a0\d{3})*,\d{2}\u00a0[€₽]/gu;
+    for (const cell of document.querySelectorAll(`${query} td`)) {
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const match of node.textContent.matchAll(sum)) {
+          const range = document.createRange();
+          range.setStart(node, match.index);
+          range.setEnd(node, match.index + match[0].length);
+          if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size > 1) broken.push(match[0]);
+        }
+      }
+      const before = getComputedStyle(cell, "::before");
+      if (before.content && before.content !== "none" && getComputedStyle(cell).display === "grid") {
+        const canvas = document.createElement("canvas").getContext("2d");
+        canvas.font = `${before.fontWeight} ${before.fontSize} ${before.fontFamily}`;
+        const caption = cell.dataset.label ?? "";
+        const column = parseFloat(getComputedStyle(cell).gridTemplateColumns.split(" ")[0]);
+        if (caption && canvas.measureText(caption).width > column + 0.5) broken.push(caption);
+      }
+      for (const button of cell.querySelectorAll("button")) if (button.getClientRects().length && button.offsetHeight > 30) broken.push(button.innerText);
+    }
+    return broken;
+  }, selector);
 
   async function shoot(name, selector) {
     for (const [width, theme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]]) {
@@ -127,6 +157,7 @@ test("цели, прогноз, «что если», карточка «Обзо
   await table.locator("tbody tr").first().waitFor();
   assert.equal(await table.locator("tbody tr").count(), 12);
   assert.equal(await text(table.locator("tbody tr").first().locator("td").first()), "дек 2026");
+  assert.equal(await table.getByRole("button", { name: "Источники: дек 2026" }).innerText(), "дек 2026");
   const region = body.getByRole("region", { name: "Прогноз · Испания" });
   assert.match(await text(region.getByRole("status").first()), /^Провал с /u);
   await table.getByRole("button", { name: "Источники: янв 2027" }).click();
@@ -147,8 +178,15 @@ test("цели, прогноз, «что если», карточка «Обзо
   const ru = body.getByRole("table", { name: "Прогноз по месяцам · Россия" });
   await ru.locator("tbody tr").first().waitFor();
   assert.equal(await text(ru.locator("tbody tr").first().locator("td").nth(2)), "нет данных");
+  // No receipts data in Russia: no balance claimed, no dip announced.
+  await body.getByText(/^Нет данных о поступлениях с дек 2026: остаток не считается/u).waitFor();
   // The rubles going to the exchange move Russia's balance: a column of its own, by the average.
   await ru.getByRole("columnheader", { name: "Обмен" }).waitFor();
+  for (const width of [1163, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    assert.deepEqual(await breaks(".ledger-forecast-table"), [], `суммы рвутся · ${width}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
   assert.equal(await text(ru.locator("tbody tr").nth(1).locator("td").nth(5)), "−120 000,00 ₽ · по среднему");
 
   // «IRPF» → «Модель 100»: both filings side by side; the owner's choice moves the main result.
@@ -159,6 +197,12 @@ test("цели, прогноз, «что если», карточка «Обзо
   await filing.getByRole("table", { name: "Варианты подачи 2026" }).waitFor();
   assert.equal(await filing.getByRole("button", { name: "Общая (tributación conjunta)" }).getAttribute("aria-pressed"), "true");
   await shoot("filing", ".ledger-irpf");
+  for (const width of [390, 1163]) {
+    await page.setViewportSize({ width, height: 1000 });
+    assert.deepEqual(await breaks(".ledger-filing-table"), [], `подписи рвутся · ${width}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await filing.getByText(/по умолчанию, владелец его не подтверждал/u).waitFor();
   await filing.getByRole("button", { name: "Индивидуальная", exact: true }).click();
   await filing.getByRole("button", { name: "Индивидуальная", exact: true }).and(page.locator("[aria-pressed=true]")).waitFor();
   assert.deepEqual(errors, []);

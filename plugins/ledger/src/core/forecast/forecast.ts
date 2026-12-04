@@ -12,7 +12,7 @@ export type ForecastMonthInput = {
   income: ForecastTerm | null;
   mandatory: ForecastTerm; taxes: ForecastTerm;
   /** `byAverage` — the month has no limits: the average spending of three full months. */
-  budget: ForecastTerm & { byAverage: boolean };
+  budget: ForecastTerm & { byAverage: boolean; missing?: boolean };
   /**
    * «Обмен валюты» in the region's currency, signed: rubles leaving Russia (−), euros coming to Spain (+). Not income or
    * spending, but the region's balance moves; `null` — none. Currencies are never converted.
@@ -35,7 +35,9 @@ export type ForecastScenario = {
 };
 export type ForecastRow = {
   month: string; startMinor: string | null; incomeMinor: string | null; incomeMissing: boolean;
-  mandatoryMinor: string; taxesMinor: string; budgetMinor: string; budgetByAverage: boolean; goalsMinor: string; oneOffMinor: string;
+  mandatoryMinor: string; taxesMinor: string; budgetMinor: string; budgetByAverage: boolean;
+  /** No limits and no spending history: «нет данных». */
+  budgetMissing: boolean; goalsMinor: string; oneOffMinor: string;
   /** Signed; `null` — no exchange this month. */
   exchangeMinor: string | null; exchangeByAverage: boolean;
   /** Labels of tax deadlines not counted (no estimate). */
@@ -49,8 +51,10 @@ export type RegionForecast = {
   opening: { minor: string | null; lines: ForecastSource[] };
   cushionMinor: string | null;
   rows: ForecastRow[];
-  /** The first month whose end is below zero. */
+  /** The first month whose end is below zero (only while the balance is known). */
   firstDip: { month: string; endMinor: string } | null;
+  /** The first month without a source of receipts: from it on the balance is not counted («нет данных»). */
+  incomeGap: string | null;
 };
 export type RegionForecastInput = {
   region: Region; opening: { minor: string | null; lines: ForecastSource[] }; months: readonly ForecastMonthInput[];
@@ -95,6 +99,7 @@ export function forecastRegion(base: RegionForecastInput, scenario?: ForecastSce
   let saved = input.goals.reduce((sum, row) => sum + BigInt(row.savedMinor ?? "0"), 0n);
   let balance = input.opening.minor === null ? null : BigInt(input.opening.minor);
   let firstDip: RegionForecast["firstDip"] = null;
+  let incomeGap: string | null = null;
   const rows = input.months.map((month): ForecastRow => {
     const goals: ForecastSource[] = [];
     for (const plan of input.goals) {
@@ -114,13 +119,15 @@ export function forecastRegion(base: RegionForecastInput, scenario?: ForecastSce
     const exchange = month.exchange && month.exchange.minor !== "0" ? month.exchange : null;
     const outflow = BigInt(month.mandatory.minor) + BigInt(month.taxes.minor) + BigInt(month.budget.minor) + goalsMinor + oneOffMinor;
     const start = balance;
-    balance = balance === null ? null : balance + income - outflow + BigInt(exchange?.minor ?? "0");
+    // A month with no source of receipts is not a month with none: from it on the balance is unknown.
+    if (month.income === null && incomeGap === null) incomeGap = month.month;
+    balance = balance === null || incomeGap !== null ? null : balance + income - outflow + BigInt(exchange?.minor ?? "0");
     saved += goalsMinor;
     const negative = balance !== null && balance < 0n;
     if (negative && !firstDip) firstDip = { month: month.month, endMinor: balance!.toString() };
     return {
       month: month.month, startMinor: start === null ? null : start.toString(), incomeMinor: month.income?.minor ?? null, incomeMissing: month.income === null,
-      mandatoryMinor: month.mandatory.minor, taxesMinor: month.taxes.minor, budgetMinor: month.budget.minor, budgetByAverage: month.budget.byAverage,
+      mandatoryMinor: month.mandatory.minor, taxesMinor: month.taxes.minor, budgetMinor: month.budget.minor, budgetByAverage: month.budget.byAverage, budgetMissing: month.budget.missing ?? false,
       goalsMinor: goalsMinor.toString(), oneOffMinor: oneOffMinor.toString(),
       exchangeMinor: exchange?.minor ?? null, exchangeByAverage: exchange?.byAverage ?? false, taxesMissing: month.taxesMissing ?? [], endMinor: balance === null ? null : balance.toString(), negative,
       belowCushion: balance !== null && input.cushionMinor !== null && balance + saved < BigInt(input.cushionMinor),
@@ -128,5 +135,5 @@ export function forecastRegion(base: RegionForecastInput, scenario?: ForecastSce
         goals, oneOff, exchange: exchange?.sources ?? [] },
     };
   });
-  return { region: input.region, currency: goalCurrency[input.region], opening: input.opening, cushionMinor: input.cushionMinor, rows, firstDip };
+  return { region: input.region, currency: goalCurrency[input.region], opening: input.opening, cushionMinor: input.cushionMinor, rows, firstDip, incomeGap };
 }

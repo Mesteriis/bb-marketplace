@@ -108,10 +108,11 @@ test("прогноз: 12 месяцев, Испания в EUR и Россия �
     ["300000", "15000", true, "65000"]);
   assert.equal(view.ES.scenario!.rows[0].goalsMinor, "0");
   assert.equal(view.ES.scenario!.rows[3].oneOffMinor, "100000");
-  // Russia: its own rubles only; no receipts in the data — «нет данных», never 0.
+  // Russia: its own rubles only; the cushion has no budget to count from, so it holds nothing and all 25 000 ₽ are free;
+  // no receipts in the data — «нет данных», never 0, and no balance claimed from that month.
   const ru12 = view.RU.base;
-  assert.deepEqual([ru12.currency, ru12.opening.minor, ru12.rows[0].incomeMinor, ru12.rows[0].incomeMissing, view.RU.scenario],
-    ["RUB", "0", null, true, null]);
+  assert.deepEqual([ru12.currency, ru12.opening.minor, ru12.rows[0].incomeMinor, ru12.rows[0].incomeMissing, ru12.rows[0].endMinor, ru12.incomeGap,
+    view.RU.scenario], ["RUB", "2500000", null, true, null, "2026-12", null]);
   assert.ok(ru12.rows.every(row => row.sources.income.every(source => !source.label.includes("EUR"))));
 
   await post("/owner/revoke", token);
@@ -155,4 +156,23 @@ test("общая декларация: анкета семьи, 2026 по умо
     { code: "invalid", message: "Общая подача недоступна в годы режима ст. 93 LIRPF (2023–2025, модель 151) — ждёт PBA." });
   await call("irpf.saveSettings", { year: 2027, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review", closed: true });
   await assert.rejects(call("irpf.saveFiling", { year: 2027, filing: "joint" }), { code: "invalid", message: "2027 год закрыт: вариант подачи не меняется." });
+});
+
+test("свободно в прогнозе: цель 6 000 € одна на счёте с 60 000 € → свободно 54 000 €; остаток упал ниже распределённого → не уходит в минус", async t => {
+  const { call, db, es } = await profile(t);
+  db.prepare("UPDATE ledger_account_balances SET minor='6000000' WHERE account=?").run(es);
+  await call("goals.save", target({ id: "car", title: "Машина", account: es, deadline: "2027-06-30" }));
+  const wide = await call<ForecastView>("forecast.view");
+  assert.deepEqual([wide.ES.base.opening.minor, wide.ES.base.opening.lines], ["5400000",
+    [{ label: "На счетах", minor: "6000000" }, { label: "Накоплено в целях", minor: "-600000" }]]);
+  assert.equal((await call<GoalsListView>("goals.list")).goals[0].state, "reached");
+
+  db.prepare("UPDATE ledger_account_balances SET minor='500000' WHERE account=?").run(es);
+  await call("goals.save", target({ id: "trip", title: "Отпуск", account: es, targetMinor: "200000" }));
+  await call("goals.allocate", { account: es, rows: [{ goal: "car", minor: "300000" }, { goal: "trip", minor: "150000" }] });
+  db.prepare("UPDATE ledger_account_balances SET minor='100000' WHERE account=?").run(es);
+  const short = await call<GoalsListView>("goals.list");
+  assert.deepEqual(short.goals.map(row => [row.id, row.savedMinor, row.storage.over]), [["car", "66667", true], ["trip", "33333", true]]);
+  const view = await call<ForecastView>("forecast.view");
+  assert.deepEqual([view.ES.base.opening.minor, view.ES.base.firstDip], ["0", null]);
 });

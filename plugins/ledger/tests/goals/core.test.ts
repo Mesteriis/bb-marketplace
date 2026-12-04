@@ -68,3 +68,30 @@ test("рубли и евро не складываются: цель RU на с�
     balances: new Map([["tb", { currency: "RUB", minor: "2500000", on: "2026-12-01" }]]) });
   assert.deepEqual([views[0].currency, views[0].savedMinor], ["RUB", "2500000"]);
 });
+
+test("одна цель на счёте: накоплено = min(остаток, сумма цели) — 6 000 € из 50 000 €, достигнута; подушка не больше своей суммы", () => {
+  const views = goalViews({ today: "2026-12-04", cushion: { ES: null, RU: { mandatoryMinor: "6000000", budgetMinor: "3000000" } },
+    goals: [goal({ id: "car" }), goal({ id: "pillow", region: "RU", kind: "cushion", targetMinor: null, cushionMonths: 3, account: "tb" })],
+    balances: new Map([["bbva", { currency: "EUR", minor: "5000000", on: "2026-12-01" }], ["tb", { currency: "RUB", minor: "50000000", on: "2026-12-01" }]]) });
+  assert.deepEqual(views.map(row => [row.id, row.savedMinor, row.state, row.contribution?.minor]),
+    [["car", "600000", "reached", "0"], ["pillow", "27000000", "reached", "0"]]);
+});
+
+test("остаток ниже распределённого: 3 000 + 1 500 € при остатке 1 000 € → накоплено уменьшено пропорционально, в сумме 1 000 €, с пометкой", () => {
+  const views = goalViews({ today: "2026-12-04", cushion: { ES: null, RU: null },
+    goals: [goal({ id: "a", allocatedMinor: "300000" }), goal({ id: "b", allocatedMinor: "150000" })],
+    balances: new Map([["bbva", { currency: "EUR", minor: "100000", on: "2026-12-01" }]]) });
+  // 1 000 × 3 000 / 4 500 = 666,666… → 666,66 and 333,33; the cent left goes to the first goal.
+  assert.deepEqual(views.map(row => [row.id, row.savedMinor, row.storage.over]), [["a", "66667", true], ["b", "33333", true]]);
+  assert.equal(views[0].note, "На счёте меньше, чем распределено: 3 500,00 — накоплено уменьшено пропорционально.");
+  // An allocation above the goal's sum counts only the sum.
+  const capped = goalViews({ today: "2026-12-04", cushion: { ES: null, RU: null }, goals: [goal({ id: "a", targetMinor: "100000", allocatedMinor: "300000" }),
+    goal({ id: "b", allocatedMinor: "100000" })], balances: new Map([["bbva", { currency: "EUR", minor: "500000", on: "2026-12-01" }]]) });
+  assert.deepEqual(capped.map(row => row.savedMinor), ["100000", "100000"]);
+});
+
+test("подсказки: срок прошёл — «задайте новый»; подушка без бюджета — «задайте лимиты или обязательные платежи»", () => {
+  const views = goalViews({ today: "2026-12-04", cushion: { ES: null, RU: null }, balances: new Map([["bbva", { currency: "EUR", minor: "0", on: "2026-12-01" }]]),
+    goals: [goal({ id: "late", deadline: "2026-11-30" }), goal({ id: "pillow", kind: "cushion", targetMinor: null, cushionMonths: 3, account: "bbva2" })] });
+  assert.deepEqual(views.map(row => row.note), ["Срок прошёл: задайте новый.", "Подушке не из чего считаться: задайте лимиты или обязательные платежи."]);
+});

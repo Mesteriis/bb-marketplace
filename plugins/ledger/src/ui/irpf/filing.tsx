@@ -47,14 +47,14 @@ export function FilingBlock({ view, actions }: { view: AnnualView; actions: Fili
       <p className="ledger-irpf-muted" data-filing-default={!filing.chosen || undefined}>{filing.chosen
         ? `Вариант «${filing.selected === "joint" ? "общая" : "индивидуальная"}» выбран владельцем.`
         : `Вариант «${filing.selected === "joint" ? "общая" : "индивидуальная"}» — по умолчанию, владелец его не подтверждал: нажмите нужный.`}</p>
-      <DataTable label={`Варианты подачи ${view.year}`} columns={[{ key: "line", label: "" }, { key: "individual", label: "Индивидуальная", align: "end" },
+      <div className="ledger-filing-table"><DataTable label={`Варианты подачи ${view.year}`} columns={[{ key: "line", label: "" }, { key: "individual", label: "Индивидуальная", align: "end" },
         { key: "joint", label: "Общая", align: "end" }]} groups={[{ id: "variants", rows: [
         { id: "base", cells: { line: "Base liquidable general", individual: sum(filing.individual.baseMinor), joint: sum(filing.joint?.baseMinor ?? null) } },
         { id: "reduction", cells: { line: "Уменьшение по ст. 84.2.3.º", individual: "—", joint: sum(filing.joint?.reductionMinor ?? null) } },
         { id: "minimum", cells: { line: "Mínimo personal", individual: sum(filing.individual.minimumMinor), joint: sum(filing.joint?.minimumMinor ?? null) } },
         { id: "cuota", cells: { line: "Cuota", individual: sum(filing.individual.cuotaMinor), joint: sum(filing.joint?.cuotaMinor ?? null) } },
         { id: "result", cells: { line: "Итог", individual: sum(filing.individual.resultMinor), joint: sum(filing.joint?.resultMinor ?? null) } },
-      ] }]} />
+      ] }]} /></div>
       {differenceText(filing.differenceMinor) && <p className="ledger-irpf-muted">{differenceText(filing.differenceMinor)} Основной итог — вариант
         «{filing.selected === "joint" ? "общая" : "индивидуальная"}»; он же в налоговых сроках бюджета и прогноза.</p>}
       <p className="ledger-irpf-muted">Ст. 84.2.3.º LIRPF: 3 400 € — сначала из общей базы, без отрицательной, остаток — из базы сбережений;
