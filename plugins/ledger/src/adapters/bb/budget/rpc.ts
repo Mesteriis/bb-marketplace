@@ -28,7 +28,10 @@ export function registerBudget(bb: BbPluginApi, deps: { budget: Budget; cash: Ca
     "budget.setMandatory": ({ subscriptionId, mandatory }) => run(actor => budget.setMandatory(actor, subscriptionId, mandatory)),
   });
   bb.rpc.register(defineRpcContract(cashRpcSchemas), {
-    "accounts.cashSuggestions": () => run(() => cash.suggestions()),
+    "accounts.cashSuggestions": range => run(() => cash.suggestions(range)),
+    "accounts.previewCashBatch": input => run(() => cash.previewBatch(input)),
+    "accounts.confirmCashBatch": input => run(actor => cash.confirmBatch(actor, input)),
+    "accounts.addCashSource": input => run(actor => cash.addSource(actor, input)),
     "accounts.confirmCash": ({ operation, wallet }) => run(actor => cash.confirm(actor, operation, wallet)),
     "accounts.dismissCash": ({ operation }) => run(actor => cash.dismiss(actor, operation)),
     "accounts.previewCashCount": ({ wallet, on, minor }) => run(() => cash.preview(wallet, on, minor)),

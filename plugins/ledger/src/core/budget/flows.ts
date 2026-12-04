@@ -1,6 +1,7 @@
 // How one labelled operation counts in the family budget: the family's own spending (personal sphere) by category, the
 // autónomo's spending apart, income of any sphere. Each region in its own currency; nothing is converted.
 import type { Category } from "../personal/categories.ts";
+import { neutralSpheres } from "../personal/label.ts";
 import type { Region } from "../personal/summary.ts";
 
 export const budgetCurrency: Record<Region, string> = { ES: "EUR", RU: "RUB" };
@@ -16,7 +17,7 @@ export type Flow =
 
 /** `null` — outside the budget: a transfer, «не учитывать», another currency, an operation of a mandatory payment. */
 export function flowOf(row: BudgetOperation, types: ReadonlyMap<string, Category["type"]>, mandatory: ReadonlySet<string>): Flow | null {
-  if (row.sphere === "transfer" || row.sphere === "excluded" || row.currency !== budgetCurrency[row.region]) return null;
+  if (neutralSpheres.has(row.sphere) || row.currency !== budgetCurrency[row.region]) return null;
   const minor = BigInt(row.minor);
   const type = row.category ? types.get(row.category) : undefined;
   const side = type ?? (minor < 0n ? "expense" : "income");

@@ -60,6 +60,7 @@
   padding-block: var(--ledger-space-1, 4px); border-block-start: 1px solid var(--ledger-line, GrayText); }
 .ledger-budget-count dt { color: var(--ledger-muted, inherit); }
 .ledger-budget-count dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger-budget-total { margin: 0; font-size: var(--ledger-text, 13px); font-weight: 650; }
 .ledger-budget-card dd { white-space: normal; text-align: end; }
 
 /* Four figures of a half-width region read as two pairs, not three and a straggler. */

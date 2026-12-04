@@ -6,6 +6,7 @@ import type { AccountStore } from "../accounts/store.ts";
 import { registerBudget } from "../budget/rpc.ts";
 import { createBudget } from "../budget/service.ts";
 import { openBudgetStore } from "../budget/store.ts";
+import { openExchanges, registerExchanges } from "../personal/exchange.ts";
 import { budgetTaxes, type BudgetTaxDeps } from "../budget/taxes.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { Personal } from "../personal/service.ts";
@@ -18,8 +19,10 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
   const cash = openCash({ db: deps.db, accounts: deps.accounts, personal: deps.personal });
   const taxes = budgetTaxes({ db: deps.db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
     compensations: () => [], tax: deps.tax, vatLine: deps.vatLine, targetExtras: deps.targetExtras, annual: deps.annual });
+  const exchanges = openExchanges(deps.db, deps.personal);
   const budget = createBudget({ db: deps.db, store: openBudgetStore(deps.db), cash, today: deps.today, personal: deps.personal,
-    subscriptions: deps.subscriptions, accounts: deps.accounts, taxes });
+    subscriptions: deps.subscriptions, accounts: deps.accounts, taxes, exchanges });
   registerBudget(bb, { budget, cash, resolveActor });
+  registerExchanges(bb, exchanges, resolveActor);
   return { budget, cash };
 }

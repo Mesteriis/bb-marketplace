@@ -4,6 +4,8 @@ import type { BudgetMonthView } from "../../core/budget/contract.ts";
 import { MonthSwitcher } from "../kit/month-switcher.tsx";
 import { Notice } from "../kit/notice.tsx";
 import { CashCountDialog, type CashActions } from "./cash-count.tsx";
+import type { CashBlockActions } from "./cash.tsx";
+import { ExchangePanel, type ExchangeActions } from "./exchange.tsx";
 import { LimitDialog, ProposalDialog, type LimitActions } from "./limits.tsx";
 import { RegionBudget } from "./region.tsx";
 import "./budget.css";
@@ -11,14 +13,11 @@ import "./budget.css";
 type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
 type Region = "ES" | "RU";
 
-export interface BudgetScreenProps extends LimitActions, CashActions {
+export interface BudgetScreenProps extends LimitActions, CashActions, CashBlockActions, ExchangeActions {
   month: string;
   onMonth(month: string): void;
   data: Resource<BudgetMonthView>;
   setMandatory(subscriptionId: string, mandatory: boolean | null): Promise<void>;
-  createWallet(region: Region): Promise<void>;
-  confirmCash(operation: { account: string; id: string }, wallet: string): Promise<void>;
-  dismissCash(operation: { account: string; id: string }): Promise<void>;
   /** «Личные финансы» on the category's operations of the month (`null` — without a category). */
   openCategory(region: Region, category: string | null): void;
 }
@@ -57,10 +56,9 @@ export function BudgetScreen(props: BudgetScreenProps) {
         onCount={wallet => setOpen({ kind: "count", region, wallet })}
         onCategory={category => props.openCategory(region, category)}
         onMandatory={(id, value) => act(() => props.setMandatory(id, value))}
-        onWallet={() => act(() => props.createWallet(region))}
-        onConfirmCash={(operation, wallet) => act(() => props.confirmCash(operation, wallet))}
-        onDismissCash={operation => act(() => props.dismissCash(operation))} />)}
+        cash={props} act={run => void act(run)} />)}
     </div>}
+    {view && <ExchangePanel view={view} actions={props} act={run => void act(run)} />}
     {view && open?.kind === "propose" && <ProposalDialog month={month} region={open.region} categories={view.categories}
       actions={props} onClose={() => setOpen(null)} />}
     {view && open?.kind === "limit" && <LimitDialog month={month} region={open.region} category={open.category} view={view}

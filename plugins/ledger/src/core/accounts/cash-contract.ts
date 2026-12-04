@@ -11,10 +11,22 @@ export const walletLine = z.strictObject({
   id: accountKey, title: z.string(), currency: z.string(),
   /** The last count; `null` — not counted yet. */
   minor: signedMinor.nullable(), on: z.iso.date().nullable(),
+  /** The wallet went below zero after its last count: cash came from a source the owner has not named yet. */
+  shortMinor: unsignedMinor, shortSince: z.iso.date().nullable(),
 });
 export const cashSuggestionView = z.strictObject({
   operation: operationKey.extend({ date: z.iso.date(), minor: signedMinor, currency: z.string(), description: z.string(), accountTitle: z.string() }),
-  wallet: accountKey, kind: z.enum(["withdrawal", "deposit"]),
+  /** `null` — no wallet of the region and currency yet: confirming opens one. */
+  wallet: accountKey.nullable(), region: z.enum(["ES", "RU"]), currency: z.string(), kind: z.enum(["withdrawal", "deposit"]),
+});
+const period = { from: z.iso.date().optional(), through: z.iso.date().optional() };
+const batchInput = z.strictObject({ region: z.enum(["ES", "RU"]), ...period });
+const batchPreview = z.strictObject({
+  region: z.enum(["ES", "RU"]), currency: z.string(), wallet: accountKey.nullable(),
+  withdrawals: z.strictObject({ count: z.int().nonnegative(), minor: unsignedMinor }),
+  deposits: z.strictObject({ count: z.int().nonnegative(), minor: unsignedMinor }),
+  /** What the wallet lacks after the batch, from its last count: to be explained by a source of cash. */
+  shortMinor: unsignedMinor, shortSince: z.iso.date().nullable(), token: z.hash("sha256"),
 });
 const countPreview = z.strictObject({
   wallet: accountKey, on: z.iso.date(), minor: unsignedMinor, currency: z.string(),
@@ -33,17 +45,37 @@ export type CashCountRecord = z.output<typeof countRecord>;
 const countInput = z.strictObject({ wallet: accountKey, on: z.iso.date(), minor: z.string().regex(/^(0|[1-9][0-9]{0,17})$/u) });
 
 export const cashRpcSchemas = {
-  "accounts.cashSuggestions": { input: z.strictObject({}), output: z.strictObject({ suggestions: cashSuggestionView.array() }) },
-  /** The ATM operation becomes a transfer with the wallet (a mirrored operation of the wallet and a confirmed pair). */
+  /** Over all the owner's accounts and the whole history, or the period. */
+  "accounts.cashSuggestions": { input: z.strictObject(period), output: z.strictObject({ suggestions: cashSuggestionView.array() }) },
+  /** The ATM operation becomes a transfer with the wallet (a mirrored operation of the wallet and a confirmed pair); without
+   * `wallet` — the region's wallet of the operation's currency, opened if there is none. */
   "accounts.confirmCash": {
-    input: z.strictObject({ operation: operationKey, wallet: accountKey }),
+    input: z.strictObject({ operation: operationKey, wallet: accountKey.optional() }),
     output: z.strictObject({ from: operationKey, to: operationKey, created: z.boolean() }),
   },
   /** «Не наличные»: the operation is no longer suggested. */
   "accounts.dismissCash": { input: z.strictObject({ operation: operationKey }), output: z.strictObject({ changed: z.boolean() }) },
+  /** «Все снятия и внесения за период» of a region's main currency: counts, sums and what the wallet would lack. */
+  "accounts.previewCashBatch": { input: batchInput, output: batchPreview },
+  /** Confirms the previewed batch at once, opening the wallet if needed; a repeat finds nothing left and confirms 0. */
+  "accounts.confirmCashBatch": {
+    input: batchInput.extend({ confirmation: z.hash("sha256") }),
+    output: z.strictObject({ confirmed: z.int().nonnegative(), wallet: accountKey }),
+  },
+  /** Cash that came from outside the bank: income by the owner's word, or not income (a debt returned, a gift, his own
+   * money from Russia) with a reason. `id` comes with the request: a repeat returns the first. */
+  "accounts.addCashSource": {
+    input: z.strictObject({ id: z.uuid(), wallet: accountKey, on: z.iso.date(), minor: z.string().regex(/^[1-9][0-9]{0,17}$/u),
+      /** `savings` — the owner's own cash savings; `exchange` — euros for his roubles; `income` — with an income category;
+       * `not_income` — another reason. «Не знаю» is no source at all: the shortage stays and nothing becomes income. */
+      kind: z.enum(["savings", "exchange", "income", "not_income"]), category: categoryId.optional(), reason: z.string().trim().max(200).optional() }),
+    output: z.strictObject({ id: z.string(), created: z.boolean() }),
+  },
   "accounts.previewCashCount": { input: countInput, output: countPreview },
   "accounts.applyCashCount": {
-    input: countInput.extend({ confirmation: z.hash("sha256"), lines: countLine.array().max(20), explanation: z.string().max(200).optional() }),
+    input: countInput.extend({ confirmation: z.hash("sha256"), lines: countLine.array().max(20), explanation: z.string().max(200).optional(),
+      /** A balance above the expected one: not income by default; `income` — the owner's word. */
+      receivedAs: z.enum(["income", "not_income"]).optional() }),
     output: countRecord,
   },
   "accounts.cashCounts": { input: z.strictObject({ wallet: accountKey }), output: z.strictObject({ counts: countRecord.array() }) },

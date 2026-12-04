@@ -17,6 +17,7 @@ import { irpfFirstTables, irpfRulesTable, irpfTables, verifyIrpfRows } from "../
 import { migrateInvoiceRegimes, migrateResidence } from "../spain-tax/store.ts";
 import { cashTables, verifyCashRows } from "../accounts/cash-schema.ts";
 import { budgetTables, verifyBudgetRows } from "../budget/schema.ts";
+import { exchangeTables, verifyExchangeRows } from "../personal/exchange.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
 import { verifyLedgerData } from "./verify.ts";
@@ -57,7 +58,7 @@ const beforeLowValueRules = [...beforeIrpf, ...irpfFirstTables] as const;
 // The owner's escaso valor versions came after 56170d9f.
 const beforeBudget = [...beforeLowValueRules, irpfRulesTable] as const;
 // Cash wallets' counts and the family budget came after e41d610a.
-const tables = [...beforeBudget, ...cashTables, ...budgetTables] as const;
+const tables = [...beforeBudget, ...cashTables, ...budgetTables, ...exchangeTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -179,6 +180,7 @@ function verify(db: ImportDatabase) {
   verifyIrpfRows(db);
   verifyCashRows(db);
   verifyBudgetRows(db);
+  verifyExchangeRows(db);
   verifyAccountRows(db, row => {
     try {
       const secret = row.requisites === null ? {} : JSON.parse(String(row.requisites));
@@ -266,7 +268,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           personalTables.some(table => table === row.tbl_name) || zenmoneyTables.some(table => table === row.tbl_name) ||
           subscriptionTables.some(table => table === row.tbl_name) || spainTaxTables.some(table => table === row.tbl_name) ||
           irpfTables.some(table => table === row.tbl_name) || cashTables.some(table => table === row.tbl_name) ||
-          budgetTables.some(table => table === row.tbl_name) ||
+          budgetTables.some(table => table === row.tbl_name) || exchangeTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

@@ -14,7 +14,33 @@ export type BudgetTaxDeps = CashflowSourceDeps & {
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 export function budgetTaxes(deps: BudgetTaxDeps) {
+  // The tax target rebuilds the cashflow and IRPF input: counted once per data version and day, and model 100 per year.
+  const version = () => Number(deps.db.prepare("SELECT total_changes() AS changes").get()?.changes ?? 0);
+  let base: { key: string; value: Promise<{ rows: TaxDue[]; notes: string[] }> } | undefined;
+  const annual = new Map<string, Promise<{ rows: TaxDue[]; notes: string[] }>>();
   return async (month: string): Promise<{ rows: TaxDue[]; notes: string[] }> => {
+    const key = `${version()}:${deps.today()}`;
+    if (base?.key !== key) {
+      base = { key, value: quarters() };
+      annual.clear();
+    }
+    const [year, index] = month.split("-").map(Number);
+    const own = await base.value;
+    if ((index !== 6 && index !== 11) || !deps.annual) return own;
+    if (!annual.has(String(year))) annual.set(String(year), yearRows(year - 1));
+    const extra = await annual.get(String(year))!;
+    return { rows: [...own.rows, ...extra.rows], notes: [...own.notes, ...extra.notes] };
+  };
+
+  async function yearRows(year: number) {
+    try {
+      return { rows: annualTaxRows(year, await deps.annual!(year)), notes: [] };
+    } catch (error) {
+      return { rows: [], notes: [`Модель 100 за ${year} не посчитана: ${message(error)}`] };
+    }
+  }
+
+  async function quarters(): Promise<{ rows: TaxDue[]; notes: string[] }> {
     const rows: TaxDue[] = [];
     const notes: string[] = [];
     let input: CashflowInput;
@@ -37,14 +63,6 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
       rows.push({ key: `303:${due}`, label: `Модель 303 · ${["I", "II", "III", "IV"][quarter - 1]} квартал`, dueOn: due, minor: vat.minor,
         status: "expected", note: vat.label });
     }
-    const [year, index] = month.split("-").map(Number);
-    if ((index === 6 || index === 11) && deps.annual) {
-      try {
-        rows.push(...annualTaxRows(year - 1, await deps.annual(year - 1)));
-      } catch (error) {
-        notes.push(`Модель 100 за ${year - 1} не посчитана: ${message(error)}`);
-      }
-    }
     return { rows, notes };
-  };
+  }
 }

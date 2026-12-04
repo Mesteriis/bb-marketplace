@@ -3,10 +3,14 @@
 import { z } from "zod";
 import { categoryId } from "./categories.ts";
 
-export const sphere = z.enum(["personal", "business", "employment", "transfer", "excluded"]);
+/** `exchange` — a currency exchange with the owner's own money (roubles to a friend, euros back in cash or by transfer):
+ * neither income nor spending, like «не учитывать», but shown as an exchange. */
+export const sphere = z.enum(["personal", "business", "employment", "transfer", "excluded", "exchange"]);
 export type Sphere = z.output<typeof sphere>;
 /** What the owner or a rule may set: a transfer follows from the confirmed pairs only. */
-export const settableSphere = z.enum(["personal", "business", "employment", "excluded"]);
+export const settableSphere = z.enum(["personal", "business", "employment", "excluded", "exchange"]);
+/** Spheres that count nowhere: not income, spending, budget, mandatory payments or taxes. */
+export const neutralSpheres: ReadonlySet<string> = new Set(["transfer", "excluded", "exchange"]);
 export type SettableSphere = z.output<typeof settableSphere>;
 export const reasonText = z.string().trim().min(1).max(200);
 

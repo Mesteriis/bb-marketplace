@@ -90,7 +90,8 @@ test("кошелёк EUR: 300 € на 01.11, снятие 200 € (перево
   assert.deepEqual(await expenses(call, "2026-11", "ES"), [["EUR", [["groceries", "25000"], ["cafe", "13000"], [null, "3000"]]]]);
 
   const month = await call<BudgetMonthView>("budget.month", { month: "2026-11" });
-  assert.deepEqual(month.ES.cash.wallets, [{ id: wallet.id, title: "Наличные EUR", currency: "EUR", minor: "12000", on: "2026-11-30" }]);
+  assert.deepEqual(month.ES.cash.wallets, [{ id: wallet.id, title: "Наличные EUR", currency: "EUR", minor: "12000", on: "2026-11-30",
+    shortMinor: "0", shortSince: null }]);
   assert.deepEqual(month.ES.outsidePlan.rows, [{ category: "groceries", minor: "25000" }, { category: "cafe", minor: "13000" }, { category: null, minor: "3000" }]);
   assert.deepEqual(month.ES.cash.suggestions, []);
   const cashflow = await call<CashflowView>("cashflow.view");

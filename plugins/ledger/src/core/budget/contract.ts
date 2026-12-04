@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { cashSuggestionView, walletLine } from "../accounts/cash-contract.ts";
 import { categoryId, categoryView } from "../personal/categories.ts";
+import { exchangePairView, exchangeRegion } from "../personal/exchange.ts";
 
 const signedMinor = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u);
 const unsignedMinor = z.string().regex(/^(0|[1-9][0-9]{0,29})$/u);
@@ -25,9 +26,12 @@ export const regionBudget = z.strictObject({
   region: budgetRegion, currency: z.string(), day: z.int().min(0).max(31), days: z.int().min(28).max(31),
   categories: categoryBudget.array(),
   outsidePlan: z.strictObject({ minor: signedMinor, rows: z.strictObject({ category: z.string().nullable(), minor: signedMinor }).array() }),
+  uncategorized: z.strictObject({ minor: signedMinor, count: z.int().nonnegative() }),
+  /** «Обмен валюты»: own money changed between currencies, for reference; never income or spending. */
+  exchange: exchangeRegion,
   autonomo: z.strictObject({ minor: signedMinor, count: z.int().nonnegative() }),
   income: z.strictObject({ actualMinor: signedMinor, expectedMinor: signedMinor }),
-  mandatory: mandatoryRegion, budgetMinor: unsignedMinor, spentMinor: signedMinor, freeMinor: signedMinor,
+  mandatory: mandatoryRegion, budgetMinor: unsignedMinor, spentMinor: signedMinor, totalSpentMinor: signedMinor, freeMinor: signedMinor,
   /** Regular payments that are not mandatory now: the owner may mark one. */
   regular: z.strictObject({ subscriptionId: z.string(), title: z.string(), expectedMinor: unsignedMinor, owner: z.boolean().nullable() }).array(),
   /** The region's wallets and the ATM operations waiting to be confirmed as cash. */
@@ -38,6 +42,11 @@ export const budgetMonthView = z.strictObject({
   month: budgetMonthId, today: z.iso.date(), ES: regionBudget, RU: regionBudget, categories: categoryView.array(),
   /** Why a tax line may be missing (e.g. «Налоги Испании» unavailable); shown under Spain. */
   notes: z.string().array(),
+  /** Linked exchanges touching the month, with the deal's rate. */
+  exchangePairs: exchangePairView.array(),
+  /** The month's operations marked «Обмен валюты», both regions: what the owner may link into pairs. */
+  exchangeOperations: z.strictObject({ account: z.string(), id: z.string(), date: z.iso.date(), minor: signedMinor, currency: z.string(),
+    description: z.string(), accountTitle: z.string() }).array(),
 });
 export type BudgetMonthView = z.output<typeof budgetMonthView>;
 
@@ -52,7 +61,9 @@ export const budgetRpcSchemas = {
   /** The average of the three full months before `month`, rounded up; nothing is saved. */
   "budget.proposeLimits": {
     input: z.strictObject({ month: budgetMonthId, region: budgetRegion }),
-    output: z.strictObject({ month: budgetMonthId, region: budgetRegion, currency: z.string(), months: budgetMonthId.array(), rows: limitProposal.array() }),
+    output: z.strictObject({ month: budgetMonthId, region: budgetRegion, currency: z.string(), months: budgetMonthId.array(), rows: limitProposal.array(),
+      /** Whole percent of the three months' spending without a category: the proposal is that much too low. */
+      uncategorizedPercent: z.int().min(0).max(100) }),
   },
   /** Limits from `from` on; `minor: null` takes a limit away. Only versions that differ are written. */
   "budget.saveLimits": {

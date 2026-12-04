@@ -235,6 +235,22 @@ export function openAccountStore(db: ImportDatabase) {
         return view;
       });
     },
+    /**
+     * The open wallet of a country and currency, opened if there is none. Runs inside the caller's transaction: a batch
+     * of ATM confirmations opens the wallet and moves the cash in one write.
+     */
+    walletFor(actor: Actor, country: string, currency: string): AccountView {
+      const wanted = { id: `acct-${randomUUID().slice(0, 8)}`, bank: `Наличные ${currency}`, country, purpose: "personal" as const,
+        kind: "cash" as const, currencies: [currency] };
+      const existing = sameWallet(ownerAccount.parse(wanted));
+      if (existing) return viewOf(existing.account, existing.origin);
+      if (find(wanted.id) || keyInUse(wanted.id)) throw new AccountError("conflict", "Повторите: идентификатор кошелька занят.");
+      const account = parseInput(wanted, true);
+      write(account, "owner");
+      const view = viewOf(account, "owner");
+      journal(actor, "create", view);
+      return view;
+    },
     /** Without `requisites` and `credit` the stored ones are kept: the screen never holds them unless revealed. */
     update(actor: Actor, input: AccountInput & { keepRequisites?: boolean }) {
       return registryTransaction(db, () => {

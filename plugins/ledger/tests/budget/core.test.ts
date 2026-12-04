@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { categoryList } from "../../src/core/personal/categories.ts";
 import { annualTaxRows, mandatoryMonth, quarterTaxRows, type RecurringPayment } from "../../src/core/budget/mandatory.ts";
-import { limitFor, proposeLimits } from "../../src/core/budget/limits.ts";
+import { limitFor, proposeLimits, uncategorizedShare } from "../../src/core/budget/limits.ts";
 import { budgetMonth, type BudgetOperation } from "../../src/core/budget/month.ts";
 
 const categories = categoryList([{ id: "rent", name: "Аренда жилья", type: "expense", hidden: false }]);
@@ -110,4 +110,21 @@ test("«Предложить лимиты»: 512, 430, 498 € за три по�
     ES: [{ category: "groceries", averageMinor: "48000", minor: "48000" }],
     RU: [{ category: "cafe", averageMinor: "41133", minor: "100000" }],
   });
+});
+
+test("проба 4–5: «Без категории» — сумма и число операций; всего потрачено = обязательные оплачены + лимиты + вне плана", () => {
+  const rows = [...november, op("2026-11-20", "-3000", null, { id: "u1" }), op("2026-11-21", "-4000", null, { id: "u2" }),
+    op("2026-11-22", "1000", null, { id: "u3" })];
+  const mandatory = mandatoryMonth({ month: "2026-11", today: "2026-11-15", categories, recurring: [{ ...social, nextDate: "2026-12-01",
+    operations: [{ account: "bbva", id: "s11", date: "2026-11-01", minor: "-8856" }] }], taxes: [], credits: [] });
+  const view = budgetMonth({ month: "2026-11", today: "2026-11-15", categories, operations: rows, limits, mandatory, mandatoryRefs: new Set() });
+  // A credit without a category is income, not a refund: two debits make «Без категории».
+  assert.deepEqual(view.ES.uncategorized, { minor: "7000", count: 2 });
+  assert.deepEqual([view.ES.spentMinor, view.ES.mandatory.paidMinor, view.ES.totalSpentMinor], ["57000", "8856", "65856"]);
+});
+
+test("проба 4: доля трат без категории за три месяца предложения — лимиты занижены", () => {
+  const rows = [op("2026-09-10", "-30000", "groceries"), op("2026-10-10", "-10000", null, { id: "n1" }), op("2026-11-10", "-10000", null, { id: "n2" }),
+    op("2026-11-11", "-500000", null, { id: "n3", region: "RU", currency: "RUB", account: "tb" })];
+  assert.deepEqual(uncategorizedShare({ month: "2026-12", operations: rows, categories, mandatoryRefs: new Set() }), { ES: 40, RU: 100 });
 });

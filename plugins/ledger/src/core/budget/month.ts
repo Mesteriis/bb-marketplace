@@ -25,12 +25,16 @@ export type RegionBudget = {
   categories: CategoryBudget[];
   /** Spending in categories without a limit and without a category. */
   outsidePlan: { minor: string; rows: { category: string | null; minor: string }[] };
+  /** Debits without a category: the budget cannot see them until the owner labels them. */
+  uncategorized: { minor: string; count: number };
   /** The autónomo's spending: outside the family budget, shown apart. */
   autonomo: { minor: string; count: number };
   /** Income of any sphere so far, and the average of the three full months before. */
   income: { actualMinor: string; expectedMinor: string };
   mandatory: MandatoryRegion;
   budgetMinor: string; spentMinor: string;
+  /** Mandatory payments paid + spent in categories with a limit + outside the plan. */
+  totalSpentMinor: string;
   /** max(expected, actual income) − mandatory − Σ max(limit, fact) − outside the plan; below zero — «не хватает». */
   freeMinor: string;
 };
@@ -45,10 +49,10 @@ export function budgetMonth(input: {
   const { month } = input;
   const types = new Map(input.categories.map(row => [row.id, row.type]));
   const earlier = new Set([shiftMonth(month, -1), shiftMonth(month, -2), shiftMonth(month, -3)]);
-  type Acc = { spend: Map<string | null, bigint>; autonomo: bigint; autonomoCount: number; income: bigint; earlierIncome: bigint };
+  type Acc = { spend: Map<string | null, bigint>; loose: number; autonomo: bigint; autonomoCount: number; income: bigint; earlierIncome: bigint };
   const acc: Record<Region, Acc> = {
-    ES: { spend: new Map(), autonomo: 0n, autonomoCount: 0, income: 0n, earlierIncome: 0n },
-    RU: { spend: new Map(), autonomo: 0n, autonomoCount: 0, income: 0n, earlierIncome: 0n },
+    ES: { spend: new Map(), loose: 0, autonomo: 0n, autonomoCount: 0, income: 0n, earlierIncome: 0n },
+    RU: { spend: new Map(), loose: 0, autonomo: 0n, autonomoCount: 0, income: 0n, earlierIncome: 0n },
   };
   for (const row of input.operations) {
     const period = row.date.slice(0, 7);
@@ -69,6 +73,7 @@ export function budgetMonth(input: {
       continue;
     }
     own.spend.set(flow.category, (own.spend.get(flow.category) ?? 0n) + flow.minor);
+    if (flow.category === null) own.loose++;
   }
   const days = daysIn(month);
   const todayMonth = input.today.slice(0, 7);
@@ -97,9 +102,11 @@ export function budgetMonth(input: {
     return {
       region: name, currency: budgetCurrency[name], day, days, categories,
       outsidePlan: { minor: outsideMinor.toString(), rows: outside.map(([category, value]) => ({ category, minor: value.toString() })) },
+      uncategorized: { minor: (own.spend.get(null) ?? 0n).toString(), count: own.loose },
       autonomo: { minor: own.autonomo.toString(), count: own.autonomoCount },
       income: { actualMinor: own.income.toString(), expectedMinor: expectedIncome.toString() },
-      mandatory, budgetMinor: budget.toString(), spentMinor: spent.toString(), freeMinor: free.toString(),
+      mandatory, budgetMinor: budget.toString(), spentMinor: spent.toString(),
+      totalSpentMinor: (spent + BigInt(mandatory.paidMinor)).toString(), freeMinor: free.toString(),
     };
   };
   return { ES: region("ES"), RU: region("RU") };

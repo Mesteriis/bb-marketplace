@@ -44,9 +44,26 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
       await explained(call("budget.proposeLimits", { month, region })))}
     saveLimits={(region, from, limits) => change("budget.saveLimits", { region, from, limits })}
     setMandatory={(subscriptionId, mandatory) => change("budget.setMandatory", { subscriptionId, mandatory })}
-    createWallet={region => change("accounts.create", { bank: `Наличные ${region === "ES" ? "EUR" : "RUB"}`, country: region,
-      purpose: "personal", kind: "cash", currencies: [region === "ES" ? "EUR" : "RUB"] })}
-    confirmCash={(operation, wallet) => change("accounts.confirmCash", { operation, wallet })}
+    openWallet={async (region, opening) => {
+      const currency = region === "ES" ? "EUR" : "RUB";
+      const wallet = await explained(call("accounts.create", { bank: `Наличные ${currency}`, country: region, purpose: "personal", kind: "cash",
+        currencies: [currency] })) as { id: string };
+      if (opening) {
+        const preview = cashRpcSchemas["accounts.previewCashCount"].output.parse(await explained(call("accounts.previewCashCount",
+          { wallet: wallet.id, on: opening.on, minor: opening.minor })));
+        await explained(call("accounts.applyCashCount", { wallet: wallet.id, on: opening.on, minor: opening.minor, confirmation: preview.token,
+          lines: [], ...opening.explanation ? { explanation: opening.explanation } : {} }));
+      }
+      await refresh();
+    }}
+    previewBatch={async (region, from, through) => cashRpcSchemas["accounts.previewCashBatch"].output.parse(
+      await explained(call("accounts.previewCashBatch", { region, ...from ? { from } : {}, ...through ? { through } : {} })))}
+    confirmBatch={(region, confirmation, from, through) => change("accounts.confirmCashBatch",
+      { region, confirmation, ...from ? { from } : {}, ...through ? { through } : {} })}
+    addSource={input => change("accounts.addCashSource", { id: crypto.randomUUID(), ...input })}
+    linkExchange={(from, to) => change("personal.linkExchange", { from: { account: from.account, id: from.id }, to: { account: to.account, id: to.id } })}
+    unlinkExchange={(from, to) => change("personal.unlinkExchange", { from: { account: from.account, id: from.id }, to: { account: to.account, id: to.id } })}
+    confirmCash={(operation, wallet) => change("accounts.confirmCash", { operation, ...wallet ? { wallet } : {} })}
     dismissCash={operation => change("accounts.dismissCash", { operation })}
     previewCount={async (wallet, on, minor) => cashRpcSchemas["accounts.previewCashCount"].output.parse(
       await explained(call("accounts.previewCashCount", { wallet, on, minor })))}

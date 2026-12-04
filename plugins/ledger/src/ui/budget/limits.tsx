@@ -10,7 +10,8 @@ import { Notice } from "../kit/notice.tsx";
 import { parseSum, regionTitles, sumInput } from "./model.ts";
 
 type Region = "ES" | "RU";
-export type Proposal = { currency: string; months: string[]; rows: { category: string; averageMinor: string; minor: string }[] };
+export type Proposal = { currency: string; months: string[]; rows: { category: string; averageMinor: string; minor: string }[];
+  uncategorizedPercent: number };
 export interface LimitActions {
   proposeLimits(region: Region): Promise<Proposal>;
   saveLimits(region: Region, from: string, limits: { category: string; minor: string | null }[]): Promise<void>;
@@ -55,6 +56,8 @@ export function ProposalDialog({ month, region, categories, actions, onClose }: 
     {!proposal && !error && <p role="status" className="ledger-overview-muted">Считаю средние траты…</p>}
     {proposal && <p className="ledger-overview-muted">Среднее за {proposal.months.map(monthTitle).join(", ").toLocaleLowerCase("ru")}, округлено вверх
       до {region === "ES" ? "10 €" : "1 000 ₽"}. Поправьте суммы; пустое поле — без лимита. Ничего не сохранится без кнопки.</p>}
+    {proposal && proposal.uncategorizedPercent > 0 && <Notice tone="warning">Лимиты занижены: {proposal.uncategorizedPercent} % трат за эти
+      месяцы без категории. Разметьте операции в «Личных финансах», и предложение станет точнее.</Notice>}
     {proposal && !proposal.rows.length && <EmptyState>За три прошлых месяца трат по категориям нет.</EmptyState>}
     {proposal && proposal.rows.length > 0 && <FieldGrid>
       {proposal.rows.map(row => <Field key={row.category} label={names.get(row.category) ?? row.category}

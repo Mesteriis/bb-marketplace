@@ -59,3 +59,20 @@ export function proposeLimits(input: { month: string; operations: readonly Budge
     .sort((a, b) => a.category.localeCompare(b.category));
   return { ES: list("ES"), RU: list("RU") };
 }
+
+/** Of the family's spending over the three full months before `month`, the whole percent without a category. */
+export function uncategorizedShare(input: { month: string; operations: readonly BudgetOperation[]; categories: readonly Category[];
+  mandatoryRefs: ReadonlySet<string> }): Record<Region, number> {
+  const months = new Set([shiftMonth(input.month, -1), shiftMonth(input.month, -2), shiftMonth(input.month, -3)]);
+  const types = new Map(input.categories.map(row => [row.id, row.type]));
+  const totals: Record<Region, { all: bigint; loose: bigint }> = { ES: { all: 0n, loose: 0n }, RU: { all: 0n, loose: 0n } };
+  for (const row of input.operations) {
+    if (!months.has(row.date.slice(0, 7))) continue;
+    const flow = flowOf(row, types, input.mandatoryRefs);
+    if (flow?.side !== "spend") continue;
+    totals[row.region].all += flow.minor;
+    if (flow.category === null) totals[row.region].loose += flow.minor;
+  }
+  const percent = ({ all, loose }: { all: bigint; loose: bigint }) => all <= 0n || loose <= 0n ? 0 : Number(loose * 100n / all);
+  return { ES: percent(totals.ES), RU: percent(totals.RU) };
+}

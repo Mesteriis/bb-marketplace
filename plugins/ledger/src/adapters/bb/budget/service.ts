@@ -4,7 +4,7 @@ import { accountTitle, type AccountView } from "../../../core/accounts/model.ts"
 import { balanceSummary, type StoredBalance } from "../../../core/accounts/balances.ts";
 import type { BudgetMonthView } from "../../../core/budget/contract.ts";
 import { budgetCurrency, shiftMonth, type BudgetOperation } from "../../../core/budget/flows.ts";
-import { proposeLimits, versionFor, type LimitVersion } from "../../../core/budget/limits.ts";
+import { proposeLimits, uncategorizedShare, versionFor, type LimitVersion } from "../../../core/budget/limits.ts";
 import {
   mandatoryByDefault, mandatoryMonth, mandatoryRefs, type CreditDebt, type RecurringPayment, type TaxDue,
 } from "../../../core/budget/mandatory.ts";
@@ -12,6 +12,7 @@ import { budgetMonth } from "../../../core/budget/month.ts";
 import type { Category } from "../../../core/personal/categories.ts";
 import type { PersonalOperation } from "../../../core/personal/contract.ts";
 import { regionOf, type Region } from "../../../core/personal/summary.ts";
+import { exchangeMonth, type ExchangePairView } from "../../../core/personal/exchange.ts";
 import type { Subscription } from "../../../core/subscriptions/model.ts";
 import type { Cash } from "../accounts/cash.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -34,6 +35,7 @@ export type BudgetDeps = {
   accounts: { views(): AccountView[]; balances(): StoredBalance[] };
   /** Spain's tax deadlines of the month (130, 303, 100), estimates; `notes` say what could not be counted. */
   taxes?(month: string): Promise<{ rows: TaxDue[]; notes: string[] }>;
+  exchanges?: { list(month?: string, known?: readonly PersonalOperation[]): Promise<{ pairs: ExchangePairView[] }> };
 };
 
 const operationOf = (row: PersonalOperation): BudgetOperation => ({
@@ -65,7 +67,22 @@ export function createBudget(deps: BudgetDeps) {
     }));
   }
 
+  /**
+   * The database's version as this connection sees it: any write of operations, labels, subscriptions, limits or marks
+   * changes it, so a month read over an unchanged base reuses what was gathered (as «Подписки» do).
+   */
+  const version = () => Number(deps.db.prepare("SELECT total_changes() AS changes").get()?.changes ?? 0);
+  let cached: { version: number; today: string; value: Awaited<ReturnType<typeof gather>> } | undefined;
   async function facts() {
+    const today = deps.today();
+    if (cached && cached.version === version() && cached.today === today) return cached.value;
+    const value = await gather();
+    // Taken after the read: the first read of «Личных финансов» may label new operations.
+    cached = { version: version(), today, value };
+    return value;
+  }
+
+  async function gather() {
     const rows = await deps.personal.all();
     const { subscriptions, bounds } = await deps.subscriptions.full();
     const categories = deps.personal.categories().categories;
@@ -97,18 +114,24 @@ export function createBudget(deps: BudgetDeps) {
         wallets: deps.cash.walletLines(region),
         suggestions: suggestions.filter(row => row.operation.region === region).map(deps.cash.suggestionView),
       });
+      const exchange = exchangeMonth(month, operations);
       const extras = (region: Region) => {
         const { regular: list, ...cash } = regionCash(region);
-        return { regular: list, cash };
+        return { regular: list, cash, exchange: exchange[region] };
       };
       return { month, today, ES: { ...budget.ES, ...extras("ES") }, RU: { ...budget.RU, ...extras("RU") }, categories,
-        notes: taxes.notes };
+        notes: taxes.notes, exchangePairs: deps.exchanges ? (await deps.exchanges.list(month, rows)).pairs : [],
+        exchangeOperations: rows.filter(row => row.sphere === "exchange" && row.date.startsWith(month))
+          .map(row => ({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency, description: row.description,
+            accountTitle: row.accountTitle }))
+          .sort((a, b) => a.date.localeCompare(b.date) || a.account.localeCompare(b.account) || a.id.localeCompare(b.id)) };
     },
 
     async proposeLimits(month: string, region: Region) {
       const { categories, refs, operations } = await facts();
       return { month, region, currency: budgetCurrency[region], months: [shiftMonth(month, -3), shiftMonth(month, -2), shiftMonth(month, -1)],
-        rows: proposeLimits({ month, operations, categories, mandatoryRefs: refs })[region] };
+        rows: proposeLimits({ month, operations, categories, mandatoryRefs: refs })[region],
+      uncategorizedPercent: uncategorizedShare({ month, operations, categories, mandatoryRefs: refs })[region] };
     },
 
     /** Versions from `from` on; only those that differ from the version in force are written. */

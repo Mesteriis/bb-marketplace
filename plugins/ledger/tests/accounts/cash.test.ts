@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { accountInput, ownerAccount } from "../../src/core/accounts/model.ts";
-import { CashError, cashAllocation, cashCount, cashKind, cashSuggestions } from "../../src/core/accounts/cash.ts";
+import { CashError, cashAllocation, cashCount, cashKind, cashShortage, cashSuggestions } from "../../src/core/accounts/cash.ts";
 import { categoryList } from "../../src/core/personal/categories.ts";
 
 const wallet = { id: "w-es", bank: "Наличные", country: "ES", purpose: "personal", kind: "cash", currencies: ["EUR"] };
@@ -61,4 +61,30 @@ test("разнесение: строки категорий расхода на 
   assert.deepEqual(cashAllocation({ spentMinor: "-5000", categories, lines: [], explanation: "Вернули долг" }),
     { kind: "received", minor: "5000", explanation: "Вернули долг" });
   assert.deepEqual(cashAllocation({ spentMinor: "0", categories, lines: [] }), { kind: "none" });
+});
+
+test("проба 1: описания BBVA «Ret. efectivo … cajero. aut.» и «Ingreso en efectivo · Bbva oficina» — наличные", () => {
+  assert.equal(cashKind("Ret. efectivo a debito con tarj. en cajero. aut. · Tarjeta •• 1111", "-5000", null), "withdrawal");
+  assert.equal(cashKind("RET.EFECTIVO TARJ. 1111", "-5000", null), "withdrawal");
+  assert.equal(cashKind("Ingreso en efectivo · Bbva oficina 0182-1234", "20000", null), "deposit");
+  assert.equal(cashKind("Retención IRPF", "-5000", null), null);
+});
+
+test("проба 1: без кошелька предложение есть — кошелёк ещё не заведён, регион и валюта операции", () => {
+  const ops = [
+    { account: "bbva", id: "a1", date: "2026-11-02", minor: "-5000", currency: "EUR", description: "Ret. efectivo a debito con tarj. en cajero. aut.", region: "ES" as const, category: null },
+    { account: "tb", id: "r1", date: "2026-11-03", minor: "-300000", currency: "RUB", description: "Снятие наличных", region: "RU" as const, category: null },
+  ];
+  assert.deepEqual(cashSuggestions(ops, [], new Set(), new Set()).map(row => [row.operation.id, row.wallet, row.region, row.currency, row.kind]),
+    [["a1", null, "ES", "EUR", "withdrawal"], ["r1", null, "RU", "RUB", "withdrawal"]]);
+});
+
+test("проба 2: внесений больше, чем было в кошельке — нехватка с даты, источник её закрывает", () => {
+  // No count yet: the wallet starts at zero. +50 withdrawn on 02.11, −200 deposited on 05.11 → short 150 since 05.11.
+  const movements = [{ date: "2026-11-05", minor: "-20000" }, { date: "2026-11-02", minor: "5000" }];
+  assert.deepEqual(cashShortage(null, movements), { shortMinor: "15000", since: "2026-11-05" });
+  assert.deepEqual(cashShortage(null, [...movements, { date: "2026-11-05", minor: "15000" }]), { shortMinor: "0", since: null });
+  // From the last count on: movements before or on its day are in its balance already.
+  assert.deepEqual(cashShortage({ on: "2026-11-01", minor: "30000" }, [{ date: "2026-11-01", minor: "-99900" }, { date: "2026-11-20", minor: "-40000" }]),
+    { shortMinor: "10000", since: "2026-11-20" });
 });

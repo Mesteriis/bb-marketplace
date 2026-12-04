@@ -1,6 +1,6 @@
 // A month's totals: Spain and Russia apart, each currency apart, no conversion and no grand total.
 import type { Category } from "./categories.ts";
-import type { Sphere } from "./label.ts";
+import { neutralSpheres, type Sphere } from "./label.ts";
 
 export type Region = "ES" | "RU";
 /** Russia stands alone; every other account (BBVA, Revolut with its Lithuanian IBAN) serves life in Spain. */
@@ -18,7 +18,7 @@ const shiftMonth = (month: string, by: number) => {
 
 /** Expense: debits and credits in an expense category (a refund lowers it), debits without one; income: the rest. */
 function flowOf(row: SummaryRow, types: ReadonlyMap<string, Category["type"]>): Flow | null {
-  if (row.sphere === "transfer" || row.sphere === "excluded") return null;
+  if (neutralSpheres.has(row.sphere)) return null;
   const minor = BigInt(row.minor);
   const type = row.category ? types.get(row.category) : undefined;
   const side = type ?? (minor < 0n ? "expense" : "income");

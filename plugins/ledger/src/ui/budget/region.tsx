@@ -1,21 +1,19 @@
 // One region of «Бюджет»: the month's totals, mandatory payments, categories against limits, outside the plan and cash.
 import type { BudgetMonthView, RegionBudgetView } from "../../core/budget/contract.ts";
 import { Button } from "../kit/button.tsx";
-import { formatDay } from "../kit/dates.ts";
 import { Disclosure } from "../kit/disclosure.tsx";
 import { EmptyState } from "../kit/empty-state.tsx";
 import { Metrics } from "../kit/metrics.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
+import { CashBlock, type CashBlockActions } from "./cash.tsx";
 import { freeFigure, leftText, mandatoryDetail, paceText, planText, regionTitles, share, statusTone } from "./model.ts";
 
-type Key = { account: string; id: string };
 
-export function RegionBudget({ view, region, notes, onPropose, onLimit, onCount, onCategory, onMandatory, onWallet, onConfirmCash, onDismissCash }: {
+export function RegionBudget({ view, region, notes, onPropose, onLimit, onCount, onCategory, onMandatory, cash, act }: {
   view: BudgetMonthView; region: "ES" | "RU"; notes: readonly string[];
   onPropose(): void; onLimit(category?: string): void; onCount(wallet: string): void; onCategory(category: string | null): void;
-  onMandatory(id: string, value: boolean | null): void; onWallet(): void;
-  onConfirmCash(operation: Key, wallet: string): void; onDismissCash(operation: Key): void;
+  onMandatory(id: string, value: boolean | null): void; cash: CashBlockActions; act(run: () => Promise<void>): void;
 }) {
   const own: RegionBudgetView = view[region];
   const { currency } = own;
@@ -36,6 +34,12 @@ export function RegionBudget({ view, region, notes, onPropose, onLimit, onCount,
       { id: "budget", label: "Потрачено", value: amount(own.spentMinor, currency), note: `бюджет ${amount(own.budgetMinor, currency)}` },
       { id: "free", label: free.label, value: free.value, tone: free.tone },
     ]} />
+    <p className="ledger-budget-total">Всего потрачено {amount(own.totalSpentMinor, currency)} = обязательные оплачено
+      {" "}{amount(mandatory.paidMinor, currency)} + по лимитам и вне плана {amount(own.spentMinor, currency)}.</p>
+    {own.exchange.count > 0 && <p className="ledger-overview-muted">Обмен валюты (свои деньги, справочно):{" "}
+      {own.exchange.outMinor !== "0" ? `ушло ${amount(own.exchange.outMinor, currency)}` : ""}
+      {own.exchange.outMinor !== "0" && own.exchange.inMinor !== "0" ? " / " : ""}
+      {own.exchange.inMinor !== "0" ? `пришло ${amount(own.exchange.inMinor, currency)}` : ""}.</p>}
     {notes.map(note => <Notice key={note} tone="warning">{note}</Notice>)}
 
     <h3 className="ledger-budget-subtitle">Обязательные платежи</h3>
@@ -93,6 +97,11 @@ export function RegionBudget({ view, region, notes, onPropose, onLimit, onCount,
       </li>)}
     </ul> : <EmptyState>Лимитов нет — предложите их по трём прошлым месяцам.</EmptyState>}
 
+    {own.uncategorized.count > 0 && <div className="ledger-budget-empty-action">
+      <Notice tone="warning">Без категории: {amount(own.uncategorized.minor, currency)}, операций {own.uncategorized.count} — бюджет их не видит
+        по категориям.</Notice>
+      <Button rank="secondary" aria-label={`Разметить операции без категории · ${title}`} onClick={() => onCategory(null)}>Разметить</Button>
+    </div>}
     <h3 className="ledger-budget-subtitle">Вне плана · {amount(own.outsidePlan.minor, currency)}</h3>
     {own.outsidePlan.rows.length ? <ul className="ledger-budget-rows" aria-label={`Вне плана · ${title}`}>
       {own.outsidePlan.rows.map(row => <li key={row.category ?? ""} className="ledger-budget-row">
@@ -106,37 +115,6 @@ export function RegionBudget({ view, region, notes, onPropose, onLimit, onCount,
     <p className="ledger-overview-muted">Autónomo — вне бюджета: {amount(own.autonomo.minor, currency)}
       {own.autonomo.count ? ` (${own.autonomo.count} опер.)` : ""}.</p>
 
-    <h3 className="ledger-budget-subtitle">Наличные</h3>
-    {own.cash.wallets.length ? <ul className="ledger-budget-rows" aria-label={`Кошельки · ${title}`}>
-      {own.cash.wallets.map(wallet => <li key={wallet.id} className="ledger-budget-row">
-        <div className="ledger-budget-row-main">
-          <span className="ledger-budget-row-title">{wallet.title}</span>
-          <small className="ledger-budget-row-detail">{wallet.on ? `остаток на ${formatDay(wallet.on)}` : "остаток не задан"}</small>
-        </div>
-        <strong className="ledger-budget-sum">{wallet.minor === null ? "—" : amount(wallet.minor, wallet.currency)}</strong>
-        <div className="ledger-budget-row-actions">
-          <Button rank="quiet" aria-label={`Сверить наличные: ${wallet.title}`} onClick={() => onCount(wallet.id)}>Сверить наличные</Button>
-        </div>
-      </li>)}
-    </ul> : <div className="ledger-budget-empty-action">
-      <EmptyState>Кошелька нет: наличные {currency} не учитываются.</EmptyState>
-      <Button rank="secondary" onClick={onWallet}>Завести кошелёк {currency}</Button>
-    </div>}
-    {own.cash.suggestions.length > 0 && <>
-      <p className="ledger-overview-muted">Похоже на снятие или внесение наличных — подтвердите, это перевод, а не расход.</p>
-      <ul className="ledger-budget-rows" aria-label={`Снятия и внесения · ${title}`}>
-        {own.cash.suggestions.map(row => <li key={`${row.operation.account}:${row.operation.id}`} className="ledger-budget-row">
-          <div className="ledger-budget-row-main">
-            <span className="ledger-budget-row-title">{row.operation.description}</span>
-            <small className="ledger-budget-row-detail">{formatDay(row.operation.date)} · {row.operation.accountTitle} · {row.kind === "withdrawal" ? "снятие" : "внесение"}</small>
-          </div>
-          <strong className="ledger-budget-sum">{amount(row.operation.minor.replace(/^-/u, ""), row.operation.currency)}</strong>
-          <div className="ledger-budget-row-actions">
-            <Button rank="quiet" onClick={() => onConfirmCash({ account: row.operation.account, id: row.operation.id }, row.wallet)}>Это наличные</Button>
-            <Button rank="quiet" onClick={() => onDismissCash({ account: row.operation.account, id: row.operation.id })}>Не наличные</Button>
-          </div>
-        </li>)}
-      </ul>
-    </>}
+    <CashBlock view={view} region={region} title={title} onCount={onCount} actions={cash} act={act} />
   </section>;
 }

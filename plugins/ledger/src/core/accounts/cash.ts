@@ -13,7 +13,8 @@ export class CashError extends Error {
 
 export type CashMovementKind = "withdrawal" | "deposit";
 const normal = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("ru");
-const withdrawal = /cajero|retirada de efectivo|reintegro|disposicion de efectivo|\batm\b|cash withdrawal|банкомат|снятие наличн|выдача наличн/u;
+// BBVA writes «Ret. efectivo a debito con tarj. en cajero. aut.» and «RET.EFECTIVO»: the abbreviation with or without a dot.
+const withdrawal = /cajero|\bret\.? ?efectivo|retirada de efectivo|reintegro|disposicion de efectivo|\batm\b|cash withdrawal|банкомат|снятие наличн|выдача наличн/u;
 const deposit = /ingreso en efectivo|ingreso efectivo|ingreso en cajero|cash deposit|внесение наличн/u;
 
 /** A debit with the «Наличные» category or an ATM description is a withdrawal, a credit is a deposit. */
@@ -28,7 +29,8 @@ export type CashCandidate = {
   account: string; id: string; date: string; minor: string; currency: string; description: string; region: Region; category: string | null;
 };
 export type CashWallet = { id: string; region: Region; currency: string };
-export type CashSuggestion = { operation: CashCandidate; wallet: string; kind: CashMovementKind };
+/** `wallet: null` — no wallet of the region and currency yet: confirming opens one. */
+export type CashSuggestion = { operation: CashCandidate; wallet: string | null; region: Region; currency: string; kind: CashMovementKind };
 export const cashRef = (account: string, id: string) => JSON.stringify([account, id]);
 
 /**
@@ -44,10 +46,32 @@ export function cashSuggestions(operations: readonly CashCandidate[], wallets: r
     const kind = cashKind(operation.description, operation.minor, operation.category);
     if (!kind) continue;
     const wallet = wallets.find(row => row.region === operation.region && row.currency === operation.currency && row.id !== operation.account);
-    if (wallet) result.push({ operation, wallet: wallet.id, kind });
+    // Cash is euros in Spain and roubles in Russia: another currency needs a wallet of its own first.
+    if (!wallet && operation.currency !== (operation.region === "RU" ? "RUB" : "EUR")) continue;
+    result.push({ operation, wallet: wallet?.id ?? null, region: operation.region, currency: operation.currency, kind });
   }
   return result.sort((a, b) => a.operation.date.localeCompare(b.operation.date) || a.operation.account.localeCompare(b.operation.account)
     || a.operation.id.localeCompare(b.operation.id));
+}
+
+/**
+ * The wallet's balance walked from its last count (or from zero without one) over its later movements, credits of a
+ * day first: the deepest point below zero is cash that came from somewhere the owner has not said yet.
+ */
+export function cashShortage(last: { on: string; minor: string } | null, movements: readonly { date: string; minor: string }[]) {
+  const later = movements.filter(row => !last || row.date > last.on)
+    .sort((a, b) => a.date.localeCompare(b.date) || Number(BigInt(b.minor) - BigInt(a.minor) > 0n) - Number(BigInt(b.minor) - BigInt(a.minor) < 0n));
+  let balance = BigInt(last?.minor ?? "0");
+  let lowest = 0n;
+  let since: string | null = null;
+  for (const row of later) {
+    balance += BigInt(row.minor);
+    if (balance < lowest) {
+      lowest = balance;
+      since = row.date;
+    }
+  }
+  return lowest < 0n ? { shortMinor: (-lowest).toString(), since } : { shortMinor: "0", since: null };
 }
 
 export type CountResult = { opening: boolean; inMinor: string; outMinor: string; spentMinor: string };
