@@ -347,7 +347,9 @@ export function createIrpf(deps: IrpfDeps) {
     residence() {
       const stored = deps.residence.all();
       const current = Number(deps.today().slice(0, 4));
-      const rows = [...stored.map(row => ({ ...row, stored: true })), ...stored.some(row => row.year === current) ? [] : [residenceFor(stored, current)]];
+      const fallback = residenceFor(stored, current);
+      const { country: _country, ...defaultRow } = fallback;
+      const rows = [...stored.map(row => ({ ...row, stored: true })), ...stored.some(row => row.year === current) ? [] : [defaultRow]];
       return { rows: rows.sort((a, b) => b.year - a.year) };
     },
     saveResidence(actor: Actor, value: TaxResidence) {

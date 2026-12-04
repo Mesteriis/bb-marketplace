@@ -75,8 +75,8 @@ test("irpf: решения года и резидентство идемпоте
   assert.deepEqual(await call("irpf.saveSettings", settings), { settings, changed: false, warnings: [] });
   await assert.rejects(call("irpf.saveSettings", { ...settings, advanceRatePercent: 21 }), { code: "invalid" });
 
-  const residence = await call<{ rows: { year: number; country: string; stored: boolean }[] }>("irpf.residence");
-  assert.deepEqual(residence.rows.map(row => [row.year, row.country, row.stored]), [[2026, "ES", false]]);
+  const residence = await call<{ rows: { year: number; es: { status: string }; ru: { status: string }; stored: boolean }[] }>("irpf.residence");
+  assert.deepEqual(residence.rows.map(row => [row.year, row.es.status, row.ru.status, row.stored]), [[2026, "resident", "nonresident", false]]);
 
   const add = (input: object) => call("taxArchive.add", input);
   await add({ kind: "period", id: "per-3t", taxpayerId: "tp", year: 2026, code: "3T" });
@@ -90,13 +90,14 @@ test("irpf: решения года и резидентство идемпоте
   assert.deepEqual([annual.status, annual.advancesMinor, annual.foreign.state], ["estimated", "281785", "off"]);
   assert.deepEqual(annual.advances.find(row => row.quarter === 3), { quarter: 3, filedMinor: "281785", estimateMinor: "0", note: null });
 
-  const on = { year: 2026, country: "ES", source: "Синтетика: решение владельца", review: "needs_review", includeForeign: true };
+  const on = { year: 2026, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: null }, source: "Синтетика: решение владельца",
+    review: "needs_review", includeForeign: true };
   assert.deepEqual(await call("irpf.saveResidence", on), { residence: on, changed: true });
   assert.deepEqual(await call("irpf.saveResidence", on), { residence: on, changed: false });
   const withForeign = await call<AnnualView>("irpf.annual", { year: 2026 });
   assert.equal(withForeign.foreign.state, "counted");
   assert.equal(withForeign.resultMinor, annual.resultMinor);
-  await call("irpf.saveResidence", { ...on, country: "RU", includeForeign: false });
+  await call("irpf.saveResidence", { ...on, es: { status: "nonresident" }, ru: { status: "resident", daysInRussia: 200 }, includeForeign: false });
   assert.equal((await call<AnnualView>("irpf.annual", { year: 2026 })).status, "non_resident");
 });
 

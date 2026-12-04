@@ -7,6 +7,9 @@ import { Notice } from "../kit/notice.tsx";
 import type { IrpfScreenProps, ResidenceRow } from "./index.tsx";
 import { settingsDraft, settingsOf } from "./model.ts";
 
+type Status = "resident" | "nonresident";
+const statusText: Record<Status, string> = { resident: "резидент", nonresident: "нерезидент" };
+
 /** «Решения года»: tax residence of the year with «Учитывать доход из России», the advance rate and the figures. */
 export function SettingsBlock(props: IrpfScreenProps) {
   const { residence, settings, year } = props;
@@ -18,9 +21,9 @@ export function SettingsBlock(props: IrpfScreenProps) {
       {residence.status === "ready" && <>
         <ResidenceForm key={year} year={year} row={residence.value.find(row => row.year === year) ?? null} save={props.saveResidence} />
         <ul className="ledger-irpf-list ledger-irpf-muted" aria-label="Резидентство по годам">
-          {residence.value.map(row => <li key={row.year}>{row.year}: {row.country === "ES" ? "Испания" : "Россия"}
-            {row.stored ? "" : " (по умолчанию)"} · {row.review === "confirmed" ? "подтверждено" : "ждёт PBA и юристов"}
-            {row.includeForeign ? " · доход из России учитывается" : ""}</li>)}
+          {residence.value.map(row => <li key={row.year}>{row.year}: Испания — {statusText[row.es.status]}, Россия — {statusText[row.ru.status]}
+            {row.ru.daysInRussia === null ? "" : ` (${row.ru.daysInRussia} дн.)`}{row.stored ? "" : " (по умолчанию)"} ·
+            {" "}{row.review === "confirmed" ? "подтверждено" : "ждёт PBA и юристов"}{row.includeForeign ? " · Россия учитывается в расчётах" : ""}</li>)}
         </ul>
       </>}
     </section>
@@ -35,29 +38,33 @@ export function SettingsBlock(props: IrpfScreenProps) {
 
 function ResidenceForm({ year, row, save }: { year: number; row: ResidenceRow | null; save: IrpfScreenProps["saveResidence"] }) {
   const action = useAction();
-  const [country, setCountry] = useState<"ES" | "RU">(row?.country ?? "ES");
+  const [es, setEs] = useState<Status>(row?.es.status ?? "resident");
+  const [ru, setRu] = useState<Status>(row?.ru.status ?? "nonresident");
+  const [days, setDays] = useState(row?.ru.daysInRussia === null || row?.ru.daysInRussia === undefined ? "" : String(row.ru.daysInRussia));
   const [source, setSource] = useState(row?.stored ? row.source : "");
-  const [foreign, setForeign] = useState(row?.includeForeign ?? false);
   const [confirmed, setConfirmed] = useState(row?.review === "confirmed");
   return <form className="ledger-irpf-form" aria-label={`Резидентство ${year}`} onSubmit={event => {
     event.preventDefault();
     void action.run(async () => {
-      await save({ year, country, source: source.trim() || "Решение владельца", review: confirmed ? "confirmed" : "needs_review",
-        includeForeign: foreign });
+      if (days.trim() && !/^\d{1,3}$/u.test(days.trim())) throw new Error("Дни в России — целое число от 0 до 366.");
+      await save({ year, es: { status: es }, ru: { status: ru, daysInRussia: days.trim() ? Number(days.trim()) : null },
+        source: source.trim() || "Решение владельца", review: confirmed ? "confirmed" : "needs_review", includeForeign: row?.includeForeign ?? false });
       return "Сохранено.";
     });
   }}>
     {row && !row.stored && <p className="ledger-irpf-muted">{row.source}</p>}
     <FieldGrid>
-      <Field label={`Резидент в ${year}`}>{control => <select {...control} value={country}
-        onChange={event => setCountry(event.target.value as "ES" | "RU")}>
-        <option value="ES">Испания</option><option value="RU">Россия</option>
+      <Field label={`Испания, ${year}`}>{control => <select {...control} value={es} onChange={event => setEs(event.target.value as Status)}>
+        <option value="resident">Резидент</option><option value="nonresident">Нерезидент</option>
       </select>}</Field>
+      <Field label={`Россия, ${year}`}>{control => <select {...control} value={ru} onChange={event => setRu(event.target.value as Status)}>
+        <option value="resident">Резидент</option><option value="nonresident">Нерезидент</option>
+      </select>}</Field>
+      <Field label="Дней в России" hint="Необязательно; 183 и больше — резидент (ст. 207 НК РФ)">{control => <input {...control} value={days}
+        inputMode="numeric" onChange={event => setDays(event.target.value)} />}</Field>
       <Field label="Источник" hint="Документ или чьё решение">{control => <input {...control} value={source} maxLength={500}
         onChange={event => setSource(event.target.value)} />}</Field>
     </FieldGrid>
-    <label className="ledger-irpf-check-row"><input type="checkbox" checked={foreign} onChange={event => setForeign(event.target.checked)} />
-      Учитывать доход из России {year} (справочно в модели 100)</label>
     <label className="ledger-irpf-check-row"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
       Подтверждено PBA и юристами</label>
     <div className="ledger-irpf-actions"><Button rank="primary" type="submit" disabled={action.busy}>Сохранить резидентство</Button></div>

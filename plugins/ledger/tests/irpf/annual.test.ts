@@ -61,7 +61,7 @@ test("ЭКОС выключен — в 100 нет; включён — отдел
 });
 
 test("резидент России в 2026 — модель 100 не считается", () => {
-  const residence = { ...residenceFor([], 2026), country: "RU" as const, source: "Синтетика" };
+  const residence = { ...residenceFor([], 2026), es: { status: "nonresident" as const }, source: "Синтетика" };
   const view = annualEstimate({ ...base, residence });
   assert.deepEqual([view.status, view.resultMinor], ["non_resident", null]);
 });

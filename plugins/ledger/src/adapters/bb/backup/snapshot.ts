@@ -14,7 +14,7 @@ import { verifyZenmoneyRows, zenmoneyTables } from "../zenmoney/schema.ts";
 import { subscriptionTables, verifySubscriptionRows } from "../subscriptions/schema.ts";
 import { spainTaxTables, verifySpainTaxRows } from "../spain-tax/schema.ts";
 import { irpfFirstTables, irpfRulesTable, irpfTables, verifyIrpfRows } from "../irpf/schema.ts";
-import { migrateInvoiceRegimes } from "../spain-tax/store.ts";
+import { migrateInvoiceRegimes, migrateResidence } from "../spain-tax/store.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
 import { verifyLedgerData } from "./verify.ts";
@@ -231,6 +231,8 @@ export function restore(db: ImportDatabase, snapshot: Snapshot) {
     insert(db, columns, snapshot);
     // Copies up to af0c7694 name regime 4 `non_eu_reverse`.
     migrateInvoiceRegimes(db);
+    // Copies up to 709cad18 keep one country of residence a year.
+    migrateResidence(db);
   });
 }
 

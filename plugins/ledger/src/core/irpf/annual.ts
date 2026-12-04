@@ -5,14 +5,14 @@
 import { simplifiedAllowance } from "../tax-forecast/irpf.ts";
 import { ratio } from "../tax-forecast/money.ts";
 import { euro, romanQuarter } from "../spain-tax/text.ts";
-import type { TaxResidence } from "../spain-tax/residence.ts";
+import type { residenceFor } from "../spain-tax/residence.ts";
 import type { AnnualView } from "./contract.ts";
 import { cuotaIntegra, cuotaOf, scalesFor, type Scale } from "./scales.ts";
 import type { IrpfYearSettings } from "./settings.ts";
 
 export type AnnualQuarter = { quarter: number; filedMinor: string | null; estimateMinor: string | null; state: string };
 export type AnnualInput = {
-  year: number; residence: TaxResidence & { stored: boolean }; settings: IrpfYearSettings; method: "normal" | "simplified";
+  year: number; residence: ReturnType<typeof residenceFor>; settings: IrpfYearSettings; method: "normal" | "simplified";
   /** Paid invoices to clients in EUR of the year (as the tax target counts them). */
   incomeMinor: string;
   /** IRPF deductions of the year: expenses and depreciation. */
@@ -66,10 +66,10 @@ export function annualEstimate(input: AnnualInput): AnnualView {
     advancesMinor: advancesTotal.toString(), withholdingMinor: withholding.toString(), advances, assumptions: annualAssumptions,
   };
   const notes: string[] = [];
-  if (residence.country !== "ES") {
+  if (residence.es.status !== "resident") {
     return { ...common, status: "non_resident", state: zeroScale("Estatal"), region: zeroScale("Cataluña"), cuotaMinor: null,
       resultMinor: null, lines: [], foreign: { state: "off" },
-      notes: [`Налоговое резидентство ${year}: ${residence.country} — модель 100 как резидент Испании не считается (${residence.source}).`] };
+      notes: [`Налоговое резидентство ${year}: не резидент Испании — модель 100 как резидент не считается (${residence.source}).`] };
   }
   if (!scales) {
     return { ...common, status: "unsupported", state: zeroScale("Estatal"), region: zeroScale("Cataluña"), cuotaMinor: null,

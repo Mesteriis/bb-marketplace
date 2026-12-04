@@ -2,7 +2,7 @@
 // their journal. Everything else is counted again from the operations, expenses and invoices.
 import { invoiceId, readInvoiceDecision } from "../../../core/spain-tax/invoices.ts";
 import { filedInput } from "../../../core/spain-tax/contract.ts";
-import { taxResidence } from "../../../core/spain-tax/residence.ts";
+import { readResidence } from "../../../core/spain-tax/residence.ts";
 import { supplierDecision } from "../../../core/spain-tax/suppliers.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -45,7 +45,7 @@ export function verifySpainTaxRows(db: ImportDatabase) {
     requireIntegrity(filedInput.safeParse(parseJson(row.body)).data?.declarationId === row.declaration_id);
   }
   for (const row of db.prepare(`SELECT year, body FROM main.${taxResidenceTable}`).all()) {
-    requireIntegrity(taxResidence.safeParse(parseJson(row.body)).data?.year === row.year);
+    requireIntegrity(readResidence(parseJson(row.body))?.year === row.year);
   }
   for (const row of db.prepare(`SELECT detail FROM main.${spainJournalTable}`).all()) parseJson(row.detail);
 }
