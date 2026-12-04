@@ -125,6 +125,7 @@ function scheduleIn(row: RecurringPayment, from: string, through: string) {
 const dayText = (date: string) => date.split("-").reverse().join(".");
 /** A charge closes one deadline: the nearest unpaid one from 10 days after it to 20 days before it. */
 export const matchWindow = { early: 10, late: 20 } as const;
+const periodLength: Record<Period, number> = { week: 7, month: 31, quarter: 92, year: 366 };
 
 /**
  * Charges against the schedule's deadlines one to one, in the order of the charges: each takes the nearest deadline not
@@ -144,6 +145,13 @@ function matchCharges(payment: RecurringPayment, from: string, through: string) 
       const offset = daysBetween(date, charge.date);
       if (matched.has(date) || offset < -matchWindow.early || offset > matchWindow.late) continue;
       if (best === null || Math.abs(offset) < Math.abs(daysBetween(best, charge.date))) best = date;
+    }
+    // Late beyond the window: the charge closes its own overdue deadline (the earliest unpaid one before it, not older than
+    // a period and the window) rather than the next one it is early for.
+    if (best === null || daysBetween(best, charge.date) < 0) {
+      const overdue = deadlines.find(date => !matched.has(date) && daysBetween(date, charge.date) >= 0
+        && daysBetween(date, charge.date) <= periodLength[payment.period] + matchWindow.late);
+      if (overdue) best = overdue;
     }
     if (best === null) loose.push(charge);
     else matched.set(best, charge);

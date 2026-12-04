@@ -16,8 +16,11 @@ export type Flow =
   | { side: "income"; minor: bigint };
 
 /** `null` — outside the budget: a transfer, «не учитывать», another currency, an operation of a mandatory payment. */
-export function flowOf(row: BudgetOperation, types: ReadonlyMap<string, Category["type"]>, mandatory: ReadonlySet<string>): Flow | null {
+export function flowOf(row: BudgetOperation, types: ReadonlyMap<string, Category["type"]>, mandatory: ReadonlySet<string>,
+  waiting?: ReadonlySet<string>): Flow | null {
   if (neutralSpheres.has(row.sphere) || row.currency !== budgetCurrency[row.region]) return null;
+  // A cash deposit waiting for the owner's word («Это наличные» / «Не наличные») is neither income nor spending yet.
+  if (waiting?.has(JSON.stringify([row.account, row.id]))) return null;
   const minor = BigInt(row.minor);
   const type = row.category ? types.get(row.category) : undefined;
   const side = type ?? (minor < 0n ? "expense" : "income");

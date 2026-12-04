@@ -44,7 +44,8 @@ export function openExchanges(db: ImportDatabase, personal: { all(): Promise<Per
   const viewOf = (rows: readonly PersonalOperation[], pair: { from: Key; to: Key; at: string }): ExchangePairView | null => {
     const from = rows.find(row => same(row, pair.from));
     const to = rows.find(row => same(row, pair.to));
-    if (!from || !to) return null;
+    // A side no longer marked «Обмен валюты» breaks the pair: no rate is shown for money that counts again.
+    if (!from || !to || from.sphere !== "exchange" || to.sphere !== "exchange") return null;
     const side = (row: PersonalOperation) => ({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency,
       description: row.description });
     return { from: side(from), to: side(to), rate: exchangeRate(from.minor, to.minor), at: pair.at };
@@ -70,6 +71,12 @@ export function openExchanges(db: ImportDatabase, personal: { all(): Promise<Per
         }
         if (debit.sphere !== "exchange" || credit.sphere !== "exchange") {
           throw new ExchangeError("conflict", "Сначала отметьте обе операции как «Обмен валюты».");
+        }
+        // Broken pairs (a side unmarked since) give way to the new link.
+        for (const pair of stored()) {
+          if (viewOf(rows, pair)) continue;
+          db.prepare(`DELETE FROM ${exchangePairsTable} WHERE from_account=? AND from_id=? AND to_account=? AND to_id=?`)
+            .run(pair.from.account, pair.from.id, pair.to.account, pair.to.id);
         }
         if (stored().some(pair => (pair.from.account === from.account && pair.from.id === from.id) || (pair.to.account === to.account && pair.to.id === to.id))) {
           throw new ExchangeError("conflict", "Операция уже связана в другом обмене.");

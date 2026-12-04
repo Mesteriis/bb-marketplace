@@ -105,9 +105,11 @@ export function createBudget(deps: BudgetDeps) {
       const { rows, categories, payments, refs, operations } = await facts();
       const taxes: BudgetTaxes = deps.taxes ? await deps.taxes(month) : { rows: [], notes: [], reserve: null };
       const mandatory = mandatoryMonth({ month, today, categories, recurring: payments, taxes: taxes.rows, credits: credits() });
-      const budget = budgetMonth({ month, today, categories, operations, limits: store.limits(), mandatory, mandatoryRefs: refs,
-        ...taxes.reserve ? { taxReserve: { ES: taxes.reserve.minor } } : {} });
       const suggestions = deps.cash.suggestionsOf(rows);
+      const waitingRefs = new Set(suggestions.filter(row => row.kind === "deposit")
+        .map(row => JSON.stringify([row.operation.account, row.operation.id])));
+      const budget = budgetMonth({ month, today, categories, operations, limits: store.limits(), mandatory, mandatoryRefs: refs, waitingRefs,
+        ...taxes.reserve ? { taxReserve: { ES: taxes.reserve.minor } } : {} });
       const regular = (region: Region) => payments
         .filter(row => row.region === region && !(row.owner ?? mandatoryByDefault(row.category, categories)))
         .map(row => ({ subscriptionId: row.id, title: row.title, expectedMinor: row.expectedMinor, owner: row.owner }))
@@ -136,11 +138,13 @@ export function createBudget(deps: BudgetDeps) {
      */
     async card(month: string) {
       const today = deps.today();
-      const { categories, payments, refs, operations } = await facts();
+      const { rows, categories, payments, refs, operations } = await facts();
+      const waitingRefs = new Set(deps.cash.suggestionsOf(rows).filter(row => row.kind === "deposit")
+        .map(row => JSON.stringify([row.operation.account, row.operation.id])));
       const counted = deps.taxes?.ready?.(month) ?? null;
       const taxes = counted ? await counted : null;
       const mandatory = mandatoryMonth({ month, today, categories, recurring: payments, taxes: taxes?.rows ?? [], credits: credits() });
-      const budget = budgetMonth({ month, today, categories, operations, limits: store.limits(), mandatory, mandatoryRefs: refs });
+      const budget = budgetMonth({ month, today, categories, operations, limits: store.limits(), mandatory, mandatoryRefs: refs, waitingRefs });
       const exchange = exchangeMonth(month, operations);
       const region = (name: Region) => ({ currency: budget[name].currency, spentMinor: budget[name].spentMinor, budgetMinor: budget[name].budgetMinor,
         mandatoryLeftMinor: budget[name].mandatory.leftMinor, exchange: exchange[name] });

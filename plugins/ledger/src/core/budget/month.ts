@@ -53,6 +53,8 @@ export function budgetMonth(input: {
   limits: readonly LimitVersion[]; mandatory: MandatoryMonth; mandatoryRefs: ReadonlySet<string>;
   /** «Отложить на налоги» of the month (the tax target's set-aside, Spain): it replaces the tax deadlines in the free money. */
   taxReserve?: Partial<Record<Region, string>>;
+  /** Cash deposits waiting for the owner's word: out of income and spending until then. */
+  waitingRefs?: ReadonlySet<string>;
 }): BudgetMonth {
   const { month } = input;
   const types = new Map(input.categories.map(row => [row.id, row.type]));
@@ -66,7 +68,7 @@ export function budgetMonth(input: {
     const period = row.date.slice(0, 7);
     const current = period === month;
     if (!current && !earlier.has(period)) continue;
-    const flow = flowOf(row, types, input.mandatoryRefs);
+    const flow = flowOf(row, types, input.mandatoryRefs, input.waitingRefs);
     if (!flow) continue;
     const own = acc[row.region];
     if (flow.side === "income") {

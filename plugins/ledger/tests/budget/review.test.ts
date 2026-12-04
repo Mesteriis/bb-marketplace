@@ -67,3 +67,12 @@ test("ревью Н2: возврат покупки с «cajero» в описа�
   assert.equal(cashKind("Compra en tienda junto al cajero", "-1500", null), null);
   assert.equal(cashKind("Ingreso en efectivo · Bbva oficina", "1500", null), "deposit");
 });
+
+test("ревью 2 Н-6: оплата 26.12 позже окна +20 закрывает свой просроченный срок 01.12, а не январский", () => {
+  const late = rent([{ account: "b", id: "p11", date: "2026-11-01", minor: "-120000" }, { account: "b", id: "p12", date: "2026-12-26", minor: "-120000" }]);
+  assert.deepEqual(rows("2026-12", "2027-01-10", late).rows.map(row => [row.date, row.status, row.note]), [["2026-12-01", "paid", "Оплачено 26.12.2026."]]);
+  assert.deepEqual(rows("2027-01", "2027-01-10", late).rows.map(row => [row.date, row.status]), [["2027-01-01", "overdue"]]);
+  // An early payment still closes the next deadline when the current one is paid.
+  const early = rent([{ account: "b", id: "p11", date: "2026-11-01", minor: "-120000" }, { account: "b", id: "p12", date: "2026-11-28", minor: "-120000" }]);
+  assert.deepEqual(rows("2026-12", "2026-12-10", early).rows.map(row => [row.date, row.status]), [["2026-12-01", "paid"]]);
+});

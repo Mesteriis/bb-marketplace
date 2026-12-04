@@ -94,3 +94,25 @@ test("кошелёк: накопления 100 € при заведении; в
   assert.deepEqual(after.ES.cash.wallets.map(row => [row.shortMinor, row.shortSince]), [["0", null]]);
   assert.deepEqual(figures(after), [["ES", "0", "0", "0", "30000"], ["RU", "0", "0", "0", "0"]]);
 });
+
+test("ревью 2 Н-4/Н-5: снятие отметки «Обмен» разрывает пару; внесение наличных до решения — не доход", async t => {
+  const { call, load } = await profile(t);
+  const ru = await call<{ id: string }>("accounts.create", ruAccount);
+  const lt = await call<{ id: string }>("accounts.create", revolut);
+  const es = await call<{ id: string }>("accounts.create", bbva);
+  await load(ru.id, ["r1,2026-11-10,-100000.00,RUB,Перевод по номеру телефона · Синтетический Знакомый"]);
+  await load(lt.id, ["e1,2026-11-11,1050.00,EUR,Transfer from SYNTHETIC FRIEND"]);
+  await load(es.id, ["d1,2026-11-12,400.00,EUR,Ingreso en efectivo · Bbva oficina 0182-0001"]);
+  // «Ingreso en efectivo» waits for the owner's word: neither income nor spending until then.
+  assert.deepEqual(figures(await month(call)), [["ES", "105000", "0", "0", "0"], ["RU", "0", "10000000", "0", "0"]]);
+  await call("personal.label", { operations: [{ account: ru.id, id: "r1" }, { account: lt.id, id: "e1" }], sphere: "exchange" });
+  await call("personal.linkExchange", { from: { account: ru.id, id: "r1" }, to: { account: lt.id, id: "e1" } });
+  assert.equal((await month(call)).exchangePairs.length, 1);
+  await call("personal.label", { operations: [{ account: lt.id, id: "e1" }], clear: true });
+  const broken = await month(call);
+  assert.deepEqual(broken.exchangePairs, []);
+  assert.deepEqual(figures(broken), [["ES", "105000", "0", "0", "0"], ["RU", "0", "0", "10000000", "0"]]);
+  // Marked again, the pair can be linked again.
+  await call("personal.label", { operations: [{ account: lt.id, id: "e1" }], sphere: "exchange" });
+  assert.equal((await call<{ rate: string }>("personal.linkExchange", { from: { account: ru.id, id: "r1" }, to: { account: lt.id, id: "e1" } })).rate, "95,24");
+});
