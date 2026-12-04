@@ -6,7 +6,7 @@ import { ndflYear, type NdflMonth } from "../../../core/russia-tax/ndfl.ts";
 import type { RussiaYearView } from "../../../core/russia-tax/contract.ts";
 import { residenceFor, residenceWarning, taxResidence, type TaxResidence } from "../../../core/spain-tax/residence.ts";
 
-type TaxMonth = { month: string; document: string; accruedMinor: string | null; ndflMinor: string | null; taxableYtdMinor: string | null;
+type TaxMonth = { month: string; contractId: string; document: string; accruedMinor: string | null; ndflMinor: string | null; taxableYtdMinor: string | null;
   paidOn: string | null };
 
 export type RussiaTaxDeps = {
@@ -54,6 +54,14 @@ export function createRussiaTax(deps: RussiaTaxDeps) {
       byMonth.set(row.month, { ...known, accruedMinor: add(known.accruedMinor, row.accruedMinor), ndflMinor: add(known.ndflMinor, row.ndflMinor),
         taxableYtdMinor: add(known.taxableYtdMinor, row.taxableYtdMinor),
         paidOn: [known.paidOn, row.paidOn].filter((day): day is string => Boolean(day)).sort().at(-1) ?? null });
+    }
+    // A month without the payslip of a contract that has others this year: its НДФЛ and taxable income to date are
+    // unknown (a partial «Общий облагаемый доход» would make the base go negative) — unread; the accrued stays.
+    const contracts = new Set(rows.map(row => row.contractId));
+    const seen = new Map<string, Set<string>>();
+    for (const row of rows) seen.set(row.month, (seen.get(row.month) ?? new Set()).add(row.contractId));
+    for (const [month, ids] of seen) {
+      if (ids.size < contracts.size) byMonth.set(month, { ...byMonth.get(month)!, ndflMinor: null, taxableYtdMinor: null });
     }
     return { rows: [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month)), startMonth };
   }

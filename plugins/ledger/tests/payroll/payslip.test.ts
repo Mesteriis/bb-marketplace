@@ -60,3 +60,10 @@ test("строка, похожая на НДФЛ, но без периода и 
   const parsed = parsePayslip(novemberWith(["НДФЛ нояб. 2026 12 000,00", "НДФЛ с доходов свыше лимита (перерасчёт)"]));
   assert.deepEqual([parsed?.accruedMinor, parsed?.ndflMinor], ["35800621", null]);
 });
+
+test("«НДФЛ к возврату» вычитается; «Вычет по НДФЛ код …» — не удержание; строки НДФЛ больше «Удержано» — не прочитано", () => {
+  assert.equal(parsePayslip(novemberWith(["НДФЛ нояб. 2026 48 662,00", "НДФЛ к возврату нояб. 2026 2 000,00"]))?.ndflMinor, "4666200");
+  assert.equal(parsePayslip(novemberWith(["НДФЛ нояб. 2026 48 662,00", "Вычет по НДФЛ код 126 нояб. 2026 1 400,00"]))?.ndflMinor, "4866200");
+  // 48 662 + 5 000 > «Удержано: 48 662,00»: some line is not what it seems — the month is unread, not over-counted.
+  assert.equal(parsePayslip(novemberWith(["НДФЛ нояб. 2026 48 662,00", "НДФЛ (15%) нояб. 2026 5 000,00"]))?.ndflMinor, null);
+});

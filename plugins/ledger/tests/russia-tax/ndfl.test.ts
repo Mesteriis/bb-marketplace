@@ -94,3 +94,10 @@ test("пропущенные первые месяцы года — «нет д�
   const started = ndflYear({ year: 2026, today: "2026-12-04", status: "nonresident", remote: true, months: rows, startMonth: "2026-03" });
   assert.deepEqual([started.months[0].month, started.months.length, started.complete], ["2026-03", 9, true]);
 });
+
+test("«Общий облагаемый доход» меньше уже набранной базы не читается: месяц по «Начислено», не в минус", () => {
+  const rows = ytdMonths(["3770000", "3770000", "3770000"]);
+  rows[1] = { ...rows[1], taxableYtdMinor: "10000000" };
+  const view = ndflYear({ year: 2026, today: "2026-04-10", status: "nonresident", remote: true, months: rows });
+  assert.deepEqual(view.months.map(row => [row.baseMinor, row.baseFrom]), [["29000000", "taxable"], ["30000000", "accrued"], ["28000000", "taxable"]]);
+});

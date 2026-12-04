@@ -65,7 +65,8 @@ export function ndflYear(input: NdflInput): NdflView {
   const months = span(input.year, input.today, input.months, input.startMonth ?? null).map(month => {
     const row = byMonth.get(month);
     const state = !row ? "missing" as const : row.accruedMinor === null || row.ndflMinor === null ? "unrecognized" as const : "ok" as const;
-    const ytd = row?.taxableYtdMinor ?? null;
+    // A taxable income to date below the base so far does not read (never a negative month): «Начислено» instead.
+    const ytd = row?.taxableYtdMinor != null && BigInt(row.taxableYtdMinor) >= cumulative ? row.taxableYtdMinor : null;
     const baseFrom = ytd !== null ? "taxable" as const : row?.accruedMinor != null ? "accrued" as const : null;
     const before = cumulative;
     if (baseFrom === "taxable") cumulative = BigInt(ytd!);

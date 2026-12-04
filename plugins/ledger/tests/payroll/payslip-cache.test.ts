@@ -43,5 +43,5 @@ test("кеш листков: постоянная ошибка разбора к
   const { db, registry } = await profile(t);
   const broken = openPayslips(db, registry, async () => { throw new PdfTextError("Файл не читается как PDF.", true); });
   assert.deepEqual(await broken.forContract(owner, employment), [{ month: "2026-10", document: "october", payments: null }]);
-  assert.deepEqual(rows(db), [{ parser: 3, result: "null" }]);
+  assert.deepEqual(rows(db), [{ parser: 4, result: "null" }]);
 });
