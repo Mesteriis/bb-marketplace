@@ -67,7 +67,7 @@ gestoría (PBA), настраивается и несёт `review: "needs_review
 | 1 `es_vat` — испанский IVA в счёте | маркетплейс с испанским IVA 21 %, gestoría | к вычету: 28/29 (база и IVA из расхода) | — |
 | 2 `eu_reverse` — поставщик ЕС, «inversión del sujeto pasivo, IVA 0 %» | ирландский сервис ИИ после указания NIF-IVA | начислено 10/11 и к вычету 36/37, 21 % | клава I, номер НДС из счёта |
 | 3 `eu_charged` — поставщик ЕС начислил испанский IVA без NIF-IVA покупателя (OSS/B2C) | тот же сервис до смены | IVA не вычитается: «IVA начислен поставщиком ЕС как частному лицу — к вычету нельзя; попросите исправленный счёт»; база — расход IRPF вместе с IVA (срез B) | — |
-| 4 `non_eu_reverse` — продавец вне ЕС, «inversión del sujeto pasivo, IVA 0 %» | продавец из Гонконга через маркетплейс | ISP ст. 84.Uno.2º: начислено 12/13 и к вычету 28/29 | — |
+| 4 `foreign_reverse` (до среза B — `non_eu_reverse`) — продавец не установлен в Испании, «inversión del sujeto pasivo, IVA 0 %» | продавец из Гонконга через маркетплейс | ISP ст. 84.Uno.2º: начислено 12/13 и к вычету 28/29 | — |
 | 5 `no_invoice` — квитанция без выделенного IVA или без счёта | | не вычитается: «нет фактуры с IVA» | — |
 
 - Режим 3: IVA, начисленный без основания (indebidamente repercutido), не вычитается — ст. 94.Tres LIVA, TJUE C-628/16
@@ -268,7 +268,7 @@ af0c7694.
 ### RPC (область `archive`, сеанс владельца)
 
 - `irpf.deductions({ year })` — вычеты по кварталам с источниками, амортизация, кандидаты.
-- `irpf.assets({ year })`, `irpf.previewAsset(...)`, `irpf.saveAsset(...)`, `irpf.removeAsset({ id })`.
+- `irpf.previewAsset(...)`, `irpf.saveAsset(...)`, `irpf.removeAsset({ id })`; реестр с амортизацией года — в `irpf.deductions`.
 - `irpf.annual({ year })` — оценка модели 100.
 - `irpf.settings({ year })` / `irpf.saveSettings(...)` — решения года; `irpf.residence()` / `irpf.saveResidence(...)` —
   резидентство по годам (2026 = ES по умолчанию). Все записи идемпотентны и в журнале.

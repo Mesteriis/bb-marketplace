@@ -14,7 +14,7 @@
 | `es_vat` — испанский IVA в счёте | к вычету 28/29 (база и IVA расхода) | — | LIVA ст. 92–94 |
 | `eu_reverse` — поставщик ЕС, inversión del sujeto pasivo | начислено 10/11, к вычету 36/37 | клава I | LIVA ст. 69.Uno.1º, 84.Uno.2º |
 | `eu_charged` — поставщик ЕС начислил испанский IVA без NIF-IVA покупателя | не вычитается | — | LIVA ст. 94.Tres; TJUE C-628/16 (Kreuzmayr); критерий AEAT «regularización íntegra» — сомнение, `needs_review` |
-| `non_eu_reverse` — продавец вне ЕС, inversión del sujeto pasivo | начислено 12/13, к вычету 28/29 | — | LIVA ст. 84.Uno.2º |
+| `foreign_reverse` — продавец не установлен в Испании (вне ЕС или из ЕС с испанским N-номером), inversión del sujeto pasivo | начислено 12/13, к вычету 28/29 | — | LIVA ст. 84.Uno.2º; до af0c7694 — `non_eu_reverse`, переписывается миграцией |
 | `no_invoice` — без выделенного IVA или без счёта | не вычитается | — | LIVA ст. 97 (право на вычет требует фактуры) |
 
 Продажи: Испания — 21 % (07/08/09); ЕС B2B с номером НДС — prestación intracomunitaria (59, 349 клава S); третья
