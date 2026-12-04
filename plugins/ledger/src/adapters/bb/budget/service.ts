@@ -1,0 +1,145 @@
+// The family budget over the plugin's own data: labelled operations, subscriptions, the tax deadlines, credit cards,
+// wallets and the owner's limits. Reads write nothing of their own.
+import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
+import { balanceSummary, type StoredBalance } from "../../../core/accounts/balances.ts";
+import type { BudgetMonthView } from "../../../core/budget/contract.ts";
+import { budgetCurrency, shiftMonth, type BudgetOperation } from "../../../core/budget/flows.ts";
+import { proposeLimits, versionFor, type LimitVersion } from "../../../core/budget/limits.ts";
+import {
+  mandatoryMonth, mandatoryRefs, type CreditDebt, type RecurringPayment, type TaxDue,
+} from "../../../core/budget/mandatory.ts";
+import { budgetMonth } from "../../../core/budget/month.ts";
+import type { Category } from "../../../core/personal/categories.ts";
+import type { PersonalOperation } from "../../../core/personal/contract.ts";
+import { regionOf, type Region } from "../../../core/personal/summary.ts";
+import type { Subscription } from "../../../core/subscriptions/model.ts";
+import type { Cash } from "../accounts/cash.ts";
+import type { ImportDatabase } from "../import.ts";
+import { registryTransaction } from "../registry/migration.ts";
+import type { BudgetStore } from "./store.ts";
+
+export class BudgetError extends Error {
+  readonly code: "invalid" | "not_found" | "conflict";
+  constructor(code: BudgetError["code"], message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+type Actor = { id: string };
+export type BudgetDeps = {
+  db: ImportDatabase; store: BudgetStore; cash: Cash; today(): string;
+  personal: { all(): Promise<PersonalOperation[]>; categories(): { categories: Category[] } };
+  subscriptions: { full(): Promise<{ subscriptions: Subscription[]; bounds: ReadonlyMap<string, { minMinor?: string; maxMinor?: string }> }> };
+  accounts: { views(): AccountView[]; balances(): StoredBalance[] };
+  /** Spain's tax deadlines of the month (130, 303, 100), estimates; `notes` say what could not be counted. */
+  taxes?(month: string): Promise<{ rows: TaxDue[]; notes: string[] }>;
+};
+
+const operationOf = (row: PersonalOperation): BudgetOperation => ({
+  account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency, region: row.region,
+  sphere: row.sphere, category: row.category,
+});
+
+export function createBudget(deps: BudgetDeps) {
+  const { store } = deps;
+
+  /** Regular payments that can be mandatory: in the forecast, not hidden, cancelled or a twin. */
+  function recurring(subscriptions: readonly Subscription[], bounds: ReadonlyMap<string, { minMinor?: string; maxMinor?: string }>): RecurringPayment[] {
+    const marks = store.mandatory();
+    return subscriptions.filter(row => !row.hidden && !row.duplicateOf && row.confidence === "high"
+      && row.state !== "cancelled" && row.state !== "likely_cancelled")
+      .map(row => ({
+        id: row.id, title: row.title, region: row.region, currency: row.currency, period: row.period, nextDate: row.nextDate,
+        expectedMinor: row.expectedMinor, ...bounds.get(row.id), category: row.category, owner: marks.get(row.id) ?? null,
+        operations: row.operations.map(charge => ({ account: charge.account, id: charge.id, date: charge.date, minor: charge.minor })),
+      }));
+  }
+
+  function credits(): CreditDebt[] {
+    const open = deps.accounts.views().filter(view => view.kind === "credit" && !view.archived && !view.closedOn);
+    return balanceSummary(open, deps.accounts.balances()).flatMap(group => group.accounts.flatMap(({ id, rows }) => {
+      const view = open.find(row => row.id === id)!;
+      return rows.filter(row => row.debtMinor).map(row => ({ account: id, title: accountTitle(view), region: regionOf(view.country),
+        currency: row.currency, debtMinor: row.debtMinor! }));
+    }));
+  }
+
+  async function facts() {
+    const rows = await deps.personal.all();
+    const { subscriptions, bounds } = await deps.subscriptions.full();
+    const categories = deps.personal.categories().categories;
+    const payments = recurring(subscriptions, bounds);
+    return { rows, categories, payments, refs: mandatoryRefs(payments, categories), operations: rows.map(operationOf) };
+  }
+
+  function requireExpense(id: string, categories: readonly Category[], allowHidden: boolean) {
+    const found = categories.find(row => row.id === id);
+    if (!found) throw new BudgetError("invalid", "Категория не найдена.");
+    if (found.type !== "expense") throw new BudgetError("invalid", "Лимит ставится только категории расхода.");
+    if (found.hidden && !allowHidden) throw new BudgetError("invalid", "Категория скрыта.");
+  }
+
+  return {
+    async month(month: string): Promise<BudgetMonthView> {
+      const today = deps.today();
+      const { rows, categories, payments, refs, operations } = await facts();
+      const taxes = deps.taxes ? await deps.taxes(month) : { rows: [], notes: [] };
+      const mandatory = mandatoryMonth({ month, today, categories, recurring: payments, taxes: taxes.rows, credits: credits() });
+      const budget = budgetMonth({ month, today, categories, operations, limits: store.limits(), mandatory, mandatoryRefs: refs });
+      const suggestions = deps.cash.suggestionsOf(rows);
+      const regionCash = (region: Region) => ({
+        wallets: deps.cash.walletLines(region),
+        suggestions: suggestions.filter(row => row.operation.region === region).map(deps.cash.suggestionView),
+      });
+      return { month, today, ES: { ...budget.ES, cash: regionCash("ES") }, RU: { ...budget.RU, cash: regionCash("RU") }, categories,
+        notes: taxes.notes };
+    },
+
+    async proposeLimits(month: string, region: Region) {
+      const { categories, refs, operations } = await facts();
+      return { month, region, currency: budgetCurrency[region], months: [shiftMonth(month, -3), shiftMonth(month, -2), shiftMonth(month, -1)],
+        rows: proposeLimits({ month, operations, categories, mandatoryRefs: refs })[region] };
+    },
+
+    /** Versions from `from` on; only those that differ from the version in force are written. */
+    saveLimits(actor: Actor, input: { region: Region; from: string; limits: { category: string; minor: string | null }[] }) {
+      const categories = deps.personal.categories().categories;
+      const currency = budgetCurrency[input.region];
+      const unique = new Map(input.limits.map(row => [row.category, row]));
+      if (unique.size !== input.limits.length) throw new BudgetError("invalid", "Категория повторяется в запросе.");
+      for (const row of input.limits) requireExpense(row.category, categories, row.minor === null);
+      return registryTransaction(deps.db, () => {
+        const versions = store.limits();
+        let changed = 0;
+        for (const row of input.limits) {
+          const current = versionFor(versions, input.region, currency, row.category, input.from);
+          if ((current?.minor ?? null) === row.minor && (current || row.minor === null)) continue;
+          const version: LimitVersion = { region: input.region, currency, category: row.category, from: input.from, minor: row.minor };
+          store.saveLimit(actor.id, version);
+          changed++;
+        }
+        if (changed) store.record(actor.id, "limits", { region: input.region, from: input.from, limits: input.limits });
+        return { changed };
+      });
+    },
+
+    limitHistory(region: Region, category?: string) {
+      return { rows: store.limits().filter(row => row.region === region && (!category || row.category === category)) };
+    },
+
+    async setMandatory(actor: Actor, id: string, mandatory: boolean | null) {
+      const { subscriptions } = await deps.subscriptions.full();
+      if (!subscriptions.some(row => row.id === id)) throw new BudgetError("not_found", "Регулярный платёж не найден.");
+      return registryTransaction(deps.db, () => {
+        const before = store.mandatory().get(id) ?? null;
+        if (before === mandatory) return { subscriptionId: id, mandatory, changed: false };
+        store.setMandatory(actor.id, id, mandatory);
+        store.record(actor.id, "mandatory", { id, mandatory });
+        return { subscriptionId: id, mandatory, changed: true };
+      });
+    },
+  };
+}
+
+export type Budget = ReturnType<typeof createBudget>;

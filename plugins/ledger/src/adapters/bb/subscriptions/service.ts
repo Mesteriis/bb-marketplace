@@ -191,6 +191,14 @@ export function createSubscriptions(deps: {
         : new Map<string, { id: string; title: string }>();
     },
 
+    /** Every subscription with its charges, and the amount bounds of the manual ones («Бюджет»: mandatory payments). */
+    async full() {
+      const { subscriptions, decisions } = await state();
+      const bounds = new Map(decisions.flatMap(row => row.kind === "manual" && (row.minMinor || row.maxMinor)
+        ? [[row.id, { minMinor: row.minMinor, maxMinor: row.maxMinor }] as const] : []));
+      return { subscriptions, bounds };
+    },
+
     async list(filter: SubscriptionFilter) {
       const { subscriptions } = await state();
       const today = deps.today();

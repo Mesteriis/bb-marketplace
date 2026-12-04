@@ -16,9 +16,10 @@ const same = (a: OperationKey, b: OperationKey) => a.account === b.account && a.
 
 /** `proposed`: pairs another source already knows are one transfer (both sides of a ZenMoney transfer), in any currency. */
 export function openTransfers(db: ImportDatabase, proposed: () => { from: OperationKey; to: OperationKey }[] = () => []) {
-  // Operations of owner accounts not yet explained otherwise: not an invoice payment, not accounted, not payroll.
+  // Operations of owner accounts not yet explained otherwise: not an invoice payment, not accounted, not payroll. A cash
+  // wallet's operations are linked only through its own ATM suggestions: its spread spending would pair with anything.
   const open = db.prepare(`SELECT o.* FROM ledger_bank_operations o JOIN ${ownerAccountsTable} a ON a.id=o.account
-    WHERE NOT EXISTS (SELECT 1 FROM ledger_bank_payments p WHERE p.account=o.account AND p.id=o.id)
+    WHERE json_extract(a.body, '$.kind')<>'cash' AND NOT EXISTS (SELECT 1 FROM ledger_bank_payments p WHERE p.account=o.account AND p.id=o.id)
       AND NOT EXISTS (SELECT 1 FROM ledger_bank_non_invoice n WHERE n.account=o.account AND n.id=o.id)
       AND NOT EXISTS (SELECT 1 FROM ledger_payroll_marks m WHERE m.account=o.account AND m.id=o.id)
     ORDER BY o.date, o.account, o.id`);
