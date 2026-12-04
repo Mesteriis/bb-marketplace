@@ -31,6 +31,8 @@ export const regionBudget = z.strictObject({
   exchange: exchangeRegion,
   autonomo: z.strictObject({ minor: signedMinor, count: z.int().nonnegative() }),
   income: z.strictObject({ actualMinor: signedMinor, expectedMinor: signedMinor }),
+  freeLines: z.strictObject({ key: z.enum(["income", "mandatory", "budget", "outside", "autonomo", "taxes"]), label: z.string(),
+    minor: signedMinor }).array(),
   mandatory: mandatoryRegion, budgetMinor: unsignedMinor, spentMinor: signedMinor, totalSpentMinor: signedMinor, freeMinor: signedMinor,
   /** Regular payments that are not mandatory now: the owner may mark one. */
   regular: z.strictObject({ subscriptionId: z.string(), title: z.string(), expectedMinor: unsignedMinor, owner: z.boolean().nullable() }).array(),
@@ -56,7 +58,18 @@ export const limitVersionView = z.strictObject({
   region: budgetRegion, currency: z.string(), category: z.string(), from: budgetMonthId, minor: unsignedMinor.nullable(), at: z.iso.datetime(),
 });
 
+const cardRegion = z.strictObject({ currency: z.string(), spentMinor: signedMinor, budgetMinor: unsignedMinor, mandatoryLeftMinor: unsignedMinor,
+  exchange: exchangeRegion });
+export const budgetCardView = z.strictObject({
+  month: budgetMonthId,
+  /** `false` — Spain's tax deadlines are not counted yet for this data version: «обязательных осталось» is without them. */
+  taxes: z.boolean(), ES: cardRegion, RU: cardRegion,
+});
+export type BudgetCardView = z.output<typeof budgetCardView>;
+
 export const budgetRpcSchemas = {
+  /** «Бюджет месяца» on «Обзор»: a light read that never rebuilds the taxes. */
+  "budget.card": { input: z.strictObject({ month: budgetMonthId }), output: budgetCardView },
   "budget.month": { input: z.strictObject({ month: budgetMonthId }), output: budgetMonthView },
   /** The average of the three full months before `month`, rounded up; nothing is saved. */
   "budget.proposeLimits": {

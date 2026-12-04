@@ -22,6 +22,7 @@ export function registerBudget(bb: BbPluginApi, deps: { budget: Budget; cash: Ca
   }
   bb.rpc.register(defineRpcContract(budgetRpcSchemas), {
     "budget.month": ({ month }) => run(() => budget.month(month)),
+    "budget.card": ({ month }) => run(() => budget.card(month)),
     "budget.proposeLimits": ({ month, region }) => run(() => budget.proposeLimits(month, region)),
     "budget.saveLimits": input => run(actor => budget.saveLimits(actor, input)),
     "budget.limitHistory": ({ region, category }) => run(() => budget.limitHistory(region, category)),
@@ -32,10 +33,11 @@ export function registerBudget(bb: BbPluginApi, deps: { budget: Budget; cash: Ca
     "accounts.previewCashBatch": input => run(() => cash.previewBatch(input)),
     "accounts.confirmCashBatch": input => run(actor => cash.confirmBatch(actor, input)),
     "accounts.addCashSource": input => run(actor => cash.addSource(actor, input)),
-    "accounts.confirmCash": ({ operation, wallet }) => run(actor => cash.confirm(actor, operation, wallet)),
+    "accounts.confirmCash": ({ operation, wallet, recount }) => run(actor => cash.confirm(actor, operation, wallet, recount)),
     "accounts.dismissCash": ({ operation }) => run(actor => cash.dismiss(actor, operation)),
     "accounts.previewCashCount": ({ wallet, on, minor }) => run(() => cash.preview(wallet, on, minor)),
     "accounts.applyCashCount": input => run(actor => cash.apply(actor, input)),
     "accounts.cashCounts": ({ wallet }) => run(() => cash.counts(wallet)),
+    "accounts.cashCountHistory": ({ wallet }) => run(() => cash.history(wallet)),
   });
 }

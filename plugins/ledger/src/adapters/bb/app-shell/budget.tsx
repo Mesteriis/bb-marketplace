@@ -58,12 +58,12 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
     }}
     previewBatch={async (region, from, through) => cashRpcSchemas["accounts.previewCashBatch"].output.parse(
       await explained(call("accounts.previewCashBatch", { region, ...from ? { from } : {}, ...through ? { through } : {} })))}
-    confirmBatch={(region, confirmation, from, through) => change("accounts.confirmCashBatch",
-      { region, confirmation, ...from ? { from } : {}, ...through ? { through } : {} })}
+    confirmBatch={(region, confirmation, from, through, recount) => change("accounts.confirmCashBatch",
+      { region, confirmation, ...from ? { from } : {}, ...through ? { through } : {}, ...recount ? { recount } : {} })}
     addSource={input => change("accounts.addCashSource", { id: crypto.randomUUID(), ...input })}
     linkExchange={(from, to) => change("personal.linkExchange", { from: { account: from.account, id: from.id }, to: { account: to.account, id: to.id } })}
     unlinkExchange={(from, to) => change("personal.unlinkExchange", { from: { account: from.account, id: from.id }, to: { account: to.account, id: to.id } })}
-    confirmCash={(operation, wallet) => change("accounts.confirmCash", { operation, ...wallet ? { wallet } : {} })}
+    confirmCash={(operation, wallet, recount) => change("accounts.confirmCash", { operation, ...wallet ? { wallet } : {}, ...recount ? { recount } : {} })}
     dismissCash={operation => change("accounts.dismissCash", { operation })}
     previewCount={async (wallet, on, minor) => cashRpcSchemas["accounts.previewCashCount"].output.parse(
       await explained(call("accounts.previewCashCount", { wallet, on, minor })))}
@@ -77,6 +77,6 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
 /** «Бюджет месяца» on «Обзор»: its own read, beside the cashflow, so the overview does not wait for it. */
 export function ConnectedBudgetCard({ call, navigate }: Pick<LedgerScreenProps, "call" | "navigate">) {
   const { data } = useFinanceData(async () =>
-    budgetRpcSchemas["budget.month"].output.parse(await call("budget.month", { month: thisMonth() })));
+    budgetRpcSchemas["budget.card"].output.parse(await call("budget.card", { month: thisMonth() })));
   return <BudgetCard data={data} open={() => navigate("budget")} />;
 }

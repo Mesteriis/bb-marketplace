@@ -93,8 +93,10 @@ test("проба 2: внесений больше, чем было — «не х
 });
 
 test("проба 2: сверка с остатком больше ожидаемого — по умолчанию «не доход» с пояснением", async t => {
-  const { call } = await profile(t);
+  const { call, es } = await profile(t);
   const wallet = await call<{ id: string }>("accounts.create", { bank: "Наличные EUR", country: "ES", purpose: "personal", kind: "cash", currencies: ["EUR"] });
+  // The period's withdrawal waits for the owner's word: here it was spent by card.
+  await call("accounts.dismissCash", { operation: { account: es, id: "w1" } });
   const first = await call<{ token: string }>("accounts.previewCashCount", { wallet: wallet.id, on: "2026-10-01", minor: "0" });
   await call("accounts.applyCashCount", { wallet: wallet.id, on: "2026-10-01", minor: "0", confirmation: first.token, lines: [] });
   const second = await call<{ token: string; spentMinor: string }>("accounts.previewCashCount", { wallet: wallet.id, on: "2026-10-31", minor: "2500" });

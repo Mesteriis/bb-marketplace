@@ -13,8 +13,8 @@ import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { personalLabelsTable } from "../personal/schema.ts";
 import { registryTransaction } from "../registry/migration.ts";
-import { cashCountsTable, cashDismissedTable, cashTablesDdl, countBody, type CountBody } from "./cash-schema.ts";
-import { accountTransfersTable } from "./schema.ts";
+import { cashCountVersionsTable, cashCountsTable, cashDismissedTable, cashTablesDdl, countBody, type CountBody } from "./cash-schema.ts";
+import { accountBalancesTable, accountTransfersTable } from "./schema.ts";
 import type { AccountStore } from "./store.ts";
 
 type Actor = { id: string };
@@ -46,10 +46,30 @@ export function openCash({ db, accounts, personal }: CashDeps) {
   }
 
   const record = (id: string, row: ReturnType<typeof counts>[number]): CashCountRecord => {
-    const { token, lines, explanation, operations, currency, previous, opening, inMinor, outMinor, spentMinor } = row.body;
+    const { token, lines, explanation, operations, currency, previous, opening, inMinor, outMinor, spentMinor, version, stale } = row.body;
     return { wallet: id, on: row.on, minor: row.minor, currency, previous, opening, inMinor, outMinor, spentMinor, token, lines, explanation,
-      operations, at: row.at };
+      operations, at: row.at, version: version ?? 1, stale: Boolean(stale) };
   };
+
+  /**
+   * A movement dated inside counted time: refused unless the owner asks to count again; then only the last count may be
+   * concerned, and it is marked stale until counted again.
+   */
+  function guard(walletId: string, date: string, recount: boolean | undefined) {
+    const all = counts(walletId);
+    const last = all.at(-1);
+    if (!last || date > last.on) return;
+    const first = all.find(row => row.on >= date)!;
+    if (!recount) {
+      throw new AccountError("conflict", `Операция ${dayText(date)} — в уже сверенном периоде (сверка ${dayText(last.on)}): подтвердите с пересчётом сверки.`);
+    }
+    if (first.on !== last.on || (all.length > 1 && date <= all[all.length - 2].on)) {
+      throw new AccountError("conflict", `Операция ${dayText(date)} — до сверки ${dayText(first.on)}: пересчитать можно только последнюю сверку; отметьте её «Не наличные».`);
+    }
+    if (last.body.stale) return;
+    db.prepare(`UPDATE ${cashCountsTable} SET body=? WHERE wallet=? AND on_date=?`)
+      .run(JSON.stringify(countBody.parse({ ...last.body, stale: true })), walletId, last.on);
+  }
 
   /** ATM operations waiting for the owner, over the labelled operations (a confirmed transfer is labelled `transfer`). */
   function suggestionsOf(rows: readonly PersonalOperation[], range: { from?: string; through?: string } = {}): (CashSuggestion & { accountTitle: string })[] {
@@ -112,16 +132,19 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     const token = sha256(JSON.stringify(["cash-batch-v1", input.region, input.from ?? null, input.through ?? null, walletId,
       items.map(row => [row.operation.account, row.operation.id, row.kind])]));
     return { items, preview: { region: input.region, currency, wallet: walletId, withdrawals: sum("withdrawal"), deposits: sum("deposit"),
-      shortMinor: shortage.shortMinor, shortSince: shortage.since, token } };
+      shortMinor: shortage.shortMinor, shortSince: shortage.since, earliest: items.map(row => row.operation.date).sort()[0] ?? null, token } };
   }
 
   function previewOf(id: string, on: string, minor: string, rows: readonly PersonalOperation[]) {
     const view = wallet(id);
     const all = counts(id);
-    if (all.some(row => row.on === on)) throw new AccountError("conflict", `Сверка на ${dayText(on)} уже есть.`);
-    const last = all.at(-1);
+    const latest = all.at(-1);
+    const recount = Boolean(latest?.body.stale && latest.on === on);
+    if (!recount && all.some(row => row.on === on)) throw new AccountError("conflict", `Сверка на ${dayText(on)} уже есть.`);
+    if (!recount && latest?.body.stale) throw new AccountError("conflict", `Сначала пересчитайте сверку ${dayText(latest.on)}.`);
+    const last = recount ? all.at(-2) : latest;
     const previous = last ? { on: last.on, minor: last.minor } : null;
-    const movements = movementsOf(id);
+    const movements = movementsOf(id).filter(row => !previous || row.date > previous.on);
     let counted;
     try {
       counted = cashCount({ previous, on, minor, movements });
@@ -129,9 +152,14 @@ export function openCash({ db, accounts, personal }: CashDeps) {
       if (error instanceof CashError) throw new AccountError(error.code, error.message);
       throw error;
     }
-    const pending = previous ? suggestionsOf(rows).filter(row => row.wallet === id && row.operation.date > previous.on && row.operation.date <= on).length : 0;
-    const token = sha256(JSON.stringify(["cash-count-v1", id, on, minor, previous, counted.inMinor, counted.outMinor]));
-    return { wallet: id, on, minor, currency: view.currencies[0], previous, ...counted, pending, token };
+    // The suggestions of the wallet's region and currency inside the period: the count waits for the owner's word on each.
+    const waiting = previous ? suggestionsOf(rows).filter(row => (row.wallet === id || (row.wallet === null && row.region === regionOf(view.country)
+      && row.currency === view.currencies[0])) && row.operation.date > previous.on && row.operation.date <= on) : [];
+    const version = recount ? (latest!.body.version ?? 1) + 1 : 1;
+    const token = sha256(JSON.stringify(["cash-count-v2", id, on, minor, previous, counted.inMinor, counted.outMinor, version]));
+    return { wallet: id, on, minor, currency: view.currencies[0], previous, ...counted, pending: waiting.length, token, recount,
+      pendingOperations: waiting.map(row => ({ account: row.operation.account, id: row.operation.id, date: row.operation.date,
+        minor: row.operation.minor, description: row.operation.description })) };
   }
 
   function allocate(spentMinor: string, lines: readonly CashLine[], explanation: string | undefined): CashAllocation {
@@ -151,7 +179,7 @@ export function openCash({ db, accounts, personal }: CashDeps) {
         const last = counts(view.id).at(-1);
         const shortage = cashShortage(last ? { on: last.on, minor: last.minor } : null, movementsOf(view.id));
         return { id: view.id, title: accountTitle(view), currency: view.currencies[0], minor: last?.minor ?? null, on: last?.on ?? null,
-          shortMinor: shortage.shortMinor, shortSince: shortage.since };
+          shortMinor: shortage.shortMinor, shortSince: shortage.since, staleOn: last?.body.stale ? last.on : null };
       });
     },
     suggestionsOf,
@@ -165,7 +193,7 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     },
 
     /** The previewed batch at once; the wallet opens if there is none. A repeat finds nothing left. */
-    async confirmBatch(actor: Actor, input: { region: Region; from?: string; through?: string; confirmation: string }) {
+    async confirmBatch(actor: Actor, input: { region: Region; from?: string; through?: string; confirmation: string; recount?: boolean }) {
       const rows = await personal.all();
       return registryTransaction(db, () => {
         const { items, preview } = batchOf(rows, input);
@@ -176,6 +204,8 @@ export function openCash({ db, accounts, personal }: CashDeps) {
         }
         if (preview.token !== input.confirmation) throw new AccountError("conflict", "Предпросмотр снятий устарел: посмотрите его снова.");
         const view = accounts.walletFor(actor, input.region, currency);
+        const earliest = items.map(item => item.operation.date).sort()[0];
+        guard(view.id, earliest, input.recount);
         for (const item of items) move(actor, item, view.id);
         return { confirmed: items.length, wallet: view.id };
       });
@@ -183,12 +213,13 @@ export function openCash({ db, accounts, personal }: CashDeps) {
 
     /** Cash from outside the bank: income by the owner's word, otherwise «не учитывать» with his reason. */
     addSource(actor: Actor, input: { id: string; wallet: string; on: string; minor: string; kind: "savings" | "exchange" | "income" | "not_income"; category?: string;
-      reason?: string }) {
+      reason?: string; recount?: boolean }) {
       return registryTransaction(db, () => {
         const view = wallet(input.wallet);
         const id = `source:${input.id}`;
         const known = db.prepare("SELECT 1 FROM ledger_bank_operations WHERE account=? AND id=?").get(view.id, id);
         if (known) return { id, created: false };
+        guard(view.id, input.on, input.recount);
         const reason = input.reason?.trim() ?? "";
         let owner: Record<string, unknown>;
         let text: string;
@@ -218,10 +249,18 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     },
 
     /** The operation becomes a transfer with the wallet: a mirrored wallet operation and a confirmed pair. A repeat returns it. */
-    async confirm(actor: Actor, operation: Key, walletId?: string) {
+    async confirm(actor: Actor, operation: Key, walletId?: string, recount?: boolean) {
       const rows = await personal.all();
       return registryTransaction(db, () => {
         const found = suggestionsOf(rows).find(row => row.operation.account === operation.account && row.operation.id === operation.id);
+        // A repeat without the wallet: the pair already made with the operation's mirror.
+        const mirrored = !walletId && !found ? db.prepare(`SELECT from_account, from_id, to_account, to_id FROM ${accountTransfersTable}
+          WHERE state='confirmed' AND (to_id=? OR from_id=?) AND (from_account=? AND from_id=? OR to_account=? AND to_id=?)`)
+          .get(mirrorId(operation), mirrorId(operation), operation.account, operation.id, operation.account, operation.id) : undefined;
+        if (mirrored) {
+          return { from: { account: String(mirrored.from_account), id: String(mirrored.from_id) },
+            to: { account: String(mirrored.to_account), id: String(mirrored.to_id) }, created: false };
+        }
         const view = walletId ? wallet(walletId) : found ? accounts.walletFor(actor, found.region, found.currency) : null;
         if (!view) throw new AccountError("conflict", "Операция больше не предлагается как наличные.");
         const mirror = { account: view.id, id: mirrorId(operation) };
@@ -236,14 +275,18 @@ export function openCash({ db, accounts, personal }: CashDeps) {
         if (regionOf(view.country) !== found.region || view.currencies[0] !== found.currency) {
           throw new AccountError("invalid", "Кошелёк другого региона или валюты.");
         }
+        guard(view.id, found.operation.date, recount);
         return { ...move(actor, found, view.id), created: true };
       });
     },
 
-    dismiss(actor: Actor, operation: Key) {
+    /** «Не наличные» for a suggested operation only. It moves nothing in the wallet: a counted period does not stop it. */
+    async dismiss(actor: Actor, operation: Key) {
+      const rows = await personal.all();
       return registryTransaction(db, () => {
-        if (!db.prepare("SELECT 1 FROM ledger_bank_operations WHERE account=? AND id=?").get(operation.account, operation.id)) {
-          throw new AccountError("not_found", "Операция счёта владельца не найдена.");
+        if (db.prepare(`SELECT 1 FROM ${cashDismissedTable} WHERE account=? AND id=?`).get(operation.account, operation.id)) return { changed: false };
+        if (!suggestionsOf(rows).some(row => row.operation.account === operation.account && row.operation.id === operation.id)) {
+          throw new AccountError("conflict", "Операция не предлагается как наличные.");
         }
         const result = db.prepare(`INSERT INTO ${cashDismissedTable} (account, id, author, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`)
           .run(operation.account, operation.id, actor.id, new Date().toISOString());
@@ -261,12 +304,24 @@ export function openCash({ db, accounts, personal }: CashDeps) {
       const rows = await personal.all();
       return registryTransaction(db, () => {
         const stored = counts(input.wallet).find(row => row.on === input.on);
-        if (stored) {
+        if (stored && !stored.body.stale) {
           if (stored.body.token === input.confirmation) return record(input.wallet, stored);
           throw new AccountError("conflict", `Сверка на ${dayText(input.on)} уже есть.`);
         }
         const preview = previewOf(input.wallet, input.on, input.minor, rows);
         if (preview.token !== input.confirmation) throw new AccountError("conflict", "Предпросмотр сверки устарел: посмотрите его снова.");
+        if (preview.pending) throw new AccountError("conflict", `Подтвердите или отклоните снятия и внесения периода: ${preview.pending}.`);
+        const version = preview.recount ? (stored!.body.version ?? 1) + 1 : 1;
+        if (preview.recount && stored) {
+          // The earlier version stays in the history; its operations and their labels give way to the new ones.
+          db.prepare(`INSERT INTO ${cashCountVersionsTable} (wallet, on_date, version, minor, body, author, at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+            .run(input.wallet, input.on, stored.body.version ?? 1, stored.minor, JSON.stringify(stored.body), actor.id, new Date().toISOString());
+          const prefix = `count:${input.on}:%`;
+          db.prepare(`DELETE FROM ${personalLabelsTable} WHERE account=? AND id LIKE ?`).run(input.wallet, prefix);
+          db.prepare("DELETE FROM ledger_bank_operations WHERE account=? AND id LIKE ?").run(input.wallet, prefix);
+          db.prepare(`DELETE FROM ${cashCountsTable} WHERE wallet=? AND on_date=?`).run(input.wallet, input.on);
+        }
+        const stamp = version > 1 ? `v${version}:` : "";
         const allocation = allocate(preview.spentMinor, input.lines, input.explanation);
         const names = new Map(personal.categories().categories.map(row => [row.id, row.name]));
         const at = new Date().toISOString();
@@ -275,14 +330,14 @@ export function openCash({ db, accounts, personal }: CashDeps) {
         let written = 0;
         if (allocation.kind === "spent") {
           allocation.lines.forEach((line, index) => {
-            const id = `count:${input.on}:${index + 1}`;
+            const id = `count:${input.on}:${stamp}${index + 1}`;
             addOperation.run(input.wallet, id, input.on, `-${line.minor}`, preview.currency,
               `Наличные · сверка ${dayText(input.on)} · ${line.category ? names.get(line.category) ?? line.category : "Без категории"}`);
             addLabel.run(input.wallet, id, JSON.stringify({ category: line.category }), at);
             written++;
           });
         } else if (allocation.kind === "received") {
-          const id = `count:${input.on}:1`;
+          const id = `count:${input.on}:${stamp}1`;
           addOperation.run(input.wallet, id, input.on, allocation.minor, preview.currency,
             `Наличные · поступление · ${allocation.explanation}`);
           // Not income unless the owner says so: a debt returned, a gift or his own money moved in cash.
@@ -295,10 +350,14 @@ export function openCash({ db, accounts, personal }: CashDeps) {
           spentMinor: preview.spentMinor, token: preview.token, lines: allocation.kind === "spent" ? allocation.lines : [],
           // The opening balance may carry its own word («накопления»): it is not income.
           explanation: allocation.kind === "received" ? allocation.explanation : preview.opening ? input.explanation?.trim() || null : null,
-          operations: written,
+          operations: written, ...version > 1 ? { version } : {},
         };
         db.prepare(`INSERT INTO ${cashCountsTable} (wallet, on_date, minor, body, author, at) VALUES (?, ?, ?, ?, ?, ?)`)
           .run(input.wallet, input.on, input.minor, JSON.stringify(countBody.parse(body)), actor.id, at);
+        if (preview.recount) {
+          db.prepare(`UPDATE ${accountBalancesTable} SET minor=? WHERE account=? AND currency=? AND product='cash' AND on_date=?`)
+            .run(input.minor, input.wallet, preview.currency, input.on);
+        }
         accounts.recordBalances(input.wallet, [{ currency: preview.currency, product: "cash", on: input.on, minor: input.minor }]);
         return record(input.wallet, counts(input.wallet).find(row => row.on === input.on)!);
       });
@@ -307,6 +366,11 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     counts: (id: string) => {
       wallet(id);
       return { counts: counts(id).map(row => record(id, row)) };
+    },
+    history: (id: string) => {
+      wallet(id);
+      return { versions: db.prepare(`SELECT on_date, minor, body, at FROM ${cashCountVersionsTable} WHERE wallet=? ORDER BY on_date, version`).all(id)
+        .map(row => record(id, { on: String(row.on_date), minor: String(row.minor), body: countBody.parse(JSON.parse(String(row.body))), at: String(row.at) })) };
     },
   };
 }

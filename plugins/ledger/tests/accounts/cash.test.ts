@@ -20,7 +20,8 @@ test("снятие и внесение: категория «Наличные» 
   assert.equal(cashKind("Ingreso en efectivo", "5000", null), "deposit");
   assert.equal(cashKind("Что-то", "-1000", "cash"), "withdrawal");
   assert.equal(cashKind("Mercadona", "-1000", "groceries"), null);
-  assert.equal(cashKind("Cajero · devolución", "1000", null), "deposit");
+  // Review Н2: a refund that names the ATM is not cash.
+  assert.equal(cashKind("Cajero · devolución", "1000", null), null);
 });
 
 test("предложения: кошелёк того же региона и валюты; перевод, отказ и кошелёк сами не предлагаются", () => {

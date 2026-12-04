@@ -20,7 +20,7 @@ const netflix: RecurringPayment = {
 };
 const quarter = (q: number, dueOn: string, accruedMinor: string | null, state: string) =>
   ({ quarter: q, dueOn, accruedMinor, estimateMinor: accruedMinor, state }) as const;
-const taxes = quarterTaxRows([quarter(3, "2026-10-20", "40000", "paid"), quarter(4, "2027-01-30", "50000", "accruing")]);
+const taxes = quarterTaxRows(2026, [quarter(3, "2026-10-20", "40000", "paid"), quarter(4, "2027-01-30", "50000", "accruing")]);
 
 test("обязательные: аренда ожидается, соцстрах оплачен, аванс 130 со сроком 30.01 — в январе, а не в декабре", () => {
   const december = mandatoryMonth({ month: "2026-12", today: "2026-12-10", categories, recurring: [rent, social, netflix], taxes, credits: [] });
@@ -85,7 +85,8 @@ test("бюджет: лимит 600 €, факт 450 € (возврат 20 € 
   assert.deepEqual(es.outsidePlan, { minor: "5000", rows: [{ category: "cafe", minor: "5000" }] });
   assert.deepEqual(es.autonomo, { minor: "10000", count: 1 });
   assert.deepEqual(es.income, { actualMinor: "300000", expectedMinor: "0" });
-  assert.deepEqual([es.budgetMinor, es.spentMinor, es.freeMinor], ["60000", "50000", "235000"]);
+  // Free: 3 000 income − 600 limit − 50 outside − 100 autónomo (the reviewer's formula, 2026-12-04).
+  assert.deepEqual([es.budgetMinor, es.spentMinor, es.freeMinor], ["60000", "50000", "225000"]);
   // Russia in roubles, apart; dollars are outside the budget.
   assert.deepEqual(view.RU.outsidePlan, { minor: "100000", rows: [{ category: "groceries", minor: "100000" }] });
   assert.equal(view.RU.currency, "RUB");

@@ -20,7 +20,8 @@ const deposit = /ingreso en efectivo|ingreso efectivo|ingreso en cajero|cash dep
 /** A debit with the «Наличные» category or an ATM description is a withdrawal, a credit is a deposit. */
 export function cashKind(description: string, minor: string, category: string | null): CashMovementKind | null {
   const text = normal(description.slice(0, 1000));
-  if (category !== "cash" && !withdrawal.test(text) && !deposit.test(text)) return null;
+  // A refund of a purchase made at a shop by the ATM is not cash.
+  if (category !== "cash" && (!(withdrawal.test(text) || deposit.test(text)) || /devoluci|\bcompra/u.test(text))) return null;
   if (minor === "0") return null;
   return minor.startsWith("-") ? "withdrawal" : "deposit";
 }

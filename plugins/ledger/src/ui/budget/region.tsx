@@ -34,6 +34,10 @@ export function RegionBudget({ view, region, notes, onPropose, onLimit, onCount,
       { id: "budget", label: "Потрачено", value: amount(own.spentMinor, currency), note: `бюджет ${amount(own.budgetMinor, currency)}` },
       { id: "free", label: free.label, value: free.value, tone: free.tone },
     ]} />
+    <dl className="ledger-budget-count" aria-label={`Остаётся свободным · ${title}`}>
+      {own.freeLines.map(line => <div key={line.key}><dt>{line.label}</dt><dd>{line.minor.startsWith("-") ? "− " : ""}{amount(line.minor.replace(/^-/u, ""), currency)}</dd></div>)}
+      <div><dt><strong>{free.label}</strong></dt><dd><strong>{free.value}</strong></dd></div>
+    </dl>
     <p className="ledger-budget-total">Всего потрачено {amount(own.totalSpentMinor, currency)} = обязательные оплачено
       {" "}{amount(mandatory.paidMinor, currency)} + по лимитам и вне плана {amount(own.spentMinor, currency)}.</p>
     {own.exchange.count > 0 && <p className="ledger-overview-muted">Обмен валюты (свои деньги, справочно):{" "}

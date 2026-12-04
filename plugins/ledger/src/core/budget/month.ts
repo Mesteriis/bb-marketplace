@@ -35,8 +35,14 @@ export type RegionBudget = {
   budgetMinor: string; spentMinor: string;
   /** Mandatory payments paid + spent in categories with a limit + outside the plan. */
   totalSpentMinor: string;
-  /** max(expected, actual income) − mandatory − Σ max(limit, fact) − outside the plan; below zero — «не хватает». */
+  /**
+   * The family's free money: income (the larger of expected and actual, any sphere) − mandatory payments (without the tax
+   * deadlines when a tax reserve is given) − Σ max(limit, fact) − outside the plan − the autónomo's spending − the month's
+   * tax reserve («отложить на налоги»). Below zero — «не хватает».
+   */
   freeMinor: string;
+  /** Each term of `freeMinor` with its sign, in the order shown. */
+  freeLines: { key: "income" | "mandatory" | "budget" | "outside" | "autonomo" | "taxes"; label: string; minor: string }[];
 };
 export type BudgetMonth = Record<Region, RegionBudget>;
 
@@ -45,6 +51,8 @@ const max = (a: bigint, b: bigint) => a > b ? a : b;
 export function budgetMonth(input: {
   month: string; today: string; categories: readonly Category[]; operations: readonly BudgetOperation[];
   limits: readonly LimitVersion[]; mandatory: MandatoryMonth; mandatoryRefs: ReadonlySet<string>;
+  /** «Отложить на налоги» of the month (the tax target's set-aside, Spain): it replaces the tax deadlines in the free money. */
+  taxReserve?: Partial<Record<Region, string>>;
 }): BudgetMonth {
   const { month } = input;
   const types = new Map(input.categories.map(row => [row.id, row.type]));
@@ -98,7 +106,19 @@ export function budgetMonth(input: {
     const spent = categories.reduce((sum, row) => sum + BigInt(row.factMinor), 0n) + outsideMinor;
     const expectedIncome = own.earlierIncome / 3n;
     const mandatory = input.mandatory[name];
-    const free = max(expectedIncome, own.income) - BigInt(mandatory.totalMinor) - planned - outsideMinor;
+    const reserve = input.taxReserve?.[name];
+    const mandatoryTerm = mandatory.rows.reduce((sum, row) => row.minor === null || (reserve !== undefined && row.kind === "tax") ? sum
+      : sum + BigInt(row.minor), 0n);
+    const income = max(expectedIncome, own.income);
+    const freeLines: RegionBudget["freeLines"] = [
+      { key: "income", label: "Поступления", minor: income.toString() },
+      { key: "mandatory", label: reserve !== undefined ? "Обязательные без налогов" : "Обязательные", minor: (-mandatoryTerm).toString() },
+      { key: "budget", label: "Бюджет по лимитам", minor: (-planned).toString() },
+      { key: "outside", label: "Вне плана", minor: (-outsideMinor).toString() },
+      { key: "autonomo", label: "Расходы autónomo", minor: (-own.autonomo).toString() },
+      ...reserve !== undefined ? [{ key: "taxes" as const, label: "Отложить на налоги", minor: (-BigInt(reserve)).toString() }] : [],
+    ];
+    const free = freeLines.reduce((sum, line) => sum + BigInt(line.minor), 0n);
     return {
       region: name, currency: budgetCurrency[name], day, days, categories,
       outsidePlan: { minor: outsideMinor.toString(), rows: outside.map(([category, value]) => ({ category, minor: value.toString() })) },
@@ -106,7 +126,7 @@ export function budgetMonth(input: {
       autonomo: { minor: own.autonomo.toString(), count: own.autonomoCount },
       income: { actualMinor: own.income.toString(), expectedMinor: expectedIncome.toString() },
       mandatory, budgetMinor: budget.toString(), spentMinor: spent.toString(),
-      totalSpentMinor: (spent + BigInt(mandatory.paidMinor)).toString(), freeMinor: free.toString(),
+      totalSpentMinor: (spent + BigInt(mandatory.paidMinor)).toString(), freeMinor: free.toString(), freeLines,
     };
   };
   return { ES: region("ES"), RU: region("RU") };

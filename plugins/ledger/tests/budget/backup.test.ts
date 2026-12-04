@@ -40,14 +40,16 @@ test("копии e41d610a: восстанавливаются без бюдже�
   assert.equal(closing.spentMinor, "12000");
   await source.call("accounts.applyCashCount", { wallet: wallet.id, on: "2026-11-30", minor: "3000", confirmation: closing.token,
     lines: [{ category: "cafe", minor: "12000" }] });
-  await source.call("accounts.dismissCash", { operation: { account: account.id, id: "g1" } });
+  // Review Н3: «Не наличные» only for a suggested operation, not for a grocery purchase.
+  await assert.rejects(source.call("accounts.dismissCash", { operation: { account: account.id, id: "g1" } }),
+    { code: "conflict", message: "Операция не предлагается как наличные." });
   await source.call("budget.saveLimits", { region: "ES", from: "2026-11", limits: [{ category: "groceries", minor: "40000" }] });
   const bytes = capture(source.db, "2026-12-04T12:00:00.000Z", 10_000_000);
 
   const target = await profile(t);
   const snapshot = decode(bytes);
   const next = preview(target.db, snapshot);
-  assert.deepEqual(budgetTables.map(table => next[table]), [2, 1, 1, 0, 1]);
+  assert.deepEqual(budgetTables.map(table => next[table]), [2, 0, 1, 0, 1]);
   restore(target.db, snapshot);
   const month = await target.call<BudgetMonthView>("budget.month", { month: "2026-11" });
   assert.deepEqual(month.ES.cash.wallets.map(row => [row.minor, row.on]), [["3000", "2026-11-30"]]);

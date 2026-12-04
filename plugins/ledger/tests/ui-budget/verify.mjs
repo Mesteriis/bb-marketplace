@@ -72,6 +72,10 @@ test("бюджет: регионы, обязательные, предложен
   await russia.getByText("Обязательных платежей в этом месяце нет.", { exact: true }).waitFor();
   await russia.getByText("Кошелька нет: наличные RUB не учитываются.", { exact: true }).waitFor();
   await spain.getByText("Лимитов нет — предложите их по трём прошлым месяцам.", { exact: true }).waitFor();
+  // Review С3: every term of the free money on its own line; the unconfirmed ATM debit is spending without a category.
+  assert.deepEqual(await spain.locator('dl[aria-label="Остаётся свободным · Испания"] dt').allTextContents(), ["Поступления",
+    "Обязательные без налогов", "Бюджет по лимитам", "Вне плана", "Расходы autónomo", "Отложить на налоги", "Не хватает"]);
+  await spain.getByRole("button", { name: "Разметить операции без категории · Испания" }).waitFor();
 
   async function shoot(name) {
     for (const [width, theme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]]) {

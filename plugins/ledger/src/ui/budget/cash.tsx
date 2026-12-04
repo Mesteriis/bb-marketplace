@@ -15,13 +15,14 @@ import { parseSum, sumInput } from "./model.ts";
 type Region = "ES" | "RU";
 type Key = { account: string; id: string };
 export type BatchPreview = { wallet: string | null; withdrawals: { count: number; minor: string }; deposits: { count: number; minor: string };
-  shortMinor: string; shortSince: string | null; token: string };
+  shortMinor: string; shortSince: string | null; earliest: string | null; token: string };
 export type SourceKind = "savings" | "exchange" | "income" | "not_income";
 export interface CashBlockActions {
-  confirmCash(operation: Key, wallet: string | null): Promise<void>;
+  /** `recount` — the operation is inside the last count's period: that count is to be counted again. */
+  confirmCash(operation: Key, wallet: string | null, recount?: boolean): Promise<void>;
   dismissCash(operation: Key): Promise<void>;
   previewBatch(region: Region, from?: string, through?: string): Promise<BatchPreview>;
-  confirmBatch(region: Region, confirmation: string, from?: string, through?: string): Promise<void>;
+  confirmBatch(region: Region, confirmation: string, from?: string, through?: string, recount?: boolean): Promise<void>;
   addSource(input: { wallet: string; on: string; minor: string; kind: SourceKind; category?: string; reason?: string }): Promise<void>;
   /** A wallet with its opening balance: the owner's savings on a day, not income. */
   openWallet(region: Region, opening: { on: string; minor: string; explanation: string } | null): Promise<void>;
@@ -43,6 +44,11 @@ export function CashBlock({ view, region, title, onCount, actions, act }: {
     const rows = suggestions.filter(row => row.kind === kind);
     return { count: rows.length, minor: rows.reduce((sum, row) => sum + BigInt(row.operation.minor.replace(/^-/u, "")), 0n).toString() };
   };
+  // The last count of the suggestion's wallet when the operation is inside its period.
+  const countedOn = (walletId: string | null, date: string) => {
+    const found = own.cash.wallets.find(row => row.id === walletId);
+    return found?.on && date <= found.on ? found.on : null;
+  };
   const withdrawals = sums("withdrawal");
   const deposits = sums("deposit");
   return <>
@@ -52,6 +58,8 @@ export function CashBlock({ view, region, title, onCount, actions, act }: {
         <div className="ledger-budget-row-main">
           <span className="ledger-budget-row-title">{wallet.title}</span>
           <small className="ledger-budget-row-detail">{wallet.on ? `остаток на ${formatDay(wallet.on)}` : "остаток не задан"}</small>
+          {wallet.staleOn && <small className="ledger-budget-row-detail" data-tone="warning">Сверка {formatDay(wallet.staleOn)} устарела:
+            после неё подтверждена операция её периода — пересчитайте.</small>}
           {wallet.shortMinor !== "0" && <small className="ledger-budget-row-detail" data-tone="warning">
             В кошельке не хватало {amount(wallet.shortMinor, wallet.currency)}{wallet.shortSince ? ` с ${formatDay(wallet.shortSince)}` : ""} — укажите
             источник наличных; пока это не доход.</small>}
@@ -60,7 +68,8 @@ export function CashBlock({ view, region, title, onCount, actions, act }: {
         <div className="ledger-budget-row-actions">
           {wallet.shortMinor !== "0" && <Button rank="quiet" aria-label={`Указать источник: ${wallet.title}`}
             onClick={() => setOpen({ kind: "source", wallet })}>Указать источник</Button>}
-          <Button rank="quiet" aria-label={`Сверить наличные: ${wallet.title}`} onClick={() => onCount(wallet.id)}>Сверить наличные</Button>
+          <Button rank="quiet" aria-label={`${wallet.staleOn ? "Пересчитать сверку" : "Сверить наличные"}: ${wallet.title}`}
+            onClick={() => onCount(wallet.id)}>{wallet.staleOn ? "Пересчитать сверку" : "Сверить наличные"}</Button>
         </div>
       </li>)}
     </ul> : <div className="ledger-budget-empty-action">
@@ -75,28 +84,30 @@ export function CashBlock({ view, region, title, onCount, actions, act }: {
           {own.cash.wallets.length ? "Перенести все в кошелёк" : `Завести кошелёк ${own.currency} и перенести`}</Button>
       </div>
       <ul className="ledger-budget-rows" aria-label={`Снятия и внесения · ${title}`}>
-        {suggestions.slice(0, shown).map(row => <li key={`${row.operation.account}:${row.operation.id}`} className="ledger-budget-row">
+        {suggestions.slice(0, shown).map(row => { const counted = countedOn(row.wallet, row.operation.date); return <li key={`${row.operation.account}:${row.operation.id}`} className="ledger-budget-row">
           <div className="ledger-budget-row-main">
             <span className="ledger-budget-row-title">{row.operation.description}</span>
             <small className="ledger-budget-row-detail">{formatDay(row.operation.date)} · {row.operation.accountTitle} · {row.kind === "withdrawal" ? "снятие" : "внесение"}</small>
           </div>
           <strong className="ledger-budget-sum">{amount(row.operation.minor.replace(/^-/u, ""), row.operation.currency)}</strong>
           <div className="ledger-budget-row-actions">
-            <Button rank="quiet" onClick={() => act(() => actions.confirmCash({ account: row.operation.account, id: row.operation.id }, row.wallet))}>Это наличные</Button>
+            <Button rank="quiet" onClick={() => act(() => actions.confirmCash({ account: row.operation.account, id: row.operation.id }, row.wallet,
+              counted ? true : undefined))}>{counted ? `Это наличные, пересчитать сверку ${formatDay(counted)}` : "Это наличные"}</Button>
             <Button rank="quiet" onClick={() => act(() => actions.dismissCash({ account: row.operation.account, id: row.operation.id }))}>Не наличные</Button>
           </div>
-        </li>)}
+        </li>; })}
       </ul>
       {suggestions.length > shown && <p className="ledger-overview-muted">И ещё {suggestions.length - shown} — перенесите их все за период.</p>}
     </>}
-    {open?.kind === "batch" && <BatchDialog region={region} currency={own.currency} today={view.today} actions={actions} onClose={() => setOpen(null)} />}
+    {open?.kind === "batch" && <BatchDialog region={region} currency={own.currency} today={view.today} actions={actions} onClose={() => setOpen(null)}
+      countedOn={own.cash.wallets[0]?.on ?? null} />}
     {open?.kind === "source" && <SourceDialog wallet={open.wallet} categories={view.categories} actions={actions} onClose={() => setOpen(null)} />}
     {open?.kind === "wallet" && <WalletDialog region={region} currency={own.currency} today={view.today} actions={actions} onClose={() => setOpen(null)} />}
   </>;
 }
 
-function BatchDialog({ region, currency, today, actions, onClose }: {
-  region: Region; currency: string; today: string; actions: CashBlockActions; onClose(): void;
+function BatchDialog({ region, currency, today, actions, onClose, countedOn }: {
+  region: Region; currency: string; today: string; actions: CashBlockActions; onClose(): void; countedOn: string | null;
 }) {
   const [from, setFrom] = useState<string | undefined>();
   const [through, setThrough] = useState<string | undefined>();
@@ -115,13 +126,14 @@ function BatchDialog({ region, currency, today, actions, onClose }: {
     }
   };
   const total = preview ? preview.withdrawals.count + preview.deposits.count : 0;
+  const recount = Boolean(preview?.earliest && countedOn && preview.earliest <= countedOn);
   return <ConfirmDialog title={`Перенести наличные · ${currency}`} confirm={preview?.wallet ? "Перенести в кошелёк" : "Завести кошелёк и перенести"}
     busy={busy} canConfirm={Boolean(preview) && total > 0} onCancel={onClose} onConfirm={async () => {
       if (!preview) return;
       setBusy(true);
       setError("");
       try {
-        await actions.confirmBatch(region, preview.token, from, through);
+        await actions.confirmBatch(region, preview.token, from, through, recount || undefined);
         onClose();
       } catch (reason) {
         setError(failure(reason));
@@ -139,6 +151,8 @@ function BatchDialog({ region, currency, today, actions, onClose }: {
       <div><dt>Внесения</dt><dd>{preview.deposits.count} · {amount(preview.deposits.minor, currency)}</dd></div>
     </dl>}
     {preview && total === 0 && <Notice tone="info">За этот период переносить нечего.</Notice>}
+    {recount && countedOn && <Notice tone="warning">Часть операций — в уже сверенном периоде: сверку {formatDay(countedOn)} нужно будет
+      пересчитать.</Notice>}
     {preview && preview.shortMinor !== "0" && <Notice tone="warning">После переноса в кошельке не хватит {amount(preview.shortMinor, currency)}
       {preview.shortSince ? ` с ${formatDay(preview.shortSince)}` : ""}: внесено больше, чем снято. Укажите потом источник наличных
       (накопления, обмен валюты, доход) — до этого он не считается доходом.</Notice>}

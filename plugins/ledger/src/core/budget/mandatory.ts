@@ -27,7 +27,8 @@ export type RecurringPayment = {
   operations: readonly { account: string; id: string; date: string; minor: string }[];
 };
 export type MandatoryStatus = "paid" | "expected" | "overdue" | "decision";
-export type TaxDue = { key: string; label: string; dueOn: string; minor: string; status: Exclude<MandatoryStatus, "decision">; note: string | null };
+export type TaxDue = { key: string; label: string; dueOn: string; minor: string; status: Exclude<MandatoryStatus, "decision">; note: string | null;
+  model: "130" | "303" | "100"; year: number; quarter: number | null };
 export type CreditDebt = { account: string; title: string; region: Region; currency: string; debtMinor: string };
 
 export type MandatoryRow = {
@@ -47,14 +48,15 @@ const lastDayOf = (month: string) => {
 };
 
 /** Quarters of model 130 put by their deadline (not by their period): the IV quarter, due 30 January, is January's. */
-export function quarterTaxRows(quarters: readonly { quarter: number; dueOn: string; accruedMinor: string | null; estimateMinor: string | null;
+export function quarterTaxRows(year: number, quarters: readonly { quarter: number; dueOn: string; accruedMinor: string | null; estimateMinor: string | null;
   state: string }[]): TaxDue[] {
   return quarters.flatMap(row => {
     const minor = row.accruedMinor ?? row.estimateMinor;
     if (minor === null || minor === "0" || row.state === "before_start" || row.state === "nothing") return [];
     const status = row.state === "paid" || row.state === "probable" ? "paid" : row.state === "overdue" ? "overdue" : "expected";
     return [{ key: `130:${row.dueOn}`, label: `Модель 130 · ${romans[row.quarter - 1]} квартал`, dueOn: row.dueOn, minor, status,
-      note: row.state === "probable" ? "Вероятно, уплачен: внесите декларацию в архив AEAT." : null }];
+      note: row.state === "probable" ? "Вероятно, уплачен: внесите декларацию в архив AEAT." : null, model: "130" as const, year,
+      quarter: row.quarter }];
   });
 }
 
@@ -65,10 +67,43 @@ export function annualTaxRows(year: number, resultMinor: string | null): TaxDue[
   const first = total * 60n / 100n;
   return [
     { key: `100:${year}:1`, label: `Модель 100 за ${year} · первый платёж (60 %)`, dueOn: `${year + 1}-06-30`, minor: first.toString(),
-      status: "expected", note: null },
+      status: "expected", note: null, model: "100", year, quarter: null },
     { key: `100:${year}:2`, label: `Модель 100 за ${year} · второй платёж (40 %)`, dueOn: `${year + 1}-11-05`, minor: (total - first).toString(),
-      status: "expected", note: null },
+      status: "expected", note: null, model: "100", year, quarter: null },
   ];
+}
+
+/**
+ * Models 303 and 100 paid: by a payment of the AEAT archive (303 — its year and quarter; 100 — the year's payments cover
+ * the instalments in order), otherwise by one «Pago de impuestos» not used elsewhere from 30 days before the deadline to
+ * 10 days after it. Model 130 keeps the state of the tax target.
+ */
+export function settleTaxes(rows: readonly TaxDue[], paid: {
+  archive: readonly { model: string; year: number; quarter: number | null; paidOn: string; minor: string }[];
+  bank: readonly { date: string; minor: string }[];
+}): TaxDue[] {
+  const used = new Set<number>();
+  const annual = new Map<number, bigint>();
+  const order = (a: TaxDue, b: TaxDue) => a.dueOn.localeCompare(b.dueOn) || a["key"].localeCompare(b["key"]);
+  const settled = new Map<TaxDue, TaxDue>();
+  // Deadlines in their order take the payments; the rows come back in the order given.
+  for (const row of [...rows].sort(order)) settled.set(row, settle(row));
+  return rows.map(row => settled.get(row)!);
+  function settle(row: TaxDue): TaxDue {
+    if (row.model === "130" || row.status === "paid") return row;
+    const archived = paid.archive.filter(item => item.model === row.model && item.year === row.year && (row.model === "100" || item.quarter === row.quarter));
+    if (row.model === "303" && archived.length) return { ...row, status: "paid" as const, note: "Оплачено по архиву AEAT." };
+    if (row.model === "100" && archived.length) {
+      const covered = (annual.get(row.year) ?? 0n) + BigInt(row.minor);
+      annual.set(row.year, covered);
+      if (archived.reduce((sum, item) => sum + BigInt(item.minor), 0n) >= covered) return { ...row, status: "paid" as const, note: "Оплачено по архиву AEAT." };
+      return row;
+    }
+    const index = paid.bank.findIndex((item, at) => !used.has(at) && daysBetween(row.dueOn, item.date) >= -30 && daysBetween(row.dueOn, item.date) <= 10);
+    if (index < 0) return row;
+    used.add(index);
+    return { ...row, status: "paid" as const, note: `Списание «Pago de impuestos» ${dayText(paid.bank[index].date)} — подтвердите в архиве AEAT.` };
+  }
 }
 
 /** Dates of the payment's schedule inside the month, stepping by its period both ways from its next date. */
@@ -87,6 +122,35 @@ function scheduleIn(row: RecurringPayment, from: string, through: string) {
   return dates.sort();
 }
 
+const dayText = (date: string) => date.split("-").reverse().join(".");
+/** A charge closes one deadline: the nearest unpaid one from 10 days after it to 20 days before it. */
+export const matchWindow = { early: 10, late: 20 } as const;
+
+/**
+ * Charges against the schedule's deadlines one to one, in the order of the charges: each takes the nearest deadline not
+ * yet closed with charge − deadline within −10…+20 days (the earlier on a tie). An early payment (28.11 for 01.12)
+ * closes December's deadline, a late one (15.12 for 01.12) its own overdue one.
+ */
+function matchCharges(payment: RecurringPayment, from: string, through: string) {
+  const charges = payment.operations.filter(charge => charge.minor.startsWith("-")).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const first = charges[0]?.date ?? from;
+  const start = addPeriods(first < from ? first : from, payment.period, -1);
+  const deadlines = scheduleIn(payment, start, addPeriods(through, payment.period, 1));
+  const matched = new Map<string, RecurringPayment["operations"][number]>();
+  const loose: RecurringPayment["operations"][number][] = [];
+  for (const charge of charges) {
+    let best: string | null = null;
+    for (const date of deadlines) {
+      const offset = daysBetween(date, charge.date);
+      if (matched.has(date) || offset < -matchWindow.early || offset > matchWindow.late) continue;
+      if (best === null || Math.abs(offset) < Math.abs(daysBetween(best, charge.date))) best = date;
+    }
+    if (best === null) loose.push(charge);
+    else matched.set(best, charge);
+  }
+  return { matched, loose };
+}
+
 export function mandatoryMonth(input: {
   month: string; today: string; categories: readonly Category[]; recurring: readonly RecurringPayment[];
   /** Spain's tax deadlines (model 130 quarters, 303, 100); filtered to the month by their deadline. */
@@ -101,16 +165,23 @@ export function mandatoryMonth(input: {
     const base = { kind: "recurring" as const, title: payment.title, currency: payment.currency, source: payment.owner === null ? "category" as const : "owner" as const,
       subscriptionId: payment.id, category: payment.category, review: null, note: null };
     const tolerance = periods[payment.period].tolerance;
-    for (const charge of payment.operations) {
-      if (charge.date < from || charge.date > through || !charge.minor.startsWith("-")) continue;
-      rows[payment.region].push({ ...base, key: `${payment.id}:paid:${charge.account}:${charge.id}`, date: charge.date, minor: charge.minor.slice(1),
-        minMinor: null, maxMinor: null, status: "paid" });
-    }
+    const { matched, loose } = matchCharges(payment, from, through);
     for (const date of scheduleIn(payment, from, through)) {
-      if (payment.operations.some(charge => Math.abs(daysBetween(date, charge.date)) <= tolerance)) continue;
+      const charge = matched.get(date);
+      if (charge) {
+        rows[payment.region].push({ ...base, key: `${payment.id}:due:${date}`, date, minor: charge.minor.slice(1), minMinor: null, maxMinor: null,
+          status: "paid", note: charge.date === date ? null : `Оплачено ${dayText(charge.date)}.` });
+        continue;
+      }
       const late = daysBetween(date, input.today) > tolerance;
       rows[payment.region].push({ ...base, key: `${payment.id}:due:${date}`, date, minor: payment.expectedMinor,
         minMinor: payment.minMinor ?? null, maxMinor: payment.maxMinor ?? null, status: late ? "overdue" : "expected" });
+    }
+    // A charge that closes no deadline (an extra payment) stands in the month of its own date.
+    for (const charge of loose) {
+      if (charge.date < from || charge.date > through) continue;
+      rows[payment.region].push({ ...base, key: `${payment.id}:paid:${charge.account}:${charge.id}`, date: charge.date, minor: charge.minor.slice(1),
+        minMinor: null, maxMinor: null, status: "paid" });
     }
   }
   for (const tax of input.taxes) {

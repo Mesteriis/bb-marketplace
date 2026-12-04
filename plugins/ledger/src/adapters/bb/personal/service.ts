@@ -137,11 +137,22 @@ export function createPersonal(deps: {
     return rows.map(row => ({ ...row, subscription: index.get(keyOf(row.account, row.id)) ?? null }));
   }
 
+  /**
+   * The database's version as this connection sees it: every write of operations, labels, accounts, transfers, payroll
+   * marks or ZenMoney links changes it. «Обзор», «Бюджет» and the tax target read every labelled operation: an unchanged
+   * base gives them the rows of the last read instead of labelling 20 000 operations again.
+   */
+  const version = () => Number(db.prepare("SELECT total_changes() AS changes").get()?.changes ?? 0);
+  let cached: { version: number; value: { known: Facts; rows: PersonalOperation[]; salary: ReadonlySet<string> } } | undefined;
   async function allRows() {
+    if (cached && cached.version === version()) return cached.value;
     const salary = await deps.salary();
     ensure();
     const known = facts();
-    return { known, rows: known.operations.map(row => rowOf(row, known, salary)), salary };
+    const value = { known, rows: known.operations.map(row => rowOf(row, known, salary)), salary };
+    // Taken after the read: the first read labels new operations, which is a write of its own.
+    cached = { version: version(), value };
+    return value;
   }
 
   function requireCategory(id: string, list: readonly Category[]) {

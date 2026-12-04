@@ -18,6 +18,7 @@ import type { Cash } from "../accounts/cash.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { BudgetStore } from "./store.ts";
+import type { BudgetTaxes } from "./taxes.ts";
 
 export class BudgetError extends Error {
   readonly code: "invalid" | "not_found" | "conflict";
@@ -34,7 +35,7 @@ export type BudgetDeps = {
   subscriptions: { full(): Promise<{ subscriptions: Subscription[]; bounds: ReadonlyMap<string, { minMinor?: string; maxMinor?: string }> }> };
   accounts: { views(): AccountView[]; balances(): StoredBalance[] };
   /** Spain's tax deadlines of the month (130, 303, 100), estimates; `notes` say what could not be counted. */
-  taxes?(month: string): Promise<{ rows: TaxDue[]; notes: string[] }>;
+  taxes?: ((month: string) => Promise<BudgetTaxes>) & { ready?(month: string): Promise<BudgetTaxes> | null };
   exchanges?: { list(month?: string, known?: readonly PersonalOperation[]): Promise<{ pairs: ExchangePairView[] }> };
 };
 
@@ -101,9 +102,10 @@ export function createBudget(deps: BudgetDeps) {
     async month(month: string): Promise<BudgetMonthView> {
       const today = deps.today();
       const { rows, categories, payments, refs, operations } = await facts();
-      const taxes = deps.taxes ? await deps.taxes(month) : { rows: [], notes: [] };
+      const taxes: BudgetTaxes = deps.taxes ? await deps.taxes(month) : { rows: [], notes: [], reserve: null };
       const mandatory = mandatoryMonth({ month, today, categories, recurring: payments, taxes: taxes.rows, credits: credits() });
-      const budget = budgetMonth({ month, today, categories, operations, limits: store.limits(), mandatory, mandatoryRefs: refs });
+      const budget = budgetMonth({ month, today, categories, operations, limits: store.limits(), mandatory, mandatoryRefs: refs,
+        ...taxes.reserve ? { taxReserve: { ES: taxes.reserve.minor } } : {} });
       const suggestions = deps.cash.suggestionsOf(rows);
       const regular = (region: Region) => payments
         .filter(row => row.region === region && !(row.owner ?? mandatoryByDefault(row.category, categories)))
@@ -125,6 +127,23 @@ export function createBudget(deps: BudgetDeps) {
           .map(row => ({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency, description: row.description,
             accountTitle: row.accountTitle }))
           .sort((a, b) => a.date.localeCompare(b.date) || a.account.localeCompare(b.account) || a.id.localeCompare(b.id)) };
+    },
+
+    /**
+     * «Бюджет месяца» on «Обзор»: the same month without rebuilding the taxes — their deadlines only when already counted
+     * for this data version and day (`taxes: false` — the card says so).
+     */
+    async card(month: string) {
+      const today = deps.today();
+      const { categories, payments, refs, operations } = await facts();
+      const counted = deps.taxes?.ready?.(month) ?? null;
+      const taxes = counted ? await counted : null;
+      const mandatory = mandatoryMonth({ month, today, categories, recurring: payments, taxes: taxes?.rows ?? [], credits: credits() });
+      const budget = budgetMonth({ month, today, categories, operations, limits: store.limits(), mandatory, mandatoryRefs: refs });
+      const exchange = exchangeMonth(month, operations);
+      const region = (name: Region) => ({ currency: budget[name].currency, spentMinor: budget[name].spentMinor, budgetMinor: budget[name].budgetMinor,
+        mandatoryLeftMinor: budget[name].mandatory.leftMinor, exchange: exchange[name] });
+      return { month, taxes: Boolean(taxes) || !deps.taxes, ES: region("ES"), RU: region("RU") };
     },
 
     async proposeLimits(month: string, region: Region) {

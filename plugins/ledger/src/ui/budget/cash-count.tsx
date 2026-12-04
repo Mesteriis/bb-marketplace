@@ -12,7 +12,8 @@ import { parseSum, sumInput } from "./model.ts";
 
 export type CountPreview = {
   previous: { on: string; minor: string } | null; opening: boolean; inMinor: string; outMinor: string; spentMinor: string;
-  pending: number; token: string; currency: string;
+  pending: number; token: string; currency: string; recount: boolean;
+  pendingOperations: { account: string; id: string; date: string; minor: string; description: string }[];
 };
 export interface CashActions {
   previewCount(wallet: string, on: string, minor: string): Promise<CountPreview>;
@@ -27,7 +28,8 @@ const failure = (error: unknown) => error instanceof Error ? error.message : Str
 export function CashCountDialog({ wallet, today, categories, actions, onClose }: {
   wallet: Wallet; today: string; categories: BudgetMonthView["categories"]; actions: CashActions; onClose(): void;
 }) {
-  const [on, setOn] = useState<string | undefined>(today);
+  // «Пересчитать сверку»: the stale count's own day.
+  const [on, setOn] = useState<string | undefined>(wallet.staleOn ?? today);
   const [balance, setBalance] = useState("");
   const [preview, setPreview] = useState<CountPreview | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
@@ -39,7 +41,7 @@ export function CashCountDialog({ wallet, today, categories, actions, onClose }:
   const spent = preview ? BigInt(preview.spentMinor) : 0n;
   const parsed = lines.map(line => parseSum(line.text));
   const total = parsed.reduce((sum, value) => sum + BigInt(value ?? "0"), 0n);
-  const ready = preview !== null && (spent < 0n ? explanation.trim().length > 0
+  const ready = preview !== null && preview.pending === 0 && (spent < 0n ? explanation.trim().length > 0
     : spent === 0n || (parsed.every(Boolean) && total === spent));
 
   async function count() {
@@ -57,7 +59,7 @@ export function CashCountDialog({ wallet, today, categories, actions, onClose }:
     }
   }
 
-  return <ConfirmDialog title={`Сверить наличные · ${wallet.title}`} confirm="Сохранить сверку" busy={busy} canConfirm={ready}
+  return <ConfirmDialog title={`${wallet.staleOn ? "Пересчитать сверку" : "Сверить наличные"} · ${wallet.title}`} confirm="Сохранить сверку" busy={busy} canConfirm={ready}
     onCancel={onClose} onConfirm={async () => {
       if (!preview || !on || balanceMinor === null) return;
       setBusy(true);
@@ -75,7 +77,8 @@ export function CashCountDialog({ wallet, today, categories, actions, onClose }:
     <p className="ledger-overview-muted">{wallet.on ? `Прошлая сверка ${formatDay(wallet.on)}: ${amount(wallet.minor ?? "0", wallet.currency)}.`
       : "Первая сверка задаёт начальный остаток."} Траты ложатся датой сверки.</p>
     <FieldGrid>
-      <Field label="Дата сверки">{control => <DateField {...control} defaultValue={today} max={today} onChange={day => { setOn(day); setPreview(null); }} />}</Field>
+      <Field label="Дата сверки">{control => wallet.staleOn ? <DateField {...control} value={wallet.staleOn} readOnly />
+        : <DateField {...control} defaultValue={today} max={today} onChange={day => { setOn(day); setPreview(null); }} />}</Field>
       <Field label={`Остаток в кошельке, ${wallet.currency === "EUR" ? "€" : "₽"}`}
         error={balance.trim() && balanceMinor === null ? "Сумма, например 120 или 120,50." : undefined}>
         {control => <input {...control} inputMode="decimal" value={balance} onChange={event => { setBalance(event.currentTarget.value); setPreview(null); }} />}
@@ -90,8 +93,10 @@ export function CashCountDialog({ wallet, today, categories, actions, onClose }:
         <dd><strong>{amount(spent < 0n ? (-spent).toString() : preview.spentMinor, preview.currency)}</strong></dd></div>
     </dl>}
     {preview?.opening && <Notice tone="info">Это начальный остаток: трат не считается.</Notice>}
-    {preview && preview.pending > 0 && <Notice tone="warning">Неподтверждённых снятий за период: {preview.pending}. Подтвердите их в «Наличных»,
-      иначе снятие посчитается тратой с карты, а не наличными.</Notice>}
+    {preview && preview.pending > 0 && <Notice tone="warning">Сначала подтвердите или отклоните снятия и внесения периода — иначе деньги
+      потеряются между сверками: {preview.pendingOperations.map(row => `${formatDay(row.date)} ${amount(row.minor.replace(/^-/u, ""), preview.currency)}`)
+        .join(", ")}.</Notice>}
+    {preview?.recount && <Notice tone="info">Новая версия сверки: прежние строки разнесения заменятся, прежняя версия сохранится в истории.</Notice>}
     {preview && spent > 0n && <>
       <p className="ledger-overview-muted">Разнесите {amount(preview.spentMinor, preview.currency)} по категориям; без категории — «Без категории».</p>
       {lines.map((line, index) => <FieldGrid key={index}>
