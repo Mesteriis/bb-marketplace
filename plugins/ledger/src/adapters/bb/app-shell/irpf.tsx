@@ -62,8 +62,9 @@ function IrpfData({ call }: Pick<LedgerScreenProps, "call">) {
       await refreshAll();
     }}
     saveSettings={async value => {
-      await explained(call("irpf.saveSettings", value));
+      const { warnings } = schemas["irpf.saveSettings"].output.parse(await explained(call("irpf.saveSettings", value)));
       await refreshAll();
+      return warnings;
     }}
     saveResidence={async value => {
       await explained(call("irpf.saveResidence", value));

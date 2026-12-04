@@ -5,7 +5,7 @@ import { needsReview } from "../cashflow/contract.ts";
 import { vatBasis, vatTreatment } from "../spain-tax/contract.ts";
 import { taxResidence } from "../spain-tax/residence.ts";
 import { assetGroup, fixedAsset } from "./assets.ts";
-import { lowValueRule, lowValueRuleInput } from "./low-value.ts";
+import { lowValueRule, lowValueRuleWire } from "./low-value.ts";
 import { irpfYearSettings } from "./settings.ts";
 
 const signedMinor = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u);
@@ -134,14 +134,16 @@ export const irpfRpcSchemas = {
   "irpf.removeAsset": { input: z.strictObject({ id: z.string().min(1).max(256) }), output: z.strictObject({ removed: z.boolean() }) },
   "irpf.annual": { input: z.strictObject({ year }), output: annualView },
   "irpf.settings": { input: z.strictObject({ year }), output: settingsView },
-  "irpf.saveSettings": { input: irpfYearSettings, output: z.strictObject({ settings: irpfYearSettings, changed: z.boolean() }) },
+  /** `warnings` — closing the year froze assets in a conflict of escaso valor versions by the table. */
+  "irpf.saveSettings": { input: irpfYearSettings, output: z.strictObject({ settings: irpfYearSettings, changed: z.boolean(),
+    warnings: z.string().array() }) },
   /** Tax residence by year: stored years and the default of the current one. */
   "irpf.residence": { input: z.strictObject({}), output: residenceView },
   /** «Escaso valor» versions: the law's and the owner's, with the closed periods. */
   "irpf.rules": { input: z.strictObject({}), output: rulesView },
-  "irpf.previewRule": { input: lowValueRuleInput, output: rulePreview },
+  "irpf.previewRule": { input: lowValueRuleWire, output: rulePreview },
   /** An owner's version; refused when it would reach into a closed period. A repeat changes nothing. */
-  "irpf.saveRule": { input: lowValueRuleInput, output: z.strictObject({ rule: lowValueRule, changed: z.boolean() }) },
+  "irpf.saveRule": { input: lowValueRuleWire, output: z.strictObject({ rule: lowValueRule, changed: z.boolean() }) },
   "irpf.removeRule": { input: z.strictObject({ id: z.string().min(1).max(256) }), output: z.strictObject({ removed: z.boolean() }) },
   "irpf.saveResidence": { input: taxResidence, output: z.strictObject({ residence: taxResidence, changed: z.boolean() }) },
 } as const;

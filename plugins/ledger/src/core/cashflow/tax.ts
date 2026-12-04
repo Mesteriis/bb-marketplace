@@ -97,6 +97,8 @@ export type TaxDeductions = {
   rows: readonly { date: string; minor: string; account: string; accountTitle: string; id: string; description: string;
     reason: "expense" | "subscription" | "business" | "asset" }[];
   depreciationThrough(date: string): { minor: bigint; rows: readonly { id: string; title: string; minor: bigint }[] };
+  /** What makes the year's deductions incomplete (a conflict of escaso valor versions): shown with the target. */
+  issuesFor?(year: number): readonly string[];
 };
 
 type TargetInput = {
@@ -363,6 +365,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     notes.push(`Декларация 130 за ${romanQuarter[index - 1]} квартал в архиве, платёж не внесён — добавьте платёж (для negativa — платёж 0,00 €).`);
   }
   if (foreignIncome) notes.push(`Оплаты клиентов не в EUR не учтены: ${foreignIncome}.`);
+  if (model?.issuesFor) notes.push(...model.issuesFor(year).filter(issue => issue.startsWith("Конфликт версий порога")));
   notes.push(`Годовая декларация ${year}: возможен учёт дохода из России — уточняется с PBA.`);
 
   // The quarter to pay next: one due now in its window (or overdue), otherwise the current one.

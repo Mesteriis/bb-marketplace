@@ -4,6 +4,7 @@ import { z } from "zod";
 import { irpfRpcSchemas } from "../../../core/irpf/contract.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import { IrpfError, type Irpf } from "./service.ts";
+import { IrpfFormatError } from "./store.ts";
 
 export function registerIrpf(bb: BbPluginApi, irpf: Irpf, resolveActor: () => Actor) {
   async function run<T>(action: (actor: Actor) => T | Promise<T>) {
@@ -12,6 +13,7 @@ export function registerIrpf(bb: BbPluginApi, irpf: Irpf, resolveActor: () => Ac
       return await action(actor);
     } catch (error) {
       if (error instanceof IrpfError) throw new experimental_PluginRpcRefusal({ code: error.code, message: error.message });
+      if (error instanceof IrpfFormatError) throw new experimental_PluginRpcRefusal({ code: "invalid", message: error.message });
       if (error instanceof z.ZodError) {
         throw new experimental_PluginRpcRefusal({ code: "invalid", message: error.issues.map(issue => issue.message).join(" ") });
       }

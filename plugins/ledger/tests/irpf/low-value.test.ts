@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { depreciationOf, type FixedAsset } from "../../src/core/irpf/assets.ts";
-import { checkRule, closedThrough, describeRule, freezeClosed, lawRules, lowValueRule, chooseRule, conflictOf, type LowValueRule } from "../../src/core/irpf/low-value.ts";
+import { checkRule, closedThrough, describeRule, freezeClosed, frozenConflicts, lawRules, lowValueRule, chooseRule, conflictOf, type LowValueRule } from "../../src/core/irpf/low-value.ts";
 
 const asset = (id: string, costMinor: string, inServiceOn: string, extra: Partial<FixedAsset> = {}): FixedAsset => ({ id, title: id,
   group: "information", inServiceOn, costMinor, isNew: true, source: null, review: "needs_review", ...extra });
@@ -170,4 +170,25 @@ test("закрытые периоды: версия по периоду 2026 п�
   assert.equal(lowValueRule.safeParse(rule("bad", "period", "2027-03-01", null, "60000")).success, false);
   assert.equal(lowValueRule.safeParse(rule("bad", "period", "2027-01-01", "2027-06-30", "60000")).success, false);
   assert.equal(lowValueRule.safeParse(rule("bad", "date", "2027-03-01", "2027-02-01", "60000")).success, false);
+});
+
+test("закрытие при конфликте: снимок «по таблице» с честным основанием; суммы в евро; б/у без версии — тоже честно", () => {
+  const information = { groups: ["information" as const], condition: "new" as const };
+  const a = { ...rule("a", "date", "2026-01-01", null, "60000"), priority: 3, sphere: information };
+  const b = { ...rule("b", "date", "2026-02-01", null, "50000"), priority: 3, sphere: information };
+  const assets = [asset("pc", "45000", "2026-03-01"), asset("used", "25000", "2026-03-02", { isNew: false }),
+    asset("ok", "25000", "2026-03-03", { group: "tools" })];
+  const frozen = freezeClosed(assets, [...lawRules, a, b], "2026-03-31", "2026-12-04");
+  assert.deepEqual(frozen.map(row => row.writeOff), [
+    { method: "table", unitLimitMinor: null, ruleFrom: null, source: "конфликт версий порога с приоритетом 3 — по таблице", frozenOn: "2026-12-04" },
+    { method: "table", unitLimitMinor: null, ruleFrom: null, source: "ни одна версия не действует (б/у) — по таблице", frozenOn: "2026-12-04" },
+    { method: "free", unitLimitMinor: "30000", ruleFrom: "2015-01-01", source: "LIS ст. 12.3.e (Ley 27/2014, BOE-A-2014-12328)", frozenOn: "2026-12-04" },
+  ]);
+  const rows = depreciationOf(frozen, 2026, null, lawRules);
+  assert.deepEqual(rows.map(row => row.rule), [
+    "зафиксировано при закрытии периода: конфликт версий порога с приоритетом 3 — по таблице",
+    "зафиксировано при закрытии периода: ни одна версия не действует (б/у) — по таблице",
+    "зафиксировано при закрытии периода: до 300,00 € за единицу, LIS ст. 12.3.e (Ley 27/2014, BOE-A-2014-12328)",
+  ]);
+  assert.deepEqual(frozenConflicts(assets, [...lawRules, a, b], "2026-03-31").map(row => row.id), ["pc"]);
 });

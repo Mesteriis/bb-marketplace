@@ -4,6 +4,10 @@ import { taxTarget } from "../../src/core/cashflow/contract.ts";
 import { yearTaxTarget, type CashOperation, type TaxRegime } from "../../src/core/cashflow/tax.ts";
 import type { FixedAsset } from "../../src/core/irpf/assets.ts";
 import { irpfDeductions, taxDeductions } from "../../src/core/irpf/deductions.ts";
+import { annualEstimate } from "../../src/core/irpf/annual.ts";
+import { lawRules } from "../../src/core/irpf/low-value.ts";
+import { defaultSettings } from "../../src/core/irpf/settings.ts";
+import { residenceFor } from "../../src/core/spain-tax/residence.ts";
 import type { VatExpense } from "../../src/core/spain-tax/quarter.ts";
 
 const regime: TaxRegime = { method: "simplified", activity: "professional", startsOn: "2026-06-02", source: "Синтетика", confirmed: false };
@@ -63,4 +67,21 @@ test("цель 130 (и значит 100): компенсация, получен
   const settled = new Map([["p\u0000t1", { state: "settled", clientId: "c", settledOn: "2026-09-20", automatic: false } as never]]);
   assert.deepEqual([target(settled).incomeMinor, target(settled).expensesMinor], ["1000000", "0"]);
   assert.equal(target(new Map<string, never>()).expensesMinor, "4000");
+});
+
+test("конфликт версий порога делает неполными и цель 130, и модель 100 — та же строка, что в вычетах", () => {
+  const conflictRule = (id: string) => ({ id, scope: "date" as const, from: "2026-01-01", until: null, appliedFrom: null, unitLimitMinor: "60000",
+    annualCapMinor: "2500000", source: id, setBy: "owner" as const, priority: 3, priorityBasis: id, sphere: { groups: null, condition: "new" as const } });
+  const rules = [...lawRules, conflictRule("a"), conflictRule("b")];
+  const pc: FixedAsset = { ...laptop, id: "pc", costMinor: "45000", inServiceOn: "2026-07-01" };
+  const view = irpfDeductions({ year: 2026, expenses: [], debits: [], outside: [], decisions: new Map(), invoices: new Map(), assets: [pc],
+    activityFrom: regime.startsOn, rules });
+  const line = "Конфликт версий порога escaso valor: 1 — укажите приоритет и основание; расчёт неполный.";
+  assert.ok(view.issues.includes(line));
+  const model = taxDeductions([view], [pc], () => "x", regime.startsOn, rules);
+  const target = yearTaxTarget({ today: "2026-12-04", operations, subscriptions: new Map(), archivePayments: [], regime, deductions: model });
+  assert.ok(target.notes.includes(line));
+  const annual = annualEstimate({ year: 2026, residence: residenceFor([], 2026), settings: defaultSettings(2026), method: "simplified",
+    incomeMinor: "0", expensesMinor: "0", quarters: [], issues: model.issuesFor(2026) });
+  assert.ok(annual.notes.includes(line));
 });

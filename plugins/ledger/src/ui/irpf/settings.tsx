@@ -65,7 +65,8 @@ function ResidenceForm({ year, row, save }: { year: number; row: ResidenceRow | 
   </form>;
 }
 
-function SettingsForm({ settings, save }: { settings: IrpfYearSettings & { stored: boolean }; save(value: IrpfYearSettings): Promise<void> }) {
+function SettingsForm({ settings, save }: { settings: IrpfYearSettings & { stored: boolean };
+  save(value: IrpfYearSettings): Promise<readonly string[]> }) {
   const action = useAction();
   const [draft, setDraft] = useState(() => settingsDraft(settings));
   const [closed, setClosed] = useState(settings.closed ?? false);
@@ -75,8 +76,8 @@ function SettingsForm({ settings, save }: { settings: IrpfYearSettings & { store
     void action.run(async () => {
       const value = settingsOf(settings.year, draft, settings.review, closed);
       if (typeof value === "string") throw new Error(value);
-      await save(value);
-      return "Сохранено.";
+      const warnings = await save(value);
+      return warnings.length ? `Сохранено. Внимание — ${warnings.join(" ")}` : "Сохранено.";
     });
   }}>
     <FieldGrid>

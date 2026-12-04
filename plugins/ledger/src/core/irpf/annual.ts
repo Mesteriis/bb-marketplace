@@ -19,6 +19,8 @@ export type AnnualInput = {
   expensesMinor: string;
   /** Model 130 of the year by quarter (the tax target's). */
   quarters: readonly AnnualQuarter[];
+  /** What makes the deductions incomplete (a conflict of escaso valor versions). */
+  issues?: readonly string[];
 };
 
 /** Other expenses of work income (art. 19.2.f LIRPF), for the Russian reference line. */
@@ -83,6 +85,7 @@ export function annualEstimate(input: AnnualInput): AnnualView {
   const pending = advances.filter(row => row.filedMinor === null && row.estimateMinor !== null && row.estimateMinor !== "0");
   if (pending.length) notes.push(`Не поданы 130 за ${pending.map(row => romanQuarter[row.quarter - 1]).join(", ")} квартал: их авансы не вычтены.`);
   if (!residence.stored) notes.push(residence.source);
+  notes.push(...input.issues ?? []);
 
   const lines = [
     { key: "income", label: "Ingresos de la actividad", minor: income.toString(), note: null },

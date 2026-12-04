@@ -25,7 +25,8 @@ export interface IrpfScreenProps {
   previewAsset(input: AssetInput): Promise<AssetPreview>;
   saveAsset(input: AssetInput): Promise<void>;
   removeAsset(id: string): Promise<void>;
-  saveSettings(settings: IrpfYearSettings): Promise<void>;
+  /** Resolves to the warnings of closing the year (assets frozen in a conflict of versions). */
+  saveSettings(settings: IrpfYearSettings): Promise<readonly string[]>;
   saveResidence(residence: TaxResidence): Promise<void>;
   rules: Data<RulesView>;
   previewRule(rule: LowValueRuleInput): Promise<RulePreview>;
