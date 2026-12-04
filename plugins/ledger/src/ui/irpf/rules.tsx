@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { RulePreview } from "../../core/irpf/contract.ts";
-import type { LowValueRule } from "../../core/irpf/low-value.ts";
+import type { LowValueRuleInput } from "../../core/irpf/low-value.ts";
 import { useAction } from "../expense-reconciliation/controls.ts";
 import { Button } from "../kit/button.tsx";
 import { DataTable } from "../kit/data-table.tsx";
@@ -18,7 +18,9 @@ export function RulesBlock({ rules, previewRule, saveRule, removeRule }: IrpfScr
   return <section className="ledger-irpf-block" aria-label="Порог escaso valor">
     <h2>Порог escaso valor</h2>
     <p className="ledger-irpf-muted">Новое средство до порога за единицу списывается сразу, не больше годового лимита (ст. 12.3.e LIS).
-      Версия выбирается по дате ввода средства, а не по сегодняшней. Порог módulos 601,01 € — другой режим.</p>
+      Версия выбирается по дате ввода средства, а не по сегодняшней; версия не переписывается — изменение задаётся новой версией.
+      При годовом лимите средства идут по дате ввода, затем по порядку добавления в реестр; сверх лимита средство
+      амортизируется по таблице целиком. Порог módulos 601,01 € — другой режим.</p>
     {rules.status === "loading" && <p role="status">Загрузка версий порога…</p>}
     {rules.status === "error" && <Notice tone="error">{rules.message}</Notice>}
     {rules.status === "ready" && <>
@@ -29,14 +31,14 @@ export function RulesBlock({ rules, previewRule, saveRule, removeRule }: IrpfScr
         { key: "from", label: "Действует с" }, { key: "unit", label: "За единицу", align: "end" }, { key: "cap", label: "Лимит в год", align: "end" },
         { key: "source", label: "Источник" }, { key: "by", label: "Кем задано" }, { key: "action", label: "Действия", align: "end" },
       ]} groups={[{ id: "rules", rows: rules.value.rows.map(rule => ({
-        id: `${rule.setBy}:${rule.from}`,
+        id: rule.id,
         cells: {
           from: <span className="ledger-irpf-lines"><span>{formatDay(rule.effectiveFrom)}</span>
             {rule.appliedFrom && <span className="ledger-irpf-muted">версия с {formatDay(rule.from)}</span>}</span>,
           unit: <span className="ledger-irpf-amount">{amount(rule.unitLimitMinor, "EUR")}</span>,
           cap: <span className="ledger-irpf-amount">{amount(rule.annualCapMinor, "EUR")}</span>,
           source: rule.source, by: rule.setBy === "law" ? "закон" : "владелец",
-          action: rule.setBy === "owner" ? <RemoveRule from={rule.from} remove={removeRule} /> : "—",
+          action: rule.setBy === "owner" ? <RemoveRule id={rule.id} from={rule.effectiveFrom} remove={removeRule} /> : "—",
         },
       })) }]} />
       <div className="ledger-irpf-actions">
@@ -47,10 +49,10 @@ export function RulesBlock({ rules, previewRule, saveRule, removeRule }: IrpfScr
   </section>;
 }
 
-function RemoveRule({ from, remove }: { from: string; remove(from: string): Promise<void> }) {
+function RemoveRule({ id, from, remove }: { id: string; from: string; remove(id: string): Promise<void> }) {
   const action = useAction();
   return <span className="ledger-irpf-lines ledger-irpf-end">
-    <Button rank="quiet" disabled={action.busy} aria-label={`Убрать версию с ${formatDay(from)}`} onClick={() => void action.run(() => remove(from))}>Убрать</Button>
+    <Button rank="quiet" disabled={action.busy} aria-label={`Убрать версию с ${formatDay(from)}`} onClick={() => void action.run(() => remove(id))}>Убрать</Button>
     {action.feedback}
   </span>;
 }
@@ -64,7 +66,7 @@ function RuleForm({ previewRule, saveRule, done }: Pick<IrpfScreenProps, "previe
   const [source, setSource] = useState("");
   const [preview, setPreview] = useState<RulePreview>();
   const changed = () => setPreview(undefined);
-  function rule(): LowValueRule {
+  function rule(): LowValueRuleInput {
     if (!from) throw new Error("Укажите дату, с которой действует версия.");
     const unitMinor = euroField(unit);
     const capMinor = euroField(cap);

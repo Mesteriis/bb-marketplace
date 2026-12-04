@@ -21,7 +21,7 @@ export const irpfTablesDdl = `
     year INTEGER PRIMARY KEY NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), at TEXT NOT NULL
   ) STRICT;
   CREATE TABLE IF NOT EXISTS ${irpfRulesTable} (
-    "from" TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), at TEXT NOT NULL
+    id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), at TEXT NOT NULL
   ) STRICT;`;
 
 /** Backup check: every row reads as what it is and carries its own key. */
@@ -32,8 +32,8 @@ export function verifyIrpfRows(db: ImportDatabase) {
   for (const row of db.prepare(`SELECT year, body FROM main.${irpfYearsTable}`).all()) {
     requireIntegrity(irpfYearSettings.safeParse(parseJson(row.body)).data?.year === row.year);
   }
-  for (const row of db.prepare(`SELECT "from" AS key, body FROM main.${irpfRulesTable}`).all()) {
+  for (const row of db.prepare(`SELECT id, body FROM main.${irpfRulesTable}`).all()) {
     const parsed = lowValueRule.safeParse(parseJson(row.body)).data;
-    requireIntegrity(parsed?.from === row.key && parsed?.setBy === "owner");
+    requireIntegrity(parsed?.id === row.id && parsed?.setBy === "owner");
   }
 }

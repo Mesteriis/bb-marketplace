@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { AnnualView, AssetInput, AssetPreview, DeductionsView, RulePreview, RulesView } from "../../core/irpf/contract.ts";
-import type { LowValueRule } from "../../core/irpf/low-value.ts";
+import type { LowValueRuleInput } from "../../core/irpf/low-value.ts";
 import type { IrpfYearSettings } from "../../core/irpf/settings.ts";
 import type { TaxResidence } from "../../core/spain-tax/residence.ts";
 import { Notice } from "../kit/notice.tsx";
@@ -28,9 +28,9 @@ export interface IrpfScreenProps {
   saveSettings(settings: IrpfYearSettings): Promise<void>;
   saveResidence(residence: TaxResidence): Promise<void>;
   rules: Data<RulesView>;
-  previewRule(rule: LowValueRule): Promise<RulePreview>;
-  saveRule(rule: LowValueRule): Promise<void>;
-  removeRule(from: string): Promise<void>;
+  previewRule(rule: LowValueRuleInput): Promise<RulePreview>;
+  saveRule(rule: LowValueRuleInput): Promise<void>;
+  removeRule(id: string): Promise<void>;
 }
 
 const tabs = [

@@ -30,6 +30,8 @@ export const fixedAsset = z.strictObject({
   /** The Ledger expense it came from; it leaves the deductions, depreciation takes its place. */
   source: z.strictObject({ projectId: id, expenseId: id }).nullable(),
   review: z.enum(["needs_review", "confirmed"]),
+  /** When it entered the register: on one day of putting to use, the earlier one takes the annual cap first. */
+  addedAt: z.iso.datetime().optional(),
   /** Frozen when its period closed: written off at once or by the table, whatever versions come later. */
   writeOff: writeOffSnapshot.optional(),
 });
@@ -49,7 +51,10 @@ const share = (cost: bigint, percent: number, days: number, yearDays: number) =>
 export function writeOffs(assets: readonly FixedAsset[], rules: readonly LowValueRule[]) {
   const decided = new Map<string, { free: boolean; note: string | null }>();
   const used = new Map<string, bigint>();
-  for (const asset of [...assets].sort((a, b) => a.inServiceOn.localeCompare(b.inServiceOn) || a.id.localeCompare(b.id))) {
+  // By the day of putting to use, then by the order the owner added them (stable), the id last for copies without it.
+  const order = (asset: FixedAsset) => asset.addedAt ?? "";
+  for (const asset of [...assets].sort((a, b) => a.inServiceOn.localeCompare(b.inServiceOn) || order(a).localeCompare(order(b))
+    || a.id.localeCompare(b.id))) {
     const cost = BigInt(asset.costMinor);
     const year = asset.inServiceOn.slice(0, 4);
     if (asset.writeOff) {

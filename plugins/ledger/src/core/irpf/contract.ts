@@ -5,7 +5,7 @@ import { needsReview } from "../cashflow/contract.ts";
 import { vatBasis, vatTreatment } from "../spain-tax/contract.ts";
 import { taxResidence } from "../spain-tax/residence.ts";
 import { assetGroup, fixedAsset } from "./assets.ts";
-import { lowValueRule } from "./low-value.ts";
+import { lowValueRule, lowValueRuleInput } from "./low-value.ts";
 import { irpfYearSettings } from "./settings.ts";
 
 const signedMinor = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u);
@@ -134,9 +134,9 @@ export const irpfRpcSchemas = {
   "irpf.residence": { input: z.strictObject({}), output: residenceView },
   /** «Escaso valor» versions: the law's and the owner's, with the closed periods. */
   "irpf.rules": { input: z.strictObject({}), output: rulesView },
-  "irpf.previewRule": { input: lowValueRule, output: rulePreview },
+  "irpf.previewRule": { input: lowValueRuleInput, output: rulePreview },
   /** An owner's version; refused when it would reach into a closed period. A repeat changes nothing. */
-  "irpf.saveRule": { input: lowValueRule, output: z.strictObject({ rule: lowValueRule, changed: z.boolean() }) },
-  "irpf.removeRule": { input: z.strictObject({ from: day }), output: z.strictObject({ removed: z.boolean() }) },
+  "irpf.saveRule": { input: lowValueRuleInput, output: z.strictObject({ rule: lowValueRule, changed: z.boolean() }) },
+  "irpf.removeRule": { input: z.strictObject({ id: z.string().min(1).max(256) }), output: z.strictObject({ removed: z.boolean() }) },
   "irpf.saveResidence": { input: taxResidence, output: z.strictObject({ residence: taxResidence, changed: z.boolean() }) },
 } as const;

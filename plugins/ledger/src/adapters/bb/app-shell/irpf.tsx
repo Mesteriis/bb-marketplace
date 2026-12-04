@@ -48,8 +48,8 @@ function IrpfData({ call }: Pick<LedgerScreenProps, "call">) {
       await explained(call("irpf.saveRule", rule));
       await refreshAll();
     }}
-    removeRule={async from => {
-      await explained(call("irpf.removeRule", { from }));
+    removeRule={async id => {
+      await explained(call("irpf.removeRule", { id }));
       await refreshAll();
     }}
     previewAsset={async input => schemas["irpf.previewAsset"].output.parse(await explained(call("irpf.previewAsset", input)))}

@@ -28,7 +28,8 @@ async function seed(rpc, token) {
     vat: { baseMinor: "150000", rate: "21", vatMinor: "31500" } } });
   await call("expenses.linkSpent", { projectId: "_general", expenseId: "inv-lap", spent: { account: id, operationId: "lap" } });
   const pdf = data => Buffer.from(data).toString("base64");
-  await call("taxArchive.add", { kind: "period", id: "per-3t", taxpayerId: "tp", year: 2026, code: "3T" });
+  // The 130 of the II quarter is filed: the period through 30.06.2026 is closed.
+  await call("taxArchive.add", { kind: "period", id: "per-3t", taxpayerId: "tp", year: 2026, code: "2T" });
   await call("taxArchive.add", { kind: "document", id: "doc-130", periodId: "per-3t", name: "130.pdf", contentType: "application/pdf",
     issuedOn: "2026-10-20", contentBase64: pdf("%PDF-130") });
   await call("taxArchive.add", { kind: "declaration", id: "dec-130", periodId: "per-3t", documentId: "doc-130", model: "130",
@@ -190,7 +191,7 @@ test("IRPF: порог escaso valor — закон, закрытый перио�
   const table = block.getByRole("table", { name: "Версии порога escaso valor" });
   await table.getByText("LIS ст. 12.3.e (Ley 27/2014, BOE-A-2014-12328)", { exact: true }).waitFor();
   await table.getByText(`300,00${nb}€`, { exact: true }).waitFor();
-  await block.getByText(/Закрыто по 30\.09\.2026/u).waitFor();
+  await block.getByText(/Закрыто по 30\.06\.2026/u).waitFor();
 
   await block.getByRole("button", { name: "Добавить версию порога" }).click();
   const form = block.getByRole("form", { name: "Новая версия порога" });
@@ -199,15 +200,16 @@ test("IRPF: порог escaso valor — закон, закрытый перио�
   await form.getByLabel("Источник").fill("Синтетика: решение владельца");
   await form.getByRole("button", { name: "Показать эффект" }).click();
   const effect = form.getByRole("status", { name: "Что изменит версия" });
-  await effect.getByText(/не раньше 01\.10\.2026/u).waitFor();
+  await effect.getByText(/не раньше 01\.07\.2026/u).waitFor();
   assert.equal(await form.getByRole("button", { name: "Показать эффект" }).isDisabled(), true);
   await widths(page, screen, "rules-refused");
-  await form.getByLabel("Применить с даты").fill("01.10.2026");
+  await form.getByLabel("Применить с даты").fill("01.07.2026");
   await form.getByRole("button", { name: "Показать эффект" }).click();
   await form.getByRole("status", { name: "Что изменит версия" }).getByText(/Закрытые периоды не меняются\./u).waitFor();
   await form.getByRole("button", { name: "Добавить версию" }).click();
   await table.getByText("владелец", { exact: true }).waitFor();
   await table.getByText(`600,00${nb}€`, { exact: true }).waitFor();
+  await table.getByText("01.07.2026", { exact: true }).waitFor();
   await table.getByText("версия с 01.06.2026", { exact: true }).waitFor();
   await widths(page, screen, "rules");
   assert.deepEqual(errors, []);

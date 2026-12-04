@@ -39,7 +39,7 @@ export function openIrpfStore(db: ImportDatabase) {
   return {
     assets: rows<FixedAsset>(db, irpfAssetsTable, "id", value => fixedAsset.safeParse(value).data, value => value.id),
     years: rows<IrpfYearSettings>(db, irpfYearsTable, "year", value => irpfYearSettings.safeParse(value).data, value => value.year),
-    rules: rows<LowValueRule>(db, irpfRulesTable, '"from"', value => lowValueRule.safeParse(value).data, value => value.from),
+    rules: rows<LowValueRule>(db, irpfRulesTable, "id", value => lowValueRule.safeParse(value).data, value => value.id),
     record(actor: string, action: string, detail: unknown) {
       db.prepare(`INSERT INTO ${spainJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`)
         .run(actor, new Date().toISOString(), action, JSON.stringify(detail));

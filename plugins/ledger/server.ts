@@ -269,7 +269,9 @@ export default function plugin(bb: BbPluginApi) {
     telegramSession: owner.token,
     authorizeTelegramThread: (scope, token) => access.allowsTelegramThread(token, scope),
   });
-  registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive);
+  // «IRPF» opens below: a filed 130 or 100 closes its period and freezes the write-off decisions of its assets.
+  let archiveAdded: ((record: { kind: string; model?: string }, actorId: string) => void) | undefined;
+  registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive, (record, actor) => archiveAdded?.(record, actor?.id ?? "owner"));
   registerDocumentRoutes(owner.scoped("archive"), db, requireArchive);
   registerBank(owner.scoped("archive"), bank, requireArchive);
   const payroll = createPayroll({ db, registry, accounting, bank, today: () => civilDay(new Date(), timeZone) });
@@ -305,6 +307,9 @@ export default function plugin(bb: BbPluginApi) {
     subscriptions, tax: config.tax, expenses, billing: openBillingStore(db) }, requireArchive);
   const irpf = openIrpfRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, spainTax }, requireArchive);
+  archiveAdded = (record, actorId) => {
+    if (record.kind === "declaration" && (record.model === "130" || record.model === "100")) irpf.freezeClosedPeriods(actorId);
+  };
   registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, due: clientId => permitted("expenses") ? expenseMarks.due(clientId) : { client: clientId, due: [] },
     vatLine: input => spainTax.envelopeLine(input), targetExtras: input => irpf.targetExtras(input) }, requireArchive);

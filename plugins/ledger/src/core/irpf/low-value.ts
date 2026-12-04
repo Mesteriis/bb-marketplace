@@ -10,6 +10,8 @@ const unsignedMinor = z.string().regex(/^(0|[1-9][0-9]{0,29})$/u);
 const day = z.iso.date();
 
 export const lowValueRule = z.strictObject({
+  /** A version is never rewritten: a change is a new version with its own id. */
+  id: z.string().min(1).max(256),
   /** The day the version is meant from (the law's or the owner's word). */
   from: day,
   /** «Применить с даты»: when the version reaches into a closed period, it applies only from this day on. */
@@ -19,9 +21,12 @@ export const lowValueRule = z.strictObject({
   setBy: z.enum(["law", "owner"]),
 });
 export type LowValueRule = z.output<typeof lowValueRule>;
+/** What the owner sends: the id is given by the store. */
+export const lowValueRuleInput = lowValueRule.omit({ id: true });
+export type LowValueRuleInput = z.output<typeof lowValueRuleInput>;
 
 /** The law in force: LIS art. 12.3.e since the Ley 27/2014 (periods from 1 January 2015), unchanged by RDL 43/2026. */
-export const lawRules: readonly LowValueRule[] = [{ from: "2015-01-01", appliedFrom: null, unitLimitMinor: "30000", annualCapMinor: "2500000",
+export const lawRules: readonly LowValueRule[] = [{ id: "law-2015-01-01", from: "2015-01-01", appliedFrom: null, unitLimitMinor: "30000", annualCapMinor: "2500000",
   source: "LIS ст. 12.3.e (Ley 27/2014, BOE-A-2014-12328)", setBy: "law" }];
 
 /** The decision of an asset of a closed period, kept with it. */
@@ -30,7 +35,7 @@ export const writeOffSnapshot = z.strictObject({
 });
 export type WriteOffSnapshot = z.output<typeof writeOffSnapshot>;
 
-export const effectiveFrom = (rule: LowValueRule) => rule.appliedFrom ?? rule.from;
+export const effectiveFrom = (rule: LowValueRuleInput) => rule.appliedFrom ?? rule.from;
 
 /** The version in force on a day: the latest that started on or before it. */
 export function ruleFor(rules: readonly LowValueRule[], date: string): LowValueRule {
@@ -52,11 +57,18 @@ export function closedThrough(input: { declarations: readonly { model: string; y
   return ends.at(-1) ?? null;
 }
 
-/** May a version be saved: it must not start inside a closed period, unless applied from the first open day or later. */
-export function checkRule(rule: LowValueRule, closed: string | null): { ok: boolean; firstOpenDay: string | null; reason: string | null } {
-  if (!closed) return { ok: true, firstOpenDay: null, reason: null };
-  const firstOpenDay = nextDay(closed);
-  if (effectiveFrom(rule) >= firstOpenDay) return { ok: true, firstOpenDay, reason: null };
+/** May an owner's version be saved or removed: limits above zero; it starts on the first open day or later — after the
+ * closed periods, or without them not before `floor` (the start of the activity): the law's past is never rewritten. */
+export function checkRule(rule: LowValueRuleInput, closed: string | null, floor: string | null):
+  { ok: boolean; firstOpenDay: string | null; reason: string | null } {
+  const firstOpenDay = closed ? nextDay(closed) : floor;
+  if (rule.unitLimitMinor === "0" || rule.annualCapMinor === "0") {
+    return { ok: false, firstOpenDay, reason: "Порог за единицу и годовой лимит — больше нуля." };
+  }
+  if (!firstOpenDay || effectiveFrom(rule) >= firstOpenDay) return { ok: true, firstOpenDay, reason: null };
+  if (!closed) {
+    return { ok: false, firstOpenDay, reason: `Версия владельца не может начинаться раньше ${dayText(firstOpenDay)} (начало деятельности или первый открытый день): прошлое по закону не переписывается.` };
+  }
   return { ok: false, firstOpenDay, reason: `Период по ${dayText(closed)} закрыт (поданы декларации): версия с ${dayText(effectiveFrom(rule))} изменила бы его вычеты. Укажите «применить с даты» не раньше ${dayText(firstOpenDay)}.` };
 }
 
