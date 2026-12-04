@@ -12,7 +12,8 @@ test("решения года: ставка 19/20 или нет; Россия �
   const draft = settingsDraft(defaultSettings(2027));
   assert.deepEqual(settingsOf(2027, { ...draft, rate: "19" }, "needs_review"),
     { year: 2027, advanceRatePercent: 19, withholdingMinor: "0", foreign: null, review: "needs_review" });
-  assert.equal(settingsOf(2027, { ...draft, income: "20 000" }, "needs_review"), "Доход из России: укажите источник сумм.");
+  assert.equal(settingsOf(2027, { ...draft, income: "20 000" }, "needs_review"), "Доход из России: укажите доход и налог в EUR.");
+  assert.equal(settingsOf(2027, { ...draft, income: "20 000", tax: "0" }, "needs_review"), "Доход из России: укажите источник сумм.");
   assert.deepEqual(settingsOf(2026, { ...draft, income: "20 000", tax: "2 600", source: "2-НДФЛ" }, "needs_review"),
     { year: 2026, advanceRatePercent: null, withholdingMinor: "0", foreign: { incomeMinor: "2000000", taxMinor: "260000", source: "2-НДФЛ" },
       review: "needs_review" });

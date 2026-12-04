@@ -25,3 +25,5 @@
 .ledger-irpf .ledger-irpf-lines-list dd { margin: 0; }
 .ledger-irpf .ledger-irpf-lines-list > div[data-line="result"] dt > span:first-child,
 .ledger-irpf .ledger-irpf-lines-list > div[data-line="result"] dd { font-weight: 650; }
+.ledger-irpf .ledger-irpf-wide { grid-column: 1 / -1; }
+.ledger-irpf .ledger-irpf-end button { white-space: nowrap; }

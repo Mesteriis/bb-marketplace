@@ -50,7 +50,7 @@ export function annualEstimate(input: AnnualInput): AnnualView {
     quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor,
     note: row.filedMinor !== null ? null
       : row.state === "before_start" ? "До начала деятельности."
-      : row.estimateMinor !== null ? `Ещё не подан: оценка ${euro(row.estimateMinor)} — не вычтена.`
+      : row.estimateMinor !== null && row.estimateMinor !== "0" ? `Ещё не подан: оценка ${euro(row.estimateMinor)} — не вычтена.`
       : "Ещё не подан.",
   }));
   const advancesTotal = advances.reduce((sum, row) => sum + BigInt(row.filedMinor ?? "0"), 0n);

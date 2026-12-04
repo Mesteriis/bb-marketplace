@@ -65,7 +65,9 @@ export function settingsOf(year: number, draft: SettingsDraft, review: IrpfYearS
   if (foreignGiven) {
     const income = euroField(draft.income);
     const tax = euroField(draft.tax);
-    if (income === null || tax === null || income === "0") return "Доход из России: укажите доход и налог в EUR.";
+    if (!draft.income.trim() || !draft.tax.trim() || income === null || tax === null || income === "0") {
+      return "Доход из России: укажите доход и налог в EUR.";
+    }
     if (!draft.source.trim()) return "Доход из России: укажите источник сумм.";
     foreign = { incomeMinor: income, taxMinor: tax, source: draft.source.trim() };
   }

@@ -79,11 +79,12 @@ function SettingsForm({ settings, save }: { settings: IrpfYearSettings & { store
     });
   }}>
     <FieldGrid>
-      <Field label="Ставка аванса 130" wide hint={`С 2027 года ставка 19 или 20 % зависит от оборота за ${settings.year - 2} год (ст. 101.11 LIRPF).
-        Ledger этот оборот не знает: укажите ставку, когда её подтвердит gestoría. Пока не указана, налоговая цель пишет «нет данных».`}>
+      {settings.year >= 2027 ? <Field label="Ставка аванса 130" wide hint={`Ставка ${settings.year} года — 19 или 20 %: зависит от оборота за
+        ${settings.year - 2} год (ст. 101.11 LIRPF). Ledger этот оборот не знает: укажите ставку, когда её подтвердит gestoría. Пока не
+        указана, налоговая цель пишет «нет данных».`}>
         {control => <select {...control} value={draft.rate} onChange={set("rate")}>
           <option value="">Нет данных — ждёт PBA</option><option value="19">19 %</option><option value="20">20 %</option>
-        </select>}</Field>
+        </select>}</Field> : <p className="ledger-irpf-muted ledger-irpf-wide">Ставка аванса 130 в {settings.year} году — 20 %.</p>}
       <Field label="Удержания IRPF за год, €" hint="Retenciones клиентов; обычно 0">{control => <input {...control} value={draft.withholding}
         inputMode="decimal" onChange={set("withholding")} />}</Field>
       <Field label="Доход из России за год, €" hint="Справочно; входит, только если включено в резидентстве">{control =>
