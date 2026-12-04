@@ -7,9 +7,9 @@ import { amount } from "../kit/money.ts";
 
 export const sphereLabels: Record<Sphere, string> = {
   personal: "Личное", business: "Autónomo", employment: "Трудовой договор", transfer: "Перевод между своими",
-  excluded: "Не учитывать",
+  excluded: "Не учитывать", exchange: "Обмен валюты",
 };
-export const settableSpheres = ["personal", "business", "employment", "excluded"] as const;
+export const settableSpheres = ["personal", "business", "employment", "excluded", "exchange"] as const;
 export const sourceLabels: Record<PersonalOperation["source"], string> = {
   transfer: "подтверждённый перевод", owner: "размечено вручную", rule: "по правилу", zenmoney: "подсказка ZenMoney", default: "по умолчанию",
 };

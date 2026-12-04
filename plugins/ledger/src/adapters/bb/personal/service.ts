@@ -1,4 +1,5 @@
 // The owner's personal operations: every operation of every owner account with its sphere and category.
+import { dataVersion } from "../data-version.ts";
 import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
 import { categoryList, signAllows, type Category, type CategoryType } from "../../../core/personal/categories.ts";
 import {
@@ -122,6 +123,7 @@ export function createPersonal(deps: {
       clientPayment: known.payments.has(key), salary: salary.has(key),
       owner: stored?.owner ?? null, rule: stored?.rule ?? null, hint: hintFor(known, key, operation.minor),
       taxPayment: regionOf(view.country) === "ES" && isAeatTaxPayment(operation.description),
+      expense: known.expenses.has(key),
     });
     return {
       ...operation, accountTitle: accountTitle(view), region: regionOf(view.country), ...label,
@@ -137,11 +139,32 @@ export function createPersonal(deps: {
     return rows.map(row => ({ ...row, subscription: index.get(keyOf(row.account, row.id)) ?? null }));
   }
 
-  async function allRows() {
-    const salary = await deps.salary();
-    ensure();
-    const known = facts();
-    return { known, rows: known.operations.map(row => rowOf(row, known, salary)), salary };
+  /**
+   * The database's version as this connection sees it: every write of operations, labels, accounts, transfers, payroll
+   * marks or ZenMoney links changes it. «Обзор», «Бюджет» and the tax target read every labelled operation: an unchanged
+   * base gives them the rows of the last read instead of labelling 20 000 operations again.
+   */
+  const version = () => dataVersion(db);
+  type Rows = { known: Facts; rows: PersonalOperation[]; salary: ReadonlySet<string> };
+  // `from` — the version the read started on, `to` — after it (the first read labels new operations, a write of its own).
+  // Requests that come while a read is under way (the cashflow and the budget card of «Обзор») share it: one labelling
+  // of the operations per data version.
+  let cached: { from: string; to: string | null; value: Promise<Rows> } | undefined;
+  function allRows(): Promise<Rows> {
+    const now = version();
+    if (cached && (cached.from === now || cached.to === now)) return cached.value;
+    const entry: { from: string; to: string | null; value: Promise<Rows> } = { from: now, to: null, value: Promise.resolve(null as never) };
+    entry.value = (async () => {
+      const salary = await deps.salary();
+      ensure();
+      const known = facts();
+      const value = { known, rows: known.operations.map(row => rowOf(row, known, salary)), salary };
+      entry.to = version();
+      return value;
+    })();
+    entry.value.catch(() => { if (cached === entry) cached = undefined; });
+    cached = entry;
+    return entry.value;
   }
 
   function requireCategory(id: string, list: readonly Category[]) {
@@ -155,24 +178,43 @@ export function createPersonal(deps: {
    * «Применить к прошлым»: every operation (not a transfer) whose first matching rule is this one gets its label, as on
    * import; the owner's own fields stay above it. `count` is what the owner sees change; the token covers every write.
    */
-  function preview(id: string, known: Facts) {
+  /** What a reconciliation decided about the operation, which no rule overrides; `null` — a rule may label it. */
+  function strength(operation: Operation, key: string, known: Facts, salary: ReadonlySet<string>) {
+    const incoming = !operation.minor.startsWith("-") && operation.minor !== "0";
+    if (known.transfers.has(key)) return "transfer" as const;
+    if (incoming && known.payments.has(key)) return "client_payment" as const;
+    if (incoming && salary.has(key)) return "salary" as const;
+    if (known.expenses.has(key)) return "expense" as const;
+    return null;
+  }
+
+  function preview(id: string, known: Facts, salary: ReadonlySet<string>) {
     const all = store.rules();
     const target = all.find(row => row.id === id);
     if (!target) throw new PersonalError("not_found", "Правило не найдено.");
     const match = ruleMatcher(all, categories());
     const label = labelOf(target);
     const writes: { key: OperationKey; visible: boolean }[] = [];
+    const excluded = new Map<NonNullable<ReturnType<typeof strength>>, number>();
     for (const operation of known.operations) {
       const key = keyOf(operation.account, operation.id);
       const stored = known.labels.get(key);
-      if (!stored || known.transfers.has(key) || match(operation)?.id !== id) continue;
+      if (!stored || match(operation)?.id !== id) continue;
+      // A reconciliation keeps the sphere only: a rule that sets a category still labels the operation (as before F1).
+      const strong = strength(operation, key, known, salary);
+      if (strong === "transfer" || (strong && (label?.category ?? null) === null)) {
+        excluded.set(strong, (excluded.get(strong) ?? 0) + 1);
+        continue;
+      }
       if (stored.rule?.ruleId === id && sameRuleLabel(stored.rule, label)) continue;
       writes.push({ key: { account: operation.account, id: operation.id }, visible: visible(stored.rule, label, stored.owner) });
     }
     const shown = writes.filter(row => row.visible).length;
     const byCategory = shown ? [{ sphere: label!.sphere, category: label!.category, count: shown }] : [];
     const token = sha256(JSON.stringify({ rule: ruleBodyOf(target), writes: writes.map(row => row.key) }));
-    return { target, label, writes, result: { ruleId: id, count: shown, byCategory, token } };
+    const reasons = ["transfer", "client_payment", "salary", "expense"] as const;
+    return { target, label, writes, result: { ruleId: id, count: shown, byCategory, token,
+      excluded: reasons.filter(reason => excluded.has(reason)).map(reason => ({ reason, count: excluded.get(reason)! })) } };
   }
 
   /**
@@ -425,12 +467,14 @@ export function createPersonal(deps: {
       });
     },
 
-    previewRule(id: string) {
+    async previewRule(id: string) {
+      const salary = await deps.salary();
       ensure();
-      return registryTransaction(db, () => preview(id, facts()).result);
+      return registryTransaction(db, () => preview(id, facts(), salary).result);
     },
 
-    applyRule(actor: Actor, id: string, confirmation: string) {
+    async applyRule(actor: Actor, id: string, confirmation: string) {
+      const salary = await deps.salary();
       ensure();
       return registryTransaction(db, () => {
         const existing = store.rules().find(row => row.id === id);
@@ -438,7 +482,7 @@ export function createPersonal(deps: {
         // A repeat of the applied request (e.g. after a lost answer) returns what it did then.
         if (existing.applied?.token === confirmation) return { ruleId: id, changed: existing.applied.changed };
         const known = facts();
-        const { target, label, writes, result } = preview(id, known);
+        const { target, label, writes, result } = preview(id, known, salary);
         if (result.token !== confirmation) throw new PersonalError("conflict", "Предпросмотр правила устарел: посмотрите его снова.");
         for (const write of writes) {
           const stored = known.labels.get(keyOf(write.key.account, write.key.id))!;

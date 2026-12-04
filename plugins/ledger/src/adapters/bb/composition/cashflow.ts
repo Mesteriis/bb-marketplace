@@ -2,7 +2,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { Actor } from "../../../core/registry/model.ts";
 import type { AccountStore } from "../accounts/store.ts";
-import { registerCashflow } from "../cashflow/rpc.ts";
+import { cashflowState, registerCashflow } from "../cashflow/rpc.ts";
 import type { CashflowSourceDeps } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { Personal } from "../personal/service.ts";
@@ -27,6 +27,8 @@ export function registerCashflowRpc(bb: BbPluginApi, deps: {
       return rows.map(item => ({ clientId, client, currency: item.currency, minor: item.minor }));
     });
   };
-  registerCashflow(bb, { db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
-    compensations, tax: deps.tax, vatLine: deps.vatLine, targetExtras: deps.targetExtras }, resolveActor);
+  const state = cashflowState({ db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
+    compensations, tax: deps.tax, vatLine: deps.vatLine, targetExtras: deps.targetExtras });
+  registerCashflow(bb, state, resolveActor);
+  return state;
 }

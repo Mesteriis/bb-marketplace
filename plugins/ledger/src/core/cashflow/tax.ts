@@ -1,6 +1,7 @@
 // «Налоговая цель года» (Spain): the year's IRPF advances by model 130 from what Ledger already holds. Ordinary IRPF,
 // estimación directa normal, 20 % of the net income of the activity year to date, through `tax-forecast`. Every
 // figure is an estimate waiting for the gestoría (PBA). The Russian contour (salary, НДФЛ) never enters.
+import { neutralSpheres } from "../personal/label.ts";
 import { isAeatTaxPayment } from "../personal/tax-payment.ts";
 import { autonomoReason } from "./autonomo.ts";
 import { addDays, daysBetween } from "../subscriptions/dates.ts";
@@ -160,7 +161,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     const taxPayment = debit && isAeatTaxPayment(row.description);
     // «Не учитывать» is the owner's word: such a payment counts nowhere.
     if (taxPayment) {
-      if (row.sphere !== "excluded" && row.currency === "EUR" && row.date > paymentsFrom && row.date <= paymentsUntil
+      if (row.sphere !== "excluded" && row.sphere !== "exchange" && row.currency === "EUR" && row.date > paymentsFrom && row.date <= paymentsUntil
         && !linked.has(`${row.account}\u0000${row.id}`)) bankTaxes.push(row);
       continue;
     }
@@ -172,7 +173,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
       else income.push(source);
       continue;
     }
-    if (!debit || row.currency !== "EUR" || row.category === "taxes" || row.sphere === "transfer" || row.sphere === "excluded") continue;
+    if (!debit || row.currency !== "EUR" || row.category === "taxes" || neutralSpheres.has(row.sphere)) continue;
     if (model) continue;
     const subscription = row.subscription ? input.subscriptions.get(row.subscription.id) : undefined;
     // A charge the client reimburses comes back: it does not lower the base.

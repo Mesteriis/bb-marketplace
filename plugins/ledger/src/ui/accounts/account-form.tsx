@@ -74,7 +74,8 @@ export function AccountForm({ initial, save, cancel }: {
           {Object.entries(purposeLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>}</Field>
         <Field label="Вид счёта">{control => <select {...control} value={kind} onChange={event => setKind(event.currentTarget.value)}>
-          {Object.entries(kindLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          {/* A wallet is opened from «Бюджет»: it has no requisites to enter here. */}
+          {Object.entries(kindLabels).filter(([id]) => id !== "cash").map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>}</Field>
         <Field label="Валюты" hint="Коды через запятую: EUR, USD">{control => <input {...control} required value={currencies}
           pattern="\s*[A-Za-z]{3}(\s*[,; ]\s*[A-Za-z]{3})*\s*" onChange={event => setCurrencies(event.currentTarget.value)} />}</Field>

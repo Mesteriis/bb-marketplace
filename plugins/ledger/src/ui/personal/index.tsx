@@ -18,7 +18,9 @@ export type OperationsPage = {
 };
 export type RuleView = Rule & { position: number };
 export type RulePreview = { ruleId: string; count: number; token: string;
-  byCategory: readonly { sphere: SettableSphere | null; category: string | null; count: number }[] };
+  byCategory: readonly { sphere: SettableSphere | null; category: string | null; count: number }[];
+  /** Matching operations the rule does not reach (a transfer, a client's payment, a salary, a Ledger expense). */
+  excluded?: readonly { reason: "transfer" | "client_payment" | "salary" | "expense"; count: number }[] };
 export type LabelChange = { sphere?: SettableSphere; category?: string | null; reason?: string; clear?: true };
 export type ExpenseDraft = { supplier: string; kind: "equipment" | "accountant" | "tax" | "ai_subscription" | "other"; basis: string };
 export type ExpenseChoice = { projectId: string; expenseId: string; supplier: string; date: string; minor: string; currency: string };

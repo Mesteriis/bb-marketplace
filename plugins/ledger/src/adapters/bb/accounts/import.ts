@@ -28,6 +28,7 @@ export function createAccountImport(deps: {
   async function read({ id, format, content }: Input) {
     const stored = store.find(id);
     if (!stored) throw new AccountError("not_found", "Счёт владельца не найден.");
+    if (stored.account.kind === "cash") throw new AccountError("invalid", "Кошелёк наличных ведётся сверкой остатка: выписка в него не загружается.");
     let statement: AccountStatement;
     if (format === "csv") statement = { operations: parseStatement(id, content), balances: [] };
     else if (format === "revolut-csv") statement = parseRevolut(id, content);

@@ -1,4 +1,5 @@
 // Finding subscriptions in the owner's debits: the same payee and currency, charged again and again on a schedule.
+import { neutralSpheres } from "../personal/label.ts";
 import { payeeWords } from "../text/payee.ts";
 import { addPeriods, dayNumber, daysBetween, periods, periodsDay, scheduleOf } from "./dates.ts";
 import type { Charge, Period, Region, Subscription, SubscriptionSphere } from "./model.ts";
@@ -74,7 +75,7 @@ export function listOrder(a: Subscription, b: Subscription) {
 
 /** Debits that may be a subscription's: not a transfer between own accounts, not «не учитывать». */
 export const eligible = (row: Charge) => row.minor.startsWith("-") && row.minor !== "-0"
-  && row.sphere !== "transfer" && row.sphere !== "excluded";
+  && !neutralSpheres.has(row.sphere);
 
 /** Each charge's step from the first, when the charges keep to the period's schedule; otherwise null. */
 function fits(rows: readonly Charge[], period: Period, strict = false) {

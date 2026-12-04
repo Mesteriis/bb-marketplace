@@ -1,6 +1,7 @@
 // «Налоги Испании» over the plugin's stores: the autónomo's debits with their Ledger expenses, the invoices to clients,
 // the filed declarations of the AEAT archive and the owner's word, counted by `src/core/spain-tax`. Read mostly; the
 // owner's word is written idempotently and journalled.
+import { dataVersion } from "../data-version.ts";
 import { calculationTotal } from "../../../core/billing/calculation.ts";
 import { yearTaxTarget } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
@@ -188,8 +189,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
   const input = () => cashflowInput(deps.cashflow);
   // The context is counted again only when the data changed (any write on the plugin's database, as the subscriptions
   // cache does) or the day turned: «Обзор» opened again reuses it.
-  const version = () => Number(db.prepare("SELECT total_changes() AS changes").get()?.changes ?? 0);
-  let cached: { version: number; today: string; ctx: Context } | undefined;
+  const version = () => dataVersion(db);
+  let cached: { version: string; today: string; ctx: Context } | undefined;
   const fresh = (today: string) => cached && cached.version === version() && cached.today === today ? cached.ctx : null;
   function remember(today: string, ctx: Context) {
     cached = { version: version(), today, ctx };

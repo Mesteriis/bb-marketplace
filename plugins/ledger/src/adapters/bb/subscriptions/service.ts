@@ -1,4 +1,5 @@
 // The owner's subscriptions: found in the labelled operations of «Личные финансы» on every read, decisions stored.
+import { dataVersion } from "../data-version.ts";
 import type { Category } from "../../../core/personal/categories.ts";
 import type { PersonalOperation } from "../../../core/personal/contract.ts";
 import { RuleError, textMatcher } from "../../../core/personal/rules.ts";
@@ -64,8 +65,8 @@ export function createSubscriptions(deps: {
    * The database's version as this connection sees it: every write of operations, labels, transfers, ZenMoney links or
    * decisions changes it, so a search over an unchanged base is reused (`personal.operations` asks on every page).
    */
-  const version = () => Number(db.prepare("SELECT total_changes() AS changes").get()?.changes ?? 0);
-  let cached: { version: number; today: string; rows: readonly PersonalOperation[]; result: ReturnType<typeof search> } | undefined;
+  const version = () => dataVersion(db);
+  let cached: { version: string; today: string; rows: readonly PersonalOperation[]; result: ReturnType<typeof search> } | undefined;
 
   function compute(rows: readonly PersonalOperation[]) {
     const today = deps.today();
@@ -189,6 +190,14 @@ export function createSubscriptions(deps: {
     recentIndex() {
       return cached && cached.version === version() && cached.today === deps.today() ? indexOf(cached.result.subscriptions)
         : new Map<string, { id: string; title: string }>();
+    },
+
+    /** Every subscription with its charges, and the amount bounds of the manual ones («Бюджет»: mandatory payments). */
+    async full() {
+      const { subscriptions, decisions } = await state();
+      const bounds = new Map(decisions.flatMap(row => row.kind === "manual" && (row.minMinor || row.maxMinor)
+        ? [[row.id, { minMinor: row.minMinor, maxMinor: row.maxMinor }] as const] : []));
+      return { subscriptions, bounds };
     },
 
     async list(filter: SubscriptionFilter) {

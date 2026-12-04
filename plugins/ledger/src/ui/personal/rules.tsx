@@ -127,10 +127,15 @@ function RuleTable(props: Props & { list: readonly RuleView[]; catalog: readonly
   </>;
 }
 
+const excludedText = { transfer: "переводы между своими", client_payment: "оплаты клиентов по сверке", salary: "зарплата по листкам",
+  expense: "расходы Ledger" } as const;
+
 function PreviewPanel({ preview, catalog, applyRule, done }: PersonalScreenProps & { preview: RulePreview;
   catalog: readonly Category[]; done(outcome?: string): void }) {
   const action = useAction();
   return <div className="ledger-personal-panel" role="group" aria-label="Предпросмотр правила">
+    {preview.excluded?.length ? <p className="ledger-personal-muted">Правило не тронет: {preview.excluded.map(row =>
+      `${excludedText[row.reason]} — ${row.count}`).join(", ")}.</p> : null}
     {preview.count
       ? <>
         <p className="ledger-personal-strong">Изменится операций: {preview.count}</p>

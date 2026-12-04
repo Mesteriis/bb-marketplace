@@ -30,6 +30,7 @@ import { maskStoredCards } from "./src/adapters/bb/accounts/mask-migration.ts";
 import { openPersonal, registerPersonalRpc } from "./src/adapters/bb/composition/personal.ts";
 import { openSubscriptions, registerSubscriptionsRpc } from "./src/adapters/bb/composition/subscriptions.ts";
 import { registerCashflowRpc } from "./src/adapters/bb/composition/cashflow.ts";
+import { registerBudgetRpc } from "./src/adapters/bb/composition/budget.ts";
 import { openSpainTaxRpc } from "./src/adapters/bb/composition/spain-tax.ts";
 import { openIrpfRpc } from "./src/adapters/bb/composition/irpf.ts";
 import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composition/zenmoney.ts";
@@ -310,9 +311,12 @@ export default function plugin(bb: BbPluginApi) {
   archiveAdded = (record, actorId) => {
     if (record.kind === "declaration" && (record.model === "130" || record.model === "100")) irpf.freezeClosedPeriods(actorId);
   };
-  registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
+  const cashflow = registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, due: clientId => permitted("expenses") ? expenseMarks.due(clientId) : { client: clientId, due: [] },
     vatLine: input => spainTax.envelopeLine(input), targetExtras: input => irpf.targetExtras(input) }, requireArchive);
+  registerBudgetRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
+    tax: config.tax, vatLine: input => spainTax.envelopeLine(input), targetExtras: input => irpf.targetExtras(input),
+    annual: async year => (await irpf.annual(actor, year)).resultMinor, cashflow }, requireArchive);
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
     db, opened: zenmoney, accounts: () => accounts.views(), stored: () => labelNew?.(), resolveActor: requireArchive,
     session: () => owner.token(), sessionAlive: token => permittedSession(token),

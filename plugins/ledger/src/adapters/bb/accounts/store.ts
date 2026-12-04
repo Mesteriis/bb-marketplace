@@ -182,6 +182,14 @@ export function openAccountStore(db: ImportDatabase) {
       .find(stored => numbers(stored.account).some(number => wanted.has(number))) ?? null;
   }
 
+  /** Another open wallet of the same country and currency: one wallet per region and currency. */
+  function sameWallet(account: OwnerAccount) {
+    if (account.kind !== "cash" || account.closedOn) return null;
+    return db.prepare(`SELECT * FROM ${ownerAccountsTable} WHERE id<>? AND json_extract(body, '$.kind')='cash'
+      AND json_extract(body, '$.closedOn') IS NULL`).all(account.id).map(decode)
+      .find(stored => stored.account.country === account.country && stored.account.currencies[0] === account.currencies[0]) ?? null;
+  }
+
   function keyInUse(id: string) {
     return (tableExists("ledger_bank_operations") && db.prepare("SELECT 1 FROM ledger_bank_operations WHERE account=? LIMIT 1").get(id))
       || (tableExists("ledger_registry_records") && db.prepare(`SELECT 1 FROM ledger_registry_records WHERE kind='settlement'
@@ -220,11 +228,28 @@ export function openAccountStore(db: ImportDatabase) {
         // A repeated request (e.g. after a lost answer) must not add the same account twice.
         const twin = sameNumber(account);
         if (twin) throw new AccountError("conflict", `Счёт с этим номером уже есть: ${accountTitle(viewOf(twin.account, twin.origin))}.`);
+        if (sameWallet(account)) throw new AccountError("conflict", `Кошелёк ${account.currencies[0]} в этой стране уже есть.`);
         write(account, "owner");
         const view = viewOf(account, "owner");
         journal(actor, "create", view);
         return view;
       });
+    },
+    /**
+     * The open wallet of a country and currency, opened if there is none. Runs inside the caller's transaction: a batch
+     * of ATM confirmations opens the wallet and moves the cash in one write.
+     */
+    walletFor(actor: Actor, country: string, currency: string): AccountView {
+      const wanted = { id: `acct-${randomUUID().slice(0, 8)}`, bank: `Наличные ${currency}`, country, purpose: "personal" as const,
+        kind: "cash" as const, currencies: [currency] };
+      const existing = sameWallet(ownerAccount.parse(wanted));
+      if (existing) return viewOf(existing.account, existing.origin);
+      if (find(wanted.id) || keyInUse(wanted.id)) throw new AccountError("conflict", "Повторите: идентификатор кошелька занят.");
+      const account = parseInput(wanted, true);
+      write(account, "owner");
+      const view = viewOf(account, "owner");
+      journal(actor, "create", view);
+      return view;
     },
     /** Without `requisites` and `credit` the stored ones are kept: the screen never holds them unless revealed. */
     update(actor: Actor, input: AccountInput & { keepRequisites?: boolean }) {
@@ -237,6 +262,10 @@ export function openAccountStore(db: ImportDatabase) {
         const account = parseInput(merged, stored.origin === "owner" || Boolean(merged.requisites));
         const twin = sameNumber(account);
         if (twin) throw new AccountError("conflict", `Счёт с этим номером уже есть: ${accountTitle(viewOf(twin.account, twin.origin))}.`);
+        if (stored.account.kind !== account.kind && (stored.account.kind === "cash" || account.kind === "cash")) {
+          throw new AccountError("conflict", "Кошелёк наличных не становится банковским счётом и наоборот.");
+        }
+        if (sameWallet(account)) throw new AccountError("conflict", `Кошелёк ${account.currencies[0]} в этой стране уже есть.`);
         const dropped = currenciesInUse(account.id).filter(currency => !account.currencies.includes(currency));
         if (dropped.length) throw new AccountError("conflict", `У счёта есть операции в валюте ${dropped.join(", ")}.`);
         write(account, stored.origin);

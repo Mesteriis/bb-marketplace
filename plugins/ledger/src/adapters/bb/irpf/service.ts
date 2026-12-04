@@ -1,6 +1,7 @@
 // «IRPF» over the plugin's stores: the deductions of a year from the purchases «Налоги Испании» reads, the fixed assets,
 // the annual estimate of model 100 and the owner's word on the year and on tax residence. The owner's word is written
 // idempotently and journalled; nothing turns an expense into an asset but the owner's call.
+import { dataVersion } from "../data-version.ts";
 import { yearTaxTarget, type TaxDeductions } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
 import { annualEstimate } from "../../../core/irpf/annual.ts";
@@ -120,8 +121,8 @@ export function createIrpf(deps: IrpfDeps) {
   type Extras = { deductions: TaxDeductions; advanceRates: ReadonlyMap<number, 19 | 20> };
   // Counted again only when the data changed (any write on the plugin's database) or the day turned, as the context of
   // «Налоги Испании»: «Обзор» opened again reuses it.
-  const version = () => Number(db.prepare("SELECT total_changes() AS changes").get()?.changes ?? 0);
-  let cached: { version: number; today: string; value: Extras } | undefined;
+  const version = () => dataVersion(db);
+  let cached: { version: string; today: string; value: Extras } | undefined;
 
   /** What the tax target subtracts (this year and the one before, for its carry-over) and the owner's advance rates. */
   async function targetExtras(cash: CashflowInput): Promise<Extras> {

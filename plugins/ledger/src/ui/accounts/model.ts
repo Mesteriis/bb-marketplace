@@ -14,7 +14,7 @@ export const countryChoices = Object.entries(countries).map(([id, label]) => ({ 
 export const purposeLabels: Record<AccountView["purpose"], string> = {
   personal: "Личный", business: "Предпринимательский", employment: "Трудовой",
 };
-export const kindLabels: Record<AccountView["kind"], string> = { current: "Текущий", credit: "Кредитная карта" };
+export const kindLabels: Record<AccountView["kind"], string> = { current: "Текущий", credit: "Кредитная карта", cash: "Наличные (кошелёк)" };
 
 /** «•• 1332», or what is missing for an account carried over without requisites. */
 export const accountNumber = (account: Pick<AccountView, "mask" | "complete">) =>

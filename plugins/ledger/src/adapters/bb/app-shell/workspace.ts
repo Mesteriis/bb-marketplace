@@ -64,6 +64,12 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       changeContext(current => current.expenseFilter ? { ...current, expenseFilter: undefined } : current);
     }
   }, [section, context.expenseFilter, changeContext]);
+  // A category from «Бюджет» lasts while the owner stays on «Личные финансы».
+  useEffect(() => {
+    if (section !== "personal" && context.personalFilter) {
+      changeContext(current => current.personalFilter ? { ...current, personalFilter: undefined } : current);
+    }
+  }, [section, context.personalFilter, changeContext]);
   const setContext = useCallback((next: Parameters<LedgerScreenProps["setContext"]>[0]) => {
     if (sessionIsCurrent()) changeContext(next);
   }, [sessionIsCurrent, changeContext]);
