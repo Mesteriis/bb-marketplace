@@ -14,8 +14,18 @@ export const taxResidence = z.strictObject({
   review: z.enum(["needs_review", "confirmed"]),
   /** «Учитывать в расчётах»: the foreign part enters the year's model 100 result. Off by default. */
   includeForeign: z.boolean(),
+  /**
+   * The owner's variant for the Russian tax while the Spain–Russia treaty is half suspended (Указ № 585): `art80` —
+   * credited by art. 80 LIRPF, `none` — not credited (conservative). Required to count; `null` — not chosen.
+   */
+  foreignCredit: z.enum(["art80", "none"]).nullable().default(null),
 });
 export type TaxResidence = z.output<typeof taxResidence>;
+
+/** What the owner saves: «Учитывать в расчётах» only with a chosen variant of the credit. */
+export const residenceInput = taxResidence.refine(row => !row.includeForeign || row.foreignCredit !== null, {
+  path: ["foreignCredit"], message: "«Учитывать в расчётах» — выберите вариант: с зачётом по ст. 80 LIRPF или без зачёта.",
+});
 
 /** The record of slices A and B (4373601e, 709cad18): one country. */
 const legacyResidence = z.strictObject({
@@ -26,13 +36,15 @@ const legacyResidence = z.strictObject({
 /** A stored record in either form; `null` when it does not read. */
 export function readResidence(value: unknown): TaxResidence | null {
   const current = taxResidence.safeParse(value);
-  if (current.success) return current.data;
+  // On without a variant (a development build's record) reads as off: counting is the owner's explicit act.
+  if (current.success) return current.data.includeForeign && current.data.foreignCredit === null ? { ...current.data, includeForeign: false } : current.data;
   const legacy = legacyResidence.safeParse(value).data;
   if (!legacy) return null;
   const spain = legacy.country === "ES";
   return { year: legacy.year, es: { status: spain ? "resident" : "nonresident" },
     ru: { status: spain ? "nonresident" : "resident", daysInRussia: null }, source: legacy.source, review: legacy.review,
-    includeForeign: legacy.includeForeign };
+    // There «includeForeign» meant «show for reference»; now it changes the result — never carried over.
+    includeForeign: false, foreignCredit: null };
 }
 
 /** The country the Spanish taxes count under: Spain when resident there, Russia when only there. */
@@ -42,7 +54,7 @@ export function residenceFor(rows: readonly TaxResidence[], year: number): TaxRe
   const own = rows.find(row => row.year === year);
   if (own) return { ...own, country: residenceCountry(own), stored: true };
   return { year, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: null }, country: "ES", review: "needs_review",
-    includeForeign: false, stored: false,
+    includeForeign: false, foreignCredit: null, stored: false,
     source: "По умолчанию: налоговый резидент Испании, нерезидент России (решение владельца), ждёт PBA и юристов." };
 }
 

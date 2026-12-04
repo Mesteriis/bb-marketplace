@@ -80,6 +80,23 @@ export function createPayroll(deps: {
     return { ...reconcilePayroll({ payslips: slips, operations, marks: marks.forAccount(binding.accountId), today }), today };
   }
 
+  /** The first month of employment over the contracts (their first versions); `null` — a contract without one. */
+  function startMonth(actor: Actor, contracts: readonly string[]) {
+    const first = new Map<string, string>();
+    let after: number | undefined;
+    do {
+      const page = deps.registry.list(actor, "contractVersion", { after, limit: 100 });
+      for (const record of page.items) {
+        if (record.kind !== "contractVersion" || !contracts.includes(record.contractId)) continue;
+        const known = first.get(record.contractId);
+        if (!known || record.startsOn < known) first.set(record.contractId, record.startsOn);
+      }
+      after = page.next ?? undefined;
+    } while (after !== undefined);
+    if (!contracts.length || contracts.some(id => !first.has(id))) return null;
+    return [...first.values()].sort()[0].slice(0, 7);
+  }
+
   return {
     view,
     /** The statement key of the contract's current employment settlement. */
@@ -116,7 +133,8 @@ export function createPayroll(deps: {
      */
     async taxMonths(actor: Actor, year: number) {
       const rows: { month: string; contractId: string; document: string; accruedMinor: string | null; ndflMinor: string | null;
-        paidOn: string | null }[] = [];
+        taxableYtdMinor: string | null; paidOn: string | null }[] = [];
+      const contracts: string[] = [];
       let after: number | undefined;
       do {
         const page = deps.registry.list(actor, "contract", { after, limit: 100 });
@@ -124,15 +142,17 @@ export function createPayroll(deps: {
           if (record.kind !== "contract") continue;
           const selection = { clientId: record.clientId, contractId: record.id };
           if (accounting.current(selection)?.contour !== "employment") continue;
+          contracts.push(record.id);
           for (const row of await payslips.figuresForContract(actor, selection)) {
             if (!row.month.startsWith(`${year}-`)) continue;
             rows.push({ month: row.month, contractId: record.id, document: row.document, accruedMinor: row.payslip?.accruedMinor ?? null,
-              ndflMinor: row.payslip?.ndflMinor ?? null, paidOn: row.payslip?.payments.map(payment => payment.date).sort().at(-1) ?? null });
+              ndflMinor: row.payslip?.ndflMinor ?? null, taxableYtdMinor: row.payslip?.taxableYtdMinor ?? null,
+              paidOn: row.payslip?.payments.map(payment => payment.date).sort().at(-1) ?? null });
           }
         }
         after = page.next ?? undefined;
       } while (after !== undefined);
-      return rows;
+      return { months: rows, startMonth: startMonth(actor, contracts) };
     },
     async overview(selection: Selection, actor: Actor, month: string) {
       const owned = accounting.contract(selection.contractId);

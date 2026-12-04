@@ -43,3 +43,20 @@ test("листок: несколько строк НДФЛ (13 % и с прев�
   const parsed = parsePayslip(lines)!;
   assert.deepEqual([parsed.ndflMinor, parsed.taxableYtdMinor, parsed.withheldMinor], ["4500000", "330000000", "4600000"]);
 });
+
+const novemberWith = (lines: string[]) => ["РАСЧЕТНЫЙ ЛИСТОК ЗА НОЯБРЬ 2026", "Начислено: 358 006,21 Удержано: 48 662,00",
+  "Оплата по окладу нояб. 2026 358 006,21", ...lines, "К выплате: 309 344,21 Выплачено: 309 344,21"];
+
+test("подписи НДФЛ 1С: «НДФЛ», «с превышения по ставке 15%», «свыше 2,4 млн» складываются; «Возврат НДФЛ» вычитается", () => {
+  assert.equal(parsePayslip(novemberWith(["НДФЛ нояб. 2026 12 000,00", "НДФЛ с доходов свыше 2,4 млн руб. нояб. 2026 36 662,00"]))?.ndflMinor, "4866200");
+  assert.equal(parsePayslip(novemberWith(["НДФЛ нояб. 2026 12 000,00", "НДФЛ с превышения по ставке 15% нояб. 2026 36 662,00"]))?.ndflMinor, "4866200");
+  assert.equal(parsePayslip(novemberWith(["НДФЛ (13%) нояб. 2026 12 000,00", "НДФЛ (15%) нояб. 2026 36 662,00"]))?.ndflMinor, "4866200");
+  assert.equal(parsePayslip(novemberWith(["НДФЛ нояб. 2026 48 662,00", "Возврат НДФЛ нояб. 2026 2 000,00"]))?.ndflMinor, "4666200");
+  // A summary «Удержано НДФЛ: …» is not a withholding line and is not added twice.
+  assert.equal(parsePayslip(novemberWith(["НДФЛ нояб. 2026 48 662,00", "Удержано НДФЛ: 48 662,00"]))?.ndflMinor, "4866200");
+});
+
+test("строка, похожая на НДФЛ, но без периода и суммы — НДФЛ месяца не прочитан (null), а не потерян молча", () => {
+  const parsed = parsePayslip(novemberWith(["НДФЛ нояб. 2026 12 000,00", "НДФЛ с доходов свыше лимита (перерасчёт)"]));
+  assert.deepEqual([parsed?.accruedMinor, parsed?.ndflMinor], ["35800621", null]);
+});

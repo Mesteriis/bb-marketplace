@@ -11,6 +11,7 @@ import { Metrics } from "../kit/metrics.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import type { IrpfScreenProps } from "./index.tsx";
+import { lawyerQuestion, treatyNote, treatySources } from "../../core/russia-tax/treaty.ts";
 import { annualResult } from "./model.ts";
 
 const stateText = { ok: "по листку", missing: "нет данных", unrecognized: "листок не прочитан" } as const;
@@ -53,7 +54,7 @@ function NdflSection({ view }: { view: RussiaYearView }) {
   return <section className="ledger-irpf-block" aria-label={`НДФЛ ${view.year}`}>
     <h2>НДФЛ {view.year}</h2>
     <Metrics label={`НДФЛ ${view.year}`} items={[
-      { id: "base", label: "Начислено", value: rub(ndfl.baseMinor), note: "по листкам" },
+      { id: "base", label: "База", value: rub(ndfl.baseMinor), note: ndfl.months.some(row => row.baseFrom === "accrued") ? "часть — «Начислено»" : "облагаемый доход" },
       { id: "withheld", label: "Удержано", value: rub(ndfl.withheldMinor), note: "НДФЛ в листках" },
       { id: "tax", label: "По правилу", value: ndfl.taxMinor === null ? "не считается" : rub(ndfl.taxMinor), note: statusText[ndfl.status] },
       { id: "difference", label: "Разница", value: difference, note: ndfl.result ?? "нет данных",
@@ -65,10 +66,13 @@ function NdflSection({ view }: { view: RussiaYearView }) {
     </Notice>}
     {ndfl.deductionsAvailable && <p className="ledger-irpf-muted">Резиденту доступны вычеты 3-НДФЛ (ст. 218–221 НК РФ): не считаются, ждёт юристов.</p>}
     <DataTable label="НДФЛ по месяцам" columns={[
-      { key: "month", label: "Месяц" }, { key: "accrued", label: "Начислено", align: "end" }, { key: "ndfl", label: "НДФЛ удержан", align: "end" },
-      { key: "state", label: "Данные" },
+      { key: "month", label: "Месяц" }, { key: "base", label: "База", align: "end" }, { key: "ndfl", label: "НДФЛ удержан", align: "end" },
+      { key: "expected", label: "По правилу", align: "end" }, { key: "difference", label: "Разница", align: "end" }, { key: "state", label: "Данные" },
     ]} groups={[{ id: "months", rows: ndfl.months.map(row => ({ id: row.month, muted: row.state !== "ok", cells: {
-      month: monthTitle(row.month), accrued: rub(row.accruedMinor), ndfl: rub(row.ndflMinor), state: stateText[row.state],
+      month: monthTitle(row.month), base: rub(row.baseMinor), ndfl: rub(row.ndflMinor), expected: rub(row.expectedMinor),
+      difference: row.differenceMinor === null ? "—" : row.differenceMinor === "0" ? "0" : row.differenceMinor.startsWith("-")
+        ? `удержано больше на ${rub(row.differenceMinor.slice(1))}` : `недоудержано ${rub(row.differenceMinor)}`,
+      state: row.state !== "ok" ? stateText[row.state] : row.baseFrom === "taxable" ? "облагаемый доход" : "«Начислено»",
     } })) }]} />
     <Disclosure label="Источники ставок">
       <ul className="ledger-irpf-list ledger-irpf-muted">{ndfl.sources.map(text => <li key={text}>{text}</li>)}</ul>
@@ -100,48 +104,79 @@ function SpainSection({ view, annual, save }: { view: RussiaYearView; annual: An
         <a href={row.rate.source} target="_blank" rel="noreferrer">ЦБ РФ на {row.rate.date}</a></span> : `нет курса на ${formatDay(row.rateDate)}`,
       eur: eur(row.eurMinor), tax: eur(row.ndflEurMinor),
     } })) }]} />}
-    {foreign && annual && <dl className="ledger-irpf-lines-list" aria-label="Итоги модели 100">
-      {([["Зачёт налога России (ст. 80 LIRPF)", foreign.creditMinor], ["Добавочный налог Испании", foreign.extraMinor]] as const)
-        .map(([label, minor]) => <div key={label}><dt><span>{label}</span></dt><dd className="ledger-irpf-amount">{eur(minor)}</dd></div>)}
-      <div data-line="result"><dt><span>Итог без России</span>{foreign.included && <span className="ledger-irpf-muted">справочно</span>}</dt>
-        <dd className="ledger-irpf-amount">{eur(withoutRussia(annual.resultMinor, foreign))}</dd></div>
-      <div data-line="result"><dt><span>Итог с учётом России</span>{!foreign.included && <span className="ledger-irpf-muted">справочно</span>}</dt>
-        <dd className="ledger-irpf-amount">{eur(foreign.resultWithMinor)}</dd></div>
-    </dl>}
+    {foreign && annual && <>
+      <dl className="ledger-irpf-lines-list" aria-label="Итоги модели 100">
+        {([["Средняя ставка (ст. 80.2 LIRPF)", null, `${(foreign.averageRateBps / 100).toFixed(2).replace(".", ",")} %`],
+          ["Зачёт налога России (ст. 80 LIRPF)", foreign.creditMinor, null],
+          ["Добавочный налог Испании с зачётом", foreign.extraMinor, null], ["Добавочный налог Испании без зачёта", foreign.noCredit.extraMinor, null]] as const)
+          .map(([label, minor, text]) => <div key={label}><dt><span>{label}</span></dt><dd className="ledger-irpf-amount">{text ?? eur(minor)}</dd></div>)}
+        <div data-line="result" data-variant="off"><dt><span>Итог без России</span>{foreign.included && <span className="ledger-irpf-muted">справочно</span>}</dt>
+          <dd className="ledger-irpf-amount">{eur(withoutRussia(annual.resultMinor, foreign))}</dd></div>
+        <div data-line="result" data-variant="art80"><dt><span>Итог с Россией, с зачётом по ст. 80</span>
+          {foreign.variant !== "art80" && <span className="ledger-irpf-muted">справочно</span>}</dt>
+          <dd className="ledger-irpf-amount">{eur(foreign.resultWithMinor)}</dd></div>
+        <div data-line="result" data-variant="none"><dt><span>Итог с Россией, без зачёта</span>
+          <span className="ledger-irpf-muted">{foreign.variant === "none" ? "если налог России не подлежит зачёту по договору"
+            : "справочно: если Испания сочтёт налог России не подлежащим зачёту по договору"}</span></dt>
+          <dd className="ledger-irpf-amount">{eur(foreign.noCredit.resultMinor)}</dd></div>
+      </dl>
+    </>}
+    <Notice tone="warning" label="Договор Испания–Россия">
+      <p>{treatyNote}</p>
+      <p><strong>{lawyerQuestion}</strong></p>
+    </Notice>
+    <Disclosure label="Источники по договору и зачёту">
+      <ul className="ledger-irpf-list ledger-irpf-muted">{treatySources.map(text => <li key={text}>{text}</li>)}</ul>
+    </Disclosure>
     {annual && <p className="ledger-irpf-muted">Основной итог модели 100 сейчас: {annualResult(annual).value} ({annualResult(annual).note}).</p>}
     <Switch view={view} save={save} />
   </section>;
 }
 
-/** The main result without Russia: when Russia is included, the main one minus the extra tax. */
-function withoutRussia(main: string | null, foreign: { included: boolean; extraMinor: string }) {
-  if (main === null) return null;
-  return foreign.included ? (BigInt(main) - BigInt(foreign.extraMinor)).toString() : main;
+/** The main result without Russia: when Russia is counted, the main one minus the extra tax of the chosen variant. */
+function withoutRussia(main: string | null, foreign: { variant: "art80" | "none" | null; extraMinor: string; noCredit: { extraMinor: string } }) {
+  if (main === null || foreign.variant === null) return main;
+  return (BigInt(main) - BigInt(foreign.variant === "art80" ? foreign.extraMinor : foreign.noCredit.extraMinor)).toString();
 }
+
+const variantText = { art80: "с зачётом по ст. 80 LIRPF", none: "без зачёта (консервативно)" } as const;
 
 function Switch({ view, save }: { view: RussiaYearView; save: IrpfScreenProps["saveResidence"] }) {
   const action = useAction();
   const [asking, setAsking] = useState(false);
+  // No variant is chosen in advance: the owner picks one each time the switch goes on.
+  const [variant, setVariant] = useState<"art80" | "none" | null>(null);
   const on = view.residence.includeForeign;
   const { stored: _stored, warning: _warning, ...residence } = view.residence;
   return <div className="ledger-irpf-block">
-    <label className="ledger-irpf-check-row"><input type="checkbox" checked={on} disabled={action.busy} onChange={() => setAsking(true)} />
-      Учитывать в расчётах {view.year} года</label>
-    <p className="ledger-irpf-muted">{on ? "Основной итог модели 100 включает доход и зачёт России." : "Выключено: основной итог считается без России."}</p>
+    <label className="ledger-irpf-check-row"><input type="checkbox" checked={on} disabled={action.busy} onChange={() => {
+      setVariant(null);
+      setAsking(true);
+    }} />Учитывать в расчётах {view.year} года</label>
+    <p className="ledger-irpf-muted">{on && view.residence.foreignCredit ? `Основной итог модели 100 включает доход России, ${variantText[view.residence.foreignCredit]}.`
+      : "Выключено: основной итог считается без России."}</p>
     {asking && <ConfirmDialog title={on ? "Не учитывать Россию в расчётах?" : "Учитывать Россию в расчётах?"} busy={action.busy}
-      confirm={on ? "Выключить" : "Включить"} onCancel={() => setAsking(false)} onConfirm={() => void action.run(async () => {
-        await save({ ...residence, includeForeign: !on });
+      confirm={on ? "Выключить" : "Включить"} canConfirm={on || variant !== null} onCancel={() => setAsking(false)}
+      onConfirm={() => void action.run(async () => {
+        await save({ ...residence, includeForeign: !on, foreignCredit: on ? null : variant });
         setAsking(false);
-        return on ? "Выключено." : "Включено.";
+        return on ? "Выключено." : `Включено: ${variantText[variant!]}.`;
       })}>
-      <p>{on ? "Основной итог модели 100 снова станет итогом без России." : "Основной итог модели 100 станет итогом с учётом России: доход из России и зачёт налога (ст. 80 LIRPF)."}
+      <p>{on ? "Основной итог модели 100 снова станет итогом без России." : "Основной итог модели 100 станет итогом с доходом из России. Выберите вариант зачёта налога России — ни один не выбран заранее."}
         {" "}Цель 130, конверты и кешфлоу не меняются. Это решение юристов: справочно, ждёт PBA.</p>
+      {!on && <fieldset className="ledger-irpf-groups" aria-label="Вариант зачёта">
+        <legend>Вариант зачёта</legend>
+        <label className="ledger-irpf-check-row"><input type="radio" name="foreign-credit" checked={variant === "none"}
+          onChange={() => setVariant("none")} />Без зачёта — консервативно (договор, ст. 15)</label>
+        <label className="ledger-irpf-check-row"><input type="radio" name="foreign-credit" checked={variant === "art80"}
+          onChange={() => setVariant("art80")} />С зачётом по ст. 80 LIRPF</label>
+      </fieldset>}
       {action.feedback}
     </ConfirmDialog>}
     {!asking && action.feedback}
     <Disclosure label="Журнал выключателя">
       {view.switchLog.length ? <ul className="ledger-irpf-list ledger-irpf-muted">{[...view.switchLog].reverse().map(row =>
-        <li key={row.at}>{formatDay(row.at)} {row.at.slice(11, 16)} UTC — {row.includeForeign ? "включено" : "выключено"}</li>)}</ul>
+        <li key={row.at}>{formatDay(row.at)} {row.at.slice(11, 16)} UTC — {row.foreignCredit ? `включено, ${variantText[row.foreignCredit]}` : "выключено"}</li>)}</ul>
         : <p className="ledger-irpf-muted">Выключатель не трогали.</p>}
     </Disclosure>
   </div>;

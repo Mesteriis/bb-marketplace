@@ -49,7 +49,7 @@ test("нет листка за месяц → «нет данных», итог 
   const view = ndflYear({ year: 2026, today: "2027-01-15", status: "nonresident", remote: true, months: rows });
   assert.deepEqual(view.months.map(row => row.state).slice(-2), ["ok", "missing"]);
   assert.equal(view.complete, false);
-  assert.deepEqual(view.issues, ["Нет данных за месяцы: 12.2026 — итог неполный."]);
+  assert.equal(view.issues[0], "Нет данных за месяцы: 12.2026 — итог неполный.");
   const unread = ndflYear({ year: 2026, today: "2026-12-04", status: "nonresident", remote: true,
     months: [...months("30000000", "4100000", 10), { month: "2026-11", accruedMinor: null, ndflMinor: null, document: "doc-11" }] });
   // Through the last closed month (November on 04.12.2026): November's payslip is not read.
@@ -60,4 +60,37 @@ test("нет листка за месяц → «нет данных», итог 
 test("год без правил — не считается", () => {
   const view = ndflYear({ year: 2024, today: "2025-02-01", status: "nonresident", remote: true, months: [] });
   assert.deepEqual([view.taxMinor, view.issues], [null, ["Правила НДФЛ 2024 года не заведены: налог не считается."]]);
+});
+
+// Synthetic: 300 000 ₽ accrued a month, 10 000 ₽ of it not taxable (ст. 217 НК РФ), «Общий облагаемый доход» from the
+// payslip year to date: 290 000 / 580 000 / 870 000 ₽. 13 % of 290 000 = 37 700 ₽ a month (ст. 226 п. 3, cumulative).
+const ytdMonths = (ndfl: string[]): NdflMonth[] => ["290000", "580000", "870000"].map((ytd, index) => ({
+  month: `2026-0${index + 1}`, accruedMinor: "30000000", ndflMinor: ndfl[index], taxableYtdMinor: `${ytd}00`, document: `doc-${index + 1}` }));
+
+test("база — «Общий облагаемый доход» нарастающим итогом (разность месяцев), а не «Начислено»; сверка по месяцам", () => {
+  const view = ndflYear({ year: 2026, today: "2026-04-10", status: "nonresident", remote: true, months: ytdMonths(["3770000", "3770000", "3770000"]) });
+  assert.deepEqual([view.baseMinor, view.taxMinor, view.differenceMinor, view.complete, view.issues], ["87000000", "11310000", "0", true, []]);
+  assert.deepEqual(view.months.map(row => [row.baseMinor, row.baseFrom, row.expectedMinor, row.differenceMinor]),
+    [["29000000", "taxable", "3770000", "0"], ["29000000", "taxable", "3770000", "0"], ["29000000", "taxable", "3770000", "0"]]);
+});
+
+test("расхождение месяца видно, даже когда годовой итог сходится", () => {
+  const view = ndflYear({ year: 2026, today: "2026-04-10", status: "nonresident", remote: true, months: ytdMonths(["3770000", "3000000", "4540000"]) });
+  assert.deepEqual([view.differenceMinor, view.months.map(row => row.differenceMinor)], ["0", ["0", "770000", "-770000"]]);
+  assert.deepEqual(view.issues, ["Удержание расходится с правилом по месяцам: 02.2026 — недоудержано 7 700,00 ₽; 03.2026 — удержано больше на 7 700,00 ₽."]);
+});
+
+test("без «Общего облагаемого дохода» база — «Начислено» с пометкой", () => {
+  const rows = ytdMonths(["3900000", "3900000", "3900000"]).map(row => ({ ...row, taxableYtdMinor: null }));
+  const view = ndflYear({ year: 2026, today: "2026-04-10", status: "nonresident", remote: true, months: rows });
+  assert.deepEqual([view.baseMinor, view.months.map(row => row.baseFrom), view.differenceMinor], ["90000000", ["accrued", "accrued", "accrued"], "0"]);
+  assert.deepEqual(view.issues, ["База за 01.2026, 02.2026, 03.2026 — «Начислено»: «Общий облагаемый доход» в листке не указан; необлагаемые выплаты (ст. 217 НК РФ) завысят базу."]);
+});
+
+test("пропущенные первые месяцы года — «нет данных»; с датой начала договора — с неё", () => {
+  const rows = months("30000000", "3900000", 11).slice(2);
+  const view = ndflYear({ year: 2026, today: "2026-12-04", status: "nonresident", remote: true, months: rows });
+  assert.deepEqual([view.months[0].month, view.months[0].state, view.months[1].state, view.complete], ["2026-01", "missing", "missing", false]);
+  const started = ndflYear({ year: 2026, today: "2026-12-04", status: "nonresident", remote: true, months: rows, startMonth: "2026-03" });
+  assert.deepEqual([started.months[0].month, started.months.length, started.complete], ["2026-03", 9, true]);
 });

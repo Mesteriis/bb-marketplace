@@ -12,7 +12,7 @@ import { checkRule, chooseRule, closedThrough, conflictOf, effectiveFrom, freeze
   type LowValueRuleInput } from "../../../core/irpf/low-value.ts";
 import { writeOffs } from "../../../core/irpf/assets.ts";
 import type { Actor } from "../../../core/registry/model.ts";
-import { residenceFor, taxResidence, type TaxResidence } from "../../../core/spain-tax/residence.ts";
+import { residenceFor, residenceInput, type TaxResidence } from "../../../core/spain-tax/residence.ts";
 import { euro } from "../../../core/spain-tax/text.ts";
 import { daysBetween } from "../../../core/subscriptions/dates.ts";
 import { invoiceId } from "../../../core/spain-tax/invoices.ts";
@@ -355,7 +355,8 @@ export function createIrpf(deps: IrpfDeps) {
       return { rows: rows.sort((a, b) => b.year - a.year) };
     },
     saveResidence(actor: Actor, value: TaxResidence) {
-      const residence = taxResidence.parse(value);
+      // The variant of the credit is checked here, not in the wire schema: its text reaches the owner.
+      const residence = residenceInput.parse(value);
       return registryTransaction(db, () => {
         const changed = deps.residence.save(residence);
         if (changed) store.record(actor.id, "irpf.saveResidence", residence);

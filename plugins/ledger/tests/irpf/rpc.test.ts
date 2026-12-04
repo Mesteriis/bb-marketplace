@@ -92,7 +92,9 @@ test("irpf: решения года и резидентство идемпоте
   assert.deepEqual(annual.advances.find(row => row.quarter === 3), { quarter: 3, filedMinor: "281785", estimateMinor: "0", note: null });
 
   const on = { year: 2026, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: null }, source: "Синтетика: решение владельца",
-    review: "needs_review", includeForeign: true };
+    review: "needs_review", includeForeign: true, foreignCredit: "art80" };
+  // On without a variant of the credit: refused with the reason.
+  await assert.rejects(call("irpf.saveResidence", { ...on, foreignCredit: null }), /выберите вариант: с зачётом по ст\. 80 LIRPF или без зачёта/u);
   assert.deepEqual(await call("irpf.saveResidence", on), { residence: on, changed: true });
   assert.deepEqual(await call("irpf.saveResidence", on), { residence: on, changed: false });
   const withForeign = await call<AnnualView>("irpf.annual", { year: 2026 });

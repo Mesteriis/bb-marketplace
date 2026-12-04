@@ -48,7 +48,7 @@ function ResidenceForm({ year, row, save }: { year: number; row: ResidenceRow | 
     void action.run(async () => {
       if (days.trim() && !/^\d{1,3}$/u.test(days.trim())) throw new Error("Дни в России — целое число от 0 до 366.");
       await save({ year, es: { status: es }, ru: { status: ru, daysInRussia: days.trim() ? Number(days.trim()) : null },
-        source: source.trim() || "Решение владельца", review: confirmed ? "confirmed" : "needs_review", includeForeign: row?.includeForeign ?? false });
+        source: source.trim() || "Решение владельца", review: confirmed ? "confirmed" : "needs_review", includeForeign: row?.includeForeign ?? false, foreignCredit: row?.foreignCredit ?? null });
       return "Сохранено.";
     });
   }}>

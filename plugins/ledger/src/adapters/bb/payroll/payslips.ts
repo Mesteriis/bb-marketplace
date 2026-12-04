@@ -9,7 +9,7 @@ import type { createRegistryStore } from "../registry/store.ts";
 import { pdfLines, PdfTextError } from "./pdf-text.ts";
 
 /** Bump when the parser's output changes: older cached results are parsed again. */
-export const payslipParser = 2;
+export const payslipParser = 3;
 const minor = z.string().regex(/^\d+$/);
 const cached = z.strictObject({
   month: z.string().regex(/^\d{4}-\d{2}$/), accruedMinor: minor, withheldMinor: minor, payableMinor: minor, paidMinor: minor,
@@ -28,7 +28,17 @@ export function openPayslips(db: ImportDatabase, registry: Registry, readLines: 
   const write = db.prepare(`INSERT INTO ledger_payroll_payslips VALUES (?, ?, ?)
     ON CONFLICT(sha256) DO UPDATE SET parser=excluded.parser, result=excluded.result`);
 
-  async function parse(actor: Actor, record: EmploymentDocument): Promise<Payslip | null> {
+  // One parse per file at a time: IRPF and «Россия и резидентство» ask for the same payslips together.
+  const parsing = new Map<string, Promise<Payslip | null>>();
+  function parse(actor: Actor, record: EmploymentDocument): Promise<Payslip | null> {
+    const running = parsing.get(record.sha256);
+    if (running) return running;
+    const pending = parseOnce(actor, record).finally(() => parsing.delete(record.sha256));
+    parsing.set(record.sha256, pending);
+    return pending;
+  }
+
+  async function parseOnce(actor: Actor, record: EmploymentDocument): Promise<Payslip | null> {
     const saved = read.get(record.sha256);
     if (saved && saved.parser === payslipParser) {
       const value = cached.safeParse(JSON.parse(String(saved.result)));

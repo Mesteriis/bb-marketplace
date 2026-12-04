@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { annualEstimate, type AnnualInput } from "../../src/core/irpf/annual.ts";
 import { defaultSettings } from "../../src/core/irpf/settings.ts";
 import { cuotaOf, scales2026 } from "../../src/core/irpf/scales.ts";
-import { residenceFor } from "../../src/core/spain-tax/residence.ts";
+import { readResidence, residenceFor } from "../../src/core/spain-tax/residence.ts";
 
 test("шкалы 2026: государственная и Cataluña на 27 000 € и mínimo 5 550 €", () => {
   assert.equal(cuotaOf(scales2026.state, 2_700_000n), 313_275n);
@@ -54,7 +54,7 @@ test("ЭКОС выключен — справочная строка рядом
     off.foreign.creditMinor, off.foreign.extraMinor, off.foreign.resultWithMinor, off.foreign.included],
   ["1800000", "4500000", "1153625", "260000", "368300", "611840", false]);
   assert.equal(off.lines.some(line => line.key === "credit"), false);
-  const residence = { ...residenceFor([], 2026), includeForeign: true };
+  const residence = { ...residenceFor([], 2026), includeForeign: true, foreignCredit: "art80" as const };
   const on = annualEstimate({ ...base, settings, residence });
   assert.deepEqual([on.resultMinor, on.cuotaMinor, on.foreign.state === "counted" && on.foreign.included], ["611840", "525325", true]);
   assert.deepEqual(on.lines.slice(-3).map(line => [line.key, line.minor]), [["foreign", "628300"], ["credit", "260000"], ["result", "611840"]]);
@@ -65,18 +65,35 @@ test("ЭКОС выключен — справочная строка рядом
 
 test("ст. 80 LIRPF: российский налог больше испанского на этот доход → зачёт = испанский налог на этот доход", () => {
   const foreignWork = { incomeMinor: "2000000", taxMinor: "900000", source: "Листки и курс ЦБ РФ", complete: true };
-  const view = annualEstimate({ ...base, foreignWork, residence: { ...residenceFor([], 2026), includeForeign: true } });
-  // Spanish tax on it: 11 536,25 × 18 000 / 45 000 = 4 614,50 < 9 000,00.
-  assert.deepEqual(view.foreign.state === "counted" && [view.foreign.creditMinor, view.foreign.extraMinor], ["461450", "166850"]);
+  const view = annualEstimate({ ...base, foreignWork, residence: { ...residenceFor([], 2026), includeForeign: true, foreignCredit: "art80" } });
+  // Art. 80.2 LIRPF: the average rate with two decimals — 11 536,25 / 45 000 = 25,6361 % → 25,64 %; × 18 000 = 4 615,20 < 9 000,00.
+  assert.deepEqual(view.foreign.state === "counted" && [view.foreign.creditMinor, view.foreign.extraMinor], ["461520", "166780"]);
 });
 
 test("неполные данные России (нет листка за месяц) — включено: итог помечен неполным; выключено — основной итог без пометки", () => {
   const foreignWork = { incomeMinor: "2000000", taxMinor: "260000", source: "Листки и курс ЦБ РФ", complete: false };
-  const on = annualEstimate({ ...base, foreignWork, residence: { ...residenceFor([], 2026), includeForeign: true } });
+  const on = annualEstimate({ ...base, foreignWork, residence: { ...residenceFor([], 2026), includeForeign: true, foreignCredit: "art80" } });
   assert.deepEqual([on.foreign.state === "counted" && on.foreign.complete, on.notes.at(-1)],
     [false, "Доход из России учтён не полностью (нет листков или курса) — итог неполный."]);
   const off = annualEstimate({ ...base, foreignWork });
   assert.deepEqual([off.resultMinor, off.notes.some(note => note.includes("не полностью"))], ["243540", false]);
+});
+
+test("договор Испания–Россия: два итога — с зачётом ст. 80 и без зачёта; включение — только с выбранным вариантом", () => {
+  const settings = { ...defaultSettings(2026), foreign: { incomeMinor: "2000000", taxMinor: "260000", source: "Синтетика: справка 2-НДФЛ" } };
+  const off = annualEstimate({ ...base, settings });
+  // Without the credit: the whole extra cuota 11 536,25 − 5 253,25 = 6 283,00; the result 2 435,40 + 6 283,00 = 8 718,40.
+  assert.deepEqual(off.foreign.state === "counted" && [off.foreign.resultWithMinor, off.foreign.noCredit.extraMinor, off.foreign.noCredit.resultMinor],
+    ["611840", "628300", "871840"]);
+  const none = annualEstimate({ ...base, settings, residence: { ...residenceFor([], 2026), includeForeign: true, foreignCredit: "none" } });
+  assert.deepEqual([none.resultMinor, none.lines.slice(-3).map(line => [line.key, line.minor])],
+    ["871840", [["foreign", "628300"], ["credit", "0"], ["result", "871840"]]]);
+  // On without a chosen variant (a record of a development build): not counted, the main result stays.
+  const unchosen = annualEstimate({ ...base, settings, residence: { ...residenceFor([], 2026), includeForeign: true, foreignCredit: null } });
+  assert.equal(unchosen.resultMinor, "243540");
+  // The record of 4373601e with «справочно» on: after reading, the main result does not change.
+  const legacy = readResidence({ year: 2026, country: "ES", source: "Синтетика", review: "needs_review", includeForeign: true })!;
+  assert.equal(annualEstimate({ ...base, settings, residence: residenceFor([legacy], 2026) }).resultMinor, "243540");
 });
 
 test("резидент России в 2026 — модель 100 не считается", () => {

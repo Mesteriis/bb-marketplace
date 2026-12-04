@@ -80,7 +80,7 @@ test("выключатель выключен: цель 130, конверты, �
     ["4008168", "547788", false]);
 
   await call("irpf.saveResidence", { year: 2026, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: 10 },
-    source: "Синтетика: решение владельца", review: "needs_review", includeForeign: true });
+    source: "Синтетика: решение владельца", review: "needs_review", includeForeign: true, foreignCredit: "art80" });
   const on = { cash: await call<CashflowView>("cashflow.view"), annual: await call<AnnualView>("irpf.annual", { year: 2026 }) };
   assert.deepEqual(on.cash, before.cash);
   assert.notEqual(on.annual.resultMinor, before.annual.resultMinor);
@@ -88,10 +88,25 @@ test("выключатель выключен: цель 130, конверты, �
   assert.ok(on.annual.lines.some(line => line.key === "credit"));
 
   const residence = { year: 2026, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: 10 }, review: "needs_review" };
-  await call("irpf.saveResidence", { ...residence, source: "Синтетика: другой источник", includeForeign: true });
-  await call("irpf.saveResidence", { ...residence, source: "Синтетика: выключено", includeForeign: false });
+  await call("irpf.saveResidence", { ...residence, source: "Синтетика: другой источник", includeForeign: true, foreignCredit: "art80" });
+  await call("irpf.saveResidence", { ...residence, source: "Синтетика: без зачёта", includeForeign: true, foreignCredit: "none" });
+  const noCredit = await call<AnnualView>("irpf.annual", { year: 2026 });
+  assert.equal(noCredit.resultMinor, after.annual.foreign.state === "counted" ? after.annual.foreign.noCredit.resultMinor : null);
+  await call("irpf.saveResidence", { ...residence, source: "Синтетика: выключено", includeForeign: false, foreignCredit: null });
   const log = (await call<RussiaYearView>("russiaTax.year", { year: 2026 })).switchLog;
-  // Only the switch's turns are its journal: the change of the source alone is not one.
-  assert.deepEqual(log.map(row => row.includeForeign), [true, false]);
+  // Only the switch's turns are its journal: the change of the source alone is not one; the variant is.
+  assert.deepEqual(log.map(row => [row.includeForeign, row.foreignCredit]), [[true, "art80"], [true, "none"], [false, null]]);
   assert.deepEqual((await call<AnnualView>("irpf.annual", { year: 2026 })).resultMinor, before.annual.resultMinor);
+});
+
+test("база из «Общего облагаемого дохода» листков; месяцы — с первой версии договора", async t => {
+  const { call, upload } = await profile(t);
+  await call("registry.add", { kind: "contractVersion", id: "employment-v1", contractId: "employment", version: 1, startsOn: "2026-03-01",
+    source: "Синтетика: трудовой договор" });
+  // 300 000 ₽ accrued, 10 000 ₽ of it not taxable: «Общий облагаемый доход» 290 000 in March, 580 000 in April.
+  for (const [month, ytd] of [[3, "290 000,00"], [4, "580 000,00"]] as const) await upload(month, [...payslip(month, `37${nb}700,00`), `Общий облагаемый доход: ${ytd}`]);
+  const view = await call<RussiaYearView>("russiaTax.year", { year: 2026 });
+  assert.deepEqual(view.ndfl.months.slice(0, 2).map(row => [row.month, row.baseMinor, row.baseFrom, row.differenceMinor]),
+    [["2026-03", "29000000", "taxable", "0"], ["2026-04", "29000000", "taxable", "0"]]);
+  assert.deepEqual([view.ndfl.baseMinor, view.ndfl.months[2].state], ["58000000", "missing"]);
 });

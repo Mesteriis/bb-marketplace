@@ -43,14 +43,16 @@ export function AnnualBlock({ annual }: IrpfScreenProps) {
         и налог России за год во вкладке «Решения года».</Notice>}
       {view.foreign.state === "counted" && <>
         <p className="ledger-irpf-muted">{view.foreign.included ? "Учитывается в расчётах: основной итог включает Россию." :
-          "Справочно, в основной итог не входит."} Включается во вкладке «Россия и резидентство»; зачёт ст. 80 LIRPF ждёт PBA.
+          "Справочно, в основной итог не входит."} Включается во вкладке «Россия и резидентство»; зачёт по ст. 80 LIRPF под
+          вопросом из-за договора Испания–Россия — ждёт юристов.
           Источник: {view.foreign.source}</p>
         {!view.foreign.complete && <Notice tone="warning">Данные России неполные: итог с учётом России неполный.</Notice>}
         <dl className="ledger-irpf-lines-list">
           {[["Доход из России", view.foreign.incomeMinor], ["Rendimiento del trabajo (−2 000 €)", view.foreign.workNetMinor],
             ["База с ним", view.foreign.baseWithMinor], ["Cuota с ним", view.foreign.cuotaWithMinor],
             ["Зачёт налога России (ст. 80)", view.foreign.creditMinor], ["Добавочный налог Испании", view.foreign.extraMinor],
-            ["Итог с учётом России", view.foreign.resultWithMinor]]
+            ["Итог с Россией, с зачётом по ст. 80", view.foreign.resultWithMinor],
+            ["Итог с Россией, без зачёта (договор Испания–Россия)", view.foreign.noCredit.resultMinor]]
             .map(([label, minor]) => <div key={label}><dt><span>{label}</span></dt><dd className="ledger-irpf-amount">{amount(minor, "EUR")}</dd></div>)}
         </dl>
       </>}

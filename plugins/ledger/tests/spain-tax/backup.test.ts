@@ -36,7 +36,7 @@ test("копии: новый снимок с решениями восстана
   restore(source.db, decode(oldSnapshot));
   await source.call("spainTax.classify", { key: "synthcloud", place: "non_eu", country: "US", vatNumber: null });
   source.db.prepare("INSERT INTO ledger_tax_residence (year, body, at) VALUES (?, ?, ?)").run(2026,
-    JSON.stringify({ year: 2026, country: "ES", source: "Синтетика", review: "needs_review", includeForeign: false }), "2026-12-03T10:00:00Z");
+    JSON.stringify({ year: 2026, country: "ES", source: "Синтетика", review: "needs_review", includeForeign: true }), "2026-12-03T10:00:00Z");
   const bytes = capture(source.db, "2026-12-03T12:00:00.000Z", 10_000_000);
 
   const target = await profile(t);
@@ -47,10 +47,11 @@ test("копии: новый снимок с решениями восстана
   const view = await target.call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(view.rows.map(row => [row.treatment, row.outputMinor, row.deductibleMinor]), [["isp", "4200", "4200"]]);
   assert.deepEqual(view.residence, { country: "ES", source: "Синтетика" });
-  // The one-country record of 4373601e/709cad18 is migrated on restore into the record by country.
+  // The one-country record of 4373601e/709cad18 is migrated on restore into the record by country; its «справочно»
+  // (includeForeign: true) does not become «Учитывать в расчётах».
   const migrated = target.db.prepare("SELECT body FROM ledger_tax_residence WHERE year=2026").get();
   assert.deepEqual(JSON.parse(String(migrated?.body)), { year: 2026, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: null },
-    source: "Синтетика", review: "needs_review", includeForeign: false });
+    source: "Синтетика", review: "needs_review", includeForeign: false, foreignCredit: null });
 
   target.db.exec("UPDATE ledger_spain_tax_suppliers SET body=json_set(body, '$.country', 'DE')");
   assert.throws(() => capture(target.db, "2026-12-03T12:00:00.000Z", 10_000_000), /целостность/u);
@@ -132,12 +133,13 @@ test("копии резидентства нового формата: стра�
   const source = await profile(t);
   restore(source.db, decode(af0c7694));
   await source.call("irpf.saveResidence", { year: 2026, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: 40 },
-    source: "Синтетика нового формата", review: "needs_review", includeForeign: true });
+    source: "Синтетика нового формата", review: "needs_review", includeForeign: true, foreignCredit: "none" });
   const bytes = capture(source.db, "2026-12-04T12:00:00.000Z", 10_000_000);
 
   const target = await profile(t);
   restore(target.db, decode(bytes));
-  const { rows } = await target.call<{ rows: { year: number; ru: { daysInRussia: number | null }; includeForeign: boolean; stored: boolean }[] }>("irpf.residence");
+  const { rows } = await target.call<{ rows: { year: number; ru: { daysInRussia: number | null }; includeForeign: boolean;
+    foreignCredit: string | null; stored: boolean }[] }>("irpf.residence");
   const row = rows.find(item => item.year === 2026);
-  assert.deepEqual([row?.ru.daysInRussia, row?.includeForeign, row?.stored], [40, true, true]);
+  assert.deepEqual([row?.ru.daysInRussia, row?.includeForeign, row?.foreignCredit, row?.stored], [40, true, "none", true]);
 });

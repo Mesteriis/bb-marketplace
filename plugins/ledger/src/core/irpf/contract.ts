@@ -99,8 +99,14 @@ export const annualView = z.strictObject({
     z.strictObject({ state: z.literal("off") }),
     z.strictObject({ state: z.literal("missing") }),
     z.strictObject({ state: z.literal("counted"), incomeMinor: unsignedMinor, taxMinor: unsignedMinor, source: z.string(),
-      workNetMinor: unsignedMinor, baseWithMinor: unsignedMinor, cuotaWithMinor: unsignedMinor, creditMinor: unsignedMinor,
+      workNetMinor: unsignedMinor, baseWithMinor: unsignedMinor, cuotaWithMinor: unsignedMinor,
+      /** Art. 80.2 LIRPF: the average rate, a percentage with two decimals, in basis points. */
+      averageRateBps: z.int().min(0), creditMinor: unsignedMinor,
       extraMinor: signedMinor,
+      /** The variant without the credit (the treaty may leave the Russian tax uncreditable): extra cuota and the result. */
+      noCredit: z.strictObject({ extraMinor: signedMinor, resultMinor: signedMinor }),
+      /** The owner's variant when «Учитывать в расчётах» is on; `null` — not counted. */
+      variant: z.enum(["art80", "none"]).nullable(),
       /** The year's result with Russia, shown beside the main one; `included` — «Учитывать в расчётах» is on and the main
        * result is this one. */
       resultWithMinor: signedMinor, included: z.boolean(), complete: z.boolean() }),
