@@ -35,13 +35,12 @@ function BalanceLine({ base, scenario }: { base: RegionForecastView; scenario: R
   const y = (value: number) => 8 + (top - value) * (height - 16) / span;
   const path = (forecast: RegionForecastView) => forecast.rows.map((row, index) => row.endMinor === null ? "" :
     `${index ? "L" : "M"}${x(index).toFixed(1)},${y(Number(BigInt(row.endMinor) / 100n)).toFixed(1)}`).join(" ");
-  return <svg className="ledger-forecast-line" viewBox={`0 0 ${width} ${height}`} role="img"
+  return <svg className="ledger-forecast-line" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img"
     aria-label={`Остаток на конец месяца · ${regionTitles[base.region]}: ${base.rows.map(row => `${monthShort(row.month)} ${signedAmount(row.endMinor, base.currency)}`).join(", ")}`}>
+    {bottom < 0 && <rect className="ledger-forecast-below" x={0} y={y(0)} width={width} height={height - y(0)} />}
     <line className="ledger-forecast-zero" x1={0} x2={width} y1={y(0)} y2={y(0)} />
     <path className="ledger-forecast-base" d={path(base)} />
     {scenario && <path className="ledger-forecast-scenario" d={path(scenario)} />}
-    {base.rows.map((row, index) => row.negative && row.endMinor !== null
-      ? <circle key={row.month} className="ledger-forecast-dip" cx={x(index)} cy={y(Number(BigInt(row.endMinor) / 100n))} r={4} /> : null)}
   </svg>;
 }
 
@@ -50,7 +49,6 @@ function Sources({ row, currency }: { row: RegionForecastView["rows"][number]; c
     {terms.flatMap(term => row.sources[term.key].map((source, index) => <div key={`${term.key}-${index}`}>
       <dt>{term.label}: {source.label}</dt><dd>{amount(source.minor, currency)}</dd></div>))}
     {row.incomeMissing && <div><dt>Поступления</dt><dd>нет данных</dd></div>}
-    {row.budgetByAverage && <div><dt>Бюджет</dt><dd>по среднему</dd></div>}
   </dl>;
 }
 
@@ -84,7 +82,9 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
         onClick={() => setOpened(opened === row.month ? null : row.month)}>Источники</Button>,
     },
     detail: opened === row.month ? <>
+      {scenario && <p className="ledger-overview-muted">Базовый прогноз</p>}
       <Sources row={row} currency={currency} />
+      {scenario && <p className="ledger-overview-muted">Что если</p>}
       {scenario && <Sources row={scenario.rows[index]} currency={currency} />}
     </> : undefined,
   }));
@@ -95,7 +95,8 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
         onClick={() => onRegion(item)}>{regionTitles[item]} · {item === "ES" ? "EUR" : "RUB"}</Button>)}
       <p className="ledger-overview-muted">Испания и Россия отдельно, без пересчёта. Налоги — оценка, ждёт PBA.</p>
     </div>
-    {view.notes.map(note => <Notice key={note} tone="warning">{note}</Notice>)}
+    {view.notes.filter(note => region === "RU" ? note.startsWith("Россия:") : !note.startsWith("Россия:"))
+      .map(note => <Notice key={note} tone="warning">{note}</Notice>)}
     <section className="ledger-budget-region" aria-label={`Прогноз · ${regionTitles[region]}`}>
       <header className="ledger-budget-head">
         <h2>{regionTitles[region]} · 12 месяцев</h2>

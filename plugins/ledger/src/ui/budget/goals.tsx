@@ -164,7 +164,10 @@ function AllocateDialog({ goals, actions, onClose }: { goals: GoalViewWire[]; ac
     {over && <Notice tone="error">Распределено больше остатка счёта.</Notice>}
     <FieldGrid>{goals.map(row => <Field key={row.id} label={row.title} error={values[row.id]?.trim() && parseSum(values[row.id], true) === null ? "Сумма, например 3000." : undefined}>
       {control => <input {...control} inputMode="decimal" value={values[row.id] ?? ""}
-        onChange={event => setValues(current => ({ ...current, [row.id]: event.currentTarget.value }))} />}
+        onChange={event => {
+          const value = event.currentTarget.value;
+          setValues(current => ({ ...current, [row.id]: value }));
+        }} />}
     </Field>)}</FieldGrid>
     {error && <Notice tone="error">{error}</Notice>}
   </ConfirmDialog>;

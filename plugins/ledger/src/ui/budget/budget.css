@@ -83,9 +83,9 @@
 .ledger-budget-sum small[data-tone="warning"], .ledger-forecast-end[data-tone="warning"] { color: var(--warning-text, var(--warning, light-dark(#8a5600, #eac178))); }
 .ledger-budget-sum small[data-tone="success"] { color: var(--success-text, var(--success, light-dark(#17724d, #7bdcaa))); }
 .ledger-forecast-end[data-tone="error"] { color: var(--destructive-text, var(--destructive, light-dark(#b42318, #ff9b8f))); }
-.ledger-forecast-line { inline-size: 100%; block-size: auto; max-block-size: 140px; overflow: visible; }
+.ledger-forecast-line { display: block; inline-size: 100%; block-size: 120px; overflow: visible; }
+.ledger-forecast-below { fill: var(--destructive-text, var(--destructive, light-dark(#b42318, #ff9b8f))); opacity: 0.08; }
 .ledger-forecast-zero { stroke: var(--ledger-line, GrayText); stroke-width: 1; }
 .ledger-forecast-base, .ledger-forecast-scenario { fill: none; stroke: var(--ledger-accent, Highlight); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .ledger-forecast-scenario { stroke-dasharray: 6 4; opacity: 0.8; }
-.ledger-forecast-dip { fill: var(--destructive-text, var(--destructive, light-dark(#b42318, #ff9b8f))); }
 .ledger-budget-card-plan { color: var(--ledger-muted, inherit); }
