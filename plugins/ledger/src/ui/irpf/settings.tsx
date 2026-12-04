@@ -96,7 +96,7 @@ function SettingsForm({ settings, save }: { settings: IrpfYearSettings & { store
         </select>}</Field> : <p className="ledger-irpf-muted ledger-irpf-wide">Ставка аванса 130 в {settings.year} году — 20 %.</p>}
       <Field label="Удержания IRPF за год, €" hint="Retenciones клиентов; обычно 0">{control => <input {...control} value={draft.withholding}
         inputMode="decimal" onChange={set("withholding")} />}</Field>
-      <Field label="Доход из России за год, €" hint="Справочно; входит, только если включено в резидентстве">{control =>
+      <Field label="Доход из России за год, €" hint="Если листков нет; в итог входит, только когда включено «Учитывать в расчётах»">{control =>
         <input {...control} value={draft.income} inputMode="decimal" onChange={set("income")} />}</Field>
       <Field label="Налог, уплаченный в России, €">{control => <input {...control} value={draft.tax} inputMode="decimal" onChange={set("tax")} />}</Field>
       <Field label="Источник сумм России" hint="Справка, листки, курс">{control => <input {...control} value={draft.source} maxLength={500}

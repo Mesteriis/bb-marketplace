@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { irpfRpcSchemas as schemas } from "../../../core/irpf/contract.ts";
+import { russiaTaxRpcSchemas } from "../../../core/russia-tax/contract.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { IrpfScreen } from "../../../ui/irpf/index.tsx";
 import { Notice } from "../../../ui/kit/notice.tsx";
@@ -35,14 +36,16 @@ function IrpfData({ call }: Pick<LedgerScreenProps, "call">) {
     schemas["irpf.residence"].output.parse(await call("irpf.residence", {})).rows);
   const { data: rules, refresh: refreshRules } = useFinanceData(async () =>
     schemas["irpf.rules"].output.parse(await call("irpf.rules", {})));
-  const refreshAll = () => Promise.all([refreshDeductions(), refreshAnnual(), refreshSettings(), refreshResidence(), refreshRules()]);
+  const { data: russia, refresh: refreshRussia } = useFinanceData(async () =>
+    russiaTaxRpcSchemas["russiaTax.year"].output.parse(await call("russiaTax.year", { year })));
+  const refreshAll = () => Promise.all([refreshDeductions(), refreshAnnual(), refreshSettings(), refreshResidence(), refreshRules(), refreshRussia()]);
   const shown = useRef(year);
   useEffect(() => {
     if (shown.current !== year) void refreshAll();
     shown.current = year;
   }, [year]);
 
-  return <IrpfScreen year={year} setYear={setYear} deductions={deductions} annual={annual} settings={settings} residence={residence} rules={rules}
+  return <IrpfScreen year={year} setYear={setYear} deductions={deductions} annual={annual} settings={settings} residence={residence} russia={russia} rules={rules}
     previewRule={async rule => schemas["irpf.previewRule"].output.parse(await explained(call("irpf.previewRule", rule)))}
     saveRule={async rule => {
       await explained(call("irpf.saveRule", rule));

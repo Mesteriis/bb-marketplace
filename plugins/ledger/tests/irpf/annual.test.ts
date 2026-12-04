@@ -70,6 +70,15 @@ test("ст. 80 LIRPF: российский налог больше испанс�
   assert.deepEqual(view.foreign.state === "counted" && [view.foreign.creditMinor, view.foreign.extraMinor], ["461450", "166850"]);
 });
 
+test("неполные данные России (нет листка за месяц) — включено: итог помечен неполным; выключено — основной итог без пометки", () => {
+  const foreignWork = { incomeMinor: "2000000", taxMinor: "260000", source: "Листки и курс ЦБ РФ", complete: false };
+  const on = annualEstimate({ ...base, foreignWork, residence: { ...residenceFor([], 2026), includeForeign: true } });
+  assert.deepEqual([on.foreign.state === "counted" && on.foreign.complete, on.notes.at(-1)],
+    [false, "Доход из России учтён не полностью (нет листков или курса) — итог неполный."]);
+  const off = annualEstimate({ ...base, foreignWork });
+  assert.deepEqual([off.resultMinor, off.notes.some(note => note.includes("не полностью"))], ["243540", false]);
+});
+
 test("резидент России в 2026 — модель 100 не считается", () => {
   const residence = { ...residenceFor([], 2026), es: { status: "nonresident" as const }, source: "Синтетика" };
   const view = annualEstimate({ ...base, residence });

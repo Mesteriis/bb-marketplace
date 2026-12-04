@@ -38,17 +38,19 @@ export function AnnualBlock({ annual }: IrpfScreenProps) {
     <section className="ledger-irpf-block" aria-label="Доход из России">
       <h2>Доход из России</h2>
       <p className="ledger-irpf-muted">Резидентство {view.year}: {view.residence.country === "ES" ? "Испания" : "Россия"} — {view.residence.source}</p>
-      {view.foreign.state === "off" && <p className="ledger-irpf-muted">Не учитывается (по умолчанию). Включить можно во вкладке «Решения
-        года»: «Учитывать доход из России». Основной итог при этом не меняется.</p>}
-      {view.foreign.state === "missing" && <Notice tone="warning">Учёт включён, но суммы не внесены: укажите доход и налог России за год во
-        вкладке «Решения года».</Notice>}
+      {view.foreign.state === "off" && <p className="ledger-irpf-muted">Данных нет: ни расчётных листков, ни сумм года в «Решениях года».</p>}
+      {view.foreign.state === "missing" && <Notice tone="warning">Учёт включён, но данных нет: загрузите расчётные листки или укажите доход
+        и налог России за год во вкладке «Решения года».</Notice>}
       {view.foreign.state === "counted" && <>
-        <p className="ledger-irpf-muted">Справочно, в итог не входит. Зачёт иностранного налога (ст. 80 LIRPF) — контур, ждёт PBA.
+        <p className="ledger-irpf-muted">{view.foreign.included ? "Учитывается в расчётах: основной итог включает Россию." :
+          "Справочно, в основной итог не входит."} Включается во вкладке «Россия и резидентство»; зачёт ст. 80 LIRPF ждёт PBA.
           Источник: {view.foreign.source}</p>
+        {!view.foreign.complete && <Notice tone="warning">Данные России неполные: итог с учётом России неполный.</Notice>}
         <dl className="ledger-irpf-lines-list">
           {[["Доход из России", view.foreign.incomeMinor], ["Rendimiento del trabajo (−2 000 €)", view.foreign.workNetMinor],
             ["База с ним", view.foreign.baseWithMinor], ["Cuota с ним", view.foreign.cuotaWithMinor],
-            ["Зачёт налога России (ст. 80)", view.foreign.creditMinor], ["Справочно доплата сверх итога", view.foreign.extraMinor]]
+            ["Зачёт налога России (ст. 80)", view.foreign.creditMinor], ["Добавочный налог Испании", view.foreign.extraMinor],
+            ["Итог с учётом России", view.foreign.resultWithMinor]]
             .map(([label, minor]) => <div key={label}><dt><span>{label}</span></dt><dd className="ledger-irpf-amount">{amount(minor, "EUR")}</dd></div>)}
         </dl>
       </>}

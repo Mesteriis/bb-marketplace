@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { AnnualView, AssetInput, AssetPreview, DeductionsView, RulePreview, RulesView } from "../../core/irpf/contract.ts";
 import type { LowValueRuleInput } from "../../core/irpf/low-value.ts";
 import type { IrpfYearSettings } from "../../core/irpf/settings.ts";
+import type { RussiaYearView } from "../../core/russia-tax/contract.ts";
 import type { TaxResidence } from "../../core/spain-tax/residence.ts";
 import { Notice } from "../kit/notice.tsx";
 import { Tabs } from "../kit/tabs.tsx";
@@ -9,6 +10,7 @@ import { YearSwitcher } from "../kit/year-switcher.tsx";
 import { AnnualBlock } from "./annual.tsx";
 import { AssetsBlock } from "./assets.tsx";
 import { DeductionsBlock } from "./deductions.tsx";
+import { RussiaBlock } from "./russia.tsx";
 import { SettingsBlock } from "./settings.tsx";
 import "./irpf.css";
 
@@ -28,6 +30,8 @@ export interface IrpfScreenProps {
   /** Resolves to the warnings of closing the year (assets frozen in a conflict of versions). */
   saveSettings(settings: IrpfYearSettings): Promise<readonly string[]>;
   saveResidence(residence: TaxResidence): Promise<void>;
+  /** «Россия и резидентство» of the year: НДФЛ by the payslips and ЭКОС for model 100. */
+  russia: Data<RussiaYearView>;
   rules: Data<RulesView>;
   previewRule(rule: LowValueRuleInput): Promise<RulePreview>;
   saveRule(rule: LowValueRuleInput): Promise<void>;
@@ -36,7 +40,7 @@ export interface IrpfScreenProps {
 
 const tabs = [
   { id: "deductions", label: "Вычеты" }, { id: "assets", label: "Основные средства" },
-  { id: "annual", label: "Модель 100" }, { id: "settings", label: "Решения года" },
+  { id: "annual", label: "Модель 100" }, { id: "russia", label: "Россия и резидентство" }, { id: "settings", label: "Решения года" },
 ] as const;
 type Tab = (typeof tabs)[number]["id"];
 
@@ -55,6 +59,7 @@ export function IrpfScreen(props: IrpfScreenProps) {
       {tab === "deductions" && <DeductionsBlock {...props} />}
       {tab === "assets" && <AssetsBlock {...props} />}
       {tab === "annual" && <AnnualBlock {...props} />}
+      {tab === "russia" && <RussiaBlock {...props} />}
       {tab === "settings" && <SettingsBlock {...props} />}
     </Tabs>
   </section>;
