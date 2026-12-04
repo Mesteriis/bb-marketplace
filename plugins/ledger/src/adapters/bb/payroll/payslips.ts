@@ -9,10 +9,11 @@ import type { createRegistryStore } from "../registry/store.ts";
 import { pdfLines, PdfTextError } from "./pdf-text.ts";
 
 /** Bump when the parser's output changes: older cached results are parsed again. */
-export const payslipParser = 1;
+export const payslipParser = 2;
 const minor = z.string().regex(/^\d+$/);
 const cached = z.strictObject({
   month: z.string().regex(/^\d{4}-\d{2}$/), accruedMinor: minor, withheldMinor: minor, payableMinor: minor, paidMinor: minor,
+  ndflMinor: minor.nullable(), taxableYtdMinor: minor.nullable(),
   payments: z.array(z.strictObject({ number: z.string().regex(/^\d+$/), date: z.iso.date(), minor })),
 }).nullable();
 

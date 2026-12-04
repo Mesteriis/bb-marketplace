@@ -114,7 +114,7 @@ test("сверка: листки разобраны и закэшированы 
   assert.deepEqual(view.missingPayslips, []);
   assert.deepEqual(view.received, [{ month: "2026-10", minor: "4250000" }, { month: "2026-11", minor: "5950000" }]);
   assert.deepEqual(db.prepare("SELECT parser, json_extract(result, '$.month') AS month FROM ledger_payroll_payslips ORDER BY month").all(),
-    [{ parser: 1, month: null }, { parser: 1, month: "2026-10" }]);
+    [{ parser: 2, month: null }, { parser: 2, month: "2026-10" }]);
   // The cached result answers the next read: a changed cache row shows, the file is not parsed again.
   db.exec("UPDATE ledger_payroll_payslips SET result=replace(result, '\"5950000\"', '\"5950001\"')");
   const cached = await call("payroll.view", employment) as View;

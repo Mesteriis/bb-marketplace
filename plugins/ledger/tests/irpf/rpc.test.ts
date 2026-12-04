@@ -87,7 +87,8 @@ test("irpf: решения года и резидентство идемпоте
   await add({ kind: "payment", id: "pay-130", periodId: "per-3t", documentId: "doc-130", declarationId: "dec-130", paidOn: "2026-10-20",
     minor: "281785", reference: "NRC-SYNTH" });
   const annual = await call<AnnualView>("irpf.annual", { year: 2026 });
-  assert.deepEqual([annual.status, annual.advancesMinor, annual.foreign.state], ["estimated", "281785", "off"]);
+  // The owner's figures of Russia are known: shown beside, the main result without them.
+  assert.deepEqual([annual.status, annual.advancesMinor, annual.foreign.state], ["estimated", "281785", "counted"]);
   assert.deepEqual(annual.advances.find(row => row.quarter === 3), { quarter: 3, filedMinor: "281785", estimateMinor: "0", note: null });
 
   const on = { year: 2026, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: null }, source: "Синтетика: решение владельца",
@@ -96,7 +97,8 @@ test("irpf: решения года и резидентство идемпоте
   assert.deepEqual(await call("irpf.saveResidence", on), { residence: on, changed: false });
   const withForeign = await call<AnnualView>("irpf.annual", { year: 2026 });
   assert.equal(withForeign.foreign.state, "counted");
-  assert.equal(withForeign.resultMinor, annual.resultMinor);
+  assert.equal(withForeign.resultMinor, annual.foreign.state === "counted" ? annual.foreign.resultWithMinor : null);
+  assert.notEqual(withForeign.resultMinor, annual.resultMinor);
   await call("irpf.saveResidence", { ...on, es: { status: "nonresident" }, ru: { status: "resident", daysInRussia: 200 }, includeForeign: false });
   assert.equal((await call<AnnualView>("irpf.annual", { year: 2026 })).status, "non_resident");
 });

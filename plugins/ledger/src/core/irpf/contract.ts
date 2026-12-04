@@ -100,7 +100,10 @@ export const annualView = z.strictObject({
     z.strictObject({ state: z.literal("missing") }),
     z.strictObject({ state: z.literal("counted"), incomeMinor: unsignedMinor, taxMinor: unsignedMinor, source: z.string(),
       workNetMinor: unsignedMinor, baseWithMinor: unsignedMinor, cuotaWithMinor: unsignedMinor, creditMinor: unsignedMinor,
-      extraMinor: signedMinor }),
+      extraMinor: signedMinor,
+      /** The year's result with Russia, shown beside the main one; `included` — «Учитывать в расчётах» is on and the main
+       * result is this one. */
+      resultWithMinor: signedMinor, included: z.boolean(), complete: z.boolean() }),
   ]),
   assumptions: z.string().array(), notes: z.string().array(),
 });

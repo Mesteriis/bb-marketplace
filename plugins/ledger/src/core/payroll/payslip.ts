@@ -6,6 +6,10 @@ export type PayslipPayment = { number: string; date: string; minor: string };
 export type Payslip = {
   month: string;
   accruedMinor: string; withheldMinor: string; payableMinor: string; paidMinor: string;
+  /** The НДФЛ lines of the withholdings added up; `null` — none in the payslip. */
+  ndflMinor: string | null;
+  /** «Общий облагаемый доход»: the taxable income of the year to date, as 1C states it; `null` — not stated. */
+  taxableYtdMinor: string | null;
   payments: PayslipPayment[];
 };
 
@@ -14,6 +18,8 @@ const money = "(\\d{1,3}(?: \\d{3})*,\\d{2})";
 const title = /РАСЧ[ЕЁ]ТНЫЙ ЛИСТОК ЗА ([А-ЯЁ]+) (\d{4})/iu;
 const sheet = new RegExp(`\\(Банк, ?вед\\. ?№ ?(\\d+) от (\\d{2})\\.(\\d{2})\\.(\\d{2}|\\d{4})\\) ?(?:[а-яё]+\\.? \\d{4} )?${money}`, "giu");
 const figure = (label: string) => new RegExp(`${label}: ?${money}`, "iu");
+/** «НДФЛ … ноя. 2026 30 000,00»: a withholding line with its period and sum (rates like «15%» may stand between). */
+const ndflLine = new RegExp(`НДФЛ[^,]*?[а-яё]+\\.? \\d{4} ${money}`, "giu");
 
 export function parsePayslip(lines: readonly string[]): Payslip | null {
   // Lines are joined: a payroll sheet reference may break across lines anywhere.
@@ -39,5 +45,8 @@ export function parsePayslip(lines: readonly string[]): Payslip | null {
     if (minor === null || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return null;
     payments.push({ number: match[1], date, minor });
   }
-  return { month: `${heading[2]}-${String(number).padStart(2, "0")}`, accruedMinor, withheldMinor, payableMinor, paidMinor, payments };
+  const ndfl = [...text.matchAll(ndflLine)].map(match => rubleMinor(match[1]));
+  const ndflMinor = ndfl.length && ndfl.every(value => value !== null) ? ndfl.reduce((sum, value) => sum + BigInt(value!), 0n).toString() : null;
+  return { month: `${heading[2]}-${String(number).padStart(2, "0")}`, accruedMinor, withheldMinor, payableMinor, paidMinor, ndflMinor,
+    taxableYtdMinor: read("Общий облагаемый доход"), payments };
 }

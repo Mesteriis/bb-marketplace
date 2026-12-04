@@ -21,6 +21,8 @@ export type AnnualInput = {
   quarters: readonly AnnualQuarter[];
   /** What makes the deductions incomplete (a conflict of escaso valor versions). */
   issues?: readonly string[];
+  /** ЭКОС of the year from the payslips in euros (Bank of Russia rate); without it the owner's figures of the year. */
+  foreignWork?: { incomeMinor: string; taxMinor: string; source: string; complete: boolean } | null;
 };
 
 /** Other expenses of work income (art. 19.2.f LIRPF), for the Russian reference line. */
@@ -104,11 +106,13 @@ export function annualEstimate(input: AnnualInput): AnnualView {
     { key: "result", label: result < 0n ? "Resultado: a devolver" : "Resultado: a ingresar", minor: result.toString(), note: null },
   ];
 
-  let foreign: AnnualView["foreign"] = { state: "off" };
-  if (residence.includeForeign) {
-    const figures = settings.foreign;
-    if (!figures) foreign = { state: "missing" };
-    else {
+  // ЭКОС: from the payslips (euros by the Bank of Russia's rate), else the owner's figures. Shown whenever known; it
+  // changes the year's result only when «Учитывать в расчётах» is on.
+  const figures = input.foreignWork ?? (settings.foreign ? { ...settings.foreign, complete: true } : null);
+  let foreign: AnnualView["foreign"] = { state: residence.includeForeign ? "missing" : "off" };
+  let main = result;
+  {
+    if (figures) {
       const gross = BigInt(figures.incomeMinor);
       const workNet = gross > workExpensesMinor ? gross - workExpensesMinor : 0n;
       const baseWith = base + workNet;
@@ -117,10 +121,22 @@ export function annualEstimate(input: AnnualInput): AnnualView {
       const average = baseWith === 0n ? 0n : ratio(cuotaWith, workNet, baseWith);
       const tax = BigInt(figures.taxMinor);
       const credit = tax < average ? tax : average;
+      const extra = cuotaWith - credit - cuota;
       foreign = { state: "counted", incomeMinor: figures.incomeMinor, taxMinor: figures.taxMinor, source: figures.source,
         workNetMinor: workNet.toString(), baseWithMinor: baseWith.toString(), cuotaWithMinor: cuotaWith.toString(), creditMinor: credit.toString(),
-        extraMinor: (cuotaWith - credit - cuota).toString() };
+        extraMinor: extra.toString(), resultWithMinor: (result + extra).toString(), included: residence.includeForeign,
+        complete: figures.complete };
+      if (residence.includeForeign) {
+        main = result + extra;
+        lines.splice(lines.length - 1, 0,
+          { key: "foreign", label: "Rendimientos del trabajo del extranjero (Rusia), cuota adicional", minor: (cuotaWith - cuota).toString(),
+            note: "Учтено владельцем («Учитывать в расчётах»)." },
+          { key: "credit", label: "Deducción por doble imposición internacional (art. 80 LIRPF)", minor: credit.toString(), note: null });
+        lines[lines.length - 1] = { key: "result", label: main < 0n ? "Resultado: a devolver" : "Resultado: a ingresar", minor: main.toString(),
+          note: "С учётом дохода из России." };
+        if (!figures.complete) notes.push("Доход из России учтён не полностью (нет листков или курса) — итог неполный.");
+      }
     }
   }
-  return { ...common, status: "estimated", state, region, cuotaMinor: cuota.toString(), resultMinor: result.toString(), lines, foreign, notes };
+  return { ...common, status: "estimated", state, region, cuotaMinor: cuota.toString(), resultMinor: main.toString(), lines, foreign, notes };
 }

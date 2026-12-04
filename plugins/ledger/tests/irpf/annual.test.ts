@@ -46,18 +46,28 @@ test("gastos de difícil justificación 2026: 10 % ниже потолка — 2
   assert.deepEqual([view.allowanceMinor, view.netMinor], ["200000", "1800000"]);
 });
 
-test("ЭКОС выключен — в 100 нет; включён — отдельная справочная строка, основной итог не меняется", () => {
+test("ЭКОС выключен — справочная строка рядом, основной итог тот же; включён — меняется только итог 100 и появляется зачёт ст. 80", () => {
   const settings = { ...defaultSettings(2026), foreign: { incomeMinor: "2000000", taxMinor: "260000", source: "Синтетика: справка 2-НДФЛ" } };
   const off = annualEstimate({ ...base, settings });
-  assert.deepEqual([off.foreign.state, off.resultMinor], ["off", "243540"]);
+  assert.deepEqual([off.foreign.state, off.resultMinor, off.cuotaMinor], ["counted", "243540", "525325"]);
+  assert.deepEqual(off.foreign.state === "counted" && [off.foreign.workNetMinor, off.foreign.baseWithMinor, off.foreign.cuotaWithMinor,
+    off.foreign.creditMinor, off.foreign.extraMinor, off.foreign.resultWithMinor, off.foreign.included],
+  ["1800000", "4500000", "1153625", "260000", "368300", "611840", false]);
+  assert.equal(off.lines.some(line => line.key === "credit"), false);
   const residence = { ...residenceFor([], 2026), includeForeign: true };
   const on = annualEstimate({ ...base, settings, residence });
-  assert.equal(on.resultMinor, "243540");
-  assert.equal(on.cuotaMinor, "525325");
-  assert.deepEqual(on.foreign.state === "counted" && [on.foreign.workNetMinor, on.foreign.baseWithMinor, on.foreign.cuotaWithMinor,
-    on.foreign.creditMinor, on.foreign.extraMinor], ["1800000", "4500000", "1153625", "260000", "368300"]);
+  assert.deepEqual([on.resultMinor, on.cuotaMinor, on.foreign.state === "counted" && on.foreign.included], ["611840", "525325", true]);
+  assert.deepEqual(on.lines.slice(-3).map(line => [line.key, line.minor]), [["foreign", "628300"], ["credit", "260000"], ["result", "611840"]]);
   const missing = annualEstimate({ ...base, residence });
   assert.equal(missing.foreign.state, "missing");
+  assert.equal(annualEstimate(base).foreign.state, "off");
+});
+
+test("ст. 80 LIRPF: российский налог больше испанского на этот доход → зачёт = испанский налог на этот доход", () => {
+  const foreignWork = { incomeMinor: "2000000", taxMinor: "900000", source: "Листки и курс ЦБ РФ", complete: true };
+  const view = annualEstimate({ ...base, foreignWork, residence: { ...residenceFor([], 2026), includeForeign: true } });
+  // Spanish tax on it: 11 536,25 × 18 000 / 45 000 = 4 614,50 < 9 000,00.
+  assert.deepEqual(view.foreign.state === "counted" && [view.foreign.creditMinor, view.foreign.extraMinor], ["461450", "166850"]);
 });
 
 test("резидент России в 2026 — модель 100 не считается", () => {
