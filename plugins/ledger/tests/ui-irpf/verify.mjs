@@ -151,12 +151,17 @@ test("IRPF: вычеты по кварталам, основное средст�
   await russia.getByLabel("Учитывать в расчётах 2026 года").click();
   const dialog = page.getByRole("dialog", { name: "Учитывать Россию в расчётах?" });
   await dialog.getByText(/Цель 130, конверты и кешфлоу не меняются/u).waitFor();
+  // No variant of the credit is chosen in advance: «Включить» waits for one.
+  assert.equal(await dialog.getByRole("button", { name: "Включить" }).isDisabled(), true);
+  await dialog.getByLabel("Без зачёта — консервативно (договор, ст. 15)").check();
   await dialog.getByRole("button", { name: "Включить" }).click();
-  await russia.getByText("Включено.", { exact: true }).waitFor();
+  await russia.getByText("Включено: без зачёта (консервативно).", { exact: true }).waitFor();
   assert.equal(await russia.getByLabel("Учитывать в расчётах 2026 года").isChecked(), true);
+  await screen.getByRole("status", { name: "Договор Испания–Россия" }).getByText(/^Вопрос юристам:/u).waitFor();
   await russia.getByText("Журнал выключателя", { exact: true }).click();
-  await russia.getByText(/^04\.12\.2026 10:00 UTC — включено$/u).waitFor();
-  const withRussia = await russia.locator('[data-line="result"]').nth(1).locator("dd").textContent();
+  await russia.getByText(/^04\.12\.2026 10:00 UTC — включено, без зачёта \(консервативно\)$/u).waitFor();
+  const withRussia = await russia.locator('[data-line="result"][data-variant="none"] dd').textContent();
+  assert.notEqual(withRussia, await russia.locator('[data-line="result"][data-variant="art80"] dd').textContent());
   await widths(page, screen, "russia");
   await screen.getByRole("tab", { name: "Модель 100" }).click();
   const after = await metrics(screen.getByRole("region", { name: "Модель 100 · 2026" }));
@@ -164,8 +169,9 @@ test("IRPF: вычеты по кварталам, основное средст�
   assert.notEqual(after[2][1], unchanged[2][1]);
   // The main result of model 100 is the one with Russia shown on its tab.
   assert.equal(after[2][1], withRussia.replace("−", ""));
-  await screen.getByRole("region", { name: "Расчёт модели 100" }).getByText("Deducción por doble imposición internacional (art. 80 LIRPF)",
-    { exact: true }).waitFor();
+  const credit = screen.getByRole("region", { name: "Расчёт модели 100" }).locator('[data-line="credit"]');
+  await credit.getByText("Deducción por doble imposición internacional (art. 80 LIRPF)", { exact: true }).waitFor();
+  assert.equal(await credit.locator("dd").textContent(), `0,00${nb}€`);
 
   // 2027: the advance rate waits for PBA.
   await screen.getByRole("button", { name: "Следующий год" }).click();
@@ -278,12 +284,13 @@ test("IRPF: Россия и резидентство — НДФЛ по лист�
   await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "IRPF", exact: true }).click();
   const screen = page.locator("#body").getByRole("region", { name: "IRPF", exact: true });
   await screen.getByRole("tab", { name: "Россия и резидентство" }).click();
-  await screen.getByRole("status", { name: "Справочно, ждёт юристов" }).waitFor();
+  // The first read parses the payslips (seconds on a cold profile): the tab shows its loading state meanwhile.
+  await screen.getByRole("status", { name: "Справочно, ждёт юристов" }).waitFor({ timeout: 30_000 });
   const ndfl = screen.getByRole("region", { name: "НДФЛ 2026", exact: true });
   await ndfl.getByRole("table", { name: "НДФЛ по месяцам" }).waitFor();
   // 3 300 000 ₽ by the scale of art. 224 p. 3.1: 2 400 000 × 13 % + 900 000 × 15 % = 447 000 ₽; withheld 439 000 ₽.
   assert.deepEqual(await metrics(ndfl), [
-    ["Начислено", `3${nb}300${nb}000,00${nb}₽`], ["Удержано", `439${nb}000,00${nb}₽`], ["По правилу", `447${nb}000,00${nb}₽`],
+    ["База", `3${nb}300${nb}000,00${nb}₽`], ["Удержано", `439${nb}000,00${nb}₽`], ["По правилу", `447${nb}000,00${nb}₽`],
     ["Разница", `8${nb}000,00${nb}₽`],
   ]);
   await ndfl.getByText(/шкала ст\. 224 п\. 3\.1 НК РФ/u).first().waitFor();
