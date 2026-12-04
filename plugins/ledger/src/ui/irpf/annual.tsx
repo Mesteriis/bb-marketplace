@@ -4,9 +4,11 @@ import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import type { IrpfScreenProps } from "./index.tsx";
 import { annualResult, romanQuarter } from "./model.ts";
+import { FilingBlock } from "./filing.tsx";
 
 /** «Модель 100»: the Spanish part of the year's return, line by line; Russia only as a reference line. */
-export function AnnualBlock({ annual }: IrpfScreenProps) {
+export function AnnualBlock(props: IrpfScreenProps) {
+  const { annual } = props;
   if (annual.status === "loading") return <p role="status">Загрузка годовой оценки…</p>;
   if (annual.status === "error") return <Notice tone="error">{annual.message}</Notice>;
   const view = annual.value;
@@ -21,6 +23,7 @@ export function AnnualBlock({ annual }: IrpfScreenProps) {
     {view.notes.length > 0 && <Notice tone={view.status === "estimated" ? "info" : "warning"} label="Пояснения к годовой оценке">
       <ul className="ledger-irpf-list">{view.notes.map(note => <li key={note}>{note}</li>)}</ul>
     </Notice>}
+    {view.status === "estimated" && <FilingBlock view={view} actions={props} />}
     {view.lines.length > 0 && <section className="ledger-irpf-block" aria-label="Расчёт модели 100">
       <h2>Расчёт</h2>
       <dl className="ledger-irpf-lines-list">{view.lines.map(line => <div key={line.key} data-line={line.key}>

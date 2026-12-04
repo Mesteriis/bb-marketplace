@@ -87,3 +87,11 @@ export function euroText(minor: string) {
   const digits = minor.padStart(3, "0");
   return `${digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/gu, " ")},${digits.slice(-2)}`;
 }
+
+/** «Общая выгоднее на 1 054,00 €» and the like. */
+export function differenceText(minor: string | null) {
+  if (minor === null) return null;
+  const value = BigInt(minor);
+  if (value === 0n) return "Итог одинаковый.";
+  return value < 0n ? `Общая подача выгоднее на ${amount((-value).toString(), "EUR")}.` : `Индивидуальная подача выгоднее на ${amount(minor, "EUR")}.`;
+}
