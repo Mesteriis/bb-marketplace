@@ -5,15 +5,17 @@ import { yearTaxTarget, type TaxDeductions } from "../../../core/cashflow/tax.ts
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
 import { annualEstimate } from "../../../core/irpf/annual.ts";
 import { depreciationOf, fixedAsset, type FixedAsset } from "../../../core/irpf/assets.ts";
-import type { AnnualView, AssetInput, AssetPreview, DeductionsView } from "../../../core/irpf/contract.ts";
+import type { AnnualView, AssetInput, AssetPreview, DeductionsView, RulePreview, RulesView } from "../../../core/irpf/contract.ts";
 import { irpfDeductions, taxDeductions } from "../../../core/irpf/deductions.ts";
 import { irpfYearSettings, settingsFor, type IrpfYearSettings } from "../../../core/irpf/settings.ts";
+import { checkRule, closedThrough, effectiveFrom, freezeClosed, lawRules, lowValueRule, type LowValueRule } from "../../../core/irpf/low-value.ts";
+import { writeOffs } from "../../../core/irpf/assets.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import { residenceFor, taxResidence, type TaxResidence } from "../../../core/spain-tax/residence.ts";
 import { euro } from "../../../core/spain-tax/text.ts";
 import { daysBetween } from "../../../core/subscriptions/dates.ts";
 import { invoiceId } from "../../../core/spain-tax/invoices.ts";
-import { cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
+import { archiveDeclarations, cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { CompensationMark } from "../../../core/expenses/compensation.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
@@ -43,6 +45,24 @@ export type IrpfDeps = {
 export function createIrpf(deps: IrpfDeps) {
   const { db, store } = deps;
 
+  /** The law's escaso valor version and the owner's. */
+  const rules = (): LowValueRule[] => [...lawRules, ...store.rules.all()];
+  /** The last day of the closed periods: filed 130 and 100 of the AEAT archive, years the owner closed. */
+  const closed = () => closedThrough({ declarations: archiveDeclarations(db),
+    closedYears: store.years.all().flatMap(row => row.closed ? [row.year] : []) });
+
+  /** The assets, those of closed periods with their decision frozen (written the first time the period is seen closed). */
+  function frozenAssets() {
+    const assets = store.assets.all();
+    const frozen = freezeClosed(assets, rules(), closed(), deps.today());
+    const changed = frozen.filter((row, index) => row !== assets[index]);
+    if (changed.length) registryTransaction(db, () => {
+      for (const asset of changed) store.assets.save(asset);
+      store.record("system", "irpf.freezeWriteOffs", { assets: changed.map(row => row.id), closedThrough: closed() });
+    });
+    return frozen;
+  }
+
   /** Compensation marks of the expenses that have one. */
   function compensationsOf(expenses: readonly { projectId: string; expenseId: string }[]) {
     // Read once per request, and only when there is an expense to look up.
@@ -58,8 +78,8 @@ export function createIrpf(deps: IrpfDeps) {
     Promise<{ view: DeductionsView; titles: ReadonlyMap<string, string>; activityFrom: string | null }> {
     const purchases = await deps.spainTax.purchases(cash);
     const view = irpfDeductions({ year, expenses: purchases.expenses, debits: purchases.debits, outside: purchases.outside,
-      decisions: purchases.decisions, invoices: purchases.invoices, assets: store.assets.all(), activityFrom: purchases.activityFrom,
-      compensations: compensationsOf(purchases.expenses) });
+      decisions: purchases.decisions, invoices: purchases.invoices, assets: frozenAssets(), activityFrom: purchases.activityFrom,
+      compensations: compensationsOf(purchases.expenses), rules: rules() });
     return { view, titles: purchases.accountTitles, activityFrom: purchases.activityFrom };
   }
 
@@ -82,8 +102,8 @@ export function createIrpf(deps: IrpfDeps) {
     const views = await Promise.all([year - 1, year].map(async item => (await deductionsOf(item, cash))));
     const titles = views[1].titles;
     const rates = new Map(store.years.all().flatMap(row => row.advanceRatePercent ? [[row.year, row.advanceRatePercent] as const] : []));
-    return { deductions: taxDeductions(views.map(item => item.view), store.assets.all(), account => account ? titles.get(account) ?? account : "Счёт поставщика",
-      views[1].activityFrom),
+    return { deductions: taxDeductions(views.map(item => item.view), frozenAssets(), account => account ? titles.get(account) ?? account : "Счёт поставщика",
+      views[1].activityFrom, rules()),
       advanceRates: rates };
   }
 
@@ -122,6 +142,15 @@ export function createIrpf(deps: IrpfDeps) {
     return { asset, expenseMinor: 0n, expenseYear: null, warning: await twinExpense(asset) };
   }
 
+  /** Only the owner's versions are written; the law's lives in the code. */
+  function ownerRule(value: LowValueRule) {
+    const parsed = lowValueRule.safeParse(value);
+    if (!parsed.success) throw new IrpfError("invalid", parsed.error.issues.map(issue => issue.message).join(" "));
+    if (parsed.data.setBy !== "owner") throw new IrpfError("invalid", "Версия закона задаётся в коде: добавьте свою (setBy: owner).");
+    if (parsed.data.appliedFrom && parsed.data.appliedFrom < parsed.data.from) throw new IrpfError("invalid", "«Применить с даты» не раньше даты версии.");
+    return parsed.data;
+  }
+
   function parse(value: FixedAsset) {
     const parsed = fixedAsset.safeParse(value);
     if (!parsed.success) throw new IrpfError("invalid", parsed.error.issues.map(issue => issue.message).join(" "));
@@ -147,7 +176,7 @@ export function createIrpf(deps: IrpfDeps) {
       const { activityFrom } = await deps.spainTax.purchases();
       const firstYear = Number((activityFrom && activityFrom > asset.inServiceOn ? activityFrom : asset.inServiceOn).slice(0, 4));
       const others = store.assets.all().filter(row => row.id !== asset.id);
-      const first = depreciationOf([...others, asset], firstYear, activityFrom).find(row => row.asset.id === asset.id)!;
+      const first = depreciationOf([...others, asset], firstYear, activityFrom, rules()).find(row => row.asset.id === asset.id)!;
       const sameYear = expenseYear === firstYear;
       const difference = BigInt(first.yearMinor) - (sameYear ? expenseMinor : 0n);
       const parts = [
@@ -161,7 +190,10 @@ export function createIrpf(deps: IrpfDeps) {
           rest > 0n ? ` Остаток ${euro(rest.toString())} — в следующие годы.` : ""}${!sameYear && expenseMinor > 0n ? ` Расход ${expenseYear} уходит из вычетов того года.` : ""}` };
     },
     async saveAsset(actor: Actor, value: AssetInput) {
-      const { asset } = await assetOf(value);
+      const built = (await assetOf(value)).asset;
+      // A decision frozen when its period closed stays with the asset.
+      const frozen = store.assets.all().find(row => row.id === built.id)?.writeOff;
+      const asset = frozen ? { ...built, writeOff: frozen } : built;
       return registryTransaction(db, () => {
         const changed = store.assets.save(asset);
         if (changed) store.record(actor.id, "irpf.saveAsset", asset);
@@ -188,6 +220,50 @@ export function createIrpf(deps: IrpfDeps) {
         quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state })) : [] });
       const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
       return { ...view, notes: [...partial, ...own ? [] : [`Нет данных ${year} года для налоговой цели.`], ...view.notes] };
+    },
+    rules(): RulesView {
+      const through = closed();
+      return { rows: rules().map(rule => ({ ...rule, effectiveFrom: effectiveFrom(rule) })), closedThrough: through,
+        firstOpenDay: checkRule(lawRules[0], through).firstOpenDay };
+    },
+    previewRule(value: LowValueRule): RulePreview {
+      const rule = ownerRule(value);
+      const check = checkRule(rule, closed());
+      const assets = frozenAssets();
+      const others = rules().filter(row => !(row.setBy === "owner" && row.from === rule.from));
+      const before = writeOffs(assets, others);
+      const after = writeOffs(assets, [...others, rule]);
+      const affected = assets.flatMap(asset => {
+        const was = before.get(asset.id)?.free ? "free" as const : "table" as const;
+        const will = after.get(asset.id)?.free ? "free" as const : "table" as const;
+        return was === will ? [] : [{ assetId: asset.id, title: asset.title, inServiceOn: asset.inServiceOn, before: was, after: will }];
+      });
+      const label = (method: "free" | "table") => method === "free" ? "сразу" : "по таблице";
+      const text = !check.ok ? check.reason!
+        : affected.length ? `Изменится: ${affected.map(row => `«${row.title}» (${row.inServiceOn.split("-").reverse().join(".")}) — ${label(row.before)} → ${label(row.after)}`).join("; ")}. Закрытые периоды не меняются.`
+        : "Средства в реестре не меняются; версия коснётся будущих средств. Закрытые периоды не меняются.";
+      return { rule, ok: check.ok, reason: check.reason, firstOpenDay: check.firstOpenDay, affected: check.ok ? affected : [], text };
+    },
+    saveRule(actor: Actor, value: LowValueRule) {
+      const rule = ownerRule(value);
+      return registryTransaction(db, () => {
+        const check = checkRule(rule, closed());
+        if (!check.ok) throw new IrpfError("invalid", check.reason!);
+        const changed = store.rules.save(rule);
+        if (changed) store.record(actor.id, "irpf.saveRule", rule);
+        return { rule, changed };
+      });
+    },
+    removeRule(actor: Actor, from: string) {
+      return registryTransaction(db, () => {
+        const own = store.rules.all().find(row => row.from === from);
+        if (!own) return { removed: false };
+        const check = checkRule(own, closed());
+        if (!check.ok) throw new IrpfError("invalid", `Версия действует в закрытом периоде: её нельзя убрать. ${check.reason}`);
+        store.rules.remove(from);
+        store.record(actor.id, "irpf.removeRule", { from });
+        return { removed: true };
+      });
     },
     settings(year: number) {
       return settingsFor(store.years.all(), year);

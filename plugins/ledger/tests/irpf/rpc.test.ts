@@ -125,3 +125,67 @@ test("irpf: возмещение — по отметке компенсации 
   await call("expenses.settleCompensation", { ...key, on: "2026-10-20" });
   assert.deepEqual([(await tool()).irpfMinor, (await tool()).note?.includes("Компенсировано клиентом 20.10.2026 вне счёта: нетто 0")], ["0", true]);
 });
+
+const archive130 = async (call: Call, quarter: number) => {
+  const add = (input: object) => call("taxArchive.add", input);
+  await add({ kind: "period", id: `per-${quarter}t`, taxpayerId: "tp", year: 2026, code: `${quarter}T` });
+  await add({ kind: "document", id: `doc-${quarter}`, periodId: `per-${quarter}t`, name: "130.pdf", contentType: "application/pdf", issuedOn: "2026-10-20",
+    contentBase64: Buffer.from("%PDF-130").toString("base64") });
+  await add({ kind: "declaration", id: `dec-${quarter}`, periodId: `per-${quarter}t`, documentId: `doc-${quarter}`, model: "130", formVersion: "2026",
+    filingYear: 2026, filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+};
+const manual = (id: string, costMinor: string, inServiceOn: string) => ({ id, title: id, group: "information", inServiceOn, isNew: true, source: null, costMinor });
+const version = (from: string, appliedFrom: string | null = null) => ({ from, appliedFrom, unitLimitMinor: "60000", annualCapMinor: "2500000",
+  source: "Синтетика: решение владельца", setBy: "owner" });
+type RulesView = { rows: { from: string; setBy: string; effectiveFrom: string }[]; closedThrough: string | null; firstOpenDay: string | null };
+
+test("пороги: закон 300 €; поданная 130 за 3T — версия с 01.06 отказ, «применить с 01.10» — да; закрытое средство не меняется", async t => {
+  const { call } = await stand(t);
+  assert.deepEqual(await call("irpf.rules"), { rows: [{ from: "2015-01-01", appliedFrom: null, unitLimitMinor: "30000", annualCapMinor: "2500000",
+    source: "LIS ст. 12.3.e (Ley 27/2014, BOE-A-2014-12328)", setBy: "law", effectiveFrom: "2015-01-01" }], closedThrough: null, firstOpenDay: null });
+  await call("irpf.saveAsset", manual("a-aug", "45000", "2026-08-01"));
+  await call("irpf.saveAsset", manual("a-oct", "45000", "2026-10-06"));
+  await archive130(call, 3);
+  const rules = await call<RulesView>("irpf.rules");
+  assert.deepEqual([rules.closedThrough, rules.firstOpenDay], ["2026-09-30", "2026-10-01"]);
+  // Reading froze the August asset: by the table.
+  const methods = async () => (await call<DeductionsView>("irpf.deductions", { year: 2026 })).depreciation.map(row => [row.asset.id, row.method]);
+  assert.deepEqual(await methods(), [["a-aug", "table"], ["a-oct", "table"]]);
+
+  const refused = await call<{ ok: boolean; reason: string; affected: unknown[] }>("irpf.previewRule", version("2026-06-01"));
+  assert.deepEqual([refused.ok, refused.affected], [false, []]);
+  assert.equal(refused.reason, "Период по 30.09.2026 закрыт (поданы декларации): версия с 01.06.2026 изменила бы его вычеты. Укажите «применить с даты» не раньше 01.10.2026.");
+  await assert.rejects(call("irpf.saveRule", version("2026-06-01")), { code: "invalid" });
+  await assert.rejects(call("irpf.saveRule", version("2026-06-01", "2026-09-15")), { code: "invalid" });
+
+  const applied = version("2026-06-01", "2026-10-01");
+  const preview = await call<{ ok: boolean; text: string; affected: { assetId: string; before: string; after: string }[] }>("irpf.previewRule", applied);
+  assert.deepEqual([preview.ok, preview.affected.map(row => [row.assetId, row.before, row.after])], [true, [["a-oct", "table", "free"]]]);
+  assert.equal(preview.text, "Изменится: «a-oct» (06.10.2026) — по таблице → сразу. Закрытые периоды не меняются.");
+  assert.deepEqual(await call("irpf.saveRule", applied), { rule: applied, changed: true });
+  assert.deepEqual(await call("irpf.saveRule", applied), { rule: applied, changed: false });
+  assert.deepEqual(await methods(), [["a-aug", "table"], ["a-oct", "free"]]);
+  await assert.rejects(call("irpf.saveRule", { ...applied, setBy: "law" }), { code: "invalid" });
+
+  // A year the owner closes freezes it whole: the version can no longer be removed.
+  await call("irpf.saveSettings", { year: 2026, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review", closed: true });
+  assert.equal((await call<RulesView>("irpf.rules")).closedThrough, "2026-12-31");
+  assert.deepEqual(await methods(), [["a-aug", "table"], ["a-oct", "free"]]);
+  await assert.rejects(call("irpf.removeRule", { from: "2026-06-01" }), { code: "invalid" });
+});
+
+test("пороги: версия 600 € с 2027 — средства 2026 те же, 450 € 2027 — сразу; убрать можно, пока период открыт", async t => {
+  const { call } = await stand(t);
+  await call("irpf.saveAsset", manual("a450", "45000", "2026-11-02"));
+  await call("irpf.saveAsset", manual("b450", "45000", "2027-02-01"));
+  const next = version("2027-01-01");
+  const preview = await call<{ ok: boolean; affected: { assetId: string }[] }>("irpf.previewRule", next);
+  assert.deepEqual([preview.ok, preview.affected.map(row => row.assetId)], [true, ["b450"]]);
+  await call("irpf.saveRule", next);
+  const of = async (year: number) => (await call<DeductionsView>("irpf.deductions", { year })).depreciation.map(row => [row.asset.id, row.method, row.yearMinor]);
+  // 450 × 26 % × 60/365 = 19,23.
+  assert.deepEqual((await of(2026)).filter(row => row[0] === "a450"), [["a450", "table", "1923"]]);
+  assert.deepEqual((await of(2027)).filter(row => row[0] === "b450"), [["b450", "free", "45000"]]);
+  assert.deepEqual(await call("irpf.removeRule", { from: "2027-01-01" }), { removed: true });
+  assert.deepEqual((await of(2027)).filter(row => row[0] === "b450").map(row => row[1]), ["table"]);
+});

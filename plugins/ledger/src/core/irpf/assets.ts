@@ -3,6 +3,7 @@
 // items up to EUR 300 each are written off in the year they start (art. 12.3.e LIS, EUR 25,000 a year, through art.
 // 28.1 LIRPF). An estimate waiting for PBA.
 import { z } from "zod";
+import { freeNote, lawRules, overCapNote, ruleFor, usedNote, writeOffSnapshot, type LowValueRule } from "./low-value.ts";
 
 /** The groups of the simplified table that an autónomo's activity uses (1–6; livestock and crops are left out). */
 export const assetGroups = {
@@ -29,13 +30,11 @@ export const fixedAsset = z.strictObject({
   /** The Ledger expense it came from; it leaves the deductions, depreciation takes its place. */
   source: z.strictObject({ projectId: id, expenseId: id }).nullable(),
   review: z.enum(["needs_review", "confirmed"]),
+  /** Frozen when its period closed: written off at once or by the table, whatever versions come later. */
+  writeOff: writeOffSnapshot.optional(),
 });
 export type FixedAsset = z.output<typeof fixedAsset>;
 
-/** New items up to this cost each are written off at once (art. 12.3.e LIS). */
-export const lowValueMinor = 30_000n;
-/** At most this much of them a year. */
-export const lowValueYearMinor = 2_500_000n;
 
 const daysIn = (year: number) => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 366 : 365;
 const dayIndex = (date: string) => Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) / 86_400_000;
@@ -45,20 +44,39 @@ const daysBetween = (from: string, through: string) => through < from ? 0 : dayI
 const share = (cost: bigint, percent: number, days: number, yearDays: number) =>
   (cost * BigInt(percent) * BigInt(days) * 2n + 100n * BigInt(yearDays)) / (200n * BigInt(yearDays));
 
-/** The ids written off at once in their year: new, up to EUR 300, in order of start, until the year's limit. */
-function freeIds(assets: readonly FixedAsset[]) {
-  const free = new Set<string>();
+/** How each asset is written off: frozen as it was when its period closed, otherwise by the version in force on its day —
+ * new, up to the unit limit, in order of start, until the year's cap. */
+export function writeOffs(assets: readonly FixedAsset[], rules: readonly LowValueRule[]) {
+  const decided = new Map<string, { free: boolean; note: string | null }>();
   const used = new Map<string, bigint>();
   for (const asset of [...assets].sort((a, b) => a.inServiceOn.localeCompare(b.inServiceOn) || a.id.localeCompare(b.id))) {
     const cost = BigInt(asset.costMinor);
-    if (!asset.isNew || cost > lowValueMinor) continue;
     const year = asset.inServiceOn.slice(0, 4);
+    if (asset.writeOff) {
+      const free = asset.writeOff.method === "free";
+      if (free) used.set(year, (used.get(year) ?? 0n) + cost);
+      decided.set(asset.id, { free, note: free ? freeNote({ unitLimitMinor: asset.writeOff.unitLimitMinor, from: asset.writeOff.ruleFrom,
+        source: asset.writeOff.source }) : null });
+      continue;
+    }
+    const rule = ruleFor(rules, asset.inServiceOn);
+    if (cost > BigInt(rule.unitLimitMinor)) {
+      decided.set(asset.id, { free: false, note: null });
+      continue;
+    }
+    if (!asset.isNew) {
+      decided.set(asset.id, { free: false, note: usedNote });
+      continue;
+    }
     const total = (used.get(year) ?? 0n) + cost;
-    if (total > lowValueYearMinor) continue;
+    if (total > BigInt(rule.annualCapMinor)) {
+      decided.set(asset.id, { free: false, note: overCapNote(rule.annualCapMinor) });
+      continue;
+    }
     used.set(year, total);
-    free.add(asset.id);
+    decided.set(asset.id, { free: true, note: freeNote(rule) });
   }
-  return free;
+  return decided;
 }
 
 /** The day depreciation starts: put to use, and not before the activity began (afectación, the alta). */
@@ -84,30 +102,35 @@ function accrued(asset: FixedAsset, through: string, free: boolean, activityFrom
 
 export type DepreciationRow = {
   asset: FixedAsset; yearMinor: string; method: "table" | "free";
+  /** Why: written off at once by which version, second-hand, over the year's cap. */
+  note: string | null;
   /** Depreciated before the year and what is left after it. */
   beforeMinor: string; leftMinor: string; daysInYear: number; daysInService: number;
 };
 
 /** Each asset's depreciation of a year; `activityFrom` — the alta, nothing is depreciated before it. */
-export function depreciationOf(assets: readonly FixedAsset[], year: number, activityFrom: string | null = null): DepreciationRow[] {
-  const free = freeIds(assets);
+export function depreciationOf(assets: readonly FixedAsset[], year: number, activityFrom: string | null = null,
+  rules: readonly LowValueRule[] = lawRules): DepreciationRow[] {
+  const decided = writeOffs(assets, rules);
   return assets.map(asset => {
-    const isFree = free.has(asset.id);
+    const isFree = decided.get(asset.id)?.free ?? false;
     const before = accrued(asset, `${year - 1}-12-31`, isFree, activityFrom);
     const after = accrued(asset, `${year}-12-31`, isFree, activityFrom);
     const start = startOf(asset, activityFrom);
     const from = start > `${year}-01-01` ? start : `${year}-01-01`;
-    return { asset, yearMinor: (after - before).toString(), method: isFree ? "free" : "table", beforeMinor: before.toString(),
+    return { asset, yearMinor: (after - before).toString(), method: isFree ? "free" : "table", note: decided.get(asset.id)?.note ?? null,
+      beforeMinor: before.toString(),
       leftMinor: (BigInt(asset.costMinor) - after).toString(), daysInYear: daysIn(year), daysInService: daysBetween(from, `${year}-12-31`) };
   });
 }
 
 /** Depreciation of the year of `through` from its 1 January to that day (model 130 is cumulative within the year). */
-export function depreciationThrough(assets: readonly FixedAsset[], through: string, activityFrom: string | null = null) {
-  const free = freeIds(assets);
+export function depreciationThrough(assets: readonly FixedAsset[], through: string, activityFrom: string | null = null,
+  rules: readonly LowValueRule[] = lawRules) {
+  const decided = writeOffs(assets, rules);
   const yearStart = `${Number(through.slice(0, 4)) - 1}-12-31`;
   const rows = assets.map(asset => {
-    const isFree = free.has(asset.id);
+    const isFree = decided.get(asset.id)?.free ?? false;
     return { asset, minor: accrued(asset, through, isFree, activityFrom) - accrued(asset, yearStart, isFree, activityFrom) };
   }).filter(row => row.minor > 0n);
   return { minor: rows.reduce((sum, row) => sum + row.minor, 0n), rows };

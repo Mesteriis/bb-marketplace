@@ -3,7 +3,8 @@ import { fixedAsset, type FixedAsset } from "../../../core/irpf/assets.ts";
 import { irpfYearSettings, type IrpfYearSettings } from "../../../core/irpf/settings.ts";
 import type { ImportDatabase } from "../import.ts";
 import { spainJournalTable } from "../spain-tax/schema.ts";
-import { irpfAssetsTable, irpfTablesDdl, irpfYearsTable } from "./schema.ts";
+import { lowValueRule, type LowValueRule } from "../../../core/irpf/low-value.ts";
+import { irpfAssetsTable, irpfRulesTable, irpfTablesDdl, irpfYearsTable } from "./schema.ts";
 
 function rows<T>(db: ImportDatabase, name: string, column: string, read: (value: unknown) => T | undefined, keyOf: (value: T) => string | number) {
   return {
@@ -38,6 +39,7 @@ export function openIrpfStore(db: ImportDatabase) {
   return {
     assets: rows<FixedAsset>(db, irpfAssetsTable, "id", value => fixedAsset.safeParse(value).data, value => value.id),
     years: rows<IrpfYearSettings>(db, irpfYearsTable, "year", value => irpfYearSettings.safeParse(value).data, value => value.year),
+    rules: rows<LowValueRule>(db, irpfRulesTable, '"from"', value => lowValueRule.safeParse(value).data, value => value.from),
     record(actor: string, action: string, detail: unknown) {
       db.prepare(`INSERT INTO ${spainJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`)
         .run(actor, new Date().toISOString(), action, JSON.stringify(detail));

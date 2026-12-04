@@ -93,3 +93,31 @@ test("копии IRPF: основное средство и решения го�
   target.db.exec("UPDATE ledger_irpf_assets SET body=json_set(body, '$.group', 'spaceship')");
   assert.throws(() => capture(target.db, "2026-12-04T12:00:00.000Z", 10_000_000), /целостность/u);
 });
+
+// Captured with the snapshot code of 56170d9f from a synthetic profile: two manual assets of October 2026 (250 € and
+// 450 €) and the 2027 advance rate. No escaso valor versions table.
+const at56170d9f = readFileSync(new URL("./fixtures/snapshot-56170d9f.json", import.meta.url));
+
+test("копии 56170d9f: восстанавливаются без версий порога — действует закон 300 €; новая копия — с версией владельца", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-04T10:00:00Z") });
+  const target = await profile(t);
+  const snapshot = decode(at56170d9f);
+  const counts = preview(target.db, snapshot);
+  assert.deepEqual([counts.ledger_irpf_assets, counts.ledger_irpf_years, counts.ledger_irpf_low_value_rules], [2, 1, 0]);
+  restore(target.db, snapshot);
+  type Methods = { depreciation: { asset: { id: string }; method: string }[] };
+  const methods = async (db: typeof target) => (await db.call<Methods>("irpf.deductions", { year: 2026 })).depreciation.map(row => [row.asset.id, row.method]);
+  assert.deepEqual(await methods(target), [["a-mouse", "free"], ["a-screen", "table"]]);
+  const rule = { from: "2026-10-01", appliedFrom: null, unitLimitMinor: "60000", annualCapMinor: "2500000", source: "Синтетика", setBy: "owner" };
+  await target.call("irpf.saveRule", rule);
+  assert.deepEqual(await methods(target), [["a-mouse", "free"], ["a-screen", "free"]]);
+  const bytes = capture(target.db, "2026-12-04T12:00:00.000Z", 10_000_000);
+
+  const copy = await profile(t);
+  const next = decode(bytes);
+  assert.equal(preview(copy.db, next).ledger_irpf_low_value_rules, 1);
+  restore(copy.db, next);
+  assert.deepEqual(await methods(copy), [["a-mouse", "free"], ["a-screen", "free"]]);
+  copy.db.exec("UPDATE ledger_irpf_low_value_rules SET body=json_set(body, '$.setBy', 'law')");
+  assert.throws(() => capture(copy.db, "2026-12-04T12:00:00.000Z", 10_000_000), /целостность/u);
+});
