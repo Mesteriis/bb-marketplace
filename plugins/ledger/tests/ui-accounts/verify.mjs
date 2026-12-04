@@ -55,6 +55,8 @@ async function seed(rpc, token, storage) {
 }
 
 test("банковские счета: список, карточка, реквизиты, выписка, перевод, выбор расчётного счёта", { timeout: 180_000 }, async t => {
+  // The server's day is the page's: «Закрыт» takes it when the account is closed.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T05:00:00Z") });
   const { bb, post, rpc, unlock } = await setup(t);
   const token = await unlock();
   const personal = await seed(rpc, token, bb.storage.database());
