@@ -68,11 +68,12 @@ function ResidenceForm({ year, row, save }: { year: number; row: ResidenceRow | 
 function SettingsForm({ settings, save }: { settings: IrpfYearSettings & { stored: boolean }; save(value: IrpfYearSettings): Promise<void> }) {
   const action = useAction();
   const [draft, setDraft] = useState(() => settingsDraft(settings));
+  const [closed, setClosed] = useState(settings.closed ?? false);
   const set = (key: keyof typeof draft) => (event: { target: { value: string } }) => setDraft(current => ({ ...current, [key]: event.target.value }));
   return <form className="ledger-irpf-form" aria-label={`Решения ${settings.year} года`} onSubmit={event => {
     event.preventDefault();
     void action.run(async () => {
-      const value = settingsOf(settings.year, draft, settings.review);
+      const value = settingsOf(settings.year, draft, settings.review, closed);
       if (typeof value === "string") throw new Error(value);
       await save(value);
       return "Сохранено.";
@@ -93,6 +94,8 @@ function SettingsForm({ settings, save }: { settings: IrpfYearSettings & { store
       <Field label="Источник сумм России" hint="Справка, листки, курс">{control => <input {...control} value={draft.source} maxLength={500}
         onChange={set("source")} />}</Field>
     </FieldGrid>
+    <label className="ledger-irpf-check-row"><input type="checkbox" checked={closed} onChange={event => setClosed(event.target.checked)} />
+      Год {settings.year} закрыт: декларация подана, вычеты года не меняются</label>
     <div className="ledger-irpf-actions"><Button rank="primary" type="submit" disabled={action.busy}>Сохранить решения</Button></div>
     {action.feedback}
   </form>;

@@ -173,3 +173,42 @@ test("IRPF: пустой профиль — пустые состояния, б�
   }
   assert.deepEqual(errors, []);
 });
+
+test("IRPF: порог escaso valor — закон, закрытый период, версия владельца с «применить с даты», ширины", { timeout: 300_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-04T10:00:00Z") });
+  const { post, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  await seed(rpc, token);
+  await post("/owner/revoke", token);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-04T10:00:00Z" }, workspacePath);
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "IRPF", exact: true }).click();
+  const screen = page.locator("#body").getByRole("region", { name: "IRPF", exact: true });
+  await screen.getByRole("tab", { name: /Основные средства/u }).click();
+  const block = screen.getByRole("region", { name: "Порог escaso valor" });
+  const table = block.getByRole("table", { name: "Версии порога escaso valor" });
+  await table.getByText("LIS ст. 12.3.e (Ley 27/2014, BOE-A-2014-12328)", { exact: true }).waitFor();
+  await table.getByText(`300,00${nb}€`, { exact: true }).waitFor();
+  await block.getByText(/Закрыто по 30\.09\.2026/u).waitFor();
+
+  await block.getByRole("button", { name: "Добавить версию порога" }).click();
+  const form = block.getByRole("form", { name: "Новая версия порога" });
+  await form.getByLabel("Действует с").fill("01.06.2026");
+  await form.getByLabel("Порог за единицу, €").fill("600");
+  await form.getByLabel("Источник").fill("Синтетика: решение владельца");
+  await form.getByRole("button", { name: "Показать эффект" }).click();
+  const effect = form.getByRole("status", { name: "Что изменит версия" });
+  await effect.getByText(/не раньше 01\.10\.2026/u).waitFor();
+  assert.equal(await form.getByRole("button", { name: "Показать эффект" }).isDisabled(), true);
+  await widths(page, screen, "rules-refused");
+  await form.getByLabel("Применить с даты").fill("01.10.2026");
+  await form.getByRole("button", { name: "Показать эффект" }).click();
+  await form.getByRole("status", { name: "Что изменит версия" }).getByText(/Закрытые периоды не меняются\./u).waitFor();
+  await form.getByRole("button", { name: "Добавить версию" }).click();
+  await table.getByText("владелец", { exact: true }).waitFor();
+  await table.getByText(`600,00${nb}€`, { exact: true }).waitFor();
+  await table.getByText("версия с 01.06.2026", { exact: true }).waitFor();
+  await widths(page, screen, "rules");
+  assert.deepEqual(errors, []);
+});

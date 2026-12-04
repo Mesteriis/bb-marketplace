@@ -12,6 +12,7 @@ import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import type { IrpfScreenProps } from "./index.tsx";
 import { euroField, groupHint, groupOptions } from "./model.ts";
+import { RulesBlock } from "./rules.tsx";
 
 const money = (minor: string) => <span className="ledger-irpf-amount">{amount(minor, "EUR")}</span>;
 
@@ -28,7 +29,7 @@ export function AssetsBlock(props: IrpfScreenProps) {
     <section className="ledger-irpf-block" aria-label="Реестр основных средств">
       <h2>Реестр основных средств</h2>
       <p className="ledger-irpf-muted">Tabla de amortización simplificada (Orden 27.03.1998): максимальный коэффициент группы, по дням
-        в эксплуатации. Новое до 300 € — целиком в году ввода (ст. 12.3.e LIS).</p>
+        в эксплуатации. Новое до порога escaso valor — целиком в году ввода (ст. 12.3.e LIS; версии порога — ниже).</p>
       {view.depreciation.length ? <DataTable label="Реестр основных средств" columns={[
         { key: "title", label: "Что" }, { key: "group", label: "Группа" }, { key: "start", label: "Ввод" },
         { key: "cost", label: "Стоимость", align: "end" }, { key: "year", label: `Амортизация ${view.year}`, align: "end" },
@@ -39,7 +40,9 @@ export function AssetsBlock(props: IrpfScreenProps) {
           title: <span className="ledger-irpf-lines"><span>{row.asset.title}</span>
             <span className="ledger-irpf-muted">{row.asset.source ? "из расхода Ledger" : "вручную"}{row.asset.isNew ? "" : " · б/у"}</span></span>,
           group: <span className="ledger-irpf-lines"><span>{row.groupLabel}</span>
-            <span className="ledger-irpf-muted">{row.method === "free" ? "малоценное — целиком" : `${row.ratePercent} % · ${row.daysInService} из ${row.daysInYear} дн.`}</span></span>,
+            <span className="ledger-irpf-muted">{row.method === "free" ? "escaso valor — целиком" : `${row.ratePercent} % · ${row.daysInService} из ${row.daysInYear} дн.`}</span>
+            {row.note && <span className="ledger-irpf-muted">{row.note}</span>}
+            {row.asset.writeOff && <span className="ledger-irpf-muted">Решение закрытого периода зафиксировано {formatDay(row.asset.writeOff.frozenOn)}.</span>}</span>,
           start: formatDay(row.asset.inServiceOn), cost: money(row.asset.costMinor), year: money(row.yearMinor), left: money(row.leftMinor),
           action: <RemoveButton title={row.asset.title} remove={() => props.removeAsset(row.asset.id)} />,
         },
@@ -50,6 +53,7 @@ export function AssetsBlock(props: IrpfScreenProps) {
       </div>
       {open === "manual" && <AssetForm {...props} row={null} done={close} />}
     </section>
+    <RulesBlock {...props} />
     <section className="ledger-irpf-block" aria-label="Кандидаты в основные средства">
       <h2>Похоже на оборудование</h2>
       <p className="ledger-irpf-muted">Подсказка, не решение: расход становится основным средством только по вашей кнопке, после
