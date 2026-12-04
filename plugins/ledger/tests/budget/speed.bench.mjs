@@ -1,7 +1,8 @@
 // «Бюджет» and «Обзор» on 20 000 operations (14 000 EUR, 6 000 RUB over three years) through the real RPC of the
 // server, warm (an unchanged base) and cold (one label written before every run, as after the owner's edit): `budget.month`
 // within 150 ms warm and at most 100 ms over the cold `cashflow.view`; «Обзор» — `cashflow.view` with the card
-// `budget.card` side by side — no more than 20 ms slower than `cashflow.view` alone warm; cold, measured in alternating
+// `budget.card` side by side — no more than 20 ms slower than `cashflow.view` alone warm, and `forecast.card` beside them (F2) no
+// more than 20 ms over that; cold, measured in alternating
 // pairs so that the machine's load hits both alike, its median at most 1.3 × the median of `cashflow.view` alone. Best
 // (or median) of seven runs each. Kept out of `npm test`, where parallel files make millisecond bounds flaky: `node --test tests/budget/speed.bench.mjs`.
 import assert from "node:assert/strict";
@@ -47,6 +48,9 @@ test("скорость: budget.month ≤ 150 мс, «Обзор» с карто�
   const month = await best("budget.month", () => call("budget.month", { month: "2026-11" }));
   const cashflow = await best("cashflow.view", () => call("cashflow.view"));
   const overview = await best("«Обзор»: cashflow.view + budget.card", () => Promise.all([call("cashflow.view"), call("budget.card", { month: "2026-12" })]));
+  // F2: the card's plan line (nearest goal, first dip) is one more request beside them.
+  const planned = await best("«Обзор» F2: cashflow.view + budget.card + forecast.card", () => Promise.all([call("cashflow.view"),
+    call("budget.card", { month: "2026-12" }), call("forecast.card")]));
   // The cold path: one label changed before every run, as after the owner's edit — every cache misses once.
   let flip = 0;
   const write = () => call("personal.label", { operations: [{ account: es.id, id: "op1" }], category: flip++ % 2 ? "cafe" : "groceries" });
@@ -90,4 +94,5 @@ test("скорость: budget.month ≤ 150 мс, «Обзор» с карто�
   assert.ok(coldMonth - coldCashflow <= 100, `budget.month после записи дороже кешфлоу на ${(coldMonth - coldCashflow).toFixed(1)} мс`);
   assert.ok(ratio <= 1.3, `«Обзор» после записи медленнее кешфлоу в ${ratio.toFixed(2)} раза`);
   assert.ok(overview - cashflow <= 20, `«Обзор» медленнее кешфлоу на ${(overview - cashflow).toFixed(1)} мс`);
+  assert.ok(planned - overview <= 20, `строка цели и провала замедляет «Обзор» на ${(planned - overview).toFixed(1)} мс`);
 });
