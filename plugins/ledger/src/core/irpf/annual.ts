@@ -26,7 +26,7 @@ const workExpensesMinor = 200_000n;
 
 export const annualAssumptions = [
   "Испанская часть: доход деятельности — оплаты счетов клиентам в EUR; вычеты — модель вычетов IRPF и амортизация (срез B).",
-  "Gastos de difícil justificación 2026: 10 % чистого дохода, не больше 3 000 € (DA 67 LIRPF, RDL 43/2026).",
+  "Gastos de difícil justificación 2026: 10 % чистого дохода, не больше 3 000 € (DA 67 LIRPF; AEAT связывает 10 % для 2026 и с RDL 22/2026; RDL 43/2026 ждёт convalidación в Конгрессе) — ждёт PBA, перепроверить после convalidación.",
   "Reducciones ст. 32.2 LIRPF и семейные минимумы не применяются; mínimo personal 5 550 € (ст. 57 LIRPF).",
   "Шкалы 2026: государственная (ст. 63 LIRPF) и Cataluña (ст. 611-1 libro sexto Codi tributari, Decret-llei 5/2025).",
   "Авансы — поданные 130 года из архива AEAT (сумма платежей); неподанные кварталы не вычитаются.",

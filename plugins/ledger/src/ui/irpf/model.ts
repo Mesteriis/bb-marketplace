@@ -15,8 +15,15 @@ export function rowTreatment(row: DeductionRow) {
   return row.treatment === "outside_vat" ? "Вне IVA (RETA, банк)" : treatmentLabels[row.treatment];
 }
 
+/** Short names for the select (a narrow pane cuts long options); the table's own name goes under it. */
+const groupShort: Record<AssetGroup, string> = {
+  buildings: "Здания", furniture: "Мебель, установки, прочее", machinery: "Машины", transport: "Транспорт",
+  information: "Компьютеры и программы", tools: "Инструменты",
+};
 export const groupOptions = (Object.entries(assetGroups) as [AssetGroup, (typeof assetGroups)[AssetGroup]][])
-  .map(([id, group]) => ({ id, label: `${group.number} · ${group.label} — ${group.ratePercent} %, до ${group.maxYears} лет` }));
+  .map(([id, group]) => ({ id, label: `${group.number} · ${groupShort[id]} — ${group.ratePercent} %` }));
+/** «Equipos para … — 26 %, до 10 лет» under the select. */
+export const groupHint = (id: AssetGroup) => `${assetGroups[id].label} — ${assetGroups[id].ratePercent} %, до ${assetGroups[id].maxYears} лет`;
 
 /** The quarter groups of the deductions, with their sums for the heading. */
 export function quarterGroups(view: DeductionsView) {

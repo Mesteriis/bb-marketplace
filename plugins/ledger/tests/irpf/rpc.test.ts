@@ -96,3 +96,16 @@ test("irpf: решения года и резидентство идемпоте
   await call("irpf.saveResidence", { ...on, country: "RU", includeForeign: false });
   assert.equal((await call<AnnualView>("irpf.annual", { year: 2026 })).status, "non_resident");
 });
+
+test("R2: ручное основное средство — повтор того же запроса не создаёт второе; совпадение с расходом — предупреждение", async t => {
+  const { call } = await stand(t);
+  const manual = { id: null, title: "Монитор (синтетика)", group: "information", inServiceOn: "2026-10-05", isNew: true, source: null, costMinor: "45000" };
+  const first = await call<{ asset: { id: string }; changed: boolean }>("irpf.saveAsset", manual);
+  const again = await call<{ asset: { id: string }; changed: boolean }>("irpf.saveAsset", manual);
+  assert.deepEqual([again.asset.id, again.changed], [first.asset.id, false]);
+  assert.equal((await call<DeductionsView>("irpf.deductions", { year: 2026 })).depreciation.length, 1);
+  assert.equal((await call<AssetPreview>("irpf.previewAsset", manual)).warning, null);
+  // The laptop is already an expense of 01.07 (1 500,00): a manual one of 1 510,00 on 05.07 is very likely it.
+  const twin = await call<AssetPreview>("irpf.previewAsset", { ...manual, title: "Ноутбук", inServiceOn: "2026-07-05", costMinor: "151000" });
+  assert.equal(twin.warning, "Похоже, уже учтён расходом «AMAZON BUSINESS EU SARL» от 01.07.2026 на 1 500,00 € — привяжите его кнопкой «Амортизировать» у расхода, иначе вычет будет двойным.");
+});

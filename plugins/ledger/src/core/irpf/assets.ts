@@ -61,15 +61,20 @@ function freeIds(assets: readonly FixedAsset[]) {
   return free;
 }
 
-/** Depreciation of one asset through a day: by days of each year, never above what is left. */
-function accrued(asset: FixedAsset, through: string, free: boolean) {
+/** The day depreciation starts: put to use, and not before the activity began (afectación, the alta). */
+const startOf = (asset: FixedAsset, activityFrom: string | null) =>
+  activityFrom && activityFrom > asset.inServiceOn ? activityFrom : asset.inServiceOn;
+
+/** Depreciation of one asset through a day: by days of each year from its start, never above what is left. */
+function accrued(asset: FixedAsset, through: string, free: boolean, activityFrom: string | null) {
   const cost = BigInt(asset.costMinor);
-  if (through < asset.inServiceOn) return 0n;
+  const start = startOf(asset, activityFrom);
+  if (through < start) return 0n;
   if (free) return cost;
   const rate = assetGroups[asset.group].ratePercent;
   let total = 0n;
-  for (let year = Number(asset.inServiceOn.slice(0, 4)); year <= Number(through.slice(0, 4)); year++) {
-    const from = year === Number(asset.inServiceOn.slice(0, 4)) ? asset.inServiceOn : `${year}-01-01`;
+  for (let year = Number(start.slice(0, 4)); year <= Number(through.slice(0, 4)); year++) {
+    const from = year === Number(start.slice(0, 4)) ? start : `${year}-01-01`;
     const until = year === Number(through.slice(0, 4)) ? through : `${year}-12-31`;
     const part = share(cost, rate, daysBetween(from, until), daysIn(year));
     total = total + part > cost ? cost : total + part;
@@ -83,26 +88,27 @@ export type DepreciationRow = {
   beforeMinor: string; leftMinor: string; daysInYear: number; daysInService: number;
 };
 
-/** Each asset's depreciation of a year. */
-export function depreciationOf(assets: readonly FixedAsset[], year: number): DepreciationRow[] {
+/** Each asset's depreciation of a year; `activityFrom` — the alta, nothing is depreciated before it. */
+export function depreciationOf(assets: readonly FixedAsset[], year: number, activityFrom: string | null = null): DepreciationRow[] {
   const free = freeIds(assets);
   return assets.map(asset => {
     const isFree = free.has(asset.id);
-    const before = accrued(asset, `${year - 1}-12-31`, isFree);
-    const after = accrued(asset, `${year}-12-31`, isFree);
-    const from = asset.inServiceOn > `${year}-01-01` ? asset.inServiceOn : `${year}-01-01`;
+    const before = accrued(asset, `${year - 1}-12-31`, isFree, activityFrom);
+    const after = accrued(asset, `${year}-12-31`, isFree, activityFrom);
+    const start = startOf(asset, activityFrom);
+    const from = start > `${year}-01-01` ? start : `${year}-01-01`;
     return { asset, yearMinor: (after - before).toString(), method: isFree ? "free" : "table", beforeMinor: before.toString(),
       leftMinor: (BigInt(asset.costMinor) - after).toString(), daysInYear: daysIn(year), daysInService: daysBetween(from, `${year}-12-31`) };
   });
 }
 
 /** Depreciation of the year of `through` from its 1 January to that day (model 130 is cumulative within the year). */
-export function depreciationThrough(assets: readonly FixedAsset[], through: string) {
+export function depreciationThrough(assets: readonly FixedAsset[], through: string, activityFrom: string | null = null) {
   const free = freeIds(assets);
   const yearStart = `${Number(through.slice(0, 4)) - 1}-12-31`;
   const rows = assets.map(asset => {
     const isFree = free.has(asset.id);
-    return { asset, minor: accrued(asset, through, isFree) - accrued(asset, yearStart, isFree) };
+    return { asset, minor: accrued(asset, through, isFree, activityFrom) - accrued(asset, yearStart, isFree, activityFrom) };
   }).filter(row => row.minor > 0n);
   return { minor: rows.reduce((sum, row) => sum + row.minor, 0n), rows };
 }

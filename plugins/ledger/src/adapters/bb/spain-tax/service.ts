@@ -118,9 +118,13 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const debits: VatDebit[] = [];
     // Costs for IRPF outside IVA (RETA, bank fees): «IRPF» reads them from the same context.
     const outside: VatDebit[] = [];
+    // Credits without an invoice to a client: where a client's reimbursement of a charge would be («IRPF»).
+    const credits: { account: string; id: string; date: string; minor: string; currency: string }[] = [];
     const accountTitles = new Map<string, string>();
     for (const row of cash.operations) {
       accountTitles.set(row.account, row.accountTitle);
+      if (row.region === "ES" && !row.minor.startsWith("-") && row.minor !== "0" && !row.invoice && row.sphere !== "transfer"
+        && row.sphere !== "excluded") credits.push({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency });
       const link = row.expense as { projectId: string; expenseId: string } | null;
       // A linked debit in any currency is the invoice's payment; only an EUR one gives a base.
       if (link && row.minor.startsWith("-")) paidBy.set(invoiceId(link), { account: row.account, id: row.id, minor: abs(row.minor), currency: row.currency });
@@ -138,7 +142,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
       debit: paidBy.get(id) ?? null }));
     const matched = matchDebits(expenses, debits);
     const invoices = new Map(store.invoices.all().map(row => [invoiceId(row), row]));
-    return { ...sales(), ...matched, outside, accountTitles, raw, invoices, decisions: new Map(store.suppliers.all().map(row => [row.key, row])),
+    return { ...sales(), ...matched, outside, credits, accountTitles, raw, invoices, decisions: new Map(store.suppliers.all().map(row => [row.key, row])),
       filed: filedVat(), residence: store.residence.all(), activityFrom: cash.regime.startsOn };
   }
   type Context = ReturnType<typeof context>;
@@ -207,7 +211,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
     /** What «IRPF» counts from: the purchases of the context, read once per data version and day. */
     async purchases(cash?: CashflowInput) {
       const ctx = cash ? fresh(cash.today) ?? remember(cash.today, context(cash)) : await current();
-      return { expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices,
+      return { expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, credits: ctx.credits, decisions: ctx.decisions, invoices: ctx.invoices,
         activityFrom: ctx.activityFrom, accountTitles: ctx.accountTitles as ReadonlyMap<string, string> };
     },
     async quarter(year: number, quarter: number) {

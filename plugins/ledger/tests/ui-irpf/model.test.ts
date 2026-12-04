@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { annualResult, euroField, euroText, groupOptions, settingsDraft, settingsOf } from "../../src/ui/irpf/model.ts";
+import { annualResult, euroField, euroText, groupHint, groupOptions, settingsDraft, settingsOf } from "../../src/ui/irpf/model.ts";
 import { defaultSettings } from "../../src/core/irpf/settings.ts";
 
 test("поля сумм: пусто — 0, «1 234,56» — центы, отрицательное и мусор — нет", () => {
@@ -21,8 +21,8 @@ test("решения года: ставка 19/20 или нет; Россия �
 });
 
 test("группы таблицы: подпись с коэффициентом и сроком", () => {
-  assert.equal(groupOptions.find(row => row.id === "information")?.label,
-    "5 · Equipos para tratamiento de la información y sistemas y programas informáticos — 26 %, до 10 лет");
+  assert.equal(groupOptions.find(row => row.id === "information")?.label, "5 · Компьютеры и программы — 26 %");
+  assert.equal(groupHint("information"), "Equipos para tratamiento de la información y sistemas y programas informáticos — 26 %, до 10 лет");
 });
 
 test("итог 100: к доплате, к возврату, не считается", () => {

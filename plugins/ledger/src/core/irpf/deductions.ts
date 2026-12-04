@@ -2,7 +2,9 @@
 // give each invoice and debit once, and the IRPF expense is what stays a cost after model 303 — the base without the
 // IVA deducted there, the whole amount when nothing was deducted. Outside IVA but costs: RETA and bank fees of the
 // autónomo. An expense the owner turned into a fixed asset leaves the list; its depreciation takes its place.
+import { matchDebits } from "../spain-tax/purchases.ts";
 import { purchaseRows, type VatDebit, type VatExpense } from "../spain-tax/quarter.ts";
+import { addDays } from "../subscriptions/dates.ts";
 import type { VatRow } from "../spain-tax/contract.ts";
 import { invoiceId, type InvoiceDecision } from "../spain-tax/invoices.ts";
 import type { SupplierDecision } from "../spain-tax/suppliers.ts";
@@ -19,9 +21,15 @@ export type DeductionsInput = {
   outside: readonly VatDebit[];
   decisions: ReadonlyMap<string, SupplierDecision>; invoices: ReadonlyMap<string, InvoiceDecision>;
   assets: readonly FixedAsset[];
-  /** The start of the activity (alta): nothing before it is deducted. */
+  /** The start of the activity (alta): nothing before it is deducted or depreciated. */
   activityFrom: string | null;
+  /** Credits in Spain without an invoice to a client: a client's reimbursement of a charge it reimburses. */
+  credits?: readonly ReimbursementCredit[];
 };
+export type ReimbursementCredit = { account: string; id: string; date: string; minor: string; currency: string };
+
+/** A reimbursement comes after the charge, within this many days. */
+const reimbursementDays = 90;
 
 /** Equipment sellers: an expense of theirs above EUR 300 is a candidate to depreciate. */
 const equipmentSellers = /\b(amazon|amzn|apple|pccomponentes|media\s*markt|mediamarkt|dell|lenovo|fnac|el\s+corte\s+ingl[eé]s|ikea|leroy\s+merlin|samsung|logitech|bq)\b/iu;
@@ -31,14 +39,14 @@ export const deductionAssumptions = [
   "Деловые расходы — те же, что у IVA: расходы Ledger по дате счёта, подписки autónomo, операции, размеченные владельцем; связанное со счётом списание второй раз не входит.",
   "Расход IRPF = база строки 303: без IVA, вычтенного в 303; невычтенный IVA (режимы 3 и 5, без счёта) входит в расход.",
   "Seguridad Social (RETA) и комиссии банка autónomo — расход полной суммой.",
-  "Возмещаемые клиентом расходы — брутто: расход вычитается, возмещение — доход по счёту клиенту (ст. 28.1 LIRPF → правила IS; без свёртки) — ждёт PBA.",
+  "Возмещаемые клиентом расходы: вошли в счёт клиенту — брутто (расход и доход по счёту, ст. 28.1 LIRPF → правила IS); возвращены клиентом отдельно (поступление той же суммы без счёта в 90 дней) — нетто 0; пока не возмещены — расход полностью. Одинаково в 130 и 100 — ждёт PBA.",
   "Расходы до начала деятельности не вычитаются; налоги (расход Ledger вида «налог», платежи AEAT) — не расход.",
   "Амортизация — tabla simplificada (Orden 27.03.1998), максимальный коэффициент группы, по дням; новое до 300 € — целиком в году ввода (ст. 12.3.e LIS, до 25 000 € в год). Ускоренная ERD (ст. 103 LIS) не применяется — ждёт PBA.",
 ];
 
 const keyOf = (account: string, id: string) => `${account}\u0000${id}`;
 const quarterOfDate = (date: string) => Math.ceil(Number(date.slice(5, 7)) / 3);
-const reimbursedNote = "Возмещает клиент: расход вычитается, возмещение — доход по счёту клиенту (брутто) — ждёт PBA.";
+const reimbursedNote = "Возмещает клиент: пока возмещение не получено — расход полностью; в счёте клиенту — брутто — ждёт PBA.";
 
 function rowOf(vat: VatRow, reason: DeductionRow["reason"], reimbursed: boolean, assetId: string | null, candidate: string | null): DeductionRow {
   const foreign = vat.treatment === "foreign_currency";
@@ -58,8 +66,11 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
   const debitInfo = new Map([...input.debits, ...input.outside].map(row => [keyOf(row.account, row.id), row]));
   const expenseInfo = new Map(input.expenses.map(row => [invoiceId(row), row]));
 
+  // One payment, one deduction: an outside-IVA debit a Ledger expense stands behind (linked, or the same supplier, sum
+  // and within five days, as in IVA) is the expense's own row.
+  const outside = matchDebits(input.expenses, input.outside).debits;
   const early = purchaseRows(input, date => inYear(date) && !started(date)).length
-    + input.outside.filter(row => inYear(row.date) && !started(row.date)).length;
+    + outside.filter(row => inYear(row.date) && !started(row.date)).length;
   const vatRows = purchaseRows(input, date => inYear(date) && started(date));
   const rows: DeductionRow[] = vatRows.map(vat => {
     if (vat.expense) {
@@ -75,7 +86,7 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
     const debit = vat.account ? debitInfo.get(keyOf(vat.account, vat.id)) : undefined;
     return rowOf(vat, debit?.reason ?? "business", Boolean(debit?.reimbursed), null, null);
   });
-  for (const debit of input.outside.filter(row => inYear(row.date) && started(row.date))) {
+  for (const debit of outside.filter(row => inYear(row.date) && started(row.date))) {
     const amount = debit.minor.startsWith("-") ? debit.minor.slice(1) : `-${debit.minor}`;
     const foreign = debit.currency !== "EUR";
     rows.push({ id: debit.id, quarter: quarterOfDate(debit.date), date: debit.date, title: supplierTitle(debit.description), account: debit.account,
@@ -84,6 +95,7 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
       reimbursed: Boolean(debit.reimbursed), note: foreign ? `Списание в ${debit.currency}: нужна сумма в EUR.` : "Вне IVA, расход IRPF полной суммой." });
   }
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  settleReimbursed(rows, input.credits ?? []);
 
   const counted = (row: DeductionRow) => row.irpfMinor !== null && row.assetId === null;
   const sum = (list: readonly DeductionRow[]) => list.filter(counted).reduce((total, row) => total + BigInt(row.irpfMinor!), 0n);
@@ -91,7 +103,7 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
   let before = 0n;
   const quarters = [1, 2, 3, 4].map(quarter => {
     const through = `${year}-${String(quarter * 3).padStart(2, "0")}-${quarter === 1 || quarter === 4 ? "31" : "30"}`;
-    const accrued = depreciationThrough(yearAssets, through).minor;
+    const accrued = depreciationThrough(yearAssets, through, input.activityFrom).minor;
     const own = rows.filter(row => row.quarter === quarter);
     const expenses = sum(own);
     const depreciation = accrued - before;
@@ -99,7 +111,7 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
     return { quarter, expensesMinor: expenses.toString(), depreciationMinor: depreciation.toString(), totalMinor: (expenses + depreciation).toString(),
       count: own.filter(counted).length };
   });
-  const depreciation = depreciationOf(yearAssets, year).filter(row => row.yearMinor !== "0" || row.asset.inServiceOn.startsWith(`${year}-`))
+  const depreciation = depreciationOf(yearAssets, year, input.activityFrom).filter(row => row.yearMinor !== "0" || row.asset.inServiceOn.startsWith(`${year}-`))
     .map(row => ({ ...row, ratePercent: assetGroups[row.asset.group].ratePercent, groupLabel: assetGroups[row.asset.group].label }));
   const expenses = sum(rows);
   const depreciationTotal = depreciation.reduce((total, row) => total + BigInt(row.yearMinor), 0n);
@@ -118,6 +130,22 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
     issues, assumptions: deductionAssumptions };
 }
 
+/** A charge the client reimburses and the client paid back apart (a credit of the same EUR sum without an invoice,
+ * after it, within 90 days): net 0. Each credit settles one charge. */
+function settleReimbursed(rows: DeductionRow[], credits: readonly ReimbursementCredit[]) {
+  const used = new Set<ReimbursementCredit>();
+  const sorted = [...credits].filter(row => row.currency === "EUR").sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  for (const row of rows) {
+    if (!row.reimbursed || row.irpfMinor === null || BigInt(row.irpfMinor) <= 0n) continue;
+    const credit = sorted.find(item => !used.has(item) && item.minor === row.irpfMinor && item.date >= row.date
+      && item.date <= addDays(row.date, reimbursementDays));
+    if (!credit) continue;
+    used.add(credit);
+    row.irpfMinor = "0";
+    row.note = `Возмещено клиентом ${dayText(credit.date)}: нетто 0 (ст. 28.1 LIRPF) — ждёт PBA.`;
+  }
+}
+
 /** What the tax target (model 130) subtracts through a day of the year: dated expense rows and depreciation so far. */
 export type TaxDeductions = {
   rows: readonly { date: string; minor: string; account: string; accountTitle: string; id: string; description: string;
@@ -126,14 +154,15 @@ export type TaxDeductions = {
 };
 
 /** The tax target's deductions from the model: every year's counted rows, depreciation on any day. */
-export function taxDeductions(views: readonly DeductionsView[], assets: readonly FixedAsset[], accountTitle: (account: string | null) => string): TaxDeductions {
+export function taxDeductions(views: readonly DeductionsView[], assets: readonly FixedAsset[], accountTitle: (account: string | null) => string,
+  activityFrom: string | null = null): TaxDeductions {
   return {
     rows: views.flatMap(view => view.rows.filter(row => row.irpfMinor !== null && row.assetId === null).map(row => ({
       date: row.date, minor: row.irpfMinor!, account: row.account ?? "", accountTitle: accountTitle(row.account), id: row.expense ? row.expense.expenseId : row.id,
       description: row.title, reason: row.reason,
     }))),
     depreciationThrough(date) {
-      const result = depreciationThrough(assets, date);
+      const result = depreciationThrough(assets, date, activityFrom);
       return { minor: result.minor, rows: result.rows.map(row => ({ id: row.asset.id, title: row.asset.title, minor: row.minor })) };
     },
   };

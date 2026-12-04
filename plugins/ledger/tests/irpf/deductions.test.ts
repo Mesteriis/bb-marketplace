@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FixedAsset } from "../../src/core/irpf/assets.ts";
-import { irpfDeductions, type DeductionsInput } from "../../src/core/irpf/deductions.ts";
+import { irpfDeductions, taxDeductions, type DeductionsInput } from "../../src/core/irpf/deductions.ts";
 import { invoiceId, type InvoiceDecision } from "../../src/core/spain-tax/invoices.ts";
 import type { VatDebit, VatExpense } from "../../src/core/spain-tax/quarter.ts";
 
@@ -56,10 +56,10 @@ test("валюта без суммы в EUR не считается и назв�
   assert.deepEqual(view.issues, ["Счета в валюте без суммы в EUR: 1 — не вычтены.", "До начала деятельности (02.06.2026): 1 — не вычтены (ждёт PBA)."]);
 });
 
-test("возмещаемый клиентом расход — брутто: вычитается, помечен «ждёт PBA»", () => {
+test("возмещаемый клиентом расход без возврата — вычитается полностью, помечен «ждёт PBA»", () => {
   const view = irpfDeductions(input({ debits: [debit("sub", "2026-09-05", "-4000", "SYNTHTOOLS LTD", { reimbursed: true, reason: "subscription" })] }));
   assert.deepEqual(view.rows.map(row => [row.irpfMinor, row.reimbursed, row.reason]), [["4000", true, "subscription"]]);
-  assert.match(view.rows[0].note ?? "", /Возмещает клиент: расход вычитается, возмещение — доход по счёту клиенту/u);
+  assert.match(view.rows[0].note ?? "", /Возмещает клиент: пока возмещение не получено — расход полностью; в счёте клиенту — брутто — ждёт PBA\./u);
 });
 
 test("ноутбук стал основным средством: расход уходит, амортизация 2026 = 196,60; кандидат — подсказка", () => {
@@ -87,4 +87,45 @@ test("вне IVA, но расход IRPF: RETA и комиссия банка au
   assert.equal(irpfOutsideVatReason(op("Pago de impuestos", "taxes"), undefined), null);
   assert.equal(irpfOutsideVatReason(op("SEGURIDAD SOCIAL RETA", "social-security", "personal"), undefined), null);
   assert.equal(irpfOutsideVatReason(op("SYNTHCLOUD INC", null), undefined), null);
+});
+
+test("R1: RETA 294 € оформлена расходом Ledger и связана со своим списанием — вычет 294, не 588", async () => {
+  const { irpfOutsideVatReason } = await import("../../src/core/irpf/scope.ts");
+  const reta = invoice("reta-x", "2026-08-31", "29400", null, { supplier: "SEGURIDAD SOCIAL RETA",
+    debit: { account: "acc", id: "reta", minor: "29400", currency: "EUR" } });
+  const linked = irpfDeductions(input({ expenses: [reta], outside: [debit("reta", "2026-08-31", "-29400", "SEGURIDAD SOCIAL RETA")] }));
+  assert.deepEqual([linked.rows.map(row => [row.id, row.irpfMinor]), linked.expensesMinor], [[["reta-x", "29400"]], "29400"]);
+  // Not linked, same supplier, sum and within 5 days: the same payment.
+  const near = irpfDeductions(input({ expenses: [{ ...reta, debit: null }], outside: [debit("reta", "2026-09-02", "-29400", "SEGURIDAD SOCIAL RETA")] }));
+  assert.equal(near.expensesMinor, "29400");
+  // The scope itself never takes a debit an expense stands behind.
+  const op = { account: "a", id: "x", date: "2026-08-31", minor: "-29400", currency: "EUR", description: "SEGURIDAD SOCIAL RETA", accountTitle: "BBVA",
+    region: "ES" as const, sphere: "business", category: "social-security", source: "owner", invoice: null,
+    expense: { projectId: "p", expenseId: "reta-x" }, subscription: null };
+  assert.equal(irpfOutsideVatReason(op, undefined), null);
+});
+
+test("E1: возмещаемая подписка 40 € и возврат 40 € переводом — нетто 0; пока не возмещено — расход 40", () => {
+  const sub = debit("sub", "2026-09-05", "-4000", "SYNTHTOOLS LTD", { reimbursed: true, reason: "subscription" });
+  const back = { account: "acc", id: "back", date: "2026-09-20", minor: "4000", currency: "EUR" };
+  const received = irpfDeductions(input({ debits: [sub], credits: [back] }));
+  assert.deepEqual(received.rows.map(row => [row.id, row.paidMinor, row.irpfMinor]), [["sub", "4000", "0"]]);
+  assert.match(received.rows[0].note ?? "", /Возмещено клиентом 20\.09\.2026: нетто 0/u);
+  assert.equal(received.expensesMinor, "0");
+  const waiting = irpfDeductions(input({ debits: [sub], credits: [] }));
+  assert.deepEqual([waiting.rows[0].irpfMinor, waiting.expensesMinor], ["4000", "4000"]);
+  // Another sum or before the charge is not its reimbursement.
+  const other = irpfDeductions(input({ debits: [sub], credits: [{ ...back, minor: "3999" }, { ...back, id: "early", date: "2026-09-01" }] }));
+  assert.equal(other.expensesMinor, "4000");
+});
+
+test("E2: основное средство введено 01.03, alta 02.06 — амортизация с 02.06 (213 дней)", () => {
+  const pc: FixedAsset = { id: "pc", title: "PC", group: "information", inServiceOn: "2026-03-01", costMinor: "150000", isNew: true, source: null,
+    review: "needs_review" };
+  const view = irpfDeductions(input({ assets: [pc] }));
+  // 1 500 × 26 % × 213/365 = 227,59; II quarter 02.06–30.06: 29 days = 30,99.
+  assert.deepEqual([view.depreciationMinor, view.depreciation[0].daysInService], ["22759", 213]);
+  assert.deepEqual(view.quarters.map(row => row.depreciationMinor), ["0", "3099", "9830", "9830"]);
+  const model = taxDeductions([view], [pc], () => "x", "2026-06-02");
+  assert.equal(model.depreciationThrough("2026-06-30").minor, 3099n);
 });

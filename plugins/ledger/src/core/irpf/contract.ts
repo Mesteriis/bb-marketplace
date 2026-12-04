@@ -67,6 +67,8 @@ export const assetPreview = z.strictObject({
   firstYear: year, firstYearMinor: unsignedMinor, method: z.enum(["table", "free"]),
   /** First-year deductions after − before: negative lowers them. */
   differenceMinor: signedMinor, text: z.string(),
+  /** A manual asset that looks like an expense already deducted (sum ±1 %, date ±10 days). */
+  warning: z.string().nullable(),
 });
 export type AssetPreview = z.output<typeof assetPreview>;
 

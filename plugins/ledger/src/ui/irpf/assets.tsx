@@ -11,7 +11,7 @@ import { Field, FieldGrid } from "../kit/field.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import type { IrpfScreenProps } from "./index.tsx";
-import { euroField, groupOptions } from "./model.ts";
+import { euroField, groupHint, groupOptions } from "./model.ts";
 
 const money = (minor: string) => <span className="ledger-irpf-amount">{amount(minor, "EUR")}</span>;
 
@@ -114,7 +114,7 @@ function AssetForm({ row, previewAsset, saveAsset, done }: IrpfScreenProps & { r
         onChange={event => { setTitle(event.target.value); changed(); }} />}</Field>
       <Field label="Дата ввода" hint="Puesta en funcionamiento">{control => <DateField {...control} defaultValue={day}
         onChange={value => { setDay(value); changed(); }} />}</Field>
-      <Field label="Группа таблицы" wide>{control => <select {...control} value={group}
+      <Field label="Группа таблицы" wide hint={groupHint(group)}>{control => <select {...control} value={group}
         onChange={event => { setGroup(event.target.value as AssetGroup); changed(); }}>
         {groupOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
       </select>}</Field>
@@ -125,6 +125,7 @@ function AssetForm({ row, previewAsset, saveAsset, done }: IrpfScreenProps & { r
         <option value="new">Новое</option><option value="used">Б/у</option>
       </select>}</Field>
     </FieldGrid>
+    {preview?.warning && <Notice tone="warning" label="Возможен двойной вычет">{preview.warning}</Notice>}
     {preview && <Notice label="Эффект">{preview.text}</Notice>}
     <div className="ledger-irpf-actions">
       <Button rank={preview ? "primary" : "secondary"} type="submit" disabled={action.busy}>

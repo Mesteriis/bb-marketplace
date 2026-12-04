@@ -11,6 +11,7 @@ import { irpfYearSettings, settingsFor, type IrpfYearSettings } from "../../../c
 import type { Actor } from "../../../core/registry/model.ts";
 import { residenceFor, taxResidence, type TaxResidence } from "../../../core/spain-tax/residence.ts";
 import { euro } from "../../../core/spain-tax/text.ts";
+import { daysBetween } from "../../../core/subscriptions/dates.ts";
 import { invoiceId } from "../../../core/spain-tax/invoices.ts";
 import { cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -39,11 +40,13 @@ export type IrpfDeps = {
 export function createIrpf(deps: IrpfDeps) {
   const { db, store } = deps;
 
-  async function deductionsOf(year: number, cash?: CashflowInput): Promise<{ view: DeductionsView; titles: ReadonlyMap<string, string> }> {
+  async function deductionsOf(year: number, cash?: CashflowInput):
+    Promise<{ view: DeductionsView; titles: ReadonlyMap<string, string>; activityFrom: string | null }> {
     const purchases = await deps.spainTax.purchases(cash);
     const view = irpfDeductions({ year, expenses: purchases.expenses, debits: purchases.debits, outside: purchases.outside,
-      decisions: purchases.decisions, invoices: purchases.invoices, assets: store.assets.all(), activityFrom: purchases.activityFrom });
-    return { view, titles: purchases.accountTitles };
+      decisions: purchases.decisions, invoices: purchases.invoices, assets: store.assets.all(), activityFrom: purchases.activityFrom,
+      credits: purchases.credits });
+    return { view, titles: purchases.accountTitles, activityFrom: purchases.activityFrom };
   }
 
   /** What the tax target subtracts (this year and the one before, for its carry-over) and the owner's advance rates. */
@@ -52,12 +55,23 @@ export function createIrpf(deps: IrpfDeps) {
     const views = await Promise.all([year - 1, year].map(async item => (await deductionsOf(item, cash))));
     const titles = views[1].titles;
     const rates = new Map(store.years.all().flatMap(row => row.advanceRatePercent ? [[row.year, row.advanceRatePercent] as const] : []));
-    return { deductions: taxDeductions(views.map(item => item.view), store.assets.all(), account => account ? titles.get(account) ?? account : "Счёт поставщика"),
+    return { deductions: taxDeductions(views.map(item => item.view), store.assets.all(), account => account ? titles.get(account) ?? account : "Счёт поставщика",
+      views[1].activityFrom),
       advanceRates: rates };
   }
 
   /** The asset an input describes: from a Ledger expense its cost is the expense's IRPF amount. */
-  async function assetOf(input: AssetInput): Promise<{ asset: FixedAsset; expenseMinor: bigint; expenseYear: number | null }> {
+  /** An expense deducted already that a manual asset most likely is: the sum within 1 %, the day within 10 days. */
+  async function twinExpense(asset: FixedAsset) {
+    const { view } = await deductionsOf(Number(asset.inServiceOn.slice(0, 4)));
+    const cost = BigInt(asset.costMinor);
+    const found = view.rows.find(row => row.irpfMinor !== null && row.assetId === null && BigInt(row.irpfMinor) > 0n
+      && (BigInt(row.irpfMinor) - cost) * 100n <= cost && (cost - BigInt(row.irpfMinor)) * 100n <= cost
+      && Math.abs(daysBetween(row.date, asset.inServiceOn)) <= 10);
+    return found ? `Похоже, уже учтён расходом «${found.title}» от ${found.date.split("-").reverse().join(".")} на ${euro(found.irpfMinor!)} — привяжите его кнопкой «Амортизировать» у расхода, иначе вычет будет двойным.` : null;
+  }
+
+  async function assetOf(input: AssetInput): Promise<{ asset: FixedAsset; expenseMinor: bigint; expenseYear: number | null; warning: string | null }> {
     const existing = store.assets.all();
     if (input.source) {
       const source = input.source;
@@ -70,12 +84,15 @@ export function createIrpf(deps: IrpfDeps) {
       const id = input.id ?? own?.id ?? `expense:${source.projectId}:${source.expenseId}`;
       const asset = parse({ id, title: input.title, group: input.group, inServiceOn: input.inServiceOn, costMinor: row.irpfMinor, isNew: input.isNew,
         source, review: "needs_review" });
-      return { asset, expenseMinor: BigInt(row.irpfMinor), expenseYear: year };
+      return { asset, expenseMinor: BigInt(row.irpfMinor), expenseYear: year, warning: null };
     }
     if (!input.costMinor) throw new IrpfError("invalid", "Укажите стоимость без IVA, вычтенного в 303.");
-    const asset = parse({ id: input.id ?? deps.newId(), title: input.title, group: input.group, inServiceOn: input.inServiceOn, costMinor: input.costMinor,
+    // The same manual asset again (name, day, cost) is the one stored: a repeated request makes no second one.
+    const same = existing.find(item => !item.source && item.title === input.title.trim() && item.inServiceOn === input.inServiceOn
+      && item.costMinor === input.costMinor);
+    const asset = parse({ id: input.id ?? same?.id ?? deps.newId(), title: input.title, group: input.group, inServiceOn: input.inServiceOn, costMinor: input.costMinor,
       isNew: input.isNew, source: null, review: "needs_review" });
-    return { asset, expenseMinor: 0n, expenseYear: null };
+    return { asset, expenseMinor: 0n, expenseYear: null, warning: await twinExpense(asset) };
   }
 
   function parse(value: FixedAsset) {
@@ -99,10 +116,11 @@ export function createIrpf(deps: IrpfDeps) {
       return (await deductionsOf(year)).view;
     },
     async previewAsset(value: AssetInput): Promise<AssetPreview> {
-      const { asset, expenseMinor, expenseYear } = await assetOf(value);
-      const firstYear = Number(asset.inServiceOn.slice(0, 4));
+      const { asset, expenseMinor, expenseYear, warning } = await assetOf(value);
+      const { activityFrom } = await deps.spainTax.purchases();
+      const firstYear = Number((activityFrom && activityFrom > asset.inServiceOn ? activityFrom : asset.inServiceOn).slice(0, 4));
       const others = store.assets.all().filter(row => row.id !== asset.id);
-      const first = depreciationOf([...others, asset], firstYear).find(row => row.asset.id === asset.id)!;
+      const first = depreciationOf([...others, asset], firstYear, activityFrom).find(row => row.asset.id === asset.id)!;
       const sameYear = expenseYear === firstYear;
       const difference = BigInt(first.yearMinor) - (sameYear ? expenseMinor : 0n);
       const parts = [
@@ -111,7 +129,7 @@ export function createIrpf(deps: IrpfDeps) {
       ];
       const rest = BigInt(asset.costMinor) - BigInt(first.yearMinor);
       return { asset, expenseMinor: expenseMinor.toString(), firstYear, firstYearMinor: first.yearMinor, method: first.method,
-        differenceMinor: difference.toString(),
+        differenceMinor: difference.toString(), warning,
         text: `${parts.join(", ")}: вычеты ${firstYear} ${difference < 0n ? "−" : "+"}${euro((difference < 0n ? -difference : difference).toString())}.${
           rest > 0n ? ` Остаток ${euro(rest.toString())} — в следующие годы.` : ""}${!sameYear && expenseMinor > 0n ? ` Расход ${expenseYear} уходит из вычетов того года.` : ""}` };
     },
