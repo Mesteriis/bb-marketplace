@@ -47,6 +47,10 @@ test("копии: новый снимок с решениями восстана
   const view = await target.call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(view.rows.map(row => [row.treatment, row.outputMinor, row.deductibleMinor]), [["isp", "4200", "4200"]]);
   assert.deepEqual(view.residence, { country: "ES", source: "Синтетика" });
+  // The one-country record of 4373601e/709cad18 is migrated on restore into the record by country.
+  const migrated = target.db.prepare("SELECT body FROM ledger_tax_residence WHERE year=2026").get();
+  assert.deepEqual(JSON.parse(String(migrated?.body)), { year: 2026, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: null },
+    source: "Синтетика", review: "needs_review", includeForeign: false });
 
   target.db.exec("UPDATE ledger_spain_tax_suppliers SET body=json_set(body, '$.country', 'DE')");
   assert.throws(() => capture(target.db, "2026-12-03T12:00:00.000Z", 10_000_000), /целостность/u);
@@ -121,4 +125,19 @@ test("копии 56170d9f: восстанавливаются без верси�
   assert.deepEqual(await methods(copy), [["a-mouse", "free"], ["a-screen", "free"]]);
   copy.db.exec("UPDATE ledger_irpf_low_value_rules SET body=json_set(body, '$.setBy', 'law')");
   assert.throws(() => capture(copy.db, "2026-12-04T12:00:00.000Z", 10_000_000), /целостность/u);
+});
+
+test("копии резидентства нового формата: страны, дни в России и выключатель переживают копию", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-04T10:00:00Z") });
+  const source = await profile(t);
+  restore(source.db, decode(af0c7694));
+  await source.call("irpf.saveResidence", { year: 2026, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: 40 },
+    source: "Синтетика нового формата", review: "needs_review", includeForeign: true });
+  const bytes = capture(source.db, "2026-12-04T12:00:00.000Z", 10_000_000);
+
+  const target = await profile(t);
+  restore(target.db, decode(bytes));
+  const { rows } = await target.call<{ rows: { year: number; ru: { daysInRussia: number | null }; includeForeign: boolean; stored: boolean }[] }>("irpf.residence");
+  const row = rows.find(item => item.year === 2026);
+  assert.deepEqual([row?.ru.daysInRussia, row?.includeForeign, row?.stored], [40, true, true]);
 });
