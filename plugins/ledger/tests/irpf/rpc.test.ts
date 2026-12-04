@@ -109,3 +109,17 @@ test("R2: ручное основное средство — повтор тог
   const twin = await call<AssetPreview>("irpf.previewAsset", { ...manual, title: "Ноутбук", inServiceOn: "2026-07-05", costMinor: "151000" });
   assert.equal(twin.warning, "Похоже, уже учтён расходом «AMAZON BUSINESS EU SARL» от 01.07.2026 на 1 500,00 € — привяжите его кнопкой «Амортизировать» у расхода, иначе вычет будет двойным.");
 });
+
+test("irpf: возмещение — по отметке компенсации расхода: «к компенсации» — расход полностью; «компенсировано» вне счёта — 0", async t => {
+  const { call } = await stand(t);
+  for (const row of [{ kind: "business", id: "business", name: "Синтетическое дело" },
+    { kind: "client", id: "client-k", businessId: "business", name: "Клиент К" },
+    { kind: "project", id: "project-p", clientId: "client-k", name: "Проект П" }]) await call("registry.add", row);
+  const key = { projectId: "project-p", expenseId: "tool" };
+  await call("expenses.create", { clientId: "client-k", expense: { projectId: "project-p", id: "tool", supplier: "SYNTHTOOLS LTD", category: "other",
+    date: "2026-10-10", minor: "4000", currency: "EUR", basis: "Licencia (sintética)" } });
+  const tool = async () => (await call<DeductionsView>("irpf.deductions", { year: 2026 })).rows.find(row => row.id === "tool")!;
+  assert.deepEqual([(await tool()).irpfMinor, (await tool()).reimbursed], ["4000", true]);
+  await call("expenses.settleCompensation", { ...key, on: "2026-10-20" });
+  assert.deepEqual([(await tool()).irpfMinor, (await tool()).note?.includes("Компенсировано клиентом 20.10.2026 вне счёта: нетто 0")], ["0", true]);
+});
