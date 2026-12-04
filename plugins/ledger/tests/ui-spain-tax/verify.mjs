@@ -96,7 +96,7 @@ test("налоги Испании: 303 по casillas, классификация
   await screen.locator("summary", { hasText: "Операции и счета квартала: 2" }).click();
   const sources = screen.getByRole("table", { name: "Операции и счета квартала" });
   await sources.getByText("IVA начислен поставщиком ЕС, не вычитается", { exact: true }).waitFor();
-  await sources.getByText("Вне ЕС, inversión del sujeto pasivo", { exact: true }).waitFor();
+  await sources.getByText("Не установлен в Испании, inversión del sujeto pasivo", { exact: true }).waitFor();
   await screen.getByRole("region", { name: "Модель 349" }).getByText("Контрагентов из ЕС в квартале нет: 349 не нужна.", { exact: true }).waitFor();
 
   // The filed 303 of the III quarter: −14,11 a compensar, entered by the owner and carried into the IV quarter.

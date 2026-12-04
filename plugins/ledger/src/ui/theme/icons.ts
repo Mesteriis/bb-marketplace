@@ -18,6 +18,7 @@ export const ledgerSectionIcons = {
   bank: "Repeat",
   tax: "ChartColumn",
   spainTax: "ChartColumn",
+  irpf: "ChartColumn",
   quarter: "PackageReceive",
   archive: "Archive",
   backup: "ArchiveRestore",

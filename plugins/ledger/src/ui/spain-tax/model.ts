@@ -6,7 +6,7 @@ import { amount } from "../kit/money.ts";
 
 export const treatmentLabels: Record<VatTreatment, string> = {
   domestic: "Испания, IVA 21 %", eu_b2b: "ЕС B2B, без IVA (349 S)", non_eu: "Третья страна, no sujeta", unknown_client: "Клиент без режима IVA",
-  eu_services: "Поставщик ЕС, самоначисление (349 I)", isp: "Вне ЕС, inversión del sujeto pasivo", es_vat: "IVA в счёте, к вычету",
+  eu_services: "Поставщик ЕС, самоначисление (349 I)", isp: "Не установлен в Испании, inversión del sujeto pasivo", es_vat: "IVA в счёте, к вычету",
   eu_charged: "IVA начислен поставщиком ЕС, не вычитается", no_invoice: "Нет фактуры с IVA", missing_vat: "Нет суммы IVA в расходе",
   unclassified: "Не классифицирован", foreign_currency: "Не в EUR",
 };

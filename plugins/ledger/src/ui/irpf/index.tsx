@@ -1,0 +1,55 @@
+import { useState } from "react";
+import type { AnnualView, AssetInput, AssetPreview, DeductionsView } from "../../core/irpf/contract.ts";
+import type { IrpfYearSettings } from "../../core/irpf/settings.ts";
+import type { TaxResidence } from "../../core/spain-tax/residence.ts";
+import { Notice } from "../kit/notice.tsx";
+import { Tabs } from "../kit/tabs.tsx";
+import { YearSwitcher } from "../kit/year-switcher.tsx";
+import { AnnualBlock } from "./annual.tsx";
+import { AssetsBlock } from "./assets.tsx";
+import { DeductionsBlock } from "./deductions.tsx";
+import { SettingsBlock } from "./settings.tsx";
+import "./irpf.css";
+
+export type Data<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
+export type ResidenceRow = TaxResidence & { stored: boolean };
+
+export interface IrpfScreenProps {
+  year: number;
+  setYear(year: number): void;
+  deductions: Data<DeductionsView>;
+  annual: Data<AnnualView>;
+  settings: Data<IrpfYearSettings & { stored: boolean }>;
+  residence: Data<readonly ResidenceRow[]>;
+  previewAsset(input: AssetInput): Promise<AssetPreview>;
+  saveAsset(input: AssetInput): Promise<void>;
+  removeAsset(id: string): Promise<void>;
+  saveSettings(settings: IrpfYearSettings): Promise<void>;
+  saveResidence(residence: TaxResidence): Promise<void>;
+}
+
+const tabs = [
+  { id: "deductions", label: "Вычеты" }, { id: "assets", label: "Основные средства" },
+  { id: "annual", label: "Модель 100" }, { id: "settings", label: "Решения года" },
+] as const;
+type Tab = (typeof tabs)[number]["id"];
+
+/** «IRPF»: the year's deductions, fixed assets, the annual estimate of model 100 and the owner's word on the year. */
+export function IrpfScreen(props: IrpfScreenProps) {
+  const [tab, setTab] = useState<Tab>("deductions");
+  const candidates = props.deductions.status === "ready" ? props.deductions.value.rows.filter(row => row.candidate).length : 0;
+  return <section className="ledger-irpf" aria-label="IRPF">
+    <div className="ledger-irpf-toolbar"><YearSwitcher year={props.year} onChange={props.setYear} /></div>
+    <Notice tone="warning" label="Оценка, ждёт PBA">
+      <strong>Оценка, ждёт PBA.</strong> Вычеты, амортизация и годовая модель 100 посчитаны по данным Ledger; подаёт декларации
+      gestoría.
+    </Notice>
+    <Tabs label="IRPF" tabs={tabs.map(item => item.id === "assets" ? { ...item, count: candidates } : item)} active={tab}
+      onChange={id => setTab(id as Tab)}>
+      {tab === "deductions" && <DeductionsBlock {...props} />}
+      {tab === "assets" && <AssetsBlock {...props} />}
+      {tab === "annual" && <AnnualBlock {...props} />}
+      {tab === "settings" && <SettingsBlock {...props} />}
+    </Tabs>
+  </section>;
+}

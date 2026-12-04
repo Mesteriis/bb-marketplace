@@ -1,0 +1,27 @@
+.ledger-irpf { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; container-type: inline-size; }
+.ledger-irpf h2 { margin: 0; }
+.ledger-irpf .ledger-irpf-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-2, 8px); }
+.ledger-irpf .ledger-irpf-block,
+.ledger-irpf .ledger-irpf-form { display: grid; gap: var(--ledger-space-2, 8px); min-width: 0; }
+.ledger-irpf .ledger-irpf-form { padding-block: var(--ledger-space-2, 8px); }
+.ledger-irpf .ledger-irpf-actions { display: flex; flex-wrap: wrap; gap: var(--ledger-space-2, 8px); }
+.ledger-irpf .ledger-irpf-muted { margin: 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); max-width: 80ch; }
+.ledger-irpf .ledger-irpf-lines { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ledger-irpf .ledger-irpf-end { justify-items: end; }
+.ledger-irpf .ledger-irpf-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger-irpf .ledger-irpf-check { color: var(--ledger-warning-ink, inherit); font-weight: 650; }
+.ledger-irpf .ledger-irpf-list { margin: 0; padding-inline-start: 1.2em; display: grid; gap: 2px; }
+.ledger-irpf .ledger-irpf-check-row { display: flex; align-items: center; gap: var(--ledger-space-2, 8px); }
+@container (max-width: 640px) {
+  .ledger-irpf .ledger-irpf-end { justify-items: start; }
+}
+/* Model 100 and the advances: one line per item at every width — concept, sum. */
+.ledger-irpf .ledger-irpf-lines-list { margin: 0; display: grid; }
+.ledger-irpf .ledger-irpf-lines-list > div {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--ledger-space-2, 8px);
+  padding-block: var(--ledger-space-1, 4px); border-block-end: 1px solid var(--ledger-line, GrayText);
+}
+.ledger-irpf .ledger-irpf-lines-list dt { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ledger-irpf .ledger-irpf-lines-list dd { margin: 0; }
+.ledger-irpf .ledger-irpf-lines-list > div[data-line="result"] dt > span:first-child,
+.ledger-irpf .ledger-irpf-lines-list > div[data-line="result"] dd { font-weight: 650; }
