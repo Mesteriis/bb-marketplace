@@ -65,7 +65,13 @@ export type RunStatus = z.output<typeof runStatus>;
 const agentRequest = z.strictObject({
   requestId, projectId: z.string().min(1).max(256), threadId: z.string().min(1).max(256).nullable(), model: z.string(),
   expiresAt: z.iso.datetime(), closed: z.boolean(),
+  /** Refused calls of the agent's tool, apart from refused findings: all of them, the run of them since the last accepted
+   * call, and the first reasons (at most 20 per request, the rest is the count). */
+  refusals: z.strictObject({ total: z.int().nonnegative(), streak: z.int().nonnegative(), reasons: z.string().max(1000).array().max(20) })
+    .default({ total: 0, streak: 0, reasons: [] }),
 });
+/** Refused calls in a row after which the request closes and the run fails. */
+export const maxRefusalStreak = 20;
 export type AgentRequest = z.output<typeof agentRequest>;
 export const radarRun = z.strictObject({
   id: z.uuidv4(),

@@ -17,6 +17,12 @@ type Path = readonly PropertyKey[];
 /** «No source access» needs to say what is missing: a probe like "test" never closes a run. */
 export const minNoteLength = 20;
 const maxErrors = 12;
+/** The whole error an agent reads: never an echo of a giant input. */
+export const maxErrorLength = 900;
+const maxKeyNames = 5;
+const maxKeyLength = 40;
+/** Marks the call examples in the tasks: an example sent back as is is refused, never taken as a finding or verdict. */
+export const exampleMarker = "ПРИМЕР ИЗ ЗАДАНИЯ";
 
 const pathText = (path: Path) => path.length
   ? path.map((key, index) => typeof key === "number" ? `[${key}]` : `${index ? "." : ""}${String(key)}`).join("")
@@ -46,6 +52,8 @@ function expected(schema: z.ZodType | null): string {
   if (schema instanceof z.ZodArray) return "массив";
   if (schema instanceof z.ZodObject) return "объект";
   if (schema instanceof z.ZodNumber) return "число";
+  if (schema instanceof z.ZodUUID) return "строка uuid из задания";
+  if (schema instanceof z.ZodStringFormat) return "строка";
   if (schema instanceof z.ZodString) return "строка";
   return "значение по схеме";
 }
@@ -74,7 +82,8 @@ function issueText(schema: z.ZodType, input: unknown, issue: z.core.$ZodIssue): 
     case "invalid_type":
     case "invalid_value":
       if (!present(input, issue.path)) return `обязательное поле — ${expected(at)}`;
-      return issue.code === "invalid_value" ? `допустимо: ${issue.values.map(String).join(" | ")}` : `ожидалось: ${expected(at)}`;
+      if (issue.code === "invalid_value") return `допустимо: ${issue.values.map(String).join(" | ")}`;
+      return at && unwrap(at) instanceof z.ZodUUID ? "ожидалась строка uuid из задания" : `ожидалось: ${expected(at)}`;
     case "invalid_format":
       return formats[issue.format] ?? (issue.path.at(-1) === "minor" ? "целое число евроцентов строкой, например \"6000\"" : `неверный формат (${issue.format})`);
     case "too_small":
@@ -82,15 +91,22 @@ function issueText(schema: z.ZodType, input: unknown, issue: z.core.$ZodIssue): 
     case "too_big":
       return `не больше ${unit(issue.origin, issue.maximum)}`;
     case "unrecognized_keys":
-      return `лишние поля: ${issue.keys.join(", ")}`;
+      return `лишние поля: ${keyNames(issue.keys)}`;
     default:
       return issue.message;
   }
 }
 
+const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
+function keyNames(keys: readonly string[]) {
+  const shown = keys.slice(0, maxKeyNames).map(key => clip(key, maxKeyLength)).join(", ");
+  return `${shown}${keys.length > maxKeyNames ? ` и ещё ${keys.length - maxKeyNames}` : ""}`;
+}
+
 function errorsText(errors: readonly string[]) {
   const shown = errors.slice(0, maxErrors).join("; ");
-  return `${shown}${errors.length > maxErrors ? `; и ещё ${errors.length - maxErrors}` : ""}.`;
+  const text = `${shown}${errors.length > maxErrors ? `; и ещё ${errors.length - maxErrors}` : ""}`;
+  return `${clip(text, maxErrorLength - 2)}.`;
 }
 
 const asBoolean = (value: unknown) => value === "true" ? true : value === "false" ? false : value;
@@ -132,8 +148,14 @@ function readBase<T extends z.ZodType>(schema: T, input: unknown, list: "finding
 const noteError = (list: string) => `note: опишите, каких инструментов нет (не короче ${minNoteLength} знаков). Если доступ был: ${
   list === "findings" ? "сдайте находки или пустую пачку с final: true" : "сдайте вердикты с final: true"}.`;
 
-function noAccess(requestId: string, note: string | undefined, list: string, listed: boolean): Read<{ kind: "no_source_access"; requestId: string; note: string }> {
-  if (listed) return { ok: false, error: `${list}: при outcome "no_source_access" ${list === "findings" ? "находки" : "вердикты"} не сдают.` };
+const notWithNoAccess = (field: string) => `${field}: при outcome "no_source_access" ${field === "final" ? "не передают"
+  : field === "findings" ? "находки не сдают" : "вердикты не сдают"}`;
+const noteOnlyWithNoAccess = "note: передают только при outcome \"no_source_access\"";
+
+function noAccess(requestId: string, note: string | undefined, list: string, listed: boolean, final: boolean | undefined):
+  Read<{ kind: "no_source_access"; requestId: string; note: string }> {
+  const errors = [...listed ? [notWithNoAccess(list)] : [], ...final !== undefined ? [notWithNoAccess("final")] : []];
+  if (errors.length) return { ok: false, error: errorsText(errors) };
   const text = note?.trim() ?? "";
   if (text.length < minNoteLength) return { ok: false, error: noteError(list) };
   return { ok: true, value: { kind: "no_source_access", requestId, note: text } };
@@ -143,12 +165,15 @@ export function readFindingsArguments(input: unknown): Read<FindingsArguments> {
   const base = readBase(findingsArguments, input, "findings");
   if (!base.ok) return base;
   const { requestId, outcome, findings, final, note } = base.value;
-  if (outcome === "no_source_access") return noAccess(requestId, note, "findings", findings !== undefined);
+  if (outcome === "no_source_access") return noAccess(requestId, note, "findings", findings !== undefined, final);
   const errors = [
     ...findings === undefined ? ["findings: обязательное поле — массив находок (пустой, если изменений нет)"] : [],
     ...final === undefined ? ["final: обязательное поле — true или false"] : [],
+    ...note !== undefined ? [noteOnlyWithNoAccess] : [],
   ];
   if (errors.length) return { ok: false, error: errorsText(errors) };
+  const example = findings!.findIndex(row => row.title.includes(exampleMarker));
+  if (example >= 0) return { ok: false, error: `findings[${example}]: это пример из задания — сдайте настоящие находки или пустую пачку с final: true.` };
   return { ok: true, value: { kind: "findings", requestId, final: final!, findings: findings! } };
 }
 
@@ -156,11 +181,14 @@ export function readVerdictsArguments(input: unknown): Read<VerdictsArguments> {
   const base = readBase(verdictsArguments, input, "verdicts");
   if (!base.ok) return base;
   const { requestId, outcome, verdicts, final, note } = base.value;
-  if (outcome === "no_source_access") return noAccess(requestId, note, "verdicts", verdicts !== undefined);
+  if (outcome === "no_source_access") return noAccess(requestId, note, "verdicts", verdicts !== undefined, final);
   const errors = [
     ...verdicts === undefined ? ["verdicts: обязательное поле — массив вердиктов"] : [],
     ...final === undefined ? ["final: обязательное поле — true или false"] : [],
+    ...note !== undefined ? [noteOnlyWithNoAccess] : [],
   ];
   if (errors.length) return { ok: false, error: errorsText(errors) };
+  const example = verdicts!.findIndex(row => row.note.includes(exampleMarker));
+  if (example >= 0) return { ok: false, error: `verdicts[${example}]: это пример из задания — сдайте вердикты по настоящим находкам.` };
   return { ok: true, value: { kind: "verdicts", requestId, final: final!, verdicts: verdicts! } };
 }

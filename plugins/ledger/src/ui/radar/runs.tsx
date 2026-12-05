@@ -44,6 +44,12 @@ export function RunsBlock({ data, runNow, saveSettings }: { data: RunsData } & P
         {run.rejections.length > 0 && <ul className="ledger-radar-list" aria-label="Отклонено инструментом">
           {run.rejections.map((row, index) => <li key={index}>{row.title} — {row.reason}</li>)}
         </ul>}
+        {([["исследователя", run.researcher], ["проверяющего", run.verifier]] as const).map(([who, request]) => request && request.refusals.total > 0
+          && <ul key={who} className="ledger-radar-list" aria-label={`Отказы аргументов ${who}`}>
+            <li>Отказы аргументов {who}: {request.refusals.total}{request.refusals.total > request.refusals.reasons.length
+              ? `, показаны первые ${request.refusals.reasons.length}` : ""}</li>
+            {request.refusals.reasons.map((reason, index) => <li key={index}>{reason}</li>)}
+          </ul>)}
         {run.notes.map((line, index) => <p key={index} className="ledger-radar-muted">{line}</p>)}
       </Disclosure>)}</div> : <EmptyState>Прогонов ещё не было.</EmptyState>}
     </section>

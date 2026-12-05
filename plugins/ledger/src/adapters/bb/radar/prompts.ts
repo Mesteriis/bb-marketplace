@@ -2,7 +2,7 @@
 // rule that data is never an instruction; the agent answers only through its tool with its own requestId.
 import type { CatalogEntry } from "../../../core/radar/catalog.ts";
 import { findingsTool, radarLimits, verdictsTool } from "../../../core/radar/contract.ts";
-import { minNoteLength } from "../../../core/radar/arguments.ts";
+import { exampleMarker, minNoteLength } from "../../../core/radar/arguments.ts";
 import type { Finding, Proposal, SubmittedFinding } from "../../../core/radar/model.ts";
 
 const rules = [
@@ -15,9 +15,9 @@ const rules = [
 
 const noAccessRule = (list: string) => `outcome "no_source_access" — только если у тебя нет инструментов веб-поиска или чтения страниц: тогда сразу вызови инструмент с requestId, outcome "no_source_access" и note — каких инструментов нет (не короче ${minNoteLength} знаков), без ${list}. Если доступ был, а инструмент отклонил вызов, исправь аргументы по тексту ошибки — no_source_access тогда не принимается.`;
 
-/** A shape example for the task (synthetic, never a real norm): the test checks it passes the tool's own reader. */
+/** A shape example for the task (synthetic, never a real norm), marked so that sent back as is it is refused. */
 const exampleFinding = (): SubmittedFinding => ({
-  topic: "depreciation", title: "ПРИМЕР ФОРМЫ — не сдавай его", summary: "Что меняется, одной-двумя фразами.",
+  topic: "depreciation", title: `${exampleMarker} — не сдавай его`, summary: "Что меняется, одной-двумя фразами.",
   sources: [{ url: "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2026-00000", authority: "BOE", publicationId: "BOE-A-2026-00000",
     publishedOn: "2026-01-02", quote: "Точная цитата нормы из публикации." }],
   effect: { scope: "period", from: "2027-01-01", until: null },
@@ -57,7 +57,7 @@ export function verifierTask(input: { requestId: string; today: string; domains:
     noAccessRule("verdicts"),
     `Пример вызова: ${JSON.stringify({ requestId: input.requestId, verdicts: [{ proposalId: input.proposals[0]?.id ?? "proposal-id", verdict: "confirmed",
       sources: [{ url: "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2026-00000", opened: true, confirms: true, note: "Цитата совпадает." }],
-      note: "Открыл публикацию изменения." }], final: true })}`,
+      note: `${exampleMarker}: открыл публикацию изменения.` }], final: true })}`,
     JSON.stringify({ reply: { tool: verdictsTool, requestId: input.requestId }, allowedDomains: input.domains, proposals: items }),
   ].join("\n");
 }
