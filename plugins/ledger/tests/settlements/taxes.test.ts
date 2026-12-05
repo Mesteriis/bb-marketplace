@@ -239,3 +239,14 @@ test("аудит K1-3: поданный III квартал не пересчит
   assert.deepEqual(third.form349.rows.map((row: any) => [row.country, row.vatNumber, row.baseMinor]), [["DE", "DE999999999", "10000"]]);
   assert.deepEqual(sales(third), [["2026-09-10", "eu_b2b", "10000", "0", null]]);
 });
+
+test("аудит K1-6: счёт 100 € с IVA 21 € и 100 € без IVA; строка с IVA снята исправлением; оплата оставшихся 100 € — доход 130 ровно 100 €", async t => {
+  const { call, issue, pay, travel } = await settlementStand(t, [{ id: "r1", date: "2026-12-15", amount: "100.00" }], "2026-12-10T10:00:00Z");
+  const invoice = await issue("2026-12-01", [{ description: "На месте", minor: "10000", vat: "domestic" }, { description: "Удалённо", minor: "10000", vat: "eu_b2b" }]);
+  const input = { id: invoice.id.slice("manual:".length), on: "2026-12-10", reason: "Снята строка", lines: [{ index: 0, minor: "-10000" }] };
+  await call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await call("invoices.previewRectify", input)).token });
+  await travel("2026-12-21");
+  await pay("r1", [{ invoiceId: invoice.id, minor: "10000" }]);
+  assert.equal((await call("invoices.get", { id: invoice.id })).restMinor, "0");
+  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", date: "2026-12-15", minor: "10000" }]);
+});

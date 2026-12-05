@@ -99,8 +99,15 @@ export function receivablesOf(db: ImportDatabase) {
 export function ivaIncome(db: ImportDatabase, receipts: readonly { account: string; id: string; minor: string }[]) {
   const result = new Map<string, string>();
   if (!registerExists(db)) return result;
+  // The IVA share of what a receipt pays is that of the invoice as its rectifying invoices left it (K1 audit): a line
+  // with IVA taken off leaves the rest without IVA.
   const invoices = readInvoiceCatalog(db).invoices.filter(row => row.baseMinor !== undefined && row.state !== "draft")
-    .map(row => ({ invoiceId: row.id, totalMinor: row.totalMinor, baseMinor: row.baseMinor! }));
+    .map(row => {
+      const corrections = row.rectifications ?? [];
+      const total = BigInt(row.totalMinor) + corrections.reduce((sum, item) => sum + BigInt(item.amountMinor), 0n);
+      const base = BigInt(row.baseMinor!) + corrections.flatMap(item => item.lines ?? []).reduce((sum, line) => sum + BigInt(line.minor), 0n);
+      return { invoiceId: row.id, totalMinor: total.toString(), baseMinor: base.toString() };
+    });
   if (!invoices.length) return result;
   const wanted = new Set(invoices.map(row => row.invoiceId));
   const operationOf = new Map(db.prepare("SELECT id, account, operation_id FROM ledger_settlement_payments").all()
