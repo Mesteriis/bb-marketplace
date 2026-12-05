@@ -306,3 +306,21 @@ test("разовое скрытие: такт раньше включения п
   assert.deepEqual((await radar.call("radar.saveSettings", { ...settings, showThreads: true })).visibility, { updated: 3, failed: 0 });
   assert.deepEqual([...radar.hidden], []);
 });
+
+test("архивирование: временная ошибка BB — прогон не помечается, следующий запуск повторяет только недостающие (tech № 22)", async t => {
+  const radar = await radarProfile(t, "2026-12-14T06:30:00Z");
+  await radar.configure({ weekday: 3, archiveAfterDays: 30 });
+  await radar.fullRun([lowValueLaw()]);
+  t.mock.timers.tick(40 * 86_400_000);
+  await radar.relogin();
+  radar.refuseArchive.add("thread-2");
+  await radar.harness.behavior.runSchedule("radar-watch");
+  assert.deepEqual([...radar.archived], ["thread-1"]);
+  assert.deepEqual(radar.archiveCalls, ["thread-1", "thread-2"]);
+  radar.refuseArchive.clear();
+  await radar.harness.behavior.runSchedule("radar-watch");
+  assert.deepEqual([...radar.archived].sort(), ["thread-1", "thread-2"]);
+  assert.deepEqual(radar.archiveCalls, ["thread-1", "thread-2", "thread-2"]);
+  await radar.harness.behavior.runSchedule("radar-watch");
+  assert.equal(radar.archiveCalls.length, 3);
+});

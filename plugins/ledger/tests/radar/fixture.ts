@@ -36,6 +36,9 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
   const sent: { threadId: string; text: string; mentions: any[] }[] = [];
   const cleared: string[] = [];
   const archived = new Set<string>();
+  /** Threads whose archiving BB refuses for now (a temporary error), and how many archive calls came. */
+  const refuseArchive = new Set<string>();
+  const archiveCalls: string[] = [];
   const gone = new Set<string>();
   /** Threads BB does not answer about for now, and threads whose agent is working. */
   const flaky = new Set<string>();
@@ -75,7 +78,12 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
     sent.push({ threadId: args.threadId, text: args.input[0].text, mentions: args.input[0].mentions });
     return { ok: true, delivery: "sent", messageSequence: sent.length };
   }) as never);
-  harness.inspection.sdk.stub("threads.archive", ((args: any) => { archived.add(args.threadId); return { ok: true }; }) as never);
+  harness.inspection.sdk.stub("threads.archive", ((args: any) => {
+    archiveCalls.push(args.threadId);
+    if (refuseArchive.has(args.threadId)) throw Object.assign(new Error("temporarily unavailable"), { code: "unavailable" });
+    archived.add(args.threadId);
+    return { ok: true };
+  }) as never);
   harness.inspection.sdk.stub("threads.open", ((args: any) => { opened.push(args.threadId); return { ok: true }; }) as never);
   harness.inspection.sdk.stub("projects.list", (() => [{ id: projectId, name: "Радар (синтетика)" }]) as never);
   harness.inspection.sdk.stub("threads.stop", (() => ({ ok: true })) as never);
@@ -118,7 +126,7 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
   }
   /** Lets the main chat's summary, refreshed in the background, settle. */
   const settle = () => new Promise(resolve => setImmediate(resolve)).then(() => new Promise(resolve => setImmediate(resolve)));
-  return { bb, harness, call, relogin, db, saveRule, endRule, spawned, pushes, tool, requestOf, configure, fullRun, mains, sent, cleared, archived, gone,
+  return { bb, harness, call, relogin, db, saveRule, endRule, spawned, pushes, tool, requestOf, configure, fullRun, mains, sent, cleared, archived, refuseArchive, archiveCalls, gone,
     hidden, updates, refuseUpdate, unpinned,
     flaky, working, opened, settle };
 }

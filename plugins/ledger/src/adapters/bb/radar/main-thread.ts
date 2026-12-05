@@ -109,8 +109,21 @@ export function createMainThread(deps: { store: RadarStore; host: MainThreadHost
     if (days === null) return;
     const edge = new Date(deps.now().getTime() - days * 86_400_000).toISOString();
     for (const run of store.runs(200).filter(row => !row.archived && row.finishedAt !== null && row.finishedAt < edge)) {
-      for (const id of [run.researcher?.threadId, run.verifier?.threadId]) if (id) await deps.host.archive(id).catch(() => undefined);
-      store.putRun({ ...run, archived: true });
+      // A run is archived only when each of its threads is: a temporary refusal leaves it for the next run, which asks again
+      // only for the threads BB does not show archived yet.
+      let all = true;
+      for (const id of [run.researcher?.threadId, run.verifier?.threadId]) {
+        if (!id) continue;
+        const state = await deps.host.get(id).catch(error => missingThread(error) ? "gone" as const : null);
+        if (state === "gone" || (state && (state.archivedAt !== null || state.deletedAt !== null))) continue;
+        try {
+          await deps.host.archive(id);
+        } catch (error) {
+          if (!missingThread(error)) all = false;
+        }
+      }
+      if (all) store.putRun({ ...run, archived: true });
+      else record("radar.mainThread.archiveRetry", { run: run.id });
     }
   }
 
