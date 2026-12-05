@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { bidiIndex } from "../../core/bidi.ts";
 import { LARGE_FILE_BYTES, protectedBranchFinding, scanDiff, secretFileRule, shownFindings, uniqueFindings, type Finding } from "../../core/commit-check.ts";
 import type { GitRun } from "./git-process.ts";
 
@@ -74,6 +75,7 @@ export async function commitCheck(git: GitRun, args: {base: string; tree: string
   for (const file of files) {
     const rule = secretFileRule(file.path);
     if (rule) findings.push({kind: "secret", rule, path: file.path});
+    if (bidiIndex(file.path) >= 0) findings.push({kind: "hidden-bidi", rule: "hidden-bidi", path: file.path});
     const size = byOid.get(file.oid);
     if (size !== undefined && size > LARGE_FILE_BYTES) { findings.push({kind: "large-file", rule: "large-file", path: file.path, size}); big.add(file.path); }
   }

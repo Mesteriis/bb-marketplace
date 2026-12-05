@@ -1,4 +1,5 @@
 // The check before a commit: what the commit would add that should not go in unnoticed. Pure functions over text and numbers; Git is read in the adapter. No I/O.
+import { bidiIndex } from "./bidi.ts";
 import { protectedBranchNames } from "./merge/branches.ts";
 
 /** A file added or changed by a commit that is larger than this many bytes (5 MiB) is reported; the size comes from Git's object, not from reading the file. */
@@ -12,6 +13,8 @@ export type Finding =
   | {kind: "secret"; rule: string; path: string; line?: number}
   | {kind: "large-file"; rule: "large-file"; path: string; size: number}
   | {kind: "protected-branch"; rule: "protected-branch"; branch: string}
+  /** A direction control (Trojan Source) in a path, or in an added line (`line` is the new line number); the text is never held. */
+  | {kind: "hidden-bidi"; rule: "hidden-bidi"; path: string; line?: number}
   /**
    * Part of the change was not looked at for secrets: `count` files past the limit, a file whose diff was cut, a text file
    * that is not UTF-8, or a line over `MAX_SCANNED_LINE` characters (`line` says which).
@@ -21,7 +24,7 @@ export type Finding =
 export type FindingKind = Finding["kind"];
 export type SecretFinding = Extract<Finding, {kind: "secret"}>;
 /** What reading an added line can find: a secret, or that the line was too long to be read. */
-export type ScanFinding = SecretFinding | Extract<Finding, {kind: "unscanned"; path: string}>;
+export type ScanFinding = SecretFinding | Extract<Finding, {kind: "unscanned"; path: string}> | Extract<Finding, {kind: "hidden-bidi"}>;
 
 /** A line longer than this many characters is not scanned (the known-format patterns are not run on it) and is reported instead. */
 export const MAX_SCANNED_LINE = 1_000_000;
@@ -33,6 +36,7 @@ const findingKey = (finding: Finding): string => {
     case "secret": return "s\0" + finding.rule + "\0" + finding.path + "\0" + (finding.line ?? "");
     case "large-file": return "l\0" + finding.path + "\0" + finding.size;
     case "protected-branch": return "b\0" + finding.branch;
+    case "hidden-bidi": return "h\0" + finding.path + "\0" + (finding.line ?? "");
     case "unscanned": return finding.rule === "too-many-files" ? "t\0" + finding.count : "u\0" + finding.rule + "\0" + finding.path + "\0" + (finding.line ?? "");
   }
 };
@@ -135,6 +139,12 @@ function assignmentRule(path: string, text: string): boolean {
 }
 
 function scanLine(path: string, line: number, text: string): ScanFinding[] {
+  // Direction controls are looked for in every line, however long: one linear pass, no pattern.
+  const bidi: ScanFinding[] = bidiIndex(text) >= 0 ? [{kind: "hidden-bidi", rule: "hidden-bidi", path, line}] : [];
+  return [...bidi, ...scanSecrets(path, line, text)];
+}
+
+function scanSecrets(path: string, line: number, text: string): ScanFinding[] {
   if (text.length > MAX_SCANNED_LINE) return [{kind: "unscanned", rule: "line-too-long", path, line}];
   const hit = tokens.find(token => token.pattern.test(text));
   if (hit) return [{kind: "secret", rule: hit.rule, path, line}];
@@ -161,13 +171,13 @@ function unquote(inner: string): string {
 }
 
 /** The path a `+++ ` line names (null for /dev/null). Git quotes an odd path in double quotes and ends a path with a space in it with a tab. */
-function newPath(rest: string): string | null {
+export function newPath(rest: string): string | null {
   if (rest === "/dev/null") return null;
   const bare = rest.startsWith("\"") && rest.endsWith("\"") && rest.length > 1 ? unquote(rest.slice(1, -1)) : rest.replace(/\t$/, "");
   return bare.startsWith("b/") ? bare.slice(2) : bare;
 }
 
-/** The secrets in the added lines of a unified diff (`git diff-tree -p`): context and removed lines are not looked at. */
+/** The secrets and direction controls in the added lines of a unified diff (`git diff-tree -p`): context and removed lines are not looked at. */
 export function scanDiff(diff: string): ScanFinding[] {
   const found: ScanFinding[] = [];
   let path: string | null = null;
@@ -197,6 +207,7 @@ export function describeFindings(findings: readonly Finding[], limit = 20, omitt
       : " " + finding.path + (finding.line ? ":" + finding.line : "") + (finding.rule === "diff-truncated" ? " (only the first part was scanned)" : " (not scanned)"))
     : finding.kind === "protected-branch"
     ? "protected-branch " + finding.branch + ": commit on a branch, not on " + finding.branch
+    : finding.kind === "hidden-bidi" ? "hidden-bidi " + finding.path + (finding.line ? ":" + finding.line : " (in the path)")
     : finding.kind === "large-file" ? "large-file " + finding.path + " (" + finding.size + " bytes)"
     : "secret/" + finding.rule + " " + finding.path + (finding.line ? ":" + finding.line : "");
   const rows = findings.slice(0, limit).map(line);

@@ -188,3 +188,34 @@ test("many findings: the shown list is cut, the hash covers all of them, and a h
   await assert.rejects(commit({ acknowledged: first.hash }), (error: Error) => error.message === "COMMIT_CHECK");
   assert.ok((await commit({ acknowledged: second.hash })).head);
 });
+
+// A direction control is written as an escape: a literal one in this file would be the risk itself.
+const RLO = "\u202E";
+
+test("a direction control in a staged added line is a hidden-bidi finding, and its confirmation lets the commit through", async () => {
+  write("src/a.ts", "const a = 1;\nconst b = \"x" + RLO + "y\";\n");
+  git("add", "-A");
+  const { findings, hash } = await check();
+  assert.deepEqual(findings, [{ kind: "hidden-bidi", rule: "hidden-bidi", path: "src/a.ts", line: 2 }]);
+  await assert.rejects(commit(), (error: Error) => error.message === "COMMIT_CHECK");
+  assert.ok((await commit({ acknowledged: hash })).head);
+});
+
+test("a direction control in a path is a finding without a line; a removed line with one is not", async () => {
+  write("ev" + RLO + "il.txt", "plain\n");
+  write("old.txt", "gone" + RLO + "\nkept\n");
+  git("add", "old.txt");
+  git("commit", "--no-verify", "-qm", "has it");
+  write("old.txt", "kept\n");
+  git("add", "-A");
+  assert.deepEqual((await check()).findings, [{ kind: "hidden-bidi", rule: "hidden-bidi", path: "ev" + RLO + "il.txt" }]);
+});
+
+test("the hash covers hidden-bidi findings: a change of the staged line makes it stale", async () => {
+  write("a.ts", "x" + RLO + "\n");
+  git("add", "-A");
+  const { hash } = await check();
+  write("a.ts", "x" + RLO + RLO + "\n");
+  git("add", "-A");
+  await assert.rejects(commit({ acknowledged: hash }), (error: Error) => error.message === "COMMIT_CHECK");
+});

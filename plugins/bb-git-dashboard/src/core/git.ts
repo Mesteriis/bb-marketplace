@@ -26,6 +26,7 @@ export const finding = z.union([
   z.object({kind: z.literal("secret"), rule: z.string().max(60), path, line: z.number().int().positive().optional()}),
   z.object({kind: z.literal("large-file"), rule: z.literal("large-file"), path, size: z.number().int().nonnegative()}),
   z.object({kind: z.literal("protected-branch"), rule: z.literal("protected-branch"), branch: z.string().max(250)}),
+  z.object({kind: z.literal("hidden-bidi"), rule: z.literal("hidden-bidi"), path, line: z.number().int().positive().optional()}),
   z.object({kind: z.literal("unscanned"), rule: z.literal("too-many-files"), count: z.number().int().positive()}),
   z.object({kind: z.literal("unscanned"), rule: z.enum(["diff-truncated", "not-utf8", "line-too-long"]), path, line: z.number().int().positive().optional()}),
 ]);

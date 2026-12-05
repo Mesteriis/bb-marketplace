@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LARGE_FILE_BYTES, MAX_SHOWN_FINDINGS, checkSummary, describeFindings, protectedBranchFinding, scanDiff, secretFileRule, shownFindings, uniqueFindings, type Finding } from "../src/core/commit-check.ts";
+import { LARGE_FILE_BYTES, MAX_SCANNED_LINE, MAX_SHOWN_FINDINGS, checkSummary, describeFindings, protectedBranchFinding, scanDiff, secretFileRule, shownFindings, uniqueFindings, type Finding } from "../src/core/commit-check.ts";
 import { protectedBranchNames } from "../src/core/merge/branches.ts";
 
 // Fixture "secrets" are put together from parts: no literal in this file is a token of a real format.
@@ -193,4 +193,33 @@ test("a flag ending in a key word carries a secret; a flag whose name goes on af
     "run --db-password short1", "run --db-password -v", "run --password changeme", "run --password $DB_PASSWORD_VALUE"]) {
     assert.deepEqual(scanDiff(diffOf("run.sh", [line])), [], line);
   }
+});
+
+// Direction controls are written as escapes: a literal one in this file would be the risk itself.
+const RLO = "\u202E";
+
+test("a direction control in an added line is a hidden-bidi finding with its path and line, never the line", () => {
+  const found = scanDiff(diffOf("src/a.ts", ["ok", "const x = \"a" + RLO + "b\";"]));
+  assert.deepEqual(found, [{kind: "hidden-bidi", rule: "hidden-bidi", path: "src/a.ts", line: 2}]);
+  assert.equal(JSON.stringify(found).includes(RLO), false);
+});
+
+test("a removed or context line with a direction control is not a finding", () => {
+  const diff = ["diff --git a/a.ts b/a.ts", "--- a/a.ts", "+++ b/a.ts", "@@ -1,2 +1,2 @@", " ctx" + RLO, "-old" + RLO, "+new", ""].join("\n");
+  assert.deepEqual(scanDiff(diff), []);
+});
+
+test("a direction control is found in a line too long to be scanned for secrets, which is still reported as unscanned", () => {
+  const found = scanDiff(diffOf("a.ts", ["a".repeat(MAX_SCANNED_LINE + 1) + RLO]));
+  assert.deepEqual(found.map(f => f.kind + "/" + f.rule), ["hidden-bidi/hidden-bidi", "unscanned/line-too-long"]);
+});
+
+test("hidden-bidi findings are told apart by path and line, and have words for an agent", () => {
+  const one: Finding = {kind: "hidden-bidi", rule: "hidden-bidi", path: "a.ts", line: 3};
+  const same: Finding = {kind: "hidden-bidi", rule: "hidden-bidi", path: "a.ts", line: 3};
+  const other: Finding = {kind: "hidden-bidi", rule: "hidden-bidi", path: "a.ts", line: 4};
+  const inPath: Finding = {kind: "hidden-bidi", rule: "hidden-bidi", path: "a.ts"};
+  assert.equal(uniqueFindings([one, same, other, inPath]).length, 3);
+  assert.deepEqual(checkSummary([one, other]), ["hidden-bidi"]);
+  assert.equal(describeFindings([one, inPath]), "hidden-bidi a.ts:3\nhidden-bidi a.ts (in the path)");
 });
