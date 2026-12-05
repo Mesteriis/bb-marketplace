@@ -94,7 +94,9 @@ test("возможности: анкета → запуск → находка �
   await form.getByText("Хранится только в Ledger. Брак, доход супруга(и) и дети — из анкеты семьи в «IRPF»: в браке, детей: 0.", { exact: true }).waitFor();
   await widths(page, screen, "profile-empty");
   await form.getByLabel("Автономное сообщество").selectOption("CT");
-  await form.getByLabel("Муниципалитет").fill("Sintètic de Mar");
+  await form.getByLabel("Провинция").selectOption("08");
+  await form.getByLabel("Муниципалитет", { exact: true }).fill("Sintètic de Mar");
+  assert.equal(await form.getByRole("checkbox", { name: "Передавать название муниципалитета агенту (для муниципальных программ)" }).isChecked(), false);
   await form.getByLabel("Владелец: год рождения").fill("1984");
   await form.getByLabel("Владелец: гражданство").selectOption("non_eu");
   await form.getByLabel("Владелец: резидентство").selectOption("long_term");
@@ -117,6 +119,10 @@ test("возможности: анкета → запуск → находка �
   await preview.getByText(`аренда, договор 2020–2024, 1${nb}000–1${nb}250${nb}€ в месяц`, { exact: true }).waitFor();
   await preview.getByText(`супруг(а): государственный вуз, Каталония, магистратура, с 2025/2026, 1${nb}000–2${nb}000${nb}€ в год`, { exact: true }).waitFor();
   assert.equal(await preview.getByText("1137", { exact: false }).count(), 0);
+  await preview.getByText("Каталония, провинция Barcelona, муниципалитет задан (название не передаётся)", { exact: true }).waitFor();
+  await preview.getByText("Задание агенту целиком", { exact: true }).click();
+  const task = await preview.locator("pre").textContent();
+  assert.ok(task.includes("\"municipalitySet\":true") && !task.includes("Sintètic de Mar"), "задание без названия муниципалитета");
   await widths(page, screen, "profile");
 
   // The search: started by hand, the researcher in a subthread of the main chat.

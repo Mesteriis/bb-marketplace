@@ -42,8 +42,8 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
     for (const root of roots) assert.deepEqual(root, dark ? ["dark", "rgb(225, 230, 235)"] : ["light", "rgb(25, 30, 35)"]);
   };
   assert.deepEqual(await page.evaluate(() => window.ledgerSlots), {
-    sidebar: true, details: true, settings: true,
-  }, "Ledger must register sidebar, right details and settings slots");
+    sidebar: true, details: true, settings: true, threadHeader: true,
+  }, "Ledger must register sidebar, right details, settings and the radar's thread header slots");
   const settings = () => page.getByRole("link", { name: "Настройки", exact: true });
   const screenshot = async name => {
     if (process.env.SCREENSHOT_DIR) {

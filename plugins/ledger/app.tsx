@@ -184,7 +184,8 @@ function RadarThreadHeader({ threadId }: ExperimentalThreadHeaderRowProps) {
 }
 
 export default definePluginApp(app => {
-  app.slots.experimental_threadHeaderRow({ id: "ledger-radar", component: RadarThreadHeader });
+  // The radar's summary in its main chat's header; a host without the slot keeps everything else.
+  app.slots.experimental_threadHeaderRow?.({ id: "ledger-radar", component: RadarThreadHeader });
   app.slots.experimental_appOverlay({ id: "ledger-session", component: LedgerSessionOwner });
   app.slots.navPanel({
     id: panelId, path: panelId, title: "Макош Расчёты", icon: "ListTodo", component: LedgerPage,

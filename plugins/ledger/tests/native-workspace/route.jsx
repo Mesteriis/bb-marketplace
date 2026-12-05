@@ -12,11 +12,13 @@ registration.setup({slots: {
   },
   settingsSection: value => { slots.settings = value; },
   experimental_appOverlay: value => { slots.overlay = value; },
+  experimental_threadHeaderRow: value => { slots.threadHeader = value; },
 }});
 window.ledgerSlots = {
   sidebar: typeof slots.panel.experimental_sidebar === "function",
   details: typeof slots.details?.component === "function",
   settings: typeof slots.settings?.component === "function",
+  threadHeader: typeof slots.threadHeader?.component === "function",
 };
 const roots = Object.fromEntries(["overlay", "header", "left", "body", "right"].map(id =>
   [id, createRoot(document.getElementById(id))]));
