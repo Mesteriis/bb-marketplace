@@ -21,6 +21,7 @@ import {
 } from "./model.ts";
 import { PaymentForm, type Allocation, type OpenInvoice, type PaymentPreview, type Receipt } from "./payment-form.tsx";
 import "./settlements.css";
+import { ledgerDay } from "../../core/settlements/ledger-day.ts";
 
 export interface SettlementsData {
   invoices: readonly InvoiceView[];
@@ -180,7 +181,7 @@ export function SettlementsScreen(props: SettlementsProps) {
           .filter(kind => kind !== "time_report" || invoice.lines.some(line => line.kind === "calculation"))
           .filter(kind => kind !== "compensations" || invoice.lines.some(line => line.kind === "compensation"))
           .map(kind => <Button key={kind} rank="quiet" disabled={action.busy} onClick={() => void action.run(async () => {
-            const on = new Date().toISOString().slice(0, 10);
+            const on = ledgerDay();
             setDialog({ kind: "document", invoice, document: kind, on, ...await props.onPreviewDocument(invoice.id, kind, on) });
           })}>{documentText[kind]}</Button>)}
         {invoice.state === "issued" && paymentsOf(invoice.id).map(payment => <Button key={payment.id} rank="quiet"
@@ -241,7 +242,7 @@ export function SettlementsScreen(props: SettlementsProps) {
     {check.ok ? <p className="ledger-settlement-check" data-tone="success" role="status">{check.text}</p>
       : <Notice tone="warning" label="Расхождение регистра"><p>{check.text}</p>
         <div className="ledger-settlement-actions"><Button rank="secondary" disabled={action.busy} onClick={() => void action.run(async () => {
-          const on = new Date().toISOString().slice(0, 10);
+          const on = ledgerDay();
           setDialog({ kind: "repair", preview: await props.onPreviewRepair(on), on });
         })}>Провести исправление</Button></div></Notice>}
     {check.advance && <Notice tone="warning" label="Аванс с IVA требует счёта на аванс"><p>{check.advance}</p></Notice>}
@@ -312,7 +313,7 @@ function SettlementDialog({ dialog, busy, props, close, run }: {
   run(work: () => Promise<string | void>): Promise<void>;
 }) {
   // A void is dated today or later: a period behind is never changed after the fact.
-  const today = new Date().toISOString().slice(0, 10);
+  const today = ledgerDay();
   const [on, setOn] = useState(dialog.kind === "repair" ? dialog.on : dialog.kind === "void" ? today : dialog.invoice.issuedOn);
   const [text, setText] = useState("");
   const [accepted, setAccepted] = useState(false);
@@ -410,7 +411,7 @@ function SeriesPanel({ series }: { series: SettlementsData["series"] }) {
 /** A rectifying invoice on a part of a line (K1c): the line, the sum taken off, the reason; its number and the total after it in the preview. */
 function RectifyDialog({ invoice, busy, props, close, run }: { invoice: InvoiceView; busy: boolean; props: SettlementsProps; close(): void;
   run(work: () => Promise<string | void>): Promise<void> }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = ledgerDay();
   const [line, setLine] = useState("0");
   const [text, setText] = useState("");
   const [reason, setReason] = useState("");
@@ -447,7 +448,7 @@ function UnlinkDialog({ dialog, busy, props, close, run }: {
   run(work: () => Promise<string | void>): Promise<void>;
 }) {
   // An unlink is dated today, never before the payment it undoes.
-  const now = new Date().toISOString().slice(0, 10);
+  const now = ledgerDay();
   const today = now < dialog.date ? dialog.date : now;
   const [reason, setReason] = useState("");
   const [preview, setPreview] = useState<{ moves: { date: string; kind: string; minor: string; currency: string }[]; token: string }>();
