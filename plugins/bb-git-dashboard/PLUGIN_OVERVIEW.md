@@ -20,7 +20,7 @@ The History tab of a working copy, also a screen of a thread's **Git** tab, draw
 
 ## My PRs
 
-**My PRs** lists the pull requests of every connected GitHub, GitLab, Gitea and Azure DevOps account by tab and repository, each with its states in words, and chips that count and filter what blocks them. Search, fold or hide repositories, j/k moves. Alerts on failing CI and new comments come as toasts, a count and Push notifications.
+**My PRs** lists the pull requests of every connected GitHub, GitLab, Gitea and Azure DevOps account by tab and repository, each with its states in words, and chips that count and filter what blocks them. Search, fold or hide repositories, j/k moves. Alerts on failing CI and new comments: toasts, a count, Push.
 
 ## Pull requests and issues
 
@@ -32,6 +32,6 @@ A copy's and a thread's **CI/CD** tab list GitHub Actions, Gitea Actions, GitLab
 
 ## Accounts
 
-Connect GitHub, GitLab, Azure Repos or Gitea accounts in three steps; **Check** says what each token can do. Repository tabs show Code, CI/CD, issues and variables where supported. Secret and variable values stay in the provider. Clone, fetch, push and new PRs go through the account after a preview. HTTPS Git uses the account’s macOS Keychain entry; New project adds it on macOS. API tokens go to Makosh Credential Vault when enabled, with a fallback copy in BB’s secret settings.
+Connect GitHub, GitLab, Azure Repos or Gitea accounts in three steps; **Check** says what each token can do. Repository tabs show Code, CI/CD, issues and variables where supported. Secret and variable values stay in the provider. Clone, fetch, push and new PRs go through the account after a preview; a PR is prefilled from its branch; draft, reviewers. HTTPS Git uses the account’s macOS Keychain entry; New project adds it on macOS. API tokens go to Makosh Credential Vault when enabled, with a fallback copy in BB’s secret settings.
 
-Beside a thread, one **Git** tab sums up the copy: changes, pull request, CI, review, history, each opening in the panel. Pin a copy or a PR. Grant agents read or write.
+Beside a thread, one **Git** tab sums up the copy: changes, pull request, CI, review, history. Pin a copy or a PR. Grant agents read or write.

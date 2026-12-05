@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.21.0 — 2026-12-05
+
+Creating a pull request: values from the branch, a draft, reviewers.
+
+- **Defaults from the branch (`pullDefaults`, a read).** The Create pull request form opens with its fields filled in and editable. Title: the subject of the one commit above the base, else the branch name made readable (no `feature/`, `fix/`, `bugfix/`, `hotfix/`, `chore/`, no `-thr_…` or hash suffix, no leading issue number, capitalised, 220 characters at most). Description: the forge's template if the repository has one, else the commit subjects (30 at most, then "…and N more") with commit bodies of 600 characters at most; 8000 characters at most, cut with a note. Everything is read locally from Git (commits above `origin/<base>`, the template with `git show` at the base, else at HEAD); nothing goes to the forge. The form shows which template was used (or "No template") and the others it found.
+- **Templates.** Only fixed places are looked at: GitHub `.github/pull_request_template.md`, `pull_request_template.md`, `docs/pull_request_template.md` and `.github/PULL_REQUEST_TEMPLATE/*.md`; GitLab `.gitlab/merge_request_templates/Default.md` (else the first `*.md` there); Gitea `.gitea/pull_request_template.md` and the GitHub places; Azure DevOps `.azuredevops/`, `.vsts/`, `docs/` and the root `pull_request_template.md`. A file over 64 KiB is not read.
+- **Issue numbers.** From the branch name (`123-…`, `issue-123`, `gh-123`, also after `feature/`) and commit messages (`close[sd]`, `fix(es|ed)`, `resolve[sd]` + `#n`). Each gets a "Closes #n" check box, on by default; the line is not added if the text already has one. Azure DevOps gets none: `AB#n` links work items, which are not issues, and the form says so.
+- **Draft.** A check box. GitHub gets `draft: true`, Azure DevOps `isDraft: true`; Gitea and GitLab have no draft field at creation, so the title gets their own mark (`WIP: `, `Draft: `), the same one their review writes use. A forge that could not would show the check box off with the reason from `capabilities.ts` and be refused by the server (`PROVIDER_UNSUPPORTED`); none of the four needs that today.
+- **Reviewers.** A comma-separated field, checked against the name rule, ten at most. They are requested after the pull request exists, one by one through the existing review request. A failure does **not** undo the pull request: the result is a partial success (`OUTCOME_PARTIAL`) naming each reviewer that was not added and why, in the answer, in the Activity journal and in the notice after the preview. Azure DevOps takes reviewer identifiers (GUIDs); user names are refused before anything is created.
+- **Once only.** The preview shows `Draft · yes` and `Reviewers · …`. A preview is spent by its first publish: repeating it creates no second pull request and requests no reviewer again.
+- **Agents.** `git_workspace_local` may read `pullDefaults`; `git_dashboard_publish` may create a pull request with `draft: true`, and refuses `reviewers` (`ACCESS_DENIED`) — asking people to review is the owner's call.
+- Not done: the defaults are read once, for the base the form opens with (changing the base does not read them again); the "and N more" line is English wherever the interface is Russian, being text of the pull request; the CI template pull request (`ciFile`) is unchanged and has no draft or reviewers.
+- Not checked: nothing here has been sent to a live forge. Forge behaviour rests on API documentation (Azure's `isDraft` at creation is shown by the pull request object; the Gitea and GitLab title marks are the documented way) and on tests with a stand-in HTTP layer.
+
 ## 0.20.0 — 2026-12-05
 
 A check before every commit: secrets, large files and a commit straight onto the main branch.
