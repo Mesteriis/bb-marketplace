@@ -61,7 +61,9 @@ test("a file over the limit is found by its size, from Git", async () => {
   write("big.bin", Buffer.alloc(5 * 1024 * 1024 + 1, 1));
   write("ok.bin", Buffer.alloc(5 * 1024 * 1024, 1));
   git("add", "-A");
-  assert.deepEqual((await check()).findings, [{ kind: "large-file", rule: "large-file", path: "big.bin", size: 5 * 1024 * 1024 + 1 }]);
+  // ok.bin is at the limit, so it is not large; but its diff does not fit the scan, and that is said too.
+  assert.deepEqual((await check()).findings, [{ kind: "large-file", rule: "large-file", path: "big.bin", size: 5 * 1024 * 1024 + 1 },
+    { kind: "unscanned", rule: "diff-truncated", path: "ok.bin" }]);
 });
 
 test("a text file that is not UTF-8 still gets its other lines scanned file by file", async () => {
@@ -139,4 +141,33 @@ test("an agent may read the check but not carry a confirmation, and commit stays
   assert.equal(agentAllows({ kind: "commit", expected: token, message: "x" }, "write"), true);
   assert.equal(agentAllows({ kind: "commit", expected: token, message: "x", acknowledged: token }, "write"), false);
   assert.equal(gitAction.safeParse({ kind: "commit", expected: token, message: "x", acknowledged: "nope" }).success, false);
+});
+
+test("files beyond the per-file limit are named as unscanned, not skipped in silence", async () => {
+  const { gitRunner } = await import("../src/adapters/bb/git-process.ts");
+  const { commitCheck } = await import("../src/adapters/bb/commit-check-git.ts");
+  // A file that is not UTF-8 makes the whole diff unreadable, so the files are read one by one, up to the limit given here.
+  write("a-latin.txt", Buffer.from([0xe9, 0x0a]));
+  for (const name of ["b.txt", "c.txt", "d.txt", "e.txt"]) write(name, aws + "\n");
+  git("add", "-A");
+  const run = gitRunner(root);
+  const found = await commitCheck(run, { base: git("rev-parse", "HEAD^{tree}"), tree: git("write-tree"), branch: "feature/x", amend: false, perFileLimit: 2 });
+  assert.deepEqual(found.findings.filter(f => f.kind === "secret").map(f => f.kind === "secret" && f.path), ["b.txt"]);
+  assert.deepEqual(found.findings.filter(f => f.kind === "unscanned"), [{ kind: "unscanned", rule: "too-many-files", count: 3 }]);
+});
+
+test("a file whose diff is cut is an unscanned finding, and a commit of it needs the confirmation", async () => {
+  write("latin.txt", Buffer.from([0xe9, 0x0a]));
+  write("long.txt", "a\n".repeat(600_000) + aws + "\n");
+  git("add", "-A");
+  const found = (await check()).findings;
+  assert.deepEqual(found, [{ kind: "unscanned", rule: "diff-truncated", path: "long.txt" }]);
+  await assert.rejects(commit(), (error: Error) => error.message === "COMMIT_CHECK");
+  assert.ok((await commit({ acknowledged: (await check()).hash })).head);
+});
+
+test("a non-UTF-8 file alone is not a finding", async () => {
+  write("latin.txt", Buffer.from([0xe9, 0x0a]));
+  git("add", "-A");
+  assert.deepEqual((await check()).findings, []);
 });

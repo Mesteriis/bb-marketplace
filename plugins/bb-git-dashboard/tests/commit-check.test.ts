@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LARGE_FILE_BYTES, checkSummary, protectedBranchFinding, scanDiff, secretFileRule } from "../src/core/commit-check.ts";
+import { LARGE_FILE_BYTES, checkSummary, describeFindings, protectedBranchFinding, scanDiff, secretFileRule } from "../src/core/commit-check.ts";
 import { protectedBranchNames } from "../src/core/merge/branches.ts";
 
 // Fixture "secrets" are put together from parts: no literal in this file is a token of a real format.
@@ -49,7 +49,7 @@ test("assignments of a secret name to a real-looking value are found; placeholde
   const bad = ["password = \"correct-horse-battery\"", "const apiKey = 'abcdef123456789'", "DB_SECRET: \"s3cr3t-value-xyz\"", "api_key = \"abcdefghijk\"", "token=\"zzzzzzzzzzzz1\""];
   assert.equal(scanDiff(diffOf("c.ts", bad)).filter(f => f.rule === "assignment").length, bad.length);
   const fine = ["password = \"changeme\"", "password = \"xxxxxxxxxx\"", "token = \"your-token-here\"", "secret = \"<secret value>\"", "password = \"${PASSWORD_VALUE}\"",
-    "token = \"process.env.TOKEN_VALUE\"", "api_key = \"example-api-key-0\"", "password = \"short\"", "password = \"\"", "password = process.env.PASSWORD"];
+    "token = \"process.env.TOKEN_VALUE\"", "api_key = \"your_api_key_here\"", "password = \"short\"", "password = \"\"", "password = process.env.PASSWORD"];
   assert.deepEqual(scanDiff(diffOf("c.ts", fine)), []);
 });
 
@@ -76,4 +76,48 @@ test("the size limit is 5 MiB", () => { assert.equal(LARGE_FILE_BYTES, 5 * 1024 
 
 test("the summary names each kind once", () => {
   assert.deepEqual(checkSummary([{kind: "secret", rule: "x", path: "a"}, {kind: "secret", rule: "y", path: "b"}, {kind: "large-file", rule: "large-file", path: "c", size: 6e6}]), ["secret", "large-file"]);
+});
+
+// Review round: linear scanning, whole-value placeholders, unquoted assignments, quoted paths.
+const timed = (name: string, line: string) => test("a long line is scanned fast: " + name, () => {
+  const start = performance.now();
+  scanDiff(diffOf("big.min.js", [line]));
+  const took = performance.now() - start;
+  assert.ok(took < 200, name + " took " + Math.round(took) + " ms");
+});
+timed("200k letters", "a".repeat(200_000));
+timed("token x 20k repeated", ("\"tok" + "en\"").repeat(20_000));
+timed("password x 40k without a value", ("pass" + "word").repeat(40_000));
+timed("digits", "1".repeat(200_000));
+timed("name chars around a key word", "a".repeat(100_000) + "secret" + "b".repeat(100_000));
+
+test("a secret past the first 4096 characters of a line is still found when it is a known token format", () => {
+  assert.deepEqual(scanDiff(diffOf("x.js", ["a".repeat(10_000) + " " + aws])).map(f => f.rule), ["aws-access-key"]);
+});
+
+test("a placeholder is the whole value: MyExample is a finding, ${DB_PASSWORD} and $VAR are not", () => {
+  assert.equal(scanDiff(diffOf("c.ts", ["password = \"MyExample" + "Password1\""])).length, 1);
+  assert.equal(scanDiff(diffOf("c.ts", ["password = \"$ecret" + "Value1234\""])).length, 0, "$name is a variable reference");
+  assert.equal(scanDiff(diffOf("c.ts", ["password = \"${DB_PASSWORD}\"", "password = \"$DB_PASSWORD_VAR\"", "password = \"examples\"", "password = \"Example\""])).length, 0);
+});
+
+test("unquoted assignments: YAML and shell style, in files that are not prose", () => {
+  assert.deepEqual(scanDiff(diffOf("ci.yml", ["password: Zk9x" + "Qw3rTy7uIo1p", "PASSWORD=Zk9x" + "Qw3rTy7uIo1p"])).map(f => [f.line, f.rule]), [[1, "assignment"], [2, "assignment"]]);
+  assert.deepEqual(scanDiff(diffOf("ci.yml", ["password: ${{ secrets.X }}", "password: required", "password: ${DB_PASSWORD_LONG_NAME}", "token: process.env.SOME_TOKEN_VALUE", "password: this.config.password",
+    "password: short1"])), []);
+  assert.deepEqual(scanDiff(diffOf("notes.md", ["password: Zk9x" + "Qw3rTy7uIo1p"])), []);
+  assert.deepEqual(scanDiff(diffOf("notes.txt", ["PASSWORD=Zk9x" + "Qw3rTy7uIo1p"])), []);
+});
+
+test("a quoted path with octal escapes and a path with a space are read right", () => {
+  const cyr = "\"b/\\320\\272\\320\\273\\321\\216\\321\\207.ts\"";
+  const diff = ["diff --git a/x b/x", "--- /dev/null", "+++ " + cyr, "@@ -0,0 +1 @@", "+" + aws, "diff --git a/a b.txt b/a b.txt", "--- /dev/null", "+++ b/a b.txt\t", "@@ -0,0 +1 @@", "+" + aws].join("\n") + "\n";
+  assert.deepEqual(scanDiff(diff).map(f => f.path), ["ключ.ts", "a b.txt"]);
+  assert.deepEqual(scanDiff("diff --git a/x b/x\n--- /dev/null\n+++ \"b/t\\tab\\\"q.ts\"\n@@ -0,0 +1 @@\n+" + aws + "\n").map(f => f.path), ["t\tab\"q.ts"]);
+});
+
+test("unscanned findings are described without values and named in the summary", () => {
+  const list = [{kind: "unscanned", rule: "too-many-files", count: 5} as const, {kind: "unscanned", rule: "diff-truncated", path: "a/b.ts"} as const];
+  assert.deepEqual(checkSummary(list), ["unscanned"]);
+  assert.equal(describeFindings(list), "unscanned too-many-files (5 files not scanned)\nunscanned diff-truncated a/b.ts (only the first part was scanned)");
 });

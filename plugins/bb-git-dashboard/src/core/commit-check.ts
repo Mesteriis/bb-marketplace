@@ -11,7 +11,10 @@ export const LARGE_FILE_BYTES = 5 * 1024 * 1024;
 export type Finding =
   | {kind: "secret"; rule: string; path: string; line?: number}
   | {kind: "large-file"; rule: "large-file"; path: string; size: number}
-  | {kind: "protected-branch"; rule: "protected-branch"; branch: string};
+  | {kind: "protected-branch"; rule: "protected-branch"; branch: string}
+  /** Part of the change was not looked at for secrets: `count` files past the limit, or the one file whose diff was cut. */
+  | {kind: "unscanned"; rule: "too-many-files"; count: number}
+  | {kind: "unscanned"; rule: "diff-truncated"; path: string};
 export type FindingKind = Finding["kind"];
 export type SecretFinding = Extract<Finding, {kind: "secret"}>;
 
@@ -43,26 +46,67 @@ const tokens: {rule: string; pattern: RegExp}[] = [
   {rule: "google-api-key", pattern: /\bAIza[A-Za-z0-9_-]{35}/},
   {rule: "telegram-bot-token", pattern: /\b\d{8,10}:[A-Za-z0-9_-]{35}\b/},
 ];
-const assignment = /[A-Za-z0-9_.-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_.-]*["']?\s*[:=]\s*["']([^"'\r\n]{9,})["']/i;
+/** Assignments are looked for in the first characters of a line only; known token formats are looked for in all of it. */
+const ASSIGNMENT_SCAN = 4096;
+const MAX_KEYWORDS = 20;
+/** Names with these endings are prose: `password: value` there is a sentence, not a setting. */
+const prose = /\.(?:md|markdown|txt|rst|adoc)$/i;
+const keyword = /password|passwd|secret|token|api_?key/gi;
+// What follows a key word: a name tail (bounded), an optional quote, `:` or `=`, then a quoted value of 9 or more characters or an unquoted one of 12 or more.
+const afterKeyword = /[A-Za-z0-9_.-]{0,64}["']?\s*[:=]\s*(?:"([^"\r\n]{9,})"|'([^'\r\n]{9,})'|([A-Za-z0-9_+\/=.@!#%^*~-]{12,}))/y;
 const npmToken = /_authToken\s*=\s*(\S+)/;
-const placeholder = /^(?:changeme|change-me|x{3,}|your[-_ ]|<.*>|\$\{.*\}|\$[A-Za-z_]|\{\{.*\}\}|process\.env|env\.)|example|placeholder/i;
-const looksReal = (value: string) => !placeholder.test(value.trim());
+/** A placeholder is the value as a whole: `MyExamplePassword1` is not one. */
+const placeholder = /^(?:changeme|change-me|x{3,}|your[-_ ].*|<.*>|\$\{.*\}|\$[A-Za-z_][A-Za-z0-9_]*|\{\{.*\}\}|process\.env.*|env\..*|examples?|placeholder)$/i;
+/** An unquoted value that is only letters, dots and underscores is a name or a property path (`required`, `this.config.password`), not a secret. */
+const identifier = /^[A-Za-z_][A-Za-z_.]*$/;
+const looksReal = (value: string) => !placeholder.test(value.trim().replace(/^["']|["']$/g, ""));
+
+function assignmentRule(path: string, text: string): boolean {
+  const head = text.length > ASSIGNMENT_SCAN ? text.slice(0, ASSIGNMENT_SCAN) : text;
+  keyword.lastIndex = 0;
+  for (let count = 0; count < MAX_KEYWORDS; count++) {
+    const word = keyword.exec(head);
+    if (!word) return false;
+    afterKeyword.lastIndex = word.index + word[0].length;
+    const value = afterKeyword.exec(head);
+    if (!value) continue;
+    const quoted = value[1] ?? value[2];
+    if (quoted !== undefined) { if (looksReal(quoted)) return true; continue; }
+    const bare = value[3]!;
+    if (!prose.test(path) && !identifier.test(bare) && looksReal(bare)) return true;
+  }
+  return false;
+}
 
 function scanLine(path: string, line: number, text: string): SecretFinding[] {
   const hit = tokens.find(token => token.pattern.test(text));
   if (hit) return [{kind: "secret", rule: hit.rule, path, line}];
   if (baseName(path) === ".npmrc") {
-    const value = npmToken.exec(text)?.[1];
+    const value = npmToken.exec(text.length > ASSIGNMENT_SCAN ? text.slice(0, ASSIGNMENT_SCAN) : text)?.[1];
     if (value !== undefined && looksReal(value)) return [{kind: "secret", rule: "npmrc-token", path, line}];
   }
-  const value = assignment.exec(text)?.[1];
-  return value !== undefined && looksReal(value) ? [{kind: "secret", rule: "assignment", path, line}] : [];
+  return assignmentRule(path, text) ? [{kind: "secret", rule: "assignment", path, line}] : [];
 }
 
-/** The path a `+++ ` line names (null for /dev/null); Git quotes a path with odd characters in double quotes. */
+/** Git's C-style quoting inside double quotes: `\"`, `\\`, `\t`, `\n` and octal bytes (`\320\272`), which together are UTF-8. */
+function unquote(inner: string): string {
+  const bytes: number[] = [];
+  const encoder = new TextEncoder();
+  const simple: Record<string, number> = {t: 9, n: 10, r: 13, a: 7, b: 8, f: 12, v: 11, "\\": 92, "\"": 34};
+  for (let i = 0; i < inner.length; i++) {
+    const char = inner[i]!;
+    if (char !== "\\") { bytes.push(...encoder.encode(String.fromCodePoint(inner.codePointAt(i)!))); if (inner.codePointAt(i)! > 0xffff) i++; continue; }
+    const octal = /^[0-3][0-7]{2}/.exec(inner.slice(i + 1, i + 4));
+    if (octal) { bytes.push(parseInt(octal[0], 8)); i += 3; }
+    else { const next = inner[i + 1] ?? ""; bytes.push(simple[next] ?? next.charCodeAt(0)); i += 1; }
+  }
+  return new TextDecoder().decode(Uint8Array.from(bytes));
+}
+
+/** The path a `+++ ` line names (null for /dev/null). Git quotes an odd path in double quotes and ends a path with a space in it with a tab. */
 function newPath(rest: string): string | null {
   if (rest === "/dev/null") return null;
-  const bare = rest.startsWith("\"") && rest.endsWith("\"") ? rest.slice(1, -1).replace(/\\(.)/g, "$1") : rest;
+  const bare = rest.startsWith("\"") && rest.endsWith("\"") && rest.length > 1 ? unquote(rest.slice(1, -1)) : rest.replace(/\t$/, "");
   return bare.startsWith("b/") ? bare.slice(2) : bare;
 }
 
@@ -91,7 +135,9 @@ export function checkSummary(findings: readonly Finding[]): FindingKind[] {
 
 /** The findings as lines for an agent or a log: kind, path, line, never a value. At most `limit` lines. */
 export function describeFindings(findings: readonly Finding[], limit = 20): string {
-  const line = (finding: Finding) => finding.kind === "protected-branch"
+  const line = (finding: Finding) => finding.kind === "unscanned"
+    ? "unscanned " + finding.rule + (finding.rule === "too-many-files" ? " (" + finding.count + " files not scanned)" : " " + finding.path + " (only the first part was scanned)")
+    : finding.kind === "protected-branch"
     ? "protected-branch " + finding.branch + ": commit on a branch, not on " + finding.branch
     : finding.kind === "large-file" ? "large-file " + finding.path + " (" + finding.size + " bytes)"
     : "secret/" + finding.rule + " " + finding.path + (finding.line ? ":" + finding.line : "");

@@ -6,7 +6,7 @@ import { Icon } from "../system/icon.tsx";
 import type { Sequence } from "../merge/merge-actions.tsx";
 import { ConfirmDialog } from "../ci/confirm-dialog.tsx";
 import { Stash } from "./stash.tsx";
-import { CheckList, useCommitCheck, useKindWords } from "./commit-check.tsx";
+import { CheckFailed, CheckList, useCommitCheck, useKindWords } from "./commit-check.tsx";
 
 type RunGit = (action: GitAction) => Promise<GitResult>;
 type File = NonNullable<GitResult["files"]>[number];
@@ -70,7 +70,7 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
     return () => { active = false; };
   }, [outgoingOpen, state.upstream, run, revision, onError]);
 
-  const check = useCommitCheck(run, state.snapshot, amend, revision);
+  const {check, failed, retry} = useCommitCheck(run, state.snapshot, amend, revision);
   const found = check?.findings ?? [];
   const kinds = useKindWords(found);
   const typed = authorName.trim() && authorEmail.trim() ? {name: authorName.trim(), email: authorEmail.trim()} : null;
@@ -139,7 +139,8 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
           <input aria-label={t("pg.author-name")} placeholder={t("pg.author-name")} value={authorName} onChange={event => setAuthorName(event.target.value)}/>
           <input aria-label={t("pg.author-email")} placeholder={t("pg.author-email")} value={authorEmail} onChange={event => setAuthorEmail(event.target.value)}/>
         </details>}
-        {check === null && !!state.snapshot && <p className="g-muted" role="status">{t("pg.check-reading")}</p>}
+        {check === null && !failed && !!state.snapshot && <p className="g-muted" role="status">{t("pg.check-reading")}</p>}
+        {failed !== null && <CheckFailed reason={failed} retry={retry}/>}
         <CheckList findings={found}/>
         <div className="git-changes-commit-row">
           {state.author && !editAuthor ? <button type="button" className="git-changes-who" title={t("pg.author-edit") + " · " + state.author.email}

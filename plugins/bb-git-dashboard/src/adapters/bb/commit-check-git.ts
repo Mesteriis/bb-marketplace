@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { LARGE_FILE_BYTES, protectedBranchFinding, scanDiff, secretFileRule, type Finding } from "../../core/commit-check.ts";
 import type { GitRun } from "./git-process.ts";
 
-/** Most files whose diff is read one by one when the whole diff does not fit or is not text; the rest are checked by name and size only. */
+/** Most files whose diff is read one by one when the whole diff does not fit or is not text; the rest are reported as unscanned (checked by name and size only). */
 const PER_FILE_LIMIT = 2000;
 const DIFF_LIMIT = 8 * 1024 * 1024;
 const FILE_DIFF_LIMIT = 1024 * 1024;
@@ -36,25 +36,35 @@ async function sizes(git: GitRun, oids: string[]): Promise<Map<string, number>> 
   return map;
 }
 
-/** The added lines of the change, as a diff: whole when it fits, file by file when it does not (a file that is not UTF-8 text is not scanned). */
-async function addedText(git: GitRun, base: string, tree: string, files: Entry[]): Promise<string[]> {
+/**
+ * The added lines of the change, as a diff: whole when it fits, file by file when it does not (a file that is not UTF-8
+ * text is not scanned: it is binary for this purpose). What the per-file read could not look at is returned as findings:
+ * files past the limit, and each file whose diff was cut.
+ */
+async function addedText(git: GitRun, base: string, tree: string, files: Entry[], limit: number): Promise<{texts: string[]; unscanned: Finding[]}> {
   const whole = await git([...diffFlags, base, tree], {limit: DIFF_LIMIT, truncate: true}).catch((error: unknown) =>
     error instanceof Error && error.message === "GIT_UNSUPPORTED_ENCODING" ? null : Promise.reject(error));
-  if (whole && !whole.truncated) return [whole.text];
-  const out: string[] = [];
-  for (const file of files.slice(0, PER_FILE_LIMIT)) {
+  if (whole && !whole.truncated) return {texts: [whole.text], unscanned: []};
+  const texts: string[] = [];
+  const unscanned: Finding[] = [];
+  for (const file of files.slice(0, limit)) {
     const one = await git([...diffFlags, base, tree, "--", file.path], {limit: FILE_DIFF_LIMIT, truncate: true}).catch((error: unknown) =>
       error instanceof Error && error.message === "GIT_UNSUPPORTED_ENCODING" ? null : Promise.reject(error));
-    if (one) out.push(one.text);
+    if (!one) continue;
+    texts.push(one.text);
+    if (one.truncated) unscanned.push({kind: "unscanned", rule: "diff-truncated", path: file.path});
   }
-  return out;
+  if (files.length > limit) unscanned.push({kind: "unscanned", rule: "too-many-files", count: files.length - limit});
+  return {texts, unscanned};
 }
 
 /**
  * The commit check: what going from `base` to `tree` adds that should not go in unnoticed, and the hash that confirms
  * exactly these findings for exactly this tree. `amend` is part of the hash: the same tree is a different commit.
  */
-export async function commitCheck(git: GitRun, args: {base: string; tree: string; branch: string | null; amend: boolean}) {
+export async function commitCheck(git: GitRun, args: {base: string; tree: string; branch: string | null; amend: boolean;
+  /** Files whose diff is read one by one when the whole diff cannot be; the rest are reported as unscanned. Tests lower it. */
+  perFileLimit?: number}) {
   const files = await changedFiles(git, args.base, args.tree);
   const findings: Finding[] = [];
   const branch = protectedBranchFinding(args.branch);
@@ -69,9 +79,11 @@ export async function commitCheck(git: GitRun, args: {base: string; tree: string
   }
   const scanned = files.filter(file => !big.has(file.path));
   // A file too large to commit unnoticed is reported by its size; its text is not read.
-  for (const text of await addedText(git, args.base, args.tree, scanned)) {
+  const {texts, unscanned} = await addedText(git, args.base, args.tree, scanned, args.perFileLimit ?? PER_FILE_LIMIT);
+  for (const text of texts) {
     for (const found of scanDiff(text)) if (!big.has(found.path)) findings.push(found);
   }
+  findings.push(...unscanned);
   const unique = findings.filter((found, i) => findings.findIndex(other => JSON.stringify(other) === JSON.stringify(found)) === i);
   const hash = createHash("sha256").update(JSON.stringify([unique, args.tree, args.amend])).digest("hex");
   return {findings: unique, hash};
