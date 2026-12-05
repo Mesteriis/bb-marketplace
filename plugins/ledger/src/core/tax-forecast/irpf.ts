@@ -10,6 +10,9 @@ export function simplifiedAllowance(net: bigint, year: number, quarter: number) 
   return calculated > cap ? cap : calculated;
 }
 
+/** Model 130 of the direct method: 20 % of the net (art. 110 RIRPF); 19 % in 2027 by the turnover of 2025 (art. 101.11 LIRPF). */
+export const advanceRatePercent = { general: 20n, reduced2027: 19n } as const;
+
 export function directAdvance(input: DirectIrpf, year: number, quarter: number, issues: string[]) {
   if (input.activity === "other") {
     issues.push("unsupported-irpf-activity");
@@ -22,7 +25,7 @@ export function directAdvance(input: DirectIrpf, year: number, quarter: number, 
     else if (share >= 7000) return { status: "exempt" } as const;
   }
 
-  let rate = 20n;
+  let rate: bigint = advanceRatePercent.general;
   if (year === 2027) {
     const comparison = input.comparison;
     if (!comparison && input.ownerRatePercent !== undefined) {
@@ -32,10 +35,10 @@ export function directAdvance(input: DirectIrpf, year: number, quarter: number, 
     } else if (comparison.year !== 2025) {
       issues.push("invalid-comparison.year");
     } else if ("noActivity" in comparison) {
-      rate = 19n;
+      rate = advanceRatePercent.reduced2027;
     } else {
       const turnover = readMinor(comparison.annualizedTurnoverMinor, "comparison.annualizedTurnoverMinor", issues);
-      if (turnover !== null && turnover < 25_000_000n) rate = 19n;
+      if (turnover !== null && turnover < 25_000_000n) rate = advanceRatePercent.reduced2027;
       if (turnover !== null && turnover < 8_500_000n) {
         const differential = readMinor(comparison.differentialMinor, "comparison.differentialMinor", issues, true);
         if (differential !== null && differential < 0n) {
