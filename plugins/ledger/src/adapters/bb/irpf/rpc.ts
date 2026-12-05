@@ -34,5 +34,8 @@ export function registerIrpf(bb: BbPluginApi, irpf: Irpf, resolveActor: () => Ac
     "irpf.previewRule": input => run(() => irpf.previewRule(input)),
     "irpf.saveRule": input => run(actor => irpf.saveRule(actor, input)),
     "irpf.removeRule": ({ id }) => run(actor => irpf.removeRule(actor, id)),
+    "irpf.family": () => run(() => irpf.family()),
+    "irpf.saveFamily": input => run(actor => irpf.saveFamily(actor, input)),
+    "irpf.saveFiling": ({ year, filing }) => run(actor => irpf.saveFiling(actor, year, filing)),
   });
 }

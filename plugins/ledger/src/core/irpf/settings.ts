@@ -25,6 +25,8 @@ export const irpfYearSettings = z.strictObject({
   review: z.enum(["needs_review", "confirmed"]),
   /** The owner closed the year (the return is filed elsewhere): its deductions are frozen. Absent before thresholds. */
   closed: z.boolean().optional(),
+  /** Individual or joint filing (art. 84 LIRPF); absent — joint where open (F2). */
+  filing: z.enum(["individual", "joint"]).optional(),
 });
 export type IrpfYearSettings = z.output<typeof irpfYearSettings>;
 

@@ -38,7 +38,10 @@ function IrpfData({ call }: Pick<LedgerScreenProps, "call">) {
     schemas["irpf.rules"].output.parse(await call("irpf.rules", {})));
   const { data: russia, refresh: refreshRussia } = useFinanceData(async () =>
     russiaTaxRpcSchemas["russiaTax.year"].output.parse(await call("russiaTax.year", { year })));
-  const refreshAll = () => Promise.all([refreshDeductions(), refreshAnnual(), refreshSettings(), refreshResidence(), refreshRules(), refreshRussia()]);
+  const { data: family, refresh: refreshFamily } = useFinanceData(async () =>
+    schemas["irpf.family"].output.parse(await call("irpf.family", {})));
+  const refreshAll = () => Promise.all([refreshDeductions(), refreshAnnual(), refreshSettings(), refreshResidence(), refreshRules(), refreshRussia(),
+    refreshFamily()]);
   const shown = useRef(year);
   useEffect(() => {
     if (shown.current !== year) void refreshAll();
@@ -71,6 +74,15 @@ function IrpfData({ call }: Pick<LedgerScreenProps, "call">) {
     }}
     saveResidence={async value => {
       await explained(call("irpf.saveResidence", value));
+      await refreshAll();
+    }}
+    family={family}
+    saveFamily={async value => {
+      await explained(call("irpf.saveFamily", value));
+      await refreshAll();
+    }}
+    saveFiling={async (value, filing) => {
+      await explained(call("irpf.saveFiling", { year: value, filing }));
       await refreshAll();
     }} />;
 }

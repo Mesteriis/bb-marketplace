@@ -8,6 +8,7 @@ import { Notice } from "../kit/notice.tsx";
 import { Tabs } from "../kit/tabs.tsx";
 import { YearSwitcher } from "../kit/year-switcher.tsx";
 import { AnnualBlock } from "./annual.tsx";
+import type { FilingActions } from "./filing.tsx";
 import { AssetsBlock } from "./assets.tsx";
 import { DeductionsBlock } from "./deductions.tsx";
 import { RussiaBlock } from "./russia.tsx";
@@ -17,7 +18,7 @@ import "./irpf.css";
 export type Data<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
 export type ResidenceRow = TaxResidence & { stored: boolean };
 
-export interface IrpfScreenProps {
+export interface IrpfScreenProps extends FilingActions {
   year: number;
   setYear(year: number): void;
   deductions: Data<DeductionsView>;

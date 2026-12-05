@@ -62,6 +62,8 @@
 .ledger-budget-count dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ledger-budget-total { margin: 0; font-size: var(--ledger-text, 13px); font-weight: 650; }
 .ledger-budget-card dd { white-space: normal; text-align: end; }
+/* «Испания», «Россия» are read whole: the region keeps its width, the line beside it wraps. */
+.ledger-budget-card dt { flex: none; overflow-wrap: normal; }
 
 /* Four figures of a half-width region read as two pairs, not three and a straggler. */
 @container (min-width: 441px) and (max-width: 719px) {
@@ -76,3 +78,20 @@
 @container (min-width: 1000px) {
   .ledger-budget-regions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* «Цели» и «Прогноз». */
+.ledger-budget-plan { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; }
+.ledger-budget-row[data-archived] .ledger-budget-row-title { color: var(--ledger-muted, inherit); }
+.ledger-budget-sum small[data-tone="warning"], .ledger-forecast-end[data-tone="warning"] { color: var(--warning-text, var(--warning, light-dark(#8a5600, #eac178))); }
+.ledger-budget-sum small[data-tone="success"] { color: var(--success-text, var(--success, light-dark(#17724d, #7bdcaa))); }
+.ledger-forecast-end[data-tone="error"] { color: var(--destructive-text, var(--destructive, light-dark(#b42318, #ff9b8f))); }
+.ledger-forecast-line { display: block; inline-size: 100%; block-size: 120px; overflow: visible; }
+.ledger-forecast-below { fill: var(--destructive-text, var(--destructive, light-dark(#b42318, #ff9b8f))); opacity: 0.08; }
+.ledger-forecast-zero { stroke: var(--ledger-line, GrayText); stroke-width: 1; }
+.ledger-forecast-base, .ledger-forecast-scenario { fill: none; stroke: var(--ledger-accent, Highlight); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.ledger-forecast-scenario { stroke-dasharray: 6 4; opacity: 0.8; }
+.ledger-budget-card-plan { color: var(--ledger-muted, inherit); }
+
+/* Sums break between words («· по среднему»), never inside a number: its spaces are no-break ones. */
+.ledger-forecast-table .ledger-data-table td, .ledger-forecast-table .ledger-data-table td::before { overflow-wrap: normal; }
+.ledger-forecast-table .ledger-button { white-space: nowrap; }

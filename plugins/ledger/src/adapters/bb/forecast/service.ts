@@ -1,0 +1,124 @@
+// The 12-month forecast over the budget, the goals, the balances and the tax deadlines; Spain and Russia apart. A
+// scenario is counted beside the base and never saved; reads write nothing.
+import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
+import type { StoredBalance } from "../../../core/accounts/balances.ts";
+import { mandatoryMonth, type MandatoryMonth } from "../../../core/budget/mandatory.ts";
+import { regionLines, mainCurrency } from "../../../core/cashflow/balances.ts";
+import { forecastMonthList, forecastMonths, type ExpectedReceipt, type PayslipFigure } from "../../../core/forecast/build.ts";
+import type { ForecastCardView, ForecastView } from "../../../core/forecast/contract.ts";
+import { forecastRegion, type ForecastScenario, type GoalPlan } from "../../../core/forecast/forecast.ts";
+import type { GoalView } from "../../../core/goals/progress.ts";
+import type { Region } from "../../../core/personal/summary.ts";
+import type { Budget } from "../budget/service.ts";
+import type { BudgetTaxes } from "../budget/taxes.ts";
+
+export type ForecastDeps = {
+  today(): string;
+  budget: Pick<Budget, "plan">;
+  goals: { active(): Promise<GoalView[]> };
+  accounts: { views(): AccountView[]; balances(): StoredBalance[] };
+  taxes?: ((month: string) => Promise<BudgetTaxes>) & { ready?(month: string): Promise<BudgetTaxes> | null };
+  invoices(): ExpectedReceipt[];
+  payslips(): PayslipFigure[];
+};
+
+const regions = ["ES", "RU"] as const;
+
+export function createForecast(deps: ForecastDeps) {
+  /** Everything both regions build on; `wait: false` — the tax deadlines only when already counted (the overview card). */
+  async function gather(wait: boolean) {
+    const months = forecastMonthList(deps.today());
+    const notes = new Set<string>();
+    let taxesCounted = true;
+    let past: BudgetTaxes["past"];
+    // The tax deadlines and the budget's facts share one labelling pass per data version: asked together, not one after
+    // the other.
+    const taxesRead = Promise.all(months.map(async month => {
+      if (!deps.taxes) return [];
+      let value: BudgetTaxes;
+      if (!wait) {
+        const ready = deps.taxes.ready?.(month) ?? null;
+        if (!ready) {
+          taxesCounted = false;
+          return [];
+        }
+        value = await ready;
+      } else {
+        value = await deps.taxes(month);
+        for (const note of value.notes) notes.add(note);
+      }
+      past ??= value.past;
+      return value.rows;
+    }));
+    const [plan, taxes] = await Promise.all([deps.budget.plan(), taxesRead]);
+    const { today } = plan;
+    const mandatory: MandatoryMonth[] = months.map((month, index) =>
+      mandatoryMonth({ month, today, categories: plan.categories, recurring: plan.payments, taxes: taxes[index], credits: plan.credits }));
+    const goals = await deps.goals.active();
+    const views = deps.accounts.views();
+    const money = regionLines(views.map(view => ({ id: view.id, title: accountTitle(view), country: view.country, kind: view.kind, purpose: view.purpose,
+      currencies: view.currencies, closedOn: view.closedOn, archived: view.archived })), deps.accounts.balances(), today);
+    return { plan, months, mandatory, goals, money, notes, taxesCounted, past };
+  }
+
+  function regionInput(region: Region, data: Awaited<ReturnType<typeof gather>>) {
+    const { plan, months, mandatory, goals, money } = data;
+    const currency = mainCurrency[region];
+    const total = money[region].totals.find(row => row.currency === currency);
+    const known = money[region].lines.some(line => line.currency === currency && line.minor !== null);
+    const own = goals.filter(row => row.region === region);
+    const saved = own.reduce((sum, row) => sum + BigInt(row.savedMinor ?? "0"), 0n);
+    const opening = known && total ? {
+      minor: (BigInt(total.minor) - saved).toString(),
+      lines: [{ label: total.partial ? "На счетах (не по всем счетам есть выписка)" : "На счетах", minor: total.minor },
+        ...saved ? [{ label: "Накоплено в целях", minor: (-saved).toString() }] : []],
+    } : { minor: null, lines: [] };
+    const inputs = forecastMonths({ today: plan.today, region, operations: plan.operations, categories: plan.categories, mandatoryRefs: plan.refs,
+      waitingRefs: plan.waitingRefs, limits: plan.limits, mandatory: new Map(months.map((month, index) => [month, mandatory[index][region]])),
+      receipts: region === "ES" ? deps.invoices() : [], payslips: region === "RU" ? deps.payslips() : [],
+      ...region === "ES" && data.past ? { pastTaxes: data.past } : {} });
+    const plans: GoalPlan[] = own.filter(row => row.state !== "reached" && row.contribution && row.contribution.minor !== "0")
+      .map(row => ({ id: row.id, title: row.title, minor: row.contribution!.minor, lastMonth: row.deadline ? row.deadline.slice(0, 7) : null,
+        leftMinor: row.leftMinor, savedMinor: row.savedMinor }));
+    // Goals without a contribution still hold their saved money for the cushion check.
+    const idle = own.filter(row => !plans.some(item => item.id === row.id))
+      .map(row => ({ id: row.id, title: row.title, minor: "0", lastMonth: null, leftMinor: "0", savedMinor: row.savedMinor }));
+    const cushion = own.find(row => row.kind === "cushion")?.targetMinor ?? null;
+    return { region, opening, months: inputs, goals: [...plans, ...idle], cushionMinor: cushion };
+  }
+
+  return {
+    async view(scenario?: ForecastScenario): Promise<ForecastView> {
+      const data = await gather(true);
+      const pair = (region: Region) => {
+        const input = regionInput(region, data);
+        const touched = scenario && (scenario.region === region || (scenario.exchange?.[region] ?? null) !== null);
+        return { base: forecastRegion(input), scenario: touched ? forecastRegion(input, scenario) : null };
+      };
+      const notes = [...data.notes];
+      for (const region of regions) {
+        if (!data.money[region].lines.some(line => line.currency === mainCurrency[region] && line.minor !== null)) {
+          notes.push(`${region === "ES" ? "Испания" : "Россия"}: нет данных об остатках — остатки месяцев не считаются.`);
+        }
+      }
+      return { today: data.plan.today, months: data.months, ES: pair("ES"), RU: pair("RU"), notes,
+        goals: data.goals.filter(row => row.state !== "reached").map(row => ({ id: row.id, title: row.title, region: row.region })) };
+    },
+
+    /** «Обзор»: the nearest goal and the first dip by region; the tax deadlines only when already counted. */
+    async card(): Promise<ForecastCardView> {
+      const data = await gather(false);
+      const region = (name: Region) => {
+        const own = data.goals.filter(row => row.region === name && row.state !== "reached")
+          .sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || a.title.localeCompare(b.title, "ru"));
+        const goal = own[0] ?? null;
+        const forecast = forecastRegion(regionInput(name, data));
+        return { currency: mainCurrency[name], firstDip: forecast.firstDip,
+          goal: goal && { title: goal.title, savedMinor: goal.savedMinor, targetMinor: goal.targetMinor, deadline: goal.deadline, state: goal.state } };
+      };
+      return { taxes: data.taxesCounted || !deps.taxes, ES: region("ES"), RU: region("RU") };
+    },
+  };
+}
+
+export type Forecast = ReturnType<typeof createForecast>;

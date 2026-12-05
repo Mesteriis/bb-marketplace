@@ -2,6 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 import { cashRpcSchemas } from "../../../core/accounts/cash-contract.ts";
 import { budgetRpcSchemas } from "../../../core/budget/contract.ts";
+import { forecastRpcSchemas } from "../../../core/forecast/contract.ts";
+import { goalsRpcSchemas } from "../../../core/goals/contract.ts";
+import type { BudgetTab } from "../../../ui/budget/index.tsx";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { BudgetScreen } from "../../../ui/budget/index.tsx";
 import { BudgetCard } from "../../../ui/budget/card.tsx";
@@ -20,6 +23,31 @@ async function explained<T>(request: Promise<T>) {
   }
 }
 const thisMonth = () => civilDay(new Date(), "Europe/Madrid").slice(0, 7);
+type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
+
+/** Loaded the first time `active` turns on (a tab opened), then kept; `refresh` loads it again with the latest inputs. */
+function useLazyData<T>(load: () => Promise<T>, active: boolean) {
+  const [data, setData] = useState<Resource<T>>({ status: "loading" });
+  const sequence = useRef(0);
+  const loaded = useRef(false);
+  const latest = useRef(load);
+  latest.current = load;
+  async function refresh() {
+    loaded.current = true;
+    const started = ++sequence.current;
+    try {
+      const value = await latest.current();
+      if (started === sequence.current) setData({ status: "ready", value });
+    } catch (error) {
+      if (started === sequence.current) setData({ status: "error", message: error instanceof Error ? error.message : "Не удалось загрузить данные Ledger." });
+    }
+  }
+  useEffect(() => {
+    if (active && !loaded.current) void refresh();
+  }, [active]);
+  useEffect(() => () => { sequence.current++; }, []);
+  return { data, refresh: () => loaded.current ? refresh() : Promise.resolve() };
+}
 
 export function ConnectedBudget({ call, session, navigate, setContext }: LedgerScreenProps) {
   if (!session.scopes.includes("archive")) return <Notice tone="warning">Бюджет доступен с правом на архив.</Notice>;
@@ -35,11 +63,33 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
     if (shown.current !== month) void refresh();
     shown.current = month;
   }, [month]);
+  const [tab, setTab] = useState<BudgetTab>("month");
+  const [showArchived, setShowArchived] = useState(false);
+  const [forecastRegion, setForecastRegion] = useState<"ES" | "RU">("ES");
+  const scenario = useRef<object | null>(null);
+  const goals = useLazyData(async () => goalsRpcSchemas["goals.list"].output.parse(
+    await call("goals.list", { includeArchived: showArchived })), tab === "goals");
+  const forecast = useLazyData(async () => forecastRpcSchemas["forecast.view"].output.parse(
+    await explained(call("forecast.view", scenario.current ? { scenario: scenario.current } : {}))), tab === "forecast");
+  const archivedShown = useRef(showArchived);
+  useEffect(() => {
+    if (archivedShown.current !== showArchived) void goals.refresh();
+    archivedShown.current = showArchived;
+  }, [showArchived]);
   const change = async (method: string, input: object) => {
     await explained(call(method, input));
-    await refresh();
+    await Promise.all([refresh(), goals.refresh(), forecast.refresh()]);
   };
   return <BudgetScreen month={month} onMonth={setMonth} data={data}
+    tab={tab} onTab={setTab} goals={goals.data} showArchived={showArchived} onShowArchived={setShowArchived}
+    forecast={forecast.data} forecastRegion={forecastRegion} onForecastRegion={setForecastRegion}
+    onScenario={value => {
+      scenario.current = value;
+      void forecast.refresh();
+    }}
+    saveGoal={input => change("goals.save", input)}
+    archiveGoal={(id, archived) => change("goals.archive", { id, archived })}
+    allocate={(account, rows) => change("goals.allocate", { account, rows })}
     proposeLimits={async region => budgetRpcSchemas["budget.proposeLimits"].output.parse(
       await explained(call("budget.proposeLimits", { month, region })))}
     saveLimits={(region, from, limits) => change("budget.saveLimits", { region, from, limits })}
@@ -78,5 +128,7 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
 export function ConnectedBudgetCard({ call, navigate }: Pick<LedgerScreenProps, "call" | "navigate">) {
   const { data } = useFinanceData(async () =>
     budgetRpcSchemas["budget.card"].output.parse(await call("budget.card", { month: thisMonth() })));
-  return <BudgetCard data={data} open={() => navigate("budget")} />;
+  // The nearest goal and the first dip: a light read of its own, after the budget card.
+  const { data: plan } = useFinanceData(async () => forecastRpcSchemas["forecast.card"].output.parse(await call("forecast.card", {})));
+  return <BudgetCard data={data} plan={plan} open={() => navigate("budget")} />;
 }

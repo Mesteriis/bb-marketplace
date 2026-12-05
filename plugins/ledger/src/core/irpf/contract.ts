@@ -6,6 +6,7 @@ import { vatBasis, vatTreatment } from "../spain-tax/contract.ts";
 import { taxResidence } from "../spain-tax/residence.ts";
 import { assetGroup, fixedAsset } from "./assets.ts";
 import { lowValueRule, lowValueRuleWire } from "./low-value.ts";
+import { familyStatus, filingKind } from "./family.ts";
 import { irpfYearSettings } from "./settings.ts";
 
 const signedMinor = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u);
@@ -81,6 +82,20 @@ export type AssetPreview = z.output<typeof assetPreview>;
 export const annualLine = z.strictObject({ key: z.string(), label: z.string(), minor: signedMinor.nullable(), note: z.string().nullable() });
 const scaleResult = z.strictObject({ label: z.string(), scaleMinor: unsignedMinor, minimumScaleMinor: unsignedMinor, cuotaMinor: unsignedMinor });
 
+const filingVariant = z.strictObject({ baseMinor: unsignedMinor, minimumMinor: unsignedMinor, cuotaMinor: unsignedMinor.nullable(),
+  resultMinor: signedMinor.nullable() });
+/** Individual and joint filing side by side (art. 84 LIRPF); the main result follows `selected`. */
+export const filingView = z.strictObject({
+  available: z.boolean(), selected: z.enum(["individual", "joint"]),
+  /** `false` — the variant is the default, not the owner's word. */
+  chosen: z.boolean(), reason: z.string().nullable(),
+  individual: filingVariant,
+  joint: filingVariant.extend({ reductionMinor: unsignedMinor, unusedMinor: unsignedMinor, spouseIncomeMinor: unsignedMinor }).nullable(),
+  /** Joint − individual result: below zero joint pays less. */
+  differenceMinor: signedMinor.nullable(), children: z.int().nonnegative(),
+});
+export type FilingView = z.output<typeof filingView>;
+
 export const annualView = z.strictObject({
   year, review: needsReview,
   /** `non_resident` — the year's residence is not Spain; `unsupported` — no scales for the year. */
@@ -111,6 +126,7 @@ export const annualView = z.strictObject({
        * result is this one. */
       resultWithMinor: signedMinor, included: z.boolean(), complete: z.boolean() }),
   ]),
+  filing: filingView,
   assumptions: z.string().array(), notes: z.string().array(),
 });
 export type AnnualView = z.output<typeof annualView>;
@@ -155,4 +171,9 @@ export const irpfRpcSchemas = {
   "irpf.saveRule": { input: lowValueRuleWire, output: z.strictObject({ rule: lowValueRule, changed: z.boolean() }) },
   "irpf.removeRule": { input: z.strictObject({ id: z.string().min(1).max(256) }), output: z.strictObject({ removed: z.boolean() }) },
   "irpf.saveResidence": { input: taxResidence, output: z.strictObject({ residence: taxResidence, changed: z.boolean() }) },
+  /** The family questionnaire; `stored: false` — not filled yet. */
+  "irpf.family": { input: z.strictObject({}), output: z.strictObject({ family: familyStatus.nullable(), stored: z.boolean() }) },
+  "irpf.saveFamily": { input: familyStatus, output: z.strictObject({ family: familyStatus, changed: z.boolean() }) },
+  /** The year's filing; refused for a closed year, a year with a filed 100, or where joint is not open. */
+  "irpf.saveFiling": { input: z.strictObject({ year, filing: filingKind }), output: z.strictObject({ year, filing: filingKind, changed: z.boolean() }) },
 } as const;

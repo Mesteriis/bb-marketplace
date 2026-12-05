@@ -12,12 +12,16 @@ import type { CashflowState } from "../cashflow/rpc.ts";
 
 export type BudgetTaxDeps = CashflowSourceDeps & {
   /** Model 100 of a year: to pay (positive) or back; `null` — not counted. */
-  annual?(year: number): Promise<string | null>;
+  annual?(year: number, known?: KnownTarget): Promise<string | null>;
   /** The cashflow «Обзор» counts already (same data version and day): the target is not built a second time. */
   cashflow?(): Promise<CashflowState>;
 };
-export type BudgetTaxes = { rows: TaxDue[]; notes: string[]; reserve: { months: string[]; minor: string } | null };
-type Base = BudgetTaxes & { paid: Parameters<typeof settleTaxes>[1] };
+/** The cashflow input and the tax target already counted for this data version: model 100 of that year reuses them. */
+export type KnownTarget = { input: CashflowInput; target: ReturnType<typeof cashflowView>["taxTarget"] };
+export type BudgetTaxes = { rows: TaxDue[]; notes: string[]; reserve: { months: string[]; minor: string } | null;
+  /** Past quarters, oldest first: 130 of the tax target (filed, else accrued) and 303 paid by the AEAT archive. */
+  past?: { m130: string[]; m303: string[] } };
+type Base = BudgetTaxes & { paid: Parameters<typeof settleTaxes>[1]; known?: KnownTarget };
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 const shift = (month: string, by: number) => {
@@ -41,12 +45,12 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
     let rows = own.rows;
     let notes = own.notes;
     if ((index === 6 || index === 11) && deps.annual) {
-      if (!annual.has(year)) annual.set(year, yearRows(year - 1));
+      if (!annual.has(year)) annual.set(year, yearRows(year - 1, own.known));
       const extra = await annual.get(year)!;
       rows = [...rows, ...extra.rows];
       notes = [...notes, ...extra.notes];
     }
-    return { rows: settleTaxes(rows, own.paid), notes, reserve: own.reserve && own.reserve.months.includes(month) ? own.reserve : null };
+    return { rows: settleTaxes(rows, own.paid), notes, reserve: own.reserve && own.reserve.months.includes(month) ? own.reserve : null, past: own.past };
   }
 
   /** Only what is counted already for this data version and day; `null` — nothing yet (the overview card does not wait). */
@@ -54,9 +58,9 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
     return base?.stamp === `${version()}:${deps.today()}` ? read(month) : null;
   }
 
-  async function yearRows(year: number) {
+  async function yearRows(year: number, known?: KnownTarget) {
     try {
-      return { rows: annualTaxRows(year, await deps.annual!(year)), notes: [] };
+      return { rows: annualTaxRows(year, await deps.annual!(year, known)), notes: [] };
     } catch (error) {
       return { rows: [], notes: [`Модель 100 за ${year} не посчитана: ${message(error)}`] };
     }
@@ -76,7 +80,7 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
         view = cashflowView(input.vat || !deps.vatLine ? input : { ...input, vatLine: vat });
       }
     } catch (error) {
-      return { rows, notes: [`Налоговые сроки не посчитаны: ${message(error)}`], reserve: null, paid: { archive: [], bank: [] } };
+      return { rows, notes: [`Налоговые сроки не посчитаны: ${message(error)}`], reserve: null, paid: { archive: [], bank: [] }, past: { m130: [], m303: [] } };
     }
     const target = view.taxTarget;
     rows.push(...quarterTaxRows(target.year, target.quarters));
@@ -104,7 +108,25 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
       for (let at = month; at <= until && months.length < 24; at = shift(at, 1)) months.push(at);
       reserve = { months, minor: (BigInt(aside.monthlyMinor) + BigInt(aside.overdueMinor)).toString() };
     }
-    return { rows, notes: [], reserve, paid: { archive, bank } };
+    // Past quarters for the forecast's quarters ahead, across the turn of the year: 130 of earlier years as the AEAT archive
+    // paid them, then what the tax target says of its own year (filed, else accrued); 303 as the archive paid it.
+    const paid130 = new Map<string, bigint>();
+    for (const row of archive) {
+      if (row.model !== "130" || row.quarter === null || row.year >= target.year) continue;
+      const key = `${row.year}-${row.quarter}`;
+      paid130.set(key, (paid130.get(key) ?? 0n) + BigInt(row.minor));
+    }
+    const m130 = [...[...paid130].sort(([a], [b]) => a.localeCompare(b)).map(([, minor]) => minor.toString()),
+      ...target.quarters.filter(row => row.dueOn < input.today && row.state !== "before_start")
+        .flatMap(row => { const value = row.filedMinor ?? row.accruedMinor; return value === null ? [] : [value]; })];
+    const quotas = new Map<string, bigint>();
+    for (const row of archive) {
+      if (row.model !== "303" || row.quarter === null) continue;
+      const key = `${row.year}-${row.quarter}`;
+      quotas.set(key, (quotas.get(key) ?? 0n) + BigInt(row.minor));
+    }
+    const m303 = [...quotas].sort(([a], [b]) => a.localeCompare(b)).map(([, minor]) => minor.toString());
+    return { rows, notes: [], reserve, paid: { archive, bank }, past: { m130, m303 }, known: { input, target } };
   }
 
   return Object.assign(read, { ready });

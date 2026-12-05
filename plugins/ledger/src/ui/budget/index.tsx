@@ -1,6 +1,12 @@
-// «Бюджет»: the month's family budget, Spain and Russia apart, with the mandatory payments, the limits and cash.
+// «Бюджет»: the month's family budget, Spain and Russia apart, with the mandatory payments, the limits and cash; the
+// savings goals and the 12-month forecast on their own tabs.
 import { useState } from "react";
 import type { BudgetMonthView } from "../../core/budget/contract.ts";
+import type { ForecastView } from "../../core/forecast/contract.ts";
+import type { GoalsListView } from "../../core/goals/contract.ts";
+import { Tabs } from "../kit/tabs.tsx";
+import { ForecastPanel, type ForecastActions } from "./forecast.tsx";
+import { GoalsPanel, type GoalActions } from "./goals.tsx";
 import { MonthSwitcher } from "../kit/month-switcher.tsx";
 import { Notice } from "../kit/notice.tsx";
 import { CashCountDialog, type CashActions } from "./cash-count.tsx";
@@ -13,7 +19,16 @@ import "./budget.css";
 type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
 type Region = "ES" | "RU";
 
-export interface BudgetScreenProps extends LimitActions, CashActions, CashBlockActions, ExchangeActions {
+export type BudgetTab = "month" | "goals" | "forecast";
+export interface BudgetScreenProps extends LimitActions, CashActions, CashBlockActions, ExchangeActions, GoalActions, ForecastActions {
+  tab: BudgetTab;
+  onTab(tab: BudgetTab): void;
+  goals: Resource<GoalsListView>;
+  showArchived: boolean;
+  onShowArchived(value: boolean): void;
+  forecast: Resource<ForecastView>;
+  forecastRegion: Region;
+  onForecastRegion(region: Region): void;
   month: string;
   onMonth(month: string): void;
   data: Resource<BudgetMonthView>;
@@ -40,7 +55,22 @@ export function BudgetScreen(props: BudgetScreenProps) {
     }
   };
   const view = data.status === "ready" ? data.value : null;
-  return <section className="ledger-budget" aria-label="Бюджет месяца">
+  return <section className="ledger-budget" aria-label="Бюджет">
+    <Tabs label="Разделы бюджета" active={props.tab} onChange={id => props.onTab(id as BudgetTab)}
+      tabs={[{ id: "month", label: "Месяц" }, { id: "goals", label: "Цели" }, { id: "forecast", label: "Прогноз" }]}>
+      {error && props.tab !== "month" && <Notice tone="error">{error}</Notice>}
+      {props.tab === "goals" && <GoalsPanel data={props.goals} archived={props.showArchived} onArchived={props.onShowArchived} actions={props}
+        act={run => void act(run)} />}
+      {props.tab === "forecast" && <ForecastPanel data={props.forecast} region={props.forecastRegion} onRegion={props.onForecastRegion} actions={props} />}
+      {props.tab === "month" && <MonthTab {...props} open={open} setOpen={setOpen} error={error} act={act} />}
+    </Tabs>
+  </section>;
+}
+
+function MonthTab(props: BudgetScreenProps & { open: Open | null; setOpen(open: Open | null): void; error: string; act(run: () => Promise<void>): Promise<void> }) {
+  const { data, month, open, setOpen, error, act } = props;
+  const view = data.status === "ready" ? data.value : null;
+  return <div className="ledger-budget-plan" aria-label="Бюджет месяца" role="region">
     <div className="ledger-budget-toolbar">
       <MonthSwitcher label="Месяц бюджета" month={month} onChange={props.onMonth} disabled={data.status === "loading"} />
       <p className="ledger-overview-muted">Испания и Россия отдельно, без пересчёта валют.</p>
@@ -65,5 +95,5 @@ export function BudgetScreen(props: BudgetScreenProps) {
       actions={props} onClose={() => setOpen(null)} />}
     {view && open?.kind === "count" && <CashCountDialog wallet={view[open.region].cash.wallets.find(row => row.id === open.wallet)!}
       today={view.today} categories={view.categories} actions={props} onClose={() => setOpen(null)} />}
-  </section>;
+  </div>;
 }

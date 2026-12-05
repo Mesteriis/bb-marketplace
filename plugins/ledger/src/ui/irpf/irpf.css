@@ -31,3 +31,9 @@
   padding: 0; border: 0; min-width: 0; }
 .ledger-irpf .ledger-irpf-groups legend { padding: 0; margin-block-end: var(--ledger-space-1, 4px); color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px);
   font-weight: 650; }
+
+/* «Индивидуальная» is read whole: the stacked caption takes its width, never breaks the word. */
+.ledger-filing-table .ledger-data-table td, .ledger-filing-table .ledger-data-table td::before { overflow-wrap: normal; }
+@container (max-width: 640px) {
+  .ledger-filing-table .ledger-data-table td { grid-template-columns: max-content minmax(0, 1fr); }
+}

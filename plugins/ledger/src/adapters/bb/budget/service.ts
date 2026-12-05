@@ -5,7 +5,7 @@ import { accountTitle, type AccountView } from "../../../core/accounts/model.ts"
 import { balanceSummary, type StoredBalance } from "../../../core/accounts/balances.ts";
 import type { BudgetMonthView } from "../../../core/budget/contract.ts";
 import { budgetCurrency, shiftMonth, type BudgetOperation } from "../../../core/budget/flows.ts";
-import { proposeLimits, uncategorizedShare, versionFor, type LimitVersion } from "../../../core/budget/limits.ts";
+import { limitsIn, proposeLimits, uncategorizedShare, versionFor, type LimitVersion } from "../../../core/budget/limits.ts";
 import {
   mandatoryByDefault, mandatoryMonth, mandatoryRefs, type CreditDebt, type RecurringPayment, type TaxDue,
 } from "../../../core/budget/mandatory.ts";
@@ -99,7 +99,44 @@ export function createBudget(deps: BudgetDeps) {
     if (found.hidden && !allowHidden) throw new BudgetError("invalid", "Категория скрыта.");
   }
 
+  /** Cash deposits waiting for the owner's word: out of income and spending until then. */
+  // Counted once per gathered rows (one data version): the month, the card, the plan and the goals ask the same.
+  const waiting = new WeakMap<readonly PersonalOperation[], Set<string>>();
+  const waitingOf = (rows: readonly PersonalOperation[]) => {
+    let found = waiting.get(rows);
+    if (!found) {
+      found = new Set(deps.cash.suggestionsOf(rows).filter(row => row.kind === "deposit")
+        .map(row => JSON.stringify([row.operation.account, row.operation.id])));
+      waiting.set(rows, found);
+    }
+    return found;
+  };
+
   return {
+    /** What the forecast builds on: the labelled operations, regular payments, limits and credit cards (read only). */
+    async plan() {
+      const { rows, categories, payments, refs, operations } = await facts();
+      return { today: deps.today(), categories, payments, refs, operations, waitingRefs: waitingOf(rows), limits: store.limits(), credits: credits() };
+    },
+
+    /**
+     * A cushion's base of this month by region: the regular mandatory payments (paid, expected, overdue; without the tax
+     * deadlines and the credit card) and the budget by limits. `null` — neither.
+     */
+    async cushionBase() {
+      const today = deps.today();
+      const month = today.slice(0, 7);
+      const { categories, payments } = await facts();
+      const mandatory = mandatoryMonth({ month, today, categories, recurring: payments, taxes: [], credits: [] });
+      const base = (region: Region) => {
+        const mandatoryMinor = mandatory[region].rows.reduce((sum, row) => row.kind === "recurring" && row.minor !== null ? sum + BigInt(row.minor) : sum, 0n);
+        let budgetMinor = 0n;
+        for (const [, limit] of limitsIn(store.limits(), region, month)) budgetMinor += BigInt(limit.minor);
+        return mandatoryMinor || budgetMinor ? { mandatoryMinor: mandatoryMinor.toString(), budgetMinor: budgetMinor.toString() } : null;
+      };
+      return { ES: base("ES"), RU: base("RU") };
+    },
+
     async month(month: string): Promise<BudgetMonthView> {
       const today = deps.today();
       const { rows, categories, payments, refs, operations } = await facts();

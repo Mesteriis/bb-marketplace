@@ -5,6 +5,7 @@ import type { CashflowSourceDeps } from "../cashflow/source.ts";
 import { registerIrpf } from "../irpf/rpc.ts";
 import { createIrpf } from "../irpf/service.ts";
 import { openIrpfStore } from "../irpf/store.ts";
+import { openFamilyStore } from "../irpf/family.ts";
 import type { SpainTax } from "../spain-tax/service.ts";
 import { openSpainTaxStore } from "../spain-tax/store.ts";
 import { openExpenseMarks } from "../expenses/marks.ts";
@@ -27,7 +28,7 @@ export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "com
       return key => read.view(key).compensation;
     },
     residence, spainTax: deps.spainTax, cashflow: { ...deps, compensations: () => [] },
-    foreignWork: (actor, year) => russia.foreignWork(actor, year) });
+    foreignWork: (actor, year) => russia.foreignWork(actor, year), family: openFamilyStore(deps.db) });
   registerIrpf(bb, irpf, resolveActor);
   deps.spainTax.useTargetExtras(irpf.targetExtras);
   return irpf;

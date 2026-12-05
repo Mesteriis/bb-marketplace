@@ -64,7 +64,10 @@ export function ProposalDialog({ month, region, categories, actions, onClose }: 
         hint={`в среднем ${amount(row.averageMinor, proposal.currency)}`}
         error={values[row.category]?.trim() && !parseSum(values[row.category]) ? "Сумма больше нуля, например 480 или 480,50." : undefined}>
         {control => <input {...control} inputMode="decimal" value={values[row.category] ?? ""}
-          onChange={event => setValues(current => ({ ...current, [row.category]: event.currentTarget.value }))} />}
+          onChange={event => {
+            const value = event.currentTarget.value;
+            setValues(current => ({ ...current, [row.category]: value }));
+          }} />}
       </Field>)}
     </FieldGrid>}
     {error && <Notice tone="error">{error}</Notice>}
