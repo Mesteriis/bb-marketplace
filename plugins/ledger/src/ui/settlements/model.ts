@@ -7,7 +7,7 @@ import type { MetricItem } from "../kit/metrics.tsx";
 export type SettlementMove = { id: string; date: string; kind: MoveKind; invoiceId: string | null; document: string; minor: string;
   currency: string; reverses: string | null };
 export type ClientBalance = { currency: string; minor: string; advanceMinor: string };
-export type RegisterCheck = { ok: boolean; missing: string[]; extra: string[]; changed: string[]; negative?: string[]; unassigned: string[];
+export type RegisterCheck = { ok: boolean; missing: string[]; extra: string[]; changed: string[]; negative?: string[]; doubleLinked?: string[]; unassigned: string[];
   withoutVat?: string[]; unassignedPayments?: string[]; advanceWithVat?: string[]; duplicates?: string[]; conflicts?: NumberConflict[]; moves: number };
 /** Two different invoices with one number and year: a carried-over one and one issued in Ledger. */
 export type NumberConflict = { contractId: string; year: number; number: string; choice: "ledger" | "imported" | "both" | null;
@@ -64,8 +64,7 @@ export function checkText(check: RegisterCheck) {
     check.extra.length ? `документ больше не даёт движений: ${check.extra.length}` : "",
     check.changed.length ? `документ изменился (сумма, клиент или договор): ${check.changed.length}` : "",
     check.negative?.length ? `счёт оплачен сверх суммы: ${check.negative.length}` : "",
-    (check as { doubleLinked?: readonly string[] }).doubleLinked?.length
-      ? `поступление связано дважды — распределением и прежней сверкой (отвяжите одну из связей): ${(check as { doubleLinked: readonly string[] }).doubleLinked.length}` : "",
+    check.doubleLinked?.length ? `поступление связано дважды — распределением и прежней сверкой (отвяжите одну из связей): ${check.doubleLinked.length}` : "",
     ...(check.conflicts ?? []).filter(row => row.choice === null).map(conflictText),
   ].filter(Boolean);
   const unassigned = check.unassigned.length ? ` Счетов без договора (не проводятся): ${check.unassigned.length}.` : "";
