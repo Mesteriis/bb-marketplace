@@ -183,3 +183,15 @@ test("налоговый аудит 23: компенсация 100 € — supli
   assert.deepEqual(fourth.rows.filter((row: any) => row.kind === "sale").map((row: any) => [row.baseMinor, row.outputMinor]),
     [["100000", "21000"], ["10000", "2100"]]);
 });
+
+test("налоговый аудит, валюта: счёт с испанским IVA в RUB не выпускается — квота нужна и в евро (RD 1619/2012 ст. 12), курса ст. 79.Once в Ledger нет", async t => {
+  const { call } = await spanishStand(t, []);
+  const { id: rubAccount } = await call("accounts.create", { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "business", kind: "current",
+    currencies: ["RUB"], requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" } });
+  await call("registry.add", { kind: "contract", id: "rub", clientId: "client", reference: "Договор в рублях", conversion: { kind: "none" } });
+  await call("registry.setSettlement", { clientId: "client", contractId: "rub", contour: "autonomo", currency: "RUB", accountId: rubAccount });
+  const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields: { clientId: "client", contractId: "rub", issuedOn: "2026-12-01",
+    period: null, currency: "RUB", note: "", lines: [{ description: "Servicios", minor: "10000", vat: "client" }] } });
+  await assert.rejects(call("invoices.previewIssue", { id: draft.id.slice("manual:".length) }), { code: "invalid",
+    message: "Счёт с испанским IVA не в евро: квота IVA указывается и в евро по курсу ст. 79.Once LIVA (RD 1619/2012 ст. 12), а курса в Ledger нет — выпустите счёт в евро." });
+});

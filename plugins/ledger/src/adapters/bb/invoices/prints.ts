@@ -82,6 +82,12 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
       missing.push(`страну или вид налогоплательщика клиента «${named(client)}» — без них режим IVA «по клиенту» не определяется`);
     }
     if (missing.length) throw new SettlementError("invalid", `Счёт нельзя выпустить — заполните в реестре: ${missing.join("; ")}.`);
+    // RD 1619/2012 art. 12 (tax audit, currency): Spanish IVA in another currency is stated in euros too, at the rate of
+    // LIVA art. 79.Once — Ledger has no such rate yet, so such an invoice is not issued rather than issued without it.
+    if (invoice.currency !== "EUR" && regimes.includes("domestic")) {
+      throw new SettlementError("invalid", "Счёт с испанским IVA не в евро: квота IVA указывается и в евро по курсу ст. 79.Once LIVA (RD 1619/2012 ст. 12), "
+        + "а курса в Ledger нет — выпустите счёт в евро.");
+    }
     try {
       requirePrintable(invoiceForm(invoice, forms));
     } catch (error) {
