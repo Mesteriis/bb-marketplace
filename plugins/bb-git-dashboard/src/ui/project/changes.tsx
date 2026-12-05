@@ -7,6 +7,7 @@ import { RiskChips } from "../diff-risks.tsx";
 import type { Sequence } from "../merge/merge-actions.tsx";
 import { ConfirmDialog } from "../ci/confirm-dialog.tsx";
 import { Stash } from "./stash.tsx";
+import { Reflog } from "./reflog.tsx";
 import { CheckFailed, CheckList, useCommitCheck, useKindWords } from "./commit-check.tsx";
 
 type RunGit = (action: GitAction) => Promise<GitResult>;
@@ -131,6 +132,7 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
             : <p className="g-muted" role="status">{t("pg.reading")}</p>}
         </details>}
         <Stash run={run} pending={pending} revision={revision} onChanged={onChanged} onResolve={onResolve} onError={onError}/>
+        <Reflog run={run} head={state.head ?? null} pending={pending} revision={revision} onChanged={onChanged} onError={onError}/>
       </div>
       <form className="git-changes-commit" onSubmit={event => { event.preventDefault(); void commit(false); }}>
         <textarea aria-label={t("pg.message")} placeholder={t(amend ? "pg.amend-message" : "pg.message")} maxLength={8000} value={message} onChange={event => setMessage(event.target.value)}/>
