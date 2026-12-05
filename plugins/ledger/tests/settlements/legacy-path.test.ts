@@ -108,3 +108,15 @@ test("сверка поступлений прежним путём без се�
   assert.equal(Number(db.prepare("SELECT count(*) AS n FROM ledger_invoice_documents").get()?.n ?? 0), 0);
   await assert.rejects(plain.call("invoices.documents", { invoiceId }), /номер/u);
 });
+
+test("аудит тех-11: квитанция прежней сверки — сумма, отнесённая на счёт (400,00 из 700,00), и отметка об отвязке связи", async t => {
+  const { call, pay, legacy, account } = await stand(t, [{ id: "r1", date: "2026-11-10", amount: "300.00" }, { id: "r2", date: "2026-11-20", amount: "700.00" }]);
+  await pay("r1", [{ invoiceId, minor: "30000" }]);
+  await legacy("r2");
+  const receipt = async () => (await call("invoices.documents", { invoiceId })).filter((row: any) => row.content.legacy)
+    .map((row: any) => [row.number, row.content.minor, row.content.restAfterMinor, row.unlinked ? "отвязана" : null]);
+  assert.deepEqual(await receipt(), [["DEAL/2026/3/2", "40000", "0", null]]);
+  const unlink = { account, operationId: "r2", on: "2026-12-05", reason: "Платёж по другому счёту" };
+  await call("settlements.unlinkBank", { requestId: randomUUID(), ...unlink, confirmation: (await call("settlements.previewBankUnlink", unlink)).token });
+  assert.deepEqual(await receipt(), [["DEAL/2026/3/2", "40000", "0", "отвязана"]]);
+});

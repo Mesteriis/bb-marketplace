@@ -8,7 +8,7 @@ import { SettlementError } from "../../../core/settlements/payment.ts";
 import { openBillingStore } from "../billing/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
-import { paymentUnlinksTable, settlementPaymentsTable } from "../settlements/schema.ts";
+import { legacyUnlinksTable, paymentUnlinksTable, settlementPaymentsTable } from "../settlements/schema.ts";
 import { readInvoiceCatalog } from "./catalog.ts";
 import { storedMoves } from "../settlements/register.ts";
 import { invoiceDocumentsTable, invoiceSeriesTable } from "./schema.ts";
@@ -73,6 +73,12 @@ export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
   }
 
   /** Unlinked payments: a receipt of one reads as «оплата отвязана» with the unlink (the reversal's document). */
+  function legacyUnlinkOf(account: string, id: string) {
+    if (!tableExists(db, legacyUnlinksTable)) return undefined;
+    const row = db.prepare(`SELECT json_extract(body, '$.on') AS "on", json_extract(body, '$.id') AS id FROM ${legacyUnlinksTable} WHERE account=? AND id=?`)
+      .get(account, id);
+    return row ? { on: String(row.on), id: String(row.id) } : undefined;
+  }
   function unlinks() {
     if (!tableExists(db, paymentUnlinksTable)) return new Map<string, { on: string; id: string }>();
     return new Map(db.prepare(`SELECT payment_id, json_extract(body, '$.on') AS "on", id FROM ${paymentUnlinksTable}`).all()
@@ -87,9 +93,12 @@ export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
       const rows = stored(invoiceId);
       const numberOf = (k: number) => formatInvoiceNumber({ ...number, document: k });
       return rows.map(row => {
-        const content = row.content as { paymentId?: string; date?: string; restAfterMinor?: string };
+        const content = row.content as { paymentId?: string; date?: string; restAfterMinor?: string; legacy?: boolean;
+          operation?: { account: string; id: string } };
         const paymentId = row.kind === "receipt" ? content.paymentId : undefined;
-        const mark = paymentId ? unlinked.get(paymentId) : undefined;
+        // A link of the earlier reconciliation unlinked: its receipt is marked as well (K1 audit).
+        const legacyMark = row.kind === "receipt" && content.legacy && content.operation ? legacyUnlinkOf(content.operation.account, content.operation.id) : undefined;
+        const mark = paymentId ? unlinked.get(paymentId) : legacyMark;
         // A receipt never changes; when a payment of an earlier date was entered after it, its rest on its date is no
         // longer what it says: marked, with the receipt that changed it (K1 audit).
         const now = row.kind === "receipt" && content.date && content.restAfterMinor !== undefined ? restAt(invoiceId, content.date) : null;
@@ -125,7 +134,8 @@ export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
      * gets one, in the order of the payments' dates, once — a document already written keeps its number. The rest
      * after it is the invoice's rest in the register by that date.
      */
-    legacyReceipts(actor: { id: string }, moves: () => readonly { invoiceId: string | null; date: string; minor: string }[], newId: () => string) {
+    legacyReceipts(actor: { id: string }, moves: () => readonly { invoiceId: string | null; date: string; minor: string; document?: string; kind?: string }[],
+      newId: () => string) {
       if (!tableExists(db, "ledger_bank_payments") || !tableExists(db, "ledger_bank_operations")) return [];
       // No contract has a series: no invoice carries a series number, so no receipt is due and the catalog is not read.
       if (!tableExists(db, invoiceSeriesTable) || !db.prepare(`SELECT 1 FROM ${invoiceSeriesTable} LIMIT 1`).get()) return [];
@@ -135,7 +145,7 @@ export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
       const catalog = readInvoiceCatalog(db);
       const byKey = new Map(catalog.invoices.map(row => [row.id, row]));
       const created: InvoiceDocument[] = [];
-      let all: readonly { invoiceId: string | null; date: string; minor: string }[] | null = null;
+      let all: readonly { invoiceId: string | null; date: string; minor: string; document?: string; kind?: string }[] | null = null;
       for (const row of db.prepare(`SELECT p.account, p.id, p.archive, p.year, p.number, p.net_minor, p.fee_minor, p.receipt, b.date, b.currency
         FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id) ORDER BY b.date, p.account, p.id`).all()) {
         const key = `${String(row.account)}\u0000${String(row.id)}`;
@@ -152,7 +162,9 @@ export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
         all ??= moves();
         const date = String(row.date);
         const rest = all.filter(move => move.invoiceId === invoiceId && move.date <= date).reduce((sum, move) => sum + BigInt(move.minor), 0n);
-        const minor = (BigInt(String(row.net_minor)) + BigInt(String(row.fee_minor))).toString();
+        // What the link put on this invoice (its payment and fee moves), not the whole receipt (K1 audit).
+        const document = JSON.stringify(["bank", String(row.account), String(row.id)]);
+        const minor = (-all.filter(move => move.invoiceId === invoiceId && move.document === document && (move.kind === "payment" || move.kind === "fee")).reduce((sum, move) => sum + BigInt(move.minor), 0n)).toString();
         created.push(write(invoiceId, "receipt", date, { legacy: true, operation: { account: String(row.account), id: String(row.id) }, date,
           currency: String(row.currency), minor, restAfterMinor: rest.toString() }, actor, newId()));
       }
