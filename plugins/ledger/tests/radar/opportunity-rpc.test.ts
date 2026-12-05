@@ -342,3 +342,20 @@ test("R3: проверяющий отметил неполный перечен�
   assert.deepEqual([row.opportunity.missingConditions, row.matches.map((item: any) => item.status), row.match],
     [["Не получать другую стипендию на ту же цель"], ["met", "met", "met"], "unknown"]);
 });
+
+test("R3: вычеты радара в очереди и в работе не меняют расчётные RPC IRPF побайтно; список для карточки модели 100 — из radar.opportunities", async t => {
+  const radar = await opportunityProfile(t);
+  const irpf = async () => JSON.stringify(await Promise.all([radar.call("irpf.annual", { year: 2026 }), radar.call("irpf.deductions", { year: 2026 }),
+    radar.call("irpf.annual", { year: 2025 }), radar.call("irpf.settings", { year: 2026 }), radar.call("irpf.rules")]));
+  const before = await irpf();
+  const deduction = (title: string, program: string, id: string) => housing({ kind: "deduction_regional", topic: "deduction", title, program,
+    sources: [dogc(id, "Deducció per lloguer (sintètica).")], benefit: { minor: "30000", text: "До 300 € (синтетика)." } });
+  await radar.search([deduction("Вычет за аренду (синтетика)", "Deducció lloguer (sintètica)", "900020"),
+    deduction("Вычет за учёбу (синтетика)", "Deducció estudis (sintètica)", "900021")]);
+  const lists = await radar.call("radar.opportunities");
+  await radar.call("radar.decideOpportunity", { id: lists.queue[1].opportunity.id, decision: "take", until: null, reason: null, note: null });
+  const after = await radar.call("radar.opportunities");
+  assert.deepEqual([after.queue.map((row: any) => row.opportunity.kind), after.inProgress.map((row: any) => row.opportunity.kind)],
+    [["deduction_regional"], ["deduction_regional"]]);
+  assert.equal(await irpf(), before);
+});

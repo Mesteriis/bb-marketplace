@@ -2,6 +2,7 @@
 import type { AnnualView, DeductionRow, DeductionsView } from "../../core/irpf/contract.ts";
 import { assetGroups, type AssetGroup } from "../../core/irpf/assets.ts";
 import type { IrpfYearSettings } from "../../core/irpf/settings.ts";
+import type { OpportunityLists } from "../../core/radar/opportunity-contract.ts";
 import { amount } from "../kit/money.ts";
 import { parseEuro, treatmentLabels } from "../spain-tax/model.ts";
 
@@ -94,4 +95,17 @@ export function differenceText(minor: string | null) {
   const value = BigInt(minor);
   if (value === 0n) return "Итог одинаковый.";
   return value < 0n ? `Общая подача выгоднее на ${amount((-value).toString(), "EUR")}.` : `Индивидуальная подача выгоднее на ${amount(minor, "EUR")}.`;
+}
+
+/** A deduction the radar found that the estimate of model 100 does not count: shown, never applied. */
+export type RadarDeductionLine = { id: string; title: string; state: "в работе" | "ожидает решения"; period: string; estimate: string };
+
+/** The radar's deductions taken in work and waiting in the queue, in work first; subsidies, missed and decided ones stay out. */
+export function radarDeductionLines(lists: OpportunityLists): RadarDeductionLine[] {
+  const deduction = (row: OpportunityLists["queue"][number]) => row.opportunity.kind === "deduction_state" || row.opportunity.kind === "deduction_regional";
+  const line = (state: RadarDeductionLine["state"]) => (row: OpportunityLists["queue"][number]): RadarDeductionLine => ({
+    id: row.opportunity.id, title: row.opportunity.title, state, period: row.opportunity.period,
+    estimate: row.opportunity.benefit.minor === null ? "не оценено" : `${amount(row.opportunity.benefit.minor, "EUR")} — оценка агента, Ledger не проверял`,
+  });
+  return [...lists.inProgress.filter(deduction).map(line("в работе")), ...lists.queue.filter(deduction).map(line("ожидает решения"))];
 }
