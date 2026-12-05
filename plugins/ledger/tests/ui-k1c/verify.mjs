@@ -200,12 +200,18 @@ test("K1c на стенде: конфликт и «не сверены», сер
   await press(button("Добавить компенсацию", editor));
   await editor.getByLabel("Описание строки 3", { exact: true }).waitFor();
   assert.equal(await editor.getByLabel("Описание строки 3", { exact: true }).inputValue(), "Компенсация: Синтетический перевозчик");
+  // Tax audit 23: the compensation's kind — a cost billed on (in the IVA base), not a suplido.
+  await editor.getByLabel("Вид компенсации", { exact: true }).selectOption("rebilled");
   await editor.getByLabel("Дата выпуска", { exact: true }).fill(today);
   await look("черновик-из-месяца");
   await press(button("Сохранить черновик", editor));
   await settlements.getByText("Черновик сохранён: проверьте его и выпустите.", { exact: true }).waitFor();
   await press(button("Выпустить счёт", settlements));
-  await press(page.getByRole("dialog", { name: "Выпустить счёт?" }).getByRole("button", { name: "Выпустить", exact: true }));
+  // Tax audit 20: a past month without the operation's date is counted by the issue's — the preview says so, the owner confirms.
+  const issuing = page.getByRole("dialog", { name: "Выпустить счёт?" });
+  await issuing.getByText(/^Период работ 2026-10 раньше месяца выпуска, а дата операции не задана/u).waitFor();
+  await issuing.getByLabel("Выпустить с учётом предупреждений", { exact: true }).check();
+  await press(issuing.getByRole("button", { name: "Выпустить", exact: true }));
   await settlements.getByText("Счёт выпущен с номером серии договора и проведён.", { exact: true }).waitFor();
   await table.getByText(`DEAL/${year}/4`, { exact: true }).waitFor();
   // «Счета за год» reads the same catalog: the invoices issued in Ledger are there, October is no longer «Не выставлен»

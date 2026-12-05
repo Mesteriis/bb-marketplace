@@ -101,7 +101,7 @@ async function verifyRegistry(width, colorScheme) {
     await select("Правило пересчёта").selectOption("cbr_surcharge");
     await page.getByText("Для пересчёта по курсу ЦБ выберите валюту EUR.", { exact: true }).waitFor();
     await keyboardForm("Сохранить договор",
-      ["Номер договора", "Срок оплаты, дней", "Правило пересчёта", "Надбавка, ₽ за евро", "Основание"], "contract");
+      ["Номер договора", "Срок оплаты, дней", "Удержание IRPF клиентом", "Правило пересчёта", "Надбавка, ₽ за евро", "Основание"], "contract");
     const colors = colorScheme === "dark"
       ? { border: "rgb(97, 114, 132)", focus: "rgb(137, 211, 255)" }
       : { border: "rgb(83, 106, 130)", focus: "rgb(33, 72, 152)" };
@@ -376,7 +376,7 @@ async function verifyExistingScreens() {
   // The contract card is open at once: facts, versions and rates.
   const card = page.getByRole("region", { name: "Договор T-01" });
   assert.deepEqual(await card.locator(".ledger-contract-facts div").evaluateAll(rows => rows.map(row => [row.querySelector("dt").textContent, row.querySelector("dd").textContent])), [
-    ["Номер", "T-01"], ["Срок оплаты", "Не указан"], ["Правило пересчёта", "Курс ЦБ РФ с надбавкой 2 ₽ за евро"], ["Основание правила", "Условие\nдоговора"],
+    ["Номер", "T-01"], ["Срок оплаты", "Не указан"], ["Удержание IRPF", "Не задано"], ["Правило пересчёта", "Курс ЦБ РФ с надбавкой 2 ₽ за евро"], ["Основание правила", "Условие\nдоговора"],
   ]);
   const versionTable = card.getByRole("table", { name: "Версии договора" });
   assert.deepEqual(await versionTable.locator("thead th").allTextContents(), ["Номер", "Дата начала", "Основание", "Подписанный файл", "Действия"]);
