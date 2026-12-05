@@ -13,6 +13,12 @@ import type { ImportDatabase } from "../import.ts";
 import type { createOwnerRpc } from "./owner-rpc.ts";
 import { receiptJson, warnMalformedReceipts } from "../reconciliation/receipt-json.ts";
 
+/** SQL of a day `dd.mm.yyyy` from an ISO date expression. */
+const dayOf = (expression: string) => `substr(${expression}, 9, 2) || '.' || substr(${expression}, 6, 2) || '.' || substr(${expression}, 1, 4)`;
+/** SQL of a sum `-10,00 EUR` from minor units (two places) and a currency expression. */
+const moneyOf = (minor: string, currency: string) => `(CASE WHEN CAST(${minor} AS INTEGER) < 0 THEN '-' ELSE '' END) || (ABS(CAST(${minor} AS INTEGER)) / 100) || ','
+  || substr('0' || (ABS(CAST(${minor} AS INTEGER)) % 100), -2) || ' ' || ${currency}`;
+
 export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRpc>, db: ImportDatabase,
   accounting: AccountingContext, timeZone: string, permitted: (scope: LedgerScope) => boolean,
   /** Unsettled meetings of a month for a contract, from Ledger's saved calendar (see core/meetings/settled.ts). */
@@ -43,6 +49,28 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       WHERE json_type(body, '$.verification')='object'` },
     { scope: "archive", kind: "tax", title: "Налоговое напоминание отмечено", sql: `SELECT rowid AS id, NULL AS at,
       taxpayer_id AS detail FROM ledger_tax_planning_ack` },
+    // K1 (audit): documents of the accounting core — the invoice issued in Ledger, its corrections, payments, documents.
+    { scope: "archive", kind: "k1-invoice", title: "Выпуск счёта Ledger", table: "ledger_invoices", sql: `SELECT id, json_extract(body, '$.issuedAt') AS at,
+      '№ ' || json_extract(body, '$.number.code') || '/' || json_extract(body, '$.number.year') || '/' || json_extract(body, '$.number.n')
+        || ' от ' || ${dayOf("json_extract(body, '$.fields.issuedOn')")} AS detail
+      FROM ledger_invoices WHERE state='issued' AND json_extract(body, '$.number') IS NOT NULL` },
+    { scope: "archive", kind: "k1-rectification", title: "Исправительный счёт", table: "ledger_invoice_rectifications", sql: `SELECT id,
+      json_extract(body, '$.recordedAt') AS at, '№ ' || json_extract(body, '$.number.code') || '/' || json_extract(body, '$.number.year') || '/R/'
+        || json_extract(body, '$.number.n') || ' от ' || ${dayOf("json_extract(body, '$.on')")} || ' · ' || ${moneyOf("json_extract(body, '$.amountMinor')", "'EUR'")}
+        AS detail FROM ledger_invoice_rectifications` },
+    { scope: "archive", kind: "k1-void", title: "Аннулирование счёта", table: "ledger_invoice_voids", sql: `SELECT id, json_extract(body, '$.recordedAt') AS at,
+      'от ' || ${dayOf("json_extract(body, '$.on')")} || ' · ' || json_extract(body, '$.reason') AS detail FROM ledger_invoice_voids` },
+    { scope: "archive", kind: "k1-payment", title: "Оплата привязана", table: "ledger_settlement_payments", sql: `SELECT id,
+      json_extract(body, '$.recordedAt') AS at, 'поступление от ' || ${dayOf("json_extract(body, '$.date')")} || ' · '
+        || ${moneyOf("json_extract(body, '$.netMinor')", "json_extract(body, '$.currency')")} AS detail FROM ledger_settlement_payments` },
+    { scope: "archive", kind: "k1-unlink", title: "Оплата отвязана", table: "ledger_settlement_unlinks", sql: `SELECT u.id, json_extract(u.body, '$.recordedAt') AS at,
+      'поступление от ' || ${dayOf("json_extract(p.body, '$.date')")} || ' · ' || ${dayOf("json_extract(u.body, '$.on')")} AS detail
+      FROM ledger_settlement_unlinks u JOIN ledger_settlement_payments p ON p.id=u.payment_id` },
+    { scope: "archive", kind: "k1-document", title: "Документ при счёте", table: "ledger_invoice_documents", sql: `SELECT d.id, json_extract(d.body, '$.recordedAt') AS at,
+      json_extract(i.body, '$.number.code') || '/' || json_extract(i.body, '$.number.year') || '/' || json_extract(i.body, '$.number.n') || '/' || d.k
+        || ' · ' || CASE json_extract(d.body, '$.kind') WHEN 'receipt' THEN 'квитанция' WHEN 'act' THEN 'акт' WHEN 'time_report' THEN 'отчёт о времени'
+        ELSE 'приложение по компенсациям' END || ' от ' || ${dayOf("json_extract(d.body, '$.on')")} AS detail
+      FROM ledger_invoice_documents d JOIN ledger_invoices i ON 'manual:' || i.id=d.invoice_id` },
   ] as const;
 
   function monthChecks(period: string, selectedContractId: string, configured: Settlement | null): z.output<typeof monthCheck>[] {
@@ -80,7 +108,8 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
     },
   }), {
     "workspace.activity"() {
-      return sources.filter(source => permitted(source.scope)).flatMap(({ sql, kind, title }) => {
+      const exists = (table: string) => Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(table));
+      return sources.filter(source => permitted(source.scope) && (!("table" in source) || exists(source.table))).flatMap(({ sql, kind, title }) => {
         const rows = kind !== "bank"
           ? db.prepare(`SELECT * FROM (${sql}) ORDER BY at DESC, id DESC LIMIT 100`).all()
           : db.prepare(`SELECT * FROM (${sql}) ORDER BY at DESC, id DESC`).all().filter(row => {

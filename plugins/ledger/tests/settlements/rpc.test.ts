@@ -169,3 +169,24 @@ test("аудит K1-13: поступление 02.11 раньше счёта о�
     allocations: [{ invoiceId: invoice.id, minor: "10000" }] });
   assert.deepEqual(preview.warnings, ["Поступление 02.11.2026 раньше счёта DEAL/2026/1 от 01.12.2026: это предоплата — квитанция будет датирована днём поступления."]);
 });
+
+test("аудит K1-13: события K1 в «Истории» — выпуск, исправление, оплата и квитанция, отвязка, акт", async t => {
+  const { call, issue, pay } = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "50.00" }]);
+  const invoice = await issue("2026-12-01", [{ description: "Работы", minor: "10000" }]);
+  const input = { id: invoice.id.slice(7), on: "2026-12-21", reason: "Скидка", lines: [{ index: 0, minor: "-1000" }] };
+  await call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await call("invoices.previewRectify", input)).token });
+  const { payment } = await pay("r1", [{ invoiceId: invoice.id, minor: "5000" }]);
+  const act = await call("invoices.previewDocument", { invoiceId: invoice.id, kind: "act", on: "2026-12-21" });
+  await call("invoices.createDocument", { requestId: randomUUID(), invoiceId: invoice.id, kind: "act", on: "2026-12-21", confirmation: act.token });
+  const unlink = { paymentId: payment.id, on: "2026-12-21", reason: "Не тот счёт" };
+  await call("settlements.unlink", { requestId: randomUUID(), ...unlink, confirmation: (await call("settlements.previewUnlink", unlink)).token });
+  const events = (await call("workspace.activity")).map((row: any) => [row.title, row.detail]).sort();
+  assert.deepEqual(events, [
+    ["Выпуск счёта Ledger", "№ DEAL/2026/1 от 01.12.2026"],
+    ["Документ при счёте", "DEAL/2026/1/1 · квитанция от 10.12.2026"],
+    ["Документ при счёте", "DEAL/2026/1/2 · акт от 21.12.2026"],
+    ["Исправительный счёт", "№ DEAL/2026/R/1 от 21.12.2026 · -10,00 EUR"],
+    ["Оплата отвязана", "поступление от 10.12.2026 · 21.12.2026"],
+    ["Оплата привязана", "поступление от 10.12.2026 · 50,00 EUR"],
+  ]);
+});
