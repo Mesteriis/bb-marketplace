@@ -4,10 +4,15 @@ import { createPrWatcher } from "../src/adapters/bb/pr-watch-service.ts";
 import type { ReadOutcome, WatchRead, WatchRef } from "../src/core/pr-watch.ts";
 
 const HEAD = "a".repeat(40);
+/** Lets every promise already settled run, so a test waits for work without waiting for time. */
+async function until(condition: () => unknown) {
+  for (let turn = 0; turn < 20_000 && !condition(); turn++) await Promise.resolve();
+  assert.ok(condition(), "the awaited work did not happen");
+}
 const ref = (number: number, over: Partial<WatchRef> = {}): WatchRef => ({forge: "gitlab", accountId: "acc", repo: "grp/proj", number, ...over});
 const check = (name: string, state: WatchRead["checks"]["checks"][number]["state"]) => ({id: name, name, state, url: null});
 const read = (over: Partial<WatchRead> = {}): WatchRead => ({url: "https://forge.example/pr", title: "T", state: "open", baseRefName: "main", mergeState: "clean",
-  checks: {head: HEAD, checks: [check("build", "pending")]}, activity: [], pausedUntil: null, ...over});
+  checks: {head: HEAD, checks: [check("build", "pending")]}, activity: [], self: ["me"], partial: false, windowFull: null, pausedUntil: null, ...over});
 
 function rig() {
   const data = new Map<string, unknown>();
@@ -16,6 +21,7 @@ function rig() {
   const states = new Map<string, "idle" | "busy" | "gone">();
   const reads: Record<string, () => Promise<ReadOutcome>> = {};
   const calls: number[] = [];
+  const ticks: (() => void)[] = [];
   let inFlight = 0, peak = 0, ids = 0;
   const watcher = createPrWatcher({
     kv: {get: async <T>(key: string) => data.get(key) as T | undefined, set: async (key, value) => { data.set(key, value); },
@@ -26,15 +32,17 @@ function rig() {
       inFlight++; peak = Math.max(peak, inFlight);
       try { return await (reads[String(target.number)] ?? (async () => ({ok: true as const, value: read()})))(); } finally { inFlight--; }
     },
-    now: () => clock.now, newId: () => "w" + ++ids, tickMs: 1, log: () => {},
+    now: () => clock.now, newId: () => "w" + ++ids, log: () => {},
+    // The wait between two polls is ours to end: no real time passes in these tests.
+    wait: (_ms, signal) => new Promise<void>(resolve => { ticks.push(resolve); signal.addEventListener("abort", () => resolve(), {once: true}); }),
   });
   const answer = (number: number, value: WatchRead) => { reads[String(number)] = async () => ({ok: true, value}); };
-  return {watcher, data, clock, sent, states, reads, answer, calls, peak: () => peak};
+  return {watcher, data, clock, sent, states, reads, answer, calls, peak: () => peak, ticks};
 }
 
 test("starting baselines the pull request: nothing in the first read is news, and the answer says to end the turn", async () => {
   const {watcher, answer, sent, clock} = rig();
-  answer(1, read({checks: {head: HEAD, checks: [check("lint", "failure")]}, activity: [{id: "c:1", line: "ann commented"}]}));
+  answer(1, read({checks: {head: HEAD, checks: [check("lint", "failure")]}, activity: [{id: "c:1", line: "ann commented", author: "ann"}]}));
   const text = await watcher.watch("thr", ref(1));
   assert.match(text, /^Watching gitlab:grp\/proj#1 \(head aaaaaaa: 1 failing/);
   assert.match(text, /End your turn/);
@@ -62,7 +70,7 @@ test("news goes out once, as one message with the news of every pull request, an
   await watcher.watch("thr", ref(1));
   await watcher.watch("thr", ref(2));
   answer(1, read({checks: {head: HEAD, checks: [check("build", "failure")]}}));
-  answer(2, read({activity: [{id: "c:9", line: "bob commented: “hi”"}]}));
+  answer(2, read({activity: [{id: "c:9", line: "bob commented: “hi”", author: "ann"}]}));
   clock.now += 60_000;
   await watcher.poll();
   assert.equal(sent.length, 1);
@@ -88,7 +96,7 @@ test("only watches that are due are read", async () => {
 test("news waits while the thread is busy and is sent once when it is free", async () => {
   const {watcher, answer, sent, states, clock} = rig();
   await watcher.watch("thr", ref(1));
-  answer(1, read({activity: [{id: "c:1", line: "ann commented: “x”"}]}));
+  answer(1, read({activity: [{id: "c:1", line: "ann commented: “x”", author: "ann"}]}));
   states.set("thr", "busy");
   clock.now += 60_000;
   await watcher.poll();
@@ -104,9 +112,9 @@ test("news waits while the thread is busy and is sent once when it is free", asy
 
 test("watching again keeps what the thread has heard and what waits", async () => {
   const {watcher, answer, sent, states, clock} = rig();
-  answer(1, read({activity: [{id: "c:1", line: "old"}]}));
+  answer(1, read({activity: [{id: "c:1", line: "old", author: "ann"}]}));
   await watcher.watch("thr", ref(1));
-  answer(1, read({activity: [{id: "c:1", line: "old"}, {id: "c:2", line: "new one"}]}));
+  answer(1, read({activity: [{id: "c:1", line: "old", author: "ann"}, {id: "c:2", line: "new one", author: "ann"}]}));
   states.set("thr", "busy");
   clock.now += 60_000;
   await watcher.poll();
@@ -123,7 +131,7 @@ test("watching again keeps what the thread has heard and what waits", async () =
 test("a forge that fails to answer does not lose the news that waits, and an away forge waits five minutes", async () => {
   const {watcher, answer, reads, sent, states, clock} = rig();
   await watcher.watch("thr", ref(1));
-  answer(1, read({activity: [{id: "c:1", line: "ann commented: “kept”"}]}));
+  answer(1, read({activity: [{id: "c:1", line: "ann commented: “kept”", author: "ann"}]}));
   states.set("thr", "busy");
   clock.now += 60_000;
   await watcher.poll();
@@ -209,9 +217,9 @@ test("stopping removes the watch, says so when there was none, and a late read c
   reads["1"] = () => new Promise<ReadOutcome>(resolve => { release = resolve; });
   clock.now += 60_000;
   const polling = watcher.poll();
-  while (!release) await new Promise(resolve => setTimeout(resolve, 0));
+  await until(() => release);
   assert.equal(await watcher.stop("thr", ref(1)), true);
-  release({ok: true, value: read({activity: [{id: "c:1", line: "late"}]})});
+  release({ok: true, value: read({activity: [{id: "c:1", line: "late", author: "ann"}]})});
   await polling;
   assert.deepEqual(await watcher.list("thr"), []);
   assert.deepEqual(sent, []);
@@ -222,9 +230,16 @@ test("at most four reads run at once", async () => {
   const {watcher, reads, clock, peak, calls} = rig();
   for (const owner of ["a", "b", "c", "d", "e", "f"]) await watcher.watch(owner, ref(owner.charCodeAt(0)));
   calls.length = 0;
-  for (const number of [97, 98, 99, 100, 101, 102]) reads[String(number)] = () => new Promise(resolve => setTimeout(() => resolve({ok: true, value: read()}), 5));
+  const gates: (() => void)[] = [];
+  for (const number of [97, 98, 99, 100, 101, 102]) reads[String(number)] = () => new Promise(resolve => gates.push(() => resolve({ok: true, value: read()})));
   clock.now += 60_000;
-  await watcher.poll();
+  const polling = watcher.poll();
+  await until(() => gates.length === 4);
+  // The fifth read waits for a free one of the four.
+  for (let turn = 0; turn < 200; turn++) await Promise.resolve();
+  assert.equal(gates.length, 4);
+  while (gates.length) { gates.shift()!(); await Promise.resolve(); await Promise.resolve(); if (!gates.length) await until(() => gates.length > 0 || calls.length === 6); }
+  await polling;
   assert.equal(calls.length, 6);
   assert.equal(peak(), 4);
 });
@@ -236,25 +251,28 @@ test("the watches survive a restart: a new watcher reads them from the store", a
     kv: {get: async <T>(key: string) => first.data.get(key) as T | undefined, set: async (key, value) => { first.data.set(key, value); },
       delete: async key => { first.data.delete(key); }, list: async prefix => [...first.data.keys()].filter(key => key.startsWith(prefix))},
     threads: {state: async () => "idle", send: async (threadId, text) => { first.sent.push({threadId, text}); }},
-    read: async () => ({ok: true, value: read({activity: [{id: "c:1", line: "ann commented: “after restart”"}]})}),
-    now: () => first.clock.now + 60_000, newId: () => "x", tickMs: 1, log: () => {},
+    read: async () => ({ok: true, value: read({activity: [{id: "c:1", line: "ann commented: “after restart”", author: "ann"}]})}),
+    now: () => first.clock.now + 60_000, newId: () => "x", log: () => {},
   });
   assert.equal((await second.list("thr")).length, 1);
   await second.poll();
   assert.match(first.sent[0]!.text, /after restart/);
 });
 
-test("the service polls until it is aborted", async () => {
-  const {watcher, calls, clock} = rig();
+test("the service polls, waits between polls and stops when aborted", async () => {
+  const {watcher, calls, clock, ticks} = rig();
   await watcher.watch("thr", ref(1));
   calls.length = 0;
   clock.now += 60_000;
   const abort = new AbortController();
   const running = watcher.service.start(abort.signal);
-  while (!calls.length) await new Promise(resolve => setTimeout(resolve, 1));
+  await until(() => calls.length === 1 && ticks.length === 1);
+  clock.now += 60_000;
+  ticks[0]!();
+  await until(() => calls.length === 2 && ticks.length === 2);
   abort.abort();
   await running;
-  assert.ok(calls.length >= 1);
+  assert.equal(calls.length, 2);
 });
 
 test("an unreadable record in the store is skipped, not fatal", async () => {
@@ -264,4 +282,47 @@ test("an unreadable record in the store is skipped, not fatal", async () => {
   clock.now += 60_000;
   await watcher.poll();
   assert.equal((await watcher.list("thr")).length, 1);
+});
+
+test("the same repository path on two accounts is two pull requests: neither blocks the other", async () => {
+  const {watcher} = rig();
+  await watcher.watch("one", ref(1, {accountId: "gitlab.com account"}));
+  await watcher.watch("two", ref(1, {accountId: "self-hosted account"}));
+  assert.equal((await watcher.list("one")).length, 1);
+  assert.equal((await watcher.list("two")).length, 1);
+  await assert.rejects(watcher.watch("two", ref(1, {accountId: "gitlab.com account"})), /Thread one already watches/);
+});
+
+test("a record kept under the key of an older format is neither read nor fatal", async () => {
+  const {watcher, data, clock, calls} = rig();
+  await watcher.watch("thr", ref(1));
+  const [key] = [...data.keys()];
+  const record = data.get(key!) as {ref: unknown};
+  data.set("pr-watch/thr/" + encodeURIComponent("gitlab:grp/proj#9"), {...record, ref: {...(record.ref as object), number: 9}});
+  calls.length = 0;
+  clock.now += 60_000;
+  await watcher.poll();
+  assert.deepEqual(calls, [1]);
+  assert.deepEqual((await watcher.list("thr")).map(item => item.ref.number), [1]);
+});
+
+test("a forge away for an hour tells the thread once, and again only after it answered and went away again", async () => {
+  const {watcher, reads, answer, sent, clock} = rig();
+  await watcher.watch("thr", ref(1));
+  reads["1"] = async () => ({ok: false, reason: "away", message: "PROVIDER_UNAVAILABLE"});
+  for (let step = 0; step < 11; step++) { clock.now += 5 * 60_000; await watcher.poll(); }
+  assert.equal(sent.length, 0);
+  clock.now += 5 * 60_000;
+  await watcher.poll();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0]!.text, /The forge has been unavailable for 60 minutes; the watch continues\./);
+  assert.equal((await watcher.list("thr")).length, 1);
+  for (let step = 0; step < 30; step++) { clock.now += 5 * 60_000; await watcher.poll(); }
+  assert.equal(sent.length, 1);
+  answer(1, read());
+  clock.now += 5 * 60_000;
+  await watcher.poll();
+  reads["1"] = async () => ({ok: false, reason: "rate-limited", message: "PROVIDER_RATE_LIMITED"});
+  for (let step = 0; step < 14; step++) { clock.now += 5 * 60_000; await watcher.poll(); }
+  assert.equal(sent.length, 2);
 });

@@ -120,6 +120,15 @@ export function reviewersOf(raw: RawDetail, author: string): Reviewer[] {
   return [...requested, ...reviewed];
 }
 
+/** The window of the detail query that came back full: 100 threads, 50 comments of a thread, 100 comments, 50 reviews. */
+function windowOf(raw: RawDetail): { windowFull?: number } {
+  if (raw.reviewThreads.nodes.length >= 100) return { windowFull: 100 };
+  if (raw.reviewThreads.nodes.some((thread) => thread.comments.nodes.length >= 50)) return { windowFull: 50 };
+  if (raw.comments.nodes.length >= 100) return { windowFull: 100 };
+  if (raw.reviews.nodes.length >= 50) return { windowFull: 50 };
+  return {};
+}
+
 export function toDetail(raw: RawDetail, viewer = ""): PrDetail {
   const author = login(raw.author);
   const threads: Thread[] = raw.reviewThreads.nodes.map((t) => {
@@ -185,6 +194,8 @@ export function toDetail(raw: RawDetail, viewer = ""): PrDetail {
     reviewDecision: raw.reviewDecision,
     conflicts: raw.mergeable === "CONFLICTING",
     behind: raw.mergeStateStatus === "BEHIND",
+    ...(raw.mergeable === "UNKNOWN" || raw.mergeStateStatus === "UNKNOWN" ? { mergeUnknown: true } : {}),
+    ...windowOf(raw),
     autoMerge: !!raw.autoMergeRequest,
     timeline,
     // Array sort is stable, so GitHub's order survives within each group.

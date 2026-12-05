@@ -102,6 +102,7 @@ export function giteaReview(account: Account, token: string, path: string, send:
         changedFiles: Number(raw.changed_files) || 0, pendingReviewId: null, additions: Number(raw.additions) || 0, deletions: Number(raw.deletions) || 0,
         reviewDecision: states.includes("CHANGES_REQUESTED") ? "CHANGES_REQUESTED" : states.includes("APPROVED") ? "APPROVED" : requested.length ? "REVIEW_REQUIRED" : null,
         conflicts: raw.mergeable === false && !merged && raw.state === "open", timeline,
+        ...(comments.length >= 100 || reviews.length >= 100 ? {windowFull: 100} : {}),
         threads: [...threads.values()].sort((left, right) => Number(left.isResolved) - Number(right.isResolved)),
         checks: array(status.statuses).map(object).map(row => ({name: text(row.context) || "status", workflow: null, status: statusOf(text(row.status)),
           conclusion: text(row.status) || null, url: text(row.target_url) || null, title: text(row.description) || null, summary: null, annotations: []})),

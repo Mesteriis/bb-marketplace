@@ -4,7 +4,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import {
   baseline, createLocks, describe, failed, MAX_PARALLEL_POLLS, MAX_WATCHES_PER_THREAD, observe, sameWatch, TICK_MS,
-  wakeMessage, watchKey, watchRecordSchema, type ReadOutcome, type WatchRead, type WatchRecord, type WatchRef,
+  wakeMessage, watchKey, watchLabel, watchRecordSchema, type ReadOutcome, type WatchRead, type WatchRecord, type WatchRef,
 } from "../../core/pr-watch.ts";
 
 const PREFIX = "pr-watch/";
@@ -19,10 +19,17 @@ export type WatchThreads = {
 };
 export type WatchDeps = {
   kv: WatchKv; threads: WatchThreads; read(ref: WatchRef): Promise<ReadOutcome<WatchRead>>;
-  now(): number; newId(): string; log(message: string): void; tickMs?: number;
+  now(): number; newId(): string; log(message: string): void;
+  /** The wait between two polls; ended early when `signal` aborts. Real time by default. */
+  wait?(ms: number, signal: AbortSignal): Promise<void>;
 };
 
 const recordKey = (threadId: string, ref: WatchRef) => `${PREFIX}${threadId}/${encodeURIComponent(watchKey(ref).toLowerCase())}`;
+const realWait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
+  const done = () => { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); };
+  const timer = setTimeout(done, ms);
+  signal.addEventListener("abort", done, {once: true});
+});
 
 export function createPrWatcher(deps: WatchDeps) {
   const {kv, threads, now} = deps;
@@ -30,9 +37,11 @@ export function createPrWatcher(deps: WatchDeps) {
   /** Whether any watch may exist: false lets an idle tick do nothing at all. Null until the store was read. */
   let known: boolean | null = null;
 
+  // A record is read only from the key its own thread and pull request give it: one left under another key (an older
+  // format) is not a watch of this version and is skipped.
   const load = async (key: string): Promise<WatchRecord | null> => {
     const parsed = watchRecordSchema.safeParse(await kv.get<unknown>(key).catch(() => undefined));
-    return parsed.success ? parsed.data : null;
+    return parsed.success && recordKey(parsed.data.threadId, parsed.data.ref) === key ? parsed.data : null;
   };
   const loadAll = async (prefix: string) => (await Promise.all((await kv.list(prefix)).map(load))).filter((record): record is WatchRecord => record !== null);
   const put = (record: WatchRecord) => kv.set(recordKey(record.threadId, record.ref), record);
@@ -103,22 +112,22 @@ export function createPrWatcher(deps: WatchDeps) {
       return withLock(`pr:${key.toLowerCase()}`, async () => {
         for (const other of (await loadAll(PREFIX)).filter(record => sameWatch(record.ref, ref) && record.threadId !== threadId)) {
           if (await state(other.threadId) !== "gone")
-            throw new Error(`Thread ${other.threadId} already watches ${key}. Only the thread that owns a pull request watches it.`);
+            throw new Error(`Thread ${other.threadId} already watches ${watchLabel(ref)}. Only the thread that owns a pull request watches it.`);
           await forget(other.threadId);
         }
         const outcome = await deps.read(ref);
-        if (!outcome.ok) throw new Error(`Could not read ${key}: ${outcome.message}`);
-        if (outcome.value.state !== "open") throw new Error(`${key} is ${outcome.value.state}, so there is nothing to watch.`);
+        if (!outcome.ok) throw new Error(`Could not read ${watchLabel(ref)}: ${outcome.message}`);
+        if (outcome.value.state !== "open") throw new Error(`${watchLabel(ref)} is ${outcome.value.state}, so there is nothing to watch.`);
         return withLock(threadId, async () => {
           const existing = await load(recordKey(threadId, ref));
-          if (existing && !existing.ended) return `Already watching ${watchKey(existing.ref)} (${describe(existing)}). End your turn.`;
+          if (existing && !existing.ended) return `Already watching ${watchLabel(existing.ref)} (${describe(existing)}). End your turn.`;
           const others = (await recordsOf(threadId)).filter(record => !record.ended && !sameWatch(record.ref, ref));
           if (others.length >= MAX_WATCHES_PER_THREAD)
             throw new Error(`This thread already watches ${MAX_WATCHES_PER_THREAD} pull requests. Stop one first.`);
           const record = baseline(threadId, deps.newId(), ref, outcome.value, now());
           await put(record);
           known = true;
-          return `Watching ${key} (${describe(record)}). End your turn now; this thread gets a message when a check fails, all checks finish, someone else comments or reviews, the branch conflicts or falls behind, or the pull request merges or closes.`;
+          return `Watching ${watchLabel(ref)} (${describe(record)}). End your turn now; this thread gets a message when a check fails, all checks finish, someone else comments or reviews, the branch conflicts or falls behind, or the pull request merges or closes.`;
         });
       });
     },
@@ -136,16 +145,13 @@ export function createPrWatcher(deps: WatchDeps) {
     /** The `pr-watch` service: a poll every ten seconds until it stops; with no watch it does nothing at each tick. */
     service: {
       start(signal: AbortSignal): Promise<void> {
-        return new Promise<void>(resolve => {
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          const tick = () => {
-            if (signal.aborted) return;
-            poll().catch((error: unknown) => deps.log(`Pull request watch poll failed: ${String(error)}`))
-              .finally(() => { if (!signal.aborted) timer = setTimeout(tick, deps.tickMs ?? TICK_MS); });
-          };
-          signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, {once: true});
-          tick();
-        });
+        return (async () => {
+          const wait = deps.wait ?? realWait;
+          while (!signal.aborted) {
+            await poll().catch((error: unknown) => deps.log(`Pull request watch poll failed: ${String(error)}`));
+            if (!signal.aborted) await wait(TICK_MS, signal);
+          }
+        })();
       },
     },
   };

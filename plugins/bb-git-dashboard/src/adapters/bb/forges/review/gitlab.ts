@@ -95,6 +95,7 @@ export function gitlabReview(account: Account, token: string, path: string, send
         pendingReviewId: null, additions: 0, deletions: 0,
         reviewDecision: status === "requested_changes" ? "CHANGES_REQUESTED" : status === "not_approved" ? "REVIEW_REQUIRED" : approvedBy.length ? "APPROVED" : null,
         conflicts: raw.has_conflicts === true || status === "conflict", behind: status === "need_rebase",
+        ...(status === "checking" || status === "unchecked" ? {mergeUnknown: true} : {}),
         autoMerge: raw.merge_when_pipeline_succeeds === true || raw.auto_merge_enabled === true, timeline,
         threads: threads.sort((left, right) => Number(left.isResolved) - Number(right.isResolved)),
         checks: pipeline.id === undefined ? [] : [{name: "Pipeline #" + String(pipeline.id), workflow: null, status: pipelineStatus(text(pipeline.status)),

@@ -20,7 +20,7 @@ export function forgeWatchRead(deps: Deps): (ref: WatchRef) => Promise<ReadOutco
       const {account, token} = await deps.credential(ref.accountId);
       if (account.kind !== ref.forge) return {ok: false, reason: "error", message: "ACCOUNT_CHANGED"};
       const detail = await (deps.review ?? reviewOf)(account, token, ref.repo).detail(ref.number);
-      return {ok: true, value: watchReadOf(detail, [detail.viewer, account.username])};
+      return {ok: true, value: watchReadOf(detail, [account.username])};
     } catch (error) {
       const code = error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : "READ_FAILED";
       if (code === "NOT_FOUND") return {ok: false, reason: "gone", message: code};

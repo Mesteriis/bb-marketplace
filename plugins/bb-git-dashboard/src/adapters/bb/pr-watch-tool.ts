@@ -1,6 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { agentWatchAllows } from "../../core/agent-policy.ts";
-import { sameWatch, watchKey, watchRequestSchema, type WatchRef, type WatchRequest } from "../../core/pr-watch.ts";
+import { watchKey, watchLabel, watchRequestSchema, type WatchRef, type WatchRequest } from "../../core/pr-watch.ts";
 import type { Account } from "../../core/providers.ts";
 import { CodedError, failureFor, type Copy } from "../../core/workspace.ts";
 import type { PrWatcher } from "./pr-watch-service.ts";
@@ -28,8 +28,21 @@ export function registerWatchTool(bb: BbPluginApi, deps: Deps) {
         if (!agentWatchAllows(input.action, context.permission)) return JSON.stringify(failureFor(undefined, "ACCESS_DENIED"));
         if (input.action === "list") {
           const rows = await deps.watcher.list(threadId);
-          return JSON.stringify({ok: true, watches: rows.map(row => ({pullRequest: watchKey(row.ref), url: row.url, state: row.state, ended: row.ended, head: row.checks.head.slice(0, 7),
+          return JSON.stringify({ok: true, watches: rows.map(row => ({pullRequest: watchLabel(row.ref), key: watchKey(row.ref), url: row.url, state: row.state, ended: row.ended, head: row.checks.head.slice(0, 7),
             mergeState: row.mergeState, polledAt: row.polledAt, error: row.error, waiting: row.pending.length}))});
+        }
+        if (input.action === "stop") {
+          // A watch is stopped from the thread's own list: by its key, or by its number when only one has it. That needs
+          // no live account or repository, so a watch whose account was removed can still be ended.
+          if (!input.key && !input.number) throw new CodedError("INVALID_INPUT", "number or key is required.");
+          if (input.key || input.accountId === undefined) {
+            const rows = await deps.watcher.list(threadId);
+            const held = rows.filter(row => input.key ? watchKey(row.ref).toLowerCase() === input.key.toLowerCase() : row.ref.number === input.number);
+            if (held.length > 1) throw new CodedError("INVALID_INPUT", "Several watches have that number; pass the key from list.");
+            if (held.length === 0) return JSON.stringify({ok: true, text: "This thread was not watching that pull request."});
+            await deps.watcher.stop(threadId, held[0]!.ref);
+            return JSON.stringify({ok: true, text: `Stopped watching ${watchLabel(held[0]!.ref)}.`});
+          }
         }
         if (!input.number) throw new CodedError("INVALID_INPUT", "number is required.");
         if ((input.accountId === undefined) !== (input.repoId === undefined)) throw new CodedError("INVALID_INPUT", "accountId and repoId come together or not at all.");
@@ -38,9 +51,8 @@ export function registerWatchTool(bb: BbPluginApi, deps: Deps) {
         const {account, repo} = await deps.linked(target, context.copy);
         const ref: WatchRef = {forge: account.kind, accountId: account.id, repo: repo.path, number: input.number};
         if (input.action === "stop") {
-          const had = (await deps.watcher.list(threadId)).some(row => sameWatch(row.ref, ref));
-          await deps.watcher.stop(threadId, ref);
-          return JSON.stringify({ok: true, text: had ? `Stopped watching ${watchKey(ref)}.` : `This thread was not watching ${watchKey(ref)}.`});
+          const had = await deps.watcher.stop(threadId, ref);
+          return JSON.stringify({ok: true, text: had ? `Stopped watching ${watchLabel(ref)}.` : `This thread was not watching ${watchLabel(ref)}.`});
         }
         try { return JSON.stringify({ok: true, text: await deps.watcher.watch(threadId, ref)}); }
         catch (error) { throw new CodedError("WATCH_REFUSED", error instanceof Error ? error.message : "The watch was refused."); }
