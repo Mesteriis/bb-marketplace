@@ -70,3 +70,6 @@ never blindly repeat an unknown Jira result.
 
 `task_create`, `task_update` and `task_move` (column by id or name) record work
 such as a found bug on a local board. Jira boards and tasks are refused.
+
+Type `@` in the composer to mention a task by title or Jira key; the agent
+gets its key, status, board, labels and description, marked as untrusted data.

@@ -1,4 +1,5 @@
 import { registerWorklogTools } from "./src/adapters/bb/worklog-tools.ts";
+import { registerTaskMentionProvider } from "./src/adapters/bb/mention-provider.ts";
 import { registerTaskTools } from "./src/adapters/bb/task-tools.ts";
 import { registerJiraReadTools } from "./src/adapters/bb/jira-read-tools.ts";
 // Makosh Taskboard — BB backend entry.
@@ -202,6 +203,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
+  registerTaskMentionProvider(bb, boardDeps);
   const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerJiraReadTools(bb, syncDeps), ...registerTaskTools(bb, boardDeps)];
 
   bb.agents.configure((context) => {

@@ -5,6 +5,7 @@ export * from "./jira.ts";
 export * from "./jira-issue-read.ts";
 export * from "./board.ts";
 export * from "./agent-tasks.ts";
+export * from "./mention.ts";
 export * from "./connections.ts";
 export * from "./sync.ts";
 export * from "./lifecycle.ts";
