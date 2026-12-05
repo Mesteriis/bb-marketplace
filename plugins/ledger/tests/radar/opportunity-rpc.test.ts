@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import { test } from "node:test";
 import type { SubmittedOpportunity } from "../../src/core/radar/opportunity.ts";
+import { capture, decode, restore } from "../../src/adapters/bb/backup/snapshot.ts";
 import { projectId, radarProfile } from "./fixture.ts";
 import { dogc, questionnaire, scholarship } from "./opportunity-fixture.ts";
 
@@ -244,4 +245,24 @@ test("ядовитый профиль: ФИО, NIE и улица в каждом
   assert.deepEqual(dataOf(preview.task).knownOpportunities.map((item: any) => [item.program, item.period]).sort(),
     [["Ajut lloguer (sintètic)", "2026"], ["Beca Equitat (sintètica)", "2026/2027"]]);
   assert.match(preview.task, /"declined":\[\{"program":"Ajut lloguer \(sintètic\)","period":"2026","reason":"другое","scope":"в этот раз"\}\]/u);
+});
+
+test("аренда — только из существующего регулярного платежа; копия старого вида с цифрами в муниципалитете восстанавливается без передачи агенту", async t => {
+  const radar = await opportunityProfile(t);
+  await assert.rejects(radar.call("radar.saveQuestionnaire", questionnaire({ housing: { tenure: "rent", contractYear: 2021, monthlyMinor: null,
+    subscriptionId: "subscription-of-nobody" } })), /Регулярный платёж для аренды не найден/u);
+  await assert.rejects(radar.call("radar.saveQuestionnaire", questionnaire({ municipality: "Carrer de Mallorca" })), /не прошли проверку/u);
+
+  // A copy of the earlier form (before the province and the sharing switch): a name with digits, sharing on.
+  const snapshot = decode(capture(radar.db, "2026-10-20T12:00:00.000Z", 10_000_000));
+  const old = { ...questionnaire({ municipality: "Sant Adrià 2" }), shareMunicipality: true } as Record<string, unknown>;
+  delete old.province;
+  // Rows of a copy are cells in column order: id, body, at.
+  const rows = snapshot.tables.ledger_radar_questionnaire as unknown as unknown[][];
+  rows[0] = [rows[0][0], JSON.stringify(old), rows[0][2]];
+  const target = await radarProfile(t, null);
+  restore(target.db, snapshot);
+  const restored = await target.call("radar.questionnaire");
+  assert.deepEqual([restored.stored, restored.questionnaire.municipality, restored.questionnaire.shareMunicipality, restored.profile.municipality,
+    restored.profile.municipalitySet], [true, "Sant Adrià 2", false, null, true]);
 });

@@ -1,7 +1,7 @@
 // Persistence of the opportunities (R2): opportunities and their proposals are rewritten whole (their history lives
 // inside them and in the radar's journal), the owner's questionnaire is one record; nothing is ever deleted.
 import { opportunity, opportunityProposal, type Opportunity, type OpportunityProposal } from "../../../core/radar/opportunity.ts";
-import { questionnaire, type Questionnaire } from "../../../core/radar/questionnaire.ts";
+import { questionnaire, readQuestionnaire, type Questionnaire } from "../../../core/radar/questionnaire.ts";
 import type { ImportDatabase } from "../import.ts";
 import { radarOpportunitiesTable, radarOpportunityProposalsTable, radarQuestionnaireTable, radarTablesDdl } from "./schema.ts";
 
@@ -40,7 +40,12 @@ export function openOpportunityStore(db: ImportDatabase) {
     },
     questionnaire(): Questionnaire | null {
       const row = db.prepare(`SELECT body FROM ${radarQuestionnaireTable} WHERE id=1`).get();
-      return row ? parsed(questionnaire, row.body) : null;
+      if (!row) return null;
+      try {
+        return readQuestionnaire(JSON.parse(String(row.body)));
+      } catch {
+        return null;
+      }
     },
     /** `false` — the same questionnaire was stored already. */
     saveQuestionnaire(value: Questionnaire, at: string) {

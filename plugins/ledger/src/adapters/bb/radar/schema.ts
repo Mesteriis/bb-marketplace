@@ -4,7 +4,7 @@
 import { defaultRadarSettings, radarRun, radarSettings } from "../../../core/radar/contract.ts";
 import { finding, proposal } from "../../../core/radar/model.ts";
 import { opportunity, opportunityProposal } from "../../../core/radar/opportunity.ts";
-import { questionnaire } from "../../../core/radar/questionnaire.ts";
+import { readQuestionnaire } from "../../../core/radar/questionnaire.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
 
@@ -76,6 +76,6 @@ export function verifyRadarRows(db: ImportDatabase) {
     requireIntegrity(parsed?.id === row.id && parsed?.runId === row.run_id);
   }
   for (const row of db.prepare(`SELECT id, body FROM main.${radarQuestionnaireTable}`).all()) {
-    requireIntegrity(row.id === 1 && questionnaire.safeParse(parseJson(row.body)).success);
+    requireIntegrity(row.id === 1 && readQuestionnaire(parseJson(row.body)) !== null);
   }
 }

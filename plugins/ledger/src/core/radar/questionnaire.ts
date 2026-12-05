@@ -25,9 +25,16 @@ export const provinceLabels = { "01": "Araba/Álava", "02": "Albacete", "03": "A
 export type Province = keyof typeof provinceLabels;
 export const province = z.enum(Object.keys(provinceLabels) as [Province, ...Province[]]);
 
-/** A place name that may reach the agent: one line, letters, spaces, hyphens and apostrophes, no digits, at most 60. */
-export const placeName = /^\p{L}[\p{L}\p{M} '’-]{0,59}$/u;
-export const safePlaceName = (value: string | null) => value !== null && placeName.test(value.trim()) ? value.trim() : null;
+/** A place name that may reach the agent: one line, letters, spaces, hyphens, apostrophes and dots, at most 60 and 6 words. */
+export const placeName = /^\p{L}[\p{L}\p{M} '’.-]{0,59}$/u;
+const sharable = (value: string) => placeName.test(value) && value.split(/\s+/u).filter(Boolean).length <= 6;
+export const safePlaceName = (value: string | null) => value !== null && sharable(value.trim()) ? value.trim() : null;
+/** Words of a street address: never a municipality. */
+const addressWords = new Set(["calle", "carrer", "avenida", "avinguda", "plaza", "placa", "passeig", "paseo", "numero", "piso"]);
+export const looksLikeAddress = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}]+/u)
+  .some(word => addressWords.has(word));
+const addressError = "Муниципалитет: это похоже на адрес — укажите только название муниципалитета.";
+const shareError = "Муниципалитет для агента: до 60 знаков, не больше 6 слов, только буквы, пробел, дефис, апостроф и точка.";
 
 export const citizenship = z.enum(["eu", "non_eu"]);
 /** `eu_registration` — certificado de registro de ciudadano UE; `temporary` / `long_term` — TIE; `none` — no residence. */
@@ -41,8 +48,8 @@ const person = z.strictObject({ birthYear: year.nullable(), citizenship: citizen
 export const questionnaire = z.strictObject({
   region: ccaa.nullable(),
   province: province.nullable().default(null),
-  /** Kept in Ledger for matching; the agent sees only that it is set, unless `shareMunicipality`. */
-  municipality: z.string().trim().regex(placeName, "Муниципалитет: только буквы, пробелы, дефис и апостроф, без цифр, до 60 знаков.").nullable(),
+  /** Kept in Ledger for matching (one line, never an address); the agent sees only that it is set, unless `shareMunicipality`. */
+  municipality: z.string().trim().min(1).max(80).regex(/^[^\p{Cc}]+$/u).refine(value => !looksLikeAddress(value), addressError).nullable(),
   /** The owner's explicit choice to give the municipality's name to the agent; off by default. */
   shareMunicipality: z.boolean().default(false),
   owner: person,
@@ -68,8 +75,23 @@ export const questionnaire = z.strictObject({
     feeMinor: unsignedMinor.nullable(),
   }).array().max(10),
   topics: opportunityTopic.array().max(7),
+}).superRefine((value, context) => {
+  if (value.shareMunicipality && value.municipality !== null && !sharable(value.municipality)) {
+    context.addIssue({ code: "custom", path: ["municipality"], message: shareError });
+  }
 });
 export type Questionnaire = z.output<typeof questionnaire>;
+
+/** A stored questionnaire, also of an older form: a municipality that may not go to the agent turns sharing off (the
+ * owner keeps the name); one that does not read at all — `null`. */
+export function readQuestionnaire(body: unknown): Questionnaire | null {
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    const row = body as Record<string, unknown>;
+    const name = typeof row.municipality === "string" ? row.municipality.trim() : null;
+    if (row.shareMunicipality === true && (name === null || !sharable(name))) body = { ...row, shareMunicipality: false };
+  }
+  return questionnaire.safeParse(body).data ?? null;
+}
 
 export const emptyQuestionnaire: Questionnaire = {
   region: null, province: null, municipality: null, shareMunicipality: false, owner: { birthYear: null, citizenship: null, residence: null },

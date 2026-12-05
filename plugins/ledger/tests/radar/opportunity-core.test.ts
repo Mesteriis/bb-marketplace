@@ -6,7 +6,7 @@ import { applyOpportunityVerdict, opportunityPlace, opportunityActions, programK
   from "../../src/core/radar/opportunity-flow.ts";
 import type { Opportunity, OpportunityProposal } from "../../src/core/radar/opportunity.ts";
 import { agentProfile, matchFacts } from "../../src/core/radar/profile.ts";
-import { questionnaire as questionnaireSchema } from "../../src/core/radar/questionnaire.ts";
+import { questionnaire as questionnaireSchema, readQuestionnaire } from "../../src/core/radar/questionnaire.ts";
 import { radarDomains } from "../../src/core/radar/sources.ts";
 import { dogc, profile, questionnaire, scholarship } from "./opportunity-fixture.ts";
 
@@ -197,8 +197,12 @@ test("дети без анкеты семьи — нет данных; муни�
     [["unknown", "анкета семьи в «IRPF»"]]);
   const place = (value: string) => ({ text: `Живёт в ${value}`, fact: "municipality" as const, op: "eq" as const, value, who: null, members: null, region: null });
   const facts = { ages: { owner: null, spouse: null }, municipality: "Sant Cugat del Vallès" };
-  assert.deepEqual(statuses(matchConditions([place("SANT  CUGAT del valles"), place("Sant Cugat"), place("Sant Joan Despí"), place("Girona")], profile(), facts)),
-    [["met", null], ["met", null], ["unknown", "муниципалитет: неточное совпадение названия"], ["unmet", null]]);
+  assert.deepEqual(statuses(matchConditions([place("SANT  CUGAT del valles"), place("Sant Cugat"), place("Girona")], profile(), facts)),
+    [["met", null], ["unknown", "уточните муниципалитет"], ["unmet", null]]);
+  // Part of a name either way is not the same municipality.
+  assert.deepEqual(statuses(matchConditions([place("Sant Joan Despí")], profile(), { ...facts, municipality: "Sant Joan" })),
+    [["unknown", "уточните муниципалитет"]]);
+  assert.deepEqual(statuses(matchConditions([place("Sant Joan Despí")], profile(), facts)), [["unmet", null]]);
 });
 
 test("«Подано» после окна — для взятого в работу; отказ «в принципе» не пускает новый период программы", () => {
@@ -212,4 +216,27 @@ test("«Подано» после окна — для взятого в рабо
   const once = screenOpportunities([scholarship({ period: "2027/2028", sources: [dogc("900002")], window: { from: "2027-09-15", until: "2027-10-30" } })],
     [{ ...known[0], declinedForever: false }], [], radarDomains, "2026-11-05");
   assert.deepEqual([once.duplicates, once.accepted.map(row => row.previous)], [[], ["o1"]]);
+});
+
+test("муниципалитет для агента: ≤ 60 знаков, ≤ 6 слов, буквы, пробел, дефис, апостроф, точка; адрес — отказ; без передачи цифры допустимы", () => {
+  const check = (municipality: string, shareMunicipality: boolean) => {
+    const parsed = questionnaireSchema.safeParse(questionnaire({ municipality, shareMunicipality }));
+    return parsed.success ? "ok" : parsed.error.issues.map(issue => issue.message).join("; ");
+  };
+  assert.equal(check("Sant Adrià de Besòs", true), "ok");
+  assert.equal(check("L'Hospitalet de Llobregat", true), "ok");
+  assert.equal(check("Sta. Coloma de Gramenet", true), "ok");
+  assert.equal(check("Sant Joan de les Abadesses del Ripollès Alt", true), "Муниципалитет для агента: до 60 знаков, не больше 6 слов, только буквы, пробел, дефис, апостроф и точка.");
+  assert.equal(check("Barcelona 08001", true), "Муниципалитет для агента: до 60 знаков, не больше 6 слов, только буквы, пробел, дефис, апостроф и точка.");
+  assert.equal(check("Barcelona 08001", false), "ok");
+  for (const address of ["Carrer de Mallorca", "Calle Mayor", "Avinguda Diagonal", "Plaça de Catalunya", "Passeig de Gràcia", "Piso Bajo"]) {
+    assert.equal(check(address, false), "Муниципалитет: это похоже на адрес — укажите только название муниципалитета.", address);
+  }
+});
+
+test("анкета старого вида с цифрами и передачей: читается, передача выключается, название остаётся владельцу", () => {
+  const old = { ...questionnaire({ municipality: "Sant Adrià 2" }), shareMunicipality: true } as Record<string, unknown>;
+  delete old.province;
+  assert.deepEqual(readQuestionnaire(old), { ...questionnaire({ municipality: "Sant Adrià 2" }), province: null, shareMunicipality: false });
+  assert.equal(readQuestionnaire({ ...old, municipality: "Calle Mayor 5" }), null);
 });

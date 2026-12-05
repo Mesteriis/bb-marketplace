@@ -42,6 +42,8 @@ export function createProfileSource(deps: ProfileSourceDeps) {
       facts: matchFacts(form, family, today) };
   }
   return {
+    /** The monthly regular payments the rent may be read from. */
+    payments: () => deps.payments().catch(() => [] as RentPayment[]),
     profile: async (): Promise<AgentProfile> => (await build(deps.opportunities.questionnaire() ?? emptyQuestionnaire)).profile,
     /** The profile and the owner's own facts conditions are matched with. */
     matching: async () => {
@@ -149,8 +151,12 @@ export function createOpportunityOwner(deps: { db: ImportDatabase; store: RadarS
 
     questionnaire: async () => ({ ...await deps.profiles.view(), task: await deps.task() }),
 
-    saveQuestionnaire(actor: Actor, value: Questionnaire) {
+    async saveQuestionnaire(actor: Actor, value: Questionnaire) {
       const form = questionnaireSchema.parse(value);
+      // The rent is read only from a regular payment that exists.
+      if (form.housing.subscriptionId !== null && !(await deps.profiles.payments()).some(row => row.id === form.housing.subscriptionId)) {
+        throw new RadarError("invalid", "Регулярный платёж для аренды не найден: выберите из списка.");
+      }
       const changed = opportunities.saveQuestionnaire(form, deps.now().toISOString());
       // Only that it changed: the answers stay in their own table.
       if (changed) store.record(actor.id, "radar.saveQuestionnaire", {});

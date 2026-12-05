@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { QuestionnaireView } from "../../core/radar/opportunity-contract.ts";
 import { opportunityTopic, type OpportunityTopic } from "../../core/radar/opportunity.ts";
-import { ccaa, ccaaLabels, placeName, province, provinceLabels, type Questionnaire } from "../../core/radar/questionnaire.ts";
+import { ccaa, ccaaLabels, looksLikeAddress, province, provinceLabels, safePlaceName, type Questionnaire } from "../../core/radar/questionnaire.ts";
 import { useAction } from "../expense-reconciliation/controls.ts";
 import { Button } from "../kit/button.tsx";
 import { Disclosure } from "../kit/disclosure.tsx";
@@ -32,7 +32,7 @@ function formOf(draft: Draft): Questionnaire {
   if (!/^\d{1,2}$/u.test(draft.otherMembers.trim()) || Number(draft.otherMembers) > 20) throw new Error("Другие члены семьи: число от 0 до 20.");
   return {
     region: (draft.region || null) as Questionnaire["region"], province: (draft.province || null) as Questionnaire["province"],
-    municipality: municipalityOf(draft.municipality), shareMunicipality: draft.shareMunicipality,
+    municipality: municipalityOf(draft.municipality, draft.shareMunicipality), shareMunicipality: draft.shareMunicipality,
     owner: personOf(draft.owner, "Владелец"), spouse: personOf(draft.spouse, "Супруг(а)"), otherMembers: Number(draft.otherMembers),
     housing: { tenure: (draft.tenure || null) as Questionnaire["housing"]["tenure"], contractYear: yearOf(draft.contractYear, "Год договора аренды"),
       monthlyMinor: centsOf(draft.monthly, "Платёж в месяц"), subscriptionId: draft.subscriptionId || null },
@@ -47,10 +47,13 @@ function formOf(draft: Draft): Questionnaire {
   };
 }
 
-function municipalityOf(text: string) {
+function municipalityOf(text: string, share: boolean) {
   const value = text.trim();
   if (!value) return null;
-  if (!placeName.test(value)) throw new Error("Муниципалитет: только буквы, пробелы, дефис и апостроф, без цифр, до 60 знаков.");
+  if (looksLikeAddress(value)) throw new Error("Муниципалитет: это похоже на адрес — укажите только название муниципалитета.");
+  if (share && safePlaceName(value) === null) {
+    throw new Error("Муниципалитет для агента: до 60 знаков, не больше 6 слов, только буквы, пробел, дефис, апостроф и точка.");
+  }
   return value;
 }
 
@@ -122,7 +125,7 @@ function QuestionnaireForm({ view, save }: { view: QuestionnaireView; save(form:
         {province.options.map(code => <option key={code} value={code}>{provinceLabels[code]}</option>)}
       </select>}</Field>
       <Field label="Муниципалитет" hint="Хранится в Ledger для сверки условий; агенту — только признак «задан»">{control => <input {...control}
-        value={draft.municipality} maxLength={60} onChange={event => set("municipality")(event.target.value)} />}</Field>
+        value={draft.municipality} maxLength={80} onChange={event => set("municipality")(event.target.value)} />}</Field>
       <PersonFields label="Владелец" value={draft.owner} set={set("owner")} />
       {married && <PersonFields label="Супруг(а)" value={draft.spouse} set={set("spouse")} />}
       <Field label="Другие члены домохозяйства" hint="Кроме вас, супруга(и) и детей из анкеты семьи">{control => <input {...control}

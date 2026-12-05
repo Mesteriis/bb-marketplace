@@ -63,13 +63,12 @@ function personOf(profile: AgentProfile, who: Condition["who"]) {
 /** Lowercase, no diacritics, single spaces, words only. */
 const placeKey = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
-/** Equal or one holds the other's full name word by word — met; a shared word only — no data; nothing shared — unmet. */
+/** The same name — met; one is a part of the other word by word — no data (which municipality?); otherwise unmet. */
 function municipality(own: string, wanted: string): ConditionMatch {
   const a = placeKey(own);
   const b = placeKey(wanted);
-  if (a === b || ` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `)) return met;
-  const words = new Set(a.split(" "));
-  return b.split(" ").some(word => word.length > 2 && words.has(word)) ? unknown("муниципалитет: неточное совпадение названия") : unmet;
+  if (a === b) return met;
+  return ` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `) ? unknown("уточните муниципалитет") : unmet;
 }
 
 /** Both possible ages this year decide, or the birthday is needed. */
