@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
+import { postSettlements } from "../../src/adapters/bb/settlements/register.ts";
 import { randomProfile } from "./random-set.ts";
 
 // The calculated RPC answers of 3e82031c on seeded random synthetic profiles without manual invoices, captured with
 // that commit's code (tests/settlements/random-set.ts). K1 keeps them byte for byte, except the changes the design
-// names (docs/specs/2026-12-05-accounting-core-design.md, п. 4): the forecast's expected invoice receipts of Spain
-// and what follows from them, and the new «Ожидаемые поступления по счетам» envelope of «Кешфлоу».
+// names (docs/specs/2026-12-05-accounting-core-design.md, п. 4), and only these:
+// - `forecast.view`: Spain's expected invoice receipts (`sources.income`, `incomeMinor`, `incomeMissing`) and the balances
+//   they drive (`startMinor`, `endMinor`, `negative`, `belowCushion`, `firstDip`, `incomeGap`);
+// - `cashflow.view`: the new envelope «Ожидаемые поступления по счетам» (`receivable`).
+// Every profile has its register posted first (invoices issued in Ledger and carried over, bank payments).
 const expected = JSON.parse(readFileSync(new URL("./fixtures/answers-3e82031c.json", import.meta.url), "utf8")) as
   Record<string, Record<string, string>>;
 
@@ -33,8 +38,15 @@ function withoutReceivable(answer: string) {
 
 for (const seed of Object.keys(expected)) {
   test(`расчётные RPC на случайном наборе ${seed} без ручных счетов — побайтно как в 3e82031c, кроме ожидаемых поступлений`, async t => {
-    const { answers } = await randomProfile(t, Number(seed));
+    const { answers, bb, call } = await randomProfile(t, Number(seed));
+    // The data as 3e82031c left it, posted to the settlements register as the plugin does on start.
+    const posted = postSettlements(bb.storage.database() as unknown as ImportDatabase, "2026-12-05T10:00:00.000Z");
+    assert.ok(posted > 0, "регистр проведён");
+    assert.equal((await call("settlements.check")).ok, true);
     const actual = await answers();
+    // The one new envelope appears exactly when a client owes something in EUR.
+    const owed = (await call("settlements.balances")).some((row: { currency: string; minor: string }) => row.currency === "EUR" && BigInt(row.minor) > 0n);
+    assert.equal(JSON.parse(actual["cashflow.view {}"]).spain.envelopes.some((row: { id: string }) => row.id === "receivable"), owed);
     for (const [call, answer] of Object.entries(expected[seed])) {
       if (call.startsWith("forecast.view")) assert.equal(withoutReceipts(actual[call]), withoutReceipts(answer), call);
       else if (call.startsWith("cashflow.view")) assert.equal(withoutReceivable(actual[call]), answer, call);

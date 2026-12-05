@@ -9,7 +9,7 @@ import { labelledOpenInvoices } from "../settlements/receivables.ts";
 const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
 const dayText = (date: string) => date.split("-").reverse().join(".");
-/** An invoice is expected 30 days after its date. */
+/** An invoice is expected its contract's payment term after its date: 30 days unless the registry sets another. */
 export const invoiceTermDays = 30;
 
 /**
@@ -18,12 +18,19 @@ export const invoiceTermDays = 30;
  * old invoice stays expected until it is paid (no 180-day window): a debt does not vanish with time.
  */
 export function expectedInvoices(db: ImportDatabase, today: string, currency = "EUR"): ExpectedReceipt[] {
-  return labelledOpenInvoices(db).filter(row => row.currency === currency && row.date <= today).map(row => {
-    const due = addDays(row.date, invoiceTermDays);
+  const open = labelledOpenInvoices(db).filter(row => row.currency === currency && row.date <= today);
+  if (!open.length) return [];
+  // The contract's payment term, 30 days unless the registry says otherwise.
+  const terms = new Map(db.prepare(`SELECT id, json_extract(body, '$.paymentTermDays') AS days FROM ledger_registry_records
+    WHERE kind='contract'`).all().map(row => [String(row.id), typeof row.days === "number" ? row.days : invoiceTermDays]));
+  return open.map(row => {
+    const due = addDays(row.date, terms.get(row.contractId) ?? invoiceTermDays);
     const number = row.number ?? row.invoiceId;
     const when = row.period ? `за ${row.period.slice(5, 7)}.${row.period.slice(0, 4)}` : `от ${dayText(row.date)}`;
+    // An overdue invoice is expected now: the forecast puts it into the current month.
+    const expected = due < today ? `просрочен с ${dayText(addDays(due, 1))}` : `ожидается ${dayText(due)}`;
     return { date: due, minor: row.restMinor,
-      label: `Счёт № ${number} ${when}${row.restMinor !== row.totalMinor ? " (остаток)" : ""}, ожидается ${dayText(due)}` };
+      label: `Счёт № ${number} ${when}${row.restMinor !== row.totalMinor ? " (остаток)" : ""}, ${expected}` };
   }).sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label));
 }
 
