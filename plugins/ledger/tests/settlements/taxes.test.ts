@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { settlementStand } from "./fixture.ts";
+import { legacyArchive, seedInvoices } from "./legacy-seed.ts";
+import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 
 function incomeRows(view: unknown): { id: string; date: string; minor: string }[] {
   const found: { id: string; date: string; minor: string }[][] = [];
@@ -262,4 +264,18 @@ test("аудит K1-8: строки с IVA 10 % и 4 % по 100 € — 303 ра
   const box = (id: string) => fourth.boxes.find((row: any) => row.box === id);
   assert.deepEqual(["01", "02", "03", "04", "05", "06", "07", "09", "27"].map(id => [id, box(id)?.minor ?? box(id)?.text ?? null]), [
     ["01", "10000"], ["02", "4"], ["03", "400"], ["04", "10000"], ["05", "10"], ["06", "1000"], ["07", "0"], ["09", "0"], ["27", "1400"]]);
+});
+
+test("налоговый аудит 15: выпущенный счёт и его архивная копия с тем же номером — в долг, 303 и 349 идут один раз", async t => {
+  const { call, bb, account, issue } = await settlementStand(t, []);
+  await issue("2026-09-10", [{ description: "Услуги", minor: "10000" }]);
+  await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
+    importedArchive: legacyArchive });
+  seedInvoices(bb.storage.database() as unknown as ImportDatabase, "deal", account, "mactower",
+    { issued: [], imported: [{ number: 1, period: "2026-09", minor: "10000" }], payments: [] });
+  assert.deepEqual((await call("settlements.balances")).map((row: any) => row.minor), ["10000"]);
+  assert.deepEqual((await call("settlements.check")).duplicates, [`imported:${legacyArchive}:2026:1`]);
+  const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
+  assert.deepEqual(third.form349.rows.map((row: any) => row.baseMinor), ["10000"]);
+  assert.deepEqual(sales(third), [["2026-09-10", "eu_b2b", "10000", "0", null]]);
 });

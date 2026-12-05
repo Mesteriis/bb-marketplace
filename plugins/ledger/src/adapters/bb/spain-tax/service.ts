@@ -23,6 +23,7 @@ import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTaxStore } from "./store.ts";
 import { manualSales, withDeclaredBases } from "./manual-sales.ts";
+import { invoicesOutOfDebt } from "../settlements/register.ts";
 
 export class SpainTaxError extends Error {
   readonly code: "not_found" | "invalid";
@@ -53,6 +54,15 @@ const lastDay = (month: string) => {
   const [year, index] = month.split("-").map(Number);
   return new Date(Date.UTC(year, index, 0)).toISOString().slice(0, 10);
 };
+
+/** The catalog's id of a sale: `ledger:` a month's invoice, `imported:` a carried-over one, `manual:` a line of a Ledger invoice. */
+function catalogIdOf(saleId: string) {
+  const parts = saleId.split(":");
+  // A Ledger invoice's id is a UUID; its sales add the line and the correction after it.
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(parts[0])) return `manual:${parts[0]}`;
+  if (parts.length === 3 && /^\d{4}-\d{2}$/u.test(parts[1])) return `ledger:${saleId}`;
+  return `imported:${saleId}`;
+}
 
 export function createSpainTax(deps: SpainTaxDeps) {
   const { db, store } = deps;
@@ -112,7 +122,11 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const filedQuarters = new Set(archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.quarter !== null)
       .map(row => `${row.model}:${row.year}:${row.quarter}`));
     result.push(...manualSales(db, clientOf, (model, year, quarter) => filedQuarters.has(`${model}:${year}:${quarter}`)));
-    return { sales: withDeclaredBases(result), problems };
+    // One document counts once (tax audit 15): the register's word on numbers — a duplicate, the side not chosen in a
+    // conflict, the held side of an undecided one — keeps the same invoice out of 303 and 349.
+    const outOfDebt = invoicesOutOfDebt(db);
+    const counted = result.filter(sale => !outOfDebt.has(catalogIdOf(sale.id)));
+    return { sales: withDeclaredBases(counted), problems };
   }
 
   /**

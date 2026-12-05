@@ -125,7 +125,17 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
         date: offset.on, invoiceId: offset.invoiceId, minor: offset.minor });
     }
   }
-  return { documents, unassigned, duplicates: numbers.duplicates, conflicts: numbers.conflicts, catalog };
+  return { documents, unassigned, duplicates: numbers.duplicates, conflicts: numbers.conflicts, catalog,
+    outOfDebt: new Set([...numbers.replaced.keys(), ...numbers.held.keys()]) };
+}
+
+/**
+ * Invoices the register keeps out of the debt by its word on numbers: a copy of the same document (a duplicate), the
+ * side the owner did not choose in a conflict, the held side of a conflict not decided yet. The IVA forms take the
+ * same word (tax audit 15): one document counts once.
+ */
+export function invoicesOutOfDebt(db: ImportDatabase): ReadonlySet<string> {
+  return settlementDocuments(db).outOfDebt;
 }
 
 export function expectedMoves(documents: readonly SettlementDocument[]): Move[] {
