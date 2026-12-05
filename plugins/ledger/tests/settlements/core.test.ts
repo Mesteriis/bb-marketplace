@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  advanceOf, balancesOf, invoiceRestOf, reconcileRegister, turnoverOf,
+  advanceOf, balancesOf, invoiceRestOf, turnoverOf,
 } from "../../src/core/settlements/balance.ts";
 import { planPayment, proposeAllocation, SettlementError } from "../../src/core/settlements/payment.ts";
 import { postingsOf, type SettlementDocument } from "../../src/core/settlements/posting.ts";
@@ -109,11 +109,4 @@ test("обороты за период: начальный остаток, на�
     payment("p", "2026-11-05", [{ invoiceId: "a", minor: "100000" }], "20000")]);
   assert.deepEqual(turnoverOf(all, "2026-11-01", "2026-11-30"), [{ ...deal, openingMinor: "100000", chargedMinor: "50000",
     paidMinor: "100000", advanceMinor: "20000", offsetMinor: "0", closingMinor: "30000" }]);
-});
-
-test("страж: регистр = пересчёт; лишнее, недостающее и изменённое движение видны", () => {
-  const expected = moves([invoice("a", "2026-10-31", "100000"), invoice("b", "2026-11-30", "50000")]);
-  assert.deepEqual(reconcileRegister(expected, expected), { ok: true, missing: [], extra: [], changed: [] });
-  const stored = [{ ...expected[0], minor: "90000" }, { ...expected[0], id: "stray" }];
-  assert.deepEqual(reconcileRegister(stored, expected), { ok: false, missing: ['["invoice","b"]'], extra: ["stray"], changed: ['["invoice","a"]'] });
 });

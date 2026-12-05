@@ -45,7 +45,8 @@ export function invoiceCounts(db: ImportDatabase, scope: { clientId: string; con
   for (const row of db.prepare(`SELECT sum(CASE WHEN kind='invoice' THEN CAST(minor AS INTEGER) ELSE 0 END) AS total,
       sum(CASE WHEN kind='void' THEN 1 ELSE 0 END) AS voided, sum(CAST(minor AS INTEGER)) AS rest
     FROM ${settlementMovesTable} WHERE client_id=? AND contract_id=? AND invoice_id IS NOT NULL GROUP BY invoice_id`).all(scope.clientId, scope.contractId)) {
-    if (Number(row.voided)) continue;
+    // A voided invoice, or one a correction took off this contract (its invoice moves net to zero), is none of these.
+    if (Number(row.voided) || BigInt(String(row.total)) <= 0n) continue;
     const rest = BigInt(String(row.rest));
     if (rest <= 0n) counts.paid++;
     else if (rest < BigInt(String(row.total))) counts.partial++;

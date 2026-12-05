@@ -4,13 +4,17 @@ import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } fr
 import { advanceOf, balancesOf, invoiceRestOf, turnoverOf } from "../../../core/settlements/balance.ts";
 import { settlementSchemas } from "../../../core/settlements/contract.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
+import type { Move } from "../../../core/settlements/posting.ts";
 import type { ImportDatabase } from "../import.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import type { openInvoiceStore } from "../invoices/store.ts";
 import type { openSettlementPayments } from "./payments.ts";
-import { checkSettlements, storedMoves } from "./register.ts";
+import { registryTransaction } from "../registry/migration.ts";
+import { applyRepair, checkSettlements, previewRepair, storedMoves } from "./register.ts";
 
 type Actor = { id: string };
+/** A move as the wire shows it: the base is the register's own bookkeeping. */
+const plain = <T extends Move & { base?: string }>({ base: _base, ...move }: T): Move => move;
 
 export function registerSettlementRpc(bb: BbPluginApi, deps: {
   db: ImportDatabase; invoices: ReturnType<typeof openInvoiceStore>; payments: ReturnType<typeof openSettlementPayments>;
@@ -33,7 +37,7 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
     "invoices.get": ({ id }) => run(() => {
       const invoice = readInvoiceCatalog(db).invoices.find(row => row.id === id);
       if (!invoice) throw new SettlementError("not_found", "Счёт не найден.");
-      const moves = storedMoves(db, { invoiceId: id });
+      const moves = storedMoves(db, { invoiceId: id }).map(plain);
       return { invoice, restMinor: invoice.state === "draft" ? null : invoiceRestOf(moves, id).toString(), moves };
     }),
     "invoices.createDraft": ({ requestId, fields }) => run(() => invoices.createDraft(resolveActor(), requestId, fields)),
@@ -52,7 +56,7 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
       })() }));
     },
     "settlements.moves": ({ clientId, contractId, currency, from, through }) => {
-      const all = storedMoves(db, { clientId, contractId, currency });
+      const all = storedMoves(db, { clientId, contractId, currency }).map(plain);
       const start = from ?? "0000-01-01";
       const end = through ?? "9999-12-31";
       return { moves: all.filter(move => move.date >= start && move.date <= end), turnover: turnoverOf(all, start, end) };
@@ -70,6 +74,12 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
     "settlements.offset": ({ requestId, invoiceId, minor, on, confirmation, ...scope }) =>
       run(() => payments.offset(resolveActor(), requestId, scope, invoiceId, minor, on, confirmation)),
     "settlements.check": () => checkSettlements(db),
+    "settlements.previewRepair": ({ on }) => {
+      const preview = previewRepair(db, on);
+      return { ...preview, steps: preview.steps.map(step => ({ ...step, before: step.before && plain(step.before), after: step.after && plain(step.after) })) };
+    },
+    "settlements.repair": ({ requestId, on, confirmation }) => run(() => registryTransaction(db, () =>
+      applyRepair(db, { requestId, on, token: confirmation, actor: resolveActor().id, at: new Date().toISOString() }))),
   });
   return { manualId };
 }

@@ -10,7 +10,7 @@ test("остаток клиента и список движений на 20 000
   const sqlite = new DatabaseSync(":memory:");
   const db = sqlite as unknown as ImportDatabase;
   openSettlementTables(db);
-  const insert = db.prepare(`INSERT INTO ledger_settlement_moves VALUES (?, ?, ?, 'EUR', ?, ?, ?, ?, ?, NULL, 'x')`);
+  const insert = db.prepare(`INSERT INTO ledger_settlement_moves VALUES (?, ?, ?, 'EUR', ?, ?, ?, ?, ?, NULL, 'x', 'b')`);
   sqlite.exec("BEGIN");
   for (let index = 0; index < 500; index++) {
     insert.run(`invoice-${index}`, `client-${index % 10}`, `deal-${index % 10}`, `2026-${String(1 + index % 12).padStart(2, "0")}-15`,

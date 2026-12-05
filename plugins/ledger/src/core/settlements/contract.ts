@@ -33,6 +33,12 @@ export const advanceOffset = z.strictObject({
 });
 export type AdvanceOffset = z.output<typeof advanceOffset>;
 
+/** A correction of the register the owner confirmed after its preview. */
+export const settlementRepair = z.strictObject({
+  id: z.uuid(), on: z.iso.date(), token: z.hash("sha256"), steps: z.int().nonnegative(), recordedAt: z.iso.datetime(), recordedBy: id,
+});
+export type SettlementRepair = z.output<typeof settlementRepair>;
+
 export const move = z.strictObject({
   id: z.string(), clientId: z.string(), contractId: z.string(), currency: z.string(), date: z.iso.date(), kind: z.enum(moveKinds),
   invoiceId: z.string().nullable(), document: z.string(), minor: signed, reverses: z.string().nullable(),
@@ -50,6 +56,8 @@ const paymentPreview = z.strictObject({
 });
 const check = z.strictObject({
   ok: z.boolean(), missing: z.array(z.string()), extra: z.array(z.string()), changed: z.array(z.string()),
+  /** Invoices paid beyond their amount. */
+  negative: z.array(z.string()),
   /** Invoices carried over whose archive no contract claims: not posted. */
   unassigned: z.array(z.string()), moves: z.int().nonnegative(),
 });
@@ -110,4 +118,10 @@ export const settlementSchemas = {
     output: advanceOffset,
   },
   "settlements.check": { input: z.strictObject({}), output: check },
+  "settlements.previewRepair": {
+    input: z.strictObject({ on: z.iso.date() }),
+    output: z.strictObject({ steps: z.array(z.strictObject({ base: z.string(), action: z.enum(["post", "storno", "replace"]),
+      before: move.nullable(), after: move.nullable() })), moves: z.int().nonnegative(), token: confirmation }),
+  },
+  "settlements.repair": { input: z.strictObject({ requestId, on: z.iso.date(), confirmation }), output: settlementRepair },
 } as const;

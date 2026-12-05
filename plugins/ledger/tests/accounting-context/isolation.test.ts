@@ -268,14 +268,20 @@ test("выданный счёт и прежнее сопоставление д�
   await match("previous-import", 1);
 
   await call("registry.update", { kind: "contract", id: "itq", clientId: "customer", reference: "ITQ" });
+  // The carried-over invoice № 1 is no longer the contract's: the guard shows it, the owner confirms the correction.
+  const check = await call("settlements.check", {}) as { ok: boolean; extra: string[]; changed: string[] };
+  assert.equal(check.ok, false);
+  const repair = await call("settlements.previewRepair", { on: "2026-12-05" }) as { steps: { action: string }[]; token: string };
+  assert.deepEqual(repair.steps.map(step => step.action), ["storno", "storno"]);
+  await call("settlements.repair", { requestId: "8a9d6f2e-2f3c-4f39-9d6b-3d6c3c1f7a11", on: "2026-12-05", confirmation: repair.token });
+  assert.equal((await call("settlements.check", {}) as { ok: boolean }).ok, true);
   const result = await call("workspace.reporting", business) as { invoices: unknown[]; invoiceConflicts: unknown[]; insights: unknown[] };
   assert.deepEqual(result.invoices, [{ archive: "test-archive", year: 2026, number: 6 }]);
   assert.deepEqual(result.invoiceConflicts, []);
   assert.deepEqual(result.insights, [{
     currency: "EUR", periods: [{ id: "2026-12", label: "2026-12", receivedMinor: "2901", spentMinor: null }],
-    // K1: counted by the settlements register, which keeps the carried-over invoice № 1 posted while the archive was
-    // the contract's (unbinding it shows up as a discrepancy in «settlements.check», it does not rewrite the register).
-    payments: { periodLabel: "Все счета договора", paid: 2, partial: 0, unpaid: 0 },
+    // K1: counted by the settlements register after the correction (invoice № 1 reversed off the contract, kept in history).
+    payments: { periodLabel: "Все счета договора", paid: 1, partial: 0, unpaid: 0 },
   }]);
   assert.deepEqual(await call("bank.balance", { ...business, ...invoice }), {
     currency: "EUR", totalMinor: "2901", paidMinor: "2901", netMinor: "2901", feeMinor: "0", remainingMinor: "0",

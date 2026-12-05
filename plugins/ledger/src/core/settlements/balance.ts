@@ -65,18 +65,3 @@ export function turnoverOf(moves: readonly Move[], from: string, through: string
     closingMinor: (row.opening + row.charged - row.paid - row.advance).toString(),
   }));
 }
-
-const fields = ["clientId", "contractId", "currency", "date", "kind", "invoiceId", "document", "minor", "reverses"] as const;
-
-/** The integrity guard: the stored register against the moves the documents give now. It reports, it never repairs. */
-export function reconcileRegister(stored: readonly Move[], expected: readonly Move[]) {
-  const want = new Map(expected.map(move => [move.id, move]));
-  const have = new Map(stored.map(move => [move.id, move]));
-  const missing = [...want.keys()].filter(id => !have.has(id));
-  const extra = [...have.keys()].filter(id => !want.has(id));
-  const changed = [...have].filter(([id, move]) => {
-    const target = want.get(id);
-    return target !== undefined && fields.some(field => move[field] !== target[field]);
-  }).map(([id]) => id);
-  return { ok: !missing.length && !extra.length && !changed.length, missing, extra, changed };
-}
