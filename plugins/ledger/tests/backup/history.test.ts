@@ -3,7 +3,7 @@
 // releases the owner ran and the intermediate builds that changed the schema. Their fingerprints are pinned here.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { decode, preview, restore } from "../../src/adapters/bb/backup/snapshot.ts";
 import { setup } from "../server/fixture.ts";
 
@@ -14,7 +14,7 @@ const owned = ["0860df9e", "1e0f77c3", "26388ac6", "35be4b5a", "3e82031c", "4373
   "6a2a1d9e", "76999f94", "8efa84d1", "a16f58ec", "af0c7694", "b2e9145b", "b34c59f3", "b8f67950", "be66eb42", "c6497a09", "c721c98f", "c769efa6",
   "dc216800", "e41d610a", "ec626479", "f33851d6", "f61af7a0"];
 
-async function profile(t: Parameters<Parameters<typeof test>[1]>[0]) {
+async function profile(t: TestContext) {
   const { bb } = await setup(t);
   const storage = bb.storage.database();
   return { storage, db: { exec: (sql: string) => storage.exec(sql), prepare: (sql: string) => storage.prepare(sql) } as never };

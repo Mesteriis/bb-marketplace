@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import type { z } from "zod";
 import { githubBackupContract, githubBackupHistory, githubBackupRecord, githubBackupSchedule } from "./contract.ts";
 import { publishGithubSnapshot } from "./publish.ts";
+import { BackupFailure, reasonText } from "./failure.ts";
 
 type Record = z.infer<typeof githubBackupRecord>;
 type Options = { enabled: boolean; dbPath: string; workDir: string; publish?: typeof publishGithubSnapshot };
@@ -50,6 +51,8 @@ export function registerGithubBackups(bb: BbPluginApi, owner: BbPluginApi, {
     let failure: Record["status"] = "snapshot_failed";
     try {
       await mkdir(workDir, { recursive: true, mode: 0o700 });
+      // Folders of runs interrupted before they cleaned up (a second open copy of the data): only one run is active here.
+      for (const name of await readdir(workDir)) if (name.startsWith("run-")) await rm(join(workDir, name), { recursive: true, force: true });
       temporary = await mkdtemp(join(workDir, "run-"));
       const target = join(temporary, "data.sqlite");
       await capture(dbPath, target, signal);
@@ -57,8 +60,11 @@ export function registerGithubBackups(bb: BbPluginApi, owner: BbPluginApi, {
       const stamp = record.startedAt.replace(/[^0-9TZ]/g, "");
       const commit = await publish(target, `ledger-${stamp}-${record.id}.sqlite`, signal);
       result = { ...record, status: "uploaded", commit };
-    } catch {
-      result = { ...record, status: signal.aborted ? "interrupted" : failure };
+    } catch (error) {
+      // Only the safe code is kept: the text of an error may carry a token or a path.
+      const reason = signal.aborted ? { code: "interrupted" as const } : error instanceof BackupFailure ? error.reason
+        : { code: failure === "snapshot_failed" ? "snapshot" as const : "unknown" as const };
+      result = { ...record, status: signal.aborted ? "interrupted" : failure, reason };
     } finally {
       if (temporary) await rm(temporary, { recursive: true, force: true });
     }
@@ -88,6 +94,10 @@ export function registerGithubBackups(bb: BbPluginApi, owner: BbPluginApi, {
   }, { experimental_discoverable: false });
 
   if (enabled) bb.background.schedule("github-backup", githubBackupSchedule, async () => {
-    if ((await run()).status !== "uploaded") throw new Error("Не удалось отправить резервную копию Ledger.");
+    // Not uploaded is a failure of the run (a part sent is not a copy); the next scheduled run tries again from the start.
+    const result = await run();
+    if (result.status !== "uploaded") {
+      throw new Error(`Не удалось отправить резервную копию Ledger: ${result.reason ? reasonText(result.reason) : "причина не распознана"}.`);
+    }
   });
 }
