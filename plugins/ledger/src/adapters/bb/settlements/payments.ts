@@ -89,9 +89,16 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
     const rests = new Map(open.map(row => [row.invoiceId, BigInt(row.restMinor)]));
     const token = sha256(JSON.stringify(["settlement-payment-v1", operation, scope, settlement.currency, feeMinor, plan,
       open.map(row => [row.invoiceId, row.restMinor])]));
+    // A receipt dated before an invoice it pays is a prepayment: the owner is told before confirming (K1 audit).
+    const day = (date: string) => date.split("-").reverse().join(".");
+    const warnings = plan.allocations.flatMap(row => {
+      const invoice = open.find(item => item.invoiceId === row.invoiceId);
+      return invoice && operation.date < invoice.date ? [`Поступление ${day(operation.date)} раньше счёта ${invoice.number} от ${day(invoice.date)}: `
+        + "это предоплата — квитанция будет датирована днём поступления."] : [];
+    });
     return { operation, clientId: scope.clientId, contractId: scope.contractId, currency: settlement.currency, feeMinor,
       allocations: plan.allocations.map(row => ({ ...row, restAfterMinor: (rests.get(row.invoiceId)! - BigInt(row.minor)).toString() })),
-      advanceMinor: plan.advanceMinor, token };
+      advanceMinor: plan.advanceMinor, token, warnings };
   }
 
   function payment(id: string): SettlementPayment | null {

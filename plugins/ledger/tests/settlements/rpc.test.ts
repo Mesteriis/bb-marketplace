@@ -161,3 +161,11 @@ test("аудит K1-11: требование 100 € и аванс 120 € — �
   await issue("2026-12-11", [{ description: "Работы", minor: "5000" }]);
   assert.deepEqual(await income(), [["2027-01", "3000", "Счёт № DEAL/2026/2 от 11.12.2026 (после аванса), ожидается 10.01.2027"]]);
 });
+
+test("аудит K1-13: поступление 02.11 раньше счёта от 01.12 — предпросмотр предупреждает о предоплате", async t => {
+  const { call, issue, account } = await settlementStand(t, [{ id: "pre", date: "2026-11-02", amount: "90.00" }]);
+  const invoice = await issue("2026-12-01", [{ description: "Работы", minor: "10000" }]);
+  const preview = await call("settlements.previewPayment", { operation: { account, id: "pre" }, clientId: "client", contractId: "deal", feeMinor: "1000",
+    allocations: [{ invoiceId: invoice.id, minor: "10000" }] });
+  assert.deepEqual(preview.warnings, ["Поступление 02.11.2026 раньше счёта DEAL/2026/1 от 01.12.2026: это предоплата — квитанция будет датирована днём поступления."]);
+});

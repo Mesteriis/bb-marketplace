@@ -8,7 +8,9 @@ import { parseAmount } from "./model.ts";
 export type Receipt = { account: string; id: string; date: string; minor: string; currency: string; description: string };
 export type OpenInvoice = { invoiceId: string; number: string; date: string; totalMinor: string; restMinor: string };
 export type Allocation = { invoiceId: string; minor: string };
-export type PaymentPreview = { allocations: (Allocation & { restAfterMinor: string })[]; advanceMinor: string; token: string; feeMinor: string };
+export type PaymentPreview = { allocations: (Allocation & { restAfterMinor: string })[]; advanceMinor: string; token: string; feeMinor: string;
+  /** What the owner should know before confirming (a prepayment). */
+  warnings?: readonly string[] };
 
 const asText = (minor: string) => `${minor.slice(0, -2) || "0"},${minor.slice(-2).padStart(2, "0")}`;
 
@@ -79,6 +81,7 @@ export function PaymentForm({ receipts, open, busy, onPropose, onPreview, onAppl
         <ul>{preview.allocations.map(row => <li key={row.invoiceId}>
           Счёт № {open.find(item => item.invoiceId === row.invoiceId)?.number}: {amount(row.minor, receipt.currency)}, останется {amount(row.restAfterMinor, receipt.currency)}
         </li>)}</ul>
+        {(preview.warnings ?? []).map(warning => <p key={warning} className="ledger-field-error" role="note">{warning}</p>)}
         {BigInt(preview.advanceMinor) > 0n && <p>Аванс клиента: {amount(preview.advanceMinor, receipt.currency)} — можно зачесть в следующий счёт.</p>}
       </div>}
       {error && <p className="ledger-field-error" role="alert">{error}</p>}

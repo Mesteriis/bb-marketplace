@@ -74,6 +74,8 @@ const paymentPreview = z.strictObject({
   operation: z.strictObject({ account: z.string(), id: z.string(), date: z.iso.date(), minor: z.string(), currency: z.string() }),
   clientId: z.string(), contractId: z.string(), currency: z.string(), feeMinor: z.string(),
   allocations: z.array(allocation.extend({ restAfterMinor: z.string() })), advanceMinor: z.string(), token: confirmation,
+  /** What the owner should know before confirming, e.g. a receipt dated before an invoice it pays (a prepayment). */
+  warnings: z.array(z.string()),
 });
 const seriesChange = z.strictObject({ contractId: id, code: seriesCode,
   lastBefore: z.strictObject({ year: z.int().min(1000).max(9999), n: z.int().min(0).max(999_999) }).optional() });
