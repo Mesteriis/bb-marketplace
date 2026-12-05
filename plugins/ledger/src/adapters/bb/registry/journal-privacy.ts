@@ -72,10 +72,8 @@ export function redactJournals(db: ImportDatabase, taxJournal?: string) {
       const detail = parse(row.detail);
       if (!detail) continue;
       const key = `${action}:${typeof detail.year === "number" ? detail.year : ""}`;
-      if (!hasPersonal(detail, irpfActions[action], [])) {
-        previous.delete(key);
-        continue;
-      }
+      // An entry already without values tells nothing of them: the last values known stay what the next one compares with.
+      if (!hasPersonal(detail, irpfActions[action], [])) continue;
       db.prepare(`UPDATE ${taxJournal} SET detail=? WHERE rowid=?`).run(JSON.stringify(taxJournalDetail(action, previous.get(key) ?? null, detail)), Number(row.id));
       previous.set(key, detail);
       rewritten++;

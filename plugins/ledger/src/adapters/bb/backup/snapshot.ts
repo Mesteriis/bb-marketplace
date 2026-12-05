@@ -12,7 +12,7 @@ import { accountTables, verifyAccountRows } from "../accounts/schema.ts";
 import { personalTables, verifyPersonalRows } from "../personal/schema.ts";
 import { verifyZenmoneyRows, zenmoneyTables } from "../zenmoney/schema.ts";
 import { subscriptionTables, verifySubscriptionRows } from "../subscriptions/schema.ts";
-import { spainTaxTables, verifySpainTaxRows } from "../spain-tax/schema.ts";
+import { spainJournalTable, spainTaxTables, verifySpainTaxRows } from "../spain-tax/schema.ts";
 import { irpfFirstTables, irpfRulesTable, irpfTables, verifyIrpfRows } from "../irpf/schema.ts";
 import { migrateInvoiceRegimes, migrateResidence } from "../spain-tax/store.ts";
 import { cashTables, verifyCashRows } from "../accounts/cash-schema.ts";
@@ -22,7 +22,7 @@ import { goalTables, verifyGoalRows } from "../goals/schema.ts";
 import { familyTables, verifyFamilyRows } from "../irpf/family.ts";
 import { closedYearsTables, verifyClosedYearRows } from "../irpf/closed-years.ts";
 import { filedPeriodsTables, verifyFiledPeriodRows } from "../spain-tax/filed-periods.ts";
-import { journalFieldsTables } from "../registry/journal-privacy.ts";
+import { journalFieldsTables, redactJournals } from "../registry/journal-privacy.ts";
 import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows } from "../radar/schema.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
@@ -287,6 +287,8 @@ export function restore(db: ImportDatabase, snapshot: Snapshot) {
     migrateInvoiceRegimes(db);
     // Copies up to 709cad18 keep one country of residence a year.
     migrateResidence(db);
+    // Copies before a075d4bb journalled personal values: the restored journals lose them in the same transaction.
+    redactJournals(db, spainJournalTable);
   });
 }
 
