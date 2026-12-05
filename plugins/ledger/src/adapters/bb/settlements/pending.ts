@@ -2,17 +2,21 @@
 // client's balance, «Кешфлоу», the forecast, «Обзор», the registry) warns; its figures stay those of the posted
 // register. The count is the guard's (`checkSettlements`), recomputed only after a write to the database.
 import type { ImportDatabase } from "../import.ts";
+import { dataVersion } from "../data-version.ts";
 import { pendingSettlements } from "./register.ts";
 
-const remembered = new WeakMap<object, { changes: number; pending: number }>();
+const remembered = new WeakMap<object, { version: string; pending: number }>();
 
-/** How many discrepancies wait for the owner; reads never write, so the connection's change count keys the memo. */
+/**
+ * How many discrepancies wait for the owner; reads never write, so the database's version keys the memo — this
+ * connection's writes and those another connection committed (tech audit 17).
+ */
 export function pendingCount(db: ImportDatabase) {
-  const changes = Number((db.prepare("SELECT total_changes() AS n").get() as { n: number }).n);
+  const version = dataVersion(db);
   const memo = remembered.get(db);
-  if (memo && memo.changes === changes) return memo.pending;
+  if (memo && memo.version === version) return memo.pending;
   const pending = pendingSettlements(db);
-  remembered.set(db, { changes, pending });
+  remembered.set(db, { version, pending });
   return pending;
 }
 
