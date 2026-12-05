@@ -6,6 +6,7 @@ import { Icon } from "../system/icon.tsx";
 import type { Sequence } from "../merge/merge-actions.tsx";
 import { ConfirmDialog } from "../ci/confirm-dialog.tsx";
 import { Stash } from "./stash.tsx";
+import { CheckList, useCommitCheck, useKindWords } from "./commit-check.tsx";
 
 type RunGit = (action: GitAction) => Promise<GitResult>;
 type File = NonNullable<GitResult["files"]>[number];
@@ -69,13 +70,16 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
     return () => { active = false; };
   }, [outgoingOpen, state.upstream, run, revision, onError]);
 
+  const check = useCommitCheck(run, state.snapshot, amend, revision);
+  const found = check?.findings ?? [];
+  const kinds = useKindWords(found);
   const typed = authorName.trim() && authorEmail.trim() ? {name: authorName.trim(), email: authorEmail.trim()} : null;
   // An amend needs a new message or staged changes; the last message is kept when none is typed.
-  const canCommit = !pending && !!state.snapshot && (!!state.author || !!typed) && (amend ? !!message.trim() || staged.length > 0 : !!message.trim() && staged.length > 0);
+  const canCommit = !pending && !!state.snapshot && check !== null && (!!state.author || !!typed) && (amend ? !!message.trim() || staged.length > 0 : !!message.trim() && staged.length > 0);
   // The last commit is already on the upstream when nothing of HEAD is ahead of it.
   const published = amend && !!state.upstream && state.ahead === 0;
   const perform = async (push: boolean) => {
-    if (await act({kind: "commit", expected: state.snapshot!, ...(message.trim() ? {message} : {}), ...(amend ? {amend: true} : {}), ...(typed ? {author: typed} : {})})) {
+    if (await act({kind: "commit", expected: state.snapshot!, ...(message.trim() ? {message} : {}), ...(amend ? {amend: true} : {}), ...(typed ? {author: typed} : {}), ...(found.length ? {acknowledged: check!.hash} : {})})) {
       setMessage("");
       setAmend(false);
       setEditAuthor(false);
@@ -135,12 +139,14 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
           <input aria-label={t("pg.author-name")} placeholder={t("pg.author-name")} value={authorName} onChange={event => setAuthorName(event.target.value)}/>
           <input aria-label={t("pg.author-email")} placeholder={t("pg.author-email")} value={authorEmail} onChange={event => setAuthorEmail(event.target.value)}/>
         </details>}
+        {check === null && !!state.snapshot && <p className="g-muted" role="status">{t("pg.check-reading")}</p>}
+        <CheckList findings={found}/>
         <div className="git-changes-commit-row">
           {state.author && !editAuthor ? <button type="button" className="git-changes-who" title={t("pg.author-edit") + " · " + state.author.email}
             onClick={() => { setAuthorName(state.author!.name); setAuthorEmail(state.author!.email); setEditAuthor(true); }}>
             {t("pg.author", {name: state.author.name})}</button> : <span/>}
-          <button type="submit" className="g-btn" disabled={!canCommit}>{t("pg.commit")}</button>
-          <button type="button" className="g-btn pri" disabled={!canCommit || !state.branch} onClick={() => void commit(true)}>{t("pg.commit-push")}</button>
+          <button type="submit" className="g-btn" disabled={!canCommit}>{found.length ? t("pg.commit-anyway", {kinds}) : t("pg.commit")}</button>
+          <button type="button" className="g-btn pri" disabled={!canCommit || !state.branch} onClick={() => void commit(true)}>{t(found.length ? "pg.commit-push-anyway" : "pg.commit-push")}</button>
         </div>
       </form>
       {askAmend && <ConfirmDialog title={t("pg.amend-title")} lines={[t("pg.amend-published", {upstream: state.upstream ?? ""}), t("pg.amend-effect")]}

@@ -100,3 +100,5 @@
 .git-ws .git-changes-stash-save input { flex: 1 1 140px; min-width: 0; }
 .git-ws .git-changes-stash-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 .git-ws .git-cleanup-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 4px; max-height: 40vh; overflow: auto; }
+.git-ws .git-check { display: grid; gap: 4px; }
+.git-ws .git-check ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }

@@ -10,6 +10,7 @@ import type { CiApi } from "../ci/ci-api.ts";
 import { ConfirmDialog } from "../ci/confirm-dialog.tsx";
 import { useLanguage, useT } from "../i18n/use-t.tsx";
 import { Icon } from "../system/icon.tsx";
+import { CheckList, useCommitCheck, useKindWords } from "../project/commit-check.tsx";
 
 type T = ReturnType<typeof useT>;
 const message = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
@@ -39,7 +40,12 @@ export function ChangesBody({state, run, onChanged, onOpen}: {state: GitResult; 
   const [error, setError] = useState("");
   const files = state.files ?? [];
   const conflicts = files.filter(conflict).length;
-  const {staged, action: commit} = commitOfSummary(state, text);
+  const check = useCommitCheck(run, state.snapshot, false);
+  const found = check?.findings ?? [];
+  const kinds = useKindWords(found);
+  const {staged, action: base} = commitOfSummary(state, text);
+  // With findings the commit carries the hash that confirms exactly them; while the check is read it waits.
+  const commit = base && check ? (found.length ? {...base, acknowledged: check.hash} as GitAction : base) : null;
   const act = async (action: GitAction) => {
     setPending(true); setError("");
     try { await run(action); onChanged(); return true; } catch (cause) { setError(message(cause)); return false; } finally { setPending(false); }
@@ -61,9 +67,10 @@ export function ChangesBody({state, run, onChanged, onOpen}: {state: GitResult; 
           {slash >= 0 && <span className="g-muted">{file.path.slice(0, slash + 1)}</span>}{file.path.slice(slash + 1)}</button>
       </li>;
     })}</ul>
+    <CheckList findings={found}/>
     <form className="git-panel-commit" onSubmit={event => { event.preventDefault(); if (canCommit && commit) void act(commit).then(done => { if (done) setText(""); }); }}>
       <input className="g-inp" aria-label={t("pg.message")} placeholder={t("pg.message")} maxLength={8000} value={text} onChange={event => setText(event.target.value)}/>
-      <button type="submit" className="g-btn" disabled={!canCommit}>{t("pg.commit")}{staged ? " " + staged : ""}</button>
+      <button type="submit" className="g-btn" disabled={!canCommit}>{found.length ? t("pg.commit-anyway", {kinds}) : t("pg.commit")}{staged ? " " + staged : ""}</button>
     </form>
     {!state.author && <p className="g-muted git-panel-empty">{t("gp.no-author")}
       <button type="button" className="g-btn ghost sm" onClick={() => onOpen()}>{t("gp.set-author")}</button></p>}
