@@ -172,3 +172,35 @@ test("обороты за период: начальный остаток, на�
   assert.deepEqual(turnoverOf(all, "2026-11-01", "2026-11-30"), [{ ...deal, openingMinor: "100000", chargedMinor: "50000",
     paidMinor: "100000", advanceMinor: "20000", offsetMinor: "0", closingMinor: "30000" }]);
 });
+
+test("явное распределение главнее порядка по датам: перенесённая с прежней версии оплата не вытесняет явную на действующий счёт", () => {
+  // v1 90,00 paid by p1 (10.12); v2 45,00 issued 12.12; p2 (15.12) the owner put on v2 explicitly, 45,00.
+  const v1 = invoice("v1", "2026-12-01", "9000", { voided: { id: "v2", on: "2026-12-12" }, replacedBy: "v2" });
+  const v2 = invoice("v2", "2026-12-12", "4500");
+  const p1 = payment("p1", "2026-12-10", [{ invoiceId: "v1", minor: "9000" }]);
+  const p2 = payment("p2", "2026-12-15", [{ invoiceId: "v2", minor: "4500" }]);
+  const result = movesOf([v1, v2, p1, p2]);
+  assert.deepEqual(result.moves.filter(move => move.kind === "payment" || move.kind === "advance").map(move => [move.id, move.invoiceId, move.minor]), [
+    ['["advance","p1"]', null, "-9000"],
+    ['["payment","p2",0]', "v2", "-4500"],
+  ]);
+  assert.deepEqual(result.overbooked, []);
+});
+
+test("конфликт явных распределений (больше итога счёта): автоматически ничего не перераспределяется, страж показывает, исправление по подтверждению", () => {
+  const x = invoice("x", "2026-12-01", "10000");
+  const later = payment("p-later", "2026-12-10", [{ invoiceId: "x", minor: "10000" }]);
+  const stored: StoredMove[] = movesOf([x, later]).moves.map(move => ({ ...move, base: move.id }));
+  // A link made elsewhere (the earlier bank reconciliation) dated earlier, explicitly on x too.
+  const earlier = { kind: "legacy_payment" as const, account: "acc", operationId: "r0", invoiceId: "x", date: "2026-12-05", netMinor: "10000", feeMinor: "0" };
+  const result = movesOf([x, later, earlier]);
+  assert.deepEqual(result.overbooked, ["x"]);
+  const posted = postingOf(stored, result.moves, "2026-12-20", new Map(), new Set(result.overbooked));
+  assert.deepEqual(posted.moves, []);
+  const check = checkRegister(stored, result.moves);
+  assert.deepEqual([check.ok, check.negative], [false, []]);
+  // The owner's correction: the earlier receipt takes x by date, the later one becomes the advance.
+  const fixed = [...stored, ...correctionsOf(stored, result.moves, "2026-12-20", "repair").moves];
+  assert.deepEqual(checkRegister(fixed, result.moves).ok, true);
+  assert.deepEqual(balancesOf(fixed), [{ ...deal, minor: "-10000" }]);
+});

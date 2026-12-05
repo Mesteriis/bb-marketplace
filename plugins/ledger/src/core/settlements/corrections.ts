@@ -109,11 +109,13 @@ const later = (a: string, b: string) => a > b ? a : b;
  * replaced or voided invoice hands its payments over, an excess becomes the advance). A changed invoice (moved to
  * another contract, its amount changed) waits for the owner's correction, and the payments touching it with it.
  */
-export function postingOf(stored: readonly StoredMove[], expected: readonly Move[], on: string, retired: Retired = new Map()) {
+export function postingOf(stored: readonly StoredMove[], expected: readonly Move[], on: string, retired: Retired = new Map(),
+  overbooked: ReadonlySet<string> = new Set()) {
   const state = registerState(stored);
   const want = new Map(expected.map(move => [move.id, move]));
   // Invoices whose own moves no longer agree with their document: they and every payment touching them wait.
-  const dirty = new Set<string>();
+  // Explicit words above an invoice's amount (`movesOf().overbooked`) are not resolved by the automatic order either.
+  const dirty = new Set<string>(overbooked);
   for (const [base, entry] of state) {
     const target = want.get(base);
     if (entry.current && invoiceLayer(entry.current) && !(target && same(entry.current, target))) dirty.add(entry.current.invoiceId!);

@@ -146,7 +146,9 @@ function writer(db: ImportDatabase, postedAt: string) {
 export function postSettlements(db: ImportDatabase, postedAt: string) {
   openSettlementTables(db);
   const { documents } = settlementDocuments(db);
-  const { moves } = postingOf(insertionOrder(db), expectedMoves(documents), postedAt.slice(0, 10), retiredDocuments(documents));
+  const distribution = movesOf(documents);
+  const { moves } = postingOf(insertionOrder(db), distribution.moves, postedAt.slice(0, 10), retiredDocuments(documents),
+    new Set(distribution.overbooked));
   const write = writer(db, postedAt);
   for (const move of moves) write(move);
   return moves.length;

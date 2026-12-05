@@ -106,6 +106,33 @@ export function movesOf(documents: readonly SettlementDocument[]) {
     return { invoice: current && !(current.voided && !current.replacedBy) ? current : null, named: invoices.get(id), date };
   }
 
+  // The owner's explicit word comes first: a share or an offset naming the invoice in force is reserved on it, so a
+  // share handed over from a replaced invoice takes only what explicit ones leave, whatever the dates. Explicit words
+  // above the invoice's amount are a conflict (`overbooked`): posting waits for the owner's correction.
+  const reserved = new Map<string, bigint>();
+  const explicit = (named: string) => {
+    const { invoice } = acting(named);
+    return invoice && invoice.id === named ? invoice : null;
+  };
+  for (const document of documents) {
+    const receipt = receiptOf(document);
+    const words = receipt ? receipt.shares.map(share => ({ invoiceId: share.invoiceId, minor: share.minor }))
+      : document.kind === "offset" ? [{ invoiceId: document.invoiceId, minor: BigInt(document.minor) }] : [];
+    for (const word of words) {
+      const invoice = explicit(word.invoiceId);
+      if (invoice) reserved.set(invoice.id, (reserved.get(invoice.id) ?? 0n) + word.minor);
+    }
+  }
+  const overbooked = [...reserved].filter(([id, minor]) => minor > (rest.get(id) ?? 0n)).map(([id]) => id).sort();
+  const release = (id: string, minor: bigint) => reserved.set(id, (reserved.get(id) ?? 0n) - minor);
+  /** What a share may take: an explicit one the rest; one handed over the rest less what explicit ones still reserve. */
+  const room = (invoiceId: string, isExplicit: boolean) => {
+    const available = rest.get(invoiceId) ?? 0n;
+    if (isExplicit) return available;
+    const kept = reserved.get(invoiceId) ?? 0n;
+    return available > kept ? available - (kept > 0n ? kept : 0n) : 0n;
+  };
+
   type Event = { rank: number; date: string; document: string; receipt: Receipt | null; offset: OffsetDocument | null };
   const events = documents.flatMap((document): Event[] => {
     const receipt = receiptOf(document);
@@ -118,12 +145,14 @@ export function movesOf(documents: readonly SettlementDocument[]) {
     if (event.offset) {
       const offset = event.offset;
       const { invoice } = acting(offset.invoiceId);
+      const isExplicit = invoice?.id === offset.invoiceId;
+      if (isExplicit) release(invoice.id, BigInt(offset.minor));
       if (!invoice?.scope || !sameScope(invoice.scope, offset)) continue;
       const pool = pools.get(scopeKey(offset)) ?? 0n;
-      const available = rest.get(invoice.id) ?? 0n;
+      const available = room(invoice.id, isExplicit);
       const given = [BigInt(offset.minor), available, pool].reduce((low, value) => value < low ? value : low);
       if (given <= 0n) continue;
-      rest.set(invoice.id, available - given);
+      rest.set(invoice.id, (rest.get(invoice.id) ?? 0n) - given);
       pools.set(scopeKey(offset), pool - given);
       const target = invoice.id === offset.invoiceId ? [] : ["to", invoice.id];
       const base = { ...invoice.scope, date: offset.date, kind: "offset" as const, document: offset.id, reverses: null };
@@ -154,10 +183,12 @@ export function movesOf(documents: readonly SettlementDocument[]) {
       }
       home ??= scope;
       const date = later(replaced, receipt.date);
-      const available = invoice?.scope ? rest.get(invoice.id) ?? 0n : 0n;
+      const isExplicit = invoice?.id === share.invoiceId;
+      if (isExplicit) release(invoice.id, share.minor);
+      const available = invoice?.scope ? room(invoice.id, isExplicit) : 0n;
       const given = share.minor < available ? share.minor : available;
       if (invoice && given > 0n) {
-        rest.set(invoice.id, available - given);
+        rest.set(invoice.id, (rest.get(invoice.id) ?? 0n) - given);
         const target = invoice.id === share.invoiceId ? null : invoice.id;
         const feeHere = fee <= given ? fee : 0n;
         fee -= feeHere;
@@ -181,7 +212,7 @@ export function movesOf(documents: readonly SettlementDocument[]) {
       pools.set(scopeKey(scope), (pools.get(scopeKey(scope)) ?? 0n) + minor - feeHere);
     }
   }
-  return { moves, unassigned };
+  return { moves, unassigned, overbooked };
 }
 
 /** Unlinked payments: their moves are reversed on the unlink's date by the unlink document; the originals stay. */
