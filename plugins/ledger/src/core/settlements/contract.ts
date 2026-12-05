@@ -171,5 +171,7 @@ export const settlementSchemas = {
     output: z.strictObject({ conflict: numberConflict, on: z.iso.date(), steps: z.array(z.strictObject({ base: z.string(),
       action: z.enum(["post", "storno", "replace"]), before: move.nullable(), after: move.nullable() })), moves: z.int().nonnegative(), token: confirmation }),
   },
+  /** Discrepancies waiting for the owner and the warning every consumer of the debt shows meanwhile. */
+  "settlements.status": { input: z.strictObject({}), output: z.strictObject({ pending: z.int().nonnegative(), warning: z.string().nullable() }) },
   "settlements.decideNumber": { input: z.strictObject({ requestId, ...numberInput, confirmation }), output: numberDecision },
 } as const;

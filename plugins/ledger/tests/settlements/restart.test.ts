@@ -111,7 +111,7 @@ test("копия с повреждённым регистром: битое дв
 const methods = Object.keys(settlementSchemas);
 const reads = ["invoices.list", "invoices.get", "invoices.previewIssue", "invoices.previewVoid", "invoices.file", "settlements.balances",
   "settlements.moves", "settlements.openInvoices", "settlements.proposeAllocation", "settlements.previewPayment", "settlements.previewUnlink",
-  "settlements.previewOffset", "settlements.check", "settlements.previewRepair", "settlements.previewBankUnlink", "settlements.previewNumber"];
+  "settlements.previewOffset", "settlements.check", "settlements.previewRepair", "settlements.previewBankUnlink", "settlements.previewNumber", "settlements.status"];
 
 test("право archive: сеанс без него получает отказ на каждом методе invoices.* и settlements.*", async t => {
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
@@ -128,7 +128,7 @@ test("право archive: сеанс без него получает отказ
   const response = await harness.behavior.fetchHttp("POST", "/owner/unlock", { headers: { authorization: `Bearer ${credential}`,
     "content-type": "application/json" }, body: "{}" });
   const { token } = await response.json() as { token: string };
-  assert.deepEqual(methods.length, 27);
+  assert.deepEqual(methods.length, 28);
   for (const method of methods) {
     await assert.rejects(harness.behavior.callRpc(method, { token }), { code: "forbidden" }, method);
   }
@@ -156,7 +156,7 @@ test("чтения не пишут: все методы чтения invoices.* 
     "settlements.previewOffset": { clientId: "client", contractId: "deal", invoiceId: invoice.id, minor: "1", on: "2026-12-10" },
     "settlements.check": {}, "settlements.previewRepair": { on: "2026-12-10" },
     "settlements.previewBankUnlink": { account, operationId: "r1", on: "2026-12-10", reason: "Проба" },
-    "settlements.previewNumber": { contractId: "deal", year: 2026, number: "71", choice: "both" },
+    "settlements.previewNumber": { contractId: "deal", year: 2026, number: "71", choice: "both" }, "settlements.status": {},
   };
   assert.deepEqual(Object.keys(inputs).sort(), [...reads].sort());
   for (const method of reads) await call(method, inputs[method]).catch(() => undefined);

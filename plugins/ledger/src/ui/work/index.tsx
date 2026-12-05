@@ -7,8 +7,7 @@ import { EmploymentDocuments, type EmploymentDocumentsProps } from "./employment
 import { Contracts } from "./contracts.tsx";
 import { Time } from "./time.tsx";
 import { ClientsScreen } from "./clients.tsx";
-import { ClientBalanceCard } from "../settlements/client-balance.tsx";
-import type { ClientBalance } from "../settlements/model.ts";
+import { ClientBalanceCard, type ClientBalances } from "../settlements/client-balance.tsx";
 import { Empty, describeIssue } from "./primitives.tsx";
 import type { WorkScreensProps } from "./types.ts";
 import "./work.css";
@@ -29,7 +28,7 @@ export const WorkSelection = createContext<{
   selection: Selection;
   employmentCall?: EmploymentDocumentsProps["call"];
   /** What a client owes by the settlements register (all contracts, per currency); absent without the archive right. */
-  clientBalances?: (clientId: string, signal: AbortSignal) => Promise<readonly ClientBalance[]>;
+  clientBalances?: (clientId: string, signal: AbortSignal) => Promise<ClientBalances>;
   /** The owner's accounts to pick a contract's settlement account from; absent without the right to read them. */
   accountChoices?: () => Promise<readonly AccountChoice[]>;
   contractId?: string;

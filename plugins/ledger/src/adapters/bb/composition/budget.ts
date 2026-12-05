@@ -14,6 +14,7 @@ import type { Subscriptions } from "../subscriptions/service.ts";
 import { registerForecast } from "../forecast/rpc.ts";
 import { createForecast } from "../forecast/service.ts";
 import { expectedInvoices, payslipFigures } from "../forecast/sources.ts";
+import { settlementWarning } from "../settlements/pending.ts";
 import { registerGoals } from "../goals/rpc.ts";
 import { createGoals } from "../goals/service.ts";
 import { openGoalStore } from "../goals/store.ts";
@@ -36,7 +37,8 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
     cushionBase: () => budget.cushionBase() });
   registerGoals(bb, goals, resolveActor);
   const forecast = createForecast({ today: deps.today, budget, goals, accounts: deps.accounts, taxes,
-    invoices: () => expectedInvoices(deps.db, deps.today()), payslips: () => payslipFigures(deps.db) });
+    invoices: () => expectedInvoices(deps.db, deps.today()), payslips: () => payslipFigures(deps.db),
+    settlementWarning: () => settlementWarning(deps.db) });
   registerForecast(bb, forecast, resolveActor);
   return { budget, cash, goals, forecast };
 }

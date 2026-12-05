@@ -10,6 +10,7 @@ import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import type { openInvoiceStore } from "../invoices/store.ts";
 import type { openSettlementPayments } from "./payments.ts";
 import { registryTransaction } from "../registry/migration.ts";
+import { pendingCount, warningText } from "./pending.ts";
 import {
   applyNumberDecision, applyRepair, checkSettlements, previewNumberDecision, previewRepair, requireRepairDay, storedMoves,
 } from "./register.ts";
@@ -79,6 +80,10 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
     "settlements.offset": ({ requestId, invoiceId, minor, on, confirmation, ...scope }) =>
       run(() => payments.offset(resolveActor(), requestId, scope, invoiceId, minor, on, confirmation)),
     "settlements.check": () => checkSettlements(db),
+    "settlements.status": () => {
+      const pending = pendingCount(db);
+      return { pending, warning: pending ? warningText(pending) : null };
+    },
     "settlements.previewBankUnlink": ({ account, operationId, on, reason }) => run(() => payments.previewBankUnlink(account, operationId, on, reason)),
     "settlements.unlinkBank": ({ requestId, account, operationId, on, reason, confirmation }) =>
       run(() => payments.unlinkBank(resolveActor(), requestId, account, operationId, on, reason, confirmation)),

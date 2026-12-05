@@ -113,7 +113,8 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       const total = totals.get(row.currency) ?? { minor: 0n, advance: 0n };
       totals.set(row.currency, { minor: total.minor + BigInt(row.minor), advance: total.advance + BigInt(row.advanceMinor) });
     }
-    return [...totals].map(([currency, total]) => ({ currency, minor: total.minor.toString(), advanceMinor: total.advance.toString() }));
+    const { warning } = settlementSchemas["settlements.status"].output.parse(await employmentCall("settlements.status", {}, signal));
+    return { warning, balances: [...totals].map(([currency, total]) => ({ currency, minor: total.minor.toString(), advanceMinor: total.advance.toString() })) };
   }, [employmentCall]);
 
   let screen;

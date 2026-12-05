@@ -41,7 +41,8 @@ import { radarCalculations } from "./src/adapters/bb/radar/calculations.ts";
 import { openRadar } from "./src/adapters/bb/composition/radar.ts";
 import { openFamilyStore } from "./src/adapters/bb/irpf/family.ts";
 import { openSettlements } from "./src/adapters/bb/composition/settlements.ts";
-import { clientBalances } from "./src/adapters/bb/settlements/receivables.ts";
+import { clientBalances, type ClientBalance } from "./src/adapters/bb/settlements/receivables.ts";
+import { settlementWarning } from "./src/adapters/bb/settlements/pending.ts";
 
 import { ledgerConfig } from "./src/adapters/bb/composition/config.ts";
 import { guardJira, ledgerTimeZone, resolveLedgerTarget } from "./src/adapters/bb/composition/time.ts";
@@ -382,6 +383,11 @@ export default function plugin(bb: BbPluginApi) {
     "workspace.registry": { input: z.strictObject({}), output: z.json() },
   }), {
     "workspace.registry"() {
+      // K1: what each client owes by the settlements register, and the warning while it waits for a correction.
+      const receivablesOfRegistry = (): { receivables: ClientBalance[]; receivablesWarning?: string } => {
+        const warning = settlementWarning(db);
+        return { receivables: clientBalances(db), ...warning ? { receivablesWarning: warning } : {} };
+      };
       const records = (kind: "business" | "client" | "contract" | "project") => {
         let after: number | undefined;
         const items = [];
@@ -395,7 +401,7 @@ export default function plugin(bb: BbPluginApi) {
       return { timeZone, businesses: records("business"), clients: records("client"), contracts: records("contract"), projects: records("project"),
         archive: config.archive,
         // K1: what each client owes by the settlements register; only with the archive right.
-        ...permitted("archive") ? { receivables: clientBalances(db) } : {} };
+        ...permitted("archive") ? receivablesOfRegistry() : {} };
     },
   });
   owner.scoped("archive").rpc.register(defineRpcContract({
@@ -464,6 +470,7 @@ export default function plugin(bb: BbPluginApi) {
       return overviewOf({
         db, timeZone, permitted, compensationDue: clientId => expenseMarks.due(clientId),
         receivable: binding => clientBalances(db, binding).map(({ currency, minor, advanceMinor }) => ({ currency, minor, advanceMinor })),
+        receivableWarning: () => settlementWarning(db),
         settlement(clientId, contractId) {
           const owned = accounting.contract(contractId);
           return owned?.clientId === clientId ? accounting.current({ clientId, contractId }) ?? null : null;

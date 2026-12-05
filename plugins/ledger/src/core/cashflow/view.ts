@@ -22,6 +22,8 @@ export type CashflowInput = {
   compensations: readonly Compensation[]; clients?: readonly { id: string; name: string }[];
   /** What clients owe by the settlements register (K1); absent — no line. */
   receivables?: readonly Receivable[];
+  /** «Взаиморасчёты не сверены…» while a discrepancy waits for the owner; null otherwise. */
+  receivablesWarning?: string | null;
   archivePayments: readonly ArchivePayment[];
   /** Declarations of the AEAT archive: a filed 130 outranks the estimate of its quarter. */
   archiveDeclarations?: readonly ArchiveDeclaration[];
@@ -48,7 +50,7 @@ export function cashflowView(input: CashflowInput): CashflowView {
   const social = socialEnvelope(today, input.upcoming, facts, input.operations);
   const esSubscriptions = subscriptionsEnvelope("ES", input.upcoming, facts);
   const reimbursable = reimbursableEnvelope(input.upcoming, input.compensations, input.clients ?? []);
-  const receivable = receivableEnvelope(input.receivables ?? []);
+  const receivable = receivableEnvelope(input.receivables ?? [], input.receivablesWarning ?? null);
   const ruAccounts = accountsEnvelope("RU", money.RU);
   const ruSubscriptions = subscriptionsEnvelope("RU", input.upcoming, facts);
   return {

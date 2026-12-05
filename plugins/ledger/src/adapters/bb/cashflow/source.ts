@@ -1,6 +1,7 @@
 // What «Кешфлоу» reads from the plugin's own stores: accounts and their balances, labelled operations, subscriptions,
 // compensations due, AEAT archive payments and confirmed IVA quotas. Read only.
 import { ivaIncome, receivablesOf } from "../settlements/receivables.ts";
+import { settlementWarning } from "../settlements/pending.ts";
 import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
 import type { StoredBalance } from "../../../core/accounts/balances.ts";
 import type { ArchiveDeclaration, ArchivePayment, CashflowInput, Compensation, TaxRegime } from "../../../core/cashflow/view.ts";
@@ -123,6 +124,7 @@ export async function cashflowInput(deps: CashflowSourceDeps): Promise<CashflowI
     subscriptions: subscriptions.map(row => ({ id: row.id, title: row.title, region: row.region, currency: row.currency,
       sphere: row.sphere, category: row.category, reimbursedBy: row.clientGone ? null : row.reimbursedBy })),
     upcoming: upcoming.payments, compensations: deps.compensations(), clients, receivables: receivablesOf(deps.db),
+    receivablesWarning: settlementWarning(deps.db),
     archivePayments: archivePayments(deps.db), archiveDeclarations: archiveDeclarations(deps.db), vat: quarterVatEntries(deps.tax, today), regime: taxRegime(deps.db, today),
   };
 }

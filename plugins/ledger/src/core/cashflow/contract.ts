@@ -8,7 +8,7 @@ const day = z.iso.date();
 /** Every tax figure is an estimate until the gestoría (PBA) confirms the regime. */
 export const needsReview = z.literal("needs_review");
 /** Where the envelope's figure comes from: a section the screen opens. */
-export const cashflowTarget = z.enum(["accounts", "subscriptions", "personal", "expenses", "tax"]);
+export const cashflowTarget = z.enum(["accounts", "subscriptions", "personal", "expenses", "tax", "invoices"]);
 export type CashflowTarget = z.output<typeof cashflowTarget>;
 
 export const balanceLine = z.strictObject({

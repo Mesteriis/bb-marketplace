@@ -24,6 +24,7 @@ export interface OverviewDeps {
   payroll?(binding: Settlement): PayrollPending | undefined;
   /** What the client owes on the contract by the settlements register, per currency. */
   receivable?(binding: Settlement): NonNullable<OverviewSummary["receivable"]>;
+  receivableWarning?(): string | null;
   /** The client's name and its expenses still to reimburse, per currency. */
   compensationDue?(clientId: string): NonNullable<OverviewSummary["compensation"]>;
 }
@@ -121,6 +122,7 @@ export function overviewOf(deps: OverviewDeps, input: { clientId: string; contra
   return {
     ...payroll ? { payroll } : {},
     ...receivable?.length ? { receivable } : {},
+    ...archive && deps.receivableWarning?.() ? { receivableWarning: deps.receivableWarning()! } : {},
     currency: binding.currency, contour: binding.contour,
     checks, compensation,
     ...money,

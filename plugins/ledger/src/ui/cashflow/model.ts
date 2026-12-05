@@ -20,7 +20,7 @@ export function balanceStatus(line: BalanceLine) {
 
 export const targetActions: Record<CashflowTarget, string> = {
   accounts: "К счетам", subscriptions: "К подпискам", personal: "К личным финансам", expenses: "К компенсациям",
-  tax: "К налогам",
+  tax: "К налогам", invoices: "К взаиморасчётам",
 };
 
 /** Per cent of what is owed (overdue and ahead) already on the autónomo account; `null` without such a balance. */

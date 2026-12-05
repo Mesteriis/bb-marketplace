@@ -123,10 +123,11 @@ export function Overview(props: OverviewProps) {
           <p className="ledger-overview-figure">{value.compensation.due.map(row =>
             <strong key={row.currency}>{amount(row.minor, row.currency, currencyPlaces(row.currency))}</strong>)}</p>
         </Card>}
-        {value?.receivable && value.receivable.some(row => row.minor !== "0") && <Card title="Взаиморасчёты"
+        {(value?.receivableWarning || value?.receivable?.some(row => row.minor !== "0")) && <Card title="Взаиморасчёты"
           action={<Button rank="quiet" onClick={() => navigate("invoices")}>Открыть счета</Button>}>
+          {value.receivableWarning && <Notice tone="warning" label="Взаиморасчёты не сверены"><p>{value.receivableWarning}</p></Notice>}
           <p className="ledger-overview-muted">Долг клиента по договору</p>
-          <p className="ledger-overview-figure">{value.receivable.filter(row => row.minor !== "0").map(row =>
+          <p className="ledger-overview-figure">{(value.receivable ?? []).filter(row => row.minor !== "0").map(row =>
             <strong key={row.currency}>{row.minor.startsWith("-") ? `Аванс ${amount(row.minor.slice(1), row.currency, currencyPlaces(row.currency))}`
               : amount(row.minor, row.currency, currencyPlaces(row.currency))}</strong>)}</p>
         </Card>}

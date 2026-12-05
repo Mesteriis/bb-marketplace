@@ -41,6 +41,8 @@ export const overviewSummary = z.strictObject({
    * advance. Absent without the archive right.
    */
   receivable: z.array(z.strictObject({ currency: z.string(), minor: z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u), advanceMinor: minor })).optional(),
+  /** «Взаиморасчёты не сверены…»: the receivable above is the posted register's, a correction waits for the owner. */
+  receivableWarning: z.string().optional(),
   /** Parts that could not be read: they are empty above, and the screen says so where they would be. */
   problems: z.array(z.strictObject({ part: z.enum(["money", "bank", "close", "meetings", "checks"]), message: z.string() })),
   /** An employment contract's payroll reconciliation: what waits for the owner. Absent for autónomo. */
