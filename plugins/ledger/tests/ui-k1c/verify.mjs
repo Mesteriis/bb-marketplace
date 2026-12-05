@@ -13,10 +13,11 @@ import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_K1C_SHOTS;
 const digest = value => createHash("sha256").update(value).digest("hex");
-// The server dates by the real clock: the scenario follows it (the year of the series, the issue date, the rectification's date).
-const now = new Date();
-const year = now.getUTCFullYear();
-const today = `${String(now.getUTCDate()).padStart(2, "0")}.${String(now.getUTCMonth() + 1).padStart(2, "0")}.${year}`;
+// Fixed clocks: the server runs in this process with Date mocked (as the settlements fixture does), the browser with
+// Playwright's fixed time — both on 21.12.2026.
+const now = new Date("2026-12-21T10:00:00Z");
+const year = 2026;
+const today = "21.12.2026";
 
 async function seed(rpc, token, bb) {
   const blob = Buffer.from("%PDF-1.4\n% archived\n");
@@ -31,6 +32,7 @@ async function seed(rpc, token, bb) {
 }
 
 test("K1c на стенде: серия с клавиатуры, строки, документы, исправительный счёт, конфликт и «не сверены» — три ширины, обе темы", { timeout: 300_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now });
   const { bb, post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(rpc, token, bb);
