@@ -29,7 +29,9 @@ export type RecurringPayment = {
 };
 export type MandatoryStatus = "paid" | "expected" | "overdue" | "decision";
 export type TaxDue = { key: string; label: string; dueOn: string; minor: string; status: Exclude<MandatoryStatus, "decision">; note: string | null;
-  model: "130" | "303" | "100"; year: number; quarter: number | null };
+  model: "130" | "303" | "100"; year: number; quarter: number | null;
+  /** The sum is the filed result (not Ledger's estimate): an archive payment below it leaves the rest to pay. */
+  filed?: boolean };
 export type CreditDebt = { account: string; title: string; region: Region; currency: string; debtMinor: string };
 
 export type MandatoryRow = {
@@ -58,16 +60,32 @@ const lastDayOf = (month: string) => {
   return new Date(Date.UTC(year, index, 0)).toISOString().slice(0, 10);
 };
 
-/** Quarters of model 130 put by their deadline (not by their period): the IV quarter, due 30 January, is January's. */
+/** A deadline partly paid: the paid part apart (`<key>:paid`), the rest keeps the key, the deadline and the state. */
+function splitPaid(row: TaxDue, paidMinor: bigint, note: string): TaxDue[] {
+  const total = BigInt(row.minor);
+  if (paidMinor <= 0n) return [row];
+  if (paidMinor >= total) return [{ ...row, status: "paid", note }];
+  return [{ ...row, key: `${row.key}:paid`, minor: paidMinor.toString(), status: "paid", note },
+    { ...row, minor: (total - paidMinor).toString(), note: [`Оплачено ${euroText(paidMinor)} из ${euroText(total)}: остаток к уплате.`, row.note].filter(Boolean).join(" ") }];
+}
+const euroText = (minor: bigint) => `${(minor / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/gu, " ")},${(minor % 100n).toString().padStart(2, "0")} €`;
+
+/** Quarters of model 130 put by their deadline (not by their period): the IV quarter, due 30 January, is January's. A quarter
+ * paid in part shows its paid part and the rest apart. */
 export function quarterTaxRows(year: number, quarters: readonly { quarter: number; dueOn: string; accruedMinor: string | null; estimateMinor: string | null;
-  state: string }[]): TaxDue[] {
+  state: string; paidMinor?: string; unpaidMinor?: string | null }[]): TaxDue[] {
   return quarters.flatMap(row => {
     const minor = row.accruedMinor ?? row.estimateMinor;
     if (minor === null || minor === "0" || row.state === "before_start" || row.state === "nothing") return [];
     const status = row.state === "paid" || row.state === "probable" ? "paid" : row.state === "overdue" ? "overdue" : "expected";
-    return [{ key: `130:${row.dueOn}`, label: `Модель 130 · ${romans[row.quarter - 1]} квартал`, dueOn: row.dueOn, minor, status,
+    const due: TaxDue = { key: `130:${row.dueOn}`, label: `Модель 130 · ${romans[row.quarter - 1]} квартал`, dueOn: row.dueOn, minor, status,
       note: row.state === "probable" ? "Вероятно, уплачен: внесите декларацию в архив AEAT." : null, model: "130" as const, year,
-      quarter: row.quarter }];
+      quarter: row.quarter };
+    // Due or overdue with a part paid: only the rest is still to pay.
+    if (status !== "paid" && row.unpaidMinor != null && BigInt(row.unpaidMinor) < BigInt(minor)) {
+      return splitPaid(due, BigInt(minor) - BigInt(row.unpaidMinor), "Оплачено по архиву AEAT.");
+    }
+    return [due];
   });
 }
 
@@ -92,35 +110,42 @@ export function annualTaxRows(year: number, resultMinor: string | null): TaxDue[
 }
 
 /**
- * Models 303 and 100 paid: by a payment of the AEAT archive (303 — its year and quarter; 100 — the year's payments cover
+ * Models 303 and 100 paid: by the payments of the AEAT archive (303 — its year and quarter; 100 — the year's payments cover
  * the instalments in order), otherwise by one «Pago de impuestos» not used elsewhere from 30 days before the deadline to
- * 10 days after it. Model 130 keeps the state of the tax target.
+ * 10 days after it. A payment closes only its own amount: a deadline paid in part shows the paid part and the rest, which
+ * keeps its deadline. Model 130 keeps the state of the tax target.
  */
 export function settleTaxes(rows: readonly TaxDue[], paid: {
   archive: readonly { model: string; year: number; quarter: number | null; paidOn: string; minor: string }[];
   bank: readonly { date: string; minor: string }[];
 }): TaxDue[] {
   const used = new Set<number>();
-  const annual = new Map<number, bigint>();
+  // What of each archive group (303: year and quarter; 100: year) the earlier deadlines took already.
+  const taken = new Map<string, bigint>();
   const order = (a: TaxDue, b: TaxDue) => a.dueOn.localeCompare(b.dueOn) || a["key"].localeCompare(b["key"]);
-  const settled = new Map<TaxDue, TaxDue>();
+  const settled = new Map<TaxDue, TaxDue[]>();
   // Deadlines in their order take the payments; the rows come back in the order given.
   for (const row of [...rows].sort(order)) settled.set(row, settle(row));
-  return rows.map(row => settled.get(row)!);
-  function settle(row: TaxDue): TaxDue {
-    if (row.model === "130" || row.status === "paid") return row;
+  return rows.flatMap(row => settled.get(row)!);
+  function settle(row: TaxDue): TaxDue[] {
+    if (row.model === "130" || row.status === "paid") return [row];
     const archived = paid.archive.filter(item => item.model === row.model && item.year === row.year && (row.model === "100" || item.quarter === row.quarter));
-    if (row.model === "303" && archived.length) return { ...row, status: "paid" as const, note: "Оплачено по архиву AEAT." };
-    if (row.model === "100" && archived.length) {
-      const covered = (annual.get(row.year) ?? 0n) + BigInt(row.minor);
-      annual.set(row.year, covered);
-      if (archived.reduce((sum, item) => sum + BigInt(item.minor), 0n) >= covered) return { ...row, status: "paid" as const, note: "Оплачено по архиву AEAT." };
-      return row;
+    // A 303 the archive paid without its filed result entered: the payment is all that is known of the declaration, it
+    // closes Ledger's estimate whatever its amount.
+    if (archived.length && row.model === "303" && !row.filed) return [{ ...row, status: "paid" as const, note: "Оплачено по архиву AEAT." }];
+    if (archived.length) {
+      const group = `${row.model}:${row.year}:${row.model === "100" ? "" : row.quarter}`;
+      const available = archived.reduce((sum, item) => sum + BigInt(item.minor), 0n) - (taken.get(group) ?? 0n);
+      const part = available <= 0n ? 0n : available < BigInt(row.minor) ? available : BigInt(row.minor);
+      taken.set(group, (taken.get(group) ?? 0n) + part);
+      return splitPaid(row, part, "Оплачено по архиву AEAT.");
     }
     const index = paid.bank.findIndex((item, at) => !used.has(at) && daysBetween(row.dueOn, item.date) >= -30 && daysBetween(row.dueOn, item.date) <= 10);
-    if (index < 0) return row;
+    if (index < 0) return [row];
     used.add(index);
-    return { ...row, status: "paid" as const, note: `Списание «Pago de impuestos» ${dayText(paid.bank[index].date)} — подтвердите в архиве AEAT.` };
+    const minor = BigInt(paid.bank[index].minor);
+    return splitPaid(row, minor < BigInt(row.minor) ? minor : BigInt(row.minor),
+      `Списание «Pago de impuestos» ${dayText(paid.bank[index].date)} — подтвердите в архиве AEAT.`);
   }
 }
 

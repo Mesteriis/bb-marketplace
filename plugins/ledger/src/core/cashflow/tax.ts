@@ -36,7 +36,9 @@ export type TaxRegime = {
 };
 
 /** A declaration of the AEAT archive by model and quarter: a filed 130 is the quarter's advance, whatever Ledger estimates. */
-export type ArchiveDeclaration = { id: string; model: string; year: number; quarter: number | null };
+export type ArchiveDeclaration = { id: string; model: string; year: number; quarter: number | null;
+  /** The filed result the owner entered (signed); absent — only the payments tell the filed sum. */
+  resultMinor?: string };
 
 const scenario = { kind: "scenario", id: "cashflow-owner-irpf-130" } as const;
 /** No art. 110.3(c) reduction: the last year's net income is taken as above EUR 12,000 (an assumption for PBA). */
@@ -199,6 +201,12 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   const unpaidDeclarations = new Set<number>();
   for (const declaration of input.archiveDeclarations ?? []) {
     if (declaration.model !== "130" || declaration.year !== year || !declaration.quarter) continue;
+    // The entered result is the filed sum; the payments then only pay it (a part payment leaves the rest to pay).
+    if (declaration.resultMinor !== undefined) {
+      const result = BigInt(declaration.resultMinor);
+      filed.set(declaration.quarter, (filed.get(declaration.quarter) ?? 0n) + (result > 0n ? result : 0n));
+      continue;
+    }
     const own = archive.filter(row => row.declarationId === declaration.id);
     if (!own.length) {
       unpaidDeclarations.add(declaration.quarter);

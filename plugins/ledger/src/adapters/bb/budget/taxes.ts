@@ -99,7 +99,7 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
         if (!row.minor || row.minor === "0") continue;
         const name = `Модель 303 · ${["I", "II", "III", "IV"][row.quarter - 1]} квартал${row.current ? "" : ` ${row.year}`}`;
         rows.push({ key: `303:${row.dueOn}`, label: name, dueOn: row.dueOn, minor: row.minor, status: "expected", note: row.label, model: "303",
-          year: row.year, quarter: row.quarter });
+          year: row.year, quarter: row.quarter, ...row.filed ? { filed: true } : {} });
       }
     } else if (vat?.minor && vat.minor !== "0") {
       const today = input.today;

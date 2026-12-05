@@ -6,6 +6,7 @@ import type { ArchiveDeclaration, ArchivePayment, CashflowInput, Compensation, T
 import { profile } from "../../../core/tax-planning/model.ts";
 import { periodFor } from "../../../core/tax-forecast/calendar.ts";
 import type { VatEntry } from "../../../core/tax-forecast/index.ts";
+import { spainFiledTable } from "../spain-tax/schema.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { Personal } from "../personal/service.ts";
 import type { Subscriptions } from "../subscriptions/service.ts";
@@ -51,11 +52,15 @@ const quarterCode = (code: unknown) => /^[1-4]T$/u.test(String(code)) ? Number(S
 /** Declarations of the AEAT archive with their model and the quarter of their period: a filed 130 outranks the estimate. */
 export function archiveDeclarations(db: ImportDatabase): ArchiveDeclaration[] {
   if (!tableExists(db, "ledger_tax_archive")) return [];
+  // The result the owner entered from the filed form («Налоги Испании» → результат подачи): the filed sum, apart from payments.
+  const filed = tableExists(db, spainFiledTable);
   return db.prepare(`SELECT d.id AS id, json_extract(d.body, '$.model') AS model, json_extract(per.body, '$.year') AS year,
-      json_extract(per.body, '$.code') AS code
+      json_extract(per.body, '$.code') AS code${filed ? ", json_extract(f.body, '$.resultMinor') AS resultMinor" : ", NULL AS resultMinor"}
     FROM ledger_tax_archive d JOIN ledger_tax_archive per ON per.id = d.period_id AND per.kind = 'period'
+    ${filed ? `LEFT JOIN ${spainFiledTable} f ON f.declaration_id = d.id` : ""}
     WHERE d.kind = 'declaration' ORDER BY d.sequence`).all().map(row => ({
     id: String(row.id), model: String(row.model), year: Number(row.year), quarter: quarterCode(row.code),
+    ...row.resultMinor === null || row.resultMinor === undefined ? {} : { resultMinor: String(row.resultMinor) },
   }));
 }
 

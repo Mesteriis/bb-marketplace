@@ -17,8 +17,10 @@ export type VatQuarterFigure = {
 };
 export type OpenVat = {
   year: number; quarter: number; dueOn: string; current: boolean;
-  /** To pay; `null` — unknown (the estimate cannot be counted). */
+  /** The obligation; `null` — unknown (the estimate cannot be counted). */
   minor: string | null;
+  /** What the AEAT archive paid of a filed result already. */
+  paidMinor?: string;
   label: string; filed: boolean;
 };
 
@@ -41,7 +43,7 @@ export const vatDueOn = (year: number, quarter: number) => filingDeadline(period
  * for. A payment of the archive for the quarter closes it here (how much it covers is the settling's business).
  */
 export function openVat(input: { today: string; quarters: readonly VatQuarterFigure[];
-  paid: readonly { model: string; year: number; quarter: number | null }[] }): OpenVat[] {
+  paid: readonly { model: string; year: number; quarter: number | null; minor: string }[] }): OpenVat[] {
   const now = quartersUpTo(input.today, 0)[0];
   const result: OpenVat[] = [];
   for (const row of input.quarters) {
@@ -51,14 +53,18 @@ export function openVat(input: { today: string; quarters: readonly VatQuarterFig
       if (row.estimate) result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.estimate.minor, label: row.estimate.label, filed: false });
       continue;
     }
-    if (input.paid.some(item => item.model === "303" && item.year === row.year && item.quarter === row.quarter)) continue;
+    const payments = input.paid.filter(item => item.model === "303" && item.year === row.year && item.quarter === row.quarter);
+    const paidMinor = payments.reduce((sum, item) => sum + BigInt(item.minor), 0n);
     const name = `IVA 303 · ${romanQuarter[row.quarter - 1]} квартал ${row.year}`;
+    // The filed result is the obligation: the archive's payments close only what they carry.
     if (row.filedMinor !== null) {
-      if (BigInt(row.filedMinor) <= 0n) continue;
-      result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.filedMinor, filed: true,
-        label: `${name} · подано ${euro(row.filedMinor)}, срок ${dayText(dueOn)}` });
+      if (BigInt(row.filedMinor) <= paidMinor) continue;
+      result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.filedMinor, paidMinor: paidMinor.toString(), filed: true,
+        label: `${name} · подано ${euro(row.filedMinor)}${paidMinor ? `, оплачено ${euro(paidMinor.toString())}` : ""}, срок ${dayText(dueOn)}` });
       continue;
     }
+    // Without the filed result a payment of the archive is all that is known: the quarter is closed.
+    if (payments.length) continue;
     if (!row.estimate || row.estimate.minor === "0") continue;
     result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.estimate.minor, filed: false,
       label: `${name} · ${row.estimate.minor === null ? row.estimate.label : "не оплачено"}, срок ${dayText(dueOn)}` });
@@ -72,6 +78,6 @@ export function openVatLine(open: readonly OpenVat[]): { minor: string | null; l
   if (open.length === 1 && open[0].current) return { minor: open[0].minor, label: open[0].label };
   // A quarter that cannot be counted does not hide the known debts beside it: they are summed, the label says what is not.
   const known = open.filter(row => row.minor !== null);
-  const total = known.reduce((sum, row) => sum + BigInt(row.minor!), 0n);
+  const total = known.reduce((sum, row) => sum + BigInt(row.minor!) - BigInt(row.paidMinor ?? "0"), 0n);
   return { minor: known.length ? total.toString() : null, label: open.map(row => row.label).join(" + ") };
 }
