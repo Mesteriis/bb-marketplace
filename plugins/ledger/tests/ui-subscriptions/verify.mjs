@@ -59,6 +59,9 @@ async function seed(rpc, token) {
 }
 
 test("подписки: найденные, прогноз, карточка, сфера и её операции, скрытие, отмена, ручная", { timeout: 240_000 }, async t => {
+  // The server's day is the page's: a subscription's status counts days since its last charge (from 06.12.2026 by the
+  // real clock «Возможно» became «Вероятно отменена»).
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T05:00:00Z") });
   const { post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(rpc, token);
