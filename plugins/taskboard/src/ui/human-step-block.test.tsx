@@ -57,6 +57,15 @@ describe("a step an agent asked for", () => {
     await waitFor(() => expect(screen.getByLabelText("Step for you").textContent).toContain("The agent's thread could not be reached."));
   });
 
+  it("offers Notify again for a done step the agent was never told about", async () => {
+    const unreached: HumanStep = { ...waiting, state: "done", doneAtIso: "y", notified: false, note: "kept" };
+    const again = vi.fn(async () => ({ step: { ...unreached, notified: true }, notified: true }));
+    await open({ getHumanStep: async () => unreached, completeHumanStep: again });
+    fireEvent.click(await screen.findByRole("button", { name: "Notify again" }));
+    await waitFor(() => expect(again).toHaveBeenCalledWith({ taskId: "t" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Notify again" })).toBeNull());
+  });
+
   it("shows hostile instruction text as text and nothing for an ordinary task", async () => {
     await open({ getHumanStep: async () => ({ ...waiting, instruction: "<img src=x onerror=alert(1)>" }), completeHumanStep: async () => { throw new Error("u"); } });
     const block = await screen.findByLabelText("Step for you");

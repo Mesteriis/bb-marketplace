@@ -31,9 +31,9 @@ editable columns and List/Kanban. Narrow panels show details as an overlay;
 cards support keyboard access.
 
 Cloud connects with email and API token; Server/Data Center with a personal
-access token and an HTTPS URL. Connections support add, edit, test, fetch and
-delete. Credentials are encrypted on the server and never reach the frontend.
-Deleting a connection keeps its cached tasks.
+access token and an HTTPS URL. Connections can be added, edited, tested, fetched
+and deleted. Credentials are encrypted and never reach the frontend. Deleting a
+connection keeps its cached tasks.
 
 Deleting a Jira task removes only its local copy.
 
@@ -53,15 +53,15 @@ after approval; ambiguous results are never blindly resubmitted.
 
 Log time on any task takes seconds and a comment, with no run or status change.
 Confirm writes to Jira or local storage. Worklog history shows entries recorded
-through Taskboard. Failed and unknown results keep owner recovery controls.
+through Taskboard. Failed or unknown results keep recovery controls.
 
 Agents have boards_list, tasks_list, worklog_prepare, worklogs_list,
 time_entries_by_task and worklog_request_submit: a BB form shows you the exact
 entry and only your approval sends it. Entries from agents and runs go only
 through that form; Confirm sends only entries you typed.
 
-`jira_issue` reads a Jira task's parent, subtasks, links, attachment metadata
-and 20 newest comments; read-only, marked untrusted.
+`jira_issue` reads a task's parent, subtasks, links, attachment metadata and 20
+newest comments; read-only, marked untrusted.
 
 `task_create`, `task_update` and `task_move` (column by id or name) record work
 such as a found bug on a local board; Jira boards and tasks are refused.
@@ -76,4 +76,5 @@ sends it, once. The panel lists events (hash, length, no text; not who answered)
 A doubtful result is marked for you, never resent.
 
 `human_step_request` asks you to do a step: a local task "waiting for you"; Mark
-done tells the agent's thread. Nothing leaves your machine.
+done tells the agent's thread. Nothing goes to Jira. A local agent could mark
+it done itself.

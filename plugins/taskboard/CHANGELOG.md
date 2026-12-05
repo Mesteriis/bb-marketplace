@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add human_step_request: an agent asks the owner to do a step. It becomes a local task labelled "waiting for you", linked to the agent's thread; the owner's Mark done (optional note) closes it and sends an agent-only message to that thread, which wakes it. Local only: nothing is sent to an outside system. The task list refreshes the label on the next load.
+- Add human_step_request: an agent asks the owner to do a step. It becomes a local task labelled "waiting for you", linked to the agent's thread; the owner's Mark done (optional note) closes it and sends an agent-only message to that thread, which wakes it. Nothing is sent to Jira or other outside systems; a local agent with shell access could mark a step done itself (named in SKILL). If the thread could not be reached, the owner can Notify again. A step whose task was deleted stops counting against its thread's limit of 10. The task list refreshes the label on the next load.
 
 - A thread knows its task: the plugin's instructions name the task of a run's thread, or of a thread bound with the new task_bind tool (task_unbind removes it), on every session start, so it survives a restart. Only identity goes into the instructions (key, title, board, status, origin, priority, due), never the description or labels, as instructions are trusted more than a tool result; the text is untrusted JSON. A run's task wins, and only for the thread that run owns.
 

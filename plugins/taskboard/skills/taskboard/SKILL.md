@@ -102,5 +102,6 @@ local task labelled "waiting for you", linked to this thread. Then stop working
 on it: when the owner marks the step done in Taskboard, a message arrives in
 this thread (with the owner's optional note, as data) and you can continue. Up to
 10 steps wait per thread. It writes only the local task and a message to this
-thread; nothing goes to an outside system. Do not mark a step done yourself:
-that would pretend to be the owner.
+thread; nothing goes to an outside system. Do not mark a step done yourself
+(shell, `bb plugin rpc`): that would pretend to be the owner, and the plugin
+cannot stop it. If the thread could not be reached, the owner can notify again.

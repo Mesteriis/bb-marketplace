@@ -15,7 +15,7 @@ export function createHumanStepStore(db: Database.Database): HumanStepStore {
   return {
     save(step) { upsert.run({ ...step, notified: step.notified ? 1 : 0 }); },
     get(taskId) { const row = db.prepare("SELECT * FROM human_steps WHERE task_id = ?").get(taskId) as Row | undefined; return row === undefined ? null : toStep(row); },
-    countWaitingByThread(threadId) { return (db.prepare("SELECT COUNT(*) AS n FROM human_steps WHERE thread_id = ? AND state = 'waiting'").get(threadId) as { n: number }).n; },
+    countWaitingByThread(threadId) { return (db.prepare("SELECT COUNT(*) AS n FROM human_steps h JOIN tasks t ON t.id = h.task_id WHERE h.thread_id = ? AND h.state = 'waiting'").get(threadId) as { n: number }).n; },
     claimDone(taskId, atIso, note) { return claim.run(atIso, note, taskId).changes > 0; },
     setNotified(taskId) { db.prepare("UPDATE human_steps SET notified = 1 WHERE task_id = ?").run(taskId); },
   };

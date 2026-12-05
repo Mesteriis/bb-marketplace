@@ -6,6 +6,9 @@ import { MIGRATIONS } from "./sqlite-store.ts";
 function makeStore() {
   const db = new Database(":memory:");
   for (const migration of MIGRATIONS) db.exec(migration);
+  // A step counts only while its task exists.
+  const addTask = db.prepare("INSERT INTO tasks (id, board_id, title, status, created_at, updated_at) VALUES (?, 'b', 't', 'c', 'x', 'x')");
+  for (const id of ["t1", "t2", "t3"]) addTask.run(id);
   return createHumanStepStore(db);
 }
 
@@ -40,3 +43,18 @@ it("saving again never reopens or rewrites a step", () => {
   store.save({ ...step, instruction: "changed" });
   expect(store.get("t1")).toMatchObject({ state: "done", instruction: "confirm" });
 });
+
+it("a step whose task was deleted no longer counts against its thread", () => {
+  const db = new Database(":memory:");
+  for (const migration of MIGRATIONS) db.exec(migration);
+  const store = createHumanStepStore(db);
+  const addTask = db.prepare("INSERT INTO tasks (id, board_id, title, status, created_at, updated_at) VALUES (?, 'b', 't', 'c', 'x', 'x')");
+  addTask.run("t1");
+  addTask.run("t2");
+  store.save(step);
+  store.save({ ...step, taskId: "t2" });
+  expect(store.countWaitingByThread("th1")).toBe(2);
+  db.prepare("DELETE FROM tasks WHERE id = 't1'").run();
+  expect(store.countWaitingByThread("th1")).toBe(1);
+});
+

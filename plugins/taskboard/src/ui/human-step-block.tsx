@@ -38,7 +38,10 @@ export function HumanStepBlock({ taskId, api, notify, onChanged }: { taskId: str
     </> : <>
       <span className="font-medium">Done by you</span>
       {step.note !== null && <p className="whitespace-pre-wrap break-words">{step.note}</p>}
-      {!step.notified && <p className="text-muted-foreground">The agent's thread could not be reached.</p>}
+      {!step.notified && <>
+        <p className="text-muted-foreground">The agent's thread could not be reached.</p>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void done()}>Notify again</Button>
+      </>}
     </>}
   </div>;
 }
