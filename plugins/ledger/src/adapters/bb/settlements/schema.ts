@@ -1,6 +1,8 @@
 // Tables of the settlements register and its documents (payments over invoices, unlinks, advance offsets). Kept
 // verbatim: backups fingerprint this DDL. The register only grows: no code path updates or deletes its rows.
-import { advanceOffset, move, paymentUnlink, settlementPayment, settlementRepair } from "../../../core/settlements/contract.ts";
+import {
+  advanceOffset, legacyTerms, legacyUnlink, move, paymentUnlink, settlementPayment, settlementRepair,
+} from "../../../core/settlements/contract.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
 
@@ -10,8 +12,15 @@ export const advanceOffsetsTable = "ledger_advance_offsets";
 export const settlementMovesTable = "ledger_settlement_moves";
 /** Corrections of the register the owner confirmed: what was reversed and posted again. */
 export const settlementRepairsTable = "ledger_settlement_repairs";
+/**
+ * A receipt the earlier bank reconciliation linked to one invoice after K1: the invoice's rest in the register before it,
+ * how much the invoice took and the advance the rest of it became. Its `ledger_bank_payments` row stays as it was.
+ */
+export const legacyTermsTable = "ledger_legacy_payment_terms";
+/** Unlinking a link of the earlier bank reconciliation: its moves are reversed, its row stays. */
+export const legacyUnlinksTable = "ledger_legacy_unlinks";
 export const settlementTables = [settlementPaymentsTable, paymentUnlinksTable, advanceOffsetsTable, settlementMovesTable,
-  settlementRepairsTable] as const;
+  settlementRepairsTable, legacyTermsTable, legacyUnlinksTable] as const;
 
 export const settlementTablesDdl = `
   CREATE TABLE IF NOT EXISTS ${settlementPaymentsTable} (
@@ -34,6 +43,14 @@ export const settlementTablesDdl = `
   CREATE INDEX IF NOT EXISTS ${settlementMovesTable}_invoice ON ${settlementMovesTable} (invoice_id);
   CREATE TABLE IF NOT EXISTS ${settlementRepairsTable} (
     id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL CHECK(json_valid(body))
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS ${legacyTermsTable} (
+    account TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)),
+    PRIMARY KEY (account, id)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS ${legacyUnlinksTable} (
+    account TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)),
+    PRIMARY KEY (account, id)
   ) STRICT;`;
 
 /** Backup check: every document reads as what it is and carries its own key; every move is well formed. */
@@ -53,6 +70,14 @@ export function verifySettlementRows(db: ImportDatabase) {
     FROM main.${settlementMovesTable}`).all()) {
     const { base, ...rest } = moveOf(row);
     requireIntegrity(move.safeParse(rest).success && base.length > 0);
+  }
+  for (const row of db.prepare(`SELECT t.account, t.id, t.body, p.id AS linked FROM main.${legacyTermsTable} t
+    LEFT JOIN main.ledger_bank_payments p ON p.account=t.account AND p.id=t.id`).all()) {
+    requireIntegrity(legacyTerms.safeParse(parseJson(row.body)).success && row.linked !== null);
+  }
+  for (const row of db.prepare(`SELECT u.account, u.id, u.body, p.id AS linked FROM main.${legacyUnlinksTable} u
+    LEFT JOIN main.ledger_bank_payments p ON p.account=u.account AND p.id=u.id`).all()) {
+    requireIntegrity(legacyUnlink.safeParse(parseJson(row.body)).success && row.linked !== null);
   }
   for (const row of db.prepare(`SELECT id, body FROM main.${settlementRepairsTable}`).all()) {
     requireIntegrity(settlementRepair.safeParse(parseJson(row.body)).data?.id === row.id);

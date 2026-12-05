@@ -74,6 +74,9 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
     "settlements.offset": ({ requestId, invoiceId, minor, on, confirmation, ...scope }) =>
       run(() => payments.offset(resolveActor(), requestId, scope, invoiceId, minor, on, confirmation)),
     "settlements.check": () => checkSettlements(db),
+    "settlements.previewBankUnlink": ({ account, operationId, on, reason }) => run(() => payments.previewBankUnlink(account, operationId, on, reason)),
+    "settlements.unlinkBank": ({ requestId, account, operationId, on, reason, confirmation }) =>
+      run(() => payments.unlinkBank(resolveActor(), requestId, account, operationId, on, reason, confirmation)),
     "settlements.previewRepair": ({ on }) => {
       const preview = previewRepair(db, on);
       return { ...preview, steps: preview.steps.map(step => ({ ...step, before: step.before && plain(step.before), after: step.after && plain(step.after) })) };

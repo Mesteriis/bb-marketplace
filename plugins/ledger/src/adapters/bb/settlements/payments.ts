@@ -4,7 +4,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { advanceOf, invoiceRestOf } from "../../../core/settlements/balance.ts";
 import {
-  advanceOffset, paymentUnlink, settlementPayment, type AdvanceOffset, type PaymentUnlink, type SettlementPayment,
+  advanceOffset, legacyUnlink, paymentUnlink, settlementPayment, type AdvanceOffset, type LegacyUnlink, type PaymentUnlink, type SettlementPayment,
 } from "../../../core/settlements/contract.ts";
 import { planPayment, proposeAllocation, SettlementError, type Allocation, type OpenInvoice } from "../../../core/settlements/payment.ts";
 import { postingsOf } from "../../../core/settlements/posting.ts";
@@ -14,7 +14,8 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { AccountingContext } from "../reconciliation/accounting.ts";
 import { openSettlementTables, postSettlements, storedMoves } from "./register.ts";
-import { advanceOffsetsTable, paymentUnlinksTable, settlementPaymentsTable } from "./schema.ts";
+import { advanceOffsetsTable, legacyUnlinksTable, paymentUnlinksTable, settlementPaymentsTable } from "./schema.ts";
+import { legacyUnlinked } from "./legacy.ts";
 
 type Actor = { id: string };
 type Scope = { clientId: string; contractId: string };
@@ -57,7 +58,7 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
       throw new SettlementError("invalid", "Расчётный счёт не относится к выбранному договору клиента.");
     }
     if (operation.currency !== settlement.currency) throw new SettlementError("invalid", "Валюта поступления отличается от валюты договора.");
-    if (db.prepare("SELECT 1 FROM ledger_bank_payments WHERE account=? AND id=?").get(key.account, key.id)) {
+    if (db.prepare("SELECT 1 FROM ledger_bank_payments WHERE account=? AND id=?").get(key.account, key.id) && !legacyUnlinked(db, key.account, key.id)) {
       throw new SettlementError("conflict", "Операция уже сверена со счётом.");
     }
     if (db.prepare("SELECT 1 FROM ledger_bank_non_invoice WHERE account=? AND id=?").get(key.account, key.id)) {
@@ -118,8 +119,43 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
       token: sha256(JSON.stringify(["settlement-offset-v1", scope, invoiceId, minor, on, advance.toString(), invoice.restMinor])) };
   }
 
+  /** A link of the earlier reconciliation the register holds; unlinked by reversal like any payment. */
+  function planBankUnlink(account: string, id: string, on: string, reason: string) {
+    const row = db.prepare(`SELECT p.account, p.id, b.date FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id)
+      WHERE p.account=? AND p.id=?`).get(account, id);
+    if (!row) throw new SettlementError("not_found", "Связь банковской сверки не найдена.");
+    if (legacyUnlinked(db, account, id)) throw new SettlementError("conflict", "Поступление уже отвязано.");
+    const document = JSON.stringify(["bank", account, id]);
+    const moves = storedMoves(db).filter(move => move.document === document && move.reverses === null);
+    if (!moves.length) throw new SettlementError("conflict", "Связь не проведена в регистре: сначала исправьте расхождение.");
+    if (on < String(row.date)) throw new SettlementError("invalid", "Дата отвязки раньше даты поступления.");
+    const advance = -moves.filter(move => move.kind === "advance").reduce((sum, move) => sum + BigInt(move.minor), 0n);
+    if (advance > 0n) {
+      const scope = { clientId: moves[0].clientId, contractId: moves[0].contractId, currency: moves[0].currency };
+      if (advanceOf(storedMoves(db, scope), scope) < advance) throw new SettlementError("conflict", "Аванс этого поступления уже зачтён в счёт.");
+    }
+    return { moves: moves.map(({ base: _base, ...move }) => move), token: sha256(JSON.stringify(["settlement-bank-unlink-v1", account, id, on, reason.trim()])) };
+  }
+
   return {
     openInvoices,
+    previewBankUnlink: planBankUnlink,
+    unlinkBank(actor: Actor, requestId: string, account: string, id: string, on: string, reason: string, token: string): LegacyUnlink {
+      return registryTransaction(db, () => {
+        const done = db.prepare(`SELECT body FROM ${legacyUnlinksTable} WHERE account=? AND id=?`).get(account, id);
+        if (done) {
+          const saved = legacyUnlink.parse(JSON.parse(String(done.body)));
+          if (saved.id === requestId && saved.on === on && saved.reason === reason.trim() && saved.token === token) return saved;
+          throw new SettlementError("conflict", "Поступление уже отвязано другим запросом.");
+        }
+        const plan = planBankUnlink(account, id, on, reason);
+        if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр отвязки устарел.");
+        const record = legacyUnlink.parse({ id: requestId, on, reason: reason.trim(), token, recordedAt: now(), recordedBy: actor.id });
+        db.prepare(`INSERT INTO ${legacyUnlinksTable} (account, id, body) VALUES (?, ?, ?)`).run(account, id, JSON.stringify(record));
+        postSettlements(db, now());
+        return record;
+      });
+    },
     proposeAllocation(key: OperationKey, scope: Scope, feeMinor: string) {
       const { operation } = receipt(key, scope);
       return proposeAllocation(openInvoices(scope), BigInt(operation.minor) + BigInt(feeMinor));

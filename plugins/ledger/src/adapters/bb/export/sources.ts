@@ -1,4 +1,6 @@
 import type { Actor } from "../../../core/registry/model.ts";
+import { legacyStandingSql } from "../settlements/legacy.ts";
+import { settlementPaymentRows } from "../settlements/export-rows.ts";
 import { expectedInvoice, issuedInvoice, quarterReadiness, quarterWindow, type QuarterScope, type BillingExportPort, type ExportOriginal, type QuarterRequest } from "../../../core/export/model.ts";
 import { nonInvoiceReceipt } from "../../../core/reconciliation/non-invoice.ts";
 import type { ArchiveKind, ArchiveRecord } from "../../../core/tax-archive/model.ts";
@@ -103,7 +105,7 @@ export function quarterSnapshot(db: ImportDatabase, sources: QuarterSources, act
   const confirmedPayments = db.prepare(`
     SELECT b.account, b.id, b.date, b.currency, b.description, p.net_minor, p.fee_minor, p.archive, p.year, p.number
     FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id)
-    WHERE b.account=? AND b.date>=? AND b.date<? ORDER BY b.date, b.id
+    WHERE b.account=? AND b.date>=? AND b.date<? AND ${legacyStandingSql(db, "p")} ORDER BY b.date, b.id
   `);
   // A client may pay a contract's invoice into an account the owner added (e.g. a personal one): its confirmed payment
   // counts for the package of the contract whose settlement account is in the request.
@@ -113,14 +115,14 @@ export function quarterSnapshot(db: ImportDatabase, sources: QuarterSources, act
     SELECT b.account, b.id, b.date, b.currency, b.description, p.net_minor, p.fee_minor, p.archive, p.year, p.number
     FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id)
     JOIN ledger_owner_accounts a ON a.id=b.account AND a.origin='owner'
-    WHERE b.date>=? AND b.date<? AND EXISTS (SELECT 1 FROM ledger_registry_records s WHERE s.kind='settlement'
+    WHERE b.date>=? AND b.date<? AND ${legacyStandingSql(db, "p")} AND EXISTS (SELECT 1 FROM ledger_registry_records s WHERE s.kind='settlement'
       AND json_extract(s.body, '$.clientId')=json_extract(p.receipt, '$.selection.clientId')
       AND json_extract(s.body, '$.contractId')=json_extract(p.receipt, '$.selection.contractId')
       AND json_extract(s.body, '$.accountId')=?)
     ORDER BY b.date, b.account, b.id
   `) : null;
   const confirmed = accounts.flatMap(account => [...confirmedPayments.all(account, from, until),
-    ...(elsewhere?.all(from, until, account) ?? [])]);
+    ...(elsewhere?.all(from, until, account) ?? []), ...settlementPaymentRows(db, account, from, until)]);
   const unmatched = accounts.flatMap(account => sources.reconciliation.unmatched(account)
     .filter(row => inWindow(row.date)));
   const classifiedReceipts = db.prepare(`

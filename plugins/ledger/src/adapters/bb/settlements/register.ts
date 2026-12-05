@@ -2,7 +2,9 @@
 // missing moves are written, never updated or deleted), the integrity check and the reads. Posting the whole set is the
 // initial fill too: on an empty or a filled profile, as often as needed.
 import { checkRegister, correctionsOf, type StoredMove } from "../../../core/settlements/corrections.ts";
-import { advanceOffset, paymentUnlink, settlementPayment, settlementRepair } from "../../../core/settlements/contract.ts";
+import {
+  advanceOffset, legacyTerms, legacyUnlink, paymentUnlink, settlementPayment, settlementRepair,
+} from "../../../core/settlements/contract.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { movesOf, type Move, type SettlementDocument } from "../../../core/settlements/posting.ts";
@@ -10,7 +12,7 @@ import type { ImportDatabase } from "../import.ts";
 import { importedInvoiceId, issuedInvoiceId, readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
 import { invoiceTablesDdl } from "../invoices/schema.ts";
 import {
-  advanceOffsetsTable, moveOf, paymentUnlinksTable, settlementMovesTable, settlementPaymentsTable, settlementRepairsTable, settlementTablesDdl,
+  advanceOffsetsTable, legacyTermsTable, legacyUnlinksTable, moveOf, paymentUnlinksTable, settlementMovesTable, settlementPaymentsTable, settlementRepairsTable, settlementTablesDdl,
 } from "./schema.ts";
 
 const tableExists = (db: ImportDatabase, name: string) =>
@@ -43,6 +45,10 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
       ...invoice.replacedBy ? { replacedBy: invoice.replacedBy } : {} });
   }
   if (tableExists(db, "ledger_bank_payments") && tableExists(db, "ledger_bank_operations")) {
+    const terms = new Map(tableExists(db, legacyTermsTable) ? db.prepare(`SELECT account, id, body FROM ${legacyTermsTable}`).all()
+      .map(row => [`${String(row.account)}\u0000${String(row.id)}`, legacyTerms.parse(JSON.parse(String(row.body)))]) : []);
+    const unlinks = new Map(tableExists(db, legacyUnlinksTable) ? db.prepare(`SELECT account, id, body FROM ${legacyUnlinksTable}`).all()
+      .map(row => [`${String(row.account)}\u0000${String(row.id)}`, legacyUnlink.parse(JSON.parse(String(row.body)))]) : []);
     for (const row of db.prepare(`SELECT p.account, p.id, p.archive, p.year, p.number, p.net_minor, p.fee_minor, p.receipt, b.date
       FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id) ORDER BY p.account, p.id`).all()) {
       const issued = (JSON.parse(String(row.receipt)) as { issued?: { contractId: string; month: string; version: number } }).issued;
@@ -50,9 +56,14 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
         : importedInvoiceId({ archive: String(row.archive), year: Number(row.year), number: receiptNumber(row.number) });
       const invoice = byId.get(invoiceId);
       if (!invoice?.clientId || !invoice.contractId) continue;
+      const opKey = `${String(row.account)}\u0000${String(row.id)}`;
+      const split = terms.get(opKey);
+      const unlink = unlinks.get(opKey);
       documents.push({ kind: "legacy_payment", clientId: invoice.clientId, contractId: invoice.contractId, currency: invoice.currency,
-        account: String(row.account), operationId: String(row.id), invoiceId, date: String(row.date),
-        netMinor: String(row.net_minor), feeMinor: String(row.fee_minor) });
+        account: String(row.account), operationId: String(row.id), invoiceId: split?.invoiceId ?? invoiceId, date: String(row.date),
+        netMinor: String(row.net_minor), feeMinor: String(row.fee_minor),
+        ...split ? { terms: { allocatedMinor: split.allocatedMinor, advanceMinor: split.advanceMinor } } : {},
+        ...unlink ? { unlinked: { id: unlink.id, on: unlink.on } } : {} });
     }
   }
   if (tableExists(db, settlementPaymentsTable)) {

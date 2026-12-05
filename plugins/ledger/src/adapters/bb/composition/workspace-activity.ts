@@ -6,6 +6,7 @@ import { z } from "zod";
 import { month } from "../../../core/billing/contracts.ts";
 import { activityRow, monthCheck } from "../../../core/workspace/activity.ts";
 import { settlementLinkedSql } from "../settlements/linked.ts";
+import { legacyStandingSql } from "../settlements/legacy.ts";
 import { invoiceCounts } from "../settlements/receivables.ts";
 import type { LedgerScope } from "../access/index.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -53,7 +54,8 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
         FROM ledger_bank_operations b LEFT JOIN ledger_bank_payments p USING(account,id)
         LEFT JOIN ledger_bank_non_invoice ni USING(account,id)
         WHERE b.date>=date(? || '-01', '-1 month') AND b.date<date(? || '-01', '+1 month')
-        AND b.minor<>'0' AND b.minor NOT LIKE '-%' AND p.id IS NULL AND ni.id IS NULL AND NOT ${settlementLinkedSql("b")}
+        AND b.minor<>'0' AND b.minor NOT LIKE '-%' AND (p.id IS NULL OR NOT ${legacyStandingSql(db, "p")}) AND ni.id IS NULL
+        AND NOT ${settlementLinkedSql("b")}
         AND NOT EXISTS (SELECT 1 FROM ledger_account_transfers tf WHERE tf.state='confirmed' AND tf.to_account=b.account AND tf.to_id=b.id)`).all(period, period)
         .some(row => row.account === configured.accountId && row.currency === configured.currency)
       : false;
@@ -107,11 +109,15 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       WHERE b.currency=? AND (
         (((p.archive=? AND json_type(p.receipt, '$.issued') IS NULL)
           OR (p.archive=? AND json_type(p.receipt, '$.issued')='object'))
-          AND json_extract(p.receipt, '$.selection.clientId')=? AND json_extract(p.receipt, '$.selection.contractId')=?)
+          AND json_extract(p.receipt, '$.selection.clientId')=? AND json_extract(p.receipt, '$.selection.contractId')=?
+          AND ${legacyStandingSql(db, "p")})
+        OR EXISTS (SELECT 1 FROM ledger_settlement_payments sp WHERE sp.account=b.account AND sp.operation_id=b.id
+          AND json_extract(sp.body, '$.clientId')=? AND json_extract(sp.body, '$.contractId')=?
+          AND NOT EXISTS (SELECT 1 FROM ledger_settlement_unlinks su WHERE su.payment_id=sp.id))
         OR (b.account=? AND json_extract(n.receipt, '$.selection.clientId')=? AND json_extract(n.receipt, '$.selection.contractId')=?)
         OR (b.account=? AND ?='autonomo' AND t.account IS NOT NULL))
       ORDER BY period`).all(currency, importedArchive, contour === "autonomo" ? issuedArchive : null,
-        clientId, contractId, accountId, clientId, contractId, accountId, contour);
+        clientId, contractId, clientId, contractId, accountId, clientId, contractId, accountId, contour);
     const periods = new Map<string, { received: bigint | null; spent: bigint | null }>();
     for (const row of rows) {
       const period = String(row.period);

@@ -33,6 +33,17 @@ export const advanceOffset = z.strictObject({
 });
 export type AdvanceOffset = z.output<typeof advanceOffset>;
 
+/** How a receipt linked by the earlier reconciliation after K1 splits: the invoice's share and the advance. */
+export const legacyTerms = z.strictObject({
+  invoiceId, restBeforeMinor: whole, allocatedMinor: whole, advanceMinor: whole,
+});
+export type LegacyTerms = z.output<typeof legacyTerms>;
+/** Unlinking a link of the earlier reconciliation. */
+export const legacyUnlink = z.strictObject({
+  id: z.uuid(), on: z.iso.date(), reason, token: z.hash("sha256"), recordedAt: z.iso.datetime(), recordedBy: id,
+});
+export type LegacyUnlink = z.output<typeof legacyUnlink>;
+
 /** A correction of the register the owner confirmed after its preview. */
 export const settlementRepair = z.strictObject({
   id: z.uuid(), on: z.iso.date(), token: z.hash("sha256"), steps: z.int().nonnegative(), recordedAt: z.iso.datetime(), recordedBy: id,
@@ -118,6 +129,13 @@ export const settlementSchemas = {
     output: advanceOffset,
   },
   "settlements.check": { input: z.strictObject({}), output: check },
+  "settlements.previewBankUnlink": {
+    input: z.strictObject({ account: bankKey, operationId: bankKey, on: z.iso.date(), reason }),
+    output: z.strictObject({ moves: z.array(move), token: confirmation }),
+  },
+  "settlements.unlinkBank": {
+    input: z.strictObject({ requestId, account: bankKey, operationId: bankKey, on: z.iso.date(), reason, confirmation }), output: legacyUnlink,
+  },
   "settlements.previewRepair": {
     input: z.strictObject({ on: z.iso.date() }),
     output: z.strictObject({ steps: z.array(z.strictObject({ base: z.string(), action: z.enum(["post", "storno", "replace"]),

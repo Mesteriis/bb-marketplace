@@ -1,6 +1,7 @@
 // The owner's personal operations: every operation of every owner account with its sphere and category.
 import { dataVersion } from "../data-version.ts";
 import { settlementLinks } from "../settlements/linked.ts";
+import { legacyStandingSql } from "../settlements/legacy.ts";
 import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
 import { categoryList, signAllows, type Category, type CategoryType } from "../../../core/personal/categories.ts";
 import {
@@ -92,7 +93,7 @@ export function createPersonal(deps: {
         .flatMap(row => [keyOf(String(row.from_account), String(row.from_id)), keyOf(String(row.to_account), String(row.to_id))])
       : []);
     const payments = new Map<string, { archive: string; year: number; number: number | string }>(
-      db.prepare("SELECT account, id, archive, year, number FROM ledger_bank_payments").all()
+      db.prepare(`SELECT p.account, p.id, p.archive, p.year, p.number FROM ledger_bank_payments p WHERE ${legacyStandingSql(db, "p")}`).all()
         .map(row => [keyOf(String(row.account), String(row.id)),
           { archive: String(row.archive), year: Number(row.year), number: row.number as number | string }]));
     // A receipt spread over invoices (K1) is a client's payment as well.

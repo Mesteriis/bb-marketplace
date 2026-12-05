@@ -1,6 +1,7 @@
 // Transfers between the owner's accounts: suggested pairs, and the owner's confirmed or rejected decisions.
 import { AccountError } from "../../../core/accounts/model.ts";
 import { settlementLinkedKeys } from "../settlements/linked.ts";
+import { legacyStandingSql } from "../settlements/legacy.ts";
 import { operationRef, pairRef, suggestTransfers, type TransferSuggestion } from "../../../core/accounts/transfers.ts";
 import type { BankOperation, OperationKey } from "../../../core/reconciliation/csv.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -20,7 +21,7 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
   // Operations of owner accounts not yet explained otherwise: not an invoice payment, not accounted, not payroll. A cash
   // wallet's operations are linked only through its own ATM suggestions: its spread spending would pair with anything.
   const open = db.prepare(`SELECT o.* FROM ledger_bank_operations o JOIN ${ownerAccountsTable} a ON a.id=o.account
-    WHERE json_extract(a.body, '$.kind')<>'cash' AND NOT EXISTS (SELECT 1 FROM ledger_bank_payments p WHERE p.account=o.account AND p.id=o.id)
+    WHERE json_extract(a.body, '$.kind')<>'cash' AND NOT EXISTS (SELECT 1 FROM ledger_bank_payments p WHERE p.account=o.account AND p.id=o.id AND ${legacyStandingSql(db, "p")})
       AND NOT EXISTS (SELECT 1 FROM ledger_bank_non_invoice n WHERE n.account=o.account AND n.id=o.id)
       AND NOT EXISTS (SELECT 1 FROM ledger_payroll_marks m WHERE m.account=o.account AND m.id=o.id)
     ORDER BY o.date, o.account, o.id`);

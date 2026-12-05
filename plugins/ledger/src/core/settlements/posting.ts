@@ -21,6 +21,9 @@ export type InvoiceDocument = SettlementScope & {
 /** A receipt matched to one invoice by the bank reconciliation of earlier versions (`ledger_bank_payments`). */
 export type LegacyPaymentDocument = SettlementScope & {
   kind: "legacy_payment"; account: string; operationId: string; invoiceId: string; date: string; netMinor: string; feeMinor: string;
+  /** Linked after K1: the invoice took `allocatedMinor` (fee included), the rest became the client's advance. */
+  terms?: { allocatedMinor: string; advanceMinor: string };
+  unlinked?: { id: string; on: string };
 };
 /**
  * A receipt spread over invoices by the owner; what is left is the client's advance. The bank fee is part of what the
@@ -53,9 +56,14 @@ function paymentMoves(document: PaymentDocument): Move[] {
   if (fee !== 0n) result.push({ ...base, id: key("fee", document.id), kind: "fee", invoiceId: document.allocations[0]?.invoiceId ?? null, minor: (-fee).toString() });
   const advance = BigInt(document.advanceMinor) - (document.allocations.length ? 0n : fee);
   if (advance !== 0n) result.push({ ...base, id: key("advance", document.id), kind: "advance", invoiceId: null, minor: (-advance).toString() });
-  if (!document.unlinked) return result;
-  const { id, on } = document.unlinked;
-  return [...result, ...result.map(move => ({ ...move, id: key(...JSON.parse(move.id) as (string | number)[], "storno"), date: on,
+  return withUnlink(result, document.unlinked);
+}
+
+/** An unlinked payment: every move of it reversed on the unlink's date, the originals stay. */
+function withUnlink(moves: Move[], unlinked: { id: string; on: string } | undefined): Move[] {
+  if (!unlinked) return moves;
+  const { id, on } = unlinked;
+  return [...moves, ...moves.map(move => ({ ...move, id: key(...JSON.parse(move.id) as (string | number)[], "storno"), date: on,
     document: id, minor: negate(move.minor), reverses: move.id }))];
 }
 
@@ -73,12 +81,16 @@ export function postingsOf(document: SettlementDocument): Move[] {
     case "legacy_payment": {
       const base = { ...scope, date: document.date, invoiceId: document.invoiceId, document: key("bank", document.account, document.operationId),
         reverses: null };
-      return [
-        ...BigInt(document.netMinor) ? [{ ...base, id: key("payment", document.account, document.operationId), kind: "payment" as const,
-          minor: negate(document.netMinor) }] : [],
-        ...BigInt(document.feeMinor) ? [{ ...base, id: key("fee", document.account, document.operationId), kind: "fee" as const,
-          minor: negate(document.feeMinor) }] : [],
-      ];
+      const fee = BigInt(document.feeMinor);
+      const toInvoice = document.terms ? BigInt(document.terms.allocatedMinor) - fee : BigInt(document.netMinor);
+      const advance = document.terms ? BigInt(document.terms.advanceMinor) : 0n;
+      return withUnlink([
+        ...toInvoice ? [{ ...base, id: key("payment", document.account, document.operationId), kind: "payment" as const,
+          minor: (-toInvoice).toString() }] : [],
+        ...fee ? [{ ...base, id: key("fee", document.account, document.operationId), kind: "fee" as const, minor: (-fee).toString() }] : [],
+        ...advance ? [{ ...base, id: key("advance", document.account, document.operationId), kind: "advance" as const, invoiceId: null,
+          minor: (-advance).toString() }] : [],
+      ], document.unlinked);
     }
     case "payment":
       return paymentMoves(document);
