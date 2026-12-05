@@ -83,16 +83,24 @@ const MAX_KEYWORDS = 20;
 const prose = /\.(?:md|markdown|txt|rst|adoc)$/i;
 const keyword = /password|passwd|secret|token|api_?key/gi;
 // What follows a key word: a name tail (bounded), an optional quote, `:` or `=`, then a quoted value of 9 or more characters or an unquoted one of 12 or more.
-const afterKeyword = /[A-Za-z0-9_.-]{0,64}["']?\s*[:=]\s*(?:"([^"\r\n]{9,})"|'([^'\r\n]{9,})'|([A-Za-z0-9_+\/=.@!#%^*~-]{12,}))/y;
+const afterKeyword = /([A-Za-z0-9_.-]{0,64})["']?\s*[:=]\s*(?:"([^"\r\n]{9,})"|'([^'\r\n]{9,})'|([A-Za-z0-9_+\/=.@!#%^*~-]{12,}))/y;
 const npmToken = /_authToken\s*=\s*(\S+)/;
 /** A placeholder is the value as a whole: `MyExamplePassword1` is not one. */
 const placeholder = /^(?:changeme|change-me|x{3,}|your[-_ ].*|<.*>|\$\{.*\}|\$[A-Za-z_][A-Za-z0-9_]*|\{\{.*\}\}|process\.env.*|env\..*|examples?|placeholder)$/i;
 /** An unquoted value that is only letters, dots and underscores is a name or a property path (`required`, `this.config.password`), not a secret. */
 const identifier = /^[A-Za-z_][A-Za-z_.]*$/;
-/** Unquoted values that are not secrets: only digits, a path, a flag, or a Git hash (40 or 64 hex, not mixed case). */
-const plain = /^(?:\d+|\.{0,2}\/.*|-.*|[0-9a-f]{40}|[0-9a-f]{64}|[0-9A-F]{40}|[0-9A-F]{64})$/;
-/** The key word is the end of a command-line flag (`--password-length=…`). */
+/** Unquoted values that are not secrets: only digits (12 or more, the length rule), a path starting with `/`, or a value starting with `-`. */
+const plain = /^(?:\d+|\.{0,2}\/.*|-.*)$/;
+/** A Git hash (40 or 64 hex, not mixed case): a key in the shape of one is still a key, unless the name says it holds a hash. */
+const hexHash = /^(?:[0-9a-f]{40}|[0-9a-f]{64}|[0-9A-F]{40}|[0-9A-F]{64})$/;
+const hashWord = /^(?:sha\d*|hash|digest|checksum|commit|rev)$/;
+/** The key word sits in a command-line flag (`--db-password`, `--password-length`). */
 const flagBefore = /(?:^|[^A-Za-z0-9_.-])--[A-Za-z0-9_.-]*$/;
+/** A flag's value given after a space: `--db-password value` (8 or more characters, not a flag, not a variable). */
+const spacedValue = /\s+(?:"([^"\r\n]{8,})"|'([^'\r\n]{8,})'|([A-Za-z0-9_+\/=.@!#%^*~][A-Za-z0-9_+\/=.@!#%^*~-]{7,}))/y;
+/** The whole name of a setting around a key word, as segments: `commit_sha`, `rev-hash`, `contentDigest` → commit, sha; rev, hash; content, digest. */
+const segments = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[_.-]+/).filter(Boolean);
+const namesHash = (name: string) => segments(name).some(part => hashWord.test(part));
 const looksReal = (value: string) => !placeholder.test(value.trim().replace(/^["']|["']$/g, ""));
 
 function assignmentRule(path: string, text: string): boolean {
@@ -103,12 +111,25 @@ function assignmentRule(path: string, text: string): boolean {
     if (!word) return false;
     afterKeyword.lastIndex = word.index + word[0].length;
     const value = afterKeyword.exec(head);
-    if (!value) continue;
-    const quoted = value[1] ?? value[2];
+    if (!value) {
+      // `--db-password value`: the flag ends at the key word and its value follows after a space.
+      if (!prose.test(path) && flagBefore.test(head.slice(Math.max(0, word.index - 66), word.index))) {
+        spacedValue.lastIndex = word.index + word[0].length;
+        const spaced = spacedValue.exec(head);
+        const given = spaced && (spaced[1] ?? spaced[2] ?? spaced[3]);
+        if (given && looksReal(given) && !identifier.test(given) && !plain.test(given)) return true;
+      }
+      continue;
+    }
+    const quoted = value[2] ?? value[3];
     if (quoted !== undefined) { if (looksReal(quoted)) return true; continue; }
-    const bare = value[3]!;
-    if (!prose.test(path) && !plain.test(bare) && !identifier.test(bare) && looksReal(bare)
-      && !flagBefore.test(head.slice(Math.max(0, word.index - 66), word.index))) return true;
+    const bare = value[4]!;
+    if (prose.test(path) || plain.test(bare) || identifier.test(bare) || !looksReal(bare)) continue;
+    const before = head.slice(Math.max(0, word.index - 66), word.index);
+    // A flag whose name goes on after the key word (`--password-length`, `--token-file`) holds a setting, not a secret.
+    if (flagBefore.test(before) && value[1] !== "") continue;
+    if (hexHash.test(bare) && namesHash(/[A-Za-z0-9_.-]*$/.exec(before)![0] + word[0] + value[1])) continue;
+    return true;
   }
   return false;
 }

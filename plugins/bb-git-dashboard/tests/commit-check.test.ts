@@ -163,9 +163,34 @@ test("unquoted values that are numbers, paths, flags or git hashes are not secre
   const sha1 = "0123456789" + "abcdef0123" + "456789abcd" + "ef01234567";
   const sha256 = sha1 + "89abcdef01" + "23456789ab" + "cdef";
   assert.deepEqual(scanDiff(diffOf("c.ini", ["token_ttl = 86400000000000", "secret_dir = /var/lib/secrets/dir", "secret_dir = ./secrets/dir", "--password-length=minimum-length",
-    "password-length: -123456789012", "token: " + sha1, "token: " + sha256])), []);
+    "password-length: -123456789012"])), []);
   assert.deepEqual(scanDiff(diffOf("c.yml", ["token: aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xY"])).map(f => f.rule), ["assignment"]);
   assert.deepEqual(scanDiff(diffOf("c.yml", ["token: " + sha1.toUpperCase().slice(0, 20) + sha1.slice(20)])).map(f => f.rule), ["assignment"], "mixed case is not a hash");
   // The quoted rule is unchanged.
   assert.equal(scanDiff(diffOf("c.ts", ["password = \"86400000000000\"", "token = \"" + sha1 + "\""])).length, 2);
+});
+
+test("a 40 or 64 digit hex value after token, secret, password or api_key is a key unless the name says it is a hash", () => {
+  const sha1 = "0123456789" + "abcdef0123" + "456789abcd" + "ef01234567";
+  const sha256 = sha1 + "89abcdef01" + "23456789ab" + "cdef";
+  for (const line of ["token: " + sha256, "API_KEY=" + sha256, "GITHUB_TOKEN=" + sha1, "secret: " + sha1.toUpperCase(), "password = " + sha256]) {
+    assert.deepEqual(scanDiff(diffOf("c.yml", [line])).map(f => f.rule), ["assignment"], line);
+  }
+  for (const line of ["commit_sha: " + sha1, "checksum=" + sha256, "token_hash: " + sha256, "secret-digest = " + sha1, "tokenHash: " + sha256, "rev_token: " + sha1,
+    "passwordDigest: " + sha256, "token_sha256: " + sha256, "secret_commit: " + sha1]) {
+    assert.deepEqual(scanDiff(diffOf("c.yml", [line])), [], line);
+  }
+  // A word that only contains the letters is not a segment of the name.
+  assert.deepEqual(scanDiff(diffOf("c.yml", ["token_shade: " + sha1])).map(f => f.rule), ["assignment"]);
+});
+
+test("a flag ending in a key word carries a secret; a flag whose name goes on after it does not", () => {
+  const value = "S3cr3t" + "Pa55word";
+  for (const line of ["mysql --password=" + value, "run --db-password " + value, "run --token " + value, "tool --api_key=" + value, "tool --db-password '" + value + "'"]) {
+    assert.deepEqual(scanDiff(diffOf("run.sh", [line])).map(f => f.rule), ["assignment"], line);
+  }
+  for (const line of ["--password-length=minimum-length", "--password-length 12345678", "--token-file /etc/token/file", "--token-file=" + value, "--secret-dir ./secrets/dir",
+    "run --db-password short1", "run --db-password -v", "run --password changeme", "run --password $DB_PASSWORD_VALUE"]) {
+    assert.deepEqual(scanDiff(diffOf("run.sh", [line])), [], line);
+  }
 });
