@@ -59,7 +59,7 @@ export type CorrectionStep = { base: string; action: "post" | "storno" | "replac
 /** Documents that stopped giving moves on purpose (an unlinked payment): their reversal carries their date and id. */
 export type Retired = ReadonlyMap<string, { id: string; on: string }>;
 
-const invoiceLayer = (move: Move) => move.kind === "invoice" || move.kind === "void";
+const invoiceLayer = (move: Move) => move.kind === "invoice" || move.kind === "void" || move.kind === "rectification";
 
 /**
  * What brings the register back to its documents: missing moves posted, changed ones reversed and posted as they are

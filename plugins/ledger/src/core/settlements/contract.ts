@@ -80,6 +80,8 @@ const seriesChange = z.strictObject({ contractId: id, code: seriesCode,
 const seriesView = z.strictObject({ contractId: z.string(), code: seriesCode.nullable(), lastBefore: z.record(z.string(), z.int()), fixed: z.boolean(),
   next: seriesNumber.nullable() });
 const seriesPreview = z.strictObject({ contractId: z.string(), code: seriesCode, lastBefore: z.record(z.string(), z.int()), token: confirmation });
+const rectifyInput = z.strictObject({ id: z.uuid(), on: z.iso.date(), reason,
+  lines: z.array(z.strictObject({ index: z.int().min(0).max(99), minor: z.string().regex(/^-[1-9][0-9]{0,10}$/) })).min(1).max(100) });
 const documentInput = z.strictObject({ invoiceId, kind: z.enum(["time_report", "act", "compensations"]), on: z.iso.date() });
 const documentView = invoiceDocument.extend({ number: z.string(), unlinked: z.strictObject({ on: z.iso.date(), id: z.string() }).optional() });
 const numberSide = z.strictObject({ id: z.string(), currency: z.string(), totalMinor: z.string() });
@@ -191,6 +193,11 @@ export const settlementSchemas = {
   "invoices.documents": { input: z.strictObject({ invoiceId }), output: z.array(documentView) },
   "invoices.previewDocument": { input: documentInput, output: z.strictObject({ number: z.string(), content: z.json(), token: confirmation }) },
   "invoices.createDocument": { input: documentInput.extend({ requestId, confirmation }), output: invoiceDocument },
+  /** K1c: a rectifying invoice on a part of the sum — signed corrections of lines, its R number, the total after it. */
+  "invoices.previewRectify": {
+    input: rectifyInput, output: z.strictObject({ reference: z.string(), amountMinor: z.string(), totalAfterMinor: z.string(), token: confirmation }),
+  },
+  "invoices.rectify": { input: rectifyInput.extend({ requestId, confirmation }), output: invoiceView },
   /** Discrepancies waiting for the owner and the warning every consumer of the debt shows meanwhile. */
   "settlements.status": { input: z.strictObject({}), output: z.strictObject({ pending: z.int().nonnegative(), warning: z.string().nullable() }) },
   "settlements.decideNumber": { input: z.strictObject({ requestId, ...numberInput, confirmation }), output: numberDecision },

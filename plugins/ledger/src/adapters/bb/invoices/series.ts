@@ -1,12 +1,14 @@
 // A contract's invoice series (K1b): the code the owner sets once, the last numbers used before Ledger by year, and what
 // is taken in the series — carried-over MacTower invoices, invoices issued the earlier way with a typed number, and
 // invoices Ledger numbered. Numbers are given at issue, inside its transaction, by `next`.
-import { invoiceSeries, invoiceVoid, manualInvoice, type InvoiceSeries, type SeriesNumber } from "../../../core/invoices/model.ts";
+import {
+  invoiceRectification, invoiceSeries, invoiceVoid, manualInvoice, type InvoiceSeries, type SeriesNumber,
+} from "../../../core/invoices/model.ts";
 import { nextInSeries, seriesCode } from "../../../core/invoices/numbering.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
-import { invoiceSeriesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
+import { invoiceRectificationsTable, invoiceSeriesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
 
 const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
@@ -73,7 +75,11 @@ export function openInvoiceSeries(db: ImportDatabase, now: () => string) {
     const taken = tableExists(db, invoiceVoidsTable) ? db.prepare(`SELECT body FROM ${invoiceVoidsTable}`).all()
       .map(row => invoiceVoid.parse(JSON.parse(String(row.body)))).flatMap(row => row.number && row.number.code === series.code
         && row.number.year === year ? [row.number.n] : []) : [];
-    return { code: series.code, year, n: nextInSeries({ used: taken, lastBefore: null }) };
+    // Voids and rectifications on a part share the R series.
+    const partial = tableExists(db, invoiceRectificationsTable) ? db.prepare(`SELECT body FROM ${invoiceRectificationsTable}`).all()
+      .map(row => invoiceRectification.parse(JSON.parse(String(row.body)))).flatMap(row => row.number.code === series.code
+        && row.number.year === year ? [row.number.n] : []) : [];
+    return { code: series.code, year, n: nextInSeries({ used: [...taken, ...partial], lastBefore: null }) };
   }
 
   function plan(change: SeriesChange) {

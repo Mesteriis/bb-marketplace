@@ -2,11 +2,13 @@
 // (`ledger_billing_documents`), carried over from MacTower (`imported_invoices`) and manual (`ledger_invoices`). Read
 // only; a missing table is no data.
 import { calculationTotal } from "../../../core/billing/calculation.ts";
-import { invoiceVoid, manualInvoice, manualView, periodEnd, type InvoiceView, type ManualInvoice } from "../../../core/invoices/model.ts";
+import {
+  invoiceRectification, invoiceVoid, manualInvoice, manualView, periodEnd, type InvoiceRectification, type InvoiceView, type ManualInvoice,
+} from "../../../core/invoices/model.ts";
 import { openBillingStore } from "../billing/store.ts";
 import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
 import type { ImportDatabase } from "../import.ts";
-import { invoiceFilesTable, invoiceSeriesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
+import { invoiceFilesTable, invoiceRectificationsTable, invoiceSeriesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
 import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 
 const tableExists = (db: ImportDatabase, name: string) =>
@@ -115,11 +117,18 @@ export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
       .map(row => [String(row.invoice_id), invoiceVoid.parse(JSON.parse(String(row.body)))]));
     const files = new Map(db.prepare(`SELECT invoice_id, count(*) AS n FROM ${invoiceFilesTable} GROUP BY invoice_id`).all()
       .map(row => [String(row.invoice_id), Number(row.n)]));
+    const corrections = new Map<string, InvoiceRectification[]>();
+    if (tableExists(db, invoiceRectificationsTable)) {
+      for (const row of db.prepare(`SELECT body FROM ${invoiceRectificationsTable} ORDER BY rowid`).all()) {
+        const record = invoiceRectification.parse(JSON.parse(String(row.body)));
+        corrections.set(record.invoiceId, [...corrections.get(record.invoiceId) ?? [], record]);
+      }
+    }
     for (const row of db.prepare(`SELECT id, body FROM ${invoicesTable} ORDER BY id`).all()) {
       const invoice = manualInvoice.parse(JSON.parse(String(row.body)));
       manual.set(manualInvoiceId(invoice.id), invoice);
       invoices.push(manualView(invoice, voids.get(invoice.id) ?? null, files.get(invoice.id) ?? 0, domestic(invoice.fields.clientId),
-        codes.get(invoice.fields.contractId) ?? null));
+        codes.get(invoice.fields.contractId) ?? null, corrections.get(invoice.id) ?? []));
     }
   }
   invoices.sort((a, b) => b.issuedOn.localeCompare(a.issuedOn) || b.number.localeCompare(a.number, "ru", { numeric: true }) || a.id.localeCompare(b.id));

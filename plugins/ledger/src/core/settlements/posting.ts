@@ -5,7 +5,7 @@
 // moves to another contract or client, so does the payment's share. A move's id comes from its document and target, so
 // posting again adds nothing; how the register catches up with a changed distribution is `corrections.ts`.
 
-export const moveKinds = ["invoice", "void", "payment", "fee", "advance", "offset"] as const;
+export const moveKinds = ["invoice", "void", "payment", "fee", "advance", "offset", "rectification"] as const;
 export type MoveKind = typeof moveKinds[number];
 
 /** The client's settlement dimensions: amounts of different currencies never add up. */
@@ -26,6 +26,8 @@ export type InvoiceDocument = {
   replacedBy?: string;
   /** Waits for the owner (a conflict of numbers): posts nothing; its payments go to `replacedBy`, the invoice acting now. */
   held?: true;
+  /** Rectifying invoices on a part of the sum (K1c): each lowers the debt on its date by its signed sum. */
+  corrections?: { id: string; on: string; minor: string }[];
 };
 /** A receipt matched to one invoice by the earlier bank reconciliation (`ledger_bank_payments`). */
 export type LegacyPaymentDocument = {
@@ -54,10 +56,17 @@ export function invoiceMoves(document: InvoiceDocument): Move[] {
   if (!document.scope || document.held) return [];
   const issued: Move = { id: key("invoice", document.id), ...document.scope, date: document.date, kind: "invoice", invoiceId: document.id,
     document: document.id, minor: document.totalMinor, reverses: null };
-  if (!document.voided) return [issued];
-  return [issued, { ...issued, id: key("void", document.id), date: document.voided.on, kind: "void", document: document.voided.id,
-    minor: negate(document.totalMinor), reverses: issued.id }];
+  const corrections = (document.corrections ?? []).map((row): Move => ({ ...issued, id: key("rectification", document.id, row.id), date: row.on,
+    kind: "rectification", document: row.id, minor: row.minor, reverses: null }));
+  if (!document.voided) return [issued, ...corrections];
+  // A void takes back what is left of the invoice after its corrections.
+  return [issued, ...corrections, { ...issued, id: key("void", document.id), date: document.voided.on, kind: "void", document: document.voided.id,
+    minor: negate(correctedTotal(document)), reverses: issued.id }];
 }
+
+/** An invoice's total after its rectifying invoices. */
+export const correctedTotal = (document: Pick<InvoiceDocument, "totalMinor" | "corrections">) =>
+  (BigInt(document.totalMinor) + (document.corrections ?? []).reduce((sum, row) => sum + BigInt(row.minor), 0n)).toString();
 
 /** A receipt as the distribution sees it: shares to named invoices, the advance asked for, the fee. */
 type Receipt = {
@@ -92,7 +101,7 @@ function receiptOf(document: SettlementDocument): Receipt | null {
 export function movesOf(documents: readonly SettlementDocument[]) {
   const invoices = new Map(documents.filter((row): row is InvoiceDocument => row.kind === "invoice").map(row => [row.id, row]));
   const moves: Move[] = [...invoices.values()].flatMap(invoiceMoves);
-  const rest = new Map([...invoices.values()].map(row => [row.id, row.scope && !row.voided && !row.held ? BigInt(row.totalMinor) : 0n]));
+  const rest = new Map([...invoices.values()].map(row => [row.id, row.scope && !row.voided && !row.held ? BigInt(correctedTotal(row)) : 0n]));
   const pools = new Map<string, bigint>();
   const unassigned: string[] = [];
   /** The invoice in force for one the owner named and when it took over; `invoice: null` — voided without a replacement. */
@@ -123,7 +132,12 @@ export function movesOf(documents: readonly SettlementDocument[]) {
       if (invoice) reserved.set(invoice.id, (reserved.get(invoice.id) ?? 0n) + word.minor);
     }
   }
-  const overbooked = [...reserved].filter(([id, minor]) => minor > (rest.get(id) ?? 0n)).map(([id]) => id).sort();
+  // Against the amount issued: what a rectifying invoice took off later is handed to the advance by the usual rule.
+  const issuedAmount = (id: string) => {
+    const invoice = invoices.get(id);
+    return invoice?.scope && !invoice.voided && !invoice.held ? BigInt(invoice.totalMinor) : 0n;
+  };
+  const overbooked = [...reserved].filter(([id, minor]) => minor > issuedAmount(id)).map(([id]) => id).sort();
   const release = (id: string, minor: bigint) => reserved.set(id, (reserved.get(id) ?? 0n) - minor);
   /** What a share may take: an explicit one the rest; one handed over the rest less what explicit ones still reserve. */
   const room = (invoiceId: string, isExplicit: boolean) => {

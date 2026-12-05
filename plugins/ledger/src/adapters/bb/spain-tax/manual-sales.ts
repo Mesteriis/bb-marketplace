@@ -6,7 +6,7 @@
 //   quarter does not change, 349 carries a rectification of it.
 // «Filed» is per model: 303 by a 303 of that quarter in the AEAT archive, 349 by a 349. When only one was filed, an
 // intra-EU line's void is placed apart for each (`form`): the unfiled model shows its quarter lowered.
-import { vatSalesOf } from "../../../core/invoices/model.ts";
+import { vatOf, vatSalesOf } from "../../../core/invoices/model.ts";
 import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
 import type { VatSale } from "../../../core/spain-tax/quarter.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -31,27 +31,33 @@ export function manualSales(db: ImportDatabase, clientOf: (contractId: string) =
       const base = { number: invoice.reference ?? invoice.number, client, currency: invoice.currency, ...vat === "client" ? {} : { treatment: vat },
         ...rate ? { quotaMinor: vatMinor } : {} };
       result.push({ ...base, id: `${invoice.id}:${index}`, date: invoice.issuedOn, minor });
-      if (!invoice.voided) continue;
-      const voided = quarterOf(invoice.voided.on);
-      const sameQuarter = voided.year === issued.year && voided.quarter === issued.quarter;
-      const filed303 = !sameQuarter && filed("303", issued.year, issued.quarter);
-      const filed349 = !sameQuarter && filed("349", issued.year, issued.quarter);
-      const reversal = { ...base, minor: `-${minor}`, ...rate ? { quotaMinor: vatMinor === "0" ? "0" : `-${vatMinor}` } : {} };
-      const placed = (corrects: boolean) => ({ date: sameQuarter || corrects ? invoice.voided!.on : invoice.issuedOn,
-        ...corrects ? { rectifies: { ...issued, declaredMinor: "0" } } : {} });
-      const intraEu = (vat === "client" ? client ? clientTreatment(client).kind : null : vat) === "eu_b2b";
-      if (!intraEu) {
-        // 349 has no line for a sale outside the EU: 303 alone decides, and there is nothing to rectify.
-        result.push({ ...reversal, id: `${invoice.id}:${index}:void`, date: placed(filed303).date });
-        continue;
+      // Corrections of this line: each rectifying invoice on a part (K1c), then the void of what is left.
+      const parts = (invoice.rectifications ?? []).flatMap(row => row.lines.filter(line => line.index === index)
+        .map((line, at) => ({ id: `${invoice.id}:${index}:rect:${row.id}:${at}`, on: row.on, minor: line.minor.slice(1) })));
+      const left = BigInt(minor) - parts.reduce((sum, part) => sum + BigInt(part.minor), 0n);
+      const corrections = [...parts, ...invoice.voided && left > 0n ? [{ id: `${invoice.id}:${index}:void`, on: invoice.voided.on, minor: left.toString() }] : []];
+      for (const correction of corrections) {
+        const quota = rate ? vatOf(correction.minor, rate) : "0";
+        const reversal = { ...base, minor: `-${correction.minor}`, ...rate ? { quotaMinor: quota === "0" ? "0" : `-${quota}` } : {} };
+        const voided = quarterOf(correction.on);
+        const sameQuarter = voided.year === issued.year && voided.quarter === issued.quarter;
+        const filed303 = !sameQuarter && filed("303", issued.year, issued.quarter);
+        const filed349 = !sameQuarter && filed("349", issued.year, issued.quarter);
+        const placed = (corrects: boolean) => ({ date: sameQuarter || corrects ? correction.on : invoice.issuedOn,
+          ...corrects ? { rectifies: { ...issued, declaredMinor: "0" } } : {} });
+        const intraEu = (vat === "client" ? client ? clientTreatment(client).kind : null : vat) === "eu_b2b";
+        if (!intraEu) {
+          // 349 has no line for a sale outside the EU: 303 alone decides, and there is nothing to rectify.
+          result.push({ ...reversal, id: correction.id, date: placed(filed303).date });
+          continue;
+        }
+        if (filed303 === filed349) {
+          result.push({ ...reversal, id: correction.id, ...placed(filed303) });
+          continue;
+        }
+        const { rectifies: _none, ...for303 } = { ...reversal, ...placed(filed303) };
+        result.push({ ...for303, id: `${correction.id}:303`, form: "303" }, { ...reversal, id: `${correction.id}:349`, ...placed(filed349), form: "349" });
       }
-      if (filed303 === filed349) {
-        result.push({ ...reversal, id: `${invoice.id}:${index}:void`, ...placed(filed303) });
-        continue;
-      }
-      const { rectifies: _none, ...for303 } = { ...reversal, ...placed(filed303) };
-      result.push({ ...for303, id: `${invoice.id}:${index}:void:303`, form: "303" },
-        { ...reversal, id: `${invoice.id}:${index}:void:349`, ...placed(filed349), form: "349" });
     }
   }
   return result;

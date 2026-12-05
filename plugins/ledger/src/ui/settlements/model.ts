@@ -21,7 +21,7 @@ export function conflictText(row: NumberConflict) {
 
 const sources: Record<InvoiceView["source"], string> = { issued: "Расчёт месяца", imported: "MacTower", manual: "Ручной" };
 const kinds: Record<MoveKind, string> = {
-  invoice: "Счёт выпущен", void: "Аннулирование", payment: "Оплата", fee: "Комиссия банка", advance: "Аванс", offset: "Зачёт аванса",
+  invoice: "Счёт выпущен", void: "Аннулирование", rectification: "Исправительный счёт", payment: "Оплата", fee: "Комиссия банка", advance: "Аванс", offset: "Зачёт аванса",
 };
 
 export const sourceLabel = (invoice: InvoiceView) => sources[invoice.source];

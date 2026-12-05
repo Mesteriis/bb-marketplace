@@ -106,6 +106,18 @@ export const invoiceVoid = z.strictObject({
 });
 export type InvoiceVoid = z.output<typeof invoiceVoid>;
 
+/**
+ * A rectifying invoice on a part of the sum (K1c): signed corrections of lines (their bases), never more than a line has
+ * left; its number in the contract's R series; the invoice itself stays as issued.
+ */
+export const invoiceRectification = z.strictObject({
+  id: z.uuid(), invoiceId: z.uuid(), on: z.iso.date(), reason: text, number: seriesNumber,
+  lines: z.array(z.strictObject({ index: z.int().min(0).max(99), minor: z.string().regex(/^-[1-9][0-9]{0,10}$/) })).min(1).max(100),
+  /** The signed sum with the lines' IVA: what the debt goes down by. */
+  amountMinor: z.string().regex(/^-[1-9][0-9]{0,10}$/), recordedAt: z.iso.datetime(), recordedBy: id,
+});
+export type InvoiceRectification = z.output<typeof invoiceRectification>;
+
 /** A contract's series (K1b): the code (fixed once an invoice is issued) and the last number used before Ledger by year. */
 export const invoiceSeries = z.strictObject({
   contractId: id, code: seriesCode, lastBefore: z.record(z.string().regex(/^[0-9]{4}$/), z.int().min(0).max(999_999)),
@@ -136,6 +148,9 @@ export const invoiceView = z.strictObject({
     reference: z.string().optional(), amountMinor: z.string().optional() }).nullable(),
   /** The number as the owner reads it (`ACME/2026/7`) once the contract has a series code; absent on a draft. */
   reference: z.string().optional(),
+  /** Rectifying invoices on a part of the sum, beside the invoice (K1c). */
+  rectifications: z.array(z.strictObject({ id: z.string(), reference: z.string(), on: z.iso.date(), reason: z.string(), amountMinor: z.string(),
+    lines: z.array(z.strictObject({ index: z.int(), minor: z.string() })) })).optional(),
   lines: z.array(z.strictObject({ kind: invoiceLineKind.optional(), description: z.string(), minor: z.string(), vat: invoiceVat,
     /** A line of the month's calculation: its month and version. */
     calculation: z.strictObject({ month: z.string(), version: z.int() }).optional(),
@@ -173,7 +188,7 @@ export function periodEnd(period: string) {
 
 /** The view of a manual invoice; `voided` comes from its voiding document; `domesticClient` — a Spanish client. */
 export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, files: number, domesticClient = false,
-  code: string | null = null): InvoiceView {
+  code: string | null = null, rectifications: readonly InvoiceRectification[] = []): InvoiceView {
   const { fields } = invoice;
   const number = invoice.number ? String(invoice.number.n) : fields.number ?? "";
   // A number of K1 typed by the owner reads in the series when it is a whole number (as a carried-over one).
@@ -195,6 +210,8 @@ export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, f
       ...line.calculation ? { calculation: line.calculation } : {},
       ...vat[index].rate ? { rate: vat[index].rate, vatMinor: vat[index].vatMinor } : {} })),
     note: fields.note || null, files, revision: invoice.revision, ...iva ? { baseMinor: base.toString() } : {},
+    ...rectifications.length ? { rectifications: rectifications.map(row => ({ id: row.id, reference: formatInvoiceNumber({ ...row.number, rectification: true }),
+      on: row.on, reason: row.reason, amountMinor: row.amountMinor, lines: row.lines })) } : {},
   };
 }
 
@@ -206,4 +223,21 @@ export function vatSalesOf(invoice: Pick<ManualInvoice, "fields" | "vat">, domes
   const vat = lineVatOf(invoice, domesticClient);
   return invoice.fields.lines.map((line, index) => ({ index, vat: vat[index].rate ? "domestic" as const : line.vat,
     minor: line.minor, rate: vat[index].rate, vatMinor: vat[index].vatMinor }));
+}
+
+/** What a rectification of lines (their signed bases) takes off with the IVA fixed at issue; each line keeps ≥ 0. */
+export function rectificationAmount(invoice: Pick<ManualInvoice, "fields" | "vat">, earlier: readonly { index: number; minor: string }[],
+  lines: readonly { index: number; minor: string }[], domesticClient: boolean) {
+  const vat = lineVatOf(invoice, domesticClient);
+  let amount = 0n;
+  for (const line of lines) {
+    const source = invoice.fields.lines[line.index];
+    if (!source) return null;
+    const left = BigInt(source.minor) + earlier.filter(row => row.index === line.index).reduce((sum, row) => sum + BigInt(row.minor), 0n)
+      + lines.filter(row => row.index === line.index && row !== line).reduce((sum, row) => sum + BigInt(row.minor), 0n);
+    if (left + BigInt(line.minor) < 0n) return null;
+    const rate = vat[line.index].rate;
+    amount += BigInt(line.minor) + (rate ? BigInt(vatOf(line.minor, rate)) : 0n);
+  }
+  return amount.toString();
 }

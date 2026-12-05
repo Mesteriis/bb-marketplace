@@ -79,8 +79,10 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
     const held = numbers.held.get(invoice.id);
     const voided = replaced ? { id: replaced.by, on: replaced.on } : invoice.voided ? { id: invoice.voided.id, on: invoice.voided.on } : undefined;
     const replacedBy = replaced?.by ?? held ?? invoice.replacedBy;
+    const corrections = (invoice.rectifications ?? []).map(row => ({ id: row.id, on: row.on, minor: row.amountMinor }));
     documents.push({ kind: "invoice", id: invoice.id, scope, date: invoice.issuedOn, totalMinor: invoice.totalMinor,
-      ...voided ? { voided } : {}, ...replacedBy ? { replacedBy } : {}, ...held ? { held: true as const } : {} });
+      ...voided ? { voided } : {}, ...replacedBy ? { replacedBy } : {}, ...held ? { held: true as const } : {},
+      ...corrections.length ? { corrections } : {} });
   }
   if (tableExists(db, "ledger_bank_payments") && tableExists(db, "ledger_bank_operations")) {
     const terms = new Map(tableExists(db, legacyTermsTable) ? db.prepare(`SELECT account, id, body FROM ${legacyTermsTable}`).all()

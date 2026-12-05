@@ -1,6 +1,6 @@
 // Tables of the invoice document (manual invoices, their originals, voiding documents). Kept verbatim: backups
 // fingerprint this DDL.
-import { invoiceDocument, invoiceSeries, invoiceVoid, manualInvoice } from "../../../core/invoices/model.ts";
+import { invoiceDocument, invoiceRectification, invoiceSeries, invoiceVoid, manualInvoice } from "../../../core/invoices/model.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -14,7 +14,9 @@ export const invoiceSeriesTable = "ledger_invoice_series";
 export const invoiceDocumentsTable = "ledger_invoice_documents";
 export const invoiceTables = [invoicesTable, invoiceFilesTable, invoiceVoidsTable] as const;
 /** K1b: series and documents at an invoice — a snapshot layer of their own after the register's. */
-export const invoiceNumberingTables = [invoiceSeriesTable, invoiceDocumentsTable] as const;
+/** K1c: rectifying invoices on a part of the sum. */
+export const invoiceRectificationsTable = "ledger_invoice_rectifications";
+export const invoiceNumberingTables = [invoiceSeriesTable, invoiceDocumentsTable, invoiceRectificationsTable] as const;
 
 export const invoiceTablesDdl = `
   CREATE TABLE IF NOT EXISTS ${invoicesTable} (
@@ -35,6 +37,10 @@ export const invoiceTablesDdl = `
   CREATE TABLE IF NOT EXISTS ${invoiceDocumentsTable} (
     id TEXT PRIMARY KEY NOT NULL, invoice_id TEXT NOT NULL, k INTEGER NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)),
     UNIQUE (invoice_id, k)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS ${invoiceRectificationsTable} (
+    id TEXT PRIMARY KEY NOT NULL, invoice_id TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)),
+    FOREIGN KEY (invoice_id) REFERENCES ${invoicesTable}(id)
   ) STRICT;`;
 
 /** Backup check: every row reads as what it is and carries its own key; an original matches its checksum. */
@@ -55,6 +61,10 @@ export function verifyInvoiceRows(db: ImportDatabase) {
   for (const row of db.prepare(`SELECT id, invoice_id, k, body FROM main.${invoiceDocumentsTable}`).all()) {
     const parsed = invoiceDocument.safeParse(parseJson(row.body)).data;
     requireIntegrity(parsed?.id === row.id && parsed?.invoiceId === row.invoice_id && parsed?.k === row.k);
+  }
+  for (const row of db.prepare(`SELECT id, invoice_id, body FROM main.${invoiceRectificationsTable}`).all()) {
+    const parsed = invoiceRectification.safeParse(parseJson(row.body)).data;
+    requireIntegrity(parsed?.id === row.id && parsed?.invoiceId === row.invoice_id);
   }
   for (const row of db.prepare(`SELECT id, invoice_id, body FROM main.${invoiceVoidsTable}`).all()) {
     const parsed = invoiceVoid.safeParse(parseJson(row.body)).data;

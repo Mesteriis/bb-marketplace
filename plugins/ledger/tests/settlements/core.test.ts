@@ -204,3 +204,21 @@ test("конфликт явных распределений (больше ит�
   assert.deepEqual(checkRegister(fixed, result.moves).ok, true);
   assert.deepEqual(balancesOf(fixed), [{ ...deal, minor: "-10000" }]);
 });
+
+test("частичное исправление счёта 7 856,00 на −1 000,00: долг 6 856,00; оплаченный полностью до исправления — аванс 1 000,00", () => {
+  const corrected = invoice("x", "2026-12-01", "785600", { corrections: [{ id: "r1", on: "2026-12-15", minor: "-100000" }] });
+  assert.deepEqual(balancesOf(moves([corrected])), [{ ...deal, minor: "685600" }]);
+  assert.deepEqual(moves([corrected]).map(move => [move.id, move.kind, move.date, move.minor]), [
+    ['["invoice","x"]', "invoice", "2026-12-01", "785600"],
+    ['["rectification","x","r1"]', "rectification", "2026-12-15", "-100000"],
+  ]);
+  const paid = payment("p", "2026-12-10", [{ invoiceId: "x", minor: "785600" }]);
+  const result = moves([corrected, paid]);
+  assert.deepEqual(result.filter(move => move.kind === "payment" || move.kind === "advance").map(move => [move.kind, move.minor]),
+    [["payment", "-685600"], ["advance", "-100000"]]);
+  assert.equal(invoiceRestOf(result, "x"), 0n);
+  // Voided after the correction: the void takes back what is left, not the original total.
+  const voided = invoice("x", "2026-12-01", "785600", { corrections: [{ id: "r1", on: "2026-12-15", minor: "-100000" }],
+    voided: { id: "v", on: "2026-12-20" } });
+  assert.deepEqual(balancesOf(moves([voided])), [{ ...deal, minor: "0" }]);
+});

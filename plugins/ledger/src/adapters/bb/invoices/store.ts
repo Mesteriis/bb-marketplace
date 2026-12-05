@@ -2,7 +2,7 @@
 // document. Issuing and voiding post the settlements register in the same transaction.
 import { isDeepStrictEqual } from "node:util";
 import {
-  invoiceVoid, lineVatOf, manualInvoice, manualInvoiceFields, manualView, type InvoiceView, type ManualInvoice, type ManualInvoiceFields,
+  invoiceRectification, invoiceVoid, lineVatOf, manualInvoice, manualInvoiceFields, manualView, rectificationAmount, type InvoiceView, type ManualInvoice, type ManualInvoiceFields,
 } from "../../../core/invoices/model.ts";
 import { calculationTotal } from "../../../core/billing/calculation.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
@@ -15,7 +15,8 @@ import { postSettlements, openSettlementTables, storedMoves } from "../settlemen
 import { manualInvoiceClaim } from "./claims.ts";
 import { domesticClients, manualInvoiceId, readInvoiceCatalog } from "./catalog.ts";
 import { openInvoiceSeries } from "./series.ts";
-import { invoiceFilesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
+import { invoiceFilesTable, invoiceRectificationsTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
+import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
 
 const dayText = (day: string) => day.split("-").reverse().join(".");
@@ -48,9 +49,30 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
     const row = readVoid.get(id);
     return row ? invoiceVoid.parse(JSON.parse(String(row.body))) : null;
   }
+  function rectificationsOf(id: string) {
+    return db.prepare(`SELECT body FROM ${invoiceRectificationsTable} WHERE invoice_id=? ORDER BY rowid`).all(id)
+      .map(row => invoiceRectification.parse(JSON.parse(String(row.body))));
+  }
   function view(invoice: ManualInvoice): InvoiceView {
     return manualView(invoice, voidOf(invoice.id), files.all(invoice.id).length, domesticClients(db)(invoice.fields.clientId),
-      series.read(invoice.fields.contractId)?.code ?? null);
+      series.read(invoice.fields.contractId)?.code ?? null, rectificationsOf(invoice.id));
+  }
+
+  /** A rectification on a part: issued, not voided, lines kept ≥ 0, dated as a void (never behind a filed period). */
+  function planRectification(invoice: ManualInvoice, on: string, reason: string, lines: { index: number; minor: string }[]) {
+    if (invoice.state !== "issued") throw new SettlementError("conflict", "Исправить можно только выпущенный счёт.");
+    if (voidOf(invoice.id)) throw new SettlementError("conflict", "Счёт уже аннулирован.");
+    if (on < invoice.fields.issuedOn) throw new SettlementError("invalid", "Дата исправления раньше даты счёта.");
+    requireVoidDay(invoice.fields.issuedOn, on);
+    if (!reason.trim()) throw new SettlementError("invalid", "Укажите причину исправления.");
+    const earlier = rectificationsOf(invoice.id).flatMap(row => row.lines);
+    const amount = rectificationAmount(invoice, earlier, lines, domesticClients(db)(invoice.fields.clientId));
+    if (amount === null) throw new SettlementError("invalid", "Исправление больше того, что осталось в строке счёта.");
+    const number = series.nextRectification(invoice.fields.contractId, Number(on.slice(0, 4)));
+    const token = sha256(JSON.stringify(["invoice-rectification-v1", invoice.id, rectificationsOf(invoice.id).length, on, reason.trim(), lines, number]));
+    const totalAfter = (BigInt(view(invoice).totalMinor) + BigInt(amount) + rectificationsOf(invoice.id)
+      .reduce((sum, row) => sum + BigInt(row.amountMinor), 0n)).toString();
+    return { number, amountMinor: amount, totalAfterMinor: totalAfter, token };
   }
   function required(id: string) {
     const invoice = find(id);
@@ -237,8 +259,34 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         // The void is a rectifying invoice of the contract's R series: the whole total back, pointing at the invoice.
         const number = series.read(invoice.fields.contractId) ? series.nextRectification(invoice.fields.contractId, Number(on.slice(0, 4))) : undefined;
         const record = invoiceVoid.parse({ id: requestId, invoiceId: id, on, reason: reason.trim(), recordedAt: now(), recordedBy: actor.id,
-          ...number ? { number, amountMinor: `-${view(invoice).totalMinor}` } : {} });
+          ...number ? { number, amountMinor: `-${(BigInt(view(invoice).totalMinor) + rectificationsOf(invoice.id)
+            .reduce((sum, row) => sum + BigInt(row.amountMinor), 0n)).toString()}` } : {} });
         insertVoid.run(record.id, record.invoiceId, JSON.stringify(record));
+        postSettlements(db, now());
+        return view(invoice);
+      });
+    },
+    previewRectify(id: string, on: string, reason: string, lines: { index: number; minor: string }[]) {
+      const invoice = required(id);
+      const plan = planRectification(invoice, on, reason, lines);
+      return { reference: formatInvoiceNumber({ ...plan.number, rectification: true }), amountMinor: plan.amountMinor,
+        totalAfterMinor: plan.totalAfterMinor, token: plan.token };
+    },
+    /** A rectifying invoice on a part (K1c): its own record and R number; the register lowers the debt in the same transaction. */
+    rectify(actor: Actor, requestId: string, id: string, on: string, reason: string, lines: { index: number; minor: string }[], token: string) {
+      return registryTransaction(db, () => {
+        const done = db.prepare(`SELECT body FROM ${invoiceRectificationsTable} WHERE id=?`).get(requestId);
+        if (done) {
+          const saved = invoiceRectification.parse(JSON.parse(String(done.body)));
+          if (saved.invoiceId === id) return view(required(id));
+          throw new SettlementError("conflict", "Этот запрос уже исправил другой счёт.");
+        }
+        const invoice = required(id);
+        const plan = planRectification(invoice, on, reason, lines);
+        if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр исправления устарел: посмотрите его снова.");
+        const record = invoiceRectification.parse({ id: requestId, invoiceId: id, on, reason: reason.trim(), number: plan.number, lines,
+          amountMinor: plan.amountMinor, recordedAt: now(), recordedBy: actor.id });
+        db.prepare(`INSERT INTO ${invoiceRectificationsTable} (id, invoice_id, body) VALUES (?, ?, ?)`).run(record.id, id, JSON.stringify(record));
         postSettlements(db, now());
         return view(invoice);
       });
