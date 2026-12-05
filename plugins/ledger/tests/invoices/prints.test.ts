@@ -86,6 +86,19 @@ test("выпуск отклоняется: нет адресов сторон, N
     message: "Счёт нельзя выпустить — заполните в реестре: NIF-IVA клиента «Синтетический клиент» — у строки с инверсией (ст. 6.1.m)." });
 });
 
+test("налоговый аудит 19: клиент-предприниматель в Испании без NIF — выпуск отклоняется (ст. 6.1.d RD 1619/2012)", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call } = stand;
+  await call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент", country: "ES",
+    taxKind: "es_business", address: "Calle Real 1, 46001 València" });
+  await assert.rejects(stand.issue("2026-12-01", [{ description: "Работы", minor: "10000" }]), { code: "invalid",
+    message: "Счёт нельзя выпустить — заполните в реестре: NIF клиента «Синтетический клиент» — клиент-предприниматель в Испании (ст. 6.1.d)." });
+  // A private person in Spain: no NIF is required on a full invoice.
+  await call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент", country: "ES",
+    taxKind: "es_individual", address: "Calle Real 1, 46001 València" });
+  await stand.issue("2026-12-01", [{ description: "Работы", minor: "10000" }]);
+});
+
 test("знаки вне шрифта: предпросмотр выпуска и выпуск отклоняются по строкам, примечанию и реестру — «漢» и эмодзи", async t => {
   const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
   const { call } = stand;
