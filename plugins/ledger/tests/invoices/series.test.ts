@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
+import { createTimeStore } from "../../src/adapters/bb/time/store.ts";
 import { settlementStand } from "../settlements/fixture.ts";
 import { legacyArchive, seedInvoices } from "../settlements/legacy-seed.ts";
 import { closedMonth, invoiceOfMonth } from "./stand.ts";
@@ -207,4 +208,51 @@ test("конфликт номеров со счётом серии: «дейст
   const word = { contractId: "deal", year: 2026, number: "7", choice: "ledger" };
   await call("settlements.decideNumber", { requestId: randomUUID(), ...word, confirmation: (await call("settlements.previewNumber", word)).token });
   assert.equal((await call("settlements.check")).ok, true);
+});
+
+test("черновик со строкой расчёта v1 90,00, действует v2 135,00: выпуск отклонён, после обновления строки — 135,00", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call, bb } = stand;
+  for (const row of [
+    { kind: "contractVersion", id: "deal-v1", contractId: "deal", version: 1, startsOn: "2026-11-01", source: "Синтетические условия" },
+    { kind: "project", id: "proj", clientId: "client", name: "Синтетический проект" },
+    { kind: "rate", id: "rate", contractId: "deal", projectId: "proj", minor: "4500", currency: "EUR", unit: "hour",
+      source: "Синтетическая ставка", startsOn: "2026-11-01", endsBefore: null },
+  ]) await call("registry.add", row);
+  const time = createTimeStore(bb.storage.database() as unknown as ImportDatabase);
+  const worklog = (id: string, seconds: number) => time.insert({ id, source: "manual", sourceId: null, state: "submitted", remoteId: null,
+    target: { projectId: "proj", contractId: "deal", taskId: "task", jira: null }, startedAt: "2026-11-12T08:00:00Z", seconds, comment: "" });
+  const close = async (expectedVersion: number) => {
+    const preview = await call("billing.preview", { contractId: "deal", month: "2026-11", compensations: [] });
+    await call("billing.close", { contractId: "deal", month: "2026-11", compensations: [], expectedVersion, expectedDigest: preview.digest });
+  };
+  worklog("w1", 7200);
+  await close(0);
+  const draft = await call("invoices.draftFromMonth", { requestId: randomUUID(), contractId: "deal", month: "2026-11" });
+  const id = draft.id.slice("manual:".length);
+  assert.deepEqual([draft.totalMinor, draft.lines[0].calculation], ["9000", { month: "2026-11", version: 1 }]);
+  worklog("w2", 3600);
+  await close(1);
+  await assert.rejects(call("invoices.previewIssue", { id }), { code: "conflict", message: "Расчёт месяца изменился: обновите строку до версии 2 (1 → 2)." });
+  const refreshed = await call("invoices.refreshCalculation", { id });
+  assert.deepEqual([refreshed.totalMinor, refreshed.lines[0].calculation], ["13500", { month: "2026-11", version: 2 }]);
+  const { token, invoice } = await call("invoices.previewIssue", { id });
+  assert.deepEqual([invoice.lines[0].calculation.version, invoice.lines[0].minor], [2, "13500"]);
+  assert.equal((await call("invoices.issue", { id, confirmation: token })).totalMinor, "13500");
+});
+
+test("к аннулированному счёту нельзя создать акт, отчёт или приложение; квитанция оплаты остаётся; исправление после аннулирования — отказ", async t => {
+  const stand = await acme(t, [{ id: "r1", date: "2026-12-10", amount: "100.00" }]);
+  const { call } = stand;
+  const invoice = await stand.issue("2026-12-01", lines("10000"));
+  const { payment } = await stand.pay("r1", [{ invoiceId: invoice.id, minor: "10000" }]);
+  const unlink = { paymentId: payment.id, on: "2026-12-21", reason: "Не тот счёт" };
+  await call("settlements.unlink", { requestId: randomUUID(), ...unlink, confirmation: (await call("settlements.previewUnlink", unlink)).token });
+  const input = { id: invoice.id.slice("manual:".length), on: "2026-12-21", reason: "Выставлен по ошибке" };
+  await call("invoices.void", { requestId: randomUUID(), ...input, confirmation: (await call("invoices.previewVoid", input)).token });
+  await assert.rejects(call("invoices.previewDocument", { invoiceId: invoice.id, kind: "act", on: "2026-12-21" }),
+    { code: "conflict", message: "Счёт аннулирован: новых документов при нём нет, квитанции остаются." });
+  assert.deepEqual((await call("invoices.documents", { invoiceId: invoice.id })).map((row: any) => [row.number, row.kind, row.unlinked?.on ?? null]),
+    [["ACME/2026/7/1", "receipt", "2026-12-21"]]);
+  await assert.rejects(call("invoices.previewRectify", { ...input, lines: [{ index: 0, minor: "-100" }] }), { code: "conflict", message: "Счёт уже аннулирован." });
 });

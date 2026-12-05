@@ -80,6 +80,8 @@ export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
     },
     preview(invoiceId: string, kind: ManualDocumentKind, on: string) {
       const { invoice, number } = invoiceOf(invoiceId);
+      // A voided (wholly rectified) invoice gets no new act, time report or annex; its receipts stay.
+      if (invoice.state === "void") throw new SettlementError("conflict", "Счёт аннулирован: новых документов при нём нет, квитанции остаются.");
       // As JSON: what the record stores is exactly what the preview showed.
       const content = JSON.parse(JSON.stringify(contentOf(invoice, kind))) as JsonValue;
       const k = nextK(invoiceId);

@@ -115,6 +115,18 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
     if (billed) throw new SettlementError("conflict", `Расчёт за ${month.slice(5, 7)}.${month.slice(0, 4)} уже в другом действующем счёте.`);
   }
 
+  /** A calculation line names the version in force: a newer version of the month means the line must be refreshed. */
+  function requireCurrentCalculation(fields: ManualInvoiceFields) {
+    for (const line of fields.lines) {
+      if (!line.calculation) continue;
+      const latest = openBillingStore(db).current({ contractId: fields.contractId, month: line.calculation.month });
+      if (latest && latest.version !== line.calculation.version) {
+        throw new SettlementError("conflict", `Расчёт месяца изменился: обновите строку до версии ${latest.version} `
+          + `(${line.calculation.version} → ${latest.version}).`);
+      }
+    }
+  }
+
   /** The registry's word on the client and contract, the year's number series and the billed expenses. */
   function validate(fields: ManualInvoiceFields, self: string) {
     const contract = db.prepare(`SELECT json_extract(body, '$.clientId') AS client FROM ledger_registry_records WHERE kind='contract' AND id=?`)
@@ -214,6 +226,20 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
           vat: "client", calculation: { month, version: saved.version } }] });
       return this.createDraft(actor, requestId, fields);
     },
+    /** Brings a draft's calculation lines to the versions in force: their sums become the calculations' totals. */
+    refreshCalculation(id: string) {
+      const invoice = required(id);
+      if (invoice.state !== "draft") throw new SettlementError("conflict", "Выпущенный счёт не меняется.");
+      const billing = openBillingStore(db);
+      const { number: _typed, ...fields } = invoice.fields;
+      const lines = fields.lines.map(line => {
+        if (!line.calculation) return line;
+        const latest = billing.current({ contractId: fields.contractId, month: line.calculation.month });
+        if (!latest) return line;
+        return { ...line, minor: calculationTotal(latest.calculation).minor, calculation: { month: line.calculation.month, version: latest.version } };
+      });
+      return this.updateDraft(id, invoice.revision, manualInvoiceFields.parse({ ...fields, lines }));
+    },
     updateDraft(id: string, expectedRevision: number, input: ManualInvoiceFields) {
       const fields = manualInvoiceFields.parse(input);
       return registryTransaction(db, () => {
@@ -231,6 +257,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
       const invoice = required(id);
       if (invoice.state !== "draft") throw new SettlementError("conflict", "Счёт уже выпущен.");
       validate(invoice.fields, id);
+      requireCurrentCalculation(invoice.fields);
       return { invoice: view(invoice), token: issueToken(invoice) };
     },
     issue(actor: Actor, id: string, token: string) {
@@ -239,6 +266,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         if (issueToken(invoice) !== token) throw new SettlementError("conflict", "Предпросмотр выпуска устарел: посмотрите его снова.");
         if (invoice.state === "issued") return view(invoice);
         validate(invoice.fields, id);
+        requireCurrentCalculation(invoice.fields);
         // The number is given here, in the issue's transaction, from the series' counter: a draft takes none.
         const year = Number(invoice.fields.issuedOn.slice(0, 4));
         requireIssueDay(invoice.fields.contractId, invoice.fields.issuedOn);

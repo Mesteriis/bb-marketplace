@@ -64,6 +64,7 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
     "invoices.setSeries": ({ confirmation, ...change }) => run(() => registryTransaction(db, () => invoices.series.apply(resolveActor(), change, confirmation))),
     "invoices.draftFromMonth": ({ requestId, contractId, month, version }) =>
       run(() => invoices.draftFromMonth(resolveActor(), requestId, contractId, month, version)),
+    "invoices.refreshCalculation": ({ id }) => run(() => invoices.refreshCalculation(id)),
     "invoices.documents": ({ invoiceId }) => run(() => documents.list(invoiceId)),
     "invoices.previewDocument": ({ invoiceId, kind, on }) => run(() => documents.preview(invoiceId, kind, on)),
     "invoices.createDocument": ({ requestId, invoiceId, kind, on, confirmation }) =>
