@@ -1,0 +1,54 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { gitAction, reads, type GitAction } from "../src/core/git.ts";
+import { agentAllows } from "../src/core/agent-policy.ts";
+
+const kinds = gitAction.options.map(option => option.shape.kind.value as GitAction["kind"]);
+// What an agent may run beyond reads, written out: a new kind is refused until someone adds it here on purpose.
+const agentWrites = ["hunk", "stage", "commit"];
+
+test("an agent runs every read with read permission and no write", () => {
+  for (const kind of kinds.filter(kind => reads.has(kind))) {
+    assert.equal(agentAllows({kind} as GitAction, "read"), true, kind);
+    assert.equal(agentAllows({kind} as GitAction, "write"), true, kind);
+    assert.equal(agentAllows({kind} as GitAction, "none"), false, kind);
+  }
+});
+
+test("an agent is refused every write except stage, hunk and its own commit", () => {
+  for (const kind of kinds.filter(kind => !reads.has(kind))) {
+    for (const permission of ["none", "read", "write"] as const) {
+      assert.equal(agentAllows({kind} as GitAction, permission), permission === "write" && agentWrites.includes(kind), kind + " with " + permission);
+    }
+  }
+});
+
+test("the new local actions are refused to an agent, even with write permission", () => {
+  const owners = ["stashSave", "stashApply", "stashPop", "stashDrop", "cherryPick", "revert", "branchRename", "branchDelete", "branchCleanupDelete"];
+  for (const kind of owners) assert.equal(agentAllows({kind} as GitAction, "write"), false, kind);
+  for (const kind of ["stashList", "stashShow", "branchCleanup"]) assert.equal(agentAllows({kind} as GitAction, "read"), true, kind);
+});
+
+test("an agent may ask to open a pull request as a draft, never with reviewers", async () => {
+  const { agentPullAllows } = await import("../src/core/agent-policy.ts");
+  const create = { kind: "create" as const, head: "topic", base: "main", expected: "a".repeat(40), title: "T", body: "" };
+  assert.equal(agentPullAllows(create), true);
+  assert.equal(agentPullAllows({ ...create, draft: true }), true);
+  assert.equal(agentPullAllows({ ...create, reviewers: [] }), true);
+  assert.equal(agentPullAllows({ ...create, reviewers: ["ann"] }), false);
+  assert.equal(agentPullAllows({ ...create, draft: true, reviewers: ["ann"] }), false);
+});
+
+test("an agent may use every watch action with read or write permission and none without it", async () => {
+  const { agentWatchAllows } = await import("../src/core/agent-policy.ts");
+  const { watchRequestSchema } = await import("../src/core/pr-watch.ts");
+  // Every action the tool accepts, written out: a new one is refused until someone adds it here on purpose.
+  const accepted = ["start", "stop", "list"];
+  assert.deepEqual([...watchRequestSchema.shape.action.options], accepted);
+  for (const action of accepted as ("start" | "stop" | "list")[]) {
+    assert.equal(agentWatchAllows(action, "none"), false, action);
+    assert.equal(agentWatchAllows(action, "read"), true, action);
+    assert.equal(agentWatchAllows(action, "write"), true, action);
+  }
+  assert.equal(agentWatchAllows("merge" as never, "write"), false);
+});

@@ -8,7 +8,9 @@ type Block = Extract<Segment, {kind: "conflict"}>;
 type Conflict = NonNullable<GitResult["conflict"]>;
 
 /** What "ours" and "theirs" are in each kind of operation: in a rebase, ours is the branch being rebased onto. */
-const sides: Record<Sequence["kind"], {ours: string; theirs: string}> = {
+const sides: Record<Sequence["kind"] | "loose", {ours: string; theirs: string}> = {
+  // Conflicts left by a stash apply or a cherry-pick without a commit: no operation is in progress to continue.
+  loose: {ours: "Current branch", theirs: "Incoming change"},
   merge: {ours: "Yours (current branch)", theirs: "Incoming"},
   rebase: {ours: "Upstream (rebasing onto)", theirs: "Your commit"},
   "cherry-pick": {ours: "Current branch", theirs: "Picked commit"},
@@ -68,7 +70,7 @@ function ConflictBlock({block, index, total, choice, labels, onChoose}: {block: 
  * it over the file as it was read and marks it resolved. A file one side deleted, or that is not text, is taken whole
  * from a side or deleted; every write refuses a file changed since it was read.
  */
-export function ConflictEditor({path, kind, run, onChanged, onClose, onError}: {path: string; kind: Sequence["kind"]; run: RunGit;
+export function ConflictEditor({path, kind, run, onChanged, onClose, onError}: {path: string; kind: Sequence["kind"] | "loose"; run: RunGit;
   onChanged(result: GitResult): void; onClose(): void; onError(error: unknown): void}) {
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [choices, setChoices] = useState<(Choice | null)[]>([]);

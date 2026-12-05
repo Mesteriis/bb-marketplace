@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describeIssueAction, type IssueAction, type Issues } from "../../core/issues/model.ts";
 import { describePrAction, type PrAction } from "../../core/pulls/actions.ts";
-import { mergeMethods, pullCapabilities, pullLimitation, type PullOperation } from "../../core/pulls/capabilities.ts";
+import { branchDeletionProblem, deleteBranchLimitation, mergeMethods, pullCapabilities, pullLimitation, updateBranchStyles, type PullOperation } from "../../core/pulls/capabilities.ts";
 import { canSubmitReview } from "../../core/pulls/review.ts";
 import type { PullReview } from "../../core/pulls/review-port.ts";
 import type { Account } from "../../core/providers.ts";
@@ -38,7 +38,8 @@ export function issuesOf(account: Account, token: string, path: string): Issues 
 function operationsOf(action: PrAction): PullOperation[] {
   if (action.kind === "review") return [...(action.event === "APPROVE" ? ["approve" as const] : action.event === "REQUEST_CHANGES" ? ["requestChanges" as const] : []),
     ...(action.comments.length ? ["lineComment" as const] : []), ...(action.event === "COMMENT" && !action.comments.length ? ["comment" as const] : [])];
-  return [action.kind === "comment" ? "comment" : action.kind];
+  if (action.kind === "merge") return ["merge", ...(action.when === "checks" ? ["autoMerge" as const] : []), ...(action.deleteBranch ? ["deleteBranch" as const] : [])];
+  return [action.kind === "comment" ? "comment" : action.kind === "cancelAutoMerge" ? "autoMerge" : action.kind];
 }
 
 /**
@@ -84,15 +85,22 @@ export function reviewService(deps: Deps) {
       return {files: await (await open(accountId, path)).review.files(number)};
     },
     /** `shown` is the head the page rendered: line numbers come from its diff, so a newer head refuses the write. */
-    async prepare(accountId: string, path: string, number: number, action: PrAction, shown?: string | null) {
+    async prepare(accountId: string, path: string, number: number, asked: PrAction, shown?: string | null) {
       const {account, review} = await open(accountId, path);
+      // An update takes the forge's own style unless one was chosen; a style the forge lacks is refused.
+      const styles = updateBranchStyles(account.kind);
+      const action: PrAction = asked.kind === "updateBranch" ? {...asked, style: asked.style ?? styles[0]} : asked;
+      if (action.kind === "updateBranch" && (!action.style || !styles.includes(action.style))) throw new Error("PROVIDER_UNSUPPORTED");
       if (operationsOf(action).some(operation => !pullCapabilities(account.kind)[operation])) throw new Error("PROVIDER_UNSUPPORTED");
       if (action.kind === "merge" && !mergeMethods(account.kind).includes(action.method)) throw new Error("PROVIDER_UNSUPPORTED");
+      if (action.kind === "merge" && action.deleteBranch && deleteBranchLimitation(account.kind, action.when ?? "now")) throw new Error("PROVIDER_UNSUPPORTED");
       if (action.kind === "review" && !canSubmitReview(action.event, action.body, action.comments.length)) throw new Error("INVALID_INPUT");
       const read = await review.detail(number);
       // Deleting a comment does not depend on the head; everything else was read against the head the page showed.
       const pinned = action.kind !== "deleteComment";
       if (!read.headSha || (pinned && shown && shown !== read.headSha)) throw new Error("STALE_HEAD");
+      // The branch of a merge that removes it must be one this pull request may remove.
+      if (action.kind === "merge" && action.deleteBranch && branchDeletionProblem(account.kind, read)) throw new Error("BRANCH_NOT_REMOVABLE");
       // GitHub keeps one pending review per person; a new review or line comment is refused while one is open.
       if (read.pendingReviewId && (action.kind === "review" || action.kind === "lineComment")) throw new Error("PENDING_REVIEW");
       // The forge would refuse someone else's comment too; this keeps the preview from offering it at all.
@@ -109,7 +117,7 @@ export function reviewService(deps: Deps) {
         const current = await review.detail(number);
         if (pinned && current.headSha !== read.headSha) throw new Error("STALE_HEAD");
         return review.act(number, action, current);
-      }, lines ?? describePrAction({number, repo: path, headRefName: read.headRefName, baseRefName: read.baseRefName}, action));
+      }, lines ?? describePrAction({number, repo: path, headRefName: read.headRefName, baseRefName: read.baseRefName, forge: account.kind}, action));
     },
     confirm: (previewId: string) => take<{outcome: "completed" | "accepted"}>("pull", previewId),
     async issueDetail(accountId: string, path: string, number: number) {

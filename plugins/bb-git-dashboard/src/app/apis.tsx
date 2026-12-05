@@ -55,6 +55,11 @@ export function historyApi(client: Client): HistoryApi {
     revision: async copyId => okValue(await client.call("historyRevision", {copyId})).revision,
     commit: async (copyId, hash) => okValue(await client.call("historyCommit", {copyId, hash})).value,
     patch: async (copyId, hash, path) => okValue(await client.call("historyPatch", {copyId, hash, path})),
+    git: async (copyId, action) => {
+      const result = await client.call("git", {copyId, action});
+      if (!result.ok) return failed(result);
+      return result.value;
+    },
     copy: text => experimental_copyToClipboard({text}),
   };
 }

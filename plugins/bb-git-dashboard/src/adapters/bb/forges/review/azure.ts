@@ -9,6 +9,9 @@ import { array, client, object, segment, sha, text, type Json } from "../../prov
 import { inOrder, ownLinks, repoParts } from "./shared.ts";
 
 const version = "7.1";
+const noIdentity = "00000000-0000-0000-0000-000000000000";
+/** An auto-complete is set when it names someone: an empty or all-zero identity is none. */
+const waiting = (value: unknown) => { const id = text(object(value).id); return id !== "" && id !== noIdentity; };
 const resolvedStatuses = new Set(["fixed", "wontFix", "closed", "byDesign"]);
 const voteState: Record<number, string> = {10: "APPROVED", 5: "APPROVED_WITH_SUGGESTIONS", [-5]: "WAITING_FOR_AUTHOR", [-10]: "REJECTED"};
 const strategy = {merge: "noFastForward", squash: "squash", rebase: "rebase"} as const;
@@ -86,7 +89,7 @@ export function azureReview(account: Account, token: string, path: string, send:
         pendingReviewId: null, additions: 0, deletions: 0,
         reviewDecision: votes.includes(-10) ? "CHANGES_REQUESTED" : votes.some(vote => vote >= 5) ? "APPROVED"
           : array(raw.reviewers).some(row => object(row).isRequired === true) ? "REVIEW_REQUIRED" : null,
-        conflicts: raw.mergeStatus === "conflicts", timeline, threads: lineThreads.sort((left, right) => Number(left.isResolved) - Number(right.isResolved)),
+        conflicts: raw.mergeStatus === "conflicts", autoMerge: waiting(raw.autoCompleteSetBy), timeline, threads: lineThreads.sort((left, right) => Number(left.isResolved) - Number(right.isResolved)),
         checks: array(statuses.value).map(object).map(row => ({name: text(object(row.context).name) || "status", workflow: text(object(row.context).genre) || null,
           status: statusOf(text(row.state)), conclusion: text(row.state) || null, url: text(row.targetUrl) || null, title: text(row.description) || null, summary: null, annotations: []})),
         reviewers, labels: array(raw.labels).map(row => ({name: text(object(row).name), color: null})), body: text(raw.description), canEdit: true,
@@ -108,7 +111,8 @@ export function azureReview(account: Account, token: string, path: string, send:
       const pr = base(number);
       const write = (method: "POST" | "PATCH" | "PUT", target: string, body: unknown) => http(url(target), {method, body});
       const place = discussionPlace(action.kind === "deleteComment" && action.threadId === null ? action.commentId : null);
-      const vote = async (value: number) => write("PUT", pr + "/reviewers/" + segment(text((await me()).id)), {vote: value});
+      // The reference's examples send the identifier and the vote together.
+      const vote = async (value: number) => { const id = text((await me()).id); return write("PUT", pr + "/reviewers/" + segment(id), {id, vote: value}); };
       switch (action.kind) {
         case "comment": await write("POST", pr + "/threads", {comments: [{parentCommentId: 0, content: action.body, commentType: 1}], status: "active"}); break;
         case "reply": await write("POST", pr + "/threads/" + segment(action.threadId) + "/comments", {parentCommentId: 1, content: action.body, commentType: 1}); break;
@@ -127,7 +131,14 @@ export function azureReview(account: Account, token: string, path: string, send:
             ...(action.event !== "COMMENT" ? [() => vote(action.event === "APPROVE" ? 10 : -10)] : []),
           ]);
           break;
-        case "requestReviewer": await write("PUT", pr + "/reviewers/" + segment(action.reviewer), {vote: 0}); break;
+        case "requestReviewer": {
+          // A request is a vote of 0, and Azure's documentation does not say what that does to someone who already voted:
+          // a reviewer already on the pull request is left as they are. A list that cannot be read stops the request.
+          const listed = array((await get(pr + "/reviewers")).value).some(row => text(object(row).id).toLowerCase() === action.reviewer.toLowerCase());
+          if (listed) return {outcome: "completed", note: "Already a reviewer: the vote was left as it is."};
+          await write("PUT", pr + "/reviewers/" + segment(action.reviewer), {id: action.reviewer, vote: 0});
+          break;
+        }
         case "editTitle": await write("PATCH", pr, {title: action.title}); break;
         case "editBody":
           // Azure keeps at most 4000 characters of a description; a longer one is refused rather than cut.
@@ -135,9 +146,26 @@ export function azureReview(account: Account, token: string, path: string, send:
           await write("PATCH", pr, {description: action.body});
           break;
         case "state": await write("PATCH", pr, {status: action.open ? "active" : "abandoned"}); break;
-        case "merge":
-          await write("PATCH", pr, {status: "completed", lastMergeSourceCommit: {commitId: current.headSha}, completionOptions: {mergeStrategy: strategy[action.method]}});
+        case "merge": {
+          const options = {mergeStrategy: strategy[action.method], ...(action.deleteBranch ? {deleteSourceBranch: true} : {})};
+          if (action.when === "checks") {
+            // Auto-complete is set in the name of the signed-in user; the forge completes it when its policies pass.
+            const user = text((await me()).id);
+            if (!user) throw new Error("PROVIDER_REJECTED");
+            const {payload} = await write("PATCH", pr, {autoCompleteSetBy: {id: user}, lastMergeSourceCommit: {commitId: current.headSha}, completionOptions: options});
+            return {outcome: text(object(payload).status) === "completed" ? "completed" : "accepted"};
+          }
+          await write("PATCH", pr, {status: "completed", lastMergeSourceCommit: {commitId: current.headSha}, completionOptions: options});
           return {outcome: "accepted"};
+        }
+        // The all-zero identity clears the auto-complete, as the Azure CLI does.
+        case "cancelAutoMerge": {
+          const {payload} = await write("PATCH", pr, {autoCompleteSetBy: {id: noIdentity}});
+          // The forge's answer must show it was cleared; a kept auto-complete is not "done".
+          if (waiting(object(payload).autoCompleteSetBy)) throw new Error("OUTCOME_UNKNOWN");
+          break;
+        }
+        case "updateBranch": throw new Error("PROVIDER_UNSUPPORTED");
       }
       return {outcome: "completed"};
     },

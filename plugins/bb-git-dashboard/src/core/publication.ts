@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { path } from "./git.ts";
+import { path, revision } from "./git.ts";
 import { id } from "./workspace.ts";
 import { account, branch, pullMutation, repo } from "./providers.ts";
 
@@ -7,7 +7,8 @@ export const remoteTarget = z.object({accountId:id, repoId:z.string().min(1).max
 export const remoteAction = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("clone"),hostId:id,destination:path}),
   z.object({kind:z.literal("fetch"),copyId:id}),
-  z.object({kind:z.literal("push"),copyId:id}),
+  /** `lease`: the hash the remote branch must still be at; the push then replaces it. */
+  z.object({kind:z.literal("push"),copyId:id,lease:revision.optional()}),
   z.object({kind:z.literal("pull"),action:pullMutation}),
   /** A rendered CI template: the file in a new branch from the default branch's head, then a pull request of it. */
   z.object({kind:z.literal("ciFile"),copyId:id,template:z.string().min(1).max(200),path:z.string().min(1).max(200),
@@ -24,5 +25,7 @@ export const remoteOutcome = z.object({
   target:remoteTarget, at:z.string(), status:z.enum(["pending","completed","accepted","failed","unknown"]),
   actor:z.string(), summary:z.array(z.string()), code:z.string().optional(),
   pullNumber:z.number().optional(), copyId:id.optional(),
+  /** A pull request created with reviewers: who was requested and who was not (a refused one leaves the pull request in place; `code` is then OUTCOME_PARTIAL). */
+  reviewers:z.object({added:z.array(z.string()), failed:z.array(z.object({name:z.string(), code:z.string()}))}).optional(),
 });
 export type RemoteOutcome = z.infer<typeof remoteOutcome>;

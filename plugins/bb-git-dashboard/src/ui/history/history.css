@@ -60,3 +60,4 @@
 }
 .git-ws .git-history-raw { margin: 0; padding: 10px 24px; font: 13px/1.65 var(--font-mono), ui-monospace, monospace; color: var(--muted-foreground); white-space: pre-wrap; }
 .git-ws .git-history-panel > .git-history-warn { padding-top: 10px; }
+.git-ws .git-history-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

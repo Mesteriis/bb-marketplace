@@ -1,4 +1,5 @@
 import { catalogPage, pull, repo as repoSchema, type Account, type Provider, type Pull, type Repo } from "../../../core/providers.ts";
+import { newDraftTitle } from "../../../core/pulls/draft-title.ts";
 import { array, cloneUrl, object, segment, sha, text, type Http } from "../provider-http.ts";
 
 const size = 40;
@@ -101,7 +102,8 @@ export function gitlabProvider(account: Account, http: Http): Provider {
       if (action.kind === "create") {
         if (await getBranch(repo, action.head) !== action.expected) throw new Error("STALE_HEAD");
         const {payload} = await http(project(repo) + "/merge_requests", {method: "POST",
-          body: {source_branch: action.head, target_branch: action.base, title: action.title, description: action.body}});
+          // GitLab has no draft field to write at creation: a draft is the title's Draft: prefix.
+          body: {source_branch: action.head, target_branch: action.base, title: action.draft ? newDraftTitle("gitlab", action.title) : action.title, description: action.body}});
         const number = object(payload).iid;
         if (typeof number !== "number" || !Number.isInteger(number) || number < 1) throw new Error("OUTCOME_UNKNOWN");
         return {number, outcome: "completed"};

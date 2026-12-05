@@ -6,6 +6,7 @@ import { useLanguage, useT } from "../i18n/use-t.tsx";
 import { Icon } from "../system/icon.tsx";
 import { mergeRef } from "../../core/merge/conflicts.ts";
 import { ConfirmDialog } from "../ci/confirm-dialog.tsx";
+import { DeleteBranch, RenameBranch } from "../project/branch-edit.tsx";
 import "./merge.css";
 
 export type RunGit = (action: GitAction) => Promise<GitResult>;
@@ -37,6 +38,7 @@ export function BranchList({rows, state, sequence, run, now, pending: busy, onSw
   const [pending, setPending] = useState<Pending | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [fastForward, setFastForward] = useState(true);
+  const [edit, setEdit] = useState<{kind: "rename" | "delete"; row: BranchRow} | null>(null);
   const [typed, setTyped] = useState<Author>({name: "", email: ""});
   const current = state.branch ?? "HEAD";
   const blocked = !state.head ? t("br.blocked-empty") : sequence ? t("br.blocked-sequence", {kind: sequence.kind})
@@ -66,7 +68,8 @@ export function BranchList({rows, state, sequence, run, now, pending: busy, onSw
           <td>{row.subject ? <div className="git-branches-last"><span>{row.subject}</span>
             <span className="g-muted" title={row.date ?? undefined}>{[row.author, row.date ? ago(language, now, row.date) : null].filter(Boolean).join(" · ")}</span></div>
             : <span className="g-mono g-muted">{row.target.slice(0, 7)}</span>}</td>
-          <td className="git-branches-actions">{!here && <>
+          <td className="git-branches-actions">{here && !row.remote && <button type="button" className="g-btn ghost sm" disabled={busy}
+            onClick={() => setEdit({kind: "rename", row})}>{t("br.rename")}</button>}{!here && <>
             {!row.remote && <button type="button" className="g-btn sm" disabled={busy || !!elsewhere} title={elsewhere ? t("br.in-worktree", {path: elsewhere}) : undefined}
               onClick={() => onSwitch(row.name)}>{t("br.switch")}</button>}
             <button type="button" className="g-btn sm" disabled={!!why} title={why} onClick={() => ask("merge", row)}>{t("br.merge")}</button>
@@ -77,6 +80,12 @@ export function BranchList({rows, state, sequence, run, now, pending: busy, onSw
                 onClick={() => setMenu(menu === row.ref ? null : row.ref)}><Icon name="MoreHorizontal" small/></button>
               {menu === row.ref && <span className="git-branches-menu" role="group" aria-label={t("br.more", {name: row.name})}>
                 <button type="button" className="g-btn ghost sm" disabled={!!why} title={why} onClick={() => ask("rebase", row)}>{t("br.rebase")}</button>
+                {!row.remote && <>
+                  <button type="button" className="g-btn ghost sm" disabled={busy || !!elsewhere} title={elsewhere ? t("br.in-worktree", {path: elsewhere}) : undefined}
+                    onClick={() => { setMenu(null); setEdit({kind: "rename", row}); }}>{t("br.rename")}</button>
+                  <button type="button" className="g-btn ghost sm" disabled={busy || !!elsewhere} title={elsewhere ? t("br.in-worktree", {path: elsewhere}) : undefined}
+                    onClick={() => { setMenu(null); setEdit({kind: "delete", row}); }}>{t("br.delete")}</button>
+                </>}
               </span>}
             </span>}
           </>}</td>
@@ -84,6 +93,8 @@ export function BranchList({rows, state, sequence, run, now, pending: busy, onSw
       })}</tbody>
     </table>
     <p className="g-muted git-branches-note">{t("br.note")}</p>
+    {edit?.kind === "rename" && <RenameBranch row={edit.row} run={run} onDone={onChanged} onClose={() => setEdit(null)}/>}
+    {edit?.kind === "delete" && <DeleteBranch row={edit.row} run={run} onDone={onChanged} onClose={() => setEdit(null)}/>}
     {pending && <ConfirmDialog title={pending.kind === "merge" ? "Merge " + pending.row.name + " into " + current : "Rebase " + current + " onto " + pending.row.name}
       lines={previewLines(pending.kind, pending.row.name, current, pending.preview, fastForward)}
       disabled={pending.preview.upToDate || author === null}

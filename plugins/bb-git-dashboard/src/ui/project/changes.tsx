@@ -3,7 +3,11 @@ import type { GitAction, GitResult } from "../../core/git.ts";
 import { patchHunks } from "../../core/patch.ts";
 import { useT } from "../i18n/use-t.tsx";
 import { Icon } from "../system/icon.tsx";
+import { RiskChips } from "../diff-risks.tsx";
 import type { Sequence } from "../merge/merge-actions.tsx";
+import { ConfirmDialog } from "../ci/confirm-dialog.tsx";
+import { Stash } from "./stash.tsx";
+import { CheckFailed, CheckList, useCommitCheck, useKindWords } from "./commit-check.tsx";
 
 type RunGit = (action: GitAction) => Promise<GitResult>;
 type File = NonNullable<GitResult["files"]>[number];
@@ -14,7 +18,7 @@ const tones: Record<string, string> = {M: "g-warn", A: "g-good", D: "g-bad", R: 
  * Changes: the staged and not staged files (a check box stages one, the group's action all of them), the outgoing
  * commits and the commit at the bottom of the column; the chosen file's diff beside them, each hunk's action under it.
  */
-export function Changes({state, sequence, run, pending, revision, act, actAll, onResolve, onError, openReview, canPush, onCommitted, initialPath}: {
+export function Changes({state, sequence, run, pending, revision, act, actAll, onResolve, onError, onChanged, openReview, canPush, onCommitted, initialPath}: {
   /** The file to show first (a file chosen in the panel's summary); the first listed one otherwise. */
   initialPath?: string;
   state: GitResult; sequence: Sequence | null; run: RunGit; pending: boolean; revision: number;
@@ -23,6 +27,8 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
   /** Runs writes one after another, then reads the copy once. */
   actAll(actions: GitAction[]): Promise<void>;
   onResolve(path: string): void; onError(cause: unknown): void;
+  /** A write made outside `act` (the stash) changed the copy: read it again. */
+  onChanged(): void;
   openReview?(path: string): void;
   /** Whether a push can go where it should (a local origin): asked before Commit and push commits anything. */
   canPush(): Promise<boolean>;
@@ -35,6 +41,8 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
   const [outgoing, setOutgoing] = useState<GitResult | null>(null);
   const [outgoingOpen, setOutgoingOpen] = useState(false);
   const [message, setMessage] = useState("");
+  const [amend, setAmend] = useState(false);
+  const [askAmend, setAskAmend] = useState<{push: boolean} | null>(null);
   const [editAuthor, setEditAuthor] = useState(false);
   const [authorName, setAuthorName] = useState("");
   const [authorEmail, setAuthorEmail] = useState("");
@@ -63,15 +71,26 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
     return () => { active = false; };
   }, [outgoingOpen, state.upstream, run, revision, onError]);
 
+  const {check, failed, retry} = useCommitCheck(run, state.snapshot, amend, revision);
+  const found = check?.findings ?? [];
+  const kinds = useKindWords(found);
   const typed = authorName.trim() && authorEmail.trim() ? {name: authorName.trim(), email: authorEmail.trim()} : null;
-  const canCommit = !pending && !!message.trim() && staged.length > 0 && !!state.snapshot && (!!state.author || !!typed);
-  const commit = async (push: boolean) => {
-    if (!canCommit || (push && !await canPush())) return;
-    if (await act({kind: "commit", expected: state.snapshot!, message, ...(typed ? {author: typed} : {})})) {
+  // An amend needs a new message or staged changes; the last message is kept when none is typed.
+  const canCommit = !pending && !!state.snapshot && check !== null && (!!state.author || !!typed) && (amend ? !!message.trim() || staged.length > 0 : !!message.trim() && staged.length > 0);
+  // The last commit is already on the upstream when nothing of HEAD is ahead of it.
+  const published = amend && !!state.upstream && state.ahead === 0;
+  const perform = async (push: boolean) => {
+    if (await act({kind: "commit", expected: state.snapshot!, ...(message.trim() ? {message} : {}), ...(amend ? {amend: true} : {}), ...(typed ? {author: typed} : {}), ...(found.length ? {acknowledged: check!.hash} : {})})) {
       setMessage("");
+      setAmend(false);
       setEditAuthor(false);
       onCommitted(push);
     }
+  };
+  const commit = async (push: boolean) => {
+    if (!canCommit || (push && !await canPush())) return;
+    if (published) setAskAmend({push});
+    else await perform(push);
   };
   const conflictOf = (file: File) => file.index === "U" || file.worktree === "U" || ["AA", "DD"].includes(file.index + file.worktree);
   const group = (title: string, items: File[], inIndex: boolean) => <section className="git-changes-group" aria-label={title}>
@@ -86,7 +105,7 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
       const conflict = conflictOf(file);
       const here = selected?.path === file.path && selected.staged === inIndex;
       return <div key={file.path} className={"git-changes-file" + (here ? " sel" : "")}>
-        {conflict && sequence ? <button type="button" className="g-btn sm" onClick={() => onResolve(file.path)}>{t("pg.resolve")}</button>
+        {conflict ? <button type="button" className="g-btn sm" onClick={() => onResolve(file.path)}>{t("pg.resolve")}</button>
           : <input type="checkbox" checked={inIndex} disabled={pending || conflict} title={conflict ? t("pg.conflict-first") : undefined}
             aria-label={t(inIndex ? "pg.unstage" : "pg.stage", {path: file.path})} onChange={() => void act({kind: "stage", path: file.path, staged: inIndex})}/>}
         <button type="button" className="git-changes-name" title={file.path} aria-current={here || undefined} onClick={() => setSelected({path: file.path, staged: inIndex})}>
@@ -111,26 +130,34 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
           })}{!(outgoing.text ?? "").trim() && <li className="g-muted">{t("pg.no-outgoing")}</li>}</ul>
             : <p className="g-muted" role="status">{t("pg.reading")}</p>}
         </details>}
+        <Stash run={run} pending={pending} revision={revision} onChanged={onChanged} onResolve={onResolve} onError={onError}/>
       </div>
       <form className="git-changes-commit" onSubmit={event => { event.preventDefault(); void commit(false); }}>
-        <textarea aria-label={t("pg.message")} placeholder={t("pg.message")} maxLength={8000} value={message} onChange={event => setMessage(event.target.value)}/>
+        <textarea aria-label={t("pg.message")} placeholder={t(amend ? "pg.amend-message" : "pg.message")} maxLength={8000} value={message} onChange={event => setMessage(event.target.value)}/>
+        {state.head && <label className="git-dialog-check"><input type="checkbox" checked={amend} disabled={pending} onChange={event => setAmend(event.target.checked)}/>{t("pg.amend")}</label>}
         {(editAuthor || !state.author) && <details className="git-changes-author" open={editAuthor || undefined}>
           {!editAuthor && <summary className="g-muted">{t("pg.author-missing")}</summary>}
           <input aria-label={t("pg.author-name")} placeholder={t("pg.author-name")} value={authorName} onChange={event => setAuthorName(event.target.value)}/>
           <input aria-label={t("pg.author-email")} placeholder={t("pg.author-email")} value={authorEmail} onChange={event => setAuthorEmail(event.target.value)}/>
         </details>}
+        {check === null && !failed && !!state.snapshot && <p className="g-muted" role="status">{t("pg.check-reading")}</p>}
+        {failed !== null && <CheckFailed reason={failed} retry={retry}/>}
+        <CheckList findings={found} omitted={check?.omitted ?? 0}/>
         <div className="git-changes-commit-row">
           {state.author && !editAuthor ? <button type="button" className="git-changes-who" title={t("pg.author-edit") + " · " + state.author.email}
             onClick={() => { setAuthorName(state.author!.name); setAuthorEmail(state.author!.email); setEditAuthor(true); }}>
             {t("pg.author", {name: state.author.name})}</button> : <span/>}
-          <button type="submit" className="g-btn" disabled={!canCommit}>{t("pg.commit")}</button>
-          <button type="button" className="g-btn pri" disabled={!canCommit || !state.branch} onClick={() => void commit(true)}>{t("pg.commit-push")}</button>
+          <button type="submit" className="g-btn" disabled={!canCommit}>{found.length ? t("pg.commit-anyway", {kinds}) : t("pg.commit")}</button>
+          <button type="button" className="g-btn pri" disabled={!canCommit || !state.branch} onClick={() => void commit(true)}>{t(found.length ? "pg.commit-push-anyway" : "pg.commit-push")}</button>
         </div>
       </form>
+      {askAmend && <ConfirmDialog title={t("pg.amend-title")} lines={[t("pg.amend-published", {upstream: state.upstream ?? ""}), t("pg.amend-effect")]}
+        onConfirm={() => perform(askAmend.push)} onClose={() => setAskAmend(null)}/>}
     </div>
     {selected ? <section className="git-changes-diff" aria-label={t("pg.diff")}>
       <header><Icon name="FileDiff" small/><strong className="g-mono">{selected.path}</strong>
-        <span className="g-muted">{selected.staged ? t("pg.staged") : t("pg.unstaged")}</span></header>
+        <span className="g-muted">{selected.staged ? t("pg.staged") : t("pg.unstaged")}</span>
+        <RiskChips path={selected.path} patch={diff?.text}/></header>
       {!diff ? <p className="g-muted" role="status">{t("pg.reading-diff")}</p> : diff.hunks?.length ? <>
         {diff.hunks.map(hunk => <article className="git-changes-hunk" key={hunk.token}>
           <HunkLines patch={hunk.text}/>

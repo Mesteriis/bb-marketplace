@@ -7,6 +7,7 @@ function stand(target: {accountId: string; repoId: string} | null) {
   const calls: string[] = [];
   const sync: AccountSync = {
     target: async () => { calls.push("target"); return target; },
+    forge: async () => "github",
     prepare: async (to, action) => { calls.push("prepare " + to.accountId + "/" + to.repoId + " " + action.kind); return {id: "pv_1"} as Preview; },
     publish: async id => { calls.push("publish " + id); throw new Error("not expected"); },
   };

@@ -13,7 +13,7 @@ export const prDetail = z.object({
   url: z.string(), repo: z.string(), author: z.string(), authorAvatarUrl: nullable, state: z.string(), isDraft: z.boolean(), headRefName: z.string(),
   baseRefName: z.string(), onDefaultBranch: z.boolean(), stackedOn: z.object({number: z.number().int(), title: z.string(), url: z.string()}).nullable(),
   changedFiles: z.number().int(), additions: z.number().int(), deletions: z.number().int(), pendingReviewId: nullable, reviewDecision: nullable,
-  conflicts: z.boolean(), timeline: z.array(comment.extend({reviewState: nullable})),
+  conflicts: z.boolean(), behind: z.boolean().optional(), autoMerge: z.boolean().optional(), timeline: z.array(comment.extend({reviewState: nullable})),
   threads: z.array(z.object({id: z.string(), path: z.string(), side: z.enum(["LEFT", "RIGHT"]), startLine: z.number().int().nullable(), isPending: z.boolean(),
     line: z.number().int().nullable(), isResolved: z.boolean(), isOutdated: z.boolean(), resolvedBy: nullable, canToggleResolved: z.boolean(),
     diffHunk: nullable, comments: z.array(comment), awaitingReply: z.boolean()})),

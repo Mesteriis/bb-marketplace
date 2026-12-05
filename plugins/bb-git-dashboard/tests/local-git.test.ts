@@ -11,6 +11,9 @@ const original = ["first", ...Array(12).fill("middle"), "last"].join("\n") + "\n
 const changed = original.replace("first", "FIRST").replace("last", "LAST");
 const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
 const service = () => import("../src/adapters/bb/local-git.ts");
+// These fixtures commit on main: the commit check asks for its confirmation there, which these tests give.
+const ack = async (dir: string, action: Record<string, unknown>) => { const { localGit } = await service();
+  return localGit(dir, { ...action, acknowledged: (await localGit(dir, { kind: "commitCheck", ...(action.amend ? { amend: true } : {}) })).check!.hash } as never); };
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "git-workspace-test-")));
   git("init", "-q", "-b", "main");
@@ -32,7 +35,7 @@ test("stages a single hunk and commits only the staged content", async () => {
   await localGit(root, { kind: "hunk", path: file, staged: false, token: diff.hunks![0].token });
   assert.equal(git("show", ":" + file), original.replace("first", "FIRST"));
   const status = await localGit(root, { kind: "status" });
-  await localGit(root, { kind: "commit", message: "First hunk", expected: status.snapshot! });
+  await ack(root, { kind: "commit", message: "First hunk", expected: status.snapshot! });
   assert.equal(git("show", "HEAD:" + file), original.replace("first", "FIRST"));
   assert.match(git("diff"), /^\+LAST$/m);
 });

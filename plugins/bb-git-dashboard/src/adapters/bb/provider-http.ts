@@ -31,7 +31,8 @@ type Options = {method?: "POST" | "PATCH" | "PUT" | "DELETE"; body?: unknown; ac
   maxBytes?: number;
   /** 404 and 405 mean the server has no such operation (older self-hosted versions). */
   unsupported?: boolean};
-export type Http = (path: string, options?: Options) => Promise<{payload: unknown; headers: Headers}>;
+/** `status` is the HTTP status of the answer (a forge may tell scheduled from done by it). */
+export type Http = (path: string, options?: Options) => Promise<{payload: unknown; headers: Headers; status?: number}>;
 
 export function authorization(account: Account, token: string) {
   return account.kind === "azure" ? "Basic " + Buffer.from(":" + token).toString("base64") : (account.kind === "gitea" ? "token " : "Bearer ") + token;
@@ -118,7 +119,7 @@ export function client(account: Account, token: string, send: typeof fetch, timi
       const raw = Buffer.concat(chunks).toString("utf8");
       const redact = (value: string) => value.replaceAll(token, "[redacted]").replaceAll(basic, "[redacted]");
       const payload = options.raw ? redact(raw) : raw ? JSON.parse(raw, (_, value) => typeof value === "string" ? redact(value) : value) : null;
-      return {payload, headers:response.headers};
+      return {payload, headers:response.headers, status:response.status};
     } catch (error) {
       if (error instanceof Error && /^(OUTCOME_UNKNOWN|PROVIDER_DENIED|PROVIDER_REJECTED|PROVIDER_UNAVAILABLE|PROVIDER_RATE_LIMITED|PROVIDER_UNSUPPORTED|PROVIDER_CONFLICT|GIT_OUTPUT_LIMIT)$/.test(error.message)) throw error;
       throw new Error(writing ? "OUTCOME_UNKNOWN" : "PROVIDER_UNAVAILABLE");

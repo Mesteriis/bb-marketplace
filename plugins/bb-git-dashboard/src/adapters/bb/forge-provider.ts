@@ -1,6 +1,7 @@
 import { catalogPage, pull, repo, type Account, type Provider, type Repo } from "../../core/providers.ts";
 import { array, cloneUrl, object, segment, sha, text, type Http } from "./provider-http.ts";
 import { BranchLeft } from "./ci-file.ts";
+import { newDraftTitle } from "../../core/pulls/draft-title.ts";
 
 const size = 40;
 const name = (user: unknown) => text(object(user).login) || text(object(user).username) || "Unknown";
@@ -144,7 +145,9 @@ export function forgeProvider(account: Account, request: Http): Provider {
       const root = forgeRepositoryPath(repo);
       if (action.kind === "create") {
         if (await getBranch(repo, action.head) !== action.expected) throw new Error("STALE_HEAD");
-        const {payload} = await http(root + "/pulls",{method:"POST",body:{head:action.head,base:action.base,title:action.title,body:action.body}});
+        const {payload} = await http(root + "/pulls",{method:"POST",body:{head:action.head,base:action.base,
+          // Gitea has no draft field at creation; its drafts are marked by the WIP: title prefix, as in the review writes.
+          title:action.draft && !github ? newDraftTitle("gitea",action.title) : action.title,body:action.body,...(action.draft && github ? {draft:true} : {})}});
         const number = object(payload).number;
         if (typeof number !== "number" || !Number.isInteger(number) || number < 1) throw new Error("OUTCOME_UNKNOWN");
         return {number,outcome:"completed"};

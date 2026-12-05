@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { id } from "./workspace.ts";
+import { reviewerName } from "./reviewer-name.ts";
 
 export const providerKind = z.enum(["github", "azure", "gitea", "gitlab"]);
 export const tokenSource = z.enum(["vault", "gh", "glab"]);
@@ -33,10 +34,13 @@ export const pullDetails = z.object({
 });
 export type PullDetails = z.infer<typeof pullDetails>;
 export const pullMutation = z.discriminatedUnion("kind", [
-  z.object({kind:z.literal("create"), head:branch, base:branch, expected:sha, title:z.string().trim().min(1).max(220), body:z.string().max(8000)}),
+  /** `draft` opens it as a draft; `reviewers` are requested one by one after it is created (a refused one does not undo it). Both are absent unless chosen. */
+  z.object({kind:z.literal("create"), head:branch, base:branch, expected:sha, title:z.string().trim().min(1).max(220), body:z.string().max(8000),
+    draft:z.boolean().optional(), reviewers:z.array(reviewerName).max(10).optional()}),
   z.object({kind:z.literal("comment"), number:z.number().int().positive(), expected:sha, body:z.string().trim().min(1).max(8000)}),
-  z.object({kind:z.literal("review"), number:z.number().int().positive(), expected:sha, reviewer:z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,99}$/)}),
-  z.object({kind:z.literal("merge"), number:z.number().int().positive(), expected:sha}),
+  z.object({kind:z.literal("review"), number:z.number().int().positive(), expected:sha, reviewer:reviewerName}),
+  // Strict: the options of the owner's merge (when, deleteBranch) are not part of what an agent may ask for.
+  z.strictObject({kind:z.literal("merge"), number:z.number().int().positive(), expected:sha}),
   z.object({kind:z.literal("reopen"), number:z.number().int().positive(), expected:sha}),
 ]);
 export type PullMutation = z.infer<typeof pullMutation>;
@@ -52,7 +56,7 @@ export interface Provider {
   pull(repo: Repo, number: number): Promise<Pull>;
   details(repo: Repo, number: number): Promise<PullDetails>;
   branch(repo: Repo, branch: string): Promise<string>;
-  mutate(repo: Repo, action: PullMutation): Promise<{number: number; outcome: "accepted" | "completed"}>;
+  mutate(repo: Repo, action: PullMutation): Promise<{number: number; outcome: "accepted" | "completed"; note?: string}>;
   /** Creates one new file in a new branch started at the `base` commit of `baseBranch`; returns the new commit. */
   createFile(repo: Repo, change: NewFile): Promise<string>;
   /**

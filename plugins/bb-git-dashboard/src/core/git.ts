@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pullDefaults } from "./pull-defaults.ts";
 
 export const path = z.string().min(1).max(4096).refine(value => !value.includes("\0"));
 export const revision = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
@@ -20,6 +21,15 @@ export const sequence = z.object({
   step: z.object({done: z.number().int(), total: z.number().int()}).nullable(),
   conflicts: z.array(z.object({path, state: conflictState})),
 }).nullable();
+/** A finding of the commit check: what it is, where, never the value (see commit-check.ts). */
+export const finding = z.union([
+  z.object({kind: z.literal("secret"), rule: z.string().max(60), path, line: z.number().int().positive().optional()}),
+  z.object({kind: z.literal("large-file"), rule: z.literal("large-file"), path, size: z.number().int().nonnegative()}),
+  z.object({kind: z.literal("protected-branch"), rule: z.literal("protected-branch"), branch: z.string().max(250)}),
+  z.object({kind: z.literal("hidden-bidi"), rule: z.literal("hidden-bidi"), path, line: z.number().int().positive().optional()}),
+  z.object({kind: z.literal("unscanned"), rule: z.literal("too-many-files"), count: z.number().int().positive()}),
+  z.object({kind: z.literal("unscanned"), rule: z.enum(["diff-truncated", "not-utf8", "line-too-long"]), path, line: z.number().int().positive().optional()}),
+]);
 export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("status")}),
   z.object({kind: z.literal("history")}),
@@ -28,8 +38,15 @@ export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("diff"), path, staged: z.boolean()}),
   z.object({kind: z.literal("hunk"), path, staged: z.boolean(), token}),
   z.object({kind: z.literal("stage"), path, staged: z.boolean()}),
-  z.object({kind: z.literal("commit"), message: z.string().trim().min(1).max(8000), expected: token, author: author.optional()}),
+  /** `amend` replaces the last commit (keeping its author and date); then the message is optional and the last one is kept. */
+  /** `acknowledged` is the `check.hash` of the findings the owner confirmed; a commit with findings goes only with the hash of exactly those (0.20). */
+  z.object({kind: z.literal("commit"), message: z.string().trim().min(1).max(8000).optional(), amend: z.boolean().optional(), expected: token, author: author.optional(), acknowledged: token.optional()})
+    .refine(value => value.amend === true || value.message !== undefined, {message: "A commit needs a message unless it amends."}),
+  /** What a commit of the index (or its amend) would add that should not go in unnoticed: secrets, large files, a protected branch. */
+  z.object({kind: z.literal("commitCheck"), amend: z.boolean().optional()}),
   z.object({kind: z.literal("compare"), base: revision, head: revision}),
+  /** What a new pull request of the current branch starts from (0.21): title, description, template and issue numbers, read locally above `base` (a branch name). */
+  z.object({kind: z.literal("pullDefaults"), forge: z.enum(["github", "gitlab", "gitea", "azure"]), base: branch}),
   z.object({kind: z.literal("switch"), branch}),
   z.object({kind: z.literal("branch"), branch, base: revision}),
   z.object({kind: z.literal("worktree"), destination: path, branch, base: revision.optional()}),
@@ -37,7 +54,8 @@ export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("fastForward")}),
   z.object({kind: z.literal("outgoing")}),
   z.object({kind: z.literal("localOrigin")}),
-  z.object({kind: z.literal("push"), expected: revision, branch, destination: path}),
+  /** `lease` is the hash the remote branch must still be at: the push then replaces it (`--force-with-lease=<ref>:<hash>`). Never without it. */
+  z.object({kind: z.literal("push"), expected: revision, branch, destination: path, lease: revision.optional()}),
   // Merge, rebase and their conflicts (0.10).
   z.object({kind: z.literal("sequence")}),
   z.object({kind: z.literal("mergePreview"), ref: mergeRef, target: revision}),
@@ -52,6 +70,22 @@ export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("take"), path, side: z.enum(["ours", "theirs", "delete"]), expected: token.nullable()}),
   /** Puts the branch back where it was before a finished merge or rebase (ORIG_HEAD), while HEAD is still `expected`. */
   z.object({kind: z.literal("undo"), to: revision, expected: revision}),
+  // Stash (0.19). An entry is named by the hash of its commit, never by `stash@{n}`, which shifts when another is saved or dropped.
+  z.object({kind: z.literal("stashList")}),
+  z.object({kind: z.literal("stashShow"), stash: revision}),
+  z.object({kind: z.literal("stashSave"), message: z.string().trim().min(1).max(500).optional(), mode: z.enum(["all", "untracked", "staged"]), author: author.optional()}),
+  z.object({kind: z.literal("stashApply"), stash: revision}),
+  z.object({kind: z.literal("stashPop"), stash: revision}),
+  z.object({kind: z.literal("stashDrop"), stash: revision}),
+  // Cherry-pick and revert of one commit (0.19). `expected` is the head the owner saw; `mainline` is the parent a merge commit is taken against.
+  z.object({kind: z.literal("cherryPick"), commit: revision, expected: revision, noCommit: z.boolean(), mainline: z.number().int().min(1).max(16).optional(), author: author.optional()}),
+  z.object({kind: z.literal("revert"), commit: revision, expected: revision, noCommit: z.boolean(), mainline: z.number().int().min(1).max(16).optional(), author: author.optional()}),
+  // Local branches (0.19). `expected` is the tip the owner saw; a branch whose tip moved is left alone.
+  z.object({kind: z.literal("branchRename"), branch, to: branch, expected: revision}),
+  /** `force` is `git branch -D`; without it `-d`, which refuses a branch that is not merged. */
+  z.object({kind: z.literal("branchDelete"), branch, expected: revision, force: z.boolean()}),
+  z.object({kind: z.literal("branchCleanup")}),
+  z.object({kind: z.literal("branchCleanupDelete"), branches: z.array(z.object({branch, expected: revision})).min(1).max(200)}),
 ]);
 export type GitAction = z.infer<typeof gitAction>;
 export const gitResult = z.object({
@@ -72,9 +106,31 @@ export const gitResult = z.object({
   raced: z.string().optional(),
   /** What a merge would bring: commits in and out, and the files it would leave in conflict. */
   preview: z.object({incoming: z.number().int(), outgoing: z.number().int(), conflicts: z.array(path), fastForward: z.boolean(), upToDate: z.boolean()}).optional(),
+  /** After an amend: the commit it replaced, and whether that commit had already reached the upstream. */
+  amended: z.object({previous: revision, published: z.boolean()}).optional(),
+  /** Local branches that could go: merged into the main branch or gone on the remote, and those kept out with the reason. */
+  cleanup: z.object({
+    /** The refs a branch counts as merged into, e.g. `origin/main`; null when there is no main branch to compare with. */
+    base: z.string().nullable(),
+    candidates: z.array(z.object({branch: z.string(), tip: revision, reason: z.enum(["merged", "gone"]), upstream: z.string().nullable(),
+      /** Gone on the remote but not merged anywhere here: deleting it loses commits that exist nowhere else. */
+      unmerged: z.boolean()})),
+    skipped: z.array(z.object({branch: z.string(), reason: z.enum(["current", "occupied", "default", "protected"])})),
+  }).optional(),
+  /** What a cleanup deleted, and what it refused. */
+  removed: z.object({deleted: z.array(z.string()),
+    skipped: z.array(z.object({branch: z.string(), reason: z.enum(["current", "occupied", "default", "protected", "stale", "not-candidate"])}))}).optional(),
+  /** The values a new pull request starts from, and what they come from. */
+  defaults: pullDefaults.optional(),
+  /** The commit check: the findings and the hash that confirms exactly them (of the findings, the tree to be committed and the amend flag). */
+  check: z.object({findings: z.array(finding), hash: token, /** How many findings past the shown ones; the hash covers them too. */ omitted: z.number().int().positive().optional()}).optional(),
+  /** The stash entries, newest first. */
+  stashes: z.array(z.object({hash: revision, message: z.string(), date: z.string()})).optional(),
+  /** What an apply or pop did: `applied` is a clean result, `kept` that the entry is still in the list (always after an apply, and after a pop that conflicted). */
+  stashOutcome: z.object({applied: z.boolean(), kept: z.boolean(), conflicts: z.array(path)}).optional(),
   /** One conflicted file: each side whole (null where it has none), Git's merged text with zdiff3 markers, and the file as it is. */
   conflict: z.object({path, ours: z.string().nullable(), base: z.string().nullable(), theirs: z.string().nullable(), merged: z.string().nullable(),
     binary: z.boolean(), current: z.string().nullable(), sha256: token.nullable()}).optional(),
 });
 export type GitResult = z.infer<typeof gitResult>;
-export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict"]);
+export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict", "stashList", "stashShow", "branchCleanup", "commitCheck", "pullDefaults"]);

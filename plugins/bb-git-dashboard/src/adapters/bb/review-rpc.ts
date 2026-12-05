@@ -1,5 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { prAction } from "../../core/pulls/actions.ts";
 import { agentPlan, linkCandidates, projectsOfRepo, spawnHost, type AgentThread } from "../../core/pulls/agent-target.ts";
 import type { FixSubject } from "../../core/pulls/detail.ts";
 import { answerNote, findingsPrompt, fixPrompt, issuePrompt, prPrompts } from "../../core/pulls/prompt.ts";
@@ -68,8 +69,12 @@ export function reviewHandlers(bb: BbPluginApi, deps: {credential(id: string): P
   return {
     prDetail: handle(({accountId, repo, number}: Target) => service.detail(accountId, repo, number)),
     prFiles: handle(({accountId, repo, number}: Target) => service.files(accountId, repo, number)),
-    prPrepare: handle(({accountId, repo, number, action, shown}: Target & {action: Parameters<typeof service.prepare>[3]; shown?: string | null}) =>
-      service.prepare(accountId, repo, number, action, shown)),
+    prPrepare: handle(({accountId, repo, number, action, shown}: Target & {action: unknown; shown?: string | null}) => {
+      // The contract parses the input too; this keeps a flag that is not a boolean from ever reaching a forge request.
+      const parsed = prAction.safeParse(action);
+      if (!parsed.success) throw new Error("INVALID_INPUT");
+      return service.prepare(accountId, repo, number, parsed.data, shown);
+    }),
     prConfirm: handle(({previewId}: {previewId: string}) => service.confirm(previewId)),
     prAsk: handle(ask),
     /** Threads to link the pull request to: its branch thread first, then its project's, then the rest. */

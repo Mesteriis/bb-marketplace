@@ -92,7 +92,7 @@ export function ProjectWorkspace({copies,hosts,subPath,loaded,error,api,onOpen,o
         const registered = await onAttach(copy.hostId,root,copy.projectId);
         onOpen(registered.id);
       })}
-      {section === "History" && <HistoryPanel key={copy.id} api={api.history} copyId={copy.id} graph={historyGraph}/>}
+      {section === "History" && <HistoryPanel key={copy.id} api={api.history} copyId={copy.id} graph={historyGraph} onOpenCode={() => openCopy("Code")}/>}
       {section === "Review" && <ReviewPanel key={copy.id + (reviewFile ?? "")} api={api.review} copyId={copy.id} revision={reviewRevisions[copy.id] ?? 0} initialFile={reviewFile}/>}
       {panel}
       {wizard}
