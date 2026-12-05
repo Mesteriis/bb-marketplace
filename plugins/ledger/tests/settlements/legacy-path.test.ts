@@ -84,3 +84,27 @@ test("оба пути вперемешку: 300,00 новым, 700,00 прежн
   await assert.rejects(legacy("r2"), { message: "Поступление отвязано: свяжите его со счетами через распределение." });
   assert.equal((await call("settlements.check")).ok, true);
 });
+
+test("сверка поступлений прежним путём с серией: квитанция DEAL/2026/3/1 при перенесённом № 3", async t => {
+  const { call, legacy, scope } = await stand(t);
+  await legacy("r1");
+  assert.deepEqual((await call("invoices.documents", { invoiceId })).map((row: any) => [row.number, row.kind, row.on, row.content.minor]),
+    [["DEAL/2026/3/1", "receipt", "2026-11-10", "70000"]]);
+  assert.equal((await call("settlements.check")).ok, true);
+});
+
+test("сверка поступлений прежним путём без серии: связь та же, квитанции нет", async t => {
+  const scope = { clientId: "client", contractId: "deal" };
+  const plain = await settlementStand(t, [{ id: "r1", date: "2026-11-10", amount: "700.00" }], "2026-12-05T10:00:00Z");
+  const db = plain.bb.storage.database() as unknown as ImportDatabase;
+  db.exec("DELETE FROM ledger_invoice_series");
+  await plain.call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
+    importedArchive: "test-archive" });
+  db.exec(`INSERT INTO imported_invoices VALUES
+    ('test-archive', 2026, 3, '2026-10', 'EUR', '70000', X'7B7D', '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', X'25504446', 'x')`);
+  const proposal = { ...scope, operation: { account: plain.account, id: "r1" }, invoice, feeMinor: "0" };
+  const receipt = await plain.call("bank.confirm", { ...proposal, confirmation: (await plain.call("bank.propose", proposal)).token, reason: null });
+  assert.equal(receipt.balance.remainingMinor, "0");
+  assert.equal(Number(db.prepare("SELECT count(*) AS n FROM ledger_invoice_documents").get()?.n ?? 0), 0);
+  await assert.rejects(plain.call("invoices.documents", { invoiceId }), /номер/u);
+});
