@@ -57,6 +57,8 @@ export const invoiceView = z.strictObject({
   state: z.enum(["draft", "issued", "void"]), voided: z.strictObject({ id: z.string(), on: z.iso.date(), reason: z.string() }).nullable(),
   lines: z.array(z.strictObject({ description: z.string(), minor: z.string(), vat: invoiceVat })), note: z.string().nullable(),
   files: z.int().nonnegative(), revision: z.int().nonnegative(),
+  /** An invoice of a month's calculation replaced by the one issued for a newer version: its payments move there. */
+  replacedBy: z.string().optional(),
 });
 export type InvoiceView = z.output<typeof invoiceView>;
 

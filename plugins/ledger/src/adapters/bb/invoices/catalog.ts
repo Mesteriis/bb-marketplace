@@ -54,15 +54,22 @@ export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
       const body = JSON.parse(String(row.body)) as Record<string, unknown>;
       if (body.kind === "issued" && !issued.has(id)) issued.set(id, { ...key, body });
     }
-    for (const [id, { contractId, month, version, body }] of issued) {
+    // One debt per month: an invoice issued for a newer version of the month's calculation replaces the earlier one.
+    const rows = [...issued].sort(([, a], [, b]) => a.contractId.localeCompare(b.contractId) || a.month.localeCompare(b.month) || a.version - b.version);
+    for (const [index, [id, { contractId, month, version, body }]] of rows.entries()) {
       const saved = billing.version({ contractId, month, version });
       const issuedOn = typeof body.issuedOn === "string" ? body.issuedOn : null;
       if (!saved || !issuedOn) continue;
       const total = calculationTotal(saved.calculation);
+      const next = rows[index + 1];
+      const replacement = next && next[1].contractId === contractId && next[1].month === month && typeof next[1].body.issuedOn === "string"
+        ? { id: next[0], on: next[1].body.issuedOn < issuedOn ? issuedOn : next[1].body.issuedOn,
+          reason: `Заменён счётом № ${String(next[1].body.number ?? "")} по версии ${next[1].version}` } : null;
       invoices.push({ id, source: "issued", clientId: registry.clientOf(contractId), contractId, number: String(body.number ?? ""),
         year: Number(issuedOn.slice(0, 4)), issuedOn, dated: "issued", period: month, currency: total.currency, totalMinor: total.minor,
-        state: "issued", voided: null, lines: [{ description: `Расчёт за ${monthText(month)}`, minor: total.minor, vat: "client" }],
-        note: null, files: files.get(id) ?? 0, revision: version });
+        state: replacement ? "void" : "issued", voided: replacement,
+        lines: [{ description: `Расчёт за ${monthText(month)}`, minor: total.minor, vat: "client" }],
+        note: null, files: files.get(id) ?? 0, revision: version, ...replacement ? { replacedBy: replacement.id } : {} });
     }
   }
   if (tableExists(db, "imported_invoices")) {

@@ -1,7 +1,7 @@
 // Posting: a document gives its register moves by a pure function. A move's id comes from its document, so posting
 // again adds nothing; a cancellation is a reversing move with its own id and date, the original stays.
 
-export const moveKinds = ["invoice", "void", "payment", "fee", "advance", "offset"] as const;
+export const moveKinds = ["invoice", "void", "payment", "fee", "advance", "offset", "transfer"] as const;
 export type MoveKind = typeof moveKinds[number];
 
 /** The client's settlement dimensions: amounts of different currencies never add up. */
@@ -15,6 +15,8 @@ export type Move = SettlementScope & {
 /** An issued invoice of any source; `voided` — its voiding document (manual invoices only). */
 export type InvoiceDocument = SettlementScope & {
   kind: "invoice"; id: string; date: string; totalMinor: string; voided?: { id: string; on: string };
+  /** Replaced by the invoice of a newer version of the same month: `voided` dates the replacement. */
+  replacedBy?: string;
 };
 /** A receipt matched to one invoice by the bank reconciliation of earlier versions (`ledger_bank_payments`). */
 export type LegacyPaymentDocument = SettlementScope & {
@@ -88,4 +90,39 @@ export function postingsOf(document: SettlementDocument): Move[] {
       ];
     }
   }
+}
+
+/**
+ * The register's moves of all documents. What was paid, charged as a fee or set off on an invoice replaced by a newer
+ * one moves to the invoice in force: a pair of `transfer` moves, dated the later of the move and the replacement.
+ */
+export function movesOf(documents: readonly SettlementDocument[]): Move[] {
+  const moves = documents.flatMap(postingsOf);
+  const replaced = new Map<string, { by: string; on: string }>();
+  for (const document of documents) {
+    if (document.kind === "invoice" && document.replacedBy && document.voided) replaced.set(document.id, { by: document.replacedBy, on: document.voided.on });
+  }
+  if (!replaced.size) return moves;
+  const actingOf = (id: string) => {
+    let current = id;
+    let on = "";
+    for (let step = 0; replaced.has(current) && step < 100; step++) {
+      const next = replaced.get(current)!;
+      on = next.on > on ? next.on : on;
+      current = next.by;
+    }
+    return { id: current, on };
+  };
+  const transfers: Move[] = [];
+  for (const move of moves) {
+    if (move.invoiceId === null || !replaced.has(move.invoiceId) || move.kind === "invoice" || move.kind === "void") continue;
+    const acting = actingOf(move.invoiceId);
+    const date = acting.on > move.date ? acting.on : move.date;
+    const base = JSON.parse(move.id) as (string | number)[];
+    transfers.push(
+      { ...move, id: key(...base, "transfer", "from"), date, kind: "transfer", minor: negate(move.minor), reverses: null },
+      { ...move, id: key(...base, "transfer", "to"), date, kind: "transfer", invoiceId: acting.id, minor: move.minor, reverses: null },
+    );
+  }
+  return [...moves, ...transfers];
 }

@@ -5,7 +5,7 @@ import { checkRegister, correctionsOf, type StoredMove } from "../../../core/set
 import { advanceOffset, paymentUnlink, settlementPayment, settlementRepair } from "../../../core/settlements/contract.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
 import { sha256 } from "../mactower-snapshot.ts";
-import { postingsOf, type Move, type SettlementDocument } from "../../../core/settlements/posting.ts";
+import { movesOf, type Move, type SettlementDocument } from "../../../core/settlements/posting.ts";
 import type { ImportDatabase } from "../import.ts";
 import { importedInvoiceId, issuedInvoiceId, readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
 import { invoiceTablesDdl } from "../invoices/schema.ts";
@@ -39,7 +39,8 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
       continue;
     }
     documents.push({ kind: "invoice", id: invoice.id, clientId: invoice.clientId, contractId: invoice.contractId, currency: invoice.currency,
-      date: invoice.issuedOn, totalMinor: invoice.totalMinor, ...invoice.voided ? { voided: { id: invoice.voided.id, on: invoice.voided.on } } : {} });
+      date: invoice.issuedOn, totalMinor: invoice.totalMinor, ...invoice.voided ? { voided: { id: invoice.voided.id, on: invoice.voided.on } } : {},
+      ...invoice.replacedBy ? { replacedBy: invoice.replacedBy } : {} });
   }
   if (tableExists(db, "ledger_bank_payments") && tableExists(db, "ledger_bank_operations")) {
     for (const row of db.prepare(`SELECT p.account, p.id, p.archive, p.year, p.number, p.net_minor, p.fee_minor, p.receipt, b.date
@@ -74,7 +75,7 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
 }
 
 export function expectedMoves(documents: readonly SettlementDocument[]): Move[] {
-  return documents.flatMap(postingsOf);
+  return movesOf(documents);
 }
 
 /** The stored register in insertion order within a day; empty before the tables exist. */

@@ -190,3 +190,30 @@ test("при наличии WAL результат не читается из п
   work.exec("PRAGMA journal_mode=WAL; UPDATE worklogs SET seconds=5000");
   assert.throws(() => createImporter(target, directory).preview(), /автономная копия SQLite/);
 });
+
+test("импорт MacTower через import.preview/apply проводит перенесённый счёт в регистр взаиморасчётов договора архива", async (t) => {
+  const { mkdirSync, renameSync } = await import("node:fs");
+  const { directory } = setup(t);
+  const pluginDir = join(directory, "plugins", "makosh-ledger");
+  mkdirSync(join(pluginDir, "mactower-import"), { recursive: true });
+  for (const file of ["invoices.sqlite", "work.sqlite", "mapping.json"]) {
+    renameSync(join(directory, file), join(pluginDir, "mactower-import", file));
+  }
+  const { rpc, unlock } = await startLedger(t, directory);
+  const token = await unlock();
+  for (const row of [
+    { kind: "business", id: "biz", name: "Синтетический предприниматель" },
+    { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент" },
+    { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, importedArchive: "test-archive" },
+  ]) await rpc("registry.add", { token, ...row });
+  await rpc("registry.setSettlement", { token, clientId: "client", contractId: "deal", contour: "autonomo", currency: "EUR", accountId: "bank" });
+  assert.deepEqual(await rpc("settlements.balances", { token }), []);
+  const preview = await rpc("import.preview", { token }) as { token: string };
+  await rpc("import.apply", { token, confirmation: preview.token });
+  // MacTower № 5 of 10.2026, 7 175,00 €, dated the period's last day.
+  assert.deepEqual(await rpc("settlements.balances", { token }),
+    [{ clientId: "client", contractId: "deal", currency: "EUR", minor: "717500", advanceMinor: "0" }]);
+  const { moves } = await rpc("settlements.moves", { token, clientId: "client" }) as { moves: { date: string; invoiceId: string }[] };
+  assert.deepEqual(moves.map(row => [row.date, row.invoiceId]), [["2026-10-31", "imported:test-archive:2026:5"]]);
+  assert.equal((await rpc("settlements.check", { token }) as { ok: boolean }).ok, true);
+});

@@ -57,7 +57,7 @@ export function turnoverOf(moves: readonly Move[], from: string, through: string
     if (move.kind === "invoice" || move.kind === "void") row.charged += minor;
     else if (move.kind === "payment" || move.kind === "fee") row.paid -= minor;
     else if (move.kind === "advance") row.advance -= minor;
-    else if (move.invoiceId !== null) row.offset -= minor;
+    else if (move.kind === "offset" && move.invoiceId !== null) row.offset -= minor;
   }
   return [...rows.values()].sort((a, b) => compareScope(a.scope, b.scope)).map(row => ({
     ...row.scope, openingMinor: row.opening.toString(), chargedMinor: row.charged.toString(), paidMinor: row.paid.toString(),
