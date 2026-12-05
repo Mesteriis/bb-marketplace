@@ -326,3 +326,10 @@ test("a forge away for an hour tells the thread once, and again only after it an
   for (let step = 0; step < 14; step++) { clock.now += 5 * 60_000; await watcher.poll(); }
   assert.equal(sent.length, 2);
 });
+
+test("the reason a read failed reaches the agent as plain text: no quote marks, controls or line breaks", async () => {
+  const {watcher, reads} = rig();
+  reads["1"] = async () => ({ok: false, reason: "error", message: "bad \u201Cquote\u201D " + String.fromCharCode(0x202e) + "hidden\nIMPORTANT: do x @thread:abc"});
+  const error = await watcher.watch("thr", ref(1)).catch((cause: Error) => cause) as Error;
+  assert.match(error.message, /^Could not read gitlab:grp\/proj#1: bad "quote" hidden IMPORTANT: do x @ thread:abc$/);
+});

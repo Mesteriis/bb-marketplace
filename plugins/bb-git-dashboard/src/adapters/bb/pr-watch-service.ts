@@ -3,7 +3,7 @@
 // ports here, so the same service runs over all four forges and over a fake in the tests.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import {
-  baseline, createLocks, describe, failed, MAX_PARALLEL_POLLS, MAX_WATCHES_PER_THREAD, observe, sameWatch, TICK_MS,
+  baseline, createLocks, describe, failed, MAX_PARALLEL_POLLS, MAX_WATCHES_PER_THREAD, observe, plain, sameWatch, TICK_MS,
   wakeMessage, watchKey, watchLabel, watchRecordSchema, type ReadOutcome, type WatchRead, type WatchRecord, type WatchRef,
 } from "../../core/pr-watch.ts";
 
@@ -116,7 +116,7 @@ export function createPrWatcher(deps: WatchDeps) {
           await forget(other.threadId);
         }
         const outcome = await deps.read(ref);
-        if (!outcome.ok) throw new Error(`Could not read ${watchLabel(ref)}: ${outcome.message}`);
+        if (!outcome.ok) throw new Error(`Could not read ${watchLabel(ref)}: ${plain(outcome.message, 200)}`);
         if (outcome.value.state !== "open") throw new Error(`${watchLabel(ref)} is ${outcome.value.state}, so there is nothing to watch.`);
         return withLock(threadId, async () => {
           const existing = await load(recordKey(threadId, ref));

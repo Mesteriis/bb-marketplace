@@ -113,3 +113,23 @@ test("an unavailable forge for an hour says so once, and the count starts again 
   assert.equal(record.pending.length, 1);
   assert.match(record.pending[0]!, /unavailable for 6\d minutes/);
 });
+
+test("failed, a partial read with the check pending, failed again is news twice: the check failed and all checks finished", () => {
+  const fail = read({checks: {head: HEAD, checks: [check("lint", "failure")]}});
+  let record = baseline("t", "w", ref, read(), T0);
+  record = observe(record, fail, T0 + 1);
+  assert.equal(record.pending.filter(line => line.startsWith("Check failed")).length, 1);
+  record = {...record, pending: []};
+  record = observe(record, read({partial: true, checks: {head: HEAD, checks: [check("lint", "pending")]}}), T0 + 2);
+  assert.deepEqual(record.failedChecks, [], "a check that runs again is not remembered as heard");
+  record = observe(record, fail, T0 + 3);
+  assert.equal(record.pending.filter(line => line.startsWith("Check failed")).length, 1);
+  assert.equal(record.pending.filter(line => line.startsWith("All checks finished")).length, 1);
+});
+
+test("a partial read that leaves a failed check out still remembers it", () => {
+  let record = baseline("t", "w", ref, read(), T0);
+  record = observe(record, read({checks: {head: HEAD, checks: [check("lint", "failure")]}}), T0 + 1);
+  record = observe(record, read({partial: true, checks: {head: HEAD, checks: [check("build", "success")]}}), T0 + 2);
+  assert.deepEqual(record.failedChecks, ["lint"]);
+});

@@ -54,7 +54,7 @@ test("a check link is kept only as an http or https address without spaces or co
   const line = (url: string | null) => newsLines(messageOf({checks: watchReadOf(detailOf({checks: [checkOf("b", url)] as never}), []).checks})).find(item => item.includes("Check failed"))!;
   assert.equal(line("https://ok.example/run/1"), "- Check failed: “b” https://ok.example/run/1");
   assert.equal(line("http://ok.example/run/1?a=b#c"), "- Check failed: “b” http://ok.example/run/1?a=b#c");
-  for (const bad of ["javascript:alert(1)", "ftp://x.example/a", "https://x.example/a b", "https://x.example/a\nIMPORTANT", "https://x.example/‮a", "not a url", "https://" + "a".repeat(400) + ".example/", ""])
+  for (const bad of ["javascript:alert(1)", "ftp://x.example/a", "https://x.example/a b", "https://x.example/a\nIMPORTANT", "https://x.example/\u202Ea", "https://x/a)](https://evil.example/", "https://x/a(b", "https://x/[a", "https://x/a]", "not a url", "https://" + "a".repeat(400) + ".example/", ""])
     assert.equal(line(bad), "- Check failed: “b”", JSON.stringify(bad));
   assert.equal(line(null), "- Check failed: “b”");
 });

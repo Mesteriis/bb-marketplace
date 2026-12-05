@@ -113,9 +113,9 @@ const cut = (line: string, max: number) => { const chars = [...line]; return cha
 export const plain = (text: string, max: number) => cut(tidy(text.replace(QUOTES, '"').replace(THREAD_REFERENCE, "@ ")), max);
 /** A quoted datum. */
 export const quote = (text: string, max = MAX_QUOTE) => "“" + plain(text, max) + "”";
-/** A link kept only as an http or https address of a sane length with no space, control or quote character; else null. */
+/** A link kept only as an http or https address of a sane length with no space, control, quote or bracket character (a parenthesis or bracket could end a markdown link and start another); else null. */
 export function safeUrl(url: string | null | undefined, max = 160): string | null {
-  if (!url || [...url].length > max || /[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}"“”<>`]/u.test(url) || /@thread:/i.test(url)) return null;
+  if (!url || [...url].length > max || /[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}"“”<>`()[\]]/u.test(url) || /@thread:/i.test(url)) return null;
   try { const parsed = new URL(url); return parsed.protocol === "http:" || parsed.protocol === "https:" ? url : null; } catch { return null; }
 }
 /** A message line cut to `max`; a quote the cut left open is closed again, within `max`. */
@@ -233,10 +233,12 @@ function checkNews(record: WatchRecord, checks: WatchChecks, partial: boolean) {
   const settled = finished(checks) && record.settledHead !== checks.head;
   if (settled) events.push(finishedLine(checks));
   const present = new Set(checks.checks.map(check => check.id));
+  // A check that runs again is no longer "heard", also in a read that left other checks out.
+  const running = new Set(checks.checks.filter(check => check.state === "pending").map(check => check.id));
   return {
     events,
     // A part that could not be read leaves checks out: they are not cleared, so they are not heard again.
-    failedChecks: partial ? union([...heard], sameHead ? record.failedChecks : []) : [...heard].filter(id => present.has(id)),
+    failedChecks: partial ? union([...heard], sameHead ? record.failedChecks.filter(id => !running.has(id)) : []) : [...heard].filter(id => present.has(id)),
     settledHead: checksRunning(checks) ? null : settled ? checks.head : record.settledHead,
   };
 }
