@@ -5,7 +5,7 @@ import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { requireIssueDay as requireSharedIssueDay, requireOperationDay } from "./issue-day.ts";
 import { issueTimingWarnings } from "../../../core/invoices/issue-timing.ts";
 import {
-  invoiceRectification, invoiceTotal, invoiceVoid, lineVatOf, minorText, manualInvoice, retentionOf, manualInvoiceFields, manualView, rectificationAmount, type InvoiceView, type ManualInvoice, type ManualInvoiceFields,
+  invoiceRectification, invoiceTotal, invoiceVoid, lineVatOf, minorText, manualInvoice, retentionOf, suplidosOf, manualInvoiceFields, manualView, rectificationAmount, type InvoiceView, type ManualInvoice, type ManualInvoiceFields,
 } from "../../../core/invoices/model.ts";
 import { calculationTotal } from "../../../core/billing/calculation.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
@@ -91,7 +91,10 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
     const retention = kind === "es_business" && !contractRetention(invoice.fields.contractId)
       ? ["Удержание IRPF по договору не задано: клиент-предприниматель в Испании удерживает его с гонорара (15 %, 7 % в первые годы — ст. 95 RIRPF). "
         + "Задайте ставку в карточке договора или выпустите без удержания."] : [];
-    return [...issueTimingWarnings({ issuedOn: invoice.fields.issuedOn, operationOn: invoice.fields.operationOn, period: invoice.fields.period,
+    const unset = invoice.fields.lines.filter(line => line.compensation && !line.compensationKind).map(line => `Компенсация «${line.description}»: `
+      + "не указано, suplido ли это (расход от имени и по поручению клиента — вне базы IVA, ст. 78.Tres.3.º LIVA) или перевыставляемая затрата "
+      + "(входит в базу IVA и в доход). Пока не указано, строка идёт как затрата.");
+    return [...unset, ...issueTimingWarnings({ issuedOn: invoice.fields.issuedOn, operationOn: invoice.fields.operationOn, period: invoice.fields.period,
       business: kind === undefined || kind.endsWith("_business") }), ...retention];
   }
 
@@ -331,7 +334,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         const rate = contractRetention(invoice.fields.contractId);
         const issued = manualInvoice.parse({ ...invoice, state: "issued", issuedAt: now(), issuedBy: actor.id, number,
           vat: lineVatOf(invoice, domesticClients(db)(invoice.fields.clientId)), parties: prints.snapshot(view(invoice)),
-          ...rate ? { retention: { rate, minor: retentionOf(invoiceTotal(invoice.fields.lines), rate) } } : {} });
+          ...rate ? { retention: { rate, minor: retentionOf((BigInt(invoiceTotal(invoice.fields.lines)) - suplidosOf(invoice.fields.lines)).toString(), rate) } } : {} });
         rewrite.run(issued.state, JSON.stringify(issued), id);
         postSettlements(db, now());
         // K1c: the printed invoice is made now, in the issue's transaction: if it cannot be made, nothing is issued.

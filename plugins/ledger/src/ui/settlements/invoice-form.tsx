@@ -13,7 +13,9 @@ type Line = { key: number; kind: "markup" | "other" | "calculation" | "compensat
   /** A line of the month's calculation keeps its month and version (the sum is the calculation's, not typed). */
   calculation?: { month: string; version: number };
   /** A compensation line names the expense; its sum is the expense's. */
-  compensation?: { projectId: string; expenseId: string } };
+  compensation?: { projectId: string; expenseId: string };
+  /** A suplido (in the client's name, out of the IVA base) or a rebilled cost; "" — not set. */
+  compensationKind?: "suplido" | "rebilled" | "" };
 /** Kinds the form adds by hand; the month's calculation comes from «Счёт из закрытого месяца», compensations from expenses. */
 const kindLabels: Record<"markup" | "other", string> = { markup: "Надбавка по согласованию с клиентом", other: "Прочее" };
 export type DueExpense = { projectId: string; expenseId: string; supplier: string; date: string; minor: string };
@@ -38,7 +40,7 @@ export function InvoiceForm({ clientId, contractId, currency, busy, onSave, onCa
     kind: line.kind === "calculation" || line.kind === "compensation" || line.kind === "markup" ? line.kind : "other",
     description: line.description, amount: amountText(line.minor), vat: line.vat, rate: (line.rate ?? "21") as VatRate,
     ...line.calculation ? { calculation: line.calculation } : {},
-    ...line.compensation ? { compensation: line.compensation } : {} }))
+    ...line.compensation ? { compensation: line.compensation, compensationKind: line.compensationKind ?? "" } : {} }))
     : [{ key: 1, kind: "other", description: "", amount: "", vat: "client", rate: "21" }]);
   const [expense, setExpense] = useState("");
   const taken = new Set(lines.flatMap(line => line.compensation ? [`${line.compensation.projectId}\u0000${line.compensation.expenseId}`] : []));
@@ -51,7 +53,7 @@ export function InvoiceForm({ clientId, contractId, currency, busy, onSave, onCa
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const parsed = lines.map(line => ({ kind: line.kind, description: line.description.trim(), minor: parseAmount(line.amount), vat: line.vat, rate: line.rate,
-      calculation: line.calculation, compensation: line.compensation }));
+      calculation: line.calculation, compensation: line.compensation, compensationKind: line.compensationKind }));
     if (parsed.some(line => !line.description || !line.minor)) {
       setError("У каждой строки нужны описание и сумма больше нуля.");
       return;
@@ -63,7 +65,8 @@ export function InvoiceForm({ clientId, contractId, currency, busy, onSave, onCa
       period: period || null, currency: String(form.get("currency")) as ManualInvoiceFields["currency"], note: String(form.get("note") ?? "").trim(),
       lines: parsed.map(line => ({ kind: line.kind, description: line.description, minor: line.minor!, vat: line.vat,
         ...line.vat === "domestic" ? { rate: line.rate } : {}, ...line.calculation ? { calculation: line.calculation } : {},
-        ...line.compensation ? { compensation: line.compensation } : {} })) });
+        ...line.compensation ? { compensation: line.compensation } : {},
+        ...line.compensation && line.compensationKind ? { compensationKind: line.compensationKind } : {} })) });
   }
 
   return <form className="ledger-settlement-form" aria-label={draft ? "Черновик счёта" : "Новый счёт"} onSubmit={submit}>
@@ -94,6 +97,13 @@ export function InvoiceForm({ clientId, contractId, currency, busy, onSave, onCa
           <Field label="IVA">{control => <select {...control} value={line.vat}
             onChange={event => change(line.key, { vat: event.target.value as Line["vat"] })}>
             {invoiceVat.options.map(vat => <option key={vat} value={vat}>{vatLabels[vat]}</option>)}</select>}</Field>
+          {line.kind === "compensation" && <Field label="Вид компенсации" hint="Suplido — оплачено от имени и по поручению клиента: вне базы IVA">
+            {control => <select {...control} value={line.compensationKind ?? ""}
+              onChange={event => change(line.key, { compensationKind: event.target.value as Line["compensationKind"] })}>
+              <option value="">Не задано</option>
+              <option value="suplido">Suplido (от имени клиента)</option>
+              <option value="rebilled">Перевыставляемая затрата</option>
+            </select>}</Field>}
           {line.vat === "domestic" && <Field label="Ставка IVA">{control => <select {...control} value={line.rate}
             onChange={event => change(line.key, { rate: event.target.value as VatRate })}>
             {vatRates.map(rate => <option key={rate} value={rate}>{rate} %</option>)}</select>}</Field>}
@@ -112,7 +122,7 @@ export function InvoiceForm({ clientId, contractId, currency, busy, onSave, onCa
             const chosen = free.find(row => `${row.projectId}\u0000${row.expenseId}` === expense);
             if (!chosen) return;
             setLines(rows => [...rows, { key: nextKey(), kind: "compensation", description: `Компенсация: ${chosen.supplier}`, amount: amountText(chosen.minor),
-              vat: "client", rate: "21", compensation: { projectId: chosen.projectId, expenseId: chosen.expenseId } }]);
+              vat: "client", rate: "21", compensation: { projectId: chosen.projectId, expenseId: chosen.expenseId }, compensationKind: "" }]);
             setExpense("");
           }}>Добавить компенсацию</Button>
         </div>}

@@ -51,6 +51,11 @@ export const invoiceLine = z.strictObject({
   rate: vatRate.optional(),
   /** An expense «к компенсации» this line bills: it counts as billed and closes when the invoice is paid in full. */
   compensation: z.strictObject({ projectId: expense.shape.projectId, expenseId: expense.shape.id }).optional(),
+  /**
+   * What a compensation is (tax audit 23): `suplido` — paid in the client's name and on its order, out of the IVA base
+   * (LIVA art. 78.Tres.3.º); `rebilled` — the owner's cost billed on, in the base by the line's regime. Absent — not set.
+   */
+  compensationKind: z.enum(["suplido", "rebilled"]).optional(),
 });
 export type InvoiceLine = z.output<typeof invoiceLine>;
 
@@ -73,6 +78,8 @@ const linesAgree = <T extends z.ZodType<FieldsBase>>(schema: T) => schema.refine
   .refine(value => new Set(value.lines.flatMap(line => line.compensation ? [JSON.stringify(line.compensation)] : [])).size
   === value.lines.filter(line => line.compensation).length, { message: "Расход указан в счёте дважды." })
   .refine(value => value.lines.every(line => line.rate === undefined || line.vat === "domestic"), { message: "Ставка IVA — только у строки с IVA." })
+  .refine(value => value.lines.every(line => line.compensationKind === undefined || line.compensation),
+    { message: "Вид компенсации (suplido или затрата) — только у строки компенсации расхода." })
   .refine(value => !(value as { operationOn?: string | null; issuedOn?: string }).operationOn
     || (value as { operationOn: string }).operationOn <= (value as { issuedOn: string }).issuedOn,
   { message: "Дата операции позже даты выпуска: счёт на аванс в Ledger пока не выпускается." })
@@ -112,6 +119,11 @@ export const retentionRates = ["15", "7"] as const;
 export const retentionRate = z.enum(retentionRates);
 export const invoiceRetention = z.strictObject({ rate: retentionRate, minor: z.string().regex(/^(0|[1-9][0-9]{0,10})$/) });
 export type InvoiceRetention = z.output<typeof invoiceRetention>;
+
+/** The sum of the suplidos among the lines (tax audit 23). */
+export function suplidosOf(lines: readonly Pick<InvoiceLine, "minor" | "compensationKind">[]) {
+  return lines.reduce((sum, line) => sum + (line.compensationKind === "suplido" ? BigInt(line.minor) : 0n), 0n);
+}
 
 /** The retention of a base at a rate, rounded to the cent half away from zero (as IVA). */
 export function retentionOf(baseMinor: string, rate: (typeof retentionRates)[number]) {
@@ -202,6 +214,8 @@ export const invoiceView = z.strictObject({
     calculation: z.strictObject({ month: z.string(), version: z.int() }).optional(),
     /** A compensation line: the expense it bills (a draft keeps it when edited). */
     compensation: z.strictObject({ projectId: z.string(), expenseId: z.string() }).optional(),
+    /** A compensation's kind (tax audit 23): a suplido out of the base, or a rebilled cost. */
+    compensationKind: z.enum(["suplido", "rebilled"]).optional(),
     /** Spanish IVA of the line: the rate and the sum (fixed at issue; estimated on a draft). */
     rate: vatRate.nullable().optional(), vatMinor: z.string().optional() })), note: z.string().nullable(),
   /** The base before IVA when the total holds Spanish IVA or a retention. */
@@ -225,6 +239,7 @@ export function invoiceTotal(lines: readonly Pick<InvoiceLine, "minor">[]) {
 export function lineVatOf(invoice: Pick<ManualInvoice, "fields" | "vat">, domesticClient: boolean): LineVat[] {
   if (invoice.vat) return invoice.vat;
   return invoice.fields.lines.map(line => {
+    if (line.compensationKind === "suplido") return { rate: null, vatMinor: "0" };
     const rate = line.vat === "domestic" ? line.rate ?? "21" : line.vat === "client" && domesticClient ? "21" : null;
     return { rate, vatMinor: rate ? vatOf(line.minor, rate) : "0" };
   });
@@ -256,15 +271,17 @@ export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, f
   void code;
   const reference = invoice.number ? formatInvoiceNumber(invoice.number) : undefined;
   const vat = lineVatOf(invoice, domesticClient);
-  const base = BigInt(invoiceTotal(fields.lines));
+  // Suplidos (tax audit 23) are out of the base: the client pays them as they were, with no IVA and no retention.
+  const suplidos = suplidosOf(fields.lines);
+  const base = BigInt(invoiceTotal(fields.lines)) - suplidos;
   const iva = vat.reduce((sum, line) => sum + BigInt(line.vatMinor), 0n);
-  const last = !voided && invoice.state === "issued" && correctedToZero((base + iva).toString(), rectifications) ? rectifications.at(-1)! : null;
+  const last = !voided && invoice.state === "issued" && correctedToZero((base + iva + suplidos).toString(), rectifications) ? rectifications.at(-1)! : null;
   return {
     id: `manual:${invoice.id}`, source: "manual", clientId: fields.clientId, contractId: fields.contractId, number,
     ...reference ? { reference } : {},
     year: Number(fields.issuedOn.slice(0, 4)), issuedOn: fields.issuedOn, dated: "issued", period: fields.period, currency: fields.currency,
     ...fields.operationOn ? { operationOn: fields.operationOn } : {},
-    totalMinor: (base + iva - BigInt(invoice.retention?.minor ?? "0")).toString(), state: voided || last ? "void" : invoice.state,
+    totalMinor: (base + iva + suplidos - BigInt(invoice.retention?.minor ?? "0")).toString(), state: voided || last ? "void" : invoice.state,
     voided: voided ? { id: voided.id, on: voided.on, reason: voided.reason,
       ...voided.number ? { reference: formatInvoiceNumber({ ...voided.number, rectification: true }) } : {},
       ...voided.amountMinor ? { amountMinor: voided.amountMinor } : {} }
@@ -273,6 +290,7 @@ export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, f
     lines: fields.lines.map((line, index) => ({ kind: lineKindOf(line), description: line.description, minor: line.minor, vat: line.vat,
       ...line.calculation ? { calculation: line.calculation } : {},
       ...line.compensation ? { compensation: line.compensation } : {},
+      ...line.compensationKind ? { compensationKind: line.compensationKind } : {},
       ...vat[index].rate ? { rate: vat[index].rate, vatMinor: vat[index].vatMinor } : {} })),
     note: fields.note || null, files, revision: invoice.revision, ...iva || invoice.retention ? { baseMinor: base.toString() } : {},
     ...invoice.retention ? { retention: invoice.retention } : {},
@@ -287,8 +305,9 @@ export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, f
  */
 export function vatSalesOf(invoice: Pick<ManualInvoice, "fields" | "vat">, domesticClient: boolean) {
   const vat = lineVatOf(invoice, domesticClient);
-  return invoice.fields.lines.map((line, index) => ({ index, vat: vat[index].rate ? "domestic" as const : line.vat,
-    minor: line.minor, rate: vat[index].rate, vatMinor: vat[index].vatMinor }));
+  // A suplido is the client's money, not the owner's operation (tax audit 23): no sale in 303 or 349.
+  return invoice.fields.lines.flatMap((line, index) => line.compensationKind === "suplido" ? [] : [{ index, vat: vat[index].rate ? "domestic" as const : line.vat,
+    minor: line.minor, rate: vat[index].rate, vatMinor: vat[index].vatMinor }]);
 }
 
 /** What a rectification of lines (their signed bases) takes off with the IVA fixed at issue; each line keeps ≥ 0. */

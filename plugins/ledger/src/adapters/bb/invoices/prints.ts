@@ -73,7 +73,8 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     if (!text(business?.address)) missing.push(`адрес предпринимателя «${named(business)}» (ст. 6.1.e RD 1619/2012)`);
     if (!text(business?.taxId)) missing.push(`NIF предпринимателя «${named(business)}» (ст. 6.1.d)`);
     if (!text(client?.address)) missing.push(`адрес клиента «${named(client)}» (ст. 6.1.e)`);
-    const regimes = invoice.lines.map(line => lineRegime(line, forms.treatment));
+    // A suplido has no regime of its own (tax audit 23): it is out of the IVA base.
+    const regimes = invoice.lines.filter(line => line.compensationKind !== "suplido").map(line => lineRegime(line, forms.treatment));
     if (regimes.includes("eu_b2b") && !text(client?.taxId)) missing.push(`NIF-IVA клиента «${named(client)}» — у строки с инверсией (ст. 6.1.m)`);
     // Tax audit 19: an operation in Spain for a business or professional names the recipient's NIF (art. 6.1.d).
     if (text(client?.taxKind) === "es_business" && !text(client?.taxId)) missing.push(`NIF клиента «${named(client)}» — клиент-предприниматель в Испании (ст. 6.1.d)`);

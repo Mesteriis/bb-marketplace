@@ -151,3 +151,35 @@ test("налоговый аудит 24: удержание IRPF 15 % по дог
   const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(fourth.rows.filter((row: any) => row.kind === "sale").map((row: any) => [row.baseMinor, row.outputMinor]), [["100000", "21000"]]);
 });
+
+test("налоговый аудит 23: компенсация 100 € — suplido вне базы IVA (ст. 78.Tres.3.º LIVA), перевыставляемая затрата — с IVA; вид не задан — предупреждение", async t => {
+  const { call, issue } = await spanishStand(t, []);
+  const expense = { projectId: "_general", supplier: "Синтетический перевозчик", category: "other", date: "2026-11-03", minor: "10000", currency: "EUR",
+    basis: "Оплачено от имени клиента по его поручению" };
+  await call("expenses.create", { expense: { ...expense, id: "s-1" }, clientId: "client" });
+  await call("expenses.create", { expense: { ...expense, id: "r-1" }, clientId: "client" });
+  await call("expenses.create", { expense: { ...expense, id: "w-1" }, clientId: "client" });
+  await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, irpfRetention: "15" });
+  const work = { description: "Honorarios", minor: "100000", vat: "domestic", rate: "21" };
+  const compensation = (expenseId: string, compensationKind?: string) => ({ description: "Billete a cargo del cliente", minor: "10000", vat: "client",
+    compensation: { projectId: "_general", expenseId }, ...compensationKind ? { compensationKind } : {} });
+  const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields: { clientId: "client", contractId: "deal", issuedOn: "2026-12-01",
+    period: null, currency: "EUR", note: "", lines: [work, compensation("w-1")] } });
+  assert.deepEqual((await call("invoices.previewIssue", { id: draft.id.slice("manual:".length) })).warnings,
+    ["Компенсация «Billete a cargo del cliente»: не указано, suplido ли это (расход от имени и по поручению клиента — вне базы IVA, ст. 78.Tres.3.º LIVA) "
+      + "или перевыставляемая затрата (входит в базу IVA и в доход). Пока не указано, строка идёт как затрата."]);
+  // Suplido: no IVA, out of the base of 303, of the retention and of the income; the client pays it in full.
+  const suplido = await issue("2026-12-01", [work, compensation("s-1", "suplido")]);
+  assert.deepEqual([suplido.baseMinor, suplido.totalMinor, suplido.retention], ["100000", "116000", { rate: "15", minor: "15000" }]);
+  const printed = await call("invoices.print", { id: suplido.id });
+  const { text: pages } = await extractText(await getDocumentProxy(new Uint8Array(Buffer.from(printed.contentBase64, "base64"))), { mergePages: true });
+  const lines = String(pages).split("\n").map(line => line.trim());
+  for (const line of ["Suplido: art. 78.Tres.3.º Ley 37/1992, fuera de la base imponible", "Base imponible total: 1000,00 EUR", "Cuota de IVA: 210,00 EUR",
+    "Suplidos: 100,00 EUR", "Total factura: 1310,00 EUR", "Retención IRPF 15 %: -150,00 EUR", "Total a pagar: 1160,00 EUR"]) assert.ok(lines.includes(line), line);
+  // A rebilled cost: its IVA by the client (Spanish — 21 %), in the base.
+  const rebilled = await issue("2026-12-02", [compensation("r-1", "rebilled")]);
+  assert.deepEqual([rebilled.baseMinor, rebilled.totalMinor], ["10000", "10600"]);
+  const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(fourth.rows.filter((row: any) => row.kind === "sale").map((row: any) => [row.baseMinor, row.outputMinor]),
+    [["100000", "21000"], ["10000", "2100"]]);
+});

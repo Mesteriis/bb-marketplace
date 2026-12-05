@@ -56,8 +56,9 @@ function vatRow(line: { vat: string; rate?: string | null }, quota: string | nul
 function lineRows(invoice: InvoiceView, parties: FormParties) {
   return invoice.lines.flatMap(line => [
     `- ${line.description}`,
-    `  Base imponible: ${money(line.minor, invoice.currency)}`,
-    vatRow(line, line.vatMinor ?? null, invoice.currency, parties.treatment),
+    ...line.compensationKind === "suplido" ? [`  Importe: ${money(line.minor, invoice.currency)}`,
+      "  Suplido: art. 78.Tres.3.º Ley 37/1992, fuera de la base imponible"]
+      : [`  Base imponible: ${money(line.minor, invoice.currency)}`, vatRow(line, line.vatMinor ?? null, invoice.currency, parties.treatment)],
   ]);
 }
 
@@ -65,6 +66,7 @@ function lineRows(invoice: InvoiceView, parties: FormParties) {
 export function invoiceForm(invoice: InvoiceView, parties: FormParties) {
   const base = invoice.baseMinor ?? invoice.totalMinor;
   const retained = invoice.retention?.minor ?? "0";
+  const suplidos = invoice.lines.reduce((sum, line) => sum + (line.compensationKind === "suplido" ? BigInt(line.minor) : 0n), 0n);
   return [
     "FACTURA",
     `Número: ${invoice.reference ?? invoice.number}`,
@@ -79,7 +81,8 @@ export function invoiceForm(invoice: InvoiceView, parties: FormParties) {
     ...lineRows(invoice, parties),
     "",
     `Base imponible total: ${money(base, invoice.currency)}`,
-    `Cuota de IVA: ${money((BigInt(invoice.totalMinor) + BigInt(retained) - BigInt(base)).toString(), invoice.currency)}`,
+    `Cuota de IVA: ${money((BigInt(invoice.totalMinor) + BigInt(retained) - BigInt(base) - suplidos).toString(), invoice.currency)}`,
+    ...suplidos ? [`Suplidos: ${money(suplidos.toString(), invoice.currency)}`] : [],
     `Total factura: ${money((BigInt(invoice.totalMinor) + BigInt(retained)).toString(), invoice.currency)}`,
     // The client's IRPF retention (tax audit 24): withheld from the fee, paid by the client to the treasury.
     ...invoice.retention ? [`Retención IRPF ${invoice.retention.rate} %: -${money(invoice.retention.minor, invoice.currency)}`,
