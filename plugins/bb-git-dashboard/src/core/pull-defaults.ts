@@ -22,6 +22,8 @@ export const pullDefaults = z.object({
     /** The ref the commits were counted above; null when the base is not known here. */
     base: z.string().nullable(),
     commits: z.number().int().nonnegative(),
+    /** Issue numbers found past the twenty that are listed and written as closing lines. */
+    moreCloses: z.number().int().nonnegative(),
   }),
 });
 export type PullDefaults = z.infer<typeof pullDefaults>;
@@ -30,6 +32,7 @@ export const TEMPLATE_LIMIT = 64 * 1024;
 const TITLE_LIMIT = 220;
 const BODY_LIMIT = 8000;
 const LISTED_COMMITS = 30;
+const CLOSING_LINES = 20;
 const COMMIT_BODY_LIMIT = 600;
 const typePrefix = /^(?:feature|fix|bugfix|hotfix|chore)\//;
 const keyword = "(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)";
@@ -44,19 +47,29 @@ export function branchTitle(branch: string): string {
     .replace(/-(?=[0-9a-f]{7,40}$)(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]+$/i, "");
   if (!stripped) return branch.slice(0, TITLE_LIMIT);
   const named = stripped;
-  const withoutNumber = named.replace(/^(?:(?:issue|gh)[-_])?\d+(?:[-_]+|$)/i, "");
+  const lead = leadingNumber(named);
+  const withoutNumber = lead ? named.slice(lead.length).replace(/^[-_]+/, "") : named;
   const words = (withoutNumber || named).replace(/[-_]+/g, " ").trim();
   return (words ? capitalized(words) : branch).slice(0, TITLE_LIMIT);
 }
 
 const unique = (numbers: number[]) => [...new Set(numbers)];
 
+/** The issue number a name starts with (`123-…`, `issue-123`, `gh-123`) and how many characters it takes; a year such as `2024-q4-…` or `2025-01-…` is not one. */
+function leadingNumber(name: string): {number: number; length: number} | null {
+  const match = /^((?:issue|gh)[-_])?(\d{1,7})(?:[-_]|$)/i.exec(name);
+  if (!match) return null;
+  const digits = match[2]!;
+  const year = !match[1] && digits.length === 4 && Number(digits) >= 1990 && Number(digits) <= 2100 && /^-(?:q\d|\d{2})/i.test(name.slice(digits.length));
+  return year ? null : {number: Number(digits), length: (match[1]?.length ?? 0) + digits.length};
+}
+
 /** Issue numbers a branch name carries: `123-…`, `issue-123`, `gh-123`, also behind a type prefix. */
 export function branchIssues(branch: string): number[] {
   const rest = branch.replace(typePrefix, "");
   const found: number[] = [];
-  const leading = /^(?:(?:issue|gh)[-_])?(\d{1,7})(?:[-_]|$)/i.exec(rest);
-  if (leading) found.push(Number(leading[1]));
+  const leading = leadingNumber(rest);
+  if (leading) found.push(leading.number);
   for (const match of rest.matchAll(/(?:^|[-_/])(?:issue|gh)[-_](\d{1,7})(?!\d)/gi)) found.push(Number(match[1]));
   return unique(found);
 }
@@ -72,6 +85,11 @@ export function commitIssues(messages: string[]): number[] {
 
 const closingAt = (number: number) => new RegExp("\\b" + keyword + "\\b\\s*:?\\s+#" + number + "(?!\\d)", "i");
 export const hasClosing = (body: string, number: number) => closingAt(number).test(body);
+/** Whether the closing statement for `number` is absent, is a line the check box can take out (`on`), or stands inside other text (`inline`) where it cannot. */
+export function closingState(body: string, number: number): "off" | "on" | "inline" {
+  if (!hasClosing(body, number)) return "off";
+  return hasClosing(toggleClosing(body, number, false), number) ? "inline" : "on";
+}
 const closingLine = (number: number) => new RegExp("^\\s*" + keyword + "\\s*:?\\s+#" + number + "\\s*$", "i");
 const anyClosingLine = new RegExp("^\\s*" + keyword + "\\s*:?\\s+#\\d+\\s*$", "i");
 
@@ -131,8 +149,10 @@ const azureReason = "Azure DevOps links work items with AB#n, a different thing 
 
 /** The title, description and closing lines of a new pull request from what the branch holds. `total` counts all commits above the base; `commits` may hold fewer. */
 export function buildPullDefaults(input: {forge: Forge; branch: string; total: number; commits: Commit[]; template: {path: string; text: string} | null;
-  others: string[]; base: string | null}): PullDefaults {
-  const {forge, branch, total, commits, template, others, base} = input;
+  others: string[]; base: string | null;
+  /** Messages of further commits that are looked at for issue numbers only (the newest ones of a long branch). */
+  scanned?: Commit[]}): PullDefaults {
+  const {forge, branch, total, commits, template, others, base, scanned = []} = input;
   const single = total === 1 ? commits[0]?.subject.trim() : "";
   const title = single ? single.slice(0, TITLE_LIMIT) : branchTitle(branch);
   const templateText = template?.text.replace(/\r\n/g, "\n").trimEnd() ?? "";
@@ -141,9 +161,12 @@ export function buildPullDefaults(input: {forge: Forge; branch: string; total: n
   const text = usable ? templateText : listed;
   const found: PullDefaults["closes"] = [
     ...branchIssues(branch).map(number => ({number, source: "branch" as const})),
-    ...commitIssues(commits.map(commit => commit.subject + "\n" + commit.body)).map(number => ({number, source: "commit" as const})),
+    ...commitIssues([...commits, ...scanned].map(commit => commit.subject + "\n" + commit.body)).map(number => ({number, source: "commit" as const})),
   ].filter((row, index, all) => all.findIndex(other => other.number === row.number) === index);
   const closing = forge === "azure" ? "none" as const : "closes" as const;
+  // Twenty numbers at most are offered and written; the rest are counted in the basis, not put in the text.
+  const moreCloses = Math.max(0, found.length - CLOSING_LINES);
+  found.length = Math.min(found.length, CLOSING_LINES);
   const lines = closing === "none" ? [] : found.filter(row => !hasClosing(text, row.number)).map(row => "Closes #" + row.number);
   const tail = lines.join("\n");
   const room = BODY_LIMIT - (tail ? tail.length + 2 : 0);
@@ -153,7 +176,7 @@ export function buildPullDefaults(input: {forge: Forge; branch: string; total: n
     title, body: head && tail ? head + "\n\n" + tail : head || tail,
     template: usable && template ? template.path : null, otherTemplates: others,
     closes: found, closing, closingReason: closing === "none" ? azureReason : null,
-    basis: {title: single ? "commit" : "branch", body: usable ? "template" : listed ? "commits" : "empty", base, commits: total},
+    basis: {title: single ? "commit" : "branch", body: usable ? "template" : listed ? "commits" : "empty", base, commits: total, moreCloses},
   };
 }
 

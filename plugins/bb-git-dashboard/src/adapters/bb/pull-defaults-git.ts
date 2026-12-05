@@ -2,8 +2,11 @@ import { buildPullDefaults, templateChoice, templateLocations, TEMPLATE_LIMIT, t
 import type { Forge } from "../../core/pulls/model.ts";
 import type { GitRun } from "./git-process.ts";
 
-/** Commits read for their messages (the closing keywords); the description lists the first thirty of them. */
+/** The newest commits whose messages are searched for closing keywords; the description lists the first thirty of the branch, from its start. */
 const MESSAGE_LIMIT = 500;
+const LISTED = 30;
+/** Output cap for the list of commit hashes of a branch: its oldest ones come first, so a cut loses the newest only. */
+const HASH_LIST_LIMIT = 4 * 1024 * 1024;
 const missing = [0, 1, 128];
 
 /** The ref a pull request's base is counted from: the remote's branch of that name, else the local one; null when this copy has neither. */
@@ -15,11 +18,27 @@ async function resolveBase(git: GitRun, name: string): Promise<{ref: string; sha
   return null;
 }
 
+type Message = {subject: string; body: string};
+
+/** Subject and body of the commits a `git log` selection names, in the order Git gives them. */
+async function messages(git: GitRun, selection: string[]): Promise<Message[]> {
+  const log = await git(["log", "--no-show-signature", "--format=%x1e%s%x1f%b", ...selection], {limit: 4 * 1024 * 1024, truncate: true});
+  return log.text.split("\x1e").filter(Boolean).map(record => {
+    const [subject = "", body = ""] = record.split("\x1f");
+    return {subject: subject.trim(), body: body.trim()};
+  });
+}
+
 /** The templates that exist at `at`, among the places the forge looks in, and the first readable one. */
 async function readTemplate(git: GitRun, forge: Forge, at: string) {
   const {files, dir} = templateLocations(forge);
-  const {text} = await git(["ls-tree", "-r", "-z", "--name-only", at, "--", ...files, ...(dir ? [dir] : [])], {codes: missing, limit: 1024 * 1024});
-  const {path, others} = templateChoice(forge, text.split("\0").filter(Boolean));
+  const {text} = await git(["ls-tree", "-r", "-z", at, "--", ...files, ...(dir ? [dir] : [])], {codes: missing, limit: 1024 * 1024});
+  // Only regular files are templates: a symbolic link (mode 120000) would be read as the text of its target's name, a submodule is not a file.
+  const regular = text.split("\0").flatMap(entry => {
+    const match = /^(100644|100755) blob [0-9a-f]+\t([\s\S]+)$/.exec(entry);
+    return match ? [match[2]!] : [];
+  });
+  const {path, others} = templateChoice(forge, regular);
   const candidates = path === null ? [] : [path, ...others];
   for (const [index, candidate] of candidates.entries()) {
     const size = await git(["cat-file", "-s", at + ":" + candidate], {codes: missing});
@@ -40,15 +59,15 @@ export async function pullDefaultsGit(git: GitRun, forge: Forge, baseName: strin
   if (!branch) throw new Error("STALE_HEAD");
   const base = await resolveBase(git, baseName);
   let total = 0;
-  const commits: {subject: string; body: string}[] = [];
+  let commits: Message[] = [];
+  let scanned: Message[] = [];
   if (base) {
     total = Number((await git(["rev-list", "--count", base.sha + "..HEAD"])).text.trim()) || 0;
-    const log = await git(["log", "--reverse", "--no-show-signature", "-n", String(MESSAGE_LIMIT), "--format=%x1e%s%x1f%b", base.sha + "..HEAD"], {limit: 4 * 1024 * 1024, truncate: true});
-    for (const record of log.text.split("\x1e").filter(Boolean)) {
-      const [subject = "", body = ""] = record.split("\x1f");
-      commits.push({subject: subject.trim(), body: body.trim()});
-    }
+    // The list starts at the branch's first commit; messages of the newest ones are searched too, so an issue closed in either is found.
+    const hashes = (await git(["rev-list", "--reverse", base.sha + "..HEAD"], {limit: HASH_LIST_LIMIT, truncate: true})).text.split("\n").filter(line => /^[0-9a-f]{40,64}$/.test(line)).slice(0, LISTED);
+    if (hashes.length) commits = await messages(git, ["--no-walk=unsorted", ...hashes]);
+    if (total > LISTED) scanned = await messages(git, ["-n", String(MESSAGE_LIMIT), base.sha + "..HEAD"]);
   }
   const {template, others} = await readTemplate(git, forge, base?.sha ?? "HEAD");
-  return buildPullDefaults({forge, branch, total, commits, template, others, base: base?.ref ?? null});
+  return buildPullDefaults({forge, branch, total, commits, scanned, template, others, base: base?.ref ?? null});
 }

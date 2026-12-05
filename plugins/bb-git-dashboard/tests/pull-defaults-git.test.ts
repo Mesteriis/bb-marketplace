@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -30,7 +30,7 @@ test("one commit above the base gives its subject as the title and no template m
   git("switch", "-qc", "feature/login-page");
   commit("Add the login page");
   const result = await defaults();
-  assert.deepEqual([result.title, result.body, result.template, result.basis], ["Add the login page", "- Add the login page", null, { title: "commit", body: "commits", base: "main", commits: 1 }]);
+  assert.deepEqual([result.title, result.body, result.template, result.basis], ["Add the login page", "- Add the login page", null, { title: "commit", body: "commits", base: "main", commits: 1, moreCloses: 0 }]);
 });
 
 test("several commits give the branch title, the list oldest first with bodies, and issue numbers from the branch and the messages", async () => {
@@ -118,4 +118,43 @@ test("the read is local to the repository and allowed to an agent with read perm
   assert.equal(agentAllows(action, "none"), false);
   assert.equal(gitAction.safeParse({ kind: "pullDefaults", forge: "svn", base: "main" }).success, false);
   assert.equal(gitAction.safeParse({ kind: "pullDefaults", forge: "github", base: "--upload-pack=x" }).success, false);
+});
+
+test("a template that is a symbolic link is not read as the text of the link", async () => {
+  write("target.txt", "linked text\n");
+  symlinkSync("target.txt", join(root, "pull_request_template.md"));
+  git("add", "-A"); git("commit", "-qm", "Link as template");
+  git("switch", "-qc", "work");
+  commit("One");
+  const result = await defaults();
+  assert.deepEqual([result.template, result.basis.body, result.body.includes("target.txt")], [null, "commits", false]);
+});
+
+test("a real template next to a symbolic link one is the one used, and the link is not listed", async () => {
+  write("target.txt", "linked text\n");
+  symlinkSync("target.txt", join(root, "pull_request_template.md"));
+  write("docs/pull_request_template.md", "real\n");
+  git("add", "-A"); git("commit", "-qm", "Templates");
+  git("switch", "-qc", "work");
+  const result = await defaults();
+  assert.deepEqual([result.template, result.otherTemplates, result.body], ["docs/pull_request_template.md", [], "real"]);
+});
+
+test("a branch of 600 commits lists from its first commit, and finds an issue closed in an old one", async () => {
+  git("switch", "-qc", "work");
+  const parent = git("rev-parse", "main");
+  let stream = "";
+  for (let index = 1; index <= 600; index++) {
+    const message = index === 10 ? "c10\n\nCloses #77" : "c" + index;
+    stream += "commit refs/heads/work\ncommitter F <f@example.invalid> " + (1_700_000_000 + index) + " +0000\ndata " + Buffer.byteLength(message) + "\n" + message + "\n"
+      + (index === 1 ? "from " + parent + "\n" : "") + "M 100644 inline f.txt\ndata " + String(index).length + "\n" + index + "\n\n";
+  }
+  execFileSync("git", ["fast-import", "--quiet"], { cwd: root, input: stream });
+  git("reset", "-q", "--hard", "work");
+  const result = await defaults();
+  const lines = result.body.split("\n");
+  assert.deepEqual([result.basis.commits, lines.length, lines[0], lines[1], lines[9], lines[10], lines[11], lines.at(-2), lines.at(-1)],
+    [600, 32, "- c1", "- c2", "- c10", "  Closes #77", "- c11", "- c30", "…and 570 more"]);
+  assert.deepEqual(result.closes, [{ number: 77, source: "commit" }]);
+  assert.equal(result.title, "Work");
 });

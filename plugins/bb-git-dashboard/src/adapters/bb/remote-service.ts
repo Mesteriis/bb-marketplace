@@ -4,9 +4,10 @@ import { z } from "zod";
 import { accountCheck, checkConnection } from "./connection.ts";
 import type { AccountCheck } from "../../core/connections/health.ts";
 import type { ConnectionInput } from "../../core/connection.ts";
-import { account, type CatalogPage } from "../../core/providers.ts";
+import { account, type CatalogPage, type Provider, type Repo } from "../../core/providers.ts";
 import { remoteRequest, type Preview, type RemoteOutcome } from "../../core/publication.ts";
 import { CodedError, failureFor, type Copy } from "../../core/workspace.ts";
+import { newDraftTitle } from "../../core/pulls/draft-title.ts";
 import { createLimitation, reviewerProblem } from "../../core/pulls/capabilities.ts";
 import { provider } from "./provider.ts";
 import type { RepositorySection } from "../../core/repository-features.ts";
@@ -21,6 +22,18 @@ const catalogKey = (id: string, page: number) => "catalog/" + id + "/" + page;
 const remoteLog = "remote-operation/";
 const ttl = 5 * 60_000;
 type Target = {accountId:string; repoId:string};
+const pause = (ms:number) => new Promise<void>(resolve => setTimeout(resolve,ms));
+/**
+ * A pull request that has only just been created may not show its head yet (GitLab): it is read again, up to three more
+ * times, 500 ms apart, while that is empty. A head that differs is not waited for; the review request then refuses it.
+ */
+async function headShown(api:Pick<Provider,"pull">, repo:Repo, number:number) {
+  for (let attempt = 0; attempt <= 3; attempt++) {
+    const current = await api.pull(repo,number).catch(() => null);
+    if (current?.head.sha) return;
+    if (attempt < 3) await pause(500);
+  }
+}
 /** Reviewer names as asked, each once (user names do not differ by case). */
 const reviewerNames = (names: string[] | undefined) => (names ?? []).filter((name,index,all) => all.findIndex(other => other.toLowerCase() === name.toLowerCase()) === index);
 
@@ -252,7 +265,9 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
           if (reviewerProblem(selected.kind,reviewers)) throw new CodedError("INVALID_INPUT","Azure DevOps requests a reviewer by identifier (a GUID), not by user name.");
           if (await api.branch(repo,command.head) !== command.expected) throw new Error("STALE_HEAD");
           base = await api.branch(repo,command.base);
-          lines.push(repo.path + ":" + command.head + " @ " + command.expected,repo.path + ":" + command.base + " @ " + base,command.title);
+          // The title as it goes out: a draft on Gitea or GitLab is marked in it.
+          const sent = command.draft && (selected.kind === "gitea" || selected.kind === "gitlab") ? newDraftTitle(selected.kind,command.title) : command.title;
+          lines.push(repo.path + ":" + command.head + " @ " + command.expected,repo.path + ":" + command.base + " @ " + base,sent);
           if (command.draft) lines.push("Draft · yes");
           if (reviewers.length) lines.push("Reviewers · " + reviewers.join(", "));
         } else {
@@ -302,6 +317,7 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
             if (command.kind === "create" && result.outcome === "completed" && reviewerNames(command.reviewers).length) {
               // The pull request exists from here on: a reviewer that cannot be requested is reported, it never undoes it.
               const reviewers:{added:string[];failed:{name:string;code:string}[]} = {added:[],failed:[]};
+              await headShown(latest.api,repo,result.number);
               for (const name of reviewerNames(command.reviewers)) {
                 try { await latest.api.mutate(repo,{kind:"review",number:result.number,expected:command.expected,reviewer:name}); reviewers.added.push(name); }
                 catch (error) { reviewers.failed.push({name,code:failureFor(error,"PROVIDER_UNAVAILABLE").code}); }

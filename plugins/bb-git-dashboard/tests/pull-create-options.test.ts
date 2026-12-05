@@ -209,3 +209,67 @@ test("Azure reviewers that are not identifiers are refused before anything is cr
   assert.deepEqual([result.ok, result.ok ? "" : result.code], [false, "INVALID_INPUT"]);
   assert.deepEqual(written(s), []);
 });
+
+// ---- a draft mark already typed is not doubled
+
+test("a title that already carries a draft mark gets the forge's mark once", async () => {
+  const gitea: Account = { kind: "gitea", id: "gt", label: "GT", origin: "https://git.example.org", organization: "", username: "me" };
+  const gitlab: Account = { kind: "gitlab", id: "gl", label: "GL", origin: "https://gitlab.example.org", organization: "", username: "octo" };
+  const titles = async (account: Account, route: string, id: string, branchBody: object, typed: string[]) => {
+    const { api, sent } = forge(account, call => call.path === route ? Response.json(branchBody) : call.method === "POST" ? Response.json({ number: 4, iid: 4 }) : undefined);
+    for (const title of typed) await api.mutate(repoOf(account, "o/r", id), { ...create, title, draft: true });
+    return posts(sent).map(call => call.body.title);
+  };
+  assert.deepEqual(await titles(gitea, "/api/v1/repos/o/r/branches/topic", "1", { commit: { id: head } }, ["WIP: x", "[wip] x", "Draft: x", "[Draft]  WIP: x", "wip:x", "Wipe x"]),
+    ["WIP: x", "WIP: x", "WIP: x", "WIP: x", "WIP: x", "WIP: Wipe x"]);
+  assert.deepEqual(await titles(gitlab, "/api/v4/projects/42/repository/branches/topic", "42", { commit: { id: head } }, ["Draft: x", "[Draft] x", "(Draft) x", "WIP: x", "draft:x", "Drafts x"]),
+    ["Draft: x", "Draft: x", "Draft: x", "Draft: x", "Draft: x", "Draft: Drafts x"]);
+});
+
+test("the preview shows the title as it will be sent, with the mark", async t => {
+  const s = stand(giteaRoutes());
+  const { result } = await prepared(s, { draft: true, title: "WIP: Add it" }, t);
+  assert.ok(result.ok);
+  const lines = result.ok ? result.value.lines : [];
+  assert.ok(lines.includes("WIP: Add it") && !lines.includes("Add it") && !lines.some(line => line.startsWith("WIP: WIP")), lines.join("|"));
+  const plain = await prepared(stand(giteaRoutes()), { draft: true }, t);
+  assert.ok(plain.result.ok && plain.result.value.lines.includes("WIP: Add it"));
+  const ready = await prepared(stand(giteaRoutes()), {}, t);
+  assert.ok(ready.result.ok && ready.result.value.lines.includes("Add it"));
+});
+
+// ---- a pull request that has just been created may not show its head yet
+
+const readOf = (sha: string) => ({ number: 5, title: "Add it", state: "open", head: { ref: "topic", sha, repo: { full_name: "me/notes" } }, base: { ref: "main", sha: base, repo: { full_name: "me/notes" } } });
+async function createdWith(heads: (read: number) => string, t: { mock: { method: Function } }) {
+  let reads = 0;
+  const routes = (call: Sent) => {
+    if (call.method === "GET" && call.path.endsWith("/pulls/5")) { reads++; return Response.json(readOf(heads(reads))); }
+    return giteaRoutes()(call);
+  };
+  const s = stand(routes);
+  const { result } = await prepared(s, { reviewers: ["ann"] }, t);
+  assert.ok(result.ok);
+  const outcome = await s.service.publish(result.ok ? result.value.id : "");
+  assert.ok(outcome.ok);
+  return { value: outcome.ok ? outcome.value : undefined, reads: () => reads, s };
+}
+
+test("an empty head right after creation is read again, up to three times, before the reviewer is requested", async t => {
+  const done = await createdWith(read => read <= 2 ? "" : head, t);
+  assert.deepEqual([done.value?.status, done.value?.code, done.value?.reviewers], ["completed", undefined, { added: ["ann"], failed: [] }]);
+  assert.equal(done.reads(), 4);
+});
+
+test("a head that stays empty leaves the pull request created and names the reviewer that was not added", async t => {
+  const done = await createdWith(() => "", t);
+  assert.deepEqual([done.value?.status, done.value?.pullNumber, done.value?.code, done.value?.reviewers], ["completed", 5, "OUTCOME_PARTIAL", { added: [], failed: [{ name: "ann", code: "STALE_HEAD" }] }]);
+  assert.equal(done.reads(), 5);
+  assert.equal(written(done.s).includes("POST /pulls/5/requested_reviewers"), false);
+});
+
+test("a head that differs is not waited for", async t => {
+  const done = await createdWith(() => "c".repeat(40), t);
+  assert.deepEqual([done.value?.code, done.value?.reviewers?.failed[0]?.code], ["OUTCOME_PARTIAL", "STALE_HEAD"]);
+  assert.equal(done.reads(), 2);
+});

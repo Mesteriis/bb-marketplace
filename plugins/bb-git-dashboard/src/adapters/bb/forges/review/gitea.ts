@@ -1,3 +1,4 @@
+import { draftPrefix, markDraft, unmarkDraft } from "../../../../core/pulls/draft-title.ts";
 import { partial } from "../../../../core/partial.ts";
 import type { PrAction } from "../../../../core/pulls/actions.ts";
 import { ownComments, type Comment, type PrDetail, type Reviewer, type Thread, type TimelineEntry } from "../../../../core/pulls/detail.ts";
@@ -9,7 +10,6 @@ import { array, client, object, segment, sha, text, type Json } from "../../prov
 import { inBatches } from "../inbox/shared.ts";
 import { ownLinks, repoParts } from "./shared.ts";
 
-const draftPrefix = /^\s*(?:WIP:|\[WIP\])\s*/i;
 const reviewState: Record<string, string> = {APPROVED: "APPROVED", REQUEST_CHANGES: "CHANGES_REQUESTED", COMMENT: "COMMENTED"};
 const reviewEvent = {COMMENT: "COMMENT", APPROVE: "APPROVED", REQUEST_CHANGES: "REQUEST_CHANGES"} as const;
 const statusOf = (state: string): CheckStatus => ["failure", "error"].includes(state) ? "failing" : state === "success" ? "passing" : state === "pending" ? "pending" : "skipped";
@@ -97,7 +97,7 @@ export function giteaReview(account: Account, token: string, path: string, send:
       const detail: PrDetail = {
         forge: "gitea", id: String(raw.id ?? ""), headSha: head, viewer, notices, number, title: text(raw.title), url: text(raw.html_url), repo: path, author,
         authorAvatarUrl: null, state: merged ? "MERGED" : raw.state === "open" ? "OPEN" : "CLOSED",
-        isDraft: raw.draft === true || draftPrefix.test(text(raw.title)), headRefName: text(object(raw.head).ref), baseRefName: text(object(raw.base).ref),
+        isDraft: raw.draft === true || draftPrefix.gitea.test(text(raw.title)), headRefName: text(object(raw.head).ref), baseRefName: text(object(raw.base).ref),
         onDefaultBranch: text(object(raw.base).ref) === text(object(object(raw.base).repo).default_branch), stackedOn: null,
         changedFiles: Number(raw.changed_files) || 0, pendingReviewId: null, additions: Number(raw.additions) || 0, deletions: Number(raw.deletions) || 0,
         reviewDecision: states.includes("CHANGES_REQUESTED") ? "CHANGES_REQUESTED" : states.includes("APPROVED") ? "APPROVED" : requested.length ? "REVIEW_REQUIRED" : null,
@@ -135,10 +135,10 @@ export function giteaReview(account: Account, token: string, path: string, send:
         case "lineComment": await write("POST", pull + "/reviews", {event: "COMMENT", body: "", commit_id: current.headSha, comments: [anchor(action)]}); break;
         case "review": await write("POST", pull + "/reviews", {event: reviewEvent[action.event], body: action.body, commit_id: current.headSha, comments: action.comments.map(anchor)}); break;
         case "requestReviewer": await write("POST", pull + "/requested_reviewers", {reviewers: [action.reviewer]}); break;
-        case "editTitle": await write("PATCH", pull, {title: current.isDraft ? "WIP: " + action.title.replace(draftPrefix, "") : action.title}); break;
+        case "editTitle": await write("PATCH", pull, {title: current.isDraft ? markDraft("gitea", action.title) : action.title}); break;
         case "editBody": await write("PATCH", pull, {body: action.body}); break;
         // Gitea marks a draft by the title's WIP: prefix.
-        case "draft": await write("PATCH", pull, {title: action.draft ? "WIP: " + current.title.replace(draftPrefix, "") : current.title.replace(draftPrefix, "")}); break;
+        case "draft": await write("PATCH", pull, {title: action.draft ? markDraft("gitea", current.title) : unmarkDraft("gitea", current.title)}); break;
         case "state": await write("PATCH", pull, {state: action.open ? "open" : "closed"}); break;
         case "merge": await write("POST", pull + "/merge", {Do: action.method, head_commit_id: current.headSha}); break;
         case "deleteComment":

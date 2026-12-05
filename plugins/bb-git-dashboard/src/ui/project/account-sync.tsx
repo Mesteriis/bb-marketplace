@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { hasClosing, parseReviewers, toggleClosing, type PullDefaults } from "../../core/pull-defaults.ts";
+import { closingState, parseReviewers, toggleClosing, type PullDefaults } from "../../core/pull-defaults.ts";
 import { createLimitation } from "../../core/pulls/capabilities.ts";
 import type { Forge } from "../../core/pulls/model.ts";
 import type { Preview, RemoteOutcome } from "../../core/publication.ts";
@@ -120,8 +120,12 @@ export function CreatePullDialog({branch, head, base: initialBase, sync, read, o
         {defaults.otherTemplates.length > 0 && " " + t("pg.pr-templates-other", {list: defaults.otherTemplates.join(", ")})}</p>}
       {closing.length > 0 && <fieldset className="git-pr-closes">
         <legend>{t("pg.pr-closes")}</legend>
-        {closing.map(row => <label key={row.number} className="git-check-row"><input type="checkbox" checked={hasClosing(body, row.number)}
-          onChange={event => { typed.current.body = true; setBody(toggleClosing(body, row.number, event.target.checked)); }}/> {t("pg.pr-closes-line", {n: row.number})}</label>)}
+        {closing.map(row => {
+          const state = closingState(body, row.number);
+          return <label key={row.number} className="git-check-row" title={state === "inline" ? t("pg.pr-closes-inline") : undefined}><input type="checkbox" checked={state !== "off"} disabled={state === "inline"}
+            onChange={event => { typed.current.body = true; setBody(toggleClosing(body, row.number, event.target.checked)); }}/> {t("pg.pr-closes-line", {n: row.number})}{state === "inline" ? " — " + t("pg.pr-closes-inline") : ""}</label>;
+        })}
+        {defaults && defaults.basis.moreCloses > 0 && <p className="g-muted">{t("pg.pr-closes-more", {n: defaults.basis.moreCloses})}</p>}
       </fieldset>}
       {defaults?.closing === "none" && defaults.closes.length > 0 && <p className="g-muted">{t("pg.pr-closes-none", {list: defaults.closes.map(row => "#" + row.number).join(", ")})}</p>}
       <label className="git-check-row"><input type="checkbox" checked={draft && !draftLimit} disabled={draftLimit !== null} title={draftLimit ?? undefined} onChange={event => setDraft(event.target.checked)}/> {t("pg.pr-draft")}</label>

@@ -1,3 +1,4 @@
+import { markDraft, unmarkDraft } from "../../../../core/pulls/draft-title.ts";
 import { partial } from "../../../../core/partial.ts";
 import type { PrAction } from "../../../../core/pulls/actions.ts";
 import { ownComments, type Comment, type PrDetail, type Reviewer, type Thread, type TimelineEntry } from "../../../../core/pulls/detail.ts";
@@ -10,7 +11,6 @@ import { gitlabProject } from "../gitlab-provider.ts";
 import { inOrder, ownLinks, repoParts } from "./shared.ts";
 
 const maxPages = 20;
-const draftPrefix = /^\s*(?:\[Draft\]|\(Draft\)|Draft:)\s*/i;
 const pipelineStatus = (status: string): CheckStatus =>
   status === "failed" ? "failing" : status === "success" ? "passing" : ["skipped", "canceled", "manual"].includes(status) ? "skipped" : "pending";
 
@@ -150,10 +150,10 @@ export function gitlabReview(account: Account, token: string, path: string, send
           await http(target, {method: "PUT", body: {reviewer_ids: [...new Set([...existing, user.id as number])]}});
           break;
         }
-        case "editTitle": await http(target, {method: "PUT", body: {title: current.isDraft ? "Draft: " + action.title.replace(draftPrefix, "") : action.title}}); break;
+        case "editTitle": await http(target, {method: "PUT", body: {title: current.isDraft ? markDraft("gitlab", action.title) : action.title}}); break;
         case "editBody": await http(target, {method: "PUT", body: {description: action.body}}); break;
         // GitLab has no draft field to write: the state is the title's Draft: prefix.
-        case "draft": await http(target, {method: "PUT", body: {title: action.draft ? "Draft: " + current.title.replace(draftPrefix, "") : current.title.replace(draftPrefix, "")}}); break;
+        case "draft": await http(target, {method: "PUT", body: {title: action.draft ? markDraft("gitlab", current.title) : unmarkDraft("gitlab", current.title)}}); break;
         case "state": await http(target, {method: "PUT", body: {state_event: action.open ? "reopen" : "close"}}); break;
         case "merge": {
           if (action.method === "rebase") throw new Error("PROVIDER_UNSUPPORTED");
