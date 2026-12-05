@@ -155,11 +155,44 @@ export async function requestJson(auth: JiraAuth, suffix: string, init: RequestI
   if (response.status === 204) {
     return undefined;
   }
+  const text = await readBoundedText(response);
   try {
-    return await response.json();
+    return JSON.parse(text);
   } catch {
     throw new DomainError("http", "The Jira server returned an unexpected response");
   }
+}
+
+/** Largest Jira response body read into memory. */
+export const JIRA_RESPONSE_MAX_BYTES = 8 * 1024 * 1024;
+const TOO_LARGE = "The Jira server returned too much data";
+
+async function readBoundedText(response: Response): Promise<string> {
+  const announced = Number(response.headers.get("Content-Length"));
+  if (Number.isFinite(announced) && announced > JIRA_RESPONSE_MAX_BYTES) throw new DomainError("http", TOO_LARGE);
+  if (response.body === null) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > JIRA_RESPONSE_MAX_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new DomainError("http", TOO_LARGE);
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    if (error instanceof DomainError) throw error;
+    throw new DomainError("http", "The Jira server returned an unexpected response");
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(bytes);
 }
 
 function textOf(value: unknown): string {
@@ -197,11 +230,17 @@ function descriptionText(value: unknown): string {
   return "";
 }
 
+const ADF_DEPTH_MAX = 40;
+
+/** Plain text of an ADF tree. Nodes deeper than ADF_DEPTH_MAX are dropped and
+ * collection stops once the text exceeds the description bound. */
 function adfToPlainText(doc: unknown): string {
   const parts: string[] = [];
-  const visit = (node: unknown): void => {
+  let length = 0;
+  const visit = (node: unknown, depth: number): void => {
+    if (depth > ADF_DEPTH_MAX || length > DESCRIPTION_MAX) return;
     if (Array.isArray(node)) {
-      for (const item of node) visit(item);
+      for (const item of node) visit(item, depth + 1);
       return;
     }
     if (node === null || typeof node !== "object") return;
@@ -210,11 +249,11 @@ function adfToPlainText(doc: unknown): string {
     const isBlock =
       type === "paragraph" || type === "heading" || type === "listItem" || type === "bulletList" ||
       type === "orderedList" || type === "codeBlock" || type === "blockquote";
-    if (typeof obj.text === "string") parts.push(obj.text);
-    if (Array.isArray(obj.content)) for (const child of obj.content) visit(child);
-    if (isBlock) parts.push("\n");
+    if (typeof obj.text === "string") { parts.push(obj.text); length += obj.text.length; }
+    if (Array.isArray(obj.content)) for (const child of obj.content) visit(child, depth + 1);
+    if (isBlock) { parts.push("\n"); length += 1; }
   };
-  visit(doc);
+  visit(doc, 0);
   return parts.join("").replace(/\n{3,}/g, "\n\n").trim();
 }
 

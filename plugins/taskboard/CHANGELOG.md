@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bound Jira input: response bodies over 8 MiB are refused and ADF text deeper than 40 levels is dropped, so a hostile server cannot exhaust memory or the stack.
+
 - Add the read-only `jira_issue` agent tool: comments, attachment metadata, links, parent and subtasks of a Jira task, marked untrusted.
 
 - Stop reloads caused by host RPC wrapper replacement or opening task details; limit project choices to assigned work.
