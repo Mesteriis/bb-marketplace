@@ -21,26 +21,37 @@ const cell = (row: Cell[] | undefined, column: number) => textOf(row?.[column]).
 export const santanderHeaderRow = (rows: Cell[][]) =>
   rows.findIndex(row => titles.every((title, index) => cell(row, index) === title));
 
+/** A cell quoted in a refusal: long digit runs (a card, an account) keep their last four digits, at most 40 characters. */
+function quoted(text: string) {
+  const hidden = text.replace(/\d[\d -]{6,}\d/gu, run => {
+    const digits = run.replace(/\D/gu, "");
+    return digits.length >= 8 ? `•• ${digits.slice(-4)}` : run;
+  });
+  return hidden.length > 40 ? `${hidden.slice(0, 40)}…` : hidden;
+}
+
 /** «−1.234,56» → -123456n; U+2212 and ASCII minus alike, thousands by dots. */
 function minorOf(text: string, what: string, line: number) {
   const match = /^([−-]?)(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})$/u.exec(text);
-  if (!match) throw invalid(`Некорректная ${what} в строке ${line}: «${text}».`);
+  if (!match) throw invalid(`Некорректная ${what} в строке ${line}: «${quoted(text)}».`);
   const value = BigInt(match[2].replaceAll(".", "") + match[3]);
   return match[1] ? -value : value;
 }
 
-function day(text: string, line: number) {
-  const match = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(text);
+/** An operation's date is exactly «dd/mm/yyyy»; the header's export time may follow its date after a space («05/12/2026 | 12:20:11»). */
+function day(text: string, line: number, timed = false) {
+  const match = (timed ? /^(\d{2})\/(\d{2})\/(\d{4})(?:\s|$)/u : /^(\d{2})\/(\d{2})\/(\d{4})$/u).exec(text);
   const iso = match && `${match[3]}-${match[2]}-${match[1]}`;
   if (!iso || Number.isNaN(Date.parse(`${iso}T00:00:00Z`)) || new Date(`${iso}T00:00:00Z`).toISOString().slice(0, 10) !== iso) {
-    throw invalid(`Некорректная дата в строке ${line}: «${text}».`);
+    throw invalid(`Некорректная дата в строке ${line}: «${quoted(text)}».`);
   }
   return iso;
 }
 
-/** Card numbers keep their last four digits: the bank's «*693836» as well as the full number. */
+/** Card numbers keep their last four digits: the bank's «TARJETA *693836» or «TARJ. :*693836» as well as the full number. A
+ * starred number elsewhere («STORE*1234567», a merchant's name) is left as it is. */
 function describe(concept: string) {
-  const starred = /\btarj/iu.test(concept) ? concept.replace(/\*(\d{4,})\b/gu, (_, digits: string) => `•• ${digits.slice(-4)}`) : concept;
+  const starred = concept.replace(/(\bTARJ(?:ETA\b|\.)\s*:?\s*|:)\*(\d{4,})\b/giu, (_, lead: string, digits: string) => `${lead}•• ${digits.slice(-4)}`);
   return maskCards(starred).slice(0, 4096);
 }
 
@@ -67,7 +78,7 @@ export function parseSantanderRows(account: string, rows: Cell[][], options: { i
   if (options.iban && compactIban(options.iban) !== iban) {
     throw invalid(`Выписка от другого счёта: IBAN в файле оканчивается на ${iban.slice(-4)}, у счёта — на ${compactIban(options.iban).slice(-4)}.`);
   }
-  const exported = day(cell(dated.row, 3), dated.line);
+  const exported = day(cell(dated.row, 3), dated.line, true);
   const stated = /^(\S+)\s+([A-Z]{3})$/.exec(cell(saldo?.row, 3));
   if (!saldo || !stated) throw invalid("В шапке выписки Santander нет остатка счёта.");
   const [, statedText, statedCurrency] = stated;
