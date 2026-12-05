@@ -1,0 +1,30 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { gitAction, reads, type GitAction } from "../src/core/git.ts";
+import { agentAllows } from "../src/core/agent-policy.ts";
+
+const kinds = gitAction.options.map(option => option.shape.kind.value as GitAction["kind"]);
+// What an agent may run beyond reads, written out: a new kind is refused until someone adds it here on purpose.
+const agentWrites = ["hunk", "stage", "commit"];
+
+test("an agent runs every read with read permission and no write", () => {
+  for (const kind of kinds.filter(kind => reads.has(kind))) {
+    assert.equal(agentAllows({kind} as GitAction, "read"), true, kind);
+    assert.equal(agentAllows({kind} as GitAction, "write"), true, kind);
+    assert.equal(agentAllows({kind} as GitAction, "none"), false, kind);
+  }
+});
+
+test("an agent is refused every write except stage, hunk and its own commit", () => {
+  for (const kind of kinds.filter(kind => !reads.has(kind))) {
+    for (const permission of ["none", "read", "write"] as const) {
+      assert.equal(agentAllows({kind} as GitAction, permission), permission === "write" && agentWrites.includes(kind), kind + " with " + permission);
+    }
+  }
+});
+
+test("the new local actions are refused to an agent, even with write permission", () => {
+  const owners = ["stashSave", "stashApply", "stashPop", "stashDrop"];
+  for (const kind of owners) assert.equal(agentAllows({kind} as GitAction, "write"), false, kind);
+  for (const kind of ["stashList", "stashShow"]) assert.equal(agentAllows({kind} as GitAction, "read"), true, kind);
+});

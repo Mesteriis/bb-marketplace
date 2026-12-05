@@ -131,12 +131,12 @@ export function Worktree({copy, host, run, refresh, loadOperations, attach, pin,
       onChanged={reread} onDismiss={() => setRaced(null)}/>}
     {state && sequence && <SequenceBar sequence={sequence} state={state} run={run} onError={report} onResolve={setResolving}
       onChanged={() => { setResolving(null); reread(); }}/>}
-    {resolving && sequence && <ConflictEditor key={resolving} path={resolving} kind={sequence.kind} run={run} onError={report}
+    {resolving && <ConflictEditor key={resolving} path={resolving} kind={sequence?.kind ?? "loose"} run={run} onError={report}
       onChanged={reread} onClose={() => setResolving(null)}/>}
     <div role="tabpanel" id={id + "panel"} aria-labelledby={id + view} className="git-code-panel">
       {!state ? <p className="g-muted" role="status">{t("pg.reading")}</p>
         : view === "changes" ? <Changes initialPath={initialPath} state={state} sequence={sequence} run={run} pending={pending} revision={revision + refresh} act={act} actAll={actAll}
-          onResolve={setResolving} onError={report} openReview={openReview} canPush={canPush} onCommitted={pushToo => { if (pushToo) void askPush(); }}/>
+          onResolve={setResolving} onError={report} onChanged={reread} openReview={openReview} canPush={canPush} onCommitted={pushToo => { if (pushToo) void askPush(); }}/>
         : view === "branches" ? (detail?.text !== undefined
           ? <Branches text={detail.text} state={state} sequence={sequence} run={run} pending={pending} act={act} onError={report} creating={creating} onCreating={setCreating}
             onChanged={result => { reread(); setRaced(result.raced ? {sha: result.raced, made: result.head ?? null} : null); if (result.sequence?.conflicts.length) setResolving(result.sequence.conflicts[0]!.path); }}/>

@@ -52,6 +52,13 @@ export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("take"), path, side: z.enum(["ours", "theirs", "delete"]), expected: token.nullable()}),
   /** Puts the branch back where it was before a finished merge or rebase (ORIG_HEAD), while HEAD is still `expected`. */
   z.object({kind: z.literal("undo"), to: revision, expected: revision}),
+  // Stash (0.19). An entry is named by the hash of its commit, never by `stash@{n}`, which shifts when another is saved or dropped.
+  z.object({kind: z.literal("stashList")}),
+  z.object({kind: z.literal("stashShow"), stash: revision}),
+  z.object({kind: z.literal("stashSave"), message: z.string().trim().min(1).max(500).optional(), mode: z.enum(["all", "untracked", "staged"]), author: author.optional()}),
+  z.object({kind: z.literal("stashApply"), stash: revision}),
+  z.object({kind: z.literal("stashPop"), stash: revision}),
+  z.object({kind: z.literal("stashDrop"), stash: revision}),
 ]);
 export type GitAction = z.infer<typeof gitAction>;
 export const gitResult = z.object({
@@ -72,9 +79,13 @@ export const gitResult = z.object({
   raced: z.string().optional(),
   /** What a merge would bring: commits in and out, and the files it would leave in conflict. */
   preview: z.object({incoming: z.number().int(), outgoing: z.number().int(), conflicts: z.array(path), fastForward: z.boolean(), upToDate: z.boolean()}).optional(),
+  /** The stash entries, newest first. */
+  stashes: z.array(z.object({hash: revision, message: z.string(), date: z.string()})).optional(),
+  /** What an apply or pop did: `applied` is a clean result, `kept` that the entry is still in the list (always after an apply, and after a pop that conflicted). */
+  stashOutcome: z.object({applied: z.boolean(), kept: z.boolean(), conflicts: z.array(path)}).optional(),
   /** One conflicted file: each side whole (null where it has none), Git's merged text with zdiff3 markers, and the file as it is. */
   conflict: z.object({path, ours: z.string().nullable(), base: z.string().nullable(), theirs: z.string().nullable(), merged: z.string().nullable(),
     binary: z.boolean(), current: z.string().nullable(), sha256: token.nullable()}).optional(),
 });
 export type GitResult = z.infer<typeof gitResult>;
-export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict"]);
+export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict", "stashList", "stashShow"]);

@@ -102,6 +102,9 @@ const next: Record<string, string> = {
   BRANCH_EXISTS: "Choose a branch name that is not on the forge yet: the file goes into a new branch.",
   TEMPLATE_INVALID: "Check the template and its values: the detail names what does not fit.",
   SCAFFOLDS_INVALID: "Check the templates folder: the detail names the file and what does not fit.",
+  NOTHING_TO_STASH: "There is nothing to stash in this mode: change a tracked file, stage it, or pick the mode that includes untracked files.",
+  STALE_STASH: "The stash changed since it was listed. Reload the list and choose the entry again.",
+  STASH_BLOCKED: "Git did not apply the stash: a local change or an untracked file is in its way. Commit or stash those first.",
   SCAFFOLDS_CHANGED: "The templates repository has a new revision: look at the template again, then check it.",
 };
 /** An error with a code `failureFor` knows and a `detail` for the agent. */

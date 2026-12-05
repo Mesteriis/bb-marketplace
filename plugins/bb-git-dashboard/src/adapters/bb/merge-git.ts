@@ -52,7 +52,7 @@ export async function sequenceOf(git: GitRun): Promise<Sequence | null> {
   return {kind, head, onto, step, conflicts: await conflictsOf(git)};
 }
 
-async function conflictsOf(git: GitRun): Promise<Conflict[]> {
+export async function conflictsOf(git: GitRun): Promise<Conflict[]> {
   const {text} = await git(["status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=all"], {limit: 8 * 1024 * 1024});
   return text.split("\0").filter(record => record.startsWith("u ")).map(record => {
     const offset = record.split(" ").slice(0, 10).join(" ").length + 1;

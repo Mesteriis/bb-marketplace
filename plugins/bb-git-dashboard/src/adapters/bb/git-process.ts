@@ -7,6 +7,8 @@ export type GitRun = (args: string[], options?: {input?: string; index?: string;
   limit?: number;
   /** Past the cap, keep the output up to its last whole line and mark it truncated instead of failing. */
   truncate?: boolean;
+  /** Git's own pathspec magic (`:/` inside `git stash`'s clean step) needs this off; only for a command that takes no path from the caller. */
+  magicPathspecs?: boolean;
   /** How long the command may run, 25 s unless it replays commits (a merge or rebase of a large branch). */
   timeout?: number}) => Promise<{text: string; code: number; truncated?: boolean}>;
 
@@ -21,7 +23,7 @@ export function gitRunner(root: string, signal?: AbortSignal, transport?: Transp
     const env: NodeJS.ProcessEnv = {
       PATH: process.env.PATH, HOME: process.env.HOME, SystemRoot: process.env.SystemRoot,
       LC_ALL: "C", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
-      GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_LITERAL_PATHSPECS: "1",
+      GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_LITERAL_PATHSPECS: options.magicPathspecs ? undefined : "1",
       GIT_NO_REPLACE_OBJECTS: "1", GIT_INDEX_FILE: options.index,
       GIT_AUTHOR_NAME:options.author?.name, GIT_AUTHOR_EMAIL:options.author?.email,
       GIT_COMMITTER_NAME:(options.committer ?? options.author)?.name, GIT_COMMITTER_EMAIL:(options.committer ?? options.author)?.email,

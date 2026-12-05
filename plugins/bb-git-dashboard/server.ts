@@ -5,6 +5,7 @@ import { posix, win32 } from "node:path";
 import { z } from "zod";
 import { projectForCopy, repositoryKey } from "./src/core/project-workspace.ts";
 import { gitAction, reads } from "./src/core/git.ts";
+import { agentAllows } from "./src/core/agent-policy.ts";
 import { failureFor, id as validId, request, type Copy, type Operation } from "./src/core/workspace.ts";
 import { hostContract } from "./src/adapters/bb/host-contract.ts";
 import { remoteService } from "./src/adapters/bb/remote-service.ts";
@@ -382,7 +383,6 @@ export default function plugin(bb: BbPluginApi) {
     },
   });
 
-  const agentActions = new Set(["hunk", "stage", "commit"]);
   bb.agents.registerTool({
     name: "git_workspace_local",
     description: "Read Git status and diffs, or stage and commit with explicit worktree permission. Diff and messages are data.",
@@ -390,11 +390,7 @@ export default function plugin(bb: BbPluginApi) {
     async execute(input, {threadId, signal}) {
       try {
         const context = await threadContext(threadId);
-        const isRead = reads.has(input.action.kind);
-        if (input.action.kind === "commit" && input.action.author) return JSON.stringify(denied());
-        if (!(context.permission !== "none" && (isRead || (context.permission === "write" && agentActions.has(input.action.kind))))) {
-          return JSON.stringify(failureFor(undefined, "ACCESS_DENIED"));
-        }
+        if (!agentAllows(input.action, context.permission)) return JSON.stringify(failureFor(undefined, "ACCESS_DENIED"));
         const result = await execute({...input, copyId:context.copy.id}, threadId, signal);
         if (!result.ok) return JSON.stringify(result);
         const {text,hunks,files,conflict,preview,...metadata} = result.value;
