@@ -35,18 +35,21 @@ describe("Jira response bounds", () => {
     await expect(createJiraClient(AUTH, fetchFn).myself()).rejects.toMatchObject({ kind: "http" });
   });
 
-  it("refuses a streamed body that grows past the limit", async () => {
+  it("refuses a streamed body that grows past the limit and cancels the stream", async () => {
     const chunk = new Uint8Array(1024 * 1024).fill(32);
     let sent = 0;
+    let cancelled = false;
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
-        if (sent > JIRA_RESPONSE_MAX_BYTES / chunk.length + 2) controller.close();
+        if (sent >= 100) controller.close();
         else { sent += 1; controller.enqueue(chunk); }
       },
+      cancel() { cancelled = true; },
     });
     const fetchFn: FetchLike = async () => new Response(body);
     await expect(createJiraClient(AUTH, fetchFn).myself()).rejects.toMatchObject({ kind: "http" });
-    expect(sent).toBeLessThanOrEqual(JIRA_RESPONSE_MAX_BYTES / chunk.length + 2);
+    expect(cancelled).toBe(true);
+    expect(sent).toBeLessThan(20);
   });
 
   it("still reads a normal body", async () => {
