@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the read-only `jira_issue` agent tool: comments, attachment metadata, links, parent and subtasks of a Jira task, marked untrusted.
+
 - Stop reloads caused by host RPC wrapper replacement or opening task details; limit project choices to assigned work.
 
 - Require project selection in Jira Kanban; use real board columns, status mappings and board issues. Keep cross-project assigned tasks in List only.

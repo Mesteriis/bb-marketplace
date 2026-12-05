@@ -2,6 +2,7 @@ export * from "./model.ts";
 export * from "./errors.ts";
 export * from "./ports.ts";
 export * from "./jira.ts";
+export * from "./jira-issue-read.ts";
 export * from "./board.ts";
 export * from "./connections.ts";
 export * from "./sync.ts";

@@ -63,6 +63,51 @@ export interface JiraIssueSummary {
   description: string;
 }
 
+export interface JiraIssueRef {
+  key: string;
+  summary: string;
+  statusName: string;
+}
+
+export interface JiraIssueLink extends JiraIssueRef {
+  /** The phrase from this issue's point of view, e.g. "blocks" or "is blocked by". */
+  relation: string;
+}
+
+export interface JiraIssueComment {
+  id: string;
+  author: string;
+  createdAt: string;
+  body: string;
+}
+
+/** Attachment metadata only: file content is never downloaded. */
+export interface JiraIssueAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  createdAt: string;
+  author: string;
+}
+
+export interface JiraIssueDetails {
+  key: string;
+  summary: string;
+  parent: JiraIssueRef | null;
+  subtasks: JiraIssueRef[];
+  links: JiraIssueLink[];
+  attachments: JiraIssueAttachment[];
+  /** Newest first, at most COMMENTS_READ_MAX. */
+  comments: JiraIssueComment[];
+  commentsTotal: number;
+}
+
+export const COMMENTS_READ_MAX = 20;
+export const COMMENT_BODY_MAX = 4000;
+const RELATED_MAX = 50;
+const ATTACHMENTS_MAX = 50;
+
 export interface JiraTransitionView {
   id: string;
   name: string;
@@ -195,6 +240,75 @@ function boundedUrl(value: string): string | null {
   return value.length > URL_MAX ? null : value;
 }
 
+function issueRef(raw: unknown): JiraIssueRef | null {
+  const issue = (raw ?? {}) as Record<string, unknown>;
+  const fields = (issue.fields ?? {}) as Record<string, unknown>;
+  const key = bounded(issue.key, ISSUE_KEY_MAX, "");
+  if (key === "") return null;
+  const status = (fields.status ?? {}) as Record<string, unknown>;
+  return { key, summary: bounded(fields.summary, TITLE_MAX, ""), statusName: bounded(status.name, NAME_MAX, "") };
+}
+
+function personName(value: unknown): string {
+  return bounded(((value ?? {}) as Record<string, unknown>).displayName, NAME_MAX, "");
+}
+
+function parseDetails(raw: unknown, rawComments: unknown): JiraIssueDetails {
+  const issue = (raw ?? {}) as Record<string, unknown>;
+  const fields = (issue.fields ?? {}) as Record<string, unknown>;
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  const subtasks: JiraIssueRef[] = [];
+  for (const item of list(fields.subtasks)) {
+    const ref = issueRef(item);
+    if (ref !== null && subtasks.length < RELATED_MAX) subtasks.push(ref);
+  }
+  const links: JiraIssueLink[] = [];
+  for (const item of list(fields.issuelinks)) {
+    const link = (item ?? {}) as Record<string, unknown>;
+    const type = (link.type ?? {}) as Record<string, unknown>;
+    const outward = link.outwardIssue !== undefined && link.outwardIssue !== null;
+    const ref = issueRef(outward ? link.outwardIssue : link.inwardIssue);
+    if (ref === null || links.length >= RELATED_MAX) continue;
+    const phrase = bounded(outward ? type.outward : type.inward, NAME_MAX, bounded(type.name, NAME_MAX, "related to"));
+    links.push({ relation: phrase, ...ref });
+  }
+  const attachments: JiraIssueAttachment[] = [];
+  for (const item of list(fields.attachment)) {
+    const attachment = (item ?? {}) as Record<string, unknown>;
+    const id = bounded(attachment.id, ID_MAX, "");
+    if (id === "" || attachments.length >= ATTACHMENTS_MAX) continue;
+    attachments.push({
+      id,
+      filename: bounded(attachment.filename, NAME_MAX, "file"),
+      mimeType: bounded(attachment.mimeType, NAME_MAX, ""),
+      size: typeof attachment.size === "number" && Number.isFinite(attachment.size) && attachment.size >= 0 ? attachment.size : 0,
+      createdAt: bounded(attachment.created, NAME_MAX, ""),
+      author: personName(attachment.author),
+    });
+  }
+  const commentData = (rawComments ?? {}) as Record<string, unknown>;
+  const comments: JiraIssueComment[] = [];
+  for (const item of list(commentData.comments)) {
+    const comment = (item ?? {}) as Record<string, unknown>;
+    const id = bounded(comment.id, ID_MAX, "");
+    if (id === "") continue;
+    const body = typeof comment.body === "string" ? comment.body.replace(/\u0000/g, "") : adfToPlainText(comment.body);
+    comments.push({ id, author: personName(comment.author), createdAt: bounded(comment.created, NAME_MAX, ""), body: boundedText(body, COMMENT_BODY_MAX) });
+  }
+  comments.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  const total = typeof commentData.total === "number" && commentData.total >= comments.length ? commentData.total : comments.length;
+  return {
+    key: bounded(issue.key, ISSUE_KEY_MAX, ""),
+    summary: bounded(fields.summary, TITLE_MAX, ""),
+    parent: fields.parent === undefined || fields.parent === null ? null : issueRef(fields.parent),
+    subtasks,
+    links,
+    attachments,
+    comments: comments.slice(0, COMMENTS_READ_MAX),
+    commentsTotal: total,
+  };
+}
+
 export function toSummary(raw: unknown, baseUrl: string): JiraIssueSummary | null {
   const issue = (raw ?? {}) as Record<string, unknown>;
   const fields = (issue.fields ?? {}) as Record<string, unknown>;
@@ -280,6 +394,8 @@ export interface JiraClient {
   listIssues(jql: string, options?: { maxResults?: number }): Promise<JiraIssuePage>;
   getTransitions(issueKey: string): Promise<JiraTransitionView[]>;
   transition(issueKey: string, transitionId: string): Promise<void>;
+  /** Read-only: parent, subtasks, links, attachment metadata and the newest comments. */
+  getIssueDetails(issueKey: string): Promise<JiraIssueDetails>;
   listWorklogs(issueKey: string): Promise<{ id: string; durationSeconds: number; comment: string }[]>;
   submitWorklog(input: JiraWorklogInput): Promise<{ id: string }>;
 }
@@ -357,6 +473,12 @@ export function createJiraClient(auth: JiraAuth, fetchFn: FetchLike = fetch): Ji
         },
         fetchFn,
       );
+    },
+    async getIssueDetails(issueKey) {
+      const path = "/issue/" + encodeURIComponent(issueKey);
+      const raw = await requestJson(auth, path + "?fields=summary,status,parent,subtasks,issuelinks,attachment", {}, fetchFn);
+      const comments = await requestJson(auth, path + "/comment?maxResults=100&orderBy=-created", {}, fetchFn);
+      return parseDetails(raw, comments);
     },
     async listWorklogs(issueKey) {
       const out: { id: string; durationSeconds: number; comment: string }[] = [];

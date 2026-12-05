@@ -59,3 +59,8 @@ Agents have boards_list, tasks_list, worklog_prepare, worklog_submit,
 worklogs_list and time_entries_by_task. Prepare saves a draft with a stable
 unique entryId; submit records authorized time. Reuse that ID for retries and
 never blindly repeat an unknown Jira result.
+
+Agents also have `jira_issue`: pass a Jira task's Taskboard ID and read its
+parent, subtasks, linked issues, attachment metadata (file content is not
+downloaded) and the 20 newest comments. It is read-only, and the result is
+labelled untrusted because Jira users wrote the text.

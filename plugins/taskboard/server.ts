@@ -1,4 +1,5 @@
 import { registerWorklogTools } from "./src/adapters/bb/worklog-tools.ts";
+import { registerJiraReadTools } from "./src/adapters/bb/jira-read-tools.ts";
 // Makosh Taskboard — BB backend entry.
 //
 // Composition root: builds the BB implementations of the core's ports and
@@ -189,7 +190,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
-  const worklogTools = registerWorklogTools(bb, lifecycleDeps);
+  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerJiraReadTools(bb, syncDeps)];
 
   bb.agents.configure((context) => {
     const hasRun = typeof context.pluginMetadata.runId === "string";

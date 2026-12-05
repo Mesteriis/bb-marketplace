@@ -1,7 +1,7 @@
 {
   "name": "bb-plugin-makosh-taskboard",
   "version": "0.1.0",
-  "description": "Assigned tasks in List, real Jira project Kanban boards, development threads, worklogs and agent time-tracking tools.",
+  "description": "Assigned Jira tasks, project Kanban, dev threads, worklogs, agent time tools and read-only Jira issue context for agents.",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -29,7 +29,7 @@
   },
   "bb": {
     "name": "Makosh Taskboard [Experimental]",
-    "description": "Assigned tasks in List, real Jira project Kanban boards, development threads, worklogs and agent time-tracking tools.",
+    "description": "Assigned Jira tasks, project Kanban, dev threads, worklogs, agent time tools and read-only Jira issue context for agents.",
     "branding": {
       "icon": "./assets/icon.svg"
     },
