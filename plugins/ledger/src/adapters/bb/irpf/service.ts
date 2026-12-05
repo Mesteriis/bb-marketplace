@@ -130,7 +130,7 @@ export function createIrpf(deps: IrpfDeps) {
     Promise<{ view: DeductionsView; titles: ReadonlyMap<string, string>; activityFrom: string | null }> {
     const live = await liveDeductionsOf(year, cash);
     const filed = filedPeriods.all("130").filter(row => row.year === year)
-      .map(row => ({ quarter: row.quarter, rows: row.value as DeductionsView["rows"] }));
+      .map(row => ({ quarter: row.quarter, rows: row.value as DeductionsView["rows"], reason: row.reason, at: row.at }));
     return { ...live, view: applyFiledDeductions(live.view, filed) };
   }
 

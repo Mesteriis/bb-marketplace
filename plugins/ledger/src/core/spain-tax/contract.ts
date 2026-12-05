@@ -61,6 +61,11 @@ export const vatQuarterView = z.strictObject({
    */
   afterFiling: z.strictObject({
     filedAt: z.iso.datetime(),
+    /** How the figures were fixed: at the declaration's entry in the archive, at its result's entry, or at the update to
+     * this version for a quarter filed before (then they are the data of that day, not of the filing). */
+    basis: z.enum(["declaration", "result", "migration"]),
+    /** The filed result the owner entered (casilla 71); `null` — not entered. */
+    filedResultMinor: signedMinor.nullable(),
     rows: z.strictObject({ kind: z.enum(["sale", "purchase"]), id: z.string(), date: day, title: z.string(), baseMinor: signedMinor,
       vatMinor: signedMinor }).array(),
     baseMinor: signedMinor, vatMinor: signedMinor, note: z.string(),

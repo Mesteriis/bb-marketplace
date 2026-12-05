@@ -175,7 +175,9 @@ export function createSpainTax(deps: SpainTaxDeps) {
   function quarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
     const live = liveQuarterFrom(ctx, year, quarter);
     const filed = filedPeriods.get("303", year, quarter);
-    return filed ? applyFiledVat(live, { at: filed.at, view: filed.value as VatQuarterView }) : live;
+    if (!filed) return live;
+    const result = ctx.filed.find(row => row.year === year && row.quarter === quarter)?.resultMinor ?? null;
+    return applyFiledVat(live, { at: filed.at, view: filed.value as VatQuarterView, reason: filed.reason, filedResultMinor: result });
   }
 
   function liveQuarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {

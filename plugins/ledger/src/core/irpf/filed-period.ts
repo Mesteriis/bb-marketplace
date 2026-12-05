@@ -4,7 +4,9 @@
 import type { DeductionsView } from "./contract.ts";
 
 type Row = DeductionsView["rows"][number];
-export type FiledDeductions = { quarter: number; rows: readonly Row[] };
+/** `reason: migration` — filed before this version: the rows are those of the update day, not of the filing. */
+export type FiledDeductions = { quarter: number; rows: readonly Row[]; reason?: "declaration" | "result" | "migration"; at?: string };
+const romans = ["I", "II", "III", "IV"];
 
 const counted = (row: Row) => row.irpfMinor !== null && row.assetId === null;
 const amount = (row: Row | undefined) => row && counted(row) ? row.irpfMinor : null;
@@ -40,8 +42,9 @@ export function applyFiledDeductions(view: DeductionsView, filed: readonly Filed
     return { ...row, expensesMinor: expenses.toString(), totalMinor: (expenses + BigInt(row.depreciationMinor)).toString(), count: list.filter(counted).length };
   });
   const expenses = sum(rows);
+  const migrated = own.filter(row => row.reason === "migration").map(row => `130 за ${romans[row.quarter - 1]} квартал подан до обновления Ledger: строки вычетов зафиксированы при обновлении ${row.at ? row.at.slice(0, 10).split("-").reverse().join(".") : ""} по данным на ту дату, а не на дату подачи — сверьте с поданной формой.`);
   const issues = after.length ? [...view.issues, `После подачи 130: не вошло в декларацию — ${after.length}, разница ${signed(after.reduce((total, row) =>
-    total + BigInt(row.differenceMinor), 0n))}. Поправка следующим периодом или complementaria — решение владельца; Ledger ничего не применяет сам.`] : view.issues;
+    total + BigInt(row.differenceMinor), 0n))}. Поправка следующим периодом или complementaria — решение владельца; Ledger ничего не применяет сам.`, ...migrated] : [...view.issues, ...migrated];
   return { ...view, rows, quarters, expensesMinor: expenses.toString(), totalMinor: (expenses + BigInt(view.depreciationMinor)).toString(), issues,
     afterFiling: after.sort((a, b) => a.quarter - b.quarter || a.date.localeCompare(b.date) || a.id.localeCompare(b.id)) };
 }

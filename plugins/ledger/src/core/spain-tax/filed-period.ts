@@ -2,12 +2,13 @@
 // quarter is listed apart with its base and IVA and never applied: a correction in a later period or a complementaria is
 // the owner's decision, not Ledger's.
 import type { VatQuarterView, VatRow } from "./contract.ts";
-import { dayText, euro } from "./text.ts";
+import { dayText, euro, romanQuarter } from "./text.ts";
 
 const vatOf = (row: VatRow) => BigInt(row.kind === "sale" ? row.outputMinor : row.deductibleMinor);
 
 /** The filed quarter with what is different now listed apart. */
-export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: VatQuarterView }): VatQuarterView {
+export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: VatQuarterView; reason: "declaration" | "result" | "migration";
+  filedResultMinor: string | null }): VatQuarterView {
   const before = new Map(filed.view.rows.map(row => [`${row.kind}:${row.id}`, row]));
   const now = new Map(live.rows.map(row => [`${row.kind}:${row.id}`, row]));
   const rows: NonNullable<VatQuarterView["afterFiling"]>["rows"] = [];
@@ -24,8 +25,22 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const base = rows.reduce((sum, row) => sum + BigInt(row.baseMinor), 0n);
   const vat = rows.reduce((sum, row) => sum + BigInt(row.vatMinor), 0n);
-  const note = rows.length
-    ? `После подачи: не вошло в декларацию — ${rows.length}, база ${euro(base.toString())}, IVA ${euro(vat.toString())}. Поправка следующим периодом или complementaria — решение владельца; Ledger ничего не применяет сам.`
-    : `Квартал подан ${dayText(filed.at.slice(0, 10))}: цифры — как при подаче, после неё ничего не изменилось.`;
-  return { ...filed.view, afterFiling: { filedAt: filed.at, rows, baseMinor: base.toString(), vatMinor: vat.toString(), note } };
+  const day = dayText(filed.at.slice(0, 10));
+  const changes = rows.length
+    ? `После фиксации: не вошло в декларацию — ${rows.length}, база ${euro(base.toString())}, IVA ${euro(vat.toString())}. Поправка следующим периодом или complementaria — решение владельца; Ledger ничего не применяет сам.`
+    : filed.reason === "migration" ? "" : "После фиксации ничего не изменилось.";
+  // The entered result against the fixed composition: a difference is shown, never hidden.
+  const fixedResult = filed.view.resultMinor;
+  const difference = filed.filedResultMinor !== null && fixedResult !== null && filed.filedResultMinor !== fixedResult
+    ? `Внесённый результат подачи ${euro(filed.filedResultMinor)}, по зафиксированному составу ${euro(fixedResult)} — расхождение ${euro(
+      (BigInt(fixedResult) - BigInt(filed.filedResultMinor) < 0n ? BigInt(filed.filedResultMinor) - BigInt(fixedResult) : BigInt(fixedResult) - BigInt(filed.filedResultMinor)).toString())}: сверьте с поданной формой.`
+    : null;
+  const head = filed.reason !== "migration" ? `Зафиксировано ${day} (запись в архиве AEAT).`
+    : filed.filedResultMinor === null
+      ? `Подан до обновления Ledger: зафиксировано при обновлении ${day}, цифры подачи не внесены — внесите результат поданной формы.`
+      : `Подан до обновления Ledger: состав зафиксирован при обновлении ${day} по данным на ту дату.`;
+  const note = [head, difference, changes].filter(Boolean).join(" ");
+  const issues = difference ? [...filed.view.issues, `${romanQuarter[filed.view.quarter - 1]} квартал ${filed.view.year}: ${difference}`] : filed.view.issues;
+  return { ...filed.view, issues, afterFiling: { filedAt: filed.at, basis: filed.reason, filedResultMinor: filed.filedResultMinor, rows,
+    baseMinor: base.toString(), vatMinor: vat.toString(), note } };
 }
