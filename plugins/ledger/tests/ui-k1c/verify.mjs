@@ -28,7 +28,8 @@ async function seed(rpc, token, bb) {
     .run("test-archive", year, 1, `${year}-01`, "EUR", "100000", Buffer.from("{}"), digest(Buffer.from("{}")), blob, digest(blob));
   for (const row of [
     { kind: "business", id: "biz", name: "Synthetic Autónomo", taxId: "X1234567L", address: "Calle Falsa 1, Valencia" },
-    { kind: "client", id: "client", businessId: "biz", name: "Клиент проверки", country: "DE", taxId: "DE999999999", taxKind: "eu_business" },
+    { kind: "client", id: "client", businessId: "biz", name: "Клиент проверки", country: "DE", taxId: "DE999999999", taxKind: "eu_business",
+      address: "Musterstraße 1, 10115 Berlin" },
     { kind: "contract", id: "deal", clientId: "client", reference: "Договор проверки", importedArchive: "test-archive", conversion: { kind: "none" } },
   ]) await rpc("registry.add", { token, ...row });
   await rpc("registry.setSettlement", { token, clientId: "client", contractId: "deal", contour: "autonomo", currency: "EUR", accountId: "BBVA" });
