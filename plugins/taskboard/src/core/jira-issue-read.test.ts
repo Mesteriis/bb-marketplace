@@ -84,8 +84,38 @@ describe("JiraClient.getIssueDetails", () => {
     const details = await createJiraClient(AUTH, router({ comments: { total: 25, comments: many } }).fetchFn).getIssueDetails("B-1");
     expect(details.comments).toHaveLength(20);
     expect(details.comments[0]!.id).toBe("c24");
-    expect(details.comments[0]!.body.length).toBeLessThanOrEqual(4000);
+    expect(details.comments[0]!.body).toBe("x".repeat(4000));
     expect(details.commentsTotal).toBe(25);
+  });
+
+  it("reads the last page when the server ignores orderBy and returns the oldest 100 of 150", async () => {
+    const at = (index: number) => new Date(Date.UTC(2026, 11, 1, 0, index)).toISOString();
+    const all = Array.from({ length: 150 }, (_, index) => ({ id: "c" + index, author: { displayName: "A" }, created: at(index), body: "b" + index }));
+    const requested: string[] = [];
+    const fetchFn: FetchLike = async (url) => {
+      if (url.includes("/comment")) {
+        requested.push(url);
+        const startAt = Number(/startAt=(\d+)/.exec(url)?.[1] ?? 0);
+        return json({ total: 150, comments: all.slice(startAt, startAt + 100) });
+      }
+      return json(ISSUE);
+    };
+    const details = await createJiraClient(AUTH, fetchFn).getIssueDetails("B-1");
+    expect(requested).toHaveLength(2);
+    expect(details.comments[0]!.id).toBe("c149");
+    expect(details.comments[19]!.id).toBe("c130");
+    expect(details.comments).toHaveLength(20);
+    expect(details.commentsTotal).toBe(150);
+  });
+
+  it("orders comments by instant, not by text, when time zone offsets differ", async () => {
+    const comments = { total: 2, comments: [
+      { id: "later", author: { displayName: "A" }, created: "2026-12-01T12:00:00.000+0300", body: "x" },
+      { id: "earlier-text-bigger", author: { displayName: "A" }, created: "2026-12-01T10:00:00.000+0000", body: "y" },
+    ] };
+    const details = await createJiraClient(AUTH, router({ comments }).fetchFn).getIssueDetails("B-1");
+    // 12:00+0300 is 09:00 UTC, before 10:00 UTC
+    expect(details.comments.map((c) => c.id)).toEqual(["earlier-text-bigger", "later"]);
   });
 
   it("skips malformed entries instead of failing", async () => {
