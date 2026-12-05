@@ -1,7 +1,8 @@
 // Wire contracts of the invoice document and the settlements register: stored documents and the owner's RPC.
 import { z } from "zod";
 import { id } from "../registry/model.ts";
-import { invoiceView, manualInvoiceFields } from "../invoices/model.ts";
+import { invoiceDocument, invoicePeriod, invoiceSeries, invoiceView, manualInvoiceFields, seriesNumber } from "../invoices/model.ts";
+import { seriesCode } from "../invoices/numbering.ts";
 import { numberChoices } from "./numbers.ts";
 import { moveKinds } from "./posting.ts";
 
@@ -74,6 +75,13 @@ const paymentPreview = z.strictObject({
   clientId: z.string(), contractId: z.string(), currency: z.string(), feeMinor: z.string(),
   allocations: z.array(allocation.extend({ restAfterMinor: z.string() })), advanceMinor: z.string(), token: confirmation,
 });
+const seriesChange = z.strictObject({ contractId: id, code: seriesCode,
+  lastBefore: z.strictObject({ year: z.int().min(1000).max(9999), n: z.int().min(0).max(999_999) }).optional() });
+const seriesView = z.strictObject({ contractId: z.string(), code: seriesCode.nullable(), lastBefore: z.record(z.string(), z.int()), fixed: z.boolean(),
+  next: seriesNumber.nullable() });
+const seriesPreview = z.strictObject({ contractId: z.string(), code: seriesCode, lastBefore: z.record(z.string(), z.int()), token: confirmation });
+const documentInput = z.strictObject({ invoiceId, kind: z.enum(["time_report", "act", "compensations"]), on: z.iso.date() });
+const documentView = invoiceDocument.extend({ number: z.string(), unlinked: z.strictObject({ on: z.iso.date(), id: z.string() }).optional() });
 const numberSide = z.strictObject({ id: z.string(), currency: z.string(), totalMinor: z.string() });
 const numberConflict = z.strictObject({ contractId: z.string(), year: z.int(), number: z.string(), choice: z.enum(numberChoices).nullable(),
   ledger: numberSide, imported: numberSide });
@@ -171,6 +179,18 @@ export const settlementSchemas = {
     output: z.strictObject({ conflict: numberConflict, on: z.iso.date(), steps: z.array(z.strictObject({ base: z.string(),
       action: z.enum(["post", "storno", "replace"]), before: move.nullable(), after: move.nullable() })), moves: z.int().nonnegative(), token: confirmation }),
   },
+  /** K1b: a contract's series — the code, the last numbers before Ledger, whether the code is fixed, the next number. */
+  "invoices.series": { input: z.strictObject({ contractId: id }), output: seriesView },
+  "invoices.previewSeries": { input: seriesChange, output: seriesPreview },
+  "invoices.setSeries": { input: seriesChange.extend({ confirmation }), output: invoiceSeries },
+  /** A draft from a closed month: one line of the month's calculation (its latest version unless named). */
+  "invoices.draftFromMonth": {
+    input: z.strictObject({ requestId, contractId: id, month: invoicePeriod, version: z.int().positive().optional() }), output: invoiceView,
+  },
+  /** Documents at an invoice, numbered `<invoice>/<k>`; a receipt is written by itself when a payment is linked. */
+  "invoices.documents": { input: z.strictObject({ invoiceId }), output: z.array(documentView) },
+  "invoices.previewDocument": { input: documentInput, output: z.strictObject({ number: z.string(), content: z.json(), token: confirmation }) },
+  "invoices.createDocument": { input: documentInput.extend({ requestId, confirmation }), output: invoiceDocument },
   /** Discrepancies waiting for the owner and the warning every consumer of the debt shows meanwhile. */
   "settlements.status": { input: z.strictObject({}), output: z.strictObject({ pending: z.int().nonnegative(), warning: z.string().nullable() }) },
   "settlements.decideNumber": { input: z.strictObject({ requestId, ...numberInput, confirmation }), output: numberDecision },

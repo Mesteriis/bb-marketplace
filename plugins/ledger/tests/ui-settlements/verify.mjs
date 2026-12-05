@@ -22,7 +22,7 @@ const bundle = await build({
 const cleanup = [];
 const t = { mock: { timers: { enable() {} } }, after: fn => cleanup.push(fn) };
 const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "3000.00" }]);
-const earlier = await stand.issue("100", "2026-11-30", [{ description: "Работы, ноябрь", minor: "100000" }]);
+const earlier = await stand.issue("2026-11-30", [{ description: "Работы, ноябрь", minor: "100000" }]);
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const errors = [];
 try {

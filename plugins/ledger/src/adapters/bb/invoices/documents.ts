@@ -1,0 +1,119 @@
+// Documents at an invoice (K1b), numbered `<invoice>/<k>`: a time report (the month's calculation of the invoice's
+// calculation line), an act of work done, a compensation annex (the expenses billed), a payment receipt (one per
+// payment linked, written by itself). Each is a record written once with what its print shows; `k` runs without gaps
+// within the invoice and is given when the document is written. An unlinked payment keeps its receipt, read as unlinked.
+import { invoiceDocument, type InvoiceDocument, type InvoiceView } from "../../../core/invoices/model.ts";
+import { formatInvoiceNumber, parseInvoiceNumber } from "../../../core/invoices/numbering.ts";
+import { SettlementError } from "../../../core/settlements/payment.ts";
+import { openBillingStore } from "../billing/store.ts";
+import type { ImportDatabase } from "../import.ts";
+import { sha256 } from "../mactower-snapshot.ts";
+import { paymentUnlinksTable, settlementPaymentsTable } from "../settlements/schema.ts";
+import { readInvoiceCatalog } from "./catalog.ts";
+import { invoiceDocumentsTable } from "./schema.ts";
+
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+export type ManualDocumentKind = "time_report" | "act" | "compensations";
+
+const tableExists = (db: ImportDatabase, name: string) =>
+  Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
+
+export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
+  function invoiceOf(invoiceId: string) {
+    const invoice = readInvoiceCatalog(db).invoices.find(row => row.id === invoiceId);
+    if (!invoice) throw new SettlementError("not_found", "Счёт не найден.");
+    const number = invoice.reference ? parseInvoiceNumber(invoice.reference) : null;
+    if (!number || invoice.state === "draft") throw new SettlementError("invalid", "Документы при счёте — только у выпущенного счёта с номером серии договора.");
+    return { invoice, number };
+  }
+  function stored(invoiceId: string): InvoiceDocument[] {
+    if (!tableExists(db, invoiceDocumentsTable)) return [];
+    return db.prepare(`SELECT body FROM ${invoiceDocumentsTable} WHERE invoice_id=? ORDER BY k`).all(invoiceId)
+      .map(row => invoiceDocument.parse(JSON.parse(String(row.body))));
+  }
+  const nextK = (invoiceId: string) => Math.max(0, ...stored(invoiceId).map(row => row.k)) + 1;
+
+  /** What a document of a kind shows, from the invoice as it is now. */
+  function contentOf(invoice: InvoiceView, kind: ManualDocumentKind) {
+    if (kind === "act") {
+      return { invoice: invoice.reference, period: invoice.period, currency: invoice.currency, totalMinor: invoice.totalMinor,
+        lines: invoice.lines.map(line => ({ description: line.description, minor: line.minor })) };
+    }
+    if (kind === "compensations") {
+      const lines = invoice.lines.filter(line => line.kind === "compensation").map(line => ({ description: line.description, minor: line.minor }));
+      if (!lines.length) throw new SettlementError("invalid", "В счёте нет строк компенсации расходов.");
+      return { invoice: invoice.reference, currency: invoice.currency, lines,
+        totalMinor: lines.reduce((sum, line) => sum + BigInt(line.minor), 0n).toString() };
+    }
+    const line = invoice.lines.find(row => row.kind === "calculation" && row.calculation);
+    if (!line?.calculation || !invoice.contractId) throw new SettlementError("invalid", "В счёте нет строки расчёта месяца: отчёта о времени нет.");
+    const saved = openBillingStore(db).version({ contractId: invoice.contractId, month: line.calculation.month, version: line.calculation.version });
+    if (!saved) throw new SettlementError("not_found", "Расчёт месяца не найден.");
+    // The confirmed time of the month as the calculation took it, line by line.
+    return { invoice: invoice.reference, month: saved.month, version: saved.version, calculation: JSON.parse(JSON.stringify(saved.calculation)) };
+  }
+
+  function write(invoiceId: string, kind: InvoiceDocument["kind"], on: string, content: unknown, actor: { id: string }, id: string) {
+    const k = nextK(invoiceId);
+    const record = invoiceDocument.parse({ id, invoiceId, k, kind, on, content, recordedAt: now(), recordedBy: actor.id });
+    db.prepare(`INSERT INTO ${invoiceDocumentsTable} (id, invoice_id, k, body) VALUES (?, ?, ?, ?)`).run(record.id, invoiceId, k, JSON.stringify(record));
+    return record;
+  }
+
+  /** Unlinked payments: a receipt of one reads as «оплата отвязана» with the unlink (the reversal's document). */
+  function unlinks() {
+    if (!tableExists(db, paymentUnlinksTable)) return new Map<string, { on: string; id: string }>();
+    return new Map(db.prepare(`SELECT payment_id, json_extract(body, '$.on') AS "on", id FROM ${paymentUnlinksTable}`).all()
+      .map(row => [String(row.payment_id), { on: String(row.on), id: String(row.id) }]));
+  }
+
+  return {
+    /** The invoice's documents with their numbers; a receipt of an unlinked payment is marked. */
+    list(invoiceId: string) {
+      const { number } = invoiceOf(invoiceId);
+      const unlinked = unlinks();
+      return stored(invoiceId).map(row => {
+        const paymentId = row.kind === "receipt" ? (row.content as { paymentId?: string }).paymentId : undefined;
+        const mark = paymentId ? unlinked.get(paymentId) : undefined;
+        return { ...row, number: formatInvoiceNumber({ ...number, document: row.k }), ...mark ? { unlinked: mark } : {} };
+      });
+    },
+    preview(invoiceId: string, kind: ManualDocumentKind, on: string) {
+      const { invoice, number } = invoiceOf(invoiceId);
+      // As JSON: what the record stores is exactly what the preview showed.
+      const content = JSON.parse(JSON.stringify(contentOf(invoice, kind))) as JsonValue;
+      const k = nextK(invoiceId);
+      return { number: formatInvoiceNumber({ ...number, document: k }), content,
+        token: sha256(JSON.stringify(["invoice-document-v1", invoiceId, kind, on, k, content])) };
+    },
+    create(actor: { id: string }, requestId: string, invoiceId: string, kind: ManualDocumentKind, on: string, token: string) {
+      const done = tableExists(db, invoiceDocumentsTable) ? db.prepare(`SELECT body FROM ${invoiceDocumentsTable} WHERE id=?`).get(requestId) : undefined;
+      if (done) {
+        const saved = invoiceDocument.parse(JSON.parse(String(done.body)));
+        if (saved.invoiceId === invoiceId && saved.kind === kind) return saved;
+        throw new SettlementError("conflict", "Этот запрос уже создал другой документ.");
+      }
+      const planned = this.preview(invoiceId, kind, on);
+      if (planned.token !== token) throw new SettlementError("conflict", "Предпросмотр документа устарел: посмотрите его снова.");
+      return write(invoiceId, kind, on, planned.content, actor, requestId);
+    },
+    /**
+     * Receipts of a payment just linked: one per invoice it pays that has a series number — the date, the sum, the
+     * invoice's rest after it. Invoices without a series number get none.
+     */
+    receipts(actor: { id: string }, paymentId: string, restOf: (invoiceId: string) => string, newId: () => string) {
+      if (!tableExists(db, settlementPaymentsTable)) return [];
+      const row = db.prepare(`SELECT body FROM ${settlementPaymentsTable} WHERE id=?`).get(paymentId);
+      if (!row) return [];
+      const payment = JSON.parse(String(row.body)) as { date: string; currency: string; account: string; operationId: string;
+        allocations: { invoiceId: string; minor: string }[] };
+      const catalog = readInvoiceCatalog(db);
+      return payment.allocations.flatMap(allocation => {
+        const invoice = catalog.invoices.find(item => item.id === allocation.invoiceId);
+        if (!invoice?.reference || !parseInvoiceNumber(invoice.reference)) return [];
+        return [write(allocation.invoiceId, "receipt", payment.date, { paymentId, operation: { account: payment.account, id: payment.operationId },
+          date: payment.date, currency: payment.currency, minor: allocation.minor, restAfterMinor: restOf(allocation.invoiceId) }, actor, newId())];
+      });
+    },
+  };
+}

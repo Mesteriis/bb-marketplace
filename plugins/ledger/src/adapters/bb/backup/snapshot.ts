@@ -21,7 +21,7 @@ import { exchangeTables, verifyExchangeRows } from "../personal/exchange.ts";
 import { goalTables, verifyGoalRows } from "../goals/schema.ts";
 import { familyTables, verifyFamilyRows } from "../irpf/family.ts";
 import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows } from "../radar/schema.ts";
-import { invoiceTables, verifyInvoiceRows } from "../invoices/schema.ts";
+import { invoiceNumberingTables, invoiceTables, verifyInvoiceRows } from "../invoices/schema.ts";
 import { settlementTables, verifySettlementRows } from "../settlements/schema.ts";
 import { postSettlements } from "../settlements/register.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
@@ -72,7 +72,9 @@ const beforeOpportunities = [...beforeRadar, ...radarWatchTables] as const;
 // Its opportunities, their proposals and the owner's questionnaire came after ec626479.
 const beforeSettlements = [...beforeOpportunities, ...radarOpportunityTables] as const;
 // «Учётное ядро» K1 (manual invoices, payments over invoices, the settlements register) came after 3e82031c.
-const tables = [...beforeSettlements, ...invoiceTables, ...settlementTables] as const;
+const beforeNumbering = [...beforeSettlements, ...invoiceTables, ...settlementTables] as const;
+// K1b (series codes, documents at an invoice) came after K1's top (c78f004f).
+const tables = [...beforeNumbering, ...invoiceNumberingTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -116,7 +118,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeSettlements, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeNumbering, beforeSettlements, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
@@ -293,6 +295,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           budgetTables.some(table => table === row.tbl_name) || exchangeTables.some(table => table === row.tbl_name) ||
           goalTables.some(table => table === row.tbl_name) || familyTables.some(table => table === row.tbl_name) ||
           radarTables.some(table => table === row.tbl_name) || invoiceTables.some(table => table === row.tbl_name) ||
+          invoiceNumberingTables.some(table => table === row.tbl_name) ||
           settlementTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));

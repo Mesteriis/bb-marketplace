@@ -13,7 +13,7 @@ import { formatDay } from "../kit/dates.ts";
 import { Notice } from "../kit/notice.tsx";
 import { InvoiceForm } from "./invoice-form.tsx";
 import {
-  balanceItems, checkText, invoiceState, moveLabel, movesOf, parseAmount, sourceLabel,
+  balanceItems, checkText, invoiceNumberText, invoiceState, moveLabel, movesOf, parseAmount, sourceLabel,
   conflictText, type ClientBalance, type NumberConflict, type RegisterCheck, type SettlementMove,
 } from "./model.ts";
 import { PaymentForm, type Allocation, type OpenInvoice, type PaymentPreview, type Receipt } from "./payment-form.tsx";
@@ -92,7 +92,7 @@ export function SettlementsScreen(props: SettlementsProps) {
   const value = data.value;
   const byId = new Map(value.invoices.map(row => [row.id, row]));
   const check = checkText(value.check);
-  const numberOf = (id: string | null, kind?: string) => id !== null ? `Счёт № ${byId.get(id)?.number ?? "—"}`
+  const numberOf = (id: string | null, kind?: string) => id !== null ? `Счёт № ${(() => { const found = byId.get(id); return found ? invoiceNumberText(found) : "—"; })()}`
     : kind === undefined || kind === "advance" || kind === "offset" ? "Аванс" : "Без счёта";
   const money = (minor: string, currency = value.currency) => amount(minor, currency);
 
@@ -100,7 +100,7 @@ export function SettlementsScreen(props: SettlementsProps) {
     if (opened !== invoice.id) return undefined;
     const moves = value.moves.filter(move => move.invoiceId === invoice.id);
     const rest = value.rests[invoice.id];
-    return <div className="ledger-settlement-card" aria-label={`Счёт № ${invoice.number}`}>
+    return <div className="ledger-settlement-card" aria-label={invoice.state === "draft" ? "Черновик счёта" : `Счёт № ${invoiceNumberText(invoice)}`}>
       <ul className="ledger-settlement-list">{invoice.lines.map((line, index) =>
         <li key={index}><span>{line.description}{line.rate ? ` · IVA ${line.rate} %: ${money(line.vatMinor ?? "0", invoice.currency)}` : ""}</span>
           <span>{money(line.minor, invoice.currency)}</span></li>)}
@@ -108,7 +108,8 @@ export function SettlementsScreen(props: SettlementsProps) {
           <strong>{money(invoice.totalMinor, invoice.currency)}</strong></li>}</ul>
       {invoice.note && <p className="ledger-settlement-muted">{invoice.note}</p>}
       {invoice.dated === "period_end" && <p className="ledger-settlement-muted">Без даты выпуска: датирован последним днём периода, как в IVA.</p>}
-      {invoice.voided && <p>Аннулирован {formatDay(invoice.voided.on)}: {invoice.voided.reason}</p>}
+      {invoice.voided && <p>Аннулирован {formatDay(invoice.voided.on)}{invoice.voided.reference
+        ? ` исправительным счётом ${invoice.voided.reference}${invoice.voided.amountMinor ? ` на ${money(invoice.voided.amountMinor, invoice.currency)}` : ""}` : ""}: {invoice.voided.reason}</p>}
       {moves.length ? <ul className="ledger-settlement-list" aria-label="Движения счёта">{moves.map(move =>
         <li key={move.id}><span>{formatDay(move.date)} · {moveLabel(move)}</span><span>{money(move.minor, move.currency)}</span></li>)}</ul>
         : <p className="ledger-settlement-muted">{invoice.state === "draft" ? "Черновик не проведён: движений нет." : "Движений нет."}</p>}
@@ -126,10 +127,10 @@ export function SettlementsScreen(props: SettlementsProps) {
   const invoiceRows: TableRow[] = value.invoices.map(invoice => ({
     id: invoice.id, muted: invoice.state === "void",
     cells: {
-      number: invoice.number, date: formatDay(invoice.issuedOn), amount: money(invoice.totalMinor, invoice.currency),
+      number: invoiceNumberText(invoice), date: formatDay(invoice.issuedOn), amount: money(invoice.totalMinor, invoice.currency),
       rest: value.rests[invoice.id] === null || value.rests[invoice.id] === undefined ? "—" : money(value.rests[invoice.id]!, invoice.currency),
       state: invoiceState(invoice, value.rests[invoice.id] ?? null), source: sourceLabel(invoice),
-      action: <Button rank="quiet" aria-expanded={opened === invoice.id} aria-label={`Карточка счёта № ${invoice.number}`}
+      action: <Button rank="quiet" aria-expanded={opened === invoice.id} aria-label={invoice.state === "draft" ? `Карточка черновика от ${formatDay(invoice.issuedOn)}` : `Карточка счёта № ${invoiceNumberText(invoice)}`}
         onClick={() => setOpened(current => current === invoice.id ? undefined : invoice.id)}>{opened === invoice.id ? "Свернуть" : "Карточка"}</Button>,
     },
     detail: invoiceDetail(invoice),
@@ -211,21 +212,21 @@ function SettlementDialog({ dialog, busy, props, close, run }: {
   const [text, setText] = useState("");
   if (dialog.kind === "repair") return <RepairDialog dialog={dialog} busy={busy} props={props} close={close} run={run} />;
   const { invoice } = dialog;
-  if (dialog.kind === "issue") return <ConfirmDialog title={`Выпустить счёт № ${invoice.number}?`} confirm="Выпустить" busy={busy}
+  if (dialog.kind === "issue") return <ConfirmDialog title="Выпустить счёт?" confirm="Выпустить" busy={busy}
     onCancel={close} onConfirm={() => void run(async () => {
       await props.onIssue(invoice.id, dialog.token);
       close();
-      return `Счёт № ${invoice.number} выпущен и проведён.`;
+      return "Счёт выпущен с номером серии договора и проведён.";
     })}>
     <p>{formatDay(invoice.issuedOn)} · {amount(invoice.totalMinor, invoice.currency)}. После выпуска реквизиты, строки и итог не меняются;
       исправление — только аннулированием.</p>
   </ConfirmDialog>;
-  if (dialog.kind === "void") return <ConfirmDialog title={`Аннулировать счёт № ${invoice.number}?`} confirm="Аннулировать" danger busy={busy}
+  if (dialog.kind === "void") return <ConfirmDialog title={`Аннулировать счёт № ${invoiceNumberText(invoice)}?`} confirm="Аннулировать" danger busy={busy}
     canConfirm={Boolean(on && text.trim())} onCancel={close} onConfirm={() => void run(async () => {
       const token = await props.onPreviewVoid(invoice.id, on, text);
       await props.onVoid(invoice.id, on, text, token);
       close();
-      return `Счёт № ${invoice.number} аннулирован: исходный документ сохранён, в регистре сторно.`;
+      return `Счёт № ${invoiceNumberText(invoice)} аннулирован: исходный документ сохранён, в регистре сторно.`;
     })}>
     <FieldGrid>
       <Field label="Дата аннулирования">{control => <DateField {...control} defaultValue={today} min={today > invoice.issuedOn ? today : invoice.issuedOn} onChange={day => setOn(day ?? "")} />}</Field>
@@ -233,7 +234,7 @@ function SettlementDialog({ dialog, busy, props, close, run }: {
     </FieldGrid>
   </ConfirmDialog>;
   const minor = parseAmount(text);
-  return <ConfirmDialog title={`Зачесть аванс в счёт № ${invoice.number}`} confirm="Зачесть" busy={busy} canConfirm={Boolean(minor && on)}
+  return <ConfirmDialog title={`Зачесть аванс в счёт № ${invoiceNumberText(invoice)}`} confirm="Зачесть" busy={busy} canConfirm={Boolean(minor && on)}
     onCancel={close} onConfirm={() => void run(async () => {
       const { token } = await props.onPreviewOffset(invoice.id, minor!, on);
       await props.onOffset(invoice.id, minor!, on, token);

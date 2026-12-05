@@ -21,7 +21,8 @@ export function annualInvoiceNumberTaken(db: ImportDatabase, { year, number }: P
   // Issued manual invoices share the series; a voided one keeps its number.
   const manual = "manual" in source ? source.manual : null;
   if (tables.some(row => row.name === "ledger_invoices") && db.prepare(`SELECT 1 FROM main.ledger_invoices
-    WHERE state='issued' AND substr(json_extract(body, '$.fields.issuedOn'), 1, 4)=? AND json_extract(body, '$.fields.number')=?
+    WHERE state='issued' AND substr(json_extract(body, '$.fields.issuedOn'), 1, 4)=?
+      AND coalesce(CAST(json_extract(body, '$.number.n') AS TEXT), json_extract(body, '$.fields.number'))=?
       AND (? IS NULL OR id<>?) LIMIT 1`).get(String(year).padStart(4, "0"), String(number), manual, manual)) return true;
 
   return typeof number === "number" && tables.some(row => row.name === "imported_invoices") &&

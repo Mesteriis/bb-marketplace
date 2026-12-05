@@ -27,7 +27,8 @@ export function manualSales(db: ImportDatabase, clientOf: (contractId: string) =
     const client = clientOf(invoice.contractId);
     const issued = quarterOf(invoice.issuedOn);
     for (const { index, vat, minor, rate, vatMinor } of vatSalesOf(stored, domestic(invoice.clientId ?? ""))) {
-      const base = { number: invoice.number, client, currency: invoice.currency, ...vat === "client" ? {} : { treatment: vat },
+      // The number as the owner reads it: the series number when the contract has one (K1b).
+      const base = { number: invoice.reference ?? invoice.number, client, currency: invoice.currency, ...vat === "client" ? {} : { treatment: vat },
         ...rate ? { quotaMinor: vatMinor } : {} };
       result.push({ ...base, id: `${invoice.id}:${index}`, date: invoice.issuedOn, minor });
       if (!invoice.voided) continue;

@@ -8,8 +8,8 @@ const scope = { clientId: "client", contractId: "deal", currency: "EUR" };
 test("ручной счёт 7 856,00 € от 04.12: оплаты 5 000,00 € 10.12 и 2 856,00 € 20.12 → остаток 2 856,00, затем 0; повтор ничего не добавляет", async t => {
   const { call, issue, pay, account } = await settlementStand(t, [
     { id: "r1", date: "2026-12-10", amount: "5000.00" }, { id: "r2", date: "2026-12-20", amount: "2856.00" }]);
-  const invoice = await issue("7", "2026-12-04", [{ description: "Консультации, декабрь", minor: "785600" }]);
-  assert.deepEqual([invoice.state, invoice.totalMinor, invoice.source, invoice.number], ["issued", "785600", "manual", "7"]);
+  const invoice = await issue("2026-12-04", [{ description: "Консультации, декабрь", minor: "785600" }]);
+  assert.deepEqual([invoice.state, invoice.totalMinor, invoice.source, invoice.number, invoice.reference], ["issued", "785600", "manual", "1", "DEAL/2026/1"]);
   const first = await pay("r1", [{ invoiceId: invoice.id, minor: "500000" }]);
   assert.deepEqual(await call("settlements.balances", { clientId: "client" }), [{ ...scope, minor: "285600", advanceMinor: "0" }]);
   const second = await pay("r2", [{ invoiceId: invoice.id, minor: "285600" }]);
@@ -34,8 +34,8 @@ test("ручной счёт 7 856,00 € от 04.12: оплаты 5 000,00 € 1
 
 test("один платёж 3 000 € на счета 1 000 и 2 500: предложение по старшим; первый оплачен, у второго остаток 500", async t => {
   const { call, issue, pay, account } = await settlementStand(t, [{ id: "r", date: "2026-12-15", amount: "3000.00" }]);
-  const late = await issue("12", "2026-12-01", [{ description: "Работы", minor: "250000" }]);
-  const early = await issue("11", "2026-11-30", [{ description: "Работы", minor: "100000" }]);
+  const early = await issue("2026-11-30", [{ description: "Работы", minor: "100000" }]);
+  const late = await issue("2026-12-01", [{ description: "Работы", minor: "250000" }]);
   const proposal = await call("settlements.proposeAllocation", { operation: { account, id: "r" }, clientId: "client", contractId: "deal", feeMinor: "0" });
   assert.deepEqual(proposal, { allocations: [{ invoiceId: early.id, minor: "100000" }, { invoiceId: late.id, minor: "200000" }], advanceMinor: "0" });
   await pay("r", proposal.allocations);
@@ -45,11 +45,11 @@ test("один платёж 3 000 € на счета 1 000 и 2 500: предл
 
 test("переплата: счёт 1 000, платёж 1 200 → аванс 200; следующий счёт 500 с зачётом аванса → остаток 300", async t => {
   const { call, issue, pay } = await settlementStand(t, [{ id: "r", date: "2026-12-05", amount: "1200.00" }]);
-  const a = await issue("21", "2026-12-01", [{ description: "Работы", minor: "100000" }]);
+  const a = await issue("2026-12-01", [{ description: "Работы", minor: "100000" }]);
   const { payment } = await pay("r", [{ invoiceId: a.id, minor: "100000" }]);
   assert.equal(payment.advanceMinor, "20000");
   assert.deepEqual(await call("settlements.balances", { clientId: "client" }), [{ ...scope, minor: "-20000", advanceMinor: "20000" }]);
-  const b = await issue("22", "2026-12-10", [{ description: "Работы", minor: "50000" }]);
+  const b = await issue("2026-12-10", [{ description: "Работы", minor: "50000" }]);
   const offset = { clientId: "client", contractId: "deal", invoiceId: b.id, minor: "20000", on: "2026-12-10" };
   const preview = await call("settlements.previewOffset", offset);
   assert.deepEqual(preview.advanceMinor, "20000");
@@ -64,7 +64,7 @@ test("переплата: счёт 1 000, платёж 1 200 → аванс 200;
 test("аннулирование: исходный счёт не изменён, сторно в регистре, остаток 0; оплаченный — отказ, пока оплата не отвязана; отвязка — сторно", async t => {
   // The stand's clock: 09.12.2026 — a void is dated today or later.
   const { call, issue, pay } = await settlementStand(t, [{ id: "r", date: "2026-12-08", amount: "400.00" }], "2026-12-09T10:00:00Z");
-  const invoice = await issue("31", "2026-12-04", [{ description: "Работы", minor: "50000" }]);
+  const invoice = await issue("2026-12-04", [{ description: "Работы", minor: "50000" }]);
   const id = invoice.id.slice("manual:".length);
   const { payment } = await pay("r", [{ invoiceId: invoice.id, minor: "40000" }]);
   await assert.rejects(call("invoices.previewVoid", { id, on: "2026-12-09", reason: "Ошибка в реквизитах" }),
@@ -92,27 +92,25 @@ test("аннулирование: исходный счёт не изменён,
   assert.deepEqual(await call("settlements.balances", { clientId: "client" }), [{ ...scope, minor: "0", advanceMinor: "0" }]);
   const last = (await call("settlements.moves", { clientId: "client" })).moves.at(-1);
   assert.deepEqual([last.kind, last.minor, last.reverses], ["void", "-50000", `["invoice","${invoice.id}"]`]);
-  await assert.rejects(call("invoices.updateDraft", { id, expectedRevision: 1, fields: { clientId: "client", contractId: "deal", number: "31",
+  await assert.rejects(call("invoices.updateDraft", { id, expectedRevision: 1, fields: { clientId: "client", contractId: "deal", 
     issuedOn: "2026-12-04", period: null, currency: "EUR", note: "", lines: [{ description: "Другое", minor: "1", vat: "client" }] } }), { code: "conflict" });
   assert.equal((await call("settlements.check")).ok, true);
 });
 
-test("номер ручного счёта, занятый другим счётом того же года, — отказ; в другом году — можно", async t => {
-  const { call, issue } = await settlementStand(t, []);
-  await issue("41", "2026-03-01", [{ description: "Работы", minor: "100" }]);
-  const fields = { clientId: "client", contractId: "deal", number: "41", issuedOn: "2026-06-01", period: null, currency: "EUR", note: "",
+test("черновик без номера; валюта не той, что у расчётов договора, — отказ", async t => {
+  const { call } = await settlementStand(t, []);
+  const fields = { clientId: "client", contractId: "deal", issuedOn: "2027-01-10", period: null, currency: "EUR", note: "",
     lines: [{ description: "Работы", minor: "100", vat: "client" }] };
-  await assert.rejects(call("invoices.createDraft", { requestId: randomUUID(), fields }),
-    { code: "conflict", message: "Счёт с таким номером за этот год уже зарегистрирован." });
-  const next = await call("invoices.createDraft", { requestId: randomUUID(), fields: { ...fields, issuedOn: "2027-01-10" } });
-  assert.equal(next.state, "draft");
-  await assert.rejects(call("invoices.createDraft", { requestId: randomUUID(), fields: { ...fields, issuedOn: "2027-01-10", currency: "RUB" } }),
-    { code: "invalid" });
+  const next = await call("invoices.createDraft", { requestId: randomUUID(), fields });
+  assert.deepEqual([next.state, next.number, next.reference], ["draft", "", undefined]);
+  // A number typed by hand is refused by the contract itself: Ledger gives it at issue.
+  await assert.rejects(call("invoices.createDraft", { requestId: randomUUID(), fields: { ...fields, number: "41" } }));
+  await assert.rejects(call("invoices.createDraft", { requestId: randomUUID(), fields: { ...fields, currency: "RUB" } }), { code: "invalid" });
 });
 
 test("чтения не пишут: регистр и таблицы не меняются после всех чтений", async t => {
   const { call, issue, account, bb } = await settlementStand(t, [{ id: "r", date: "2026-12-08", amount: "10.00" }]);
-  const invoice = await issue("51", "2026-12-04", [{ description: "Работы", minor: "1000" }]);
+  const invoice = await issue("2026-12-04", [{ description: "Работы", minor: "1000" }]);
   const db = bb.storage.database();
   const changes = () => db.prepare("SELECT total_changes() AS n").get() as { n: number };
   const before = JSON.stringify(await call("settlements.moves", { clientId: "client" }));

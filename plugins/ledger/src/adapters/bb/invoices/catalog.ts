@@ -6,7 +6,8 @@ import { invoiceVoid, manualInvoice, manualView, periodEnd, type InvoiceView, ty
 import { openBillingStore } from "../billing/store.ts";
 import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
 import type { ImportDatabase } from "../import.ts";
-import { invoiceFilesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
+import { invoiceFilesTable, invoiceSeriesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
+import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 
 const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
@@ -55,6 +56,13 @@ export type InvoiceCatalog = {
 export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
   const registry = contracts(db);
   const invoices: InvoiceView[] = [];
+  // K1b: each contract's series code; a whole number of the contract and year reads as `<code>/<year>/<n>`.
+  const codes = new Map(tableExists(db, invoiceSeriesTable)
+    ? db.prepare(`SELECT contract_id, code FROM ${invoiceSeriesTable}`).all().map(row => [String(row.contract_id), String(row.code)]) : []);
+  const referenceOf = (contractId: string | null, year: number, number: string) => {
+    const code = contractId ? codes.get(contractId) : undefined;
+    return code && /^[1-9][0-9]{0,5}$/u.test(number) ? { reference: formatInvoiceNumber({ code, year, n: Number(number) }) } : {};
+  };
   if (tableExists(db, "ledger_billing_documents")) {
     const billing = openBillingStore(db);
     const files = new Map<string, number>();
@@ -80,9 +88,11 @@ export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
           reason: `Заменён счётом № ${String(next[1].body.number ?? "")} по версии ${next[1].version}` } : null;
       // The invoice of a month's calculation is its calculation's total, as its PDF says (no IVA added in K1).
       invoices.push({ id, source: "issued", clientId: registry.clientOf(contractId), contractId, number: String(body.number ?? ""),
+        ...referenceOf(contractId, Number(issuedOn.slice(0, 4)), String(body.number ?? "")),
         year: Number(issuedOn.slice(0, 4)), issuedOn, dated: "issued", period: month, currency: total.currency, totalMinor: total.minor,
         state: replacement ? "void" : "issued", voided: replacement,
-        lines: [{ description: `Расчёт за ${monthText(month)}`, minor: total.minor, vat: "client" }],
+        // K1b: the earlier way gives the same document — an invoice of one line, the month's calculation.
+        lines: [{ kind: "calculation", description: `Расчёт за ${monthText(month)}`, minor: total.minor, vat: "client", calculation: { month, version } }],
         note: null, files: files.get(id) ?? 0, revision: version, ...replacement ? { replacedBy: replacement.id } : {} });
     }
   }
@@ -92,6 +102,7 @@ export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
       const period = String(row.period);
       invoices.push({ id: importedInvoiceId({ archive: String(row.archive), year: Number(row.year), number: Number(row.number) }),
         source: "imported", clientId: contractId && registry.clientOf(contractId), contractId, number: String(row.number), year: Number(row.year),
+        ...referenceOf(contractId, Number(row.year), String(row.number)),
         issuedOn: periodEnd(period), dated: "period_end", period, currency: String(row.currency), totalMinor: String(row.minor), state: "issued",
         voided: null, lines: [{ description: `Счёт MacTower за ${monthText(period)}`, minor: String(row.minor), vat: "client" }],
         note: null, files: 1, revision: 0 });
@@ -107,7 +118,8 @@ export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
     for (const row of db.prepare(`SELECT id, body FROM ${invoicesTable} ORDER BY id`).all()) {
       const invoice = manualInvoice.parse(JSON.parse(String(row.body)));
       manual.set(manualInvoiceId(invoice.id), invoice);
-      invoices.push(manualView(invoice, voids.get(invoice.id) ?? null, files.get(invoice.id) ?? 0, domestic(invoice.fields.clientId)));
+      invoices.push(manualView(invoice, voids.get(invoice.id) ?? null, files.get(invoice.id) ?? 0, domestic(invoice.fields.clientId),
+        codes.get(invoice.fields.contractId) ?? null));
     }
   }
   invoices.sort((a, b) => b.issuedOn.localeCompare(a.issuedOn) || b.number.localeCompare(a.number, "ru", { numeric: true }) || a.id.localeCompare(b.id));

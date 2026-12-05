@@ -27,7 +27,7 @@ function incomeRows(view: unknown): { id: string; minor: string }[] {
 
 test("счёт с IVA 21 %: строка — база 1 000,00, ставка и IVA 210,00; итог и долг 1 210,00; оплата 1 210,00 закрывает без аванса; 303 — база и квота; доход 130 — 1 000,00", async t => {
   const { call, issue, pay, account } = await spanishStand(t, [{ id: "r1", date: "2026-12-10", amount: "1210.00" }]);
-  const invoice = await issue("301", "2026-12-04", [{ description: "Консультации", minor: "100000", vat: "domestic" }]);
+  const invoice = await issue("2026-12-04", [{ description: "Консультации", minor: "100000", vat: "domestic" }]);
   assert.deepEqual([invoice.totalMinor, invoice.baseMinor, invoice.lines[0].rate, invoice.lines[0].vatMinor], ["121000", "100000", "21", "21000"]);
   assert.deepEqual(await call("settlements.proposeAllocation", { operation: { account, id: "r1" }, clientId: "client", contractId: "deal", feeMinor: "0" }),
     { allocations: [{ invoiceId: invoice.id, minor: "121000" }], advanceMinor: "0" });
@@ -41,13 +41,13 @@ test("счёт с IVA 21 %: строка — база 1 000,00, ставка и 
 
 test("частичные оплаты 605,00 + 605,00 счёта 1 210,00 — доход по 500,00; ставка 10 % — IVA 10 %; ставка фиксируется при выпуске", async t => {
   const { call, issue, pay } = await spanishStand(t, [{ id: "r1", date: "2026-12-10", amount: "605.00" }, { id: "r2", date: "2026-12-12", amount: "605.00" }]);
-  const invoice = await issue("302", "2026-12-04", [{ description: "Работы", minor: "100000" }]);
+  const invoice = await issue("2026-12-04", [{ description: "Работы", minor: "100000" }]);
   // A «by the client» line of a Spanish client takes 21 % at issue.
   assert.deepEqual([invoice.totalMinor, invoice.lines[0].rate], ["121000", "21"]);
   await pay("r1", [{ invoiceId: invoice.id, minor: "60500" }]);
   await pay("r2", [{ invoiceId: invoice.id, minor: "60500" }]);
   assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", minor: "50000" }, { id: "r2", minor: "50000" }]);
-  const reduced = await issue("303", "2026-12-05", [{ description: "Книги", minor: "10000", vat: "domestic", rate: "10" } as never]);
+  const reduced = await issue("2026-12-05", [{ description: "Книги", minor: "10000", vat: "domestic", rate: "10" } as never]);
   assert.deepEqual([reduced.totalMinor, reduced.lines[0].vatMinor], ["11000", "1000"]);
   // The client's type changes later: the issued invoices keep their IVA.
   await call("registry.update", { ...spanish, country: "DE", taxId: "DE999999999", taxKind: "eu_business" });
@@ -86,13 +86,13 @@ test("счёт из расчёта месяца испанскому клиен�
 
 test("пределы: строка и итог не больше 999 999 999,99; не больше 100 строк; максимум проходит через все ответы", async t => {
   const { call, issue, pay } = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "999999999.99" }], "2026-12-21T10:00:00Z");
-  const fields = { clientId: "client", contractId: "deal", number: "501", issuedOn: "2026-12-01", period: null, currency: "EUR", note: "" };
+  const fields = { clientId: "client", contractId: "deal", issuedOn: "2026-12-01", period: null, currency: "EUR", note: "" };
   const line = (minor: string, extra = {}) => ({ description: "Работы", minor, vat: "client", ...extra });
   for (const lines of [[line("100000000000")], [line("99999999999"), line("1")], Array.from({ length: 101 }, () => line("1")),
     [line("90000000000", { vat: "domestic" })]]) {
     await assert.rejects(call("invoices.createDraft", { requestId: randomUUID(), fields: { ...fields, lines } }), { code: "invalid" });
   }
-  const max = await issue("502", "2026-12-01", [line("99999999999")]);
+  const max = await issue("2026-12-01", [line("99999999999")]);
   await pay("r1", [{ invoiceId: max.id, minor: "99999999999" }]);
   assert.equal((await call("invoices.get", { id: max.id })).restMinor, "0");
   assert.equal((await call("settlements.moves", { clientId: "client" })).moves.length, 2);
@@ -103,7 +103,7 @@ test("пределы: строка и итог не больше 999 999 999,99;
 
 test("аванс клиента с испанским IVA: переплата 290,00 — аванс, доход 130 по дате поступления целиком (известное ограничение K1), страж предупреждает", async t => {
   const { call, issue, pay } = await spanishStand(t, [{ id: "r1", date: "2026-12-10", amount: "1500.00" }]);
-  const invoice = await issue("305", "2026-12-04", [{ description: "Консультации", minor: "100000", vat: "domestic" }]);
+  const invoice = await issue("2026-12-04", [{ description: "Консультации", minor: "100000", vat: "domestic" }]);
   await pay("r1", [{ invoiceId: invoice.id, minor: "121000" }]);
   assert.deepEqual(await call("settlements.balances"), [{ clientId: "client", contractId: "deal", currency: "EUR", minor: "-29000", advanceMinor: "29000" }]);
   // One receipt: 1 000,00 of the invoice's base plus the whole advance 290,00 (its IVA included) — no refund document in K1.

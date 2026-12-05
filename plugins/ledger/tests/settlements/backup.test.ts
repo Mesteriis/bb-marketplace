@@ -27,7 +27,7 @@ test("копия 3e82031c восстанавливается без регист
 
 test("новая копия несёт ручные счета, платежи, отвязки, зачёты и регистр; восстановление не добавляет движений", async t => {
   const source = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "1200.00" }]);
-  const invoice = await source.issue("61", "2026-12-04", [{ description: "Работы", minor: "100000" }]);
+  const invoice = await source.issue("2026-12-04", [{ description: "Работы", minor: "100000" }]);
   const pdf = Buffer.from("%PDF-1.4\n% synthetic manual invoice\n");
   await source.call("invoices.attachFile", { id: invoice.id.slice(7), name: "invoice-61.pdf", contentBase64: pdf.toString("base64") });
   await source.pay("r1", [{ invoiceId: invoice.id, minor: "100000" }]);
@@ -45,4 +45,39 @@ test("новая копия несёт ручные счета, платежи, 
 
   db.exec(`UPDATE ledger_settlement_moves SET kind='bogus' WHERE kind='advance'`);
   assert.throws(() => capture(db, "2026-12-21T12:00:00.000Z", 10_000_000), /целостность/u);
+});
+
+// Captured with the snapshot code of K1's top (c78f004f): a manual invoice № 61 (1 000,00 €) paid by a receipt of 1 200,00 €
+// (200,00 € advance). No K1b tables.
+const atK1 = readFileSync(new URL("./fixtures/snapshot-k1-c78f004f.json", import.meta.url));
+
+test("копия вершины K1 восстанавливается: счёт № 61 с номером, введённым вручную, оплачен, 200,00 аванс; серии и документов при счёте нет", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-21T10:00:00Z") });
+  const { rpc, unlock, bb } = await setup(t);
+  const token = await unlock();
+  const call = (method: string, input: object = {}) => rpc(method, { token, ...input }) as Promise<any>;
+  const db = bb.storage.database() as unknown as ImportDatabase;
+  const old = decode(atK1);
+  assert.deepEqual([preview(db, old).ledger_invoices, preview(db, old).ledger_invoice_series, preview(db, old).ledger_invoice_documents], [1, 0, 0]);
+  restore(db, old);
+  const [invoice] = await call("invoices.list", { contractId: "deal" });
+  assert.deepEqual([invoice.number, invoice.reference, invoice.state, invoice.totalMinor], ["61", undefined, "issued", "100000"]);
+  assert.deepEqual(await call("settlements.balances"), [{ clientId: "client", contractId: "deal", currency: "EUR", minor: "-20000", advanceMinor: "20000" }]);
+  assert.equal((await call("settlements.check")).ok, true);
+  assert.deepEqual(await call("invoices.series", { contractId: "deal" }), { contractId: "deal", code: null, lastBefore: {}, fixed: false, next: null });
+});
+
+test("копия K1b несёт серию договора и документы при счёте; восстановление их сохраняет", async t => {
+  const source = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "100.00" }]);
+  const invoice = await source.issue("2026-12-04", [{ description: "Работы", minor: "10000" }]);
+  await source.pay("r1", [{ invoiceId: invoice.id, minor: "10000" }]);
+  const snapshot = decode(capture(source.bb.storage.database() as unknown as ImportDatabase, "2026-12-21T12:00:00.000Z", 10_000_000));
+  const { rpc, unlock, bb } = await setup(t);
+  const token = await unlock();
+  const call = (method: string, input: object = {}) => rpc(method, { token, ...input }) as Promise<any>;
+  const db = bb.storage.database() as unknown as ImportDatabase;
+  assert.deepEqual([preview(db, snapshot).ledger_invoice_series, preview(db, snapshot).ledger_invoice_documents], [1, 1]);
+  restore(db, snapshot);
+  assert.deepEqual((await call("invoices.documents", { invoiceId: invoice.id })).map((row: any) => [row.number, row.kind]), [["DEAL/2026/1/1", "receipt"]]);
+  assert.equal((await call("invoices.series", { contractId: "deal" })).next.n, 2);
 });

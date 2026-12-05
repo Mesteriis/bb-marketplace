@@ -11,6 +11,7 @@ import type { openInvoiceStore } from "../invoices/store.ts";
 import type { openSettlementPayments } from "./payments.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { pendingCount, warningText } from "./pending.ts";
+import { openInvoiceDocuments } from "../invoices/documents.ts";
 import {
   applyNumberDecision, applyRepair, checkSettlements, previewNumberDecision, previewRepair, requireRepairDay, storedMoves,
 } from "./register.ts";
@@ -35,6 +36,7 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
       throw error;
     }
   }
+  const documents = openInvoiceDocuments(db, () => new Date().toISOString());
   const manualId = (id: string) => id.startsWith("manual:") ? id.slice("manual:".length) : null;
 
   bb.rpc.register(defineRpcContract(settlementSchemas), {
@@ -54,6 +56,15 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
     "invoices.void": ({ requestId, id, on, reason, confirmation }) => run(() => invoices.void(resolveActor(), requestId, id, on, reason, confirmation)),
     "invoices.attachFile": ({ id, name, contentBase64 }) => run(() => invoices.attachFile(resolveActor(), id, name, Buffer.from(contentBase64, "base64"))),
     "invoices.file": ({ id, revision }) => run(() => invoices.readFile(id, revision)),
+    "invoices.series": ({ contractId }) => invoices.series.view(contractId, today()),
+    "invoices.previewSeries": change => run(() => invoices.series.preview(change)),
+    "invoices.setSeries": ({ confirmation, ...change }) => run(() => registryTransaction(db, () => invoices.series.apply(resolveActor(), change, confirmation))),
+    "invoices.draftFromMonth": ({ requestId, contractId, month, version }) =>
+      run(() => invoices.draftFromMonth(resolveActor(), requestId, contractId, month, version)),
+    "invoices.documents": ({ invoiceId }) => run(() => documents.list(invoiceId)),
+    "invoices.previewDocument": ({ invoiceId, kind, on }) => run(() => documents.preview(invoiceId, kind, on)),
+    "invoices.createDocument": ({ requestId, invoiceId, kind, on, confirmation }) =>
+      run(() => registryTransaction(db, () => documents.create(resolveActor(), requestId, invoiceId, kind, on, confirmation))),
     "settlements.balances": ({ clientId }) => {
       const moves = storedMoves(db, { clientId });
       return balancesOf(moves).map(row => ({ ...row, advanceMinor: (() => {

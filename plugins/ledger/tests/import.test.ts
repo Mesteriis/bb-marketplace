@@ -235,8 +235,11 @@ test("импорт MacTower поверх выпущенного в Ledger счё
     { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, importedArchive: "test-archive" },
   ]) await rpc("registry.add", { token, ...row });
   await rpc("registry.setSettlement", { token, clientId: "client", contractId: "deal", contour: "autonomo", currency: "EUR", accountId: "bank" });
-  // № 5 of 2026 issued in Ledger first, for the same 7 175,00 €.
-  const draft = await rpc("invoices.createDraft", { token, requestId: randomUUID(), fields: { clientId: "client", contractId: "deal", number: "5",
+  // № 5 of 2026 issued in Ledger first, for the same 7 175,00 €: the series continues after № 4 used before Ledger.
+  const series = { contractId: "deal", code: "DEAL", lastBefore: { year: 2026, n: 4 } };
+  const { token: seriesToken } = await rpc("invoices.previewSeries", { token, ...series }) as { token: string };
+  await rpc("invoices.setSeries", { token, ...series, confirmation: seriesToken });
+  const draft = await rpc("invoices.createDraft", { token, requestId: randomUUID(), fields: { clientId: "client", contractId: "deal", 
     issuedOn: "2026-11-02", period: null, currency: "EUR", note: "", lines: [{ description: "Работы", minor: "717500", vat: "client" }] } }) as { id: string };
   const id = draft.id.slice("manual:".length);
   const { token: confirmation } = await rpc("invoices.previewIssue", { token, id }) as { token: string };

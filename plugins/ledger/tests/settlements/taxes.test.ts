@@ -16,11 +16,11 @@ function incomeRows(view: unknown): { id: string; date: string; minor: string }[
 
 test("ручной счёт ЕС B2B от 30.09 — в 303 (casilla 59) и 349 (ключ S) III квартала; его оплата 10.11 — доход 130 IV квартала", async t => {
   const { call, issue, pay } = await settlementStand(t, [{ id: "r1", date: "2026-11-10", amount: "1000.00" }]);
-  const invoice = await issue("71", "2026-09-30", [{ description: "Консультации", minor: "100000", vat: "eu_b2b" }]);
+  const invoice = await issue("2026-09-30", [{ description: "Консультации", minor: "100000", vat: "eu_b2b" }]);
   await pay("r1", [{ invoiceId: invoice.id, minor: "100000" }]);
   const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
   assert.deepEqual(third.rows.map((row: any) => [row.kind, row.date, row.treatment, row.baseMinor, row.outputMinor, row.boxes, row.reference]),
-    [["sale", "2026-09-30", "eu_b2b", "100000", "0", ["59"], "71"]]);
+    [["sale", "2026-09-30", "eu_b2b", "100000", "0", ["59"], "DEAL/2026/1"]]);
   assert.deepEqual(third.form349.rows, [{ key: "S", country: "DE", vatNumber: "DE999999999", name: "Синтетический клиент", baseMinor: "100000" }]);
   const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(fourth.rows.filter((row: any) => row.kind === "sale"), []);
@@ -50,7 +50,7 @@ async function file(call: (method: string, input?: object) => Promise<any>, year
 
 test("аннулирование в том же квартале: 303 неттируется, строки 349 нет", async t => {
   const { call, issue, travel } = await settlementStand(t, []);
-  const invoice = await issue("72", "2026-10-05", [{ description: "Работы", minor: "100000", vat: "eu_b2b" }]);
+  const invoice = await issue("2026-10-05", [{ description: "Работы", minor: "100000", vat: "eu_b2b" }]);
   await voided(call, invoice, "2026-11-02", travel);
   const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(sales(fourth), [["2026-10-05", "eu_b2b", "100000", "0", null], ["2026-11-02", "eu_b2b", "-100000", "0", null]]);
@@ -59,7 +59,7 @@ test("аннулирование в том же квартале: 303 нетти
 
 test("аннулирование позже, исходный квартал не подан: он показывается уменьшенным, в квартале аннулирования ничего", async t => {
   const { call, issue, travel } = await settlementStand(t, []);
-  const invoice = await issue("73", "2026-09-15", [{ description: "Работы на месте", minor: "50000", vat: "domestic" },
+  const invoice = await issue("2026-09-15", [{ description: "Работы на месте", minor: "50000", vat: "domestic" },
     { description: "Удалённо", minor: "30000", vat: "client" }]);
   await voided(call, invoice, "2026-10-05", travel);
   const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
@@ -73,7 +73,7 @@ test("аннулирование позже, исходный квартал н�
 
 test("аннулирование позже, исходный квартал подан (303 и 349): он не меняется; в квартале аннулирования — отрицательная продажа в 303 и rectificación в 349", async t => {
   const { call, issue, travel } = await settlementStand(t, []);
-  const invoice = await issue("74", "2026-09-15", [{ description: "Работы на месте", minor: "50000", vat: "domestic" },
+  const invoice = await issue("2026-09-15", [{ description: "Работы на месте", minor: "50000", vat: "domestic" },
     { description: "Удалённо", minor: "30000", vat: "client" }]);
   await file(call, 2026, 3, ["303", "349"]);
   const before = await call("spainTax.quarter", { year: 2026, quarter: 3 });
@@ -91,7 +91,7 @@ test("аннулирование позже, исходный квартал п�
 
 test("подана только 349: 303 исходного квартала не подана — уменьшается там; 349 — rectificación в квартале аннулирования", async t => {
   const { call, issue, travel } = await settlementStand(t, []);
-  const invoice = await issue("75", "2026-09-15", [{ description: "Работы на месте", minor: "50000", vat: "domestic" },
+  const invoice = await issue("2026-09-15", [{ description: "Работы на месте", minor: "50000", vat: "domestic" },
     { description: "Удалённо", minor: "30000", vat: "client" }]);
   await file(call, 2026, 3, ["349"]);
   await voided(call, invoice, "2026-10-20", travel);
@@ -113,9 +113,9 @@ test("подана только 349: 303 исходного квартала н�
 
 test("подана только 303: 349 исходного квартала не подана — показана уменьшенной, rectificación нет; 303 — отрицательная продажа в квартале аннулирования", async t => {
   const { call, issue, travel } = await settlementStand(t, []);
-  const invoice = await issue("76", "2026-09-15", [{ description: "Работы на месте", minor: "50000", vat: "domestic" },
+  const invoice = await issue("2026-09-15", [{ description: "Работы на месте", minor: "50000", vat: "domestic" },
     { description: "Удалённо", minor: "30000", vat: "client" }, { description: "Ещё", minor: "20000", vat: "eu_b2b" }]);
-  const other = await issue("77", "2026-09-20", [{ description: "Работы", minor: "10000", vat: "eu_b2b" }]);
+  const other = await issue("2026-09-20", [{ description: "Работы", minor: "10000", vat: "eu_b2b" }]);
   void other;
   await file(call, 2026, 3, ["303"]);
   const before = await call("spainTax.quarter", { year: 2026, quarter: 3 });
@@ -136,8 +136,8 @@ test("подана только 303: 349 исходного квартала н�
 
 test("повторная rectificación одного квартала — от последнего заявленного: 500 → 200, затем 200 → 0", async t => {
   const { call, issue, travel } = await settlementStand(t, []);
-  const first = await issue("78", "2026-08-10", [{ description: "Работы", minor: "30000", vat: "eu_b2b" }]);
-  const second = await issue("79", "2026-09-10", [{ description: "Работы", minor: "20000", vat: "eu_b2b" }]);
+  const first = await issue("2026-08-10", [{ description: "Работы", minor: "30000", vat: "eu_b2b" }]);
+  const second = await issue("2026-09-10", [{ description: "Работы", minor: "20000", vat: "eu_b2b" }]);
   await file(call, 2026, 3, ["303", "349"]);
   await voided(call, first, "2026-11-05", travel);
   const fix = (declaredMinor: string, correctedMinor: string) => [{ key: "S", country: "DE", vatNumber: "DE999999999",
@@ -152,7 +152,7 @@ test("повторная rectificación одного квартала — от �
 
 test("аннулирование не меняет поданный период задним числом: 349 III подана — датой 25.09 отказ; датой в IV — rectificación, III не меняется", async t => {
   const { call, issue, travel } = await settlementStand(t, [], "2026-11-10T10:00:00Z");
-  const invoice = await issue("80", "2026-09-10", [{ description: "Работы", minor: "60000", vat: "eu_b2b" }]);
+  const invoice = await issue("2026-09-10", [{ description: "Работы", minor: "60000", vat: "eu_b2b" }]);
   await file(call, 2026, 3, ["349"]);
   const before = await call("spainTax.quarter", { year: 2026, quarter: 3 });
   const input = { id: invoice.id.slice("manual:".length), on: "2026-09-25", reason: "Выставлен по ошибке" };
@@ -169,7 +169,7 @@ test("аннулирование не меняет поданный период
 
 test("аннулирование датой внутри поданного квартала будущей подачи невозможно: подан IV — дата не раньше 01.01.2027", async t => {
   const { call, issue, travel } = await settlementStand(t, [], "2026-12-20T10:00:00Z");
-  const invoice = await issue("81", "2026-12-01", [{ description: "Работы", minor: "60000", vat: "eu_b2b" }]);
+  const invoice = await issue("2026-12-01", [{ description: "Работы", minor: "60000", vat: "eu_b2b" }]);
   await file(call, 2026, 4, ["303"]);
   const input = { id: invoice.id.slice("manual:".length), on: "2026-12-20", reason: "Выставлен по ошибке" };
   await assert.rejects(call("invoices.previewVoid", input),

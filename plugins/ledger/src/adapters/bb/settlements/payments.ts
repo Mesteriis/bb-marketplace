@@ -15,6 +15,8 @@ import type { AccountingContext } from "../reconciliation/accounting.ts";
 import { openSettlementTables, postSettlements, storedMoves } from "./register.ts";
 import { advanceOffsetsTable, legacyUnlinksTable, paymentUnlinksTable, settlementPaymentsTable } from "./schema.ts";
 import { legacyUnlinked } from "./legacy.ts";
+import { randomUUID } from "node:crypto";
+import { openInvoiceDocuments } from "../invoices/documents.ts";
 
 type Actor = { id: string };
 type Scope = { clientId: string; contractId: string };
@@ -23,6 +25,7 @@ type OperationKey = { account: string; id: string };
 export function openSettlementPayments(db: ImportDatabase, accounting: Pick<AccountingContext, "contract" | "current" | "ownAccount">,
   now: () => string) {
   openSettlementTables(db);
+  const documents = openInvoiceDocuments(db, now);
 
   function settlementOf(scope: Scope) {
     if (accounting.contract(scope.contractId)?.clientId !== scope.clientId) {
@@ -179,6 +182,8 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
         db.prepare(`INSERT INTO ${settlementPaymentsTable} (id, account, operation_id, body) VALUES (?, ?, ?, ?)`)
           .run(record.id, record.account, record.operationId, JSON.stringify(record));
         postSettlements(db, now());
+        // K1b: a receipt at each invoice it pays (`<invoice>/<k>`), with the invoice's rest after it.
+        documents.receipts(actor, record.id, invoiceId => invoiceRestOf(storedMoves(db, { invoiceId }), invoiceId).toString(), randomUUID);
         return record;
       });
     },

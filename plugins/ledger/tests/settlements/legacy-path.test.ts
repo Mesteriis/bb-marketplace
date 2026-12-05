@@ -15,7 +15,7 @@ async function stand(t: TestContext, receipts = [{ id: "r1", date: "2026-11-10",
   (s.bb.storage.database() as unknown as ImportDatabase).exec(`INSERT INTO imported_invoices VALUES
     ('test-archive', 2026, 3, '2026-10', 'EUR', '70000', X'7B7D', '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', X'25504446', 'x')`);
   // A write of K1 posts what is there: the carried-over invoice.
-  await s.issue("900", "2026-12-01", [{ description: "Отдельная работа", minor: "100" }]);
+  await s.issue("2026-12-01", [{ description: "Отдельная работа", minor: "100" }]);
   const scope = { clientId: "client", contractId: "deal" };
   const legacy = async (id: string, feeMinor = "0") => {
     const proposal = { ...scope, operation: { account: s.account, id }, invoice, feeMinor };
@@ -47,7 +47,7 @@ test("обратный порядок: прежняя сверка закрыл�
   const receipt = await legacy("r1");
   assert.deepEqual([receipt.balance.remainingMinor, await balance(), await rest()], ["0", "0", "0"]);
   assert.deepEqual((await call("settlements.openInvoices", { clientId: "client", contractId: "deal" })).map((row: any) => row.invoiceId),
-    ["manual:" + (await call("invoices.list", { contractId: "deal" })).find((row: any) => row.number === "900").id.slice(7)]);
+    ["manual:" + (await call("invoices.list", { contractId: "deal" })).find((row: any) => row.source === "manual").id.slice(7)]);
   await assert.rejects(call("settlements.previewPayment", { operation: { account, id: "r2" }, clientId: "client", contractId: "deal",
     feeMinor: "0", allocations: [{ invoiceId, minor: "100" }] }), { code: "invalid" });
   assert.equal((await call("settlements.check")).ok, true);

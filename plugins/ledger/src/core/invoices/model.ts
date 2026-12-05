@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { expense } from "../expenses/contracts.ts";
 import { id } from "../registry/model.ts";
+import { formatInvoiceNumber, seriesCode } from "./numbering.ts";
 
 export const invoiceCurrencies = ["EUR", "RUB", "USD", "GBP", "CHF"] as const;
 /**
@@ -33,8 +34,19 @@ export function vatOf(baseMinor: string, rate: VatRate) {
 export const invoiceNumber = z.string().trim().min(1).max(64).regex(/^[^\x00-\x1f\x7f]+$/u);
 export const invoicePeriod = z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/);
 
+/**
+ * The kind of a line (K1b): the month's calculation, a markup agreed with the client, an expense «к компенсации»,
+ * anything else. A line of K1 without a kind reads as `compensation` when it names an expense, `other` otherwise.
+ */
+export const invoiceLineKinds = ["calculation", "markup", "compensation", "other"] as const;
+export const invoiceLineKind = z.enum(invoiceLineKinds);
+export type InvoiceLineKind = z.output<typeof invoiceLineKind>;
+
 export const invoiceLine = z.strictObject({
+  kind: invoiceLineKind.optional(),
   description: text, minor: positive, vat: invoiceVat,
+  /** The month's calculation this line bills (its version); the sum is the calculation's total and never changes. */
+  calculation: z.strictObject({ month: invoicePeriod, version: z.int().positive() }).optional(),
   /** The IVA rate of a `domestic` line (21 % unless reduced); a `client` line of a Spanish client takes 21 % at issue. */
   rate: vatRate.optional(),
   /** An expense «к компенсации» this line bills: it counts as billed and closes when the invoice is paid in full. */
@@ -42,16 +54,34 @@ export const invoiceLine = z.strictObject({
 });
 export type InvoiceLine = z.output<typeof invoiceLine>;
 
-/** What the owner enters for a manual invoice. */
-export const manualInvoiceFields = z.strictObject({
-  clientId: id, contractId: id, number: invoiceNumber, issuedOn: z.iso.date(), period: invoicePeriod.nullable(),
+/** The kind of a line, a line of K1 without one included. */
+export const lineKindOf = (line: Pick<InvoiceLine, "kind" | "compensation">): InvoiceLineKind => line.kind ?? (line.compensation ? "compensation" : "other");
+
+const invoiceFieldsShape = {
+  clientId: id, contractId: id, issuedOn: z.iso.date(), period: invoicePeriod.nullable(),
   currency: z.enum(invoiceCurrencies), lines: z.array(invoiceLine).min(1).max(100), note: z.string().trim().max(2000),
-}).refine(value => new Set(value.lines.flatMap(line => line.compensation ? [JSON.stringify(line.compensation)] : [])).size
+};
+type FieldsBase = { lines: InvoiceLine[] };
+const linesAgree = <T extends z.ZodType<FieldsBase>>(schema: T) => schema.refine(
+  value => value.lines.every(line => (lineKindOf(line) === "compensation") === Boolean(line.compensation)
+    && (lineKindOf(line) === "calculation") === Boolean(line.calculation)),
+  { message: "Вид строки не совпадает с её ссылкой (расчёт месяца или расход)." })
+  .refine(value => new Set(value.lines.flatMap(line => line.calculation ? [line.calculation.month] : [])).size
+    === value.lines.filter(line => line.calculation).length, { message: "Расчёт месяца указан в счёте дважды." })
+  .refine(value => new Set(value.lines.flatMap(line => line.compensation ? [JSON.stringify(line.compensation)] : [])).size
   === value.lines.filter(line => line.compensation).length, { message: "Расход указан в счёте дважды." })
   .refine(value => value.lines.every(line => line.rate === undefined || line.vat === "domestic"), { message: "Ставка IVA — только у строки с IVA." })
   .refine(value => value.lines.reduce((sum, line) => sum + BigInt(line.minor) + (line.vat === "domestic" ? BigInt(vatOf(line.minor, line.rate ?? "21")) : 0n), 0n)
     <= maxInvoiceMinor, { message: "Итог счёта не больше 999 999 999,99." });
+/** What the owner enters for an invoice: lines and dates, never a number — Ledger gives it at issue (K1b). */
+export const manualInvoiceFields = linesAgree(z.strictObject(invoiceFieldsShape));
 export type ManualInvoiceFields = z.output<typeof manualInvoiceFields>;
+/** The fields as stored: an invoice of K1 kept the number the owner typed. */
+export const storedInvoiceFields = linesAgree(z.strictObject({ ...invoiceFieldsShape, number: invoiceNumber.optional() }));
+export type StoredInvoiceFields = z.output<typeof storedInvoiceFields>;
+/** A number of a series: the contract's code, the year and `n`. */
+export const seriesNumber = z.strictObject({ code: seriesCode, year: z.int().min(1000).max(9999), n: z.int().min(1).max(999_999) });
+export type SeriesNumber = z.output<typeof seriesNumber>;
 
 /** A stored manual invoice: the owner's fields, the state and who wrote it. */
 /** IVA of each line fixed at issue: the rate and the sum, or none (no Spanish IVA). */
@@ -59,7 +89,9 @@ export const lineVat = z.strictObject({ rate: vatRate.nullable(), vatMinor: z.st
 export type LineVat = z.output<typeof lineVat>;
 
 export const manualInvoice = z.strictObject({
-  id: z.uuid(), state: z.enum(["draft", "issued"]), revision: z.int().positive(), fields: manualInvoiceFields,
+  id: z.uuid(), state: z.enum(["draft", "issued"]), revision: z.int().positive(), fields: storedInvoiceFields,
+  /** The number Ledger gave at issue (K1b); absent on a draft and on an invoice of K1. */
+  number: seriesNumber.optional(),
   createdAt: z.iso.datetime(), createdBy: id, issuedAt: z.iso.datetime().nullable(), issuedBy: id.nullable(),
   /** Set at issue, one per line; absent on a draft. */
   vat: z.array(lineVat).max(100).optional(),
@@ -69,8 +101,27 @@ export type ManualInvoice = z.output<typeof manualInvoice>;
 /** The voiding document: a separate record pointing at the invoice; the invoice itself stays as issued. */
 export const invoiceVoid = z.strictObject({
   id: z.uuid(), invoiceId: z.uuid(), on: z.iso.date(), reason: text, recordedAt: z.iso.datetime(), recordedBy: id,
+  /** The rectifying invoice's number in the contract's R series (K1b) and its signed sum: the whole total back. */
+  number: seriesNumber.optional(), amountMinor: z.string().regex(/^-[1-9][0-9]{0,10}$/).optional(),
 });
 export type InvoiceVoid = z.output<typeof invoiceVoid>;
+
+/** A contract's series (K1b): the code (fixed once an invoice is issued) and the last number used before Ledger by year. */
+export const invoiceSeries = z.strictObject({
+  contractId: id, code: seriesCode, lastBefore: z.record(z.string().regex(/^[0-9]{4}$/), z.int().min(0).max(999_999)),
+  token: z.hash("sha256"), recordedAt: z.iso.datetime(), recordedBy: id,
+});
+export type InvoiceSeries = z.output<typeof invoiceSeries>;
+
+/** The kinds of documents at an invoice, numbered `<invoice>/<k>`. */
+export const invoiceDocumentKinds = ["time_report", "act", "compensations", "receipt"] as const;
+export const invoiceDocumentKind = z.enum(invoiceDocumentKinds);
+/** A document at an invoice: written once with what its print shows; an unlinked payment's receipt gets `unlinked`. */
+export const invoiceDocument = z.strictObject({
+  id: z.uuid(), invoiceId: z.string().min(1).max(600), k: z.int().min(1).max(999_999), kind: invoiceDocumentKind, on: z.iso.date(),
+  content: z.json(), recordedAt: z.iso.datetime(), recordedBy: id,
+});
+export type InvoiceDocument = z.output<typeof invoiceDocument>;
 
 export const invoiceSources = ["issued", "imported", "manual"] as const;
 export type InvoiceSource = typeof invoiceSources[number];
@@ -80,8 +131,14 @@ export const invoiceView = z.strictObject({
   number: z.string(), year: z.int(), issuedOn: z.iso.date(),
   /** `period_end` — an invoice carried over without an issue date is dated the period's last day, as IVA counts it. */
   dated: z.enum(["issued", "period_end"]), period: z.string().nullable(), currency: z.string(), totalMinor: z.string(),
-  state: z.enum(["draft", "issued", "void"]), voided: z.strictObject({ id: z.string(), on: z.iso.date(), reason: z.string() }).nullable(),
-  lines: z.array(z.strictObject({ description: z.string(), minor: z.string(), vat: invoiceVat,
+  state: z.enum(["draft", "issued", "void"]), voided: z.strictObject({ id: z.string(), on: z.iso.date(), reason: z.string(),
+    /** The rectifying invoice: its number (`ACME/2026/R/1`) and signed sum. */
+    reference: z.string().optional(), amountMinor: z.string().optional() }).nullable(),
+  /** The number as the owner reads it (`ACME/2026/7`) once the contract has a series code; absent on a draft. */
+  reference: z.string().optional(),
+  lines: z.array(z.strictObject({ kind: invoiceLineKind.optional(), description: z.string(), minor: z.string(), vat: invoiceVat,
+    /** A line of the month's calculation: its month and version. */
+    calculation: z.strictObject({ month: z.string(), version: z.int() }).optional(),
     /** Spanish IVA of the line: the rate and the sum (fixed at issue; estimated on a draft). */
     rate: vatRate.nullable().optional(), vatMinor: z.string().optional() })), note: z.string().nullable(),
   /** The base before IVA when the total holds Spanish IVA. */
@@ -115,17 +172,27 @@ export function periodEnd(period: string) {
 }
 
 /** The view of a manual invoice; `voided` comes from its voiding document; `domesticClient` — a Spanish client. */
-export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, files: number, domesticClient = false): InvoiceView {
+export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, files: number, domesticClient = false,
+  code: string | null = null): InvoiceView {
   const { fields } = invoice;
+  const number = invoice.number ? String(invoice.number.n) : fields.number ?? "";
+  // A number of K1 typed by the owner reads in the series when it is a whole number (as a carried-over one).
+  const reference = invoice.number ? formatInvoiceNumber(invoice.number)
+    : code && invoice.state === "issued" && /^[1-9][0-9]{0,5}$/u.test(number)
+      ? formatInvoiceNumber({ code, year: Number(fields.issuedOn.slice(0, 4)), n: Number(number) }) : undefined;
   const vat = lineVatOf(invoice, domesticClient);
   const base = BigInt(invoiceTotal(fields.lines));
   const iva = vat.reduce((sum, line) => sum + BigInt(line.vatMinor), 0n);
   return {
-    id: `manual:${invoice.id}`, source: "manual", clientId: fields.clientId, contractId: fields.contractId, number: fields.number,
+    id: `manual:${invoice.id}`, source: "manual", clientId: fields.clientId, contractId: fields.contractId, number,
+    ...reference ? { reference } : {},
     year: Number(fields.issuedOn.slice(0, 4)), issuedOn: fields.issuedOn, dated: "issued", period: fields.period, currency: fields.currency,
     totalMinor: (base + iva).toString(), state: voided ? "void" : invoice.state,
-    voided: voided ? { id: voided.id, on: voided.on, reason: voided.reason } : null,
-    lines: fields.lines.map(({ description, minor, vat: regime }, index) => ({ description, minor, vat: regime,
+    voided: voided ? { id: voided.id, on: voided.on, reason: voided.reason,
+      ...voided.number ? { reference: formatInvoiceNumber({ ...voided.number, rectification: true }) } : {},
+      ...voided.amountMinor ? { amountMinor: voided.amountMinor } : {} } : null,
+    lines: fields.lines.map((line, index) => ({ kind: lineKindOf(line), description: line.description, minor: line.minor, vat: line.vat,
+      ...line.calculation ? { calculation: line.calculation } : {},
       ...vat[index].rate ? { rate: vat[index].rate, vatMinor: vat[index].vatMinor } : {} })),
     note: fields.note || null, files, revision: invoice.revision, ...iva ? { baseMinor: base.toString() } : {},
   };

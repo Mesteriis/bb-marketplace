@@ -72,7 +72,11 @@ export function labelledOpenInvoices(db: ImportDatabase) {
   const open = openInvoiceRests(db, {}, catalog);
   if (!open.length) return [];
   const invoices = new Map(catalog.invoices.map(row => [row.id, row]));
-  return open.map(row => ({ ...row, number: invoices.get(row.invoiceId)?.number ?? null, period: invoices.get(row.invoiceId)?.period ?? null }));
+  // The number as the owner reads it: the series number (`ACME/2026/7`) when the contract has a code (K1b).
+  return open.map(row => ({ ...row, number: (() => {
+    const invoice = invoices.get(row.invoiceId);
+    return invoice ? invoice.reference ?? invoice.number : null;
+  })(), period: invoices.get(row.invoiceId)?.period ?? null }));
 }
 
 /** «Кешфлоу»: each client's rest by currency with the client's name. */

@@ -56,7 +56,7 @@ test("конфликт номеров: перенесённый № 6 (400,00) �
   seedLegacy(db, "deal", account, "mactower");
   assert.equal(postSettlements(db, "2026-12-05T10:00:00.000Z"), 13);
   db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 6, '2026-04', 'EUR', '40000', X'7B7D', 'x', X'25', 'y')`);
-  await issue("950", "2026-12-01", [{ description: "Работа", minor: "100" }]);
+  await issue("2026-12-01", [{ description: "Работа", minor: "100" }]);
   const imported = `imported:${legacyArchive}:2026:6`;
   const balance = async () => (await call("settlements.balances")).map((row: any) => row.minor);
   // Until the owner decides: the debt as before the second invoice (5 100,00 + № 950 1,00), the guard names the conflict.
@@ -88,7 +88,7 @@ test("решение по номеру ждёт, пока по тому же к�
   seedLegacy(db, "deal", account, "mactower");
   assert.equal(postSettlements(db, "2026-12-05T10:00:00.000Z"), 13);
   db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 6, '2026-04', 'EUR', '40000', X'7B7D', 'x', X'25', 'y')`);
-  await issue("950", "2026-12-01", [{ description: "Работа", minor: "100" }]);
+  await issue("2026-12-01", [{ description: "Работа", minor: "100" }]);
   // A damaged copy brought № 5 back with a wrong sum: a discrepancy of the same client waits for the owner.
   db.exec(`UPDATE ledger_settlement_moves SET minor='100000' WHERE id='["invoice","ledger:deal:2026-07:1"]'`);
   const word = { contractId: "deal", year: 2026, number: "6", choice: "both" };
@@ -106,7 +106,7 @@ test("решение по номеру ждёт, пока по тому же к�
 
 test("копия с повреждённым регистром: битое движение не восстанавливается; неверная сумма — страж показывает, исправление по подтверждению", async t => {
   const source = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "300.00" }]);
-  const invoice = await source.issue("61", "2026-12-04", [{ description: "Работы", minor: "100000" }]);
+  const invoice = await source.issue("2026-12-04", [{ description: "Работы", minor: "100000" }]);
   await source.pay("r1", [{ invoiceId: invoice.id, minor: "30000" }]);
   const snapshot = decode(capture(source.bb.storage.database() as unknown as ImportDatabase, "2026-12-21T12:00:00.000Z", 10_000_000));
   const moves = snapshot.tables.ledger_settlement_moves;
@@ -135,7 +135,8 @@ test("копия с повреждённым регистром: битое дв
 const methods = Object.keys(settlementSchemas);
 const reads = ["invoices.list", "invoices.get", "invoices.previewIssue", "invoices.previewVoid", "invoices.file", "settlements.balances",
   "settlements.moves", "settlements.openInvoices", "settlements.proposeAllocation", "settlements.previewPayment", "settlements.previewUnlink",
-  "settlements.previewOffset", "settlements.check", "settlements.previewRepair", "settlements.previewBankUnlink", "settlements.previewNumber", "settlements.status"];
+  "settlements.previewOffset", "settlements.check", "settlements.previewRepair", "settlements.previewBankUnlink", "settlements.previewNumber", "settlements.status", "invoices.series", "invoices.previewSeries", "invoices.documents",
+  "invoices.previewDocument"];
 
 test("право archive: сеанс без него получает отказ на каждом методе invoices.* и settlements.*", async t => {
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
@@ -152,7 +153,7 @@ test("право archive: сеанс без него получает отказ
   const response = await harness.behavior.fetchHttp("POST", "/owner/unlock", { headers: { authorization: `Bearer ${credential}`,
     "content-type": "application/json" }, body: "{}" });
   const { token } = await response.json() as { token: string };
-  assert.deepEqual(methods.length, 28);
+  assert.deepEqual(methods.length, 35);
   for (const method of methods) {
     await assert.rejects(harness.behavior.callRpc(method, { token }), { code: "forbidden" }, method);
   }
@@ -161,11 +162,11 @@ test("право archive: сеанс без него получает отказ
 test("чтения не пишут: все методы чтения invoices.* и settlements.* не меняют базу", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-08", amount: "10.00" }, { id: "r2", date: "2026-12-09", amount: "5.00" }]);
   const { call, issue, pay, account, bb } = stand;
-  const invoice = await issue("71", "2026-12-04", [{ description: "Работы", minor: "1000" }]);
+  const invoice = await issue("2026-12-04", [{ description: "Работы", minor: "1000" }]);
   const id = invoice.id.slice("manual:".length);
   await call("invoices.attachFile", { id, name: "71.pdf", contentBase64: Buffer.from("%PDF-1.4\n").toString("base64") });
   const { payment } = await pay("r1", [{ invoiceId: invoice.id, minor: "800" }]);
-  const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields: { clientId: "client", contractId: "deal", number: "72",
+  const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields: { clientId: "client", contractId: "deal", 
     issuedOn: "2026-12-05", period: null, currency: "EUR", note: "", lines: [{ description: "Черновик", minor: "100", vat: "client" }] } });
   const db = bb.storage.database();
   const changes = () => (db.prepare("SELECT total_changes() AS n").get() as { n: number }).n;
@@ -181,6 +182,8 @@ test("чтения не пишут: все методы чтения invoices.* 
     "settlements.check": {}, "settlements.previewRepair": { on: "2026-12-10" },
     "settlements.previewBankUnlink": { account, operationId: "r1", on: "2026-12-10", reason: "Проба" },
     "settlements.previewNumber": { contractId: "deal", year: 2026, number: "71", choice: "both" }, "settlements.status": {},
+    "invoices.series": { contractId: "deal" }, "invoices.previewSeries": { contractId: "deal", code: "DEAL2" },
+    "invoices.documents": { invoiceId: invoice.id }, "invoices.previewDocument": { invoiceId: invoice.id, kind: "act", on: "2026-12-10" },
   };
   assert.deepEqual(Object.keys(inputs).sort(), [...reads].sort());
   for (const method of reads) await call(method, inputs[method]).catch(() => undefined);

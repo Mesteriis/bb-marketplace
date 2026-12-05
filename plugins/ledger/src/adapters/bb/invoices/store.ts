@@ -4,16 +4,17 @@ import { isDeepStrictEqual } from "node:util";
 import {
   invoiceVoid, lineVatOf, manualInvoice, manualInvoiceFields, manualView, type InvoiceView, type ManualInvoice, type ManualInvoiceFields,
 } from "../../../core/invoices/model.ts";
-import { reconciliationInvoiceNumber } from "../../../core/reconciliation/invoice.ts";
+import { calculationTotal } from "../../../core/billing/calculation.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
-import { annualInvoiceNumberTaken } from "../billing/number-series.ts";
+import { openBillingStore } from "../billing/store.ts";
 import { calculationClaim } from "../billing/compensations.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { postSettlements, openSettlementTables, storedMoves } from "../settlements/register.ts";
 import { manualInvoiceClaim } from "./claims.ts";
-import { domesticClients, manualInvoiceId } from "./catalog.ts";
+import { domesticClients, manualInvoiceId, readInvoiceCatalog } from "./catalog.ts";
+import { openInvoiceSeries } from "./series.ts";
 import { invoiceFilesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
 
@@ -27,6 +28,7 @@ const maxFileBytes = 10 * 1024 * 1024;
 
 export function openInvoiceStore(db: ImportDatabase, now: () => string) {
   openSettlementTables(db);
+  const series = openInvoiceSeries(db, now);
   const read = db.prepare(`SELECT body FROM ${invoicesTable} WHERE id=?`);
   const insert = db.prepare(`INSERT INTO ${invoicesTable} (id, state, body) VALUES (?, ?, ?)`);
   // Only drafts are rewritten: the WHERE keeps an issued invoice out of reach.
@@ -47,12 +49,35 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
     return row ? invoiceVoid.parse(JSON.parse(String(row.body))) : null;
   }
   function view(invoice: ManualInvoice): InvoiceView {
-    return manualView(invoice, voidOf(invoice.id), files.all(invoice.id).length, domesticClients(db)(invoice.fields.clientId));
+    return manualView(invoice, voidOf(invoice.id), files.all(invoice.id).length, domesticClients(db)(invoice.fields.clientId),
+      series.read(invoice.fields.contractId)?.code ?? null);
   }
   function required(id: string) {
     const invoice = find(id);
     if (!invoice) throw new SettlementError("not_found", "Счёт не найден.");
     return invoice;
+  }
+
+  /**
+   * A line of the month's calculation: the closed version exists, the sum is its total, and no other invoice of the
+   * contract in force (Ledger or issued the earlier way) bills that month.
+   */
+  function requireCalculation(fields: ManualInvoiceFields, line: ManualInvoiceFields["lines"][number], self: string) {
+    const { month, version } = line.calculation!;
+    if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_billing_versions'").get()) {
+      throw new SettlementError("not_found", "Расчёт месяца не найден.");
+    }
+    const saved = openBillingStore(db).version({ contractId: fields.contractId, month, version });
+    if (!saved) throw new SettlementError("not_found", "Расчёт месяца не найден.");
+    const total = calculationTotal(saved.calculation);
+    if (total.minor !== line.minor || total.currency !== fields.currency) {
+      throw new SettlementError("invalid", "Строка расчёта месяца — ровно итог расчёта в его валюте.");
+    }
+    const others = readInvoiceCatalog(db).invoices.filter(row => row.state === "issued" && row.contractId === fields.contractId
+      && row.id !== manualInvoiceId(self));
+    const billed = others.some(row => row.source === "issued" ? row.period === month
+      : row.source === "manual" && row.lines.some(other => other.calculation?.month === month));
+    if (billed) throw new SettlementError("conflict", `Расчёт за ${month.slice(5, 7)}.${month.slice(0, 4)} уже в другом действующем счёте.`);
   }
 
   /** The registry's word on the client and contract, the year's number series and the billed expenses. */
@@ -64,10 +89,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
     const settlement = db.prepare(`SELECT json_extract(body, '$.currency') AS currency FROM ledger_registry_records
       WHERE kind='settlement' AND json_extract(body, '$.contractId')=? AND json_extract(body, '$.clientId')=?`).get(fields.contractId, fields.clientId);
     if (settlement && settlement.currency !== fields.currency) throw new SettlementError("invalid", "Валюта счёта отличается от валюты расчётов договора.");
-    const key = { year: Number(fields.issuedOn.slice(0, 4)), number: reconciliationInvoiceNumber(fields.number) };
-    if (annualInvoiceNumberTaken(db, key, { manual: self })) {
-      throw new SettlementError("conflict", "Счёт с таким номером за этот год уже зарегистрирован.");
-    }
+    for (const line of fields.lines) if (line.calculation) requireCalculation(fields, line, self);
     for (const line of fields.lines) {
       if (!line.compensation) continue;
       if (!db.prepare("SELECT 1 FROM ledger_expenses WHERE project_id=? AND id=?").get(line.compensation.projectId, line.compensation.expenseId)) {
@@ -118,7 +140,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
   }
 
   return {
-    find, view, voidOf,
+    find, view, voidOf, series,
     get(id: string) {
       const invoice = find(id);
       return invoice && view(invoice);
@@ -137,6 +159,25 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         insert.run(invoice.id, invoice.state, JSON.stringify(invoice));
         return view(invoice);
       });
+    },
+    /** «Выставить счёт из месяца»: a draft with one line of the closed month's calculation; the owner adds lines before issue. */
+    draftFromMonth(actor: Actor, requestId: string, contractId: string, month: string, version?: number) {
+      const existing = find(requestId);
+      if (existing) return view(existing);
+      if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_billing_versions'").get()) {
+        throw new SettlementError("not_found", "Месяц не закрыт: расчёта нет.");
+      }
+      const billing = openBillingStore(db);
+      const saved = version === undefined ? billing.current({ contractId, month }) : billing.version({ contractId, month, version });
+      if (!saved) throw new SettlementError("not_found", "Месяц не закрыт: расчёта нет.");
+      const client = db.prepare(`SELECT json_extract(body, '$.clientId') AS client FROM ledger_registry_records WHERE kind='contract' AND id=?`)
+        .get(contractId)?.client;
+      if (typeof client !== "string") throw new SettlementError("not_found", "Договор не найден.");
+      const total = calculationTotal(saved.calculation);
+      const fields = manualInvoiceFields.parse({ clientId: client, contractId, issuedOn: now().slice(0, 10), period: month, currency: total.currency,
+        note: "", lines: [{ kind: "calculation", description: `Расчёт за ${month.slice(5, 7)}.${month.slice(0, 4)}`, minor: total.minor,
+          vat: "client", calculation: { month, version: saved.version } }] });
+      return this.createDraft(actor, requestId, fields);
     },
     updateDraft(id: string, expectedRevision: number, input: ManualInvoiceFields) {
       const fields = manualInvoiceFields.parse(input);
@@ -163,8 +204,14 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         if (issueToken(invoice) !== token) throw new SettlementError("conflict", "Предпросмотр выпуска устарел: посмотрите его снова.");
         if (invoice.state === "issued") return view(invoice);
         validate(invoice.fields, id);
+        // The number is given here, in the issue's transaction: a draft takes none, two issues never share one.
+        const last = series.lastIssuedOn(invoice.fields.contractId);
+        if (last && invoice.fields.issuedOn < last) {
+          throw new SettlementError("invalid", `Дата выпуска раньше последнего счёта серии (${dayText(last)}): номера и даты идут в одном порядке.`);
+        }
+        const number = series.next(invoice.fields.contractId, Number(invoice.fields.issuedOn.slice(0, 4)));
         // The IVA of each line is fixed now: a later change of the client's type does not touch an issued invoice.
-        const issued = manualInvoice.parse({ ...invoice, state: "issued", issuedAt: now(), issuedBy: actor.id,
+        const issued = manualInvoice.parse({ ...invoice, state: "issued", issuedAt: now(), issuedBy: actor.id, number,
           vat: lineVatOf(invoice, domesticClients(db)(invoice.fields.clientId)) });
         rewrite.run(issued.state, JSON.stringify(issued), id);
         postSettlements(db, now());
@@ -187,7 +234,10 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         }
         if (voidToken(invoice, on, reason) !== token) throw new SettlementError("conflict", "Предпросмотр аннулирования устарел.");
         planVoid(invoice, on);
-        const record = invoiceVoid.parse({ id: requestId, invoiceId: id, on, reason: reason.trim(), recordedAt: now(), recordedBy: actor.id });
+        // The void is a rectifying invoice of the contract's R series: the whole total back, pointing at the invoice.
+        const number = series.read(invoice.fields.contractId) ? series.nextRectification(invoice.fields.contractId, Number(on.slice(0, 4))) : undefined;
+        const record = invoiceVoid.parse({ id: requestId, invoiceId: id, on, reason: reason.trim(), recordedAt: now(), recordedBy: actor.id,
+          ...number ? { number, amountMinor: `-${view(invoice).totalMinor}` } : {} });
         insertVoid.run(record.id, record.invoiceId, JSON.stringify(record));
         postSettlements(db, now());
         return view(invoice);

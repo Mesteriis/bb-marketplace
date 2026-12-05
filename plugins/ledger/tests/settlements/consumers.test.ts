@@ -11,7 +11,7 @@ test("все потребители — прогноз, активность, о
     importedArchive: legacyArchive });
   seedLegacy(bb.storage.database() as unknown as ImportDatabase, "deal", account, "mactower");
   // Earlier data as 3e82031c left it: 5 100,00 € owed. A manual invoice of 1 000,00 €, 200,00 € of it paid: 5 900,00 €.
-  const manual = await issue("91", "2026-12-01", [{ description: "Работы", minor: "100000" }]);
+  const manual = await issue("2026-12-01", [{ description: "Работы", minor: "100000" }]);
   await pay("r-manual", [{ invoiceId: manual.id, minor: "20000" }]);
   const owed = "590000";
 

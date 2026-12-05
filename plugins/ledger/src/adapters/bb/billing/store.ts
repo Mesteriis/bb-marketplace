@@ -138,6 +138,10 @@ export function openBillingStore(db: ImportDatabase) {
         }, value)) {
           throw new BillingError("conflict", "Счёт с таким номером за этот год уже зарегистрирован.");
         }
+        // K1b: one invoice per month — a Ledger invoice in force with the month's calculation line bills it already.
+        if (!issued && value.kind === "issued" && monthInLedgerInvoice(db, value.contractId, value.month)) {
+          throw new BillingError("conflict", "Расчёт этого месяца уже в счёте Ledger.");
+        }
         const sha = sha256(bytes);
         const duplicate = history.find(item => item.kind === value.kind && item.name === value.name && item.sha256 === sha);
         if (duplicate) {
@@ -160,4 +164,12 @@ export function openBillingStore(db: ImportDatabase) {
       }
     },
   };
+}
+
+/** Whether an issued Ledger invoice not voided bills the contract's month by a calculation line (K1b). */
+function monthInLedgerInvoice(db: ImportDatabase, contractId: string, month: string) {
+  if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_invoices'").get()) return false;
+  return Boolean(db.prepare(`SELECT 1 FROM ledger_invoices i, json_each(i.body, '$.fields.lines') line
+    WHERE i.state='issued' AND json_extract(i.body, '$.fields.contractId')=? AND json_extract(line.value, '$.calculation.month')=?
+      AND NOT EXISTS (SELECT 1 FROM ledger_invoice_voids v WHERE v.invoice_id=i.id) LIMIT 1`).get(contractId, month));
 }

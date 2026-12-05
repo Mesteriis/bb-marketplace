@@ -25,6 +25,9 @@ export async function settlementStand(t: TestContext, receipts: { id: string; da
     { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" } },
   ]) await call("registry.add", row);
   await call("registry.setSettlement", { clientId: "client", contractId: "deal", contour: "autonomo", currency: "EUR", accountId: account });
+  // K1b: the contract's invoice series; Ledger numbers its invoices `DEAL/<year>/<n>`.
+  const series = { contractId: "deal", code: "DEAL" };
+  await call("invoices.setSeries", { ...series, confirmation: (await call<{ token: string }>("invoices.previewSeries", series)).token });
   if (receipts.length) {
     const content = ["id,date,amount,currency,description", ...receipts.map(row => `${row.id},${row.date},${row.amount},EUR,Synthetic client payment`)]
       .join("\n") + "\n";
@@ -34,9 +37,9 @@ export async function settlementStand(t: TestContext, receipts: { id: string; da
   const scope = { clientId: "client", contractId: "deal" };
 
   /** A manual invoice issued through its preview. */
-  async function issue(number: string, issuedOn: string, lines: { description: string; minor: string; vat?: string; compensation?: object }[],
+  async function issue(issuedOn: string, lines: { description: string; minor: string; vat?: string; compensation?: object }[],
     extra: object = {}) {
-    const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields: { ...scope, number, issuedOn, period: null,
+    const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields: { ...scope, issuedOn, period: null,
       currency: "EUR", note: "", lines: lines.map(line => ({ vat: "client", ...line })), ...extra } });
     const id = draft.id.slice("manual:".length);
     const { token: confirmation } = await call("invoices.previewIssue", { id });
