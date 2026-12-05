@@ -192,3 +192,19 @@ test("номер в формате серии вручную — отказ вс
   await assert.rejects(attach({ number: "9" }),
     { code: "invalid", message: "У договора задан код серии DEAL: номер счёта выдаёт Ledger, ручной номер не принимается." });
 });
+
+test("конфликт номеров со счётом серии: «действует перенесённый» недоступно, «Ledger» и «оба» — можно", async t => {
+  const stand = await acme(t);
+  const { call, bb } = stand;
+  await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
+    importedArchive: legacyArchive });
+  await stand.issue("2026-12-01", lines("50000"));
+  // A carried-over № 7 of another amount appears later (an export of the earlier system after the series took № 7).
+  (bb.storage.database() as unknown as ImportDatabase).exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 7, '2026-11', 'EUR', '40000', X'7B7D', 'x', X'25', 'y')`);
+  assert.equal((await call("settlements.check")).conflicts[0].ledger.totalMinor, "50000");
+  await assert.rejects(call("settlements.previewNumber", { contractId: "deal", year: 2026, number: "7", choice: "imported" }),
+    { code: "conflict", message: "Счёт ACME/2026/7 выпущен по серии Ledger: перенесённый его не заменяет — исправление только исправительным счётом." });
+  const word = { contractId: "deal", year: 2026, number: "7", choice: "ledger" };
+  await call("settlements.decideNumber", { requestId: randomUUID(), ...word, confirmation: (await call("settlements.previewNumber", word)).token });
+  assert.equal((await call("settlements.check")).ok, true);
+});

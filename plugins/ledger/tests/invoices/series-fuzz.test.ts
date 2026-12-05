@@ -30,8 +30,9 @@ test("фаззинг серии: номера каждой серии подря
       reference: id, conversion: { kind: "none" }, ...archive ? { importedArchive: legacyArchive } : {} });
     await call("registry.add", { kind: "contract", id: "deal2", clientId: "client", reference: "deal2", conversion: { kind: "none" } });
     await contract("deal", true);
-    seedInvoices(db, "deal", account, "mactower", { issued: [], imported: [{ number: 1, period: "2026-01", minor: "10000" },
-      { number: 2, period: "2026-02", minor: "10000" }], payments: [] });
+    // Carried over: № 1, 2 and 4; the export brings the missing № 3 later (historical numbers only, below the start).
+    seedInvoices(db, "deal", account, "mactower", { issued: [], imported: [1, 2, 4].map(number => ({ number, period: `2026-0${number}`, minor: "10000" })),
+      payments: [] });
     await stand.startSeries();
     let imports = 3;
     let day = 1;
@@ -53,7 +54,7 @@ test("фаззинг серии: номера каждой серии подря
           const input = { id, on: "2026-12-21", reason: "Проба", lines: [{ index: 0, minor: "-10000" }] };
           await call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await call("invoices.previewRectify", input)).token });
         }
-      } else if (kind === "import") {
+      } else if (kind === "import" && imports === 3) {
         db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, ${imports++}, '2026-03', 'EUR', '10000', X'7B7D', 'x', X'25', 'y')`);
       } else if (kind === "move") {
         await contract(holder, false);
@@ -64,7 +65,10 @@ test("фаззинг серии: номера каждой серии подря
     // Each series and year: Ledger's numbers run from the confirmed start (2) without gaps or duplicates.
     const numbers = db.prepare("SELECT json_extract(body, '$.number.n') AS n FROM ledger_invoices WHERE state='issued' ORDER BY n").all()
       .map(row => Number(row.n));
-    assert.deepEqual(numbers, numbers.map((_, index) => index + 3), `seed ${seed}: ${numbers}`);
+    assert.deepEqual(numbers, numbers.map((_, index) => index + 5), `seed ${seed}: ${numbers}`);
+    // No conflict of numbers involves an invoice the series numbered.
+    const series = new Set((await call("invoices.list", {})).filter((row: any) => row.source === "manual" && row.reference).map((row: any) => row.id));
+    assert.deepEqual((await call("settlements.check")).conflicts.filter((row: any) => series.has(row.ledger.id)), [], `seed ${seed}: conflicts`);
     const rectifying = db.prepare(`SELECT json_extract(body, '$.number.n') AS n FROM ledger_invoice_voids UNION ALL
       SELECT json_extract(body, '$.number.n') FROM ledger_invoice_rectifications ORDER BY 1`).all().map(row => Number(row.n));
     assert.deepEqual(rectifying, rectifying.map((_, index) => index + 1), `seed ${seed}: R ${rectifying}`);

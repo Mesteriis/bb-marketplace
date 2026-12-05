@@ -196,6 +196,11 @@ export function previewNumberDecision(db: ImportDatabase, input: { contractId: s
   const key = numberKey(input.contractId, input.year, input.number);
   const conflict = settlementDocuments(db).conflicts.find(row => numberKey(row.contractId, row.year, row.number) === key);
   if (!conflict) throw new SettlementError("not_found", "Конфликта номеров для этого счёта нет.");
+  // A Ledger invoice numbered by the series is never pushed out by a carried-over one: it is corrected only by a rectifying invoice.
+  const own = readInvoiceCatalog(db).invoices.find(row => row.id === conflict.ledger.id);
+  if (input.choice === "imported" && own?.reference) {
+    throw new SettlementError("conflict", `Счёт ${own.reference} выпущен по серии Ledger: перенесённый его не заменяет — исправление только исправительным счётом.`);
+  }
   const stored = insertionOrder(db);
   // Every invoice of the number: the Ledger one and each carried over with it.
   const pair = new Set(settlementDocuments(db).conflicts.filter(row => numberKey(row.contractId, row.year, row.number) === key)
