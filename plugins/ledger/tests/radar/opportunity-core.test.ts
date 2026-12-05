@@ -10,6 +10,10 @@ import { questionnaire as questionnaireSchema, readQuestionnaire } from "../../s
 import { radarDomains } from "../../src/core/radar/sources.ts";
 import { dogc, profile, questionnaire, scholarship } from "./opportunity-fixture.ts";
 
+/** Nothing counted: no IRPF profile, no VAT regime, neither year read. */
+const unread = (year: number) => ({ year, figures: null, reason: `${year}: расчёт года не прочитан`, article93: false, taxResidence: null, jointFiling: null });
+const none = { activity: null, vatRegime: null, previous: unread(2025), current: unread(2026) };
+
 const statuses = (rows: { status: string; missing: string | null }[]) => rows.map(row => [row.status, row.missing]);
 
 test("сопоставление стипендии: доход 20–25 тыс. — выполнено; 25–30 тыс. — диапазон пересекает порог; частный вуз — не выполнено; без гражданства — нет данных", () => {
@@ -18,7 +22,8 @@ test("сопоставление стипендии: доход 20–25 тыс. 
   assert.deepEqual(statuses(met), [["met", null], ["met", null], ["met", null]]);
   assert.equal(overallMatch(met), "met");
 
-  const crossing = matchConditions(conditions, profile({ householdIncome: { year: 2025, from: 2_500_000, to: 3_000_000 } }));
+  const crossing = matchConditions(conditions, profile({ income: { ...profile().income,
+    previous: { ...profile().income.previous, householdIncome: { from: 2_500_000, to: 3_000_000, source: "ledger" } } } }));
   assert.deepEqual(statuses(crossing)[0], ["unknown", "доход семьи: диапазон пересекает порог"]);
   assert.equal(overallMatch(crossing), "unknown");
 
@@ -32,14 +37,14 @@ test("сопоставление стипендии: доход 20–25 тыс. 
 
 test("сопоставление: порог для другого состава семьи, возраст, жильё, условие вне профиля", () => {
   const rows = matchConditions([
-    { text: "Доход семьи из 3 человек ≤ 30 000 €", fact: "household_income", op: "lte", value: "3000000", who: null, members: 3, region: null },
-    { text: "Владельцу не больше 35 лет", fact: "age", op: "lte", value: "35", who: "owner", members: null, region: null },
-    { text: "Владельцу не меньше 40 лет", fact: "age", op: "gte", value: "40", who: "owner", members: null, region: null },
-    { text: "Аренда жилья", fact: "housing", op: "eq", value: "rent", who: null, members: null, region: null },
-    { text: "Договор аренды с 2022 года", fact: "rent_contract_year", op: "gte", value: "2022", who: null, members: null, region: null },
-    { text: "Аренда не больше 1 300 € в месяц", fact: "rent_monthly", op: "lte", value: "130000", who: null, members: null, region: null },
-    { text: "Не получали эту помощь раньше", fact: "other", op: "eq", value: "yes", who: null, members: null, region: null },
-    { text: "Живёт в Каталонии", fact: "region", op: "eq", value: "CT", who: null, members: null, region: null },
+    { text: "Доход семьи из 3 человек ≤ 30 000 €", fact: "household_income", op: "lte", value: "3000000", who: null, members: 3, region: null, incomeYear: 2025 },
+    { text: "Владельцу не больше 35 лет", fact: "age", op: "lte", value: "35", who: "owner", members: null, region: null, incomeYear: null },
+    { text: "Владельцу не меньше 40 лет", fact: "age", op: "gte", value: "40", who: "owner", members: null, region: null, incomeYear: null },
+    { text: "Аренда жилья", fact: "housing", op: "eq", value: "rent", who: null, members: null, region: null, incomeYear: null },
+    { text: "Договор аренды с 2022 года", fact: "rent_contract_year", op: "gte", value: "2022", who: null, members: null, region: null, incomeYear: null },
+    { text: "Аренда не больше 1 300 € в месяц", fact: "rent_monthly", op: "lte", value: "130000", who: null, members: null, region: null, incomeYear: null },
+    { text: "Не получали эту помощь раньше", fact: "other", op: "eq", value: "yes", who: null, members: null, region: null, incomeYear: null },
+    { text: "Живёт в Каталонии", fact: "region", op: "eq", value: "CT", who: null, members: null, region: null, incomeYear: null },
   ], profile());
   assert.deepEqual(statuses(rows), [
     ["unknown", "порог дан для семьи из 3, в профиле 2"],
@@ -57,17 +62,25 @@ test("обезличенный профиль: диапазоны и призн�
   const built = agentProfile({
     questionnaire: questionnaire(), today: "2026-12-15", rentMonthlyMinor: null,
     family: { marriedOn: "2025-05-10", spouseResident: true, spouseIncomeMinor: "812345", children: [{ birthYear: 2019 }] },
-    calculations: { year: 2025, irpfMethod: "simplified", baseMinor: "1654321", activityIncomeMinor: "2765432", vatRegime: "general",
-      taxResidence: "ES", jointFiling: { available: true, selected: "joint" } },
+    calculations: { activity: { startsOn: "2022-03-01", method: "simplified" }, vatRegime: "general",
+      previous: { year: 2025, article93: false, taxResidence: "ES", jointFiling: { available: true, selected: "joint" }, reason: null,
+        figures: { baseMinor: "1654321", ownBaseMinor: "1654321", activityIncomeMinor: "2765432", foreignNotIncluded: false } },
+      current: { year: 2026, article93: false, taxResidence: "ES", jointFiling: { available: true, selected: "joint" }, reason: "2026: данных года в Ledger нет",
+        figures: null } },
   });
   assert.deepEqual(built, {
-    year: 2026, incomeYear: 2025, region: "CT", province: { code: "08", name: "Barcelona" }, municipalitySet: true, municipality: null,
+    year: 2026, region: "CT", province: { code: "08", name: "Barcelona" }, municipalitySet: true, municipality: null,
     household: { members: 3, married: true, children: [{ age: { from: 5, to: 10 } }], otherMembers: 0, familyQuestionnaire: true },
-    householdIncome: { year: 2025, from: 2_000_000, to: 2_500_000 },
-    owner: { age: { from: 40, to: 45 }, citizenship: "non_eu", residence: "long_term", autonomo: true, irpfMethod: "simplified",
-      irpfBase: { from: 1_500_000, to: 2_000_000 }, turnover: { from: 2_500_000, to: 3_000_000 }, vatRegime: "general", taxResidence: "ES" },
+    income: {
+      previous: { year: 2025, state: "complete", householdIncome: { from: 2_000_000, to: 2_500_000, source: "ledger" }, irpfBase: { from: 1_500_000, to: 2_000_000 },
+        turnover: { from: 2_500_000, to: 3_000_000 }, missing: null, foreignNotIncluded: false },
+      current: { year: 2026, state: "estimate", householdIncome: null, irpfBase: null, turnover: null, missing: "2026: данных года в Ledger нет",
+        foreignNotIncluded: false },
+    },
+    owner: { age: { from: 40, to: 45 }, citizenship: "non_eu", residence: "long_term", autonomo: true, autonomoSince: 2022, irpfMethod: "simplified",
+      vatRegime: "general", taxResidence: "ES", previousYear: null },
     spouse: { age: { from: 35, to: 40 }, citizenship: "eu", residence: "eu_registration" },
-    jointFiling: { available: true, selected: "joint" },
+    jointFiling: { year: 2026, available: true, selected: "joint" },
     housing: { tenure: "rent", contractYears: { from: 2020, to: 2025 }, monthlyRent: { from: 100_000, to: 125_000 } },
     studies: [{ who: "spouse", institution: "public", region: "CT", level: "master", since: "2025/2026", feeYear: { from: 100_000, to: 200_000 } }],
     topics: ["education", "housing"],
@@ -78,8 +91,8 @@ test("обезличенный профиль: диапазоны и призн�
   }
   // The monthly rent of a regular payment wins over the typed one; without a spouse no spouse block.
   const single = agentProfile({ questionnaire: questionnaire({ studies: [] }), today: "2026-12-15", rentMonthlyMinor: "151000", family: null,
-    calculations: { year: 2025, irpfMethod: null, baseMinor: null, activityIncomeMinor: null, vatRegime: null, taxResidence: null, jointFiling: null } });
-  assert.deepEqual([single.housing?.monthlyRent, single.spouse, single.householdIncome, single.household], [{ from: 150_000, to: 175_000 }, null, null,
+    calculations: none });
+  assert.deepEqual([single.housing?.monthlyRent, single.spouse, single.income.previous.householdIncome, single.household], [{ from: 150_000, to: 175_000 }, null, null,
     { members: 1, married: false, children: [], otherMembers: 0, familyQuestionnaire: false }]);
 });
 
@@ -103,7 +116,7 @@ test("приём: один период одной программы — одн
     scholarship({ title: "Блог", program: "Ajut blog", sources: [{ ...dogc("1"), url: "https://blog.example.com/beca" }] }),
     scholarship({ title: "Чужая ссылка подачи", program: "Ajut altre", sources: [dogc("900003")], applyUrl: "https://forms.example.com/apply" }),
     scholarship({ title: "Плохое условие", program: "Ajut condició", sources: [dogc("900004")], conditions: [
-      { text: "Доход", fact: "household_income", op: "eq", value: "много", who: null, members: null, region: null }] }),
+      { text: "Доход", fact: "household_income", op: "eq", value: "много", who: null, members: null, region: null, incomeYear: null }] }),
   ], known, [], radarDomains, "2026-09-01");
   assert.deepEqual(screened.duplicates, [0, 1]);
   assert.deepEqual(screened.accepted.map(row => [row.index, row.previous, row.programKey, row.fingerprints, row.opportunity.applyUrl]), [
@@ -167,7 +180,6 @@ test("аргументы возможностей: final строкой и ма�
     { ok: false, error: "verdicts[0].conditions: обязательное поле — массив." });
 });
 
-const none = { year: 2025, irpfMethod: null, baseMinor: null, activityIncomeMinor: null, vatRegime: null, taxResidence: null, jointFiling: null } as const;
 
 test("муниципалитет: агенту — признак и провинция; название — только по выбору владельца и только чистое", () => {
   const build = (over: object) => agentProfile({ questionnaire: questionnaire(over), today: "2026-12-15", rentMonthlyMinor: null, family: null, calculations: none });
@@ -184,7 +196,7 @@ test("возраст по году рождения: «≤ 34» и «≥ 35» д
   const form = questionnaire({ owner: { birthYear: 1991, citizenship: "eu", residence: "eu_registration" } });
   const built = agentProfile({ questionnaire: form, today: "2026-01-10", rentMonthlyMinor: null, family: null, calculations: none });
   assert.deepEqual(built.owner.age, { from: 30, to: 40 });
-  const age = (op: "lte" | "gte", value: string) => ({ text: `возраст ${op} ${value}`, fact: "age" as const, op, value, who: "owner" as const, members: null, region: null });
+  const age = (op: "lte" | "gte", value: string) => ({ text: `возраст ${op} ${value}`, fact: "age" as const, op, value, who: "owner" as const, members: null, region: null, incomeYear: null });
   const rows = matchConditions([age("lte", "34"), age("gte", "35"), age("lte", "40"), age("gte", "36")], built, matchFacts(form, null, "2026-01-10"));
   assert.deepEqual(statuses(rows), [["unknown", "нужен день рождения"], ["unknown", "нужен день рождения"], ["met", null], ["unmet", null]]);
   // Without the owner's facts the ranges decide: a threshold inside the range says so.
@@ -192,10 +204,10 @@ test("возраст по году рождения: «≤ 34» и «≥ 35» д
 });
 
 test("дети без анкеты семьи — нет данных; муниципалитет сверяется нормализованно, неточное совпадение — нет данных", () => {
-  const children = { text: "Есть дети", fact: "children" as const, op: "gte" as const, value: "1", who: null, members: null, region: null };
+  const children = { text: "Есть дети", fact: "children" as const, op: "gte" as const, value: "1", who: null, members: null, region: null, incomeYear: null };
   assert.deepEqual(statuses(matchConditions([children], profile({ household: { ...profile().household, familyQuestionnaire: false } }))),
     [["unknown", "анкета семьи в «IRPF»"]]);
-  const place = (value: string) => ({ text: `Живёт в ${value}`, fact: "municipality" as const, op: "eq" as const, value, who: null, members: null, region: null });
+  const place = (value: string) => ({ text: `Живёт в ${value}`, fact: "municipality" as const, op: "eq" as const, value, who: null, members: null, region: null, incomeYear: null });
   const facts = { ages: { owner: null, spouse: null }, municipality: "Sant Cugat del Vallès" };
   assert.deepEqual(statuses(matchConditions([place("SANT  CUGAT del valles"), place("Sant Cugat"), place("Girona")], profile(), facts)),
     [["met", null], ["unknown", "уточните муниципалитет"], ["unmet", null]]);

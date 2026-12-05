@@ -26,6 +26,9 @@ import type { SpainTaxStore } from "../spain-tax/store.ts";
 import type { IrpfStore } from "./store.ts";
 import { filingFor, type FamilyStatus, type FamilyStatusReader, type FilingKind } from "../../../core/irpf/family.ts";
 
+/** The note of a year the tax target does not cover: its figures are empty, not counted (the radar reads it so). */
+export const noTargetNote = (year: number) => `Нет данных ${year} года для налоговой цели.`;
+
 export class IrpfError extends Error {
   readonly code: "not_found" | "invalid";
 
@@ -274,7 +277,7 @@ export function createIrpf(deps: IrpfDeps) {
         issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork: await deps.foreignWork?.(actor, year) ?? null,
         ...deps.family ? { filing: { family: deps.family.familyStatus(), selected: settingsFor(store.years.all(), year).filing ?? null } } : {} });
       const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
-      return { ...view, notes: [...partial, ...own ? [] : [`Нет данных ${year} года для налоговой цели.`], ...view.notes] };
+      return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...view.notes] };
     },
     rules(): RulesView {
       const through = closed();

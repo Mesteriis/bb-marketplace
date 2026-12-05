@@ -2,7 +2,7 @@
 // threshold only when it lies wholly on one side: «20 000–25 000 € ≤ 25 293 €» is met, «25 000–30 000 €» crosses it and
 // says so, never «met». A fact the profile lacks is named, so the owner knows what to fill in.
 import type { Condition } from "./opportunity.ts";
-import type { AgentProfile, MatchFacts, Range } from "./profile.ts";
+import type { AgentProfile, MatchFacts, Range, YearIncome } from "./profile.ts";
 
 export type ConditionStatus = "met" | "unmet" | "unknown";
 export type ConditionMatch = { status: ConditionStatus; missing: string | null };
@@ -49,6 +49,28 @@ function threshold(range: Range | null | undefined, op: Condition["op"], value: 
 }
 const count = (actual: number, op: Condition["op"], value: number) => whether(op === "lte" ? actual <= value : op === "gte" ? actual >= value : actual === value);
 
+const incomeLabels = { household_income: "доход семьи", irpf_base: "база IRPF", turnover: "оборот" } as const;
+
+/** A threshold of income checks the year the condition names: a year without figures, foreign income left out or a
+ * year not over (an estimate to date) is no data — never «met» on a missing or partial figure. */
+function income(row: Condition & { fact: keyof typeof incomeLabels }, profile: AgentProfile): ConditionMatch {
+  const label = incomeLabels[row.fact];
+  if (row.incomeYear === null) return unknown("не указан год дохода");
+  const { previous, current } = profile.income;
+  const year: YearIncome | undefined = [previous, current].find(item => item.year === row.incomeYear);
+  if (!year) return unknown(`доход за ${row.incomeYear} год: в профиле только ${previous.year} и ${current.year}`);
+  const range = row.fact === "household_income" ? year.householdIncome : row.fact === "irpf_base" ? year.irpfBase : year.turnover;
+  if (!range) {
+    return unknown(row.fact === "household_income" ? `доход семьи за ${year.year} год введите в анкете` : `${label} за ${year.year} год: ${year.missing ?? "нет расчёта"}`);
+  }
+  const fromLedger = row.fact !== "household_income" || year.householdIncome?.source === "ledger";
+  if (row.fact !== "turnover" && fromLedger && year.foreignNotIncluded) return unknown("зарубежный доход не учтён");
+  const result = threshold(range, row.op, Number(row.value), label);
+  // To date only the turnover cannot fall: «at least» on it holds; anything else waits for the year's end.
+  const settled = row.fact === "turnover" && row.op === "gte";
+  return year.state === "estimate" && result.status === "met" && !settled ? unknown(`${label} за ${year.year} год — оценка: год не завершён`) : result;
+}
+
 const whose = { owner: "владельца", spouse: "супруга(и)", student: "учащегося" } as const;
 
 function personOf(profile: AgentProfile, who: Condition["who"]) {
@@ -85,9 +107,9 @@ function one(row: Condition, profile: AgentProfile, facts: MatchFacts | null): C
       if (row.members !== null && row.members !== profile.household.members) {
         return unknown(`порог дан для семьи из ${row.members}, в профиле ${profile.household.members}`);
       }
-      return threshold(profile.householdIncome, row.op, number, "доход семьи");
-    case "irpf_base": return threshold(profile.owner.irpfBase, row.op, number, "база IRPF");
-    case "turnover": return threshold(profile.owner.turnover, row.op, number, "оборот");
+      return income({ ...row, fact: row.fact }, profile);
+    case "irpf_base":
+    case "turnover": return income({ ...row, fact: row.fact }, profile);
     case "rent_monthly": return threshold(profile.housing?.monthlyRent, row.op, number, "платёж за аренду");
     case "rent_contract_year": return threshold(profile.housing?.contractYears, row.op, number, "год договора аренды");
     case "age": {
@@ -123,7 +145,7 @@ function one(row: Condition, profile: AgentProfile, facts: MatchFacts | null): C
       if (person.residence === null) return unknown(`вид резидентства ${whose[who]}`);
       return whether(person.residence !== "none");
     }
-    case "autonomo": return profile.owner.autonomo === null ? unknown("доход деятельности") : whether(profile.owner.autonomo === (row.value === "yes"));
+    case "autonomo": return profile.owner.autonomo === null ? unknown("autónomo: профиль IRPF в «Налоговом планировании» не заведён") : whether(profile.owner.autonomo === (row.value === "yes"));
     case "joint_filing": return profile.jointFiling === null ? unknown("общая подача") : whether(profile.jointFiling.available === (row.value === "yes"));
     case "other": return unknown("условие не проверяется по профилю — проверьте сами");
   }

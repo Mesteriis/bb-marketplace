@@ -19,6 +19,8 @@
 .ledger-radar .ledger-radar-lines > div { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); gap: var(--ledger-space-2, 8px); }
 .ledger-radar .ledger-radar-lines dt { color: var(--ledger-muted, inherit); }
 .ledger-radar .ledger-radar-lines dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ledger-radar .ledger-radar-source { display: block; color: var(--ledger-muted, GrayText); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-radar .ledger-radar-lines > div[data-source="none"] .ledger-radar-source { color: var(--ledger-warning-ink, inherit); }
 .ledger-radar .ledger-radar-sources { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ledger-space-2, 8px); overflow-wrap: anywhere; }
 .ledger-radar .ledger-radar-sources blockquote {
   margin: var(--ledger-space-1, 4px) 0; padding-inline-start: var(--ledger-space-2, 8px);

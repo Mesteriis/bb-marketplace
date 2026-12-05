@@ -27,14 +27,15 @@ export type ProfileSourceDeps = {
   now(): Date;
 };
 
-const uncounted = (year: number): RadarCalculations => ({ year, irpfMethod: null, baseMinor: null, activityIncomeMinor: null, vatRegime: null,
-  taxResidence: null, jointFiling: null });
+const unread = (year: number) => ({ year, figures: null, reason: `${year}: расчёт года не прочитан`, article93: false, taxResidence: null,
+  jointFiling: null });
+const uncounted = (year: number): RadarCalculations => ({ activity: null, vatRegime: null, previous: unread(year - 1), current: unread(year) });
 
 /** The anonymized profile of today, from the questionnaire, the family questionnaire and the calculations. */
 export function createProfileSource(deps: ProfileSourceDeps) {
   async function build(form: Questionnaire) {
     const today = madridDay(deps.now());
-    const calculations = await deps.calculations().catch(() => uncounted(Number(today.slice(0, 4)) - 1));
+    const calculations = await deps.calculations().catch(() => uncounted(Number(today.slice(0, 4))));
     const payments = await deps.payments().catch(() => []);
     const rent = form.housing.subscriptionId ? payments.find(row => row.id === form.housing.subscriptionId) ?? null : null;
     const family = deps.family.familyStatus();

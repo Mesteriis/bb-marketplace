@@ -11,7 +11,7 @@ const married = { marriedOn: "2025-05-10", spouseResident: true, spouseIncomeMin
 const housing = (over: Partial<SubmittedOpportunity> = {}): SubmittedOpportunity => scholarship({
   kind: "subsidy", topic: "housing", title: "Помощь на аренду (синтетика)", summary: "Часть платы за аренду.", beneficiary: "family",
   program: "Ajut lloguer (sintètic)", period: "2026",
-  conditions: [{ text: "Аренда жилья", fact: "housing", op: "eq", value: "rent", who: null, members: null, region: null }],
+  conditions: [{ text: "Аренда жилья", fact: "housing", op: "eq", value: "rent", who: null, members: null, region: null, incomeYear: null }],
   window: { from: "2026-10-01", until: "2026-11-29" }, sources: [dogc("900010", "Ajuts al lloguer (sintètic).")],
   applyUrl: "https://tramits.gencat.cat/ca/tramits/sintetic", documents: ["Договор аренды"], ...over });
 
@@ -19,7 +19,8 @@ const housing = (over: Partial<SubmittedOpportunity> = {}): SubmittedOpportunity
 async function opportunityProfile(t: TestContext, now = "2026-10-20T10:00:00Z") {
   const radar = await radarProfile(t, now);
   await radar.call("irpf.saveFamily", married);
-  await radar.call("radar.saveQuestionnaire", questionnaire());
+  // 2025 is a year Ledger does not count (the art. 93 regime): the household's income of it is the owner's word.
+  await radar.call("radar.saveQuestionnaire", questionnaire({ income: { year: 2025, minor: "2234567" } }));
   await radar.configure();
   /** A whole search: the researcher submits, the verifier confirms every source and condition. */
   async function search(batch: SubmittedOpportunity[]) {
@@ -137,8 +138,19 @@ test("задание исследователю: только профиль, и
   assert.deepEqual(Object.keys(data), ["reply", "allowedDomains", "profile", "knownOpportunities", "declined"]);
   const preview = await radar.call("radar.questionnaire");
   assert.deepEqual(data.profile, preview.profile);
-  assert.deepEqual([data.profile.householdIncome, data.profile.household.members, data.profile.owner.age], [{ year: 2025, from: 2_000_000, to: 2_500_000 },
-    2, { from: 40, to: 45 }]);
+  // 2025 — the art. 93 regime, 2026 — no operation yet: no figure of Ledger, the owner's word for 2025, never 0–5 000 €.
+  assert.deepEqual(data.profile.income, {
+    previous: { year: 2025, state: "complete", householdIncome: { from: 2_000_000, to: 2_500_000, source: "owner" }, irpfBase: null, turnover: null,
+      missing: "2025: особый режим ст. 93 LIRPF (модель 151), расчёта в Ledger нет", foreignNotIncluded: false },
+    current: { year: 2026, state: "estimate", householdIncome: null, irpfBase: null, turnover: null, missing: "2026: операций года в Ledger нет",
+      foreignNotIncluded: false },
+  });
+  // No IRPF or VAT profile in «Налоговое планирование»: autónomo and VAT unknown, not «no».
+  assert.deepEqual([data.profile.owner.autonomo, data.profile.owner.irpfMethod, data.profile.owner.vatRegime, data.profile.owner.previousYear,
+    data.profile.jointFiling], [null, null, null, { year: 2025, autonomo: null, regime: "article93", taxResidence: "ES" },
+    { year: 2026, available: true, selected: "joint" }]);
+  assert.deepEqual([data.profile.income.previous.householdIncome, data.profile.household.members, data.profile.owner.age],
+    [{ from: 2_000_000, to: 2_500_000, source: "owner" }, 2, { from: 40, to: 45 }]);
   assert.ok(data.allowedDomains.includes("agaur.gencat.cat"));
   // Everything but the data line is the fixed text of the task: no figure of the owner in it.
   const words = task.split("\n").slice(0, -1).join("\n");
@@ -265,4 +277,16 @@ test("аренда — только из существующего регуля
   const restored = await target.call("radar.questionnaire");
   assert.deepEqual([restored.stored, restored.questionnaire.municipality, restored.questionnaire.shareMunicipality, restored.profile.municipality,
     restored.profile.municipalitySet], [true, "Sant Adrià 2", false, null, true]);
+});
+
+test("профиль на сегодня: autónomo с 02.06.2026 и общий режим IVA из «Налогового планирования» — «с 2026», без дня; в 2025 — не autónomo, ст. 93", async t => {
+  const radar = await opportunityProfile(t, "2026-12-05T10:00:00Z");
+  await radar.call("taxPlanning.saveProfile", { id: "irpf", taxpayerId: "biz", startsOn: "2026-06-02", endsBefore: null,
+    regime: { territory: "common", rule: "irpf-direct", method: "simplified", activity: "professional" }, verification: null });
+  await radar.call("taxPlanning.saveProfile", { id: "vat", taxpayerId: "biz", startsOn: "2026-06-02", endsBefore: null,
+    regime: { territory: "common", rule: "vat-general", cadence: "quarterly" }, verification: null });
+  const { profile } = await radar.call("radar.questionnaire");
+  assert.deepEqual([profile.owner.autonomo, profile.owner.autonomoSince, profile.owner.irpfMethod, profile.owner.vatRegime, profile.owner.previousYear],
+    [true, 2026, "simplified", "general", { year: 2025, autonomo: false, regime: "article93", taxResidence: "ES" }]);
+  assert.equal(JSON.stringify(profile).includes("2026-06-02"), false);
 });

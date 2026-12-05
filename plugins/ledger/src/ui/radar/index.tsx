@@ -9,6 +9,7 @@ import { RunsBlock } from "./runs.tsx";
 import type { OpportunityLists, QuestionnaireView } from "../../core/radar/opportunity-contract.ts";
 import type { Questionnaire } from "../../core/radar/questionnaire.ts";
 import { OpportunitiesTab, type OpportunityActions } from "./opportunity.tsx";
+import { profileGaps } from "./opportunity-model.ts";
 import { ProfileTab } from "./profile.tsx";
 import "./radar.css";
 
@@ -63,7 +64,8 @@ export function RadarScreen(props: RadarScreenProps) {
       </>}
       {tab === "opportunities" && <OpportunitiesTab lists={props.opportunities} actions={props} run={props.runOpportunities}
         active={props.runs.status === "ready" && props.runs.value.opportunityActive}
-        configured={props.runs.status !== "ready" || props.runs.value.settings.projectId !== null} />}
+        configured={props.runs.status !== "ready" || props.runs.value.settings.projectId !== null}
+        gaps={props.questionnaire.status === "ready" ? profileGaps(props.questionnaire.value.profile) : []} />}
       {tab === "profile" && <ProfileTab data={props.questionnaire} save={props.saveQuestionnaire} />}
       {tab === "runs" && <>
         {props.runs.status === "loading" && <p role="status">Загрузка запусков…</p>}

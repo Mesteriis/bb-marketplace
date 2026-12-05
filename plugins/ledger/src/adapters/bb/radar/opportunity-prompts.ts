@@ -17,8 +17,10 @@ const rules = [
 
 const noAccessRule = (list: string) => `outcome "no_source_access" — только если у тебя нет инструментов веб-поиска или чтения страниц: тогда сразу вызови инструмент с requestId, outcome "no_source_access" и note — каких инструментов нет (не короче ${minNoteLength} знаков), без ${list}. Если доступ был, а инструмент отклонил вызов, исправь аргументы по тексту ошибки — no_source_access тогда не принимается.`;
 
-const conditionText = "Условие: { text (как в норме), fact, op (lte | gte | eq), value (строка), who (owner | spouse | student | null), members (число или null), region (код CCAA или null) }. "
+const conditionText = "Условие: { text (как в норме), fact, op (lte | gte | eq), value (строка), who (owner | spouse | student | null), members (число или null), region (код CCAA или null), incomeYear (год или null) }. "
   + "fact и value: household_income, irpf_base, turnover, rent_monthly — lte/gte, евроценты строкой (members — для какого состава семьи дан порог дохода); "
+  + "для household_income, irpf_base, turnover incomeYear — за какой год доход по норме (стипендия 2026/2027 обычно смотрит на 2025); без года условие не проверяется. "
+  + "Доход в профиле — по годам (income.previous, income.current): null — данных за год нет (причина в missing), это не ноль; estimate — год не завершён. "
   + "age — lte/gte, полных лет (who); rent_contract_year — lte/gte, год; children — lte/gte, число детей; region — eq, код CCAA (CT, MD…); municipality — eq, название; "
   + "housing — eq, rent | own; study_institution — eq, public | private (region — CCAA вуза); study_level — eq, school | vocational | bachelor | master | doctorate | other; "
   + "citizenship — eq, eu | non_eu (who); legal_residence — eq, yes (who); autonomo, joint_filing — eq, yes | no; other — условие, которого нет в профиле (любое value).";
@@ -27,7 +29,7 @@ const conditionText = "Условие: { text (как в норме), fact, op (
 const exampleOpportunity = (): SubmittedOpportunity => ({
   kind: "subsidy", topic: "housing", title: `${exampleMarker} — не сдавай его`, summary: "Что даёт программа, одной-двумя фразами.",
   beneficiary: "family", program: "Название программы", period: "2027",
-  conditions: [{ text: "Доход семьи из 2 человек не выше порога", fact: "household_income", op: "lte", value: "3000000", who: null, members: 2, region: null }],
+  conditions: [{ text: "Доход семьи из 2 человек не выше порога", fact: "household_income", op: "lte", value: "3000000", who: null, members: 2, region: null, incomeYear: 2026 }],
   benefit: { minor: "60000", text: "Как посчитано по профилю, или minor: null — не оценено." },
   window: { from: "2027-03-01", until: "2027-04-30" }, nextWindow: null, documents: ["Документ для подачи"],
   applyUrl: "https://tramits.gencat.cat/ca/tramits/tramits-temes/00000", sources: [{ url: "https://dogc.gencat.cat/ca/document-del-dogc/?documentId=000000",

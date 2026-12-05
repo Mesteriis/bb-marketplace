@@ -33,6 +33,9 @@ export const condition = z.strictObject({
   members: z.int().min(1).max(20).nullable(),
   /** For `study_institution`: the CCAA of the university. */
   region: z.string().min(2).max(2).nullable(),
+  /** For `household_income`, `irpf_base`, `turnover`: the year of income the threshold looks at (a scholarship of 2026/2027
+   * usually at 2025); `null` — not said, the condition cannot be checked. */
+  incomeYear: z.int().min(2000).max(2100).nullable().default(null),
 });
 export type Condition = z.output<typeof condition>;
 

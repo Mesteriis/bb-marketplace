@@ -75,6 +75,9 @@ export const questionnaire = z.strictObject({
     feeMinor: unsignedMinor.nullable(),
   }).array().max(10),
   topics: opportunityTopic.array().max(7),
+  /** The household's income of a year Ledger does not count (the art. 93 regime, no data), in the owner's words: the
+   * agent sees it as a 5 000 € range. Older questionnaires have none. */
+  income: z.strictObject({ year, minor: unsignedMinor }).nullable().default(null),
 }).superRefine((value, context) => {
   if (value.shareMunicipality && value.municipality !== null && !sharable(value.municipality)) {
     context.addIssue({ code: "custom", path: ["municipality"], message: shareError });
@@ -96,5 +99,5 @@ export function readQuestionnaire(body: unknown): Questionnaire | null {
 export const emptyQuestionnaire: Questionnaire = {
   region: null, province: null, municipality: null, shareMunicipality: false, owner: { birthYear: null, citizenship: null, residence: null },
   spouse: { birthYear: null, citizenship: null, residence: null }, otherMembers: 0,
-  housing: { tenure: null, contractYear: null, monthlyMinor: null, subscriptionId: null }, studies: [], topics: [],
+  housing: { tenure: null, contractYear: null, monthlyMinor: null, subscriptionId: null }, studies: [], topics: [], income: null,
 };
