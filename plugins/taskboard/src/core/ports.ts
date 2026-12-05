@@ -2,6 +2,7 @@
 import type { Board, Column, Connection, Task } from "./model.ts";
 import type { TaskRun, TimeEntry, WorklogRecord } from "./lifecycle.ts";
 import type { CommentDraft } from "./jira-comments.ts";
+import type { WriteLogEntry } from "./write-approval.ts";
 
 export interface Clock {
   now(): Date;
@@ -134,4 +135,10 @@ export interface CommentDraftStore {
   deleteDraft(id: string): void;
   /** A restart cannot know whether an in-flight POST went through: submitting becomes unknown. */
   recoverSubmittingDrafts(): number;
+}
+
+/** Append-only journal of writes to external systems. */
+export interface WriteLog {
+  add(entry: WriteLogEntry): void;
+  listByTask(taskId: string): WriteLogEntry[];
 }

@@ -36,7 +36,7 @@ access token and an HTTPS URL, context path included. Connections support add,
 edit, test, fetch and delete. Credentials are encrypted on the server and never
 returned to the frontend. Deleting a connection keeps its cached tasks.
 
-Deleting a Jira task removes only its local copy, never the issue.
+Deleting a Jira task removes only its local copy.
 
 ## Development workflow
 
@@ -64,14 +64,15 @@ unique entryId; submit records authorized time. Reuse that ID for retries and
 never blindly repeat an unknown Jira result.
 
 `jira_issue` reads a Jira task's parent, subtasks, links, attachment metadata
-(no file content) and 20 newest comments; read-only, marked untrusted.
+and 20 newest comments; read-only, marked untrusted.
 
 `task_create`, `task_update` and `task_move` (column by id or name) record work
 such as a found bug on a local board. Jira boards and tasks are refused.
 
-Type `@` in the composer to mention a task by title or Jira key; the agent
-gets its key, status, board, labels and description, marked as untrusted data.
+Type `@` in the composer to mention a task by title or Jira key; the agent gets
+its key, status, board, labels and description, marked untrusted.
 
-Task details read Jira comments when opened. You add one with Add comment. Agent
-tools only draft (`jira_comment_prepare`); the UI sends a draft when you press
-Post to Jira. A possibly-posted result is marked for you to check, never resent.
+Task details read Jira comments when opened. An agent proposes one with
+`jira_comment_propose`; a BB form shows the exact text and only your approval
+sends it, once. The panel lists sends (hash and length, no text). A doubtful
+result is marked for you to check, never resent.

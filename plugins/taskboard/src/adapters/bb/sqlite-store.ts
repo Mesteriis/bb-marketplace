@@ -30,6 +30,10 @@ export const MIGRATIONS = [
   "ALTER TABLE tasks ADD COLUMN jira_meta TEXT",
   "CREATE TABLE IF NOT EXISTS comment_drafts (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, remote_id TEXT, created_at TEXT NOT NULL, submitted_at TEXT)",
   "CREATE INDEX IF NOT EXISTS comment_drafts_task_idx ON comment_drafts (task_id, created_at)",
+  "ALTER TABLE comment_drafts ADD COLUMN hash TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE comment_drafts ADD COLUMN thread_id TEXT",
+  "CREATE TABLE IF NOT EXISTS write_log (id TEXT PRIMARY KEY, at TEXT NOT NULL, task_id TEXT NOT NULL, kind TEXT NOT NULL, draft_id TEXT NOT NULL, content_hash TEXT NOT NULL, length INTEGER NOT NULL, outcome TEXT NOT NULL, path TEXT NOT NULL, remote_id TEXT)",
+  "CREATE INDEX IF NOT EXISTS write_log_task_idx ON write_log (task_id, at)",
 ];
 
 type BoardRow = { id: string; name: string; connection_id: string | null };

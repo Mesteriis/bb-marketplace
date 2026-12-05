@@ -25,8 +25,6 @@ import { createSqliteStore, MIGRATIONS } from "./src/adapters/bb/sqlite-store.ts
 import {
   listAssignedJiraProjects,
   listJiraComments,
-  prepareComment,
-  postComment,
   markCommentPosted,
   discardComment,
   type CommentDeps,
@@ -72,6 +70,8 @@ import {
   type SyncDeps,
 } from "./src/core/index.ts";
 import { createProjectProvider, createRunSpawner, createThreadActivityProbe, createWorklogSink } from "./src/adapters/bb/bb-lifecycle.ts";
+import { createWriteLog } from "./src/adapters/bb/write-log.ts";
+import { registerJiraCommentTools } from "./src/adapters/bb/jira-comment-tools.ts";
 import { createCommentDraftStore } from "./src/adapters/bb/comment-draft-store.ts";
 import { createLifecycleStore } from "./src/adapters/bb/lifecycle-store.ts";
 
@@ -105,7 +105,7 @@ export default async function plugin(bb: BbPluginApi) {
   const boardDeps: BoardDeps = { store, idgen, clock };
   const connectionDeps: ConnectionDeps = { store, credentials, idgen, clock };
   const syncDeps: SyncDeps = { store, credentials, idgen, clock } as SyncDeps;
-  const commentDeps: CommentDeps = { ...syncDeps, drafts: createCommentDraftStore(db) };
+  const commentDeps: CommentDeps = { ...syncDeps, drafts: createCommentDraftStore(db), log: createWriteLog(db) };
   const lifecycleDeps: LifecycleDeps = {
     store,
     lifecycle: createLifecycleStore(db),
@@ -189,8 +189,7 @@ export default async function plugin(bb: BbPluginApi) {
     time_entry_resolve: (input) => run(() => ({ worklog: resolveTimeEntry(input, lifecycleDeps) })),
     jira_comments_list: ({ taskId }) => run(() => listJiraComments(taskId, syncDeps)),
     comment_drafts_list: ({ taskId }) => run(() => ({ drafts: commentDeps.drafts.listDraftsByTask(taskId) })),
-    comment_prepare: (input) => run(() => ({ draft: prepareComment(input, commentDeps) })),
-    comment_post: (input) => run(() => postComment(input, commentDeps).then((draft) => ({ draft }))),
+    write_log_list: ({ taskId }) => run(() => ({ entries: commentDeps.log.listByTask(taskId) })),
     comment_resolve: (input) => run(() => ({ draft: markCommentPosted(input, commentDeps) })),
     comment_discard: (input) => run(() => { discardComment(input, commentDeps); return { ok: true as const }; }),
     run_cancel: ({ runId }) => run(() => { cancelRun(runId, lifecycleDeps); return { ok: true as const }; }),
@@ -220,7 +219,7 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   registerTaskMentionProvider(bb, boardDeps);
-  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerJiraReadTools(bb, syncDeps, commentDeps), ...registerTaskTools(bb, boardDeps)];
+  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerJiraReadTools(bb, syncDeps), ...registerJiraCommentTools(bb, commentDeps), ...registerTaskTools(bb, boardDeps)];
 
   bb.agents.configure((context) => {
     const hasRun = typeof context.pluginMetadata.runId === "string";

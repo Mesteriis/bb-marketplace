@@ -1,0 +1,56 @@
+// Writes to external systems (Jira comments, and later worklogs) happen only
+// after the owner answers a BB form. The form shows the exact content of a
+// stored, immutable draft; the answer names the draft and its content hash, and
+// the server accepts it once. Every attempt leaves a journal entry that holds a
+// hash and a length, never the text.
+import { z } from "zod";
+import { sha256Hex } from "./sha256.ts";
+import { idSchema } from "./model.ts";
+
+/** Renderer id of the owner's approval form, registered by the app. */
+export const WRITE_APPROVAL_RENDERER = "taskboard-approve-write";
+export const WRITE_APPROVAL_TIMEOUT_MS = 10 * 60 * 1000;
+
+export const WRITE_KINDS = ["jira_comment"] as const;
+
+/** What the form shows the owner. */
+export const approvalPayloadSchema = z
+  .object({
+    kind: z.enum(WRITE_KINDS),
+    draftId: idSchema,
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+    issueKey: z.string().min(1).max(255),
+    taskTitle: z.string().max(500),
+    body: z.string().min(1).max(4000),
+  })
+  .strict();
+export type ApprovalPayload = z.infer<typeof approvalPayloadSchema>;
+
+/** What the owner's answer carries back: the draft and the hash they saw. */
+export const approvalDecisionSchema = z.object({ draftId: idSchema, hash: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
+export type ApprovalDecision = z.infer<typeof approvalDecisionSchema>;
+
+/** Hash of the exact content that will be sent, bound to its task. */
+export function commentContentHash(taskId: string, body: string): string {
+  return sha256Hex(JSON.stringify({ taskId, body }));
+}
+
+export const WRITE_OUTCOMES = ["submitted", "failed", "unknown", "marked_posted"] as const;
+export const WRITE_PATHS = ["form", "owner_ui"] as const;
+
+export const writeLogEntrySchema = z
+  .object({
+    id: idSchema,
+    atIso: z.string().min(1),
+    taskId: idSchema,
+    kind: z.enum(WRITE_KINDS),
+    draftId: idSchema,
+    contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+    length: z.number().int().min(0),
+    outcome: z.enum(WRITE_OUTCOMES),
+    /** How the permission arrived: the BB approval form, or the owner marking a result in the panel. */
+    path: z.enum(WRITE_PATHS),
+    remoteId: z.string().max(200).nullable(),
+  })
+  .strict();
+export type WriteLogEntry = z.infer<typeof writeLogEntrySchema>;

@@ -1,13 +1,15 @@
-// Jira comments: live reading, and owner-confirmed writing. An agent can only
-// prepare a draft; a draft reaches Jira only when the owner posts it in the
-// Taskboard UI (the same split as worklog prepare / confirm). Posting claims the
-// draft durably before the request, so a repeat or a crash never sends it twice.
+// Jira comments: live reading, and owner-approved writing. A draft stores the
+// exact text and its hash and never changes (a change is a new draft). It
+// reaches Jira only through postApprovedComment, which the server calls after
+// the owner answers the BB approval form for that draft and hash. Posting claims
+// the draft durably before the request, so a repeat or a crash never sends twice.
 import { z } from "zod";
 import { DomainError } from "./errors.ts";
 import { COMMENT_BODY_MAX, type JiraIssueComment } from "./jira.ts";
 import { idSchema } from "./model.ts";
 import { jiraClientFor, type SyncDeps } from "./sync.ts";
-import type { CommentDraftStore } from "./ports.ts";
+import type { CommentDraftStore, WriteLog } from "./ports.ts";
+import { commentContentHash, type WriteLogEntry } from "./write-approval.ts";
 
 export const COMMENT_DRAFT_STATES = ["pending", "submitting", "submitted", "failed", "unknown"] as const;
 
@@ -20,12 +22,17 @@ export const commentDraftSchema = z
     remoteId: z.string().max(200).nullable(),
     createdAtIso: z.string().min(1),
     submittedAtIso: z.string().min(1).nullable(),
+    /** sha-256 of the task and the exact text; an approval is valid only for this hash. */
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+    /** The thread whose agent proposed it; the approval form opens there. */
+    threadId: z.string().max(200).nullable(),
   })
   .strict();
 export type CommentDraft = z.infer<typeof commentDraftSchema>;
 
 export interface CommentDeps extends SyncDeps {
   drafts: CommentDraftStore;
+  log: WriteLog;
 }
 
 /** The Jira task and its connection, or not_found (local tasks have neither). */
@@ -51,6 +58,7 @@ export interface PrepareCommentInput {
   /** Supply a unique id and reuse it for retries: the same id never makes a second draft. */
   draftId?: string;
   body: string;
+  threadId: string | null;
 }
 
 export function prepareComment(input: PrepareCommentInput, deps: CommentDeps): CommentDraft {
@@ -65,7 +73,7 @@ export function prepareComment(input: PrepareCommentInput, deps: CommentDeps): C
   if (deps.drafts.listDraftsByTask(input.taskId).filter((entry) => entry.state === "pending").length >= PENDING_DRAFTS_MAX) {
     throw new DomainError("conflict", "This task already has " + PENDING_DRAFTS_MAX + " unposted comment drafts; the owner must post or discard some first");
   }
-  const draft: CommentDraft = { id: input.draftId ?? deps.idgen.newId(), taskId: input.taskId, body, state: "pending", remoteId: null, createdAtIso: deps.clock.now().toISOString(), submittedAtIso: null };
+  const draft: CommentDraft = { id: input.draftId ?? deps.idgen.newId(), taskId: input.taskId, body, state: "pending", remoteId: null, createdAtIso: deps.clock.now().toISOString(), submittedAtIso: null, hash: commentContentHash(input.taskId, body), threadId: input.threadId };
   deps.drafts.saveDraft(draft);
   return draft;
 }
@@ -76,19 +84,31 @@ function failureState(error: unknown): "failed" | "unknown" {
   return "unknown";
 }
 
-/** The owner's action: sends the draft to Jira. */
-export async function postComment(input: { draftId: string }, deps: CommentDeps): Promise<CommentDraft> {
+function journal(draft: CommentDraft, outcome: WriteLogEntry["outcome"], path: WriteLogEntry["path"], remoteId: string | null, deps: CommentDeps): void {
+  deps.log.add({ id: deps.idgen.newId(), atIso: deps.clock.now().toISOString(), taskId: draft.taskId, kind: "jira_comment", draftId: draft.id, contentHash: draft.hash, length: draft.body.length, outcome, path, remoteId });
+}
+
+/**
+ * Sends a draft to Jira. Call it only from the handler of the owner's approval
+ * form: `hash` is the one in the owner's answer and must equal the stored
+ * draft's, so an answer for other content never sends this one.
+ */
+export async function postApprovedComment(input: { draftId: string; hash: string }, deps: CommentDeps): Promise<CommentDraft> {
   const draft = deps.drafts.getDraft(input.draftId);
   if (draft === null) throw new DomainError("not_found", "Comment draft not found");
+  if (draft.hash !== input.hash || commentContentHash(draft.taskId, draft.body) !== input.hash) throw new DomainError("invalid", "The approval does not match this comment");
   if (draft.state !== "pending" && draft.state !== "failed") throw new DomainError("conflict", "This comment was already " + draft.state);
-  // Durable claim before any request: a concurrent or repeated post is refused.
+  // Durable claim before any request: a concurrent or repeated approval is refused.
   if (!deps.drafts.claimDraft(draft.id)) throw new DomainError("conflict", "This comment is already being posted");
   try {
     const { issueKey, connectionId } = jiraTarget(draft.taskId, deps);
     const result = await jiraClientFor(connectionId, deps).addComment(issueKey, draft.body);
     deps.drafts.finishDraft(draft.id, "submitted", result.id, deps.clock.now().toISOString());
+    journal(draft, "submitted", "form", result.id, deps);
   } catch (error) {
-    deps.drafts.finishDraft(draft.id, failureState(error), null, deps.clock.now().toISOString());
+    const state = failureState(error);
+    deps.drafts.finishDraft(draft.id, state, null, deps.clock.now().toISOString());
+    journal(draft, state, "form", null, deps);
     throw error;
   }
   return deps.drafts.getDraft(draft.id)!;
@@ -100,6 +120,7 @@ export function markCommentPosted(input: { draftId: string; remoteId?: string },
   if (draft === null) throw new DomainError("not_found", "Comment draft not found");
   if (draft.state !== "unknown" && draft.state !== "failed") throw new DomainError("conflict", "This comment does not need resolution");
   deps.drafts.finishDraft(draft.id, "submitted", input.remoteId ?? null, deps.clock.now().toISOString());
+  journal(draft, "marked_posted", "owner_ui", input.remoteId ?? null, deps);
   return deps.drafts.getDraft(draft.id)!;
 }
 

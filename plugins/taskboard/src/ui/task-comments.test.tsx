@@ -15,7 +15,7 @@ const connection = { id: "conn", name: "Jira", edition: "server" as const, baseU
 const jiraTask = { id: "t", boardId: "b", title: "Jira task", description: "", status: "c1", origin: "jira" as const, originKey: "B-1", originUrl: "https://j.example.com/browse/B-1", labels: [], createdAt: "x", updatedAt: "x", sortOrder: 0 };
 
 function draft(state: CommentDraft["state"], id = "d1", body = "Needs a retest"): CommentDraft {
-  return { id, taskId: "t", body, state, remoteId: null, createdAtIso: "x", submittedAtIso: null };
+  return { id, taskId: "t", body, state, remoteId: null, createdAtIso: "x", submittedAtIso: null, hash: "a".repeat(64), threadId: "th1" };
 }
 
 function fakeApi(overrides: Partial<TaskboardApi>, tasks: Task[] = [jiraTask], boardOverride = board): TaskboardApi {
@@ -63,43 +63,41 @@ describe("Jira comments in task details", () => {
     expect(section.textContent).toContain("second");
   });
 
-  it("posts a pending draft only when the owner clicks Post to Jira", async () => {
-    const post = vi.fn(async () => ({ ...draft("submitted"), remoteId: "900" }));
-    await open(fakeApi({ listJiraComments: async () => comments, listCommentDrafts: async () => [draft("pending")], postComment: post, discardComment: async () => {} }));
+  it("a waiting draft says it is not sent and offers no way to post it", async () => {
+    await open(fakeApi({ listJiraComments: async () => comments, listCommentDrafts: async () => [draft("pending")], discardComment: async () => {} }));
     expect(await screen.findByText("Needs a retest")).toBeTruthy();
-    expect(post).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Post to Jira" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("d1"));
+    expect(screen.getByText("Waiting for your approval in the agent's thread. It is not sent.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /post/i })).toBeNull();
+    expect(screen.queryByLabelText("New comment")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add comment" })).toBeNull();
   });
 
   it("discards a draft", async () => {
     const discard = vi.fn(async () => {});
-    await open(fakeApi({ listJiraComments: async () => comments, listCommentDrafts: async () => [draft("pending")], postComment: async () => draft("submitted"), discardComment: discard }));
+    await open(fakeApi({ listJiraComments: async () => comments, listCommentDrafts: async () => [draft("pending")], discardComment: discard }));
     fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
     await waitFor(() => expect(discard).toHaveBeenCalledWith("d1"));
   });
 
   it("an unknown draft can be marked posted but never posted again", async () => {
     const resolve = vi.fn(async () => draft("submitted"));
-    const post = vi.fn(async () => draft("submitted"));
-    await open(fakeApi({ listJiraComments: async () => comments, listCommentDrafts: async () => [draft("unknown")], postComment: post, resolveComment: resolve }));
+    await open(fakeApi({ listJiraComments: async () => comments, listCommentDrafts: async () => [draft("unknown")], resolveComment: resolve }));
     expect(await screen.findByText("This comment may already be in Jira. Check Jira, then mark it posted.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Post to Jira" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Mark posted" }));
     await waitFor(() => expect(resolve).toHaveBeenCalledWith({ draftId: "d1" }));
-    expect(post).not.toHaveBeenCalled();
   });
 
-  it("the owner's own comment is prepared and then posted by one click", async () => {
-    const prepare = vi.fn(async () => draft("pending", "new-id", "Ship it"));
-    const post = vi.fn(async () => draft("submitted", "new-id", "Ship it"));
-    await open(fakeApi({ listJiraComments: async () => comments, listCommentDrafts: async () => [], prepareComment: prepare, postComment: post }));
-    const add = await screen.findByRole("button", { name: "Add comment" });
-    expect((add as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("New comment"), { target: { value: "Ship it" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("new-id"));
-    expect(prepare).toHaveBeenCalledWith({ taskId: "t", body: "Ship it" });
+  it("shows the journal of what was sent without any comment text", async () => {
+    const entries = [
+      { id: "e1", atIso: "2026-12-01T09:00:00.000Z", taskId: "t", kind: "jira_comment" as const, draftId: "d1", contentHash: "b".repeat(64), length: 17, outcome: "submitted" as const, path: "form" as const, remoteId: "900" },
+      { id: "e2", atIso: "2026-12-02T09:00:00.000Z", taskId: "t", kind: "jira_comment" as const, draftId: "d2", contentHash: "c".repeat(64), length: 5, outcome: "marked_posted" as const, path: "owner_ui" as const, remoteId: null },
+    ];
+    await open(fakeApi({ listJiraComments: async () => comments, listCommentDrafts: async () => [], listWriteLog: async () => entries }));
+    const log = await screen.findByLabelText("Sent to Jira");
+    expect(Array.from(log.querySelectorAll("p")).map((row) => row.textContent)).toEqual([
+      "2026-12-01T09:00:00.000Z · Comment posted · 17 characters · approved in the BB form",
+      "2026-12-02T09:00:00.000Z · Marked as posted by you · 5 characters · recorded in Taskboard",
+    ]);
   });
 
   it("shows no comments section for a local task", async () => {

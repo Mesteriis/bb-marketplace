@@ -1,13 +1,12 @@
 import type { JiraBoard, JiraProject, JiraKanbanColumn } from "../core/jira-kanban.ts";
 // The host-free API surface the taskboard page consumes. app.tsx builds an
 // implementation from BB RPC; a test builds one from fakes.
-import type { CommentDraft, JiraIssueComment, BoardView, Column, Connection, ConnectionCreateInput, ConnectionUpdateInput, JiraTransition, Task, TaskRun, TimeEntry, WorklogRecord } from "../core/index.ts";
+import type { CommentDraft, WriteLogEntry, JiraIssueComment, BoardView, Column, Connection, ConnectionCreateInput, ConnectionUpdateInput, JiraTransition, Task, TaskRun, TimeEntry, WorklogRecord } from "../core/index.ts";
 
 export interface TaskboardApi {
   listJiraComments?(taskId: string): Promise<{ comments: JiraIssueComment[]; total: number }>;
   listCommentDrafts?(taskId: string): Promise<CommentDraft[]>;
-  prepareComment?(input: { taskId: string; draftId?: string; body: string }): Promise<CommentDraft>;
-  postComment?(draftId: string): Promise<CommentDraft>;
+  listWriteLog?(taskId: string): Promise<WriteLogEntry[]>;
   resolveComment?(input: { draftId: string; remoteId?: string }): Promise<CommentDraft>;
   discardComment?(draftId: string): Promise<void>;
   prepareWorklog?(input: { taskId: string; durationSeconds: number; comment: string }): Promise<TimeEntry>;

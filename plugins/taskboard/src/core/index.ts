@@ -4,6 +4,8 @@ export * from "./ports.ts";
 export * from "./jira.ts";
 export * from "./jira-issue-read.ts";
 export * from "./jira-comments.ts";
+export * from "./write-approval.ts";
+export * from "./sha256.ts";
 export * from "./board.ts";
 export * from "./agent-tasks.ts";
 export * from "./mention.ts";

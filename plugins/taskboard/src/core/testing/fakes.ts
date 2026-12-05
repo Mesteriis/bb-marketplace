@@ -2,7 +2,8 @@
 import type { TaskRun, TimeEntry, WorklogRecord } from "../lifecycle.ts";
 import type { Board, Column, Connection, Task } from "../model.ts";
 import type { CommentDraft } from "../jira-comments.ts";
-import type { Clock, CommentDraftStore, CredentialStore, IdGenerator, LifecycleStore, ProjectProvider, RunSpawner, TaskStore, WorklogSink } from "../ports.ts";
+import type { WriteLogEntry } from "../write-approval.ts";
+import type { Clock, CommentDraftStore, CredentialStore, IdGenerator, LifecycleStore, ProjectProvider, RunSpawner, TaskStore, WorklogSink, WriteLog } from "../ports.ts";
 
 export function createFakeClock(start?: Date): Clock & { advance(ms: number): void } {
   let now = start ?? new Date("2026-01-01T00:00:00.000Z");
@@ -278,5 +279,14 @@ export function createFakeCommentDrafts(): CommentDraftStore {
       for (const draft of drafts) if (draft.state === "submitting") { draft.state = "unknown"; count += 1; }
       return count;
     },
+  };
+}
+
+export function createFakeWriteLog(): WriteLog & { entries: WriteLogEntry[] } {
+  const entries: WriteLogEntry[] = [];
+  return {
+    entries,
+    add: (entry) => { entries.push(entry); },
+    listByTask: (taskId) => entries.filter((entry) => entry.taskId === taskId),
   };
 }

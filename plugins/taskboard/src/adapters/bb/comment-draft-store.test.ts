@@ -9,7 +9,7 @@ function makeStore() {
   return createCommentDraftStore(db);
 }
 
-const draft = { id: "d1", taskId: "t1", body: "hello", state: "pending" as const, remoteId: null, createdAtIso: "2026-12-01T09:00:00.000Z", submittedAtIso: null };
+const draft = { id: "d1", taskId: "t1", body: "hello", state: "pending" as const, remoteId: null, createdAtIso: "2026-12-01T09:00:00.000Z", submittedAtIso: null, hash: "a".repeat(64), threadId: "th1" };
 
 it("round-trips a draft and lists by task in creation order", () => {
   const store = makeStore();
