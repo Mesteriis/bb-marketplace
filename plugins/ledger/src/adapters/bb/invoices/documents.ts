@@ -10,6 +10,7 @@ import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { paymentUnlinksTable, settlementPaymentsTable } from "../settlements/schema.ts";
 import { readInvoiceCatalog } from "./catalog.ts";
+import { storedMoves } from "../settlements/register.ts";
 import { invoiceDocumentsTable, invoiceSeriesTable } from "./schema.ts";
 import { openInvoicePrints } from "./prints.ts";
 
@@ -33,6 +34,9 @@ export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
     return db.prepare(`SELECT body FROM ${invoiceDocumentsTable} WHERE invoice_id=? ORDER BY k`).all(invoiceId)
       .map(row => invoiceDocument.parse(JSON.parse(String(row.body))));
   }
+  /** The invoice's rest in the register on a day: every move dated that day or before. */
+  const restAt = (invoiceId: string, day: string) =>
+    storedMoves(db, { invoiceId }).filter(move => move.date <= day).reduce((sum, move) => sum + BigInt(move.minor), 0n).toString();
   const nextK = (invoiceId: string) => Math.max(0, ...stored(invoiceId).map(row => row.k)) + 1;
 
   /** What a document of a kind shows, from the invoice as it is now: each line's rest after the rectifying invoices. */
@@ -80,10 +84,19 @@ export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
     list(invoiceId: string) {
       const { number } = invoiceOf(invoiceId);
       const unlinked = unlinks();
-      return stored(invoiceId).map(row => {
-        const paymentId = row.kind === "receipt" ? (row.content as { paymentId?: string }).paymentId : undefined;
+      const rows = stored(invoiceId);
+      const numberOf = (k: number) => formatInvoiceNumber({ ...number, document: k });
+      return rows.map(row => {
+        const content = row.content as { paymentId?: string; date?: string; restAfterMinor?: string };
+        const paymentId = row.kind === "receipt" ? content.paymentId : undefined;
         const mark = paymentId ? unlinked.get(paymentId) : undefined;
-        return { ...row, number: formatInvoiceNumber({ ...number, document: row.k }), ...mark ? { unlinked: mark } : {} };
+        // A receipt never changes; when a payment of an earlier date was entered after it, its rest on its date is no
+        // longer what it says: marked, with the receipt that changed it (K1 audit).
+        const now = row.kind === "receipt" && content.date && content.restAfterMinor !== undefined ? restAt(invoiceId, content.date) : null;
+        const by = now !== null && now !== content.restAfterMinor ? rows.filter(other => other.kind === "receipt" && other.k > row.k
+          && String((other.content as { date?: string }).date ?? "") <= String(content.date)).at(-1) : undefined;
+        return { ...row, number: numberOf(row.k), ...mark ? { unlinked: mark } : {},
+          ...now !== null && now !== content.restAfterMinor ? { restChanged: { nowMinor: now, ...by ? { by: numberOf(by.k) } : {} } } : {} };
       });
     },
     preview(invoiceId: string, kind: ManualDocumentKind, on: string) {
@@ -159,8 +172,10 @@ export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
       return payment.allocations.flatMap(allocation => {
         const invoice = catalog.invoices.find(item => item.id === allocation.invoiceId);
         if (!invoice?.reference || !parseInvoiceNumber(invoice.reference)) return [];
+        // The rest after the payment on the payment's date (K1 audit), not after everything entered so far.
+        void restOf;
         return [write(allocation.invoiceId, "receipt", payment.date, { paymentId, operation: { account: payment.account, id: payment.operationId },
-          date: payment.date, currency: payment.currency, minor: allocation.minor, restAfterMinor: restOf(allocation.invoiceId) }, actor, newId())];
+          date: payment.date, currency: payment.currency, minor: allocation.minor, restAfterMinor: restAt(allocation.invoiceId, payment.date) }, actor, newId())];
       });
     },
   };

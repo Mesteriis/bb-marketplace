@@ -42,7 +42,7 @@ export interface SettlementsData {
   expenses: readonly DueExpense[];
 }
 export type InvoiceDocumentRow = { id: string; number: string; kind: "time_report" | "act" | "compensations" | "receipt"; on: string;
-  unlinked?: { on: string } };
+  unlinked?: { on: string }; restChanged?: { nowMinor: string; by?: string } };
 const documentText: Record<InvoiceDocumentRow["kind"], string> = {
   time_report: "Отчёт о времени", act: "Акт выполненных работ", compensations: "Приложение по компенсациям", receipt: "Квитанция об оплате",
 };
@@ -148,7 +148,8 @@ export function SettlementsScreen(props: SettlementsProps) {
             onClick={() => void action.run(async () => { await props.onPrint(row.id); })}>Печать</Button></span></li>)}</ul>}
       {(value.documents[invoice.id] ?? []).length > 0 && <ul className="ledger-settlement-list" aria-label="Документы при счёте">
         {value.documents[invoice.id].map(row => <li key={row.id}><span>{row.number} · {documentText[row.kind]}</span>
-          <span>{formatDay(row.on)}{row.unlinked ? ` · оплата отвязана ${formatDay(row.unlinked.on)}` : ""} <Button rank="quiet"
+          <span>{formatDay(row.on)}{row.unlinked ? ` · оплата отвязана ${formatDay(row.unlinked.on)}` : ""}
+            {row.restChanged ? ` · остаток изменён: теперь ${money(row.restChanged.nowMinor, invoice.currency)}${row.restChanged.by ? ` (${row.restChanged.by})` : ""}` : ""} <Button rank="quiet"
             aria-label={`Печать ${row.number}`} onClick={() => void action.run(async () => { await props.onPrint(row.id); })}>Печать</Button></span></li>)}</ul>}
       {editing === invoice.id && <InvoiceForm clientId={props.clientId} contractId={props.contractId} currency={value.currency} busy={action.busy}
         draft={invoice} expenses={value.expenses} onCancel={() => setEditing(undefined)} onSave={fields => void action.run(async () => {

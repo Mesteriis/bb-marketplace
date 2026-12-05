@@ -87,7 +87,9 @@ const seriesPreview = z.strictObject({ contractId: z.string(), code: seriesCode,
 const rectifyInput = z.strictObject({ id: z.uuid(), on: z.iso.date(), reason,
   lines: z.array(z.strictObject({ index: z.int().min(0).max(99), minor: z.string().regex(/^-[1-9][0-9]{0,10}$/) })).min(1).max(100) });
 const documentInput = z.strictObject({ invoiceId, kind: z.enum(["time_report", "act", "compensations"]), on: z.iso.date() });
-const documentView = invoiceDocument.extend({ number: z.string(), unlinked: z.strictObject({ on: z.iso.date(), id: z.string() }).optional() });
+const documentView = invoiceDocument.extend({ number: z.string(), unlinked: z.strictObject({ on: z.iso.date(), id: z.string() }).optional(),
+  /** A receipt whose rest on its date changed after it (an earlier payment entered later): the rest now and the receipt that changed it. */
+  restChanged: z.strictObject({ nowMinor: z.string(), by: z.string().optional() }).optional() });
 const numberSide = z.strictObject({ id: z.string(), currency: z.string(), totalMinor: z.string() });
 const numberConflict = z.strictObject({ contractId: z.string(), year: z.int(), number: z.string(), choice: z.enum(numberChoices).nullable(),
   ledger: numberSide, imported: numberSide });

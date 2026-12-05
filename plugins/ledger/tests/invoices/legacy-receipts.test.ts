@@ -47,3 +47,17 @@ test("без единой серии квитанций прежних связ�
   const documents = openInvoiceDocuments(db, () => "2026-12-21T10:00:00.000Z");
   assert.deepEqual(documents.legacyReceipts({ id: "ledger" }, () => [], () => "id-1"), []);
 });
+
+test("аудит K1-13: квитанция — остаток на дату оплаты; более ранняя оплата, введённая позже, помечает позднюю «остаток изменён», не переписывая её", async t => {
+  const stand = await settlementStand(t, [{ id: "late", date: "2026-12-20", amount: "40.00" }, { id: "early", date: "2026-12-10", amount: "60.00" }],
+    "2026-12-21T10:00:00Z");
+  const invoice = await stand.issue("2026-12-01", [{ description: "Работы", minor: "10000" }]);
+  await stand.pay("late", [{ invoiceId: invoice.id, minor: "4000" }]);
+  const before = (await stand.call("invoices.documents", { invoiceId: invoice.id }))[0];
+  await stand.pay("early", [{ invoiceId: invoice.id, minor: "6000" }]);
+  const rows = await stand.call("invoices.documents", { invoiceId: invoice.id });
+  assert.deepEqual(rows.map((row: any) => [row.number, row.on, row.content.minor, row.content.restAfterMinor, row.restChanged ?? null]), [
+    ["DEAL/2026/1/1", "2026-12-20", "4000", "6000", { nowMinor: "0", by: "DEAL/2026/1/2" }],
+    ["DEAL/2026/1/2", "2026-12-10", "6000", "4000", null]]);
+  assert.deepEqual(rows[0].content, before.content);
+});

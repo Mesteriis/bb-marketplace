@@ -44,7 +44,7 @@ test("печать: счёт DEAL/2026/1 с реквизитами, исправ
   await stand.pay("r1", [{ invoiceId: invoice.id, minor: "10000" }]);
   const receipt = (await call("invoices.documents", { invoiceId: invoice.id })).find((row: any) => row.kind === "receipt");
   const printed = await text(await call("invoices.print", { id: receipt.id }));
-  for (const line of ["RECIBO DE PAGO", "Número: DEAL/2026/1/2", "Importe recibido: 100,00 EUR", "Pendiente tras el pago: 6877,00 EUR"]) {
+  for (const line of ["RECIBO DE PAGO", "Número: DEAL/2026/1/2", "Importe recibido: 100,00 EUR", "Pendiente tras el pago: 7877,00 EUR" /* the rest on the payment's date 10.12, before the rectification of 21.12 */]) {
     assert.ok(shown(printed, line), line);
   }
   // Every print was kept at its record's writing: four files.
