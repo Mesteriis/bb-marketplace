@@ -1,6 +1,7 @@
 // «Сколько должен клиент» — one read of the settlements register for every consumer: the forecast, the activity
 // counters, the overview, «Кешфлоу» and the clients' registry. Read only; no register yet is no debt.
 import type { ImportDatabase } from "../import.ts";
+import { annulledInvoices } from "../invoices/annulled.ts";
 import { readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
 import { settlementMovesTable } from "./schema.ts";
 import { incomeShares } from "../../../core/settlements/income.ts";
@@ -53,11 +54,14 @@ export function openInvoiceRests(db: ImportDatabase, filter: { clientId?: string
 export function invoiceCounts(db: ImportDatabase, scope: { clientId: string; contractId: string }) {
   if (!registerExists(db)) return { paid: 0, partial: 0, unpaid: 0 };
   const counts = { paid: 0, partial: 0, unpaid: 0 };
-  for (const row of db.prepare(`SELECT sum(CASE WHEN kind='invoice' THEN CAST(minor AS INTEGER) ELSE 0 END) AS total,
+  // A Ledger invoice voided or rectified to zero stands as voided (one definition: invoices/annulled.ts).
+  const annulled = annulledInvoices(db);
+  for (const row of db.prepare(`SELECT invoice_id, sum(CASE WHEN kind='invoice' THEN CAST(minor AS INTEGER) ELSE 0 END) AS total,
       sum(CASE WHEN kind='void' THEN 1 ELSE 0 END) AS voided, sum(CAST(minor AS INTEGER)) AS rest
     FROM ${settlementMovesTable} WHERE client_id=? AND contract_id=? AND invoice_id IS NOT NULL GROUP BY invoice_id`).all(scope.clientId, scope.contractId)) {
     // A voided invoice, or one a correction took off this contract (its invoice moves net to zero), is none of these.
     if (Number(row.voided) || BigInt(String(row.total)) <= 0n) continue;
+    if (String(row.invoice_id).startsWith("manual:") && annulled.has(String(row.invoice_id).slice("manual:".length))) continue;
     const rest = BigInt(String(row.rest));
     if (rest <= 0n) counts.paid++;
     else if (rest < BigInt(String(row.total))) counts.partial++;
