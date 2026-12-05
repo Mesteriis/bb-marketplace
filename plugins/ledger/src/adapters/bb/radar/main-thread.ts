@@ -28,6 +28,8 @@ export function missingThread(error: unknown) {
   return code === "not_found" || status === 404 || (typeof message === "string" && /\bnot[ _-]?found\b/iu.test(message));
 }
 const busy = new Set(["active", "starting", "pending", "stopping"]);
+/** Scheduled runs that ask BB again to archive a run's threads before the radar gives up on them. */
+export const archiveTryLimit = 5;
 
 export function createMainThread(deps: { store: RadarStore; host: MainThreadHost; now(): Date; delay(ms: number): Promise<void>;
   /** The titles of what a run made new, for its record. */
@@ -123,7 +125,13 @@ export function createMainThread(deps: { store: RadarStore; host: MainThreadHost
         }
       }
       if (all) store.putRun({ ...run, archived: true });
-      else record("radar.mainThread.archiveRetry", { run: run.id });
+      else {
+        // A refusal that does not pass: after the limit the run is left as it is, said once, and never asked again.
+        const tries = (run.archiveTries ?? 0) + 1;
+        const gaveUp = tries >= archiveTryLimit;
+        store.putRun({ ...run, archiveTries: tries, archived: gaveUp });
+        record(gaveUp ? "radar.mainThread.archiveGaveUp" : "radar.mainThread.archiveRetry", { run: run.id, tries });
+      }
     }
   }
 

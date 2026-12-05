@@ -324,3 +324,17 @@ test("архивирование: временная ошибка BB — про�
   await radar.harness.behavior.runSchedule("radar-watch");
   assert.equal(radar.archiveCalls.length, 3);
 });
+
+test("архивирование: постоянный отказ — не больше 5 попыток, затем прогон оставлен и это записано в журнал (ревью 1)", async t => {
+  const radar = await radarProfile(t, "2026-12-14T06:30:00Z");
+  await radar.configure({ weekday: 3, archiveAfterDays: 30 });
+  await radar.fullRun([lowValueLaw()]);
+  t.mock.timers.tick(40 * 86_400_000);
+  await radar.relogin();
+  radar.refuseArchive.add("thread-2");
+  for (let run = 0; run < 8; run++) await radar.harness.behavior.runSchedule("radar-watch");
+  assert.equal(radar.archiveCalls.filter(id => id === "thread-2").length, 5);
+  const actions = radar.db.prepare("SELECT action FROM ledger_radar_journal WHERE action LIKE 'radar.mainThread.archive%' ORDER BY rowid").all()
+    .map((row: any) => row.action);
+  assert.deepEqual(actions, [...Array(4).fill("radar.mainThread.archiveRetry"), "radar.mainThread.archiveGaveUp"]);
+});
