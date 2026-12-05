@@ -1,13 +1,17 @@
 // The sources a finding may rest on: official publishers only. A source from another domain, or a link that does not
 // read, is dropped; a finding without one allowed source is refused by the tool. A publication is identified by its
 // link, never by the agent's words: the identifier of the change is read from the URL of the official publisher
-// (BOE-A-2026-24701 of the Diario, BOCG-15-A-1-1, a DOGC document, a CELEX number); a page without one is identified by
+// (BOE-A-2026-24701 of the Diario, BOCG-15-A-1-1, a DOGC document, a BDNS call, a CELEX number); a page without one is identified by
 // its normalized link. The consolidated text of a law (`buscar/act.php`) is the law being changed, not a publication
 // of the change: it may stand beside one as «what changes», but never identifies a finding.
 
 export const radarDomains: readonly string[] = [
   "boe.es", "agenciatributaria.gob.es", "seg-social.es", "dogc.gencat.cat", "canalempresa.gencat.cat",
   "infosubvenciones.es", "habitatge.gencat.cat", "eur-lex.europa.eu", "congreso.es",
+  // R2, opportunities: scholarships (AGAUR, universities, the ministry), Generalitat filings and regional deductions,
+  // employment and self-employment programmes, the SME support portal.
+  "agaur.gencat.cat", "universitats.gencat.cat", "educacionfpydeportes.gob.es", "becaseducacion.gob.es", "tramits.gencat.cat",
+  "atc.gencat.cat", "sepe.es", "ipyme.org",
 ];
 
 /** A domain the owner may add: lowercase labels, a dot, no scheme, port or path. */
@@ -77,6 +81,10 @@ export function publicationOf(value: string): { kind: string; id: string } | nul
   if (within("dogc.gencat.cat") || within("portaldogc.gencat.cat")) {
     const id = /documentId=(\d{3,10})/iu.exec(url.search)?.[1];
     if (id) return { kind: "dogc", id: `DOGC-${id}` };
+  }
+  if (within("infosubvenciones.es")) {
+    const id = /\/convocatorias?\/(\d{3,10})(?:\/|$)/iu.exec(url.pathname)?.[1];
+    if (id) return { kind: "bdns", id: `BDNS-${id}` };
   }
   if (within("eur-lex.europa.eu")) {
     const id = /CELEX:([0-9A-Z()]{6,20})/iu.exec(text)?.[1];

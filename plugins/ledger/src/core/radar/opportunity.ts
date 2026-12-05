@@ -1,0 +1,120 @@
+// «Фискальный радар» R2: an opportunity — a lawful deduction, a subsidy, a scholarship, a support programme or a relief
+// on contributions — with conditions Ledger matches against the owner's anonymized profile, a benefit estimate, a filing
+// window and the documents. As with changes of the law, a submission is a proposal and an opportunity exists only after
+// the verifier confirmed the norm and every condition at the first source. Ledger never files or applies anything.
+import { z } from "zod";
+import { findingSource, sourceVerdict } from "./model.ts";
+
+const day = z.iso.date();
+const unsignedMinor = z.string().regex(/^(0|[1-9][0-9]{0,17})$/u);
+const text = (max: number) => z.string().trim().min(1).max(max);
+const id = z.string().min(1).max(80);
+
+export const opportunityKind = z.enum(["deduction_state", "deduction_regional", "subsidy", "scholarship", "support_program", "contribution_relief"]);
+export type OpportunityKind = z.output<typeof opportunityKind>;
+export const opportunityTopic = z.enum(["deduction", "subsidy", "housing", "family", "education", "autonomo", "eu"]);
+export type OpportunityTopic = z.output<typeof opportunityTopic>;
+
+/** The fact of the profile a condition is checked against; `other` — one the profile does not know. */
+export const conditionFact = z.enum(["household_income", "age", "region", "municipality", "housing", "rent_contract_year", "rent_monthly",
+  "study_institution", "study_level", "citizenship", "legal_residence", "autonomo", "joint_filing", "irpf_base", "turnover", "children", "other"]);
+export type ConditionFact = z.output<typeof conditionFact>;
+
+export const condition = z.strictObject({
+  /** The condition in words, as the norm says it. */
+  text: text(300),
+  fact: conditionFact,
+  op: z.enum(["lte", "gte", "eq"]),
+  /** Euro cents, years, a CCAA code or a word of the fact (see the task). */
+  value: text(80),
+  /** Whose fact: the owner, the spouse, whoever studies; `null` — the household. */
+  who: z.enum(["owner", "spouse", "student"]).nullable(),
+  /** For `household_income`: the size of the household the threshold is given for. */
+  members: z.int().min(1).max(20).nullable(),
+  /** For `study_institution`: the CCAA of the university. */
+  region: z.string().min(2).max(2).nullable(),
+});
+export type Condition = z.output<typeof condition>;
+
+const window = z.strictObject({ from: day.nullable(), until: day.nullable() });
+
+/** What the researcher submits through `ledger_radar_opportunities`. */
+export const submittedOpportunity = z.strictObject({
+  kind: opportunityKind,
+  topic: opportunityTopic,
+  title: text(200),
+  summary: text(2000),
+  beneficiary: z.enum(["owner", "spouse", "family"]),
+  /** The name of the programme: with `period` it identifies one opportunity. */
+  program: text(160),
+  /** A year (`2026`) or an academic year (`2026/2027`). */
+  period: z.string().regex(/^\d{4}(\/\d{4})?$/u),
+  conditions: condition.array().min(1).max(12),
+  /** A money estimate in EUR cents and how it was counted; `minor: null` — not estimated. */
+  benefit: z.strictObject({ minor: unsignedMinor.nullable(), text: text(500) }),
+  /** The filing window; an open end is `null`. */
+  window,
+  /** The next window expected, if the norm or the body says it. */
+  nextWindow: z.strictObject({ from: day, until: day.nullable() }).nullable(),
+  documents: text(200).array().max(15),
+  /** Where to file, on an allowed domain; `null` — not known. */
+  applyUrl: z.url().max(500).nullable(),
+  sources: findingSource.array().min(1).max(8),
+  /** The fingerprint of an earlier opportunity of the same programme (a new window), or `null`. */
+  continues: z.string().min(1).max(200).nullable(),
+});
+export type SubmittedOpportunity = z.output<typeof submittedOpportunity>;
+
+export const conditionVerdict = z.strictObject({ index: z.int().min(0).max(11), confirms: z.boolean(), note: z.string().max(500) });
+export const opportunityVerdict = z.strictObject({
+  proposalId: id,
+  verdict: z.enum(["confirmed", "rejected"]),
+  sources: sourceVerdict.array().max(8),
+  /** One per condition of the proposal, by its index. */
+  conditions: conditionVerdict.array().max(12),
+  note: z.string().max(1000),
+});
+export type OpportunityVerdict = z.output<typeof opportunityVerdict>;
+
+export const opportunityProposal = z.strictObject({
+  id, runId: id,
+  /** The opportunity of an earlier period of the same programme. */
+  previous: id.nullable(),
+  state: z.enum(["proposed", "verified", "rejected_by_verifier", "unverified"]),
+  fingerprints: z.string().array().min(1).max(8),
+  programKey: z.string().min(1).max(160),
+  opportunity: submittedOpportunity,
+  verdict: opportunityVerdict.nullable(),
+  reason: z.string().max(1000).nullable(),
+  at: z.iso.datetime(),
+});
+export type OpportunityProposal = z.output<typeof opportunityProposal>;
+
+/** Why it does not fit — a closed list: only its label goes to the next run, never the owner's note. */
+export const declineReason = z.enum(["not_eligible", "already_received", "not_interested", "too_small", "too_complex", "other"]);
+export type DeclineReason = z.output<typeof declineReason>;
+export const declineLabels: Record<DeclineReason, string> = { not_eligible: "не подхожу по условиям", already_received: "уже получаю",
+  not_interested: "не интересно", too_small: "выгода мала", too_complex: "сложно оформить", other: "другое" };
+
+export const opportunityState = z.enum(["verified", "in_progress", "dismissed", "snoozed", "filed"]);
+export type OpportunityState = z.output<typeof opportunityState>;
+
+export const opportunity = submittedOpportunity.omit({ continues: true }).extend({
+  id,
+  programKey: z.string().min(1).max(160),
+  fingerprints: z.string().array().min(1).max(8),
+  previous: id.nullable(),
+  /** `verified` — in the owner's queue; the rest are the owner's decisions. «Missed» is read, never stored. */
+  state: opportunityState,
+  snoozedUntil: day.nullable(),
+  dismissal: z.strictObject({ reason: declineReason, note: z.string().max(500) }).nullable(),
+  /** The documents ticked off while in work, one per document. */
+  checklist: z.boolean().array().max(15),
+  /** The urgent push already sent, for this window. */
+  pushed: window.nullable(),
+  decisions: z.strictObject({ state: opportunityState, at: z.iso.datetime(), until: day.nullable(), reason: declineReason.nullable() }).array(),
+  version: z.int().positive(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type Opportunity = z.output<typeof opportunity>;

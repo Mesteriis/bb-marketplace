@@ -1,0 +1,48 @@
+// Synthetic opportunities and profiles for «Фискальный радар» R2: no real programme, person or sum.
+import type { SubmittedOpportunity } from "../../src/core/radar/opportunity.ts";
+import type { AgentProfile } from "../../src/core/radar/profile.ts";
+import type { Questionnaire } from "../../src/core/radar/questionnaire.ts";
+
+export const dogc = (id: string, quote = "Llindar de renda familiar per a 2 membres: 25.293 euros (sintètic).") => ({
+  url: `https://dogc.gencat.cat/ca/document-del-dogc/?documentId=${id}`, authority: "DOGC", publicationId: `DOGC-${id}`,
+  publishedOn: "2026-07-01", quote });
+
+/** The scholarship of the owner's literal test: income of a family of 2 ≤ 25 293 €, a public university of Catalonia,
+ * confirmed residence; the window 15.09–30.10. */
+export const scholarship = (over: Partial<SubmittedOpportunity> = {}): SubmittedOpportunity => ({
+  kind: "scholarship", topic: "education", title: "Стипендия на обучение (синтетика)", summary: "Компенсация платы за учёбу в государственном вузе.",
+  beneficiary: "spouse", program: "Beca Equitat (sintètica)", period: "2026/2027",
+  conditions: [
+    { text: "Доход семьи из 2 человек ≤ 25 293 €", fact: "household_income", op: "lte", value: "2529300", who: null, members: 2, region: null },
+    { text: "Государственный вуз Каталонии", fact: "study_institution", op: "eq", value: "public", who: "spouse", members: null, region: "CT" },
+    { text: "Резидентство подтверждено", fact: "legal_residence", op: "eq", value: "yes", who: "spouse", members: null, region: null },
+  ],
+  benefit: { minor: "120000", text: "До 1 200 € — плата за год по профилю (синтетика)." },
+  window: { from: "2026-09-15", until: "2026-10-30" }, nextWindow: null,
+  documents: ["Справка о зачислении", "Справка о доходах семьи"],
+  applyUrl: "https://agaur.gencat.cat/ca/beques-i-ajuts/sintetic", sources: [dogc("900001")], continues: null, ...over,
+});
+
+/** A profile as `agentProfile` returns it: a family of two, the spouse studying at a public university of Catalonia. */
+export const profile = (over: Partial<AgentProfile> = {}): AgentProfile => ({
+  year: 2026, incomeYear: 2025, region: "CT", municipality: "Sintètic de Mar",
+  household: { members: 2, married: true, children: [], otherMembers: 0 },
+  householdIncome: { year: 2025, from: 2_000_000, to: 2_500_000 },
+  owner: { age: { from: 40, to: 45 }, citizenship: "non_eu", residence: "long_term", autonomo: true, irpfMethod: "simplified",
+    irpfBase: { from: 1_500_000, to: 2_000_000 }, turnover: { from: 2_500_000, to: 3_000_000 }, vatRegime: "general", taxResidence: "ES" },
+  spouse: { age: { from: 35, to: 40 }, citizenship: "eu", residence: "eu_registration" },
+  jointFiling: { available: true, selected: "joint" },
+  housing: { tenure: "rent", contractYears: { from: 2020, to: 2025 }, monthlyRent: { from: 100_000, to: 125_000 } },
+  studies: [{ who: "spouse", institution: "public", region: "CT", level: "master", since: "2025/2026", feeYear: { from: 100_000, to: 200_000 } }],
+  topics: ["education", "housing"], ...over,
+});
+
+export const questionnaire = (over: Partial<Questionnaire> = {}): Questionnaire => ({
+  region: "CT", municipality: "Sintètic de Mar",
+  owner: { birthYear: 1984, citizenship: "non_eu", residence: "long_term" },
+  spouse: { birthYear: 1989, citizenship: "eu", residence: "eu_registration" },
+  otherMembers: 0,
+  housing: { tenure: "rent", contractYear: 2021, monthlyMinor: "113700", subscriptionId: null },
+  studies: [{ who: "spouse", child: null, institution: "public", region: "CT", level: "master", since: 2025, feeMinor: "154321" }],
+  topics: ["education", "housing"], ...over,
+});

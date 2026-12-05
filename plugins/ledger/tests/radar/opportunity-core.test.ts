@@ -1,0 +1,153 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { matchConditions, overallMatch } from "../../src/core/radar/match.ts";
+import { applyOpportunityVerdict, opportunityPlace, opportunityActions, programKey, screenOpportunities, urgentOpportunity }
+  from "../../src/core/radar/opportunity-flow.ts";
+import type { Opportunity, OpportunityProposal } from "../../src/core/radar/opportunity.ts";
+import { agentProfile } from "../../src/core/radar/profile.ts";
+import { radarDomains } from "../../src/core/radar/sources.ts";
+import { dogc, profile, questionnaire, scholarship } from "./opportunity-fixture.ts";
+
+const statuses = (rows: { status: string; missing: string | null }[]) => rows.map(row => [row.status, row.missing]);
+
+test("сопоставление стипендии: доход 20–25 тыс. — выполнено; 25–30 тыс. — диапазон пересекает порог; частный вуз — не выполнено; без гражданства — нет данных", () => {
+  const { conditions } = scholarship();
+  const met = matchConditions(conditions, profile());
+  assert.deepEqual(statuses(met), [["met", null], ["met", null], ["met", null]]);
+  assert.equal(overallMatch(met), "met");
+
+  const crossing = matchConditions(conditions, profile({ householdIncome: { year: 2025, from: 2_500_000, to: 3_000_000 } }));
+  assert.deepEqual(statuses(crossing)[0], ["unknown", "доход семьи: диапазон пересекает порог"]);
+  assert.equal(overallMatch(crossing), "unknown");
+
+  const privateUniversity = matchConditions(conditions, profile({ studies: [{ ...profile().studies[0], institution: "private" }] }));
+  assert.deepEqual(statuses(privateUniversity)[1], ["unmet", null]);
+  assert.equal(overallMatch(privateUniversity), "unmet");
+
+  const noCitizenship = matchConditions(conditions, profile({ spouse: { ...profile().spouse!, citizenship: null } }));
+  assert.deepEqual(statuses(noCitizenship)[2], ["unknown", "гражданство супруга(и)"]);
+});
+
+test("сопоставление: порог для другого состава семьи, возраст, жильё, условие вне профиля", () => {
+  const rows = matchConditions([
+    { text: "Доход семьи из 3 человек ≤ 30 000 €", fact: "household_income", op: "lte", value: "3000000", who: null, members: 3, region: null },
+    { text: "Владельцу не больше 35 лет", fact: "age", op: "lte", value: "35", who: "owner", members: null, region: null },
+    { text: "Владельцу не меньше 40 лет", fact: "age", op: "gte", value: "40", who: "owner", members: null, region: null },
+    { text: "Аренда жилья", fact: "housing", op: "eq", value: "rent", who: null, members: null, region: null },
+    { text: "Договор аренды с 2022 года", fact: "rent_contract_year", op: "gte", value: "2022", who: null, members: null, region: null },
+    { text: "Аренда не больше 1 300 € в месяц", fact: "rent_monthly", op: "lte", value: "130000", who: null, members: null, region: null },
+    { text: "Не получали эту помощь раньше", fact: "other", op: "eq", value: "yes", who: null, members: null, region: null },
+    { text: "Живёт в Каталонии", fact: "region", op: "eq", value: "CT", who: null, members: null, region: null },
+  ], profile());
+  assert.deepEqual(statuses(rows), [
+    ["unknown", "порог дан для семьи из 3, в профиле 2"],
+    ["unmet", null],
+    ["met", null],
+    ["met", null],
+    ["unknown", "год договора аренды: диапазон пересекает порог"],
+    ["met", null],
+    ["unknown", "условие не проверяется по профилю — проверьте сами"],
+    ["met", null],
+  ]);
+});
+
+test("обезличенный профиль: диапазоны и признаки, без точных сумм и лет рождения", () => {
+  const built = agentProfile({
+    questionnaire: questionnaire(), today: "2026-12-15", rentMonthlyMinor: null,
+    family: { marriedOn: "2025-05-10", spouseResident: true, spouseIncomeMinor: "812345", children: [{ birthYear: 2019 }] },
+    calculations: { year: 2025, irpfMethod: "simplified", baseMinor: "1654321", activityIncomeMinor: "2765432", vatRegime: "general",
+      taxResidence: "ES", jointFiling: { available: true, selected: "joint" } },
+  });
+  assert.deepEqual(built, {
+    year: 2026, incomeYear: 2025, region: "CT", municipality: "Sintètic de Mar",
+    household: { members: 3, married: true, children: [{ age: { from: 5, to: 10 } }], otherMembers: 0 },
+    householdIncome: { year: 2025, from: 2_000_000, to: 2_500_000 },
+    owner: { age: { from: 40, to: 45 }, citizenship: "non_eu", residence: "long_term", autonomo: true, irpfMethod: "simplified",
+      irpfBase: { from: 1_500_000, to: 2_000_000 }, turnover: { from: 2_500_000, to: 3_000_000 }, vatRegime: "general", taxResidence: "ES" },
+    spouse: { age: { from: 35, to: 40 }, citizenship: "eu", residence: "eu_registration" },
+    jointFiling: { available: true, selected: "joint" },
+    housing: { tenure: "rent", contractYears: { from: 2020, to: 2025 }, monthlyRent: { from: 100_000, to: 125_000 } },
+    studies: [{ who: "spouse", institution: "public", region: "CT", level: "master", since: "2025/2026", feeYear: { from: 100_000, to: 200_000 } }],
+    topics: ["education", "housing"],
+  });
+  const text = JSON.stringify(built);
+  for (const exact of ["1654321", "812345", "2466666", "2765432", "113700", "154321", "1984", "1989", "2019", "2021", "16543", "1137", "1543"]) {
+    assert.equal(text.includes(exact), false, exact);
+  }
+  // The monthly rent of a regular payment wins over the typed one; without a spouse no spouse block.
+  const single = agentProfile({ questionnaire: questionnaire({ studies: [] }), today: "2026-12-15", rentMonthlyMinor: "151000", family: null,
+    calculations: { year: 2025, irpfMethod: null, baseMinor: null, activityIncomeMinor: null, vatRegime: null, taxResidence: null, jointFiling: null } });
+  assert.deepEqual([single.housing?.monthlyRent, single.spouse, single.householdIncome, single.household], [{ from: 150_000, to: 175_000 }, null, null,
+    { members: 1, married: false, children: [], otherMembers: 0 }]);
+});
+
+const proposalOf = (over: Partial<OpportunityProposal> = {}): OpportunityProposal => ({
+  id: "p1", runId: "run-1", previous: null, state: "proposed", fingerprints: ["dogc:dogc-900001"], programKey: "beca equitat sintetica",
+  opportunity: scholarship(), verdict: null, reason: null, at: "2026-09-01T08:00:00.000Z", ...over,
+});
+const confirmed = { proposalId: "p1", verdict: "confirmed" as const, note: "", sources: [{ url: dogc("900001").url, opened: true, confirms: true,
+  note: "" }], conditions: [0, 1, 2].map(index => ({ index, confirms: true, note: "" })) };
+const stored = (over: Partial<Opportunity> = {}): Opportunity => ({
+  ...applyOpportunityVerdict(proposalOf(), confirmed, radarDomains, "2026-09-01T09:00:00.000Z", "o1").opportunity!, ...over });
+
+test("приём: один период одной программы — одна находка; новое окно — новая, связанная с прошлой; закрытое окно и чужой домен отклоняются", () => {
+  assert.equal(programKey("  Beca Equitat (sintètica) "), "beca equitat sintetica");
+  const known = [{ id: "o1", programKey: "beca equitat sintetica", period: "2026/2027", fingerprints: ["dogc:dogc-900001"] }];
+  const screened = screenOpportunities([
+    scholarship(),
+    scholarship({ title: "Та же программа, другие слова", program: "BECA EQUITAT — sintètica", sources: [dogc("900099")] }),
+    scholarship({ title: "Новое окно", period: "2027/2028", sources: [dogc("900002")], window: { from: "2027-09-15", until: "2027-10-30" } }),
+    scholarship({ title: "Окно прошло", program: "Ajut tancat", window: { from: "2026-01-10", until: "2026-02-10" } }),
+    scholarship({ title: "Блог", program: "Ajut blog", sources: [{ ...dogc("1"), url: "https://blog.example.com/beca" }] }),
+    scholarship({ title: "Чужая ссылка подачи", program: "Ajut altre", sources: [dogc("900003")], applyUrl: "https://forms.example.com/apply" }),
+    scholarship({ title: "Плохое условие", program: "Ajut condició", sources: [dogc("900004")], conditions: [
+      { text: "Доход", fact: "household_income", op: "eq", value: "много", who: null, members: null, region: null }] }),
+  ], known, [], radarDomains, "2026-09-01");
+  assert.deepEqual(screened.duplicates, [0, 1]);
+  assert.deepEqual(screened.accepted.map(row => [row.index, row.previous, row.programKey, row.fingerprints, row.opportunity.applyUrl]), [
+    [2, "o1", "beca equitat sintetica", ["dogc:dogc-900002"], "https://agaur.gencat.cat/ca/beques-i-ajuts/sintetic"],
+    [5, null, "ajut altre", ["dogc:dogc-900003"], null],
+  ]);
+  assert.deepEqual(screened.rejected.map(row => [row.index, row.reason]), [
+    [3, "Окно подачи уже закрыто."],
+    [4, "Нет источника на разрешённом домене."],
+    [6, "Условие №1 (household_income): допустимо lte | gte, значение — евроценты строкой."],
+  ]);
+  assert.equal(screened.droppedSources, 1);
+});
+
+test("вердикт: подтверждение требует первоисточника и каждого условия; находка в очереди с пустым чек-листом", () => {
+  const sources = [{ url: dogc("900001").url, opened: true, confirms: true, note: "" }];
+  const partial = applyOpportunityVerdict(proposalOf(), { proposalId: "p1", verdict: "confirmed", note: "", sources,
+    conditions: [{ index: 0, confirms: true, note: "" }, { index: 1, confirms: false, note: "Только для частных вузов." }] }, radarDomains,
+  "2026-09-01T09:00:00.000Z", "o1");
+  assert.deepEqual([partial.proposal.state, partial.proposal.reason, partial.opportunity], ["rejected_by_verifier",
+    "Проверяющий не подтвердил условия: №2, №3.", null]);
+  const done = stored();
+  assert.deepEqual([done.id, done.state, done.checklist, done.programKey, done.fingerprints, done.previous],
+    ["o1", "verified", [false, false], "beca equitat sintetica", ["dogc:dogc-900001"], null]);
+});
+
+test("срок прошёл → упущенные, не очередь, без push; push при закрытии через 10 дней — да, через 40 — нет; открытие через 7 — да", () => {
+  const settings = { urgentDays: 21, openingDays: 7 };
+  const open = stored();
+  assert.equal(opportunityPlace(open, "2026-09-01"), "queue");
+  assert.deepEqual(opportunityActions(open, "2026-09-01"), ["take", "dismiss", "snooze"]);
+  assert.equal(urgentOpportunity(open, "met", "2026-09-01", settings), null);
+  assert.equal(urgentOpportunity(open, "met", "2026-09-08", settings), "opens");
+  assert.equal(urgentOpportunity(open, "met", "2026-10-20", settings), "closes");
+  assert.equal(urgentOpportunity(open, "unknown", "2026-10-20", settings), "closes");
+  assert.equal(urgentOpportunity(open, "unmet", "2026-10-20", settings), null);
+  assert.equal(urgentOpportunity({ ...open, window: { from: "2026-09-15", until: "2026-12-10" } }, "met", "2026-10-31", settings), null);
+  assert.equal(urgentOpportunity({ ...open, pushed: { from: "2026-09-15", until: "2026-10-30" } }, "met", "2026-10-20", settings), null);
+
+  assert.equal(opportunityPlace(open, "2026-10-31"), "missed");
+  assert.deepEqual(opportunityActions(open, "2026-10-31"), []);
+  assert.equal(urgentOpportunity(open, "met", "2026-10-31", settings), null);
+  assert.equal(opportunityPlace({ ...open, state: "in_progress" }, "2026-10-31"), "missed");
+  assert.equal(opportunityPlace({ ...open, state: "filed" }, "2026-10-31"), "decided");
+  assert.equal(opportunityPlace({ ...open, state: "snoozed", snoozedUntil: "2026-09-20" }, "2026-09-10"), "decided");
+  assert.equal(opportunityPlace({ ...open, state: "snoozed", snoozedUntil: "2026-09-20" }, "2026-09-20"), "queue");
+  assert.deepEqual(opportunityActions({ ...open, state: "in_progress" }, "2026-09-20"), ["filed", "dismiss"]);
+  assert.deepEqual(opportunityActions({ ...open, state: "dismissed" }, "2026-09-20"), ["reopen"]);
+});
