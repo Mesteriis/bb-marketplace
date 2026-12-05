@@ -26,7 +26,7 @@ test("после двух сохранений анкеты и создания 
   assert.deepEqual(journal.items.map(row => [row.action, row.changedPersonal ?? []]),
     [["add", ["taxId", "address", "iban"]], ["update", ["address", "iban"]]]);
   const spain = bb.storage.database().prepare("SELECT action, detail FROM ledger_spain_tax_journal ORDER BY rowid").all()
-    .map(row => [row.action, JSON.parse(String(row.detail))]);
+    .map(row => { const own = row as { action: string; detail: string }; return [own.action, JSON.parse(own.detail)]; });
   assert.deepEqual(spain, [["irpf.saveFamily", { changed: ["marriedOn", "spouseResident", "spouseIncomeMinor", "children"] }],
     ["irpf.saveFamily", { changed: ["spouseIncomeMinor"] }]]);
   // The current questionnaire keeps its values: it is the record, not a journal.
@@ -51,7 +51,7 @@ test("миграция: журналы прежнего формата с лич
   assert.equal(redactJournals(ledger, "ledger_spain_tax_journal"), 0);
   const text = dump(db as never);
   for (const value of secrets) assert.ok(!text.includes(value), value);
-  const rows = db.prepare("SELECT detail FROM ledger_spain_tax_journal ORDER BY rowid").all().map(row => JSON.parse(String(row.detail)));
+  const rows = db.prepare("SELECT detail FROM ledger_spain_tax_journal ORDER BY rowid").all().map(row => JSON.parse(String((row as { detail: string }).detail)));
   assert.deepEqual(rows, [{ changed: ["marriedOn", "spouseResident", "spouseIncomeMinor", "children"] }, { changed: ["spouseIncomeMinor"] }]);
   const token = await unlock();
   const journal = await rpc("registry.journal", { token }) as { items: { changedPersonal?: string[]; after: Record<string, unknown> }[] };

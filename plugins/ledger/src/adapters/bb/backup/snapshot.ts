@@ -27,6 +27,7 @@ import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows 
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
 import { verifyLedgerData } from "./verify.ts";
+import { historicLayouts } from "./history.ts";
 
 // Explicitly excludes authentication, settings and installation-specific state.
 const nonInvoiceTable = "ledger_bank_non_invoice";
@@ -211,10 +212,13 @@ function verify(db: ImportDatabase) {
   });
 }
 
-function insert(db: ImportDatabase, snapshotColumns: Schema["columns"], snapshot: Snapshot) {
+/** What a snapshot fills: each of its tables with the columns its rows carry, in order. */
+type Fill = readonly (readonly [string, readonly string[]])[];
+
+function insert(db: ImportDatabase, fill: Fill, snapshot: Snapshot) {
   db.exec("PRAGMA defer_foreign_keys = ON");
-  for (const [index, columns] of snapshotColumns.entries()) {
-    const table = tables[index];
+  for (const [table, columns] of fill) {
+    if (!(snapshot.tables[table] ?? []).length) continue;
     const put = db.prepare(`INSERT INTO main.${table} (${columns.map(quote).join(",")}) VALUES (${columns.map(() => "?").join(",")})`);
     for (const row of snapshot.tables[table] ?? []) {
       put.run(...row.map(value => value !== null && typeof value === "object" ? Buffer.from(value.base64, "base64") : value));
@@ -223,13 +227,35 @@ function insert(db: ImportDatabase, snapshotColumns: Schema["columns"], snapshot
   verify(db);
 }
 
-function checkLayout(layout: Schema, snapshot: Snapshot) {
+const incompatible = () => new Error("Схема профиля несовместима со снимком Ledger.");
+
+/**
+ * The tables and columns a snapshot fills: a layout of a release (the current tables or a prefix of them), else a layout of
+ * an intermediate build from the catalog, restored by column names — a table of it in a format the current one cannot take
+ * (a column gone, or a required new one missing) is refused only when the snapshot has rows in it.
+ */
+function checkLayout(db: ImportDatabase, layout: Schema, snapshot: Snapshot): Fill {
   const columns = layout.snapshotLayouts.find(item => item.digest === snapshot.schema)?.columns;
-  if (!columns || Object.keys(snapshot.tables).length !== columns.length ||
-      columns.some((names, i) => !snapshot.tables[tables[i]]?.every(row => row.length === names.length))) {
-    throw new Error("Схема профиля несовместима со снимком Ledger.");
+  if (columns) {
+    if (Object.keys(snapshot.tables).length !== columns.length ||
+        columns.some((names, i) => !snapshot.tables[tables[i]]?.every(row => row.length === names.length))) throw incompatible();
+    return columns.map((names, index) => [tables[index], names] as const);
   }
-  return columns;
+  const historic = historicLayouts.find(item => item.digest === snapshot.schema);
+  if (!historic || Object.keys(snapshot.tables).length !== historic.tables.length) throw incompatible();
+  const current = new Map(tables.map((table, index) => [table as string, layout.columns[index]]));
+  for (const [table, names] of historic.tables) {
+    const rows = snapshot.tables[table];
+    const own = current.get(table);
+    if (!rows || !own || !rows.every(row => row.length === names.length)) throw incompatible();
+    if (!rows.length) continue;
+    const required = db.prepare("SELECT name FROM pragma_table_info(?, 'main') WHERE \"notnull\"=1 AND dflt_value IS NULL AND pk=0").all(table)
+      .map(row => String(row.name));
+    if (names.some(name => !own.includes(name)) || required.some(name => !names.includes(name))) {
+      throw new Error(`Снимок промежуточной сборки ${historic.revision}: таблица ${table} в прежнем формате с данными — не восстанавливается.`);
+    }
+  }
+  return historic.tables;
 }
 
 export function decode(bytes: Uint8Array): Snapshot {
@@ -238,7 +264,7 @@ export function decode(bytes: Uint8Array): Snapshot {
 
 export function preview(db: ImportDatabase, snapshot: Snapshot) {
   const layout = registryTransaction(db, () => schema(db));
-  const columns = checkLayout(layout, snapshot);
+  const columns = checkLayout(db, layout, snapshot);
   const scratch = new DatabaseSync(":memory:");
   try {
     for (const object of layout.objects) scratch.exec(String(object.sql));
@@ -252,7 +278,7 @@ export function preview(db: ImportDatabase, snapshot: Snapshot) {
 export function restore(db: ImportDatabase, snapshot: Snapshot) {
   registryTransaction(db, () => {
     const layout = schema(db);
-    const columns = checkLayout(layout, snapshot);
+    const columns = checkLayout(db, layout, snapshot);
     if (tables.some(table => db.prepare(`SELECT 1 FROM main.${table} LIMIT 1`).get())) {
       throw new Error("Для восстановления нужен пустой профиль Ledger.");
     }
