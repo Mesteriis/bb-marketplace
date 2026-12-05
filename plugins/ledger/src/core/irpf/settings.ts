@@ -27,6 +27,11 @@ export const irpfYearSettings = z.strictObject({
   closed: z.boolean().optional(),
   /** Individual or joint filing (art. 84 LIRPF); absent — joint where open (F2). */
   filing: z.enum(["individual", "joint"]).optional(),
+  /**
+   * The criterion of imputation of the year: devengo (art. 14.1.b LIRPF) or cobros y pagos (art. 7.2 RIRPF, chosen in the
+   * return for three years at least); absent — not set (income by payment, as before, with a warning).
+   */
+  incomeCriterion: z.enum(["accrual", "cash"]).optional(),
 });
 export type IrpfYearSettings = z.output<typeof irpfYearSettings>;
 

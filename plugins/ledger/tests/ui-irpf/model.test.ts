@@ -51,3 +51,12 @@ test("модель 100: строка радара — взятые в работ
       estimate: `300,00${nb}€ — оценка агента, Ledger не проверял` },
   ]);
 });
+
+test("критерий признания доходов: по умолчанию «не задано», выбор сохраняется и читается обратно", () => {
+  const draft = settingsDraft(defaultSettings(2026));
+  assert.equal(draft.criterion, "");
+  assert.equal("incomeCriterion" in (settingsOf(2026, draft, "needs_review") as object), false);
+  assert.deepEqual(settingsOf(2026, { ...draft, criterion: "accrual" }, "needs_review"),
+    { year: 2026, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review", incomeCriterion: "accrual" });
+  assert.equal(settingsDraft({ ...defaultSettings(2026), incomeCriterion: "cash" }).criterion, "cash");
+});

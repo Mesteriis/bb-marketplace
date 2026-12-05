@@ -113,7 +113,18 @@ type TargetInput = {
   advanceRates?: ReadonlyMap<number, 19 | 20>;
   /** What paid the taxes: the one distribution over every obligation (`settleTaxObligations`); absent — over model 130 alone. */
   settlement?: TaxSettlement;
+  incomeRecognition?: IncomeRecognition;
 };
+/**
+ * The year's criterion of imputation (the owner's word, waiting for the accountant): devengo — income by the invoice's
+ * date (art. 14.1.b LIRPF); cobros y pagos — by payment (art. 7.2 RIRPF: an option of the return, three years at least,
+ * for income and expenses alike); absent — not set: income by payment as before, with a warning. `accrual` — the
+ * invoices to clients in EUR, their base by issue date.
+ */
+export type IncomeRecognition = { criteria: ReadonlyMap<number, "accrual" | "cash">;
+  accrual: readonly { id: string; date: string; minor: string; description: string }[] };
+
+
 
 const noSettlement: TaxSettlement = { obligations: [], debits: [] };
 const advanceKey = (year: number, quarter: number) => `130:${year}:${quarter}`;
@@ -207,6 +218,15 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     // Deductions: Ledger expenses, autónomo subscriptions and what the owner (or his rule) marked autónomo.
     const reason = autonomoReason(row, subscription);
     if (reason) expenses.push({ ...source, reason });
+  }
+  const criterion = input.incomeRecognition?.criteria.get(year) ?? null;
+  if (criterion === "accrual" && input.incomeRecognition) {
+    // Devengo: the invoices of the year by their date; a payment of an invoice is not income a second time.
+    income.length = 0;
+    for (const row of input.incomeRecognition.accrual) {
+      if (row.date >= from && row.date <= until) income.push({ account: "", accountTitle: "Счета клиентам", id: row.id, date: row.date,
+        description: row.description, minor: row.minor });
+    }
   }
   const total = (rows: readonly { minor: string }[]) => rows.reduce((sum, row) => sum + BigInt(row.minor), 0n);
   // Depreciation of the year to a day (the activity's days only): the model gives it; the old way has none.
@@ -366,6 +386,11 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   }
   if (foreignIncome) notes.push(`Оплаты клиентов не в EUR не учтены: ${foreignIncome}.`);
   if (model?.issuesFor) notes.push(...model.issuesFor(year).filter(issue => issue.startsWith("Конфликт версий порога")));
+  notes.push(criterion === "accrual"
+    ? `Критерий ${year}: начисление (devengo, ст. 14.1.b LIRPF) — доход по дате счёта, расходы по дате счёта.`
+    : criterion === "cash"
+      ? `Критерий ${year}: кассовый (cobros y pagos, ст. 7.2 RIRPF) — выбор в декларации, для доходов и расходов, не меньше трёх лет; расходы в Ledger пока по дате счёта — сверьте с датой оплаты, ждёт бухгалтера.`
+      : `Критерий признания доходов ${year} не задан: доход 130 и 100 — по дате оплаты. При начислении (devengo, ст. 14.1.b LIRPF) счёт декабря, оплаченный в январе, — доход декабря; кассовый критерий — выбор в декларации на три года (ст. 7.2 RIRPF). Укажите в «IRPF» → «Решения года» — ждёт бухгалтера.`);
   notes.push(`Годовая декларация ${year}: возможен учёт дохода из России — уточняется с PBA.`);
 
   // The quarter to pay next: one due now in its window (or overdue), otherwise the current one.

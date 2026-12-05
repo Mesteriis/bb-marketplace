@@ -237,7 +237,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
     /** What «IRPF» counts from: the purchases of the context, read once per data version and day. */
     async purchases(cash?: CashflowInput) {
       const ctx = cash ? fresh(cash.today) ?? remember(cash.today, context(cash)) : await current();
-      return { expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices,
+      return { expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices, sales: ctx.sales,
         activityFrom: ctx.activityFrom, accountTitles: ctx.accountTitles as ReadonlyMap<string, string> };
     },
     async quarter(year: number, quarter: number) {
@@ -336,7 +336,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const today = cash.today;
       const target = yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
         archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime,
-        deductions: cash.deductions, advanceRates: cash.advanceRates });
+        deductions: cash.deductions, advanceRates: cash.advanceRates, ...cash.incomeRecognition ? { incomeRecognition: cash.incomeRecognition } : {} });
       const quarters = [1, 2, 3, 4].filter(quarter => periodFor(year, quarter * 3, "quarterly").from <= today);
       const ctx = fresh(today) ?? remember(today, context(cash));
       const view = reconcileYear({ year, quarters, today, activityFrom: cash.regime.startsOn, vat: quarters.map(quarter => quarterFrom(ctx, year, quarter)),

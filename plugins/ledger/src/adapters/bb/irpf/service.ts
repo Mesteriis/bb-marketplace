@@ -2,7 +2,7 @@
 // the annual estimate of model 100 and the owner's word on the year and on tax residence. The owner's word is written
 // idempotently and journalled; nothing turns an expense into an asset but the owner's call.
 import { dataVersion } from "../data-version.ts";
-import { yearTaxTarget, type TaxDeductions } from "../../../core/cashflow/tax.ts";
+import { yearTaxTarget, type IncomeRecognition, type TaxDeductions } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
 import { annualEstimate } from "../../../core/irpf/annual.ts";
 import { depreciationOf, fixedAsset, type FixedAsset } from "../../../core/irpf/assets.ts";
@@ -152,7 +152,7 @@ export function createIrpf(deps: IrpfDeps) {
     return { view, titles: purchases.accountTitles, activityFrom: purchases.activityFrom };
   }
 
-  type Extras = { deductions: TaxDeductions; advanceRates: ReadonlyMap<number, 19 | 20> };
+  type Extras = { deductions: TaxDeductions; advanceRates: ReadonlyMap<number, 19 | 20>; incomeRecognition: IncomeRecognition };
   // Counted again only when the data changed (any write on the plugin's database) or the day turned, as the context of
   // «Налоги Испании»: «Обзор» opened again reuses it.
   const version = () => dataVersion(db);
@@ -166,6 +166,15 @@ export function createIrpf(deps: IrpfDeps) {
     return value;
   }
 
+  /** The years' criteria of imputation and, for devengo, the invoices to clients in EUR by issue date (their base). */
+  async function recognitionOf(cash: CashflowInput): Promise<IncomeRecognition> {
+    const criteria = new Map(store.years.all().flatMap(row => row.incomeCriterion ? [[row.year, row.incomeCriterion] as const] : []));
+    if (![...criteria.values()].includes("accrual")) return { criteria, accrual: [] };
+    const { sales } = await deps.spainTax.purchases(cash);
+    return { criteria, accrual: sales.filter(row => row.currency === "EUR")
+      .map(row => ({ id: row.id, date: row.date, minor: row.minor, description: `Счёт № ${row.number}${row.client ? ` · ${row.client.name}` : ""}` })) };
+  }
+
   async function countExtras(cash: CashflowInput): Promise<Extras> {
     const year = Number(cash.today.slice(0, 4));
     const views = await Promise.all([year - 1, year].map(async item => (await deductionsOf(item, cash))));
@@ -173,7 +182,7 @@ export function createIrpf(deps: IrpfDeps) {
     const rates = new Map(store.years.all().flatMap(row => row.advanceRatePercent ? [[row.year, row.advanceRatePercent] as const] : []));
     return { deductions: taxDeductions(views.map(item => item.view), assetsForReading(), account => account ? titles.get(account) ?? account : "Счёт поставщика",
       views[1].activityFrom, rules()),
-      advanceRates: rates };
+      advanceRates: rates, incomeRecognition: await recognitionOf(cash) };
   }
 
   /** The asset an input describes: from a Ledger expense its cost is the expense's IRPF amount. */
@@ -301,7 +310,9 @@ export function createIrpf(deps: IrpfDeps) {
       issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork: await deps.foreignWork?.(actor, year) ?? null,
       ...deps.family ? { filing: { family: fixed ? fixed.inputs.family : deps.family.familyStatus(), selected: settings.filing ?? null } } : {} });
     const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
-    return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...view.notes] };
+    // The criterion of imputation, as the tax target says it (devengo, cobros y pagos or not set).
+    const criterion = own ? target.notes.filter(note => note.startsWith("Критерий")) : [];
+    return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...view.notes] };
   }
 
   return {

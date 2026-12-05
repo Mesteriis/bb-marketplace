@@ -54,7 +54,9 @@ export function euroField(text: string): string | null {
   return parsed === null || parsed.startsWith("-") ? null : parsed;
 }
 
-export type SettingsDraft = { rate: string; withholding: string; income: string; tax: string; source: string };
+export type SettingsDraft = { rate: string; withholding: string; income: string; tax: string; source: string;
+  /** The criterion of imputation: "" — not set, "accrual" (devengo) or "cash" (cobros y pagos). */
+  criterion: "" | "accrual" | "cash" };
 
 export const settingsDraft = (settings: IrpfYearSettings): SettingsDraft => ({
   rate: settings.advanceRatePercent ? String(settings.advanceRatePercent) : "",
@@ -62,6 +64,7 @@ export const settingsDraft = (settings: IrpfYearSettings): SettingsDraft => ({
   income: settings.foreign ? euroText(settings.foreign.incomeMinor) : "",
   tax: settings.foreign ? euroText(settings.foreign.taxMinor) : "",
   source: settings.foreign?.source ?? "",
+  criterion: settings.incomeCriterion ?? "",
 });
 
 /** The draft to the wire; a message when a field does not read. Russia's figures go together or not at all. */
@@ -80,7 +83,8 @@ export function settingsOf(year: number, draft: SettingsDraft, review: IrpfYearS
     foreign = { incomeMinor: income, taxMinor: tax, source: draft.source.trim() };
   }
   const rate = draft.rate === "19" ? 19 : draft.rate === "20" ? 20 : null;
-  return { year, advanceRatePercent: rate, withholdingMinor: withholding, foreign, review, ...closed ? { closed } : {} };
+  return { year, advanceRatePercent: rate, withholdingMinor: withholding, foreign, review, ...closed ? { closed } : {},
+    ...draft.criterion ? { incomeCriterion: draft.criterion } : {} };
 }
 
 /** «1 234,56» for a form field. */

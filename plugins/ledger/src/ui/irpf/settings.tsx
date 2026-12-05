@@ -124,6 +124,13 @@ function SettingsForm({ settings, save }: { settings: IrpfYearSettings & { store
         {control => <select {...control} value={draft.rate} onChange={set("rate")}>
           <option value="">Нет данных — ждёт PBA</option><option value="19">19 %</option><option value="20">20 %</option>
         </select>}</Field> : <p className="ledger-irpf-muted ledger-irpf-wide">Ставка аванса 130 в {settings.year} году — 20 %.</p>}
+      <Field label="Критерий признания доходов" wide hint={`Начисление (devengo, ст. 14.1.b LIRPF) — доход по дате счёта: счёт декабря,
+        оплаченный в январе, — доход декабря. Кассовый (cobros y pagos, ст. 7.2 RIRPF) — по дате оплаты; выбирается в декларации, для
+        доходов и расходов, не меньше чем на три года. Пока не задано, Ledger считает доход по дате оплаты — ждёт бухгалтера.`}>
+        {control => <select {...control} value={draft.criterion} onChange={set("criterion")}>
+          <option value="">Не задано — ждёт бухгалтера</option><option value="accrual">Начисление (devengo)</option>
+          <option value="cash">Кассовый (cobros y pagos)</option>
+        </select>}</Field>
       <Field label="Удержания IRPF за год, €" hint="Retenciones клиентов; обычно 0">{control => <input {...control} value={draft.withholding}
         inputMode="decimal" onChange={set("withholding")} />}</Field>
       <Field label="Доход из России за год, €" hint="Если листков нет; в итог входит, только когда включено «Учитывать в расчётах»">{control =>
