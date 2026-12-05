@@ -116,17 +116,21 @@ function wrap(line: string) {
  * ToUnicode map, so the text copies and searches as written; lines wrapped by width, 47 to a page. A character the
  * font has not is refused by name.
  */
+/** A multi-line field prints as lines: a line break starts a new one, a tab is four spaces; other controls stay. */
+const asLines = (source: readonly string[]) => source.flatMap(line => line.replace(/\t/gu, "    ").split(/\r\n|\r|\n/u));
+
 /** Refuses lines with a character the documents' font has not, naming each (as `documentPdf` would). */
 export function requirePrintable(source: readonly string[]) {
   const face = font();
-  const missing = source.flatMap(line => [...line].filter(char => !face.glyphOf(char.codePointAt(0)!)));
+  const missing = asLines(source).flatMap(line => [...line].filter(char => char.codePointAt(0)! < 0x20 || char.codePointAt(0) === 0x7f
+    || !face.glyphOf(char.codePointAt(0)!)));
   if (missing.length) refuse(missing);
 }
 
 export function documentPdf(source: readonly string[]): Buffer {
   const face = font();
   requirePrintable(source);
-  const lines = source.flatMap(wrap);
+  const lines = asLines(source).flatMap(wrap);
   const unicode = new Map<number, number>();
   for (const char of lines.join("")) unicode.set(face.glyphOf(char.codePointAt(0)!), char.codePointAt(0)!);
   const glyphs = [...unicode.keys()].sort((a, b) => a - b);

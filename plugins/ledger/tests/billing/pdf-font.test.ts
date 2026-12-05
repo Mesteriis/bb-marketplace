@@ -67,3 +67,9 @@ test("счёт с 30 строками и длинными названиями: 
   assert.deepEqual(text.slice(2, 4), ["Destinatario: Общество с ограниченной ответственностью «Синтетические решения и", "консалтинг»"]);
   assert.ok(text.includes("  Base imponible: 3000,00 EUR") || text.includes("Base imponible: 3000,00 EUR"));
 });
+
+test("ревью 33: перевод строки и табуляция в многострочном поле печатаются переносом; прочие управляющие знаки — отказ", async () => {
+  // pdf.js reads runs of spaces as one: the tab's four spaces come back as a space.
+  assert.deepEqual((await read(documentPdf(["Nota: primera línea\nsegunda\tlínea"]))).map(line => line.replace(/ +/gu, " ")), ["Nota: primera línea", "segunda línea"]);
+  assert.throws(() => documentPdf(["Nota\u0007"]), { message: "В документе есть знаки, которые нельзя напечатать: «\u0007» (U+0007)." });
+});

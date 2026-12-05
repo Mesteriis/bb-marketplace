@@ -132,3 +132,10 @@ test("аудит K1-тех-10: печать берёт снимок реквиз
   for (const line of ["Destinatario: Синтетический клиент", "NIF/VAT: DE999999999 (DE)", "Domicilio: Musterstraße 1, 10115 Berlin",
     "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE"]) assert.ok(shown(lines, line), line);
 });
+
+test("ревью 33: примечание в две строки не мешает выпуску и печатается переносом", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const invoice = await stand.issue("2026-12-01", [{ description: "Consultoría", minor: "10000" }], { note: "Pago a 15 días\nGracias" });
+  const lines = await pdfOf(stand.call, invoice.id);
+  for (const line of ["Nota: Pago a 15 días", "Gracias"]) assert.ok(shown(lines, line), line);
+});
