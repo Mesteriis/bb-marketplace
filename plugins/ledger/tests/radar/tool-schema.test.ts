@@ -8,6 +8,9 @@ const findingKeys = ["topic", "title", "summary", "sources", "effect", "impact",
 const sourceKeys = ["url", "authority", "publicationId", "publishedOn", "quote"];
 const verdictKeys = ["proposalId", "verdict", "sources", "note"];
 const sourceVerdictKeys = ["url", "opened", "confirms", "note"];
+const opportunityKeys = ["applyUrl", "beneficiary", "benefit", "conditions", "continues", "documents", "kind", "nextWindow", "period", "program",
+  "sources", "summary", "title", "topic", "window"];
+const conditionKeys = ["fact", "members", "op", "region", "text", "value", "who"];
 
 /** What BB's Claude Code provider sends the model (`normalizeInputSchema`: an object root or an empty object). */
 const asProviderSees = (schema: any) => schema !== null && typeof schema === "object" && schema.type === "object" ? schema : { type: "object" };
@@ -16,7 +19,7 @@ const items = (schema: any) => schema.items ?? schema.anyOf?.find((row: any) => 
 test("схема каждого инструмента плагина — объект с непустыми properties и required, как его увидит провайдер", async t => {
   const radar = await radarProfile(t);
   const tools = radar.harness.inspection.registrations.agentTools;
-  assert.ok(tools.length >= 3);
+  assert.ok(tools.length >= 5);
   for (const tool of tools) {
     const schema = asProviderSees(tool.inputSchema);
     assert.equal(schema.type, "object", tool.name);
@@ -39,5 +42,18 @@ test("схема каждого инструмента плагина — объ
   const verdict = items(verdicts.properties.verdicts);
   assert.deepEqual(Object.keys(verdict.properties).sort(), [...verdictKeys].sort());
   assert.deepEqual(Object.keys(items(verdict.properties.sources).properties).sort(), [...sourceVerdictKeys].sort());
-});
 
+  const opportunities = asProviderSees(tools.find(tool => tool.name === "ledger_radar_opportunities")!.inputSchema);
+  assert.deepEqual(Object.keys(opportunities.properties).sort(), ["final", "note", "opportunities", "outcome", "requestId"]);
+  assert.deepEqual(opportunities.required, ["requestId"]);
+  const opportunity = items(opportunities.properties.opportunities);
+  assert.deepEqual([...opportunity.required].sort(), opportunityKeys);
+  assert.deepEqual([...items(opportunity.properties.conditions).required].sort(), conditionKeys);
+  assert.deepEqual(Object.keys(items(opportunity.properties.sources).properties).sort(), [...sourceKeys].sort());
+
+  const opportunityVerdicts = asProviderSees(tools.find(tool => tool.name === "ledger_radar_opportunity_verdicts")!.inputSchema);
+  assert.deepEqual(Object.keys(opportunityVerdicts.properties).sort(), ["final", "note", "outcome", "requestId", "verdicts"]);
+  const opportunityVerdict = items(opportunityVerdicts.properties.verdicts);
+  assert.deepEqual([...opportunityVerdict.required].sort(), ["conditions", "note", "proposalId", "sources", "verdict"]);
+  assert.deepEqual([...items(opportunityVerdict.properties.conditions).required].sort(), ["confirms", "index", "note"]);
+});

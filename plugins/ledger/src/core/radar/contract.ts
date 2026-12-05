@@ -53,10 +53,25 @@ export const radarSettings = z.strictObject({
   requestTtlMinutes: z.int().min(10).max(720),
   /** Domains the owner added to the official ones. */
   domains: z.string().regex(domainPattern).array().max(20),
+  /** The weekly search of opportunities (R2): its own day and hour in Madrid. */
+  opportunityWeekday: z.int().min(1).max(7),
+  opportunityHour: z.int().min(0).max(23),
+  /** An opportunity whose window closes within this many days is pushed. */
+  opportunityUrgentDays: z.int().min(0).max(90),
+  /** …or whose window opens within this many days. */
+  opportunityOpeningDays: z.int().min(0).max(30),
+  /** The main chat of the radar: every run's threads are its subthreads; it holds only the current summary. Set by Ledger
+   * (a saved form never changes it). */
+  mainThreadId: z.string().min(1).max(256).nullable(),
+  /** Archive a run's subthreads this many days after it finished; `null` — keep them (the default). */
+  archiveAfterDays: z.int().min(1).max(365).nullable(),
+  /** Write a short record of every finished run into the main chat's timeline. */
+  announceRuns: z.boolean(),
 });
 export type RadarSettings = z.output<typeof radarSettings>;
 export const defaultRadarSettings: RadarSettings = { projectId: null, providerId: "claude-code", researcherModel: "claude-sonnet-5-5",
-  verifierModel: "claude-opus-5-5", weekday: 1, hour: 7, urgentDays: 21, requestTtlMinutes: 120, domains: [] };
+  verifierModel: "claude-opus-5-5", weekday: 1, hour: 7, urgentDays: 21, requestTtlMinutes: 120, domains: [],
+  opportunityWeekday: 4, opportunityHour: 7, opportunityUrgentDays: 21, opportunityOpeningDays: 7, mainThreadId: null, archiveAfterDays: null, announceRuns: true };
 
 /** `not_configured` — the schedule came, but no BB project is chosen for the agents' threads. */
 /** `skipped` — the schedule came while another run was going. */
@@ -73,8 +88,12 @@ const agentRequest = z.strictObject({
 /** Refused calls in a row after which the request closes and the run fails. */
 export const maxRefusalStreak = 20;
 export type AgentRequest = z.output<typeof agentRequest>;
+/** `watch` — changes of the law (R1); `opportunity` — the search of opportunities (R2). Runs stored before R2 are watches. */
+export const runKind = z.enum(["watch", "opportunity"]);
+export type RunKind = z.output<typeof runKind>;
 export const radarRun = z.strictObject({
   id: z.uuidv4(),
+  kind: runKind.default("watch"),
   trigger: z.enum(["schedule", "manual"]),
   startedAt: z.iso.datetime(),
   finishedAt: z.iso.datetime().nullable(),
@@ -87,6 +106,10 @@ export const radarRun = z.strictObject({
   /** Refused by the tool, with the reason. */
   rejections: z.strictObject({ title: z.string(), reason: z.string() }).array().max(100),
   notes: z.string().max(500).array().max(20),
+  /** Its subthreads were archived by the radar's setting. */
+  archived: z.boolean().default(false),
+  /** Its record went into the main chat (or was not due); runs stored before it read as written, so no reload writes again. */
+  announced: z.boolean().default(true),
 });
 export type RadarRun = z.output<typeof radarRun>;
 
@@ -105,10 +128,22 @@ export type FindingView = z.output<typeof findingView>;
 
 const catalogRow = z.strictObject({ id: z.string(), module: z.string(), quantity: z.string(), value: z.string(),
   sources: z.strictObject({ label: z.string(), url: z.string() }).array(), reviewedOn: day.nullable(), path: z.enum(["versioned", "code", "info"]) });
-const proposalRow = z.strictObject({ id: z.string(), title: z.string(), state: proposalState, legal: legalStatus, reason: z.string().nullable() });
+/** `legal: null` — a proposal of an opportunity (R2). */
+const proposalRow = z.strictObject({ id: z.string(), title: z.string(), state: proposalState, legal: legalStatus.nullable(), reason: z.string().nullable() });
 export const runView = radarRun.extend({ proposals: proposalRow.array() });
 
 const id = z.string().min(1).max(80);
+const window = z.strictObject({ from: day.nullable(), until: day.nullable() });
+const radarHeaderView = z.strictObject({
+  runs: z.strictObject({ kind: runKind, startedAt: z.iso.datetime(), status: runStatus, verified: z.int(), threads: z.string().array() }).array(),
+  laws: z.strictObject({ id: z.string(), title: z.string(), legal: z.string(), from: day }).array(),
+  opportunities: z.strictObject({ id: z.string(), title: z.string(), place: z.enum(["queue", "in_progress"]), window,
+    match: z.enum(["met", "unmet", "unknown"]) }).array(),
+  provisional: z.strictObject({ id: z.string(), title: z.string(), since: day }).array(),
+  deadlines: z.strictObject({ on: day, what: z.enum(["effect", "filing"]), id: z.string(), title: z.string() }).array(),
+  missed: z.strictObject({ id: z.string(), title: z.string(), window, next: z.strictObject({ from: day, until: day.nullable() }).nullable() }).array(),
+});
+export type RadarHeaderView = z.output<typeof radarHeaderView>;
 export const radarRpcSchemas = {
   /** The owner's queue (verified, returned, snoozed past their day) and the decided findings; nothing proposed. */
   "radar.findings": { input: z.strictObject({}), output: z.strictObject({ queue: findingView.array(), decided: findingView.array() }) },
@@ -140,11 +175,22 @@ export const radarRpcSchemas = {
   },
   "radar.runs": {
     input: z.strictObject({}),
-    output: z.strictObject({ runs: runView.array(), active: z.boolean(), settings: radarSettings, domains: z.string().array(),
+    output: z.strictObject({ runs: runView.array(), active: z.boolean(),
+      /** A search of opportunities is running (R2). */
+      opportunityActive: z.boolean(), settings: radarSettings, domains: z.string().array(),
       catalog: catalogRow.array(),
       /** BB projects to choose from for the agents' threads; empty when BB does not answer. */
       projects: z.strictObject({ id: z.string(), name: z.string() }).array() }),
   },
+  /** Opens a radar thread (the main chat or a run's subthread) in BB. */
+  "radar.openThread": { input: z.strictObject({ threadId: z.string().min(1).max(256) }), output: z.strictObject({ ok: z.boolean() }) },
+  /** The main chat's header row: the radar's current state, or `main: false` for any other thread. */
+  "radar.header": { input: z.strictObject({ threadId: z.string().min(1).max(256) }), output: z.discriminatedUnion("main", [
+    z.strictObject({ main: z.literal(false) }),
+    z.strictObject({ main: z.literal(true), today: day, header: radarHeaderView }),
+  ]) },
+  /** Creates the main chat now (or confirms the live one). */
+  "radar.mainThread": { input: z.strictObject({}), output: z.strictObject({ threadId: z.string(), created: z.boolean() }) },
   /** Start the watch now; refused while one runs. */
   "radar.runNow": { input: z.strictObject({}), output: radarRun },
   "radar.saveSettings": { input: radarSettings, output: z.strictObject({ settings: radarSettings, changed: z.boolean() }) },

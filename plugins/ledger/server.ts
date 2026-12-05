@@ -38,6 +38,7 @@ import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.ts";
 import { agentToolSelection } from "./src/adapters/bb/composition/agent-tools.ts";
 import { openRadar } from "./src/adapters/bb/composition/radar.ts";
+import { openFamilyStore } from "./src/adapters/bb/irpf/family.ts";
 
 import { ledgerConfig } from "./src/adapters/bb/composition/config.ts";
 import { guardJira, ledgerTimeZone, resolveLedgerTarget } from "./src/adapters/bb/composition/time.ts";
@@ -317,7 +318,22 @@ export default function plugin(bb: BbPluginApi) {
   openRadar(bb, owner.scoped("archive"), { db, agentTools, resolveActor: requireArchive, thresholds: {
     previewRule: rule => irpf.previewRule(rule), saveRule: (who, rule, within) => irpf.saveRule(who, rule, within),
     previewEnd: (ids, until) => irpf.previewEnd(ids, until), endRules: (who, ids, until, within) => irpf.endRules(who, ids, until, within),
-    versions: () => irpf.rules().rows.map(({ effectiveFrom: _from, ...rule }) => rule), closedThrough: () => irpf.rules().closedThrough } });
+    versions: () => irpf.rules().rows.map(({ effectiveFrom: _from, ...rule }) => rule), closedThrough: () => irpf.rules().closedThrough },
+    // R2: the opportunities read the family questionnaire, the figures of the last whole year and the monthly payments.
+    family: openFamilyStore(db),
+    calculations: async () => {
+      const year = Number(civilDay(new Date(), timeZone).slice(0, 4)) - 1;
+      const [annual, cash] = await Promise.all([irpf.annual(actor, year), cashflow()]);
+      // A year without scales in Ledger has no base: its net activity income stands for it (never below zero).
+      const net = annual.netMinor.startsWith("-") ? "0" : annual.netMinor;
+      return { year, irpfMethod: cash.input.regime.method,
+        baseMinor: annual.status === "estimated" ? annual.baseMinor : annual.status === "unsupported" ? net : null,
+        activityIncomeMinor: annual.incomeMinor, vatRegime: "general", taxResidence: annual.residence.country,
+        jointFiling: { available: annual.filing.available, selected: annual.filing.selected } };
+    },
+    payments: async () => (await subscriptions.full()).subscriptions.filter(row => row.period === "month" && row.currency === "EUR"
+      && !row.hidden && row.state === "active").map(row => ({ id: row.id, title: row.title, expectedMinor: row.expectedMinor, currency: row.currency })),
+  });
   archiveAdded = (record, actorId) => {
     if (record.kind === "declaration" && (record.model === "130" || record.model === "100")) irpf.freezeClosedPeriods(actorId);
   };

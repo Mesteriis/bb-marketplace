@@ -103,7 +103,7 @@ function keyNames(keys: readonly string[]) {
   return `${shown}${keys.length > maxKeyNames ? ` и ещё ${keys.length - maxKeyNames}` : ""}`;
 }
 
-function errorsText(errors: readonly string[]) {
+export function errorsText(errors: readonly string[]) {
   const shown = errors.slice(0, maxErrors).join("; ");
   const text = `${shown}${errors.length > maxErrors ? `; и ещё ${errors.length - maxErrors}` : ""}`;
   return `${clip(text, maxErrorLength - 2)}.`;
@@ -112,7 +112,7 @@ function errorsText(errors: readonly string[]) {
 const asBoolean = (value: unknown) => value === "true" ? true : value === "false" ? false : value;
 
 /** Brings the usual distortions to type; a JSON string that does not read as an array is an error of its own. */
-function normalize(input: unknown, list: "findings" | "verdicts") {
+function normalize(input: unknown, list: string) {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return { value: input, errors: [] as string[], broken: null };
   const value: Record<string, unknown> = { ...input };
   const errors: string[] = [];
@@ -135,7 +135,7 @@ function normalize(input: unknown, list: "findings" | "verdicts") {
   return { value, errors, broken };
 }
 
-function readBase<T extends z.ZodType>(schema: T, input: unknown, list: "findings" | "verdicts"): Read<z.output<T>> {
+export function readBase<T extends z.ZodType>(schema: T, input: unknown, list: string): Read<z.output<T>> {
   const { value, errors, broken } = normalize(input, list);
   const parsed = schema.safeParse(value);
   const issues = parsed.success ? [] : parsed.error.issues.filter(issue => issue.path[0] !== broken)
@@ -146,13 +146,13 @@ function readBase<T extends z.ZodType>(schema: T, input: unknown, list: "finding
 }
 
 const noteError = (list: string) => `note: опишите, каких инструментов нет (не короче ${minNoteLength} знаков). Если доступ был: ${
-  list === "findings" ? "сдайте находки или пустую пачку с final: true" : "сдайте вердикты с final: true"}.`;
+  list === "verdicts" ? "сдайте вердикты с final: true" : "сдайте находки или пустую пачку с final: true"}.`;
 
 const notWithNoAccess = (field: string) => `${field}: при outcome "no_source_access" ${field === "final" ? "не передают"
-  : field === "findings" ? "находки не сдают" : "вердикты не сдают"}`;
-const noteOnlyWithNoAccess = "note: передают только при outcome \"no_source_access\"";
+  : field === "verdicts" ? "вердикты не сдают" : "находки не сдают"}`;
+export const noteOnlyWithNoAccess = "note: передают только при outcome \"no_source_access\"";
 
-function noAccess(requestId: string, note: string | undefined, list: string, listed: boolean, final: boolean | undefined):
+export function noAccess(requestId: string, note: string | undefined, list: string, listed: boolean, final: boolean | undefined):
   Read<{ kind: "no_source_access"; requestId: string; note: string }> {
   const errors = [...listed ? [notWithNoAccess(list)] : [], ...final !== undefined ? [notWithNoAccess("final")] : []];
   if (errors.length) return { ok: false, error: errorsText(errors) };

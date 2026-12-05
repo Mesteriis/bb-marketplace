@@ -8,8 +8,8 @@ import { createHash } from "node:crypto";
 import type { RulePreview } from "../../../core/irpf/contract.ts";
 import type { LowValueRule, LowValueRuleInput } from "../../../core/irpf/low-value.ts";
 import { catalogEntry, ruleCatalog, rulePathOf, versionedRuleOf } from "../../../core/radar/catalog.ts";
-import { radarSettings, type FindingView, type RadarSettings } from "../../../core/radar/contract.ts";
-import type { Finding, FindingVersion } from "../../../core/radar/model.ts";
+import { radarSettings, type FindingView, type RadarRun, type RadarSettings } from "../../../core/radar/contract.ts";
+import type { Finding, FindingVersion, Proposal } from "../../../core/radar/model.ts";
 import { madridDay } from "../../../core/radar/schedule.ts";
 import { fingerprintOf, radarDomains } from "../../../core/radar/sources.ts";
 import { legalText, statusLabels } from "../../../core/radar/status.ts";
@@ -44,7 +44,12 @@ const sameRule = (stored: LowValueRule, rule: LowValueRuleInput) => {
 /** The words of a source, split as a reader would: the identifier must be one of them, not a part of another. */
 const words = (text: string) => text.split(/[\s,;:()«»"'[\]]+/u).filter(Boolean);
 
-export function createRadarOwner(deps: { db: ImportDatabase; store: RadarStore; runner: RadarRunner; thresholds: ThresholdVersions; now(): Date }) {
+/** The search of opportunities as the journal of runs reads it (R2). */
+export type OpportunityRuns = { active(): boolean; shown(run: RadarRun): RadarRun;
+  proposals(runId: string): { id: string; title: string; state: Proposal["state"]; reason: string | null }[] };
+
+export function createRadarOwner(deps: { db: ImportDatabase; store: RadarStore; runner: RadarRunner; thresholds: ThresholdVersions; now(): Date;
+  opportunityRuns: OpportunityRuns }) {
   const { store } = deps;
   const today = () => madridDay(deps.now());
 
@@ -207,15 +212,18 @@ export function createRadarOwner(deps: { db: ImportDatabase; store: RadarStore; 
 
     async runs(projects: () => Promise<{ id: string; name: string }[]>) {
       const list = await projects().catch(() => []);
-      const runs = store.runs(20).map(run => ({ ...deps.runner.shown(run), proposals: store.proposals(run.id)
-        .map(row => ({ id: row.id, title: row.finding.title, state: row.state, legal: row.finding.legal.status, reason: row.reason })) }));
+      const runs = store.runs(20).map(run => run.kind === "opportunity"
+        ? { ...deps.opportunityRuns.shown(run), proposals: deps.opportunityRuns.proposals(run.id).map(row => ({ ...row, legal: null })) }
+        : { ...deps.runner.shown(run), proposals: store.proposals(run.id)
+          .map(row => ({ id: row.id, title: row.finding.title, state: row.state, legal: row.finding.legal.status, reason: row.reason })) });
       const settings = store.settings();
-      return { runs, active: deps.runner.active(), settings, domains: [...radarDomains, ...settings.domains],
+      return { runs, active: deps.runner.active(), opportunityActive: deps.opportunityRuns.active(), settings, domains: [...radarDomains, ...settings.domains],
         catalog: ruleCatalog(deps.thresholds.versions()), projects: list };
     },
 
     saveSettings(actor: Actor, value: RadarSettings) {
-      const settings = radarSettings.parse(value);
+      // The main chat is Ledger's to set: a saved form never moves it.
+      const settings = radarSettings.parse({ ...value, mainThreadId: store.settings().mainThreadId });
       const stored = store.saveSettings(settings);
       if (stored) store.record(actor.id, "radar.saveSettings", { ...settings, projectId: settings.projectId ? "set" : null });
       return { settings, changed: stored };

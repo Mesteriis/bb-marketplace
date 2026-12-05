@@ -6,7 +6,7 @@ import { lowValueLaw, radarProfile } from "./fixture.ts";
 
 // Captured with the snapshot code of dc216800 from a synthetic profile: the family questionnaire (married 10.05.2025,
 // resident spouse, no children) and a grocery limit of 400 € from November. No radar tables. The journal of the new copy:
-// settings, start, findings, verdicts, finish.
+// settings, start, the main chat created, findings, verdicts, finish.
 const atDc216800 = readFileSync(new URL("./fixtures/snapshot-dc216800.json", import.meta.url));
 const radarTables = ["ledger_radar_findings", "ledger_radar_proposals", "ledger_radar_runs", "ledger_radar_journal", "ledger_radar_settings"];
 
@@ -25,7 +25,7 @@ test("копии dc216800 восстанавливаются без радара
   const snapshot = decode(bytes);
 
   const target = await radarProfile(t, null);
-  assert.deepEqual(radarTables.map(table => preview(target.db, snapshot)[table]), [1, 1, 1, 5, 1]);
+  assert.deepEqual(radarTables.map(table => preview(target.db, snapshot)[table]), [1, 1, 1, 6, 1]);
   restore(target.db, snapshot);
   const { queue } = await target.call("radar.findings");
   assert.deepEqual(queue.map((row: any) => [row.finding.title, row.finding.legal.status, row.verdicts.length]),

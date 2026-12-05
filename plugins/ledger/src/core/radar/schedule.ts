@@ -33,3 +33,7 @@ export function urgentPush(finding: Pick<Finding, "legal" | "effect">, today: st
   const days = daysUntil(today, finding.effect.from);
   return days >= 0 && days <= threshold;
 }
+
+/** The weekly search of opportunities: its own day and hour, the same rule as the watch. */
+export const opportunityDue = (settings: { opportunityWeekday: number; opportunityHour: number }, now: Date, lastScheduledAt: string | null) =>
+  watchDue({ weekday: settings.opportunityWeekday, hour: settings.opportunityHour }, now, lastScheduledAt);

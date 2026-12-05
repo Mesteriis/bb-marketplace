@@ -1,4 +1,5 @@
 import { radarRpcSchemas as schemas } from "../../../core/radar/contract.ts";
+import { opportunityRpcSchemas as opportunitySchemas } from "../../../core/radar/opportunity-contract.ts";
 import { Notice } from "../../../ui/kit/notice.tsx";
 import { RadarScreen } from "../../../ui/radar/index.tsx";
 import { LedgerClientError } from "../client/index.ts";
@@ -25,8 +26,37 @@ function RadarData({ call }: Pick<LedgerScreenProps, "call">) {
   const { data: findings, refresh: refreshFindings } = useFinanceData(async () =>
     schemas["radar.findings"].output.parse(await call("radar.findings", {})));
   const { data: runs, refresh: refreshRuns } = useFinanceData(async () => schemas["radar.runs"].output.parse(await call("radar.runs", {})));
-  const refreshAll = () => Promise.all([refreshFindings(), refreshRuns()]);
-  return <RadarScreen findings={findings} runs={runs}
+  const { data: opportunities, refresh: refreshOpportunities } = useFinanceData(async () =>
+    opportunitySchemas["radar.opportunities"].output.parse(await call("radar.opportunities", {})));
+  const { data: questionnaire, refresh: refreshQuestionnaire } = useFinanceData(async () =>
+    opportunitySchemas["radar.questionnaire"].output.parse(await call("radar.questionnaire", {})));
+  const refreshAll = () => Promise.all([refreshFindings(), refreshRuns(), refreshOpportunities()]);
+  return <RadarScreen findings={findings} runs={runs} opportunities={opportunities} questionnaire={questionnaire}
+    openThread={async threadId => {
+      await explained(call("radar.openThread", { threadId }));
+    }}
+    mainThread={async () => {
+      await explained(call("radar.mainThread", {}));
+      await refreshRuns();
+    }}
+    decideOpportunity={async (id, decision, until, reason, note, scope, filedOn) => {
+      const result = opportunitySchemas["radar.decideOpportunity"].output.parse(await explained(call("radar.decideOpportunity",
+        { id, decision, until, reason, note, scope, filedOn })));
+      await refreshOpportunities();
+      return result.warning;
+    }}
+    checkDocument={async (id, index, done) => {
+      await explained(call("radar.checkDocument", { id, index, done }));
+      await refreshOpportunities();
+    }}
+    runOpportunities={async () => {
+      await explained(call("radar.runOpportunities", {}));
+      await refreshAll();
+    }}
+    saveQuestionnaire={async form => {
+      await explained(call("radar.saveQuestionnaire", form));
+      await Promise.all([refreshQuestionnaire(), refreshOpportunities()]);
+    }}
     decide={async (id, decision, until) => {
       await explained(call("radar.decide", { id, decision, until }));
       await refreshAll();

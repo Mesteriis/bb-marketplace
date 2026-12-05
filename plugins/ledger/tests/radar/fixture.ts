@@ -31,11 +31,38 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
   const relogin = async () => { token = await unlock(); };
   const spawned: { id: string; args: any }[] = [];
   const pushes: any[] = [];
+  /** The radar's main chats (apart from the runs' threads), the messages sent into them, archived and gone threads. */
+  const mains: { id: string; args: any }[] = [];
+  const sent: { threadId: string; text: string; mentions: any[] }[] = [];
+  const cleared: string[] = [];
+  const archived = new Set<string>();
+  const gone = new Set<string>();
+  /** Threads BB does not answer about for now, and threads whose agent is working. */
+  const flaky = new Set<string>();
+  const working = new Set<string>();
+  const opened: string[] = [];
   harness.inspection.sdk.stub("threads.spawn", ((args: any) => {
+    if (args.pluginMetadata?.radar?.role === "main") {
+      const id = `main-${mains.length + 1}`;
+      mains.push({ id, args });
+      return { id, projectId: args.projectId };
+    }
     const id = `thread-${spawned.length + 1}`;
     spawned.push({ id, args });
     return { id, projectId: args.projectId };
   }) as never);
+  harness.inspection.sdk.stub("threads.get", ((args: any) => {
+    if (gone.has(args.threadId)) throw Object.assign(new Error("Thread not found"), { code: "not_found" });
+    if (flaky.has(args.threadId)) throw new Error("BB is restarting");
+    return { id: args.threadId, status: working.has(args.threadId) ? "active" : "idle", archivedAt: archived.has(args.threadId) ? 1 : null, deletedAt: null };
+  }) as never);
+  harness.inspection.sdk.stub("threads.clearContext", ((args: any) => { cleared.push(args.threadId); return { ok: true }; }) as never);
+  harness.inspection.sdk.stub("threads.send", ((args: any) => {
+    sent.push({ threadId: args.threadId, text: args.input[0].text, mentions: args.input[0].mentions });
+    return { ok: true, delivery: "sent", messageSequence: sent.length };
+  }) as never);
+  harness.inspection.sdk.stub("threads.archive", ((args: any) => { archived.add(args.threadId); return { ok: true }; }) as never);
+  harness.inspection.sdk.stub("threads.open", ((args: any) => { opened.push(args.threadId); return { ok: true }; }) as never);
   harness.inspection.sdk.stub("projects.list", (() => [{ id: projectId, name: "Радар (синтетика)" }]) as never);
   harness.inspection.sdk.stub("threads.stop", (() => ({ ok: true })) as never);
   harness.inspection.sdk.stub("plugins.callRpc", ((args: any) => {
@@ -75,7 +102,10 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
     const { confirmation } = await call("radar.previewEnd", { id, until });
     return call("radar.endRule", { id, until, confirmation });
   }
-  return { bb, harness, call, relogin, db, saveRule, endRule, spawned, pushes, tool, requestOf, configure, fullRun };
+  /** Lets the main chat's summary, refreshed in the background, settle. */
+  const settle = () => new Promise(resolve => setImmediate(resolve)).then(() => new Promise(resolve => setImmediate(resolve)));
+  return { bb, harness, call, relogin, db, saveRule, endRule, spawned, pushes, tool, requestOf, configure, fullRun, mains, sent, cleared, archived, gone,
+    flaky, working, opened, settle };
 }
 
 /** Every row of the radar's tables, to see that a read wrote nothing. */

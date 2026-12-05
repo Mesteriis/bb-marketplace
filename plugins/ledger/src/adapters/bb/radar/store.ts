@@ -1,6 +1,6 @@
 // Persistence of «Фискальный радар»: findings and proposals are rewritten whole (their history lives inside them and
 // in the journal), runs keep their own record, nothing is ever deleted.
-import { defaultRadarSettings, radarRun, radarSettings, type RadarRun, type RadarSettings } from "../../../core/radar/contract.ts";
+import { defaultRadarSettings, radarRun, radarSettings, type RadarRun, type RadarSettings, type RunKind } from "../../../core/radar/contract.ts";
 import { finding, proposal, type Finding, type Proposal } from "../../../core/radar/model.ts";
 import type { ImportDatabase } from "../import.ts";
 import {
@@ -40,8 +40,13 @@ export function openRadarStore(db: ImportDatabase) {
       db.prepare(`INSERT INTO ${radarProposalsTable} (id, run_id, body, at) VALUES (?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET body=excluded.body`).run(value.id, value.runId, JSON.stringify(proposal.parse(value)), value.at);
     },
-    runs(limit = 20): RadarRun[] {
-      return db.prepare(`SELECT body FROM ${radarRunsTable} ORDER BY started_at DESC, rowid DESC LIMIT ?`).all(limit).flatMap(row => parsed(radarRun, row.body) ?? []);
+    /** The latest runs; `kind` — of one kind only (runs stored before R2 are watches). */
+    runs(limit = 20, kind?: RunKind): RadarRun[] {
+      const rows = kind === undefined
+        ? db.prepare(`SELECT body FROM ${radarRunsTable} ORDER BY started_at DESC, rowid DESC LIMIT ?`).all(limit)
+        : db.prepare(`SELECT body FROM ${radarRunsTable} WHERE coalesce(json_extract(body, '$.kind'), 'watch') = ?
+            ORDER BY started_at DESC, rowid DESC LIMIT ?`).all(kind, limit);
+      return rows.flatMap(row => parsed(radarRun, row.body) ?? []);
     },
     run(id: string): RadarRun | null {
       const row = db.prepare(`SELECT body FROM ${radarRunsTable} WHERE id=?`).get(id);
@@ -54,9 +59,11 @@ export function openRadarStore(db: ImportDatabase) {
     settings(): RadarSettings {
       const row = db.prepare(`SELECT body FROM ${radarSettingsTable} WHERE id=1`).get();
       if (!row) return defaultRadarSettings;
-      // Settings stored before the owner's domains read with none added.
+      // Settings stored before the owner's domains, or before the search of opportunities, read with the defaults of what
+      // they lack.
       try {
-        return radarSettings.safeParse({ domains: [], ...JSON.parse(String(row.body)) }).data ?? defaultRadarSettings;
+        const { projectId: _projectId, ...defaults } = defaultRadarSettings;
+        return radarSettings.safeParse({ ...defaults, ...JSON.parse(String(row.body)) }).data ?? defaultRadarSettings;
       } catch {
         return defaultRadarSettings;
       }

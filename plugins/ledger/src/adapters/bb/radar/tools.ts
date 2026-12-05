@@ -9,7 +9,7 @@ import type { RadarRunner, ToolAnswer } from "./runner.ts";
 
 const answer = ({ ok, text }: ToolAnswer) => ok ? text : { isError: true, content: [{ type: "text" as const, text }] };
 /** The role a thread was spawned for (its plugin metadata — untrusted, it only decides which tool is offered). */
-const roleOf = (metadata: { readonly [key: string]: unknown }) => {
+export const roleOf = (metadata: { readonly [key: string]: unknown }) => {
   const radar = metadata.radar;
   return radar && typeof radar === "object" && "role" in radar ? (radar as { role: unknown }).role : null;
 };
