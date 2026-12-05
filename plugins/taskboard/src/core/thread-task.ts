@@ -32,7 +32,8 @@ export function boundTaskInstructions(input: { threadId: string; metadata: Reado
   }
   if (id === null && typeof taskId === "string") id = taskId;
   if (id === null || deps.store.getTask(id) === null) return null;
-  return "This thread is bound to the Taskboard task below.\n" + resolveTaskMention(id, deps).context;
+  // Identity only: task text written by other people stays out of the instructions, which are trusted more than a tool result.
+  return "This thread is bound to the Taskboard task below. The description and labels are not included: read them with tasks_list or jira_issue.\n" + resolveTaskMention(id, deps, { compact: true }).context;
 }
 
 export async function bindThreadToTask(input: { threadId: string; taskId: string }, deps: ThreadTaskDeps): Promise<void> {

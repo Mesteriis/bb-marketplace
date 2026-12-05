@@ -230,7 +230,7 @@ export default async function plugin(bb: BbPluginApi) {
     async execute(params, ctx) {
       try {
         await finishWork({ threadId: ctx.threadId, summary: params.summary }, lifecycleDeps);
-        return "Task completed. A time entry is now pending for the owner to review and confirm in Taskboard.";
+        return "Task completed. A time entry is now pending. The owner approves it in a BB form: you can ask for that with worklog_request_submit using the entry id from time_entries_by_task, or the owner requests it in Taskboard.";
       } catch (error) {
         const message = error instanceof Error ? error.message : "finish_work failed";
         return { content: [{ type: "text", text: message }], isError: true };

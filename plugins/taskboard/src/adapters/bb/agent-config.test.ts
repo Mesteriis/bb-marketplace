@@ -34,5 +34,5 @@ it("a bound thread gets the task but no finish_work", () => {
   const config = agentConfiguration({ thread: { id: "th-x" }, pluginMetadata: { taskId: task.id } }, TOOLS, deps);
   expect(config.tools).toEqual(TOOLS);
   expect(config.instructions).toContain('"title": "Fix login"');
-  expect(config.instructions.length).toBeLessThan(32768);
+  expect(config.instructions.length).toBeLessThan(2500);
 });
