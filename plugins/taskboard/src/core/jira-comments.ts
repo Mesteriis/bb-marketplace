@@ -43,6 +43,9 @@ export async function listJiraComments(taskId: string, deps: SyncDeps): Promise<
   return jiraClientFor(connectionId, deps).listComments(issueKey);
 }
 
+/** Unposted drafts one task may hold. */
+export const PENDING_DRAFTS_MAX = 20;
+
 export interface PrepareCommentInput {
   taskId: string;
   /** Supply a unique id and reuse it for retries: the same id never makes a second draft. */
@@ -58,6 +61,9 @@ export function prepareComment(input: PrepareCommentInput, deps: CommentDeps): C
   if (existing !== null) {
     if (existing.taskId !== input.taskId || existing.body !== body) throw new DomainError("conflict", "This draft id is already used for a different comment");
     return existing;
+  }
+  if (deps.drafts.listDraftsByTask(input.taskId).filter((entry) => entry.state === "pending").length >= PENDING_DRAFTS_MAX) {
+    throw new DomainError("conflict", "This task already has " + PENDING_DRAFTS_MAX + " unposted comment drafts; the owner must post or discard some first");
   }
   const draft: CommentDraft = { id: input.draftId ?? deps.idgen.newId(), taskId: input.taskId, body, state: "pending", remoteId: null, createdAtIso: deps.clock.now().toISOString(), submittedAtIso: null };
   deps.drafts.saveDraft(draft);

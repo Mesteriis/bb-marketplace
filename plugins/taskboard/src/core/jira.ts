@@ -323,7 +323,7 @@ function parseComments(commentPages: unknown[]): { comments: JiraIssueComment[];
     comments.push({ id, author: personName(comment.author), createdAt: bounded(comment.created, NAME_MAX, ""), body: boundedText(body, COMMENT_BODY_MAX) });
   }
   comments.sort((a, b) => createdMillis(b.createdAt) - createdMillis(a.createdAt));
-  const total = typeof commentData.total === "number" && commentData.total >= comments.length ? commentData.total : comments.length;
+  const total = typeof commentData.total === "number" && Number.isSafeInteger(commentData.total) && commentData.total >= comments.length ? commentData.total : comments.length;
   return { comments: comments.slice(0, COMMENTS_READ_MAX), total };
 }
 

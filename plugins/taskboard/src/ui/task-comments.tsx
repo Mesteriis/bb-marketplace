@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { CommentDraft, JiraIssueComment } from "../core/index.ts";
 import { messageOf, type Notify, type TaskboardApi } from "./api.ts";
@@ -9,20 +9,23 @@ export function TaskComments({ taskId, api, notify }: { taskId: string; api: Tas
   const [drafts, setDrafts] = useState<CommentDraft[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  // The host may hand over a new notify on every render; loading must not depend on its identity.
+  const notifyRef = useRef(notify);
+  useEffect(() => { notifyRef.current = notify; }, [notify]);
 
   const load = useCallback(async () => {
     try {
       if (api.listJiraComments) { const result = await api.listJiraComments(taskId); setComments({ items: result.comments, total: result.total }); }
       if (api.listCommentDrafts) setDrafts((await api.listCommentDrafts(taskId)).filter((draft) => draft.state !== "submitted"));
-    } catch (error) { notify("error", messageOf(error)); }
-  }, [api, taskId, notify]);
+    } catch (error) { notifyRef.current("error", messageOf(error)); }
+  }, [api, taskId]);
   useEffect(() => { void load(); }, [load]);
 
   const act = async (work: () => Promise<unknown>, done?: string) => {
     if (busy) return;
     setBusy(true);
-    try { await work(); if (done !== undefined) notify("success", done); }
-    catch (error) { notify("error", messageOf(error)); }
+    try { await work(); if (done !== undefined) notifyRef.current("success", done); }
+    catch (error) { notifyRef.current("error", messageOf(error)); }
     finally { setBusy(false); await load(); }
   };
 

@@ -17,6 +17,11 @@ describe("JiraClient comments", () => {
     expect(seen[1]).toEqual({ url: "https://a.atlassian.net/rest/api/3/issue/B-1/comment", body: { body: { type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text: "hello" }] }] } } });
   });
 
+  it("ignores a fractional server total", async () => {
+    const client = createJiraClient({ edition: "server", baseUrl: BASE, authHeader: "Bearer x" }, async () => new Response(JSON.stringify({ total: 2.5, comments: [{ id: "c1", author: { displayName: "Ann" }, created: "2026-12-01T09:00:00.000+0000", body: "one" }] })));
+    expect((await client.listComments("B-1")).total).toBe(1);
+  });
+
   it("refuses an answer with no comment id", async () => {
     const client = createJiraClient({ edition: "server", baseUrl: BASE, authHeader: "Bearer x" }, async () => new Response("{}"));
     await expect(client.addComment("B-1", "hi")).rejects.toMatchObject({ kind: "http" });
@@ -54,6 +59,15 @@ describe("comment drafts: nothing reaches Jira without the owner", () => {
     const draft = prepareComment({ taskId: task.id, draftId: "d1", body: "  Needs a retest  " }, deps);
     expect(draft).toMatchObject({ id: "d1", taskId: task.id, body: "Needs a retest", state: "pending", remoteId: null, submittedAtIso: null });
     expect(calls).toEqual([]);
+  });
+
+  it("keeps at most 20 unposted drafts per task so an agent cannot flood the owner", () => {
+    const { deps, task } = setup();
+    for (let i = 0; i < 20; i += 1) prepareComment({ taskId: task.id, draftId: "d" + i, body: "c" + i }, deps);
+    expect(() => prepareComment({ taskId: task.id, draftId: "d20", body: "one more" }, deps)).toThrowError(expect.objectContaining({ kind: "conflict" }));
+    expect(prepareComment({ taskId: task.id, draftId: "d0", body: "c0" }, deps).id).toBe("d0");
+    discardComment({ draftId: "d3" }, deps);
+    expect(prepareComment({ taskId: task.id, draftId: "d20", body: "one more" }, deps).state).toBe("pending");
   });
 
   it("prepare is idempotent for the same draft id and refuses a different body under it", () => {

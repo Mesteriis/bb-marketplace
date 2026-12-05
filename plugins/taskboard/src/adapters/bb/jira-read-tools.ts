@@ -21,7 +21,7 @@ export function registerJiraReadTools(bb: BbPluginApi, deps: SyncDeps, commentDe
   bb.agents.registerTool({
     name: "jira_comment_prepare",
     description:
-      "Draft a comment for a Jira task (taskId from tasks_list). The draft is NOT sent: the owner reads it and posts or discards it in Taskboard. Supply a unique draftId and reuse it for a retry, so the same comment is never drafted twice. There is no tool to send it.",
+      "Draft a comment for a Jira task (taskId from tasks_list). The draft is NOT sent: the owner reads it and posts or discards it in Taskboard. Supply a unique draftId and reuse it for a retry, so the same comment is never drafted twice. The agent has no tool to send it.",
     parameters: prepareSchema,
     async execute(input) {
       try {

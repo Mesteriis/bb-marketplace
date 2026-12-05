@@ -72,6 +72,6 @@ such as a found bug on a local board. Jira boards and tasks are refused.
 Type `@` in the composer to mention a task by title or Jira key; the agent
 gets its key, status, board, labels and description, marked as untrusted data.
 
-Task details read Jira comments when opened. You add one with Add comment; an
-agent can only draft with `jira_comment_prepare`, and it is sent when you press
+Task details read Jira comments when opened. You add one with Add comment. Agent
+tools only draft (`jira_comment_prepare`); the UI sends a draft when you press
 Post to Jira. A possibly-posted result is marked for you to check, never resent.
