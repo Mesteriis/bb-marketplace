@@ -71,6 +71,13 @@ export function quarterTaxRows(year: number, quarters: readonly { quarter: numbe
   });
 }
 
+/** Model 130 quarters of last year not paid after their deadline (the tax target's carry-over): overdue until paid. */
+export function carryoverTaxRows(carryover: readonly { year: number; quarter: number; dueOn: string; unpaidMinor: string }[]): TaxDue[] {
+  return carryover.filter(row => row.unpaidMinor !== "0").map(row => ({ key: `130:${row.dueOn}`,
+    label: `Модель 130 · ${romans[row.quarter - 1]} квартал ${row.year}`, dueOn: row.dueOn, minor: row.unpaidMinor, status: "overdue" as const,
+    note: null, model: "130" as const, year: row.year, quarter: row.quarter }));
+}
+
 /** Model 100 of `year` to pay: 60 % by 30 June and 40 % by 5 November of the next year; nothing when not to pay. */
 export function annualTaxRows(year: number, resultMinor: string | null): TaxDue[] {
   if (resultMinor === null || resultMinor.startsWith("-") || resultMinor === "0") return [];
@@ -203,11 +210,18 @@ export function mandatoryMonth(input: {
         minMinor: null, maxMinor: null, status: "paid" });
     }
   }
+  // A tax deadline stands in its own month; one past and still unpaid also stands in the month of today, overdue, until it is
+  // paid: an open obligation does not vanish with the turn of the month, the quarter or the year.
+  const current = input.today.slice(0, 7) === input.month;
+  const seen = new Set<string>();
   for (const tax of input.taxes) {
-    if (tax.dueOn < from || tax.dueOn > through) continue;
+    const own = tax.dueOn >= from && tax.dueOn <= through;
+    const carried = !own && current && tax.dueOn < from && tax.status !== "paid";
+    if ((!own && !carried) || seen.has(tax.key)) continue;
+    seen.add(tax.key);
     rows.ES.push({ key: tax.key, kind: "tax", title: tax.label, date: tax.dueOn, minor: tax.minor, minMinor: null, maxMinor: null, currency: "EUR",
       status: tax.status === "expected" && tax.dueOn < input.today ? "overdue" : tax.status, source: null, subscriptionId: null,
-      category: "taxes", review: "needs_review", note: tax.note });
+      category: "taxes", review: "needs_review", note: carried ? [`Просрочено: срок ${dayText(tax.dueOn)}.`, tax.note].filter(Boolean).join(" ") : tax.note });
   }
   for (const credit of input.credits) {
     if (credit.debtMinor === "0") continue;

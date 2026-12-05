@@ -334,7 +334,7 @@ export default function plugin(bb: BbPluginApi) {
     tax: config.tax, due: clientId => permitted("expenses") ? expenseMarks.due(clientId) : { client: clientId, due: [] },
     vatLine: input => spainTax.envelopeLine(input), targetExtras: input => irpf.targetExtras(input) }, requireArchive);
   registerBudgetRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
-    tax: config.tax, vatLine: input => spainTax.envelopeLine(input), targetExtras: input => irpf.targetExtras(input),
+    tax: config.tax, vatLine: input => spainTax.envelopeLine(input), vatQuarters: input => spainTax.openQuarters(input), targetExtras: input => irpf.targetExtras(input),
     annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor, cashflow, billing: openBillingStore(db) }, requireArchive);
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
     db, opened: zenmoney, accounts: () => accounts.views(), stored: () => labelNew?.(), resolveActor: requireArchive,

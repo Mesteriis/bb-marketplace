@@ -3,7 +3,8 @@
 // or a «Pago de impuestos» in their window. Also the month's «отложить на налоги» of the tax target. Every figure waits
 // for PBA. Counted once per data version and day: the tax target rebuilds the cashflow and IRPF input.
 import { dataVersion } from "../data-version.ts";
-import { annualTaxRows, quarterTaxRows, settleTaxes, type TaxDue } from "../../../core/budget/mandatory.ts";
+import { annualTaxRows, carryoverTaxRows, quarterTaxRows, settleTaxes, type TaxDue } from "../../../core/budget/mandatory.ts";
+import type { OpenVat } from "../../../core/spain-tax/open-vat.ts";
 import { cashflowView, type CashflowInput } from "../../../core/cashflow/view.ts";
 import { isAeatTaxPayment } from "../../../core/personal/tax-payment.ts";
 import { filingDeadline, periodFor } from "../../../core/tax-forecast/calendar.ts";
@@ -13,6 +14,8 @@ import type { CashflowState } from "../cashflow/rpc.ts";
 export type BudgetTaxDeps = CashflowSourceDeps & {
   /** Model 100 of a year: to pay (positive) or back; `null` — not counted. */
   annual?(year: number, known?: KnownTarget): Promise<string | null>;
+  /** Model 303 of today's quarter and the earlier ones not paid yet; without it only today's quarter (`vatLine`). */
+  vatQuarters?(input: CashflowInput): OpenVat[];
   /** The cashflow «Обзор» counts already (same data version and day): the target is not built a second time. */
   cashflow?(): Promise<CashflowState>;
 };
@@ -44,7 +47,11 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
     const [year, index] = month.split("-").map(Number);
     let rows = own.rows;
     let notes = own.notes;
-    if ((index === 6 || index === 11) && deps.annual) {
+    // Model 100 of the year before: in the months of its instalments, and in today's month after June, when an instalment
+    // past its deadline may still be unpaid (it is carried there, overdue, until paid).
+    const today = deps.today();
+    const late = month === today.slice(0, 7) && index > 6;
+    if ((index === 6 || index === 11 || late) && deps.annual) {
       if (!annual.has(year)) annual.set(year, yearRows(year - 1, own.known));
       const extra = await annual.get(year)!;
       rows = [...rows, ...extra.rows];
@@ -84,7 +91,17 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
     }
     const target = view.taxTarget;
     rows.push(...quarterTaxRows(target.year, target.quarters));
-    if (vat?.minor && vat.minor !== "0") {
+    // Quarters of last year's 130 still not paid after their deadline: a debt does not vanish with the turn of the year.
+    rows.push(...carryoverTaxRows(target.carryover));
+    const open = deps.vatQuarters?.(input);
+    if (open) {
+      for (const row of open) {
+        if (!row.minor || row.minor === "0") continue;
+        const name = `Модель 303 · ${["I", "II", "III", "IV"][row.quarter - 1]} квартал${row.current ? "" : ` ${row.year}`}`;
+        rows.push({ key: `303:${row.dueOn}`, label: name, dueOn: row.dueOn, minor: row.minor, status: "expected", note: row.label, model: "303",
+          year: row.year, quarter: row.quarter });
+      }
+    } else if (vat?.minor && vat.minor !== "0") {
       const today = input.today;
       const period = periodFor(Number(today.slice(0, 4)), Number(today.slice(5, 7)), "quarterly");
       const quarter = Math.ceil(Number(period.through.slice(5, 7)) / 3);

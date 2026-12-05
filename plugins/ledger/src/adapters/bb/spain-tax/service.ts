@@ -13,6 +13,7 @@ import { invoiceDecision, invoiceHint, invoiceId, type InvoiceDecision } from ".
 import { isEuCountry } from "../../../core/spain-tax/places.ts";
 import { matchDebits } from "../../../core/spain-tax/purchases.ts";
 import { envelopeVat, vatQuarter, type FiledVat, type VatDebit, type VatExpense, type VatSale } from "../../../core/spain-tax/quarter.ts";
+import { openVat, openVatLine, quartersUpTo, type OpenVat } from "../../../core/spain-tax/open-vat.ts";
 import { outsideExpenseKinds, vatDebitReason } from "../../../core/spain-tax/scope.ts";
 import { reconcileYear, type FiledDeclaration } from "../../../core/spain-tax/reconcile.ts";
 import { supplierBrand, supplierDecision, supplierHint, supplierKey, supplierTitle, type SupplierDecision } from "../../../core/spain-tax/suppliers.ts";
@@ -186,6 +187,21 @@ export function createSpainTax(deps: SpainTaxDeps) {
     return supplierHint(description);
   }
 
+  function openQuarters(cash: CashflowInput): OpenVat[] {
+    const today = cash.today;
+    const ctx = fresh(today) ?? remember(today, context(cash));
+    const filed = new Map(ctx.filed.map(row => [`${row.year}-${row.quarter}`, row.resultMinor]));
+    const from = ctx.activityFrom;
+    const now = quartersUpTo(today, 0)[0];
+    const quarters = quartersUpTo(today).filter(({ year, quarter }) => !from || (year === now.year && quarter === now.quarter)
+      || periodFor(year, quarter * 3, "quarterly").through >= from)
+      .map(({ year, quarter }) => {
+        const view = quarterFrom(ctx, year, quarter);
+        return { year, quarter, estimate: view.rows.length ? envelopeVat(view) : null, filedMinor: filed.get(`${year}-${quarter}`) ?? null };
+      });
+    return openVat({ today, quarters, paid: cash.archivePayments });
+  }
+
   const input = () => cashflowInput(deps.cashflow);
   // The context is counted again only when the data changed (any write on the plugin's database, as the subscriptions
   // cache does) or the day turned: «Обзор» opened again reuses it.
@@ -216,11 +232,10 @@ export function createSpainTax(deps: SpainTaxDeps) {
     },
     /** The IVA line of «Налоги» on «Обзор» for today's quarter; `null` when the quarter has nothing of the autónomo. */
     envelopeLine(cash: CashflowInput) {
-      const today = cash.today;
-      const ctx = fresh(today) ?? remember(today, context(cash));
-      const view = quarterFrom(ctx, Number(today.slice(0, 4)), Math.ceil(Number(today.slice(5, 7)) / 3));
-      return view.rows.length ? envelopeVat(view) : null;
+      return openVatLine(openQuarters(cash));
     },
+    /** Today's 303 and the earlier ones not paid yet (across the turn of the quarter and the year). */
+    openQuarters,
     /** Suppliers the invoice does not decide: debits without a Ledger expense, expenses of unknown regime. */
     async suppliers(year: number): Promise<SupplierView[]> {
       const ctx = await current();
