@@ -92,19 +92,27 @@ const chargedByEu = "IVA начислен поставщиком ЕС как ч�
 
 type Draft = Omit<VatRow, "treatment">;
 
-/** The row of a regime: the base `amount` (EUR) for a reverse charge, the expense's own IVA for a Spanish invoice. */
+/** A part of an amount by whole percent, half a cent away from zero. */
+const share = (minor: bigint, percent: number): bigint => minor < 0n ? -share(-minor, percent) : (minor * BigInt(percent) + 50n) / 100n;
+
+/** The row of a regime: the base `amount` (EUR) for a reverse charge, the expense's own IVA for a Spanish invoice. The share of
+ * business use (art. 95 LIVA) cuts the deductible part and its base; what is self-assessed stays whole. */
 function regimeRow(row: Draft, regime: InvoiceRegime, amount: string, vat: InvoiceExpense["vat"]): VatRow {
   const quota = quotaOf(BigInt(amount)).toString();
+  const percent = vat?.businessPercent;
+  const used = (minor: string) => percent === undefined ? minor : share(BigInt(minor), percent).toString();
+  const shareNote = percent === undefined ? null : `Доля делового использования ${percent} % (ст. 95 LIVA).`;
+  const noted = (value: VatRow): VatRow => shareNote ? { ...value, note: [value.note, shareNote].filter(Boolean).join(" ") } : value;
   switch (regime) {
     case "es_vat":
       if (!vat || vat.vatMinor === "0") return { ...row, treatment: "missing_vat", note: "Счёт с IVA, но в расходе нет суммы IVA: внесите базу и IVA." };
-      return { ...row, treatment: "es_vat", baseMinor: vat.baseMinor, deductibleMinor: vat.vatMinor, boxes: ["28", "29"] };
+      return noted({ ...row, treatment: "es_vat", baseMinor: used(vat.baseMinor), deductibleMinor: used(vat.vatMinor), boxes: ["28", "29"] });
     case "eu_reverse":
-      return { ...row, treatment: "eu_services", outputMinor: quota, deductibleMinor: quota, boxes: ["10", "11", "36", "37"] };
+      return noted({ ...row, treatment: "eu_services", outputMinor: quota, deductibleMinor: used(quota), boxes: ["10", "11", "36", "37"] });
     case "eu_charged":
       return { ...row, treatment: "eu_charged", note: chargedByEu };
     case "foreign_reverse":
-      return { ...row, treatment: "isp", outputMinor: quota, deductibleMinor: quota, boxes: ["12", "13", "28", "29"] };
+      return noted({ ...row, treatment: "isp", outputMinor: quota, deductibleMinor: used(quota), boxes: ["12", "13", "28", "29"] });
     case "no_invoice":
       return { ...row, treatment: "no_invoice", note: noInvoice };
   }
@@ -115,25 +123,43 @@ function bySupplier(row: Draft, input: Purchases, amount: string, unclassified: 
   const decision = row.key ? input.decisions.get(row.key) : undefined;
   if (!decision || decision.place === "unknown") return { ...row, treatment: "unclassified", note: unclassified };
   const regime: InvoiceRegime = decision.place === "es" ? "no_invoice" : decision.place === "eu" ? "eu_reverse" : "foreign_reverse";
-  return regimeRow({ ...row, basis: "supplier", country: decision.country, vatNumber: decision.vatNumber }, regime, amount, null);
+  const counted = regimeRow({ ...row, basis: "supplier", country: decision.country, vatNumber: decision.vatNumber }, regime, amount, null);
+  // Art. 97 LIVA: the deduction needs the invoice. Without one the self-assessed IVA is due, the deduction is not claimed.
+  if (counted.deductibleMinor === "0") return counted;
+  return { ...counted, deductibleMinor: "0", boxes: counted.boxes.filter(box => box !== "36" && box !== "37" && box !== "28" && box !== "29"),
+    note: [counted.note, noInvoiceDeduction].filter(Boolean).join(" ") };
 }
+export const noInvoiceDeduction = "Без счёта — вычет не заявляется (ст. 97 LIVA): приложите счёт поставщика.";
 
 const bankRate = "База в EUR по курсу банка из списания, не по курсу продажи Banco de España на дату devengo (ст. 79.Once LIVA) — ждёт PBA.";
 const reimbursedNote = "Возмещает клиент: IVA учтён как обычный расход по счёту на владельца — ждёт PBA.";
 
 const empty = { outputMinor: "0", deductibleMinor: "0", boxes: [] as string[], country: null, vatNumber: null, note: null, reference: null };
 
+/** EUR of a foreign amount at the owner's devengo rate, half a cent up. */
+function inEuro(minor: string, rate: string) {
+  const [whole, fraction = ""] = rate.split(".");
+  const scale = 10n ** BigInt(fraction.length);
+  return ((BigInt(minor) * BigInt(whole + fraction) * 2n + scale) / (2n * scale)).toString();
+}
+const fxNote = (fx: NonNullable<VatExpense["fx"]>) => `База в EUR по курсу ${fx.rate} на ${dayText(fx.on)} (${fx.source}; ст. 79.Once LIVA).`;
+
 function expenseRow(expense: VatExpense, input: Purchases, known: ReadonlyMap<string, KnownSupplier>): VatRow {
-  const amount = expense.currency === "EUR" ? expense.minor : expense.debit?.currency === "EUR" ? expense.debit.minor : null;
+  // A foreign-currency invoice: the owner's devengo rate first, otherwise the bank debit as before.
+  const amount = expense.currency === "EUR" ? expense.minor : expense.fx ? inEuro(expense.minor, expense.fx.rate)
+    : expense.debit?.currency === "EUR" ? expense.debit.minor : null;
   const base: Draft = { ...empty, kind: "purchase", id: expense.expenseId, account: expense.debit?.account ?? null, date: expense.date,
     title: expense.supplier, key: supplierKey(expense.supplier), basis: "none",
     expense: { projectId: expense.projectId, expenseId: expense.expenseId }, baseMinor: amount ?? expense.minor };
   if (amount === null) {
     return { ...base, treatment: "foreign_currency", note: `Счёт в ${expense.currency}: курс неизвестен — свяжите его со списанием в EUR («Потрачено»).` };
   }
-  const vat = expense.currency === "EUR" ? expense.vat : null;
-  const converted = (row: VatRow): VatRow => expense.currency !== "EUR" && (row.treatment === "eu_services" || row.treatment === "isp")
-    ? { ...row, note: [row.note, bankRate].filter(Boolean).join(" ") } : row;
+  const vat = expense.currency === "EUR" ? expense.vat
+    : expense.vat?.businessPercent !== undefined ? { baseMinor: "0", rate: "0", vatMinor: "0", businessPercent: expense.vat.businessPercent } : null;
+  const received = (row: VatRow): VatRow => vat?.receivedOn && row.treatment === "es_vat"
+    ? { ...row, note: [row.note, `Счёт получен ${dayText(vat.receivedOn)}: вычет с квартала получения (ст. 99.Cuatro LIVA).`].filter(Boolean).join(" ") } : row;
+  const converted = (row: VatRow): VatRow => received(expense.currency !== "EUR" && (row.treatment === "eu_services" || row.treatment === "isp")
+    ? { ...row, note: [row.note, expense.fx ? fxNote(expense.fx) : bankRate].filter(Boolean).join(" ") } : row);
   const decision = input.invoices.get(invoiceId(expense));
   if (decision) {
     return converted(regimeRow({ ...base, basis: "invoice", title: decision.supplierName, reference: decision.reference,
@@ -174,10 +200,13 @@ function knownSuppliers(input: Purchases) {
 
 /** The purchase rows of the days `inside` lets in: every Ledger invoice (not a tax) and every debit no invoice stands
  * behind, each by its regime. The IRPF deductions (slice B) read the same rows. */
-export function purchaseRows(input: Purchases, inside: (date: string) => boolean): VatRow[] {
+export function purchaseRows(input: Purchases, inside: (date: string) => boolean, byReceipt = false): VatRow[] {
   const known = knownSuppliers(input);
+  // For IVA a Spanish invoice received after its date is deducted from the quarter it was received in (art. 99.Cuatro LIVA);
+  // the IRPF deductions keep the invoice's own date.
+  const day = (row: VatExpense) => byReceipt && row.vat?.receivedOn && row.vat.receivedOn > row.date ? row.vat.receivedOn : row.date;
   return [
-    ...input.expenses.filter(row => inside(row.date) && !outsideExpenseKinds.has(row.category)).map(row => expenseRow(row, input, known)),
+    ...input.expenses.filter(row => inside(day(row)) && !outsideExpenseKinds.has(row.category)).map(row => expenseRow(row, input, known)),
     ...input.debits.filter(row => inside(row.date)).map(row => debitRow(row, input)),
   ];
 }
@@ -216,7 +245,7 @@ export function vatQuarter(input: Input): VatQuarterView {
   const inside = (date: string) => period.from <= date && date <= period.through;
   const rows = [
     ...input.sales.filter(row => inside(row.date)).map(saleRow),
-    ...purchaseRows(input, inside),
+    ...purchaseRows(input, inside, true),
   ].sort((a, b) => a.kind.localeCompare(b.kind, "en") * -1 || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
 
   const entries: VatEntry[] = rows.flatMap(row => [
@@ -245,9 +274,9 @@ export function vatQuarter(input: Input): VatQuarterView {
     money("12", "Otras operaciones con inversión del sujeto pasivo · base", sumOf(rows, "baseMinor", ["isp"])),
     money("13", "Otras operaciones con inversión del sujeto pasivo · cuota", ispOut),
     money("27", "Total cuota devengada", domestic + euOut + ispOut),
-    money("28", "Cuotas soportadas en operaciones interiores corrientes · base", sumOf(rows, "baseMinor", ["es_vat", "isp"])),
+    money("28", "Cuotas soportadas en operaciones interiores corrientes · base", sumOf(rows.filter(row => row.boxes.includes("28")), "baseMinor", ["es_vat", "isp"])),
     money("29", "Cuotas soportadas en operaciones interiores corrientes · cuota", interiorDeductible),
-    money("36", "Adquisiciones intracomunitarias de bienes y servicios corrientes · base", sumOf(rows, "baseMinor", ["eu_services"])),
+    money("36", "Adquisiciones intracomunitarias de bienes y servicios corrientes · base", sumOf(rows.filter(row => row.boxes.includes("36")), "baseMinor", ["eu_services"])),
     money("37", "Adquisiciones intracomunitarias de bienes y servicios corrientes · cuota", euDeductible),
     money("45", "Total a deducir", interiorDeductible + euDeductible),
     money("46", "Resultado régimen general", general),
@@ -273,6 +302,12 @@ export function vatQuarter(input: Input): VatQuarterView {
   const stateless = rows.filter(row => (row.treatment === "eu_b2b" || row.treatment === "eu_services") && !row.country).length;
   const converted = rows.filter(row => row.note?.includes(bankRate)).length;
   const reimbursed = rows.filter(row => row.note?.includes(reimbursedNote)).length;
+  // Spanish invoices with IVA deducted: the facts the deduction depends on that the owner has not entered.
+  const invoiceExpenses = new Map(input.expenses.map(row => [invoiceId(row), row]));
+  const deducted = rows.filter(row => row.treatment === "es_vat" && row.expense && row.deductibleMinor !== "0")
+    .map(row => invoiceExpenses.get(invoiceId(row.expense!))?.vat ?? null);
+  const unreceived = deducted.filter(vat => vat && !vat.receivedOn).length;
+  const unshared = deducted.filter(vat => vat && vat.businessPercent === undefined).length;
   const issues = [
     ...unclassified ? [`Не классифицированы поставщики: ${unclassified}.`] : [],
     ...hinted ? [`Режим IVA счёта не подтверждён: ${hinted}.`] : [],
@@ -284,6 +319,8 @@ export function vatQuarter(input: Input): VatQuarterView {
     ...reimbursed ? [`Возмещаемые клиентом расходы: ${reimbursed} — IVA как обычный расход, ждёт PBA.`] : [],
     ...carry.known ? [] : ["Перенос из прошлого квартала неизвестен: внесите результат поданной 303."],
     ...carry.issue ? [carry.issue] : [],
+    ...unreceived ? [`Дата получения счёта не задана: ${unreceived} — вычет взят по дате счёта; по закону — с квартала получения (ст. 99.Cuatro LIVA). Не задано — ждёт бухгалтера.`] : [],
+    ...unshared ? [`Доля делового использования не задана: ${unshared} — вычет полный; при смешанном использовании закон ограничивает вычет долей, для легкового авто презумпция 50 % (ст. 95 LIVA). Не задано — ждёт бухгалтера.`] : [],
     ...unknownClients ? [`Клиенты без режима IVA: ${unknownClients}.`] : [],
     ...foreign ? [`Списания не в EUR без суммы в EUR: ${foreign}.`] : [],
     ...general === null ? [`Правила IVA ${year} года не заведены: итог не считается.`] : [],

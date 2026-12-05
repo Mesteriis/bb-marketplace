@@ -45,7 +45,7 @@ test("копии: новый снимок с решениями восстана
   assert.deepEqual([counts.ledger_spain_tax_suppliers, counts.ledger_spain_tax_journal, counts.ledger_tax_residence], [1, 1, 1]);
   restore(target.db, snapshot);
   const view = await target.call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
-  assert.deepEqual(view.rows.map(row => [row.treatment, row.outputMinor, row.deductibleMinor]), [["isp", "4200", "4200"]]);
+  assert.deepEqual(view.rows.map(row => [row.treatment, row.outputMinor, row.deductibleMinor]), [["isp", "4200", "0"]]);
   assert.deepEqual(view.residence, { country: "ES", source: "Синтетика" });
   // The one-country record of 4373601e/709cad18 is migrated on restore into the record by country; its «справочно»
   // (includeForeign: true) does not become «Учитывать в расчётах».

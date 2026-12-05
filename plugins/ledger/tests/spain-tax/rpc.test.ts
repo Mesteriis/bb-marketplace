@@ -52,10 +52,11 @@ test("spainTax: неклассифицированный поставщик — 
 
   const after = await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(after.rows.map(row => [row.id, row.treatment, row.basis, row.outputMinor, row.deductibleMinor]),
-    [["s1", "isp", "supplier", "4200", "4200"], ["m1", "eu_services", "supplier", "2541", "2541"]]);
+    // Without the suppliers' invoices the deduction is not claimed (art. 97 LIVA).
+    [["s1", "isp", "supplier", "4200", "0"], ["m1", "eu_services", "supplier", "2541", "0"]]);
   assert.deepEqual(after.form349.rows, [{ key: "I", country: "IE", vatNumber: "IE9999999X", name: "SYNTHMIND IRELAND LTD", baseMinor: "12100" }]);
   const envelope = (await call<CashflowView>("cashflow.view")).spain.envelopes.find(row => row.id === "taxes")!;
-  assert.deepEqual(envelope.lines.at(-1), { label: "IVA 303 · IV квартал · оценка неполная", minor: "0" });
+  assert.deepEqual(envelope.lines.at(-1), { label: "IVA 303 · IV квартал · оценка неполная", minor: "6741" });
   assert.ok(account);
 });
 
@@ -109,7 +110,7 @@ test("spainTax: поданная 303 3T −14,11 переносится в 4T и
 
   const q4 = await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual([q4.carry, q4.boxes.find(row => row.box === "110")?.minor, q4.resultMinor],
-    [{ inMinor: "1411", note: "Из поданной 303 за III квартал 2026: −14,11 € a compensar." }, "1411", "0"]);
+    [{ inMinor: "1411", note: "Из поданной 303 за III квартал 2026: −14,11 € a compensar." }, "1411", "5330"]);
 
   const view = await call<ReconcileView>("spainTax.reconcile", { year: 2026 });
   assert.deepEqual(view.rows.filter(row => row.quarter === 3).map(row => [row.model, row.ledgerMinor, row.filedMinor, row.differenceMinor]),

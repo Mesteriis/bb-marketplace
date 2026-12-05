@@ -11,7 +11,8 @@ const q3 = vatQuarter({ year: 2026, quarter: 3, sales: [], invoices: new Map(), 
     { account: "a", id: "s1", date: "2026-08-05", minor: "-20000", currency: "EUR", description: "SYNTHCLOUD INC", reason: "subscription" },
   ] satisfies VatDebit[] });
 
-test("сверка 3T: 303 подано −14,11, оценка Ledger 0,00 — разница 14,11 и причины; 130 подано 2 817,85 против 2 872,21", () => {
+// Ledger's estimate is 42,00: the supplier's debit has no invoice, so the deduction is not claimed (art. 97 LIVA).
+test("сверка 3T: 303 подано −14,11, оценка Ledger 42,00 — разница 56,11 и причины; 130 подано 2 817,85 против 2 872,21", () => {
   const view = reconcileYear({ year: 2026, quarters: [3], vat: [q3],
     irpf: [{ quarter: 3, estimateMinor: "287221" }],
     filed: [
@@ -19,7 +20,7 @@ test("сверка 3T: 303 подано −14,11, оценка Ledger 0,00 — �
       { model: "130", quarter: 3, payments: ["281785"], result: null },
     ] });
   assert.deepEqual(view.rows.map(row => [row.quarter, row.model, row.ledgerMinor, row.filedMinor, row.differenceMinor, row.filedSource]), [
-    [3, "303", "0", "-1411", "1411", "Результат поданной декларации (casilla 71), внесён владельцем"],
+    [3, "303", "4200", "-1411", "5611", "Результат поданной декларации (casilla 71), внесён владельцем"],
     [3, "130", "287221", "281785", "5436", "Платежи декларации в архиве AEAT"],
   ]);
   assert.deepEqual(view.rows[0].reasons, [

@@ -78,7 +78,7 @@ test("подсказка из полей расхода — только «пр�
 
   const result = quarter([debit("h", "2026-10-05", "-12100", expense("e-h", "Asesoría Síntesis S.L.", { baseMinor: "10000", rate: "21", vatMinor: "2100" }))], new Map());
   assert.deepEqual(result.rows.map(row => [row.treatment, row.basis, row.deductibleMinor]), [["es_vat", "invoice_hint", "2100"]]);
-  assert.deepEqual([result.complete, result.issues], [false, ["Режим IVA счёта не подтверждён: 1."]]);
+  assert.deepEqual([result.complete, result.issues.filter(issue => !/не задана: 1/u.test(issue))], [false, ["Режим IVA счёта не подтверждён: 1."]]);
 });
 
 test("решение по счёту: ЕС — страна ЕС кроме Испании, номер НДС с её кодом; источник обязателен", () => {

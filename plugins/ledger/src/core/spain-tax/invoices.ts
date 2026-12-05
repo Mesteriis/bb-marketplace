@@ -50,7 +50,10 @@ export const invoiceId = (key: { projectId: string; expenseId: string }) => `${k
 
 export type InvoiceExpense = {
   projectId: string; expenseId: string; supplier: string; basis: string;
-  vat: { baseMinor: string; rate: string; vatMinor: string } | null;
+  /** `receivedOn` — the day the invoice was received (art. 99.Cuatro LIVA); `businessPercent` — the share of business use (art. 95). */
+  vat: { baseMinor: string; rate: string; vatMinor: string; receivedOn?: string; businessPercent?: number } | null;
+  /** A foreign-currency invoice: the owner's rate at the devengo day (art. 79.Once LIVA: Banco de España, tipo vendedor). */
+  fx?: { rate: string; on: string; source: string };
 };
 export type InvoiceHint = { regime: InvoiceRegime | null; country: string | null; reason: string };
 

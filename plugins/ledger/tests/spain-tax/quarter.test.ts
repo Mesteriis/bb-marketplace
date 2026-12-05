@@ -35,22 +35,23 @@ test("клиент ЕС B2B с номером НДС 2 000 € — casilla 59, 3
   assert.equal(box(result, "71"), "0");
 });
 
-test("подписка поставщика третьей страны 200 € — ISP: начислено 42,00 (12/13) и к вычету 42,00 (28/29), итог 0", () => {
+// Without the supplier's invoice the reverse charge is due and the deduction is not claimed (art. 97 LIVA; tax audit 2026-12-05 № 4).
+test("подписка поставщика третьей страны 200 € без счёта — ISP: начислено 42,00 (12/13), вычет не заявляется, итог 42,00", () => {
   const result = vatQuarter({ ...q4, sales: [], debits: [debit("s1", "SYNTHCLOUD INC · Tarjeta •• 1111", "-20000")],
     decisions: decisions({ key: "synthcloud", place: "non_eu", country: "US", vatNumber: null }) });
   assert.deepEqual(result.rows.map(row => [row.treatment, row.baseMinor, row.outputMinor, row.deductibleMinor, row.boxes]),
-    [["isp", "20000", "4200", "4200", ["12", "13", "28", "29"]]]);
+    [["isp", "20000", "4200", "0", ["12", "13"]]]);
   assert.deepEqual(["12", "13", "27", "28", "29", "45", "46", "71"].map(code => box(result, code)),
-    ["20000", "4200", "4200", "20000", "4200", "4200", "0", "0"]);
+    ["20000", "4200", "4200", "0", "0", "0", "4200", "4200"]);
   assert.equal(result.form349.needed, false);
   assert.deepEqual([result.rows[0].basis, result.complete, result.issues], ["supplier", false, ["Без счёта, по классификации поставщика: 1."]]);
 });
 
-test("поставщик ЕС 100 € — adquisición intracomunitaria: 21,00 начислено (10/11) и к вычету (36/37), 349 clave I", () => {
+test("поставщик ЕС 100 € без счёта — adquisición intracomunitaria: 21,00 начислено (10/11), вычет не заявляется, 349 clave I", () => {
   const result = vatQuarter({ ...q4, sales: [], debits: [debit("e1", "SYNTHSOFT LTD", "-10000")],
     decisions: decisions({ key: "synthsoft", place: "eu", country: "IE", vatNumber: "IE1234567X" }) });
   assert.deepEqual(["10", "11", "36", "37", "27", "45", "46"].map(code => box(result, code)),
-    ["10000", "2100", "10000", "2100", "2100", "2100", "0"]);
+    ["10000", "2100", "0", "0", "2100", "0", "2100"]);
   assert.deepEqual(result.form349.rows, [{ key: "I", country: "IE", vatNumber: "IE1234567X", name: "SYNTHSOFT LTD", baseMinor: "10000" }]);
 });
 
