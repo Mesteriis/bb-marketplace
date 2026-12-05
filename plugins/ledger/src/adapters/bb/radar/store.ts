@@ -61,12 +61,21 @@ export function openRadarStore(db: ImportDatabase) {
       if (!row) return defaultRadarSettings;
       // Settings stored before the owner's domains, or before the search of opportunities, read with the defaults of what
       // they lack.
+      // Settings stored before the threads were hidden (no `showThreads`): hidden threads and no records in the main
+      // chat — the owner reads the outcome in Ledger.
       try {
         const { projectId: _projectId, ...defaults } = defaultRadarSettings;
-        return radarSettings.safeParse({ ...defaults, ...JSON.parse(String(row.body)) }).data ?? defaultRadarSettings;
+        const stored = JSON.parse(String(row.body));
+        const hidden = stored && typeof stored === "object" && !("showThreads" in stored) ? { announceRuns: false, showThreads: false } : {};
+        return radarSettings.safeParse({ ...defaults, ...stored, ...hidden }).data ?? defaultRadarSettings;
       } catch {
         return defaultRadarSettings;
       }
+    },
+    /** Settings of the form before hidden threads are stored: the threads made then are still visible in BB's list. */
+    visibilityPending(): boolean {
+      const row = db.prepare(`SELECT body FROM ${radarSettingsTable} WHERE id=1`).get();
+      return row !== undefined && !String(row.body).includes("\"showThreads\"");
     },
     saveSettings(value: RadarSettings) {
       const body = JSON.stringify(radarSettings.parse(value));

@@ -2,21 +2,19 @@ import type { RadarHeaderView } from "../../core/radar/contract.ts";
 import { Button } from "../kit/button.tsx";
 import { formatDay } from "../kit/dates.ts";
 import { Disclosure } from "../kit/disclosure.tsx";
-import { statusText } from "./model.ts";
+import { radarSummaryLine, statusText } from "./model.ts";
 import { windowText } from "./opportunity-model.ts";
 import "./radar.css";
 
 const kindText = { watch: "законы", opportunity: "возможности" } as const;
 const matchText = { met: "условия выполнены", unmet: "есть невыполненное условие", unknown: "не хватает данных" } as const;
 
-/** The radar's current state in its main chat's header: Ledger's own data, no agent's words. Texts are shown as text. */
+/** The radar's current state — in its main chat's header and on Ledger's «Фискальный радар»: Ledger's own data, no
+ * agent's words. Texts are shown as text. */
 export function RadarHeaderRow({ header, openThread }: { header: RadarHeaderView; openThread(threadId: string): void }) {
-  const queue = header.opportunities.filter(row => row.place === "queue").length;
-  const working = header.opportunities.length - queue;
   return <section className="ledger-radar ledger-radar-header" aria-label="Сводка радара">
     <p className="ledger-radar-header-line">
-      <strong>Радар:</strong> законы в очереди {header.laws.length} · возможности в очереди {queue}, в работе {working}
-      {header.deadlines[0] ? ` · ближайший срок ${formatDay(header.deadlines[0].on)}` : ""}
+      <strong>Радар:</strong> {radarSummaryLine(header)}
     </p>
     <Disclosure label="Подробно">
       <div className="ledger-radar-block">

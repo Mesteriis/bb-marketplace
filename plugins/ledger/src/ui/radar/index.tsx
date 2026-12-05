@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
-import type { FindingView, RadarRunsView, RadarSettings } from "../../core/radar/contract.ts";
+import type { FindingView, RadarHeaderView, RadarRunsView, RadarSettings } from "../../core/radar/contract.ts";
 import { EmptyState } from "../kit/empty-state.tsx";
 import { Disclosure } from "../kit/disclosure.tsx";
 import { Notice } from "../kit/notice.tsx";
 import { Tabs } from "../kit/tabs.tsx";
 import { FindingCard, type FindingActions } from "./finding.tsx";
+import { RadarHeaderRow } from "./header.tsx";
 import { RunsBlock } from "./runs.tsx";
 import type { OpportunityLists, QuestionnaireView } from "../../core/radar/opportunity-contract.ts";
 import type { Questionnaire } from "../../core/radar/questionnaire.ts";
@@ -18,9 +19,12 @@ export type RunsData = RadarRunsView;
 
 export interface RadarScreenProps extends FindingActions, OpportunityActions {
   findings: Data<{ queue: readonly FindingView[]; decided: readonly FindingView[] }>;
+  /** The radar's current state (`radar.summary`): what the main chat's header shows, here in Ledger. */
+  summary: Data<{ today: string; header: RadarHeaderView }>;
   runs: Data<RunsData>;
   runNow(): Promise<void>;
-  saveSettings(settings: RadarSettings): Promise<void>;
+  /** Resolves with what changed for the existing threads' visibility, if «show the threads» switched. */
+  saveSettings(settings: RadarSettings): Promise<{ updated: number; failed: number } | null>;
   opportunities: Data<OpportunityLists>;
   questionnaire: Data<QuestionnaireView>;
   runOpportunities(): Promise<void>;
@@ -43,6 +47,7 @@ export function RadarScreen(props: RadarScreenProps) {
   const catalog = useMemo(() => new Map(props.runs.status === "ready" ? props.runs.value.catalog.map(row => [row.id, row.quantity]) : []),
     [props.runs]);
   return <section className="ledger-radar" aria-label="Фискальный радар">
+    {props.summary.status === "ready" && <RadarHeaderRow header={props.summary.value.header} openThread={id => void props.openThread(id)} />}
     <Tabs label="Фискальный радар" tabs={tabs.map(item => item.id === "laws" ? { ...item, count: queued }
       : item.id === "opportunities" ? { ...item, count: offered } : item)} active={tab} onChange={setTab}>
       {tab === "laws" && <>

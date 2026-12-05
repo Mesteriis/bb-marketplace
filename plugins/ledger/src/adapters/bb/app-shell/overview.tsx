@@ -3,7 +3,8 @@ import { civilDay } from "../../../core/time/calendar.ts";
 import { activityRow } from "../../../core/workspace/activity.ts";
 import { overviewSummary } from "../../../core/workspace/overview.ts";
 import type { RegistryRecord } from "../../../core/registry/model.ts";
-import { Overview, RecentEvents } from "../../../ui/overview/index.tsx";
+import { Overview, RadarCard, RecentEvents } from "../../../ui/overview/index.tsx";
+import { radarRpcSchemas } from "../../../core/radar/contract.ts";
 import { monthSummary } from "../../../ui/work/time-format.ts";
 import { monthTitle } from "../../../ui/kit/dates.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
@@ -20,9 +21,20 @@ function useEvents(call: LedgerScreenProps["call"], allowed = true) {
     .slice(0, 5).map(event => ({ id: event.id, title: event.title, detail: eventDetail(event) })) : []).data;
 }
 
-/** Without a chosen contract: the last events of the whole workspace. */
+/** The radar's summary (`radar.summary`, the archive right): the same data as its main chat's header. */
+function useRadarSummary(call: LedgerScreenProps["call"], allowed = true): RadarSummary | undefined {
+  const data = useFinanceData(async () => allowed ? radarRpcSchemas["radar.summary"].output.parse(await call("radar.summary", {})) : null).data;
+  return data.status !== "ready" ? data : data.value ? { status: "ready", value: data.value } : undefined;
+}
+type RadarSummary = Parameters<typeof RadarCard>[0]["summary"];
+
+/** Without a chosen contract: the radar's summary and the last events of the whole workspace. */
 export function ConnectedEvents({ call, navigate }: Pick<LedgerScreenProps, "call" | "navigate">) {
-  return <RecentEvents events={useEvents(call)} onHistory={() => navigate("history")} />;
+  const radar = useRadarSummary(call);
+  return <>
+    {radar && <RadarCard summary={radar} onOpen={() => navigate("radar")} />}
+    <RecentEvents events={useEvents(call)} onHistory={() => navigate("history")} />
+  </>;
 }
 
 type Hours = { total: string; projects: readonly { id: string; name: string; time: string }[] };
@@ -49,12 +61,15 @@ type OverviewProps = Pick<LedgerScreenProps, "call" | "session" | "navigate" | "
 
 /** Loads the overview of the chosen contract; the last events do not depend on the month and are read once. */
 export function ConnectedOverview(props: OverviewProps) {
-  const events = useEvents(props.call, props.session.scopes.includes("archive"));
-  return <MonthOverview key={props.month} {...props} events={props.session.scopes.includes("archive") ? events : undefined} />;
+  const archive = props.session.scopes.includes("archive");
+  const events = useEvents(props.call, archive);
+  const radar = useRadarSummary(props.call, archive);
+  return <MonthOverview key={props.month} {...props} events={archive ? events : undefined}
+    radar={archive ? radar : undefined} />;
 }
 
-function MonthOverview({ call, session, navigate, setContext, month, timeZone, clientId, contractId, subtitle, reporting, projects, accountId, events }:
-  OverviewProps & { events?: ReturnType<typeof useEvents> }) {
+function MonthOverview({ call, session, navigate, setContext, month, timeZone, clientId, contractId, subtitle, reporting, projects, accountId, events, radar }:
+  OverviewProps & { events?: ReturnType<typeof useEvents>; radar?: RadarSummary }) {
   const canTime = session.scopes.includes("time");
   const { data: summary } = useFinanceData(async () =>
     overviewSummary.parse(await call("workspace.overview", { clientId, contractId, month })));
@@ -72,7 +87,7 @@ function MonthOverview({ call, session, navigate, setContext, month, timeZone, c
     account={accountId} summary={summary}
     unpaid={payments && { unpaid: payments.unpaid, partial: payments.partial }}
     taxDates={reporting?.taxDates.map(row => row.on)}
-    hours={canTime ? hours : undefined} events={events}
+    hours={canTime ? hours : undefined} events={events} radar={radar}
     onRefreshHours={canTime ? () => {
       void sessionHours(session, key, readHours, true);
       void refresh();

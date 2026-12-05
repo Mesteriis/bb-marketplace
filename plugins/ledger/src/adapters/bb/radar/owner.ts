@@ -19,6 +19,7 @@ import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { RadarError, type RadarRunner } from "./runner.ts";
 import type { RadarStore } from "./store.ts";
+import { applyVisibility, type VisibilityUpdate } from "./visibility.ts";
 
 /** The narrow port of the thresholds of «IRPF». `within` runs inside the threshold's own transaction. */
 export interface ThresholdVersions {
@@ -49,7 +50,9 @@ export type OpportunityRuns = { active(): boolean; shown(run: RadarRun): RadarRu
   proposals(runId: string): { id: string; title: string; state: Proposal["state"]; reason: string | null }[] };
 
 export function createRadarOwner(deps: { db: ImportDatabase; store: RadarStore; runner: RadarRunner; thresholds: ThresholdVersions; now(): Date;
-  opportunityRuns: OpportunityRuns }) {
+  opportunityRuns: OpportunityRuns;
+  /** Gives a radar thread the visibility of «show the threads» in BB's list (`threads.update`). */
+  updateVisibility: VisibilityUpdate }) {
   const { store } = deps;
   const today = () => madridDay(deps.now());
 
@@ -221,12 +224,17 @@ export function createRadarOwner(deps: { db: ImportDatabase; store: RadarStore; 
         catalog: ruleCatalog(deps.thresholds.versions()), projects: list };
     },
 
-    saveSettings(actor: Actor, value: RadarSettings) {
+    async saveSettings(actor: Actor, value: RadarSettings) {
       // The main chat is Ledger's to set: a saved form never moves it.
-      const settings = radarSettings.parse({ ...value, mainThreadId: store.settings().mainThreadId });
+      const before = store.settings();
+      const settings = radarSettings.parse({ ...value, mainThreadId: before.mainThreadId });
       const stored = store.saveSettings(settings);
       if (stored) store.record(actor.id, "radar.saveSettings", { ...settings, projectId: settings.projectId ? "set" : null });
-      return { settings, changed: stored };
+      // «Show the threads» switched: the existing radar threads take it too.
+      const visibility = settings.showThreads !== before.showThreads
+        ? await applyVisibility(store, settings.showThreads ? "visible" : "hidden", deps.updateVisibility) : null;
+      if (visibility) store.record(actor.id, "radar.threadsVisibility", { visible: settings.showThreads, ...visibility });
+      return { settings, changed: stored, visibility };
     },
     catalogEntry,
   };

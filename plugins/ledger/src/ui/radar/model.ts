@@ -1,5 +1,5 @@
 // Words and form drafts of «Фискальный радар».
-import type { RadarRun } from "../../core/radar/contract.ts";
+import type { RadarHeaderView, RadarRun } from "../../core/radar/contract.ts";
 import type { Finding, LawTopic } from "../../core/radar/model.ts";
 import { fingerprintOf } from "../../core/radar/sources.ts";
 import { formatDay } from "../kit/dates.ts";
@@ -84,3 +84,12 @@ export function ruleDraft(finding: Finding): RuleDraft {
 
 /** «300 000 € — 24,5 %»: a sum is read whole, its group spaces and the space before its sign never break. */
 export const unbroken = (text: string) => text.replace(/(\d) (?=\d)/gu, "$1\u00a0").replace(/(\d) (?=[€%])/gu, "$1\u00a0");
+
+/** «законы в очереди 1 · возможности в очереди 2, в работе 0 · ближайший срок 30.10.2026»: the radar's summary in one line
+ * (its main chat's header, «Фискальный радар», the card of «Обзор»). */
+export function radarSummaryLine(header: RadarHeaderView) {
+  const queue = header.opportunities.filter(row => row.place === "queue").length;
+  const working = header.opportunities.length - queue;
+  return `законы в очереди ${header.laws.length} · возможности в очереди ${queue}, в работе ${working}${
+    header.deadlines[0] ? ` · ближайший срок ${formatDay(header.deadlines[0].on)}` : ""}`;
+}

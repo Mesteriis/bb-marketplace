@@ -109,6 +109,10 @@ test("обзор: показатели, движение денег, ближа�
   assert.deepEqual(await hours.locator("dl div").evaluateAll(rows => rows.map(row => row.innerText.split("\n"))), [["Проект проверки", "169 ч 32 мин"]]);
   await side.getByRole("region", { name: "Последние события" }).getByRole("button", { name: "Вся история" }).waitFor();
   assert.ok(await side.getByRole("region", { name: "Последние события" }).locator("li").count() <= 5);
+  // The radar's summary (its threads are hidden in BB): the same line as its header, from Ledger's own data.
+  const radarCard = side.getByRole("region", { name: "Фискальный радар" });
+  await radarCard.getByText("законы в очереди 0 · возможности в очереди 0, в работе 0", { exact: true }).waitFor();
+  await radarCard.getByRole("button", { name: "Открыть радар" }).waitFor();
 
   for (const [width, theme] of [[1440, "dark"], [1163, "light"], [390, "light"]]) {
     await page.setViewportSize({ width, height: 1000 });
