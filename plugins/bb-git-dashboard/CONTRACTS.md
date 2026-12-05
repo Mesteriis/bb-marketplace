@@ -65,3 +65,24 @@ The operation reads the same diff as Review and never attaches a copy.
 - Agents: the pull request mutation an agent may ask for (`pullMutation`) is unchanged; its `merge` is a strict object, so `when` and `deleteBranch` are refused, and there is no `updateBranch` there. The new actions exist only in `prAction`, which is reached from the interface.
 - Not verified against live servers: documentation and stand-in HTTP tests only.
 - Gitea says neither `behind` nor `autoMerge`, so the page never shows Cancel the waiting merge on Gitea: a merge scheduled there cannot be cancelled from the interface (the `cancelAutoMerge` action exists). Update branch is offered when behind, and on a conflict except on GitLab, whose rebase of a conflicting branch is accepted and then fails quietly (`updateBranchOffered`). Azure's cleared auto-complete is checked in the answer (`OUTCOME_UNKNOWN` if kept); an all-zero identity is none.
+
+## Pull request watch (0.23)
+
+- `git_dashboard_watch` (agent tool; `action`: `start` | `stop` | `list`, `number`, optional `accountId` + `repoId`, strict: no thread id). The thread comes from the call's context, never from an argument. Without an explicit target the pull request is in the repository the worktree is linked to; an explicit target must match the worktree's origin (`remote.linked`), as `git_dashboard_pull` does. It reads a forge and writes only a message to the calling thread; `agentWatchAllows` lets any permission above `none` use it, and `tests/agent-policy.test.ts` lists every action.
+- A watch is keyed `forge:repository#number` (case of the path ignored), is owned by one thread (another thread is refused while the owner exists; a gone owner's watch is taken over), at most five per thread. Records live in the plugin's key-value store (`pr-watch/<thread>/<key>`, a zod strict record), so they survive a restart; unreadable records are skipped.
+- The `pr-watch` background service ticks every 10 s and reads only watches that are due: 30 s while a check runs, else 60 s; a forge that is away (`PROVIDER_UNAVAILABLE`) or rate-limited waits 5 min and counts nothing; any other failed read counts, ten end the watch; `NOT_FOUND` ends it at once. At most four reads at once. With no watch the tick does nothing. The first read is a baseline: nothing in it is news; watching again keeps what was heard.
+- News is sent as one message with `mode: "queue-if-active"` once the thread is idle; while it is busy the news waits in the record. A deleted, archived or unknown thread loses its watches without a read.
+- Every word from a person or a forge (comment text, author, check name, path, error) is quoted `“…”` (inner quote marks become `"`), cut to 200 characters, one line without control or direction characters, and the whole line to 300; the message header says the quotes are untrusted data. `tests/pr-watch.test.ts` has the hostile comment.
+- The read is the forge's own pull request detail (`PullReview.detail`), mapped by `watchReadOf`; no extra request. News by forge, from what that reader fills in:
+
+| News | GitHub (GraphQL) | GitLab | Gitea | Azure DevOps |
+| --- | --- | --- | --- | --- |
+| Check failed, all finished | `statusCheckRollup` contexts: check runs `conclusion`/`status`, commit statuses `state` | head pipeline `status` (one check, `Pipeline #id`) | combined status `statuses[].status` | `…/statuses` `state` |
+| Comment or review by another person | `comments`, `reviews`, review thread comments | discussions' notes (system notes skipped), approvals are not news | issue comments, reviews, review comments | threads' comments (system skipped) |
+| Conflict | `mergeable` CONFLICTING | `has_conflicts` or `detailed_merge_status` `conflict` | `mergeable` false | `mergeStatus` `conflicts` |
+| Behind the base | `mergeStateStatus` BEHIND | `detailed_merge_status` `need_rebase` | not given: no news | not given: no news |
+| Merged or closed | `state` | `state` | `merged`, `state` | `status` completed / abandoned |
+| Gone at once | GraphQL `pullRequest: null` (`NOT_FOUND`) | no: 404 reads as `PROVIDER_DENIED`, ten failed reads end it | same | same |
+
+- The viewer's own words (the signed-in user and the account's user name) and the description are not news. Bots are not filtered. A comment id empty in a forge's answer is keyed by author, time and review state.
+- Not verified against live servers: stand-in HTTP tests only (`tests/pr-watch-forges.test.ts` runs each forge's real reader over canned answers); the wake message was not sent to a live thread.
