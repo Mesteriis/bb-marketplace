@@ -10,6 +10,8 @@ import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import { RowList } from "../kit/row-list.tsx";
 import { chartGroups, generalLine, metrics, pendingRows, primaryRow, targetAction, type OverviewTarget } from "./model.ts";
+import type { RadarHeaderView } from "../../core/radar/contract.ts";
+import { radarSummaryLine } from "../radar/model.ts";
 import "./overview.css";
 
 type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
@@ -29,10 +31,12 @@ export interface OverviewProps {
   /** Absent without the time scope. */
   hours?: Resource<OverviewHours>;
   events?: Resource<readonly OverviewEvent[]>;
+  /** The radar's summary; absent without the archive right. */
+  radar?: Resource<{ header: RadarHeaderView }>;
   /** Reads the month's hours again (they are kept for the session otherwise). */
   onRefreshHours?(): void;
   /** `month`: the month the followed row is about. */
-  navigate(target: OverviewTarget | "history", month?: string): void;
+  navigate(target: OverviewTarget | "history" | "radar", month?: string): void;
 }
 
 function Card({ title, label, children, action }: { title: string; label?: string; children: ReactNode; action?: ReactNode }) {
@@ -47,6 +51,13 @@ function loading<T>(data: Resource<T> | undefined, render: (value: T) => ReactNo
   if (!data || data.status === "loading") return <p role="status" className="ledger-overview-muted">{text}</p>;
   if (data.status === "error") return <Notice tone="error">{data.message}</Notice>;
   return render(data.value);
+}
+
+/** «Фискальный радар» in one line: the radar's own summary (its threads are hidden in BB; the owner reads it here). */
+export function RadarCard({ summary, onOpen }: { summary: Resource<{ header: RadarHeaderView }>; onOpen(): void }) {
+  return <Card title="Фискальный радар" action={<Button rank="quiet" onClick={onOpen}>Открыть радар</Button>}>
+    {loading(summary, value => <p className="ledger-overview-muted">{radarSummaryLine(value.header)}</p>)}
+  </Card>;
 }
 
 /** The last five events with a link to the whole history. */
@@ -118,6 +129,7 @@ export function Overview(props: OverviewProps) {
           {hours.projects.length > 0 && <dl className="ledger-overview-list">{hours.projects.map(project =>
             <div key={project.id}><dt>{project.name}</dt><dd>{project.time}</dd></div>)}</dl>}
         </>)}</Card>}
+        {props.radar && <RadarCard summary={props.radar} onOpen={() => navigate("radar")} />}
         {props.events && <RecentEvents events={props.events} onHistory={() => navigate("history")} />}
       </aside>
     </div>

@@ -9,13 +9,13 @@ import { Field, FieldGrid } from "../kit/field.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import type { Loaded } from "./opportunity.tsx";
-import { centsOf, eurosText, levelLabels, opportunityTopicLabels, profileLines, residenceLabels, tenureLabels, yearOf } from "./opportunity-model.ts";
+import { centsOf, eurosText, levelLabels, opportunityTopicLabels, profileGaps, profileLines, residenceLabels, tenureLabels, yearOf } from "./opportunity-model.ts";
 
 type Study = { who: "owner" | "spouse" | "child"; child: string; institution: "public" | "private"; region: string; level: keyof typeof levelLabels;
   since: string; fee: string };
 type Person = { birthYear: string; citizenship: string; residence: string };
 type Draft = { region: string; province: string; municipality: string; shareMunicipality: boolean; owner: Person; spouse: Person; otherMembers: string; tenure: string; contractYear: string;
-  monthly: string; subscriptionId: string; studies: Study[]; topics: OpportunityTopic[] };
+  monthly: string; subscriptionId: string; studies: Study[]; topics: OpportunityTopic[]; incomeYear: string; incomeAmount: string };
 
 const personDraft = (value: Questionnaire["owner"]): Person => ({ birthYear: value.birthYear === null ? "" : String(value.birthYear),
   citizenship: value.citizenship ?? "", residence: value.residence ?? "" });
@@ -24,7 +24,8 @@ function draftOf(form: Questionnaire): Draft {
     otherMembers: String(form.otherMembers), tenure: form.housing.tenure ?? "", contractYear: form.housing.contractYear === null ? "" : String(form.housing.contractYear),
     monthly: eurosText(form.housing.monthlyMinor), subscriptionId: form.housing.subscriptionId ?? "",
     studies: form.studies.map(row => ({ who: row.who, child: row.child === null ? "" : String(row.child), institution: row.institution, region: row.region ?? "",
-      level: row.level, since: String(row.since), fee: eurosText(row.feeMinor) })), topics: form.topics };
+      level: row.level, since: String(row.since), fee: eurosText(row.feeMinor) })), topics: form.topics,
+    incomeYear: form.income ? String(form.income.year) : "", incomeAmount: eurosText(form.income?.minor ?? null) };
 }
 const personOf = (value: Person, label: string): Questionnaire["owner"] => ({ birthYear: yearOf(value.birthYear, `${label}: год рождения`),
   citizenship: (value.citizenship || null) as Questionnaire["owner"]["citizenship"], residence: (value.residence || null) as Questionnaire["owner"]["residence"] });
@@ -44,7 +45,17 @@ function formOf(draft: Draft): Questionnaire {
         region: (row.region || null) as Questionnaire["region"], level: row.level, since, feeMinor: centsOf(row.fee, `Учёба №${index + 1}: плата в год`) };
     }),
     topics: draft.topics,
+    income: incomeOf(draft.incomeYear, draft.incomeAmount),
   };
+}
+
+/** The household's income of a year without Ledger's figures: both the year and the sum, or neither. */
+function incomeOf(yearText: string, amountText: string): Questionnaire["income"] {
+  const year = yearOf(yearText, "Доход семьи: год");
+  const minor = centsOf(amountText, "Доход семьи за год");
+  if (year === null && minor === null) return null;
+  if (year === null || minor === null) throw new Error("Доход семьи: укажите и год, и сумму — или оставьте оба поля пустыми.");
+  return { year, minor };
 }
 
 function municipalityOf(text: string, share: boolean) {
@@ -69,14 +80,24 @@ export function ProfileTab({ data, save }: { data: Loaded<QuestionnaireView>; sa
       <h2>Что увидит агент</h2>
       <p className="ledger-radar-muted">Только диапазоны и признаки: без имён, NIF, адреса, номеров счетов, клиентов и точных сумм. По этим же
         диапазонам Ledger сверяет условия возможностей.</p>
+      <GapsNotice gaps={profileGaps(data.value.profile)} />
       <dl className="ledger-radar-lines">
-        {profileLines(data.value.profile).map(([label, text]) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}
+        {profileLines(data.value.profile).map(line => <div key={line.label} data-source={line.source === "нет данных" || line.source.startsWith("нет данных:")
+          ? "none" : undefined}><dt>{line.label}</dt>
+          <dd><span>{line.text}</span><span className="ledger-radar-source">Источник: {line.source}</span></dd></div>)}
       </dl>
       <Disclosure label="Задание агенту целиком">
         <pre className="ledger-radar-json">{data.value.task}</pre>
       </Disclosure>
     </section>
   </div>;
+}
+
+/** Key facts the profile lacks: conditions on them read «no data» — said before a search. */
+export function GapsNotice({ gaps }: { gaps: readonly string[] }) {
+  if (!gaps.length) return null;
+  return <Notice tone="warning" label="Не хватает ключевых фактов">Не хватает: {gaps.join(", ")}. Условия по ним будут «нет данных» — заполните
+    анкету до поиска.</Notice>;
 }
 
 function PersonFields({ label, value, set }: { label: string; value: Person; set(value: Person): void }) {
@@ -134,6 +155,10 @@ function QuestionnaireForm({ view, save }: { view: QuestionnaireView; save(form:
         <option value="">не указано</option>
         {Object.entries(tenureLabels).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
       </select>}</Field>
+      <Field label="Доход семьи: год" hint="Год, которого нет в расчётах Ledger (например, год режима ст. 93)">{control => <input {...control}
+        value={draft.incomeYear} inputMode="numeric" onChange={event => set("incomeYear")(event.target.value)} />}</Field>
+      <Field label="Доход семьи за год, €" hint="Со слов владельца: агенту — диапазоном по 5 000 €">{control => <input {...control}
+        value={draft.incomeAmount} inputMode="decimal" onChange={event => set("incomeAmount")(event.target.value)} />}</Field>
       {draft.tenure === "rent" && <>
         <Field label="Год договора аренды">{control => <input {...control} value={draft.contractYear} inputMode="numeric"
           onChange={event => set("contractYear")(event.target.value)} />}</Field>

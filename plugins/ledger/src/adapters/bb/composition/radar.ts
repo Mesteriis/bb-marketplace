@@ -20,6 +20,7 @@ import { ruleCatalog } from "../../../core/radar/catalog.ts";
 import { openRadarStore } from "../radar/store.ts";
 import { registerRadarTools } from "../radar/tools.ts";
 import { createMainThread } from "../radar/main-thread.ts";
+import { hideEarlierThreads, spawnVisibility, type VisibilityUpdate } from "../radar/visibility.ts";
 import { radarHeader } from "../../../core/radar/summary.ts";
 import { madridDay } from "../../../core/radar/schedule.ts";
 import type { AgentToolSelection } from "./agent-tools.ts";
@@ -33,6 +34,9 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
   /** R2: the family questionnaire of «IRPF», the figures of the calculations, the monthly regular payments for the rent. */
   family: FamilyStatusReader; calculations(): Promise<RadarCalculations>; payments(): Promise<RentPayment[]> }) {
   const store = openRadarStore(deps.db);
+  const updateVisibility: VisibilityUpdate = async (threadId, visibility) => {
+    await bb.sdk.threads.update({ threadId, visibility });
+  };
   const host = {
     db: deps.db, store, now: () => new Date(), newId: () => crypto.randomUUID(),
     delay: ms => new Promise(resolve => setTimeout(resolve, ms).unref?.()),
@@ -43,6 +47,8 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
       const thread = await bb.sdk.threads.spawn({
         projectId: request.projectId, providerId: request.providerId, model: request.model, prompt: request.prompt, title: request.title,
         environment: { type: "project-default" }, pluginMetadata: { radar: { role: request.role, requestId: request.requestId } },
+        // Hidden from BB's list unless «show the threads» is on: the owner reads the radar in Ledger.
+        visibility: spawnVisibility(store),
         // Without a provenance the server drops the provider and model and takes the project's defaults.
         executionInputSources: { providerId: "explicit", model: "explicit" },
         // A subthread of the main chat for history; its outcomes never wake the main chat, and it keeps its own lifecycle
@@ -75,12 +81,15 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
     await opportunityRunner.threadSettled(thread.id, "failed", error);
   });
   bb.background.schedule("radar-watch", radarWatchSchedule, async () => {
+    await hideEarlierThreads(store, updateVisibility, async threadId => {
+      await bb.sdk.threads.unpin({ threadId });
+    }).catch(() => null);
     await runner.tick();
     await main.announce();
     await main.archiveOld();
   });
   bb.background.schedule("radar-opportunity", radarWatchSchedule, () => opportunityRunner.tick());
-  const radar = createRadarOwner({ db: deps.db, store, runner, thresholds: deps.thresholds, now: () => new Date(), opportunityRuns: {
+  const radar = createRadarOwner({ db: deps.db, store, runner, thresholds: deps.thresholds, now: () => new Date(), updateVisibility, opportunityRuns: {
     active: opportunityRunner.active, shown: opportunityRunner.shown,
     proposals: runId => opportunities.proposals(runId).map(row => ({ id: row.id, title: row.opportunity.title, state: row.state, reason: row.reason })),
   } });
@@ -92,7 +101,8 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
       return { status: thread.status, archivedAt: thread.archivedAt, deletedAt: thread.deletedAt };
     },
     async spawn(request) {
-      const thread = await bb.sdk.threads.spawn({ ...request, environment: { type: "project-default" }, pinned: true,
+      // Not pinned, and hidden unless «show the threads» is on.
+      const thread = await bb.sdk.threads.spawn({ ...request, environment: { type: "project-default" }, visibility: spawnVisibility(store),
         pluginMetadata: { radar: { role: "main" } }, executionInputSources: { providerId: "explicit", model: "explicit" } });
       return { threadId: thread.id };
     },
@@ -129,6 +139,7 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
     return projects.map(project => ({ id: project.id, name: project.name })).slice(0, 200);
   }, { ensure: () => main.ensure(),
     header: async threadId => main.isMain(threadId) ? { main: true as const, today: madridDay(host.now()), header: await header() } : { main: false as const },
+    summary: async () => ({ today: madridDay(host.now()), header: await header() }),
     async open(threadId) {
       await bb.sdk.threads.open({ threadId, file: null });
     },

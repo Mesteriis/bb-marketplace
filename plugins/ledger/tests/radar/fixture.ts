@@ -41,6 +41,19 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
   const flaky = new Set<string>();
   const working = new Set<string>();
   const opened: string[] = [];
+  /** Threads hidden in BB's list; the visibility changes Ledger asked for; threads whose change BB refuses. */
+  const hidden = new Set<string>();
+  const updates: { threadId: string; visibility: string }[] = [];
+  const refuseUpdate = new Set<string>();
+  harness.inspection.sdk.stub("threads.update", ((args: any) => {
+    if (refuseUpdate.has(args.threadId)) throw new Error("BB refused");
+    updates.push({ threadId: args.threadId, visibility: args.visibility });
+    if (args.visibility === "hidden") hidden.add(args.threadId);
+    else hidden.delete(args.threadId);
+    return { id: args.threadId };
+  }) as never);
+  const unpinned: string[] = [];
+  harness.inspection.sdk.stub("threads.unpin", ((args: any) => { unpinned.push(args.threadId); return { id: args.threadId }; }) as never);
   harness.inspection.sdk.stub("threads.spawn", ((args: any) => {
     if (args.pluginMetadata?.radar?.role === "main") {
       const id = `main-${mains.length + 1}`;
@@ -54,7 +67,8 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
   harness.inspection.sdk.stub("threads.get", ((args: any) => {
     if (gone.has(args.threadId)) throw Object.assign(new Error("Thread not found"), { code: "not_found" });
     if (flaky.has(args.threadId)) throw new Error("BB is restarting");
-    return { id: args.threadId, status: working.has(args.threadId) ? "active" : "idle", archivedAt: archived.has(args.threadId) ? 1 : null, deletedAt: null };
+    return { id: args.threadId, status: working.has(args.threadId) ? "active" : "idle", archivedAt: archived.has(args.threadId) ? 1 : null, deletedAt: null,
+      visibility: hidden.has(args.threadId) ? "hidden" : "visible" };
   }) as never);
   harness.inspection.sdk.stub("threads.clearContext", ((args: any) => { cleared.push(args.threadId); return { ok: true }; }) as never);
   harness.inspection.sdk.stub("threads.send", ((args: any) => {
@@ -105,6 +119,7 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
   /** Lets the main chat's summary, refreshed in the background, settle. */
   const settle = () => new Promise(resolve => setImmediate(resolve)).then(() => new Promise(resolve => setImmediate(resolve)));
   return { bb, harness, call, relogin, db, saveRule, endRule, spawned, pushes, tool, requestOf, configure, fullRun, mains, sent, cleared, archived, gone,
+    hidden, updates, refuseUpdate, unpinned,
     flaky, working, opened, settle };
 }
 

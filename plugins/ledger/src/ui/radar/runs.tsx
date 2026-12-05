@@ -83,13 +83,14 @@ export function RunsBlock({ data, runNow, saveSettings, openThread, mainThread }
 }
 
 function SettingsForm({ settings, projects, save }: { settings: RadarSettings; projects: readonly { id: string; name: string }[];
-  save(settings: RadarSettings): Promise<void> }) {
+  save(settings: RadarSettings): Promise<{ updated: number; failed: number } | null> }) {
   const action = useAction();
   const [draft, setDraft] = useState(() => ({ ...settings, projectId: settings.projectId ?? "", weekday: String(settings.weekday),
     hour: String(settings.hour), urgentDays: String(settings.urgentDays), requestTtlMinutes: String(settings.requestTtlMinutes),
     domains: settings.domains.join(", "), opportunityWeekday: String(settings.opportunityWeekday), opportunityHour: String(settings.opportunityHour),
     opportunityUrgentDays: String(settings.opportunityUrgentDays), opportunityOpeningDays: String(settings.opportunityOpeningDays),
-    archiveAfterDays: settings.archiveAfterDays === null ? "" : String(settings.archiveAfterDays), announceRuns: settings.announceRuns }));
+    archiveAfterDays: settings.archiveAfterDays === null ? "" : String(settings.archiveAfterDays), announceRuns: settings.announceRuns,
+    showThreads: settings.showThreads }));
   const known = projects.some(row => row.id === draft.projectId) || !draft.projectId;
   const set = (key: keyof typeof draft) => (value: string | boolean) => setDraft(current => ({ ...current, [key]: value }));
   const number = (text: string, label: string, min: number, max: number) => {
@@ -99,7 +100,7 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
   return <form className="ledger-radar-block" aria-label="Настройки радара" onSubmit={event => {
     event.preventDefault();
     void action.run(async () => {
-      await save({ projectId: draft.projectId.trim() || null, providerId: draft.providerId.trim(), researcherModel: draft.researcherModel.trim(),
+      const visibility = await save({ projectId: draft.projectId.trim() || null, providerId: draft.providerId.trim(), researcherModel: draft.researcherModel.trim(),
         verifierModel: draft.verifierModel.trim(), weekday: number(draft.weekday, "День", 1, 7), hour: number(draft.hour, "Час", 0, 23),
         urgentDays: number(draft.urgentDays, "Порог срочности", 0, 90), requestTtlMinutes: number(draft.requestTtlMinutes, "Срок запроса", 10, 720),
         domains: draft.domains.split(/[\s,]+/u).map(item => item.trim().toLowerCase()).filter(Boolean),
@@ -107,9 +108,10 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
         opportunityHour: number(draft.opportunityHour, "Час поиска возможностей", 0, 23),
         opportunityUrgentDays: number(draft.opportunityUrgentDays, "Срочно до конца окна", 0, 90),
         opportunityOpeningDays: number(draft.opportunityOpeningDays, "Срочно до начала окна", 0, 30),
-        mainThreadId: settings.mainThreadId, announceRuns: draft.announceRuns,
+        mainThreadId: settings.mainThreadId, announceRuns: draft.announceRuns, showThreads: draft.showThreads,
         archiveAfterDays: draft.archiveAfterDays.trim() ? number(draft.archiveAfterDays, "Архив субтредов через", 1, 365) : null });
-      return "Сохранено.";
+      return visibility ? `Сохранено. Треды радара ${draft.showThreads ? "показаны" : "скрыты"}: ${visibility.updated}${
+        visibility.failed ? `, BB не изменил: ${visibility.failed}` : ""}.` : "Сохранено.";
     });
   }}>
     <h2>Настройки</h2>
@@ -149,6 +151,10 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
     <label className="ledger-radar-switch">
       <input type="checkbox" checked={draft.announceRuns} onChange={event => set("announceRuns")(event.target.checked)} />
       Писать в ленту основного чата о завершённых прогонах
+    </label>
+    <label className="ledger-radar-switch">
+      <input type="checkbox" checked={draft.showThreads} onChange={event => set("showThreads")(event.target.checked)} />
+      Показывать треды радара в списке BB (иначе они скрыты и открываются отсюда)
     </label>
     <div className="ledger-radar-actions"><Button type="submit" disabled={action.busy}>Сохранить настройки</Button></div>
     {action.feedback}

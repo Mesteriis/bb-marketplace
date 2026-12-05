@@ -11,7 +11,9 @@ export type RadarThreads = { ensure(): Promise<{ threadId: string; created: bool
   /** The main chat and the runs' subthreads: only these open from the radar's screen. */
   known(): ReadonlySet<string>;
   /** The header row of a thread: the radar's state in the main chat, nothing elsewhere. */
-  header(threadId: string): Promise<{ main: false } | { main: true; today: string; header: RadarHeaderView }> };
+  header(threadId: string): Promise<{ main: false } | { main: true; today: string; header: RadarHeaderView }>;
+  /** The same state for Ledger's own screens, whatever thread. */
+  summary(): Promise<{ today: string; header: RadarHeaderView }> };
 
 export function registerRadarRpc(bb: BbPluginApi, owner: RadarOwner, runner: RadarRunner, resolveActor: () => Actor,
   projects: () => Promise<{ id: string; name: string }[]>, threads: RadarThreads) {
@@ -39,6 +41,7 @@ export function registerRadarRpc(bb: BbPluginApi, owner: RadarOwner, runner: Rad
       return { ok: true };
     }),
     "radar.header": ({ threadId }) => run(() => threads.header(threadId)),
+    "radar.summary": () => run(() => threads.summary()),
     "radar.mainThread": () => run(async () => {
       try {
         return await threads.ensure();

@@ -12,6 +12,7 @@ import { Field } from "../kit/field.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import { momentText } from "./model.ts";
+import { GapsNotice } from "./profile.tsx";
 import { beneficiaryLabels, kindLabels, matchLabels, matchMarks, matchSummary, nextText, stateText, windowText } from "./opportunity-model.ts";
 
 export interface OpportunityActions {
@@ -23,11 +24,14 @@ export interface OpportunityActions {
 export type Loaded<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
 
 /** «Возможности»: the queue, in work, missed and decided, and the search started by hand. */
-export function OpportunitiesTab({ lists, actions, run, active, configured }: { lists: Loaded<OpportunityLists>; actions: OpportunityActions;
-  run(): Promise<void>; active: boolean; configured: boolean }) {
+export function OpportunitiesTab({ lists, actions, run, active, configured, gaps }: { lists: Loaded<OpportunityLists>; actions: OpportunityActions;
+  run(): Promise<void>; active: boolean; configured: boolean;
+  /** Key facts the profile lacks (the questionnaire's view); empty — none or not loaded. */
+  gaps: readonly string[] }) {
   const action = useAction();
   return <div className="ledger-radar-block">
     <Notice label="Ledger ничего не подаёт">Ledger ничего не подаёт и не применяет автоматически: заявки подаёте вы, расчёты не меняются.</Notice>
+    <GapsNotice gaps={gaps} />
     <div className="ledger-radar-actions">
       <Button rank="primary" disabled={action.busy || active || !configured}
         onClick={() => void action.run(async () => { await run(); return "Поиск запущен."; })}>Запустить поиск сейчас</Button>

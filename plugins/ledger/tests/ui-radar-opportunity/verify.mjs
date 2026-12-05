@@ -17,9 +17,9 @@ const scholarship = {
   kind: "scholarship", topic: "education", title: "Стипендия на обучение (синтетика)", summary: "Компенсация платы за учёбу в государственном вузе.",
   beneficiary: "spouse", program: "Beca Equitat (sintètica)", period: "2026/2027",
   conditions: [
-    { text: "Доход семьи из 2 человек ≤ 25 293 €", fact: "household_income", op: "lte", value: "2529300", who: null, members: 2, region: null },
-    { text: "Государственный вуз Каталонии", fact: "study_institution", op: "eq", value: "public", who: "spouse", members: null, region: "CT" },
-    { text: "Резидентство подтверждено", fact: "legal_residence", op: "eq", value: "yes", who: "spouse", members: null, region: null },
+    { text: "Доход семьи из 2 человек ≤ 25 293 €", fact: "household_income", op: "lte", value: "2529300", who: null, members: 2, region: null, incomeYear: 2025 },
+    { text: "Государственный вуз Каталонии", fact: "study_institution", op: "eq", value: "public", who: "spouse", members: null, region: "CT", incomeYear: null },
+    { text: "Резидентство подтверждено", fact: "legal_residence", op: "eq", value: "yes", who: "spouse", members: null, region: null, incomeYear: null },
   ],
   benefit: { minor: "120000", text: "До 1 200 € — плата за год по профилю (синтетика)." },
   window: { from: "2026-12-01", until: "2026-12-30" }, nextWindow: null,
@@ -92,6 +92,14 @@ test("возможности: анкета → запуск → находка �
   await screen.getByRole("tab", { name: "Профиль" }).click();
   const form = screen.getByRole("form", { name: "Анкета владельца" });
   await form.getByText("Хранится только в Ledger. Брак, доход супруга(и) и дети — из анкеты семьи в «IRPF»: в браке, детей: 0.", { exact: true }).waitFor();
+  // Before anything is filled: 2025 is the art. 93 year — no figure of Ledger, the gaps said beside the preview.
+  const preview = screen.getByRole("region", { name: "Что увидит агент" });
+  await preview.getByText("Не хватает: доход семьи за 2025 год, гражданство, вид резидентства. Условия по ним будут «нет данных» — заполните анкету до поиска.",
+    { exact: true }).waitFor();
+  const line = label => preview.locator(".ledger-radar-lines > div").filter({ has: page.getByText(label, { exact: true }) });
+  assert.deepEqual(await line("Доход за 2025").locator("dd > span").allTextContents(),
+    ["нет данных — особый режим ст. 93 LIRPF (модель 151), расчёта в Ledger нет", "Источник: нет данных"]);
+  assert.equal(await line("Доход за 2025").getAttribute("data-source"), "none");
   await widths(page, screen, "profile-empty");
   await form.getByLabel("Автономное сообщество").selectOption("CT");
   await form.getByLabel("Провинция").selectOption("08");
@@ -115,7 +123,6 @@ test("возможности: анкета → запуск → находка �
   await form.getByRole("checkbox", { name: "Учёба", exact: true }).check();
   await form.getByRole("button", { name: "Сохранить анкету" }).click();
   await form.getByText("Анкета сохранена.", { exact: true }).waitFor();
-  const preview = screen.getByRole("region", { name: "Что увидит агент" });
   await preview.getByText(`аренда, договор 2020–2024, 1${nb}000–1${nb}250${nb}€ в месяц`, { exact: true }).waitFor();
   await preview.getByText(`супруг(а): государственный вуз, Каталония, магистратура, с 2025/2026, 1${nb}000–2${nb}000${nb}€ в год`, { exact: true }).waitFor();
   assert.equal(await preview.getByText("1137", { exact: false }).count(), 0);
@@ -123,11 +130,26 @@ test("возможности: анкета → запуск → находка �
   await preview.getByText("Задание агенту целиком", { exact: true }).click();
   const task = await preview.locator("pre").textContent();
   assert.ok(task.includes("\"municipalitySet\":true") && !task.includes("Sintètic de Mar"), "задание без названия муниципалитета");
+  // The income of 2025 is still missing: said before the search is started.
+  await screen.getByRole("tab", { name: /^Возможности/u }).click();
+  const gap = "Не хватает: доход семьи за 2025 год. Условия по ним будут «нет данных» — заполните анкету до поиска.";
+  await screen.getByText(gap, { exact: true }).waitFor();
+  // The owner's word for 2025: a 5 000 € range, the source «анкета», no gap left.
+  await screen.getByRole("tab", { name: "Профиль" }).click();
+  await form.getByLabel("Доход семьи: год").fill("2025");
+  await form.getByLabel("Доход семьи за год, €").fill("22345,67");
+  await form.getByRole("button", { name: "Сохранить анкету" }).click();
+  await form.getByText("Анкета сохранена.", { exact: true }).waitFor();
+  await preview.getByText(`семья 20${nb}000–25${nb}000${nb}€ (со слов владельца), расчёта Ledger нет — особый режим ст. 93 LIRPF (модель 151), расчёта в Ledger нет`,
+    { exact: true }).waitFor();
+  assert.equal(await line("Доход за 2025").locator(".ledger-radar-source").textContent(), "Источник: анкета");
+  assert.equal(await preview.getByText("Не хватает:", { exact: false }).count(), 0);
   await widths(page, screen, "profile");
 
   // The search: started by hand, the researcher in a subthread of the main chat.
   await screen.getByRole("tab", { name: /^Возможности/u }).click();
   await screen.getByText("Новых подтверждённых возможностей нет.", { exact: true }).waitFor();
+  assert.equal(await screen.getByText(gap, { exact: true }).count(), 0);
   await screen.getByRole("status", { name: "Ledger ничего не подаёт" }).waitFor();
   await screen.getByRole("button", { name: "Запустить поиск сейчас" }).click();
   await screen.getByText("Поиск запущен.", { exact: true }).waitFor();

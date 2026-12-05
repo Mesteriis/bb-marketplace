@@ -16,9 +16,41 @@ function parsed<T>(schema: { safeParse(value: unknown): { success: true; data: T
   }
 }
 
+const parsedJson = (value: unknown) => {
+  try {
+    return JSON.parse(String(value)) as unknown;
+  } catch {
+    return null;
+  }
+};
+
+/** The journal record of the threads of settings stored before hidden threads: they are hidden once. */
+export const earlierThreadsAction = "radar.threadsHidePending";
+
 export function openRadarStore(db: ImportDatabase) {
   db.exec(radarTablesDdl);
   const now = () => new Date().toISOString();
+  const record = (actor: string, action: string, detail: unknown) => {
+    db.prepare(`INSERT INTO ${radarJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`).run(actor, now(), action, JSON.stringify(detail));
+  };
+  /**
+   * On a write path (opening, saving settings, the tick): settings stored before hidden threads (no `showThreads`) name
+   * their threads — the main chat and the runs' subthreads — in the journal once, before anything rewrites the
+   * settings, so a save or a new main chat cannot lose them.
+   */
+  function noteEarlierThreads() {
+    const row = db.prepare(`SELECT body FROM ${radarSettingsTable} WHERE id=1`).get();
+    if (!row || String(row.body).includes("\"showThreads\"")) return;
+    if (db.prepare(`SELECT 1 FROM ${radarJournalTable} WHERE action=? LIMIT 1`).get(earlierThreadsAction)) return;
+    const stored = parsedJson(row.body) as { mainThreadId?: unknown } | null;
+    const main = typeof stored?.mainThreadId === "string" ? stored.mainThreadId : null;
+    const runs = db.prepare(`SELECT body FROM ${radarRunsTable} ORDER BY started_at DESC, rowid DESC LIMIT 200`).all()
+      .flatMap(item => parsed(radarRun, item.body) ?? []);
+    const threads = [...new Set([main, ...runs.flatMap(run => [run.researcher?.threadId, run.verifier?.threadId])]
+      .filter((id): id is string => typeof id === "string"))];
+    record("radar", earlierThreadsAction, { main, threads });
+  }
+  noteEarlierThreads();
   return {
     findings(): Finding[] {
       return db.prepare(`SELECT body FROM ${radarFindingsTable} ORDER BY at DESC, rowid DESC`).all().flatMap(row => parsed(finding, row.body) ?? []);
@@ -61,23 +93,32 @@ export function openRadarStore(db: ImportDatabase) {
       if (!row) return defaultRadarSettings;
       // Settings stored before the owner's domains, or before the search of opportunities, read with the defaults of what
       // they lack.
+      // Settings stored before the threads were hidden (no `showThreads`): hidden threads and no records in the main
+      // chat — the owner reads the outcome in Ledger.
       try {
         const { projectId: _projectId, ...defaults } = defaultRadarSettings;
-        return radarSettings.safeParse({ ...defaults, ...JSON.parse(String(row.body)) }).data ?? defaultRadarSettings;
+        const stored = JSON.parse(String(row.body));
+        const hidden = stored && typeof stored === "object" && !("showThreads" in stored) ? { announceRuns: false, showThreads: false } : {};
+        return radarSettings.safeParse({ ...defaults, ...stored, ...hidden }).data ?? defaultRadarSettings;
       } catch {
         return defaultRadarSettings;
       }
     },
+    noteEarlierThreads,
+    /** Journal records of these actions, oldest first. */
+    journal(actions: readonly string[]): { action: string; detail: unknown }[] {
+      return db.prepare(`SELECT action, detail FROM ${radarJournalTable} WHERE action IN (${actions.map(() => "?").join(", ")}) ORDER BY sequence`)
+        .all(...actions).map(row => ({ action: String(row.action), detail: parsedJson(row.detail) }));
+    },
     saveSettings(value: RadarSettings) {
+      noteEarlierThreads();
       const body = JSON.stringify(radarSettings.parse(value));
       if (db.prepare(`SELECT body FROM ${radarSettingsTable} WHERE id=1`).get()?.body === body) return false;
       db.prepare(`INSERT INTO ${radarSettingsTable} (id, body, at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET body=excluded.body, at=excluded.at`)
         .run(body, now());
       return true;
     },
-    record(actor: string, action: string, detail: unknown) {
-      db.prepare(`INSERT INTO ${radarJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`).run(actor, now(), action, JSON.stringify(detail));
-    },
+    record,
   };
 }
 

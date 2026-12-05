@@ -65,13 +65,18 @@ export const radarSettings = z.strictObject({
   mainThreadId: z.string().min(1).max(256).nullable(),
   /** Archive a run's subthreads this many days after it finished; `null` — keep them (the default). */
   archiveAfterDays: z.int().min(1).max(365).nullable(),
-  /** Write a short record of every finished run into the main chat's timeline. */
+  /** Write a short record of every finished run into the main chat's timeline; off by default — the owner reads the
+   * outcome in Ledger. */
   announceRuns: z.boolean(),
+  /** Show the radar's threads (the main chat and the runs' subthreads) in BB's thread list; off by default — they are
+   * spawned hidden and open from Ledger. */
+  showThreads: z.boolean(),
 });
 export type RadarSettings = z.output<typeof radarSettings>;
 export const defaultRadarSettings: RadarSettings = { projectId: null, providerId: "claude-code", researcherModel: "claude-sonnet-5-5",
   verifierModel: "claude-opus-5-5", weekday: 1, hour: 7, urgentDays: 21, requestTtlMinutes: 120, domains: [],
-  opportunityWeekday: 4, opportunityHour: 7, opportunityUrgentDays: 21, opportunityOpeningDays: 7, mainThreadId: null, archiveAfterDays: null, announceRuns: true };
+  opportunityWeekday: 4, opportunityHour: 7, opportunityUrgentDays: 21, opportunityOpeningDays: 7, mainThreadId: null, archiveAfterDays: null, announceRuns: false,
+  showThreads: false };
 
 /** `not_configured` — the schedule came, but no BB project is chosen for the agents' threads. */
 /** `skipped` — the schedule came while another run was going. */
@@ -184,6 +189,8 @@ export const radarRpcSchemas = {
   },
   /** Opens a radar thread (the main chat or a run's subthread) in BB. */
   "radar.openThread": { input: z.strictObject({ threadId: z.string().min(1).max(256) }), output: z.strictObject({ ok: z.boolean() }) },
+  /** The radar's current state for Ledger's own screens («Фискальный радар», «Обзор»): the header row's data. */
+  "radar.summary": { input: z.strictObject({}), output: z.strictObject({ today: day, header: radarHeaderView }) },
   /** The main chat's header row: the radar's current state, or `main: false` for any other thread. */
   "radar.header": { input: z.strictObject({ threadId: z.string().min(1).max(256) }), output: z.discriminatedUnion("main", [
     z.strictObject({ main: z.literal(false) }),
@@ -193,6 +200,8 @@ export const radarRpcSchemas = {
   "radar.mainThread": { input: z.strictObject({}), output: z.strictObject({ threadId: z.string(), created: z.boolean() }) },
   /** Start the watch now; refused while one runs. */
   "radar.runNow": { input: z.strictObject({}), output: radarRun },
-  "radar.saveSettings": { input: radarSettings, output: z.strictObject({ settings: radarSettings, changed: z.boolean() }) },
+  /** `visibility` — «show the threads» changed: how many existing radar threads took it and how many BB refused. */
+  "radar.saveSettings": { input: radarSettings, output: z.strictObject({ settings: radarSettings, changed: z.boolean(),
+    visibility: z.strictObject({ updated: z.int().nonnegative(), failed: z.int().nonnegative() }).nullable() }) },
 } as const;
 export type RadarRunsView = z.output<(typeof radarRpcSchemas)["radar.runs"]["output"]>;

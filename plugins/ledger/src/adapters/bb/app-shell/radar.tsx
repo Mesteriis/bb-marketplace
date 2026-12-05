@@ -30,8 +30,10 @@ function RadarData({ call }: Pick<LedgerScreenProps, "call">) {
     opportunitySchemas["radar.opportunities"].output.parse(await call("radar.opportunities", {})));
   const { data: questionnaire, refresh: refreshQuestionnaire } = useFinanceData(async () =>
     opportunitySchemas["radar.questionnaire"].output.parse(await call("radar.questionnaire", {})));
-  const refreshAll = () => Promise.all([refreshFindings(), refreshRuns(), refreshOpportunities()]);
-  return <RadarScreen findings={findings} runs={runs} opportunities={opportunities} questionnaire={questionnaire}
+  const { data: summary, refresh: refreshSummary } = useFinanceData(async () =>
+    schemas["radar.summary"].output.parse(await call("radar.summary", {})));
+  const refreshAll = () => Promise.all([refreshFindings(), refreshRuns(), refreshOpportunities(), refreshSummary()]);
+  return <RadarScreen findings={findings} summary={summary} runs={runs} opportunities={opportunities} questionnaire={questionnaire}
     openThread={async threadId => {
       await explained(call("radar.openThread", { threadId }));
     }}
@@ -76,7 +78,8 @@ function RadarData({ call }: Pick<LedgerScreenProps, "call">) {
       await refreshAll();
     }}
     saveSettings={async settings => {
-      await explained(call("radar.saveSettings", settings));
+      const result = schemas["radar.saveSettings"].output.parse(await explained(call("radar.saveSettings", settings)));
       await refreshAll();
+      return result.visibility;
     }} />;
 }

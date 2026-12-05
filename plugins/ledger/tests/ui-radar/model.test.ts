@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Finding } from "../../src/core/radar/model.ts";
-import { effectText, ruleDraft, runLine, unbroken } from "../../src/ui/radar/model.ts";
+import { effectText, radarSummaryLine, ruleDraft, runLine, unbroken } from "../../src/ui/radar/model.ts";
 
 const source = { url: "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2026-90001", authority: "BOE", publicationId: "BOE-A-2026-90001",
   publishedOn: "2026-12-10", quote: "600 euros." };
@@ -59,4 +59,12 @@ test("черновики версии ссылаются на публикаци
   assert.equal(draft(confirmed).basis, "lex posterior: BOE-A-2027-90020");
   assert.equal(draftFinal(confirmed, { unitLimitMinor: "60000", annualCapMinor: "2500000", priority: 1 }).source,
     "Радар: BOE-A-2027-90020 https://www.boe.es/diario_boe/txt.php?id=BOE-A-2027-90020");
+});
+
+test("сводка радара одной строкой — для экрана радара и карточки «Обзора»", () => {
+  const header = { runs: [], laws: [{ id: "f1", title: "Закон", legal: "вступил в силу", from: "2027-01-01" }], provisional: [], missed: [],
+    opportunities: [{ id: "o1", title: "Стипендия", place: "queue", window: { from: null, until: "2026-10-30" }, match: "met" },
+      { id: "o2", title: "Аренда", place: "in_progress", window: { from: null, until: null }, match: "unknown" }],
+    deadlines: [{ id: "o1", title: "Стипендия", on: "2026-10-30", what: "filing" }] } as never;
+  assert.equal(radarSummaryLine(header), "законы в очереди 1 · возможности в очереди 1, в работе 1 · ближайший срок 30.10.2026");
 });

@@ -115,6 +115,10 @@ test("радар: запуск → находки → вердикты → оч�
   await reloaded.getByText("Слух из блога — Нет источника на разрешённом домене.", { exact: true }).waitFor();
   await widths(page, reloaded, "runs");
 
+  // The radar's threads are hidden in BB: spawned so, the main chat not pinned; the summary of its header is on the screen.
+  assert.deepEqual([...mains, ...spawned.map(row => row.args)].map(args => [args.visibility, args.pinned]), [["hidden", undefined], ["hidden", undefined], ["hidden", undefined]]);
+  await reloaded.getByRole("region", { name: "Сводка радара" }).getByText("законы в очереди 2 · возможности в очереди 0, в работе 0", { exact: false }).waitFor();
+
   // The queue: only verified findings, each with the actions of its legal status.
   await reloaded.getByRole("tab", { name: /^Изменения законов/u }).click();
   const queue = reloaded.getByRole("region", { name: "Очередь" });
