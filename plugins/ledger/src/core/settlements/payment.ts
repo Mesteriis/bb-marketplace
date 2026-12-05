@@ -1,6 +1,9 @@
 // A receipt spread over a client's open invoices: the owner's allocation, or a proposal «по старшим счетам». What the
 // invoices do not take is the client's advance, never a refusal.
 
+/** Invoice numbers in their natural order (2 before 10); one collator, not one per comparison. */
+const byNumber = new Intl.Collator("ru", { numeric: true }).compare;
+
 export class SettlementError extends Error {
   readonly code: "invalid" | "conflict" | "not_found";
 
@@ -14,7 +17,7 @@ export type OpenInvoice = { invoiceId: string; date: string; number: string; res
 export type Allocation = { invoiceId: string; minor: string };
 
 const oldestFirst = (a: OpenInvoice, b: OpenInvoice) =>
-  a.date.localeCompare(b.date) || a.number.localeCompare(b.number, "ru", { numeric: true }) || a.invoiceId.localeCompare(b.invoiceId);
+  a.date.localeCompare(b.date) || byNumber(a.number, b.number) || a.invoiceId.localeCompare(b.invoiceId);
 
 /** The oldest invoices first, each up to its rest; the remainder is the advance. */
 export function proposeAllocation(open: readonly OpenInvoice[], total: bigint) {

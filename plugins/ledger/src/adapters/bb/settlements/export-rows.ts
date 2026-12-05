@@ -4,6 +4,7 @@ import type { ImportDatabase } from "../import.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { settlementPayment } from "../../../core/settlements/contract.ts";
 import { paymentUnlinksTable, settlementPaymentsTable } from "./schema.ts";
+import { parseBody } from "../parsed-body.ts";
 
 export function settlementPaymentRows(db: ImportDatabase, account: string, from: string, until: string) {
   if (!db.prepare(`SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='${settlementPaymentsTable}'`).get()) return [];
@@ -14,7 +15,7 @@ export function settlementPaymentRows(db: ImportDatabase, account: string, from:
   if (!payments.length) return [];
   const invoices = new Map(readInvoiceCatalog(db).invoices.map(row => [row.id, row]));
   return payments.flatMap(row => {
-    const payment = settlementPayment.parse(JSON.parse(String(row.body)));
+    const payment = parseBody(settlementPayment, row.body);
     const base = { account: payment.account, id: payment.operationId, date: payment.date, currency: payment.currency, description: String(row.description) };
     const fee = BigInt(payment.feeMinor);
     const lines = payment.allocations.map((allocation, index) => {

@@ -17,6 +17,8 @@ import { advanceOffsetsTable, legacyUnlinksTable, paymentUnlinksTable, settlemen
 import { legacyUnlinked } from "./legacy.ts";
 import { randomUUID } from "node:crypto";
 import { openInvoiceDocuments } from "../invoices/documents.ts";
+/** Invoice numbers in their natural order (2 before 10); one collator, not one per comparison. */
+const byNumber = new Intl.Collator("ru", { numeric: true }).compare;
 
 type Actor = { id: string };
 type Scope = { clientId: string; contractId: string };
@@ -41,14 +43,16 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
    * currency it was issued in when the contract's settlement moves to another one: a payment never crosses it).
    */
   function openInvoices(scope: Scope, currency?: string): (OpenInvoice & { totalMinor: string })[] {
-    const moves = storedMoves(db, scope);
+    // Each invoice's rest in one pass over the contract's moves (tech audit 23: not a pass per invoice).
+    const rests = new Map<string, bigint>();
+    for (const move of storedMoves(db, scope)) if (move.invoiceId) rests.set(move.invoiceId, (rests.get(move.invoiceId) ?? 0n) + BigInt(move.minor));
     return readInvoiceCatalog(db).invoices.filter(row => row.clientId === scope.clientId && row.contractId === scope.contractId && row.state === "issued"
       && (currency === undefined || row.currency === currency))
       // The number as the owner reads it: the series number when the contract has one (K1b).
       .map(row => ({ invoiceId: row.id, number: row.reference ?? row.number, date: row.issuedOn, totalMinor: row.totalMinor,
-        restMinor: invoiceRestOf(moves, row.id).toString() }))
+        restMinor: (rests.get(row.id) ?? 0n).toString() }))
       .filter(row => BigInt(row.restMinor) > 0n)
-      .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number, "ru", { numeric: true }));
+      .sort((a, b) => a.date.localeCompare(b.date) || byNumber(a.number, b.number));
   }
 
   const activePayment = db.prepare(`SELECT p.id FROM ${settlementPaymentsTable} p

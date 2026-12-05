@@ -8,8 +8,12 @@ import {
 import { openBillingStore } from "../billing/store.ts";
 import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
 import type { ImportDatabase } from "../import.ts";
+import { dataVersion } from "../data-version.ts";
 import { invoiceFilesTable, invoiceRectificationsTable, invoiceSeriesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
 import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
+import { parseBody } from "../parsed-body.ts";
+/** Invoice numbers in their natural order (2 before 10); one collator, not one per comparison. */
+const byNumber = new Intl.Collator("ru", { numeric: true }).compare;
 
 const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
@@ -55,7 +59,23 @@ export type InvoiceCatalog = {
   manual: Map<string, ManualInvoice>;
 };
 
+const remembered = new WeakMap<object, { version: string; catalog: InvoiceCatalog }>();
+
+/**
+ * Every invoice of the profile as one catalog. Reads never write: the catalog is kept per database version (this
+ * connection's writes and those of another connection, data-version.ts) and read again only after a change
+ * (tech audit 23). Consumers never change it.
+ */
 export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
+  const version = dataVersion(db);
+  const memo = remembered.get(db);
+  if (memo && memo.version === version) return memo.catalog;
+  const catalog = buildInvoiceCatalog(db);
+  remembered.set(db, { version, catalog });
+  return catalog;
+}
+
+function buildInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
   const registry = contracts(db);
   const invoices: InvoiceView[] = [];
   // K1b: each contract's series code; a whole number of the contract and year reads as `<code>/<year>/<n>`.
@@ -147,23 +167,23 @@ export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
   const domestic = domesticClients(db);
   if (tableExists(db, invoicesTable)) {
     const voids = new Map(db.prepare(`SELECT invoice_id, body FROM ${invoiceVoidsTable}`).all()
-      .map(row => [String(row.invoice_id), invoiceVoid.parse(JSON.parse(String(row.body)))]));
+      .map(row => [String(row.invoice_id), parseBody(invoiceVoid, row.body)]));
     const files = new Map(db.prepare(`SELECT invoice_id, count(*) AS n FROM ${invoiceFilesTable} GROUP BY invoice_id`).all()
       .map(row => [String(row.invoice_id), Number(row.n)]));
     const corrections = new Map<string, InvoiceRectification[]>();
     if (tableExists(db, invoiceRectificationsTable)) {
       for (const row of db.prepare(`SELECT body FROM ${invoiceRectificationsTable} ORDER BY rowid`).all()) {
-        const record = invoiceRectification.parse(JSON.parse(String(row.body)));
+        const record = parseBody(invoiceRectification, row.body);
         corrections.set(record.invoiceId, [...corrections.get(record.invoiceId) ?? [], record]);
       }
     }
     for (const row of db.prepare(`SELECT id, body FROM ${invoicesTable} ORDER BY id`).all()) {
-      const invoice = manualInvoice.parse(JSON.parse(String(row.body)));
+      const invoice = parseBody(manualInvoice, row.body);
       manual.set(manualInvoiceId(invoice.id), invoice);
       invoices.push(manualView(invoice, voids.get(invoice.id) ?? null, files.get(invoice.id) ?? 0, domestic(invoice.fields.clientId),
         codes.get(invoice.fields.contractId) ?? null, corrections.get(invoice.id) ?? []));
     }
   }
-  invoices.sort((a, b) => b.issuedOn.localeCompare(a.issuedOn) || b.number.localeCompare(a.number, "ru", { numeric: true }) || a.id.localeCompare(b.id));
+  invoices.sort((a, b) => b.issuedOn.localeCompare(a.issuedOn) || byNumber(b.number, a.number) || a.id.localeCompare(b.id));
   return { invoices, manual };
 }

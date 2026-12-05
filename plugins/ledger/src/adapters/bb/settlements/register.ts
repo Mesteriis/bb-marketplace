@@ -10,6 +10,7 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { movesOf, retiredDocuments, type Move, type SettlementDocument } from "../../../core/settlements/posting.ts";
 import { decisionFilter, numberIdentity, numberKey, waitingBesidePair, type NumberChoice } from "../../../core/settlements/numbers.ts";
 import type { ImportDatabase } from "../import.ts";
+import { dataVersion } from "../data-version.ts";
 import { importedInvoiceId, issuedInvoiceId, readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
 import { invoiceTablesDdl } from "../invoices/schema.ts";
 import { advanceWithVat, withoutVat } from "../invoices/billing-vat.ts";
@@ -17,6 +18,7 @@ import {
   advanceOffsetsTable, legacyTermsTable, legacyUnlinksTable, moveOf, paymentUnlinksTable, settlementMovesTable, settlementPaymentsTable, settlementRepairsTable, settlementTablesDdl,
   numberDecisionsTable,
 } from "./schema.ts";
+import { parseBody } from "../parsed-body.ts";
 
 const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
@@ -109,16 +111,16 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
   }
   if (tableExists(db, settlementPaymentsTable)) {
     const unlinks = new Map(db.prepare(`SELECT payment_id, body FROM ${paymentUnlinksTable}`).all()
-      .map(row => [String(row.payment_id), paymentUnlink.parse(JSON.parse(String(row.body)))]));
+      .map(row => [String(row.payment_id), parseBody(paymentUnlink, row.body)]));
     for (const row of db.prepare(`SELECT body FROM ${settlementPaymentsTable} ORDER BY id`).all()) {
-      const payment = settlementPayment.parse(JSON.parse(String(row.body)));
+      const payment = parseBody(settlementPayment, row.body);
       const unlink = unlinks.get(payment.id);
       documents.push({ kind: "payment", id: payment.id, clientId: payment.clientId, contractId: payment.contractId, currency: payment.currency,
         account: payment.account, operationId: payment.operationId, date: payment.date, feeMinor: payment.feeMinor,
         allocations: payment.allocations, advanceMinor: payment.advanceMinor, ...unlink ? { unlinked: { id: unlink.id, on: unlink.on } } : {} });
     }
     for (const row of db.prepare(`SELECT body FROM ${advanceOffsetsTable} ORDER BY id`).all()) {
-      const offset = advanceOffset.parse(JSON.parse(String(row.body)));
+      const offset = parseBody(advanceOffset, row.body);
       documents.push({ kind: "offset", id: offset.id, clientId: offset.clientId, contractId: offset.contractId, currency: offset.currency,
         date: offset.on, invoiceId: offset.invoiceId, minor: offset.minor });
     }
@@ -158,8 +160,19 @@ function writer(db: ImportDatabase, postedAt: string) {
  * even if its document now gives another move — the check shows that and a correction confirmed by the owner fixes
  * it. Returns how many moves were written.
  */
+const posted = new WeakMap<object, string>();
+const checked = new WeakMap<object, { version: string; check: ReturnType<typeof computeCheck> }>();
+
 export function postSettlements(db: ImportDatabase, postedAt: string) {
   openSettlementTables(db);
+  // Nothing changed since the last posting that wrote nothing: there is nothing to post (tech audit 23).
+  if (posted.get(db) === dataVersion(db)) return 0;
+  const written = postOnce(db, postedAt);
+  if (!written) posted.set(db, dataVersion(db));
+  return written;
+}
+
+function postOnce(db: ImportDatabase, postedAt: string) {
   const { documents } = settlementDocuments(db);
   const distribution = movesOf(documents);
   const { moves } = postingOf(insertionOrder(db), distribution.moves, postedAt.slice(0, 10), retiredDocuments(documents),
@@ -171,6 +184,16 @@ export function postSettlements(db: ImportDatabase, postedAt: string) {
 
 /** «Регистр = пересчёт из документов»: missing, extra, changed moves and invoices paid beyond their amount; repairs nothing. */
 export function checkSettlements(db: ImportDatabase) {
+  // A read: kept per database version, recomputed only after a change (tech audit 23).
+  const version = dataVersion(db);
+  const memo = checked.get(db);
+  if (memo && memo.version === version) return memo.check;
+  const check = computeCheck(db);
+  checked.set(db, { version, check });
+  return check;
+}
+
+function computeCheck(db: ImportDatabase) {
   const { documents, unassigned, duplicates, conflicts, catalog } = settlementDocuments(db);
   const stored = insertionOrder(db);
   const { moves, unassigned: payments } = movesOf(documents);

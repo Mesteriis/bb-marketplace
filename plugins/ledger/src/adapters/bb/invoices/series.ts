@@ -13,6 +13,7 @@ import { SettlementError } from "../../../core/settlements/payment.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { invoiceRectificationsTable, invoiceSeriesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
+import { parseBody } from "../parsed-body.ts";
 
 const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
@@ -42,7 +43,7 @@ export function openInvoiceSeries(db: ImportDatabase, now: () => string) {
   function manual(contractId: string) {
     if (!tableExists(db, invoicesTable)) return [];
     return db.prepare(`SELECT body FROM ${invoicesTable} WHERE state='issued'`).all()
-      .map(row => manualInvoice.parse(JSON.parse(String(row.body))))
+      .map(row => parseBody(manualInvoice, row.body))
       .filter(row => row.fields.contractId === contractId)
       .map(row => ({ year: row.number?.year ?? Number(row.fields.issuedOn.slice(0, 4)), n: row.number?.n ?? whole(row.fields.number),
         issuedOn: row.fields.issuedOn, ledger: Boolean(row.number) }));
@@ -59,9 +60,9 @@ export function openInvoiceSeries(db: ImportDatabase, now: () => string) {
   function rectifying(code: string) {
     const numbers = [
       ...tableExists(db, invoiceVoidsTable) ? db.prepare(`SELECT body FROM ${invoiceVoidsTable}`).all()
-        .map(row => invoiceVoid.parse(JSON.parse(String(row.body))).number).flatMap(number => number ? [number] : []) : [],
+        .map(row => parseBody(invoiceVoid, row.body).number).flatMap(number => number ? [number] : []) : [],
       ...tableExists(db, invoiceRectificationsTable) ? db.prepare(`SELECT body FROM ${invoiceRectificationsTable}`).all()
-        .map(row => invoiceRectification.parse(JSON.parse(String(row.body))).number) : [],
+        .map(row => parseBody(invoiceRectification, row.body).number) : [],
     ];
     return numbers.filter(number => number.code === code);
   }

@@ -13,6 +13,8 @@ import { invoiceOriginals } from "../invoices/originals.ts";
 import { openInvoicePrints } from "../invoices/prints.ts";
 import { manualSales } from "../spain-tax/manual-sales.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
+/** Invoice numbers in their natural order (2 before 10); one collator, not one per comparison. */
+const byNumber = new Intl.Collator("ru", { numeric: true }).compare;
 
 export function issuedBilling(store: ReturnType<typeof openBillingStore>, registry: ReturnType<typeof createRegistryStore>,
   owner: Actor, config: ReturnType<typeof ledgerConfig>, db?: ImportDatabase): BillingExportPort {
@@ -121,7 +123,7 @@ function ledgerDocuments(db: ImportDatabase, contractId: string, from: string, u
         taxableBaseMinor: base.toString(), vatMinor: (BigInt(row.amountMinor) - base).toString(), tax: null, contractRate: null, originals: pdf(row.id) });
     }
   }
-  return rows.sort((a, b) => a.documentOn.localeCompare(b.documentOn) || a.number.localeCompare(b.number, "ru", { numeric: true }));
+  return rows.sort((a, b) => a.documentOn.localeCompare(b.documentOn) || byNumber(a.number, b.number));
 }
 
 const money = (minor: string, currency: string) => {

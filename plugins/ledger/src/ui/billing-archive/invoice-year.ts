@@ -6,6 +6,8 @@ import { reconciliationInvoiceNumber } from "../../core/reconciliation/invoice.t
 import { formatDay, monthTitle } from "../kit/dates.ts";
 import { amount } from "../kit/money.ts";
 import type { Resource } from "./controls.ts";
+/** Invoice numbers in their natural order (2 before 10); one collator, not one per comparison. */
+const byNumber = new Intl.Collator("ru", { numeric: true }).compare;
 
 type Saved = z.infer<(typeof billingSchemas)["billing.version"]["output"]>;
 type Document = z.infer<(typeof billingSchemas)["billing.documents"]["output"]>[number];
@@ -114,7 +116,7 @@ export function invoiceRows({ year, outgoing, imported, balances, issuedArchive,
       invoice: true, open: { kind: "imported", invoice },
     });
   }
-  return rows.sort((a, b) => b.month.localeCompare(a.month) || b.number.localeCompare(a.number, "ru", { numeric: true }));
+  return rows.sort((a, b) => b.month.localeCompare(a.month) || byNumber(b.number, a.number));
 }
 
 /** The year's total of invoices, one figure per currency, the currency with the larger sum first. */
