@@ -1,11 +1,11 @@
 // The printed PDF of an issued invoice, a rectifying invoice and a document at an invoice (K1c): made once, when the
 // record is written (or on the first print of a record written before), kept with its checksum; a print again gives the
-// same file. Forms: core/invoices/forms.ts; the PDF: the plugin's text generator (billing/pdf.ts).
+// same file. Forms: core/invoices/forms.ts; the PDF: billing/pdf.ts with the embedded DejaVu Sans subset.
 import { documentForm, invoiceForm, rectificationForm, type FormParties, type Party } from "../../../core/invoices/forms.ts";
 import { invoiceDocument, invoiceRectification, invoiceVoid, type InvoiceView } from "../../../core/invoices/model.ts";
 import { formatInvoiceNumber, parseInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
-import { textPdf } from "../billing/pdf.ts";
+import { documentPdf, UnprintableError } from "../billing/pdf.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { readInvoiceCatalog } from "./catalog.ts";
@@ -88,7 +88,13 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     if (kept) return kept;
     const made = form(id);
     if (!made) throw new SettlementError("not_found", "Документ для печати не найден.");
-    const bytes = textPdf(made.lines, true);
+    let bytes: Buffer;
+    try {
+      bytes = documentPdf(made.lines);
+    } catch (error) {
+      if (error instanceof UnprintableError) throw new SettlementError("invalid", error.message);
+      throw error;
+    }
     const body = { id, name: made.name, sha256: sha256(bytes), bytes: bytes.length, printedAt: now() };
     db.prepare(`INSERT INTO ${invoicePrintsTable} (id, body, pdf) VALUES (?, ?, ?)`).run(id, JSON.stringify(body), bytes);
     return { name: made.name, sha256: body.sha256, bytes };
