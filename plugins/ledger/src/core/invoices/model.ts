@@ -59,6 +59,8 @@ export const lineKindOf = (line: Pick<InvoiceLine, "kind" | "compensation">): In
 
 const invoiceFieldsShape = {
   clientId: id, contractId: id, issuedOn: z.iso.date(), period: invoicePeriod.nullable(),
+  /** The date of the operation (devengo) when it is not the issue's (tax audit 20): it prints, and 303/349 count by it. */
+  operationOn: z.iso.date().nullable().optional(),
   currency: z.enum(invoiceCurrencies), lines: z.array(invoiceLine).min(1).max(100), note: z.string().trim().max(2000),
 };
 type FieldsBase = { lines: InvoiceLine[] };
@@ -71,6 +73,9 @@ const linesAgree = <T extends z.ZodType<FieldsBase>>(schema: T) => schema.refine
   .refine(value => new Set(value.lines.flatMap(line => line.compensation ? [JSON.stringify(line.compensation)] : [])).size
   === value.lines.filter(line => line.compensation).length, { message: "Расход указан в счёте дважды." })
   .refine(value => value.lines.every(line => line.rate === undefined || line.vat === "domestic"), { message: "Ставка IVA — только у строки с IVA." })
+  .refine(value => !(value as { operationOn?: string | null; issuedOn?: string }).operationOn
+    || (value as { operationOn: string }).operationOn <= (value as { issuedOn: string }).issuedOn,
+  { message: "Дата операции позже даты выпуска: счёт на аванс в Ledger пока не выпускается." })
   .refine(value => value.lines.reduce((sum, line) => sum + BigInt(line.minor) + (line.vat === "domestic" ? BigInt(vatOf(line.minor, line.rate ?? "21")) : 0n), 0n)
     <= maxInvoiceMinor, { message: "Итог счёта не больше 999 999 999,99." });
 /** What the owner enters for an invoice: lines and dates, never a number — Ledger gives it at issue (K1b). */
@@ -162,6 +167,8 @@ export const invoiceView = z.strictObject({
   number: z.string(), year: z.int(), issuedOn: z.iso.date(),
   /** `period_end` — an invoice carried over without an issue date is dated the period's last day, as IVA counts it. */
   dated: z.enum(["issued", "period_end"]), period: z.string().nullable(), currency: z.string(), totalMinor: z.string(),
+  /** The operation's date (devengo) when the invoice names one apart from its issue (tax audit 20). */
+  operationOn: z.iso.date().optional(),
   state: z.enum(["draft", "issued", "void"]), voided: z.strictObject({ id: z.string(), on: z.iso.date(), reason: z.string(),
     /** The rectifying invoice: its number (`ACME/2026/R/1`) and signed sum. */
     reference: z.string().optional(), amountMinor: z.string().optional(),
@@ -241,6 +248,7 @@ export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, f
     id: `manual:${invoice.id}`, source: "manual", clientId: fields.clientId, contractId: fields.contractId, number,
     ...reference ? { reference } : {},
     year: Number(fields.issuedOn.slice(0, 4)), issuedOn: fields.issuedOn, dated: "issued", period: fields.period, currency: fields.currency,
+    ...fields.operationOn ? { operationOn: fields.operationOn } : {},
     totalMinor: (base + iva).toString(), state: voided || last ? "void" : invoice.state,
     voided: voided ? { id: voided.id, on: voided.on, reason: voided.reason,
       ...voided.number ? { reference: formatInvoiceNumber({ ...voided.number, rectification: true }) } : {},

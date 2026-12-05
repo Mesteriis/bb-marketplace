@@ -183,3 +183,47 @@ test("аудит K1-13: на счёте клиенту — блок оплаты
   assert.deepEqual(lines.slice(lines.indexOf("Forma de pago: transferencia bancaria")),
     ["Forma de pago: transferencia bancaria", "IBAN: ES7921000813610123456789", "BIC: BBVAESMMXXX", "Vencimiento: 16/12/2026"]);
 });
+
+test("налоговый аудит 20: услуга 30.09, период 09.2026, выпуск 20.10 — дата операции печатается, 303/349 III квартала, предупреждение о сроке до 15.10", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call } = stand;
+  await stand.startEmptyYear(2026, "deal");
+  const fields = { clientId: "client", contractId: "deal", issuedOn: "2026-10-20", operationOn: "2026-09-30", period: "2026-09", currency: "EUR",
+    note: "", lines: [{ description: "Consultoría prestada el 30.09.2026", minor: "10000", vat: "client" }] };
+  const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields });
+  const id = draft.id.slice("manual:".length);
+  const preview = await call("invoices.previewIssue", { id });
+  assert.deepEqual(preview.warnings, ["Срок выставления — до 15.10.2026 (ст. 11 RD 1619/2012: до 16-го числа месяца после операции 30.09.2026): счёт выставляется с опозданием."]);
+  const issued = await call("invoices.issue", { id, confirmation: preview.token });
+  const printed = await pdfOf(call, issued.id);
+  for (const line of ["Fecha de expedición: 20/10/2026 | Periodo: 2026-09", "Fecha de operación: 30/09/2026"]) assert.ok(shown(printed, line), line);
+  const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
+  assert.deepEqual(third.form349.rows.map((row: any) => row.baseMinor), ["10000"]);
+  assert.deepEqual(third.rows.filter((row: any) => row.kind === "sale").map((row: any) => [row.date, row.baseMinor]), [["2026-09-30", "10000"]]);
+  const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual([fourth.rows.filter((row: any) => row.kind === "sale"), fourth.form349.rows], [[], []]);
+  // The operation is not after the issue, and not in a filed quarter.
+  const later = { ...fields, issuedOn: "2026-10-21", operationOn: "2026-10-22" };
+  await assert.rejects(call("invoices.createDraft", { requestId: randomUUID(), fields: later }), { code: "invalid" });
+});
+
+test("налоговый аудит 20: дата операции в поданном квартале — выпуск отклоняется; период раньше месяца выпуска без даты операции — предупреждение", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call } = stand;
+  await stand.startEmptyYear(2026, "deal");
+  const fields = { clientId: "client", contractId: "deal", issuedOn: "2026-10-20", period: "2026-09", currency: "EUR",
+    note: "", lines: [{ description: "Consultoría", minor: "10000", vat: "client" }] };
+  const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields });
+  const preview = await call("invoices.previewIssue", { id: draft.id.slice("manual:".length) });
+  assert.deepEqual(preview.warnings, ["Период работ 2026-09 раньше месяца выпуска, а дата операции не задана: в 303 и 349 продажа идёт по дате выпуска 20.10.2026."]);
+  const period = "p2026-3";
+  await call("taxArchive.add", { kind: "period", id: period, taxpayerId: "biz", year: 2026, code: "3T" });
+  await call("taxArchive.add", { kind: "document", id: `${period}-303`, periodId: period, name: "303-3T.pdf", contentType: "application/pdf",
+    contentBase64: "YWJj", issuedOn: "2026-10-15" });
+  await call("taxArchive.add", { kind: "declaration", id: `${period}-d303`, periodId: period, model: "303", formVersion: "2026",
+    documentId: `${period}-303`, filingYear: 2026, filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+  const filed = await call("invoices.createDraft", { requestId: randomUUID(), fields: { ...fields, operationOn: "2026-09-30" } });
+  const id = filed.id.slice("manual:".length);
+  await assert.rejects(call("invoices.previewIssue", { id }), { code: "invalid",
+    message: "III квартал 2026 подан (303): дата операции 30.09.2026 в поданном периоде — счёт за неё оформляется исправлением поданной декларации, Ledger его не выпускает." });
+});

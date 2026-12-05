@@ -26,12 +26,14 @@ export function manualSales(db: ImportDatabase, clientOf: (contractId: string) =
     if (!stored || invoice.state === "draft" || !invoice.contractId) continue;
     // The client as the invoice was issued with it (K1 audit); the registry only for an invoice issued before.
     const client = stored.parties?.client ?? clientOf(invoice.contractId);
-    const issued = quarterOf(invoice.issuedOn);
+    // The period of IVA is the operation's (devengo, tax audit 20): its own date when the invoice names one.
+    const devengo = invoice.operationOn ?? invoice.issuedOn;
+    const issued = quarterOf(devengo);
     for (const { index, vat, minor, rate, vatMinor } of vatSalesOf(stored, domestic(invoice.clientId ?? ""))) {
       // The number as the owner reads it: the series number when the contract has one (K1b).
       const base = { number: invoice.reference ?? invoice.number, client, currency: invoice.currency, ...vat === "client" ? {} : { treatment: vat },
         ...rate ? { quotaMinor: vatMinor, rate } : {} };
-      result.push({ ...base, id: `${invoice.id}:${index}`, date: invoice.issuedOn, minor });
+      result.push({ ...base, id: `${invoice.id}:${index}`, date: devengo, minor });
       // Corrections of this line: each rectifying invoice on a part (K1c), then the void of what is left.
       const parts = (invoice.rectifications ?? []).flatMap(row => row.lines.filter(line => line.index === index)
         .map((line, at) => ({ id: `${invoice.id}:${index}:rect:${row.id}:${at}`, on: row.on, minor: line.minor.slice(1) })));
@@ -49,7 +51,7 @@ export function manualSales(db: ImportDatabase, clientOf: (contractId: string) =
         const sameQuarter = voided.year === issued.year && voided.quarter === issued.quarter;
         const filed303 = !sameQuarter && filed("303", issued.year, issued.quarter);
         const filed349 = !sameQuarter && filed("349", issued.year, issued.quarter);
-        const placed = (corrects: boolean) => ({ date: sameQuarter || corrects ? correction.on : invoice.issuedOn,
+        const placed = (corrects: boolean) => ({ date: sameQuarter || corrects ? correction.on : devengo,
           ...corrects ? { rectifies: { ...issued, declaredMinor: "0" } } : {} });
         const intraEu = (vat === "client" ? client ? clientTreatment(client).kind : null : vat) === "eu_b2b";
         if (!intraEu) {

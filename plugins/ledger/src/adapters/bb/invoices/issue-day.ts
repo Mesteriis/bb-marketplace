@@ -27,3 +27,16 @@ export function requireIssueDay(db: ImportDatabase, contractId: string, issuedOn
     throw new SettlementError("invalid", `Дата выпуска раньше последнего счёта серии за этот год (${dayText(last)}): номера и даты идут в одном порядке.`);
   }
 }
+
+/** The operation's date (tax audit 20) is never in a quarter whose 303 or 349 is filed: Ledger does not recompute a filed period. */
+export function requireOperationDay(db: ImportDatabase, operationOn: string | null | undefined) {
+  if (!operationOn) return;
+  const year = Number(operationOn.slice(0, 4));
+  const quarter = Math.floor((Number(operationOn.slice(5, 7)) - 1) / 3) + 1;
+  const filed = [...new Set(archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.year === year && row.quarter === quarter)
+    .map(row => row.model))].sort();
+  if (filed.length) {
+    throw new SettlementError("invalid", `${["I", "II", "III", "IV"][quarter - 1]} квартал ${year} подан (${filed.join(" и ")}): дата операции `
+      + `${dayText(operationOn)} в поданном периоде — счёт за неё оформляется исправлением поданной декларации, Ledger его не выпускает.`);
+  }
+}

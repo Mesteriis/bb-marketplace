@@ -2,7 +2,8 @@
 // document. Issuing and voiding post the settlements register in the same transaction.
 import { isDeepStrictEqual } from "node:util";
 import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
-import { requireIssueDay as requireSharedIssueDay } from "./issue-day.ts";
+import { requireIssueDay as requireSharedIssueDay, requireOperationDay } from "./issue-day.ts";
+import { issueTimingWarnings } from "../../../core/invoices/issue-timing.ts";
 import {
   invoiceRectification, invoiceVoid, lineVatOf, minorText, manualInvoice, manualInvoiceFields, manualView, rectificationAmount, type InvoiceView, type ManualInvoice, type ManualInvoiceFields,
 } from "../../../core/invoices/model.ts";
@@ -75,6 +76,14 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
     requireSharedIssueDay(db, contractId, issuedOn, now());
   }
 
+
+  /** Whether the invoice is due later than it is issued (art. 11 RD 1619/2012): to a business or professional, or a person. */
+  function timingWarnings(invoice: ManualInvoice) {
+    const client = db.prepare("SELECT body FROM ledger_registry_records WHERE kind='client' AND id=?").get(invoice.fields.clientId);
+    const kind = client ? (JSON.parse(String(client.body)) as { taxKind?: string }).taxKind : undefined;
+    return issueTimingWarnings({ issuedOn: invoice.fields.issuedOn, operationOn: invoice.fields.operationOn, period: invoice.fields.period,
+      business: kind === undefined || kind.endsWith("_business") });
+  }
 
   /** A rectification on a part: issued, not voided, lines kept ≥ 0, dated as a void (never behind a filed period). */
   function planRectification(invoice: ManualInvoice, on: string, reason: string, lines: { index: number; minor: string }[]) {
@@ -285,7 +294,8 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
       validate(invoice.fields, id);
       requireCurrentCalculation(invoice.fields);
       prints.requireIssuable(view(invoice));
-      return { invoice: view(invoice), token: issueToken(invoice), warnings: prints.issueWarnings(view(invoice)) };
+      requireOperationDay(db, invoice.fields.operationOn);
+      return { invoice: view(invoice), token: issueToken(invoice), warnings: [...prints.issueWarnings(view(invoice)), ...timingWarnings(invoice)] };
     },
     issue(actor: Actor, id: string, token: string, acceptSpanishVat = false) {
       return registryTransaction(db, () => {
@@ -301,6 +311,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         // The number is given here, in the issue's transaction, from the series' counter: a draft takes none.
         const year = Number(invoice.fields.issuedOn.slice(0, 4));
         requireIssueDay(invoice.fields.contractId, invoice.fields.issuedOn);
+        requireOperationDay(db, invoice.fields.operationOn);
         const number = series.take(invoice.fields.contractId, year);
         // The IVA of each line is fixed now: a later change of the client's type does not touch an issued invoice.
         // The parties are fixed now too (K1 audit): the forms and the IVA quarters read them, never the registry later.

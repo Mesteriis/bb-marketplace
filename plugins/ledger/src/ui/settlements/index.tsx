@@ -330,7 +330,7 @@ function SettlementDialog({ dialog, busy, props, close, run }: {
       исправление — только аннулированием.</p>
     {dialog.warnings.map(warning => <Notice key={warning} tone="warning">{warning}</Notice>)}
     {dialog.warnings.length > 0 && <label className="ledger-check"><input type="checkbox" checked={accepted}
-      onChange={event => setAccepted(event.target.checked)} /> Выпустить с испанским IVA 21 %</label>}
+      onChange={event => setAccepted(event.target.checked)} /> Выпустить с учётом предупреждений</label>}
   </ConfirmDialog>;
   if (dialog.kind === "rectify") return <RectifyDialog invoice={invoice} busy={busy} props={props} close={close} run={run} />;
   if (dialog.kind === "document") {

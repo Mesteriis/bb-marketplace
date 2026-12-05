@@ -58,7 +58,8 @@ export function InvoiceForm({ clientId, contractId, currency, busy, onSave, onCa
     }
     setError(undefined);
     const period = String(form.get("period") ?? "");
-    onSave({ clientId, contractId, issuedOn: String(form.get("issuedOn") ?? ""),
+    const operationOn = String(form.get("operationOn") ?? "");
+    onSave({ clientId, contractId, issuedOn: String(form.get("issuedOn") ?? ""), operationOn: operationOn || null,
       period: period || null, currency: String(form.get("currency")) as ManualInvoiceFields["currency"], note: String(form.get("note") ?? "").trim(),
       lines: parsed.map(line => ({ kind: line.kind, description: line.description, minor: line.minor!, vat: line.vat,
         ...line.vat === "domestic" ? { rate: line.rate } : {}, ...line.calculation ? { calculation: line.calculation } : {},
@@ -70,6 +71,8 @@ export function InvoiceForm({ clientId, contractId, currency, busy, onSave, onCa
       <FieldGrid>
         <Field label="Номер счёта">{control => <output {...control}>будет присвоен при выпуске</output>}</Field>
         <Field label="Дата выпуска">{control => <DateField {...control} name="issuedOn" required defaultValue={draft?.issuedOn} />}</Field>
+        <Field label="Дата операции" hint="Если не совпадает с датой выпуска: по ней 303 и 349">{control =>
+          <DateField {...control} name="operationOn" defaultValue={draft?.operationOn} />}</Field>
         <Field label="Период" hint="Необязателен, месяц работ">{control => <input {...control} name="period" type="month" defaultValue={draft?.period ?? undefined} />}</Field>
         <Field label="Валюта">{control => <select {...control} name="currency" defaultValue={draft?.currency ?? currency}>
           {invoiceCurrencies.map(code => <option key={code} value={code}>{code}</option>)}</select>}</Field>

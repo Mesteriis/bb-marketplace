@@ -68,6 +68,8 @@ export function invoiceForm(invoice: InvoiceView, parties: FormParties) {
     "FACTURA",
     `Número: ${invoice.reference ?? invoice.number}`,
     `Fecha de expedición: ${day(invoice.issuedOn)}${invoice.period ? ` | Periodo: ${invoice.period}` : ""}`,
+    // RD 1619/2012 art. 6.1.i: the operation's date when it differs from the issue's (tax audit 20).
+    ...invoice.operationOn && invoice.operationOn !== invoice.issuedOn ? [`Fecha de operación: ${day(invoice.operationOn)}`] : [],
     "",
     ...party("Emisor", parties.issuer),
     ...party("Destinatario", parties.recipient),
