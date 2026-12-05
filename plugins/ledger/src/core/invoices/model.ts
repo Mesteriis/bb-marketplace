@@ -178,6 +178,8 @@ export const invoiceView = z.strictObject({
   lines: z.array(z.strictObject({ kind: invoiceLineKind.optional(), description: z.string(), minor: z.string(), vat: invoiceVat,
     /** A line of the month's calculation: its month and version. */
     calculation: z.strictObject({ month: z.string(), version: z.int() }).optional(),
+    /** A compensation line: the expense it bills (a draft keeps it when edited). */
+    compensation: z.strictObject({ projectId: z.string(), expenseId: z.string() }).optional(),
     /** Spanish IVA of the line: the rate and the sum (fixed at issue; estimated on a draft). */
     rate: vatRate.nullable().optional(), vatMinor: z.string().optional() })), note: z.string().nullable(),
   /** The base before IVA when the total holds Spanish IVA. */
@@ -245,6 +247,7 @@ export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, f
         amountMinor: last.amountMinor, byRectifications: true } : null,
     lines: fields.lines.map((line, index) => ({ kind: lineKindOf(line), description: line.description, minor: line.minor, vat: line.vat,
       ...line.calculation ? { calculation: line.calculation } : {},
+      ...line.compensation ? { compensation: line.compensation } : {},
       ...vat[index].rate ? { rate: vat[index].rate, vatMinor: vat[index].vatMinor } : {} })),
     note: fields.note || null, files, revision: invoice.revision, ...iva ? { baseMinor: base.toString() } : {},
     ...rectifications.length ? { rectifications: rectifications.map(row => ({ id: row.id, reference: formatInvoiceNumber({ ...row.number, rectification: true }),

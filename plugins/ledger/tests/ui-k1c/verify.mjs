@@ -36,11 +36,18 @@ async function seed(rpc, token, bb) {
   // Before the series: November closed (one hour at 3 000,00 €) and its invoice issued the earlier way with a typed № 2;
   // the archive carries a № 2 of another amount — a conflict of numbers.
   for (const row of [
-    { kind: "contractVersion", id: "deal-v1", contractId: "deal", version: 1, startsOn: "2026-11-01", source: "Синтетические условия" },
+    { kind: "contractVersion", id: "deal-v1", contractId: "deal", version: 1, startsOn: "2026-10-01", source: "Синтетические условия" },
     { kind: "project", id: "proj", clientId: "client", name: "Синтетический проект" },
     { kind: "rate", id: "rate", contractId: "deal", projectId: "proj", minor: "300000", currency: "EUR", unit: "hour",
-      source: "Синтетическая ставка", startsOn: "2026-11-01", endsBefore: null },
+      source: "Синтетическая ставка", startsOn: "2026-10-01", endsBefore: null },
   ]) await rpc("registry.add", { token, ...row });
+  // October closed too and not billed: the owner's usual path takes it to a draft on the screen. An expense to compensate.
+  createTimeStore(bb.storage.database()).insert({ id: "w0", source: "manual", sourceId: null, state: "submitted", remoteId: null,
+    target: { projectId: "proj", contractId: "deal", taskId: "task", jira: null }, startedAt: "2026-10-14T08:00:00Z", seconds: 3600, comment: "" });
+  const october = await rpc("billing.preview", { token, contractId: "deal", month: "2026-10", compensations: [] });
+  await rpc("billing.close", { token, contractId: "deal", month: "2026-10", compensations: [], expectedVersion: 0, expectedDigest: october.digest });
+  await rpc("expenses.create", { token, clientId: "client", expense: { projectId: "_general", id: "trip-1", supplier: "Синтетический перевозчик",
+    category: "other", date: "2026-11-03", minor: "18000", currency: "EUR", basis: "Поездка к клиенту" } });
   createTimeStore(bb.storage.database()).insert({ id: "w1", source: "manual", sourceId: null, state: "submitted", remoteId: null,
     target: { projectId: "proj", contractId: "deal", taskId: "task", jira: null }, startedAt: "2026-11-12T08:00:00Z", seconds: 3600, comment: "" });
   const preview = await rpc("billing.preview", { token, contractId: "deal", month: "2026-11", compensations: [] });
@@ -170,6 +177,32 @@ test("K1c на стенде: конфликт и «не сверены», сер
   await settlements.getByRole("list", { name: "Исправительные счета" }).getByText(new RegExp(`^DEAL/${year}/R/1 · исправительный от ${today.replaceAll(".", "\\.")}`, "u")).waitFor();
   await settlements.getByRole("list", { name: "Документы при счёте" }).getByText(`DEAL/${year}/3/1 · Акт выполненных работ`, { exact: true }).waitFor();
   await look("счёт-документы");
+
+  // The owner's usual month: «Счёт из закрытого месяца» → a draft of the calculation line → a markup and a compensation
+  // → saved → issued, from the keyboard.
+  await press(button("Счёт из закрытого месяца", settlements));
+  const fromMonth = settlements.getByRole("form", { name: "Счёт из закрытого месяца" });
+  await fromMonth.getByLabel("Закрытый месяц", { exact: true }).selectOption("2026-10");
+  await press(button("Создать черновик", fromMonth));
+  await settlements.getByText("Черновик из закрытого месяца создан: добавьте надбавку или компенсации и выпустите.", { exact: true }).waitFor();
+  const editor = settlements.getByRole("form", { name: "Черновик счёта" });
+  await editor.getByText("Расчёт месяца 2026-10 · версия 1", { exact: true }).waitFor();
+  await press(button("Добавить строку", editor));
+  await editor.getByLabel("Вид строки 2", { exact: true }).selectOption("markup");
+  await editor.getByLabel("Описание строки 2", { exact: true }).fill("Надбавка по согласованию");
+  await editor.getByLabel("Сумма", { exact: true }).nth(1).fill("100,00");
+  await editor.getByLabel("Расход к компенсации", { exact: true }).selectOption({ index: 1 });
+  await press(button("Добавить компенсацию", editor));
+  await editor.getByLabel("Описание строки 3", { exact: true }).waitFor();
+  assert.equal(await editor.getByLabel("Описание строки 3", { exact: true }).inputValue(), "Компенсация: Синтетический перевозчик");
+  await editor.getByLabel("Дата выпуска", { exact: true }).fill(today);
+  await look("черновик-из-месяца");
+  await press(button("Сохранить черновик", editor));
+  await settlements.getByText("Черновик сохранён: проверьте его и выпустите.", { exact: true }).waitFor();
+  await press(button("Выпустить счёт", settlements));
+  await press(page.getByRole("dialog", { name: "Выпустить счёт?" }).getByRole("button", { name: "Выпустить", exact: true }));
+  await settlements.getByText("Счёт выпущен с номером серии договора и проведён.", { exact: true }).waitFor();
+  await table.getByText(`DEAL/${year}/4`, { exact: true }).waitFor();
 
   // The export brings a № 3 of the archive after the series gave № 3: it stays the contract's invoice, «вне серии».
   const third = Buffer.from("%PDF-1.4\n% archived 3\n");

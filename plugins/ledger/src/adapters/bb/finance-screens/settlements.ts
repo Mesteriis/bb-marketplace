@@ -55,13 +55,24 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
     for (const invoice of invoices.filter(row => row.state !== "draft" && row.reference)) {
       documents[invoice.id] = await rpc("invoices.documents", { invoiceId: invoice.id }, schemas["invoices.documents"].output);
     }
-    return { invoices, rests, moves, check, open, currency, series, documents,
+    const months = await rpc("invoices.monthsToInvoice", { contractId: contract.id }, schemas["invoices.monthsToInvoice"].output);
+    const expenses = await rpc("invoices.dueExpenses", { clientId: contract.clientId, currency }, schemas["invoices.dueExpenses"].output);
+    return { invoices, rests, moves, check, open, currency, series, documents, months, expenses,
       balances: balances.filter(row => row.contractId === contract.id), receipts };
   });
   return h(SettlementsScreen, {
     access: "allowed", clientId: contract.clientId, contractId: contract.id, data,
     async onCreate(fields) {
       await rpc("invoices.createDraft", { requestId: uuid(), fields }, schemas["invoices.createDraft"].output);
+      await refresh();
+    },
+    async onDraftFromMonth(month) {
+      const draft = await rpc("invoices.draftFromMonth", { requestId: uuid(), contractId: contract.id, month }, schemas["invoices.draftFromMonth"].output);
+      await refresh();
+      return draft.id;
+    },
+    async onUpdate(id, revision, fields) {
+      await rpc("invoices.updateDraft", { id: manualId(id), expectedRevision: revision, fields }, schemas["invoices.updateDraft"].output);
       await refresh();
     },
     async onPreviewIssue(id) {

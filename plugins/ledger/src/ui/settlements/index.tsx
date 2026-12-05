@@ -11,7 +11,10 @@ import { Metrics } from "../kit/metrics.tsx";
 import { amount } from "../kit/money.ts";
 import { formatDay } from "../kit/dates.ts";
 import { Notice } from "../kit/notice.tsx";
-import { InvoiceForm } from "./invoice-form.tsx";
+import { InvoiceForm, type DueExpense } from "./invoice-form.tsx";
+
+const monthNames = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+const monthTitle = (month: string) => `${monthNames[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
 import {
   balanceItems, checkText, invoiceNumberText, invoiceState, moveLabel, movesOf, parseAmount, sourceLabel,
   conflictText, type ClientBalance, type NumberConflict, type RegisterCheck, type SettlementMove,
@@ -33,6 +36,10 @@ export interface SettlementsData {
   series: { code: string | null; lastBefore: Readonly<Record<string, number>>; fixed: boolean; nextReference: string | null };
   /** Documents at each issued invoice with a series number, by invoice id. */
   documents: Readonly<Record<string, readonly InvoiceDocumentRow[]>>;
+  /** Closed months no invoice bills yet: «Счёт из закрытого месяца» makes a draft of one. */
+  months: readonly { month: string; version: number }[];
+  /** Expenses «к компенсации» of the client in the contract's currency, not billed yet. */
+  expenses: readonly DueExpense[];
 }
 export type InvoiceDocumentRow = { id: string; number: string; kind: "time_report" | "act" | "compensations" | "receipt"; on: string;
   unlinked?: { on: string } };
@@ -46,6 +53,9 @@ export interface SettlementsProps {
   contractId: string;
   data: Resource<SettlementsData>;
   onCreate(fields: ManualInvoiceFields): Promise<void>;
+  /** A draft from a closed month (its calculation line); returns the draft's id. */
+  onDraftFromMonth(month: string): Promise<string>;
+  onUpdate(id: string, revision: number, fields: ManualInvoiceFields): Promise<void>;
   onPreviewIssue(id: string): Promise<{ token: string; warnings: string[] }>;
   /** `acceptSpanishVat` — the owner confirmed the preview's warning (Spanish IVA for an EU business without NIF-IVA). */
   onIssue(id: string, token: string, acceptSpanishVat: boolean): Promise<void>;
@@ -98,7 +108,9 @@ const moveColumns = [
 export function SettlementsScreen(props: SettlementsProps) {
   const { access, data } = props;
   const action = useScreenAction();
-  const [form, setForm] = useState<"invoice" | "payment">();
+  const [form, setForm] = useState<"invoice" | "payment" | "month">();
+  const [editing, setEditing] = useState<string>();
+  const [month, setMonth] = useState("");
   const [opened, setOpened] = useState<string>();
   const [dialog, setDialog] = useState<Dialog>();
   const [period, setPeriod] = useState({ from: "", through: "", reset: 0 });
@@ -138,12 +150,20 @@ export function SettlementsScreen(props: SettlementsProps) {
         {value.documents[invoice.id].map(row => <li key={row.id}><span>{row.number} · {documentText[row.kind]}</span>
           <span>{formatDay(row.on)}{row.unlinked ? ` · оплата отвязана ${formatDay(row.unlinked.on)}` : ""} <Button rank="quiet"
             aria-label={`Печать ${row.number}`} onClick={() => void action.run(async () => { await props.onPrint(row.id); })}>Печать</Button></span></li>)}</ul>}
+      {editing === invoice.id && <InvoiceForm clientId={props.clientId} contractId={props.contractId} currency={value.currency} busy={action.busy}
+        draft={invoice} expenses={value.expenses} onCancel={() => setEditing(undefined)} onSave={fields => void action.run(async () => {
+          await props.onUpdate(invoice.id, invoice.revision, fields);
+          setEditing(undefined);
+          return "Черновик сохранён: проверьте его и выпустите.";
+        })} />}
       <div className="ledger-settlement-actions">
         {invoice.state === "issued" && invoice.reference && (["time_report", "act", "compensations"] as const)
           .filter(kind => kind !== "time_report" || invoice.lines.some(line => line.kind === "calculation"))
           .filter(kind => kind !== "compensations" || invoice.lines.some(line => line.kind === "compensation"))
           .map(kind => <Button key={kind} rank="quiet" disabled={action.busy} onClick={() => void action.run(async () =>
             `${documentText[kind]} ${await props.onCreateDocument(invoice.id, kind)} создан.`)}>{documentText[kind]}</Button>)}
+        {invoice.state === "draft" && <Button rank="secondary" aria-expanded={editing === invoice.id}
+          onClick={() => setEditing(current => current === invoice.id ? undefined : invoice.id)}>Изменить черновик</Button>}
         {invoice.state === "draft" && <Button rank="primary" disabled={action.busy} onClick={() => void action.run(async () => {
           setDialog({ kind: "issue", invoice, ...await props.onPreviewIssue(invoice.id) });
         })}>Выпустить счёт</Button>}
@@ -186,7 +206,10 @@ export function SettlementsScreen(props: SettlementsProps) {
     <div className="ledger-settlement-head">
       <Metrics label="Остаток по договору" items={balanceItems(value.balances)} />
       <div className="ledger-settlement-actions">
-        <Button rank="primary" aria-expanded={form === "invoice"} onClick={() => setForm(current => current === "invoice" ? undefined : "invoice")}>Новый счёт</Button>
+        {value.months.length > 0 && <Button rank="primary" aria-expanded={form === "month"}
+          onClick={() => setForm(current => current === "month" ? undefined : "month")}>Счёт из закрытого месяца</Button>}
+        <Button rank={value.months.length ? "secondary" : "primary"} aria-expanded={form === "invoice"}
+          onClick={() => setForm(current => current === "invoice" ? undefined : "invoice")}>Новый счёт</Button>
         <Button rank="secondary" aria-expanded={form === "payment"} onClick={() => setForm(current => current === "payment" ? undefined : "payment")}>Привязать поступление</Button>
       </div>
     </div>
@@ -206,7 +229,29 @@ export function SettlementsScreen(props: SettlementsProps) {
             setDialog({ kind: "repair", preview, on: preview.on, number: { conflict, choice } });
           })}>{choiceText[choice]}</Button>)}</div>
       </Notice>)}
+    {form === "month" && <form className="ledger-settlement-form" aria-label="Счёт из закрытого месяца" onSubmit={event => {
+      event.preventDefault();
+      const chosen = month || value.months[0]?.month;
+      if (!chosen) return;
+      void action.run(async () => {
+        const id = await props.onDraftFromMonth(chosen);
+        setForm(undefined);
+        setOpened(id);
+        setEditing(id);
+        return "Черновик из закрытого месяца создан: добавьте надбавку или компенсации и выпустите.";
+      });
+    }}>
+      <fieldset disabled={action.busy}>
+        <FieldGrid>
+          <Field label="Закрытый месяц">{control => <select {...control} value={month || value.months[0]?.month} onChange={event => setMonth(event.target.value)}>
+            {value.months.map(row => <option key={row.month} value={row.month}>{monthTitle(row.month)} · версия расчёта {row.version}</option>)}</select>}</Field>
+        </FieldGrid>
+        <div className="ledger-settlement-actions"><Button rank="primary" type="submit">Создать черновик</Button>
+          <Button rank="quiet" onClick={() => setForm(undefined)}>Отменить</Button></div>
+      </fieldset>
+    </form>}
     {form === "invoice" && <InvoiceForm clientId={props.clientId} contractId={props.contractId} currency={value.currency} busy={action.busy}
+      expenses={value.expenses}
       onCancel={() => setForm(undefined)} onSave={fields => void action.run(async () => {
         await props.onCreate(fields);
         setForm(undefined);

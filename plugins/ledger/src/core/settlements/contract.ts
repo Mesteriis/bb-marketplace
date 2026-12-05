@@ -191,6 +191,12 @@ export const settlementSchemas = {
   "invoices.series": { input: z.strictObject({ contractId: id }), output: seriesView },
   "invoices.previewSeries": { input: seriesChange, output: seriesPreview },
   "invoices.setSeries": { input: seriesChange.extend({ confirmation }), output: invoiceSeries },
+  /** Closed months of the contract no invoice bills yet (the month's state, billing/month-state.ts): their latest version. */
+  "invoices.monthsToInvoice": { input: z.strictObject({ contractId: id }),
+    output: z.array(z.strictObject({ month: invoicePeriod, version: z.int().positive() })) },
+  /** Expenses the client is to compensate, in a currency, not billed yet: what a compensation line may take (K1 audit). */
+  "invoices.dueExpenses": { input: z.strictObject({ clientId: id, currency: z.string().regex(/^[A-Z]{3}$/u) }),
+    output: z.array(z.strictObject({ projectId: z.string(), expenseId: z.string(), supplier: z.string(), date: z.iso.date(), minor: z.string() })) },
   /** A draft from a closed month: one line of the month's calculation (its latest version unless named). */
   "invoices.draftFromMonth": {
     input: z.strictObject({ requestId, contractId: id, month: invoicePeriod, version: z.int().positive().optional() }), output: invoiceView,

@@ -9,6 +9,9 @@ import type { ImportDatabase } from "../import.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import type { openInvoiceStore } from "../invoices/store.ts";
 import type { openSettlementPayments } from "./payments.ts";
+import { monthStates } from "../billing/month-state.ts";
+import { openExpenseMarks } from "../expenses/marks.ts";
+import { manualInvoiceClaim } from "../invoices/claims.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { pendingCount, warningText } from "./pending.ts";
 import { openInvoiceDocuments } from "../invoices/documents.ts";
@@ -62,6 +65,18 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
     "invoices.series": ({ contractId }) => invoices.series.view(contractId, today()),
     "invoices.previewSeries": change => run(() => invoices.series.preview(change)),
     "invoices.setSeries": ({ confirmation, ...change }) => run(() => registryTransaction(db, () => invoices.series.apply(resolveActor(), change, confirmation))),
+    "invoices.monthsToInvoice": ({ contractId }) => run(() => monthStates(db, contractId).filter(row => row.state === "closed")
+      .map(row => ({ month: row.month, version: row.version }))),
+    "invoices.dueExpenses": ({ clientId, currency }) => run(() => {
+      const marks = openExpenseMarks(db).reader();
+      return db.prepare("SELECT project_id, id, details FROM ledger_expenses ORDER BY id").all().flatMap(row => {
+        const key = { projectId: String(row.project_id), expenseId: String(row.id) };
+        const view = marks.view(key);
+        const details = JSON.parse(String(row.details)) as { supplier: string; date: string; minor: string; currency: string };
+        return view.compensation.state === "due" && view.compensation.clientId === clientId && details.currency === currency
+          && !manualInvoiceClaim(db, key) ? [{ ...key, supplier: details.supplier, date: details.date, minor: details.minor }] : [];
+      });
+    }),
     "invoices.draftFromMonth": ({ requestId, contractId, month, version }) =>
       run(() => invoices.draftFromMonth(resolveActor(), requestId, contractId, month, version)),
     "invoices.print": ({ id }) => run(() => registryTransaction(db, () => invoices.prints.print(id))),
