@@ -13,6 +13,7 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { postSettlements, openSettlementTables, requireReconciled, storedMoves } from "../settlements/register.ts";
 import { manualInvoiceClaim } from "./claims.ts";
+import { openExpenseMarks } from "../expenses/marks.ts";
 import { domesticClients, manualInvoiceId, readInvoiceCatalog } from "./catalog.ts";
 import { openInvoiceSeries } from "./series.ts";
 import { openInvoicePrints } from "./prints.ts";
@@ -23,6 +24,10 @@ import { archiveDeclarations } from "../cashflow/source.ts";
 const dayText = (day: string) => day.split("-").reverse().join(".");
 /** The last day of a quarter. */
 const quarterEnd = (year: number, quarter: number) => new Date(Date.UTC(year, quarter * 3, 0)).toISOString().slice(0, 10);
+const moneyText = (minor: string, currency: string) => {
+  const digits = minor.padStart(3, "0");
+  return `${digits.slice(0, -2)},${digits.slice(-2)} ${currency}`;
+};
 const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 type Actor = { id: string };
@@ -151,8 +156,19 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
     for (const line of fields.lines) if (line.calculation) requireCalculation(fields, line, self);
     for (const line of fields.lines) {
       if (!line.compensation) continue;
-      if (!db.prepare("SELECT 1 FROM ledger_expenses WHERE project_id=? AND id=?").get(line.compensation.projectId, line.compensation.expenseId)) {
-        throw new SettlementError("not_found", "Расход к компенсации не найден.");
+      const found = db.prepare("SELECT details FROM ledger_expenses WHERE project_id=? AND id=?").get(line.compensation.projectId, line.compensation.expenseId);
+      if (!found) throw new SettlementError("not_found", "Расход к компенсации не найден.");
+      // The expense is this client's to compensate, in the invoice's currency, for its whole sum (K1 audit).
+      const mark = openExpenseMarks(db).stored(line.compensation).compensation;
+      if (mark.state !== "due" || mark.clientId !== fields.clientId) {
+        throw new SettlementError("invalid", "Расход не отмечен «к компенсации» клиентом этого счёта.");
+      }
+      const spent = JSON.parse(String(found.details)) as { minor: string; currency: string };
+      if (spent.currency !== fields.currency) {
+        throw new SettlementError("invalid", `Валюта расхода (${spent.currency}) отличается от валюты счёта (${fields.currency}).`);
+      }
+      if (spent.minor !== line.minor) {
+        throw new SettlementError("invalid", `Строка компенсации — на всю сумму расхода (${moneyText(spent.minor, spent.currency)}): частичная компенсация не поддерживается.`);
       }
       const billed = manualInvoiceClaim(db, line.compensation, self)
         || (db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_billing_versions'").get()
