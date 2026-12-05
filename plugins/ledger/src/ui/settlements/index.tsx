@@ -244,6 +244,7 @@ export function SettlementsScreen(props: SettlementsProps) {
           const on = new Date().toISOString().slice(0, 10);
           setDialog({ kind: "repair", preview: await props.onPreviewRepair(on), on });
         })}>Провести исправление</Button></div></Notice>}
+    {check.advance && <Notice tone="warning" label="Аванс с IVA требует счёта на аванс"><p>{check.advance}</p></Notice>}
     {(value.check.conflicts ?? []).filter(row => row.choice === null).map(conflict =>
       <Notice key={conflict.imported.id} tone="warning" label={`Конфликт номера ${conflict.number}`}>
         <p>{conflictText(conflict).replace(/^./u, letter => letter.toUpperCase())}. Пока решения нет, в долге только один из них.</p>

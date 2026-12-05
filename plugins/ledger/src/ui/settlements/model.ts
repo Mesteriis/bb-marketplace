@@ -72,11 +72,14 @@ export function checkText(check: RegisterCheck) {
     unassigned,
     check.unassignedPayments?.length ? ` Поступлений без договора (ни в одном остатке): ${check.unassignedPayments.length}.` : "",
     check.withoutVat?.length ? ` Выпущены без IVA в итоге: ${check.withoutVat.length}.` : "",
-    check.advanceWithVat?.length ? ` Аванс у клиента с испанским IVA (IVA аванса попадает в доход 130): договоров ${check.advanceWithVat.length}.` : "",
     check.duplicates?.length ? ` Перенесённых счетов с номером выпущенного (учтены один раз): ${check.duplicates.length}.` : "",
   ].join("");
-  return check.ok ? { ok: true, text: `Регистр сверен с документами: движений ${check.moves}.${notes}` }
-    : { ok: false, text: `Расхождение регистра и документов: ${parts.join(", ")}. Само не исправляется: посмотрите исправление — `
+  // Tax audit 18: the register holds the advance right; a document is missing — the invoice of the advance.
+  const advance = check.advanceWithVat?.length ? { advance: `Аванс с IVA требует счёта на аванс — ${check.advanceWithVat.length > 1 ? "договоры" : "договор"} `
+    + `${check.advanceWithVat.join(", ")}. IVA аванса начисляется при получении (LIVA ст. 75.Dos): до счёта на аванс он не входит в 303 `
+    + "(блок «Не учтено: авансы») и попадает в доход 130." } : {};
+  return check.ok ? { ok: true, text: `Регистр сверен с документами: движений ${check.moves}.${notes}`, ...advance }
+    : { ok: false, ...advance, text: `Расхождение регистра и документов: ${parts.join(", ")}. Само не исправляется: посмотрите исправление — `
       + `сторно прежних движений и движения по документам, как они есть сейчас.${notes}` };
 }
 

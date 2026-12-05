@@ -24,6 +24,7 @@ import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTaxStore } from "./store.ts";
 import { manualSales, withDeclaredBases } from "./manual-sales.ts";
 import { invoicesOutOfDebt } from "../settlements/register.ts";
+import { advancesWithVatIn } from "../invoices/billing-vat.ts";
 
 export class SpainTaxError extends Error {
   readonly code: "not_found" | "invalid";
@@ -188,7 +189,10 @@ export function createSpainTax(deps: SpainTaxDeps) {
   function quarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
     const view = vatQuarter({ year, quarter, sales: ctx.sales, expenses: ctx.expenses, debits: ctx.debits, decisions: ctx.decisions,
       invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom });
-    return ctx.problems.length ? { ...view, complete: false, issues: [...view.issues, ...ctx.problems] } : view;
+    const months = [quarter * 3 - 2, quarter * 3].map(month => String(month).padStart(2, "0"));
+    const advances = advancesWithVatIn(db, `${year}-${months[0]}-01`, lastDay(`${year}-${months[1]}`));
+    const problems = [...ctx.problems, ...advances];
+    return problems.length ? { ...view, complete: false, issues: [...view.issues, ...problems] } : view;
   }
 
   /** The supplier hint: from an invoice of the same supplier the owner decided, otherwise from its description. */
