@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add agent tools task_create, task_update and task_move for local tasks (column by id or name). Jira boards and tasks are refused.
+
 - An oversized Jira page no longer fails the sync: the page is retried with fewer issues, then without the subtasks and issuelinks lists (counts shown as unknown). Applies to the assigned-task fetch and the project Kanban.
 
 - Read priority, due date, parent, subtask and link counts, estimate and fix versions from Jira on Fetch; show them in task details and return them to agents in tasks_list. Read-only.

@@ -70,3 +70,8 @@ Agents also have `jira_issue`: pass a Jira task's Taskboard ID and read its
 parent, subtasks, linked issues, attachment metadata (file content is not
 downloaded) and the 20 newest comments. It is read-only, and the result is
 labelled untrusted because Jira users wrote the text.
+
+Agents can also record work on a local board: `task_create` (a found bug,
+postponed work), `task_update` (title, description) and `task_move` (column by
+id or name). Jira boards and imported Jira tasks are refused: the agent never
+changes Jira through these tools.

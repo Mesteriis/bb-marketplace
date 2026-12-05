@@ -1,7 +1,7 @@
 {
   "name": "bb-plugin-makosh-taskboard",
   "version": "0.1.0",
-  "description": "Assigned Jira tasks with priority, due date and estimate, project Kanban, dev threads, worklogs and agent Jira context tools.",
+  "description": "Assigned Jira tasks with priority, due date and estimate, project Kanban, dev threads, worklogs and agent task tools.",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -29,7 +29,7 @@
   },
   "bb": {
     "name": "Makosh Taskboard [Experimental]",
-    "description": "Assigned Jira tasks with priority, due date and estimate, project Kanban, dev threads, worklogs and agent Jira context tools.",
+    "description": "Assigned Jira tasks with priority, due date and estimate, project Kanban, dev threads, worklogs and agent task tools.",
     "branding": {
       "icon": "./assets/icon.svg"
     },
