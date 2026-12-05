@@ -6,7 +6,7 @@
 //   quarter does not change, 349 carries a rectification of it.
 // «Filed» is per model: 303 by a 303 of that quarter in the AEAT archive, 349 by a 349. When only one was filed, an
 // intra-EU line's void is placed apart for each (`form`): the unfiled model shows its quarter lowered.
-import { vatOf, vatSalesOf } from "../../../core/invoices/model.ts";
+import { lineQuota, vatSalesOf } from "../../../core/invoices/model.ts";
 import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
 import type { VatSale } from "../../../core/spain-tax/quarter.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -37,8 +37,13 @@ export function manualSales(db: ImportDatabase, clientOf: (contractId: string) =
         .map((line, at) => ({ id: `${invoice.id}:${index}:rect:${row.id}:${at}`, on: row.on, minor: line.minor.slice(1) })));
       const left = BigInt(minor) - parts.reduce((sum, part) => sum + BigInt(part.minor), 0n);
       const corrections = [...parts, ...invoice.voided && left > 0n ? [{ id: `${invoice.id}:${index}:void`, on: invoice.voided.on, minor: left.toString() }] : []];
+      // Each correction takes off the difference of the line's accumulated quotas (K1 audit), as the rectifying invoice did.
+      const fixed = { rate: rate ?? null, vatMinor: vatMinor ?? "0" };
+      let current = BigInt(minor);
       for (const correction of corrections) {
-        const quota = rate ? vatOf(correction.minor, rate) : "0";
+        const next = current - BigInt(correction.minor);
+        const quota = (BigInt(lineQuota(minor, fixed, current)) - BigInt(lineQuota(minor, fixed, next))).toString();
+        current = next;
         const reversal = { ...base, minor: `-${correction.minor}`, ...rate ? { quotaMinor: quota === "0" ? "0" : `-${quota}` } : {} };
         const voided = quarterOf(correction.on);
         const sameQuarter = voided.year === issued.year && voided.quarter === issued.quarter;

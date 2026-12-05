@@ -272,14 +272,22 @@ export function rectificationAmount(invoice: Pick<ManualInvoice, "fields" | "vat
   lines: readonly { index: number; minor: string }[], domesticClient: boolean) {
   const vat = lineVatOf(invoice, domesticClient);
   let amount = 0n;
-  for (const line of lines) {
-    const source = invoice.fields.lines[line.index];
+  for (const index of [...new Set(lines.map(line => line.index))]) {
+    const source = invoice.fields.lines[index];
     if (!source) return null;
-    const left = BigInt(source.minor) + earlier.filter(row => row.index === line.index).reduce((sum, row) => sum + BigInt(row.minor), 0n)
-      + lines.filter(row => row.index === line.index && row !== line).reduce((sum, row) => sum + BigInt(row.minor), 0n);
-    if (left + BigInt(line.minor) < 0n) return null;
-    const rate = vat[line.index].rate;
-    amount += BigInt(line.minor) + (rate ? BigInt(vatOf(line.minor, rate)) : 0n);
+    const before = BigInt(source.minor) + earlier.filter(row => row.index === index).reduce((sum, row) => sum + BigInt(row.minor), 0n);
+    const change = lines.filter(row => row.index === index).reduce((sum, row) => sum + BigInt(row.minor), 0n);
+    const after = before + change;
+    if (after < 0n) return null;
+    // The IVA of a correction is the difference of the line's accumulated quotas before and after it (K1 audit): the
+    // last part closes what the first rounding left, never more than the quota issued.
+    amount += change + BigInt(lineQuota(source.minor, vat[index], after)) - BigInt(lineQuota(source.minor, vat[index], before));
   }
   return amount.toString();
+}
+
+/** The IVA of a line at a base: the quota fixed at issue for its whole base, otherwise the rate's quota of the base. */
+export function lineQuota(issuedMinor: string, vat: LineVat, base: bigint) {
+  if (!vat.rate) return "0";
+  return base === BigInt(issuedMinor) ? vat.vatMinor : vatOf(base.toString(), vat.rate);
 }

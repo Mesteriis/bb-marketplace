@@ -7,7 +7,7 @@
 // invoicing) the place-of-supply rule, art. 69 Ley 37/1992 (https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740#a69).
 // A rectifying invoice (art. 15, https://www.boe.es/buscar/act.php?id=BOE-A-2012-14696#a15) names the invoice it
 // corrects (15.4) and states the correction itself — base, rate and quota line by line, whatever the sign (15.5).
-import { vatOf, type InvoiceView, type VatRate } from "./model.ts";
+import { lineQuota, type InvoiceView, type VatRate } from "./model.ts";
 
 export type Party = { name: string; taxId: string | null; address: string | null; country: string | null };
 /**
@@ -92,18 +92,26 @@ export function invoiceForm(invoice: InvoiceView, parties: FormParties) {
  */
 export function rectificationForm(invoice: InvoiceView, rectification: { reference: string; on: string; reason: string; amountMinor: string;
   lines: readonly { index: number; minor: string }[] | null }, parties: FormParties) {
-  const left = (index: number) => BigInt(invoice.lines[index]?.minor ?? "0") + (invoice.rectifications ?? [])
-    .flatMap(row => row.lines ?? []).filter(row => row.index === index).reduce((sum, row) => sum + BigInt(row.minor), 0n);
-  const lines = rectification.lines ?? invoice.lines.map((_, index) => ({ index, minor: (-left(index)).toString() })).filter(row => row.minor !== "0");
+  // The corrections before this one: the line's base it starts from (its quota is the difference of accumulated quotas).
+  const all = invoice.rectifications ?? [];
+  const at = all.findIndex(row => row.reference === rectification.reference);
+  const earlier = (at >= 0 ? all.slice(0, at) : all).flatMap(row => row.lines ?? []);
+  const leftOf = (index: number, rows: readonly { index: number; minor: string }[]) => BigInt(invoice.lines[index]?.minor ?? "0")
+    + rows.filter(row => row.index === index).reduce((sum, row) => sum + BigInt(row.minor), 0n);
+  const lines = rectification.lines ?? invoice.lines.map((_, index) => ({ index, minor: (-leftOf(index, all.flatMap(row => row.lines ?? []))).toString() }))
+    .filter(row => row.minor !== "0");
   let base = 0n;
   let quota = 0n;
   const rows = lines.flatMap(line => {
     const source = invoice.lines[line.index];
-    const lineQuota = source?.rate ? vatOf(line.minor, source.rate as VatRate) : null;
+    const before = leftOf(line.index, rectification.lines === null ? all.flatMap(row => row.lines ?? []) : earlier);
+    const fixed = { rate: (source?.rate ?? null) as VatRate | null, vatMinor: source?.vatMinor ?? "0" };
+    const lineQuotaMinor = source?.rate ? (BigInt(lineQuota(source.minor, fixed, before + BigInt(line.minor)))
+      - BigInt(lineQuota(source.minor, fixed, before))).toString() : null;
     base += BigInt(line.minor);
-    quota += BigInt(lineQuota ?? "0");
+    quota += BigInt(lineQuotaMinor ?? "0");
     return [`- ${source?.description ?? `Línea ${line.index + 1}`}`, `  Base imponible: ${money(line.minor, invoice.currency)}`,
-      vatRow(source ?? { vat: "client" }, lineQuota, invoice.currency, parties.treatment)];
+      vatRow(source ?? { vat: "client" }, lineQuotaMinor, invoice.currency, parties.treatment)];
   });
   return [
     "FACTURA RECTIFICATIVA",

@@ -45,3 +45,29 @@ test("оплаченный полностью до исправления: −1 
   assert.equal((await call("invoices.get", { id: invoice.id })).restMinor, "0");
   assert.equal((await call("settlements.check")).ok, true);
 });
+
+const cents = async (t: any, base: string, cuts: string[]) => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const invoice = await stand.issue("2026-12-01", [{ description: "Работы", minor: base, vat: "domestic" }]);
+  const amounts: string[] = [];
+  for (const cut of cuts) {
+    const input = { id: invoice.id.slice("manual:".length), on: "2026-12-21", reason: "Правка", lines: [{ index: 0, minor: cut }] };
+    const card = await stand.call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await stand.call("invoices.previewRectify", input)).token });
+    amounts.push(card.rectifications.at(-1).amountMinor);
+  }
+  const quarter = await stand.call("spainTax.quarter", { year: 2026, quarter: 4 });
+  return { invoice, amounts, rest: (await stand.call("invoices.get", { id: invoice.id })).restMinor,
+    vat: quarter.boxes.find((row: any) => row.box === "09").minor };
+};
+
+test("аудит K1-14: база 0,03 € и IVA 0,01 €, три исправления по −0,01 € — долг и IVA 0,00 €: квота исправления — разница накопленных квот", async t => {
+  const { invoice, amounts, rest, vat } = await cents(t, "3", ["-1", "-1", "-1"]);
+  assert.equal(invoice.totalMinor, "4");
+  assert.deepEqual([amounts, rest, vat], [["-2", "-1", "-1"], "0", "0"]);
+});
+
+test("аудит тех-9: счёт 0,07 € (IVA 0,01 €), два исправления по −0,03 € — долг 0,01 €, не −0,01 €", async t => {
+  const { invoice, amounts, rest, vat } = await cents(t, "7", ["-3", "-3"]);
+  assert.equal(invoice.totalMinor, "8");
+  assert.deepEqual([amounts, rest, vat], [["-3", "-4"], "1", "0"]);
+});
