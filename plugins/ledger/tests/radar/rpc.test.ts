@@ -58,8 +58,9 @@ test("инструменты: чужой тред, чужой проект, чу
   assert.deepEqual(await radar.tool("ledger_radar_findings", report, "thread-other"), refused);
   assert.deepEqual(await radar.tool("ledger_radar_findings", report, own, "proj-other"), refused);
   assert.deepEqual(await radar.tool("ledger_radar_verdicts", { requestId: radar.requestOf(0), final: true, verdicts: [] }, own), refused);
-  await assert.rejects(radar.tool("ledger_radar_findings", { requestId: radar.requestOf(0), final: false,
-    findings: Array.from({ length: 21 }, (_, index) => lowValueLaw({ title: `№${index}` })) }, own));
+  assert.deepEqual(await radar.tool("ledger_radar_findings", { requestId: radar.requestOf(0), final: false,
+    findings: Array.from({ length: 21 }, (_, index) => lowValueLaw({ title: `№${index}` })) }, own),
+  { isError: true, content: [{ type: "text", text: "Аргументы не приняты: findings: не больше 20 элементов. Исправьте и вызовите инструмент снова." }] });
   t.mock.timers.tick(31 * 60_000);
   assert.deepEqual(await radar.tool("ledger_radar_findings", report, own), refused);
   await radar.relogin();
@@ -87,10 +88,11 @@ test("нет доступа к вебу: прогон «нет доступа к
   const radar = await radarProfile(t);
   await radar.configure();
   await radar.call("radar.runNow");
-  assert.equal(await radar.tool("ledger_radar_findings", { requestId: radar.requestOf(0), outcome: "no_source_access", note: "Нет веб-поиска." },
+  assert.equal(await radar.tool("ledger_radar_findings", { requestId: radar.requestOf(0), outcome: "no_source_access", note: "Нет инструментов веб-поиска." },
     radar.spawned[0].id), "Принято: нет доступа к источникам.");
   const { runs } = await radar.call("radar.runs");
-  assert.deepEqual([runs[0].status, runs[0].counts.proposed, runs[0].notes], ["no_source_access", 0, ["Нет доступа к источникам: агент не может открыть веб."]]);
+  assert.deepEqual([runs[0].status, runs[0].counts.proposed, runs[0].notes], ["no_source_access", 0,
+    ["Нет доступа к источникам: агент не может открыть веб.", "Агент: Нет инструментов веб-поиска."]]);
   assert.equal(radar.spawned.length, 1);
   assert.deepEqual(await radar.call("radar.findings"), { queue: [], decided: [] });
 });
