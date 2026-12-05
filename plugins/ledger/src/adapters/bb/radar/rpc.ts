@@ -6,7 +6,8 @@ import { IrpfError } from "../irpf/service.ts";
 import type { RadarOwner } from "./owner.ts";
 import { RadarError, type RadarRunner } from "./runner.ts";
 
-export function registerRadarRpc(bb: BbPluginApi, owner: RadarOwner, runner: RadarRunner, resolveActor: () => Actor) {
+export function registerRadarRpc(bb: BbPluginApi, owner: RadarOwner, runner: RadarRunner, resolveActor: () => Actor,
+  projects: () => Promise<{ id: string; name: string }[]>) {
   async function run<T>(action: (actor: Actor) => T | Promise<T>) {
     const actor = resolveActor();
     try {
@@ -21,8 +22,10 @@ export function registerRadarRpc(bb: BbPluginApi, owner: RadarOwner, runner: Rad
     "radar.finding": ({ id }) => run(() => owner.finding(id)),
     "radar.decide": ({ id, decision, until }) => run(actor => owner.decide(actor, id, decision, until)),
     "radar.previewRule": ({ id, rule }) => run(() => owner.previewRule(id, rule)),
-    "radar.saveRule": ({ id, rule }) => run(actor => owner.saveRule(actor, id, rule)),
-    "radar.runs": () => run(() => owner.runs()),
+    "radar.saveRule": ({ id, rule, confirmation }) => run(actor => owner.saveRule(actor, id, rule, confirmation)),
+    "radar.previewEnd": ({ id, until }) => run(() => owner.previewEnd(id, until)),
+    "radar.endRule": ({ id, until, confirmation }) => run(actor => owner.endRule(actor, id, until, confirmation)),
+    "radar.runs": () => run(() => owner.runs(projects)),
     "radar.runNow": () => run(() => runner.start("manual")),
     "radar.saveSettings": settings => run(actor => owner.saveSettings(actor, settings)),
   });

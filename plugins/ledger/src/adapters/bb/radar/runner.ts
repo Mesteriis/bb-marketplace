@@ -2,7 +2,7 @@
 // thread on the batch, the verdicts applied to the owner's findings. One run at a time; an expired run reads as
 // expired and is written so only by the next start. Nothing here writes into rules or calculations.
 import { radarLimits, type AgentRequest, type RadarRun } from "../../../core/radar/contract.ts";
-import { ruleCatalog } from "../../../core/radar/catalog.ts";
+import type { CatalogEntry } from "../../../core/radar/catalog.ts";
 import { screenFindings } from "../../../core/radar/intake.ts";
 import type { Finding, Proposal, SubmittedFinding, Verdict } from "../../../core/radar/model.ts";
 import { daysUntil, madridDay, urgentPush, watchDue } from "../../../core/radar/schedule.ts";
@@ -26,9 +26,17 @@ export type SpawnRequest = { projectId: string; providerId: string; model: strin
 export type RunnerDeps = {
   db: ImportDatabase; store: RadarStore;
   spawn(request: SpawnRequest): Promise<{ threadId: string }>;
+  /** Stops a thread BB opened after its run had already given up on it. */
+  stop(threadId: string): Promise<void>;
   push(message: { title: string; body: string }): Promise<void>;
+  /** The rule catalog with the threshold versions the calculations apply now. */
+  catalog(): CatalogEntry[];
+  /** Resolves after `ms`: how long a start waits for BB to open a thread. */
+  delay(ms: number): Promise<void>;
   now(): Date; newId(): string;
 };
+/** BB answers a thread start in seconds; past this the run fails and the radar is free again. */
+export const spawnTimeoutMs = 60_000;
 type ToolContext = { threadId: string; projectId: string };
 export type ToolAnswer = { ok: boolean; text: string };
 
@@ -36,6 +44,7 @@ export const unavailableRequest = "Запрос радара недоступе�
 const activeStatuses = new Set<RadarRun["status"]>(["researching", "verifying"]);
 const note = (text: string) => text.slice(0, 500);
 const requestOf = (run: RadarRun) => run.status === "verifying" ? run.verifier : run.researcher;
+const closeRequest = (request: AgentRequest | null) => request && { ...request, closed: true };
 
 export function createRadarRunner(deps: RunnerDeps) {
   const { store } = deps;
@@ -54,27 +63,37 @@ export function createRadarRunner(deps: RunnerDeps) {
 
   function finish(run: RadarRun, status: RadarRun["status"], extra: string[] = []): RadarRun {
     const done = { ...run, status, finishedAt: iso(), notes: [...run.notes, ...extra.map(note)].slice(-20),
-      researcher: { ...run.researcher, closed: true }, verifier: run.verifier && { ...run.verifier, closed: true } };
+      researcher: closeRequest(run.researcher), verifier: closeRequest(run.verifier) };
     store.putRun(done);
     store.record("radar", "radar.finish", { run: run.id, status });
     return done;
   }
 
+  /** Opens the agent's thread; a start BB does not answer within `spawnTimeoutMs` fails the run, and a thread that
+   * opens after that is stopped: a hung start never blocks the radar. */
   async function spawnFor(run: RadarRun, role: "researcher" | "verifier", prompt: string): Promise<RadarRun> {
     const settings = store.settings();
-    const own = role === "researcher" ? run.researcher : run.verifier!;
-    try {
-      const { threadId } = await deps.spawn({ projectId: own.projectId, providerId: settings.providerId, model: own.model, prompt, role,
-        requestId: own.requestId, title: role === "researcher" ? "Ledger · радар: изменения законов" : "Ledger · радар: проверка находок" });
-      const latest = store.run(run.id) ?? run;
-      const bound = role === "researcher" ? { ...latest, researcher: { ...latest.researcher, threadId } }
-        : { ...latest, verifier: { ...latest.verifier!, threadId } };
-      store.putRun(bound);
-      return bound;
-    } catch {
-      return finish(store.run(run.id) ?? run, "failed", [role === "researcher" ? "BB не открыл тред исследователя." : "BB не открыл тред проверяющего."]);
+    const own = (role === "researcher" ? run.researcher : run.verifier)!;
+    const who = role === "researcher" ? "исследователя" : "проверяющего";
+    const started = deps.spawn({ projectId: own.projectId, providerId: settings.providerId, model: own.model, prompt, role,
+      requestId: own.requestId, title: role === "researcher" ? "Ledger · радар: изменения законов" : "Ledger · радар: проверка находок" });
+    const outcome = await Promise.race([
+      started.then(value => ({ kind: "thread" as const, threadId: value.threadId }), () => ({ kind: "failed" as const })),
+      deps.delay(spawnTimeoutMs).then(() => ({ kind: "timeout" as const })),
+    ]);
+    const latest = store.run(run.id) ?? run;
+    if (outcome.kind === "timeout") {
+      void started.then(value => deps.stop(value.threadId), () => undefined).catch(() => undefined);
+      return finish(latest, "failed", [`BB не ответил на запуск треда ${who} за ${spawnTimeoutMs / 1000} с.`]);
     }
+    if (outcome.kind === "failed") return finish(latest, "failed", [`BB не открыл тред ${who}.`]);
+    const bound = role === "researcher" ? { ...latest, researcher: { ...latest.researcher!, threadId: outcome.threadId } }
+      : { ...latest, verifier: { ...latest.verifier!, threadId: outcome.threadId } };
+    store.putRun(bound);
+    return bound;
   }
+
+  const domains = () => [...radarDomains, ...store.settings().domains];
 
   async function start(trigger: RadarRun["trigger"]): Promise<RadarRun> {
     if (starting || active()) throw new RadarError("conflict", "Прогон радара уже идёт: дождитесь его завершения.");
@@ -92,8 +111,8 @@ export function createRadarRunner(deps: RunnerDeps) {
         store.record("radar", "radar.start", { run: created.id, trigger });
         return created;
       });
-      return await spawnFor(run, "researcher", researcherTask({ requestId: run.researcher.requestId, today: madridDay(deps.now()),
-        catalog: ruleCatalog(), domains: radarDomains, known: store.findings() }));
+      return await spawnFor(run, "researcher", researcherTask({ requestId: run.researcher!.requestId, today: madridDay(deps.now()),
+        catalog: deps.catalog(), domains: domains(), known: store.findings() }));
     } finally {
       starting = false;
     }
@@ -113,10 +132,10 @@ export function createRadarRunner(deps: RunnerDeps) {
     const waiting = store.proposals(run.id).filter(row => row.state === "proposed");
     if (!waiting.length) return finish(run, "done");
     const settings = store.settings();
-    const next: RadarRun = { ...run, status: "verifying", researcher: { ...run.researcher, closed: true },
-      verifier: request(settings.verifierModel, run.researcher.projectId) };
+    const next: RadarRun = { ...run, status: "verifying", researcher: closeRequest(run.researcher),
+      verifier: request(settings.verifierModel, run.researcher!.projectId) };
     store.putRun(next);
-    return spawnFor(next, "verifier", verifierTask({ requestId: next.verifier!.requestId, today: madridDay(deps.now()), domains: radarDomains,
+    return spawnFor(next, "verifier", verifierTask({ requestId: next.verifier!.requestId, today: madridDay(deps.now()), domains: domains(),
       proposals: waiting }));
   }
 
@@ -132,12 +151,13 @@ export function createRadarRunner(deps: RunnerDeps) {
       const waiting = store.proposals(run.id);
       const room = Math.max(0, radarLimits.perRun - waiting.length);
       const screened = screenFindings(report.findings, store.findings(), waiting.filter(row => row.state === "proposed")
-        .map(row => ({ findingId: row.findingId, fingerprints: row.fingerprints, legal: row.finding.legal })), radarDomains);
+        .map(row => ({ findingId: row.findingId, fingerprints: row.fingerprints, legal: row.finding.legal })), domains());
       const kept = screened.accepted.slice(0, room);
       const over = screened.accepted.slice(room).map(row => ({ index: row.index, title: row.finding.title, reason: "Предел находок прогона." }));
       const rejected = [...screened.rejected, ...over];
       for (const row of kept) {
-        const proposal: Proposal = { id: deps.newId(), runId: run.id, findingId: row.findingId, state: "proposed", fingerprints: row.fingerprints,
+        const proposal: Proposal = { id: deps.newId(), runId: run.id, findingId: row.findingId, relation: row.relation, state: "proposed",
+          fingerprints: row.fingerprints,
           finding: row.finding, verdict: null, reason: null, at: iso() };
         store.putProposal(proposal);
       }
@@ -154,15 +174,20 @@ export function createRadarRunner(deps: RunnerDeps) {
     return { ok: true, text: `Принято ${result.kept}, дублей ${result.duplicates}, отклонено ${result.rejected.length}${refused ? ` (${refused})` : ""}.` };
   }
 
+  /** One push per finding and day of effect; again only when the day moves or the norm comes into force. */
   async function pushUrgent(run: RadarRun, findings: readonly Finding[]) {
     const settings = store.settings();
     const today = madridDay(deps.now());
     let pushed = 0;
     const notes: string[] = [];
-    for (const finding of findings.filter(row => urgentPush(row, today, settings.urgentDays))) {
+    const due = (row: Finding) => urgentPush(row, today, settings.urgentDays) && (!row.pushed || row.pushed.from !== row.effect.from
+      || (!row.pushed.inForce && row.legal.status === "in_force"));
+    for (const finding of findings.filter(due)) {
       const days = daysUntil(today, finding.effect.from);
       try {
         await deps.push({ title: `Радар: закон вступает в силу ${days === 0 ? "сегодня" : `через ${days} дн.`}`, body: finding.title });
+        const latest = store.finding(finding.id);
+        if (latest) store.putFinding({ ...latest, pushed: { from: finding.effect.from, inForce: finding.legal.status === "in_force" } });
         pushed += 1;
       } catch {
         notes.push(`Срочное уведомление не отправлено: «${finding.title}».`);
@@ -199,7 +224,7 @@ export function createRadarRunner(deps: RunnerDeps) {
           continue;
         }
         const current = proposal.findingId ? store.finding(proposal.findingId) : null;
-        const outcome = applyVerdict(current, proposal, ruling, radarDomains, iso(), deps.newId());
+        const outcome = applyVerdict(current, proposal, ruling, domains(), iso(), deps.newId());
         store.putProposal(outcome.proposal);
         proposals.set(proposal.id, outcome.proposal);
         if (outcome.finding) {
@@ -246,9 +271,16 @@ export function createRadarRunner(deps: RunnerDeps) {
 
   async function tick() {
     const settings = store.settings();
-    if (!settings.projectId) return;
     const last = store.runs(50).find(run => run.trigger === "schedule")?.startedAt ?? null;
     if (!watchDue(settings, deps.now(), last)) return;
+    if (!settings.projectId) {
+      // The schedule came without a project for the agents' threads: said in the journal of runs, not swallowed.
+      store.putRun({ id: crypto.randomUUID(), trigger: "schedule", startedAt: iso(), finishedAt: iso(), status: "not_configured", researcher: null,
+        verifier: null, counts: { proposed: 0, verified: 0, rejected: 0, duplicates: 0, droppedSources: 0, pushed: 0 }, rejections: [],
+        notes: ["Не настроен проект BB для тредов радара: прогон по расписанию не запущен."] });
+      store.record("radar", "radar.notConfigured", {});
+      return;
+    }
     try {
       await start("schedule");
     } catch (error) {

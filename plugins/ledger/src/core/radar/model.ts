@@ -78,6 +78,9 @@ export const proposal = z.strictObject({
   runId: z.string().min(1).max(80),
   /** The known finding this proposal moves; `null` — a new one. */
   findingId: z.string().min(1).max(80).nullable(),
+  /** `new` — a change not known yet; `transition` — a known change moves on its legal way; `related` — another
+   * publication of a known change in the same legal status (a corrección de errores with its own identifier). */
+  relation: z.enum(["new", "transition", "related"]),
   state: proposalState,
   fingerprints: z.string().array().min(1).max(8),
   finding: submittedFinding,
@@ -91,11 +94,18 @@ export type Proposal = z.output<typeof proposal>;
 export const findingState = z.enum(["verified", "accepted", "dismissed", "snoozed", "rule_created", "needs_code_change"]);
 export type FindingState = z.output<typeof findingState>;
 
-export const ruleRef = z.strictObject({ rule: z.string().min(1).max(80), versionId: z.string().min(1).max(256), provisional: z.boolean() });
-export type RuleRef = z.output<typeof ruleRef>;
+/** A rule version made from a finding, with its role: `created` — from a norm in force, `provisional` — from a norm in
+ * force that may fall, `final` — the one that replaced a provisional one after convalidación; `ended` — the day the
+ * owner ended it after a repeal. */
+export const findingVersion = z.strictObject({
+  rule: z.string().min(1).max(80), versionId: z.string().min(1).max(256), role: z.enum(["created", "provisional", "final"]),
+  at: z.iso.datetime(), ended: z.strictObject({ until: day, at: z.iso.datetime() }).nullable(),
+});
+export type FindingVersion = z.output<typeof findingVersion>;
 
 const legalEntry = z.strictObject({ status: legalStatus, provisional: z.boolean(), since: day, source: z.url().max(500), at: z.iso.datetime() });
-const decision = z.strictObject({ state: findingState.exclude(["verified"]), at: z.iso.datetime(), until: day.nullable(), ruleRef: ruleRef.nullable() });
+const decision = z.strictObject({ state: findingState.exclude(["verified"]), at: z.iso.datetime(), until: day.nullable(),
+  versionId: z.string().min(1).max(256).nullable() });
 
 export const finding = z.strictObject({
   id: z.string().min(1).max(80),
@@ -111,7 +121,10 @@ export const finding = z.strictObject({
   /** `verified` — in the owner's queue; the rest are the owner's decisions. */
   state: findingState,
   snoozedUntil: day.nullable(),
-  ruleRef: ruleRef.nullable(),
+  /** The rule versions made from it, never dropped. */
+  versions: findingVersion.array().max(20),
+  /** The urgent push already sent: for this day of effect, and whether the norm was already in force. */
+  pushed: z.strictObject({ from: day, inForce: z.boolean() }).nullable(),
   decisions: decision.array(),
   version: z.int().positive(),
   createdAt: z.iso.datetime(),

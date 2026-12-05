@@ -53,7 +53,13 @@ export function openRadarStore(db: ImportDatabase) {
     },
     settings(): RadarSettings {
       const row = db.prepare(`SELECT body FROM ${radarSettingsTable} WHERE id=1`).get();
-      return (row && parsed(radarSettings, row.body)) ?? defaultRadarSettings;
+      if (!row) return defaultRadarSettings;
+      // Settings stored before the owner's domains read with none added.
+      try {
+        return radarSettings.safeParse({ domains: [], ...JSON.parse(String(row.body)) }).data ?? defaultRadarSettings;
+      } catch {
+        return defaultRadarSettings;
+      }
     },
     saveSettings(value: RadarSettings) {
       const body = JSON.stringify(radarSettings.parse(value));

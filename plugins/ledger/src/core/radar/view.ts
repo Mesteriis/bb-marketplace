@@ -10,5 +10,5 @@ export function ownerView(finding: Finding, path: RulePath, today: string): Owne
   const awake = finding.state === "snoozed" && finding.snoozedUntil !== null && finding.snoozedUntil <= today;
   const state = awake ? "verified" : finding.state;
   return { queued: state === "verified", state, mode: modeOf(finding.legal), moneyShown: finding.legal.status !== "bill",
-    actions: actionsFor(finding.legal, path, state) };
+    actions: actionsFor(finding.legal, path, state, finding.versions.filter(row => !row.ended).map(row => row.role)) };
 }

@@ -11,7 +11,7 @@ const finding = (over: Partial<Finding> = {}): Finding => ({
   fingerprints: ["boe:boe-a-2026-90001"],
   legal: { status: "in_force", since: "2026-12-11", provisional: false, source: source.url,
     history: [{ status: "in_force", provisional: false, since: "2026-12-11", source: source.url, at: "2026-12-15T10:00:00.000Z" }] },
-  state: "verified", snoozedUntil: null, ruleRef: null, decisions: [], version: 1, createdAt: "2026-12-15T10:00:00.000Z",
+  state: "verified", snoozedUntil: null, versions: [], pushed: null, decisions: [], version: 1, createdAt: "2026-12-15T10:00:00.000Z",
   updatedAt: "2026-12-15T10:00:00.000Z", ...over,
 });
 

@@ -11,7 +11,7 @@ const unsignedMinor = z.string().regex(/^(0|[1-9][0-9]{0,29})$/u);
 const day = z.iso.date();
 
 const ruleFields = {
-  /** A version is never rewritten: a change is a new version with its own id. */
+  /** A version is never rewritten: a change is a new version with its own id; the only change it takes is its end (`checkEnd`). */
   id: z.string().min(1).max(256),
   /** How a norm says when it acts: `date` — «a partir de la entrada en vigor», by the day the asset is put to use;
    * `period` — «para los períodos impositivos que se inicien a partir de…», by the tax period (the IRPF year) of it. */
@@ -165,6 +165,20 @@ export function checkRule(rule: LowValueRuleInput, closed: string | null, floor:
     return { ok: false, firstOpenDay, reason: `Период по ${dayText(closed)} закрыт (поданы декларации): версия по налоговому периоду ${effectiveFrom(rule).slice(0, 4)} изменила бы его вычеты. Укажите «применить с налогового периода» не раньше ${firstOpenDay.slice(0, 4)}.` };
   }
   return { ok: false, firstOpenDay, reason: `Период по ${dayText(closed)} закрыт (поданы декларации): версия с ${dayText(effectiveFrom(rule))} изменила бы его вычеты. Укажите «применить с даты» не раньше ${dayText(firstOpenDay)}.` };
+}
+
+/** May an owner's version end on `until` (its last day): after a repeal the version stops acting from the next day. It
+ * never ends inside a closed period (their deductions stay), never before it starts, never later than it already ends;
+ * a tax period version ends on 31 December. The only change a stored version ever takes. */
+export function checkEnd(rule: LowValueRule, until: string, closed: string | null): { ok: boolean; reason: string | null } {
+  if (rule.setBy !== "owner") return { ok: false, reason: "Версия закона задана в коде: её окончание — правка расчёта." };
+  if (rule.scope === "period" && !until.endsWith("-12-31")) return { ok: false, reason: "Налоговый период IRPF — календарный год: конец 31 декабря." };
+  if (until < rule.from) return { ok: false, reason: `Версия начинается ${dayText(rule.from)}: окончание не раньше начала.` };
+  if (rule.until && until >= rule.until) return { ok: false, reason: `Версия уже заканчивается ${dayText(rule.until)}.` };
+  if (closed && until < closed) {
+    return { ok: false, reason: `Период по ${dayText(closed)} закрыт (поданы декларации): окончание раньше изменило бы его вычеты. Укажите день не раньше ${dayText(closed)}.` };
+  }
+  return { ok: true, reason: null };
 }
 
 /** Words for a free write-off by a version. */

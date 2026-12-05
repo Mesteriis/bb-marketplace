@@ -18,19 +18,27 @@ export function canTransition(from: LegalState, to: LegalState) {
   return from.status === "in_force" && to.status === "in_force" && from.provisional && !to.provisional;
 }
 
-/** How a rule of the catalog changes: a version of data (thresholds) or a change of the calculation code. */
-export type RulePath = "versioned" | "code";
+/** How a rule of the catalog changes: a version of data (thresholds), a change of the calculation code, or not coded at
+ * all (taken from the operations) — then the radar only informs. */
+export type RulePath = "versioned" | "code" | "info";
 
-export type RadarAction = "acknowledge" | "assess_impact" | "create_rule_version" | "end_rule_version" | "needs_code_change"
-  | "dismiss" | "snooze";
+export type RadarAction = "acknowledge" | "assess_impact" | "create_rule_version" | "finalize_rule_version" | "end_rule_version"
+  | "needs_code_change" | "dismiss" | "snooze";
 
 export const actionLabels: Record<RadarAction, string> = {
   acknowledge: "Принять к сведению", assess_impact: "Показать влияние", create_rule_version: "Создать версию правила",
-  end_rule_version: "Предложить окончание версии", needs_code_change: "Нужна правка расчёта", dismiss: "Отклонить", snooze: "Отложить",
+  finalize_rule_version: "Окончательная версия", end_rule_version: "Окончание версии", needs_code_change: "Нужна правка расчёта",
+  dismiss: "Отклонить", snooze: "Отложить",
 };
 
-export function actionsFor(legal: LegalState, path: RulePath, state: FindingState): RadarAction[] {
+/** The versions a finding made, by role, that are not ended. */
+export type ActiveVersions = readonly ("created" | "provisional" | "final")[];
+
+/** The owner's actions by legal status, rule path and the versions already made from the finding: one version from a
+ * norm in force (temporary if provisional), a final one after convalidación, the end of the versions after a repeal. */
+export function actionsFor(legal: LegalState, path: RulePath, state: FindingState, active: ActiveVersions = []): RadarAction[] {
   const rest: RadarAction[] = ["dismiss", "snooze"];
+  if (path === "info") return ["acknowledge", ...rest];
   switch (legal.status) {
     case "bill":
     case "approved_unpublished":
@@ -40,8 +48,15 @@ export function actionsFor(legal: LegalState, path: RulePath, state: FindingStat
     case "in_force":
     case "repealed_or_replaced": {
       if (path === "code") return state === "needs_code_change" ? rest : ["needs_code_change", ...rest];
-      if (state === "rule_created") return rest;
-      return [legal.status === "in_force" ? "create_rule_version" : "end_rule_version", ...rest];
+      if (legal.status === "repealed_or_replaced") {
+        if (active.length) return ["end_rule_version", ...rest];
+        return state === "needs_code_change" ? rest : ["needs_code_change", ...rest];
+      }
+      if (!active.length) return ["create_rule_version", ...rest];
+      if (!legal.provisional && active.includes("provisional") && !active.includes("final") && !active.includes("created")) {
+        return ["finalize_rule_version", ...rest];
+      }
+      return rest;
     }
   }
 }

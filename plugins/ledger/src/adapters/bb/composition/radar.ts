@@ -8,6 +8,7 @@ import type { ImportDatabase } from "../import.ts";
 import { createRadarOwner, type ThresholdVersions } from "../radar/owner.ts";
 import { registerRadarRpc } from "../radar/rpc.ts";
 import { createRadarRunner } from "../radar/runner.ts";
+import { ruleCatalog } from "../../../core/radar/catalog.ts";
 import { openRadarStore } from "../radar/store.ts";
 import { registerRadarTools } from "../radar/tools.ts";
 import type { AgentToolSelection } from "./agent-tools.ts";
@@ -21,6 +22,11 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
   const store = openRadarStore(deps.db);
   const runner = createRadarRunner({
     db: deps.db, store, now: () => new Date(), newId: () => crypto.randomUUID(),
+    catalog: () => ruleCatalog(deps.thresholds.versions()),
+    delay: ms => new Promise(resolve => setTimeout(resolve, ms).unref?.()),
+    async stop(threadId) {
+      await bb.sdk.threads.stop({ threadId });
+    },
     async spawn(request) {
       const thread = await bb.sdk.threads.spawn({
         projectId: request.projectId, providerId: request.providerId, model: request.model, prompt: request.prompt, title: request.title,
@@ -40,6 +46,9 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
   bb.events.on("thread.failed", ({ thread, error }) => runner.threadSettled(thread.id, "failed", error));
   bb.background.schedule("radar-watch", radarWatchSchedule, () => runner.tick());
   const radar = createRadarOwner({ db: deps.db, store, runner, thresholds: deps.thresholds, now: () => new Date() });
-  registerRadarRpc(owner, radar, runner, deps.resolveActor);
+  registerRadarRpc(owner, radar, runner, deps.resolveActor, async () => {
+    const projects = await bb.sdk.projects.list();
+    return projects.map(project => ({ id: project.id, name: project.name })).slice(0, 200);
+  });
   return { runner, owner: radar };
 }

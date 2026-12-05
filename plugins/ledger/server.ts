@@ -315,8 +315,9 @@ export default function plugin(bb: BbPluginApi) {
     tax: config.tax, spainTax, payroll }, requireArchive);
   // «Фискальный радар»: agents find and verify changes of the law; a rule version only through the thresholds' preview.
   openRadar(bb, owner.scoped("archive"), { db, agentTools, resolveActor: requireArchive, thresholds: {
-    previewRule: rule => irpf.previewRule(rule), saveRule: (who, rule) => irpf.saveRule(who, rule),
-    versions: () => irpf.rules().rows.map(({ effectiveFrom: _from, ...rule }) => rule) } });
+    previewRule: rule => irpf.previewRule(rule), saveRule: (who, rule, within) => irpf.saveRule(who, rule, within),
+    previewEnd: (ids, until) => irpf.previewEnd(ids, until), endRules: (who, ids, until, within) => irpf.endRules(who, ids, until, within),
+    versions: () => irpf.rules().rows.map(({ effectiveFrom: _from, ...rule }) => rule), closedThrough: () => irpf.rules().closedThrough } });
   archiveAdded = (record, actorId) => {
     if (record.kind === "declaration" && (record.model === "130" || record.model === "100")) irpf.freezeClosedPeriods(actorId);
   };

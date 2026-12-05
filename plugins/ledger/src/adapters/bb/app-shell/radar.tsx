@@ -32,8 +32,13 @@ function RadarData({ call }: Pick<LedgerScreenProps, "call">) {
       await refreshAll();
     }}
     previewRule={async (id, rule) => schemas["radar.previewRule"].output.parse(await explained(call("radar.previewRule", { id, rule })))}
-    saveRule={async (id, rule) => {
-      await explained(call("radar.saveRule", { id, rule }));
+    saveRule={async (id, rule, confirmation) => {
+      await explained(call("radar.saveRule", { id, rule, confirmation }));
+      await refreshAll();
+    }}
+    previewEnd={async (id, until) => schemas["radar.previewEnd"].output.parse(await explained(call("radar.previewEnd", { id, until })))}
+    endRule={async (id, until, confirmation) => {
+      await explained(call("radar.endRule", { id, until, confirmation }));
       await refreshAll();
     }}
     runNow={async () => {

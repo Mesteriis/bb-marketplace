@@ -192,3 +192,16 @@ test("закрытие при конфликте: снимок «по табли
   ]);
   assert.deepEqual(frozenConflicts(assets, [...lawRules, a, b], "2026-03-31").map(row => row.id), ["pc"]);
 });
+
+test("окончание версии владельца: не внутри закрытого периода, не раньше начала, не позже прежнего конца, у периода — 31 декабря", async () => {
+  const { checkEnd, lawRules: law } = await import("../../src/core/irpf/low-value.ts");
+  const owner = { ...law[0], id: "v-1", setBy: "owner" as const, scope: "date" as const, from: "2026-03-01", until: null, priority: 1, priorityBasis: "своя" };
+  assert.deepEqual(checkEnd(owner, "2026-09-30", "2026-06-30"), { ok: true, reason: null });
+  assert.deepEqual(checkEnd(owner, "2026-05-31", "2026-06-30"), { ok: false,
+    reason: "Период по 30.06.2026 закрыт (поданы декларации): окончание раньше изменило бы его вычеты. Укажите день не раньше 30.06.2026." });
+  assert.deepEqual(checkEnd(owner, "2026-02-01", null), { ok: false, reason: "Версия начинается 01.03.2026: окончание не раньше начала." });
+  assert.deepEqual(checkEnd({ ...owner, until: "2026-12-31" }, "2027-01-31", null), { ok: false, reason: "Версия уже заканчивается 31.12.2026." });
+  assert.deepEqual(checkEnd({ ...owner, scope: "period", from: "2027-01-01" }, "2027-06-30", null),
+    { ok: false, reason: "Налоговый период IRPF — календарный год: конец 31 декабря." });
+  assert.deepEqual(checkEnd(law[0], "2030-12-31", null), { ok: false, reason: "Версия закона задана в коде: её окончание — правка расчёта." });
+});

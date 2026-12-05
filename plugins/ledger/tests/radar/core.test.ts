@@ -29,10 +29,18 @@ test("действия по юридическому статусу: закон�
   assert.deepEqual(actionsFor({ status: "in_force", provisional: false }, "versioned", "verified"), ["create_rule_version", "dismiss", "snooze"]);
   assert.deepEqual(actionsFor({ status: "in_force", provisional: true }, "versioned", "verified"), ["create_rule_version", "dismiss", "snooze"]);
   assert.deepEqual(actionsFor({ status: "in_force", provisional: false }, "code", "verified"), ["needs_code_change", "dismiss", "snooze"]);
-  assert.deepEqual(actionsFor({ status: "repealed_or_replaced", provisional: false }, "versioned", "verified"), ["end_rule_version", "dismiss", "snooze"]);
   assert.deepEqual(actionsFor({ status: "repealed_or_replaced", provisional: false }, "code", "verified"), ["needs_code_change", "dismiss", "snooze"]);
-  // A version once created is not created again from the same finding.
-  assert.deepEqual(actionsFor({ status: "in_force", provisional: false }, "versioned", "rule_created"), ["dismiss", "snooze"]);
+  // The versions made from the finding: one version, a final one after convalidación, the end after a repeal.
+  assert.deepEqual(actionsFor({ status: "in_force", provisional: false }, "versioned", "rule_created", ["created"]), ["dismiss", "snooze"]);
+  assert.deepEqual(actionsFor({ status: "in_force", provisional: true }, "versioned", "rule_created", ["provisional"]), ["dismiss", "snooze"]);
+  assert.deepEqual(actionsFor({ status: "in_force", provisional: false }, "versioned", "verified", ["provisional"]),
+    ["finalize_rule_version", "dismiss", "snooze"]);
+  assert.deepEqual(actionsFor({ status: "in_force", provisional: false }, "versioned", "rule_created", ["provisional", "final"]), ["dismiss", "snooze"]);
+  assert.deepEqual(actionsFor({ status: "repealed_or_replaced", provisional: false }, "versioned", "verified", ["created"]),
+    ["end_rule_version", "dismiss", "snooze"]);
+  assert.deepEqual(actionsFor({ status: "repealed_or_replaced", provisional: false }, "versioned", "verified"), ["needs_code_change", "dismiss", "snooze"]);
+  // A rule not coded in the calculations: the radar only informs.
+  assert.deepEqual(actionsFor({ status: "in_force", provisional: false }, "info", "verified"), ["acknowledge", "dismiss", "snooze"]);
   assert.deepEqual([modeOf({ status: "bill", provisional: false }), modeOf({ status: "approved_unpublished", provisional: false }),
     modeOf({ status: "published", provisional: false }), modeOf({ status: "in_force", provisional: true }),
     modeOf({ status: "repealed_or_replaced", provisional: false })],
@@ -55,7 +63,32 @@ test("разрешённые источники: только https и доме�
   assert.equal(allowedSourceUrl("https://boe.es.example.com/x", radarDomains), false);
   assert.equal(allowedSourceUrl("https://notboe.es/x", radarDomains), false);
   assert.equal(allowedSourceUrl("not a url", radarDomains), false);
-  assert.equal(fingerprintOf({ authority: " BOE ", publicationId: "boe-a-2027-00001" }), "boe:boe-a-2027-00001");
+  assert.equal(allowedSourceUrl("https://www.boe.es:8443/x", radarDomains), false);
+  assert.equal(allowedSourceUrl("https://www.boe.es:443/x", radarDomains), true);
+  assert.equal(fingerprintOf({ url: "https://www.boe.es/diario_boe/txt.php?id=boe-a-2027-00001" }), "boe:boe-a-2027-00001");
+  assert.equal(fingerprintOf({ url: "https://www.congreso.es/public_oficiales/L15/CONG/BOCG/A/BOCG-15-A-1-1.PDF" }), "bocg:bocg-15-a-1-1");
+  assert.equal(fingerprintOf({ url: "https://portaldogc.gencat.cat/utilsEADOP/PDF/9000/1.pdf?documentId=1023456" }), "dogc:dogc-1023456");
+  assert.equal(fingerprintOf({ url: "https://eur-lex.europa.eu/legal-content/ES/TXT/?uri=CELEX:32006L0112" }), "celex:celex:32006l0112");
+  assert.equal(fingerprintOf({ url: "https://SEDE.agenciatributaria.gob.es:443/Sede/x.html?utm_source=a#top" }),
+    "url:https://sede.agenciatributaria.gob.es/Sede/x.html");
+});
+
+test("одна ссылка BOE с тремя вариантами слов агента — одна находка; corrección de errores со своим идентификатором — связанная публикация", () => {
+  const variants = [
+    submitted({ sources: [boeSource] }),
+    submitted({ title: "То же другими словами", sources: [{ ...boeSource, authority: "Boletín Oficial del Estado" }] }),
+    submitted({ title: "С суффиксом", sources: [{ ...boeSource, publicationId: "BOE-A-2027-00001-corr" }] }),
+  ];
+  const once = screenFindings(variants, [], [], radarDomains);
+  assert.deepEqual([once.accepted.length, once.duplicates], [1, [1, 2]]);
+  const against = screenFindings(variants.slice(1), [known({ fingerprints: ["boe:boe-a-2027-00001"], legal: { status: "in_force", provisional: false } })],
+    [], radarDomains);
+  assert.deepEqual([against.accepted.length, against.duplicates], [0, [0, 1]]);
+  const correction = { ...boeSource, url: "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2027-00077", publicationId: "BOE-A-2027-00077",
+    quote: "Corrección de errores: donde dice 600 debe decir 650." };
+  const related = screenFindings([submitted({ title: "Corrección de errores", sources: [correction], continues: "boe:boe-a-2027-00001" })],
+    [known({ fingerprints: ["boe:boe-a-2027-00001"], legal: { status: "in_force", provisional: false } })], [], radarDomains);
+  assert.deepEqual(related.accepted.map(row => [row.findingId, row.relation, row.fingerprints]), [["f1", "related", ["boe:boe-a-2027-00077"]]]);
 });
 
 const known = (over: Partial<KnownFinding> = {}): KnownFinding => ({ id: "f1", fingerprints: ["bocg:bocg-15-a-1-1"],
@@ -67,14 +100,14 @@ test("приём находок: без разрешённого источни�
     submitted({ sources: [boeSource, { ...bocgSource, url: "https://blog.example.org/a" }], continues: "bocg:bocg-15-a-1-1" }),
     submitted({ title: "Тот же законопроект снова", sources: [bocgSource], legal: { status: "bill", since: "2026-11-02", provisional: false } }),
     submitted({ title: "Повтор в пачке", sources: [boeSource], continues: "bocg:bocg-15-a-1-1" }),
-    submitted({ title: "Назад", sources: [{ ...bocgSource, publicationId: "BOCG-15-A-1-2" }], continues: "bocg:bocg-15-a-1-1",
+    submitted({ title: "Назад", sources: [{ ...boeSource, url: "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2027-00002" }],
       legal: { status: "bill", since: "2026-11-03", provisional: false } }),
-  ], [known()], [], radarDomains);
-  assert.deepEqual(result.accepted.map(row => [row.findingId, row.finding.sources.map(source => source.publicationId), row.fingerprints]),
-    [["f1", ["BOE-A-2027-00001"], ["boe:boe-a-2027-00001"]]]);
+  ], [known(), known({ id: "f2", fingerprints: ["boe:boe-a-2027-00002"], legal: { status: "published", provisional: false } })], [], radarDomains);
+  assert.deepEqual(result.accepted.map(row => [row.findingId, row.relation, row.finding.sources.map(source => source.publicationId), row.fingerprints]),
+    [["f1", "transition", ["BOE-A-2027-00001"], ["boe:boe-a-2027-00001"]]]);
   assert.deepEqual(result.rejected, [
     { index: 0, title: "Без источника", reason: "Нет источника на разрешённом домене." },
-    { index: 4, title: "Назад", reason: "Недопустимый переход статуса: законопроект → законопроект." },
+    { index: 4, title: "Назад", reason: "Недопустимый переход статуса: опубликован, ещё не действует → законопроект." },
   ]);
   assert.deepEqual(result.duplicates, [2, 3]);
   assert.deepEqual(result.droppedSources, 1);
@@ -86,7 +119,7 @@ test("законопроект не несёт суммы влияния", () =>
   assert.equal(result.accepted[0].finding.impact.minor, null);
 });
 
-const proposal = (over: Partial<Proposal> = {}): Proposal => ({ id: "p1", runId: "r1", findingId: null, state: "proposed",
+const proposal = (over: Partial<Proposal> = {}): Proposal => ({ id: "p1", runId: "r1", findingId: null, relation: "new", state: "proposed",
   fingerprints: ["boe:boe-a-2027-00001"], finding: submitted(), verdict: null, reason: null, at: "2027-01-12T08:00:00.000Z", ...over });
 const confirmed = { proposalId: "p1", verdict: "confirmed" as const, note: "Открыл BOE.",
   sources: [{ url: boeSource.url, opened: true, confirms: true, note: "Текст совпадает." }] };
@@ -101,6 +134,15 @@ test("вердикт: подтверждение создаёт находку �
   assert.deepEqual([weak.proposal.state, weak.finding], ["rejected_by_verifier", null]);
   const rejected = applyVerdict(null, proposal(), { ...confirmed, verdict: "rejected", note: "Нет такой нормы." }, radarDomains, "2027-01-12T09:00:00.000Z", "f-new");
   assert.deepEqual([rejected.proposal.state, rejected.finding], ["rejected_by_verifier", null]);
+  // Another official page that is not the finding's publication does not confirm it.
+  const elsewhere = applyVerdict(null, proposal(), { ...confirmed, sources: [{ url: "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2027-00999",
+    opened: true, confirms: true, note: "" }] }, radarDomains, "2027-01-12T09:00:00.000Z", "f-new");
+  assert.deepEqual([elsewhere.proposal.state, elsewhere.proposal.reason, elsewhere.finding], ["rejected_by_verifier",
+    "Проверяющий не открыл первоисточник этой находки на разрешённом домене, который её подтверждает.", null]);
+  // The same publication under another link of the publisher confirms it.
+  const sameId = applyVerdict(null, proposal(), { ...confirmed, sources: [{ url: "https://www.boe.es/buscar/doc.php?id=BOE-A-2027-00001",
+    opened: true, confirms: true, note: "" }] }, radarDomains, "2027-01-12T09:00:00.000Z", "f-new");
+  assert.equal(sameId.proposal.state, "verified");
 });
 
 const finding = (over: Partial<Finding> = {}): Finding => ({
@@ -110,13 +152,13 @@ const finding = (over: Partial<Finding> = {}): Finding => ({
   fingerprints: ["bocg:bocg-15-a-1-1"],
   legal: { status: "bill", since: "2026-11-02", provisional: false, source: bocgSource.url,
     history: [{ status: "bill", provisional: false, since: "2026-11-02", source: bocgSource.url, at: "2026-11-03T08:00:00.000Z" }] },
-  state: "accepted", snoozedUntil: null, ruleRef: null,
-  decisions: [{ state: "accepted", at: "2026-11-04T08:00:00.000Z", until: null, ruleRef: null }],
+  state: "accepted", snoozedUntil: null, versions: [], pushed: null,
+  decisions: [{ state: "accepted", at: "2026-11-04T08:00:00.000Z", until: null, versionId: null }],
   version: 2, createdAt: "2026-11-03T08:00:00.000Z", updatedAt: "2026-11-04T08:00:00.000Z", ...over,
 });
 
 test("переход статуса той же находки: не дубль, история растёт, находка снова в очереди, решения сохраняются", () => {
-  const moved = applyVerdict(finding(), proposal({ findingId: "f1" }), confirmed, radarDomains, "2027-01-12T09:00:00.000Z", "ignored");
+  const moved = applyVerdict(finding(), proposal({ findingId: "f1", relation: "transition" }), confirmed, radarDomains, "2027-01-12T09:00:00.000Z", "ignored");
   assert.equal(moved.finding?.id, "f1");
   assert.equal(moved.finding?.state, "verified");
   assert.deepEqual(moved.finding?.legal.history.map(row => row.status), ["bill", "in_force"]);

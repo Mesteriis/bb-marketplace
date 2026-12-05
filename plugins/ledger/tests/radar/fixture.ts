@@ -22,8 +22,8 @@ export const scaleLaw = (over: Partial<SubmittedFinding> = {}): SubmittedFinding
 });
 
 /** `now: null` — the clock is already mocked (a second profile in the same test). */
-export async function radarProfile(t: TestContext, now: string | null = "2026-12-15T10:00:00Z") {
-  if (now) t.mock.timers.enable({ apis: ["Date"], now: new Date(now) });
+export async function radarProfile(t: TestContext, now: string | null = "2026-12-15T10:00:00Z", apis: ("Date" | "setTimeout")[] = ["Date"]) {
+  if (now) t.mock.timers.enable({ apis, now: new Date(now) });
   const { bb, harness, rpc, unlock } = await setup(t);
   let token = await unlock();
   const call = <T = any>(method: string, input: object = {}) => rpc(method, { token, ...input }) as Promise<T>;
@@ -36,6 +36,8 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
     spawned.push({ id, args });
     return { id, projectId: args.projectId };
   }) as never);
+  harness.inspection.sdk.stub("projects.list", (() => [{ id: projectId, name: "Радар (синтетика)" }]) as never);
+  harness.inspection.sdk.stub("threads.stop", (() => ({ ok: true })) as never);
   harness.inspection.sdk.stub("plugins.callRpc", ((args: any) => {
     if (args.pluginId !== "push-notifications") throw new Error(`unexpected ${args.pluginId}`);
     pushes.push(args.input);
@@ -63,7 +65,16 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
         opened: true, confirms: true, note: "Совпадает." }] })) }, spawned[verifier].id);
     return run.id as string;
   }
-  return { bb, harness, call, relogin, db, spawned, pushes, tool, requestOf, configure, fullRun };
+  /** A version from a finding as the owner makes it: the preview first, then saving with its confirmation. */
+  async function saveRule(id: string, rule: object) {
+    const { confirmation } = await call("radar.previewRule", { id, rule });
+    return call("radar.saveRule", { id, rule, confirmation });
+  }
+  async function endRule(id: string, until: string) {
+    const { confirmation } = await call("radar.previewEnd", { id, until });
+    return call("radar.endRule", { id, until, confirmation });
+  }
+  return { bb, harness, call, relogin, db, saveRule, endRule, spawned, pushes, tool, requestOf, configure, fullRun };
 }
 
 /** Every row of the radar's tables, to see that a read wrote nothing. */

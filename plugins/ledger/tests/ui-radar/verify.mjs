@@ -1,7 +1,8 @@
 // «Фискальный радар» against the real server, on the native-workspace stand (variables: tests/native-workspace/README.md),
 // with stubbed agents: «Запустить сейчас» opens the researcher's thread, it submits synthetic findings through its tool,
 // the verifier confirms them, the owner sees the queue, acknowledges a bill and creates a threshold version from a law
-// in force through the preview; the text scale and no horizontal scroll at 1440, 1163 and 390 px in both themes.
+// in force through the preview (saved with the preview's confirmation); the project is chosen from BB's list; the text
+// scale and no horizontal scroll at 1440, 1163 and 390 px in both themes.
 // LEDGER_RADAR_SHOTS saves the screenshots.
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
@@ -25,7 +26,7 @@ const bill = { topic: "irpf", title: "Законопроект о шкале (с
   legal: { status: "bill", since: "2026-11-02", provisional: false }, continues: null };
 
 async function widths(page, screen, name) {
-  for (const [width, theme] of [[1440, "light"], [1440, "dark"], [1163, "light"], [390, "light"], [390, "dark"]]) {
+  for (const [width, theme] of [[1440, "light"], [1440, "dark"], [1163, "light"], [1163, "dark"], [390, "light"], [390, "dark"]]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
     await page.waitForTimeout(150);
@@ -55,6 +56,7 @@ test("радар: запуск → находки → вердикты → оч�
     spawned.push({ id, args });
     return { id, projectId: args.projectId };
   });
+  harness.inspection.sdk.stub("projects.list", () => [{ id: "proj-radar", name: "Радар (синтетика)" }]);
   harness.inspection.sdk.stub("plugins.callRpc", args => {
     if (args.pluginId !== "push-notifications") throw new Error(`unexpected ${args.pluginId}`);
     pushes.push(args.input);
@@ -74,7 +76,10 @@ test("радар: запуск → находки → вердикты → оч�
 
   // Run now: the researcher's thread opens with Sonnet.
   await screen.getByRole("tab", { name: "Запуски и источники" }).click();
-  await screen.getByRole("table", { name: "Правила, которые сторожит радар" }).getByText(`300,00${nb}€ за единицу, 25${nb}000,00${nb}€ в год (закон с налогового периода 2015)`, { exact: true }).waitFor();
+  await screen.getByRole("table", { name: "Правила, которые сторожит радар" }).getByText(`закон: 300,00${nb}€ за единицу, 25${nb}000,00${nb}€ в год, налоговые периоды с 2015, приоритет 0 (общая норма LIS 12.3.e)`, { exact: true }).waitFor();
+  const settingsForm = screen.getByRole("form", { name: "Настройки радара" });
+  assert.equal(await settingsForm.getByLabel("Проект BB для тредов").inputValue(), "proj-radar");
+  assert.deepEqual(await settingsForm.getByLabel("Проект BB для тредов").locator("option").allTextContents(), ["не выбран", "Радар (синтетика)"]);
   await screen.getByRole("button", { name: "Запустить сейчас" }).click();
   await screen.getByText("Прогон запущен.", { exact: true }).waitFor();
   assert.deepEqual([spawned.length, spawned[0].args.model, spawned[0].args.projectId], [1, "claude-sonnet-5-5", "proj-radar"]);
@@ -136,7 +141,9 @@ test("радар: запуск → находки → вердикты → оч�
   assert.deepEqual(rules.rows.filter(row => row.setBy === "owner").map(row => [row.unitLimitMinor, row.from, row.source]),
     [["60000", "2027-01-01", "Радар: BOE-A-2026-90001 https://www.boe.es/diario_boe/txt.php?id=BOE-A-2026-90001"]]);
   await reloaded.getByText("Решённые: 2", { exact: true }).click();
-  await reloaded.getByRole("article", { name: law.title }).getByText(/^создана версия правила · 15\.12\.2026 11:00$/u).waitFor();
+  const decided = reloaded.getByRole("article", { name: law.title });
+  await decided.getByText(/^создана версия правила · 15\.12\.2026 11:00$/u).waitFor();
+  await decided.getByText(/^создана · 15\.12\.2026 11:00$/u).waitFor();
   await widths(page, reloaded, "decided");
   assert.deepEqual(errors, []);
 });

@@ -1,6 +1,6 @@
-// Tables of «Фискальный радар». Findings, proposals with verdicts, runs and the journal go into backups; the settings
-// (the BB project of the agents' threads, the models) are the installation's state and stay out of them.
-import { radarRun } from "../../../core/radar/contract.ts";
+// Tables of «Фискальный радар». Findings, proposals with verdicts, runs, the journal and the settings (schedule, models,
+// urgency, the BB project of the agents' threads, the owner's domains) go into backups: a restored profile keeps them.
+import { radarRun, radarSettings } from "../../../core/radar/contract.ts";
 import { finding, proposal } from "../../../core/radar/model.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -11,7 +11,7 @@ export const radarRunsTable = "ledger_radar_runs";
 export const radarJournalTable = "ledger_radar_journal";
 export const radarSettingsTable = "ledger_radar_settings";
 /** The tables a backup carries. */
-export const radarTables = [radarFindingsTable, radarProposalsTable, radarRunsTable, radarJournalTable] as const;
+export const radarTables = [radarFindingsTable, radarProposalsTable, radarRunsTable, radarJournalTable, radarSettingsTable] as const;
 
 export const radarTablesDdl = `
   CREATE TABLE IF NOT EXISTS ${radarFindingsTable} (
@@ -44,4 +44,7 @@ export function verifyRadarRows(db: ImportDatabase) {
     requireIntegrity(radarRun.safeParse(parseJson(row.body)).data?.id === row.id);
   }
   for (const row of db.prepare(`SELECT detail FROM main.${radarJournalTable}`).all()) parseJson(row.detail);
+  for (const row of db.prepare(`SELECT id, body FROM main.${radarSettingsTable}`).all()) {
+    requireIntegrity(row.id === 1 && radarSettings.safeParse(parseJson(row.body)).success);
+  }
 }

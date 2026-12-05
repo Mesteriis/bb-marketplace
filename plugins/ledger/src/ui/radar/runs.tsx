@@ -31,7 +31,7 @@ export function RunsBlock({ data, runNow, saveSettings }: { data: RunsData } & P
       {action.feedback}
       {data.runs.length ? <div className="ledger-radar-runs">{data.runs.map(run => <Disclosure key={run.id} label={runLine(run)}>
         <dl className="ledger-radar-lines">
-          <div><dt>Исследователь</dt><dd>{run.researcher.model}{run.researcher.threadId ? ` · тред ${run.researcher.threadId}` : ""}</dd></div>
+          {run.researcher && <div><dt>Исследователь</dt><dd>{run.researcher.model}{run.researcher.threadId ? ` · тред ${run.researcher.threadId}` : ""}</dd></div>}
           {run.verifier && <div><dt>Проверяющий</dt><dd>{run.verifier.model}{run.verifier.threadId ? ` · тред ${run.verifier.threadId}` : ""}</dd></div>}
           <div><dt>Дубли и чужие источники</dt><dd>дублей {run.counts.duplicates}, отброшено источников {run.counts.droppedSources}</dd></div>
           <div><dt>Срочные уведомления</dt><dd>{run.counts.pushed}</dd></div>
@@ -47,7 +47,7 @@ export function RunsBlock({ data, runNow, saveSettings }: { data: RunsData } & P
         {run.notes.map((line, index) => <p key={index} className="ledger-radar-muted">{line}</p>)}
       </Disclosure>)}</div> : <EmptyState>Прогонов ещё не было.</EmptyState>}
     </section>
-    <SettingsForm settings={data.settings} save={saveSettings} />
+    <SettingsForm settings={data.settings} projects={data.projects} save={saveSettings} />
     <section className="ledger-radar-block" aria-label="Разрешённые источники">
       <h2>Разрешённые источники</h2>
       <p className="ledger-radar-muted">Находка без ссылки на один из этих доменов отклоняется; ссылки на другие домены отбрасываются.</p>
@@ -67,10 +67,13 @@ export function RunsBlock({ data, runNow, saveSettings }: { data: RunsData } & P
   </div>;
 }
 
-function SettingsForm({ settings, save }: { settings: RadarSettings; save(settings: RadarSettings): Promise<void> }) {
+function SettingsForm({ settings, projects, save }: { settings: RadarSettings; projects: readonly { id: string; name: string }[];
+  save(settings: RadarSettings): Promise<void> }) {
   const action = useAction();
   const [draft, setDraft] = useState(() => ({ ...settings, projectId: settings.projectId ?? "", weekday: String(settings.weekday),
-    hour: String(settings.hour), urgentDays: String(settings.urgentDays), requestTtlMinutes: String(settings.requestTtlMinutes) }));
+    hour: String(settings.hour), urgentDays: String(settings.urgentDays), requestTtlMinutes: String(settings.requestTtlMinutes),
+    domains: settings.domains.join(", ") }));
+  const known = projects.some(row => row.id === draft.projectId) || !draft.projectId;
   const set = (key: keyof typeof draft) => (value: string) => setDraft(current => ({ ...current, [key]: value }));
   const number = (text: string, label: string, min: number, max: number) => {
     if (!/^\d{1,3}$/u.test(text.trim()) || Number(text) < min || Number(text) > max) throw new Error(`${label}: целое от ${min} до ${max}.`);
@@ -81,14 +84,18 @@ function SettingsForm({ settings, save }: { settings: RadarSettings; save(settin
     void action.run(async () => {
       await save({ projectId: draft.projectId.trim() || null, providerId: draft.providerId.trim(), researcherModel: draft.researcherModel.trim(),
         verifierModel: draft.verifierModel.trim(), weekday: number(draft.weekday, "День", 1, 7), hour: number(draft.hour, "Час", 0, 23),
-        urgentDays: number(draft.urgentDays, "Порог срочности", 0, 90), requestTtlMinutes: number(draft.requestTtlMinutes, "Срок запроса", 10, 720) });
+        urgentDays: number(draft.urgentDays, "Порог срочности", 0, 90), requestTtlMinutes: number(draft.requestTtlMinutes, "Срок запроса", 10, 720),
+        domains: draft.domains.split(/[\s,]+/u).map(item => item.trim().toLowerCase()).filter(Boolean) });
       return "Сохранено.";
     });
   }}>
     <h2>Настройки</h2>
     <FieldGrid>
-      <Field label="Проект BB для тредов" hint="Идентификатор проекта, в котором откроются треды агентов">{control =>
-        <input {...control} value={draft.projectId} onChange={event => set("projectId")(event.target.value)} />}</Field>
+      <Field label="Проект BB для тредов" hint="В этом проекте откроются треды агентов; без него радар не запускается">{control =>
+        projects.length && known ? <select {...control} value={draft.projectId} onChange={event => set("projectId")(event.target.value)}>
+          <option value="">не выбран</option>
+          {projects.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+        </select> : <input {...control} value={draft.projectId} onChange={event => set("projectId")(event.target.value)} />}</Field>
       <Field label="Провайдер">{control => <input {...control} value={draft.providerId} onChange={event => set("providerId")(event.target.value)} />}</Field>
       <Field label="Модель исследователя">{control => <input {...control} value={draft.researcherModel}
         onChange={event => set("researcherModel")(event.target.value)} />}</Field>
@@ -100,6 +107,8 @@ function SettingsForm({ settings, save }: { settings: RadarSettings; save(settin
         onChange={event => set("hour")(event.target.value)} />}</Field>
       <Field label="Срочно, если до вступления в силу, дней">{control => <input {...control} value={draft.urgentDays} inputMode="numeric"
         onChange={event => set("urgentDays")(event.target.value)} />}</Field>
+      <Field label="Свои домены источников" wide hint="Через запятую, например gencat.cat; к официальным добавляются">{control =>
+        <input {...control} value={draft.domains} onChange={event => set("domains")(event.target.value)} />}</Field>
       <Field label="Срок жизни запроса, минут">{control => <input {...control} value={draft.requestTtlMinutes} inputMode="numeric"
         onChange={event => set("requestTtlMinutes")(event.target.value)} />}</Field>
     </FieldGrid>

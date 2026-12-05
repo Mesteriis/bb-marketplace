@@ -188,25 +188,64 @@ test("версия правила из находки: предпросмотр 
   const closed = await radar.call("radar.previewRule", { id: finding.id, rule: rule({ from: "2026-01-01" }) });
   assert.equal(closed.ok, false);
   assert.match(closed.text, /^Период по 30\.06\.2026 закрыт/u);
-  await assert.rejects(radar.call("radar.saveRule", { id: finding.id, rule: rule({ from: "2026-01-01" }) }), /закрыт/u);
-  await assert.rejects(radar.call("radar.saveRule", { id: finding.id, rule: rule({ source: "Своя версия" }) }), /публикацию находки/u);
+  await assert.rejects(radar.saveRule(finding.id, rule({ from: "2026-01-01" })), /закрыт/u);
+  await assert.rejects(radar.saveRule(finding.id, rule({ source: "Своя версия" })), /точным идентификатором/u);
+  // A part of another word is not the identifier.
+  await assert.rejects(radar.saveRule(finding.id, rule({ source: "Радар: XBOE-A-2026-90001" })), /точным идентификатором/u);
   assert.deepEqual((await radar.call("irpf.rules")).rows, rulesBefore.rows);
 
   const preview = await radar.call("radar.previewRule", { id: finding.id, rule: rule() });
   assert.deepEqual([preview.ok, preview.text], [true, "Средства в реестре не меняются; версия коснётся будущих средств. Закрытые периоды не меняются."]);
-  // The preview saved nothing.
+  // The preview saved nothing; saving without its confirmation, or with one the thresholds outdated, is refused.
   assert.deepEqual((await radar.call("irpf.rules")).rows, rulesBefore.rows);
-  const saved = await radar.call("radar.saveRule", { id: finding.id, rule: rule() });
-  assert.deepEqual([saved.changed, saved.finding.state, saved.finding.finding.ruleRef?.provisional, saved.finding.actions],
-    [true, "rule_created", false, ["dismiss", "snooze"]]);
-  const repeat = await radar.call("radar.saveRule", { id: finding.id, rule: rule() });
+  await assert.rejects(radar.call("radar.saveRule", { id: finding.id, rule: rule(), confirmation: "0".repeat(64) }), /Предпросмотр устарел/u);
+  await radar.call("irpf.saveRule", rule({ source: "Своя версия порога", priority: 5, from: "2028-01-01" }));
+  await assert.rejects(radar.call("radar.saveRule", { id: finding.id, rule: rule(), confirmation: preview.confirmation }), /Предпросмотр устарел/u);
+  const saved = await radar.saveRule(finding.id, rule());
+  assert.deepEqual([saved.changed, saved.finding.state, saved.finding.finding.versions.map((row: any) => [row.role, row.ended]), saved.finding.actions],
+    [true, "rule_created", [["created", null]], ["dismiss", "snooze"]]);
+  const repeat = await radar.call("radar.saveRule", { id: finding.id, rule: rule(), confirmation: preview.confirmation });
   assert.deepEqual([repeat.changed, repeat.versionId], [false, saved.versionId]);
-  await assert.rejects(radar.call("radar.saveRule", { id: finding.id, rule: rule({ unitLimitMinor: "70000" }) }), /уже создана/u);
-  const owned = (await radar.call("irpf.rules")).rows.filter((row: any) => row.setBy === "owner");
+  await assert.rejects(radar.saveRule(finding.id, rule({ unitLimitMinor: "70000" })), /уже создана/u);
+  const owned = (await radar.call("irpf.rules")).rows.filter((row: any) => row.setBy === "owner" && row.source.startsWith("Радар"));
   assert.deepEqual(owned.map((row: any) => [row.id, row.unitLimitMinor, row.from]), [[saved.versionId, "60000", "2027-01-01"]]);
+  // The catalog shows what the calculations apply now: the law and the owner's versions.
+  const { catalog } = await radar.call("radar.runs");
+  assert.match(catalog[0].value, /^закон: 300,00 € за единицу.*; версия владельца: 600,00 € за единицу, 25 000,00 € в год, налоговые периоды с 2027, приоритет 1/u);
 });
 
-test("временная норма: версия только с пометкой «Временная»; по опубликованной — только предпросмотр", async t => {
+const repeal = (over: object = {}) => lowValueLaw({ title: "Отмена порога 600 € (синтетика)", sources: [boe("BOE-A-2027-90010", "Queda derogado el importe.")],
+  effect: { scope: "period", from: "2028-01-01", until: null }, legal: { status: "repealed_or_replaced", since: "2027-06-01", provisional: false },
+  continues: "boe:boe-a-2026-90001", ...over });
+
+test("жизнь версии по одной находке: в силе → версия → отменён → окончание версии; повтор каждого шага ничего не создаёт", async t => {
+  const radar = await radarProfile(t);
+  await radar.configure();
+  await radar.fullRun([lowValueLaw()]);
+  const [{ finding }] = (await radar.call("radar.findings")).queue;
+  const saved = await radar.saveRule(finding.id, rule());
+  await radar.fullRun([repeal()]);
+  const back = (await radar.call("radar.findings")).queue;
+  assert.deepEqual(back.map((row: any) => [row.finding.id, row.mode, row.actions]), [[finding.id, "Прекращение версии", ["end_rule_version", "dismiss", "snooze"]]]);
+  // A new version from a repealed norm is not the way: its versions end.
+  await assert.rejects(radar.saveRule(finding.id, rule({ unitLimitMinor: "50000" })), /по статусу «отменён или заменён»/u);
+  const end = await radar.call("radar.previewEnd", { id: finding.id, until: "2027-12-31" });
+  assert.deepEqual([end.ok, end.versions, end.text], [true, [saved.versionId],
+    "Средства в реестре не меняются; окончание коснётся будущих средств. Закрытые периоды не меняются."]);
+  assert.equal((await radar.call("irpf.rules")).rows.find((row: any) => row.id === saved.versionId).until, null);
+  await assert.rejects(radar.call("radar.endRule", { id: finding.id, until: "2027-12-31", confirmation: "0".repeat(64) }), /Предпросмотр устарел/u);
+  const ended = await radar.call("radar.endRule", { id: finding.id, until: "2027-12-31", confirmation: end.confirmation });
+  assert.deepEqual([ended.changed, ended.finding.finding.versions.map((row: any) => [row.versionId, row.role, row.ended?.until]), ended.finding.actions],
+    [true, [[saved.versionId, "created", "2027-12-31"]], ["needs_code_change", "dismiss", "snooze"]]);
+  const version = (await radar.call("irpf.rules")).rows.find((row: any) => row.id === saved.versionId);
+  assert.deepEqual([version.until, version.unitLimitMinor, (await radar.call("irpf.rules")).rows.filter((row: any) => row.setBy === "owner").length],
+    ["2027-12-31", "60000", 1]);
+  const again = await radar.call("radar.endRule", { id: finding.id, until: "2027-12-31", confirmation: end.confirmation });
+  assert.equal(again.changed, false);
+  await assert.rejects(radar.endRule(finding.id, "2027-06-30"), /нет действующих версий/u);
+});
+
+test("временная норма: временная версия → convalidación → окончательная версия; повтор ничего не создаёт; по опубликованной — только предпросмотр", async t => {
   const radar = await radarProfile(t);
   await radar.configure();
   await radar.fullRun([lowValueLaw({ legal: { status: "in_force", since: "2026-12-11", provisional: true } }),
@@ -215,22 +254,77 @@ test("временная норма: версия только с пометко
   const provisional = queue.find((row: any) => row.finding.legal.provisional);
   const published = queue.find((row: any) => row.finding.legal.status === "published");
   assert.deepEqual([provisional.mode, provisional.legalText], ["Новая версия правила (временная)", "вступил в силу (временно)"]);
-  await assert.rejects(radar.call("radar.saveRule", { id: provisional.finding.id, rule: rule() }), /начинается с «Временная»/u);
-  const saved = await radar.call("radar.saveRule", { id: provisional.finding.id,
-    rule: rule({ source: "Временная (до convalidación): Радар BOE-A-2026-90001" }) });
-  assert.equal(saved.finding.finding.ruleRef.provisional, true);
+  await assert.rejects(radar.saveRule(provisional.finding.id, rule()), /начинается с «Временная»/u);
+  const marked = rule({ source: "Временная (до convalidación): Радар BOE-A-2026-90001" });
+  const temporary = await radar.saveRule(provisional.finding.id, marked);
+  assert.deepEqual(temporary.finding.finding.versions.map((row: any) => row.role), ["provisional"]);
+  assert.equal((await radar.saveRule(provisional.finding.id, marked)).changed, false);
+
+  // Convalidación: the same finding, no longer provisional — a final version replaces the temporary one.
+  await radar.fullRun([lowValueLaw({ title: "Convalidación (синтетика)", sources: [boe("BOE-A-2027-90020", "Se convalida el Real Decreto-ley.")],
+    legal: { status: "in_force", since: "2027-01-20", provisional: false }, continues: "boe:boe-a-2026-90001" })]);
+  const confirmed = (await radar.call("radar.findings")).queue.find((row: any) => row.finding.id === provisional.finding.id);
+  assert.deepEqual([confirmed.mode, confirmed.actions], ["Новая версия правила", ["finalize_rule_version", "dismiss", "snooze"]]);
+  await assert.rejects(radar.saveRule(provisional.finding.id, rule({ source: "Радар: BOE-A-2027-90020" })), /приоритет больше 1/u);
+  await assert.rejects(radar.saveRule(provisional.finding.id, rule({ source: "Временная: BOE-A-2027-90020", priority: 2 })), /без пометки/u);
+  const final = rule({ source: "Радар: BOE-A-2027-90020 (convalidación)", priority: 2, priorityBasis: "convalidación: заменяет временную версию" });
+  const done = await radar.saveRule(provisional.finding.id, final);
+  assert.deepEqual([done.changed, done.finding.finding.versions.map((row: any) => row.role), done.finding.actions],
+    [true, ["provisional", "final"], ["dismiss", "snooze"]]);
+  assert.equal((await radar.saveRule(provisional.finding.id, final)).changed, false);
+  assert.deepEqual((await radar.call("irpf.rules")).rows.filter((row: any) => row.setBy === "owner").map((row: any) => [row.priority, row.source])
+    .sort((a: any, b: any) => a[0] - b[0]),
+    [[1, "Временная (до convalidación): Радар BOE-A-2026-90001"], [2, "Радар: BOE-A-2027-90020 (convalidación)"]]);
+
   assert.deepEqual(published.actions, ["assess_impact", "acknowledge", "dismiss", "snooze"]);
-  const impact = await radar.call("radar.previewRule", { id: published.finding.id, rule: rule({ source: "Радар: BOE-A-2026-90003", priority: 2 }) });
+  const impact = await radar.call("radar.previewRule", { id: published.finding.id, rule: rule({ source: "Радар: BOE-A-2026-90003", priority: 3 }) });
   assert.equal(impact.ok, true);
-  await assert.rejects(radar.call("radar.saveRule", { id: published.finding.id, rule: rule({ source: "Радар: BOE-A-2026-90003", priority: 2 }) }),
-    /«опубликован, ещё не действует» создать нельзя/u);
+  await assert.rejects(radar.call("radar.saveRule", { id: published.finding.id, rule: rule({ source: "Радар: BOE-A-2026-90003", priority: 3 }),
+    confirmation: impact.confirmation }), /«опубликован, ещё не действует» создать нельзя/u);
+});
+
+test("зависший запуск треда: через 60 с прогон «сбой» с причиной, радар свободен без перезагрузки", async t => {
+  const radar = await radarProfile(t, "2026-12-15T10:00:00Z", ["Date", "setTimeout"]);
+  await radar.configure();
+  let answer: (value: unknown) => void = () => undefined;
+  radar.harness.inspection.sdk.stub("threads.spawn", (() => new Promise(resolve => { answer = resolve; })) as never);
+  const started = radar.call("radar.runNow");
+  await new Promise(resolve => setImmediate(resolve));
+  await assert.rejects(radar.call("radar.runNow"), /Прогон радара уже идёт/u);
+  t.mock.timers.tick(60_000);
+  const run = await started;
+  assert.deepEqual([run.status, run.notes], ["failed", ["BB не ответил на запуск треда исследователя за 60 с."]]);
+  // The late thread is stopped; the next start and the schedule work at once.
+  answer({ id: "late-thread", projectId });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(radar.harness.inspection.sdk.callsTo("threads.stop"), [[{ threadId: "late-thread" }]]);
+  radar.harness.inspection.sdk.stub("threads.spawn", ((args: any) => ({ id: "thread-ok", projectId: args.projectId })) as never);
+  const next = await radar.call("radar.runNow");
+  assert.deepEqual([next.status, next.researcher.threadId], ["researching", "thread-ok"]);
+});
+
+test("расписание без проекта пишет в журнал «не настроен проект»; push — один на находку и дату вступления", async t => {
+  // 2026-12-14 is a Monday; 06:30 UTC is 07:30 in Madrid.
+  const radar = await radarProfile(t, "2026-12-14T06:30:00Z");
+  await radar.harness.behavior.runSchedule("radar-watch");
+  await radar.harness.behavior.runSchedule("radar-watch");
+  const { runs } = await radar.call("radar.runs");
+  assert.deepEqual(runs.map((row: any) => [row.trigger, row.status, row.notes]),
+    [["schedule", "not_configured", ["Не настроен проект BB для тредов радара: прогон по расписанию не запущен."]]]);
+  await radar.configure();
+  const published = lowValueLaw({ legal: { status: "published", since: "2026-12-11", provisional: false } });
+  await radar.fullRun([published]);
+  await radar.fullRun([lowValueLaw({ title: "В силе временно", sources: [boe("BOE-A-2026-90031")], continues: "boe:boe-a-2026-90001",
+    legal: { status: "in_force", since: "2026-12-20", provisional: true } })]);
+  await radar.fullRun([lowValueLaw({ title: "В силе окончательно", sources: [boe("BOE-A-2026-90032")], continues: "boe:boe-a-2026-90001",
+    legal: { status: "in_force", since: "2026-12-28", provisional: false } })]);
+  // Published, then in force: two; convalidación with the same day of effect: none.
+  assert.deepEqual(radar.pushes.map(row => row.body), ["Порог escaso valor 600 € (синтетика)", "В силе временно"]);
 });
 
 test("расписание: понедельник 07:00 по Мадриду из настроек, один прогон за час", async t => {
   // 2026-12-14 is a Monday; 06:30 UTC is 07:30 in Madrid.
   const radar = await radarProfile(t, "2026-12-14T06:30:00Z");
-  await radar.harness.behavior.runSchedule("radar-watch");
-  assert.equal(radar.spawned.length, 0);
   await radar.configure();
   await radar.harness.behavior.runSchedule("radar-watch");
   assert.equal(radar.spawned.length, 1);

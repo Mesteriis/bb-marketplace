@@ -9,7 +9,7 @@ import { depreciationOf, fixedAsset, type FixedAsset } from "../../../core/irpf/
 import type { AnnualView, AssetInput, AssetPreview, DeductionsView, RulePreview, RulesView } from "../../../core/irpf/contract.ts";
 import { irpfDeductions, taxDeductions } from "../../../core/irpf/deductions.ts";
 import { irpfYearSettings, settingsFor, type IrpfYearSettings } from "../../../core/irpf/settings.ts";
-import { checkRule, chooseRule, closedThrough, conflictOf, effectiveFrom, freezeClosed, frozenConflicts, lawRules, lowValueRuleInput, ruleIssues, ruleLabel, type LowValueRule,
+import { checkEnd, checkRule, chooseRule, closedThrough, conflictOf, effectiveFrom, freezeClosed, frozenConflicts, lawRules, lowValueRuleInput, ruleIssues, ruleLabel, type LowValueRule,
   type LowValueRuleInput } from "../../../core/irpf/low-value.ts";
 import { writeOffs } from "../../../core/irpf/assets.ts";
 import type { Actor } from "../../../core/registry/model.ts";
@@ -304,8 +304,9 @@ export function createIrpf(deps: IrpfDeps) {
         : "Средства в реестре не меняются; версия коснётся будущих средств. Закрытые периоды не меняются.";
       return { rule, ok: check.ok, reason: check.reason, firstOpenDay: check.firstOpenDay, affected: check.ok ? affected : [], text };
     },
-    /** A new version, never a rewrite of one: the same version again is no change. */
-    saveRule(actor: Actor, value: LowValueRuleInput) {
+    /** A new version, never a rewrite of one: the same version again is no change. `within` runs in the same
+     * transaction (the radar links the version to its finding there). */
+    saveRule(actor: Actor, value: LowValueRuleInput, within?: (result: { rule: LowValueRule; changed: boolean }) => void) {
       const input = ownerRule(value);
       return registryTransaction(db, () => {
         freezeNow(actor.id);
@@ -314,12 +315,54 @@ export function createIrpf(deps: IrpfDeps) {
         const conflict = conflictOf(input, rules());
         const owned = store.rules.all();
         const same = owned.find(row => JSON.stringify({ ...row, id: "" }) === JSON.stringify({ id: "", ...input }));
-        if (same) return { rule: same, changed: false };
-        if (conflict) throw new IrpfError("invalid", conflict);
-        const rule: LowValueRule = { id: deps.newId(), ...input };
-        store.rules.save(rule);
-        store.record(actor.id, "irpf.saveRule", rule);
-        return { rule, changed: true };
+        let result: { rule: LowValueRule; changed: boolean };
+        if (same) result = { rule: same, changed: false };
+        else {
+          if (conflict) throw new IrpfError("invalid", conflict);
+          const rule: LowValueRule = { id: deps.newId(), ...input };
+          store.rules.save(rule);
+          store.record(actor.id, "irpf.saveRule", rule);
+          result = { rule, changed: true };
+        }
+        within?.(result);
+        return result;
+      });
+    },
+    /** What ending owner versions on `until` changes: the assets whose write-off moves; closed periods never do. */
+    previewEnd(ids: readonly string[], until: string) {
+      const owned = store.rules.all();
+      const targets = ids.map(id => owned.find(row => row.id === id));
+      if (!targets.length || targets.some(row => !row)) throw new IrpfError("not_found", "Версия порога не найдена.");
+      const through = closed();
+      const checks = targets.map(rule => checkEnd(rule!, until, through));
+      const refused = checks.find(row => !row.ok);
+      const others = rules();
+      const ended = others.map(rule => ids.includes(rule.id) ? { ...rule, until } : rule);
+      const assets = assetsForReading();
+      const before = writeOffs(assets, others);
+      const after = writeOffs(assets, ended);
+      const label = (free: boolean | undefined) => free ? "сразу" : "по таблице";
+      const affected = assets.flatMap(asset => before.get(asset.id)?.free === after.get(asset.id)?.free ? []
+        : [`«${asset.title}» (${asset.inServiceOn.split("-").reverse().join(".")}) — ${label(before.get(asset.id)?.free)} → ${label(after.get(asset.id)?.free)}`]);
+      const text = refused ? refused.reason! : affected.length ? `Изменится: ${affected.join("; ")}. Закрытые периоды не меняются.`
+        : "Средства в реестре не меняются; окончание коснётся будущих средств. Закрытые периоды не меняются.";
+      return { ok: !refused, reason: refused?.reason ?? null, text };
+    },
+    /** Ends owner versions on `until` (the only change a stored version takes); `within` runs in the same transaction. */
+    endRules(actor: Actor, ids: readonly string[], until: string, within?: () => void) {
+      return registryTransaction(db, () => {
+        freezeNow(actor.id);
+        const owned = store.rules.all();
+        const through = closed();
+        for (const id of ids) {
+          const rule = owned.find(row => row.id === id);
+          if (!rule) throw new IrpfError("not_found", "Версия порога не найдена.");
+          const check = checkEnd(rule, until, through);
+          if (!check.ok) throw new IrpfError("invalid", check.reason!);
+          store.rules.save({ ...rule, until });
+          store.record(actor.id, "irpf.endRule", { id, until, previous: rule.until });
+        }
+        within?.();
       });
     },
     removeRule(actor: Actor, id: string) {
