@@ -22,6 +22,7 @@ import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourc
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTaxStore } from "./store.ts";
+import { manualSales } from "./manual-sales.ts";
 
 export class SpainTaxError extends Error {
   readonly code: "not_found" | "invalid";
@@ -106,6 +107,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
         }
       }
     }
+    // Manual invoices (K1): by their date and each line's regime; a voided one gives a negative sale on the void date.
+    result.push(...manualSales(db, clientOf));
     return { sales: result, problems };
   }
 

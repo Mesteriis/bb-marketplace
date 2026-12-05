@@ -18,6 +18,7 @@ import { familyTablesDdl } from "../irpf/family.ts";
 import { radarTablesDdl } from "../radar/schema.ts";
 import { invoiceTablesDdl } from "../invoices/schema.ts";
 import { settlementTablesDdl } from "../settlements/schema.ts";
+import { settlementLinked, settlementLinkedSql } from "../settlements/linked.ts";
 import { maskCards } from "../../../core/accounts/statement.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
@@ -111,7 +112,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     SELECT operation.* FROM ledger_bank_operations AS operation
     LEFT JOIN ledger_bank_payments AS payment USING (account, id)
     LEFT JOIN ledger_bank_non_invoice AS non_invoice USING (account, id)
-    WHERE operation.account=? AND payment.id IS NULL AND non_invoice.id IS NULL
+    WHERE operation.account=? AND payment.id IS NULL AND non_invoice.id IS NULL AND NOT ${settlementLinkedSql("operation")}
       AND NOT EXISTS (SELECT 1 FROM ledger_account_transfers transfer WHERE transfer.state='confirmed'
         AND ((transfer.from_account=operation.account AND transfer.from_id=operation.id)
           OR (transfer.to_account=operation.account AND transfer.to_id=operation.id)))
@@ -225,6 +226,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     const currency = accountCurrency(key.account, scope);
     if (findPayment.get(key.account, key.id)) throw new ReconciliationError("Операция уже сверена.");
     if (findNonInvoice.get(key.account, key.id)) throw new ReconciliationError("Поступление уже учтено без счёта.");
+    if (settlementLinked(db, key.account, key.id)) throw new ReconciliationError("Поступление уже связано со счетами.");
     const saved = findOperation.get(key.account, key.id);
     if (!saved) throw new ReconciliationError("Банковская операция не найдена.");
     const operation = bankOperation(saved);
@@ -301,7 +303,9 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
           throw new ReconciliationError("Учесть без счёта можно только банковское поступление.");
         }
         checkCurrency([bankOperation(saved)], currency);
-        if (findPayment.get(key.account, key.id)) throw new ReconciliationError("Операция уже сопоставлена со счётом.");
+        if (findPayment.get(key.account, key.id) || settlementLinked(db, key.account, key.id)) {
+          throw new ReconciliationError("Операция уже сопоставлена со счётом.");
+        }
         const previous = findNonInvoice.get(key.account, key.id);
         if (previous) {
           const receipt = nonInvoiceReceipt.parse(JSON.parse(String(previous.receipt)));

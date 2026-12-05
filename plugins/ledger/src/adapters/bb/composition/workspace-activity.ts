@@ -6,6 +6,7 @@ import { defineRpcContract, experimental_PluginRpcRefusal } from "@get-bb/plugin
 import { z } from "zod";
 import { month } from "../../../core/billing/contracts.ts";
 import { activityRow, monthCheck } from "../../../core/workspace/activity.ts";
+import { settlementLinkedSql } from "../settlements/linked.ts";
 import type { LedgerScope } from "../access/index.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { createOwnerRpc } from "./owner-rpc.ts";
@@ -52,7 +53,7 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
         FROM ledger_bank_operations b LEFT JOIN ledger_bank_payments p USING(account,id)
         LEFT JOIN ledger_bank_non_invoice ni USING(account,id)
         WHERE b.date>=date(? || '-01', '-1 month') AND b.date<date(? || '-01', '+1 month')
-        AND b.minor<>'0' AND b.minor NOT LIKE '-%' AND p.id IS NULL AND ni.id IS NULL
+        AND b.minor<>'0' AND b.minor NOT LIKE '-%' AND p.id IS NULL AND ni.id IS NULL AND NOT ${settlementLinkedSql("b")}
         AND NOT EXISTS (SELECT 1 FROM ledger_account_transfers tf WHERE tf.state='confirmed' AND tf.to_account=b.account AND tf.to_id=b.id)`).all(period, period)
         .some(row => row.account === configured.accountId && row.currency === configured.currency)
       : false;

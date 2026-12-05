@@ -28,7 +28,11 @@ export type VatExpense = InvoiceExpense & {
   date: string; currency: string; minor: string; category: string;
   debit: { account: string; id: string; minor: string; currency: string } | null;
 };
-export type VatSale = { id: string; number: string; date: string; client: VatClient | null; currency: string; minor: string };
+export type VatSale = {
+  id: string; number: string; date: string; client: VatClient | null; currency: string; minor: string;
+  /** A manual invoice's line regime when it is not «by the client»; absent — by the client's type in the registry. */
+  treatment?: "domestic" | "eu_b2b" | "non_eu";
+};
 /** The result of a filed 303 (casilla 71) and the earlier credit still pending after it (casilla 87). */
 export type FiledVat = { year: number; quarter: number; resultMinor: string; pendingMinor: string };
 
@@ -72,7 +76,8 @@ function saleRow(sale: VatSale): VatRow {
     key: sale.client?.id ?? null, basis: "none" as const, expense: null, reference: sale.number, baseMinor: sale.minor, outputMinor: "0", deductibleMinor: "0", boxes: [] as string[],
     country: sale.client?.country ?? null, vatNumber: sale.client?.taxId ?? null, note: null as string | null };
   if (sale.currency !== "EUR") return { ...base, treatment: "foreign_currency", note: `Счёт в ${sale.currency}: нужна сумма в EUR.` };
-  const treatment = sale.client ? clientTreatment(sale.client) : { kind: "unknown" as const, warning: null };
+  const treatment = sale.treatment ? { kind: sale.treatment, warning: null }
+    : sale.client ? clientTreatment(sale.client) : { kind: "unknown" as const, warning: null };
   switch (treatment.kind) {
     case "domestic":
       return { ...base, treatment: "domestic", outputMinor: quotaOf(BigInt(sale.minor)).toString(), boxes: ["07", "09"], note: treatment.warning };

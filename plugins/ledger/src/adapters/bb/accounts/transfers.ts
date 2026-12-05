@@ -1,5 +1,6 @@
 // Transfers between the owner's accounts: suggested pairs, and the owner's confirmed or rejected decisions.
 import { AccountError } from "../../../core/accounts/model.ts";
+import { settlementLinkedKeys } from "../settlements/linked.ts";
 import { operationRef, pairRef, suggestTransfers, type TransferSuggestion } from "../../../core/accounts/transfers.ts";
 import type { BankOperation, OperationKey } from "../../../core/reconciliation/csv.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -38,7 +39,8 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
     const all = decided();
     const taken = new Set(all.filter(row => row.state === "confirmed").flatMap(row => [operationRef(row.from), operationRef(row.to)]));
     const rejected = new Set(all.filter(row => row.state === "rejected").map(row => pairRef(row.from, row.to)));
-    const operations = open.all().map(operationOf);
+    const linked = settlementLinkedKeys(db);
+    const operations = open.all().map(operationOf).filter(row => !linked.has(`${row.account}\u0000${row.id}`));
     const byRef = new Map(operations.map(row => [operationRef(row), row]));
     const known: TransferSuggestion[] = [];
     for (const { from, to } of proposed()) {
@@ -68,7 +70,8 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
           || (from.account === to.account && debit.currency === credit.currency)) {
           throw new AccountError("invalid", "Связь — это списание и поступление: на другой счёт или в другой валюте (обмен).");
         }
-        const free = new Set(open.all().map(row => operationRef(operationOf(row))));
+        const linked = settlementLinkedKeys(db);
+        const free = new Set(open.all().map(operationOf).filter(row => !linked.has(`${row.account}\u0000${row.id}`)).map(operationRef));
         const taken = new Set(decided().filter(row => row.state === "confirmed")
           .flatMap(row => [operationRef(row.from), operationRef(row.to)]));
         if ([from, to].some(key => !free.has(operationRef(key)) || taken.has(operationRef(key)))) {
