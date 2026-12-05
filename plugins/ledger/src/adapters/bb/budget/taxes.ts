@@ -47,15 +47,23 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
     const [year, index] = month.split("-").map(Number);
     let rows = own.rows;
     let notes = own.notes;
-    // Model 100 of the year before: in the months of its instalments, and in today's month after June, when an instalment
-    // past its deadline may still be unpaid (it is carried there, overdue, until paid).
+    // Model 100 of the year before: in the months of its instalments (June, November). In today's month also every
+    // instalment that may still be unpaid past its deadline — of the year before after June, and of the year before that
+    // (its instalments fell last year) — carried there, overdue, until paid: the turn of the year does not drop it.
     const today = deps.today();
-    const late = month === today.slice(0, 7) && index > 6;
-    if ((index === 6 || index === 11 || late) && deps.annual) {
-      if (!annual.has(year)) annual.set(year, yearRows(year - 1, own.known));
-      const extra = await annual.get(year)!;
-      rows = [...rows, ...extra.rows];
-      notes = [...notes, ...extra.notes];
+    const taxYears = new Set<number>();
+    if (index === 6 || index === 11) taxYears.add(year - 1);
+    if (month === today.slice(0, 7)) {
+      if (index > 6) taxYears.add(year - 1);
+      taxYears.add(year - 2);
+    }
+    if (deps.annual) {
+      for (const taxYear of [...taxYears].sort()) {
+        if (!annual.has(taxYear)) annual.set(taxYear, yearRows(taxYear, own.known));
+        const extra = await annual.get(taxYear)!;
+        rows = [...rows, ...extra.rows];
+        notes = [...notes, ...extra.notes];
+      }
     }
     return { rows: settleTaxes(rows, own.paid), notes, reserve: own.reserve && own.reserve.months.includes(month) ? own.reserve : null, past: own.past };
   }
