@@ -41,3 +41,23 @@ test("промежуточная сборка 5a8433a9: порог escaso valor 
     { message: "Снимок промежуточной сборки 5a8433a9: таблица ledger_irpf_low_value_rules в прежнем формате с данными — не восстанавливается." });
   assert.deepEqual(storage.prepare("SELECT count(*) AS n FROM ledger_registry_records").all(), [{ n: 0 }]);
 });
+
+// Review 1: fixtures with data in several tables — the restore by column names of intermediate builds fills every row (three
+// registry records and their journal, two bank operations, a meeting event of its own older columns).
+test("исторические копии с данными: каждая строка каждой таблицы восстанавливается, в том числе по именам колонок", async t => {
+  const rich = new URL("./fixtures/history-rich/", import.meta.url);
+  const names = readdirSync(rich).filter(name => name.endsWith(".json")).sort();
+  assert.equal(names.length, 12);
+  for (const name of names) {
+    const { storage, db } = await profile(t);
+    const snapshot = decode(readFileSync(new URL(name, rich)));
+    restore(db, snapshot);
+    for (const [table, rows] of Object.entries(snapshot.tables)) {
+      const count = (storage.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
+      assert.equal(count, rows.length, `${name} ${table}`);
+    }
+    assert.equal(snapshot.tables.ledger_registry_records.length, 3, name);
+    assert.equal(snapshot.tables.ledger_bank_operations.length, 2, name);
+    assert.equal(snapshot.tables.ledger_meeting_events.length, 1, name);
+  }
+});
