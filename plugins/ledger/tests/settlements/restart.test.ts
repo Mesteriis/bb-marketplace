@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { test } from "node:test";
+import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import plugin from "../../server.ts";
+import { capture, decode, restore } from "../../src/adapters/bb/backup/snapshot.ts";
+import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
+import { registerLedgerAccess } from "../../src/adapters/bb/access/index.ts";
+import { createOwnerRpc } from "../../src/adapters/bb/composition/owner-rpc.ts";
+import { openSettlements } from "../../src/adapters/bb/composition/settlements.ts";
+import { sha256 } from "../../src/adapters/bb/mactower-snapshot.ts";
+import { accountingContext } from "../../src/adapters/bb/reconciliation/accounting.ts";
+import { createReconciliation } from "../../src/adapters/bb/reconciliation/service.ts";
+import { registerRegistryRoutes } from "../../src/adapters/bb/registry/routes.ts";
+import { settlementSchemas } from "../../src/core/settlements/contract.ts";
+import { settlementStand } from "./fixture.ts";
+import { setup } from "../server/fixture.ts";
+import { legacyArchive, seedLegacy } from "./legacy-seed.ts";
+
+test("перезапуск на файле базы: сбой после записи, но до проведения — следующий старт дописывает, повторный — ничего", async t => {
+  const stand = await settlementStand(t, [], "2026-12-05T10:00:00Z");
+  const { call, bb, harness, account } = stand;
+  await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
+    importedArchive: legacyArchive });
+  const db = bb.storage.database();
+  assert.equal(existsSync(db.name), true);
+  // Committed documents whose posting failed: the register refuses every insert meanwhile.
+  db.exec("CREATE TRIGGER broken_posting BEFORE INSERT ON ledger_settlement_moves BEGIN SELECT RAISE(ABORT, 'synthetic posting failure'); END");
+  seedLegacy(db as unknown as ImportDatabase, "deal", account, "mactower");
+  const warnings: string[] = [];
+  const first = await harness.lifecycle.reload(async next => {
+    next.log.warn = (message: string) => { warnings.push(message); };
+    await plugin(next);
+  });
+  assert.ok(warnings.some(message => message.includes("synthetic posting failure")));
+  const reopened = first.bb.storage.database();
+  assert.equal((reopened.prepare("SELECT count(*) AS n FROM ledger_settlement_moves").get() as Record<string, number>).n, 0);
+  reopened.exec("DROP TRIGGER broken_posting");
+  // The plugin starts again on the same file: every document is posted once.
+  const second = await first.harness.lifecycle.reload(next => plugin(next));
+  const file = second.bb.storage.database();
+  assert.equal((file.prepare("SELECT count(*) AS n FROM ledger_settlement_moves").get() as Record<string, number>).n, 13);
+  const third = await second.harness.lifecycle.reload(next => plugin(next));
+  const again = third.bb.storage.database();
+  assert.equal((again.prepare("SELECT count(*) AS n, count(DISTINCT id) AS ids FROM ledger_settlement_moves").get() as Record<string, number>).n, 13);
+  assert.equal((again.prepare("SELECT count(DISTINCT id) AS ids FROM ledger_settlement_moves").get() as Record<string, number>).ids, 13);
+});
+
+test("конфликтные номера при первичном наполнении: выпущенный № 6 и перенесённый № 6 одного года — оба проведены, регистр сверен", async t => {
+  const { call, bb, account, issue } = await settlementStand(t, [], "2026-12-05T10:00:00Z");
+  await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
+    importedArchive: legacyArchive });
+  const db = bb.storage.database() as unknown as ImportDatabase;
+  seedLegacy(db, "deal", account, "mactower");
+  db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 6, '2026-04', 'EUR', '40000', X'7B7D', 'x', X'25', 'y')`);
+  await issue("950", "2026-12-01", [{ description: "Работа", minor: "100" }]);
+  const ids = (await call("invoices.list", { contractId: "deal" })).filter((row: any) => row.number === "6").map((row: any) => row.id);
+  assert.deepEqual(ids, ["ledger:deal:2026-08:1", `imported:${legacyArchive}:2026:6`]);
+  assert.deepEqual((await call("settlements.balances")).map((row: any) => row.minor), ["550100"]);
+  assert.equal((await call("settlements.check")).ok, true);
+});
+
+test("копия с повреждённым регистром: битое движение не восстанавливается; неверная сумма — страж показывает, исправление по подтверждению", async t => {
+  const source = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "300.00" }]);
+  const invoice = await source.issue("61", "2026-12-04", [{ description: "Работы", minor: "100000" }]);
+  await source.pay("r1", [{ invoiceId: invoice.id, minor: "30000" }]);
+  const snapshot = decode(capture(source.bb.storage.database() as unknown as ImportDatabase, "2026-12-21T12:00:00.000Z", 10_000_000));
+  const moves = snapshot.tables.ledger_settlement_moves;
+  const wrong = structuredClone(snapshot);
+  wrong.tables.ledger_settlement_moves = moves.map(row => row[5] === "invoice" ? row.map((cell, index) => index === 8 ? "90000" : cell) : row);
+  const broken = structuredClone(snapshot);
+  broken.tables.ledger_settlement_moves = moves.map(row => row.map((cell, index) => index === 5 ? "bogus" : cell));
+
+  const empty = await setup(t);
+  const token = await empty.unlock();
+  const target = { call: (method: string, input: object = {}) => empty.rpc(method, { token, ...input }) as Promise<any> };
+  const db = empty.bb.storage.database() as unknown as ImportDatabase;
+  assert.throws(() => restore(db, broken), /целостность/u);
+  restore(db, wrong);
+  const check = await target.call("settlements.check");
+  assert.deepEqual([check.ok, check.changed], [false, [`["invoice","${invoice.id}"]`]]);
+  const preview = await target.call("settlements.previewRepair", { on: "2026-12-22" });
+  assert.deepEqual(preview.steps.map((step: any) => [step.action, step.before.minor, step.after.minor]), [["replace", "90000", "100000"]]);
+  await target.call("settlements.repair", { requestId: randomUUID(), on: "2026-12-22", confirmation: preview.token });
+  assert.equal((await target.call("settlements.check")).ok, true);
+  assert.equal((await target.call("invoices.get", { id: invoice.id })).restMinor, "70000");
+});
+
+const methods = Object.keys(settlementSchemas);
+const reads = ["invoices.list", "invoices.get", "invoices.previewIssue", "invoices.previewVoid", "invoices.file", "settlements.balances",
+  "settlements.moves", "settlements.openInvoices", "settlements.proposeAllocation", "settlements.previewPayment", "settlements.previewUnlink",
+  "settlements.previewOffset", "settlements.check", "settlements.previewRepair", "settlements.previewBankUnlink"];
+
+test("право archive: сеанс без него получает отказ на каждом методе invoices.* и settlements.*", async t => {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
+  t.after(() => harness.lifecycle.dispose());
+  const storage = bb.storage.database();
+  const db: ImportDatabase = { exec: sql => storage.exec(sql), prepare: sql => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql) };
+  const credential = "A".repeat(43);
+  const access = registerLedgerAccess(bb, { sha256: sha256(credential), scopes: ["time", "registry"] });
+  const owner = createOwnerRpc(bb, access);
+  const { registry } = registerRegistryRoutes(owner.scoped("registry"), () => ({ id: "owner", role: "owner" }));
+  createReconciliation(db);
+  const actor = { id: "owner", role: "owner" as const };
+  openSettlements(owner.scoped("archive"), { db, accounting: accountingContext(db, registry, actor), resolveActor: () => actor, warn: () => {} });
+  const response = await harness.behavior.fetchHttp("POST", "/owner/unlock", { headers: { authorization: `Bearer ${credential}`,
+    "content-type": "application/json" }, body: "{}" });
+  const { token } = await response.json() as { token: string };
+  assert.deepEqual(methods.length, 25);
+  for (const method of methods) {
+    await assert.rejects(harness.behavior.callRpc(method, { token }), { code: "forbidden" }, method);
+  }
+});
+
+test("чтения не пишут: все методы чтения invoices.* и settlements.* не меняют базу", async t => {
+  const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-08", amount: "10.00" }, { id: "r2", date: "2026-12-09", amount: "5.00" }]);
+  const { call, issue, pay, account, bb } = stand;
+  const invoice = await issue("71", "2026-12-04", [{ description: "Работы", minor: "1000" }]);
+  const id = invoice.id.slice("manual:".length);
+  await call("invoices.attachFile", { id, name: "71.pdf", contentBase64: Buffer.from("%PDF-1.4\n").toString("base64") });
+  const { payment } = await pay("r1", [{ invoiceId: invoice.id, minor: "800" }]);
+  const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields: { clientId: "client", contractId: "deal", number: "72",
+    issuedOn: "2026-12-05", period: null, currency: "EUR", note: "", lines: [{ description: "Черновик", minor: "100", vat: "client" }] } });
+  const db = bb.storage.database();
+  const changes = () => (db.prepare("SELECT total_changes() AS n").get() as { n: number }).n;
+  const before = changes();
+  const inputs: Record<string, object> = {
+    "invoices.list": {}, "invoices.get": { id: invoice.id }, "invoices.previewIssue": { id: draft.id.slice(7) },
+    "invoices.previewVoid": { id, on: "2026-12-10", reason: "Проба" }, "invoices.file": { id, revision: 1 },
+    "settlements.balances": {}, "settlements.moves": { clientId: "client" }, "settlements.openInvoices": { clientId: "client", contractId: "deal" },
+    "settlements.proposeAllocation": { operation: { account, id: "r2" }, clientId: "client", contractId: "deal", feeMinor: "0" },
+    "settlements.previewPayment": { operation: { account, id: "r2" }, clientId: "client", contractId: "deal", feeMinor: "0", allocations: [] },
+    "settlements.previewUnlink": { paymentId: payment.id, on: "2026-12-10", reason: "Проба" },
+    "settlements.previewOffset": { clientId: "client", contractId: "deal", invoiceId: invoice.id, minor: "1", on: "2026-12-10" },
+    "settlements.check": {}, "settlements.previewRepair": { on: "2026-12-10" },
+    "settlements.previewBankUnlink": { account, operationId: "r1", on: "2026-12-10", reason: "Проба" },
+  };
+  assert.deepEqual(Object.keys(inputs).sort(), [...reads].sort());
+  for (const method of reads) await call(method, inputs[method]).catch(() => undefined);
+  assert.equal(changes(), before);
+});
