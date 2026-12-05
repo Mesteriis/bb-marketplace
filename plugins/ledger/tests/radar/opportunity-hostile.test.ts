@@ -17,8 +17,8 @@ test("враждебные аргументы возможностей: типы
     "opportunities[0].title: не больше 200 знаков.");
   assert.equal(error(readOpportunitiesArguments({ requestId, final: true, opportunities: Array.from({ length: 10_000 }, () => scholarship()) })),
     "opportunities: не больше 20 элементов.");
-  assert.equal(error(readOpportunitiesArguments({ requestId, final: true, opportunities: [scholarship({ conditions: Array.from({ length: 13 },
-    () => scholarship().conditions[0]) })] })), "opportunities[0].conditions: не больше 12 элементов.");
+  assert.equal(error(readOpportunitiesArguments({ requestId, final: true, opportunities: [scholarship({ conditions: Array.from({ length: 21 },
+    () => scholarship().conditions[0]) })] })), "opportunities[0].conditions: не больше 20 элементов.");
   assert.equal(error(readOpportunitiesArguments({ requestId, final: true, opportunities: [scholarship({ benefit: { minor: "-5", text: "x" } })] })),
     "opportunities[0].benefit.minor: целое число евроцентов строкой, например \"6000\".");
   assert.equal(error(readOpportunitiesArguments({ requestId, final: true, opportunities: [scholarship({ period: "2026-2027" })] })),
@@ -37,7 +37,7 @@ test("враждебные аргументы возможностей: типы
   assert.equal(error(readOpportunitiesArguments([])), "(аргументы): ожидалось: объект.");
 
   assert.equal(error(readOpportunityVerdictsArguments({ requestId, final: true, verdicts: [{ proposalId: "p1", verdict: "confirmed", note: "", sources: [],
-    conditions: [{ index: 99, confirms: true, note: "" }] }] })), "verdicts[0].conditions[0].index: не больше 11.");
+    conditions: [{ index: 99, confirms: true, note: "" }] }] })), "verdicts[0].conditions[0].index: не больше 19.");
   assert.equal(error(readOpportunityVerdictsArguments({ requestId, final: true, verdicts: Array.from({ length: 51 }, () => ({ proposalId: "p1",
     verdict: "confirmed", note: "", sources: [], conditions: [] })) })), "verdicts: не больше 50 элементов.");
   assert.equal(error(readOpportunityVerdictsArguments({ requestId, final: true, verdicts: [{ proposalId: "p1", verdict: "yes", note: "", sources: [],

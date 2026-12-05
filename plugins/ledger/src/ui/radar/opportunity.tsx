@@ -90,9 +90,13 @@ export function OpportunityCard({ view, actions }: { view: OpportunityView; acti
       <p className="ledger-radar-muted">{kindLabels[row.kind]} · {beneficiaryLabels[row.beneficiary]} · {row.program}, {row.period}</p>
     </header>
     <p className="ledger-radar-summary">{row.summary}</p>
+    {view.recheck && <Notice tone="warning" label="Окно скоро откроется">Окно скоро откроется: перепроверить условия. Программа уйдёт
+      в следующий поиск на перепроверку.</Notice>}
+    {row.missingConditions.length > 0 && <Notice tone="warning" label="Условия перечислены не полностью">
+      Условия перечислены не полностью: {row.missingConditions.join("; ")}. Проверьте их сами — по профилю это не «подходит».</Notice>}
     <dl className="ledger-radar-lines">
       <div><dt>Окно подачи</dt><dd>{windowText(row.window)}</dd></div>
-      {view.place === "missed" && <div><dt>Срок прошёл</dt><dd>{nextText(view.next)}</dd></div>}
+      {(view.place === "missed" || view.recheck) && <div><dt>Срок прошёл</dt><dd>{nextText(view.next)}</dd></div>}
       <div><dt>Выгода</dt><dd>{row.benefit.minor !== null ? <><span className="ledger-radar-amount">{amount(row.benefit.minor, "EUR")}</span>
         {" "}— оценка агента, Ledger не проверял · </> : "не оценено · "}{row.benefit.text}</dd></div>
       <div><dt>Условия</dt><dd>{matchSummary[view.match]}</dd></div>

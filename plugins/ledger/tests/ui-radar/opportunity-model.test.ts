@@ -11,7 +11,9 @@ test("слова возможностей: окно подачи, диапазо
   assert.equal(windowText({ from: null, until: null }), "сроки не указаны");
   assert.equal(moneyRange({ from: 2_000_000, to: 2_500_000 }), `20${nb}000–25${nb}000${nb}€`);
   assert.equal(yearRange({ from: 2020, to: 2025 }), "2020–2024");
-  assert.equal(nextText({ from: "2027-09-15", until: "2027-10-30", opportunityId: null }), "Следующее окно: с 15.09.2027 по 30.10.2027");
+  assert.equal(nextText({ from: "2027-09-15", until: "2027-10-30", estimated: false, opportunityId: null }), "Следующее окно: с 15.09.2027 по 30.10.2027");
+  assert.equal(nextText({ from: "2027-09-01", until: "2027-10-31", estimated: true, opportunityId: null }),
+    "Следующее окно: обычно сентябрь–октябрь 2027 (по прошлому году)");
   assert.equal(nextText(null), "Следующее окно неизвестно");
   assert.deepEqual([centsOf("1 137,5", "x"), centsOf("1137", "x"), centsOf("", "x")], ["113750", "113700", null]);
   assert.throws(() => centsOf("тысяча", "Платёж"), /Платёж: сумма в евро/u);

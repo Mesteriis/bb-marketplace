@@ -3,9 +3,10 @@
 // it in work, it does not fit (a reason from the list; the note stays here), snooze, filed, back to the queue, the
 // checklist of documents. The same word again changes nothing. Ledger never files anything.
 import type { FamilyStatusReader } from "../../../core/irpf/family.ts";
-import { matchConditions, overallMatch } from "../../../core/radar/match.ts";
+import { matchConditions, opportunityMatch } from "../../../core/radar/match.ts";
 import type { OpportunityView, QuestionnaireView } from "../../../core/radar/opportunity-contract.ts";
 import { actionState, opportunityActions, opportunityPlace, type OpportunityAction } from "../../../core/radar/opportunity-flow.ts";
+import { recheckDue, superseding } from "../../../core/radar/opportunity-window.ts";
 import type { DeclineReason, DeclineScope, Opportunity } from "../../../core/radar/opportunity.ts";
 import { agentProfile, matchFacts, type AgentProfile, type MatchFacts, type RadarCalculations } from "../../../core/radar/profile.ts";
 import { emptyQuestionnaire, questionnaire as questionnaireSchema, type Questionnaire } from "../../../core/radar/questionnaire.ts";
@@ -71,12 +72,15 @@ export function createOpportunityOwner(deps: { db: ImportDatabase; store: RadarS
   function view(row: Opportunity, profile: AgentProfile, facts: MatchFacts, all: readonly Opportunity[]): OpportunityView {
     const day = today();
     const matches = matchConditions(row.conditions, profile, facts);
+    const superseded = superseding(row, all);
     const successor = all.filter(item => item.previous === row.id && item.window.from !== null).at(0);
-    const next = successor ? { from: successor.window.from!, until: successor.window.until, opportunityId: successor.id }
+    const next = successor ? { from: successor.window.from!, until: successor.window.until, estimated: false, opportunityId: successor.id }
       : row.nextWindow ? { ...row.nextWindow, opportunityId: null } : null;
     const verdicts = opportunities.proposals().filter(item => item.opportunityId === row.id)
       .map(item => ({ proposalId: item.id, state: item.state, at: item.at, verdict: item.verdict }));
-    return { opportunity: row, place: opportunityPlace(row, day), matches, match: overallMatch(matches), actions: opportunityActions(row, day), next, verdicts };
+    const place = opportunityPlace(row, day, superseded);
+    return { opportunity: row, place, matches, match: opportunityMatch(row, matches), actions: opportunityActions(row, day, superseded), next,
+      recheck: !superseded && place !== "decided" && recheckDue(row, day), verdicts };
   }
 
   function found(id: string) {
@@ -117,7 +121,7 @@ export function createOpportunityOwner(deps: { db: ImportDatabase; store: RadarS
         const same = row.state === state && (decision !== "snooze" || row.snoozedUntil === until)
           && (decision !== "dismiss" || (row.dismissal?.reason === reason && row.dismissal.note === text && row.dismissal.scope === kind));
         if (same) return { row, changed: false };
-        if (!opportunityActions(row, day).includes(decision)) throw new RadarError("invalid", "Действие недоступно для этой возможности сейчас.");
+        if (!opportunityActions(row, day, superseding(row, opportunities.opportunities())).includes(decision)) throw new RadarError("invalid", "Действие недоступно для этой возможности сейчас.");
         const at = deps.now().toISOString();
         if (decision === "filed" && row.window.until !== null && filed > row.window.until) {
           warning = `Подано ${filed.split("-").reverse().join(".")}, позже окна подачи (до ${row.window.until.split("-").reverse().join(".")}): проверьте, примут ли заявку.`;
@@ -137,7 +141,7 @@ export function createOpportunityOwner(deps: { db: ImportDatabase; store: RadarS
     async checkDocument(actor: Actor, id: string, index: number, done: boolean) {
       const result = registryTransaction(deps.db, () => {
         const row = found(id);
-        if (opportunityPlace(row, today()) !== "in_progress") throw new RadarError("invalid", "Чек-лист ведётся для возможности в работе.");
+        if (opportunityPlace(row, today(), superseding(row, opportunities.opportunities())) !== "in_progress") throw new RadarError("invalid", "Чек-лист ведётся для возможности в работе.");
         if (index >= row.documents.length) throw new RadarError("invalid", "Такого документа в списке нет.");
         if (row.checklist[index] === done) return { row, changed: false };
         const at = deps.now().toISOString();

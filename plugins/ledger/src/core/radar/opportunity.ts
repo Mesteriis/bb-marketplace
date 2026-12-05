@@ -52,13 +52,16 @@ export const submittedOpportunity = z.strictObject({
   program: text(160),
   /** A year (`2026`) or an academic year (`2026/2027`). */
   period: z.string().regex(/^\d{4}(\/\d{4})?$/u),
-  conditions: condition.array().min(1).max(12),
+  conditions: condition.array().min(1).max(20),
   /** A money estimate in EUR cents and how it was counted; `minor: null` — not estimated. */
   benefit: z.strictObject({ minor: unsignedMinor.nullable(), text: text(500) }),
   /** The filing window; an open end is `null`. */
   window,
-  /** The next window expected, if the norm or the body says it. */
-  nextWindow: z.strictObject({ from: day, until: day.nullable() }).nullable(),
+  /** The next window expected: announced dates, or the months of last year's window with `estimated: true`. Required when
+   * this period's window has already closed (R3). */
+  nextWindow: z.strictObject({ from: day, until: day.nullable(),
+    /** Read from last year's window, not announced: «usually September–October». */
+    estimated: z.boolean().default(false) }).nullable(),
   documents: text(200).array().max(15),
   /** Where to file, on an allowed domain; `null` — not known. */
   applyUrl: z.url().max(500).nullable(),
@@ -68,13 +71,20 @@ export const submittedOpportunity = z.strictObject({
 });
 export type SubmittedOpportunity = z.output<typeof submittedOpportunity>;
 
-export const conditionVerdict = z.strictObject({ index: z.int().min(0).max(11), confirms: z.boolean(), note: z.string().max(500) });
+/** The most conditions of one opportunity: every condition of the norm, the formal ones too. */
+export const maxConditions = 20;
+export const conditionVerdict = z.strictObject({ index: z.int().min(0).max(maxConditions - 1), confirms: z.boolean(), note: z.string().max(500) });
 export const opportunityVerdict = z.strictObject({
   proposalId: id,
   verdict: z.enum(["confirmed", "rejected"]),
   sources: sourceVerdict.array().max(8),
   /** One per condition of the proposal, by its index. */
-  conditions: conditionVerdict.array().max(12),
+  conditions: conditionVerdict.array().max(maxConditions),
+  /** R3: whether the proposal lists every condition of the norm, the formal ones too (documents, registration, a deposit,
+   * thresholds, incompatibility with other reliefs); optional for older verdicts. */
+  conditionsComplete: z.boolean().optional(),
+  /** With `conditionsComplete: false`: the conditions left out, as the source says them. */
+  missingConditions: z.string().trim().min(1).max(300).array().max(maxConditions).optional(),
   note: z.string().max(1000),
 });
 export type OpportunityVerdict = z.output<typeof opportunityVerdict>;
@@ -120,6 +130,8 @@ export const opportunity = submittedOpportunity.omit({ continues: true }).extend
   dismissal: z.strictObject({ reason: declineReason, scope: declineScope.default("this_time"), note: z.string().max(500) }).nullable(),
   /** The day the owner filed it (also after the window closed). */
   filedOn: day.nullable().default(null),
+  /** R3: conditions of the norm the verifier said the proposal left out; empty — complete or not said. */
+  missingConditions: z.string().max(300).array().max(20).default([]),
   /** The documents ticked off while in work, one per document. */
   checklist: z.boolean().array().max(15),
   /** The urgent push already sent, for this window. */
