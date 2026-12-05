@@ -318,3 +318,25 @@ test("аудит тех-13: 31.12 23:30 UTC — в Мадриде уже 01.01.2
   assert.equal((await stand.issue("2027-01-01", lines())).reference, "DEAL/2027/1");
   assert.equal((await stand.call("invoices.series", { contractId: "deal" })).next.year, 2027);
 });
+
+test("аудит тех-14/15: billing.attach — общие проверки даты и регистра до номера, проведение в той же транзакции", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call, bb } = stand;
+  const db = bb.storage.database() as unknown as ImportDatabase;
+  await closedMonth(stand);
+  await stand.issue("2026-12-18", lines());
+  const attach = (issuedOn: string) => call("billing.attach", { contractId: "deal", month: "2026-11", version: 1, kind: "issued", name: "x.pdf",
+    issuedOn, channel: "Makosh Ledger", reference: "REF", contentBase64: Buffer.from("%PDF-1.4\n%x\n").toString("base64") });
+  await assert.rejects(attach("2026-12-05"), { code: "invalid",
+    message: "Дата выпуска раньше последнего счёта серии за этот год (18.12.2026): номера и даты идут в одном порядке." });
+  await assert.rejects(attach("2026-12-22"), { code: "invalid", message: "Дата выпуска позже сегодняшней (21.12.2026)." });
+  db.exec(`UPDATE ledger_settlement_moves SET minor='999' WHERE kind='invoice'`);
+  await assert.rejects(attach("2026-12-19"), { code: "conflict",
+    message: "По этому клиенту ждёт исправления расхождение: сначала проведите исправление («Счета» → «Документы и взаиморасчёты»)." });
+  assert.equal(await stand.repair(), true);
+  const issued = await attach("2026-12-19");
+  assert.equal(issued.number, "2");
+  // The document and its move in one transaction: the register has it at once, without a restart.
+  assert.equal(Number(db.prepare(`SELECT count(*) AS n FROM ledger_settlement_moves WHERE invoice_id LIKE 'ledger:deal:2026-11:%' AND kind='invoice'`).get()?.n), 1);
+  assert.equal((await call("settlements.check")).ok, true);
+});

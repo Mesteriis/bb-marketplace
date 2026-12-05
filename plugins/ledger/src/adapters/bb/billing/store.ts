@@ -11,6 +11,9 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { ledgerInvoicedMonths } from "./month-state.ts";
 import { openInvoiceSeries } from "../invoices/series.ts";
+import { requireIssueDay } from "../invoices/issue-day.ts";
+import { postSettlements, requireReconciled } from "../settlements/register.ts";
+import { SettlementError } from "../../../core/settlements/payment.ts";
 
 type Version = z.infer<typeof saved>;
 type Document = z.infer<typeof document>;
@@ -145,6 +148,19 @@ export function openBillingStore(db: ImportDatabase) {
           throw new BillingError("invalid", `У договора задан код серии ${code}: номер счёта выдаёт Ledger, ручной номер не принимается.`);
         }
         if (!code && value.number === undefined && !issued) throw new BillingError("invalid", "Укажите номер счёта.");
+        // The same checks as the new issue, before any number is given (tech audit 14/15): the date, and the client's
+        // register — a discrepancy waiting for the owner holds this write as every other.
+        if (!issued && value.kind === "issued") {
+          const client = db.prepare("SELECT json_extract(body, '$.clientId') AS client FROM ledger_registry_records WHERE kind='contract' AND id=?")
+            .get(value.contractId)?.client;
+          try {
+            requireIssueDay(db, value.contractId, value.issuedOn, recordedAt);
+            requireReconciled(db, { clientId: typeof client === "string" ? client : null, contractId: value.contractId }, recordedAt);
+          } catch (error) {
+            if (error instanceof SettlementError) throw new BillingError(error.code === "invalid" ? "invalid" : "conflict", error.message);
+            throw error;
+          }
+        }
         // With a code: the series' counter, in this transaction; the document says the series gave it.
         let fromSeries = issued?.numbered === "series";
         let number = value.number ?? issued?.number;
@@ -177,6 +193,8 @@ export function openBillingStore(db: ImportDatabase) {
           ...value, revision: (history.at(-1)?.revision ?? 0) + 1, bytes: bytes.length, sha256: sha, recordedBy, recordedAt,
         });
         addDocument.run(value.contractId, value.month, value.version, metadata.revision, JSON.stringify(metadata), bytes);
+        // The document and its moves in one transaction (tech audit 14): a failure leaves neither.
+        if (metadata.kind === "issued") postSettlements(db, recordedAt);
         return metadata;
       });
     },

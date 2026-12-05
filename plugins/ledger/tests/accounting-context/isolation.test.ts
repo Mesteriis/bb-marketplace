@@ -450,6 +450,8 @@ test("конфликт выпуска и импорта виден в обоих
 });
 
 test("одинаковый номер допускается в другом году по дате выставления", async t => {
+  // An issue is dated today at the latest (K1 audit): the stand's clock is in January 2027.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-10T10:00:00Z") });
   const { call, document, second } = await annualSeriesFixture(t);
   await call("billing.attach", { ...document, contractId: "itq" });
   const result = await call("billing.attach", { ...document, contractId: second.contractId, issuedOn: "2027-01-02" }) as

@@ -2,6 +2,7 @@
 // document. Issuing and voiding post the settlements register in the same transaction.
 import { isDeepStrictEqual } from "node:util";
 import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
+import { requireIssueDay as requireSharedIssueDay } from "./issue-day.ts";
 import {
   invoiceRectification, invoiceVoid, lineVatOf, minorText, manualInvoice, manualInvoiceFields, manualView, rectificationAmount, type InvoiceView, type ManualInvoice, type ManualInvoiceFields,
 } from "../../../core/invoices/model.ts";
@@ -71,22 +72,9 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
    * numbers and the dates of a year run in one order).
    */
   function requireIssueDay(contractId: string, issuedOn: string) {
-    const today = ledgerDay(now());
-    if (issuedOn > today) throw new SettlementError("invalid", `Дата выпуска позже сегодняшней (${dayText(today)}).`);
-    // A filed quarter is never recomputed (K1 audit): an invoice is dated in the open period.
-    const year = Number(issuedOn.slice(0, 4));
-    const quarter = Math.floor((Number(issuedOn.slice(5, 7)) - 1) / 3) + 1;
-    const filed = [...new Set(archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.year === year && row.quarter === quarter)
-      .map(row => row.model))].sort();
-    if (filed.length) {
-      throw new SettlementError("invalid", `${["I", "II", "III", "IV"][quarter - 1]} квартал ${year} подан (${filed.join(" и ")}): счёт выпускается датой `
-        + `открытого периода — не раньше ${dayText(nextDay(quarterEnd(year, quarter)))}.`);
-    }
-    const last = series.lastIssuedOn(contractId, Number(issuedOn.slice(0, 4)));
-    if (last && issuedOn < last) {
-      throw new SettlementError("invalid", `Дата выпуска раньше последнего счёта серии за этот год (${dayText(last)}): номера и даты идут в одном порядке.`);
-    }
+    requireSharedIssueDay(db, contractId, issuedOn, now());
   }
+
 
   /** A rectification on a part: issued, not voided, lines kept ≥ 0, dated as a void (never behind a filed period). */
   function planRectification(invoice: ManualInvoice, on: string, reason: string, lines: { index: number; minor: string }[]) {
