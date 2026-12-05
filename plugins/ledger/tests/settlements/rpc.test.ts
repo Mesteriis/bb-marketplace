@@ -150,3 +150,14 @@ test("аудит K1-9: аннулирование и исправление да
     { code: "invalid", message: "Дата аннулирования позже сегодняшней (21.12.2026)." });
   assert.equal((await call("invoices.get", { id: invoice.id })).restMinor, "10000");
 });
+
+test("аудит K1-11: требование 100 € и аванс 120 € — прогноз не ждёт новых денег; аванс 30 € — ждёт 70 € «после аванса»", async t => {
+  const { call, issue, pay } = await settlementStand(t, [{ id: "r1", date: "2026-12-05", amount: "120.00" }]);
+  await pay("r1", []);
+  await issue("2026-12-10", [{ description: "Работы", minor: "10000" }]);
+  const income = async () => (await call("forecast.view", {})).ES.base.rows.flatMap((row: any) => row.sources.income.map((source: any) => [row.month, source.minor, source.label]));
+  assert.deepEqual((await call("settlements.balances")).map((row: any) => [row.minor, row.advanceMinor]), [["-2000", "12000"]]);
+  assert.deepEqual(await income(), []);
+  await issue("2026-12-11", [{ description: "Работы", minor: "5000" }]);
+  assert.deepEqual(await income(), [["2027-01", "3000", "Счёт № DEAL/2026/2 от 11.12.2026 (после аванса), ожидается 10.01.2027"]]);
+});

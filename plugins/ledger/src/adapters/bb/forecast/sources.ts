@@ -5,6 +5,8 @@ import { addDays } from "../../../core/subscriptions/dates.ts";
 import type { ImportDatabase } from "../import.ts";
 import { payslipParser } from "../payroll/payslips.ts";
 import { labelledOpenInvoices } from "../settlements/receivables.ts";
+import { storedMoves } from "../settlements/register.ts";
+import { advanceOf } from "../../../core/settlements/balance.ts";
 
 const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
@@ -23,14 +25,29 @@ export function expectedInvoices(db: ImportDatabase, today: string, currency = "
   // The contract's payment term, 30 days unless the registry says otherwise.
   const terms = new Map(db.prepare(`SELECT id, json_extract(body, '$.paymentTermDays') AS days FROM ledger_registry_records
     WHERE kind='contract'`).all().map(row => [String(row.id), typeof row.days === "number" ? row.days : invoiceTermDays]));
-  return open.map(row => {
+  // New money only (K1 audit): a contract's advance the client already paid covers its earliest open invoices first, as
+  // the balance on «Обзор» and in the registry nets it; the forecast expects what is left.
+  const advances = new Map<string, bigint>();
+  const covered = [...open].sort((a, b) => a.date.localeCompare(b.date) || a.invoiceId.localeCompare(b.invoiceId)).map(row => {
+    const key = JSON.stringify([row.clientId, row.contractId, row.currency]);
+    if (!advances.has(key)) {
+      const scope = { clientId: row.clientId, contractId: row.contractId, currency: row.currency };
+      advances.set(key, advanceOf(storedMoves(db, scope), scope));
+    }
+    const advance = advances.get(key)!;
+    const rest = BigInt(row.restMinor);
+    const taken = advance < rest ? (advance > 0n ? advance : 0n) : rest;
+    advances.set(key, advance - taken);
+    return { ...row, restMinor: (rest - taken).toString(), afterAdvance: taken > 0n };
+  }).filter(row => row.restMinor !== "0");
+  return covered.map(row => {
     const due = addDays(row.date, terms.get(row.contractId) ?? invoiceTermDays);
     const number = row.number ?? row.invoiceId;
     const when = row.period ? `за ${row.period.slice(5, 7)}.${row.period.slice(0, 4)}` : `от ${dayText(row.date)}`;
     // An overdue invoice is expected now: the forecast puts it into the current month.
     const expected = due < today ? `просрочен с ${dayText(addDays(due, 1))}` : `ожидается ${dayText(due)}`;
     return { date: due, minor: row.restMinor,
-      label: `Счёт № ${number} ${when}${row.restMinor !== row.totalMinor ? " (остаток)" : ""}, ${expected}` };
+      label: `Счёт № ${number} ${when}${row.afterAdvance ? " (после аванса)" : row.restMinor !== row.totalMinor ? " (остаток)" : ""}, ${expected}` };
   }).sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label));
 }
 
