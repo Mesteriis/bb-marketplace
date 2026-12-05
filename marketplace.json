@@ -1374,7 +1374,7 @@
     {
       "id": "makosh-taskboard",
       "displayName": "Makosh Taskboard [Experimental]",
-      "description": "Assigned Jira tasks, project Kanban, dev threads, worklogs, agent time tools and read-only Jira issue context for agents.",
+      "description": "Assigned Jira tasks with priority, due date and estimate, project Kanban, dev threads, worklogs and agent Jira context tools.",
       "icon": {
         "url": "./plugins/taskboard/assets/icon.svg"
       },

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Read priority, due date, parent, subtask and link counts, estimate and fix versions from Jira on Fetch; show them in task details and return them to agents in tasks_list. Read-only.
+
 - Time drafted at finish_work and Complete is the thread's real working time (merged active intervals from host thread events) instead of finish minus start; runs without recorded activity keep the elapsed fallback.
 
 - Bound Jira input: response bodies over 8 MiB are refused and ADF text deeper than 40 levels is dropped, so a hostile server cannot exhaust memory or the stack.

@@ -8,7 +8,10 @@ all issues assigned to the authenticated user, paging through the full result.
 No project or JQL is required at connection time; older scopes are ignored.
 Search and filters cover project, origin, status and labels. Reassigned issues
 are hidden after refresh; cached records, development runs and time history
-remain intact. Jira descriptions and titles are read-only.
+remain intact. Jira descriptions and titles are read-only. Fetch also reads
+priority, due date, parent, subtask and link counts, original and remaining
+estimate and fix versions; task details show them and agents get them from
+`tasks_list`.
 
 ## Jira project Kanban
 

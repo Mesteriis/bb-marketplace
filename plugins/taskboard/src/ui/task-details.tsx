@@ -33,6 +33,35 @@ interface TaskDetailsProps {
   onPreparedTimeEntry?: (entry: TimeEntry) => void;
 }
 
+function hoursText(seconds: number): string {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.round((seconds % 3600) / 60);
+  return hours === 0 ? minutes + "m" : minutes === 0 ? hours + "h" : hours + "h " + minutes + "m";
+}
+
+function JiraFieldsBlock({ fields }: { fields: NonNullable<Task["jiraFields"]> }) {
+  const rows: Array<[string, string]> = [];
+  if (fields.priority !== null) rows.push(["Priority", fields.priority]);
+  if (fields.dueDate !== null) rows.push(["Due", fields.dueDate]);
+  if (fields.parent !== null) rows.push(["Parent", (fields.parent.key + " " + fields.parent.summary).trim()]);
+  if (fields.estimateSeconds !== null) rows.push(["Estimate", hoursText(fields.estimateSeconds)]);
+  if (fields.remainingSeconds !== null) rows.push(["Remaining", hoursText(fields.remainingSeconds)]);
+  if (fields.subtaskCount > 0) rows.push(["Subtasks", fields.subtaskCount + (fields.subtaskCount === 1 ? " subtask" : " subtasks")]);
+  if (fields.linkCount > 0) rows.push(["Links", fields.linkCount + (fields.linkCount === 1 ? " link" : " links")]);
+  if (fields.fixVersions.length > 0) rows.push(["Fix versions", fields.fixVersions.join(", ")]);
+  if (rows.length === 0) return null;
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs" aria-label="Jira fields">
+      {rows.map(([name, value]) => (
+        <div key={name} className="contents">
+          <dt className="text-muted-foreground">{name}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function TaskDetails({
   task,
   columns,
@@ -130,6 +159,8 @@ export function TaskDetails({
             <span className="text-xs text-muted-foreground">Connection removed — remote moves are unavailable</span>
           )}
         </div>
+
+        {isJira && task.jiraFields !== null && task.jiraFields !== undefined && <JiraFieldsBlock fields={task.jiraFields} />}
 
         {task.labels.length > 0 && (
           <div className="flex flex-wrap gap-1.5" aria-label="Labels">

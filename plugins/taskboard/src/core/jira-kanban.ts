@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DomainError } from "./errors.ts";
-import { requestJson, toSummary, type FetchLike, type JiraAuth } from "./jira.ts";
+import { EXTRA_ISSUE_FIELDS, requestJson, toSummary, type FetchLike, type JiraAuth } from "./jira.ts";
 
 export const jiraProjectSchema = z.object({ key: z.string().min(1).max(200), name: z.string().min(1).max(500) });
 export const jiraBoardSchema = z.object({ id: z.number().int().positive(), name: z.string().min(1).max(500) });
@@ -40,7 +40,7 @@ export function createJiraKanbanClient(auth: JiraAuth, fetchFn: FetchLike = fetc
       const issues = [];
       let startAt = 0;
       for (;;) {
-        const raw = z.object({ issues: z.array(z.unknown()), total: z.number() }).parse(await get("/board/" + boardId + "/issue?startAt=" + startAt + "&maxResults=50&jql=" + encodeURIComponent("project = " + JSON.stringify(projectKey)) + "&fields=summary,status,issuetype,labels,assignee,description"));
+        const raw = z.object({ issues: z.array(z.unknown()), total: z.number() }).parse(await get("/board/" + boardId + "/issue?startAt=" + startAt + "&maxResults=50&jql=" + encodeURIComponent("project = " + JSON.stringify(projectKey)) + "&fields=summary,status,issuetype,labels,assignee,description," + EXTRA_ISSUE_FIELDS.join(",")));
         for (const value of raw.issues) {
           const issue = toSummary(value, auth.baseUrl);
           if (issue !== null) issues.push(issue);

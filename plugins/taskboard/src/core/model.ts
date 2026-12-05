@@ -94,6 +94,22 @@ export const columnSchema = z
   .strict();
 export type Column = z.infer<typeof columnSchema>;
 
+/** Jira fields shown next to a task. Read-only: they are refreshed from Jira on Fetch. */
+export const jiraFieldsSchema = z
+  .object({
+    priority: z.string().min(1).max(NAME_MAX).nullable(),
+    /** YYYY-MM-DD */
+    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+    parent: z.object({ key: z.string().min(1).max(ISSUE_KEY_MAX), summary: z.string().max(TITLE_MAX) }).strict().nullable(),
+    subtaskCount: z.number().int().min(0).max(100_000),
+    linkCount: z.number().int().min(0).max(100_000),
+    estimateSeconds: z.number().int().min(0).nullable(),
+    remainingSeconds: z.number().int().min(0).nullable(),
+    fixVersions: z.array(z.string().min(1).max(NAME_MAX)).max(10),
+  })
+  .strict();
+export type JiraFields = z.infer<typeof jiraFieldsSchema>;
+
 export const taskSchema = z
   .object({
     id: idSchema,
@@ -109,6 +125,7 @@ export const taskSchema = z
     updatedAt: z.string().min(1),
     sortOrder: z.number().int(),
     inScope: z.boolean().optional(),
+    jiraFields: jiraFieldsSchema.nullable().optional(),
   })
   .strict();
 export type Task = z.infer<typeof taskSchema>;

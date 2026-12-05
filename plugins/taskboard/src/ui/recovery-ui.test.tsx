@@ -55,3 +55,27 @@ describe("time recovery UI", () => {
     await waitFor(() => expect(resolve).toHaveBeenCalledWith({ entryId: "e1" }));
   });
 });
+
+describe("Jira fields in task details", () => {
+  it("shows priority, due date, parent, estimate and counts for a Jira task", async () => {
+    const jiraTask = { ...task, origin: "jira" as const, originKey: "B-7", originUrl: "https://j/browse/B-7", jiraFields: { priority: "High", dueDate: "2026-12-31", parent: { key: "B-1", summary: "Epic auth" }, subtaskCount: 2, linkCount: 3, estimateSeconds: 28800, remainingSeconds: 7200, fixVersions: ["1.2"] } };
+    render(<TaskboardPage api={fakeApi({ listTasks: async () => ({ columns, tasks: [jiraTask] }) })} />);
+    fireEvent.click(await screen.findByText("Task"));
+    const block = await screen.findByLabelText("Jira fields");
+    expect(block.textContent).toContain("High");
+    expect(block.textContent).toContain("2026-12-31");
+    expect(block.textContent).toContain("B-1 Epic auth");
+    expect(block.textContent).toContain("8h");
+    expect(block.textContent).toContain("2h");
+    expect(block.textContent).toContain("2 subtasks");
+    expect(block.textContent).toContain("3 links");
+    expect(block.textContent).toContain("1.2");
+  });
+
+  it("shows no Jira fields block for a local task", async () => {
+    render(<TaskboardPage api={fakeApi({})} />);
+    fireEvent.click(await screen.findByText("Task"));
+    await screen.findByText("Local task");
+    expect(screen.queryByLabelText("Jira fields")).toBeNull();
+  });
+});

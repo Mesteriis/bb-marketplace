@@ -12,6 +12,7 @@
 import { DomainError } from "./errors.ts";
 import {
   boundedText,
+  type JiraFields,
   DESCRIPTION_MAX,
   ID_MAX,
   ISSUE_KEY_MAX,
@@ -61,6 +62,7 @@ export interface JiraIssueSummary {
   /** null when the generated browse link would exceed the schema limit. */
   url: string | null;
   description: string;
+  jiraFields: JiraFields;
 }
 
 export interface JiraIssueRef {
@@ -230,6 +232,9 @@ function descriptionText(value: unknown): string {
   return "";
 }
 
+/** Jira fields shown next to a task, requested with every issue search. */
+export const EXTRA_ISSUE_FIELDS = ["priority", "duedate", "parent", "subtasks", "issuelinks", "timetracking", "fixVersions"];
+
 const ADF_DEPTH_MAX = 40;
 
 /** Plain text of an ADF tree. Nodes deeper than ADF_DEPTH_MAX are dropped and
@@ -355,6 +360,38 @@ function parseDetails(raw: unknown, commentPages: unknown[]): JiraIssueDetails {
   };
 }
 
+function wholeSeconds(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+function countOf(value: unknown): number {
+  return Array.isArray(value) ? Math.min(value.length, 100_000) : 0;
+}
+
+function parseJiraFields(fields: Record<string, unknown>): JiraFields {
+  const priority = bounded(((fields.priority ?? {}) as Record<string, unknown>).name, NAME_MAX, "");
+  const due = typeof fields.duedate === "string" && /^\d{4}-\d{2}-\d{2}/.test(fields.duedate) ? fields.duedate.slice(0, 10) : null;
+  const parentRef = fields.parent === undefined || fields.parent === null ? null : issueRef(fields.parent);
+  const tracking = (fields.timetracking ?? {}) as Record<string, unknown>;
+  const versions: string[] = [];
+  if (Array.isArray(fields.fixVersions)) {
+    for (const item of fields.fixVersions) {
+      const name = bounded(((item ?? {}) as Record<string, unknown>).name, NAME_MAX, "");
+      if (name !== "" && versions.length < 10) versions.push(name);
+    }
+  }
+  return {
+    priority: priority === "" ? null : priority,
+    dueDate: due,
+    parent: parentRef === null ? null : { key: parentRef.key, summary: parentRef.summary },
+    subtaskCount: countOf(fields.subtasks),
+    linkCount: countOf(fields.issuelinks),
+    estimateSeconds: wholeSeconds(tracking.originalEstimateSeconds),
+    remainingSeconds: wholeSeconds(tracking.remainingEstimateSeconds),
+    fixVersions: versions,
+  };
+}
+
 export function toSummary(raw: unknown, baseUrl: string): JiraIssueSummary | null {
   const issue = (raw ?? {}) as Record<string, unknown>;
   const fields = (issue.fields ?? {}) as Record<string, unknown>;
@@ -377,6 +414,7 @@ export function toSummary(raw: unknown, baseUrl: string): JiraIssueSummary | nul
     assignee: assigneeName === "" ? null : assigneeName,
     url: boundedUrl(baseUrl + "/browse/" + key),
     description: descriptionText(fields.description),
+    jiraFields: parseJiraFields(fields),
   };
 }
 
@@ -394,7 +432,7 @@ async function searchPage(
   startAt: number,
   fetchFn: FetchLike,
 ): Promise<SearchPage> {
-  const fields = ["summary", "status", "issuetype", "labels", "assignee", "description"];
+  const fields = ["summary", "status", "issuetype", "labels", "assignee", "description", ...EXTRA_ISSUE_FIELDS];
   const body =
     auth.edition === "cloud"
       ? { jql, maxResults, nextPageToken: pageToken ?? undefined, fields }
