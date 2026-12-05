@@ -153,3 +153,75 @@ test("an apply refused for local changes in the way changes nothing and says so"
   assert.equal(readFileSync(join(root, "a.txt"), "utf8"), "one\nlocal\n");
   assert.equal(git("stash", "list").trim().split("\n").length, 1);
 });
+
+/** The stash code over a Git that lets a test act between two of its calls. */
+async function stashWith(before: (args: string[]) => void) {
+  const { gitRunner } = await import("../src/adapters/bb/git-process.ts");
+  const { stashGit } = await import("../src/adapters/bb/stash-git.ts");
+  const { localGit } = await service();
+  const real = gitRunner(root);
+  const git: typeof real = (args, options) => { before(args); return real(args, options); };
+  return { localGit, run: (action: Parameters<typeof stashGit>[1]) => stashGit({ git, root, status: () => localGit(root, { kind: "status" }) }, action) };
+}
+
+for (const kind of ["stashApply", "stashPop"] as const) {
+  test(kind + " acts on the requested entry when another one is saved between the lookup and the run", async () => {
+    write("a.txt", "one\nwanted\n");
+    const { localGit } = await service();
+    const wanted = (await localGit(root, { kind: "stashSave", mode: "all", message: "wanted" })).stashes![0].hash;
+    let raced = false;
+    const { run } = await stashWith(args => {
+      // Another worktree saves its own entry the moment the plugin asks Git to apply.
+      if (!raced && args.includes("stash") && (args.includes("apply") || args.includes("pop"))) {
+        raced = true;
+        write("b.txt", "two\nintruder\n");
+        git("stash", "push", "-m", "intruder");
+      }
+    });
+    const result = await run({ kind, stash: wanted });
+    assert.ok(raced);
+    assert.equal(readFileSync(join(root, "a.txt"), "utf8"), "one\nwanted\n");
+    assert.equal(readFileSync(join(root, "b.txt"), "utf8"), "two\n");
+    const left = git("stash", "list", "--format=%H %gs").split("\n").filter(Boolean);
+    assert.equal(left.some(line => line.startsWith(wanted)), kind === "stashApply");
+    assert.equal(left.some(line => line.includes("intruder")), true);
+    assert.equal(result.stashOutcome?.kept, kind === "stashApply");
+  });
+
+  test(kind + " is refused for unresolved files and for a merge in progress", async () => {
+    const { localGit } = await service();
+    write("a.txt", "one\nmine\n");
+    const hash = (await localGit(root, { kind: "stashSave", mode: "all" })).stashes![0].hash;
+    git("switch", "-qc", "other");
+    write("a.txt", "one\nother\n");
+    git("commit", "-aqm", "Other");
+    git("switch", "-q", "main");
+    write("a.txt", "one\nmain\n");
+    git("commit", "-aqm", "Main");
+    // A merge that stops in a conflict: files unresolved and a merge in progress.
+    assert.throws(() => git("merge", "other"));
+    await assert.rejects(localGit(root, { kind, stash: hash }), /UNMERGED_PATH/);
+    git("checkout", "--ours", "a.txt");
+    git("add", "a.txt");
+    // Resolved, but the merge is not finished.
+    await assert.rejects(localGit(root, { kind, stash: hash }), /GIT_SEQUENCE_ACTIVE/);
+    assert.equal(git("stash", "list").trim().split("\n").length, 1);
+  });
+}
+
+test("unresolved files left by another operation block an apply with the same refusal", async () => {
+  const { localGit } = await service();
+  write("a.txt", "one\nmine\n");
+  const hash = (await localGit(root, { kind: "stashSave", mode: "all" })).stashes![0].hash;
+  write("a.txt", "one\ntheirs\n");
+  git("commit", "-aqm", "Other edit");
+  const head = git("rev-parse", "HEAD").trim();
+  git("branch", "side", "HEAD~1");
+  git("switch", "-q", "side");
+  write("a.txt", "one\nside\n");
+  git("commit", "-aqm", "Side edit");
+  const side = git("rev-parse", "HEAD").trim();
+  git("switch", "-q", "main");
+  await localGit(root, { kind: "cherryPick", commit: side, expected: head, noCommit: true });
+  await assert.rejects(localGit(root, { kind: "stashApply", stash: hash }), /UNMERGED_PATH/);
+});

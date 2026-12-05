@@ -1,6 +1,6 @@
 import type { GitAction, GitResult } from "../../core/git.ts";
 import type { GitRun } from "./git-process.ts";
-import { conflictsOf } from "./merge-git.ts";
+import { conflictsOf, sequenceActive } from "./merge-git.ts";
 
 export type StashAction = Extract<GitAction, {kind: "stashList" | "stashShow" | "stashSave" | "stashApply" | "stashPop" | "stashDrop"}>;
 /** What the stash work needs of the worktree: its Git, its root and a status read. */
@@ -24,6 +24,17 @@ async function locate(git: GitRun, hash: string) {
   const index = (await entries(git)).findIndex(entry => entry.hash === hash);
   if (index < 0) fail("STALE_STASH");
   return index;
+}
+
+/** Drops an entry by its hash: found right before, and put back if another writer shifted the list under the drop. */
+async function dropEntry(git: GitRun, hash: string) {
+  const index = await locate(git, hash);
+  const {text} = await git(["stash", "drop", "stash@{" + index + "}"]);
+  const dropped = /\(([0-9a-f]{40,64})\)/.exec(text)?.[1];
+  if (dropped !== hash) {
+    if (dropped) await git(["stash", "store", "-m", "restored by Makosh Git", dropped]);
+    fail("STALE_STASH");
+  }
 }
 
 const patchFlags = ["--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/"];
@@ -61,23 +72,24 @@ export async function stashGit(context: Context, action: StashAction): Promise<G
     }
     case "stashApply":
     case "stashPop": {
-      const index = await locate(git, action.stash);
-      const went = await git([...zdiff3, "stash", action.kind === "stashPop" ? "pop" : "apply", "--quiet", "stash@{" + index + "}"], {codes: [0, 1], timeout: long});
+      await locate(git, action.stash);
+      // Git would stop on unresolved files ("needs merge") or mix the entry into a merge half done: refuse before it starts.
+      const state = await context.status();
+      if (state.files?.some(file => file.index === "U" || file.worktree === "U")) fail("UNMERGED_PATH");
+      if (await sequenceActive(git)) fail("GIT_SEQUENCE_ACTIVE");
+      // The entry is applied by its hash, not by a position that another worktree's stash could shift.
+      const went = await git([...zdiff3, "stash", "apply", "--quiet", action.stash], {codes: [0, 1], timeout: long})
+        .catch(error => error instanceof Error && error.message === "GIT_REJECTED" ? fail("STASH_BLOCKED") : Promise.reject(error));
       const conflicts = (await conflictsOf(git)).map(conflict => conflict.path);
       // Exit 1 without a conflict: Git refused (a local change or an untracked file in the way) and changed nothing.
       if (went.code === 1 && !conflicts.length) fail("STASH_BLOCKED");
+      // A pop drops what it applied, once it applied cleanly; an entry that went meanwhile is simply not there to drop.
+      if (action.kind === "stashPop" && !conflicts.length) await dropEntry(git, action.stash).catch(error => { if (!(error instanceof Error && error.message === "STALE_STASH")) throw error; });
       const left = await entries(git);
       return {...await context.status(), stashes: left, stashOutcome: {applied: !conflicts.length, kept: left.some(entry => entry.hash === action.stash), conflicts}};
     }
     case "stashDrop": {
-      const index = await locate(git, action.stash);
-      const {text} = await git(["stash", "drop", "stash@{" + index + "}"]);
-      // Another writer may have shifted the list between the lookup and the drop: put back what was dropped by mistake.
-      const dropped = /\(([0-9a-f]{40,64})\)/.exec(text)?.[1];
-      if (dropped !== action.stash) {
-        if (dropped) await git(["stash", "store", "-m", "restored by Makosh Git", dropped]);
-        fail("STALE_STASH");
-      }
+      await dropEntry(git, action.stash);
       return answer();
     }
   }
