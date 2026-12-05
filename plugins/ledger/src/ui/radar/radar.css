@@ -1,0 +1,30 @@
+.ledger-radar { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; container-type: inline-size; }
+.ledger-radar h2, .ledger-radar h3 { margin: 0; }
+.ledger-radar .ledger-radar-block { display: grid; gap: var(--ledger-space-2, 8px); min-width: 0; }
+.ledger-radar .ledger-radar-muted { margin: 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); max-width: 80ch; }
+.ledger-radar .ledger-radar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-2, 8px); }
+.ledger-radar .ledger-radar-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger-radar .ledger-radar-cell { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ledger-radar .ledger-radar-list { margin: 0; padding-inline-start: 1.2em; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.ledger-radar .ledger-radar-runs { display: grid; gap: var(--ledger-space-1, 4px); }
+
+/* A finding reads top to bottom: title and legal place, the gist, effect and impact, the folded history and sources, actions. */
+.ledger-radar .ledger-radar-finding {
+  display: grid; gap: var(--ledger-space-2, 8px); min-width: 0;
+  padding-block: var(--ledger-space-3, 12px); border-block-start: 1px solid var(--ledger-line, GrayText);
+}
+.ledger-radar .ledger-radar-head { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ledger-radar .ledger-radar-summary { margin: 0; max-width: 80ch; overflow-wrap: anywhere; }
+.ledger-radar .ledger-radar-lines { margin: 0; display: grid; gap: var(--ledger-space-1, 4px); }
+.ledger-radar .ledger-radar-lines > div { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); gap: var(--ledger-space-2, 8px); }
+.ledger-radar .ledger-radar-lines dt { color: var(--ledger-muted, inherit); }
+.ledger-radar .ledger-radar-lines dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ledger-radar .ledger-radar-sources { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ledger-space-2, 8px); overflow-wrap: anywhere; }
+.ledger-radar .ledger-radar-sources blockquote {
+  margin: var(--ledger-space-1, 4px) 0; padding-inline-start: var(--ledger-space-2, 8px);
+  border-inline-start: 2px solid var(--ledger-line, GrayText);
+}
+.ledger-radar .ledger-radar-snooze { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ledger-space-2, 8px); }
+@container (max-width: 640px) {
+  .ledger-radar .ledger-radar-lines > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}

@@ -70,21 +70,28 @@ function RemoveRule({ id, from, remove }: { id: string; from: string; remove(id:
   </span>;
 }
 
-function RuleForm({ previewRule, saveRule, done }: Pick<IrpfScreenProps, "previewRule" | "saveRule"> & { done(): void }) {
+/** What a form may start with: «Фискальный радар» fills it from a finding (its effect and publication as the basis). */
+export type RuleFormStart = { scope: "date" | "period"; from: string | null; until: string | null; fromYear: string; untilYear: string;
+  source: string; basis: string };
+
+/** A new threshold version: preview first, saved only by the second button. `previewOnly` — the impact of a norm not in
+ * force yet: no saving. */
+export function RuleForm({ previewRule, saveRule, done, start, label = "Новая версия порога", previewOnly }: Pick<IrpfScreenProps, "previewRule" | "saveRule">
+  & { done(): void; start?: RuleFormStart; label?: string; previewOnly?: boolean }) {
   const action = useAction();
-  const [scope, setScope] = useState<"date" | "period">("date");
-  const [from, setFrom] = useState<string>();
-  const [until, setUntil] = useState<string>();
-  const [fromYear, setFromYear] = useState("");
-  const [untilYear, setUntilYear] = useState("");
+  const [scope, setScope] = useState<"date" | "period">(start?.scope ?? "date");
+  const [from, setFrom] = useState<string | undefined>(start?.from ?? undefined);
+  const [until, setUntil] = useState<string | undefined>(start?.until ?? undefined);
+  const [fromYear, setFromYear] = useState(start?.fromYear ?? "");
+  const [untilYear, setUntilYear] = useState(start?.untilYear ?? "");
   const [applied, setApplied] = useState("");
   const [unit, setUnit] = useState("");
   const [cap, setCap] = useState("25 000");
   const [priority, setPriority] = useState("1");
-  const [basis, setBasis] = useState("");
+  const [basis, setBasis] = useState(start?.basis ?? "");
   const [groups, setGroups] = useState<readonly AssetGroup[]>([]);
   const [condition, setCondition] = useState<"new" | "used" | "any">("new");
-  const [source, setSource] = useState("");
+  const [source, setSource] = useState(start?.source ?? "");
   const [preview, setPreview] = useState<RulePreview>();
   const changed = () => setPreview(undefined);
   const year = (text: string) => /^\d{4}$/u.test(text.trim()) ? text.trim() : null;
@@ -111,10 +118,10 @@ function RuleForm({ previewRule, saveRule, done }: Pick<IrpfScreenProps, "previe
     if (appliedDay && !/^\d{4}-\d{2}-\d{2}$/u.test(appliedDay)) throw new Error("«Применить с даты» — дд.мм.гггг.");
     return { ...common, scope, from, until: until ?? null, appliedFrom: appliedDay };
   }
-  return <form className="ledger-irpf-form" aria-label="Новая версия порога" onSubmit={event => {
+  return <form className="ledger-irpf-form" aria-label={label} onSubmit={event => {
     event.preventDefault();
     void action.run(async () => {
-      if (!preview) {
+      if (!preview || previewOnly) {
         setPreview(await previewRule(rule()));
         return;
       }
@@ -128,9 +135,10 @@ function RuleForm({ previewRule, saveRule, done }: Pick<IrpfScreenProps, "previe
           <option value="date">С даты (по дате ввода средства)</option><option value="period">С налогового периода (год IRPF)</option>
         </select>}</Field>
       {scope === "date" ? <>
-        <Field label="Действует с">{control => <DateField {...control} onChange={value => { setFrom(value); changed(); }} />}</Field>
+        <Field label="Действует с">{control => <DateField {...control} defaultValue={start?.from ?? undefined}
+          onChange={value => { setFrom(value); changed(); }} />}</Field>
         <Field label="По (необязательно)" hint="Временная мера: после неё снова действует прежнее">{control =>
-          <DateField {...control} onChange={value => { setUntil(value); changed(); }} />}</Field>
+          <DateField {...control} defaultValue={start?.until ?? undefined} onChange={value => { setUntil(value); changed(); }} />}</Field>
         <Field label="Применить с даты" hint="дд.мм.гггг, если версия начинается в закрытом периоде">{control => <input {...control} value={applied}
           onChange={event => { setApplied(event.target.value); changed(); }} />}</Field>
       </> : <>
@@ -166,8 +174,9 @@ function RuleForm({ previewRule, saveRule, done }: Pick<IrpfScreenProps, "previe
     </FieldGrid>
     {preview && <Notice tone={preview.ok ? "info" : "warning"} label="Что изменит версия">{preview.text}</Notice>}
     <div className="ledger-irpf-actions">
-      <Button rank={preview?.ok ? "primary" : "secondary"} type="submit" disabled={action.busy || (preview !== undefined && !preview.ok)}>
-        {preview?.ok ? "Добавить версию" : "Показать эффект"}</Button>
+      {previewOnly ? <Button type="submit" disabled={action.busy}>Показать эффект</Button>
+        : <Button rank={preview?.ok ? "primary" : "secondary"} type="submit" disabled={action.busy || (preview !== undefined && !preview.ok)}>
+          {preview?.ok ? "Добавить версию" : "Показать эффект"}</Button>}
     </div>
     {action.feedback}
   </form>;

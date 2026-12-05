@@ -102,3 +102,4 @@ export const radarRpcSchemas = {
   "radar.runNow": { input: z.strictObject({}), output: radarRun },
   "radar.saveSettings": { input: radarSettings, output: z.strictObject({ settings: radarSettings, changed: z.boolean() }) },
 } as const;
+export type RadarRunsView = z.output<(typeof radarRpcSchemas)["radar.runs"]["output"]>;
