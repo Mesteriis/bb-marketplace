@@ -338,6 +338,8 @@ export default function plugin(bb: BbPluginApi) {
   const filedMigration = (async () => {
     await irpf.freezeFiled("migration");
     await spainTax.freezeFiled("migration");
+    // Years closed before: their estimate fixed from the inputs fixed at this start.
+    await irpf.fixClosedViews(actor);
   })().catch(error => bb.log.warn(`Поданные кварталы не зафиксированы при запуске: ${error instanceof Error ? error.name : "ошибка"}.`));
   archiveSettled = async record => {
     await filedMigration;

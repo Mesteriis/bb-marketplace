@@ -231,8 +231,9 @@ export function createIrpf(deps: IrpfDeps) {
     || archiveDeclarations(db).some(row => row.model === "100" && row.year === year);
   /** What a closed year was counted from; `null` — open (or no record kept). */
   const frozenOf = (year: number) => locked(year) ? deps.closedYears?.get(year) ?? null : null;
-  const closedNote = (fixed: ClosedYear) => `Год ${fixed.year} закрыт ${dayText(fixed.at.slice(0, 10))}: расчёт зафиксирован при закрытии —`
-    + " правки анкеты и данных его не меняют. Исправить — «Открыть год заново».";
+  const closedNote = (fixed: ClosedYear) => fixed.reason === "migration"
+    ? `Год ${fixed.year} закрыт до обновления Ledger: оценка зафиксирована при обновлении ${dayText(fixed.at.slice(0, 10))} по данным на ту дату, а не при закрытии — сверьте с поданной декларацией. Правки анкеты и данных её не меняют. Исправить — «Открыть год заново».`
+    : `Год ${fixed.year} закрыт ${dayText(fixed.at.slice(0, 10))}: расчёт зафиксирован при закрытии — правки анкеты и данных его не меняют. Исправить — «Открыть год заново».`;
 
   /** Writes what the year is counted from now, inside the caller's transaction; the estimate itself is added after. */
   function fixInputs(year: number, reason: ClosedYear["reason"]) {
@@ -349,7 +350,13 @@ export function createIrpf(deps: IrpfDeps) {
      * year returns the estimate fixed at its closing.
      */
     async annual(actor: Actor, year: number, known?: { input: CashflowInput; target: ReturnType<typeof yearTaxTarget> }): Promise<AnnualView> {
-      const fixed = frozenOf(year);
+      let fixed = frozenOf(year);
+      // A year closed before the update has only its inputs fixed: its estimate is fixed now, once, from them — never again
+      // counted from today's data.
+      if (fixed && fixed.view === null) {
+        await fixView(actor, year);
+        fixed = frozenOf(year);
+      }
       if (fixed?.view) {
         const view = fixed.view as AnnualView;
         return { ...view, notes: [closedNote(fixed), ...view.notes] };
@@ -511,7 +518,9 @@ export function createIrpf(deps: IrpfDeps) {
     },
     /** After a closing event outside «IRPF» (a model 100 filed): the estimate of the years fixed without it. */
     async fixClosedViews(actor: Actor) {
-      for (const row of archiveDeclarations(db)) if (row.model === "100") await fixView(actor, row.year);
+      const years = new Set([...store.years.all().flatMap(row => row.closed ? [row.year] : []),
+        ...archiveDeclarations(db).flatMap(row => row.model === "100" ? [row.year] : [])]);
+      for (const year of years) await fixView(actor, year);
     },
     settings(year: number) {
       return settingsFor(store.years.all(), year);
