@@ -1,7 +1,9 @@
 // K1b/K1c screens against the real server on the native-workspace stand (variables: tests/native-workspace/README.md):
-// the contract's series in its card set from the keyboard through the preview dialog, invoice lines with kinds, the
-// documents at an invoice, a rectifying invoice on a part, a conflict of numbers and the «не сверены» warning on «Обзор»
-// and in the client's card — each at 1440, 1163 and 390 px in both themes without a horizontal scroll.
+// a conflict of numbers (an invoice of the earlier way typed № 2 before the series, a carried-over № 2 of another
+// amount) with the «не сверены» warning on «Обзор» and in the client's card and the owner's word; the contract's series
+// in its card started from the keyboard through the preview dialog; invoice lines with kinds, the documents at an
+// invoice, a rectifying invoice on a part; a carried-over invoice above the start «вне серии» — each at 1440, 1163 and
+// 390 px in both themes without a horizontal scroll.
 // LEDGER_K1C_SHOTS saves the screenshots.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -10,6 +12,7 @@ import { resolve } from "node:path";
 import { test } from "node:test";
 import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
+import { createTimeStore } from "../../src/adapters/bb/time/store.ts";
 
 const shots = process.env.LEDGER_K1C_SHOTS;
 const digest = value => createHash("sha256").update(value).digest("hex");
@@ -29,9 +32,26 @@ async function seed(rpc, token, bb) {
     { kind: "contract", id: "deal", clientId: "client", reference: "Договор проверки", importedArchive: "test-archive", conversion: { kind: "none" } },
   ]) await rpc("registry.add", { token, ...row });
   await rpc("registry.setSettlement", { token, clientId: "client", contractId: "deal", contour: "autonomo", currency: "EUR", accountId: "BBVA" });
+  // Before the series: November closed (one hour at 3 000,00 €) and its invoice issued the earlier way with a typed № 2;
+  // the archive carries a № 2 of another amount — a conflict of numbers.
+  for (const row of [
+    { kind: "contractVersion", id: "deal-v1", contractId: "deal", version: 1, startsOn: "2026-11-01", source: "Синтетические условия" },
+    { kind: "project", id: "proj", clientId: "client", name: "Синтетический проект" },
+    { kind: "rate", id: "rate", contractId: "deal", projectId: "proj", minor: "300000", currency: "EUR", unit: "hour",
+      source: "Синтетическая ставка", startsOn: "2026-11-01", endsBefore: null },
+  ]) await rpc("registry.add", { token, ...row });
+  createTimeStore(bb.storage.database()).insert({ id: "w1", source: "manual", sourceId: null, state: "submitted", remoteId: null,
+    target: { projectId: "proj", contractId: "deal", taskId: "task", jira: null }, startedAt: "2026-11-12T08:00:00Z", seconds: 3600, comment: "" });
+  const preview = await rpc("billing.preview", { token, contractId: "deal", month: "2026-11", compensations: [] });
+  await rpc("billing.close", { token, contractId: "deal", month: "2026-11", compensations: [], expectedVersion: 0, expectedDigest: preview.digest });
+  await rpc("billing.attach", { token, contractId: "deal", month: "2026-11", version: 1, kind: "issued", name: "invoice-2.pdf", number: "2",
+    issuedOn: "2026-12-05", channel: "Makosh Ledger", reference: "REF-2", contentBase64: Buffer.from("%PDF-1.4\n% issued\n").toString("base64") });
+  const second = Buffer.from("%PDF-1.4\n% archived 2\n");
+  bb.storage.database().prepare("INSERT INTO imported_invoices VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run("test-archive", year, 2, `${year}-02`, "EUR", "40000", Buffer.from("{}"), digest(Buffer.from("{}")), second, digest(second));
 }
 
-test("K1c на стенде: серия с клавиатуры, строки, документы, исправительный счёт, конфликт и «не сверены» — три ширины, обе темы", { timeout: 300_000 }, async t => {
+test("K1c на стенде: конфликт и «не сверены», серия с клавиатуры, строки, документы, исправительный счёт, «вне серии» — три ширины, обе темы", { timeout: 300_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now });
   const { bb, post, rpc, unlock } = await setup(t);
   const token = await unlock();
@@ -72,6 +92,22 @@ test("K1c на стенде: серия с клавиатуры, строки, �
     await page.setViewportSize({ width: 1440, height: 1000 });
   };
 
+  // The conflict of numbers waits for the owner: «не сверены» on «Обзор» and in the client's card; the owner's word.
+  await body.getByText(/^Взаиморасчёты не сверены: 1 расхождение — цифры могут быть неверны/u).first().waitFor();
+  await look("обзор-не-сверены");
+  await open("Клиенты");
+  await body.getByText(/^Взаиморасчёты не сверены: 1 расхождение/u).first().waitFor();
+  await look("клиент-не-сверены");
+  await open("Счета");
+  const settlements = body.getByRole("region", { name: "Документы и взаиморасчёты" });
+  const conflict = settlements.getByRole("region", { name: "Конфликт номера 2" }).or(settlements.getByLabel("Конфликт номера 2"));
+  await conflict.first().getByText(new RegExp(`^Два разных счёта с номером 2 за ${year} год`, "u")).waitFor();
+  await look("конфликт");
+  await press(button("Действует выпущенный в Ledger", settlements));
+  await press(page.getByRole("dialog", { name: "Действует выпущенный в Ledger?" }).getByRole("button", { name: /^Подтвердить/u }));
+  await settlements.getByText(/^Решение по номеру 2 сохранено/u).waitFor();
+  await settlements.getByText(/^Регистр сверен с документами/u).waitFor();
+
   // The contract's card: the series from the keyboard, through the preview dialog.
   await open("Договоры");
   const series = body.getByRole("region", { name: "Серия счетов договора" });
@@ -83,21 +119,20 @@ test("K1c на стенде: серия с клавиатуры, строки, �
   await code.focus();
   await page.keyboard.type("deal");
   assert.equal(await code.inputValue(), "DEAL");
-  await series.getByLabel("Последний номер до Ledger", { exact: true }).fill("1");
+  await series.getByLabel("Последний номер до Ledger", { exact: true }).fill("2");
   await look("серия-форма");
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Изменить серию счетов?" });
   await dialog.getByRole("list", { name: "Что изменится" }).getByText("— → DEAL", { exact: true }).waitFor();
-  await dialog.getByText("№№ 1", { exact: true }).waitFor();
+  await dialog.getByText("№№ 1, 2", { exact: true }).waitFor();
   await look("серия-диалог");
   await press(dialog.getByRole("button", { name: "Подтвердить", exact: true }));
   await series.getByText("Серия счетов: DEAL.", { exact: true }).waitFor();
-  assert.deepEqual(await facts(), [["Код серии", "DEAL"], ["Последний номер до Ledger", `${year} — № 1`], ["Следующий номер", `DEAL/${year}/2`]]);
+  assert.deepEqual(await facts(), [["Код серии", "DEAL"], ["Последний номер до Ledger", `${year} — № 2`], ["Следующий номер", `DEAL/${year}/3`]]);
 
   // «Счета»: an invoice of two lines with kinds, its documents, a rectifying invoice on a part, the print.
   await open("Счета");
-  const settlements = body.getByRole("region", { name: "Документы и взаиморасчёты" });
-  await settlements.getByText(new RegExp(`^Серия счетов: DEAL · следующий номер DEAL/${year}/2`, "u")).waitFor();
+  await settlements.getByText(new RegExp(`^Серия счетов: DEAL · следующий номер DEAL/${year}/3`, "u")).waitFor();
   await press(button("Новый счёт", settlements));
   await settlements.getByText("будет присвоен при выпуске", { exact: true }).waitFor();
   await settlements.getByLabel("Дата выпуска", { exact: true }).fill(today);
@@ -116,14 +151,14 @@ test("K1c на стенде: серия с клавиатуры, строки, �
   await press(page.getByRole("dialog", { name: "Выпустить счёт?" }).getByRole("button", { name: "Выпустить", exact: true }));
   await settlements.getByText("Счёт выпущен с номером серии договора и проведён.", { exact: true }).waitFor();
   const table = settlements.getByRole("table", { name: "Счета договора" });
-  await table.getByText(`DEAL/${year}/2`, { exact: true }).waitFor();
+  await table.getByText(`DEAL/${year}/3`, { exact: true }).waitFor();
   await press(button("Акт выполненных работ", settlements));
-  await settlements.getByText(`Акт выполненных работ DEAL/${year}/2/1 создан.`, { exact: true }).waitFor();
+  await settlements.getByText(`Акт выполненных работ DEAL/${year}/3/1 создан.`, { exact: true }).waitFor();
   const download = page.waitForEvent("download");
   await press(button("Печать счёта", settlements));
-  assert.equal((await download).suggestedFilename(), `DEAL-${year}-2.pdf`);
+  assert.equal((await download).suggestedFilename(), `DEAL-${year}-3.pdf`);
   await press(button("Исправить часть", settlements));
-  const rectify = page.getByRole("dialog", { name: `Исправительный счёт к № DEAL/${year}/2` });
+  const rectify = page.getByRole("dialog", { name: `Исправительный счёт к № DEAL/${year}/3` });
   await rectify.getByLabel("Уменьшить на", { exact: true }).fill("1 000");
   await rectify.getByLabel("Причина", { exact: true }).fill("Скидка по согласованию");
   await press(rectify.getByRole("button", { name: "Показать исправление", exact: true }));
@@ -132,29 +167,17 @@ test("K1c на стенде: серия с клавиатуры, строки, �
   await press(rectify.getByRole("button", { name: `Выпустить DEAL/${year}/R/1`, exact: true }));
   await settlements.getByText(`Исправительный счёт DEAL/${year}/R/1 выпущен.`, { exact: true }).waitFor();
   await settlements.getByRole("list", { name: "Исправительные счета" }).getByText(new RegExp(`^DEAL/${year}/R/1 · исправительный от ${today.replaceAll(".", "\\.")}`, "u")).waitFor();
-  await settlements.getByRole("list", { name: "Документы при счёте" }).getByText(`DEAL/${year}/2/1 · Акт выполненных работ`, { exact: true }).waitFor();
+  await settlements.getByRole("list", { name: "Документы при счёте" }).getByText(`DEAL/${year}/3/1 · Акт выполненных работ`, { exact: true }).waitFor();
   await look("счёт-документы");
 
-  // A carried-over № 2 of another amount: the conflict, the warning on «Обзор» and in the client's card.
-  const blob = Buffer.from("%PDF-1.4\n% archived 2\n");
+  // The export brings a № 3 of the archive after the series gave № 3: it stays the contract's invoice, «вне серии».
+  const third = Buffer.from("%PDF-1.4\n% archived 3\n");
   bb.storage.database().prepare("INSERT INTO imported_invoices VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run("test-archive", year, 2, `${year}-02`, "EUR", "40000", Buffer.from("{}"), digest(Buffer.from("{}")), blob, digest(blob));
+    .run("test-archive", year, 3, `${year}-03`, "EUR", "40000", Buffer.from("{}"), digest(Buffer.from("{}")), third, digest(third));
   await open("Обзор");
   await open("Счета");
-  const conflict = settlements.getByRole("region", { name: "Конфликт номера 2" }).or(settlements.getByLabel("Конфликт номера 2"));
-  await conflict.first().getByText(new RegExp(`^Два разных счёта с номером 2 за ${year} год`, "u")).waitFor();
-  await look("конфликт");
-  await open("Обзор");
-  await body.getByText(/^Взаиморасчёты не сверены: 1 расхождение — цифры могут быть неверны/u).first().waitFor();
-  await look("обзор-не-сверены");
-  await open("Клиенты");
-  await body.getByText(/^Взаиморасчёты не сверены: 1 расхождение/u).first().waitFor();
-  await look("клиент-не-сверены");
-  // The owner's word clears it: «Ledger» acts (the series' invoice is never pushed out).
-  await open("Счета");
-  await press(button("Действует выпущенный в Ledger", settlements));
-  await press(page.getByRole("dialog", { name: "Действует выпущенный в Ledger?" }).getByRole("button", { name: /^Подтвердить/u }));
-  await settlements.getByText(/^Решение по номеру 2 сохранено/u).waitFor();
-  await settlements.getByText(/^Регистр сверен с документами/u).waitFor();
+  await table.getByText("3 · вне серии", { exact: true }).waitFor();
+  await table.getByText(`DEAL/${year}/3`, { exact: true }).waitFor();
+  await look("вне-серии");
   assert.deepEqual(errors, []);
 });
