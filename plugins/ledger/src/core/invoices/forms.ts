@@ -145,7 +145,9 @@ export function documentForm(invoice: InvoiceView, document: { number: string; k
     return [...head("ACTA DE SERVICIOS PRESTADOS"), ...invoice.period ? [`Periodo: ${invoice.period}`] : [],
       ...rows.map(row => `- ${row.description}: ${money(row.minor, invoice.currency)}`), "",
       `Total: ${money(String(content.totalMinor ?? invoice.totalMinor), invoice.currency)}`,
-      "", "Los servicios se han prestado de conformidad."];
+      // The issuer's document: the client's acceptance is its signature, not this text (tax audit, documents).
+      "", "Documento emitido por el prestador.", "No acredita la conformidad del cliente salvo su firma.",
+      "", "Conforme, el cliente (firma y fecha):"];
   }
   if (document.kind === "compensations") {
     return [...head("ANEXO DE GASTOS REPERCUTIDOS"), ...rows.map(row => `- ${row.description}: ${money(row.minor, invoice.currency)}`), "",

@@ -40,7 +40,12 @@ test("печать: счёт DEAL/2026/1 с реквизитами, исправ
 
   const act = await call("invoices.previewDocument", { invoiceId: invoice.id, kind: "act", on: "2026-12-21" });
   const made = await call("invoices.createDocument", { requestId: randomUUID(), invoiceId: invoice.id, kind: "act", on: "2026-12-21", confirmation: act.token });
-  assert.ok(shown(await text(await call("invoices.print", { id: made.id })), "Número: DEAL/2026/1/1"));
+  const actText = await text(await call("invoices.print", { id: made.id }));
+  assert.ok(shown(actText, "Número: DEAL/2026/1/1"));
+  // Tax audit, documents: the act is the issuer's; it does not pass for the client's acceptance unless signed.
+  assert.ok(!actText.some(line => line.includes("de conformidad")), "акт не утверждает согласие клиента");
+  for (const line of ["Documento emitido por el prestador.", "No acredita la conformidad del cliente salvo su firma.",
+    "Conforme, el cliente (firma y fecha):"]) assert.ok(shown(actText, line), line);
   await stand.pay("r1", [{ invoiceId: invoice.id, minor: "10000" }]);
   const receipt = (await call("invoices.documents", { invoiceId: invoice.id })).find((row: any) => row.kind === "receipt");
   const printed = await text(await call("invoices.print", { id: receipt.id }));
