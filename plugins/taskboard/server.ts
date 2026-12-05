@@ -24,6 +24,12 @@ import {
 import { createSqliteStore, MIGRATIONS } from "./src/adapters/bb/sqlite-store.ts";
 import {
   listAssignedJiraProjects,
+  listJiraComments,
+  prepareComment,
+  postComment,
+  markCommentPosted,
+  discardComment,
+  type CommentDeps,
   fetchJiraKanban,
   jiraKanbanClientFor,
   prepareWorklog,
@@ -66,6 +72,7 @@ import {
   type SyncDeps,
 } from "./src/core/index.ts";
 import { createProjectProvider, createRunSpawner, createThreadActivityProbe, createWorklogSink } from "./src/adapters/bb/bb-lifecycle.ts";
+import { createCommentDraftStore } from "./src/adapters/bb/comment-draft-store.ts";
 import { createLifecycleStore } from "./src/adapters/bb/lifecycle-store.ts";
 
 export const rpcContract = defineRpcContract(rpcSchemas);
@@ -98,6 +105,7 @@ export default async function plugin(bb: BbPluginApi) {
   const boardDeps: BoardDeps = { store, idgen, clock };
   const connectionDeps: ConnectionDeps = { store, credentials, idgen, clock };
   const syncDeps: SyncDeps = { store, credentials, idgen, clock } as SyncDeps;
+  const commentDeps: CommentDeps = { ...syncDeps, drafts: createCommentDraftStore(db) };
   const lifecycleDeps: LifecycleDeps = {
     store,
     lifecycle: createLifecycleStore(db),
@@ -109,6 +117,8 @@ export default async function plugin(bb: BbPluginApi) {
     clock,
     idgen,
   };
+  const recoveredDrafts = commentDeps.drafts.recoverSubmittingDrafts();
+  if (recoveredDrafts > 0) bb.log.info("marked " + recoveredDrafts + " in-flight comment drafts as unknown");
   const recovered = recoverLifecycle(lifecycleDeps);
   if (recovered.unknownEntries > 0 || recovered.recoveredRuns > 0) {
     bb.log.info("recovered " + recovered.unknownEntries + " unknown time entries, " + recovered.recoveredRuns + " interrupted runs");
@@ -177,6 +187,12 @@ export default async function plugin(bb: BbPluginApi) {
     time_entries_by_task: ({ taskId }) => run(() => ({ entries: lifecycleDeps.lifecycle.listTimeEntriesByTask(taskId) })),
     time_entry_retry: ({ entryId }) => run(() => ({ timeEntry: retryTimeEntry(entryId, lifecycleDeps) })),
     time_entry_resolve: (input) => run(() => ({ worklog: resolveTimeEntry(input, lifecycleDeps) })),
+    jira_comments_list: ({ taskId }) => run(() => listJiraComments(taskId, syncDeps)),
+    comment_drafts_list: ({ taskId }) => run(() => ({ drafts: commentDeps.drafts.listDraftsByTask(taskId) })),
+    comment_prepare: (input) => run(() => ({ draft: prepareComment(input, commentDeps) })),
+    comment_post: (input) => run(() => postComment(input, commentDeps).then((draft) => ({ draft }))),
+    comment_resolve: (input) => run(() => ({ draft: markCommentPosted(input, commentDeps) })),
+    comment_discard: (input) => run(() => { discardComment(input, commentDeps); return { ok: true as const }; }),
     run_cancel: ({ runId }) => run(() => { cancelRun(runId, lifecycleDeps); return { ok: true as const }; }),
   });
 
@@ -204,7 +220,7 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   registerTaskMentionProvider(bb, boardDeps);
-  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerJiraReadTools(bb, syncDeps), ...registerTaskTools(bb, boardDeps)];
+  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerJiraReadTools(bb, syncDeps, commentDeps), ...registerTaskTools(bb, boardDeps)];
 
   bb.agents.configure((context) => {
     const hasRun = typeof context.pluginMetadata.runId === "string";

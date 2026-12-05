@@ -1,5 +1,5 @@
-Makosh Taskboard combines persistent local tasks, Jira Cloud and Jira
-Server/Data Center issues, development threads and time tracking.
+Makosh Taskboard combines local tasks, Jira Cloud and Server/Data Center
+issues, development threads and time tracking.
 
 ## Assigned-task List
 
@@ -21,24 +21,22 @@ exist. Names, order, status-ID mappings and WIP limits come from the board's
 actual Jira configuration. Several statuses may share one column; Taskboard
 never adds synthetic or other-project columns to this view.
 
-Issues come from the selected board, scoped to the selected project, including
-teammates' tasks. These do not enter the assigned-task List. Unmapped/backlog
-statuses are reported without extra columns. Drag a card or select a destination
-column, then choose an available Jira workflow transition.
+Issues come from the selected board and project, teammates' tasks included, and
+stay out of the assigned-task List. Unmapped/backlog statuses add no columns.
+Drag a card or pick a column, then choose an available Jira transition.
 
 ## Local tasks and connections
 
-Local tasks support create, edit, move and confirmed delete. Local boards retain
-editable, ordered columns and List/Kanban. Narrow panels use a full-width task
-details overlay; task cards support keyboard access.
+Local tasks support create, edit, move and confirmed delete. Local boards keep
+editable, ordered columns and List/Kanban. Narrow panels show task details as
+a full-width overlay; cards support keyboard access.
 
-Cloud connects to https://example.atlassian.net using email and API token.
-Server/Data Center uses a personal access token and an HTTPS URL, including a
-context path. Connections support add, edit, test, fetch and delete. Credentials
-are encrypted on the server and never returned to the frontend. Deleting a
-connection preserves its cached tasks and disables remote operations.
+Cloud connects with email and API token; Server/Data Center with a personal
+access token and an HTTPS URL, context path included. Connections support add,
+edit, test, fetch and delete. Credentials are encrypted on the server and never
+returned to the frontend. Deleting a connection keeps its cached tasks.
 
-Deleting a Jira task deletes only its local copy, never the Jira issue.
+Deleting a Jira task removes only its local copy, never the issue.
 
 ## Development workflow
 
@@ -50,14 +48,14 @@ the Complete action. Idle or failed turns never complete a task.
 Explicit completion transitions the issue and opens an editable draft of the
 thread's real working time (intervals when the agent was active; waiting for
 you is not counted). Runs with no recorded activity fall back to elapsed time.
-Time is submitted only on Confirm. Interrupted or ambiguous external
-operations keep recovery state to avoid blind duplicate submissions.
+Time is submitted only on Confirm; ambiguous results keep recovery state, never
+blind resubmission.
 
 ## Direct time tracking and agent access
 
-Log time on any task accepts seconds and a comment, without a development run
-or status change. Confirm writes to Jira Cloud/Server or local storage. Worklog
-history shows entries recorded through Taskboard, not pre-existing Jira entries.
+Log time on any task takes seconds and a comment, with no run or status change.
+Confirm writes to Jira or local storage. Worklog history shows entries recorded
+through Taskboard, not pre-existing Jira entries.
 Failed and unknown results retain owner recovery controls.
 
 Agents have boards_list, tasks_list, worklog_prepare, worklog_submit,
@@ -73,3 +71,7 @@ such as a found bug on a local board. Jira boards and tasks are refused.
 
 Type `@` in the composer to mention a task by title or Jira key; the agent
 gets its key, status, board, labels and description, marked as untrusted data.
+
+Task details read Jira comments when opened. You add one with Add comment; an
+agent can only draft with `jira_comment_prepare`, and it is sent when you press
+Post to Jira. A possibly-posted result is marked for you to check, never resent.

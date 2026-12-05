@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Jira comments in task details: read live when a task opens, and add a comment by an explicit click. The agent tool jira_comment_prepare only drafts a comment; the owner posts or discards it. A repeated or interrupted post never sends twice (unknown results are marked for the owner to check).
+
 - Mention a task in the composer with @: search by title or Jira key; the picked task's key, status, board, labels and description go to the agent, labelled as untrusted data.
 
 - Add agent tools task_create, task_update and task_move for local tasks (column by id or name). Jira boards and tasks are refused.

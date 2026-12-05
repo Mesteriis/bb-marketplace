@@ -1,3 +1,4 @@
+import { TaskComments } from "./task-comments.tsx";
 import { TaskWorklogs } from "./task-worklogs.tsx";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -176,6 +177,8 @@ export function TaskDetails({
           <span className="text-xs font-medium text-muted-foreground">Description</span>
           <p className="whitespace-pre-wrap text-sm">{task.description !== "" ? task.description : "No description"}</p>
         </div>
+
+        {isJira && connectionPresent && <TaskComments key={task.id} taskId={task.id} api={api} notify={notify} />}
 
         <div className="flex flex-col gap-2 border-t border-border pt-3">
           {onPreparedTimeEntry && <TaskWorklogs key={task.id} taskId={task.id} api={api} notify={notify} onPrepared={onPreparedTimeEntry} />}

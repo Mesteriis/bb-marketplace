@@ -1,6 +1,7 @@
 // Ports: what the core needs from its host. Each host supplies adapters.
 import type { Board, Column, Connection, Task } from "./model.ts";
 import type { TaskRun, TimeEntry, WorklogRecord } from "./lifecycle.ts";
+import type { CommentDraft } from "./jira-comments.ts";
 
 export interface Clock {
   now(): Date;
@@ -120,4 +121,17 @@ export interface WorklogSink {
     comment: string;
     startedAtIso: string;
   }): Promise<{ id: string }>;
+}
+
+/** Persists comment drafts that wait for the owner to post them to Jira. */
+export interface CommentDraftStore {
+  saveDraft(draft: CommentDraft): void;
+  getDraft(id: string): CommentDraft | null;
+  listDraftsByTask(taskId: string): CommentDraft[];
+  /** Durable pending|failed -> submitting claim before any POST; false when already claimed or finished. */
+  claimDraft(id: string): boolean;
+  finishDraft(id: string, state: "submitted" | "failed" | "unknown", remoteId: string | null, atIso: string): void;
+  deleteDraft(id: string): void;
+  /** A restart cannot know whether an in-flight POST went through: submitting becomes unknown. */
+  recoverSubmittingDrafts(): number;
 }

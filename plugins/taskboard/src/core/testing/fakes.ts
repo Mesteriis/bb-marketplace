@@ -1,7 +1,8 @@
 // In-memory implementations of the core's ports for tests.
 import type { TaskRun, TimeEntry, WorklogRecord } from "../lifecycle.ts";
 import type { Board, Column, Connection, Task } from "../model.ts";
-import type { Clock, CredentialStore, IdGenerator, LifecycleStore, ProjectProvider, RunSpawner, TaskStore, WorklogSink } from "../ports.ts";
+import type { CommentDraft } from "../jira-comments.ts";
+import type { Clock, CommentDraftStore, CredentialStore, IdGenerator, LifecycleStore, ProjectProvider, RunSpawner, TaskStore, WorklogSink } from "../ports.ts";
 
 export function createFakeClock(start?: Date): Clock & { advance(ms: number): void } {
   let now = start ?? new Date("2026-01-01T00:00:00.000Z");
@@ -241,6 +242,41 @@ export function createFakeWorklogSink(): WorklogSink & { calls: Array<{ connecti
     async submitRemoteWorklog(input) {
       calls.push(input);
       return { id: "wl_" + calls.length };
+    },
+  };
+}
+
+export function createFakeCommentDrafts(): CommentDraftStore {
+  const drafts: CommentDraft[] = [];
+  const find = (id: string) => drafts.find((draft) => draft.id === id);
+  return {
+    saveDraft(draft) {
+      const index = drafts.findIndex((entry) => entry.id === draft.id);
+      if (index >= 0) drafts[index] = draft;
+      else drafts.push(draft);
+    },
+    getDraft: (id) => { const draft = find(id); return draft === undefined ? null : { ...draft }; },
+    listDraftsByTask: (taskId) => drafts.filter((draft) => draft.taskId === taskId).map((draft) => ({ ...draft })),
+    claimDraft(id) {
+      const draft = find(id);
+      if (draft === undefined || (draft.state !== "pending" && draft.state !== "failed")) return false;
+      draft.state = "submitting";
+      return true;
+    },
+    finishDraft(id, state, remoteId, atIso) {
+      const draft = find(id);
+      if (draft === undefined) return;
+      draft.state = state;
+      if (state === "submitted") { draft.remoteId = remoteId; draft.submittedAtIso = atIso; }
+    },
+    deleteDraft(id) {
+      const index = drafts.findIndex((entry) => entry.id === id);
+      if (index >= 0) drafts.splice(index, 1);
+    },
+    recoverSubmittingDrafts() {
+      let count = 0;
+      for (const draft of drafts) if (draft.state === "submitting") { draft.state = "unknown"; count += 1; }
+      return count;
     },
   };
 }

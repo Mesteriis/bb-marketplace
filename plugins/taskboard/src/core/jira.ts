@@ -309,6 +309,24 @@ function createdMillis(value: string): number {
   return Number.isNaN(millis) ? Number.NEGATIVE_INFINITY : millis;
 }
 
+function parseComments(commentPages: unknown[]): { comments: JiraIssueComment[]; total: number } {
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  const commentData = (commentPages[0] ?? {}) as Record<string, unknown>;
+  const comments: JiraIssueComment[] = [];
+  const seenComments = new Set<string>();
+  for (const item of commentPages.flatMap((page) => list(((page ?? {}) as Record<string, unknown>).comments))) {
+    const comment = (item ?? {}) as Record<string, unknown>;
+    const id = bounded(comment.id, ID_MAX, "");
+    if (id === "" || seenComments.has(id)) continue;
+    seenComments.add(id);
+    const body = typeof comment.body === "string" ? comment.body.replace(/\u0000/g, "") : adfToPlainText(comment.body);
+    comments.push({ id, author: personName(comment.author), createdAt: bounded(comment.created, NAME_MAX, ""), body: boundedText(body, COMMENT_BODY_MAX) });
+  }
+  comments.sort((a, b) => createdMillis(b.createdAt) - createdMillis(a.createdAt));
+  const total = typeof commentData.total === "number" && commentData.total >= comments.length ? commentData.total : comments.length;
+  return { comments: comments.slice(0, COMMENTS_READ_MAX), total };
+}
+
 function parseDetails(raw: unknown, commentPages: unknown[]): JiraIssueDetails {
   const issue = (raw ?? {}) as Record<string, unknown>;
   const fields = (issue.fields ?? {}) as Record<string, unknown>;
@@ -342,19 +360,7 @@ function parseDetails(raw: unknown, commentPages: unknown[]): JiraIssueDetails {
       author: personName(attachment.author),
     });
   }
-  const commentData = (commentPages[0] ?? {}) as Record<string, unknown>;
-  const comments: JiraIssueComment[] = [];
-  const seenComments = new Set<string>();
-  for (const item of commentPages.flatMap((page) => list(((page ?? {}) as Record<string, unknown>).comments))) {
-    const comment = (item ?? {}) as Record<string, unknown>;
-    const id = bounded(comment.id, ID_MAX, "");
-    if (id === "" || seenComments.has(id)) continue;
-    seenComments.add(id);
-    const body = typeof comment.body === "string" ? comment.body.replace(/\u0000/g, "") : adfToPlainText(comment.body);
-    comments.push({ id, author: personName(comment.author), createdAt: bounded(comment.created, NAME_MAX, ""), body: boundedText(body, COMMENT_BODY_MAX) });
-  }
-  comments.sort((a, b) => createdMillis(b.createdAt) - createdMillis(a.createdAt));
-  const total = typeof commentData.total === "number" && commentData.total >= comments.length ? commentData.total : comments.length;
+  const commentList = parseComments(commentPages);
   return {
     key: bounded(issue.key, ISSUE_KEY_MAX, ""),
     summary: bounded(fields.summary, TITLE_MAX, ""),
@@ -362,8 +368,8 @@ function parseDetails(raw: unknown, commentPages: unknown[]): JiraIssueDetails {
     subtasks,
     links,
     attachments,
-    comments: comments.slice(0, COMMENTS_READ_MAX),
-    commentsTotal: total,
+    comments: commentList.comments,
+    commentsTotal: commentList.total,
   };
 }
 
@@ -489,11 +495,26 @@ export interface JiraClient {
   transition(issueKey: string, transitionId: string): Promise<void>;
   /** Read-only: parent, subtasks, links, attachment metadata and the newest comments. */
   getIssueDetails(issueKey: string): Promise<JiraIssueDetails>;
+  /** Live comments, newest first (at most COMMENTS_READ_MAX) and the server's total. */
+  listComments(issueKey: string): Promise<{ comments: JiraIssueComment[]; total: number }>;
+  /** Writes to Jira: only call it for a comment the owner confirmed. */
+  addComment(issueKey: string, body: string): Promise<{ id: string }>;
   listWorklogs(issueKey: string): Promise<{ id: string; durationSeconds: number; comment: string }[]>;
   submitWorklog(input: JiraWorklogInput): Promise<{ id: string }>;
 }
 
 export function createJiraClient(auth: JiraAuth, fetchFn: FetchLike = fetch): JiraClient {
+  /** The newest comment page; an older server may ignore orderBy and return the oldest, so the last page is read too when more exist. */
+  async function readCommentPages(issuePath: string): Promise<unknown[]> {
+    const first = await requestJson(auth, issuePath + "/comment?maxResults=100&orderBy=-created", {}, fetchFn);
+    const pages = [first];
+    const firstData = (first ?? {}) as Record<string, unknown>;
+    const received = Array.isArray(firstData.comments) ? firstData.comments.length : 0;
+    if (typeof firstData.total === "number" && Number.isInteger(firstData.total) && firstData.total > received && received > 0) {
+      pages.push(await requestJson(auth, issuePath + "/comment?startAt=" + Math.max(0, firstData.total - received) + "&maxResults=" + received, {}, fetchFn));
+    }
+    return pages;
+  }
   return {
     edition: auth.edition,
     async myself() {
@@ -588,18 +609,24 @@ export function createJiraClient(auth: JiraAuth, fetchFn: FetchLike = fetch): Ji
         fetchFn,
       );
     },
+    async listComments(issueKey) {
+      return parseComments(await readCommentPages("/issue/" + encodeURIComponent(issueKey)));
+    },
+    async addComment(issueKey, body) {
+      const raw = await requestJson(
+        auth,
+        "/issue/" + encodeURIComponent(issueKey) + "/comment",
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: auth.edition === "cloud" ? adfComment(body) : body }) },
+        fetchFn,
+      );
+      const id = bounded(((raw ?? {}) as Record<string, unknown>).id, ID_MAX, "").trim();
+      if (id === "") throw new DomainError("http", "The Jira server did not return a comment id");
+      return { id };
+    },
     async getIssueDetails(issueKey) {
       const path = "/issue/" + encodeURIComponent(issueKey);
       const raw = await requestJson(auth, path + "?fields=summary,status,parent,subtasks,issuelinks,attachment", {}, fetchFn);
-      const first = await requestJson(auth, path + "/comment?maxResults=100&orderBy=-created", {}, fetchFn);
-      const pages = [first];
-      // An older server may ignore orderBy and return the oldest page: when the
-      // issue has more comments than arrived, also read the last page.
-      const firstData = (first ?? {}) as Record<string, unknown>;
-      const received = Array.isArray(firstData.comments) ? firstData.comments.length : 0;
-      if (typeof firstData.total === "number" && Number.isInteger(firstData.total) && firstData.total > received && received > 0) {
-        pages.push(await requestJson(auth, path + "/comment?startAt=" + Math.max(0, firstData.total - received) + "&maxResults=" + received, {}, fetchFn));
-      }
+      const pages = await readCommentPages(path);
       return parseDetails(raw, pages);
     },
     async listWorklogs(issueKey) {

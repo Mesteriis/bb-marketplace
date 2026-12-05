@@ -3,6 +3,7 @@ import { jiraBoardSchema, jiraColumnSchema, jiraProjectSchema } from "./jira-kan
 // another host wraps the same schemas for its own transport.
 import { prepareWorklogSchema } from "./manual-worklogs.ts";
 import { z } from "zod";
+import { commentDraftSchema } from "./jira-comments.ts";
 import { taskRunSchema, timeEntrySchema, worklogSchema } from "./lifecycle.ts";
 import {
   boardCreateInputSchema,
@@ -146,6 +147,30 @@ export const rpcSchemas = {
   time_entry_resolve: {
     input: z.object({ entryId: idSchema, remoteId: z.string().max(200).optional() }).strict(),
     output: z.object({ worklog: worklogSchema }).strict(),
+  },
+  jira_comments_list: {
+    input: z.object({ taskId: idSchema }).strict(),
+    output: z.object({ comments: z.array(z.object({ id: z.string(), author: z.string(), createdAt: z.string(), body: z.string() }).strict()), total: z.number().int().min(0) }).strict(),
+  },
+  comment_drafts_list: {
+    input: z.object({ taskId: idSchema }).strict(),
+    output: z.object({ drafts: z.array(commentDraftSchema) }).strict(),
+  },
+  comment_prepare: {
+    input: z.object({ taskId: idSchema, draftId: idSchema.optional(), body: z.string().min(1).max(4000) }).strict(),
+    output: z.object({ draft: commentDraftSchema }).strict(),
+  },
+  comment_post: {
+    input: z.object({ draftId: idSchema }).strict(),
+    output: z.object({ draft: commentDraftSchema }).strict(),
+  },
+  comment_resolve: {
+    input: z.object({ draftId: idSchema, remoteId: z.string().max(200).optional() }).strict(),
+    output: z.object({ draft: commentDraftSchema }).strict(),
+  },
+  comment_discard: {
+    input: z.object({ draftId: idSchema }).strict(),
+    output: z.object({ ok: z.literal(true) }).strict(),
   },
   run_cancel: {
     input: z.object({ runId: idSchema }).strict(),

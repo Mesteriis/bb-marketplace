@@ -28,6 +28,8 @@ export const MIGRATIONS = [
   "CREATE INDEX IF NOT EXISTS run_activity_run_idx ON run_activity (run_id, started_at)",
   "CREATE UNIQUE INDEX IF NOT EXISTS run_activity_open_idx ON run_activity (run_id) WHERE ended_at IS NULL",
   "ALTER TABLE tasks ADD COLUMN jira_meta TEXT",
+  "CREATE TABLE IF NOT EXISTS comment_drafts (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, remote_id TEXT, created_at TEXT NOT NULL, submitted_at TEXT)",
+  "CREATE INDEX IF NOT EXISTS comment_drafts_task_idx ON comment_drafts (task_id, created_at)",
 ];
 
 type BoardRow = { id: string; name: string; connection_id: string | null };
