@@ -9,10 +9,9 @@ No project or JQL is required at connection time; older scopes are ignored.
 Search and filters cover project, origin, status and labels. Reassigned issues
 are hidden after refresh; cached records, development runs and time history
 remain intact. Jira descriptions and titles are read-only. Fetch also reads
-priority, due date, parent, subtask and link counts, original and remaining
-estimate and fix versions; task details show them and agents get them from
-`tasks_list`. Parent is Jira's own parent field: on Server/Data Center it is
-set for subtasks, not for stories under an Epic Link.
+priority, due date, parent, subtask and link counts, estimates and fix
+versions, shown in task details and returned by `tasks_list`. Parent is Jira's
+parent field: on Server/Data Center it covers subtasks, not Epic Link.
 
 ## Jira project Kanban
 
@@ -66,12 +65,8 @@ worklogs_list and time_entries_by_task. Prepare saves a draft with a stable
 unique entryId; submit records authorized time. Reuse that ID for retries and
 never blindly repeat an unknown Jira result.
 
-Agents also have `jira_issue`: pass a Jira task's Taskboard ID and read its
-parent, subtasks, linked issues, attachment metadata (file content is not
-downloaded) and the 20 newest comments. It is read-only, and the result is
-labelled untrusted because Jira users wrote the text.
+`jira_issue` reads a Jira task's parent, subtasks, links, attachment metadata
+(no file content) and 20 newest comments; read-only, marked untrusted.
 
-Agents can also record work on a local board: `task_create` (a found bug,
-postponed work), `task_update` (title, description) and `task_move` (column by
-id or name). Jira boards and imported Jira tasks are refused: the agent never
-changes Jira through these tools.
+`task_create`, `task_update` and `task_move` (column by id or name) record work
+such as a found bug on a local board. Jira boards and tasks are refused.
