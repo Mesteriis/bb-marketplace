@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { unionSeconds, markThreadActive, markThreadIdle } from "./activity.ts";
+import { unionSeconds, markThreadActive, markThreadIdle, reconcileActivity, sumActivity } from "./activity.ts";
 import { createBoard, createTask } from "./board.ts";
 import { completeRun, takeIntoWork, type LifecycleDeps } from "./lifecycle.ts";
 import { createFakeClock, createFakeCredentials, createFakeId, createFakeLifecycleStore, createFakeProjects, createFakeRunSpawner, createFakeStore, createFakeWorklogSink } from "./testing/fakes.ts";
@@ -92,3 +92,69 @@ describe("run activity", () => {
     expect((await completeRun({ runId: run.id }, deps)).durationSeconds).toBe(900);
   });
 });
+
+describe("activity safety", () => {
+  async function started(probe?: { isWorking(threadId: string): Promise<boolean | undefined> }) {
+    const ctx = setup();
+    ctx.deps.threads = probe;
+    const run = await takeIntoWork({ taskId: ctx.task.id, projectId: "p", startStatusId: ctx.board.columns[1].id, nextStatusId: ctx.board.columns[2].id }, ctx.deps);
+    return { ...ctx, run };
+  }
+
+  it("does not open an interval at start when the host says the thread is idle", async () => {
+    const { lifecycle, run } = await started({ isWorking: async () => false });
+    expect(lifecycle.listActivity(run.id)).toEqual([]);
+  });
+
+  it("opens an interval at start when the host says the thread is working", async () => {
+    const { lifecycle, run } = await started({ isWorking: async () => true });
+    expect(lifecycle.listActivity(run.id)).toEqual([{ startedAtIso: at(0), endedAtIso: null }]);
+  });
+
+  it("does not open an interval when the status is unknown", async () => {
+    const { lifecycle, run } = await started({ isWorking: async () => undefined });
+    expect(lifecycle.listActivity(run.id)).toEqual([]);
+  });
+
+  it("sumActivity does not close the open interval", async () => {
+    const { deps, clock, lifecycle, run } = await started();
+    clock.advance(300_000);
+    expect(sumActivity(run, deps.clock.now().toISOString(), lifecycle)).toBe(300);
+    expect(lifecycle.listActivity(run.id)[0]!.endedAtIso).toBeNull();
+  });
+
+  it("uses elapsed time when recorded activity begins long after the run started (partial data)", async () => {
+    const { deps, clock, lifecycle, run } = await started();
+    lifecycle.activity.length = 0;
+    clock.advance(600_000);
+    markThreadActive(run.threadId!, deps); // first event seen 10 minutes after start
+    clock.advance(60_000);
+    markThreadIdle(run.threadId!, deps);
+    clock.advance(2_340_000); // t = 50 min
+    expect((await completeRun({ runId: run.id }, deps)).durationSeconds).toBe(3000);
+  });
+
+  it("closes intervals left open by a restart when the thread is no longer working", async () => {
+    const { deps, clock, lifecycle, run } = await started();
+    clock.advance(900_000);
+    await reconcileActivity({ ...deps, threads: { isWorking: async () => false } });
+    expect(lifecycle.listActivity(run.id)).toEqual([{ startedAtIso: at(0), endedAtIso: at(900) }]);
+  });
+
+  it("keeps an interval open while the thread still works or its status is unknown", async () => {
+    const { deps, clock, lifecycle, run } = await started();
+    clock.advance(900_000);
+    await reconcileActivity({ ...deps, threads: { isWorking: async () => true } });
+    await reconcileActivity({ ...deps, threads: { isWorking: async () => undefined } });
+    expect(lifecycle.listActivity(run.id)[0]!.endedAtIso).toBeNull();
+  });
+
+  it("closes intervals of runs that are no longer active", async () => {
+    const { deps, clock, lifecycle, run } = await started();
+    lifecycle.saveRun({ ...lifecycle.getRun(run.id)!, state: "failed" });
+    clock.advance(60_000);
+    await reconcileActivity({ ...deps, threads: { isWorking: async () => true } });
+    expect(lifecycle.listActivity(run.id)).toEqual([{ startedAtIso: at(0), endedAtIso: at(60) }]);
+  });
+});
+

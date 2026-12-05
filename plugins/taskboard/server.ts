@@ -48,6 +48,7 @@ import {
   finishWork,
   markThreadActive,
   markThreadIdle,
+  reconcileActivity,
   listPendingTimeEntries,
   listRunsForTask,
   listWorklogsForTask,
@@ -62,7 +63,7 @@ import {
   type LifecycleDeps,
   type SyncDeps,
 } from "./src/core/index.ts";
-import { createProjectProvider, createRunSpawner, createWorklogSink } from "./src/adapters/bb/bb-lifecycle.ts";
+import { createProjectProvider, createRunSpawner, createThreadActivityProbe, createWorklogSink } from "./src/adapters/bb/bb-lifecycle.ts";
 import { createLifecycleStore } from "./src/adapters/bb/lifecycle-store.ts";
 
 export const rpcContract = defineRpcContract(rpcSchemas);
@@ -101,6 +102,7 @@ export default async function plugin(bb: BbPluginApi) {
     projects: createProjectProvider(bb),
     runSpawner: createRunSpawner(bb),
     worklogs: createWorklogSink(syncDeps),
+    threads: createThreadActivityProbe(bb),
     credentials,
     clock,
     idgen,
@@ -109,6 +111,8 @@ export default async function plugin(bb: BbPluginApi) {
   if (recovered.unknownEntries > 0 || recovered.recoveredRuns > 0) {
     bb.log.info("recovered " + recovered.unknownEntries + " unknown time entries, " + recovered.recoveredRuns + " interrupted runs");
   }
+
+  void reconcileActivity(lifecycleDeps).catch(() => bb.log.error("activity reconcile failed"));
 
   function toRefusal(error: unknown): Error {
     if (error instanceof experimental_PluginRpcRefusal) return error;

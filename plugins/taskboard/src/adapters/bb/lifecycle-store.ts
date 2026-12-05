@@ -75,6 +75,7 @@ export function createLifecycleStore(db: Database.Database): LifecycleStore {
     },
     openActivity(runId, startedAtIso) { db.prepare("INSERT OR IGNORE INTO run_activity (run_id, started_at) VALUES (?, ?)").run(runId, startedAtIso); },
     closeActivity(runId, endedAtIso) { db.prepare("UPDATE run_activity SET ended_at = ? WHERE run_id = ? AND ended_at IS NULL").run(endedAtIso, runId); },
+    listOpenActivityRunIds() { return (db.prepare("SELECT DISTINCT run_id FROM run_activity WHERE ended_at IS NULL").all() as Array<{ run_id: string }>).map((row) => row.run_id); },
     listActivity(runId) { return (db.prepare("SELECT started_at, ended_at FROM run_activity WHERE run_id = ? ORDER BY started_at").all(runId) as Array<{ started_at: string; ended_at: string | null }>).map((row) => ({ startedAtIso: row.started_at, endedAtIso: row.ended_at })); },
     recoverSubmittingEntries() { return recoverSubmittingStmt.run().changes; },
     recoverProvisioningRuns() { return recoverProvisioningStmt.run().changes; },

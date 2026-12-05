@@ -121,6 +121,9 @@ export function createFakeLifecycleStore(): LifecycleStore & {
       const open = activity.find((entry) => entry.runId === runId && entry.endedAtIso === null);
       if (open !== undefined) open.endedAtIso = endedAtIso;
     },
+    listOpenActivityRunIds() {
+      return [...new Set(activity.filter((entry) => entry.endedAtIso === null).map((entry) => entry.runId))];
+    },
     listActivity(runId) {
       return activity.filter((entry) => entry.runId === runId).map(({ startedAtIso, endedAtIso }) => ({ startedAtIso, endedAtIso }));
     },

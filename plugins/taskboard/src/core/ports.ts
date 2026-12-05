@@ -82,6 +82,14 @@ export interface LifecycleStore {
   /** Ends the run's open interval; a no-op when none is open. */
   closeActivity(runId: string, endedAtIso: string): void;
   listActivity(runId: string): ActivityInterval[];
+  /** Runs that currently have an open working interval. */
+  listOpenActivityRunIds(): string[];
+}
+
+/** Asks the host whether a thread is working right now. */
+export interface ThreadActivityProbe {
+  /** undefined when the status cannot be determined. */
+  isWorking(threadId: string): Promise<boolean | undefined>;
 }
 
 /** Lists projects the owner can take work into. */

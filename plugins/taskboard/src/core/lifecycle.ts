@@ -4,11 +4,11 @@
 // persists until the owner confirms it. Completion and submission use durable
 // store claims so concurrent calls cannot double-create entries or double-POST.
 import { z } from "zod";
-import { closeAndSumActivity } from "./activity.ts";
+import { sumActivity } from "./activity.ts";
 import { DomainError } from "./errors.ts";
 import type { FetchLike } from "./jira.ts";
 import { idSchema, type Task } from "./model.ts";
-import type { Clock, CredentialStore, IdGenerator, LifecycleStore, ProjectProvider, RunSpawner, TaskStore, WorklogSink } from "./ports.ts";
+import type { Clock, CredentialStore, IdGenerator, LifecycleStore, ProjectProvider, RunSpawner, TaskStore, ThreadActivityProbe, WorklogSink } from "./ports.ts";
 import { moveTask } from "./sync.ts";
 
 export const RUN_STATES = ["provisioning", "spawning", "active", "completed", "failed", "unknown"] as const;
@@ -70,6 +70,8 @@ export interface LifecycleDeps {
   projects: ProjectProvider;
   runSpawner: RunSpawner;
   worklogs: WorklogSink;
+  /** Optional: lets a started run check the thread's real status before counting time. */
+  threads?: ThreadActivityProbe;
   credentials: CredentialStore;
   fetchFn?: FetchLike;
   clock: Clock;
@@ -197,8 +199,10 @@ async function resumeRun(run: TaskRun, task: Task, deps: LifecycleDeps): Promise
   }
   const active: TaskRun = { ...current, state: "active" };
   deps.lifecycle.saveRun(active);
-  // The thread starts working as soon as it is spawned.
-  deps.lifecycle.openActivity(active.id, deps.clock.now().toISOString());
+  // Count time only while the host confirms the thread is working: a resumed
+  // run's thread may have been idle for hours. Thread events open it otherwise.
+  const working = deps.threads === undefined ? true : current.threadId === null ? undefined : await deps.threads.isWorking(current.threadId).catch(() => undefined);
+  if (working === true) deps.lifecycle.openActivity(active.id, deps.clock.now().toISOString());
   return active;
 }
 
@@ -230,13 +234,16 @@ export function completeRun(input: CompleteRunInput, deps: LifecycleDeps): Promi
 
     const nowIso = deps.clock.now().toISOString();
     // Real working time when the thread's activity was recorded; wall-clock otherwise.
-    const durationSeconds = closeAndSumActivity(run.id, nowIso, deps.lifecycle) ?? elapsedSeconds(run.startedAtIso, nowIso);
+    const durationSeconds = sumActivity(run, nowIso, deps.lifecycle) ?? elapsedSeconds(run.startedAtIso, nowIso);
     const completed: TaskRun = { ...run, state: "completed", completedAtIso: nowIso, durationSeconds, deliveredSummary: input.deliveredSummary ?? run.deliveredSummary };
     const entry: TimeEntry = { id: deps.idgen.newId(), runId: run.id, taskId: run.taskId, state: "pending", durationSeconds: Math.max(1, durationSeconds), comment: "", createdAtIso: nowIso, submittedAtIso: null };
     // Durable claim: run -> completed and the entry are persisted atomically; a
     // concurrent completion returns the other call's entry.
     const claim = deps.lifecycle.claimCompletion(run.id, completed, entry);
-    if (claim.claimed) return entry;
+    if (claim.claimed) {
+      deps.lifecycle.closeActivity(run.id, nowIso);
+      return entry;
+    }
     if (claim.existingEntry !== null) return claim.existingEntry;
     throw new DomainError("conflict", "Completion could not be recorded");
   });
