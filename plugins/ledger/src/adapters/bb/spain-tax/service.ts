@@ -108,9 +108,10 @@ export function createSpainTax(deps: SpainTaxDeps) {
       }
     }
     // Manual invoices (K1): by their date and each line's regime; a voided one by the rules of manual-sales.ts.
+    // «Filed» per model: a 303 of the quarter for 303, a 349 for 349.
     const filedQuarters = new Set(archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.quarter !== null)
-      .map(row => `${row.year}:${row.quarter}`));
-    result.push(...manualSales(db, clientOf, (year, quarter) => filedQuarters.has(`${year}:${quarter}`)));
+      .map(row => `${row.model}:${row.year}:${row.quarter}`));
+    result.push(...manualSales(db, clientOf, (model, year, quarter) => filedQuarters.has(`${model}:${year}:${quarter}`)));
     return { sales: withDeclaredBases(result), problems };
   }
 

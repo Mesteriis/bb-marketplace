@@ -8,7 +8,7 @@ export type SettlementMove = { id: string; date: string; kind: MoveKind; invoice
   currency: string; reverses: string | null };
 export type ClientBalance = { currency: string; minor: string; advanceMinor: string };
 export type RegisterCheck = { ok: boolean; missing: string[]; extra: string[]; changed: string[]; negative?: string[]; unassigned: string[];
-  withoutVat?: string[]; moves: number };
+  withoutVat?: string[]; unassignedPayments?: string[]; advanceWithVat?: string[]; duplicates?: string[]; moves: number };
 
 const sources: Record<InvoiceView["source"], string> = { issued: "Расчёт месяца", imported: "MacTower", manual: "Ручной" };
 const kinds: Record<MoveKind, string> = {
@@ -52,10 +52,16 @@ export function checkText(check: RegisterCheck) {
     check.negative?.length ? `счёт оплачен сверх суммы: ${check.negative.length}` : "",
   ].filter(Boolean);
   const unassigned = check.unassigned.length ? ` Счетов без договора (не проводятся): ${check.unassigned.length}.` : "";
-  const withoutVat = check.withoutVat?.length ? ` Выпущены без IVA в итоге: ${check.withoutVat.length}.` : "";
-  return check.ok ? { ok: true, text: `Регистр сверен с документами: движений ${check.moves}.${unassigned}${withoutVat}` }
+  const notes = [
+    unassigned,
+    check.unassignedPayments?.length ? ` Поступлений без договора (ни в одном остатке): ${check.unassignedPayments.length}.` : "",
+    check.withoutVat?.length ? ` Выпущены без IVA в итоге: ${check.withoutVat.length}.` : "",
+    check.advanceWithVat?.length ? ` Аванс у клиента с испанским IVA (IVA аванса попадает в доход 130): договоров ${check.advanceWithVat.length}.` : "",
+    check.duplicates?.length ? ` Перенесённых счетов с номером выпущенного (учтены один раз): ${check.duplicates.length}.` : "",
+  ].join("");
+  return check.ok ? { ok: true, text: `Регистр сверен с документами: движений ${check.moves}.${notes}` }
     : { ok: false, text: `Расхождение регистра и документов: ${parts.join(", ")}. Само не исправляется: посмотрите исправление — `
-      + `сторно прежних движений и движения по документам, как они есть сейчас.${unassigned}${withoutVat}` };
+      + `сторно прежних движений и движения по документам, как они есть сейчас.${notes}` };
 }
 
 /** «7 856,00», «7856», «7856.5» → minor units of a two-place currency; null when it is not a positive sum. */

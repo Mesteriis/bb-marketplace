@@ -2,8 +2,10 @@
 // adds the same sales with a minus (factura rectificativa):
 // - voided in its own quarter — on the void date, netting there in 303 and 349;
 // - voided later while its quarter is not filed — on the invoice's date: that quarter shows the base lowered;
-// - voided later after its quarter was filed (303 or 349 in the AEAT archive) — on the void date: 303 of the void's
-//   quarter is lowered, the filed quarter does not change, 349 carries a rectification of it.
+// - voided later after its quarter was filed — on the void date: 303 of the void's quarter is lowered, the filed
+//   quarter does not change, 349 carries a rectification of it.
+// «Filed» is per model: 303 by a 303 of that quarter in the AEAT archive, 349 by a 349. When only one was filed, an
+// intra-EU line's void is placed apart for each (`form`): the unfiled model shows its quarter lowered.
 import { vatSalesOf } from "../../../core/invoices/model.ts";
 import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
 import type { VatSale } from "../../../core/spain-tax/quarter.ts";
@@ -13,7 +15,7 @@ import { domesticClients, readInvoiceCatalog } from "../invoices/catalog.ts";
 const quarterOf = (day: string) => ({ year: Number(day.slice(0, 4)), quarter: Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1 });
 
 export function manualSales(db: ImportDatabase, clientOf: (contractId: string) => VatClient | null,
-  filed: (year: number, quarter: number) => boolean): VatSale[] {
+  filed: (model: "303" | "349", year: number, quarter: number) => boolean): VatSale[] {
   if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_invoices'").get()
     || !db.prepare("SELECT 1 FROM ledger_invoices WHERE state='issued' LIMIT 1").get()) return [];
   const catalog = readInvoiceCatalog(db);
@@ -31,23 +33,44 @@ export function manualSales(db: ImportDatabase, clientOf: (contractId: string) =
       if (!invoice.voided) continue;
       const voided = quarterOf(invoice.voided.on);
       const sameQuarter = voided.year === issued.year && voided.quarter === issued.quarter;
-      const correctsFiled = !sameQuarter && filed(issued.year, issued.quarter);
-      result.push({ ...base, id: `${invoice.id}:${index}:void`, date: sameQuarter || correctsFiled ? invoice.voided.on : invoice.issuedOn,
-        minor: `-${minor}`, ...rate ? { quotaMinor: vatMinor === "0" ? "0" : `-${vatMinor}` } : {},
-        ...correctsFiled ? { rectifies: { ...issued, declaredMinor: "0" } } : {} });
+      const filed303 = !sameQuarter && filed("303", issued.year, issued.quarter);
+      const filed349 = !sameQuarter && filed("349", issued.year, issued.quarter);
+      const reversal = { ...base, minor: `-${minor}`, ...rate ? { quotaMinor: vatMinor === "0" ? "0" : `-${vatMinor}` } : {} };
+      const placed = (corrects: boolean) => ({ date: sameQuarter || corrects ? invoice.voided!.on : invoice.issuedOn,
+        ...corrects ? { rectifies: { ...issued, declaredMinor: "0" } } : {} });
+      const intraEu = (vat === "client" ? client ? clientTreatment(client).kind : null : vat) === "eu_b2b";
+      if (!intraEu) {
+        // 349 has no line for a sale outside the EU: 303 alone decides, and there is nothing to rectify.
+        result.push({ ...reversal, id: `${invoice.id}:${index}:void`, date: placed(filed303).date });
+        continue;
+      }
+      if (filed303 === filed349) {
+        result.push({ ...reversal, id: `${invoice.id}:${index}:void`, ...placed(filed303) });
+        continue;
+      }
+      const { rectifies: _none, ...for303 } = { ...reversal, ...placed(filed303) };
+      result.push({ ...for303, id: `${invoice.id}:${index}:void:303`, form: "303" },
+        { ...reversal, id: `${invoice.id}:${index}:void:349`, ...placed(filed349), form: "349" });
     }
   }
   return result;
 }
 
-/** The base each rectification corrects: what that client's intra-EU sales of the filed quarter came to. */
+/**
+ * The base each rectification corrects: the last one declared for that client and quarter — the quarter's intra-EU
+ * sales in 349 plus the rectifications of it filed in earlier quarters (those of the same quarter share one line).
+ */
 export function withDeclaredBases(sales: readonly VatSale[]): VatSale[] {
-  const euB2b = (sale: VatSale) => (sale.treatment ?? (sale.client ? clientTreatment(sale.client).kind : null)) === "eu_b2b";
+  const euB2b = (sale: VatSale) => sale.form !== "303"
+    && (sale.treatment ?? (sale.client ? clientTreatment(sale.client).kind : null)) === "eu_b2b";
+  const index = (day: string) => quarterOf(day).year * 4 + quarterOf(day).quarter;
   return sales.map(sale => {
     if (!sale.rectifies) return sale;
     const { year, quarter } = sale.rectifies;
-    const declared = sales.filter(other => !other.rectifies && other.client?.id === sale.client?.id && euB2b(other)
-      && quarterOf(other.date).year === year && quarterOf(other.date).quarter === quarter)
+    const target = year * 4 + quarter;
+    const declared = sales.filter(other => other.client?.id === sale.client?.id && euB2b(other) && (other.rectifies
+      ? other.rectifies.year * 4 + other.rectifies.quarter === target && index(other.date) < index(sale.date)
+      : index(other.date) === target))
       .reduce((sum, other) => sum + BigInt(other.minor), 0n);
     return { ...sale, rectifies: { year, quarter, declaredMinor: (declared > 0n ? declared : 0n).toString() } };
   });

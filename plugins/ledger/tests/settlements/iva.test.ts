@@ -100,3 +100,14 @@ test("пределы: строка и итог не больше 999 999 999,99;
   await call("forecast.view");
   await call("cashflow.view");
 });
+
+test("аванс клиента с испанским IVA: переплата 290,00 — аванс, доход 130 по дате поступления целиком (известное ограничение K1), страж предупреждает", async t => {
+  const { call, issue, pay } = await spanishStand(t, [{ id: "r1", date: "2026-12-10", amount: "1500.00" }]);
+  const invoice = await issue("305", "2026-12-04", [{ description: "Консультации", minor: "100000", vat: "domestic" }]);
+  await pay("r1", [{ invoiceId: invoice.id, minor: "121000" }]);
+  assert.deepEqual(await call("settlements.balances"), [{ clientId: "client", contractId: "deal", currency: "EUR", minor: "-29000", advanceMinor: "29000" }]);
+  // One receipt: 1 000,00 of the invoice's base plus the whole advance 290,00 (its IVA included) — no refund document in K1.
+  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", minor: "129000" }]);
+  const check = await call("settlements.check");
+  assert.deepEqual([check.ok, check.advanceWithVat], [true, ["deal"]]);
+});

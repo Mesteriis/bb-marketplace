@@ -34,6 +34,8 @@ export const vatRow = z.strictObject({
   boxes: z.string().array(), country: z.string().nullable(), vatNumber: z.string().nullable(), note: z.string().nullable(),
   /** A voided sale of a filed earlier quarter: 303 lowers this quarter, 349 rectifies that one (base declared there). */
   rectifies: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4), declaredMinor: unsignedMinor }).optional(),
+  /** Counts in this model only: a voided sale placed apart for 303 and 349 when only one of them was filed. */
+  form: z.enum(["303", "349"]).optional(),
 });
 export type VatRow = z.output<typeof vatRow>;
 
