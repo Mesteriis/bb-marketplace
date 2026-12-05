@@ -20,8 +20,26 @@ export const imported = [
   { number: 3, period: "2026-03", minor: "70000" },
 ];
 
+export type SeedInvoices = {
+  issued: { month: string; number: string; issuedOn: string; minor: string }[];
+  imported: { number: number; period: string; minor: string }[];
+  /** `invoice` — an index into `issued` (number) or `imported:<index>`. */
+  payments: { id: string; date: string; net: string; fee: string; invoice: number | `imported:${number}`; description?: string }[];
+};
+
 /** The registry rows go through RPC first: `contractId` with `importedArchive` = `legacyArchive`, settled on `account`. */
 export function seedLegacy(db: Db, contractId: string, account: string, issuedArchive: string) {
+  seedInvoices(db, contractId, account, issuedArchive, { issued, imported, payments: [
+    { id: "p1", date: "2026-07-10", net: "100000", fee: "0", invoice: 0 },
+    { id: "p2", date: "2026-08-10", net: "60000", fee: "0", invoice: 1 },
+    { id: "p3", date: "2026-02-05", net: "50000", fee: "0", invoice: "imported:0" },
+    { id: "p4", date: "2026-03-05", net: "59500", fee: "500", invoice: "imported:1" },
+  ] });
+}
+
+/** Invoices and payments as 3e82031c kept them; each invoice gets at most one payment, in order. */
+export function seedInvoices(db: Db, contractId: string, account: string, issuedArchive: string, data: SeedInvoices) {
+  const { issued, imported } = data;
   const versions = db.prepare("INSERT INTO ledger_billing_versions VALUES (?, ?, ?, ?)");
   const documents = db.prepare("INSERT INTO ledger_billing_documents VALUES (?, ?, ?, ?, ?, ?)");
   const keys: { contractId: string; month: string; version: number; revision: number; sha256: string }[] = [];
@@ -45,15 +63,18 @@ export function seedLegacy(db: Db, contractId: string, account: string, issuedAr
   const operations = db.prepare("INSERT INTO ledger_bank_operations VALUES (?, ?, ?, ?, ?, ?)");
   const payments = db.prepare("INSERT INTO ledger_bank_payments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
   const selection = { clientId: "client", contractId };
-  const rows = [
-    { id: "p1", date: "2026-07-10", net: "100000", fee: "0", archive: issuedArchive, number: 4, total: "100000", issued: keys[0] },
-    { id: "p2", date: "2026-08-10", net: "60000", fee: "0", archive: issuedArchive, number: 5, total: "110000", issued: keys[1] },
-    { id: "p3", date: "2026-02-05", net: "50000", fee: "0", archive: legacyArchive, number: 1, total: "50000", issued: undefined },
-    { id: "p4", date: "2026-03-05", net: "59500", fee: "500", archive: legacyArchive, number: 2, total: "60000", issued: undefined },
-  ];
+  const rows = data.payments.map(row => {
+    if (typeof row.invoice === "number") {
+      const invoice = issued[row.invoice];
+      return { ...row, archive: issuedArchive, number: Number(invoice.number), total: invoice.minor, issued: keys[row.invoice] };
+    }
+    const invoice = imported[Number(row.invoice.slice("imported:".length))];
+    return { ...row, archive: legacyArchive, number: invoice.number, total: invoice.minor, issued: undefined };
+  });
   for (const row of rows) {
+    const description = row.description ?? "Synthetic client payment";
     // The receipt exactly as `reconciliation.confirm` of 3e82031c writes it (the backup check recomputes it).
-    const operation = { account, id: row.id, date: row.date, minor: row.net, currency: "EUR", description: "Synthetic client payment" };
+    const operation = { account, id: row.id, date: row.date, minor: row.net, currency: "EUR", description };
     const payment = { netMinor: row.net, feeMinor: row.fee };
     const paid = BigInt(row.net) + BigInt(row.fee);
     const remaining = BigInt(row.total) - paid;
@@ -62,7 +83,7 @@ export function seedLegacy(db: Db, contractId: string, account: string, issuedAr
     const reason = remaining > 0n ? "partial_payment" : row.fee !== "0" ? "bank_fee" : null;
     const token = sha(JSON.stringify(["ledger-bank-payment-v1", operation, row.archive, 2026, row.number, payment, balance,
       selection.clientId, selection.contractId, ...row.issued ? [row.issued] : []]));
-    operations.run(account, row.id, row.date, row.net, "EUR", "Synthetic client payment");
+    operations.run(account, row.id, row.date, row.net, "EUR", description);
     payments.run(account, row.id, row.archive, 2026, row.number, row.net, row.fee, token, JSON.stringify({
       operation, invoice: { archive: row.archive, year: 2026, number: row.number }, payment, balance, token,
       ...row.issued ? { issued: row.issued } : {}, selection, reason }));

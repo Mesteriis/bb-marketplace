@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { test } from "node:test";
 import { postSettlements } from "../../src/adapters/bb/settlements/register.ts";
 import { setup } from "../server/fixture.ts";
@@ -20,7 +21,7 @@ test("первичное наполнение: 5 выпущенных, 3 имп�
   await call("registry.add", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
     importedArchive: legacyArchive });
   await call("registry.setSettlement", { clientId: "client", contractId: "deal", contour: "autonomo", currency: "EUR", accountId: account });
-  const db = bb.storage.database();
+  const db = bb.storage.database() as unknown as ImportDatabase;
   seedLegacy(db, "deal", account, "mactower");
   db.exec("DROP TABLE ledger_settlement_moves");
   assert.deepEqual(await call("settlements.balances"), []);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { capture, decode, preview, restore } from "../../src/adapters/bb/backup/snapshot.ts";
@@ -16,7 +17,7 @@ test("копия 3e82031c восстанавливается без регист
   const { rpc, unlock, bb } = await setup(t);
   const token = await unlock();
   const call = (method: string, input: object = {}) => rpc(method, { token, ...input }) as Promise<any>;
-  const db = bb.storage.database();
+  const db = bb.storage.database() as unknown as ImportDatabase;
   const old = decode(at3e82031c);
   assert.deepEqual(tables.map(table => preview(db, old)[table]), [0, 0, 0, 0, 0, 0, 0]);
   restore(db, old);
@@ -30,12 +31,12 @@ test("новая копия несёт ручные счета, платежи, 
   const pdf = Buffer.from("%PDF-1.4\n% synthetic manual invoice\n");
   await source.call("invoices.attachFile", { id: invoice.id.slice(7), name: "invoice-61.pdf", contentBase64: pdf.toString("base64") });
   await source.pay("r1", [{ invoiceId: invoice.id, minor: "100000" }]);
-  const snapshot = decode(capture(source.bb.storage.database(), "2026-12-21T12:00:00.000Z", 10_000_000));
+  const snapshot = decode(capture(source.bb.storage.database() as unknown as ImportDatabase, "2026-12-21T12:00:00.000Z", 10_000_000));
 
   const { rpc, unlock, bb } = await setup(t);
   const token = await unlock();
   const call = (method: string, input: object = {}) => rpc(method, { token, ...input }) as Promise<any>;
-  const db = bb.storage.database();
+  const db = bb.storage.database() as unknown as ImportDatabase;
   assert.deepEqual(tables.map(table => preview(db, snapshot)[table]), [1, 1, 0, 1, 0, 0, 3]);
   restore(db, snapshot);
   assert.deepEqual(await call("settlements.balances"), [{ clientId: "client", contractId: "deal", currency: "EUR", minor: "-20000", advanceMinor: "20000" }]);
