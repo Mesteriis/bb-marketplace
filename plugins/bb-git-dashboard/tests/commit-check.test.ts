@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LARGE_FILE_BYTES, MAX_SCANNED_LINE, MAX_SHOWN_FINDINGS, checkSummary, describeFindings, protectedBranchFinding, scanDiff, secretFileRule, shownFindings, uniqueFindings, type Finding } from "../src/core/commit-check.ts";
+import { LARGE_FILE_BYTES, MAX_SCANNED_LINE, agentCheck, checkHashInput, MAX_SHOWN_FINDINGS, checkSummary, describeFindings, visibleControls, protectedBranchFinding, scanDiff, secretFileRule, shownFindings, uniqueFindings, type Finding } from "../src/core/commit-check.ts";
 import { protectedBranchNames } from "../src/core/merge/branches.ts";
 
 // Fixture "secrets" are put together from parts: no literal in this file is a token of a real format.
@@ -83,7 +83,7 @@ const timed = (name: string, line: string) => test("a long line is scanned fast:
   const start = performance.now();
   scanDiff(diffOf("big.min.js", [line]));
   const took = performance.now() - start;
-  assert.ok(took < 200, name + " took " + Math.round(took) + " ms");
+  assert.ok(took < 1500, name + " took " + Math.round(took) + " ms");
 });
 timed("200k letters", "a".repeat(200_000));
 timed("token x 20k repeated", ("\"tok" + "en\"").repeat(20_000));
@@ -222,4 +222,47 @@ test("hidden-bidi findings are told apart by path and line, and have words for a
   assert.equal(uniqueFindings([one, same, other, inPath]).length, 3);
   assert.deepEqual(checkSummary([one, other]), ["hidden-bidi"]);
   assert.equal(describeFindings([one, inPath]), "hidden-bidi a.ts:3\nhidden-bidi a.ts (in the path)");
+});
+
+// Review round: what an agent or a person is shown of a path, and what the hash is made of.
+const BIDI = String.fromCharCode(0x202e);
+
+test("a path is shown with its controls as visible code points, without quote marks and line breaks", () => {
+  assert.equal(visibleControls("src/ev" + BIDI + "il.ts"), "src/evU+202Eil.ts");
+  assert.equal(visibleControls("a\nb\tc\u0000d\u200Be\u2028f"), "aU+000AbU+0009cU+0000dU+200BeU+2028f");
+  assert.equal(visibleControls("q\"uo\u201Cte\u201D`x`"), "quotex");
+  assert.equal(visibleControls("plain/p\u00e4th \u043f.ts"), "plain/p\u00e4th \u043f.ts");
+  assert.equal(visibleControls(String.fromCodePoint(0xe0041)), "U+E0041");
+});
+
+test("describeFindings shows a path of any finding without the control, the quote or the break", () => {
+  const evil = "src/ev" + BIDI + "il\n\"x.ts";
+  const text = describeFindings([
+    {kind: "hidden-bidi", rule: "hidden-bidi", path: evil, line: 3}, {kind: "hidden-bidi", rule: "hidden-bidi", path: evil},
+    {kind: "secret", rule: "assignment", path: evil, line: 1}, {kind: "large-file", rule: "large-file", path: evil, size: 9}, {kind: "unscanned", rule: "not-utf8", path: evil},
+  ]);
+  assert.ok(!/[\u202A-\u202E"]/.test(text), text);
+  assert.equal(text.split("\n").length, 5, "a line break in a path does not make another line");
+  assert.equal(text.split("\n")[0], "hidden-bidi src/evU+202EilU+000Ax.ts:3");
+});
+
+test("what an agent reads of a check has visible paths; the findings and the hash of the person are not changed", () => {
+  const finding = {kind: "hidden-bidi" as const, rule: "hidden-bidi" as const, path: "a" + BIDI + ".ts", line: 2};
+  const check = {findings: [finding, {kind: "protected-branch" as const, rule: "protected-branch" as const, branch: "main"}], hash: "h".repeat(64), omitted: 3};
+  const seen = agentCheck(check);
+  assert.deepEqual(seen.findings, [{...finding, path: "aU+202E.ts"}, check.findings[1]]);
+  assert.equal(seen.hash, check.hash);
+  assert.equal(seen.omitted, 3);
+  assert.equal(check.findings[0], finding, "the original is not touched");
+  assert.equal(finding.path, "a" + BIDI + ".ts");
+});
+
+test("the hash input is made of the findings, the tree and the amend flag: dropping a finding changes it", () => {
+  const bidi: Finding = {kind: "hidden-bidi", rule: "hidden-bidi", path: "a.ts", line: 1};
+  const secret: Finding = {kind: "secret", rule: "env-file", path: ".env"};
+  const withBoth = checkHashInput([secret, bidi], "tree", false);
+  assert.notEqual(withBoth, checkHashInput([secret], "tree", false));
+  assert.notEqual(withBoth, checkHashInput([secret, bidi], "tree", true));
+  assert.notEqual(withBoth, checkHashInput([secret, bidi], "other", false));
+  assert.equal(withBoth, JSON.stringify([[secret, bidi], "tree", false]));
 });

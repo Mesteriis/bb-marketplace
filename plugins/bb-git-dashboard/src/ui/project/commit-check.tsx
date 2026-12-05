@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useState } from "react";
-import { checkSummary, type Finding } from "../../core/commit-check.ts";
+import { checkSummary, visibleControls, type Finding } from "../../core/commit-check.ts";
 import { checkReducer, failureReason, type CheckState } from "../../core/commit-check-state.ts";
 import type { GitAction, GitResult } from "../../core/git.ts";
 import { useT } from "../i18n/use-t.tsx";
@@ -46,7 +46,7 @@ export function CheckFailed({reason, retry}: {reason: string; retry(): void}) {
 function line(finding: Finding, t: ReturnType<typeof useT>) {
   switch (finding.kind) {
     case "protected-branch": return t("pg.check.protected", {branch: finding.branch});
-    case "hidden-bidi": return <>{t(finding.line ? "pg.check.bidi" : "pg.check.bidi-path")} <span className="g-mono">{finding.path}{finding.line ? ":" + finding.line : ""}</span></>;
+    case "hidden-bidi": return <>{t(finding.line ? "pg.check.bidi" : "pg.check.bidi-path")} <span className="g-mono"><bdi>{visibleControls(finding.path)}</bdi>{finding.line ? ":" + finding.line : ""}</span></>;
     case "large-file": return <>{t("pg.check.large", {mib: (finding.size / 1048576).toFixed(1)})} <span className="g-mono">{finding.path}</span></>;
     case "unscanned": return finding.rule === "too-many-files" ? t("pg.check.unscanned-files", {n: finding.count})
       : <>{t(finding.rule === "diff-truncated" ? "pg.check.unscanned-diff" : finding.rule === "not-utf8" ? "pg.check.unscanned-utf8" : "pg.check.unscanned-line")} <span className="g-mono">{finding.path}{finding.line ? ":" + finding.line : ""}</span></>;

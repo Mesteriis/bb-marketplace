@@ -151,3 +151,51 @@ test("what an agent is told about a diff it read: one mark for a file, lines for
   assert.deepEqual(agentRisks({kind: "status"}, one), {});
   assert.deepEqual(agentRisks({kind: "diff", path: "a.ts"}, undefined), {});
 });
+
+// Review round: paths of renames and binary files, deleted tests, comment rules by language, test paths by extension.
+const BIDI = String.fromCharCode(0x202e);
+
+test("a rename without edits and a new binary file with a direction control in the path are marked, the same for a plain file", () => {
+  const renamed = ["diff --git a/old.ts b/ev" + BIDI + "il.ts", "similarity index 100%", "rename from old.ts", "rename to ev" + BIDI + "il.ts", ""].join("\n");
+  assert.equal(risksByFile(renamed).length, 1);
+  assert.match(risksByFile(renamed)[0]!, /risks: hidden-bidi\(1\)$/);
+  const binary = ["diff --git a/bin/x" + BIDI + ".dat b/bin/x" + BIDI + ".dat", "new file mode 100644", "index 0000000..1111111", "Binary files /dev/null and b/bin/x" + BIDI + ".dat differ", ""].join("\n");
+  assert.equal(risksByFile(binary).length, 1);
+  assert.match(risksByFile(binary)[0]!, /risks: hidden-bidi\(1\)$/);
+  const quoted = ["diff --git \"a/old.ts\" \"b/q\\342\\200\\256.ts\"", "rename from old.ts", "rename to \"q\\342\\200\\256.ts\"", ""].join("\n");
+  assert.equal(risksByFile(quoted).length, 1, "git's octal quoting of U+202E is read");
+  const plainFile = ["diff --git a/ok.dat b/ok.dat", "new file mode 100644", "Binary files /dev/null and b/ok.dat differ", ""].join("\n");
+  assert.deepEqual(risksByFile(plainFile), []);
+  const renameOnly = ["diff --git a/old.ts b/new.ts", "similarity index 100%", "rename from old.ts", "rename to new.ts", ""].join("\n");
+  assert.deepEqual(risksByFile(renameOnly), []);
+});
+
+test("a risk line for a path with a direction control never holds the character", () => {
+  const binary = ["diff --git a/x" + BIDI + ".dat b/x" + BIDI + ".dat", "Binary files a/x" + BIDI + ".dat and b/x" + BIDI + ".dat differ", ""].join("\n");
+  assert.ok(!risksByFile(binary)[0]!.includes(BIDI));
+});
+
+test("fileRisks marks a path with a direction control even when there is no patch", () => {
+  assert.deepEqual(fileRisks("a" + BIDI + ".bin", ""), {bidi: {count: 1, positions: [{where: "path", column: 2, char: "U+202E"}]}, weakening: null});
+});
+
+test("a test file deleted as a whole is weakened the same in diff, compare and pull", () => {
+  const deleted = ["diff --git a/t/a.test.ts b/t/a.test.ts", "deleted file mode 100644", "--- a/t/a.test.ts", "+++ /dev/null", "@@ -1,2 +0,0 @@", "-expect(a)", "-expect(b)", ""].join("\n");
+  const expected = "tests-weakened(−2 assertions)";
+  assert.deepEqual(agentRisks({kind: "diff", path: "t/a.test.ts"}, deleted), {risks: "risks: " + expected});
+  assert.deepEqual(agentRisks({kind: "compare"}, deleted), {risks: ["t/a.test.ts: risks: " + expected]});
+  assert.deepEqual(risksByFile(deleted), ["t/a.test.ts: risks: " + expected]);
+});
+
+test("a hash comment is a comment only in languages that have it: a private field of a class is code", () => {
+  assert.equal(testWeakening("a.test.ts", patchOf(["-  #check = expect(a).toBe(1);"]))?.assertionsRemoved, 1);
+  assert.equal(testWeakening("Foo.test.java", patchOf(["-  # expect(a)"]))?.assertionsRemoved, 1);
+  assert.equal(testWeakening("t/test_a.py", patchOf(["-# assert x == 1", "-  # expect(a)"])), null);
+  assert.equal(testWeakening("spec/a_spec.rb", patchOf(["-# expect(a).to eq(1)"])), null);
+  assert.equal(testWeakening("a.test.ts", patchOf(["-// expect(a)", "-/* expect(b) */"])), null);
+});
+
+test("Cypress and Nest end-to-end specs are tests; only code files are, not notes or data in a test directory", () => {
+  for (const path of ["cypress/e2e/a.cy.ts", "src/a.cy.js", "test/app.e2e-spec.ts"]) assert.ok(isTestPath(path), path);
+  for (const path of ["docs/test/readme.md", "tests/fixtures/data.json", "tests/fixtures/notes.md", "tests/README.md", "src/__tests__/a.snap", "spec/fixtures/a.yml"]) assert.equal(isTestPath(path), false, path);
+});

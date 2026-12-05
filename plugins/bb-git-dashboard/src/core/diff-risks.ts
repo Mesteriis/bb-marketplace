@@ -2,7 +2,7 @@
 // lines, and a test file whose diff takes checks out or switches tests off. Pure functions over text. No I/O.
 // Adapted from lib/hidden-bidi.ts and lib/test-weakening.ts of bb-plugin-code-review-workspace (MIT); see THIRD_PARTY_NOTICES.md.
 import { bidiIndex } from "./bidi.ts";
-import { newPath } from "./commit-check.ts";
+import { newPath, unquote } from "./commit-check.ts";
 import { plain } from "./pr-watch.ts";
 
 /** Positions of a hit kept to explain the mark; the count covers all of them. */
@@ -69,13 +69,15 @@ export function hasHiddenBidi(path: string, patch: string): BidiHit | null {
 
 const TEST_DIRECTORY = /(?:^|\/)(?:__tests__|tests?|specs?)\//;
 const TEST_NAME = [
-  /\.(?:test|spec)\.[^./]+$/,                                          // a.test.ts, a.spec.js
+  /\.(?:test|spec|cy|e2e-spec)\.[^./]+$/,                              // a.test.ts, a.spec.js, a.cy.ts, app.e2e-spec.ts
   /(?:^|\/)test_[^/]+\.py$/, /_test\.(?:py|go|rb|rs|exs?|dart|cc|cpp|c)$/, // test_a.py, a_test.go
   /_spec\.(?:rb|exs?)$/,                                               // a_spec.rb
   /[A-Za-z0-9_]Tests?\.(?:java|kt|kts|scala|cs|swift|php|groovy)$/,    // UserTest.java, UserTests.swift
 ];
-/** Whether a path names a test file. Patterns, not a reading of the file: see CONTRACTS.md. */
-export const isTestPath = (path: string) => TEST_DIRECTORY.test(path) || TEST_NAME.some(pattern => pattern.test(path));
+/** The extensions of code: a file in a test directory with another one (notes, data, snapshots) holds no test code. */
+const CODE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte|py|go|rb|rs|java|kts?|scala|cs|swift|php|groovy|exs?|dart|c|cc|cpp|h|hpp|mm?|lua|pl|r|sh)$/;
+/** Whether a path names a test file: a code file by a directory or a name pattern. Patterns, not a reading of the file: see CONTRACTS.md. */
+export const isTestPath = (path: string) => CODE_EXTENSION.test(path) && (TEST_DIRECTORY.test(path) || TEST_NAME.some(pattern => pattern.test(path)));
 
 /** Quoted text of one line made empty (`"abc"` → `""`), so a word inside a string is not read as code. One pass; an unclosed quote runs to the end of the line. */
 function withoutStrings(text: string): string {
@@ -94,8 +96,10 @@ function withoutStrings(text: string): string {
   return out;
 }
 
-/** A comment line: `//`, `/*`, a block comment's ` *`, `--`, or `#` (but not Rust's `#[` and `#!`). */
-const COMMENT = /^\s*(?:\/\/|\/\*|\*(?!\w)|--(?!\w)|#(?![[!]))/;
+/** A comment line: `//`, `/*`, a block comment's ` *`, `--`; and `#` only in languages where it starts a comment (not in JS or Java, where `#field` is code). */
+const COMMENT = /^\s*(?:\/\/|\/\*|\*(?!\w)|--(?!\w))/;
+const HASH_COMMENT = /^\s*#/;
+const HASH_LANGUAGE = /\.(?:py|rb|sh|bash|zsh|ya?ml|toml|pl|r|exs?|ps1|mk)$/;
 // expect(…), assert(…), assertEqual(…), Assert.x(…), assert!(…), Python's `assert x`, .should, Go's t.Error and t.Fatal, XCTAssert….
 const ASSERTION = /\bexpect\s*\(|\b[Aa]ssert\w*(?:\.\w+)*!?\s*\(|^\s*assert\s+[^=\s]|\.should\b|\bt\.(?:Errorf?|Fatalf?|Fail(?:Now)?)\s*\(|\bXCTAssert\w*\s*\(|\brequire\.\w+\s*\(/;
 // .skip and .only on a test function, this.skip(), xit, xdescribe, xtest, @Disabled, @Ignore, pytest.mark.skip, pytest.skip(, unittest.skip, Rust's #[ignore], Go's t.Skip.
@@ -112,8 +116,9 @@ export type TestWeakening = {
 export function testWeakening(path: string, patch: string): TestWeakening | null {
   if (!isTestPath(path)) return null;
   let assertions = 0, skips = 0;
+  const hash = HASH_LANGUAGE.test(path);
   for (const row of changeLines(patch)) {
-    if (row.text.length > MAX_ANALYSED_LINE || COMMENT.test(row.text)) continue;
+    if (row.text.length > MAX_ANALYSED_LINE || COMMENT.test(row.text) || (hash && HASH_COMMENT.test(row.text))) continue;
     const code = withoutStrings(row.text);
     const sign = row.kind === "-" ? 1 : -1;
     if (ASSERTION.test(code)) assertions += sign;
@@ -151,17 +156,41 @@ export function riskMark(risks: FileRisks): string | null {
 /** A path as a plain word for an agent: the rule for untrusted text of the pull request watch, and no quote marks or back ticks besides. */
 const plainPath = (path: string) => plain(path, 100).replace(/["`]/g, "");
 
+/** The path in a `diff --git` section as git names it: `rename to` (new name), `+++` (new), `---` (old, for a deletion), else the header itself (a binary file, a mode change). */
+function sectionPath(section: string): string | null {
+  const field = (pattern: RegExp) => pattern.exec(section)?.[1];
+  const plain = (name: string) => name.startsWith("\"") && name.endsWith("\"") && name.length > 1 ? unquote(name.slice(1, -1)) : name;
+  const renamed = field(/^rename to (.*)$/m);
+  if (renamed !== undefined) return plain(renamed);
+  const added = field(/^\+\+\+ (.*)$/m);
+  if (added !== undefined && added !== "/dev/null") return newPath(added);
+  const removed = field(/^--- (.*)$/m);
+  if (removed !== undefined && removed !== "/dev/null") { const old = plain(removed.replace(/\t$/, "")); return old.startsWith("a/") ? old.slice(2) : old; }
+  const header = /^diff --git (.*)$/m.exec(section)?.[1];
+  if (header === undefined) return null;
+  if (header.startsWith("\"")) {
+    const quoted = /^"((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)"$/.exec(header);
+    const name = quoted ? unquote(quoted[2]!) : null;
+    return name === null ? null : name.startsWith("b/") ? name.slice(2) : name;
+  }
+  // `a/P b/P`: the halves are the same path unless the file was renamed (handled above), so split where they are.
+  const body = header.startsWith("a/") ? header.slice(2) : header;
+  for (let at = body.indexOf(" b/"); at >= 0; at = body.indexOf(" b/", at + 1)) if (body.slice(0, at) === body.slice(at + 3)) return body.slice(0, at);
+  const last = header.lastIndexOf(" b/");
+  return last >= 0 ? header.slice(last + 3) : null;
+}
+
 /**
  * The risks of a whole diff (several files, git's headers): one line per file that has some, `path: risks: …`, at most `limit`. The
- * path is untrusted text and goes through the same cleaning as any quote for an agent. Files are told apart by their `diff --git` headers.
+ * path is untrusted text and goes through the same cleaning as any quote for an agent. Files are told apart by their `diff --git` headers;
+ * a file's path is read from `rename to`, `+++`, `---` or the header, so a binary file, a rename without edits and a deleted file are seen too.
  */
 export function risksByFile(diff: string, limit = 50): string[] {
   const lines: string[] = [];
   const starts = [...diff.matchAll(/^diff --git /gm)].map(match => match.index!);
   for (let i = 0; i < starts.length && lines.length < limit; i++) {
     const section = diff.slice(starts[i], starts[i + 1] ?? diff.length);
-    const plus = /^\+\+\+ (.*)$/m.exec(section);
-    const path = plus ? newPath(plus[1]!) : null;
+    const path = sectionPath(section);
     if (path === null) continue;
     const mark = riskMark(fileRisks(path, section));
     if (mark) lines.push(plainPath(path) + ": " + mark);

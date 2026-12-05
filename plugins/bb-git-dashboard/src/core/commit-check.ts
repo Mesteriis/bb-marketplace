@@ -1,5 +1,6 @@
 // The check before a commit: what the commit would add that should not go in unnoticed. Pure functions over text and numbers; Git is read in the adapter. No I/O.
-import { bidiIndex } from "./bidi.ts";
+import { bidiIndex, visibleControls } from "./bidi.ts";
+export { visibleControls };
 import { protectedBranchNames } from "./merge/branches.ts";
 
 /** A file added or changed by a commit that is larger than this many bytes (5 MiB) is reported; the size comes from Git's object, not from reading the file. */
@@ -156,7 +157,7 @@ function scanSecrets(path: string, line: number, text: string): ScanFinding[] {
 }
 
 /** Git's C-style quoting inside double quotes: `\"`, `\\`, `\t`, `\n` and octal bytes (`\320\272`), which together are UTF-8. */
-function unquote(inner: string): string {
+export function unquote(inner: string): string {
   const bytes: number[] = [];
   const encoder = new TextEncoder();
   const simple: Record<string, number> = {t: 9, n: 10, r: 13, a: 7, b: 8, f: 12, v: 11, "\\": 92, "\"": 34};
@@ -200,17 +201,27 @@ export function checkSummary(findings: readonly Finding[]): FindingKind[] {
   return [...new Set(findings.map(finding => finding.kind))];
 }
 
-/** The findings as lines for an agent or a log: kind, path, line, never a value. At most `limit` lines. */
+/** The findings as lines for an agent or a log: kind, path (its controls shown as code points), line, never a value. At most `limit` lines. */
 export function describeFindings(findings: readonly Finding[], limit = 20, omitted = 0): string {
+  const shown = visibleControls;
   const line = (finding: Finding) => finding.kind === "unscanned"
     ? "unscanned " + finding.rule + (finding.rule === "too-many-files" ? " (" + finding.count + " files not scanned)"
-      : " " + finding.path + (finding.line ? ":" + finding.line : "") + (finding.rule === "diff-truncated" ? " (only the first part was scanned)" : " (not scanned)"))
+      : " " + shown(finding.path) + (finding.line ? ":" + finding.line : "") + (finding.rule === "diff-truncated" ? " (only the first part was scanned)" : " (not scanned)"))
     : finding.kind === "protected-branch"
     ? "protected-branch " + finding.branch + ": commit on a branch, not on " + finding.branch
-    : finding.kind === "hidden-bidi" ? "hidden-bidi " + finding.path + (finding.line ? ":" + finding.line : " (in the path)")
-    : finding.kind === "large-file" ? "large-file " + finding.path + " (" + finding.size + " bytes)"
-    : "secret/" + finding.rule + " " + finding.path + (finding.line ? ":" + finding.line : "");
+    : finding.kind === "hidden-bidi" ? "hidden-bidi " + shown(finding.path) + (finding.line ? ":" + finding.line : " (in the path)")
+    : finding.kind === "large-file" ? "large-file " + shown(finding.path) + " (" + finding.size + " bytes)"
+    : "secret/" + finding.rule + " " + shown(finding.path) + (finding.line ? ":" + finding.line : "");
   const rows = findings.slice(0, limit).map(line);
   const more = Math.max(0, findings.length - limit) + omitted;
   return rows.join("\n") + (more > 0 ? "\n… and " + more + " more" : "");
 }
+
+/** The text the confirmation hash is made of: all the findings (not only the shown ones), the tree and the amend flag. The adapter hashes it. */
+export const checkHashInput = (findings: readonly Finding[], tree: string, amend: boolean): string => JSON.stringify([findings, tree, amend]);
+
+/** A path in a finding as an agent may read it: controls as code points, no quote marks. The finding is not changed. */
+const cleanFinding = (finding: Finding): Finding => "path" in finding ? {...finding, path: visibleControls(finding.path)} : finding;
+
+/** A check as an agent reads it: the paths of its findings cleaned, the hash and the count left out as they are (the hash is of the findings as found). */
+export const agentCheck = <T extends {findings: readonly Finding[]}>(check: T): T => ({...check, findings: check.findings.map(cleanFinding)});

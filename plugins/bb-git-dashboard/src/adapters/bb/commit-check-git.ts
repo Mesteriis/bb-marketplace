@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { bidiIndex } from "../../core/bidi.ts";
-import { LARGE_FILE_BYTES, protectedBranchFinding, scanDiff, secretFileRule, shownFindings, uniqueFindings, type Finding } from "../../core/commit-check.ts";
+import { LARGE_FILE_BYTES, checkHashInput, protectedBranchFinding, scanDiff, secretFileRule, shownFindings, uniqueFindings, type Finding } from "../../core/commit-check.ts";
 import type { GitRun } from "./git-process.ts";
 
 /** Most files whose diff is read one by one when the whole diff does not fit or is not text; the rest are reported as unscanned (checked by name and size only). */
@@ -88,7 +88,7 @@ export async function commitCheck(git: GitRun, args: {base: string; tree: string
   findings.push(...unscanned);
   // The hash covers every finding; only the shown ones are cut, so the confirmation cannot be had by hiding some.
   const unique = uniqueFindings(findings);
-  const hash = createHash("sha256").update(JSON.stringify([unique, args.tree, args.amend])).digest("hex");
+  const hash = createHash("sha256").update(checkHashInput(unique, args.tree, args.amend)).digest("hex");
   const shown = shownFindings(unique);
   return {findings: shown.findings, hash, ...(shown.omitted ? {omitted: shown.omitted} : {})};
 }

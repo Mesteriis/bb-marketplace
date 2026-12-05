@@ -10,7 +10,7 @@ const risky = fileRisks("a.test.ts", patchOf(["+x\u202E", "+y\u202E", "-expect(a
 test("the labels in English: the counts, the places, what was counted", () => {
   const labels = riskLabels(risky, (key, values) => format("en", key, values));
   assert.deepEqual(labels.map(label => label.text), ["hidden direction characters (2)", "tests weakened: −3 assertions · 1 skip"]);
-  assert.match(labels[0]!.title, /line 1, column 2 \(U\+202E\); line 2, column 2 \(U\+202E\)/);
+  assert.match(labels[0]!.title, /line 1, column 2 in UTF-16 units \(U\+202E\); line 2, column 2 in UTF-16 units \(U\+202E\)/);
   assert.match(labels[1]!.title, /\.skip, \.only/);
 });
 

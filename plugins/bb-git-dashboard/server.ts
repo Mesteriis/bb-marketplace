@@ -6,6 +6,7 @@ import { z } from "zod";
 import { projectForCopy, repositoryKey } from "./src/core/project-workspace.ts";
 import { gitAction, reads } from "./src/core/git.ts";
 import { agentAllows, agentPullAllows } from "./src/core/agent-policy.ts";
+import { agentCheck } from "./src/core/commit-check.ts";
 import { agentRisks, risksByFile } from "./src/core/diff-risks.ts";
 import { CodedError, failureFor, id as validId, request, type Copy, type Operation } from "./src/core/workspace.ts";
 import { hostContract } from "./src/adapters/bb/host-contract.ts";
@@ -405,6 +406,8 @@ export default function plugin(bb: BbPluginApi) {
         return JSON.stringify({ok:true,value:{...metadata,
           // Hidden direction characters and weakened tests in the diff just read, counted over all of it (the text below is cut).
           ...agentRisks(input.action,text),
+          // The paths of the findings an agent reads show direction characters as code points.
+          ...(metadata.check ? {check:agentCheck(metadata.check)} : {}),
           ...(text === undefined ? {} : {text:text.slice(offset,offset+limit), nextTextOffset:offset+limit < text.length ? offset+limit : null}),
           ...(hunks === undefined ? {} : {hunks:hunks.slice(0,100).map(hunk => ({token:hunk.token,header:hunk.text.split("\n")[0]}))}),
           ...(files === undefined ? {} : {files:files.slice(offset,offset+100),nextFileOffset:offset+100 < files.length ? offset+100 : null}),

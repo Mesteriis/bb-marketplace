@@ -12,3 +12,12 @@ export function bidiIndex(text: string): number {
   for (let i = 0; i < text.length; i++) if (isBidiControl(text.charCodeAt(i))) return i;
   return -1;
 }
+
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+const QUOTE_MARKS = /["“”„‟«»`]/g;
+/**
+ * A path (or any short untrusted name) as a person or an agent may be shown it: control, format and line-separator characters as
+ * their visible code point (`U+202E`), quote marks and back ticks gone, so it can neither hide text nor close a quote nor start a line.
+ */
+export const visibleControls = (text: string) =>
+  text.replace(HIDDEN, char => "U+" + char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")).replace(QUOTE_MARKS, "");
