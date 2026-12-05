@@ -205,7 +205,9 @@ function SettlementDialog({ dialog, busy, props, close, run }: {
   dialog: Dialog; busy: boolean; props: SettlementsProps; close(): void;
   run(work: () => Promise<string | void>): Promise<void>;
 }) {
-  const [on, setOn] = useState(dialog.kind === "repair" ? dialog.on : dialog.invoice.issuedOn);
+  // A void is dated today or later: a period behind is never changed after the fact.
+  const today = new Date().toISOString().slice(0, 10);
+  const [on, setOn] = useState(dialog.kind === "repair" ? dialog.on : dialog.kind === "void" ? today : dialog.invoice.issuedOn);
   const [text, setText] = useState("");
   if (dialog.kind === "repair") return <RepairDialog dialog={dialog} busy={busy} props={props} close={close} run={run} />;
   const { invoice } = dialog;
@@ -226,7 +228,7 @@ function SettlementDialog({ dialog, busy, props, close, run }: {
       return `Счёт № ${invoice.number} аннулирован: исходный документ сохранён, в регистре сторно.`;
     })}>
     <FieldGrid>
-      <Field label="Дата аннулирования">{control => <DateField {...control} defaultValue={invoice.issuedOn} min={invoice.issuedOn} onChange={day => setOn(day ?? "")} />}</Field>
+      <Field label="Дата аннулирования">{control => <DateField {...control} defaultValue={today} min={today > invoice.issuedOn ? today : invoice.issuedOn} onChange={day => setOn(day ?? "")} />}</Field>
       <Field label="Причина" wide>{control => <input {...control} value={text} maxLength={2000} onChange={event => setText(event.target.value)} />}</Field>
     </FieldGrid>
   </ConfirmDialog>;

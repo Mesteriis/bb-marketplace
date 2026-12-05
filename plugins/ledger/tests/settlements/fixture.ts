@@ -11,8 +11,13 @@ const business = { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purp
 export async function settlementStand(t: TestContext, receipts: { id: string; date: string; amount: string }[], now = "2026-12-21T10:00:00Z") {
   t.mock.timers.enable({ apis: ["Date"], now: new Date(now) });
   const host = await setup(t);
-  const token = await host.unlock();
+  let token = await host.unlock();
   const call: Call = (method, input = {}) => host.rpc(method, { token, ...input }) as never;
+  /** Moves the stand's clock to `day` (10:00 UTC) and opens a fresh owner session there. */
+  async function travel(day: string) {
+    t.mock.timers.setTime(Date.parse(`${day}T10:00:00Z`));
+    token = await host.unlock();
+  }
   const { id: account } = await call<{ id: string }>("accounts.create", business);
   for (const row of [
     { kind: "business", id: "biz", name: "Синтетический предприниматель" },
@@ -43,5 +48,5 @@ export async function settlementStand(t: TestContext, receipts: { id: string; da
     const { token: confirmation } = await call("settlements.previewPayment", input);
     return { input: { requestId, ...input, confirmation }, payment: await call("settlements.applyPayment", { requestId, ...input, confirmation }) };
   }
-  return { ...host, call, token, account, scope, issue, pay };
+  return { ...host, call, token, account, scope, issue, pay, travel };
 }

@@ -15,6 +15,12 @@ import { postSettlements, openSettlementTables, storedMoves } from "../settlemen
 import { manualInvoiceClaim } from "./claims.ts";
 import { domesticClients, manualInvoiceId } from "./catalog.ts";
 import { invoiceFilesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
+import { archiveDeclarations } from "../cashflow/source.ts";
+
+const dayText = (day: string) => day.split("-").reverse().join(".");
+/** The last day of a quarter. */
+const quarterEnd = (year: number, quarter: number) => new Date(Date.UTC(year, quarter * 3, 0)).toISOString().slice(0, 10);
+const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 type Actor = { id: string };
 const maxFileBytes = 10 * 1024 * 1024;
@@ -86,10 +92,28 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
       .reduce((sum, move) => sum + BigInt(move.minor), 0n);
   }
 
+  /**
+   * A void never changes a period behind it: it is dated today or later, and after the last filed quarter (303 or 349
+   * in the AEAT archive) that holds the invoice's date or comes after it — the filed one is corrected in the void's.
+   */
+  function requireVoidDay(issuedOn: string, on: string) {
+    const today = now().slice(0, 10);
+    if (on < today) throw new SettlementError("invalid", `Дата аннулирования раньше сегодняшнего дня (${dayText(today)}): прошедший период задним числом не меняется.`);
+    const filed = archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.quarter !== null)
+      .map(row => ({ ...row, end: quarterEnd(row.year, row.quarter!) })).filter(row => row.end >= issuedOn)
+      .sort((a, b) => a.end.localeCompare(b.end) || a.model.localeCompare(b.model));
+    const last = filed.at(-1);
+    if (!last || on > last.end) return;
+    const models = [...new Set(filed.filter(row => row.end === last.end).map(row => row.model))].join(" и ");
+    throw new SettlementError("invalid", `${["I", "II", "III", "IV"][last.quarter! - 1]} квартал ${last.year} подан (${models}): аннулирование — `
+      + `датой не раньше ${dayText(nextDay(last.end))}, правкой в квартале аннулирования.`);
+  }
+
   function planVoid(invoice: ManualInvoice, on: string) {
     if (invoice.state !== "issued") throw new SettlementError("conflict", "Аннулировать можно только выпущенный счёт.");
     if (voidOf(invoice.id)) throw new SettlementError("conflict", "Счёт уже аннулирован.");
     if (on < invoice.fields.issuedOn) throw new SettlementError("invalid", "Дата аннулирования раньше даты счёта.");
+    requireVoidDay(invoice.fields.issuedOn, on);
     if (standingPayments(invoice.id) !== 0n) throw new SettlementError("conflict", "Счёт оплачен: сначала отвяжите оплату.");
   }
 

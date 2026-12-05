@@ -27,7 +27,9 @@ test("ручной счёт ЕС B2B от 30.09 — в 303 (casilla 59) и 349 (
   assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", date: "2026-11-10", minor: "100000" }]);
 });
 
-async function voided(call: (method: string, input?: object) => Promise<any>, invoice: any, on: string) {
+/** Voids on `on`, the stand's clock moved to that day: a void is dated today or later. */
+async function voided(call: (method: string, input?: object) => Promise<any>, invoice: any, on: string, travel?: (day: string) => Promise<void>) {
+  await travel?.(on);
   const input = { id: invoice.id.slice("manual:".length), on, reason: "Выставлен по ошибке" };
   const { token } = await call("invoices.previewVoid", input);
   await call("invoices.void", { requestId: randomUUID(), ...input, confirmation: token });
@@ -47,19 +49,19 @@ async function file(call: (method: string, input?: object) => Promise<any>, year
 }
 
 test("аннулирование в том же квартале: 303 неттируется, строки 349 нет", async t => {
-  const { call, issue } = await settlementStand(t, []);
+  const { call, issue, travel } = await settlementStand(t, []);
   const invoice = await issue("72", "2026-10-05", [{ description: "Работы", minor: "100000", vat: "eu_b2b" }]);
-  await voided(call, invoice, "2026-11-02");
+  await voided(call, invoice, "2026-11-02", travel);
   const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(sales(fourth), [["2026-10-05", "eu_b2b", "100000", "0", null], ["2026-11-02", "eu_b2b", "-100000", "0", null]]);
   assert.deepEqual(fourth.form349, { needed: false, rows: [], notes: ["Контрагентов из ЕС в квартале нет: 349 не нужна."] });
 });
 
 test("аннулирование позже, исходный квартал не подан: он показывается уменьшенным, в квартале аннулирования ничего", async t => {
-  const { call, issue } = await settlementStand(t, []);
+  const { call, issue, travel } = await settlementStand(t, []);
   const invoice = await issue("73", "2026-09-15", [{ description: "Работы на месте", minor: "50000", vat: "domestic" },
     { description: "Удалённо", minor: "30000", vat: "client" }]);
-  await voided(call, invoice, "2026-10-05");
+  await voided(call, invoice, "2026-10-05", travel);
   const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
   assert.deepEqual(sales(third), [
     ["2026-09-15", "domestic", "50000", "10500", null], ["2026-09-15", "domestic", "-50000", "-10500", null],
@@ -70,12 +72,12 @@ test("аннулирование позже, исходный квартал н�
 });
 
 test("аннулирование позже, исходный квартал подан (303 и 349): он не меняется; в квартале аннулирования — отрицательная продажа в 303 и rectificación в 349", async t => {
-  const { call, issue } = await settlementStand(t, []);
+  const { call, issue, travel } = await settlementStand(t, []);
   const invoice = await issue("74", "2026-09-15", [{ description: "Работы на месте", minor: "50000", vat: "domestic" },
     { description: "Удалённо", minor: "30000", vat: "client" }]);
   await file(call, 2026, 3, ["303", "349"]);
   const before = await call("spainTax.quarter", { year: 2026, quarter: 3 });
-  await voided(call, invoice, "2026-10-20");
+  await voided(call, invoice, "2026-10-20", travel);
   const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
   assert.deepEqual([third.rows, third.form349], [before.rows, before.form349]);
   assert.deepEqual(third.form349.rows, [{ key: "S", country: "DE", vatNumber: "DE999999999", name: "Синтетический клиент", baseMinor: "30000" }]);
@@ -88,11 +90,11 @@ test("аннулирование позже, исходный квартал п�
 });
 
 test("подана только 349: 303 исходного квартала не подана — уменьшается там; 349 — rectificación в квартале аннулирования", async t => {
-  const { call, issue } = await settlementStand(t, []);
+  const { call, issue, travel } = await settlementStand(t, []);
   const invoice = await issue("75", "2026-09-15", [{ description: "Работы на месте", minor: "50000", vat: "domestic" },
     { description: "Удалённо", minor: "30000", vat: "client" }]);
   await file(call, 2026, 3, ["349"]);
-  await voided(call, invoice, "2026-10-20");
+  await voided(call, invoice, "2026-10-20", travel);
   const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
   assert.deepEqual(sales(third), [
     ["2026-09-15", "domestic", "50000", "10500", null], ["2026-09-15", "domestic", "-50000", "-10500", null],
@@ -110,14 +112,14 @@ test("подана только 349: 303 исходного квартала н�
 });
 
 test("подана только 303: 349 исходного квартала не подана — показана уменьшенной, rectificación нет; 303 — отрицательная продажа в квартале аннулирования", async t => {
-  const { call, issue } = await settlementStand(t, []);
+  const { call, issue, travel } = await settlementStand(t, []);
   const invoice = await issue("76", "2026-09-15", [{ description: "Работы на месте", minor: "50000", vat: "domestic" },
     { description: "Удалённо", minor: "30000", vat: "client" }, { description: "Ещё", minor: "20000", vat: "eu_b2b" }]);
   const other = await issue("77", "2026-09-20", [{ description: "Работы", minor: "10000", vat: "eu_b2b" }]);
   void other;
   await file(call, 2026, 3, ["303"]);
   const before = await call("spainTax.quarter", { year: 2026, quarter: 3 });
-  await voided(call, invoice, "2026-10-20");
+  await voided(call, invoice, "2026-10-20", travel);
   const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
   assert.deepEqual(third.boxes, before.boxes);
   assert.deepEqual(third.form349.rows, [{ key: "S", country: "DE", vatNumber: "DE999999999", name: "Синтетический клиент", baseMinor: "10000" }]);
@@ -133,17 +135,44 @@ test("подана только 303: 349 исходного квартала н�
 });
 
 test("повторная rectificación одного квартала — от последнего заявленного: 500 → 200, затем 200 → 0", async t => {
-  const { call, issue } = await settlementStand(t, []);
+  const { call, issue, travel } = await settlementStand(t, []);
   const first = await issue("78", "2026-08-10", [{ description: "Работы", minor: "30000", vat: "eu_b2b" }]);
   const second = await issue("79", "2026-09-10", [{ description: "Работы", minor: "20000", vat: "eu_b2b" }]);
   await file(call, 2026, 3, ["303", "349"]);
-  await voided(call, first, "2026-11-05");
+  await voided(call, first, "2026-11-05", travel);
   const fix = (declaredMinor: string, correctedMinor: string) => [{ key: "S", country: "DE", vatNumber: "DE999999999",
     name: "Синтетический клиент", year: 2026, period: "3T", declaredMinor, correctedMinor }];
   assert.deepEqual((await call("spainTax.quarter", { year: 2026, quarter: 4 })).form349.rectifications, fix("50000", "20000"));
   await file(call, 2026, 4, ["303", "349"]);
-  await voided(call, second, "2027-02-03");
+  await voided(call, second, "2027-02-03", travel);
   assert.deepEqual((await call("spainTax.quarter", { year: 2027, quarter: 1 })).form349.rectifications, fix("20000", "0"));
   // The earlier rectification stays as filed.
   assert.deepEqual((await call("spainTax.quarter", { year: 2026, quarter: 4 })).form349.rectifications, fix("50000", "20000"));
+});
+
+test("аннулирование не меняет поданный период задним числом: 349 III подана — датой 25.09 отказ; датой в IV — rectificación, III не меняется", async t => {
+  const { call, issue, travel } = await settlementStand(t, [], "2026-11-10T10:00:00Z");
+  const invoice = await issue("80", "2026-09-10", [{ description: "Работы", minor: "60000", vat: "eu_b2b" }]);
+  await file(call, 2026, 3, ["349"]);
+  const before = await call("spainTax.quarter", { year: 2026, quarter: 3 });
+  const input = { id: invoice.id.slice("manual:".length), on: "2026-09-25", reason: "Выставлен по ошибке" };
+  await assert.rejects(call("invoices.previewVoid", input),
+    { code: "invalid", message: "Дата аннулирования раньше сегодняшнего дня (10.11.2026): прошедший период задним числом не меняется." });
+  await voided(call, invoice, "2026-11-10", travel);
+  const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
+  // The filed 349 of III does not change; the unfiled 303 of III shows the base lowered (filed is per model).
+  assert.deepEqual(third.form349, before.form349);
+  assert.deepEqual(sales(third), [["2026-09-10", "eu_b2b", "60000", "0", null], ["2026-09-10", "eu_b2b", "-60000", "0", null, "303"]]);
+  assert.deepEqual((await call("spainTax.quarter", { year: 2026, quarter: 4 })).form349.rectifications, [{ key: "S", country: "DE",
+    vatNumber: "DE999999999", name: "Синтетический клиент", year: 2026, period: "3T", declaredMinor: "60000", correctedMinor: "0" }]);
+});
+
+test("аннулирование датой внутри поданного квартала будущей подачи невозможно: подан IV — дата не раньше 01.01.2027", async t => {
+  const { call, issue, travel } = await settlementStand(t, [], "2026-12-20T10:00:00Z");
+  const invoice = await issue("81", "2026-12-01", [{ description: "Работы", minor: "60000", vat: "eu_b2b" }]);
+  await file(call, 2026, 4, ["303"]);
+  const input = { id: invoice.id.slice("manual:".length), on: "2026-12-20", reason: "Выставлен по ошибке" };
+  await assert.rejects(call("invoices.previewVoid", input),
+    { code: "invalid", message: "IV квартал 2026 подан (303): аннулирование — датой не раньше 01.01.2027, правкой в квартале аннулирования." });
+  await voided(call, invoice, "2027-01-02", travel);
 });

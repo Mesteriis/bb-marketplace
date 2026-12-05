@@ -62,7 +62,8 @@ test("переплата: счёт 1 000, платёж 1 200 → аванс 200;
 });
 
 test("аннулирование: исходный счёт не изменён, сторно в регистре, остаток 0; оплаченный — отказ, пока оплата не отвязана; отвязка — сторно", async t => {
-  const { call, issue, pay } = await settlementStand(t, [{ id: "r", date: "2026-12-08", amount: "400.00" }]);
+  // The stand's clock: 09.12.2026 — a void is dated today or later.
+  const { call, issue, pay } = await settlementStand(t, [{ id: "r", date: "2026-12-08", amount: "400.00" }], "2026-12-09T10:00:00Z");
   const invoice = await issue("31", "2026-12-04", [{ description: "Работы", minor: "50000" }]);
   const id = invoice.id.slice("manual:".length);
   const { payment } = await pay("r", [{ invoiceId: invoice.id, minor: "40000" }]);
