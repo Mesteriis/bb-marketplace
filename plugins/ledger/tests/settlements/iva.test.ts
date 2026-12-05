@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { createTimeStore } from "../../src/adapters/bb/time/store.ts";
+import { extractText, getDocumentProxy } from "unpdf";
 import { settlementStand } from "./fixture.ts";
 import { legacyArchive, seedLegacy } from "./legacy-seed.ts";
 
@@ -125,4 +126,28 @@ test("налоговый аудит 18: аванс 121,00 € клиента с 
   // The quarter of the receipt only: the third has no advance.
   const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
   assert.deepEqual(third.issues.filter((issue: string) => issue.startsWith("Не учтено: авансы")), []);
+});
+
+test("налоговый аудит 24: удержание IRPF 15 % по договору — 1 000 + 210 − 150 = 1 060 к оплате; оплата 1 060 закрывает счёт, доход 130 — 1 000", async t => {
+  const { call, issue, pay } = await spanishStand(t, [{ id: "r1", date: "2026-12-10", amount: "1060.00" }]);
+  const contract = { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" } };
+  // Not set: the preview says so, the invoice goes without a retention once the owner confirms.
+  const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields: { clientId: "client", contractId: "deal", issuedOn: "2026-12-01",
+    period: null, currency: "EUR", note: "", lines: [{ description: "Honorarios", minor: "100000", vat: "domestic", rate: "21" }] } });
+  assert.deepEqual((await call("invoices.previewIssue", { id: draft.id.slice("manual:".length) })).warnings,
+    ["Удержание IRPF по договору не задано: клиент-предприниматель в Испании удерживает его с гонорара (15 %, 7 % в первые годы — ст. 95 RIRPF). "
+      + "Задайте ставку в карточке договора или выпустите без удержания."]);
+  await call("registry.update", { ...contract, irpfRetention: "15" });
+  const invoice = await issue("2026-12-01", [{ description: "Honorarios", minor: "100000", vat: "domestic", rate: "21" }]);
+  assert.deepEqual([invoice.totalMinor, invoice.retention], ["106000", { rate: "15", minor: "15000" }]);
+  const printed = await call("invoices.print", { id: invoice.id });
+  const { text: pages } = await extractText(await getDocumentProxy(new Uint8Array(Buffer.from(printed.contentBase64, "base64"))), { mergePages: true });
+  const lines = String(pages).split("\n").map(line => line.trim());
+  for (const line of ["Base imponible total: 1000,00 EUR", "Cuota de IVA: 210,00 EUR", "Total factura: 1210,00 EUR", "Retención IRPF 15 %: -150,00 EUR",
+    "Total a pagar: 1060,00 EUR"]) assert.ok(lines.includes(line), line);
+  await pay("r1", [{ invoiceId: invoice.id, minor: "106000" }]);
+  assert.deepEqual((await call("settlements.balances")).map((row: any) => row.minor), ["0"]);
+  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", minor: "100000" }]);
+  const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(fourth.rows.filter((row: any) => row.kind === "sale").map((row: any) => [row.baseMinor, row.outputMinor]), [["100000", "21000"]]);
 });

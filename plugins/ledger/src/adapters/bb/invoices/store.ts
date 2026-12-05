@@ -5,7 +5,7 @@ import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { requireIssueDay as requireSharedIssueDay, requireOperationDay } from "./issue-day.ts";
 import { issueTimingWarnings } from "../../../core/invoices/issue-timing.ts";
 import {
-  invoiceRectification, invoiceVoid, lineVatOf, minorText, manualInvoice, manualInvoiceFields, manualView, rectificationAmount, type InvoiceView, type ManualInvoice, type ManualInvoiceFields,
+  invoiceRectification, invoiceTotal, invoiceVoid, lineVatOf, minorText, manualInvoice, retentionOf, manualInvoiceFields, manualView, rectificationAmount, type InvoiceView, type ManualInvoice, type ManualInvoiceFields,
 } from "../../../core/invoices/model.ts";
 import { calculationTotal } from "../../../core/billing/calculation.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
@@ -77,12 +77,22 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
   }
 
 
+  /** The contract's IRPF retention rate (tax audit 24); null — not set. */
+  function contractRetention(contractId: string) {
+    const row = db.prepare("SELECT json_extract(body, '$.irpfRetention') AS rate FROM ledger_registry_records WHERE kind='contract' AND id=?").get(contractId);
+    const rate = row?.rate;
+    return rate === "15" || rate === "7" ? rate : null;
+  }
+
   /** Whether the invoice is due later than it is issued (art. 11 RD 1619/2012): to a business or professional, or a person. */
   function timingWarnings(invoice: ManualInvoice) {
     const client = db.prepare("SELECT body FROM ledger_registry_records WHERE kind='client' AND id=?").get(invoice.fields.clientId);
     const kind = client ? (JSON.parse(String(client.body)) as { taxKind?: string }).taxKind : undefined;
-    return issueTimingWarnings({ issuedOn: invoice.fields.issuedOn, operationOn: invoice.fields.operationOn, period: invoice.fields.period,
-      business: kind === undefined || kind.endsWith("_business") });
+    const retention = kind === "es_business" && !contractRetention(invoice.fields.contractId)
+      ? ["Удержание IRPF по договору не задано: клиент-предприниматель в Испании удерживает его с гонорара (15 %, 7 % в первые годы — ст. 95 RIRPF). "
+        + "Задайте ставку в карточке договора или выпустите без удержания."] : [];
+    return [...issueTimingWarnings({ issuedOn: invoice.fields.issuedOn, operationOn: invoice.fields.operationOn, period: invoice.fields.period,
+      business: kind === undefined || kind.endsWith("_business") }), ...retention];
   }
 
   /** A rectification on a part: issued, not voided, lines kept ≥ 0, dated as a void (never behind a filed period). */
@@ -91,6 +101,9 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
     if (voidOf(invoice.id)) throw new SettlementError("conflict", "Счёт уже аннулирован.");
     if (view(invoice).state === "void") throw new SettlementError("conflict", "Счёт уже исправлен до нуля: исправлять нечего.");
     if (on < invoice.fields.issuedOn) throw new SettlementError("invalid", "Дата исправления раньше даты счёта.");
+    if (invoice.retention) {
+      throw new SettlementError("invalid", "У счёта удержание IRPF: исправление на часть пока не выпускается — аннулируйте счёт и выпустите верный.");
+    }
     requireVoidDay(invoice.fields.issuedOn, on);
     if (!reason.trim()) throw new SettlementError("invalid", "Укажите причину исправления.");
     const earlier = rectificationsOf(invoice.id).flatMap(row => row.lines);
@@ -315,8 +328,10 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         const number = series.take(invoice.fields.contractId, year);
         // The IVA of each line is fixed now: a later change of the client's type does not touch an issued invoice.
         // The parties are fixed now too (K1 audit): the forms and the IVA quarters read them, never the registry later.
+        const rate = contractRetention(invoice.fields.contractId);
         const issued = manualInvoice.parse({ ...invoice, state: "issued", issuedAt: now(), issuedBy: actor.id, number,
-          vat: lineVatOf(invoice, domesticClients(db)(invoice.fields.clientId)), parties: prints.snapshot(view(invoice)) });
+          vat: lineVatOf(invoice, domesticClients(db)(invoice.fields.clientId)), parties: prints.snapshot(view(invoice)),
+          ...rate ? { retention: { rate, minor: retentionOf(invoiceTotal(invoice.fields.lines), rate) } } : {} });
         rewrite.run(issued.state, JSON.stringify(issued), id);
         postSettlements(db, now());
         // K1c: the printed invoice is made now, in the issue's transaction: if it cannot be made, nothing is issued.

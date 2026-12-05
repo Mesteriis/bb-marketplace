@@ -64,6 +64,7 @@ function lineRows(invoice: InvoiceView, parties: FormParties) {
 /** The invoice: number and series, date, parties, lines with base and IVA or its reason, totals. */
 export function invoiceForm(invoice: InvoiceView, parties: FormParties) {
   const base = invoice.baseMinor ?? invoice.totalMinor;
+  const retained = invoice.retention?.minor ?? "0";
   return [
     "FACTURA",
     `Número: ${invoice.reference ?? invoice.number}`,
@@ -78,8 +79,11 @@ export function invoiceForm(invoice: InvoiceView, parties: FormParties) {
     ...lineRows(invoice, parties),
     "",
     `Base imponible total: ${money(base, invoice.currency)}`,
-    `Cuota de IVA: ${money((BigInt(invoice.totalMinor) - BigInt(base)).toString(), invoice.currency)}`,
-    `Total factura: ${money(invoice.totalMinor, invoice.currency)}`,
+    `Cuota de IVA: ${money((BigInt(invoice.totalMinor) + BigInt(retained) - BigInt(base)).toString(), invoice.currency)}`,
+    `Total factura: ${money((BigInt(invoice.totalMinor) + BigInt(retained)).toString(), invoice.currency)}`,
+    // The client's IRPF retention (tax audit 24): withheld from the fee, paid by the client to the treasury.
+    ...invoice.retention ? [`Retención IRPF ${invoice.retention.rate} %: -${money(invoice.retention.minor, invoice.currency)}`,
+      `Total a pagar: ${money(invoice.totalMinor, invoice.currency)}`] : [],
     ...invoice.note ? ["", `Nota: ${invoice.note}`] : [],
     ...parties.payment && (parties.payment.iban || parties.payment.dueOn) ? ["", "Forma de pago: transferencia bancaria",
       ...parties.payment.iban ? [`IBAN: ${parties.payment.iban}`] : [], ...parties.payment.bic ? [`BIC: ${parties.payment.bic}`] : [],

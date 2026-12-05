@@ -107,6 +107,17 @@ export const invoiceParties = z.strictObject({
 });
 export type InvoiceParties = z.output<typeof invoiceParties>;
 
+/** The client's IRPF retention on a professional's fee (RIRPF art. 95): 15 %, or 7 % in the first years. */
+export const retentionRates = ["15", "7"] as const;
+export const retentionRate = z.enum(retentionRates);
+export const invoiceRetention = z.strictObject({ rate: retentionRate, minor: z.string().regex(/^(0|[1-9][0-9]{0,10})$/) });
+export type InvoiceRetention = z.output<typeof invoiceRetention>;
+
+/** The retention of a base at a rate, rounded to the cent half away from zero (as IVA). */
+export function retentionOf(baseMinor: string, rate: (typeof retentionRates)[number]) {
+  return ((BigInt(baseMinor) * BigInt(rate) + 50n) / 100n).toString();
+}
+
 export const manualInvoice = z.strictObject({
   id: z.uuid(), state: z.enum(["draft", "issued"]), revision: z.int().positive(), fields: storedInvoiceFields,
   /** The number Ledger gave at issue (K1b); absent on a draft and on an invoice of K1. */
@@ -116,6 +127,8 @@ export const manualInvoice = z.strictObject({
   vat: z.array(lineVat).max(100).optional(),
   /** The parties at issue (K1 audit); absent on a draft and on an invoice issued before. */
   parties: invoiceParties.optional(),
+  /** The client's IRPF retention fixed at issue by the contract's rate (tax audit 24); the client pays the rest. */
+  retention: invoiceRetention.optional(),
 }).refine(value => value.state === "draft" || value.vat?.length === value.fields.lines.length, { message: "У выпущенного счёта нет IVA строк." });
 export type ManualInvoice = z.output<typeof manualInvoice>;
 
@@ -191,8 +204,10 @@ export const invoiceView = z.strictObject({
     compensation: z.strictObject({ projectId: z.string(), expenseId: z.string() }).optional(),
     /** Spanish IVA of the line: the rate and the sum (fixed at issue; estimated on a draft). */
     rate: vatRate.nullable().optional(), vatMinor: z.string().optional() })), note: z.string().nullable(),
-  /** The base before IVA when the total holds Spanish IVA. */
+  /** The base before IVA when the total holds Spanish IVA or a retention. */
   baseMinor: z.string().optional(),
+  /** The client's IRPF retention (tax audit 24): `totalMinor` is what the client pays — base + IVA − retention. */
+  retention: invoiceRetention.optional(),
   files: z.int().nonnegative(), revision: z.int().nonnegative(),
   /** An invoice of a month's calculation replaced by the one issued for a newer version: its payments move there. */
   replacedBy: z.string().optional(),
@@ -249,7 +264,7 @@ export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, f
     ...reference ? { reference } : {},
     year: Number(fields.issuedOn.slice(0, 4)), issuedOn: fields.issuedOn, dated: "issued", period: fields.period, currency: fields.currency,
     ...fields.operationOn ? { operationOn: fields.operationOn } : {},
-    totalMinor: (base + iva).toString(), state: voided || last ? "void" : invoice.state,
+    totalMinor: (base + iva - BigInt(invoice.retention?.minor ?? "0")).toString(), state: voided || last ? "void" : invoice.state,
     voided: voided ? { id: voided.id, on: voided.on, reason: voided.reason,
       ...voided.number ? { reference: formatInvoiceNumber({ ...voided.number, rectification: true }) } : {},
       ...voided.amountMinor ? { amountMinor: voided.amountMinor } : {} }
@@ -259,7 +274,8 @@ export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, f
       ...line.calculation ? { calculation: line.calculation } : {},
       ...line.compensation ? { compensation: line.compensation } : {},
       ...vat[index].rate ? { rate: vat[index].rate, vatMinor: vat[index].vatMinor } : {} })),
-    note: fields.note || null, files, revision: invoice.revision, ...iva ? { baseMinor: base.toString() } : {},
+    note: fields.note || null, files, revision: invoice.revision, ...iva || invoice.retention ? { baseMinor: base.toString() } : {},
+    ...invoice.retention ? { retention: invoice.retention } : {},
     ...rectifications.length ? { rectifications: rectifications.map(row => ({ id: row.id, reference: formatInvoiceNumber({ ...row.number, rectification: true }),
       on: row.on, reason: row.reason, amountMinor: row.amountMinor, lines: row.lines })) } : {},
   };
