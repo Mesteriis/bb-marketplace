@@ -98,6 +98,42 @@ export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
       return write(invoiceId, kind, on, planned.content, actor, requestId);
     },
     /**
+     * Receipts of the earlier bank reconciliation's links (K1c): each link standing on an invoice with a series number
+     * gets one, in the order of the payments' dates, once — a document already written keeps its number. The rest
+     * after it is the invoice's rest in the register by that date.
+     */
+    legacyReceipts(actor: { id: string }, moves: () => readonly { invoiceId: string | null; date: string; minor: string }[], newId: () => string) {
+      if (!tableExists(db, "ledger_bank_payments") || !tableExists(db, "ledger_bank_operations")) return [];
+      const written = new Set(tableExists(db, invoiceDocumentsTable) ? db.prepare(`SELECT json_extract(body, '$.content.operation.account') AS account,
+          json_extract(body, '$.content.operation.id') AS id FROM ${invoiceDocumentsTable} WHERE json_extract(body, '$.kind')='receipt'
+          AND json_extract(body, '$.content.legacy')=1`).all().map(row => `${String(row.account)}\u0000${String(row.id)}`) : []);
+      const catalog = readInvoiceCatalog(db);
+      const byKey = new Map(catalog.invoices.map(row => [row.id, row]));
+      const created: InvoiceDocument[] = [];
+      let all: readonly { invoiceId: string | null; date: string; minor: string }[] | null = null;
+      for (const row of db.prepare(`SELECT p.account, p.id, p.archive, p.year, p.number, p.net_minor, p.fee_minor, p.receipt, b.date, b.currency
+        FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id) ORDER BY b.date, p.account, p.id`).all()) {
+        const key = `${String(row.account)}\u0000${String(row.id)}`;
+        if (written.has(key)) continue;
+        let issued: { contractId: string; month: string; version: number } | undefined;
+        try {
+          issued = (JSON.parse(String(row.receipt)) as { issued?: typeof issued }).issued;
+        } catch {
+          issued = undefined;
+        }
+        const invoiceId = issued ? `ledger:${issued.contractId}:${issued.month}:${issued.version}` : `imported:${String(row.archive)}:${Number(row.year)}:${String(row.number)}`;
+        const invoice = byKey.get(invoiceId);
+        if (!invoice?.reference || !parseInvoiceNumber(invoice.reference)) continue;
+        all ??= moves();
+        const date = String(row.date);
+        const rest = all.filter(move => move.invoiceId === invoiceId && move.date <= date).reduce((sum, move) => sum + BigInt(move.minor), 0n);
+        const minor = (BigInt(String(row.net_minor)) + BigInt(String(row.fee_minor))).toString();
+        created.push(write(invoiceId, "receipt", date, { legacy: true, operation: { account: String(row.account), id: String(row.id) }, date,
+          currency: String(row.currency), minor, restAfterMinor: rest.toString() }, actor, newId()));
+      }
+      return created;
+    },
+    /**
      * Receipts of a payment just linked: one per invoice it pays that has a series number — the date, the sum, the
      * invoice's rest after it. Invoices without a series number get none.
      */

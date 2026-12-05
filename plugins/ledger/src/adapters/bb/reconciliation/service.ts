@@ -20,7 +20,9 @@ import { invoiceTablesDdl } from "../invoices/schema.ts";
 import { settlementTablesDdl } from "../settlements/schema.ts";
 import { settlementLinked, settlementLinkedSql } from "../settlements/linked.ts";
 import { legacyInvoiceId, legacySplit, legacyStandingSql, legacyUnlinked, registerInvoice, writeLegacyTerms } from "../settlements/legacy.ts";
-import { postSettlements } from "../settlements/register.ts";
+import { postSettlements, storedMoves } from "../settlements/register.ts";
+import { randomUUID } from "node:crypto";
+import { openInvoiceDocuments } from "../invoices/documents.ts";
 import type { LegacyTerms } from "../../../core/settlements/contract.ts";
 import { maskCards } from "../../../core/accounts/statement.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -405,10 +407,10 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
         const receipt = { ...proposal, reason: expected };
         storePayment.run(key.account, key.id, invoice.archive, invoice.year, invoice.number,
           proposal.payment.netMinor, feeMinor, token, JSON.stringify(receipt));
-        if (terms) {
-          writeLegacyTerms(db, key.account, key.id, terms);
-          postSettlements(db, new Date().toISOString());
-        }
+        if (terms) writeLegacyTerms(db, key.account, key.id, terms);
+        postSettlements(db, new Date().toISOString());
+        // K1c: the link's receipt at its invoice when the invoice has a series number.
+        openInvoiceDocuments(db, () => new Date().toISOString()).legacyReceipts({ id: "ledger" }, () => storedMoves(db), randomUUID);
         return receipt;
       });
     },
