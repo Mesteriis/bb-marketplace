@@ -279,3 +279,30 @@ test("постоянный отказ BB: не больше трёх попыт�
   assert.deepEqual(attempts.map(row => JSON.parse(row.detail)), [{ hidden: ["main-1", "thread-1"], failed: ["thread-2"] },
     { hidden: [], failed: ["thread-2"] }, { hidden: [], failed: ["thread-2"] }]);
 });
+
+test("разовое скрытие: показ включён до такта — старые треды не скрываются и не открепляются, скрытие выполнено; включён после — показывает снова", async t => {
+  const before = await radarProfile(t);
+  await before.configure({ showThreads: true });
+  await before.fullRun([lowValueLaw()]);
+  asEarlierForm(before);
+  const { settings } = await before.call("radar.runs");
+  await before.call("radar.saveSettings", { ...settings, showThreads: true });
+  const shownUpdates = before.updates.length;
+  await before.harness.behavior.runSchedule("radar-watch");
+  await before.harness.behavior.runSchedule("radar-watch");
+  assert.deepEqual([before.updates.slice(shownUpdates).filter(row => row.visibility === "hidden"), before.unpinned], [[], []]);
+  const done = before.db.prepare("SELECT detail FROM ledger_radar_journal WHERE action='radar.threadsHidden'").all() as { detail: string }[];
+  assert.deepEqual(done.map(row => JSON.parse(row.detail)), [{ hidden: 0, gaveUp: [], skipped: "showThreads" }]);
+});
+
+test("разовое скрытие: такт раньше включения показа — скрыты; включение показа делает их видимыми", async t => {
+  const radar = await radarProfile(t);
+  await radar.configure({ showThreads: true });
+  await radar.fullRun([lowValueLaw()]);
+  asEarlierForm(radar);
+  await radar.harness.behavior.runSchedule("radar-watch");
+  assert.deepEqual([[...radar.hidden].sort(), radar.unpinned], [["main-1", "thread-1", "thread-2"], ["main-1"]]);
+  const { settings } = await radar.call("radar.runs");
+  assert.deepEqual((await radar.call("radar.saveSettings", { ...settings, showThreads: true })).visibility, { updated: 3, failed: 0 });
+  assert.deepEqual([...radar.hidden], []);
+});

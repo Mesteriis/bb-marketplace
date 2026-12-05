@@ -67,6 +67,11 @@ function income(row: Condition & { fact: keyof typeof incomeLabels }, profile: A
   const gap = incomeGap(row.fact, year, profile);
   if (gap) return unknown(gap);
   const result = threshold(range, row.op, Number(row.value), label);
+  // The owner's word beside Ledger's figure: a threshold decides only when both lie on the same side of it.
+  if (row.fact === "household_income" && year.ownerFigure && result.status !== "unknown") {
+    const word = threshold(year.ownerFigure, row.op, Number(row.value), label);
+    if (word.status !== result.status) return unknown("анкета и расчёт Ledger расходятся относительно порога");
+  }
   // To date only the turnover cannot fall: «at least» on it holds; anything else waits for the year's end.
   const settled = row.fact === "turnover" && row.op === "gte";
   return year.state === "estimate" && result.status === "met" && !settled ? unknown(`${label} за ${year.year} год — оценка: год не завершён`) : result;

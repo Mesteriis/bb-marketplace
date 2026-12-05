@@ -233,3 +233,13 @@ test("«IRPF» завис: через тайм-аут год — «расчёт 
   const profile = agentProfile({ questionnaire: questionnaire(), family, rentMonthlyMinor: null, today: "2026-12-05", calculations });
   assert.deepEqual(profileGaps(profile), ["расчёт 2025 года (не ответил)", "доход семьи за 2025 год"]);
 });
+
+test("анкета и расчёт Ledger по разные стороны порога — нет данных при любом расхождении; по одну сторону — решает", () => {
+  const opposite = withYears(counted({ ownBaseMinor: "2400000" }), { income: { year: 2025, minor: "2800000" } });
+  assert.equal(opposite.income.previous.discrepancy, false);
+  assert.deepEqual(statuses(matchConditions([income("lte", "2529300", 2025)], opposite)),
+    [["unknown", "анкета и расчёт Ledger расходятся относительно порога"]]);
+  const same = withYears(counted({ ownBaseMinor: "2400000" }), { income: { year: 2025, minor: "2200000" } });
+  assert.deepEqual(statuses(matchConditions([income("lte", "2529300", 2025), income("gte", "3000000", 2025)], same)),
+    [["met", null], ["unmet", null]]);
+});

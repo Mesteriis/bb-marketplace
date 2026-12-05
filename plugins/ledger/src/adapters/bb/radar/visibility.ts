@@ -63,6 +63,11 @@ export async function hideEarlierThreads(store: RadarStore, update: VisibilityUp
   store.noteEarlierThreads();
   const plan = earlierPlan(store);
   if (!plan) return null;
+  // The owner turned «show the threads» on before the tick: the earlier threads stay as they are, the hiding is done.
+  if (store.settings().showThreads) {
+    store.record("radar", doneAction, { hidden: 0, gaveUp: [], skipped: "showThreads" });
+    return { hidden: 0, failed: 0 };
+  }
   const hidden: string[] = [];
   const failed: string[] = [];
   for (const threadId of plan.left) {
