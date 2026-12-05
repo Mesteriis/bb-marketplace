@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Slices 3 to 5 run against a live Gitea 1.22.6; two fixes. Срезы 3–5 прогнаны на живом Gitea 1.22.6; две правки.
+
+- **A clean pull request no longer reads as conflicting on Gitea.** Gitea answers `mergeable: false` for about a second while it re-checks a branch (after the base moved), as it does for a conflict. The detail re-reads up to three times and only a `false` that stays is a conflict; before, the page showed a conflict and the watch told the thread "The branch conflicts" wrongly.
+- **Update branch on a Gitea branch that is already current.** Gitea answers 500 `HeadBranch of PR n is up to date`, which was an unknown outcome. The pull request's `merge_base` is read first; equal to the base's head means nothing is sent and the answer is completed with a note.
+- Confirmed on the live server and written down in CONTRACTS.md ("Checked on a live Gitea 1.22.6"): create with draft and reviewers, merge now (merge, squash, rebase, with and without branch removal), auto-merge and its cancel, update branch, conflicts, stale head, the watch's news. Corrected: Gitea answers 201 to an auto-merge that is ready and merges within seconds; with no check ever reported the scheduled merge waits for the first status. GitHub, GitLab and Azure were not run live.
+
 ## 0.24.0 — 2026-12-05
 
 Warnings about risks in a diff: hidden direction characters and weakened tests. Предупреждения о рисках в diff: скрытые символы направления и ослабленные тесты.

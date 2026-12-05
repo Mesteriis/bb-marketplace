@@ -10,6 +10,8 @@ import { array, client, object, segment, sha, text, type Json } from "../../prov
 import { inBatches } from "../inbox/shared.ts";
 import { ownLinks, repoParts } from "./shared.ts";
 
+/** Waits (ms) before each re-read of a pull request that Gitea says is not mergeable. */
+const checkingRecheck = [400, 800, 1600];
 const reviewState: Record<string, string> = {APPROVED: "APPROVED", REQUEST_CHANGES: "CHANGES_REQUESTED", COMMENT: "COMMENTED"};
 const reviewEvent = {COMMENT: "COMMENT", APPROVE: "APPROVED", REQUEST_CHANGES: "REQUEST_CHANGES"} as const;
 const statusOf = (state: string): CheckStatus => ["failure", "error"].includes(state) ? "failing" : state === "success" ? "passing" : state === "pending" ? "pending" : "skipped";
@@ -34,7 +36,8 @@ function patches(diff: string): Map<string, string> {
  * Gitea pull requests. Review comments have no thread object: comments on the same file, line and side form one
  * thread named by its first comment, which replies and resolution address. A range is anchored on its last line.
  */
-export function giteaReview(account: Account, token: string, path: string, send: typeof fetch = fetch): PullReview {
+export function giteaReview(account: Account, token: string, path: string, send: typeof fetch = fetch,
+  wait: (ms: number) => Promise<void> = ms => new Promise(done => setTimeout(done, ms))): PullReview {
   const [owner, name] = repoParts(path);
   const http = client(account, token, send);
   const repo = "/api/v1/repos/" + segment(owner) + "/" + segment(name);
@@ -42,7 +45,7 @@ export function giteaReview(account: Account, token: string, path: string, send:
   return {
     async detail(number) {
       // Only the pull request itself is required; each other part degrades to a notice on its own.
-      const [raw, ...parts] = await Promise.all([
+      const [first, ...parts] = await Promise.all([
         get("/pulls/" + number).then(object),
         partial(get("/issues/" + number + "/comments?limit=100").then(array), [] as unknown[], code => "Comments could not be read (" + code + ")."),
         partial(get("/pulls/" + number + "/reviews?limit=100").then(array), [] as unknown[], code => "Reviews could not be read (" + code + ")."),
@@ -52,6 +55,15 @@ export function giteaReview(account: Account, token: string, path: string, send:
       ] as const);
       const [{value: comments}, {value: reviews}, {value: commits}, {value: viewer}] = parts;
       const notices = parts.flatMap(part => part.notice ? [part.notice] : []);
+      // Gitea says `mergeable: false` while it is still checking a branch (after the base moved, say) as it does for a conflict:
+      // a clean pull request showed false for a second or so on the stand. A read that says false is repeated a few times, and
+      // only one that stays false is a conflict.
+      let raw = first;
+      for (const pause of checkingRecheck) {
+        if (raw.mergeable !== false || raw.merged === true || raw.state !== "open") break;
+        await wait(pause);
+        raw = await get("/pulls/" + number).then(object);
+      }
       const head = sha(object(raw.head).sha);
       const author = text(object(raw.user).login) || "ghost";
       const reviewRows = reviews.map(object).filter(row => row.state !== "PENDING" && row.state !== "REQUEST_REVIEW");
@@ -153,7 +165,15 @@ export function giteaReview(account: Account, token: string, path: string, send:
           return {outcome: merged ? "completed" : "accepted"};
         }
         case "cancelAutoMerge": await write("DELETE", pull + "/merge"); break;
-        case "updateBranch": await write("POST", pull + "/update?style=" + (action.style ?? "merge")); break;
+        case "updateBranch": {
+          // Gitea answers a branch that is already current with 500 "HeadBranch of PR n is up to date", which a write cannot tell
+          // from a failure. Its merge base is the base's head exactly when nothing is left to bring in, so nothing is sent then.
+          const now = await get(pull).then(object, () => ({} as Json));
+          const mergeBase = sha(now.merge_base);
+          if (mergeBase && mergeBase === sha(object(now.base).sha)) return {outcome: "completed", note: "The branch was already up to date with its base; nothing was sent."};
+          await write("POST", pull + "/update?style=" + (action.style ?? "merge"));
+          break;
+        }
         case "deleteComment":
           if (action.threadId !== null) throw new Error("PROVIDER_UNSUPPORTED");
           await write("DELETE", "/issues/comments/" + segment(action.commentId));

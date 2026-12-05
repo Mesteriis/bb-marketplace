@@ -156,7 +156,7 @@ test("Gitea: a scheduled merge is cancelled by DELETE, the branch is updated in 
   const api = giteaReview(gt, token, "o/r", send);
   assert.deepEqual(await api.act(7, {kind: "cancelAutoMerge"}, detail()), {outcome: "completed"});
   assert.deepEqual(await api.act(7, {kind: "updateBranch", style: "rebase"}, detail()), {outcome: "completed"});
-  assert.deepEqual(shape().map(call => call.slice(0, 2)), [["DELETE", repo + "/pulls/7/merge"], ["POST", repo + "/pulls/7/update?style=rebase"]]);
+  assert.deepEqual(shape().map(call => call.slice(0, 2)), [["DELETE", repo + "/pulls/7/merge"], ["GET", repo + "/pulls/7"], ["POST", repo + "/pulls/7/update?style=rebase"]]);
 });
 
 // Azure
