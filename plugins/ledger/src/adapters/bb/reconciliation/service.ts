@@ -407,10 +407,16 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
         const receipt = { ...proposal, reason: expected };
         storePayment.run(key.account, key.id, invoice.archive, invoice.year, invoice.number,
           proposal.payment.netMinor, feeMinor, token, JSON.stringify(receipt));
-        if (terms) writeLegacyTerms(db, key.account, key.id, terms);
-        postSettlements(db, new Date().toISOString());
-        // K1c: the link's receipt at its invoice when the invoice has a series number.
-        openInvoiceDocuments(db, () => new Date().toISOString()).legacyReceipts({ id: "ledger" }, () => storedMoves(db), randomUUID);
+        if (terms) {
+          writeLegacyTerms(db, key.account, key.id, terms);
+          postSettlements(db, new Date().toISOString());
+        }
+        // K1c: the link's receipt at its invoice when the invoice has a series number; the register is posted first only
+        // when a receipt is due, so the rest after the payment counts it.
+        openInvoiceDocuments(db, () => new Date().toISOString()).legacyReceipts({ id: "ledger" }, () => {
+          postSettlements(db, new Date().toISOString());
+          return storedMoves(db);
+        }, randomUUID);
         return receipt;
       });
     },

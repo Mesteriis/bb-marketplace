@@ -34,3 +34,16 @@ test("прежние оплаты получают квитанции при п�
   const reopened = openInvoiceDocuments(again.bb.storage.database() as unknown as ImportDatabase, () => "2026-12-21T10:00:00.000Z");
   assert.deepEqual([`imported:${legacyArchive}:2026:1`, two].map(id => reopened.list(id).length), [1, 2]);
 });
+
+test("без единой серии квитанций прежних связок нет и каталог счетов не читается (урезанная таблица архива не мешает)", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(":memory:") as unknown as ImportDatabase;
+  db.exec("CREATE TABLE imported_invoices (archive TEXT, year INTEGER, number INTEGER, currency TEXT, minor TEXT)");
+  db.exec("CREATE TABLE ledger_bank_operations (account TEXT, id TEXT, date TEXT, currency TEXT)");
+  db.exec(`CREATE TABLE ledger_bank_payments (account TEXT, id TEXT, archive TEXT, year INTEGER, number INTEGER, net_minor TEXT,
+    fee_minor TEXT, token TEXT, receipt TEXT)`);
+  db.exec("INSERT INTO ledger_bank_operations VALUES ('acc', 'op-1', '2026-11-28', 'EUR')");
+  db.exec("INSERT INTO ledger_bank_payments VALUES ('acc', 'op-1', 'test', 2026, 1, '2000', '150', 't', '{}')");
+  const documents = openInvoiceDocuments(db, () => "2026-12-21T10:00:00.000Z");
+  assert.deepEqual(documents.legacyReceipts({ id: "ledger" }, () => [], () => "id-1"), []);
+});

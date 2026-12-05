@@ -10,7 +10,7 @@ import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { paymentUnlinksTable, settlementPaymentsTable } from "../settlements/schema.ts";
 import { readInvoiceCatalog } from "./catalog.ts";
-import { invoiceDocumentsTable } from "./schema.ts";
+import { invoiceDocumentsTable, invoiceSeriesTable } from "./schema.ts";
 import { openInvoicePrints } from "./prints.ts";
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -110,6 +110,8 @@ export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
      */
     legacyReceipts(actor: { id: string }, moves: () => readonly { invoiceId: string | null; date: string; minor: string }[], newId: () => string) {
       if (!tableExists(db, "ledger_bank_payments") || !tableExists(db, "ledger_bank_operations")) return [];
+      // No contract has a series: no invoice carries a series number, so no receipt is due and the catalog is not read.
+      if (!tableExists(db, invoiceSeriesTable) || !db.prepare(`SELECT 1 FROM ${invoiceSeriesTable} LIMIT 1`).get()) return [];
       const written = new Set(tableExists(db, invoiceDocumentsTable) ? db.prepare(`SELECT json_extract(body, '$.content.operation.account') AS account,
           json_extract(body, '$.content.operation.id') AS id FROM ${invoiceDocumentsTable} WHERE json_extract(body, '$.kind')='receipt'
           AND json_extract(body, '$.content.legacy')=1`).all().map(row => `${String(row.account)}\u0000${String(row.id)}`) : []);
