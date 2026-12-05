@@ -1,7 +1,11 @@
 // Words and form drafts of «Фискальный радар».
 import type { RadarRun } from "../../core/radar/contract.ts";
 import type { Finding, LawTopic } from "../../core/radar/model.ts";
+import { fingerprintOf } from "../../core/radar/sources.ts";
 import { formatDay } from "../kit/dates.ts";
+
+/** The first publication of the change among the finding's sources; the consolidated text of a law never is one. */
+const publicationOf = (finding: Finding) => finding.sources.find(row => fingerprintOf(row) !== null) ?? finding.sources[0];
 
 export const topicLabels: Record<LawTopic, string> = { irpf: "IRPF", iva: "IVA", reta: "RETA", invoicing: "Счета", depreciation: "Амортизация",
   deadlines: "Сроки", international: "Международное" };
@@ -46,7 +50,7 @@ const euroText = (minor: string) => `${minor.slice(0, -2) || "0"},${minor.slice(
 /** The final version after convalidación: the temporary version's sums, a priority one above it, and as its source the
  * publication of the convalidación (the source of the last legal status) without the mark. */
 export function finalDraft(finding: Finding, temporary: { unitLimitMinor: string | null; annualCapMinor: string | null; priority: number | null }): RuleDraft {
-  const confirmation = finding.sources.find(row => row.url === finding.legal.source) ?? finding.sources.at(-1)!;
+  const confirmation = finding.sources.find(row => row.url === finding.legal.source && fingerprintOf(row) !== null) ?? publicationOf(finding);
   return { ...ruleDraft(finding), source: `Радар: ${confirmation.publicationId} ${confirmation.url}`.slice(0, 500),
     basis: `convalidación: заменяет временную версию; ${confirmation.publicationId}`.slice(0, 500),
     priority: String((temporary.priority ?? 0) + 1),
@@ -62,7 +66,7 @@ const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_
  * «Временная»), and for a repealed norm the end of the version — the day before the repeal, or the tax period before
  * the first one the repeal acts on. */
 export function ruleDraft(finding: Finding): RuleDraft {
-  const [source] = finding.sources;
+  const source = publicationOf(finding);
   const basis = `${finding.legal.provisional ? "Временная (до convalidación): " : ""}Радар: ${source.publicationId} ${source.url}`.slice(0, 500);
   const common = { source: basis, basis: `lex posterior: ${source.publicationId}`.slice(0, 500) };
   const { effect } = finding;

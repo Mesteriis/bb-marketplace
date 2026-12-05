@@ -255,3 +255,10 @@ test("версия, убранная владельцем, не держит н�
   assert.deepEqual(ownerView(repealed, "versioned", "2027-01-31", []).actions, ["needs_code_change", "dismiss", "snooze"]);
   assert.deepEqual(ownerView(repealed, "versioned", "2027-01-31").actions, ["end_rule_version", "dismiss", "snooze"]);
 });
+
+test("источник юридического статуса — первая публикация изменения, не консолидированный текст", () => {
+  const convalidation = { ...boeSource, url: "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2027-90020", publicationId: "BOE-A-2027-90020" };
+  const created = applyVerdict(null, proposal({ fingerprints: ["boe:boe-a-2027-90020"], finding: submitted({ sources: [lisConsolidated, convalidation] }) }),
+    { ...confirmed, sources: [{ url: convalidation.url, opened: true, confirms: true, note: "" }] }, radarDomains, "2027-01-12T09:00:00.000Z", "f-new");
+  assert.deepEqual([created.finding?.legal.source, created.finding?.legal.history[0].source], [convalidation.url, convalidation.url]);
+});

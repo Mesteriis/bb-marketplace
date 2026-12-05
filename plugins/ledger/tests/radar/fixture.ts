@@ -61,7 +61,8 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
     const verifier = spawned.length - 1;
     const proposals = (await call("radar.runs")).runs.find((row: any) => row.id === run.id).proposals.filter((row: any) => row.state === "proposed");
     await tool("ledger_radar_verdicts", { requestId: requestOf(verifier), final: true, verdicts: proposals.map((row: any) => ({ proposalId: row.id,
-      verdict: "confirmed", note: "Открыл первоисточник.", sources: [{ url: findings.find(item => item.title === row.title)!.sources[0].url,
+      verdict: "confirmed", note: "Открыл первоисточник.", sources: [{ url: findings.find(item => item.title === row.title)!.sources
+        .find(source => !source.url.includes("/buscar/act.php"))!.url,
         opened: true, confirms: true, note: "Совпадает." }] })) }, spawned[verifier].id);
     return run.id as string;
   }

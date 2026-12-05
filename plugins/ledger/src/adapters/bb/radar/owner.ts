@@ -11,7 +11,7 @@ import { catalogEntry, ruleCatalog, rulePathOf, versionedRuleOf } from "../../..
 import { radarSettings, type FindingView, type RadarSettings } from "../../../core/radar/contract.ts";
 import type { Finding, FindingVersion } from "../../../core/radar/model.ts";
 import { madridDay } from "../../../core/radar/schedule.ts";
-import { radarDomains } from "../../../core/radar/sources.ts";
+import { fingerprintOf, radarDomains } from "../../../core/radar/sources.ts";
 import { legalText, statusLabels } from "../../../core/radar/status.ts";
 import { ownerView } from "../../../core/radar/view.ts";
 import type { Actor } from "../../../core/registry/model.ts";
@@ -104,7 +104,8 @@ export function createRadarOwner(deps: { db: ImportDatabase; store: RadarStore; 
     }
     if (rule.setBy !== "owner") throw new RadarError("invalid", "Версия из находки — версия владельца.");
     const own = words(rule.source);
-    if (!finding.sources.some(source => own.includes(source.publicationId))) {
+    // Only a publication of the change is a basis: the consolidated text of the law is not.
+    if (!finding.sources.some(source => fingerprintOf(source) !== null && own.includes(source.publicationId))) {
       throw new RadarError("invalid", "Источник версии должен называть публикацию находки её точным идентификатором.");
     }
     return target;

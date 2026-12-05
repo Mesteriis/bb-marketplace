@@ -49,3 +49,14 @@ test("окончательная версия: суммы временной, п
     until: null, fromYear: "2027", untilYear: "", source: "Радар: BOE-A-2027-90020 https://www.boe.es/diario_boe/txt.php?id=BOE-A-2027-90020",
     basis: "convalidación: заменяет временную версию; BOE-A-2027-90020", priority: "4", unit: "600,00", cap: "25000,00" });
 });
+
+test("черновики версии ссылаются на публикацию изменения, а не на консолидированный текст", async () => {
+  const { finalDraft: draftFinal, ruleDraft: draft } = await import("../../src/ui/radar/model.ts");
+  const lis = { ...source, url: "https://www.boe.es/buscar/act.php?id=BOE-A-2014-12328", publicationId: "BOE-A-2014-12328" };
+  const convalidation = { ...source, url: "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2027-90020", publicationId: "BOE-A-2027-90020" };
+  const confirmed = finding({ sources: [lis, convalidation], legal: { ...finding().legal, source: convalidation.url } });
+  assert.equal(draft(confirmed).source, "Радар: BOE-A-2027-90020 https://www.boe.es/diario_boe/txt.php?id=BOE-A-2027-90020");
+  assert.equal(draft(confirmed).basis, "lex posterior: BOE-A-2027-90020");
+  assert.equal(draftFinal(confirmed, { unitLimitMinor: "60000", annualCapMinor: "2500000", priority: 1 }).source,
+    "Радар: BOE-A-2027-90020 https://www.boe.es/diario_boe/txt.php?id=BOE-A-2027-90020");
+});

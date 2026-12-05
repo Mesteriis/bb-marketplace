@@ -20,7 +20,9 @@ export function applyVerdict(current: Finding | null, proposal: Proposal, ruling
   }
   const submitted = proposal.finding;
   const legal = { status: submitted.legal.status, provisional: submitted.legal.provisional };
-  const entry = { ...legal, since: submitted.legal.since, source: submitted.sources[0].url, at: now };
+  // The source of the status is the first publication of the change, never the consolidated text of the law.
+  const publication = submitted.sources.find(source => fingerprintOf(source) !== null) ?? submitted.sources[0];
+  const entry = { ...legal, since: submitted.legal.since, source: publication.url, at: now };
   const verified = { ...proposal, state: "verified" as const, verdict: ruling, reason: null };
   if (!current) {
     return { proposal: { ...verified, findingId: newId }, finding: {

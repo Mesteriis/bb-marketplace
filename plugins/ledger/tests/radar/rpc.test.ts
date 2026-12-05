@@ -402,3 +402,22 @@ test("расписание, уступившее ручному запуску, 
   assert.deepEqual((await radar.call("radar.runs")).runs.map((row: any) => [row.trigger, row.status, row.notes]),
     [["schedule", "skipped", ["Пропущено: прогон уже идёт."]], ["manual", "researching", []]]);
 });
+
+test("версия, основанием которой указан консолидированный текст, отклоняется; основание — публикация изменения", async t => {
+  const radar = await radarProfile(t);
+  await radar.configure();
+  await radar.fullRun([lowValueLaw({ sources: [lis, boe("BOE-A-2026-90001")] })]);
+  const [{ finding }] = (await radar.call("radar.findings")).queue;
+  assert.equal(finding.legal.source, "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2026-90001");
+  await assert.rejects(radar.saveRule(finding.id, rule({ source: "Радар: BOE-A-2014-12328 (texto consolidado)" })), /точным идентификатором/u);
+  assert.equal((await radar.saveRule(finding.id, rule())).changed, true);
+});
+
+test("задание проверяющему: подтверждать по публикации изменения, консолидированный текст — только дополнительная ссылка", async t => {
+  const radar = await radarProfile(t);
+  await radar.configure();
+  await radar.call("radar.runNow");
+  await radar.tool("ledger_radar_findings", { requestId: radar.requestOf(0), final: true, findings: [lowValueLaw()] }, radar.spawned[0].id);
+  assert.match(radar.spawned[1].args.prompt, /Подтверждать нужно по публикации самого изменения/u);
+  assert.match(radar.spawned[1].args.prompt, /Консолидированный текст закона \(buscar\/act\.php\) — только дополнительная ссылка: по нему находку не подтверждай\./u);
+});

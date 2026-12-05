@@ -34,6 +34,7 @@ export function verifierTask(input: { requestId: string; today: string; domains:
     `Сегодня ${input.today}. Для каждой находки сам открой первоисточник и проверь: норма существует, цитата совпадает, юридический статус и дата действия верны.`,
     ...rules,
     "Подтверждай (confirmed) только то, что подтверждает открытый тобой первоисточник на разрешённом домене; по каждому источнику укажи opened и confirms. Остальное — rejected с причиной в note.",
+    "Подтверждать нужно по публикации самого изменения (BOE: diario_boe/txt.php, boe/dias/…/pdfs, buscar/doc.php; BOCG, DOGC, CELEX). Консолидированный текст закона (buscar/act.php) — только дополнительная ссылка: по нему находку не подтверждай.",
     "Сдай вердикты по всем находкам; последний вызов — с final: true.",
     JSON.stringify({ reply: { tool: verdictsTool, requestId: input.requestId }, allowedDomains: input.domains, proposals: items }),
   ].join("\n");
