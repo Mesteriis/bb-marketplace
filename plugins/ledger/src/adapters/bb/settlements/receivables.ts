@@ -1,7 +1,7 @@
 // «Сколько должен клиент» — one read of the settlements register for every consumer: the forecast, the activity
 // counters, the overview, «Кешфлоу» and the clients' registry. Read only; no register yet is no debt.
 import type { ImportDatabase } from "../import.ts";
-import { readInvoiceCatalog } from "../invoices/catalog.ts";
+import { readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
 import { settlementMovesTable } from "./schema.ts";
 import { incomeShares } from "../../../core/settlements/income.ts";
 
@@ -26,17 +26,27 @@ export type OpenInvoiceRest = {
   invoiceId: string; clientId: string; contractId: string; currency: string; date: string; totalMinor: string; restMinor: string;
 };
 
-/** Invoices with a rest, by the register: the invoice's own move gives its date and amount. */
-export function openInvoiceRests(db: ImportDatabase, filter: { clientId?: string; contractId?: string } = {}): OpenInvoiceRest[] {
+/**
+ * Invoices with a rest, by the register; the date is the document's (its issue, or the period's last day for a
+ * carried-over one without a date) — a correction's storno and repost never move it.
+ */
+export function openInvoiceRests(db: ImportDatabase, filter: { clientId?: string; contractId?: string } = {},
+  catalog?: InvoiceCatalog): OpenInvoiceRest[] {
   if (!registerExists(db)) return [];
+  let dates: Map<string, string> | null = catalog ? new Map(catalog.invoices.map(row => [row.id, row.issuedOn])) : null;
+  const dateOf = (id: string, fallback: string) => {
+    dates ??= new Map(readInvoiceCatalog(db).invoices.map(row => [row.id, row.issuedOn]));
+    return dates.get(id) ?? fallback;
+  };
   return db.prepare(`SELECT invoice_id, client_id, contract_id, currency,
       max(CASE WHEN kind='invoice' THEN date END) AS date, sum(CASE WHEN kind='invoice' THEN CAST(minor AS INTEGER) ELSE 0 END) AS total,
       sum(CAST(minor AS INTEGER)) AS rest
     FROM ${settlementMovesTable} WHERE invoice_id IS NOT NULL AND (? IS NULL OR client_id=?) AND (? IS NULL OR contract_id=?)
-    GROUP BY invoice_id, client_id, contract_id, currency HAVING rest > 0 ORDER BY date, invoice_id`)
+    GROUP BY invoice_id, client_id, contract_id, currency HAVING rest > 0 ORDER BY invoice_id`)
     .all(filter.clientId ?? null, filter.clientId ?? null, filter.contractId ?? null, filter.contractId ?? null)
     .flatMap(row => row.date === null ? [] : [{ invoiceId: String(row.invoice_id), clientId: String(row.client_id), contractId: String(row.contract_id),
-      currency: String(row.currency), date: String(row.date), totalMinor: BigInt(String(row.total)).toString(), restMinor: BigInt(String(row.rest)).toString() }]);
+      currency: String(row.currency), date: dateOf(String(row.invoice_id), String(row.date)), totalMinor: BigInt(String(row.total)).toString(), restMinor: BigInt(String(row.rest)).toString() }])
+    .sort((a, b) => a.date.localeCompare(b.date) || a.invoiceId.localeCompare(b.invoiceId));
 }
 
 /** A contract's issued invoices by payment: paid, partly paid, not paid (voided ones are none of these). */
@@ -58,9 +68,10 @@ export function invoiceCounts(db: ImportDatabase, scope: { clientId: string; con
 
 /** Open invoices with their number and period for labels (reads the invoice documents). */
 export function labelledOpenInvoices(db: ImportDatabase) {
-  const open = openInvoiceRests(db);
+  const catalog = readInvoiceCatalog(db);
+  const open = openInvoiceRests(db, {}, catalog);
   if (!open.length) return [];
-  const invoices = new Map(readInvoiceCatalog(db).invoices.map(row => [row.id, row]));
+  const invoices = new Map(catalog.invoices.map(row => [row.id, row]));
   return open.map(row => ({ ...row, number: invoices.get(row.invoiceId)?.number ?? null, period: invoices.get(row.invoiceId)?.period ?? null }));
 }
 
