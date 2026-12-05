@@ -1,0 +1,313 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+
+let parent: string, root: string;
+const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+const git = (...args: string[]) => run(root, ...args);
+const service = () => import("../src/adapters/bb/local-git.ts");
+const head = () => git("rev-parse", "HEAD");
+const commitOn = (file: string, text: string, message: string) => { writeFileSync(join(root, file), text); git("add", "-A"); git("commit", "-qm", message); return head(); };
+const read = (file: string) => readFileSync(join(root, file), "utf8");
+const reflog = async (offset?: number, path = root) => { const { localGit } = await service(); return (await localGit(path, { kind: "reflog", ...(offset === undefined ? {} : { offset }) })).reflog!; };
+const undo = async (index = 0, expected = head()) => {
+  const { localGit } = await service();
+  const entries = (await reflog()).entries;
+  return localGit(root, { kind: "reflogUndo", entry: entries[index]!.id, expected });
+};
+
+let c1: string, c2: string;
+beforeEach(async () => {
+  parent = realpathSync(mkdtempSync(join(tmpdir(), "git-reflog-test-")));
+  root = join(parent, "work");
+  execFileSync("git", ["init", "-q", "-b", "main", root]);
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "fixture@example.invalid");
+  c1 = commitOn("a.txt", "one\n", "First");
+  c2 = commitOn("b.txt", "two\n", "Second");
+});
+afterEach(() => rmSync(parent, { recursive: true, force: true }));
+
+test("lists the entries newest first with the full hash, a kind, an ISO time and a selector", async () => {
+  const { entries, more } = await reflog();
+  assert.equal(more, false);
+  assert.deepEqual(entries.map(entry => [entry.selector, entry.hash, entry.previous, entry.kind]), [
+    ["HEAD@{0}", c2, c1, "commit"], ["HEAD@{1}", c1, null, "commit-initial"],
+  ]);
+  assert.match(entries[0]!.time, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  assert.equal(entries[0]!.subject, "commit: Second");
+});
+
+test("an empty repository has an empty reflog", async () => {
+  const empty = join(parent, "empty");
+  execFileSync("git", ["init", "-q", "-b", "main", empty]);
+  assert.deepEqual(await reflog(0, realpathSync(empty)), { entries: [], more: false });
+});
+
+test("a hundred entries make a page; the offset reads the rest", async () => {
+  for (let index = 0; index < 103; index++) git("commit", "-q", "--allow-empty", "-m", "Empty " + index);
+  const first = await reflog();
+  assert.equal(first.entries.length, 100);
+  assert.equal(first.more, true);
+  assert.equal(first.entries[0]!.selector, "HEAD@{0}");
+  const rest = await reflog(100);
+  assert.equal(rest.entries.length, 5);
+  assert.equal(rest.more, false);
+  assert.equal(rest.entries[0]!.selector, "HEAD@{100}");
+  assert.equal((await reflog(500)).entries.length, 0);
+});
+
+test("a message with control and direction characters is shown as code points and cut", async () => {
+  git("commit", "-q", "--allow-empty", "-m", "evil \u202e text \u0007 `quote` " + "y".repeat(500));
+  const subject = (await reflog()).entries[0]!.subject;
+  assert.ok(subject.startsWith("commit: evil U+202E text U+0007 quote"));
+  assert.ok([...subject].length <= 200);
+  assert.equal(/[\u202e\u0007`]/.test(subject), false);
+});
+
+test("real operations are classified", async () => {
+  git("commit", "-q", "--amend", "-m", "Second, amended");
+  git("switch", "-qc", "topic");
+  commitOn("t.txt", "t\n", "Topic");
+  git("switch", "-q", "main");
+  git("merge", "-q", "--no-ff", "-m", "Merge topic", "topic");
+  git("reset", "-q", "--hard", "HEAD~1");
+  git("cherry-pick", "topic");
+  git("revert", "--no-edit", "HEAD");
+  git("branch", "side");
+  const kinds = (await reflog()).entries.map(entry => entry.kind);
+  assert.deepEqual(kinds, ["revert", "cherry-pick", "reset", "merge", "switch", "commit", "switch", "amend", "commit", "commit-initial"]);
+});
+
+test("a commit is undone with a soft reset: the changes stay staged", async () => {
+  const result = await undo();
+  assert.equal(head(), c1);
+  assert.equal(git("diff", "--cached", "--name-only"), "b.txt");
+  assert.deepEqual(result.moved, { previous: c2, target: c1, how: "soft" });
+  assert.equal(result.head, c1);
+});
+
+test("the latest commit of a plugin-made commit is undoable too", async () => {
+  const { localGit } = await service();
+  // On a branch that is not protected: the commit check refuses main.
+  git("switch", "-qc", "work");
+  writeFileSync(join(root, "p.txt"), "p\n");
+  git("add", "p.txt");
+  const state = await localGit(root, { kind: "status" });
+  const made = await localGit(root, { kind: "commit", message: "By the plugin", expected: state.snapshot! });
+  const top = (await reflog()).entries[0]!;
+  assert.deepEqual({ kind: top.kind, undoable: top.undoable, hash: top.hash }, { kind: "commit", undoable: true, hash: made.head });
+  await undo();
+  assert.equal(head(), c2);
+});
+
+test("undo of an undo is an ordinary entry: the commit comes back", async () => {
+  await undo();
+  assert.equal(head(), c1);
+  const top = (await reflog()).entries[0]!;
+  assert.deepEqual({ kind: top.kind, undoable: top.undoable, how: top.how, target: top.target }, { kind: "reset", undoable: true, how: "keep", target: c2 });
+  await undo();
+  assert.equal(head(), c2);
+  assert.equal(git("status", "--porcelain"), "");
+});
+
+test("an amend is undone to the commit it replaced, with the new content staged", async () => {
+  writeFileSync(join(root, "b.txt"), "two, changed\n");
+  git("commit", "-q", "-a", "--amend", "-m", "Second, amended");
+  const amended = head();
+  assert.notEqual(amended, c2);
+  await undo();
+  assert.equal(head(), c2);
+  assert.equal(git("diff", "--cached", "--name-only"), "b.txt");
+});
+
+test("a hard reset is undone: its commits come back, its lost local edits do not, and the row says so", async () => {
+  git("reset", "-q", "--hard", c1);
+  writeFileSync(join(root, "a.txt"), "edit made after\n");
+  const top = (await reflog()).entries[0]!;
+  assert.equal(top.note, "reset-may-have-lost-work");
+  // A keep reset back refuses over the local edit only if the files differ: here a.txt is the same in both commits.
+  await undo();
+  assert.equal(head(), c2);
+  assert.equal(read("b.txt"), "two\n");
+  assert.equal(read("a.txt"), "edit made after\n");
+});
+
+test("undo refuses with Git's reason when a local edit is in the way, and moves nothing", async () => {
+  const { localGit } = await service();
+  commitOn("a.txt", "one, changed\n", "Third");
+  git("reset", "-q", "--hard", c2);
+  writeFileSync(join(root, "a.txt"), "local edit\n");
+  const entries = (await reflog()).entries;
+  assert.equal(entries[0]!.undoable, true);
+  await assert.rejects(localGit(root, { kind: "reflogUndo", entry: entries[0]!.id, expected: c2 }), /RESET_BLOCKED/);
+  assert.equal(head(), c2);
+  assert.equal(read("a.txt"), "local edit\n");
+});
+
+test("undo refuses over an untracked file where the commits it brings back have a tracked one", async () => {
+  const { localGit } = await service();
+  git("reset", "-q", "--hard", c1);
+  writeFileSync(join(root, "b.txt"), "untracked b\n");
+  const entries = (await reflog()).entries;
+  await assert.rejects(localGit(root, { kind: "reflogUndo", entry: entries[0]!.id, expected: c1 }), /UNTRACKED_IN_THE_WAY/);
+  assert.equal(head(), c1);
+  assert.equal(read("b.txt"), "untracked b\n");
+});
+
+test("a switch is undone back to the branch it left, only on a clean copy", async () => {
+  const { localGit } = await service();
+  git("switch", "-qc", "topic");
+  let top = (await reflog()).entries[0]!;
+  assert.deepEqual({ kind: top.kind, how: top.how, switchTo: top.switchTo, undoable: top.undoable }, { kind: "switch", how: "switch", switchTo: "main", undoable: true });
+  writeFileSync(join(root, "dirty.txt"), "x\n");
+  top = (await reflog()).entries[0]!;
+  assert.deepEqual({ undoable: top.undoable, reason: top.reason }, { undoable: false, reason: "dirty" });
+  await assert.rejects(localGit(root, { kind: "reflogUndo", entry: top.id, expected: head() }), /UNDO_REFUSED/);
+  assert.equal(git("branch", "--show-current"), "topic");
+  rmSync(join(root, "dirty.txt"));
+  const result = await undo();
+  assert.equal(git("branch", "--show-current"), "main");
+  assert.deepEqual(result.moved, { previous: c2, target: c2, how: "switch" });
+  assert.equal(result.branch, "main");
+});
+
+test("a switch away from a detached head goes back to that commit, detached", async () => {
+  git("switch", "-q", "--detach", c1);
+  git("switch", "-q", "main");
+  await undo();
+  assert.equal(git("branch", "--show-current"), "");
+  assert.equal(head(), c1);
+});
+
+test("a switch to a branch deleted since is refused with the reason", async () => {
+  const { localGit } = await service();
+  git("switch", "-qc", "gone");
+  git("switch", "-q", "main");
+  git("switch", "-q", "gone");
+  git("switch", "-q", "main");
+  git("branch", "-D", "gone");
+  const top = (await reflog()).entries[0]!;
+  assert.equal(top.undoable, true);
+  await assert.rejects(localGit(root, { kind: "reflogUndo", entry: top.id, expected: head() }), /UNDO_REFUSED/);
+  assert.equal(git("branch", "--show-current"), "main");
+});
+
+test("a switch back to a branch held by another worktree is refused like a switch", async () => {
+  const { localGit } = await service();
+  git("switch", "-qc", "topic");
+  git("switch", "-q", "main");
+  git("switch", "-q", "topic");
+  git("switch", "-q", "main");
+  git("worktree", "add", "-q", join(parent, "linked"), "topic");
+  const top = (await reflog()).entries[0]!;
+  assert.equal(top.switchTo, "topic");
+  const result = await localGit(root, { kind: "reflogUndo", entry: top.id, expected: head() });
+  assert.equal(result.text, "BRANCH_OCCUPIED");
+  assert.equal(git("branch", "--show-current"), "main");
+});
+
+test("a merge (fast-forward, and a merge commit) is undone through the same path", async () => {
+  git("switch", "-qc", "topic");
+  const t = commitOn("t.txt", "t\n", "Topic");
+  git("switch", "-q", "main");
+  git("merge", "-q", "--ff-only", "topic");
+  assert.equal(head(), t);
+  assert.equal((await reflog()).entries[0]!.kind, "merge");
+  await undo();
+  assert.equal(head(), c2);
+  git("merge", "-q", "--no-ff", "-m", "Merge topic", "topic");
+  assert.equal((await reflog()).entries[0]!.kind, "merge");
+  await undo();
+  assert.equal(head(), c2);
+  assert.equal(existsSync(join(root, "t.txt")), false);
+});
+
+test("a finished rebase is undone as a whole, to where the branch was before", async () => {
+  git("switch", "-qc", "topic", c1);
+  commitOn("t1.txt", "t1\n", "Topic one");
+  const before = commitOn("t2.txt", "t2\n", "Topic two");
+  git("rebase", "-q", "main");
+  const after = head();
+  assert.notEqual(after, before);
+  const entries = (await reflog()).entries;
+  assert.equal(entries[0]!.kind, "rebase");
+  assert.deepEqual({ undoable: entries[0]!.undoable, target: entries[0]!.target }, { undoable: true, target: before });
+  assert.equal(entries[1]!.undoable, false);
+  assert.equal(entries[1]!.reason, "rebase-step");
+  await undo();
+  assert.equal(head(), before);
+  assert.equal(git("branch", "--show-current"), "topic");
+});
+
+test("the clone entry cannot be undone, and an old entry is not the latest", async () => {
+  const { localGit } = await service();
+  const bare = join(parent, "origin.git");
+  execFileSync("git", ["clone", "-q", "--bare", "--", root, bare]);
+  const { cloneLocal } = await service();
+  const copy = await cloneLocal(bare, join(parent, "copy"));
+  const entries = (await localGit(copy, { kind: "reflog" })).reflog!.entries;
+  assert.deepEqual({ kind: entries[0]!.kind, undoable: entries[0]!.undoable, reason: entries[0]!.reason }, { kind: "clone", undoable: false, reason: "not-reversible" });
+  await assert.rejects(localGit(copy, { kind: "reflogUndo", entry: entries[0]!.id, expected: entries[0]!.hash }), /UNDO_REFUSED/);
+  const old = (await reflog()).entries[1]!;
+  await assert.rejects(localGit(root, { kind: "reflogUndo", entry: old.id, expected: head() }), /UNDO_REFUSED/);
+  assert.equal(head(), c2);
+});
+
+test("an undo is refused when HEAD moved since it was shown, when the entry is gone, and while an operation is in progress", async () => {
+  const { localGit } = await service();
+  const entries = (await reflog()).entries;
+  const shown = head();
+  await assert.rejects(localGit(root, { kind: "reflogUndo", entry: entries[0]!.id, expected: c1 }), /STALE_HEAD/);
+  const next = commitOn("n.txt", "n\n", "Newer");
+  await assert.rejects(localGit(root, { kind: "reflogUndo", entry: entries[0]!.id, expected: next }), /UNDO_REFUSED/);
+  await assert.rejects(localGit(root, { kind: "reflogUndo", entry: "1:" + "1".repeat(40) + ":" + "2".repeat(40), expected: next }), /STALE_ENTRY/);
+  assert.equal(head(), next);
+  assert.notEqual(shown, next);
+  git("switch", "-qc", "topic", c1);
+  commitOn("m.txt", "topic\n", "Topic m");
+  git("switch", "-q", "main");
+  commitOn("m.txt", "main\n", "Main m");
+  try { git("merge", "topic"); } catch { /* conflict on purpose */ }
+  const rows = (await reflog()).entries;
+  assert.equal(rows[0]!.undoable, false);
+  assert.equal(rows[0]!.reason, "sequence");
+  await assert.rejects(localGit(root, { kind: "reflogUndo", entry: rows[0]!.id, expected: head() }), /UNDO_REFUSED/);
+});
+
+test("an unreadable log falls back to Git's own reflog (the reftable format has no log file)", async () => {
+  const table = join(parent, "table");
+  try { execFileSync("git", ["init", "-q", "--ref-format=reftable", "-b", "main", table]); } catch { return; }
+  const tableRoot = realpathSync(table);
+  run(tableRoot, "config", "user.name", "Fixture");
+  run(tableRoot, "config", "user.email", "fixture@example.invalid");
+  writeFileSync(join(tableRoot, "f.txt"), "1\n");
+  run(tableRoot, "add", "-A");
+  run(tableRoot, "commit", "-qm", "One");
+  const one = run(tableRoot, "rev-parse", "HEAD");
+  writeFileSync(join(tableRoot, "f.txt"), "2\n");
+  run(tableRoot, "commit", "-qam", "Two");
+  const { localGit } = await service();
+  const entries = (await localGit(tableRoot, { kind: "reflog" })).reflog!.entries;
+  assert.deepEqual(entries.map(entry => entry.kind), ["commit", "commit-initial"]);
+  assert.equal(entries[0]!.previous, one);
+  await localGit(tableRoot, { kind: "reflogUndo", entry: entries[0]!.id, expected: entries[0]!.hash });
+  assert.equal(run(tableRoot, "rev-parse", "HEAD"), one);
+});
+
+test("a linked worktree has its own reflog", async () => {
+  const { localGit } = await service();
+  git("worktree", "add", "-q", "-b", "linked-branch", join(parent, "linked"));
+  const linked = realpathSync(join(parent, "linked"));
+  writeFileSync(join(linked, "l.txt"), "l\n");
+  run(linked, "add", "-A");
+  run(linked, "commit", "-qm", "In linked");
+  const entries = (await localGit(linked, { kind: "reflog" })).reflog!.entries;
+  assert.equal(entries[0]!.subject, "commit: In linked");
+  // Git also logs the worktree's creation; those entries are its own, not main's.
+  assert.deepEqual(entries.slice(1).map(entry => entry.subject), ["reset: moving to HEAD", ""]);
+  assert.equal(entries.every(entry => entry.subject !== "commit: Second"), true);
+});

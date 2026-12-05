@@ -12,6 +12,8 @@ import { branchFormat } from "../../core/merge/branches.ts";
 import { describeFindings } from "../../core/commit-check.ts";
 import { CodedError } from "../../core/workspace.ts";
 import { commitCheck, emptyTree } from "./commit-check-git.ts";
+import { resetGit, type ResetAction } from "./reset-git.ts";
+import { reflogGit, type ReflogAction } from "./reflog-git.ts";
 import { pullDefaultsGit } from "./pull-defaults-git.ts";
 
 const mergeKinds = new Set<GitAction["kind"]>(["sequence", "mergePreview", "conflict", "merge", "rebase", "abort", "continue", "skip", "resolve", "take", "undo"]);
@@ -19,6 +21,10 @@ const mergeKinds = new Set<GitAction["kind"]>(["sequence", "mergePreview", "conf
 const stashKinds = new Set<GitAction["kind"]>(["stashList", "stashShow", "stashSave", "stashApply", "stashPop", "stashDrop"]);
 
 const branchKinds = new Set<GitAction["kind"]>(["branchRename", "branchDelete", "branchCleanup", "branchCleanupDelete"]);
+
+const resetKinds = new Set<GitAction["kind"]>(["resetPreview", "reset"]);
+
+const reflogKinds = new Set<GitAction["kind"]>(["reflog", "reflogUndo"]);
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const gitError = (code: string): never => { throw new Error(code); };
@@ -343,6 +349,9 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
   if (stashKinds.has(action.kind)) return stashGit({git, root, status: () => status(git, root)}, action as StashAction);
   if (branchKinds.has(action.kind)) return branchGit({git, root, status: () => status(git, root), branches: () => listedWorktrees(git),
     check: name => assertBranch(git, name)}, action as BranchAction);
+  if (resetKinds.has(action.kind)) return resetGit({git, root, status: () => status(git, root)}, action as ResetAction);
+  if (reflogKinds.has(action.kind)) return reflogGit({git, root, status: () => status(git, root), branches: () => listedWorktrees(git),
+    check: name => assertBranch(git, name)}, action as ReflogAction);
   if (action.kind === "cherryPick" || action.kind === "revert") return pickGit({git, root, status: () => status(git, root)}, action as PickAction);
   switch (action.kind) {
     case "status": return status(git, root);

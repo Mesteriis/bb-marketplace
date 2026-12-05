@@ -30,6 +30,11 @@ export const finding = z.union([
   z.object({kind: z.literal("unscanned"), rule: z.literal("too-many-files"), count: z.number().int().positive()}),
   z.object({kind: z.literal("unscanned"), rule: z.enum(["diff-truncated", "not-utf8", "line-too-long"]), path, line: z.number().int().positive().optional()}),
 ]);
+/** A branch, tag, `HEAD~2` or full hash a reset is asked about; it is resolved to a commit hash before anything is prepared. */
+const resetTarget = z.string().min(1).max(250).regex(/^[A-Za-z0-9_][A-Za-z0-9_./~^@{}-]*$/);
+const resetMode = z.enum(["soft", "mixed", "hard", "keep"]);
+/** The id of a reflog entry (`<time>:<new>:<previous>`): the position `HEAD@{n}` shifts with every new entry, this does not. */
+const reflogEntry = z.string().regex(/^\d{1,12}:[a-f0-9]{40}(?:[a-f0-9]{24})?:[a-f0-9]{40}(?:[a-f0-9]{24})?$/);
 export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("status")}),
   z.object({kind: z.literal("history")}),
@@ -70,6 +75,15 @@ export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("take"), path, side: z.enum(["ours", "theirs", "delete"]), expected: token.nullable()}),
   /** Puts the branch back where it was before a finished merge or rebase (ORIG_HEAD), while HEAD is still `expected`. */
   z.object({kind: z.literal("undo"), to: revision, expected: revision}),
+  // Reset and the reflog (0.25). `reflogUndo` puts HEAD back to before the entry, while HEAD is still `expected` (the older `undo` keeps its ORIG_HEAD form).
+  /** The reflog of HEAD, newest first, 100 entries from `offset`; each says whether it can be undone and how. */
+  z.object({kind: z.literal("reflog"), offset: z.number().int().min(0).max(100_000).optional()}),
+  /** What a reset of the current branch to `target` in `mode` would do, written to nothing. */
+  z.object({kind: z.literal("resetPreview"), target: resetTarget, mode: resetMode}),
+  /** `expected` is the head the owner saw; `state` (hard and keep) is the `resetPreview.state` of the working copy they saw. */
+  z.object({kind: z.literal("reset"), target: revision, mode: resetMode, expected: revision, state: token.optional()})
+    .refine(value => (value.mode !== "hard" && value.mode !== "keep") || value.state !== undefined, {message: "A hard or keep reset needs the state it was previewed at."}),
+  z.object({kind: z.literal("reflogUndo"), entry: reflogEntry, expected: revision}),
   // Stash (0.19). An entry is named by the hash of its commit, never by `stash@{n}`, which shifts when another is saved or dropped.
   z.object({kind: z.literal("stashList")}),
   z.object({kind: z.literal("stashShow"), stash: revision}),
@@ -88,6 +102,15 @@ export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("branchCleanupDelete"), branches: z.array(z.object({branch, expected: revision})).min(1).max(200)}),
 ]);
 export type GitAction = z.infer<typeof gitAction>;
+const reflogRow = z.object({
+  selector: z.string().max(40), id: reflogEntry, hash: revision, previous: revision.nullable(),
+  kind: z.enum(["commit", "commit-initial", "amend", "reset", "switch", "merge", "rebase", "pull", "cherry-pick", "revert", "clone", "branch", "other"]),
+  subject: z.string().max(1000), time: z.string(), undoable: z.boolean(),
+  reason: z.enum(["no-change", "not-latest", "first-commit", "not-current", "rebase-step", "rebase-incomplete", "not-reversible", "unknown", "sequence", "dirty"]).optional(),
+  how: z.enum(["soft", "keep", "switch"]).optional(), target: revision.optional(), switchTo: z.string().max(250).optional(),
+  note: z.literal("reset-may-have-lost-work").optional(),
+});
+const pathList = z.object({paths: z.array(path).max(100), omitted: z.number().int().nonnegative()});
 export const gitResult = z.object({
   root: path,
   head: z.string().nullable().optional(),
@@ -128,9 +151,28 @@ export const gitResult = z.object({
   stashes: z.array(z.object({hash: revision, message: z.string(), date: z.string()})).optional(),
   /** What an apply or pop did: `applied` is a clean result, `kept` that the entry is still in the list (always after an apply, and after a pop that conflicted). */
   stashOutcome: z.object({applied: z.boolean(), kept: z.boolean(), conflicts: z.array(path)}).optional(),
+  /** The reflog of HEAD: a page of entries, newest first, and whether older ones follow. */
+  reflog: z.object({entries: z.array(reflogRow), more: z.boolean()}).optional(),
+  /** What a reset would do: nothing is written by it. */
+  resetPreview: z.object({
+    mode: resetMode, head: revision, target: revision, targetSubject: z.string().max(1000), upstream: z.string().nullable(),
+    /** The branch that moves; null on a detached HEAD, where only HEAD moves. */
+    branch: z.string().nullable(), protectedBranch: z.boolean(), unchanged: z.boolean(),
+    /** Commits of the current line that leave it (up to 50 listed), how many of them the upstream already has, and how many come in. */
+    dropped: z.object({count: z.number().int().nonnegative(), commits: z.array(z.object({hash: revision, subject: z.string().max(1000)})).max(50)}),
+    published: z.number().int().nonnegative(), gained: z.number().int().nonnegative(),
+    /** Hard: tracked files whose local changes are thrown away. Keep: those Git will refuse over. Mixed: staged files that become unstaged. */
+    affected: pathList.extend({kind: z.enum(["lost", "blocked", "unstaged"])}),
+    /** Untracked or ignored files a hard or keep reset would write over: it is refused while there are any. */
+    inTheWay: pathList,
+    /** The working copy as it is: a hard or keep reset is confirmed with it. */
+    state: token,
+  }).optional(),
+  /** Where HEAD was and went, after a reset or an undo: the previous head is the way back (it stays in the reflog). */
+  moved: z.object({previous: revision, target: revision.nullable(), how: z.enum(["soft", "mixed", "hard", "keep", "switch"])}).optional(),
   /** One conflicted file: each side whole (null where it has none), Git's merged text with zdiff3 markers, and the file as it is. */
   conflict: z.object({path, ours: z.string().nullable(), base: z.string().nullable(), theirs: z.string().nullable(), merged: z.string().nullable(),
     binary: z.boolean(), current: z.string().nullable(), sha256: token.nullable()}).optional(),
 });
 export type GitResult = z.infer<typeof gitResult>;
-export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict", "stashList", "stashShow", "branchCleanup", "commitCheck", "pullDefaults"]);
+export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict", "stashList", "stashShow", "branchCleanup", "commitCheck", "pullDefaults", "reflog", "resetPreview"]);

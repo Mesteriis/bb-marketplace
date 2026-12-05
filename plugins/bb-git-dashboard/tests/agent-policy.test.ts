@@ -29,6 +29,21 @@ test("the new local actions are refused to an agent, even with write permission"
   for (const kind of ["stashList", "stashShow", "branchCleanup"]) assert.equal(agentAllows({kind} as GitAction, "read"), true, kind);
 });
 
+test("reset in every mode and the reflog undo are the owner's; the reflog and the reset preview are readable", () => {
+  for (const mode of ["soft", "mixed", "hard", "keep"]) {
+    for (const permission of ["none", "read", "write"] as const) {
+      assert.equal(agentAllows({ kind: "reset", mode } as GitAction, permission), false, "reset " + mode + " with " + permission);
+      assert.equal(agentAllows({ kind: "resetPreview", mode } as GitAction, permission), permission !== "none", "resetPreview " + mode + " with " + permission);
+    }
+  }
+  for (const permission of ["none", "read", "write"] as const) {
+    assert.equal(agentAllows({ kind: "reflogUndo" } as GitAction, permission), false, "reflogUndo with " + permission);
+    assert.equal(agentAllows({ kind: "reflog" } as GitAction, permission), permission !== "none", "reflog with " + permission);
+  }
+  // The older undo of a finished merge or rebase stays the owner's too.
+  assert.equal(agentAllows({ kind: "undo" } as GitAction, "write"), false);
+});
+
 test("an agent may ask to open a pull request as a draft, never with reviewers", async () => {
   const { agentPullAllows } = await import("../src/core/agent-policy.ts");
   const create = { kind: "create" as const, head: "topic", base: "main", expected: "a".repeat(40), title: "T", body: "" };

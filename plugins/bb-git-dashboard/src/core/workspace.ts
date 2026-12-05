@@ -119,6 +119,12 @@ const next: Record<string, string> = {
   BRANCH_CURRENT: "This branch is checked out here. Switch to another branch first.",
   BRANCH_NOT_MERGED: "The branch has commits that are not merged. Merge it first, or delete it with force if you are sure.",
   BRANCH_NAME_TAKEN: "A branch with that name exists. Choose another name.",
+  STALE_WORKTREE: "The working copy changed since the preview. Preview the reset again.",
+  STALE_ENTRY: "That reflog entry is gone or changed. Reload the reflog.",
+  NOTHING_TO_RESET: "There is no commit to reset yet.",
+  UNTRACKED_IN_THE_WAY: "Untracked or ignored files are where Git would write: move them out of the way first.",
+  RESET_BLOCKED: "Git refused: a local change is in the way of this reset. Commit or stash it, or reset mixed or soft.",
+  UNDO_REFUSED: "This entry cannot be undone now: the detail says why. Reload the reflog.",
   SCAFFOLDS_CHANGED: "The templates repository has a new revision: look at the template again, then check it.",
 };
 /** An error with a code `failureFor` knows and a `detail` for the agent. */
