@@ -31,7 +31,8 @@ export function SettingsBlock(props: IrpfScreenProps) {
       <h2>Решения {year} года</h2>
       {settings.status === "loading" && <p role="status">Загрузка решений…</p>}
       {settings.status === "error" && <Notice tone="error">{settings.message}</Notice>}
-      {settings.status === "ready" && <SettingsForm key={year} settings={settings.value} save={props.saveSettings} />}
+      {/* Keyed by the closed state too: a year opened again shows its form open, not the closed state it was read with. */}
+      {settings.status === "ready" && <SettingsForm key={`${year}:${settings.value.closed ? "closed" : "open"}`} settings={settings.value} save={props.saveSettings} />}
       {settings.status === "ready" && settings.value.closed && props.previewReopen && props.reopenYear
         && <ReopenYear key={`reopen-${year}`} year={year} preview={props.previewReopen} reopen={props.reopenYear} />}
     </section>
