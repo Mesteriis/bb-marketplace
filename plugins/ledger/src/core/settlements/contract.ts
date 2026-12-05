@@ -1,0 +1,113 @@
+// Wire contracts of the invoice document and the settlements register: stored documents and the owner's RPC.
+import { z } from "zod";
+import { id } from "../registry/model.ts";
+import { invoiceView, manualInvoiceFields } from "../invoices/model.ts";
+import { moveKinds } from "./posting.ts";
+
+const bankKey = z.string().regex(/^[^\x00-\x1f\x7f]{1,256}$/u).refine(value => value.trim() === value);
+const whole = z.string().regex(/^(0|[1-9][0-9]{0,17})$/);
+const positive = z.string().regex(/^[1-9][0-9]{0,17}$/);
+const signed = z.string().regex(/^(0|-?[1-9][0-9]{0,17})$/);
+const reason = z.string().trim().min(1).max(2000);
+const invoiceId = z.string().min(1).max(600);
+export const allocation = z.strictObject({ invoiceId, minor: positive });
+
+/** A receipt spread over invoices; what is left is the advance. Stored as is, never changed. */
+export const settlementPayment = z.strictObject({
+  id: z.uuid(), account: bankKey, operationId: bankKey, clientId: id, contractId: id, currency: z.string().regex(/^[A-Z]{3}$/),
+  date: z.iso.date(), netMinor: positive, feeMinor: whole, allocations: z.array(allocation).max(500), advanceMinor: whole,
+  token: z.hash("sha256"), recordedAt: z.iso.datetime(), recordedBy: id,
+});
+export type SettlementPayment = z.output<typeof settlementPayment>;
+
+/** Unlinking a payment: its moves are reversed; the payment and its moves stay. */
+export const paymentUnlink = z.strictObject({
+  id: z.uuid(), paymentId: z.uuid(), on: z.iso.date(), reason, token: z.hash("sha256"), recordedAt: z.iso.datetime(), recordedBy: id,
+});
+export type PaymentUnlink = z.output<typeof paymentUnlink>;
+
+/** An advance set off against an invoice of the same contract and currency. */
+export const advanceOffset = z.strictObject({
+  id: z.uuid(), clientId: id, contractId: id, currency: z.string().regex(/^[A-Z]{3}$/), invoiceId, minor: positive, on: z.iso.date(),
+  token: z.hash("sha256"), recordedAt: z.iso.datetime(), recordedBy: id,
+});
+export type AdvanceOffset = z.output<typeof advanceOffset>;
+
+export const move = z.strictObject({
+  id: z.string(), clientId: z.string(), contractId: z.string(), currency: z.string(), date: z.iso.date(), kind: z.enum(moveKinds),
+  invoiceId: z.string().nullable(), document: z.string(), minor: signed, reverses: z.string().nullable(),
+});
+const scope = z.strictObject({ clientId: id, contractId: id.optional(), currency: z.string().regex(/^[A-Z]{3}$/).optional() });
+const balance = z.strictObject({ clientId: z.string(), contractId: z.string(), currency: z.string(), minor: signed, advanceMinor: whole });
+const operation = z.strictObject({ account: bankKey, id: bankKey });
+const requestId = z.uuid();
+const confirmation = z.hash("sha256");
+const openInvoice = z.strictObject({ invoiceId, number: z.string(), date: z.iso.date(), totalMinor: z.string(), restMinor: z.string() });
+const paymentPreview = z.strictObject({
+  operation: z.strictObject({ account: z.string(), id: z.string(), date: z.iso.date(), minor: z.string(), currency: z.string() }),
+  clientId: z.string(), contractId: z.string(), currency: z.string(), feeMinor: z.string(),
+  allocations: z.array(allocation.extend({ restAfterMinor: z.string() })), advanceMinor: z.string(), token: confirmation,
+});
+const check = z.strictObject({
+  ok: z.boolean(), missing: z.array(z.string()), extra: z.array(z.string()), changed: z.array(z.string()),
+  /** Invoices carried over whose archive no contract claims: not posted. */
+  unassigned: z.array(z.string()), moves: z.int().nonnegative(),
+});
+const invoiceCard = z.strictObject({ invoice: invoiceView, restMinor: z.string().nullable(), moves: z.array(move) });
+const fileInput = z.strictObject({ name: z.string().trim().min(1).max(255).regex(/^[^/\\\x00-\x1f\x7f]+$/u), contentBase64: z.base64().min(4).max(14_000_000) });
+
+export const settlementSchemas = {
+  "invoices.list": { input: z.strictObject({ clientId: id.optional(), contractId: id.optional() }), output: z.array(invoiceView) },
+  "invoices.get": { input: z.strictObject({ id: invoiceId }), output: invoiceCard },
+  "invoices.createDraft": { input: z.strictObject({ requestId, fields: manualInvoiceFields }), output: invoiceView },
+  "invoices.updateDraft": {
+    input: z.strictObject({ id: z.uuid(), expectedRevision: z.int().positive(), fields: manualInvoiceFields }), output: invoiceView,
+  },
+  "invoices.previewIssue": { input: z.strictObject({ id: z.uuid() }), output: z.strictObject({ invoice: invoiceView, token: confirmation }) },
+  "invoices.issue": { input: z.strictObject({ id: z.uuid(), confirmation }), output: invoiceView },
+  "invoices.previewVoid": {
+    input: z.strictObject({ id: z.uuid(), on: z.iso.date(), reason }), output: z.strictObject({ invoice: invoiceView, token: confirmation }),
+  },
+  "invoices.void": { input: z.strictObject({ requestId, id: z.uuid(), on: z.iso.date(), reason, confirmation }), output: invoiceView },
+  "invoices.attachFile": { input: fileInput.extend({ id: z.uuid() }), output: invoiceView },
+  "invoices.file": {
+    input: z.strictObject({ id: z.uuid(), revision: z.int().positive() }),
+    output: z.strictObject({ name: z.string(), contentBase64: z.base64(), sha256: z.hash("sha256") }),
+  },
+  "settlements.balances": { input: z.strictObject({ clientId: id.optional() }), output: z.array(balance) },
+  "settlements.moves": {
+    input: scope.extend({ from: z.iso.date().optional(), through: z.iso.date().optional() }),
+    output: z.strictObject({ moves: z.array(move), turnover: z.array(z.strictObject({
+      clientId: z.string(), contractId: z.string(), currency: z.string(), openingMinor: z.string(), chargedMinor: z.string(),
+      paidMinor: z.string(), advanceMinor: z.string(), offsetMinor: z.string(), closingMinor: z.string() })) }),
+  },
+  "settlements.openInvoices": { input: z.strictObject({ clientId: id, contractId: id }), output: z.array(openInvoice) },
+  "settlements.proposeAllocation": {
+    input: z.strictObject({ operation, clientId: id, contractId: id, feeMinor: whole }),
+    output: z.strictObject({ allocations: z.array(allocation), advanceMinor: z.string() }),
+  },
+  "settlements.previewPayment": {
+    input: z.strictObject({ operation, clientId: id, contractId: id, feeMinor: whole, allocations: z.array(allocation).max(500) }),
+    output: paymentPreview,
+  },
+  "settlements.applyPayment": {
+    input: z.strictObject({ requestId, operation, clientId: id, contractId: id, feeMinor: whole, allocations: z.array(allocation).max(500), confirmation }),
+    output: settlementPayment,
+  },
+  "settlements.previewUnlink": {
+    input: z.strictObject({ paymentId: z.uuid(), on: z.iso.date(), reason }),
+    output: z.strictObject({ payment: settlementPayment, moves: z.array(move), token: confirmation }),
+  },
+  "settlements.unlink": {
+    input: z.strictObject({ requestId, paymentId: z.uuid(), on: z.iso.date(), reason, confirmation }), output: paymentUnlink,
+  },
+  "settlements.previewOffset": {
+    input: z.strictObject({ clientId: id, contractId: id, invoiceId, minor: positive, on: z.iso.date() }),
+    output: z.strictObject({ advanceMinor: z.string(), restMinor: z.string(), token: confirmation }),
+  },
+  "settlements.offset": {
+    input: z.strictObject({ requestId, clientId: id, contractId: id, invoiceId, minor: positive, on: z.iso.date(), confirmation }),
+    output: advanceOffset,
+  },
+  "settlements.check": { input: z.strictObject({}), output: check },
+} as const;

@@ -1,9 +1,11 @@
 import type { BillingKey } from "../../../core/billing/contracts.ts";
 import type { ImportDatabase } from "../import.ts";
+import { manualInvoiceClaim } from "../invoices/claims.ts";
 
 type ExpenseKey = { projectId: string; expenseId: string };
 
-export function expenseClaim(db: ImportDatabase, key: BillingKey, expense: ExpenseKey) {
+/** The month calculations holding the expense: the latest version of a month or an issued one. */
+export function calculationClaim(db: ImportDatabase, key: BillingKey, expense: ExpenseKey) {
   const owners = db.prepare(`SELECT DISTINCT v.contract_id, v.month
     FROM ledger_billing_versions v JOIN json_each(v.body, '$.calculation.compensations') e
     WHERE json_extract(e.value, '$.projectId')=? AND json_extract(e.value, '$.expenseId')=?
@@ -14,4 +16,10 @@ export function expenseClaim(db: ImportDatabase, key: BillingKey, expense: Expen
     .all(expense.projectId, expense.expenseId);
   if (owners.some(row => row.contract_id !== key.contractId || row.month !== key.month)) return "other";
   return owners.length ? "own" : "free";
+}
+
+/** As `calculationClaim`; an expense a manual invoice bills belongs to another document. */
+export function expenseClaim(db: ImportDatabase, key: BillingKey, expense: ExpenseKey) {
+  const claim = calculationClaim(db, key, expense);
+  return claim !== "other" && manualInvoiceClaim(db, expense) ? "other" : claim;
 }

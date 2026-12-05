@@ -1,0 +1,75 @@
+// The owner's RPC of the invoice document and the settlements register (`invoices.*`, `settlements.*`). Reads never
+// write; every write is idempotent by the request's id and takes its preview's token.
+import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
+import { advanceOf, balancesOf, invoiceRestOf, turnoverOf } from "../../../core/settlements/balance.ts";
+import { settlementSchemas } from "../../../core/settlements/contract.ts";
+import { SettlementError } from "../../../core/settlements/payment.ts";
+import type { ImportDatabase } from "../import.ts";
+import { readInvoiceCatalog } from "../invoices/catalog.ts";
+import type { openInvoiceStore } from "../invoices/store.ts";
+import type { openSettlementPayments } from "./payments.ts";
+import { checkSettlements, storedMoves } from "./register.ts";
+
+type Actor = { id: string };
+
+export function registerSettlementRpc(bb: BbPluginApi, deps: {
+  db: ImportDatabase; invoices: ReturnType<typeof openInvoiceStore>; payments: ReturnType<typeof openSettlementPayments>;
+  resolveActor(): Actor;
+}) {
+  const { db, invoices, payments, resolveActor } = deps;
+  function run<T>(action: () => T): T {
+    try {
+      return action();
+    } catch (error) {
+      if (error instanceof SettlementError) throw new experimental_PluginRpcRefusal({ code: error.code, message: error.message });
+      throw error;
+    }
+  }
+  const manualId = (id: string) => id.startsWith("manual:") ? id.slice("manual:".length) : null;
+
+  bb.rpc.register(defineRpcContract(settlementSchemas), {
+    "invoices.list": ({ clientId, contractId }) => readInvoiceCatalog(db).invoices
+      .filter(row => (clientId === undefined || row.clientId === clientId) && (contractId === undefined || row.contractId === contractId)),
+    "invoices.get": ({ id }) => run(() => {
+      const invoice = readInvoiceCatalog(db).invoices.find(row => row.id === id);
+      if (!invoice) throw new SettlementError("not_found", "Счёт не найден.");
+      const moves = storedMoves(db, { invoiceId: id });
+      return { invoice, restMinor: invoice.state === "draft" ? null : invoiceRestOf(moves, id).toString(), moves };
+    }),
+    "invoices.createDraft": ({ requestId, fields }) => run(() => invoices.createDraft(resolveActor(), requestId, fields)),
+    "invoices.updateDraft": ({ id, expectedRevision, fields }) => run(() => invoices.updateDraft(id, expectedRevision, fields)),
+    "invoices.previewIssue": ({ id }) => run(() => invoices.previewIssue(id)),
+    "invoices.issue": ({ id, confirmation }) => run(() => invoices.issue(resolveActor(), id, confirmation)),
+    "invoices.previewVoid": ({ id, on, reason }) => run(() => invoices.previewVoid(id, on, reason)),
+    "invoices.void": ({ requestId, id, on, reason, confirmation }) => run(() => invoices.void(resolveActor(), requestId, id, on, reason, confirmation)),
+    "invoices.attachFile": ({ id, name, contentBase64 }) => run(() => invoices.attachFile(resolveActor(), id, name, Buffer.from(contentBase64, "base64"))),
+    "invoices.file": ({ id, revision }) => run(() => invoices.readFile(id, revision)),
+    "settlements.balances": ({ clientId }) => {
+      const moves = storedMoves(db, { clientId });
+      return balancesOf(moves).map(row => ({ ...row, advanceMinor: (() => {
+        const advance = advanceOf(moves, row);
+        return (advance > 0n ? advance : 0n).toString();
+      })() }));
+    },
+    "settlements.moves": ({ clientId, contractId, currency, from, through }) => {
+      const all = storedMoves(db, { clientId, contractId, currency });
+      const start = from ?? "0000-01-01";
+      const end = through ?? "9999-12-31";
+      return { moves: all.filter(move => move.date >= start && move.date <= end), turnover: turnoverOf(all, start, end) };
+    },
+    "settlements.openInvoices": scope => run(() => payments.openInvoices(scope)),
+    "settlements.proposeAllocation": ({ operation, feeMinor, ...scope }) => run(() => payments.proposeAllocation(operation, scope, feeMinor)),
+    "settlements.previewPayment": ({ operation, feeMinor, allocations, ...scope }) =>
+      run(() => payments.previewPayment(operation, scope, feeMinor, allocations)),
+    "settlements.applyPayment": ({ requestId, operation, feeMinor, allocations, confirmation, ...scope }) =>
+      run(() => payments.applyPayment(resolveActor(), requestId, operation, scope, feeMinor, allocations, confirmation)),
+    "settlements.previewUnlink": ({ paymentId, on, reason }) => run(() => payments.previewUnlink(paymentId, on, reason)),
+    "settlements.unlink": ({ requestId, paymentId, on, reason, confirmation }) =>
+      run(() => payments.unlink(resolveActor(), requestId, paymentId, on, reason, confirmation)),
+    "settlements.previewOffset": ({ invoiceId, minor, on, ...scope }) => run(() => payments.previewOffset(scope, invoiceId, minor, on)),
+    "settlements.offset": ({ requestId, invoiceId, minor, on, confirmation, ...scope }) =>
+      run(() => payments.offset(resolveActor(), requestId, scope, invoiceId, minor, on, confirmation)),
+    "settlements.check": () => checkSettlements(db),
+  });
+  return { manualId };
+}

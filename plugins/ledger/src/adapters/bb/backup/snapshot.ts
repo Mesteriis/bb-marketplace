@@ -21,6 +21,9 @@ import { exchangeTables, verifyExchangeRows } from "../personal/exchange.ts";
 import { goalTables, verifyGoalRows } from "../goals/schema.ts";
 import { familyTables, verifyFamilyRows } from "../irpf/family.ts";
 import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows } from "../radar/schema.ts";
+import { invoiceTables, verifyInvoiceRows } from "../invoices/schema.ts";
+import { settlementTables, verifySettlementRows } from "../settlements/schema.ts";
+import { postSettlements } from "../settlements/register.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
 import { verifyLedgerData } from "./verify.ts";
@@ -67,7 +70,9 @@ const beforeRadar = [...beforeGoals, ...goalTables, ...familyTables] as const;
 // «Фискальный радар» (findings, proposals with verdicts, runs, journal, settings) came after dc216800.
 const beforeOpportunities = [...beforeRadar, ...radarWatchTables] as const;
 // Its opportunities, their proposals and the owner's questionnaire came after ec626479.
-const tables = [...beforeOpportunities, ...radarOpportunityTables] as const;
+const beforeSettlements = [...beforeOpportunities, ...radarOpportunityTables] as const;
+// «Учётное ядро» K1 (manual invoices, payments over invoices, the settlements register) came after 3e82031c.
+const tables = [...beforeSettlements, ...invoiceTables, ...settlementTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -111,7 +116,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeSettlements, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
@@ -193,6 +198,8 @@ function verify(db: ImportDatabase) {
   verifyGoalRows(db);
   verifyFamilyRows(db);
   verifyRadarRows(db);
+  verifyInvoiceRows(db);
+  verifySettlementRows(db);
   verifyAccountRows(db, row => {
     try {
       const secret = row.requisites === null ? {} : JSON.parse(String(row.requisites));
@@ -253,6 +260,9 @@ export function restore(db: ImportDatabase, snapshot: Snapshot) {
     migrateInvoiceRegimes(db);
     // Copies up to 709cad18 keep one country of residence a year.
     migrateResidence(db);
+    // Copies up to 3e82031c carry no settlements register: posting the restored documents fills it; a newer copy
+    // already holds every move, and posting adds none.
+    postSettlements(db, new Date().toISOString());
   });
 }
 
@@ -282,7 +292,8 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           irpfTables.some(table => table === row.tbl_name) || cashTables.some(table => table === row.tbl_name) ||
           budgetTables.some(table => table === row.tbl_name) || exchangeTables.some(table => table === row.tbl_name) ||
           goalTables.some(table => table === row.tbl_name) || familyTables.some(table => table === row.tbl_name) ||
-          radarTables.some(table => table === row.tbl_name) ||
+          radarTables.some(table => table === row.tbl_name) || invoiceTables.some(table => table === row.tbl_name) ||
+          settlementTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

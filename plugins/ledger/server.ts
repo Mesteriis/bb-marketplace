@@ -40,6 +40,7 @@ import { agentToolSelection } from "./src/adapters/bb/composition/agent-tools.ts
 import { radarCalculations } from "./src/adapters/bb/radar/calculations.ts";
 import { openRadar } from "./src/adapters/bb/composition/radar.ts";
 import { openFamilyStore } from "./src/adapters/bb/irpf/family.ts";
+import { openSettlements } from "./src/adapters/bb/composition/settlements.ts";
 
 import { ledgerConfig } from "./src/adapters/bb/composition/config.ts";
 import { guardJira, ledgerTimeZone, resolveLedgerTarget } from "./src/adapters/bb/composition/time.ts";
@@ -195,6 +196,7 @@ export default function plugin(bb: BbPluginApi) {
     }
   }
   const workspace = registerWorkspaceActivity(owner, db, accounting, timeZone, permitted, meetingQueue);
+  const settlements = openSettlements(owner.scoped("archive"), { db, accounting, resolveActor: requireArchive, warn: message => bb.log.warn(message) });
   const expenseMarks = registerExpenseMarks(owner.scoped("expenses"), db, expenses);
   registerBillingRoutes(owner.scoped("time", "billing.preview"), {
     archive: config.archive, resolveActor: requireTime, registry,
@@ -215,6 +217,7 @@ export default function plugin(bb: BbPluginApi) {
       const input = { view: "month", anchor: `${month}-01` };
       return timeSchemas["time.calendar"].output.parse(await owner.invoke("time.calendar", input, signal));
     },
+    afterAttach: settlements.post,
   });
   owner.scoped("time").rpc.register(defineRpcContract({
     "billing.manualRequirement": { input: billingSelection, output: manualRequirement },
@@ -281,7 +284,7 @@ export default function plugin(bb: BbPluginApi) {
   let archiveAdded: ((record: { kind: string; model?: string }, actorId: string) => void) | undefined;
   registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive, (record, actor) => archiveAdded?.(record, actor?.id ?? "owner"));
   registerDocumentRoutes(owner.scoped("archive"), db, requireArchive);
-  registerBank(owner.scoped("archive"), bank, requireArchive);
+  registerBank(owner.scoped("archive"), bank, requireArchive, settlements.post);
   const payroll = createPayroll({ db, registry, accounting, bank, today: () => civilDay(new Date(), timeZone) });
   registerPayroll(owner.scoped("archive"), payroll, requireArchive);
   // The owner's accounts: every settlement or statement key of earlier versions becomes an account on start.
@@ -513,7 +516,11 @@ export default function plugin(bb: BbPluginApi) {
   }), {
     "import.source": () => importAction(() => importSource(directory, config.archive)),
     "import.preview": ({ mapping }) => importAction(() => importer.preview(mapping)),
-    "import.apply": ({ confirmation, mapping }) => importAction(() => importer.apply(confirmation, mapping)),
+    "import.apply": ({ confirmation, mapping }) => importAction(() => {
+      const applied = importer.apply(confirmation, mapping);
+      settlements.post();
+      return applied;
+    }),
     "import.journal": () => importAction(importer.journal),
   });
 }

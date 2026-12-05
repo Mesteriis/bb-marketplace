@@ -1,0 +1,190 @@
+// Payments over invoices: one receipt spread over a contract's open invoices (the rest is the client's advance), the
+// unlink as a reversal, the advance set off against an invoice. Every write takes the token of its preview and posts the
+// register in the same transaction; a repeat of a request id returns what it wrote.
+import { isDeepStrictEqual } from "node:util";
+import { advanceOf, invoiceRestOf } from "../../../core/settlements/balance.ts";
+import {
+  advanceOffset, paymentUnlink, settlementPayment, type AdvanceOffset, type PaymentUnlink, type SettlementPayment,
+} from "../../../core/settlements/contract.ts";
+import { planPayment, proposeAllocation, SettlementError, type Allocation, type OpenInvoice } from "../../../core/settlements/payment.ts";
+import { postingsOf } from "../../../core/settlements/posting.ts";
+import type { ImportDatabase } from "../import.ts";
+import { readInvoiceCatalog } from "../invoices/catalog.ts";
+import { sha256 } from "../mactower-snapshot.ts";
+import { registryTransaction } from "../registry/migration.ts";
+import type { AccountingContext } from "../reconciliation/accounting.ts";
+import { openSettlementTables, postSettlements, storedMoves } from "./register.ts";
+import { advanceOffsetsTable, paymentUnlinksTable, settlementPaymentsTable } from "./schema.ts";
+
+type Actor = { id: string };
+type Scope = { clientId: string; contractId: string };
+type OperationKey = { account: string; id: string };
+
+export function openSettlementPayments(db: ImportDatabase, accounting: Pick<AccountingContext, "contract" | "current" | "ownAccount">,
+  now: () => string) {
+  openSettlementTables(db);
+
+  function settlementOf(scope: Scope) {
+    if (accounting.contract(scope.contractId)?.clientId !== scope.clientId) {
+      throw new SettlementError("invalid", "Договор не относится к выбранному клиенту.");
+    }
+    const settlement = accounting.current(scope);
+    if (!settlement) throw new SettlementError("invalid", "У договора нет расчётов: задайте счёт и валюту в реестре.");
+    return settlement;
+  }
+
+  /** The contract's issued invoices with a rest in the register. */
+  function openInvoices(scope: Scope): (OpenInvoice & { totalMinor: string })[] {
+    const moves = storedMoves(db, scope);
+    return readInvoiceCatalog(db).invoices.filter(row => row.clientId === scope.clientId && row.contractId === scope.contractId && row.state === "issued")
+      .map(row => ({ invoiceId: row.id, number: row.number, date: row.issuedOn, totalMinor: row.totalMinor,
+        restMinor: invoiceRestOf(moves, row.id).toString() }))
+      .filter(row => BigInt(row.restMinor) > 0n)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number, "ru", { numeric: true }));
+  }
+
+  const activePayment = db.prepare(`SELECT p.id FROM ${settlementPaymentsTable} p
+    WHERE p.account=? AND p.operation_id=? AND NOT EXISTS (SELECT 1 FROM ${paymentUnlinksTable} u WHERE u.payment_id=p.id)`);
+
+  /** A receipt on the contract's account (or an owner account settling no contract), linked nowhere yet. */
+  function receipt(key: OperationKey, scope: Scope) {
+    const settlement = settlementOf(scope);
+    const row = db.prepare("SELECT account, id, date, minor, currency FROM ledger_bank_operations WHERE account=? AND id=?").get(key.account, key.id);
+    if (!row) throw new SettlementError("not_found", "Банковская операция не найдена.");
+    const operation = { account: String(row.account), id: String(row.id), date: String(row.date), minor: String(row.minor), currency: String(row.currency) };
+    if (BigInt(operation.minor) <= 0n) throw new SettlementError("invalid", "Со счётом можно связать только поступление.");
+    if (operation.account !== settlement.accountId && !accounting.ownAccount(operation.account)) {
+      throw new SettlementError("invalid", "Расчётный счёт не относится к выбранному договору клиента.");
+    }
+    if (operation.currency !== settlement.currency) throw new SettlementError("invalid", "Валюта поступления отличается от валюты договора.");
+    if (db.prepare("SELECT 1 FROM ledger_bank_payments WHERE account=? AND id=?").get(key.account, key.id)) {
+      throw new SettlementError("conflict", "Операция уже сверена со счётом.");
+    }
+    if (db.prepare("SELECT 1 FROM ledger_bank_non_invoice WHERE account=? AND id=?").get(key.account, key.id)) {
+      throw new SettlementError("conflict", "Поступление уже учтено без счёта.");
+    }
+    if (db.prepare(`SELECT 1 FROM ledger_account_transfers WHERE state='confirmed'
+      AND ((from_account=? AND from_id=?) OR (to_account=? AND to_id=?))`).get(key.account, key.id, key.account, key.id)) {
+      throw new SettlementError("conflict", "Операция — перевод между своими счетами.");
+    }
+    return { operation, settlement };
+  }
+
+  function planOf(key: OperationKey, scope: Scope, feeMinor: string, allocations: readonly Allocation[]) {
+    const { operation, settlement } = receipt(key, scope);
+    if (activePayment.get(key.account, key.id)) throw new SettlementError("conflict", "Поступление уже связано со счетами.");
+    const open = openInvoices(scope);
+    const plan = planPayment({ netMinor: operation.minor, feeMinor, open, allocations });
+    const rests = new Map(open.map(row => [row.invoiceId, BigInt(row.restMinor)]));
+    const token = sha256(JSON.stringify(["settlement-payment-v1", operation, scope, settlement.currency, feeMinor, plan,
+      open.map(row => [row.invoiceId, row.restMinor])]));
+    return { operation, clientId: scope.clientId, contractId: scope.contractId, currency: settlement.currency, feeMinor,
+      allocations: plan.allocations.map(row => ({ ...row, restAfterMinor: (rests.get(row.invoiceId)! - BigInt(row.minor)).toString() })),
+      advanceMinor: plan.advanceMinor, token };
+  }
+
+  function payment(id: string): SettlementPayment | null {
+    const row = db.prepare(`SELECT body FROM ${settlementPaymentsTable} WHERE id=?`).get(id);
+    return row ? settlementPayment.parse(JSON.parse(String(row.body))) : null;
+  }
+  function unlinkOf(paymentId: string): PaymentUnlink | null {
+    const row = db.prepare(`SELECT body FROM ${paymentUnlinksTable} WHERE payment_id=?`).get(paymentId);
+    return row ? paymentUnlink.parse(JSON.parse(String(row.body))) : null;
+  }
+
+  function planUnlink(paymentId: string, on: string, reason: string) {
+    const saved = payment(paymentId);
+    if (!saved) throw new SettlementError("not_found", "Платёж не найден.");
+    if (unlinkOf(paymentId)) throw new SettlementError("conflict", "Платёж уже отвязан.");
+    if (on < saved.date) throw new SettlementError("invalid", "Дата отвязки раньше даты поступления.");
+    const scope = { clientId: saved.clientId, contractId: saved.contractId, currency: saved.currency };
+    if (advanceOf(storedMoves(db, scope), scope) < BigInt(saved.advanceMinor)) {
+      throw new SettlementError("conflict", "Аванс этого платежа уже зачтён в счёт.");
+    }
+    const moves = postingsOf({ kind: "payment", ...saved, unlinked: { id: "preview", on } }).filter(move => move.reverses === null);
+    return { payment: saved, moves, token: sha256(JSON.stringify(["settlement-unlink-v1", saved.id, on, reason.trim()])) };
+  }
+
+  function planOffset(scope: Scope, invoiceId: string, minor: string, on: string) {
+    const settlement = settlementOf(scope);
+    const invoice = openInvoices(scope).find(row => row.invoiceId === invoiceId);
+    if (!invoice) throw new SettlementError("invalid", "Счёт не открыт у этого договора.");
+    if (on < invoice.date) throw new SettlementError("invalid", "Дата зачёта раньше даты счёта.");
+    const register = { ...scope, currency: settlement.currency };
+    const advance = advanceOf(storedMoves(db, register), register);
+    if (BigInt(minor) > advance) throw new SettlementError("invalid", "Зачёт больше доступного аванса.");
+    if (BigInt(minor) > BigInt(invoice.restMinor)) throw new SettlementError("invalid", "Зачёт больше остатка счёта.");
+    return { currency: settlement.currency, advanceMinor: advance.toString(), restMinor: invoice.restMinor,
+      token: sha256(JSON.stringify(["settlement-offset-v1", scope, invoiceId, minor, on, advance.toString(), invoice.restMinor])) };
+  }
+
+  return {
+    openInvoices,
+    proposeAllocation(key: OperationKey, scope: Scope, feeMinor: string) {
+      const { operation } = receipt(key, scope);
+      return proposeAllocation(openInvoices(scope), BigInt(operation.minor) + BigInt(feeMinor));
+    },
+    previewPayment: (key: OperationKey, scope: Scope, feeMinor: string, allocations: readonly Allocation[]) =>
+      planOf(key, scope, feeMinor, allocations),
+    applyPayment(actor: Actor, requestId: string, key: OperationKey, scope: Scope, feeMinor: string, allocations: readonly Allocation[], token: string) {
+      return registryTransaction(db, () => {
+        const saved = payment(requestId);
+        if (saved) {
+          if (saved.account === key.account && saved.operationId === key.id && saved.clientId === scope.clientId && saved.contractId === scope.contractId
+            && saved.feeMinor === feeMinor && saved.token === token
+            && isDeepStrictEqual(saved.allocations, allocations.map(row => ({ invoiceId: row.invoiceId, minor: row.minor })))) return saved;
+          throw new SettlementError("conflict", "Этот запрос уже связал другое поступление.");
+        }
+        const plan = planOf(key, scope, feeMinor, allocations);
+        if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр распределения устарел: посмотрите его снова.");
+        const record = settlementPayment.parse({ id: requestId, account: key.account, operationId: key.id, clientId: scope.clientId,
+          contractId: scope.contractId, currency: plan.currency, date: plan.operation.date, netMinor: plan.operation.minor, feeMinor,
+          allocations: plan.allocations.map(({ invoiceId, minor }) => ({ invoiceId, minor })), advanceMinor: plan.advanceMinor, token,
+          recordedAt: now(), recordedBy: actor.id });
+        db.prepare(`INSERT INTO ${settlementPaymentsTable} (id, account, operation_id, body) VALUES (?, ?, ?, ?)`)
+          .run(record.id, record.account, record.operationId, JSON.stringify(record));
+        postSettlements(db, now());
+        return record;
+      });
+    },
+    previewUnlink: planUnlink,
+    unlink(actor: Actor, requestId: string, paymentId: string, on: string, reason: string, token: string) {
+      return registryTransaction(db, () => {
+        const done = db.prepare(`SELECT body FROM ${paymentUnlinksTable} WHERE id=?`).get(requestId);
+        if (done) {
+          const saved = paymentUnlink.parse(JSON.parse(String(done.body)));
+          if (saved.paymentId === paymentId && saved.on === on && saved.reason === reason.trim() && saved.token === token) return saved;
+          throw new SettlementError("conflict", "Этот запрос уже отвязал другой платёж.");
+        }
+        const plan = planUnlink(paymentId, on, reason);
+        if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр отвязки устарел.");
+        const record = paymentUnlink.parse({ id: requestId, paymentId, on, reason: reason.trim(), token, recordedAt: now(), recordedBy: actor.id });
+        db.prepare(`INSERT INTO ${paymentUnlinksTable} (id, payment_id, body) VALUES (?, ?, ?)`).run(record.id, record.paymentId, JSON.stringify(record));
+        postSettlements(db, now());
+        return record;
+      });
+    },
+    previewOffset(scope: Scope, invoiceId: string, minor: string, on: string) {
+      const { currency: _currency, ...preview } = planOffset(scope, invoiceId, minor, on);
+      return preview;
+    },
+    offset(actor: Actor, requestId: string, scope: Scope, invoiceId: string, minor: string, on: string, token: string): AdvanceOffset {
+      return registryTransaction(db, () => {
+        const done = db.prepare(`SELECT body FROM ${advanceOffsetsTable} WHERE id=?`).get(requestId);
+        if (done) {
+          const saved = advanceOffset.parse(JSON.parse(String(done.body)));
+          if (saved.clientId === scope.clientId && saved.contractId === scope.contractId && saved.invoiceId === invoiceId && saved.minor === minor
+            && saved.on === on && saved.token === token) return saved;
+          throw new SettlementError("conflict", "Этот запрос уже зачёл другой аванс.");
+        }
+        const plan = planOffset(scope, invoiceId, minor, on);
+        if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр зачёта устарел.");
+        const record = advanceOffset.parse({ id: requestId, ...scope, currency: plan.currency, invoiceId, minor, on, token,
+          recordedAt: now(), recordedBy: actor.id });
+        db.prepare(`INSERT INTO ${advanceOffsetsTable} (id, body) VALUES (?, ?)`).run(record.id, JSON.stringify(record));
+        postSettlements(db, now());
+        return record;
+      });
+    },
+  };
+}

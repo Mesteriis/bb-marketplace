@@ -1,0 +1,93 @@
+// The invoice document read in one view over its three sources: issued from a month's calculation
+// (`ledger_billing_documents`), carried over from MacTower (`imported_invoices`) and manual (`ledger_invoices`). Read
+// only; a missing table is no data.
+import { calculationTotal } from "../../../core/billing/calculation.ts";
+import { invoiceVoid, manualInvoice, manualView, periodEnd, type InvoiceView, type ManualInvoice } from "../../../core/invoices/model.ts";
+import { openBillingStore } from "../billing/store.ts";
+import type { ImportDatabase } from "../import.ts";
+import { invoiceFilesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
+
+const tableExists = (db: ImportDatabase, name: string) =>
+  Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
+const monthText = (month: string) => `${month.slice(5, 7)}.${month.slice(0, 4)}`;
+
+export const issuedInvoiceId = (key: { contractId: string; month: string; version: number }) => `ledger:${key.contractId}:${key.month}:${key.version}`;
+export const importedInvoiceId = (key: { archive: string; year: number; number: number | string }) => `imported:${key.archive}:${key.year}:${key.number}`;
+export const manualInvoiceId = (id: string) => `manual:${id}`;
+
+/** Contracts of the registry: their client and the MacTower archive each claims. */
+function contracts(db: ImportDatabase) {
+  if (!tableExists(db, "ledger_registry_records")) return { clientOf: () => null, byArchive: () => null };
+  const rows = db.prepare(`SELECT id, json_extract(body, '$.clientId') AS client, json_extract(body, '$.importedArchive') AS archive
+    FROM ledger_registry_records WHERE kind='contract' ORDER BY id`).all();
+  const clients = new Map(rows.map(row => [String(row.id), typeof row.client === "string" ? row.client : null]));
+  const archives = new Map<string, string[]>();
+  for (const row of rows) if (typeof row.archive === "string") archives.set(row.archive, [...archives.get(row.archive) ?? [], String(row.id)]);
+  return {
+    clientOf: (contractId: string) => clients.get(contractId) ?? null,
+    /** The one contract claiming an archive; two claimants leave its invoices unassigned. */
+    byArchive: (archive: string) => {
+      const claimants = archives.get(archive) ?? [];
+      return claimants.length === 1 ? claimants[0] : null;
+    },
+  };
+}
+
+export type InvoiceCatalog = {
+  invoices: InvoiceView[];
+  /** Manual invoices as stored, by view id: their lines name compensations. */
+  manual: Map<string, ManualInvoice>;
+};
+
+export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
+  const registry = contracts(db);
+  const invoices: InvoiceView[] = [];
+  if (tableExists(db, "ledger_billing_documents")) {
+    const billing = openBillingStore(db);
+    const files = new Map<string, number>();
+    const issued = new Map<string, { contractId: string; month: string; version: number; body: Record<string, unknown> }>();
+    for (const row of db.prepare(`SELECT contract_id, month, version, revision, body FROM ledger_billing_documents
+      ORDER BY contract_id, month, version, revision`).all()) {
+      const key = { contractId: String(row.contract_id), month: String(row.month), version: Number(row.version) };
+      const id = issuedInvoiceId(key);
+      files.set(id, (files.get(id) ?? 0) + 1);
+      const body = JSON.parse(String(row.body)) as Record<string, unknown>;
+      if (body.kind === "issued" && !issued.has(id)) issued.set(id, { ...key, body });
+    }
+    for (const [id, { contractId, month, version, body }] of issued) {
+      const saved = billing.version({ contractId, month, version });
+      const issuedOn = typeof body.issuedOn === "string" ? body.issuedOn : null;
+      if (!saved || !issuedOn) continue;
+      const total = calculationTotal(saved.calculation);
+      invoices.push({ id, source: "issued", clientId: registry.clientOf(contractId), contractId, number: String(body.number ?? ""),
+        year: Number(issuedOn.slice(0, 4)), issuedOn, dated: "issued", period: month, currency: total.currency, totalMinor: total.minor,
+        state: "issued", voided: null, lines: [{ description: `Расчёт за ${monthText(month)}`, minor: total.minor, vat: "client" }],
+        note: null, files: files.get(id) ?? 0, revision: version });
+    }
+  }
+  if (tableExists(db, "imported_invoices")) {
+    for (const row of db.prepare("SELECT archive, year, number, period, currency, minor FROM imported_invoices ORDER BY archive, year, number").all()) {
+      const contractId = registry.byArchive(String(row.archive));
+      const period = String(row.period);
+      invoices.push({ id: importedInvoiceId({ archive: String(row.archive), year: Number(row.year), number: Number(row.number) }),
+        source: "imported", clientId: contractId && registry.clientOf(contractId), contractId, number: String(row.number), year: Number(row.year),
+        issuedOn: periodEnd(period), dated: "period_end", period, currency: String(row.currency), totalMinor: String(row.minor), state: "issued",
+        voided: null, lines: [{ description: `Счёт MacTower за ${monthText(period)}`, minor: String(row.minor), vat: "client" }],
+        note: null, files: 1, revision: 0 });
+    }
+  }
+  const manual = new Map<string, ManualInvoice>();
+  if (tableExists(db, invoicesTable)) {
+    const voids = new Map(db.prepare(`SELECT invoice_id, body FROM ${invoiceVoidsTable}`).all()
+      .map(row => [String(row.invoice_id), invoiceVoid.parse(JSON.parse(String(row.body)))]));
+    const files = new Map(db.prepare(`SELECT invoice_id, count(*) AS n FROM ${invoiceFilesTable} GROUP BY invoice_id`).all()
+      .map(row => [String(row.invoice_id), Number(row.n)]));
+    for (const row of db.prepare(`SELECT id, body FROM ${invoicesTable} ORDER BY id`).all()) {
+      const invoice = manualInvoice.parse(JSON.parse(String(row.body)));
+      manual.set(manualInvoiceId(invoice.id), invoice);
+      invoices.push(manualView(invoice, voids.get(invoice.id) ?? null, files.get(invoice.id) ?? 0));
+    }
+  }
+  invoices.sort((a, b) => b.issuedOn.localeCompare(a.issuedOn) || b.number.localeCompare(a.number, "ru", { numeric: true }) || a.id.localeCompare(b.id));
+  return { invoices, manual };
+}
