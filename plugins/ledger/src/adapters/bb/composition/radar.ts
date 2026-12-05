@@ -25,6 +25,8 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
       const thread = await bb.sdk.threads.spawn({
         projectId: request.projectId, providerId: request.providerId, model: request.model, prompt: request.prompt, title: request.title,
         environment: { type: "project-default" }, pluginMetadata: { radar: { role: request.role, requestId: request.requestId } },
+        // Without a provenance the server drops the provider and model and takes the project's defaults.
+        executionInputSources: { providerId: "explicit", model: "explicit" },
       });
       return { threadId: thread.id };
     },

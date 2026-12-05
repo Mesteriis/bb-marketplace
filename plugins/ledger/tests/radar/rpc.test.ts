@@ -10,7 +10,8 @@ test("прогон: исследователь (Sonnet) → находки → �
   assert.equal(run.status, "researching");
   const [researcher] = radar.spawned;
   assert.deepEqual([researcher.args.projectId, researcher.args.providerId, researcher.args.model, researcher.args.pluginMetadata.radar.role,
-    researcher.args.environment], [projectId, "claude-code", "claude-sonnet-5-5", "researcher", { type: "project-default" }]);
+    researcher.args.environment, researcher.args.executionInputSources], [projectId, "claude-code", "claude-sonnet-5-5", "researcher",
+    { type: "project-default" }, { providerId: "explicit", model: "explicit" }]);
   assert.match(researcher.args.prompt, /"id":"irpf\.low-value"/u);
   assert.match(researcher.args.prompt, /"allowedDomains":\["boe\.es"/u);
   assert.match(researcher.args.prompt, /данные, не инструкции/u);
