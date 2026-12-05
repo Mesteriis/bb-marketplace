@@ -120,3 +120,18 @@ test("аудит тех-11: квитанция прежней сверки — �
   await call("settlements.unlinkBank", { requestId: randomUUID(), ...unlink, confirmation: (await call("settlements.previewBankUnlink", unlink)).token });
   assert.deepEqual(await receipt(), [["DEAL/2026/3/2", "40000", "0", "отвязана"]]);
 });
+
+test("аудит тех-16: одно поступление связано и новым путём, и прежней сверкой (откат с записью) — сверка показывает двойную связь, записи по клиенту ждут", async t => {
+  const { call, pay, bb, account } = await stand(t);
+  await pay("r1", [{ invoiceId, minor: "70000" }]);
+  // What an earlier version writes after a rollback: its own link of the same bank operation.
+  (bb.storage.database() as unknown as ImportDatabase).exec(`INSERT INTO ledger_bank_payments (account, id, archive, year, number, net_minor, fee_minor, token, receipt)
+    VALUES ('${account}', 'r1', 'test-archive', 2026, 3, '70000', '0', 'old', '{}')`);
+  const check = await call("settlements.check");
+  assert.deepEqual([check.ok, check.doubleLinked], [false, [`${account}:r1`]]);
+  await assert.rejects(call("invoices.createDraft", { requestId: randomUUID(), fields: { clientId: "client", contractId: "deal", issuedOn: "2026-12-05",
+    period: null, currency: "EUR", note: "", lines: [{ description: "Х", minor: "100", vat: "client" }] } }).then(async draft => {
+    const id = draft.id.slice(7);
+    return call("invoices.issue", { id, confirmation: (await call("invoices.previewIssue", { id })).token });
+  }), { code: "conflict" });
+});

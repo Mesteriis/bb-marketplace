@@ -100,6 +100,8 @@ const check = z.strictObject({
   ok: z.boolean(), missing: z.array(z.string()), extra: z.array(z.string()), changed: z.array(z.string()),
   /** Invoices paid beyond their amount. */
   negative: z.array(z.string()),
+  /** Bank operations linked twice — by the distribution and by the earlier reconciliation (a rollback that wrote). */
+  doubleLinked: z.array(z.string()),
   /** Invoices carried over whose archive no contract claims: not posted. */
   unassigned: z.array(z.string()),
   /** Invoices to Spanish clients issued before IVA entered the total (never recalculated). */

@@ -64,6 +64,8 @@ export function checkText(check: RegisterCheck) {
     check.extra.length ? `документ больше не даёт движений: ${check.extra.length}` : "",
     check.changed.length ? `документ изменился (сумма, клиент или договор): ${check.changed.length}` : "",
     check.negative?.length ? `счёт оплачен сверх суммы: ${check.negative.length}` : "",
+    (check as { doubleLinked?: readonly string[] }).doubleLinked?.length
+      ? `поступление связано дважды — распределением и прежней сверкой (отвяжите одну из связей): ${(check as { doubleLinked: readonly string[] }).doubleLinked.length}` : "",
     ...(check.conflicts ?? []).filter(row => row.choice === null).map(conflictText),
   ].filter(Boolean);
   const unassigned = check.unassigned.length ? ` Счетов без договора (не проводятся): ${check.unassigned.length}.` : "";

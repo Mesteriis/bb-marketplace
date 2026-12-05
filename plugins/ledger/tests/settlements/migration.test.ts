@@ -55,13 +55,13 @@ test("первичное наполнение: 5 выпущенных, 3 имп�
     ["2026-11-03", "invoice", "ledger:deal:2026-10:1", "140000"],
   ]);
   assert.equal(postSettlements(db, "2026-12-05T11:00:00.000Z"), 0);
-  assert.deepEqual(await call("settlements.check"), { ok: true, missing: [], extra: [], changed: [], negative: [], unassigned: [], withoutVat: [], unassignedPayments: [], advanceWithVat: [], duplicates: [], conflicts: [], moves: 13 });
+  assert.deepEqual(await call("settlements.check"), { ok: true, missing: [], extra: [], changed: [], negative: [], doubleLinked: [], unassigned: [], withoutVat: [], unassignedPayments: [], advanceWithVat: [], duplicates: [], conflicts: [], moves: 13 });
 
   // The guard reports what differs and repairs nothing.
   db.exec(`UPDATE imported_invoices SET minor='71000' WHERE number=3`);
   db.exec(`INSERT INTO ledger_settlement_moves VALUES ('stray', 'client', 'deal', 'EUR', '2026-12-01', 'invoice', NULL, 'stray', '1', NULL, 'x', 'stray')`);
   assert.deepEqual(await call("settlements.check"), { ok: false, missing: [], extra: ["stray"],
-    changed: [`["invoice","imported:${legacyArchive}:2026:3"]`], negative: [], unassigned: [], withoutVat: [], unassignedPayments: [], advanceWithVat: [], duplicates: [], conflicts: [], moves: 14 });
+    changed: [`["invoice","imported:${legacyArchive}:2026:3"]`], negative: [], doubleLinked: [], unassigned: [], withoutVat: [], unassignedPayments: [], advanceWithVat: [], duplicates: [], conflicts: [], moves: 14 });
   assert.equal(postSettlements(db, "2026-12-05T12:00:00.000Z"), 0);
   assert.equal((await call("settlements.check")).ok, false);
 });

@@ -177,8 +177,22 @@ export function checkSettlements(db: ImportDatabase) {
   const register = checkRegister(stored, moves);
   // A conflict of numbers the owner has not decided is a discrepancy: one of the two invoices is not in the debt.
   const open = conflicts.filter(row => row.choice === null);
-  return { ...register, ok: register.ok && !open.length, conflicts, unassigned, unassignedPayments: payments, withoutVat: withoutVat(db, catalog),
+  const doubleLinked = doubleLinkedOperations(db);
+  return { ...register, ok: register.ok && !open.length && !doubleLinked.length, doubleLinked, conflicts, unassigned, unassignedPayments: payments, withoutVat: withoutVat(db, catalog),
     advanceWithVat: advanceWithVat(db, stored), duplicates, moves: stored.length };
+}
+
+/**
+ * Bank operations linked twice (tech audit 16): an active link of the distribution and a standing link of the earlier
+ * reconciliation for the same operation — what an earlier version writes after a rollback. `account:id`.
+ */
+export function doubleLinkedOperations(db: ImportDatabase) {
+  if (!tableExists(db, settlementPaymentsTable) || !tableExists(db, "ledger_bank_payments")) return [];
+  return db.prepare(`SELECT DISTINCT p.account, p.operation_id AS id FROM ${settlementPaymentsTable} p JOIN ledger_bank_payments b
+      ON b.account=p.account AND b.id=p.operation_id
+    WHERE NOT EXISTS (SELECT 1 FROM ${paymentUnlinksTable} u WHERE u.payment_id=p.id) ORDER BY p.account, p.operation_id`).all()
+    .filter(row => !(tableExists(db, legacyUnlinksTable) && db.prepare(`SELECT 1 FROM ${legacyUnlinksTable} WHERE account=? AND id=?`)
+      .get(String(row.account), String(row.id)))).map(row => `${String(row.account)}:${String(row.id)}`);
 }
 
 /** How many discrepancies wait for the owner (every consumer of the debt warns while there are any). */
@@ -186,7 +200,7 @@ export function pendingSettlements(db: ImportDatabase) {
   if (!tableExists(db, settlementMovesTable)) return 0;
   const check = checkSettlements(db);
   return check.missing.length + check.changed.length + check.extra.length + check.negative.length
-    + check.conflicts.filter(row => row.choice === null).length;
+    + check.conflicts.filter(row => row.choice === null).length + check.doubleLinked.length;
 }
 
 export const waitingCorrection = "По этому клиенту ждёт исправления расхождение: сначала проведите исправление («Счета» → «Документы и взаиморасчёты»).";
@@ -216,7 +230,11 @@ export function requireReconciled(db: ImportDatabase, scope: { clientId: string 
     || movesOf(documents).overbooked.some(inScope)
     || numbers && conflicts.some(row => row.choice === null && !own.has(row.ledger.id)
       && (row.contractId === scope.contractId || clientOf.get(row.ledger.id) === scope.clientId || clientOf.get(row.imported.id) === scope.clientId));
-  if (waits) throw new SettlementError("conflict", waitingCorrection);
+  // A bank operation linked twice holds every write of the client until the owner unlinks one of them (tech audit 16).
+  const double = new Set(doubleLinkedOperations(db));
+  const doubleHere = double.size > 0 && tableExists(db, settlementPaymentsTable) && db.prepare(`SELECT account, operation_id, body FROM ${settlementPaymentsTable}`).all()
+    .some(row => double.has(`${String(row.account)}:${String(row.operation_id)}`) && (JSON.parse(String(row.body)) as { clientId: string }).clientId === scope.clientId);
+  if (waits || doubleHere) throw new SettlementError("conflict", waitingCorrection);
 }
 
 /** A correction is dated the day it is posted: never later than today. */
