@@ -8,7 +8,8 @@ export type ErrorKind =
   | "credential_missing"
   | "auth"
   | "network"
-  | "http";
+  | "http"
+  | "too_large";
 
 export class DomainError extends Error {
   readonly kind: ErrorKind;

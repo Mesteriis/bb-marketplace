@@ -47,8 +47,9 @@ function JiraFieldsBlock({ fields }: { fields: NonNullable<Task["jiraFields"]> }
   if (fields.parent !== null) rows.push(["Parent", (fields.parent.key + " " + fields.parent.summary).trim()]);
   if (fields.estimateSeconds !== null) rows.push(["Estimate", hoursText(fields.estimateSeconds)]);
   if (fields.remainingSeconds !== null) rows.push(["Remaining", hoursText(fields.remainingSeconds)]);
-  if (fields.subtaskCount > 0) rows.push(["Subtasks", fields.subtaskCount + (fields.subtaskCount === 1 ? " subtask" : " subtasks")]);
-  if (fields.linkCount > 0) rows.push(["Links", fields.linkCount + (fields.linkCount === 1 ? " link" : " links")]);
+  if (fields.subtaskCount === null && fields.linkCount === null) rows.push(["Subtasks and links", "count unknown"]);
+  if (fields.subtaskCount !== null && fields.subtaskCount > 0) rows.push(["Subtasks", fields.subtaskCount + (fields.subtaskCount === 1 ? " subtask" : " subtasks")]);
+  if (fields.linkCount !== null && fields.linkCount > 0) rows.push(["Links", fields.linkCount + (fields.linkCount === 1 ? " link" : " links")]);
   if (fields.fixVersions.length > 0) rows.push(["Fix versions", fields.fixVersions.join(", ")]);
   if (rows.length === 0) return null;
   return (

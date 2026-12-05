@@ -40,12 +40,12 @@ describe("Jira issue fields", () => {
 
   it("uses nulls and zeros when the issue carries none of them", () => {
     const bare = { key: "B-7", fields: { summary: "S", status: { name: "To do" }, issuetype: { name: "Task" } } };
-    expect(toSummary(bare, BASE)!.jiraFields).toEqual({ priority: null, dueDate: null, parent: null, subtaskCount: 0, linkCount: 0, estimateSeconds: null, remainingSeconds: null, fixVersions: [] });
+    expect(toSummary(bare, BASE)!.jiraFields).toEqual({ priority: null, dueDate: null, parent: null, subtaskCount: null, linkCount: null, estimateSeconds: null, remainingSeconds: null, fixVersions: [] });
   });
 
   it("drops malformed values instead of failing", () => {
     const bad = { key: "B-7", fields: { summary: "S", priority: 5, duedate: "tomorrow", parent: { fields: {} }, subtasks: "x", issuelinks: null, timetracking: { originalEstimateSeconds: -5, remainingEstimateSeconds: "9" }, fixVersions: [null, { name: "" }, { name: "ok" }] } };
-    expect(toSummary(bad, BASE)!.jiraFields).toEqual({ priority: null, dueDate: null, parent: null, subtaskCount: 0, linkCount: 0, estimateSeconds: null, remainingSeconds: null, fixVersions: ["ok"] });
+    expect(toSummary(bad, BASE)!.jiraFields).toEqual({ priority: null, dueDate: null, parent: null, subtaskCount: null, linkCount: null, estimateSeconds: null, remainingSeconds: null, fixVersions: ["ok"] });
   });
 
   it("keeps at most 10 fix versions", () => {

@@ -104,8 +104,9 @@ export const jiraFieldsSchema = z
     /** YYYY-MM-DD */
     dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
     parent: z.object({ key: z.string().min(1).max(ISSUE_KEY_MAX), summary: z.string().max(TITLE_MAX) }).strict().nullable(),
-    subtaskCount: z.number().int().min(0).max(100_000),
-    linkCount: z.number().int().min(0).max(100_000),
+    /** null when Jira's list was not loaded (the page was too large). */
+    subtaskCount: z.number().int().min(0).max(100_000).nullable(),
+    linkCount: z.number().int().min(0).max(100_000).nullable(),
     estimateSeconds: z.number().int().min(0).max(ESTIMATE_SECONDS_MAX).nullable(),
     remainingSeconds: z.number().int().min(0).max(ESTIMATE_SECONDS_MAX).nullable(),
     fixVersions: z.array(z.string().min(1).max(NAME_MAX)).max(10),

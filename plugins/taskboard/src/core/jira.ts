@@ -172,7 +172,7 @@ const TOO_LARGE = "The Jira server returned too much data";
 
 async function readBoundedText(response: Response): Promise<string> {
   const announced = Number(response.headers.get("Content-Length"));
-  if (Number.isFinite(announced) && announced > JIRA_RESPONSE_MAX_BYTES) throw new DomainError("http", TOO_LARGE);
+  if (Number.isFinite(announced) && announced > JIRA_RESPONSE_MAX_BYTES) throw new DomainError("too_large", TOO_LARGE);
   if (response.body === null) return "";
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -184,7 +184,7 @@ async function readBoundedText(response: Response): Promise<string> {
       total += value.byteLength;
       if (total > JIRA_RESPONSE_MAX_BYTES) {
         await reader.cancel().catch(() => undefined);
-        throw new DomainError("http", TOO_LARGE);
+        throw new DomainError("too_large", TOO_LARGE);
       }
       chunks.push(value);
     }
@@ -235,6 +235,12 @@ function descriptionText(value: unknown): string {
 
 /** Jira fields shown next to a task, requested with every issue search. */
 export const EXTRA_ISSUE_FIELDS = ["priority", "duedate", "parent", "subtasks", "issuelinks", "timetracking", "fixVersions"];
+
+/** The same without the two lists whose entries are whole issues: used when a page is too large. */
+export const LEAN_ISSUE_FIELDS = EXTRA_ISSUE_FIELDS.filter((field) => field !== "subtasks" && field !== "issuelinks");
+
+/** Page sizes tried in turn when a response exceeds the size limit. */
+export const PAGE_SIZE_STEPS = [JIRA_PAGE_MAX, 25, 10];
 
 const ADF_DEPTH_MAX = 40;
 
@@ -365,8 +371,9 @@ function wholeSeconds(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= ESTIMATE_SECONDS_MAX ? value : null;
 }
 
-function countOf(value: unknown): number {
-  return Array.isArray(value) ? Math.min(value.length, 100_000) : 0;
+/** null when Jira did not send the list (it was not requested or was dropped for size). */
+function countOf(value: unknown): number | null {
+  return Array.isArray(value) ? Math.min(value.length, 100_000) : null;
 }
 
 function parseJiraFields(fields: Record<string, unknown>): JiraFields {
@@ -432,8 +439,9 @@ async function searchPage(
   pageToken: string | null,
   startAt: number,
   fetchFn: FetchLike,
+  lean = false,
 ): Promise<SearchPage> {
-  const fields = ["summary", "status", "issuetype", "labels", "assignee", "description", ...EXTRA_ISSUE_FIELDS];
+  const fields = ["summary", "status", "issuetype", "labels", "assignee", "description", ...(lean ? LEAN_ISSUE_FIELDS : EXTRA_ISSUE_FIELDS)];
   const body =
     auth.edition === "cloud"
       ? { jql, maxResults, nextPageToken: pageToken ?? undefined, fields }
@@ -495,7 +503,10 @@ export function createJiraClient(auth: JiraAuth, fetchFn: FetchLike = fetch): Ji
     },
     async listIssues(jql, options) {
       const maxResults = Math.max(1, options?.maxResults ?? Number.POSITIVE_INFINITY);
-      const pageSize = Math.min(JIRA_PAGE_MAX, maxResults);
+      const sizeLimit = Math.min(JIRA_PAGE_MAX, maxResults);
+      let sizeStep = 0;
+      let lean = false;
+      let pageSize = sizeLimit;
       const out: JiraIssueSummary[] = [];
       let pageToken: string | null = null;
       let startAt = 0;
@@ -503,7 +514,24 @@ export function createJiraClient(auth: JiraAuth, fetchFn: FetchLike = fetch): Ji
       let truncated = false;
       const seenTokens = new Set<string>();
       for (;;) {
-        const page = await searchPage(auth, jql, pageSize, pageToken, startAt, fetchFn);
+        let page: SearchPage;
+        try {
+          page = await searchPage(auth, jql, pageSize, pageToken, startAt, fetchFn, lean);
+        } catch (error) {
+          // A page over the size limit is retried smaller, then without the two
+          // list fields; only when even that is too large does the fetch fail.
+          if (!(error instanceof DomainError) || error.kind !== "too_large") throw error;
+          if (sizeStep < PAGE_SIZE_STEPS.length - 1) {
+            sizeStep += 1;
+            pageSize = Math.min(sizeLimit, PAGE_SIZE_STEPS[sizeStep]!);
+          } else if (!lean) {
+            lean = true;
+            pageSize = sizeLimit;
+          } else {
+            throw error;
+          }
+          continue;
+        }
         if (total === null) total = page.total;
         for (const issue of page.issues) {
           const summary = toSummary(issue, auth.baseUrl);
