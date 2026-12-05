@@ -240,3 +240,17 @@ test("an agent reads a path with a direction control only as a visible code poin
   assert.ok(!/[\u202A-\u202E]/.test(JSON.stringify(failure)), JSON.stringify(failure));
   assert.match(failure.detail ?? "", /hidden-bidi evU\+202Eil\.txt/);
 });
+
+test("the hash is of the full list of findings, not of the shown 200", async () => {
+  const names = Array.from({ length: 250 }, (_, i) => "f" + String(i).padStart(3, "0") + String.fromCharCode(0x202e) + ".txt");
+  for (const name of names) write(name, "x\n");
+  git("add", "-A");
+  const { findings, hash, omitted } = await check();
+  assert.equal(findings.length, 200);
+  assert.equal(omitted, 50);
+  const tree = git("write-tree");
+  const all = [...names].sort().map(path => ({ kind: "hidden-bidi" as const, rule: "hidden-bidi" as const, path }));
+  const digest = (list: unknown[]) => createHash("sha256").update(checkHashInput(list as never, tree, false)).digest("hex");
+  assert.equal(hash, digest(all));
+  assert.notEqual(hash, digest(all.slice(0, 200)));
+});

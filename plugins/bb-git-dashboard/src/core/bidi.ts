@@ -13,10 +13,10 @@ export function bidiIndex(text: string): number {
   return -1;
 }
 
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu;
 const QUOTE_MARKS = /["“”„‟«»`]/g;
 /**
- * A path (or any short untrusted name) as a person or an agent may be shown it: control, format and line-separator characters as
+ * A path (or any short untrusted name) as a person or an agent may be shown it: control, format, line-separator and lone surrogate characters as
  * their visible code point (`U+202E`), quote marks and back ticks gone, so it can neither hide text nor close a quote nor start a line.
  */
 export const visibleControls = (text: string) =>

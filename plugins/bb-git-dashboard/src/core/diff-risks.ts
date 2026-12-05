@@ -1,9 +1,8 @@
 // What a diff hides or loosens that a reader should be told about: direction controls (Trojan Source) in a path or in added
 // lines, and a test file whose diff takes checks out or switches tests off. Pure functions over text. No I/O.
 // Adapted from lib/hidden-bidi.ts and lib/test-weakening.ts of bb-plugin-code-review-workspace (MIT); see THIRD_PARTY_NOTICES.md.
-import { bidiIndex } from "./bidi.ts";
+import { bidiIndex, visibleControls } from "./bidi.ts";
 import { newPath, unquote } from "./commit-check.ts";
-import { plain } from "./pr-watch.ts";
 
 /** Positions of a hit kept to explain the mark; the count covers all of them. */
 export const MAX_BIDI_POSITIONS = 5;
@@ -75,7 +74,7 @@ const TEST_NAME = [
   /[A-Za-z0-9_]Tests?\.(?:java|kt|kts|scala|cs|swift|php|groovy)$/,    // UserTest.java, UserTests.swift
 ];
 /** The extensions of code: a file in a test directory with another one (notes, data, snapshots) holds no test code. */
-const CODE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte|py|go|rb|rs|java|kts?|scala|cs|swift|php|groovy|exs?|dart|c|cc|cpp|h|hpp|mm?|lua|pl|r|sh)$/;
+const CODE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte|py|go|rb|rs|java|kts?|scala|cs|swift|php|groovy|exs?|dart|c|cc|cpp|h|hpp|mm?|lua|pl|r|sh)$/i;
 /** Whether a path names a test file: a code file by a directory or a name pattern. Patterns, not a reading of the file: see CONTRACTS.md. */
 export const isTestPath = (path: string) => CODE_EXTENSION.test(path) && (TEST_DIRECTORY.test(path) || TEST_NAME.some(pattern => pattern.test(path)));
 
@@ -99,7 +98,7 @@ function withoutStrings(text: string): string {
 /** A comment line: `//`, `/*`, a block comment's ` *`, `--`; and `#` only in languages where it starts a comment (not in JS or Java, where `#field` is code). */
 const COMMENT = /^\s*(?:\/\/|\/\*|\*(?!\w)|--(?!\w))/;
 const HASH_COMMENT = /^\s*#/;
-const HASH_LANGUAGE = /\.(?:py|rb|sh|bash|zsh|ya?ml|toml|pl|r|exs?|ps1|mk)$/;
+const HASH_LANGUAGE = /\.(?:py|rb|sh|bash|zsh|ya?ml|toml|pl|r|exs?|ps1|mk|php)$/i;
 // expect(…), assert(…), assertEqual(…), Assert.x(…), assert!(…), Python's `assert x`, .should, Go's t.Error and t.Fatal, XCTAssert….
 const ASSERTION = /\bexpect\s*\(|\b[Aa]ssert\w*(?:\.\w+)*!?\s*\(|^\s*assert\s+[^=\s]|\.should\b|\bt\.(?:Errorf?|Fatalf?|Fail(?:Now)?)\s*\(|\bXCTAssert\w*\s*\(|\brequire\.\w+\s*\(/;
 // .skip and .only on a test function, this.skip(), xit, xdescribe, xtest, @Disabled, @Ignore, pytest.mark.skip, pytest.skip(, unittest.skip, Rust's #[ignore], Go's t.Skip.
@@ -153,8 +152,8 @@ export function riskMark(risks: FileRisks): string | null {
   return parts.length ? "risks: " + parts.join("; ") : null;
 }
 
-/** A path as a plain word for an agent: the rule for untrusted text of the pull request watch, and no quote marks or back ticks besides. */
-const plainPath = (path: string) => plain(path, 100).replace(/["`]/g, "");
+/** A path as a word for an agent: controls as code points and no quote marks (`visibleControls`), cut to 100 characters. */
+const plainPath = (path: string) => [...visibleControls(path)].slice(0, 100).join("");
 
 /** The path in a `diff --git` section as git names it: `rename to` (new name), `+++` (new), `---` (old, for a deletion), else the header itself (a binary file, a mode change). */
 function sectionPath(section: string): string | null {

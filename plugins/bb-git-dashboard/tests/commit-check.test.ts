@@ -266,3 +266,9 @@ test("the hash input is made of the findings, the tree and the amend flag: dropp
   assert.notEqual(withBoth, checkHashInput([secret, bidi], "other", false));
   assert.equal(withBoth, JSON.stringify([[secret, bidi], "tree", false]));
 });
+
+test("a lone surrogate is shown as its code point, a pair is a character", () => {
+  assert.equal(visibleControls("a" + String.fromCharCode(0xd800) + "b"), "aU+D800b");
+  assert.equal(visibleControls("a" + String.fromCharCode(0xdc00)), "aU+DC00");
+  assert.equal(visibleControls("a\u{1F600}b"), "a\u{1F600}b");
+});

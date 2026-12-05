@@ -199,3 +199,21 @@ test("Cypress and Nest end-to-end specs are tests; only code files are, not note
   for (const path of ["cypress/e2e/a.cy.ts", "src/a.cy.js", "test/app.e2e-spec.ts"]) assert.ok(isTestPath(path), path);
   for (const path of ["docs/test/readme.md", "tests/fixtures/data.json", "tests/fixtures/notes.md", "tests/README.md", "src/__tests__/a.snap", "spec/fixtures/a.yml"]) assert.equal(isTestPath(path), false, path);
 });
+
+// Review round 3.
+test("a renamed path with a direction control shows it as a code point in the mark, cut to 100 characters", () => {
+  const renamed = ["diff --git a/old.ts b/ev" + BIDI + "il.ts", "rename from old.ts", "rename to ev" + BIDI + "il.ts", ""].join("\n");
+  assert.equal(risksByFile(renamed)[0], "evU+202Eil.ts: risks: hidden-bidi(1)");
+  const long = "d".repeat(150) + BIDI + ".ts";
+  const line = risksByFile(["diff --git a/o.ts b/" + long, "rename from o.ts", "rename to " + long, ""].join("\n"))[0]!;
+  assert.equal(line.split(": risks")[0]!.length, 100);
+});
+
+test("PHP has hash comments, and a code extension is read in any case", () => {
+  assert.equal(testWeakening("tests/FooTest.php", patchOf(["-# expect(a)"])), null);
+  assert.equal(testWeakening("tests/FooTest.php", patchOf(["-expect(a)"]))?.assertionsRemoved, 1);
+  assert.ok(isTestPath("tests/a.PY"));
+  assert.ok(isTestPath("tests/A.TS"));
+  assert.equal(testWeakening("tests/a.R", patchOf(["-# expect(a)"])), null);
+  assert.equal(isTestPath("tests/README.MD"), false);
+});
