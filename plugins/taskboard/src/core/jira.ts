@@ -490,7 +490,7 @@ export function createJiraClient(auth: JiraAuth, fetchFn: FetchLike = fetch): Ji
       // issue has more comments than arrived, also read the last page.
       const firstData = (first ?? {}) as Record<string, unknown>;
       const received = Array.isArray(firstData.comments) ? firstData.comments.length : 0;
-      if (typeof firstData.total === "number" && firstData.total > received && received > 0) {
+      if (typeof firstData.total === "number" && Number.isInteger(firstData.total) && firstData.total > received && received > 0) {
         pages.push(await requestJson(auth, path + "/comment?startAt=" + Math.max(0, firstData.total - received) + "&maxResults=" + received, {}, fetchFn));
       }
       return parseDetails(raw, pages);
