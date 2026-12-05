@@ -6,7 +6,8 @@ import type { AccountCheck } from "../../core/connections/health.ts";
 import type { ConnectionInput } from "../../core/connection.ts";
 import { account, type CatalogPage } from "../../core/providers.ts";
 import { remoteRequest, type Preview, type RemoteOutcome } from "../../core/publication.ts";
-import { failureFor, type Copy } from "../../core/workspace.ts";
+import { CodedError, failureFor, type Copy } from "../../core/workspace.ts";
+import { createLimitation, reviewerProblem } from "../../core/pulls/capabilities.ts";
 import { provider } from "./provider.ts";
 import type { RepositorySection } from "../../core/repository-features.ts";
 import { repositoryFeatures } from "./repository-features.ts";
@@ -20,6 +21,8 @@ const catalogKey = (id: string, page: number) => "catalog/" + id + "/" + page;
 const remoteLog = "remote-operation/";
 const ttl = 5 * 60_000;
 type Target = {accountId:string; repoId:string};
+/** Reviewer names as asked, each once (user names do not differ by case). */
+const reviewerNames = (names: string[] | undefined) => (names ?? []).filter((name,index,all) => all.findIndex(other => other.toLowerCase() === name.toLowerCase()) === index);
 
 export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<Copy | undefined>,
   saveCopy: (hostId:string,root:string,identity:string, metadata?: Pick<Copy,"repository"|"repositoryName">) => Promise<Copy>,
@@ -242,9 +245,16 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
       } else {
         const command = action.action;
         if (command.kind === "create") {
+          const reviewers = reviewerNames(command.reviewers);
+          const draftLimit = command.draft ? createLimitation(selected.kind,"draft") : null;
+          const reviewerLimit = reviewers.length ? createLimitation(selected.kind,"reviewers") : null;
+          if (draftLimit || reviewerLimit) throw new CodedError("PROVIDER_UNSUPPORTED",(draftLimit ?? reviewerLimit)!);
+          if (reviewerProblem(selected.kind,reviewers)) throw new CodedError("INVALID_INPUT","Azure DevOps requests a reviewer by identifier (a GUID), not by user name.");
           if (await api.branch(repo,command.head) !== command.expected) throw new Error("STALE_HEAD");
           base = await api.branch(repo,command.base);
           lines.push(repo.path + ":" + command.head + " @ " + command.expected,repo.path + ":" + command.base + " @ " + base,command.title);
+          if (command.draft) lines.push("Draft · yes");
+          if (reviewers.length) lines.push("Reviewers · " + reviewers.join(", "));
         } else {
           const candidate = await api.pull(repo,command.number);
           if (candidate.head.sha !== command.expected) throw new Error("STALE_HEAD");
@@ -288,6 +298,17 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
           if (action.kind === "pull") {
             const result = await latest.api.mutate(repo,action.action);
             outcome = {...pending,status:result.outcome,pullNumber:result.number};
+            const command = action.action;
+            if (command.kind === "create" && result.outcome === "completed" && reviewerNames(command.reviewers).length) {
+              // The pull request exists from here on: a reviewer that cannot be requested is reported, it never undoes it.
+              const reviewers:{added:string[];failed:{name:string;code:string}[]} = {added:[],failed:[]};
+              for (const name of reviewerNames(command.reviewers)) {
+                try { await latest.api.mutate(repo,{kind:"review",number:result.number,expected:command.expected,reviewer:name}); reviewers.added.push(name); }
+                catch (error) { reviewers.failed.push({name,code:failureFor(error,"PROVIDER_UNAVAILABLE").code}); }
+              }
+              outcome = {...outcome,reviewers,summary:[...pending.summary,...reviewers.failed.map(row => "Reviewer not added · " + row.name + " · " + row.code)],
+                ...(reviewers.failed.length ? {code:"OUTCOME_PARTIAL"} : {})};
+            }
           } else if (action.kind === "ciFile") {
             const result = await publishCiFile(latest.api,repo,action,record.base!);
             // RPC answers carry no undefined values: absent fields are left out.

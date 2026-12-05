@@ -28,3 +28,18 @@ export function pullCapabilities(forge: Forge): Record<PullOperation, boolean> {
 export function mergeMethods(forge: Forge): ("merge" | "squash" | "rebase")[] {
   return forge === "gitlab" ? ["merge", "squash"] : ["merge", "squash", "rebase"];
 }
+
+/**
+ * What a pull request may be given when it is created. Checked against each forge's API documentation on 2026-12-05:
+ * GitHub (`draft`) and Azure DevOps (`isDraft`) take a draft in the creation request; Gitea and GitLab have no such field,
+ * and mark a draft by the title (`WIP:`, `Draft:`), which the creation writes. Every forge takes reviewers after creation.
+ */
+export type CreateOption = "draft" | "reviewers";
+const createLimitations: Record<Forge, Partial<Record<CreateOption, string>>> = {github: {}, gitlab: {}, gitea: {}, azure: {}};
+export const createLimitation = (forge: Forge, option: CreateOption): string | null => createLimitations[forge][option] ?? null;
+
+const azureReviewer = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** Why these reviewer names cannot be requested on the forge: Azure DevOps names a reviewer by identifier (a GUID), not by user name. */
+export function reviewerProblem(forge: Forge, names: string[]): "azure-id" | null {
+  return forge === "azure" && names.some(name => !azureReviewer.test(name)) ? "azure-id" : null;
+}

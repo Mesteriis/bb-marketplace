@@ -25,5 +25,7 @@ export const remoteOutcome = z.object({
   target:remoteTarget, at:z.string(), status:z.enum(["pending","completed","accepted","failed","unknown"]),
   actor:z.string(), summary:z.array(z.string()), code:z.string().optional(),
   pullNumber:z.number().optional(), copyId:id.optional(),
+  /** A pull request created with reviewers: who was requested and who was not (a refused one leaves the pull request in place; `code` is then OUTCOME_PARTIAL). */
+  reviewers:z.object({added:z.array(z.string()), failed:z.array(z.object({name:z.string(), code:z.string()}))}).optional(),
 });
 export type RemoteOutcome = z.infer<typeof remoteOutcome>;

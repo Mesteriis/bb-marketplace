@@ -12,6 +12,7 @@ import { branchFormat } from "../../core/merge/branches.ts";
 import { describeFindings } from "../../core/commit-check.ts";
 import { CodedError } from "../../core/workspace.ts";
 import { commitCheck, emptyTree } from "./commit-check-git.ts";
+import { pullDefaultsGit } from "./pull-defaults-git.ts";
 
 const mergeKinds = new Set<GitAction["kind"]>(["sequence", "mergePreview", "conflict", "merge", "rebase", "abort", "continue", "skip", "resolve", "take", "undo"]);
 
@@ -374,6 +375,7 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
       });
       return status(git, root);
     }
+    case "pullDefaults": return {root, defaults: await pullDefaultsGit(git, action.forge, action.base)};
     case "commitCheck": return {root, check: await checkOfIndex(git, root, action.amend === true)};
     case "commit": {
       const {revision: head, amended} = await commitIndex(git,root,action.message,action.expected,action.author,action.amend === true,action.acknowledged);

@@ -1,4 +1,5 @@
 import { reads, type GitAction } from "./git.ts";
+import type { PullMutation } from "./providers.ts";
 
 /** The writes an agent may run, with write permission on the worktree. Every other write is the owner's, made in the interface. */
 const agentWrites = new Set<GitAction["kind"]>(["hunk", "stage", "commit"]);
@@ -15,4 +16,12 @@ export function agentAllows(action: GitAction, permission: "none" | "read" | "wr
   // the findings of the commit check: that is the owner's to do.
   if (action.kind === "commit" && (action.author || action.amend || action.acknowledged)) return false;
   return true;
+}
+
+/**
+ * Whether an agent may ask the owner to confirm this pull request write. A draft is safe to ask for; naming reviewers is
+ * not: asking people to review is the owner's call, made in the interface.
+ */
+export function agentPullAllows(action: PullMutation): boolean {
+  return !(action.kind === "create" && (action.reviewers?.length ?? 0) > 0);
 }

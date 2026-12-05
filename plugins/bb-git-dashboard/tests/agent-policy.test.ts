@@ -28,3 +28,13 @@ test("the new local actions are refused to an agent, even with write permission"
   for (const kind of owners) assert.equal(agentAllows({kind} as GitAction, "write"), false, kind);
   for (const kind of ["stashList", "stashShow", "branchCleanup"]) assert.equal(agentAllows({kind} as GitAction, "read"), true, kind);
 });
+
+test("an agent may ask to open a pull request as a draft, never with reviewers", async () => {
+  const { agentPullAllows } = await import("../src/core/agent-policy.ts");
+  const create = { kind: "create" as const, head: "topic", base: "main", expected: "a".repeat(40), title: "T", body: "" };
+  assert.equal(agentPullAllows(create), true);
+  assert.equal(agentPullAllows({ ...create, draft: true }), true);
+  assert.equal(agentPullAllows({ ...create, reviewers: [] }), true);
+  assert.equal(agentPullAllows({ ...create, reviewers: ["ann"] }), false);
+  assert.equal(agentPullAllows({ ...create, draft: true, reviewers: ["ann"] }), false);
+});

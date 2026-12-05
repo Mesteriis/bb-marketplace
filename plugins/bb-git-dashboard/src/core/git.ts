@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pullDefaults } from "./pull-defaults.ts";
 
 export const path = z.string().min(1).max(4096).refine(value => !value.includes("\0"));
 export const revision = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
@@ -43,6 +44,8 @@ export const gitAction = z.discriminatedUnion("kind", [
   /** What a commit of the index (or its amend) would add that should not go in unnoticed: secrets, large files, a protected branch. */
   z.object({kind: z.literal("commitCheck"), amend: z.boolean().optional()}),
   z.object({kind: z.literal("compare"), base: revision, head: revision}),
+  /** What a new pull request of the current branch starts from (0.21): title, description, template and issue numbers, read locally above `base` (a branch name). */
+  z.object({kind: z.literal("pullDefaults"), forge: z.enum(["github", "gitlab", "gitea", "azure"]), base: branch}),
   z.object({kind: z.literal("switch"), branch}),
   z.object({kind: z.literal("branch"), branch, base: revision}),
   z.object({kind: z.literal("worktree"), destination: path, branch, base: revision.optional()}),
@@ -116,6 +119,8 @@ export const gitResult = z.object({
   /** What a cleanup deleted, and what it refused. */
   removed: z.object({deleted: z.array(z.string()),
     skipped: z.array(z.object({branch: z.string(), reason: z.enum(["current", "occupied", "default", "protected", "stale", "not-candidate"])}))}).optional(),
+  /** The values a new pull request starts from, and what they come from. */
+  defaults: pullDefaults.optional(),
   /** The commit check: the findings and the hash that confirms exactly them (of the findings, the tree to be committed and the amend flag). */
   check: z.object({findings: z.array(finding), hash: token, /** How many findings past the shown ones; the hash covers them too. */ omitted: z.number().int().positive().optional()}).optional(),
   /** The stash entries, newest first. */
@@ -127,4 +132,4 @@ export const gitResult = z.object({
     binary: z.boolean(), current: z.string().nullable(), sha256: token.nullable()}).optional(),
 });
 export type GitResult = z.infer<typeof gitResult>;
-export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict", "stashList", "stashShow", "branchCleanup", "commitCheck"]);
+export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict", "stashList", "stashShow", "branchCleanup", "commitCheck", "pullDefaults"]);

@@ -175,7 +175,8 @@ export function azureProvider(account: Account, http: Http): Provider {
         if (await branch(repo, action.head) !== action.expected) throw new Error("STALE_HEAD");
         const {payload} = await http(endpoint(repoPath(repo) + "/pullRequests", {supportsIterations:"true"}), {
           method:"POST",
-          body:{sourceRefName:refPrefix + action.head, targetRefName:refPrefix + action.base, title:action.title, description:action.body},
+          body:{sourceRefName:refPrefix + action.head, targetRefName:refPrefix + action.base, title:action.title, description:action.body,
+            ...(action.draft ? {isDraft:true} : {})},
         });
         const number = object(payload).pullRequestId;
         if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1) throw new Error("OUTCOME_UNKNOWN");

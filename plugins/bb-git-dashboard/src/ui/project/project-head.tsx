@@ -37,6 +37,7 @@ export function ProjectHead({copy, run, refresh, onChanged, onState, sync}: {cop
   const [account, setAccount] = useState<{title: string; preview: Preview} | null>(null);
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState("");
+  const [noticeWarn, setNoticeWarn] = useState(false);
   // Create pull request shows only for a copy linked to an account repository.
   const [linked, setLinked] = useState(false);
   useEffect(() => {
@@ -112,12 +113,16 @@ export function ProjectHead({copy, run, refresh, onChanged, onState, sync}: {cop
         <Icon name="ArrowUp" small/>{t("pg.push")}{ahead ? " " + ahead : ""}</button>
     </div>
     {error && <p className="git-project-head-error g-bad" role="alert">{error}</p>}
-    {notice && <p className="git-project-head-error g-good" role="status">{notice}</p>}
+    {notice && <p className={"git-project-head-error " + (noticeWarn ? "g-warn" : "g-good")} role="status">{notice}</p>}
     {creating && sync && state?.head && state.branch && <CreatePullDialog branch={state.branch} head={state.head} base={baseOf(state.upstream, state.branch)} sync={sync} onClose={() => setCreating(false)}
+      read={(forge, base) => run({kind: "pullDefaults", forge, base}).then(result => { if (!result.defaults) throw new Error("INVALID_INPUT"); return result.defaults; })}
       onPrepared={preview => { setCreating(false); setAccount({title: t("pg.create-pr"), preview}); }}/>}
     {account && sync && <AccountConfirm title={account.title} preview={account.preview} sync={sync} onClose={() => setAccount(null)} onDone={outcome => {
       setAccount(null);
+      const refused = outcome.reviewers?.failed ?? [];
+      setNoticeWarn(refused.length > 0);
       setNotice(outcome.status === "unknown" ? t("pg.account-unknown")
+        : refused.length ? t("pg.pr-created-partial", {n: outcome.pullNumber ?? 0, list: refused.map(row => row.name + " (" + row.code + ")").join(", ")})
         : outcome.kind === "pull" ? (outcome.pullNumber ? t("pg.pr-created", {n: outcome.pullNumber}) : t("pg.pr-created-unnumbered"))
         : outcome.status === "accepted" ? t("pg.account-accepted") : t(outcome.kind === "fetch" ? "pg.account-fetched" : "pg.account-pushed"));
       onChanged();
