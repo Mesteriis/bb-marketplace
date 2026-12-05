@@ -35,17 +35,21 @@ export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
   }
   const nextK = (invoiceId: string) => Math.max(0, ...stored(invoiceId).map(row => row.k)) + 1;
 
-  /** What a document of a kind shows, from the invoice as it is now. */
+  /** What a document of a kind shows, from the invoice as it is now: each line's rest after the rectifying invoices. */
   function contentOf(invoice: InvoiceView, kind: ManualDocumentKind) {
+    const left = (index: number, minor: string) => (BigInt(minor) + (invoice.rectifications ?? []).flatMap(row => row.lines ?? [])
+      .filter(row => row.index === index).reduce((sum, row) => sum + BigInt(row.minor), 0n)).toString();
+    const lines = invoice.lines.map((line, index) => ({ ...line, minor: left(index, line.minor) })).filter(line => line.minor !== "0");
+    const total = (BigInt(invoice.totalMinor) + (invoice.rectifications ?? []).reduce((sum, row) => sum + BigInt(row.amountMinor), 0n)).toString();
     if (kind === "act") {
-      return { invoice: invoice.reference, period: invoice.period, currency: invoice.currency, totalMinor: invoice.totalMinor,
-        lines: invoice.lines.map(line => ({ description: line.description, minor: line.minor })) };
+      return { invoice: invoice.reference, period: invoice.period, currency: invoice.currency, totalMinor: total,
+        lines: lines.map(line => ({ description: line.description, minor: line.minor })) };
     }
     if (kind === "compensations") {
-      const lines = invoice.lines.filter(line => line.kind === "compensation").map(line => ({ description: line.description, minor: line.minor }));
-      if (!lines.length) throw new SettlementError("invalid", "В счёте нет строк компенсации расходов.");
-      return { invoice: invoice.reference, currency: invoice.currency, lines,
-        totalMinor: lines.reduce((sum, line) => sum + BigInt(line.minor), 0n).toString() };
+      const rows = lines.filter(line => line.kind === "compensation").map(line => ({ description: line.description, minor: line.minor }));
+      if (!rows.length) throw new SettlementError("invalid", "В счёте нет строк компенсации расходов.");
+      return { invoice: invoice.reference, currency: invoice.currency, lines: rows,
+        totalMinor: rows.reduce((sum, line) => sum + BigInt(line.minor), 0n).toString() };
     }
     const line = invoice.lines.find(row => row.kind === "calculation" && row.calculation);
     if (!line?.calculation || !invoice.contractId) throw new SettlementError("invalid", "В счёте нет строки расчёта месяца: отчёта о времени нет.");

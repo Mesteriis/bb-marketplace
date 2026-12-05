@@ -42,3 +42,23 @@ test("аудит K1-5: строка компенсации — только ра
   const marks = (await call("expenses.compensationLedger", { year: 2026 })).rows;
   assert.deepEqual(marks.filter((row: any) => row.expense.id === "b-900").map((row: any) => row.compensation.state), ["due"]);
 });
+
+test("аудит K1-7: счёт 100 € услуг + 180 € компенсации, компенсация снята исправлением — расход снова «к компенсации», акт после исправления — 100 €", async t => {
+  const { call, issue, pay } = await settlementStand(t, [{ id: "r1", date: "2026-12-12", amount: "100.00" }]);
+  await call("expenses.create", { expense, clientId: "client" });
+  const mark = async () => (await call("expenses.compensationLedger", { year: 2026 })).rows.find((row: any) => row.expense.id === expense.id).compensation.state;
+  const invoice = await issue("2026-12-04", [{ description: "Работы", minor: "10000" },
+    { description: "Компенсация поездки", minor: "18000", compensation: { projectId: "_general", expenseId: "trip-1" } }], { period: "2026-11" });
+  const input = { id: invoice.id.slice("manual:".length), on: "2026-12-21", reason: "Гостиница снята", lines: [{ index: 1, minor: "-18000" }] };
+  await call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await call("invoices.previewRectify", input)).token });
+  assert.equal(await mark(), "due");
+  const act = await call("invoices.previewDocument", { invoiceId: invoice.id, kind: "act", on: "2026-12-21" });
+  assert.deepEqual([act.content.totalMinor, act.content.lines], ["10000", [{ description: "Работы", minor: "10000" }]]);
+  await assert.rejects(call("invoices.previewDocument", { invoiceId: invoice.id, kind: "compensations", on: "2026-12-21" }),
+    { code: "invalid", message: "В счёте нет строк компенсации расходов." });
+  await pay("r1", [{ invoiceId: invoice.id, minor: "10000" }]);
+  assert.equal(await mark(), "due");
+  const again = await call("invoices.createDraft", { requestId: randomUUID(), fields: { clientId: "client", contractId: "deal", issuedOn: "2026-12-21",
+    period: null, currency: "EUR", note: "", lines: [{ description: "Компенсация", minor: "18000", vat: "client", compensation: { projectId: "_general", expenseId: "trip-1" } }] } });
+  assert.equal(again.state, "draft");
+});

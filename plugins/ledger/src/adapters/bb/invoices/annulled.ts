@@ -29,3 +29,19 @@ export function annulledInvoices(db: ImportDatabase) {
   }
   return result;
 }
+
+/**
+ * What rectifying invoices took off each line (K1 audit): invoice id (without `manual:`) → line index → signed sum. A
+ * line whose rest is 0 bills nothing any more — its expense is free, documents made after leave it out.
+ */
+export function rectifiedLines(db: ImportDatabase) {
+  const result = new Map<string, Map<number, bigint>>();
+  if (!tableExists(db, invoiceRectificationsTable)) return result;
+  for (const row of db.prepare(`SELECT body FROM ${invoiceRectificationsTable}`).all()) {
+    const record = invoiceRectification.parse(JSON.parse(String(row.body)));
+    const lines = result.get(record.invoiceId) ?? new Map<number, bigint>();
+    for (const line of record.lines) lines.set(line.index, (lines.get(line.index) ?? 0n) + BigInt(line.minor));
+    result.set(record.invoiceId, lines);
+  }
+  return result;
+}
