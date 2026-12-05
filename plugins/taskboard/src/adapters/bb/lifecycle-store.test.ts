@@ -41,4 +41,19 @@ describe("sqlite LifecycleStore", () => {
     expect(store.getRun("r1")?.state).toBe("active");
     expect(store.getTimeEntryByRun("r1")).toBeNull();
   });
+
+  it("keeps one open activity interval per run and closes it once", () => {
+    const store = makeStore();
+    store.openActivity("r1", "2026-06-01T09:00:00.000Z");
+    store.openActivity("r1", "2026-06-01T09:05:00.000Z");
+    expect(store.listActivity("r1")).toEqual([{ startedAtIso: "2026-06-01T09:00:00.000Z", endedAtIso: null }]);
+    store.closeActivity("r1", "2026-06-01T09:10:00.000Z");
+    store.closeActivity("r1", "2026-06-01T09:20:00.000Z");
+    store.openActivity("r1", "2026-06-01T09:30:00.000Z");
+    expect(store.listActivity("r1")).toEqual([
+      { startedAtIso: "2026-06-01T09:00:00.000Z", endedAtIso: "2026-06-01T09:10:00.000Z" },
+      { startedAtIso: "2026-06-01T09:30:00.000Z", endedAtIso: null },
+    ]);
+    expect(store.listActivity("other")).toEqual([]);
+  });
 });

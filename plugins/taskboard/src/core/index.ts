@@ -7,6 +7,7 @@ export * from "./board.ts";
 export * from "./connections.ts";
 export * from "./sync.ts";
 export * from "./lifecycle.ts";
+export * from "./activity.ts";
 export * from "./contract.ts";
 
 export * from "./manual-worklogs.ts";

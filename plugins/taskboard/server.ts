@@ -46,6 +46,8 @@ import {
   cancelRun,
   completeRun,
   finishWork,
+  markThreadActive,
+  markThreadIdle,
   listPendingTimeEntries,
   listRunsForTask,
   listWorklogsForTask,
@@ -171,6 +173,11 @@ export default async function plugin(bb: BbPluginApi) {
     time_entry_resolve: (input) => run(() => ({ worklog: resolveTimeEntry(input, lifecycleDeps) })),
     run_cancel: ({ runId }) => run(() => { cancelRun(runId, lifecycleDeps); return { ok: true as const }; }),
   });
+
+  // Real working time: the host announces when a thread starts and stops working.
+  bb.events.on("thread.active", ({ thread }) => { markThreadActive(thread.id, lifecycleDeps); });
+  bb.events.on("thread.idle", ({ thread }) => { markThreadIdle(thread.id, lifecycleDeps); });
+  bb.events.on("thread.failed", ({ thread }) => { markThreadIdle(thread.id, lifecycleDeps); });
 
   // Explicit, thread-scoped completion. Idle or failed turns never complete a
   // run: only this tool (or the UI's Complete action) does.

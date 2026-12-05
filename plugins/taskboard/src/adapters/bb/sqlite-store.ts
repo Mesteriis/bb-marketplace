@@ -24,6 +24,9 @@ export const MIGRATIONS = [
   "ALTER TABLE runs_v2 RENAME TO runs",
   "CREATE INDEX IF NOT EXISTS runs_task_idx ON runs (task_id)",
   "ALTER TABLE tasks ADD COLUMN in_scope INTEGER NOT NULL DEFAULT 1",
+  "CREATE TABLE IF NOT EXISTS run_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT)",
+  "CREATE INDEX IF NOT EXISTS run_activity_run_idx ON run_activity (run_id, started_at)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS run_activity_open_idx ON run_activity (run_id) WHERE ended_at IS NULL",
 ];
 
 type BoardRow = { id: string; name: string; connection_id: string | null };

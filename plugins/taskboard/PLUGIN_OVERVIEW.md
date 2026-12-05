@@ -44,8 +44,10 @@ creates an owned worktree with an issue-key branch, opens an agent thread and
 persists its association. Completion uses the thread-scoped finish_work tool or
 the Complete action. Idle or failed turns never complete a task.
 
-Explicit completion transitions the issue and opens an editable elapsed-time
-draft. Time is submitted only on Confirm. Interrupted or ambiguous external
+Explicit completion transitions the issue and opens an editable draft of the
+thread's real working time (intervals when the agent was active; waiting for
+you is not counted). Runs with no recorded activity fall back to elapsed time.
+Time is submitted only on Confirm. Interrupted or ambiguous external
 operations keep recovery state to avoid blind duplicate submissions.
 
 ## Direct time tracking and agent access

@@ -103,7 +103,9 @@ export function createFakeLifecycleStore(): LifecycleStore & {
   runs: TaskRun[];
   timeEntries: TimeEntry[];
   worklogs: WorklogRecord[];
+  activity: Array<{ runId: string; startedAtIso: string; endedAtIso: string | null }>;
 } {
+  const activity: Array<{ runId: string; startedAtIso: string; endedAtIso: string | null }> = [];
   const runs: TaskRun[] = [];
   const timeEntries: TimeEntry[] = [];
   const worklogs: WorklogRecord[] = [];
@@ -111,6 +113,17 @@ export function createFakeLifecycleStore(): LifecycleStore & {
     runs,
     timeEntries,
     worklogs,
+    activity,
+    openActivity(runId, startedAtIso) {
+      if (!activity.some((entry) => entry.runId === runId && entry.endedAtIso === null)) activity.push({ runId, startedAtIso, endedAtIso: null });
+    },
+    closeActivity(runId, endedAtIso) {
+      const open = activity.find((entry) => entry.runId === runId && entry.endedAtIso === null);
+      if (open !== undefined) open.endedAtIso = endedAtIso;
+    },
+    listActivity(runId) {
+      return activity.filter((entry) => entry.runId === runId).map(({ startedAtIso, endedAtIso }) => ({ startedAtIso, endedAtIso }));
+    },
     saveRun(run) {
       const index = runs.findIndex((entry) => entry.id === run.id);
       if (index >= 0) runs[index] = run;

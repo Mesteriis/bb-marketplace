@@ -47,6 +47,13 @@ export interface CredentialStore {
 
 // ---- Take-into-work lifecycle ports ----
 
+/** One span of time during which a run's agent thread was working. */
+export interface ActivityInterval {
+  startedAtIso: string;
+  /** null while the thread is still working. */
+  endedAtIso: string | null;
+}
+
 /** Persists task runs, pending time entries and worklogs across restarts. */
 export interface LifecycleStore {
   saveRun(run: TaskRun): void;
@@ -70,6 +77,11 @@ export interface LifecycleStore {
   recoverSubmittingEntries(): number;
   recoverProvisioningRuns(): number;
   listTimeEntriesByTask(taskId: string): TimeEntry[];
+  /** Starts a working interval; a no-op while one is already open for the run. */
+  openActivity(runId: string, startedAtIso: string): void;
+  /** Ends the run's open interval; a no-op when none is open. */
+  closeActivity(runId: string, endedAtIso: string): void;
+  listActivity(runId: string): ActivityInterval[];
 }
 
 /** Lists projects the owner can take work into. */
