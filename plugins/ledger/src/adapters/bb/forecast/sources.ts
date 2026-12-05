@@ -1,60 +1,30 @@
-// What the forecast reads beyond the budget: invoices to clients issued in Ledger and not paid in full (Spain), and the
-// parsed payslips (Russia). Read only; a missing table is no data.
-import { calculationTotal } from "../../../core/billing/calculation.ts";
+// What the forecast reads beyond the budget: invoices to clients not paid in full, by the settlements register (Spain:
+// EUR), and the parsed payslips (Russia). Read only; a missing table is no data.
 import type { ExpectedReceipt, PayslipFigure } from "../../../core/forecast/build.ts";
 import { addDays } from "../../../core/subscriptions/dates.ts";
 import type { ImportDatabase } from "../import.ts";
 import { payslipParser } from "../payroll/payslips.ts";
+import { labelledOpenInvoices } from "../settlements/receivables.ts";
 
 const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
 const dayText = (date: string) => date.split("-").reverse().join(".");
-/** An invoice is expected 30 days after it is issued; older than 180 days it is not expected any more. */
+/** An invoice is expected 30 days after its date. */
 export const invoiceTermDays = 30;
-export const invoiceHorizonDays = 180;
 
-type Billing = { version(key: { contractId: string; month: string; version: number }): { calculation: Parameters<typeof calculationTotal>[0] } | null | undefined };
-
-/** Invoices to clients in EUR issued in Ledger with an unpaid rest: their expected day and the rest. */
-export function expectedInvoices(db: ImportDatabase, billing: Billing, today: string): ExpectedReceipt[] {
-  if (!tableExists(db, "ledger_billing_documents")) return [];
-  const since = addDays(today, -invoiceHorizonDays);
-  const paid = tableExists(db, "ledger_bank_payments") ? db.prepare(`SELECT net_minor, fee_minor FROM ledger_bank_payments
-    WHERE json_extract(receipt, '$.issued.contractId')=? AND json_extract(receipt, '$.issued.month')=? AND json_extract(receipt, '$.issued.version')=?`) : null;
-  const seen = new Set<string>();
-  const result: ExpectedReceipt[] = [];
-  for (const row of db.prepare(`SELECT contract_id, month, version, body FROM ledger_billing_documents
-    WHERE json_extract(body, '$.kind')='issued' ORDER BY contract_id, month, version, revision DESC`).all()) {
-    const key = { contractId: String(row.contract_id), month: String(row.month), version: Number(row.version) };
-    const id = JSON.stringify(key);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    let body: Record<string, unknown>;
-    try {
-      body = JSON.parse(String(row.body)) as Record<string, unknown>;
-    } catch {
-      continue;
-    }
-    const issuedOn = typeof body.issuedOn === "string" ? body.issuedOn : null;
-    if (!issuedOn || issuedOn < since || issuedOn > today) continue;
-    let total: ReturnType<typeof calculationTotal> | null = null;
-    try {
-      const saved = billing.version(key);
-      total = saved ? calculationTotal(saved.calculation) : null;
-    } catch {
-      total = null;
-    }
-    if (!total || total.currency !== "EUR") continue;
-    const received = (paid?.all(key.contractId, key.month, key.version) ?? [])
-      .reduce((sum, item) => sum + BigInt(String(item.net_minor)) + BigInt(String(item.fee_minor)), 0n);
-    const rest = BigInt(total.minor) - received;
-    if (rest <= 0n) continue;
-    const due = addDays(issuedOn, invoiceTermDays);
-    const number = typeof body.number === "string" && body.number.trim() ? body.number.trim() : key.month;
-    result.push({ date: due, minor: rest.toString(),
-      label: `Счёт № ${number} за ${key.month.slice(5, 7)}.${key.month.slice(0, 4)}${received ? " (остаток)" : ""}, ожидается ${dayText(due)}` });
-  }
-  return result.sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label));
+/**
+ * Invoices to clients in `currency` with a rest in the settlements register — issued in Ledger, carried over from
+ * MacTower (dated their period's last day) or manual — dated up to today: their expected day and the rest. Since K1 an
+ * old invoice stays expected until it is paid (no 180-day window): a debt does not vanish with time.
+ */
+export function expectedInvoices(db: ImportDatabase, today: string, currency = "EUR"): ExpectedReceipt[] {
+  return labelledOpenInvoices(db).filter(row => row.currency === currency && row.date <= today).map(row => {
+    const due = addDays(row.date, invoiceTermDays);
+    const number = row.number ?? row.invoiceId;
+    const when = row.period ? `за ${row.period.slice(5, 7)}.${row.period.slice(0, 4)}` : `от ${dayText(row.date)}`;
+    return { date: due, minor: row.restMinor,
+      label: `Счёт № ${number} ${when}${row.restMinor !== row.totalMinor ? " (остаток)" : ""}, ожидается ${dayText(due)}` };
+  }).sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label));
 }
 
 /** The parsed payslips: «к выплате» by month (the larger of two files of one month). */

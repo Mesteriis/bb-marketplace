@@ -36,6 +36,11 @@ export const overviewSummary = z.strictObject({
    * currencies); null without the expenses right.
    */
   compensation: z.strictObject({ client: z.string(), due: z.array(z.strictObject({ currency: z.string(), minor })) }).nullable().optional(),
+  /**
+   * What the client owes on this contract by the settlements register (K1), per currency; a negative rest is an
+   * advance. Absent without the archive right.
+   */
+  receivable: z.array(z.strictObject({ currency: z.string(), minor: z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u), advanceMinor: minor })).optional(),
   /** Parts that could not be read: they are empty above, and the screen says so where they would be. */
   problems: z.array(z.strictObject({ part: z.enum(["money", "bank", "close", "meetings", "checks"]), message: z.string() })),
   /** An employment contract's payroll reconciliation: what waits for the owner. Absent for autónomo. */

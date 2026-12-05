@@ -22,6 +22,8 @@ export interface OverviewDeps {
   unsettledMeetings?(month: string, contractId: string): { blocking: number; unassigned: number };
   /** The employment contract's payroll reconciliation for the month; throws when it could not be read. */
   payroll?(binding: Settlement): PayrollPending | undefined;
+  /** What the client owes on the contract by the settlements register, per currency. */
+  receivable?(binding: Settlement): NonNullable<OverviewSummary["receivable"]>;
   /** The client's name and its expenses still to reimburse, per currency. */
   compensationDue?(clientId: string): NonNullable<OverviewSummary["compensation"]>;
 }
@@ -114,8 +116,11 @@ export function overviewOf(deps: OverviewDeps, input: { clientId: string; contra
     ? part("bank", "Не удалось прочитать сверку зарплаты.", () => deps.payroll?.(binding), undefined) : undefined;
   const compensation = deps.permitted("expenses") && deps.compensationDue
     ? part("checks", "Не удалось прочитать траты к компенсации.", () => deps.compensationDue!(input.clientId), null) : null;
+  const receivable = archive && deps.receivable
+    ? part("money", "Не удалось прочитать взаиморасчёты.", () => deps.receivable!(binding), undefined) : undefined;
   return {
     ...payroll ? { payroll } : {},
+    ...receivable?.length ? { receivable } : {},
     currency: binding.currency, contour: binding.contour,
     checks, compensation,
     ...money,

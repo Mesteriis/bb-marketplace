@@ -273,7 +273,9 @@ test("выданный счёт и прежнее сопоставление д�
   assert.deepEqual(result.invoiceConflicts, []);
   assert.deepEqual(result.insights, [{
     currency: "EUR", periods: [{ id: "2026-12", label: "2026-12", receivedMinor: "2901", spentMinor: null }],
-    payments: { periodLabel: "Все счета для сверки", paid: 1, partial: 0, unpaid: 0 },
+    // K1: counted by the settlements register, which keeps the carried-over invoice № 1 posted while the archive was
+    // the contract's (unbinding it shows up as a discrepancy in «settlements.check», it does not rewrite the register).
+    payments: { periodLabel: "Все счета договора", paid: 2, partial: 0, unpaid: 0 },
   }]);
   assert.deepEqual(await call("bank.balance", { ...business, ...invoice }), {
     currency: "EUR", totalMinor: "2901", paidMinor: "2901", netMinor: "2901", feeMinor: "0", remainingMinor: "0",

@@ -1,12 +1,12 @@
 import { civilDay } from "../../../core/time/calendar.ts";
 import { id, type Settlement } from "../../../core/registry/model.ts";
-import type { InvoiceKey, invoiceBalance } from "../../../core/reconciliation/payment.ts";
-import type { AccountingContext, AccountingSelection } from "../reconciliation/accounting.ts";
+import type { AccountingContext } from "../reconciliation/accounting.ts";
 import { defineRpcContract, experimental_PluginRpcRefusal } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { month } from "../../../core/billing/contracts.ts";
 import { activityRow, monthCheck } from "../../../core/workspace/activity.ts";
 import { settlementLinkedSql } from "../settlements/linked.ts";
+import { invoiceCounts } from "../settlements/receivables.ts";
 import type { LedgerScope } from "../access/index.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { createOwnerRpc } from "./owner-rpc.ts";
@@ -97,9 +97,7 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       return monthChecks(month, contractId, accounting.current(selection));
     },
   });
-  function confirmedInsights(binding: Settlement, importedArchive: string | null, issuedArchive: string,
-    invoices: readonly InvoiceKey[],
-    balance: (invoice: InvoiceKey, selection: AccountingSelection) => ReturnType<typeof invoiceBalance>) {
+  function confirmedInsights(binding: Settlement, importedArchive: string | null, issuedArchive: string) {
     const { accountId, clientId, contractId, currency, contour } = binding;
     const rows = db.prepare(`SELECT substr(b.date, 1, 7) AS period, b.minor
       FROM ledger_bank_operations b
@@ -123,18 +121,13 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       if (amount < 0n) totals.spent = (totals.spent ?? 0n) - amount;
       periods.set(period, totals);
     }
-    const counts = { periodLabel: "Все счета для сверки", paid: 0, partial: 0, unpaid: 0 };
-    for (const invoice of invoices) {
-      const { paidMinor, remainingMinor } = balance(invoice, binding);
-      if (BigInt(remainingMinor) <= 0n) counts.paid++;
-      else if (BigInt(paidMinor) > 0n) counts.partial++;
-      else counts.unpaid++;
-    }
+    // K1: the contract's invoices by the settlements register (issued, carried over and manual; voided ones not counted).
+    const counts = { periodLabel: "Все счета договора", ...invoiceCounts(db, binding) };
     return [{ currency,
       periods: [...periods].map(([id, { received, spent }]) => ({
         id, label: id, receivedMinor: received?.toString() ?? null, spentMinor: spent?.toString() ?? null,
       })),
-      payments: invoices.length ? counts : null,
+      payments: counts.paid + counts.partial + counts.unpaid ? counts : null,
     }];
   }
 
