@@ -124,11 +124,12 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
         choice, confirmation }, schemas["settlements.decideNumber"].output);
       await refresh();
     },
-    async onPreviewRectify(invoiceId, on, reason, lines) {
-      return rpc("invoices.previewRectify", { id: manualId(invoiceId), on, reason, lines }, schemas["invoices.previewRectify"].output);
+    async onPreviewRectify(invoiceId, on, reason, lines, ground) {
+      return rpc("invoices.previewRectify", { id: manualId(invoiceId), on, reason, lines, ...ground ? { ground } : {} }, schemas["invoices.previewRectify"].output);
     },
-    async onRectify(invoiceId, on, reason, lines, confirmation) {
-      await rpc("invoices.rectify", { requestId: uuid(), id: manualId(invoiceId), on, reason, lines, confirmation }, schemas["invoices.rectify"].output);
+    async onRectify(invoiceId, on, reason, lines, confirmation, ground) {
+      await rpc("invoices.rectify", { requestId: uuid(), id: manualId(invoiceId), on, reason, lines, confirmation, ...ground ? { ground } : {} },
+        schemas["invoices.rectify"].output);
       await refresh();
     },
     async onPrint(id) {

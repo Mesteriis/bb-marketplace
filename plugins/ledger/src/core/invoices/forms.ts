@@ -7,7 +7,7 @@
 // invoicing) the place-of-supply rule, art. 69 Ley 37/1992 (https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740#a69).
 // A rectifying invoice (art. 15, https://www.boe.es/buscar/act.php?id=BOE-A-2012-14696#a15) names the invoice it
 // corrects (15.4) and states the correction itself — base, rate and quota line by line, whatever the sign (15.5).
-import { lineQuota, type InvoiceView, type VatRate } from "./model.ts";
+import { lineQuota, rectificationLaw, type InvoiceView, type RectificationGround, type VatRate } from "./model.ts";
 
 export type Party = { name: string; taxId: string | null; address: string | null; country: string | null };
 /**
@@ -100,7 +100,7 @@ export function invoiceForm(invoice: InvoiceView, parties: FormParties) {
  * has left after the earlier rectifications.
  */
 export function rectificationForm(invoice: InvoiceView, rectification: { reference: string; on: string; reason: string; amountMinor: string;
-  lines: readonly { index: number; minor: string }[] | null }, parties: FormParties) {
+  lines: readonly { index: number; minor: string }[] | null; ground?: RectificationGround; type?: string }, parties: FormParties) {
   // The corrections before this one: the line's base it starts from (its quota is the difference of accumulated quotas).
   const all = invoice.rectifications ?? [];
   const at = all.findIndex(row => row.reference === rectification.reference);
@@ -128,6 +128,9 @@ export function rectificationForm(invoice: InvoiceView, rectification: { referen
     `Fecha de expedición: ${day(rectification.on)}`,
     `Rectifica la factura: ${invoice.reference ?? invoice.number} de ${day(invoice.issuedOn)}`,
     `Motivo: ${rectification.reason}`,
+    // The type and the legal ground (tax audit 21, K2): Ledger rectifies by differences.
+    rectification.type ? `Tipo: ${rectification.type} · rectificación por diferencias` : "Rectificación por diferencias",
+    ...rectification.ground ? [`Motivo legal: ${rectificationLaw[rectification.ground]}`] : [],
     "",
     ...party("Emisor", parties.issuer),
     ...party("Destinatario", parties.recipient),

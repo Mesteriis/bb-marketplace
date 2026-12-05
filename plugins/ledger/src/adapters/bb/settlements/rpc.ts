@@ -61,9 +61,9 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
     "invoices.void": ({ requestId, id, on, reason, confirmation }) => run(() => invoices.void(resolveActor(), requestId, id, on, reason, confirmation)),
     "invoices.attachFile": ({ id, name, contentBase64 }) => run(() => invoices.attachFile(resolveActor(), id, name, Buffer.from(contentBase64, "base64"))),
     "invoices.file": ({ id, revision }) => run(() => invoices.readFile(id, revision)),
-    "invoices.previewRectify": ({ id, on, reason, lines }) => run(() => invoices.previewRectify(id, on, reason, lines)),
-    "invoices.rectify": ({ requestId, id, on, reason, lines, confirmation }) =>
-      run(() => invoices.rectify(resolveActor(), requestId, id, on, reason, lines, confirmation)),
+    "invoices.previewRectify": ({ id, on, reason, lines, ground }) => run(() => invoices.previewRectify(id, on, reason, lines, ground)),
+    "invoices.rectify": ({ requestId, id, on, reason, lines, confirmation, ground }) =>
+      run(() => invoices.rectify(resolveActor(), requestId, id, on, reason, lines, confirmation, ground)),
     "invoices.series": ({ contractId }) => invoices.series.view(contractId, today()),
     "invoices.previewSeries": change => run(() => invoices.series.preview(change)),
     "invoices.setSeries": ({ confirmation, ...change }) => run(() => registryTransaction(db, () => invoices.series.apply(resolveActor(), change, confirmation))),

@@ -120,6 +120,20 @@ export const retentionRate = z.enum(retentionRates);
 export const invoiceRetention = z.strictObject({ rate: retentionRate, minor: z.string().regex(/^(0|[1-9][0-9]{0,10})$/) });
 export type InvoiceRetention = z.output<typeof invoiceRetention>;
 
+/**
+ * Why a rectifying invoice is issued (tax audit 21; RD 1619/2012 art. 15, LIVA art. 80 and 89) and its VeriFactu type
+ * (Orden HAC/1177/2024): R1 — art. 80.Uno/Dos/Seis and an error founded in law, R2 — insolvency proceedings (80.Tres),
+ * R3 — an uncollectible credit (80.Cuatro), R4 — the rest (an error in the invoice).
+ */
+export const rectificationGrounds = ["price_change", "return", "insolvency", "uncollectible", "error"] as const;
+export const rectificationGround = z.enum(rectificationGrounds);
+export type RectificationGround = z.output<typeof rectificationGround>;
+export const rectificationTypes = { price_change: "R1", return: "R1", insolvency: "R2", uncollectible: "R3", error: "R4" } as const;
+export const rectificationLaw: Record<RectificationGround, string> = {
+  price_change: "art. 80.Dos Ley 37/1992", return: "art. 80.Dos Ley 37/1992", insolvency: "art. 80.Tres Ley 37/1992",
+  uncollectible: "art. 80.Cuatro Ley 37/1992", error: "art. 89 Ley 37/1992",
+};
+
 /** The sum of the suplidos among the lines (tax audit 23). */
 export function suplidosOf(lines: readonly Pick<InvoiceLine, "minor" | "compensationKind">[]) {
   return lines.reduce((sum, line) => sum + (line.compensationKind === "suplido" ? BigInt(line.minor) : 0n), 0n);
@@ -141,6 +155,8 @@ export const manualInvoice = z.strictObject({
   parties: invoiceParties.optional(),
   /** The client's IRPF retention fixed at issue by the contract's rate (tax audit 24); the client pays the rest. */
   retention: invoiceRetention.optional(),
+  /** The invoice's type for the books and VeriFactu (K2): a full invoice, F1; fixed at issue. */
+  type: z.literal("F1").optional(),
 }).refine(value => value.state === "draft" || value.vat?.length === value.fields.lines.length, { message: "У выпущенного счёта нет IVA строк." });
 export type ManualInvoice = z.output<typeof manualInvoice>;
 
@@ -161,6 +177,10 @@ export const invoiceRectification = z.strictObject({
   lines: z.array(z.strictObject({ index: z.int().min(0).max(99), minor: z.string().regex(/^-[1-9][0-9]{0,10}$/) })).min(1).max(100),
   /** The signed sum with the lines' IVA: what the debt goes down by. */
   amountMinor: z.string().regex(/^-[1-9][0-9]{0,10}$/), recordedAt: z.iso.datetime(), recordedBy: id,
+  /** The owner's ground (tax audit 21) and the type it gives; absent on a rectification made without one. */
+  ground: rectificationGround.optional(), type: z.enum(["R1", "R2", "R3", "R4"]).optional(),
+  /** Ledger rectifies by differences: the record states the change, not the replacing amounts (K2 books). */
+  method: z.literal("differences").optional(),
 });
 export type InvoiceRectification = z.output<typeof invoiceRectification>;
 
@@ -208,7 +228,10 @@ export const invoiceView = z.strictObject({
   outOfSeries: z.literal(true).optional(),
   /** Rectifying invoices on a part of the sum, beside the invoice (K1c). */
   rectifications: z.array(z.strictObject({ id: z.string(), reference: z.string(), on: z.iso.date(), reason: z.string(), amountMinor: z.string(),
-    lines: z.array(z.strictObject({ index: z.int(), minor: z.string() })) })).optional(),
+    lines: z.array(z.strictObject({ index: z.int(), minor: z.string() })),
+    ground: rectificationGround.optional(), type: z.enum(["R1", "R2", "R3", "R4"]).optional() })).optional(),
+  /** The invoice's type (K2): F1 for an invoice issued with it. */
+  type: z.literal("F1").optional(),
   lines: z.array(z.strictObject({ kind: invoiceLineKind.optional(), description: z.string(), minor: z.string(), vat: invoiceVat,
     /** A line of the month's calculation: its month and version. */
     calculation: z.strictObject({ month: z.string(), version: z.int() }).optional(),
@@ -295,7 +318,9 @@ export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, f
     note: fields.note || null, files, revision: invoice.revision, ...iva || invoice.retention ? { baseMinor: base.toString() } : {},
     ...invoice.retention ? { retention: invoice.retention } : {},
     ...rectifications.length ? { rectifications: rectifications.map(row => ({ id: row.id, reference: formatInvoiceNumber({ ...row.number, rectification: true }),
-      on: row.on, reason: row.reason, amountMinor: row.amountMinor, lines: row.lines })) } : {},
+      on: row.on, reason: row.reason, amountMinor: row.amountMinor, lines: row.lines,
+      ...row.ground ? { ground: row.ground } : {}, ...row.type ? { type: row.type } : {} })) } : {},
+    ...invoice.type ? { type: invoice.type } : {},
   };
 }
 

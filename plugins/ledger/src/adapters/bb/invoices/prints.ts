@@ -115,7 +115,8 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
       const row = invoiceRectification.parse(JSON.parse(String(rectification.body)));
       const target = invoiceOf(`manual:${row.invoiceId}`);
       const reference = formatInvoiceNumber({ ...row.number, rectification: true });
-      return { lines: rectificationForm(target, { reference, on: row.on, reason: row.reason, amountMinor: row.amountMinor, lines: row.lines }, parties(target)),
+      return { lines: rectificationForm(target, { reference, on: row.on, reason: row.reason, amountMinor: row.amountMinor, lines: row.lines,
+        ...row.ground ? { ground: row.ground } : {}, ...row.type ? { type: row.type } : {} }, parties(target)),
         name: file(reference) };
     }
     const voided = tableExists(db, invoiceVoidsTable) ? db.prepare(`SELECT body FROM ${invoiceVoidsTable} WHERE id=?`).get(id) : undefined;

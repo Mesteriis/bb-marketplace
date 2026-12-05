@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { extractText, getDocumentProxy } from "unpdf";
 import { settlementStand } from "../settlements/fixture.ts";
 
 async function stand(t: Parameters<typeof settlementStand>[0], receipts: { id: string; date: string; amount: string }[] = []) {
@@ -87,4 +88,23 @@ test("налоговый аудит, R-серия: R/1 датой 31.12, зат�
   await assert.rejects(rectify(second, "2026-12-20"), { code: "invalid",
     message: "Дата аннулирования раньше сегодняшнего дня (21.12.2026): прошедший период задним числом не меняется." });
   await assert.rejects(s.call("invoices.previewVoid", { id: second.id.slice("manual:".length), on: "2026-12-20", reason: "Ошибка" }), { code: "invalid" });
+});
+
+test("налоговый аудит 21 и K2: счёт выпускается видом F1; исправление со скидкой — основание ст. 80.Dos, вид R1, способ «по разнице» в записи и в PDF", async t => {
+  const s = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const invoice = await s.issue("2026-12-01", [{ description: "Работы", minor: "10000", vat: "eu_b2b" }]);
+  assert.equal(invoice.type, "F1");
+  const input = { id: invoice.id.slice("manual:".length), on: "2026-12-21", reason: "Скидка после оказания", ground: "price_change",
+    lines: [{ index: 0, minor: "-5000" }] };
+  const card = await s.call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await s.call("invoices.previewRectify", input)).token });
+  assert.deepEqual([card.rectifications[0].type, card.rectifications[0].ground], ["R1", "price_change"]);
+  const printed = await s.call("invoices.print", { id: card.rectifications[0].id });
+  const { text: pages } = await extractText(await getDocumentProxy(new Uint8Array(Buffer.from(printed.contentBase64, "base64"))), { mergePages: true });
+  const lines = String(pages).split("\n").map(line => line.trim());
+  for (const line of ["Tipo: R1 · rectificación por diferencias", "Motivo legal: art. 80.Dos Ley 37/1992"]) assert.ok(lines.includes(line), line);
+  // Without a ground: the method only; the type waits for the owner's word.
+  const second = await s.issue("2026-12-02", [{ description: "Работы", minor: "10000", vat: "eu_b2b" }]);
+  const plain = { id: second.id.slice("manual:".length), on: "2026-12-21", reason: "Скидка", lines: [{ index: 0, minor: "-1000" }] };
+  const other = await s.call("invoices.rectify", { requestId: randomUUID(), ...plain, confirmation: (await s.call("invoices.previewRectify", plain)).token });
+  assert.equal(other.rectifications[0].type, undefined);
 });

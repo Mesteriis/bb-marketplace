@@ -1,7 +1,7 @@
 // Wire contracts of the invoice document and the settlements register: stored documents and the owner's RPC.
 import { z } from "zod";
 import { id } from "../registry/model.ts";
-import { invoiceDocument, invoicePeriod, invoiceSeries, invoiceView, manualInvoiceFields, seriesNumber } from "../invoices/model.ts";
+import { invoiceDocument, invoicePeriod, invoiceSeries, invoiceView, manualInvoiceFields, rectificationGround, seriesNumber } from "../invoices/model.ts";
 import { seriesCode } from "../invoices/numbering.ts";
 import { numberChoices } from "./numbers.ts";
 import { moveKinds } from "./posting.ts";
@@ -86,7 +86,7 @@ const seriesView = z.strictObject({ contractId: z.string(), code: seriesCode.nul
 const seriesPreview = z.strictObject({ contractId: z.string(), code: seriesCode, lastBefore: z.record(z.string(), z.int()),
   /** Numbers of the contract's earlier documents of the year being started: they count as taken. */
   taken: z.array(z.int()), token: confirmation });
-const rectifyInput = z.strictObject({ id: z.uuid(), on: z.iso.date(), reason,
+const rectifyInput = z.strictObject({ id: z.uuid(), on: z.iso.date(), reason, ground: rectificationGround.optional(),
   lines: z.array(z.strictObject({ index: z.int().min(0).max(99), minor: z.string().regex(/^-[1-9][0-9]{0,10}$/) })).min(1).max(100) });
 const documentInput = z.strictObject({ invoiceId, kind: z.enum(["time_report", "act", "compensations"]), on: z.iso.date() });
 const documentView = invoiceDocument.extend({ number: z.string(), unlinked: z.strictObject({ on: z.iso.date(), id: z.string() }).optional(),

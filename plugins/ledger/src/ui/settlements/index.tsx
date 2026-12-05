@@ -21,6 +21,7 @@ import {
 } from "./model.ts";
 import { PaymentForm, type Allocation, type OpenInvoice, type PaymentPreview, type Receipt } from "./payment-form.tsx";
 import "./settlements.css";
+import { rectificationGrounds, type RectificationGround } from "../../core/invoices/model.ts";
 import { ledgerDay } from "../../core/settlements/ledger-day.ts";
 
 export interface SettlementsData {
@@ -73,9 +74,9 @@ export interface SettlementsProps {
   onPreviewNumber(conflict: NumberConflict, choice: NumberChoice): Promise<RepairPreview & { on: string }>;
   onDecideNumber(conflict: NumberConflict, choice: NumberChoice, token: string): Promise<void>;
   /** K1b: a document at an invoice; K1c: a rectifying invoice on a part and the printed PDF of a record. */
-  onPreviewRectify(id: string, on: string, reason: string, lines: { index: number; minor: string }[]): Promise<{ reference: string; amountMinor: string;
+  onPreviewRectify(id: string, on: string, reason: string, lines: { index: number; minor: string }[], ground?: RectificationGround): Promise<{ reference: string; amountMinor: string;
     totalAfterMinor: string; token: string }>;
-  onRectify(id: string, on: string, reason: string, lines: { index: number; minor: string }[], token: string): Promise<void>;
+  onRectify(id: string, on: string, reason: string, lines: { index: number; minor: string }[], token: string, ground?: RectificationGround): Promise<void>;
   onPrint(id: string): Promise<void>;
   /** The document as it would be made (number, content), before the owner confirms. */
   onPreviewDocument(invoiceId: string, kind: "time_report" | "act" | "compensations", on: string): Promise<{ number: string; content: unknown; token: string }>;
@@ -409,12 +410,18 @@ function SeriesPanel({ series }: { series: SettlementsData["series"] }) {
 }
 
 /** A rectifying invoice on a part of a line (K1c): the line, the sum taken off, the reason; its number and the total after it in the preview. */
+const groundLabels: Record<RectificationGround, string> = {
+  price_change: "Скидка или изменение цены после операции (ст. 80.Dos, R1)", return: "Возврат или расторжение (ст. 80.Dos, R1)",
+  insolvency: "Конкурс клиента (ст. 80.Tres, R2)", uncollectible: "Безнадёжный долг (ст. 80.Cuatro, R3)", error: "Ошибка в счёте (ст. 89, R4)",
+};
+
 function RectifyDialog({ invoice, busy, props, close, run }: { invoice: InvoiceView; busy: boolean; props: SettlementsProps; close(): void;
   run(work: () => Promise<string | void>): Promise<void> }) {
   const today = ledgerDay();
   const [line, setLine] = useState("0");
   const [text, setText] = useState("");
   const [reason, setReason] = useState("");
+  const [ground, setGround] = useState<RectificationGround | "">("");
   const [preview, setPreview] = useState<{ reference: string; amountMinor: string; totalAfterMinor: string; token: string }>();
   const minor = parseAmount(text);
   const lines = minor ? [{ index: Number(line), minor: `-${minor}` }] : [];
@@ -422,10 +429,10 @@ function RectifyDialog({ invoice, busy, props, close, run }: { invoice: InvoiceV
     confirm={preview ? `Выпустить ${preview.reference}` : "Показать исправление"}
     busy={busy} canConfirm={Boolean(minor && reason.trim())} onCancel={close} onConfirm={() => void run(async () => {
       if (!preview) {
-        setPreview(await props.onPreviewRectify(invoice.id, today, reason, lines));
+        setPreview(await props.onPreviewRectify(invoice.id, today, reason, lines, ground || undefined));
         return;
       }
-      await props.onRectify(invoice.id, today, reason, lines, preview.token);
+      await props.onRectify(invoice.id, today, reason, lines, preview.token, ground || undefined);
       close();
       return `Исправительный счёт ${preview.reference} выпущен.`;
     })}>
@@ -436,6 +443,10 @@ function RectifyDialog({ invoice, busy, props, close, run }: { invoice: InvoiceV
         onChange={event => { setText(event.target.value); setPreview(undefined); }} />}</Field>
       <Field label="Причина" wide>{control => <input {...control} value={reason} maxLength={2000}
         onChange={event => { setReason(event.target.value); setPreview(undefined); }} />}</Field>
+      <Field label="Основание" hint="Вид исправления R1–R4 для книг и VeriFactu">{control => <select {...control} value={ground}
+        onChange={event => { setGround(event.target.value as RectificationGround | ""); setPreview(undefined); }}>
+        <option value="">Не задано</option>
+        {rectificationGrounds.map(value => <option key={value} value={value}>{groundLabels[value]}</option>)}</select>}</Field>
     </FieldGrid>
     {preview && <p role="status">{preview.reference}: {amount(preview.amountMinor, invoice.currency)}, итог счёта после исправления —
       {" "}{amount(preview.totalAfterMinor, invoice.currency)}. Дата — сегодня.</p>}
