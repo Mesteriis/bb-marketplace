@@ -6,6 +6,7 @@ import { author, type GitAction, type GitResult } from "../../core/git.ts";
 import { gitRunner, type GitRun } from "./git-process.ts";
 import { mergeGit, type MergeAction } from "./merge-git.ts";
 import { stashGit, type StashAction } from "./stash-git.ts";
+import { pickGit, type PickAction } from "./pick-git.ts";
 import { branchFormat } from "../../core/merge/branches.ts";
 
 const mergeKinds = new Set<GitAction["kind"]>(["sequence", "mergePreview", "conflict", "merge", "rebase", "abort", "continue", "skip", "resolve", "take", "undo"]);
@@ -283,6 +284,7 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
     return mergeGit({git, root, status: () => status(git, root), filePath: file => filePath(root, file)}, action as MergeAction);
   }
   if (stashKinds.has(action.kind)) return stashGit({git, root, status: () => status(git, root)}, action as StashAction);
+  if (action.kind === "cherryPick" || action.kind === "revert") return pickGit({git, root, status: () => status(git, root)}, action as PickAction);
   switch (action.kind) {
     case "status": return status(git, root);
     case "history": return {root, text: (await git(["log", "-n", "75", "--format=%H %as %s", "--no-show-signature"], {codes: [0, 128]})).text};

@@ -105,6 +105,10 @@ const next: Record<string, string> = {
   NOTHING_TO_STASH: "There is nothing to stash in this mode: change a tracked file, stage it, or pick the mode that includes untracked files.",
   STALE_STASH: "The stash changed since it was listed. Reload the list and choose the entry again.",
   STASH_BLOCKED: "Git did not apply the stash: a local change or an untracked file is in its way. Commit or stash those first.",
+  MAINLINE_REQUIRED: "This is a merge commit: choose which parent to take it against (the mainline).",
+  MAINLINE_FORBIDDEN: "Only a merge commit has a mainline; this commit has a single parent.",
+  ALREADY_APPLIED: "This commit is already part of the current branch: there is nothing to cherry-pick.",
+  EMPTY_RESULT: "This would change nothing: the current files already hold the result. Nothing was committed and nothing is left half done.",
   SCAFFOLDS_CHANGED: "The templates repository has a new revision: look at the template again, then check it.",
 };
 /** An error with a code `failureFor` knows and a `detail` for the agent. */

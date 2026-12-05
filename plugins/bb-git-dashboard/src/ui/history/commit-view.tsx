@@ -5,6 +5,7 @@ import { useLanguage, useT } from "../i18n/use-t.tsx";
 import { Icon } from "../system/icon.tsx";
 import { message, type HistoryApi } from "./history-api.ts";
 import { PatchView } from "./patch-view.tsx";
+import { PickDialog } from "./pick-dialog.tsx";
 
 const letters: Record<FileChange["status"], string> = {added: "A", conflicted: "U", copied: "C", deleted: "D", modified: "M", renamed: "R", "type-changed": "T", unknown: "?"};
 const total = (files: FileChange[], key: "additions" | "deletions") => files.reduce((sum, file) => sum + (file[key] ?? 0), 0);
@@ -13,7 +14,11 @@ const total = (files: FileChange[], key: "additions" | "deletions") => files.red
  * A commit (or the working tree when `hash` is null): its subject and facts — the hash to copy, the author and when,
  * the parents, how much it changes — its files with their counts, and the chosen file's numbered diff.
  */
-export function ChangeView({api, copyId, hash, uncommitted}: {api: HistoryApi; copyId: string; hash: string | null; uncommitted: FileChange[]}) {
+export function ChangeView({api, copyId, hash, uncommitted, onOpenCode, onChanged}: {api: HistoryApi; copyId: string; hash: string | null; uncommitted: FileChange[];
+  /** Opens the copy's Code, where the conflicts of a cherry-pick or revert are resolved. */
+  onOpenCode?(): void;
+  /** A cherry-pick or revert changed the copy: the history reads it again. */
+  onChanged?(): void}) {
   const t = useT();
   const {language} = useLanguage();
   const [details, setDetails] = useState<CommitDetails>();
@@ -22,9 +27,11 @@ export function ChangeView({api, copyId, hash, uncommitted}: {api: HistoryApi; c
   const [error, setError] = useState("");
   const [wrap, setWrap] = useState(false);
   const [copied, setCopied] = useState("");
+  const [pick, setPick] = useState<"cherryPick" | "revert" | null>(null);
+  const [outcome, setOutcome] = useState<{text: string; stopped: boolean} | null>(null);
   useEffect(() => {
     let active = true;
-    setDetails(undefined); setPath(null); setError(""); setCopied("");
+    setDetails(undefined); setPath(null); setError(""); setCopied(""); setPick(null); setOutcome(null);
     if (hash) api.commit(copyId, hash).then(value => { if (active) setDetails(value); }, cause => { if (active) setError(message(cause)); });
     return () => { active = false; };
   }, [api, copyId, hash]);
@@ -55,6 +62,18 @@ export function ChangeView({api, copyId, hash, uncommitted}: {api: HistoryApi; c
         <dt>{t("hs.f.parent", {n: details.parents.length})}</dt><dd>{details.parents.length ? details.parents.map(parent => <code key={parent}>{parent.slice(0, 7)}</code>) : "—"}</dd>
         <dt>{t("hs.f.changes")}</dt><dd>{t("hs.files", {n: details.files.length})} · <span className="g-good">+{total(details.files, "additions")}</span> <span className="g-bad">−{total(details.files, "deletions")}</span></dd>
       </dl>}
+      {hash && details && api.git && <div className="git-history-actions">
+        <button type="button" className="g-btn sm" onClick={() => setPick("cherryPick")}>{t("hs.pick")}</button>
+        <button type="button" className="g-btn sm" onClick={() => setPick("revert")}>{t("hs.revert")}</button>
+        {outcome && <span className={outcome.stopped ? "g-warn" : "g-muted"} role="status">{outcome.text}
+          {outcome.stopped && onOpenCode && <button type="button" className="g-btn ghost sm" onClick={onOpenCode}>{t("hs.open-code")}</button>}</span>}
+      </div>}
+      {pick && details && <PickDialog api={api} copyId={copyId} details={details} kind={pick} onClose={() => setPick(null)} onDone={(result, noCommit) => {
+        const conflicts = result.sequence?.conflicts.length ?? result.files?.filter(file => file.index === "U" || file.worktree === "U").length ?? 0;
+        setOutcome(conflicts ? {text: t("hs.pick-stopped", {n: conflicts}), stopped: true}
+          : {text: noCommit ? t("hs.pick-staged") : t("hs.pick-done", {head: (result.head ?? "").slice(0, 7)}), stopped: false});
+        onChanged?.();
+      }}/>}
       {hash && details?.body && <pre className="git-history-body">{details.body}</pre>}
       {!hash && <p className="g-muted">{t("hs.files", {n: uncommitted.length})} · <span className="g-good">+{total(uncommitted, "additions")}</span> <span className="g-bad">−{total(uncommitted, "deletions")}</span></p>}
     </header>

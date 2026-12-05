@@ -83,9 +83,7 @@ async function preview(git: GitRun, ref: string, target: string): Promise<NonNul
  */
 async function ready(context: Context, expected: string, target: string) {
   const {git} = context;
-  for (const marker of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"]) {
-    if (await lstat(await gitPath(git, marker)).then(() => true, () => false)) fail("GIT_SEQUENCE_ACTIVE");
-  }
+  if (await sequenceActive(git)) fail("GIT_SEQUENCE_ACTIVE");
   const state = await context.status();
   if (state.head !== expected) fail("STALE_HEAD");
   if (state.files?.length) fail("DIRTY_WORKTREE");
@@ -95,6 +93,14 @@ async function ready(context: Context, expected: string, target: string) {
     if (ignored.length) throw new CodedError("IGNORED_IN_THE_WAY", "Ignored files the other side tracks: " + ignored.slice(0, 20).join(", ") + (ignored.length > 20 ? " and " + (ignored.length - 20) + " more" : ""));
   }
   return state;
+}
+
+/** Whether a merge, rebase, cherry-pick, revert or their sequencer state is in the way of a new one. */
+export async function sequenceActive(git: GitRun) {
+  for (const marker of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"]) {
+    if (await lstat(await gitPath(git, marker)).then(() => true, () => false)) return true;
+  }
+  return false;
 }
 
 /** The hash of a file's bytes as it is now; null when it is missing. A link or folder in its place is refused. */

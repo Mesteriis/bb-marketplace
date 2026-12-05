@@ -59,6 +59,9 @@ export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("stashApply"), stash: revision}),
   z.object({kind: z.literal("stashPop"), stash: revision}),
   z.object({kind: z.literal("stashDrop"), stash: revision}),
+  // Cherry-pick and revert of one commit (0.19). `expected` is the head the owner saw; `mainline` is the parent a merge commit is taken against.
+  z.object({kind: z.literal("cherryPick"), commit: revision, expected: revision, noCommit: z.boolean(), mainline: z.number().int().min(1).max(16).optional(), author: author.optional()}),
+  z.object({kind: z.literal("revert"), commit: revision, expected: revision, noCommit: z.boolean(), mainline: z.number().int().min(1).max(16).optional(), author: author.optional()}),
 ]);
 export type GitAction = z.infer<typeof gitAction>;
 export const gitResult = z.object({
