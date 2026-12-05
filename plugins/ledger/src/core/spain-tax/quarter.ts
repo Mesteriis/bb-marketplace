@@ -30,7 +30,9 @@ export type VatExpense = InvoiceExpense & {
 };
 export type VatSale = { id: string; number: string; date: string; client: VatClient | null; currency: string; minor: string };
 /** The result of a filed 303 (casilla 71) and the earlier credit still pending after it (casilla 87). */
-export type FiledVat = { year: number; quarter: number; resultMinor: string; pendingMinor: string };
+export type FiledVat = { year: number; quarter: number; resultMinor: string; pendingMinor: string;
+  /** What the filed form chose for a negative result: a compensar or a refund asked for; absent — not entered. */
+  outcome?: "pay" | "compensate" | "refund" | "zero" };
 
 type Input = {
   year: number; quarter: number; sales: readonly VatSale[];
@@ -188,16 +190,23 @@ function carryIn(year: number, quarter: number, filed: Input["filed"], activityF
   const previous = quarter === 1 ? { year: year - 1, quarter: 4 } : { year, quarter: quarter - 1 };
   const name = `${romanQuarter[previous.quarter - 1]} квартал ${previous.year}`;
   if (activityFrom && periodFor(previous.year, previous.quarter * 3, "quarterly").through < activityFrom) {
-    return { inMinor: 0n, known: true, note: `До начала деятельности (${dayText(activityFrom)}) переноса нет.` };
+    return { inMinor: 0n, known: true, note: `До начала деятельности (${dayText(activityFrom)}) переноса нет.`, issue: null };
   }
   const found = filed.find(row => row.year === previous.year && row.quarter === previous.quarter);
-  if (!found) return { inMinor: 0n, known: false, note: `Перенос неизвестен: результат поданной 303 за ${name} не внесён.` };
+  if (!found) return { inMinor: 0n, known: false, note: `Перенос неизвестен: результат поданной 303 за ${name} не внесён.`, issue: null };
   const result = BigInt(found.resultMinor);
   const pending = BigInt(found.pendingMinor);
-  const inMinor = (result < 0n ? -result : 0n) + pending;
-  const parts = [result < 0n ? `${euro(found.resultMinor)} a compensar` : `результат ${euro(found.resultMinor)}`,
+  // Art. 99.Cinco LIVA (BOE-A-1992-28740): a refund asked for is not compensated afterwards; only «a compensar» carries.
+  const refund = result < 0n && found.outcome === "refund";
+  const inMinor = (result < 0n && !refund ? -result : 0n) + pending;
+  const parts = [refund ? `${euro(found.resultMinor)} — возврат запрошен — не переносится (ст. 99.Cinco LIVA)`
+    : result < 0n ? `${euro(found.resultMinor)} a compensar` : `результат ${euro(found.resultMinor)}`,
     ...pending > 0n ? [`ещё не применено ${euro(found.pendingMinor)}`] : []];
-  return { inMinor, known: true, note: `Из поданной 303 за ${name}: ${parts.join(", ")}.` };
+  // A negative result without its kind: carried as before, but the owner is asked — a refund would not carry.
+  const issue = result < 0n && found.outcome === undefined
+    ? `Вид результата поданной 303 за ${name} не задан: перенос взят как «a compensar»; если запрошен возврат, переноса нет (ст. 99.Cinco LIVA) — укажите вид, ждёт бухгалтера.`
+    : null;
+  return { inMinor, known: true, note: `Из поданной 303 за ${name}: ${parts.join(", ")}.`, issue };
 }
 
 export function vatQuarter(input: Input): VatQuarterView {
@@ -274,6 +283,7 @@ export function vatQuarter(input: Input): VatQuarterView {
     ...converted ? [`База в валюте по курсу банка, не официальному (ст. 79.Once LIVA): ${converted} — ждёт PBA.`] : [],
     ...reimbursed ? [`Возмещаемые клиентом расходы: ${reimbursed} — IVA как обычный расход, ждёт PBA.`] : [],
     ...carry.known ? [] : ["Перенос из прошлого квартала неизвестен: внесите результат поданной 303."],
+    ...carry.issue ? [carry.issue] : [],
     ...unknownClients ? [`Клиенты без режима IVA: ${unknownClients}.`] : [],
     ...foreign ? [`Списания не в EUR без суммы в EUR: ${foreign}.`] : [],
     ...general === null ? [`Правила IVA ${year} года не заведены: итог не считается.`] : [],

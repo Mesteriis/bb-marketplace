@@ -164,7 +164,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
     return archiveDeclarations(db).flatMap(row => {
       const result = results.get(row.id);
       return row.model === "303" && row.quarter !== null && result
-        ? [{ year: row.year, quarter: row.quarter, resultMinor: result.resultMinor, pendingMinor: result.pendingMinor }] : [];
+        ? [{ year: row.year, quarter: row.quarter, resultMinor: result.resultMinor, pendingMinor: result.pendingMinor,
+          ...result.outcome ? { outcome: result.outcome } : {} }] : [];
     });
   }
 

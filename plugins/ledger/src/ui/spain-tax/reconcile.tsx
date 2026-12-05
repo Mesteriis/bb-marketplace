@@ -57,6 +57,7 @@ function FiledForm({ row, declarationId, save }: { row: ReconcileRow; declaratio
   const action = useAction();
   const [result, setResult] = useState(row.filedMinor === null ? "" : amount(row.filedMinor, "EUR"));
   const [pending, setPending] = useState("0");
+  const [outcome, setOutcome] = useState<"" | NonNullable<FiledInput["outcome"]>>("");
   const [error, setError] = useState<string>();
   return <form className="ledger-spain-tax-form" aria-label={`Результат поданной ${row.model}`} onSubmit={event => {
     event.preventDefault();
@@ -67,13 +68,18 @@ function FiledForm({ row, declarationId, save }: { row: ReconcileRow; declaratio
       return;
     }
     setError(undefined);
-    void action.run(() => save({ declarationId, resultMinor, pendingMinor }));
+    void action.run(() => save({ declarationId, resultMinor, pendingMinor, ...outcome ? { outcome } : {} }));
   }}>
     <FieldGrid>
       <Field label={row.model === "303" ? "Результат, casilla 71" : "Результат декларации"} hint="Минус — a compensar или к возврату"
         error={error}>{control => <input {...control} value={result} inputMode="decimal" onChange={event => setResult(event.target.value)} />}</Field>
       {row.model === "303" && <Field label="Остаток к зачёту, casilla 87">{control => <input {...control} value={pending} inputMode="decimal"
         onChange={event => setPending(event.target.value)} />}</Field>}
+      {row.model === "303" && <Field label="Вид результата" hint="Возврат не переносится в следующий квартал (ст. 99.Cinco LIVA)">{control =>
+        <select {...control} value={outcome} onChange={event => setOutcome(event.target.value as typeof outcome)}>
+          <option value="">Не задано — ждёт бухгалтера</option><option value="pay">К уплате</option><option value="compensate">A compensar</option>
+          <option value="refund">Возврат запрошен</option><option value="zero">Ноль</option>
+        </select>}</Field>}
     </FieldGrid>
     <div className="ledger-spain-tax-actions">
       <Button rank="primary" type="submit" disabled={action.busy}>Сохранить результат</Button>
