@@ -176,4 +176,9 @@ export const irpfRpcSchemas = {
   "irpf.saveFamily": { input: familyStatus, output: z.strictObject({ family: familyStatus, changed: z.boolean() }) },
   /** The year's filing; refused for a closed year, a year with a filed 100, or where joint is not open. */
   "irpf.saveFiling": { input: z.strictObject({ year, filing: filingKind }), output: z.strictObject({ year, filing: filingKind, changed: z.boolean() }) },
+  /** What «открыть год заново» changes: model 100 as fixed at the closing and as today's data count it; nothing is written. */
+  "irpf.previewReopen": { input: z.strictObject({ year }), output: z.strictObject({ year, beforeMinor: z.string().nullable(),
+    afterMinor: z.string().nullable(), text: z.string(), token: z.hash("sha256") }) },
+  /** Opens a closed year with the preview's token; refused while its model 100 is filed in the AEAT archive. */
+  "irpf.reopenYear": { input: z.strictObject({ year, confirmation: z.hash("sha256") }), output: z.strictObject({ year, reopened: z.boolean() }) },
 } as const;

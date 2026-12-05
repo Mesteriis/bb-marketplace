@@ -24,13 +24,15 @@ import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTax } from "../spain-tax/service.ts";
 import type { SpainTaxStore } from "../spain-tax/store.ts";
 import type { IrpfStore } from "./store.ts";
+import { sha256 } from "../mactower-snapshot.ts";
+import type { ClosedYear, ClosedYears } from "./closed-years.ts";
 import { filingFor, type FamilyStatus, type FamilyStatusReader, type FilingKind } from "../../../core/irpf/family.ts";
 
 /** The note of a year the tax target does not cover: its figures are empty, not counted (the radar reads it so). */
 export const noTargetNote = (year: number) => `Нет данных ${year} года для налоговой цели.`;
 
 export class IrpfError extends Error {
-  readonly code: "not_found" | "invalid";
+  readonly code: "not_found" | "invalid" | "conflict";
 
   constructor(code: IrpfError["code"], message: string) {
     super(message);
@@ -50,7 +52,11 @@ export type IrpfDeps = {
   cashflow: CashflowSourceDeps;
   /** The family questionnaire (F2); without it model 100 is individual only. */
   family?: FamilyStatusReader & { save(author: string, value: FamilyStatus): boolean };
+  /** What closed years were counted from; without it a closed year is counted from today's data (the old way). */
+  closedYears?: ClosedYears;
 };
+
+const dayText = (date: string) => date.split("-").reverse().join(".");
 
 export function createIrpf(deps: IrpfDeps) {
   const { db, store } = deps;
@@ -207,6 +213,70 @@ export function createIrpf(deps: IrpfDeps) {
 
   const input = () => cashflowInput(deps.cashflow);
 
+  /** A year is closed by the owner («год закрыт») or by its model 100 filed in the AEAT archive. */
+  const locked = (year: number) => Boolean(settingsFor(store.years.all(), year).closed)
+    || archiveDeclarations(db).some(row => row.model === "100" && row.year === year);
+  /** What a closed year was counted from; `null` — open (or no record kept). */
+  const frozenOf = (year: number) => locked(year) ? deps.closedYears?.get(year) ?? null : null;
+  const closedNote = (fixed: ClosedYear) => `Год ${fixed.year} закрыт ${dayText(fixed.at.slice(0, 10))}: расчёт зафиксирован при закрытии —`
+    + " правки анкеты и данных его не меняют. Исправить — «Открыть год заново».";
+
+  /** Writes what the year is counted from now, inside the caller's transaction; the estimate itself is added after. */
+  function fixInputs(year: number, reason: ClosedYear["reason"]) {
+    if (!deps.closedYears || deps.closedYears.get(year)) return false;
+    const { stored: _, ...settings } = settingsFor(store.years.all(), year);
+    deps.closedYears.save({ year, at: new Date().toISOString(), reason, view: null,
+      inputs: { family: deps.family?.familyStatus() ?? null, settings, residence: deps.residence.all().find(row => row.year === year) ?? null } });
+    return true;
+  }
+
+  /** The estimate of a year just closed, counted from its fixed inputs and written beside them. */
+  async function fixView(actor: Actor, year: number) {
+    const fixed = deps.closedYears?.get(year);
+    if (!fixed || fixed.view !== null) return;
+    const view = await count(actor, year, undefined, false);
+    registryTransaction(db, () => {
+      const current = deps.closedYears!.get(year);
+      if (current && current.at === fixed.at && current.view === null) deps.closedYears!.save({ ...current, view });
+    });
+  }
+
+  function refuseReopen(year: number) {
+    if (archiveDeclarations(db).some(row => row.model === "100" && row.year === year)) {
+      throw new IrpfError("invalid", `Модель 100 за ${year} подана (архив AEAT): год не открывается — исправление поданной декларации (complementaria) делается вне Ledger.`);
+    }
+    if (!settingsFor(store.years.all(), year).closed) throw new IrpfError("invalid", `${year} год не закрыт.`);
+  }
+
+  /** A write that would change a closed year is refused: only «открыть год заново» opens it. */
+  function refuseLocked(year: number, what: string) {
+    if (locked(year)) throw new IrpfError("invalid", `${year} год закрыт: ${what} не меняется. Исправить — «Открыть год заново» в «IRPF» → «Решения года».`);
+  }
+
+  /** Model 100 of a year from today's data; `live` — with today's questionnaire and decisions even when the year is closed. */
+  async function count(actor: Actor, year: number, known: { input: CashflowInput; target: ReturnType<typeof yearTaxTarget> } | undefined,
+    live: boolean): Promise<AnnualView> {
+    const cash = known?.input ?? await input();
+    const yearEnd = `${year}-12-31`;
+    const today = cash.today < yearEnd ? cash.today : yearEnd;
+    const extras = await targetExtras({ ...cash, today });
+    const target = known && known.target.year === year && cash.today <= yearEnd ? known.target
+      : yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
+        archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...extras });
+    const own = target.year === year;
+    // A closed year counts from what it was closed with: the questionnaire, the decisions and the residence of then.
+    const fixed = live ? null : frozenOf(year);
+    const settings = fixed?.inputs.settings ?? settingsFor(store.years.all(), year);
+    const residence = residenceFor(fixed ? (fixed.inputs.residence ? [fixed.inputs.residence] : []) : deps.residence.all(), year);
+    const view = annualEstimate({ year, residence, settings,
+      method: cash.regime.method, incomeMinor: own ? target.incomeMinor : "0", expensesMinor: own ? target.expensesMinor : "0",
+      quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state })) : [],
+      issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork: await deps.foreignWork?.(actor, year) ?? null,
+      ...deps.family ? { filing: { family: fixed ? fixed.inputs.family : deps.family.familyStatus(), selected: settings.filing ?? null } } : {} });
+    const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
+    return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...view.notes] };
+  }
+
   return {
     targetExtras,
     async deductions(year: number) {
@@ -261,23 +331,43 @@ export function createIrpf(deps: IrpfDeps) {
         return { removed };
       });
     },
-    /** `known` — the cashflow's input and tax target of this data version: the year it counted is not counted again. */
+    /**
+     * `known` — the cashflow's input and tax target of this data version: the year it counted is not counted again. A closed
+     * year returns the estimate fixed at its closing.
+     */
     async annual(actor: Actor, year: number, known?: { input: CashflowInput; target: ReturnType<typeof yearTaxTarget> }): Promise<AnnualView> {
-      const cash = known?.input ?? await input();
-      const yearEnd = `${year}-12-31`;
-      const today = cash.today < yearEnd ? cash.today : yearEnd;
-      const extras = await targetExtras({ ...cash, today });
-      const target = known && known.target.year === year && cash.today <= yearEnd ? known.target
-        : yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
-          archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...extras });
-      const own = target.year === year;
-      const view = annualEstimate({ year, residence: residenceFor(deps.residence.all(), year), settings: settingsFor(store.years.all(), year),
-        method: cash.regime.method, incomeMinor: own ? target.incomeMinor : "0", expensesMinor: own ? target.expensesMinor : "0",
-        quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state })) : [],
-        issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork: await deps.foreignWork?.(actor, year) ?? null,
-        ...deps.family ? { filing: { family: deps.family.familyStatus(), selected: settingsFor(store.years.all(), year).filing ?? null } } : {} });
-      const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
-      return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...view.notes] };
+      const fixed = frozenOf(year);
+      if (fixed?.view) {
+        const view = fixed.view as AnnualView;
+        return { ...view, notes: [closedNote(fixed), ...view.notes] };
+      }
+      return count(actor, year, known, false);
+    },
+    /** What reopening the closed year changes: the estimate as fixed and as today's data and questionnaire count it. */
+    async previewReopen(actor: Actor, year: number) {
+      refuseReopen(year);
+      const before = await this.annual(actor, year);
+      const after = await count(actor, year, undefined, true);
+      const fixed = frozenOf(year);
+      const money = (minor: string | null) => minor === null ? "нет данных" : euro(minor);
+      const text = `Модель 100 за ${year}: зафиксировано ${money(before.resultMinor)}, после открытия — ${money(after.resultMinor)}`
+        + `${before.resultMinor === after.resultMinor ? " (не меняется)" : ""}. Анкета семьи, вариант подачи и резидентство года будут`
+        + " браться текущие; поданные декларации в архиве AEAT не меняются.";
+      const token = sha256(JSON.stringify({ year, at: fixed?.at ?? null, before: before.resultMinor, after: after.resultMinor }));
+      return { year, beforeMinor: before.resultMinor, afterMinor: after.resultMinor, text, token };
+    },
+    /** «Открыть год заново»: only with the preview's token; the year is counted from today's data again. */
+    async reopenYear(actor: Actor, year: number, confirmation: string) {
+      const preview = await this.previewReopen(actor, year);
+      if (preview.token !== confirmation) throw new IrpfError("conflict", "Предпросмотр открытия года устарел: посмотрите его снова.");
+      return registryTransaction(db, () => {
+        refuseReopen(year);
+        const { stored: _, ...own } = settingsFor(store.years.all(), year);
+        store.years.save({ ...own, closed: false });
+        deps.closedYears?.remove(year);
+        store.record(actor.id, "irpf.reopenYear", { year });
+        return { year, reopened: true };
+      });
     },
     rules(): RulesView {
       const through = closed();
@@ -383,7 +473,19 @@ export function createIrpf(deps: IrpfDeps) {
     /** A closing event (a filed 130 or 100 in the AEAT archive): the decisions of the closed periods are written down, in
      * the transaction that writes the archive record. */
     freezeClosedPeriods(actor: string) {
+      // A model 100 filed: what its year is counted from is fixed with it.
+      for (const row of archiveDeclarations(db)) if (row.model === "100") fixInputs(row.year, "filed_100");
       return freezeNow(actor);
+    },
+    /** Migration: every closed year without a record gets its inputs fixed (no estimate: it is counted from them). */
+    fixClosedInputs() {
+      const years = new Set([...store.years.all().flatMap(row => row.closed ? [row.year] : []),
+        ...archiveDeclarations(db).flatMap(row => row.model === "100" ? [row.year] : [])]);
+      for (const year of years) fixInputs(year, "migration");
+    },
+    /** After a closing event outside «IRPF» (a model 100 filed): the estimate of the years fixed without it. */
+    async fixClosedViews(actor: Actor) {
+      for (const row of archiveDeclarations(db)) if (row.model === "100") await fixView(actor, row.year);
     },
     settings(year: number) {
       return settingsFor(store.years.all(), year);
@@ -418,17 +520,28 @@ export function createIrpf(deps: IrpfDeps) {
         return { year, filing, changed };
       });
     },
-    saveSettings(actor: Actor, value: IrpfYearSettings) {
+    async saveSettings(actor: Actor, value: IrpfYearSettings) {
       // The filing has its own call: settings saved without it keep the stored one.
       const stored = store.years.all().find(row => row.year === value.year);
       const settings = irpfYearSettings.parse(value.filing === undefined && stored?.filing ? { ...value, filing: stored.filing } : value);
-      return registryTransaction(db, () => {
+      const result = registryTransaction(db, () => {
+        // A closed year takes no change of its decisions (the same ones again are no change); «открыть год заново» opens it.
+        if (locked(settings.year)) {
+          const { stored: _, ...own } = settingsFor(store.years.all(), settings.year);
+          if (JSON.stringify(irpfYearSettings.parse(own)) !== JSON.stringify(settings)) refuseLocked(settings.year, "решения года (подача, удержания, ставка, Россия)");
+          return { settings, changed: false, warnings: [] as string[], closing: false };
+        }
         const changed = store.years.save(settings);
         if (changed) store.record(actor.id, "irpf.saveSettings", settings);
-        // «Год закрыт» is a closing event: assets in a conflict of versions are frozen by the table — said back.
+        // «Год закрыт» is a closing event: assets in a conflict of versions are frozen by the table — said back; what the
+        // year is counted from is fixed.
         const warnings = settings.closed ? freezeNow(actor.id) : [];
-        return { settings, changed, warnings };
+        const closing = Boolean(settings.closed) && fixInputs(settings.year, "closed");
+        return { settings, changed, warnings, closing };
       });
+      if (result.closing) await fixView(actor, settings.year);
+      const { closing: _, ...answer } = result;
+      return answer;
     },
     /** Stored years and, without a record, the current one by default (Spain, waiting for PBA and the lawyers). */
     residence() {
@@ -443,6 +556,8 @@ export function createIrpf(deps: IrpfDeps) {
       // The variant of the credit is checked here, not in the wire schema: its text reaches the owner.
       const residence = residenceInput.parse(value);
       return registryTransaction(db, () => {
+        const before = deps.residence.all().find(row => row.year === residence.year);
+        if (JSON.stringify(before ?? null) !== JSON.stringify(residence)) refuseLocked(residence.year, "резидентство года");
         const changed = deps.residence.save(residence);
         if (changed) store.record(actor.id, "irpf.saveResidence", residence);
         return { residence, changed };

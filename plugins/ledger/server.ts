@@ -329,6 +329,8 @@ export default function plugin(bb: BbPluginApi) {
   });
   archiveAdded = (record, actorId) => {
     if (record.kind === "declaration" && (record.model === "130" || record.model === "100")) irpf.freezeClosedPeriods(actorId);
+    // After the archive's transaction: the estimate of a year whose model 100 was just filed is fixed beside its inputs.
+    if (record.kind === "declaration" && record.model === "100") queueMicrotask(() => void irpf.fixClosedViews(actor).catch(() => undefined));
   };
   const cashflow = registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, due: clientId => permitted("expenses") ? expenseMarks.due(clientId) : { client: clientId, due: [] },

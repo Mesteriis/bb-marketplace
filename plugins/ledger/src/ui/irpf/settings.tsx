@@ -32,7 +32,36 @@ export function SettingsBlock(props: IrpfScreenProps) {
       {settings.status === "loading" && <p role="status">Загрузка решений…</p>}
       {settings.status === "error" && <Notice tone="error">{settings.message}</Notice>}
       {settings.status === "ready" && <SettingsForm key={year} settings={settings.value} save={props.saveSettings} />}
+      {settings.status === "ready" && settings.value.closed && props.previewReopen && props.reopenYear
+        && <ReopenYear key={`reopen-${year}`} year={year} preview={props.previewReopen} reopen={props.reopenYear} />}
     </section>
+  </div>;
+}
+
+/** A closed year changes only here: the preview says what model 100 becomes, the owner confirms it. */
+function ReopenYear({ year, preview, reopen }: { year: number; preview: NonNullable<IrpfScreenProps["previewReopen"]>;
+  reopen: NonNullable<IrpfScreenProps["reopenYear"]> }) {
+  const action = useAction();
+  const [shown, setShown] = useState<{ text: string; token: string } | null>(null);
+  return <div className="ledger-irpf-block" aria-label={`Открыть ${year} год заново`}>
+    <p className="ledger-irpf-muted">Год {year} закрыт: оценка модели 100, анкета семьи, вариант подачи и резидентство года зафиксированы при
+      закрытии. Исправить их можно, только открыв год заново.</p>
+    {shown && <Notice tone="warning">{shown.text}</Notice>}
+    <div className="ledger-irpf-actions">
+      {!shown ? <Button rank="quiet" disabled={action.busy} onClick={() => void action.run(async () => {
+        setShown(await preview(year));
+        return "";
+      })}>Открыть год заново…</Button>
+        : <>
+          <Button rank="primary" disabled={action.busy} onClick={() => void action.run(async () => {
+            await reopen(year, shown.token);
+            setShown(null);
+            return `Год ${year} открыт.`;
+          })}>Открыть {year} год</Button>
+          <Button rank="quiet" disabled={action.busy} onClick={() => setShown(null)}>Отмена</Button>
+        </>}
+    </div>
+    {action.feedback}
   </div>;
 }
 

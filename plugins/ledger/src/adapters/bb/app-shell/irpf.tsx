@@ -81,6 +81,11 @@ function IrpfData({ call }: Pick<LedgerScreenProps, "call">) {
       await explained(call("irpf.saveResidence", value));
       await refreshAll();
     }}
+    previewReopen={async value => schemas["irpf.previewReopen"].output.parse(await explained(call("irpf.previewReopen", { year: value })))}
+    reopenYear={async (value, token) => {
+      await explained(call("irpf.reopenYear", { year: value, confirmation: token }));
+      await refreshAll();
+    }}
     family={family}
     saveFamily={async value => {
       await explained(call("irpf.saveFamily", value));

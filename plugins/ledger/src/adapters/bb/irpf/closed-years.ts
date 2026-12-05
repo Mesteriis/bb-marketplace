@@ -1,0 +1,65 @@
+// What a closed IRPF year was counted from, written when it closed (the owner's «год закрыт» or a model 100 filed in the
+// AEAT archive): the family questionnaire, the year's decisions (filing, withholdings, rate, Russia) and its residence,
+// and — when the closing could count it — the model 100 estimate itself. Later edits of the questionnaire or of the data
+// never reach a closed year; only the owner's «открыть год заново» drops the record.
+import { z } from "zod";
+import { familyStatus } from "../../../core/irpf/family.ts";
+import { irpfYearSettings } from "../../../core/irpf/settings.ts";
+import { taxResidence } from "../../../core/spain-tax/residence.ts";
+import { parseJson, requireIntegrity } from "../backup/integrity.ts";
+import type { ImportDatabase } from "../import.ts";
+
+export const closedYearsTable = "ledger_irpf_closed_years";
+export const closedYearsTables = [closedYearsTable] as const;
+export const closedYearsDdl = `
+  CREATE TABLE IF NOT EXISTS ${closedYearsTable} (
+    year INTEGER PRIMARY KEY NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), at TEXT NOT NULL
+  ) STRICT;`;
+
+export const closedYear = z.strictObject({
+  year: z.int().min(2000).max(2100),
+  /** When and why it was fixed. */
+  at: z.iso.datetime(), reason: z.enum(["closed", "filed_100", "migration"]),
+  inputs: z.strictObject({
+    family: familyStatus.nullable(),
+    settings: irpfYearSettings,
+    /** The stored residence of the year; `null` — the default one. */
+    residence: taxResidence.nullable(),
+  }),
+  /** The model 100 estimate as it was at the closing (the `irpf.annual` view); `null` — counted from the inputs above. */
+  view: z.unknown().nullable(),
+});
+export type ClosedYear = z.output<typeof closedYear>;
+
+export function openClosedYears(db: ImportDatabase) {
+  db.exec(closedYearsDdl);
+  return {
+    get(year: number): ClosedYear | null {
+      const row = db.prepare(`SELECT body FROM ${closedYearsTable} WHERE year=?`).get(year);
+      if (!row) return null;
+      try {
+        return closedYear.safeParse(JSON.parse(String(row.body))).data ?? null;
+      } catch {
+        return null;
+      }
+    },
+    save(value: ClosedYear) {
+      const body = JSON.stringify(closedYear.parse(value));
+      db.prepare(`INSERT INTO ${closedYearsTable} (year, body, at) VALUES (?, ?, ?)
+        ON CONFLICT(year) DO UPDATE SET body=excluded.body, at=excluded.at`).run(value.year, body, value.at);
+    },
+    remove(year: number) {
+      if (!db.prepare(`SELECT 1 FROM ${closedYearsTable} WHERE year=?`).get(year)) return false;
+      db.prepare(`DELETE FROM ${closedYearsTable} WHERE year=?`).run(year);
+      return true;
+    },
+  };
+}
+export type ClosedYears = ReturnType<typeof openClosedYears>;
+
+/** Backup check: every row reads as a closed year and carries its own key. */
+export function verifyClosedYearRows(db: ImportDatabase) {
+  for (const row of db.prepare(`SELECT year, body FROM main.${closedYearsTable}`).all()) {
+    requireIntegrity(closedYear.safeParse(parseJson(row.body)).data?.year === row.year);
+  }
+}
