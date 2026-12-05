@@ -12,7 +12,7 @@ import { idSchema } from "./model.ts";
 export const WRITE_APPROVAL_RENDERER = "taskboard-approve-write";
 export const WRITE_APPROVAL_TIMEOUT_MS = 10 * 60 * 1000;
 
-export const WRITE_KINDS = ["jira_comment"] as const;
+export const WRITE_KINDS = ["jira_comment", "worklog"] as const;
 
 /** What the form shows the owner. */
 export const approvalPayloadSchema = z
@@ -20,9 +20,13 @@ export const approvalPayloadSchema = z
     kind: z.enum(WRITE_KINDS),
     draftId: idSchema,
     hash: z.string().regex(/^[0-9a-f]{64}$/),
-    issueKey: z.string().min(1).max(255),
+    /** Jira issue key, or "Local task". */
+    target: z.string().min(1).max(255),
     taskTitle: z.string().max(500),
-    body: z.string().min(1).max(4000),
+    /** One line saying what will happen, e.g. "Post this comment to Jira". */
+    headline: z.string().min(1).max(200),
+    /** The exact text that will be sent (a worklog may have none). */
+    body: z.string().max(4000),
   })
   .strict();
 export type ApprovalPayload = z.infer<typeof approvalPayloadSchema>;

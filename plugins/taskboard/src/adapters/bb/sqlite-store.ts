@@ -34,6 +34,10 @@ export const MIGRATIONS = [
   "ALTER TABLE comment_drafts ADD COLUMN thread_id TEXT",
   "CREATE TABLE IF NOT EXISTS write_log (id TEXT PRIMARY KEY, at TEXT NOT NULL, task_id TEXT NOT NULL, kind TEXT NOT NULL, draft_id TEXT NOT NULL, content_hash TEXT NOT NULL, length INTEGER NOT NULL, outcome TEXT NOT NULL, path TEXT NOT NULL, remote_id TEXT)",
   "CREATE INDEX IF NOT EXISTS write_log_task_idx ON write_log (task_id, at)",
+  // Entries made by a development run have run_id different from their own id; any other old entry stays manual.
+  "ALTER TABLE time_entries ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'",
+  "ALTER TABLE time_entries ADD COLUMN thread_id TEXT",
+  "UPDATE time_entries SET origin = 'run', thread_id = (SELECT thread_id FROM runs WHERE runs.id = time_entries.run_id) WHERE run_id != id",
 ];
 
 type BoardRow = { id: string; name: string; connection_id: string | null };

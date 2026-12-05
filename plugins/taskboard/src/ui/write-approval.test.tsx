@@ -7,16 +7,17 @@ import { WriteApproval } from "./write-approval.tsx";
 beforeAll(() => installTestPluginRuntime());
 afterEach(cleanup);
 
-const payload = { kind: "jira_comment", draftId: "d1", hash: "a".repeat(64), issueKey: "B-1", taskTitle: "Fix login", body: "Retest on staging\nthen close" };
+const payload = { kind: "jira_comment", draftId: "d1", hash: "a".repeat(64), target: "B-1", taskTitle: "Fix login", headline: "Post this comment to Jira", body: "Retest on staging\nthen close" };
 
 describe("write approval form", () => {
   it("shows the exact text and answers with the draft id and hash on approval", async () => {
     const submit = vi.fn(async () => {});
     render(<WriteApproval payload={payload} submit={submit} cancel={async () => {}} />);
-    expect(screen.getByLabelText("Comment text").textContent).toBe("Retest on staging\nthen close");
-    expect(document.body.textContent).toContain("Post this comment to B-1 Fix login?");
+    expect(screen.getByLabelText("Text to send").textContent).toBe("Retest on staging\nthen close");
+    expect(document.body.textContent).toContain("Post this comment to Jira: B-1 Fix login");
+    expect(screen.getByText("Approve Jira comment")).toBeTruthy();
     expect(submit).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Post comment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve and send" }));
     await waitFor(() => expect(submit).toHaveBeenCalledWith({ draftId: "d1", hash: "a".repeat(64) }));
     expect(submit).toHaveBeenCalledTimes(1);
   });
@@ -34,14 +35,14 @@ describe("write approval form", () => {
     const submit = vi.fn(async () => {});
     render(<WriteApproval payload={{ ...payload, hash: "short" }} submit={submit} cancel={async () => {}} />);
     expect(screen.getByRole("alert").textContent).toBe("This approval request is invalid.");
-    expect((screen.getByRole("button", { name: "Post comment" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Approve and send" }) as HTMLButtonElement).disabled).toBe(true);
     expect(submit).not.toHaveBeenCalled();
   });
 
   it("a double click submits once", async () => {
     const submit = vi.fn(() => new Promise<void>(() => {}));
     render(<WriteApproval payload={payload} submit={submit} cancel={async () => {}} />);
-    const button = screen.getByRole("button", { name: "Post comment" });
+    const button = screen.getByRole("button", { name: "Approve and send" });
     fireEvent.click(button);
     fireEvent.click(button);
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
@@ -49,7 +50,14 @@ describe("write approval form", () => {
 
   it("shows hostile text as text", () => {
     render(<WriteApproval payload={{ ...payload, body: "<img src=x onerror=alert(1)>" }} submit={async () => {}} cancel={async () => {}} />);
-    expect(screen.getByLabelText("Comment text").textContent).toBe("<img src=x onerror=alert(1)>");
+    expect(screen.getByLabelText("Text to send").textContent).toBe("<img src=x onerror=alert(1)>");
     expect(document.querySelector("img")).toBeNull();
+  });
+
+  it("shows a time log with its headline and a placeholder for an empty comment", () => {
+    render(<WriteApproval payload={{ kind: "worklog", draftId: "e1", hash: "b".repeat(64), target: "Local task", taskTitle: "Investigate", headline: "Log 30 min", body: "" }} submit={async () => {}} cancel={async () => {}} />);
+    expect(screen.getByText("Approve time log")).toBeTruthy();
+    expect(document.body.textContent).toContain("Log 30 min: Local task Investigate");
+    expect(screen.getByLabelText("Text to send").textContent).toBe("(no comment)");
   });
 });

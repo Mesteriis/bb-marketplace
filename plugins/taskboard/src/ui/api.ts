@@ -37,7 +37,10 @@ export interface TaskboardApi {
   listRuns(taskId: string): Promise<TaskRun[]>;
   completeRun(input: { runId: string; deliveredSummary?: string }): Promise<TimeEntry>;
   updateTimeEntry(input: { entryId: string; durationSeconds: number; comment: string }): Promise<TimeEntry>;
-  submitTimeEntry(input: { entryId: string; durationSeconds: number; comment: string }): Promise<WorklogRecord>;
+  /** Sends a manual entry's stored content. Agent and run entries are refused: they need the BB approval form. */
+  submitTimeEntry(input: { entryId: string }): Promise<WorklogRecord>;
+  /** Opens the BB approval form in the entry's thread for an agent or run entry; the owner answers there. */
+  requestTimeApproval?(entryId: string): Promise<{ threadId: string }>;
   listPendingTimeEntries(): Promise<TimeEntry[]>;
   listTimeEntriesByTask(taskId: string): Promise<TimeEntry[]>;
   retryTimeEntry(entryId: string): Promise<TimeEntry>;

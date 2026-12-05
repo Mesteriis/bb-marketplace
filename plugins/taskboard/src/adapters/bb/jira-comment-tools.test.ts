@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { createBoard, createConnection, createTask, type CommentDeps } from "../../core/index.ts";
 import { createFakeClock, createFakeCommentDrafts, createFakeCredentials, createFakeId, createFakeStore, createFakeWriteLog } from "../../core/testing/fakes.ts";
+import { createThreadLease } from "./approval-form.ts";
 import { registerJiraCommentTools } from "./jira-comment-tools.ts";
 
 type Request = { threadId: string; rendererId: string; title: string; timeoutMs?: number; payload: Record<string, unknown> };
@@ -17,7 +18,7 @@ function setup(answer: (request: Request) => Answer | Promise<Answer>) {
     agents: { registerTool: (tool: { name: string; execute: never; instructions?: string; description: string }) => tools.set(tool.name, tool as never) },
     ui: { requestInput: async (request: Request) => { requests.push(request); return answer(request); } },
   } as unknown as BbPluginApi;
-  const names = registerJiraCommentTools(bb, deps);
+  const names = registerJiraCommentTools(bb, deps, createThreadLease());
   const connection = createConnection({ name: "J", edition: "server", baseUrl: "https://jira.example.com", projectKey: "B", jql: "", credential: "tok" }, deps);
   const board = createBoard("Work", deps);
   deps.store.saveBoard({ id: board.id, name: "Work", connectionId: connection.id });
@@ -41,7 +42,7 @@ it("opens the approval form with the exact text and sends it only after the owne
   const result = await propose({ taskId: task.id, draftId: "d1", body: "Retest on staging" });
   expect(result).toBe("Jira confirmed the comment was posted.");
   expect(requests).toHaveLength(1);
-  expect(requests[0]).toMatchObject({ threadId: "th1", rendererId: "taskboard-approve-write", title: "Approve Jira comment", payload: { kind: "jira_comment", draftId: "d1", issueKey: "B-1", taskTitle: "Fix login", body: "Retest on staging" } });
+  expect(requests[0]).toMatchObject({ threadId: "th1", rendererId: "taskboard-approve-write", title: "Approve Jira comment", payload: { kind: "jira_comment", draftId: "d1", target: "B-1", taskTitle: "Fix login", headline: "Post this comment to Jira", body: "Retest on staging" } });
   expect(posts).toEqual(['{"body":"Retest on staging"}']);
   expect(deps.drafts.getDraft("d1")!.state).toBe("submitted");
   expect((deps.log as ReturnType<typeof createFakeWriteLog>).entries.map((entry) => [entry.outcome, entry.path])).toEqual([["submitted", "form"]]);

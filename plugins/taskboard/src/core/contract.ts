@@ -122,8 +122,14 @@ export const rpcSchemas = {
     output: z.object({ timeEntry: timeEntrySchema }).strict(),
   },
   time_entry_submit: {
-    input: z.object({ entryId: idSchema, durationSeconds: z.number().int().min(1).max(31_536_000), comment: z.string().max(4000) }).strict(),
+    // Manual entries only, by id: the stored content is sent. Agent and run entries need the BB form.
+    input: z.object({ entryId: idSchema }).strict(),
     output: z.object({ worklog: worklogSchema }).strict(),
+  },
+  time_entry_request_approval: {
+    // Opens the approval form in the entry's thread (agent and run entries); the answer is given there.
+    input: z.object({ entryId: idSchema }).strict(),
+    output: z.object({ threadId: idSchema }).strict(),
   },
   time_entries_pending: {
     input: z.object({}).strict(),

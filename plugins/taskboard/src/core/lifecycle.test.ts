@@ -134,7 +134,7 @@ describe("time entries and worklogs", () => {
     store.saveBoard({ ...board, connectionId: "conn1" });
     const run: TaskRun = { id: "run1", taskId: task.id, projectId: "proj_1", environmentId: "env1", threadId: "thread1", branchName: "B-1", startStatusId: board.columns[0].id, nextStatusId: board.columns[0].id, state: "completed", startedAtIso: "2026-06-01T09:00:00.000Z", completedAtIso: "2026-06-01T10:00:00.000Z", durationSeconds: 3600, deliveredSummary: null };
     lifecycle.saveRun(run);
-    const entry: TimeEntry = { id: "entry1", runId: "run1", taskId: task.id, state: "pending", durationSeconds: 3600, comment: "", createdAtIso: "2026-06-01T10:00:00.000Z", submittedAtIso: null };
+    const entry: TimeEntry = { id: "entry1", runId: "run1", taskId: task.id, state: "pending", durationSeconds: 3600, comment: "", createdAtIso: "2026-06-01T10:00:00.000Z", submittedAtIso: null, origin: "manual", threadId: null };
     lifecycle.saveTimeEntry(entry);
     const worklog = await submitTimeEntry({ entryId: entry.id, durationSeconds: 3600, comment: "done" }, deps);
     expect(worklog.remote).toBe(true);
@@ -144,7 +144,7 @@ describe("time entries and worklogs", () => {
 
   it("updates a pending entry without submitting", async () => {
     const { deps, lifecycle } = makeDeps();
-    const entry: TimeEntry = { id: "entry1", runId: "run1", taskId: "task1", state: "pending", durationSeconds: 3600, comment: "", createdAtIso: "x", submittedAtIso: null };
+    const entry: TimeEntry = { id: "entry1", runId: "run1", taskId: "task1", state: "pending", durationSeconds: 3600, comment: "", createdAtIso: "x", submittedAtIso: null, origin: "manual", threadId: null };
     lifecycle.saveTimeEntry(entry);
     const updated = updateTimeEntry({ entryId: entry.id, durationSeconds: 1200, comment: "half" }, deps);
     expect(updated.durationSeconds).toBe(1200);

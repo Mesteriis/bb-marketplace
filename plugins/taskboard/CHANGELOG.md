@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Time logging follows the same approval rule as comments: entries made by an agent or a development run carry an immutable origin and thread and are sent only after the owner approves the BB form for that entry and its content hash (one-time, journaled). worklog_submit is replaced by worklog_request_submit; the panel's Confirm and the time_entry_submit RPC accept only an entry id, send the stored content and refuse agent and run entries. New RPC time_entry_request_approval opens the form for an agent or run entry from the panel's Log time dialog (button Request approval).
+
 - Jira comments in task details: read live when a task opens. The agent tool jira_comment_propose stores an immutable draft and opens a BB approval form with the exact text; only the owner's approval (bound to the draft id and its content hash, accepted once) sends it. There is no RPC or button that sends a comment. Every send is journaled (hash and length) and listed in the panel; a repeated or interrupted send never posts twice (unknown results are marked for the owner to check).
 
 - Mention a task in the composer with @: search by title or Jira key; the picked task's key, status, board, labels and description go to the agent, labelled as untrusted data.

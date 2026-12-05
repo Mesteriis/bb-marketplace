@@ -1,4 +1,6 @@
 import { registerWorklogTools } from "./src/adapters/bb/worklog-tools.ts";
+import { registerWorklogApprovalTool, runWorklogApproval } from "./src/adapters/bb/worklog-approval-flow.ts";
+import { createThreadLease } from "./src/adapters/bb/approval-form.ts";
 import { registerTaskMentionProvider } from "./src/adapters/bb/mention-provider.ts";
 import { registerTaskTools } from "./src/adapters/bb/task-tools.ts";
 import { registerJiraReadTools } from "./src/adapters/bb/jira-read-tools.ts";
@@ -58,7 +60,9 @@ import {
   listPendingTimeEntries,
   listRunsForTask,
   listWorklogsForTask,
-  submitTimeEntry,
+  submitManualTimeEntry,
+  approvalThreadFor,
+  type WorklogDeps,
   takeIntoWork,
   recoverLifecycle,
   resolveTimeEntry,
@@ -105,7 +109,9 @@ export default async function plugin(bb: BbPluginApi) {
   const boardDeps: BoardDeps = { store, idgen, clock };
   const connectionDeps: ConnectionDeps = { store, credentials, idgen, clock };
   const syncDeps: SyncDeps = { store, credentials, idgen, clock } as SyncDeps;
-  const commentDeps: CommentDeps = { ...syncDeps, drafts: createCommentDraftStore(db), log: createWriteLog(db) };
+  const writeLog = createWriteLog(db);
+  const approvalLease = createThreadLease();
+  const commentDeps: CommentDeps = { ...syncDeps, drafts: createCommentDraftStore(db), log: writeLog };
   const lifecycleDeps: LifecycleDeps = {
     store,
     lifecycle: createLifecycleStore(db),
@@ -117,6 +123,7 @@ export default async function plugin(bb: BbPluginApi) {
     clock,
     idgen,
   };
+  const worklogDeps: WorklogDeps = { ...lifecycleDeps, log: writeLog };
   const recoveredDrafts = commentDeps.drafts.recoverSubmittingDrafts();
   if (recoveredDrafts > 0) bb.log.info("marked " + recoveredDrafts + " in-flight comment drafts as unknown");
   const recovered = recoverLifecycle(lifecycleDeps);
@@ -175,7 +182,15 @@ export default async function plugin(bb: BbPluginApi) {
     run_complete: (input) => run(() => completeRun(input, lifecycleDeps).then((timeEntry) => ({ timeEntry }))),
     time_entry_update: (input) => run(() => ({ timeEntry: updateTimeEntry(input, lifecycleDeps) })),
     worklog_prepare: (input) => run(() => ({ timeEntry: prepareWorklog(input, lifecycleDeps) })),
-    time_entry_submit: (input) => run(() => submitTimeEntry(input, lifecycleDeps).then((worklog) => ({ worklog }))),
+    time_entry_submit: ({ entryId }) => run(() => submitManualTimeEntry({ entryId }, worklogDeps).then((worklog) => ({ worklog }))),
+    time_entry_request_approval: ({ entryId }) => run(() => {
+      const threadId = approvalThreadFor(entryId, worklogDeps);
+      // The owner answers in the thread; the panel does not wait for it.
+      void runWorklogApproval(bb, worklogDeps, approvalLease, entryId, new AbortController().signal, null)
+        .then((text) => bb.log.info("time log approval: " + text))
+        .catch(() => bb.log.error("time log approval failed"));
+      return { threadId };
+    }),
     time_entries_pending: () => run(() => ({ entries: listPendingTimeEntries(lifecycleDeps) })),
     jira_worklogs_list: ({ taskId }) => run(async () => {
       const task = store.getTask(taskId);
@@ -219,7 +234,7 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   registerTaskMentionProvider(bb, boardDeps);
-  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerJiraReadTools(bb, syncDeps), ...registerJiraCommentTools(bb, commentDeps), ...registerTaskTools(bb, boardDeps)];
+  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerWorklogApprovalTool(bb, worklogDeps, approvalLease), ...registerJiraReadTools(bb, syncDeps), ...registerJiraCommentTools(bb, commentDeps, approvalLease), ...registerTaskTools(bb, boardDeps)];
 
   bb.agents.configure((context) => {
     const hasRun = typeof context.pluginMetadata.runId === "string";

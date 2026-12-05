@@ -31,7 +31,7 @@ function fakeApi(overrides: Partial<TaskboardApi>): TaskboardApi {
 }
 
 function entry(state: TimeEntry["state"]): TimeEntry {
-  return { id: "e1", runId: "r1", taskId: "t", state, durationSeconds: 1200, comment: "edited", createdAtIso: "x", submittedAtIso: null };
+  return { id: "e1", runId: "r1", taskId: "t", state, durationSeconds: 1200, comment: "edited", createdAtIso: "x", submittedAtIso: null, origin: "manual", threadId: null };
 }
 
 describe("time recovery UI", () => {

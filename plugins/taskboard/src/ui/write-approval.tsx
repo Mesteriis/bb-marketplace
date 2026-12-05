@@ -22,17 +22,17 @@ export function WriteApproval({ payload, submit, cancel }: { payload: unknown; s
     catch { inFlight.current = false; setFailed(true); setBusy(false); }
   }
 
-  return <section aria-label="Jira comment approval" className="flex flex-col gap-2 rounded border border-border p-3 text-sm">
-    <strong>Approve Jira comment</strong>
+  return <section aria-label="Approval" className="flex flex-col gap-2 rounded border border-border p-3 text-sm">
+    <strong>{parsed.success && parsed.data.kind === "worklog" ? "Approve time log" : "Approve Jira comment"}</strong>
     {parsed.success ? <>
-      <p>Post this comment to <bdi>{parsed.data.issueKey}</bdi> {parsed.data.taskTitle}?</p>
-      <p className="whitespace-pre-wrap break-words rounded bg-muted p-2" aria-label="Comment text">{parsed.data.body}</p>
+      <p>{parsed.data.headline}: <bdi>{parsed.data.target}</bdi> {parsed.data.taskTitle}</p>
+      <p className="whitespace-pre-wrap break-words rounded bg-muted p-2" aria-label="Text to send">{parsed.data.body === "" ? "(no comment)" : parsed.data.body}</p>
       <p className="text-xs text-muted-foreground">It is sent exactly as shown, once, only if you approve.</p>
     </> : <p role="alert">This approval request is invalid.</p>}
     {failed && <p role="alert">BB could not submit the decision. Try again.</p>}
     <div className="flex gap-2">
       <Button variant="ghost" size="sm" disabled={busy} onClick={() => void settle(cancel)}>Cancel</Button>
-      <Button size="sm" disabled={busy || !parsed.success} onClick={() => { if (parsed.success) void settle(() => submit({ draftId: parsed.data.draftId, hash: parsed.data.hash })); }}>Post comment</Button>
+      <Button size="sm" disabled={busy || !parsed.success} onClick={() => { if (parsed.success) void settle(() => submit({ draftId: parsed.data.draftId, hash: parsed.data.hash })); }}>Approve and send</Button>
     </div>
   </section>;
 }

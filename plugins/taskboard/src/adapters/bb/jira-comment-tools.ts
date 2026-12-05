@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { askOwner, type ThreadLease } from "./approval-form.ts";
 import {
   DomainError,
-  WRITE_APPROVAL_RENDERER,
   WRITE_APPROVAL_TIMEOUT_MS,
   approvalDecisionSchema,
   idSchema,
@@ -17,24 +17,13 @@ export const proposeCommentTool = "jira_comment_propose";
 
 const parameters = z.object({ taskId: idSchema, draftId: idSchema.optional(), body: z.string().min(1).max(4000) }).strict();
 
-/** One approval form per thread: the composer shows a single pending form. */
-function createThreadLease() {
-  const busy = new Set<string>();
-  return (threadId: string): (() => void) | undefined => {
-    if (busy.has(threadId)) return undefined;
-    busy.add(threadId);
-    return () => { busy.delete(threadId); };
-  };
-}
-
 /**
  * The only agent path to write a comment to Jira: store a draft, show the owner
  * the exact text in a BB form, and send it only when the owner approves that
  * draft and hash. The tool never returns before the owner answers or the form
  * expires, and nothing is sent on any other outcome.
  */
-export function registerJiraCommentTools(bb: BbPluginApi, deps: CommentDeps): string[] {
-  const lease = createThreadLease();
+export function registerJiraCommentTools(bb: BbPluginApi, deps: CommentDeps, lease: ThreadLease): string[] {
   bb.agents.registerTool({
     name: proposeCommentTool,
     instructions: "Wait for the owner to answer the BB approval form. Never submit or cancel the form on their behalf, and never post the comment by any other route (shell, RPC) - only the owner's approval sends it.",
@@ -53,13 +42,9 @@ export function registerJiraCommentTools(bb: BbPluginApi, deps: CommentDeps): st
         if (draft.state === "submitting" || draft.state === "unknown") return "This comment may already be in Jira. The owner must check Jira in Taskboard. Nothing was sent.";
         const task = deps.store.getTask(draft.taskId);
         if (task === null || task.originKey === null) return "The Jira task is no longer available. Nothing was sent.";
-        const payload: ApprovalPayload = { kind: "jira_comment", draftId: draft.id, hash: draft.hash, issueKey: task.originKey, taskTitle: task.title, body: draft.body };
+        const payload: ApprovalPayload = { kind: "jira_comment", draftId: draft.id, hash: draft.hash, target: task.originKey, taskTitle: task.title, headline: "Post this comment to Jira", body: draft.body };
         const review = AbortSignal.any([ctx.signal, AbortSignal.timeout(WRITE_APPROVAL_TIMEOUT_MS)]);
-        const result = await bb.ui.requestInput({
-          threadId: ctx.threadId, rendererId: WRITE_APPROVAL_RENDERER, title: "Approve Jira comment",
-          timeoutMs: WRITE_APPROVAL_TIMEOUT_MS, payload,
-          describeSubmission: () => ({ title: "Reviewed Jira comment" }),
-        }, { signal: review });
+        const result = await askOwner(bb, ctx.threadId, "Approve Jira comment", payload, review);
         if (result.outcome !== "submitted") {
           recordWriteEvent(draft, "declined", "form", null, deps);
           return "The Jira comment request was cancelled. Nothing was sent.";

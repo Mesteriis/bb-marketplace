@@ -58,10 +58,10 @@ Confirm writes to Jira or local storage. Worklog history shows entries recorded
 through Taskboard, not pre-existing Jira entries.
 Failed and unknown results retain owner recovery controls.
 
-Agents have boards_list, tasks_list, worklog_prepare, worklog_submit,
-worklogs_list and time_entries_by_task. Prepare saves a draft with a stable
-unique entryId; submit records authorized time. Reuse that ID for retries and
-never blindly repeat an unknown Jira result.
+Agents have boards_list, tasks_list, worklog_prepare, worklogs_list,
+time_entries_by_task and worklog_request_submit: a BB form shows you the exact
+entry and only your approval sends it. Entries from agents and runs go only
+through that form; Confirm sends only entries you typed.
 
 `jira_issue` reads a Jira task's parent, subtasks, links, attachment metadata
 and 20 newest comments; read-only, marked untrusted.

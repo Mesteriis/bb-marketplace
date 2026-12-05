@@ -19,7 +19,7 @@ describe("sqlite LifecycleStore", () => {
     expect(store.getRunByThread("th1")?.id).toBe("r1");
     expect(store.listRunsForTask("t1")).toHaveLength(1);
 
-    const entry: TimeEntry = { id: "e1", runId: "r1", taskId: "t1", state: "pending", durationSeconds: 3600, comment: "", createdAtIso: "x", submittedAtIso: null };
+    const entry: TimeEntry = { id: "e1", runId: "r1", taskId: "t1", state: "pending", durationSeconds: 3600, comment: "", createdAtIso: "x", submittedAtIso: null, origin: "manual", threadId: null };
     store.saveTimeEntry(entry);
     expect(store.getTimeEntryByRun("r1")?.id).toBe("e1");
     expect(store.listPendingTimeEntries()).toHaveLength(1);
@@ -36,7 +36,7 @@ describe("sqlite LifecycleStore", () => {
     const store = makeStore();
     store.saveRun({ id: "r1", taskId: "t1", projectId: "p1", environmentId: null, threadId: "th1", branchName: "B", startStatusId: "c1", nextStatusId: "c2", state: "active", startedAtIso: "x", completedAtIso: null, durationSeconds: null, deliveredSummary: null });
     const completed: TaskRun = { id: "r1", taskId: "t1", projectId: "p1", environmentId: null, threadId: "th1", branchName: "B", startStatusId: "c1", nextStatusId: "c2", state: "completed", startedAtIso: "x", completedAtIso: "y", durationSeconds: 60, deliveredSummary: null };
-    const badEntry = { id: "e1", runId: "r1", taskId: "t1", state: "pending", durationSeconds: Number.NaN, comment: "", createdAtIso: "x", submittedAtIso: null } as TimeEntry;
+    const badEntry = { id: "e1", runId: "r1", taskId: "t1", state: "pending", durationSeconds: Number.NaN, comment: "", createdAtIso: "x", submittedAtIso: null, origin: "manual", threadId: null } as TimeEntry;
     expect(() => store.claimCompletion("r1", completed, badEntry)).toThrow();
     expect(store.getRun("r1")?.state).toBe("active");
     expect(store.getTimeEntryByRun("r1")).toBeNull();

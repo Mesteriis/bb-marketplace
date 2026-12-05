@@ -1,4 +1,5 @@
 import { TaskComments } from "./task-comments.tsx";
+import { WriteLogList } from "./write-log.tsx";
 import { TaskWorklogs } from "./task-worklogs.tsx";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -179,6 +180,8 @@ export function TaskDetails({
         </div>
 
         {isJira && connectionPresent && <TaskComments key={task.id} taskId={task.id} api={api} notify={notify} />}
+
+        <WriteLogList key={"log-" + task.id} taskId={task.id} api={api} notify={notify} />
 
         <div className="flex flex-col gap-2 border-t border-border pt-3">
           {onPreparedTimeEntry && <TaskWorklogs key={task.id} taskId={task.id} api={api} notify={notify} onPrepared={onPreparedTimeEntry} />}

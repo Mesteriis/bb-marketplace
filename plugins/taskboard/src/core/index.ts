@@ -16,3 +16,4 @@ export * from "./activity.ts";
 export * from "./contract.ts";
 
 export * from "./manual-worklogs.ts";
+export * from "./worklog-approval.ts";

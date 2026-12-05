@@ -35,6 +35,8 @@ export const taskRunSchema = z
   .strict();
 export type TaskRun = z.infer<typeof taskRunSchema>;
 
+export const TIME_ENTRY_ORIGINS = ["manual", "agent", "run"] as const;
+
 export const timeEntrySchema = z
   .object({
     id: idSchema,
@@ -45,6 +47,10 @@ export const timeEntrySchema = z
     comment: z.string().max(4000),
     createdAtIso: z.string().min(1),
     submittedAtIso: z.string().min(1).nullable(),
+    /** Who made the entry. Set at creation and never changed: agent and run entries are sent only after the owner approves the BB form. */
+    origin: z.enum(TIME_ENTRY_ORIGINS),
+    /** The thread where the approval form opens (the agent's or the run's); null for manual entries. */
+    threadId: z.string().max(200).nullable(),
   })
   .strict();
 export type TimeEntry = z.infer<typeof timeEntrySchema>;
@@ -236,7 +242,7 @@ export function completeRun(input: CompleteRunInput, deps: LifecycleDeps): Promi
     // Real working time when the thread's activity was recorded; wall-clock otherwise.
     const durationSeconds = sumActivity(run, nowIso, deps.lifecycle) ?? elapsedSeconds(run.startedAtIso, nowIso);
     const completed: TaskRun = { ...run, state: "completed", completedAtIso: nowIso, durationSeconds, deliveredSummary: input.deliveredSummary ?? run.deliveredSummary };
-    const entry: TimeEntry = { id: deps.idgen.newId(), runId: run.id, taskId: run.taskId, state: "pending", durationSeconds: Math.max(1, durationSeconds), comment: "", createdAtIso: nowIso, submittedAtIso: null };
+    const entry: TimeEntry = { id: deps.idgen.newId(), runId: run.id, taskId: run.taskId, state: "pending", durationSeconds: Math.max(1, durationSeconds), comment: "", createdAtIso: nowIso, submittedAtIso: null, origin: "run", threadId: run.threadId };
     // Durable claim: run -> completed and the entry are persisted atomically; a
     // concurrent completion returns the other call's entry.
     const claim = deps.lifecycle.claimCompletion(run.id, completed, entry);
