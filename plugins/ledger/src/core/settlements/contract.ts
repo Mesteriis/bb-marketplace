@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { id } from "../registry/model.ts";
 import { invoiceView, manualInvoiceFields } from "../invoices/model.ts";
+import { numberChoices } from "./numbers.ts";
 import { moveKinds } from "./posting.ts";
 
 const bankKey = z.string().regex(/^[^\x00-\x1f\x7f]{1,256}$/u).refine(value => value.trim() === value);
@@ -50,6 +51,14 @@ export const settlementRepair = z.strictObject({
 });
 export type SettlementRepair = z.output<typeof settlementRepair>;
 
+/** The owner's word on two different invoices with one number: which acts, or both. A newer word replaces it. */
+export const numberDecision = z.strictObject({
+  id: z.uuid(), contractId: id, year: z.int().min(1900).max(9999), number: z.string().min(1).max(64),
+  choice: z.enum(numberChoices), ledgerId: z.string(), importedId: z.string(), on: z.iso.date(), token: z.hash("sha256"),
+  steps: z.int().nonnegative(), recordedAt: z.iso.datetime(), recordedBy: id,
+});
+export type NumberDecision = z.output<typeof numberDecision>;
+
 export const move = z.strictObject({
   id: z.string(), clientId: z.string(), contractId: z.string(), currency: z.string(), date: z.iso.date(), kind: z.enum(moveKinds),
   invoiceId: z.string().nullable(), document: z.string(), minor: signed, reverses: z.string().nullable(),
@@ -65,6 +74,10 @@ const paymentPreview = z.strictObject({
   clientId: z.string(), contractId: z.string(), currency: z.string(), feeMinor: z.string(),
   allocations: z.array(allocation.extend({ restAfterMinor: z.string() })), advanceMinor: z.string(), token: confirmation,
 });
+const numberSide = z.strictObject({ id: z.string(), currency: z.string(), totalMinor: z.string() });
+const numberConflict = z.strictObject({ contractId: z.string(), year: z.int(), number: z.string(), choice: z.enum(numberChoices).nullable(),
+  ledger: numberSide, imported: numberSide });
+const numberInput = { contractId: id, year: z.int().min(1900).max(9999), number: z.string().trim().min(1).max(64), choice: z.enum(numberChoices) };
 const check = z.strictObject({
   ok: z.boolean(), missing: z.array(z.string()), extra: z.array(z.string()), changed: z.array(z.string()),
   /** Invoices paid beyond their amount. */
@@ -77,8 +90,10 @@ const check = z.strictObject({
   unassignedPayments: z.array(z.string()),
   /** Contracts of Spanish clients holding an advance: its IVA counts as income for model 130 (no refund in K1). */
   advanceWithVat: z.array(z.string()),
-  /** Carried-over invoices with the number and year of one issued in Ledger for the same contract: replaced by it. */
-  duplicates: z.array(z.string()), moves: z.int().nonnegative(),
+  /** Carried-over invoices with the number, year, currency and total of one issued in Ledger for the same contract: replaced by it. */
+  duplicates: z.array(z.string()),
+  /** Two different invoices with one number and year (a carried-over one and one issued in Ledger): `choice: null` — not decided. */
+  conflicts: z.array(numberConflict), moves: z.int().nonnegative(),
 });
 const invoiceCard = z.strictObject({ invoice: invoiceView, restMinor: z.string().nullable(), moves: z.array(move) });
 const fileInput = z.strictObject({ name: z.string().trim().min(1).max(255).regex(/^[^/\\\x00-\x1f\x7f]+$/u), contentBase64: z.base64().min(4).max(14_000_000) });
@@ -150,4 +165,11 @@ export const settlementSchemas = {
       before: move.nullable(), after: move.nullable() })), moves: z.int().nonnegative(), token: confirmation }),
   },
   "settlements.repair": { input: z.strictObject({ requestId, on: z.iso.date(), confirmation }), output: settlementRepair },
+  /** Two different invoices with one number: what the owner's word posts (dated today), before confirming. */
+  "settlements.previewNumber": {
+    input: z.strictObject(numberInput),
+    output: z.strictObject({ conflict: numberConflict, on: z.iso.date(), steps: z.array(z.strictObject({ base: z.string(),
+      action: z.enum(["post", "storno", "replace"]), before: move.nullable(), after: move.nullable() })), moves: z.int().nonnegative(), token: confirmation }),
+  },
+  "settlements.decideNumber": { input: z.strictObject({ requestId, ...numberInput, confirmation }), output: numberDecision },
 } as const;

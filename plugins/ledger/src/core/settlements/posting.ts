@@ -24,6 +24,8 @@ export type InvoiceDocument = {
   kind: "invoice"; id: string; scope: SettlementScope | null; date: string; totalMinor: string; voided?: { id: string; on: string };
   /** Replaced by the invoice of a newer version of the same month (or by the Ledger invoice it duplicates). */
   replacedBy?: string;
+  /** Waits for the owner (a conflict of numbers): posts nothing; its payments go to `replacedBy`, the invoice acting now. */
+  held?: true;
 };
 /** A receipt matched to one invoice by the earlier bank reconciliation (`ledger_bank_payments`). */
 export type LegacyPaymentDocument = {
@@ -49,7 +51,7 @@ const later = (a: string, b: string) => a > b ? a : b;
 
 /** The moves of an invoice: its amount on its date and, voided or replaced, the reversal on that date. */
 export function invoiceMoves(document: InvoiceDocument): Move[] {
-  if (!document.scope) return [];
+  if (!document.scope || document.held) return [];
   const issued: Move = { id: key("invoice", document.id), ...document.scope, date: document.date, kind: "invoice", invoiceId: document.id,
     document: document.id, minor: document.totalMinor, reverses: null };
   if (!document.voided) return [issued];
@@ -90,7 +92,7 @@ function receiptOf(document: SettlementDocument): Receipt | null {
 export function movesOf(documents: readonly SettlementDocument[]) {
   const invoices = new Map(documents.filter((row): row is InvoiceDocument => row.kind === "invoice").map(row => [row.id, row]));
   const moves: Move[] = [...invoices.values()].flatMap(invoiceMoves);
-  const rest = new Map([...invoices.values()].map(row => [row.id, row.scope && !row.voided ? BigInt(row.totalMinor) : 0n]));
+  const rest = new Map([...invoices.values()].map(row => [row.id, row.scope && !row.voided && !row.held ? BigInt(row.totalMinor) : 0n]));
   const pools = new Map<string, bigint>();
   const unassigned: string[] = [];
   /** The invoice in force for one the owner named and when it took over; `invoice: null` — voided without a replacement. */

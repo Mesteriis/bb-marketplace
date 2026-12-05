@@ -1,8 +1,9 @@
 // Tables of the settlements register and its documents (payments over invoices, unlinks, advance offsets). Kept
 // verbatim: backups fingerprint this DDL. The register only grows: no code path updates or deletes its rows.
 import {
-  advanceOffset, legacyTerms, legacyUnlink, move, paymentUnlink, settlementPayment, settlementRepair,
+  advanceOffset, legacyTerms, legacyUnlink, move, numberDecision, paymentUnlink, settlementPayment, settlementRepair,
 } from "../../../core/settlements/contract.ts";
+import { numberKey } from "../../../core/settlements/numbers.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
 
@@ -19,8 +20,10 @@ export const settlementRepairsTable = "ledger_settlement_repairs";
 export const legacyTermsTable = "ledger_legacy_payment_terms";
 /** Unlinking a link of the earlier bank reconciliation: its moves are reversed, its row stays. */
 export const legacyUnlinksTable = "ledger_legacy_unlinks";
+/** The owner's word on a conflict of numbers, in the order given: the last one for a number is in force. */
+export const numberDecisionsTable = "ledger_number_decisions";
 export const settlementTables = [settlementPaymentsTable, paymentUnlinksTable, advanceOffsetsTable, settlementMovesTable,
-  settlementRepairsTable, legacyTermsTable, legacyUnlinksTable] as const;
+  settlementRepairsTable, legacyTermsTable, legacyUnlinksTable, numberDecisionsTable] as const;
 
 export const settlementTablesDdl = `
   CREATE TABLE IF NOT EXISTS ${settlementPaymentsTable} (
@@ -51,6 +54,9 @@ export const settlementTablesDdl = `
   CREATE TABLE IF NOT EXISTS ${legacyUnlinksTable} (
     account TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)),
     PRIMARY KEY (account, id)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS ${numberDecisionsTable} (
+    id TEXT PRIMARY KEY NOT NULL, number_key TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body))
   ) STRICT;`;
 
 /** Backup check: every document reads as what it is and carries its own key; every move is well formed. */
@@ -81,6 +87,10 @@ export function verifySettlementRows(db: ImportDatabase) {
   }
   for (const row of db.prepare(`SELECT id, body FROM main.${settlementRepairsTable}`).all()) {
     requireIntegrity(settlementRepair.safeParse(parseJson(row.body)).data?.id === row.id);
+  }
+  for (const row of db.prepare(`SELECT id, number_key, body FROM main.${numberDecisionsTable}`).all()) {
+    const parsed = numberDecision.safeParse(parseJson(row.body)).data;
+    requireIntegrity(parsed !== undefined && parsed.id === row.id && numberKey(parsed.contractId, parsed.year, parsed.number) === row.number_key);
   }
 }
 

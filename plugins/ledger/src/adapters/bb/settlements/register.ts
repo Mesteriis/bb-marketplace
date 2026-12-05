@@ -3,18 +3,19 @@
 // initial fill too: on an empty or a filled profile, as often as needed.
 import { checkRegister, correctionsOf, postingOf, type StoredMove } from "../../../core/settlements/corrections.ts";
 import {
-  advanceOffset, legacyTerms, legacyUnlink, paymentUnlink, settlementPayment, settlementRepair,
+  advanceOffset, legacyTerms, legacyUnlink, numberDecision, paymentUnlink, settlementPayment, settlementRepair, type NumberDecision,
 } from "../../../core/settlements/contract.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { movesOf, retiredDocuments, type Move, type SettlementDocument } from "../../../core/settlements/posting.ts";
-import { reconciliationInvoiceNumber } from "../../../core/reconciliation/invoice.ts";
+import { numberIdentity, numberKey, type NumberChoice } from "../../../core/settlements/numbers.ts";
 import type { ImportDatabase } from "../import.ts";
 import { importedInvoiceId, issuedInvoiceId, readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
 import { invoiceTablesDdl } from "../invoices/schema.ts";
 import { advanceWithVat, withoutVat } from "../invoices/billing-vat.ts";
 import {
   advanceOffsetsTable, legacyTermsTable, legacyUnlinksTable, moveOf, paymentUnlinksTable, settlementMovesTable, settlementPaymentsTable, settlementRepairsTable, settlementTablesDdl,
+  numberDecisionsTable,
 } from "./schema.ts";
 
 const tableExists = (db: ImportDatabase, name: string) =>
@@ -31,27 +32,45 @@ function receiptNumber(value: unknown) {
   return typeof value === "number" && Number.isInteger(value) ? String(value) : String(value);
 }
 
-/** Every document of the register as it stands, with the invoices it was read from. */
-export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog = readInvoiceCatalog(db)) {
+/** The owner's last word for each number in conflict. */
+export function numberDecisions(db: ImportDatabase) {
+  const result = new Map<string, NumberDecision>();
+  if (!tableExists(db, numberDecisionsTable)) return result;
+  for (const row of db.prepare(`SELECT number_key, body FROM ${numberDecisionsTable} ORDER BY rowid`).all()) {
+    result.set(String(row.number_key), numberDecision.parse(JSON.parse(String(row.body))));
+  }
+  return result;
+}
+
+/**
+ * Every document of the register as it stands, with the invoices it was read from. `choices` — the owner's word on
+ * conflicts of numbers as it would be (a preview); the stored one otherwise.
+ */
+export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog = readInvoiceCatalog(db),
+  choices: ReadonlyMap<string, NumberChoice> = new Map([...numberDecisions(db)].map(([key, row]) => [key, row.choice]))) {
   const documents: SettlementDocument[] = [];
   const byId = new Map(catalog.invoices.map(row => [row.id, row]));
   const unassigned: string[] = [];
-  const duplicates: string[] = [];
-  // A carried-over invoice with the number and year of one issued in Ledger for the same contract is that invoice:
-  // it is replaced by it (payments to it go there), so the debt never counts twice.
-  const issuedNumbers = new Map(catalog.invoices.filter(row => row.source !== "imported" && row.state !== "draft" && row.contractId)
-    .map(row => [JSON.stringify([row.contractId, row.year, String(reconciliationInvoiceNumber(row.number))]), row]));
+  // One number, two invoices (core/settlements/numbers.ts): the same document is replaced; different ones conflict.
+  let positions: Map<string, number> | null = null;
+  const postedAt = (id: string) => {
+    positions ??= tableExists(db, settlementMovesTable) ? new Map(db.prepare(`SELECT base, min(rowid) AS at FROM ${settlementMovesTable}
+      WHERE kind='invoice' GROUP BY base`).all().map(row => [String(row.base), Number(row.at)])) : new Map<string, number>();
+    return positions.get(JSON.stringify(["invoice", id])) ?? null;
+  };
+  const numbers = numberIdentity(catalog.invoices.filter(row => row.state === "issued").map(row => ({ id: row.id, source: row.source,
+    contractId: row.contractId, year: row.year, number: row.number, currency: row.currency, totalMinor: row.totalMinor, issuedOn: row.issuedOn })),
+  choices, postedAt);
   for (const invoice of catalog.invoices) {
     if (invoice.state === "draft") continue;
     const scope = invoice.clientId && invoice.contractId ? { clientId: invoice.clientId, contractId: invoice.contractId, currency: invoice.currency } : null;
     if (!scope) unassigned.push(invoice.id);
-    const twin = invoice.source === "imported" && scope
-      ? issuedNumbers.get(JSON.stringify([invoice.contractId, invoice.year, String(reconciliationInvoiceNumber(invoice.number))])) : undefined;
-    if (twin) duplicates.push(invoice.id);
-    const voided = twin ? { id: twin.id, on: invoice.issuedOn > twin.issuedOn ? invoice.issuedOn : twin.issuedOn }
-      : invoice.voided ? { id: invoice.voided.id, on: invoice.voided.on } : undefined;
+    const replaced = numbers.replaced.get(invoice.id);
+    const held = numbers.held.get(invoice.id);
+    const voided = replaced ? { id: replaced.by, on: replaced.on } : invoice.voided ? { id: invoice.voided.id, on: invoice.voided.on } : undefined;
+    const replacedBy = replaced?.by ?? held ?? invoice.replacedBy;
     documents.push({ kind: "invoice", id: invoice.id, scope, date: invoice.issuedOn, totalMinor: invoice.totalMinor,
-      ...voided ? { voided } : {}, ...twin ? { replacedBy: twin.id } : invoice.replacedBy ? { replacedBy: invoice.replacedBy } : {} });
+      ...voided ? { voided } : {}, ...replacedBy ? { replacedBy } : {}, ...held ? { held: true as const } : {} });
   }
   if (tableExists(db, "ledger_bank_payments") && tableExists(db, "ledger_bank_operations")) {
     const terms = new Map(tableExists(db, legacyTermsTable) ? db.prepare(`SELECT account, id, body FROM ${legacyTermsTable}`).all()
@@ -89,7 +108,7 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
         date: offset.on, invoiceId: offset.invoiceId, minor: offset.minor });
     }
   }
-  return { documents, unassigned, duplicates, catalog };
+  return { documents, unassigned, duplicates: numbers.duplicates, conflicts: numbers.conflicts, catalog };
 }
 
 export function expectedMoves(documents: readonly SettlementDocument[]): Move[] {
@@ -135,11 +154,67 @@ export function postSettlements(db: ImportDatabase, postedAt: string) {
 
 /** «Регистр = пересчёт из документов»: missing, extra, changed moves and invoices paid beyond their amount; repairs nothing. */
 export function checkSettlements(db: ImportDatabase) {
-  const { documents, unassigned, duplicates, catalog } = settlementDocuments(db);
+  const { documents, unassigned, duplicates, conflicts, catalog } = settlementDocuments(db);
   const stored = insertionOrder(db);
   const { moves, unassigned: payments } = movesOf(documents);
-  return { ...checkRegister(stored, moves), unassigned, unassignedPayments: payments, withoutVat: withoutVat(db, catalog),
+  const register = checkRegister(stored, moves);
+  // A conflict of numbers the owner has not decided is a discrepancy: one of the two invoices is not in the debt.
+  const open = conflicts.filter(row => row.choice === null);
+  return { ...register, ok: register.ok && !open.length, conflicts, unassigned, unassignedPayments: payments, withoutVat: withoutVat(db, catalog),
     advanceWithVat: advanceWithVat(db, stored), duplicates, moves: stored.length };
+}
+
+/** How many discrepancies wait for the owner (every consumer of the debt warns while there are any). */
+export function pendingSettlements(db: ImportDatabase) {
+  if (!tableExists(db, settlementMovesTable)) return 0;
+  const check = checkSettlements(db);
+  return check.missing.length + check.changed.length + check.extra.length + check.negative.length
+    + check.conflicts.filter(row => row.choice === null).length;
+}
+
+/** A correction is dated the day it is posted: never later than today. */
+export function requireRepairDay(on: string, today: string) {
+  if (on > today) throw new SettlementError("invalid", "Исправление датируется днём проведения: дата не может быть позже сегодняшней.");
+}
+
+/** The owner's word on a conflict of numbers, before confirming: the moves it posts for the two invoices and their payments. */
+export function previewNumberDecision(db: ImportDatabase, input: { contractId: string; year: number; number: string; choice: NumberChoice }, on: string) {
+  const key = numberKey(input.contractId, input.year, input.number);
+  const conflict = settlementDocuments(db).conflicts.find(row => numberKey(row.contractId, row.year, row.number) === key);
+  if (!conflict) throw new SettlementError("not_found", "Конфликта номеров для этого счёта нет.");
+  const choices = new Map([...numberDecisions(db)].map(([saved, row]) => [saved, row.choice]));
+  choices.set(key, input.choice);
+  const { documents } = settlementDocuments(db, undefined, choices);
+  const stored = insertionOrder(db);
+  const expected = expectedMoves(documents);
+  const pair = new Set([conflict.ledger.id, conflict.imported.id]);
+  // The two invoices' own moves and every payment or offset that touches either of them.
+  const touching = new Set([...expected, ...stored].filter(move => move.invoiceId !== null && pair.has(move.invoiceId)).map(move => move.document));
+  const { steps, moves } = correctionsOf(stored, expected, on, "number", retiredDocuments(documents),
+    (_base, move) => (move.invoiceId !== null && pair.has(move.invoiceId)) || touching.has(move.document));
+  return { conflict, key, steps, moves, token: sha256(JSON.stringify(["number-decision-v1", key, input.choice, on, moves])) };
+}
+
+/** Applies the previewed word: its moves (document = the request) and the word itself; the earlier word stays in history. */
+export function applyNumberDecision(db: ImportDatabase, input: { requestId: string; contractId: string; year: number; number: string;
+  choice: NumberChoice; on: string; token: string; actor: string; at: string }) {
+  openSettlementTables(db);
+  const done = db.prepare(`SELECT body FROM ${numberDecisionsTable} WHERE id=?`).get(input.requestId);
+  if (done) {
+    const saved = numberDecision.parse(JSON.parse(String(done.body)));
+    if (saved.token === input.token) return saved;
+    throw new SettlementError("conflict", "Этот запрос уже провёл другое решение.");
+  }
+  const preview = previewNumberDecision(db, input, input.on);
+  if (preview.token !== input.token) throw new SettlementError("conflict", "Предпросмотр решения устарел: посмотрите его снова.");
+  const write = writer(db, input.at);
+  for (const move of preview.moves) write({ ...move, document: move.document === "number" ? input.requestId : move.document });
+  const record = numberDecision.parse({ id: input.requestId, contractId: input.contractId, year: input.year, number: preview.conflict.number,
+    choice: input.choice, ledgerId: preview.conflict.ledger.id, importedId: preview.conflict.imported.id, on: input.on, token: input.token,
+    steps: preview.steps.length, recordedAt: input.at, recordedBy: input.actor });
+  db.prepare(`INSERT INTO ${numberDecisionsTable} (id, number_key, body) VALUES (?, ?, ?)`).run(record.id, preview.key, JSON.stringify(record));
+  postSettlements(db, input.at);
+  return record;
 }
 
 /** The correction a discrepancy needs, as the owner sees it before confirming; the token covers exactly these moves. */

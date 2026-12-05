@@ -94,6 +94,15 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
       await rpc("settlements.repair", { requestId: uuid(), on, confirmation }, schemas["settlements.repair"].output);
       await refresh();
     },
+    async onPreviewNumber(conflict, choice) {
+      return rpc("settlements.previewNumber", { contractId: conflict.contractId, year: conflict.year, number: conflict.number, choice },
+        schemas["settlements.previewNumber"].output);
+    },
+    async onDecideNumber(conflict, choice, confirmation) {
+      await rpc("settlements.decideNumber", { requestId: uuid(), contractId: conflict.contractId, year: conflict.year, number: conflict.number,
+        choice, confirmation }, schemas["settlements.decideNumber"].output);
+      await refresh();
+    },
     async onOffset(invoiceId, minor, on, confirmation) {
       await rpc("settlements.offset", { requestId: uuid(), ...scope, invoiceId, minor, on, confirmation }, z.unknown());
       await refresh();

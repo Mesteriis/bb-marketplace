@@ -8,7 +8,16 @@ export type SettlementMove = { id: string; date: string; kind: MoveKind; invoice
   currency: string; reverses: string | null };
 export type ClientBalance = { currency: string; minor: string; advanceMinor: string };
 export type RegisterCheck = { ok: boolean; missing: string[]; extra: string[]; changed: string[]; negative?: string[]; unassigned: string[];
-  withoutVat?: string[]; unassignedPayments?: string[]; advanceWithVat?: string[]; duplicates?: string[]; moves: number };
+  withoutVat?: string[]; unassignedPayments?: string[]; advanceWithVat?: string[]; duplicates?: string[]; conflicts?: NumberConflict[]; moves: number };
+/** Two different invoices with one number and year: a carried-over one and one issued in Ledger. */
+export type NumberConflict = { contractId: string; year: number; number: string; choice: "ledger" | "imported" | "both" | null;
+  ledger: { id: string; currency: string; totalMinor: string }; imported: { id: string; currency: string; totalMinor: string } };
+
+/** «два разных счёта с номером 6 за 2026 год: выпущенный в Ledger 1 200,00 € и перенесённый 400,00 €». */
+export function conflictText(row: NumberConflict) {
+  return `два разных счёта с номером ${row.number} за ${row.year} год: выпущенный в Ledger ${amount(row.ledger.totalMinor, row.ledger.currency)}`
+    + ` и перенесённый ${amount(row.imported.totalMinor, row.imported.currency)}`;
+}
 
 const sources: Record<InvoiceView["source"], string> = { issued: "Расчёт месяца", imported: "MacTower", manual: "Ручной" };
 const kinds: Record<MoveKind, string> = {
@@ -50,6 +59,7 @@ export function checkText(check: RegisterCheck) {
     check.extra.length ? `документ больше не даёт движений: ${check.extra.length}` : "",
     check.changed.length ? `документ изменился (сумма, клиент или договор): ${check.changed.length}` : "",
     check.negative?.length ? `счёт оплачен сверх суммы: ${check.negative.length}` : "",
+    ...(check.conflicts ?? []).filter(row => row.choice === null).map(conflictText),
   ].filter(Boolean);
   const unassigned = check.unassigned.length ? ` Счетов без договора (не проводятся): ${check.unassigned.length}.` : "";
   const notes = [

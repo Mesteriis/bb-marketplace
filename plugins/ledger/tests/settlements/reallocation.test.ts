@@ -122,8 +122,8 @@ test("архив с оплаченным счётом 700,00 перенесён 
 
   // No contract claims the archive: the invoice and its payment leave every balance, the guard names them apart.
   await call("registry.update", { kind: "contract", id: "deal2", clientId: "client2", reference: "Договор 2", conversion: { kind: "none" } });
-  const unbound = await call("settlements.previewRepair", { on: "2026-12-06" });
-  await call("settlements.repair", { requestId: randomUUID(), on: "2026-12-06", confirmation: unbound.token });
+  const unbound = await call("settlements.previewRepair", { on: "2026-12-05" });
+  await call("settlements.repair", { requestId: randomUUID(), on: "2026-12-05", confirmation: unbound.token });
   assert.deepEqual(await call("settlements.balances"), [
     { clientId: "client", contractId: "deal", currency: "EUR", minor: "0", advanceMinor: "0" },
     { clientId: "client2", contractId: "deal2", currency: "EUR", minor: "50000", advanceMinor: "0" },

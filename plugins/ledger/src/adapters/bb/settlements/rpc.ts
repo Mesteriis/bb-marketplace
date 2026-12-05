@@ -10,7 +10,12 @@ import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import type { openInvoiceStore } from "../invoices/store.ts";
 import type { openSettlementPayments } from "./payments.ts";
 import { registryTransaction } from "../registry/migration.ts";
-import { applyRepair, checkSettlements, previewRepair, storedMoves } from "./register.ts";
+import {
+  applyNumberDecision, applyRepair, checkSettlements, previewNumberDecision, previewRepair, requireRepairDay, storedMoves,
+} from "./register.ts";
+
+/** Today's date of the posting clock (UTC, as every `postedAt`). */
+const today = () => new Date().toISOString().slice(0, 10);
 
 type Actor = { id: string };
 /** A move as the wire shows it: the base is the register's own bookkeeping. */
@@ -77,12 +82,23 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
     "settlements.previewBankUnlink": ({ account, operationId, on, reason }) => run(() => payments.previewBankUnlink(account, operationId, on, reason)),
     "settlements.unlinkBank": ({ requestId, account, operationId, on, reason, confirmation }) =>
       run(() => payments.unlinkBank(resolveActor(), requestId, account, operationId, on, reason, confirmation)),
-    "settlements.previewRepair": ({ on }) => {
+    "settlements.previewRepair": ({ on }) => run(() => {
+      requireRepairDay(on, today());
       const preview = previewRepair(db, on);
       return { ...preview, steps: preview.steps.map(step => ({ ...step, before: step.before && plain(step.before), after: step.after && plain(step.after) })) };
-    },
-    "settlements.repair": ({ requestId, on, confirmation }) => run(() => registryTransaction(db, () =>
-      applyRepair(db, { requestId, on, token: confirmation, actor: resolveActor().id, at: new Date().toISOString() }))),
+    }),
+    "settlements.repair": ({ requestId, on, confirmation }) => run(() => {
+      requireRepairDay(on, today());
+      return registryTransaction(db, () => applyRepair(db, { requestId, on, token: confirmation, actor: resolveActor().id, at: new Date().toISOString() }));
+    }),
+    "settlements.previewNumber": input => run(() => {
+      const on = today();
+      const preview = previewNumberDecision(db, input, on);
+      return { conflict: preview.conflict, on, steps: preview.steps.map(step => ({ ...step, before: step.before && plain(step.before),
+        after: step.after && plain(step.after) })), moves: preview.moves.length, token: preview.token };
+    }),
+    "settlements.decideNumber": ({ requestId, confirmation, ...input }) => run(() => registryTransaction(db, () =>
+      applyNumberDecision(db, { requestId, ...input, on: today(), token: confirmation, actor: resolveActor().id, at: new Date().toISOString() }))),
   });
   return { manualId };
 }

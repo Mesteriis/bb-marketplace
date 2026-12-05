@@ -43,6 +43,16 @@ test("сверка регистра: сверен или расхождение"
       + "Перенесённых счетов с номером выпущенного (учтены один раз): 1.");
 });
 
+test("конфликт номеров в тексте стража: два разных счёта с одним номером, решённый не показывается", () => {
+  const conflict = { contractId: "deal", year: 2026, number: "6", ledger: { id: "l", currency: "EUR", totalMinor: "120000" },
+    imported: { id: "i", currency: "EUR", totalMinor: "40000" } };
+  assert.equal(checkText({ ok: false, missing: [], extra: [], changed: [], unassigned: [], conflicts: [{ ...conflict, choice: null }], moves: 14 }).text,
+    "Расхождение регистра и документов: два разных счёта с номером 6 за 2026 год: выпущенный в Ledger 1\u00a0200,00\u00a0€ и перенесённый 400,00\u00a0€. "
+      + "Само не исправляется: посмотрите исправление — сторно прежних движений и движения по документам, как они есть сейчас.");
+  assert.equal(checkText({ ok: true, missing: [], extra: [], changed: [], unassigned: [], conflicts: [{ ...conflict, choice: "both" }], moves: 14 }).text,
+    "Регистр сверен с документами: движений 14.");
+});
+
 test("сумма из поля: запятая, точка, пробелы; ноль и мусор — нет", () => {
   assert.deepEqual(["7 856,00", "7856", "7856.5", "0", "abc", "1,234"].map(parseAmount), ["785600", "785600", "785650", null, null, null]);
 });

@@ -14,7 +14,7 @@ import { Notice } from "../kit/notice.tsx";
 import { InvoiceForm } from "./invoice-form.tsx";
 import {
   balanceItems, checkText, invoiceState, moveLabel, movesOf, parseAmount, sourceLabel,
-  type ClientBalance, type RegisterCheck, type SettlementMove,
+  conflictText, type ClientBalance, type NumberConflict, type RegisterCheck, type SettlementMove,
 } from "./model.ts";
 import { PaymentForm, type Allocation, type OpenInvoice, type PaymentPreview, type Receipt } from "./payment-form.tsx";
 import "./settlements.css";
@@ -48,14 +48,21 @@ export interface SettlementsProps {
   onOffset(invoiceId: string, minor: string, on: string, token: string): Promise<void>;
   onPreviewRepair(on: string): Promise<RepairPreview>;
   onRepair(on: string, token: string): Promise<void>;
+  /** The owner's word on two different invoices with one number: its preview (dated today) and the decision. */
+  onPreviewNumber(conflict: NumberConflict, choice: NumberChoice): Promise<RepairPreview & { on: string }>;
+  onDecideNumber(conflict: NumberConflict, choice: NumberChoice, token: string): Promise<void>;
 }
+export type NumberChoice = "ledger" | "imported" | "both";
+const choiceText: Record<NumberChoice, string> = {
+  ledger: "Действует выпущенный в Ledger", imported: "Действует перенесённый", both: "Это два разных счёта — провести оба",
+};
 
 export type RepairStep = { base: string; action: "post" | "storno" | "replace";
   before: (SettlementMove & { clientId: string; contractId: string }) | null; after: (SettlementMove & { clientId: string; contractId: string }) | null };
 export type RepairPreview = { steps: RepairStep[]; moves: number; token: string };
 
 type Dialog =
-  | { kind: "repair"; preview: RepairPreview; on: string }
+  | { kind: "repair"; preview: RepairPreview; on: string; number?: { conflict: NumberConflict; choice: NumberChoice } }
   | { kind: "issue"; invoice: InvoiceView; token: string }
   | { kind: "void"; invoice: InvoiceView }
   | { kind: "offset"; invoice: InvoiceView };
@@ -154,6 +161,15 @@ export function SettlementsScreen(props: SettlementsProps) {
           const on = new Date().toISOString().slice(0, 10);
           setDialog({ kind: "repair", preview: await props.onPreviewRepair(on), on });
         })}>Провести исправление</Button></div></Notice>}
+    {(value.check.conflicts ?? []).filter(row => row.choice === null).map(conflict =>
+      <Notice key={conflict.imported.id} tone="warning" label={`Конфликт номера ${conflict.number}`}>
+        <p>{conflictText(conflict).replace(/^./u, letter => letter.toUpperCase())}. Пока решения нет, в долге только один из них.</p>
+        <div className="ledger-settlement-actions">{(["ledger", "imported", "both"] as const).map(choice =>
+          <Button key={choice} rank="secondary" disabled={action.busy} onClick={() => void action.run(async () => {
+            const preview = await props.onPreviewNumber(conflict, choice);
+            setDialog({ kind: "repair", preview, on: preview.on, number: { conflict, choice } });
+          })}>{choiceText[choice]}</Button>)}</div>
+      </Notice>)}
     {form === "invoice" && <InvoiceForm clientId={props.clientId} contractId={props.contractId} currency={value.currency} busy={action.busy}
       onCancel={() => setForm(undefined)} onSave={fields => void action.run(async () => {
         await props.onCreate(fields);
@@ -237,11 +253,15 @@ function RepairDialog({ dialog, busy, props, close, run }: {
   run(work: () => Promise<string | void>): Promise<void>;
 }) {
   const side = (move: RepairStep["before"]) => move ? `${move.contractId} · ${formatDay(move.date)} · ${amount(move.minor, move.currency)}` : "—";
-  return <ConfirmDialog title="Провести исправление регистра?" confirm={`Провести: движений ${dialog.preview.moves}`} busy={busy}
-    canConfirm={dialog.preview.moves > 0} onCancel={close} onConfirm={() => void run(async () => {
-      await props.onRepair(dialog.on, dialog.preview.token);
+  const number = dialog.number;
+  return <ConfirmDialog title={number ? `${choiceText[number.choice]}?` : "Провести исправление регистра?"}
+    confirm={number ? `Подтвердить: движений ${dialog.preview.moves}` : `Провести: движений ${dialog.preview.moves}`} busy={busy}
+    canConfirm={Boolean(number) || dialog.preview.moves > 0} onCancel={close} onConfirm={() => void run(async () => {
+      if (number) await props.onDecideNumber(number.conflict, number.choice, dialog.preview.token);
+      else await props.onRepair(dialog.on, dialog.preview.token);
       close();
-      return `Регистр исправлен: записано движений ${dialog.preview.moves}, прежние сохранены.`;
+      return number ? `Решение по номеру ${number.conflict.number} сохранено: записано движений ${dialog.preview.moves}.`
+        : `Регистр исправлен: записано движений ${dialog.preview.moves}, прежние сохранены.`;
     })}>
     <p>Сторно — датой {formatDay(dialog.on)}; новые движения — датой документа. Прежние строки регистра не меняются.</p>
     <ul className="ledger-settlement-list" aria-label="Было → станет">{dialog.preview.steps.map(step =>
