@@ -86,7 +86,7 @@ export function azureReview(account: Account, token: string, path: string, send:
         pendingReviewId: null, additions: 0, deletions: 0,
         reviewDecision: votes.includes(-10) ? "CHANGES_REQUESTED" : votes.some(vote => vote >= 5) ? "APPROVED"
           : array(raw.reviewers).some(row => object(row).isRequired === true) ? "REVIEW_REQUIRED" : null,
-        conflicts: raw.mergeStatus === "conflicts", timeline, threads: lineThreads.sort((left, right) => Number(left.isResolved) - Number(right.isResolved)),
+        conflicts: raw.mergeStatus === "conflicts", autoMerge: !!text(object(raw.autoCompleteSetBy).id), timeline, threads: lineThreads.sort((left, right) => Number(left.isResolved) - Number(right.isResolved)),
         checks: array(statuses.value).map(object).map(row => ({name: text(object(row.context).name) || "status", workflow: text(object(row.context).genre) || null,
           status: statusOf(text(row.state)), conclusion: text(row.state) || null, url: text(row.targetUrl) || null, title: text(row.description) || null, summary: null, annotations: []})),
         reviewers, labels: array(raw.labels).map(row => ({name: text(object(row).name), color: null})), body: text(raw.description), canEdit: true,
@@ -135,9 +135,21 @@ export function azureReview(account: Account, token: string, path: string, send:
           await write("PATCH", pr, {description: action.body});
           break;
         case "state": await write("PATCH", pr, {status: action.open ? "active" : "abandoned"}); break;
-        case "merge":
-          await write("PATCH", pr, {status: "completed", lastMergeSourceCommit: {commitId: current.headSha}, completionOptions: {mergeStrategy: strategy[action.method]}});
+        case "merge": {
+          const options = {mergeStrategy: strategy[action.method], ...(action.deleteBranch ? {deleteSourceBranch: true} : {})};
+          if (action.when === "checks") {
+            // Auto-complete is set in the name of the signed-in user; the forge completes it when its policies pass.
+            const user = text((await me()).id);
+            if (!user) throw new Error("PROVIDER_REJECTED");
+            const {payload} = await write("PATCH", pr, {autoCompleteSetBy: {id: user}, lastMergeSourceCommit: {commitId: current.headSha}, completionOptions: options});
+            return {outcome: text(object(payload).status) === "completed" ? "completed" : "accepted"};
+          }
+          await write("PATCH", pr, {status: "completed", lastMergeSourceCommit: {commitId: current.headSha}, completionOptions: options});
           return {outcome: "accepted"};
+        }
+        // The all-zero identity clears the auto-complete, as the Azure CLI does.
+        case "cancelAutoMerge": await write("PATCH", pr, {autoCompleteSetBy: {id: "00000000-0000-0000-0000-000000000000"}}); break;
+        case "updateBranch": throw new Error("PROVIDER_UNSUPPORTED");
       }
       return {outcome: "completed"};
     },

@@ -104,6 +104,10 @@ export interface PrDetail {
   pendingReviewId: string | null;
   reviewDecision: string | null;
   conflicts: boolean;
+  /** The head branch is behind its base (the forge says so; absent when it does not). */
+  behind?: boolean;
+  /** A merge waits for the checks (absent when the forge does not say). */
+  autoMerge?: boolean;
   /** Description first, then comments and reviews, oldest first. */
   timeline: TimelineEntry[];
   /** Unresolved first, in GitHub's order within each group. */

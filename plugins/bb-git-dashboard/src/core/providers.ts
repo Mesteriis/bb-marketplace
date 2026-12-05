@@ -39,7 +39,8 @@ export const pullMutation = z.discriminatedUnion("kind", [
     draft:z.boolean().optional(), reviewers:z.array(reviewerName).max(10).optional()}),
   z.object({kind:z.literal("comment"), number:z.number().int().positive(), expected:sha, body:z.string().trim().min(1).max(8000)}),
   z.object({kind:z.literal("review"), number:z.number().int().positive(), expected:sha, reviewer:reviewerName}),
-  z.object({kind:z.literal("merge"), number:z.number().int().positive(), expected:sha}),
+  // Strict: the options of the owner's merge (when, deleteBranch) are not part of what an agent may ask for.
+  z.strictObject({kind:z.literal("merge"), number:z.number().int().positive(), expected:sha}),
   z.object({kind:z.literal("reopen"), number:z.number().int().positive(), expected:sha}),
 ]);
 export type PullMutation = z.infer<typeof pullMutation>;

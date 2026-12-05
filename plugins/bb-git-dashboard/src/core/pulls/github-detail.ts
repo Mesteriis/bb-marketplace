@@ -38,6 +38,8 @@ export interface RawDetail {
   baseRefName: string;
   reviewDecision: string | null;
   mergeable: string;
+  mergeStateStatus?: string;
+  autoMergeRequest?: { enabledAt?: string } | null;
   headRefOid?: string;
   isCrossRepository?: boolean;
   repository: { nameWithOwner: string; defaultBranchRef?: { name: string } | null };
@@ -182,6 +184,8 @@ export function toDetail(raw: RawDetail, viewer = ""): PrDetail {
     deletions: raw.deletions ?? 0,
     reviewDecision: raw.reviewDecision,
     conflicts: raw.mergeable === "CONFLICTING",
+    behind: raw.mergeStateStatus === "BEHIND",
+    autoMerge: !!raw.autoMergeRequest,
     timeline,
     // Array sort is stable, so GitHub's order survives within each group.
     threads: threads.sort((a, b) => Number(a.isResolved) - Number(b.isResolved)),

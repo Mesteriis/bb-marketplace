@@ -69,6 +69,8 @@ const next: Record<string, string> = {
   PROJECT_REQUIRED: "Attach this working copy to a BB project to hand CI runs to its threads.",
   PROVIDER_CONFLICT: "The forge refused this in the current state of the run. Refresh and try again later.",
   PROVIDER_RATE_LIMITED: "The forge's request limit is reached. Wait a minute and refresh.",
+  NOTHING_TO_WAIT_FOR: "No checks are running on this pull request, so the forge would merge it right away. Merge now, or wait until a pipeline starts.",
+  BRANCH_NOT_REMOVABLE: "This branch is not removed after a merge: it is a fork's branch, a default branch or a shared one. Merge without removing it.",
   PENDING_REVIEW: "You have a pending review on this pull request. Submit or discard it on the forge first.",
   OUTCOME_PARTIAL: "Only part of this was sent before the forge failed. Refresh and check what arrived before sending again.",
   SSH_CONFIG_UNAVAILABLE: "Check the SSH host alias in ~/.ssh/config on the working copy’s host.",

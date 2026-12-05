@@ -94,7 +94,8 @@ export function gitlabReview(account: Account, token: string, path: string, send
         headRefName: text(raw.source_branch), baseRefName: text(raw.target_branch), onDefaultBranch: false, stackedOn: null, changedFiles: 0,
         pendingReviewId: null, additions: 0, deletions: 0,
         reviewDecision: status === "requested_changes" ? "CHANGES_REQUESTED" : status === "not_approved" ? "REVIEW_REQUIRED" : approvedBy.length ? "APPROVED" : null,
-        conflicts: raw.has_conflicts === true || status === "conflict", timeline,
+        conflicts: raw.has_conflicts === true || status === "conflict", behind: status === "need_rebase",
+        autoMerge: raw.merge_when_pipeline_succeeds === true || raw.auto_merge_enabled === true, timeline,
         threads: threads.sort((left, right) => Number(left.isResolved) - Number(right.isResolved)),
         checks: pipeline.id === undefined ? [] : [{name: "Pipeline #" + String(pipeline.id), workflow: null, status: pipelineStatus(text(pipeline.status)),
           conclusion: text(pipeline.status) || null, url: text(pipeline.web_url) || null, title: null, summary: null, annotations: []}],
@@ -157,10 +158,21 @@ export function gitlabReview(account: Account, token: string, path: string, send
         case "state": await http(target, {method: "PUT", body: {state_event: action.open ? "reopen" : "close"}}); break;
         case "merge": {
           if (action.method === "rebase") throw new Error("PROVIDER_UNSUPPORTED");
-          const {payload} = await http(target + "/merge", {method: "PUT", body: {sha: current.headSha, ...(action.method === "squash" ? {squash: true} : {})}});
-          if (text(object(payload).state) !== "merged") throw new Error("OUTCOME_UNKNOWN");
-          break;
+          // With no pipeline running GitLab merges at once instead of waiting; that is refused here, not left to happen.
+          if (action.when === "checks" && !current.checks.some(check => check.status === "pending")) throw new Error("NOTHING_TO_WAIT_FOR");
+          const {payload} = await http(target + "/merge", {method: "PUT", body: {sha: current.headSha, ...(action.method === "squash" ? {squash: true} : {}),
+            ...(action.when === "checks" ? {merge_when_pipeline_succeeds: true} : {}), ...(action.deleteBranch ? {should_remove_source_branch: true} : {})}});
+          const answer = object(payload);
+          if (text(answer.state) === "merged") break;
+          if (action.when === "checks" && answer.merge_when_pipeline_succeeds === true) return {outcome: "accepted"};
+          throw new Error("OUTCOME_UNKNOWN");
         }
+        case "cancelAutoMerge": await http(target + "/cancel_merge_when_pipeline_succeeds", {method: "POST"}); break;
+        // GitLab rebases in the background: the answer only says it began.
+        case "updateBranch":
+          if (action.style === "merge") throw new Error("PROVIDER_UNSUPPORTED");
+          await http(target + "/rebase", {method: "PUT"});
+          return {outcome: "accepted"};
       }
       return {outcome: "completed"};
     },

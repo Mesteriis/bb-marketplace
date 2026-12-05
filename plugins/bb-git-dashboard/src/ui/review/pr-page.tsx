@@ -43,7 +43,7 @@ export function PrPage({api, accountId, repo, number, onStep, position, revision
   const [files, setFiles] = useState<PrFileView[] | null>(null);
   const [tab, setTab] = useState<Tab>("Overview");
   const [error, setError] = useState("");
-  const [preview, setPreview] = useState<(Preview & {title: string; kind: PrAction["kind"]; after?: () => Promise<void>}) | null>(null);
+  const [preview, setPreview] = useState<(Preview & {title: string; kind: PrAction["kind"]; waits?: boolean; after?: () => Promise<void>}) | null>(null);
   // Agents' answers on review threads, kept for the owner to post (sent there with Fix with agent).
   const [agentDrafts, setAgentDrafts] = useState<AgentDraft[]>([]);
   const readDrafts = useCallback(() => { api.drafts(target).then(setAgentDrafts, () => {}); }, [api, target]);
@@ -107,7 +107,7 @@ export function PrPage({api, accountId, repo, number, onStep, position, revision
 
   const act = async (action: PrAction, label: string, after?: () => Promise<void>) => {
     setNotice("");
-    try { setPreview({...await api.prepare(target, action, view?.detail.headSha ?? null), title: label, kind: action.kind, after}); }
+    try { setPreview({...await api.prepare(target, action, view?.detail.headSha ?? null), title: label, kind: action.kind, waits: action.kind === "merge" && action.when === "checks", after}); }
     catch (failure) { setNotice(message(failure)); }
   };
   const labelOf = (action: PrAction) => action.kind === "lineComment" ? t("pr.line-comment") : action.kind === "resolve" ? (action.resolved ? t("pr.resolve") : t("pr.unresolve"))
@@ -200,7 +200,7 @@ export function PrPage({api, accountId, repo, number, onStep, position, revision
     </div>
     {preview && <ConfirmDialog title={preview.title} lines={preview.lines} onConfirm={async () => {
       const result = await api.confirm(preview.id);
-      setNotice(result.outcome === "accepted" ? t("pr.accepted") : t("pr.done"));
+      setNotice(result.outcome === "accepted" ? t(preview.waits ? "pr.auto-enabled" : "pr.accepted") : t("pr.done"));
     }} onClose={done => {
       const after = preview.after;
       setPreview(null);

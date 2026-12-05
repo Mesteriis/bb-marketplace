@@ -140,7 +140,14 @@ export function giteaReview(account: Account, token: string, path: string, send:
         // Gitea marks a draft by the title's WIP: prefix.
         case "draft": await write("PATCH", pull, {title: action.draft ? markDraft("gitea", current.title) : unmarkDraft("gitea", current.title)}); break;
         case "state": await write("PATCH", pull, {state: action.open ? "open" : "closed"}); break;
-        case "merge": await write("POST", pull + "/merge", {Do: action.method, head_commit_id: current.headSha}); break;
+        case "merge": {
+          // 201 means the merge is scheduled for the checks; 200 that it was made (also when the checks had already passed).
+          const {status} = await write("POST", pull + "/merge", {Do: action.method, head_commit_id: current.headSha,
+            ...(action.when === "checks" ? {merge_when_checks_succeed: true} : {}), ...(action.deleteBranch ? {delete_branch_after_merge: true} : {})});
+          return {outcome: action.when === "checks" && status === 201 ? "accepted" : "completed"};
+        }
+        case "cancelAutoMerge": await write("DELETE", pull + "/merge"); break;
+        case "updateBranch": await write("POST", pull + "/update?style=" + (action.style ?? "merge")); break;
         case "deleteComment":
           if (action.threadId !== null) throw new Error("PROVIDER_UNSUPPORTED");
           await write("DELETE", "/issues/comments/" + segment(action.commentId));
