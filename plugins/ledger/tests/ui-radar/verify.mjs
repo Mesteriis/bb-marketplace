@@ -51,11 +51,21 @@ test("радар: запуск → находки → вердикты → оч�
   const { harness, post, rpc, unlock } = await setup(t);
   const spawned = [];
   const pushes = [];
+  const mains = [];
   harness.inspection.sdk.stub("threads.spawn", args => {
+    if (args.pluginMetadata?.radar?.role === "main") {
+      mains.push(args);
+      return { id: `main-${mains.length}`, projectId: args.projectId };
+    }
     const id = `thread-${spawned.length + 1}`;
     spawned.push({ id, args });
     return { id, projectId: args.projectId };
   });
+  // The radar's main chat: alive, its summaries taken.
+  harness.inspection.sdk.stub("threads.get", args => ({ id: args.threadId, archivedAt: null, deletedAt: null }));
+  harness.inspection.sdk.stub("threads.clearContext", () => ({ ok: true }));
+  harness.inspection.sdk.stub("threads.send", () => ({ ok: true, delivery: "sent", messageSequence: 1 }));
+  harness.inspection.sdk.stub("threads.open", () => ({ ok: true }));
   harness.inspection.sdk.stub("projects.list", () => [{ id: "proj-radar", name: "Радар (синтетика)" }]);
   harness.inspection.sdk.stub("plugins.callRpc", args => {
     if (args.pluginId !== "push-notifications") throw new Error(`unexpected ${args.pluginId}`);

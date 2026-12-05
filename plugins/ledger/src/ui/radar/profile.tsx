@@ -53,7 +53,7 @@ export function ProfileTab({ data, save }: { data: Loaded<QuestionnaireView>; sa
   if (data.status === "loading") return <p role="status">Загрузка анкеты…</p>;
   if (data.status === "error") return <Notice tone="error">{data.message}</Notice>;
   return <div className="ledger-radar-block">
-    <QuestionnaireForm key={JSON.stringify(data.value.questionnaire)} view={data.value} save={save} />
+    <QuestionnaireForm view={data.value} save={save} />
     <section className="ledger-radar-block" aria-label="Что увидит агент">
       <h2>Что увидит агент</h2>
       <p className="ledger-radar-muted">Только диапазоны и признаки: без имён, NIF, адреса, номеров счетов, клиентов и точных сумм. По этим же
@@ -115,7 +115,7 @@ function QuestionnaireForm({ view, save }: { view: QuestionnaireView; save(form:
       {married && <PersonFields label="Супруг(а)" value={draft.spouse} set={set("spouse")} />}
       <Field label="Другие члены домохозяйства" hint="Кроме вас, супруга(и) и детей из анкеты семьи">{control => <input {...control}
         value={draft.otherMembers} inputMode="numeric" onChange={event => set("otherMembers")(event.target.value)} />}</Field>
-      <Field label="Жильё">{control => <select {...control} value={draft.tenure} onChange={event => set("tenure")(event.target.value)}>
+      <Field label="Жильё: аренда или собственность">{control => <select {...control} value={draft.tenure} onChange={event => set("tenure")(event.target.value)}>
         <option value="">не указано</option>
         {Object.entries(tenureLabels).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
       </select>}</Field>
