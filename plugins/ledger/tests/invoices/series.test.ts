@@ -81,6 +81,10 @@ test("перенесённые №№ 1–5: без подтверждённог
   await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" } });
   await call("registry.update", { kind: "contract", id: "deal2", clientId: "client", reference: "Договор 2", conversion: { kind: "none" },
     importedArchive: legacyArchive });
+  // The carried-over invoices moved to another contract: the register waits for the owner's correction, then issues go on.
+  await assert.rejects(stand.issue("2026-12-02", lines()), { code: "conflict",
+    message: "По этому клиенту ждёт исправления расхождение: сначала проведите исправление («Счета» → «Документы и взаиморасчёты»)." });
+  assert.equal(await stand.repair(), true);
   assert.equal((await stand.issue("2026-12-02", lines())).reference, "DEAL/2026/7");
 });
 

@@ -20,7 +20,8 @@ import { invoiceTablesDdl } from "../invoices/schema.ts";
 import { settlementTablesDdl } from "../settlements/schema.ts";
 import { settlementLinked, settlementLinkedSql } from "../settlements/linked.ts";
 import { legacyInvoiceId, legacySplit, legacyStandingSql, legacyUnlinked, registerInvoice, writeLegacyTerms } from "../settlements/legacy.ts";
-import { postSettlements, storedMoves } from "../settlements/register.ts";
+import { postSettlements, requireReconciled, storedMoves } from "../settlements/register.ts";
+import { SettlementError } from "../../../core/settlements/payment.ts";
 import { randomUUID } from "node:crypto";
 import { openInvoiceDocuments } from "../invoices/documents.ts";
 import type { LegacyTerms } from "../../../core/settlements/contract.ts";
@@ -397,6 +398,15 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
             throw new ReconciliationError("Причина расхождения отличается от подтверждённой.");
           }
           return { ...receipt, reason: savedReason };
+        }
+        // The one guard of the register (settlements/register.ts) when the link names its client and contract.
+        if (scope?.clientId && scope.contractId) {
+          try {
+            requireReconciled(db, { clientId: scope.clientId, contractId: scope.contractId }, new Date().toISOString());
+          } catch (error) {
+            if (error instanceof SettlementError) throw new ReconciliationError(error.message);
+            throw error;
+          }
         }
         const { receipt: proposal, terms } = planPayment(key, invoice, feeMinor, scope);
         if (proposal.token !== token) throw new ReconciliationError("Предложение сверки устарело.");

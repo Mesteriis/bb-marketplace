@@ -11,7 +11,7 @@ import { calculationClaim } from "../billing/compensations.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
-import { postSettlements, openSettlementTables, storedMoves } from "../settlements/register.ts";
+import { postSettlements, openSettlementTables, requireReconciled, storedMoves } from "../settlements/register.ts";
 import { manualInvoiceClaim } from "./claims.ts";
 import { domesticClients, manualInvoiceId, readInvoiceCatalog } from "./catalog.ts";
 import { openInvoiceSeries } from "./series.ts";
@@ -269,6 +269,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         const invoice = required(id);
         if (issueToken(invoice) !== token) throw new SettlementError("conflict", "Предпросмотр выпуска устарел: посмотрите его снова.");
         if (invoice.state === "issued") return view(invoice);
+        requireReconciled(db, { clientId: invoice.fields.clientId, contractId: invoice.fields.contractId }, now());
         validate(invoice.fields, id);
         requireCurrentCalculation(invoice.fields);
         // The number is given here, in the issue's transaction, from the series' counter: a draft takes none.
@@ -299,6 +300,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
           if (saved.invoiceId === id && saved.on === on && saved.reason === reason.trim()) return view(invoice);
           throw new SettlementError("conflict", "Этот запрос уже аннулировал другой счёт.");
         }
+        requireReconciled(db, { clientId: invoice.fields.clientId, contractId: invoice.fields.contractId }, now());
         if (voidToken(invoice, on, reason) !== token) throw new SettlementError("conflict", "Предпросмотр аннулирования устарел.");
         planVoid(invoice, on);
         // The void is a rectifying invoice of the contract's R series: the whole total back, pointing at the invoice.
@@ -328,6 +330,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
           throw new SettlementError("conflict", "Этот запрос уже исправил другой счёт.");
         }
         const invoice = required(id);
+        requireReconciled(db, { clientId: invoice.fields.clientId, contractId: invoice.fields.contractId }, now());
         const plan = planRectification(invoice, on, reason, lines);
         if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр исправления устарел: посмотрите его снова.");
         const number = series.takeRectification(invoice.fields.contractId, Number(on.slice(0, 4)));

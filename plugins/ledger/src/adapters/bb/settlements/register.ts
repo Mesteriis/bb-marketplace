@@ -189,6 +189,36 @@ export function pendingSettlements(db: ImportDatabase) {
     + check.conflicts.filter(row => row.choice === null).length;
 }
 
+export const waitingCorrection = "По этому клиенту ждёт исправления расхождение: сначала проведите исправление («Счета» → «Документы и взаиморасчёты»).";
+
+/**
+ * The one guard before a write to the register for a client or contract (K1c review): what posting alone can write is
+ * posted first; then, while a discrepancy of the client or contract waits for the owner's correction (a move missing,
+ * changed or extra that only a correction fixes, a negative rest, explicit shares above an invoice's amount, a conflict
+ * of numbers not decided), the operation is
+ * refused. `own` — invoices the operation itself settles (the pair of a word on a number); their discrepancy is its own.
+ * A word on a number is not held by another conflict of numbers (`numbers: false`): conflicts are decided one by one.
+ */
+export function requireReconciled(db: ImportDatabase, scope: { clientId: string | null; contractId: string | null }, at: string,
+  own: ReadonlySet<string> = new Set(), numbers = true) {
+  if (!tableExists(db, settlementMovesTable)) return;
+  postSettlements(db, at);
+  const { documents, conflicts } = settlementDocuments(db);
+  const clientOf = new Map(documents.flatMap(row => row.kind === "invoice" && row.scope ? [[row.id, row.scope.clientId] as const] : []));
+  const contracts = scope.contractId ? [scope.contractId] : [...new Set(documents.flatMap(row => row.kind === "invoice" && row.scope
+    && row.scope.clientId === scope.clientId ? [row.scope.contractId] : []))];
+  const scopeOf = new Map(documents.flatMap(row => row.kind === "invoice" && row.scope ? [[row.id, row.scope] as const] : []));
+  const inScope = (id: string) => {
+    const row = scopeOf.get(id);
+    return !!row && !own.has(id) && (row.contractId === scope.contractId || row.clientId === scope.clientId);
+  };
+  const waits = contracts.some(contractId => waitingBesidePair(insertionOrder(db), expectedMoves(documents), own, { clientId: scope.clientId, contractId }).length)
+    || movesOf(documents).overbooked.some(inScope)
+    || numbers && conflicts.some(row => row.choice === null && !own.has(row.ledger.id)
+      && (row.contractId === scope.contractId || clientOf.get(row.ledger.id) === scope.clientId || clientOf.get(row.imported.id) === scope.clientId));
+  if (waits) throw new SettlementError("conflict", waitingCorrection);
+}
+
 /** A correction is dated the day it is posted: never later than today. */
 export function requireRepairDay(on: string, today: string) {
   if (on > today) throw new SettlementError("invalid", "Исправление датируется днём проведения: дата не может быть позже сегодняшней.");
@@ -208,11 +238,12 @@ export function previewNumberDecision(db: ImportDatabase, input: { contractId: s
   // Every invoice of the number: the Ledger one and each carried over with it.
   const pair = new Set(settlementDocuments(db).conflicts.filter(row => numberKey(row.contractId, row.year, row.number) === key)
     .flatMap(row => [row.ledger.id, row.imported.id]));
-  // Another discrepancy of the client or contract waiting for the owner comes first, as for posting.
+  // Another discrepancy of the client or contract waiting for the owner comes first (the one guard, without posting:
+  // a preview writes nothing; the word's write posts first through requireReconciled).
   const now = settlementDocuments(db).documents;
   const clientId = now.flatMap(row => row.kind === "invoice" && pair.has(row.id) && row.scope ? [row.scope.clientId] : [])[0] ?? null;
   if (waitingBesidePair(stored, expectedMoves(now), pair, { clientId, contractId: conflict.contractId }).length) {
-    throw new SettlementError("conflict", "По этому клиенту ждёт исправления другое расхождение: сначала проведите исправление, потом решение по номеру.");
+    throw new SettlementError("conflict", waitingCorrection);
   }
   const choices = new Map([...numberDecisions(db)].map(([saved, row]) => [saved, row.choice]));
   choices.set(key, input.choice);
@@ -231,6 +262,11 @@ export function applyNumberDecision(db: ImportDatabase, input: { requestId: stri
     const saved = numberDecision.parse(JSON.parse(String(done.body)));
     if (saved.token === input.token) return saved;
     throw new SettlementError("conflict", "Этот запрос уже провёл другое решение.");
+  }
+  {
+    const conflict = settlementDocuments(db).conflicts.find(row => numberKey(row.contractId, row.year, row.number) === numberKey(input.contractId, input.year, input.number));
+    if (conflict) requireReconciled(db, { clientId: null, contractId: conflict.contractId }, input.at, new Set(settlementDocuments(db).conflicts
+      .filter(row => numberKey(row.contractId, row.year, row.number) === numberKey(input.contractId, input.year, input.number)).flatMap(row => [row.ledger.id, row.imported.id])), false);
   }
   const preview = previewNumberDecision(db, input, input.on);
   if (preview.token !== input.token) throw new SettlementError("conflict", "Предпросмотр решения устарел: посмотрите его снова.");

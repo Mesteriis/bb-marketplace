@@ -62,6 +62,8 @@ test("фаззинг серии: номера каждой серии подря
         holder = holder === "deal" ? "deal2" : "deal";
         await contract(holder, true);
       }
+      // The owner corrects a discrepancy the move or the import left (writes wait for it, K1c).
+      await stand.repair();
     }
     // Each series and year: Ledger's numbers run from the confirmed start (2) without gaps or duplicates.
     const numbers = db.prepare("SELECT json_extract(body, '$.number.n') AS n FROM ledger_invoices WHERE state='issued' ORDER BY n").all()
@@ -103,6 +105,9 @@ test("фаззинг серии: архив с №№ 1–3 закрепляет
         await attach(attached);
       }
       postSettlements(db, "2026-12-21T10:00:00.000Z");
+      // The state before the owner's correction is checked too (negative rests never); then the owner corrects.
+      assert.deepEqual((await call("settlements.check")).negative, [], `seed ${seed}, шаг ${step}: отрицательный остаток до исправления`);
+      await stand.repair();
       const list = await call("invoices.list", { contractId: "deal" });
       const references = list.filter((row: any) => row.reference).map((row: any) => row.reference);
       assert.deepEqual(references, [...new Set(references)], `seed ${seed}, шаг ${step}: двойной номер`);

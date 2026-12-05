@@ -75,5 +75,13 @@ export async function settlementStand(t: TestContext, receipts: { id: string; da
     const change = { contractId, code: view.code, lastBefore: { year: view.start.year, n: view.start.suggested } };
     await call("invoices.setSeries", { ...change, confirmation: (await call<{ token: string }>("invoices.previewSeries", change)).token });
   }
-  return { ...host, call, token, account, scope, issue, pay, travel, startSeries, startEmptyYear };
+  /** The owner's correction of the register when the check shows a discrepancy (K1c: writes wait for it); dated today. */
+  async function repair() {
+    if ((await call<{ ok: boolean }>("settlements.check")).ok) return false;
+    const on = new Date().toISOString().slice(0, 10);
+    const { token: confirmation } = await call<{ token: string }>("settlements.previewRepair", { on });
+    await call("settlements.repair", { requestId: randomUUID(), on, confirmation });
+    return true;
+  }
+  return { ...host, call, token, account, scope, issue, pay, travel, startSeries, startEmptyYear, repair };
 }

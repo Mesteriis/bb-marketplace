@@ -55,9 +55,10 @@ test("конфликт номеров: перенесённый № 6 (400,00) �
   const db = bb.storage.database() as unknown as ImportDatabase;
   seedLegacy(db, "deal", account, "mactower");
   assert.equal(postSettlements(db, "2026-12-05T10:00:00.000Z"), 13);
-  db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 6, '2026-04', 'EUR', '40000', X'7B7D', 'x', X'25', 'y')`);
   await startSeries();
   await issue("2026-12-01", [{ description: "Работа", minor: "100" }]);
+  // The export brings № 6 after the issue (K1c: no write goes through while a conflict of the client waits).
+  db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 6, '2026-04', 'EUR', '40000', X'7B7D', 'x', X'25', 'y')`);
   const imported = `imported:${legacyArchive}:2026:6`;
   const balance = async () => (await call("settlements.balances")).map((row: any) => row.minor);
   // Until the owner decides: the debt as before the second invoice (5 100,00 + № 950 1,00), the guard names the conflict.
@@ -88,14 +89,15 @@ test("решение по номеру ждёт, пока по тому же к�
   const db = bb.storage.database() as unknown as ImportDatabase;
   seedLegacy(db, "deal", account, "mactower");
   assert.equal(postSettlements(db, "2026-12-05T10:00:00.000Z"), 13);
-  db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 6, '2026-04', 'EUR', '40000', X'7B7D', 'x', X'25', 'y')`);
   await startSeries();
   await issue("2026-12-01", [{ description: "Работа", minor: "100" }]);
+  // The export brings № 6 after the issue (K1c: no write goes through while a conflict of the client waits).
+  db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 6, '2026-04', 'EUR', '40000', X'7B7D', 'x', X'25', 'y')`);
   // A damaged copy brought № 5 back with a wrong sum: a discrepancy of the same client waits for the owner.
   db.exec(`UPDATE ledger_settlement_moves SET minor='100000' WHERE id='["invoice","ledger:deal:2026-07:1"]'`);
   const word = { contractId: "deal", year: 2026, number: "6", choice: "both" };
   await assert.rejects(call("settlements.previewNumber", word), { code: "conflict",
-    message: "По этому клиенту ждёт исправления другое расхождение: сначала проведите исправление, потом решение по номеру." });
+    message: "По этому клиенту ждёт исправления расхождение: сначала проведите исправление («Счета» → «Документы и взаиморасчёты»)." });
   const preview = await call("settlements.previewRepair", { on: "2026-12-05" });
   await call("settlements.repair", { requestId: randomUUID(), on: "2026-12-05", confirmation: preview.token });
   const decision = await call("settlements.previewNumber", word);

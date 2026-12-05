@@ -12,7 +12,7 @@ import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { AccountingContext } from "../reconciliation/accounting.ts";
-import { openSettlementTables, postSettlements, storedMoves } from "./register.ts";
+import { openSettlementTables, postSettlements, requireReconciled, storedMoves } from "./register.ts";
 import { advanceOffsetsTable, legacyUnlinksTable, paymentUnlinksTable, settlementPaymentsTable } from "./schema.ts";
 import { legacyUnlinked } from "./legacy.ts";
 import { randomUUID } from "node:crypto";
@@ -152,6 +152,8 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
           throw new SettlementError("conflict", "Поступление уже отвязано другим запросом.");
         }
         const plan = planBankUnlink(account, id, on, reason);
+        const moved = plan.moves[0] as { clientId?: string; contractId?: string } | undefined;
+        if (moved) requireReconciled(db, { clientId: moved.clientId ?? null, contractId: moved.contractId ?? null }, now());
         if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр отвязки устарел.");
         const record = legacyUnlink.parse({ id: requestId, on, reason: reason.trim(), token, recordedAt: now(), recordedBy: actor.id });
         db.prepare(`INSERT INTO ${legacyUnlinksTable} (account, id, body) VALUES (?, ?, ?)`).run(account, id, JSON.stringify(record));
@@ -174,6 +176,7 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
             && isDeepStrictEqual(saved.allocations, allocations.map(row => ({ invoiceId: row.invoiceId, minor: row.minor })))) return saved;
           throw new SettlementError("conflict", "Этот запрос уже связал другое поступление.");
         }
+        requireReconciled(db, scope, now());
         const plan = planOf(key, scope, feeMinor, allocations);
         if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр распределения устарел: посмотрите его снова.");
         const record = settlementPayment.parse({ id: requestId, account: key.account, operationId: key.id, clientId: scope.clientId,
@@ -197,6 +200,8 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
           if (saved.paymentId === paymentId && saved.on === on && saved.reason === reason.trim() && saved.token === token) return saved;
           throw new SettlementError("conflict", "Этот запрос уже отвязал другой платёж.");
         }
+        const linked = payment(paymentId);
+        if (linked) requireReconciled(db, { clientId: linked.clientId, contractId: linked.contractId }, now());
         const plan = planUnlink(paymentId, on, reason);
         if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр отвязки устарел.");
         const record = paymentUnlink.parse({ id: requestId, paymentId, on, reason: reason.trim(), token, recordedAt: now(), recordedBy: actor.id });
@@ -218,6 +223,7 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
             && saved.on === on && saved.token === token) return saved;
           throw new SettlementError("conflict", "Этот запрос уже зачёл другой аванс.");
         }
+        requireReconciled(db, scope, now());
         const plan = planOffset(scope, invoiceId, minor, on);
         if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр зачёта устарел.");
         const record = advanceOffset.parse({ id: requestId, ...scope, currency: plan.currency, invoiceId, minor, on, token,

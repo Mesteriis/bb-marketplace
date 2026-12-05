@@ -32,11 +32,13 @@ type Numbered = InvoiceDocument & { number: string; source: "manual" | "imported
  * automatic posting and, now and then, the owner's correction. The guard: after the correction there is no discrepancy
  * and no invoice is paid beyond its amount; posting never rewrites a row.
  */
-test("фаззинг: 300 последовательностей по 40 операций, с импортом и конфликтами номеров — после исправления ни расхождений, ни отрицательных остатков", () => {
+test("фаззинг: 300 последовательностей по 40 операций, с импортом, конфликтами номеров и исправлениями на часть — отрицательных остатков нет ни в одном состоянии, после исправления нет расхождений", () => {
   let checked = 0;
   let conflicts = 0;
   let decided = 0;
   let refused = 0;
+  let guardedRefusals = 0;
+  let rectified = 0;
   for (let seed = 1; seed <= 300; seed++) {
     const next = random(seed);
     const pick = <T>(items: readonly T[]) => items[Math.floor(next() * items.length)];
@@ -44,6 +46,7 @@ test("фаззинг: 300 последовательностей по 40 опе�
     const invoices = new Map<string, Numbered>();
     const others: SettlementDocument[] = [];
     const decisions = new Map<string, NumberChoice>();
+    let undecided: { contractId: string }[] = [];
     let stored: StoredMove[] = [];
     let day = 1;
     const date = () => `2026-${String(1 + Math.floor(day / 28)).padStart(2, "0")}-${String(1 + day % 28).padStart(2, "0")}`;
@@ -55,6 +58,7 @@ test("фаззинг: 300 последовательностей по 40 опе�
         contractId: row.scope?.contractId ?? null, year: 2026, number: row.number, currency: "EUR", totalMinor: row.totalMinor, issuedOn: row.date })),
       decisions, id => positions.get(JSON.stringify(["invoice", id])) ?? null);
       conflicts += numbers.conflicts.filter(row => row.choice === null).length;
+      undecided = numbers.conflicts.filter(row => row.choice === null);
       const invoiceDocs = [...invoices.values()].map(({ number: _number, source: _source, ...row }): InvoiceDocument => {
         const replaced = numbers.replaced.get(row.id);
         const held = numbers.held.get(row.id);
@@ -64,12 +68,40 @@ test("фаззинг: 300 последовательностей по 40 опе�
       return [...invoiceDocs, ...others];
     };
     let serial = 0;
+    // The one guard of the register (K1c): an owner's write for a client waits while a discrepancy of it waits.
+    const clientOf = (contractId: string) => scopes.find(row => row.contractId === contractId)?.clientId;
+    const waits = (scope: { clientId: string; contractId: string }) => {
+      const distribution = movesOf(docs());
+      const inScope = (id: string) => { const row = invoices.get(id)?.scope; return !!row && (row.contractId === scope.contractId || row.clientId === scope.clientId); };
+      return waitingBesidePair(stored, distribution.moves, new Set(), scope).length > 0 || distribution.overbooked.some(inScope)
+        || undecided.some(row => row.contractId === scope.contractId || clientOf(row.contractId) === scope.clientId);
+    };
     for (let step = 0; step < 40; step++) {
       day++;
       const live = [...invoices.values()].filter(row => !row.voided && row.scope);
-      const kind = pick(["invoice", "invoice", "payment", "payment", "payment", "replace", "move", "unbind", "void", "unlink", "offset",
-        "import", "import", "decide"]);
-      if (kind === "invoice" || !live.length) {
+      let kind = pick(["invoice", "invoice", "payment", "payment", "payment", "replace", "move", "unbind", "void", "unlink", "offset",
+        "import", "import", "decide", "rectify", "rectify"]);
+      const guarded = (scope: { clientId: string; contractId: string } | null | undefined) => {
+        if (!scope || !waits(scope)) return false;
+        guardedRefusals++;
+        return true;
+      };
+      if (kind === "payment" || kind === "offset" || kind === "void" || kind === "rectify") {
+        if (live.length && guarded(pick(live).scope)) kind = "skip";
+      }
+      if (kind === "skip") {
+        // Refused by the guard: nothing written.
+      } else if (kind === "rectify" && live.length) {
+        // A rectifying invoice on a part of a Ledger invoice: never more than what is left of it.
+        const target = pick(live.filter(row => row.source === "manual" && !row.held));
+        const left = target ? BigInt(target.totalMinor) + (target.corrections ?? []).reduce((sum, row) => sum + BigInt(row.minor), 0n) : 0n;
+        if (target && left > 0n && !waits(target.scope!)) {
+          const asked = BigInt(amount());
+          const cut = asked < left ? asked : left;
+          invoices.set(target.id, { ...target, corrections: [...target.corrections ?? [], { id: `r${step}`, on: date(), minor: (-cut).toString() }] });
+          rectified++;
+        }
+      } else if (kind === "invoice" || !live.length) {
         const id = `i${invoices.size}`;
         invoices.set(id, { kind: "invoice", id, scope: pick(scopes), date: date(), totalMinor: amount(), number: String(++serial), source: "manual" });
       } else if (kind === "import") {
@@ -119,7 +151,7 @@ test("фаззинг: 300 последовательностей по 40 опе�
         invoices.set(target.id, { ...target, voided: { id: `v${step}`, on: date() } });
       } else if (kind === "unlink") {
         const index = others.findIndex(row => row.kind === "payment" && !row.unlinked);
-        if (index >= 0) others[index] = { ...others[index], unlinked: { id: `u${step}`, on: date() } } as SettlementDocument;
+        if (index >= 0 && !guarded(others[index] as { clientId: string; contractId: string })) others[index] = { ...others[index], unlinked: { id: `u${step}`, on: date() } } as SettlementDocument;
       } else {
         const target = pick(live);
         others.push({ kind: "offset", id: `z${step}`, ...target.scope!, date: date(), invoiceId: target.id, minor: amount() });
@@ -148,4 +180,5 @@ test("фаззинг: 300 последовательностей по 40 опе�
   }
   assert.ok(checked > 5000, `сверено состояний: ${checked}`);
   assert.ok(conflicts > 100 && decided > 50 && refused >= 5, `конфликтов номеров: ${conflicts}, решений: ${decided}, отказов: ${refused}`);
+  assert.ok(rectified > 500 && guardedRefusals > 100, `исправлений: ${rectified}, отказов сторожа: ${guardedRefusals}`);
 });
