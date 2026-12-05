@@ -9,7 +9,7 @@ import {
 import { isTimeZone } from "../../../core/time/time-zone.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "./migration.ts";
-import { journalFieldsTable, registryJournalBodies } from "./journal-privacy.ts";
+import { journalFieldsDdl, journalFieldsTable, registryJournalBodies } from "./journal-privacy.ts";
 
 type Page = { after?: number; limit?: number };
 type SettlementRecord = Extract<RegistryRecord, { kind: "settlement" }>;
@@ -80,6 +80,8 @@ export function createRegistryStore(db: ImportDatabase) {
       VALUES (?, ?, ?, ?, ?, ?, ?)`).run(actor.id, new Date().toISOString(), after.kind, after.id, action,
       kept.before === null ? null : JSON.stringify(kept.before), JSON.stringify(kept.after));
     if (kept.changed.length) {
+      // The table comes with the start-up migration; a store used before it (or without it) still keeps the names.
+      db.exec(journalFieldsDdl);
       db.prepare(`INSERT INTO ${journalFieldsTable} (sequence, fields) SELECT max(sequence), ? FROM ledger_registry_journal`).run(JSON.stringify(kept.changed));
     }
   }

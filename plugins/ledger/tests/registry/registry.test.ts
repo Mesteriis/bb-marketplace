@@ -221,7 +221,8 @@ test("правка записи сохраняет связи и пишет жу
   };
   // The journal keeps who changed what without the personal values (audit 2026-12-05 № 8): NIF, address, bank details.
   assert.deepEqual(items.map(({ action, before, after, changedPersonal }) => ({ action, before, after, changedPersonal })), [
-    { action: "update", before: client, after: { ...client, country: "DE", taxKind: "eu_business" },
+    // A client of no type may be a person (the owner's word, 06.12.2026): its name stays out while either version is not a company.
+    { action: "update", before: { ...client, name: "Скрыто" }, after: { ...client, name: "Скрыто", country: "DE", taxKind: "eu_business" },
       changedPersonal: ["legalName", "address", "taxId"] },
     { action: "update", before: business, after: { ...business, timeZone: "Europe/Madrid" },
       changedPersonal: ["taxId", "address", "bankName", "iban", "bic"] },

@@ -12,7 +12,7 @@ export const journalFieldsDdl = `
     sequence INTEGER PRIMARY KEY NOT NULL, fields TEXT NOT NULL CHECK(json_valid(fields))
   ) STRICT;`;
 /** Required fields of a registry record that stay with a placeholder (the record must still read). */
-const requiredOf = (kind: string) => kind === "jiraConnection" ? ["email"] : [];
+const requiredOf = (kind: string) => kind === "jiraConnection" ? ["email"] : kind === "client" ? ["name"] : [];
 
 type Body = Record<string, unknown>;
 const parse = (value: unknown): Body | null => {
@@ -27,10 +27,15 @@ const parse = (value: unknown): Body | null => {
 
 /** A registry record as the journal keeps it, and the personal fields that changed between its two versions. */
 export function registryJournalBodies(kind: string, before: Body | null, after: Body) {
-  const personal = registryPersonalKind(kind);
+  const personal = registryPersonalKind(kind, before, after);
   if (!personal) return { before, after, changed: [] as string[] };
   return { before: before && withoutPersonal(before, personal, requiredOf(kind)), after: withoutPersonal(after, personal, requiredOf(kind)),
     changed: changedPersonal(before, after, personal) };
+}
+
+/** An owner account's journal view as it is kept: without the holder, with the names of the personal fields that changed. */
+export function accountJournalView(before: Body | null, after: Body) {
+  return { ...withoutPersonal(after, "account"), changed: changedPersonal(before, after, "account") };
 }
 
 /** The «IRPF» journal entries with personal values: their kind of record. */
@@ -52,14 +57,27 @@ export function redactJournals(db: ImportDatabase, taxJournal?: string) {
   if (exists("ledger_registry_journal")) {
     for (const row of db.prepare("SELECT sequence, kind, before_body, after_body FROM ledger_registry_journal ORDER BY sequence").all()) {
       const kind = String(row.kind);
-      const personal = registryPersonalKind(kind);
       const before = parse(row.before_body);
       const after = parse(row.after_body);
+      const personal = registryPersonalKind(kind, before, after);
       if (!personal || !after || !(hasPersonal(before, personal, requiredOf(kind)) || hasPersonal(after, personal, requiredOf(kind)))) continue;
       const kept = registryJournalBodies(kind, before, after);
       db.prepare(`INSERT OR IGNORE INTO ${journalFieldsTable} (sequence, fields) VALUES (?, ?)`).run(Number(row.sequence), JSON.stringify(kept.changed));
       db.prepare("UPDATE ledger_registry_journal SET before_body=?, after_body=? WHERE sequence=?")
         .run(kept.before === null ? null : JSON.stringify(kept.before), JSON.stringify(kept.after), Number(row.sequence));
+      rewritten++;
+    }
+  }
+  if (exists("ledger_owner_account_journal")) {
+    // The view before, per account: what «changed» compares with (an entry already without the holder tells nothing of it).
+    const previous = new Map<string, Body>();
+    for (const row of db.prepare("SELECT sequence, account, view FROM ledger_owner_account_journal ORDER BY sequence").all()) {
+      const view = parse(row.view);
+      if (!view || !hasPersonal(view, "account", [])) continue;
+      const account = String(row.account);
+      db.prepare("UPDATE ledger_owner_account_journal SET view=? WHERE sequence=?")
+        .run(JSON.stringify(accountJournalView(previous.get(account) ?? null, view)), Number(row.sequence));
+      previous.set(account, view);
       rewritten++;
     }
   }

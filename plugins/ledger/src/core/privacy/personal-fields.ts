@@ -6,8 +6,12 @@
 export const personalFields = {
   /** The owner's business: NIF and bank details, the address. */
   business: ["taxId", "address", "bankName", "iban", "bic"],
-  /** A client (may be a person: es_individual, eu_individual). */
+  /** A client known to be a company (es_business, eu_business, non_eu_business). */
   client: ["legalName", "address", "taxId"],
+  /** A client who is a person (es_individual, eu_individual) or of no type yet: the name too (the owner's word, 06.12.2026). */
+  personClient: ["name", "legalName", "address", "taxId"],
+  /** The owner's account: its holder, as the bank writes it (the owner's word, 06.12.2026). */
+  account: ["holder"],
   /** The Atlassian account's e-mail. */
   jiraConnection: ["email"],
   /** «Анкета семьи»: marriage, the spouse's residence and income, the children's birth years. */
@@ -20,7 +24,7 @@ export const personalFields = {
 export type PersonalKind = keyof typeof personalFields;
 
 /** A required field cannot be dropped from a record that must still read: it gets this placeholder instead. */
-export const hiddenPlaceholders: Partial<Record<string, unknown>> = { email: "hidden@ledger.invalid" };
+export const hiddenPlaceholders: Partial<Record<string, unknown>> = { email: "hidden@ledger.invalid", name: "Скрыто" };
 
 /** The record without its personal fields (required ones as a placeholder). */
 export function withoutPersonal<T extends Record<string, unknown>>(value: T, kind: PersonalKind, required: readonly string[] = []): T {
@@ -38,7 +42,14 @@ export function changedPersonal(before: Record<string, unknown> | null, after: R
   return personalFields[kind].filter(field => JSON.stringify(before?.[field] ?? null) !== JSON.stringify(after?.[field] ?? null));
 }
 
-/** The kind of a registry record whose fields are listed above; `null` — it has none. */
-export function registryPersonalKind(kind: string): PersonalKind | null {
-  return kind === "business" || kind === "client" || kind === "jiraConnection" ? kind : null;
+const companyKinds: readonly unknown[] = ["es_business", "eu_business", "non_eu_business"];
+
+/**
+ * The kind of a registry record whose fields are listed above; `null` — it has none. A client is a company only when
+ * every version given says so: a person, a client of no type and a change of type keep the name out (fail closed).
+ */
+export function registryPersonalKind(kind: string, ...versions: readonly (Record<string, unknown> | null)[]): PersonalKind | null {
+  if (kind === "client") return versions.some(body => body) && versions.every(body => !body || companyKinds.includes(body.taxKind))
+    ? "client" : "personClient";
+  return kind === "business" || kind === "jiraConnection" ? kind : null;
 }
