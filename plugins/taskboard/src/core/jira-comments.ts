@@ -84,7 +84,7 @@ function failureState(error: unknown): "failed" | "unknown" {
   return "unknown";
 }
 
-function journal(draft: CommentDraft, outcome: WriteLogEntry["outcome"], path: WriteLogEntry["path"], remoteId: string | null, deps: CommentDeps): void {
+export function recordWriteEvent(draft: CommentDraft, outcome: WriteLogEntry["outcome"], path: WriteLogEntry["path"], remoteId: string | null, deps: CommentDeps): void {
   deps.log.add({ id: deps.idgen.newId(), atIso: deps.clock.now().toISOString(), taskId: draft.taskId, kind: "jira_comment", draftId: draft.id, contentHash: draft.hash, length: draft.body.length, outcome, path, remoteId });
 }
 
@@ -104,11 +104,11 @@ export async function postApprovedComment(input: { draftId: string; hash: string
     const { issueKey, connectionId } = jiraTarget(draft.taskId, deps);
     const result = await jiraClientFor(connectionId, deps).addComment(issueKey, draft.body);
     deps.drafts.finishDraft(draft.id, "submitted", result.id, deps.clock.now().toISOString());
-    journal(draft, "submitted", "form", result.id, deps);
+    recordWriteEvent(draft, "submitted", "form", result.id, deps);
   } catch (error) {
     const state = failureState(error);
     deps.drafts.finishDraft(draft.id, state, null, deps.clock.now().toISOString());
-    journal(draft, state, "form", null, deps);
+    recordWriteEvent(draft, state, "form", null, deps);
     throw error;
   }
   return deps.drafts.getDraft(draft.id)!;
@@ -120,7 +120,7 @@ export function markCommentPosted(input: { draftId: string; remoteId?: string },
   if (draft === null) throw new DomainError("not_found", "Comment draft not found");
   if (draft.state !== "unknown" && draft.state !== "failed") throw new DomainError("conflict", "This comment does not need resolution");
   deps.drafts.finishDraft(draft.id, "submitted", input.remoteId ?? null, deps.clock.now().toISOString());
-  journal(draft, "marked_posted", "owner_ui", input.remoteId ?? null, deps);
+  recordWriteEvent(draft, "marked_posted", "panel_or_rpc", input.remoteId ?? null, deps);
   return deps.drafts.getDraft(draft.id)!;
 }
 
@@ -128,5 +128,6 @@ export function discardComment(input: { draftId: string }, deps: CommentDeps): v
   const draft = deps.drafts.getDraft(input.draftId);
   if (draft === null) throw new DomainError("not_found", "Comment draft not found");
   if (draft.state === "submitted" || draft.state === "submitting") throw new DomainError("conflict", "This comment was already " + draft.state);
+  recordWriteEvent(draft, "discarded", "panel_or_rpc", null, deps);
   deps.drafts.deleteDraft(draft.id);
 }

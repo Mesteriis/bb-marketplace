@@ -28,7 +28,7 @@ Drag a card or pick a column, then choose an available Jira transition.
 ## Local tasks and connections
 
 Local tasks support create, edit, move and confirmed delete. Local boards keep
-editable, ordered columns and List/Kanban. Narrow panels show task details as
+editable columns and List/Kanban. Narrow panels show task details as
 a full-width overlay; cards support keyboard access.
 
 Cloud connects with email and API token; Server/Data Center with a personal
@@ -74,5 +74,5 @@ its key, status, board, labels and description, marked untrusted.
 
 Task details read Jira comments when opened. An agent proposes one with
 `jira_comment_propose`; a BB form shows the exact text and only your approval
-sends it, once. The panel lists sends (hash and length, no text). A doubtful
-result is marked for you to check, never resent.
+sends it, once. The panel lists events (hash, length, no text; not who answered).
+A doubtful result is marked for you, never resent.

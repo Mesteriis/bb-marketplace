@@ -140,7 +140,7 @@ describe("comment drafts: nothing reaches Jira without the owner's approval", ()
     expect(calls).toHaveLength(1);
     expect(markCommentPosted({ draftId: "d1", remoteId: "77" }, deps)).toMatchObject({ state: "submitted", remoteId: "77" });
     expect(calls).toHaveLength(1);
-    expect(log.entries.map((entry) => [entry.outcome, entry.path])).toEqual([["unknown", "form"], ["marked_posted", "owner_ui"]]);
+    expect(log.entries.map((entry) => [entry.outcome, entry.path])).toEqual([["unknown", "form"], ["marked_posted", "panel_or_rpc"]]);
   });
 
   it("discard removes a pending, failed or unknown draft but never a posted one", async () => {
@@ -174,6 +174,13 @@ describe("the journal of external writes", () => {
     const b = lost.draft("d1", "x");
     await postApprovedComment({ draftId: "d1", hash: b.hash }, lost.deps).catch(() => undefined);
     expect(lost.log.entries.map((entry) => entry.outcome)).toEqual(["unknown"]);
+  });
+
+  it("records a discard with its hash and length", () => {
+    const { deps, task, log, draft } = setup();
+    draft("d1", "to be dropped");
+    discardComment({ draftId: "d1" }, deps);
+    expect(log.entries).toEqual([{ id: expect.any(String), atIso: "2026-01-01T00:00:00.000Z", taskId: task.id, kind: "jira_comment", draftId: "d1", contentHash: sha(task.id, "to be dropped"), length: 13, outcome: "discarded", path: "panel_or_rpc", remoteId: null }]);
   });
 
   it("records nothing for a refused approval", async () => {

@@ -11,7 +11,7 @@ function toEntry(row: Row): WriteLogEntry {
     kind: WRITE_KINDS.find((kind) => kind === row.kind) ?? WRITE_KINDS[0],
     draftId: row.draft_id, contentHash: row.content_hash, length: row.length,
     outcome: WRITE_OUTCOMES.find((outcome) => outcome === row.outcome) ?? "unknown",
-    path: WRITE_PATHS.find((path) => path === row.path) ?? "owner_ui",
+    path: WRITE_PATHS.find((path) => path === row.path) ?? "panel_or_rpc",
     remoteId: row.remote_id,
   };
 }

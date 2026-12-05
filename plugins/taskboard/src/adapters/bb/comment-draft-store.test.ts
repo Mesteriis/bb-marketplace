@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import Database from "better-sqlite3";
 import { expect, it } from "vitest";
 import { createCommentDraftStore } from "./comment-draft-store.ts";
@@ -56,3 +57,13 @@ it("deletes a draft", () => {
   store.deleteDraft("d1");
   expect(store.getDraft("d1")).toBeNull();
 });
+
+it("derives the content hash for a draft saved before hashes existed", () => {
+  const db = new Database(":memory:");
+  for (const migration of MIGRATIONS) db.exec(migration);
+  db.prepare("INSERT INTO comment_drafts (id, task_id, body, state, remote_id, created_at, submitted_at) VALUES ('old', 't1', 'hello', 'pending', NULL, 'x', NULL)").run();
+  const old = createCommentDraftStore(db).getDraft("old")!;
+  expect(old.hash).toBe(createHash("sha256").update(JSON.stringify({ taskId: "t1", body: "hello" })).digest("hex"));
+  expect(old.threadId).toBeNull();
+});
+

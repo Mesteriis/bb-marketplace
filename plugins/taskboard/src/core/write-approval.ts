@@ -1,8 +1,9 @@
 // Writes to external systems (Jira comments, and later worklogs) happen only
 // after the owner answers a BB form. The form shows the exact content of a
 // stored, immutable draft; the answer names the draft and its content hash, and
-// the server accepts it once. Every attempt leaves a journal entry that holds a
-// hash and a length, never the text.
+// the server accepts it once. Sends, doubtful-result marks, discards, declined
+// and mismatched approvals leave a journal entry that holds a hash and a length,
+// never the text. The journal says the BB form was used, not who answered it.
 import { z } from "zod";
 import { sha256Hex } from "./sha256.ts";
 import { idSchema } from "./model.ts";
@@ -35,8 +36,8 @@ export function commentContentHash(taskId: string, body: string): string {
   return sha256Hex(JSON.stringify({ taskId, body }));
 }
 
-export const WRITE_OUTCOMES = ["submitted", "failed", "unknown", "marked_posted"] as const;
-export const WRITE_PATHS = ["form", "owner_ui"] as const;
+export const WRITE_OUTCOMES = ["submitted", "failed", "unknown", "marked_posted", "discarded", "declined", "mismatch"] as const;
+export const WRITE_PATHS = ["form", "panel_or_rpc"] as const;
 
 export const writeLogEntrySchema = z
   .object({
@@ -48,7 +49,7 @@ export const writeLogEntrySchema = z
     contentHash: z.string().regex(/^[0-9a-f]{64}$/),
     length: z.number().int().min(0),
     outcome: z.enum(WRITE_OUTCOMES),
-    /** How the permission arrived: the BB approval form, or the owner marking a result in the panel. */
+    /** How it arrived: the BB approval form, or the panel/RPC (which the plugin cannot tell apart). */
     path: z.enum(WRITE_PATHS),
     remoteId: z.string().max(200).nullable(),
   })

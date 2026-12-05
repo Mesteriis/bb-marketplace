@@ -75,5 +75,6 @@ to propose the same comment again.
 
 Never submit or cancel the approval form yourself, and never post the comment by
 another route (shell, `bb plugin rpc`): that would bypass the owner. Plugins
-cannot stop a local agent from trying, so this is a rule you must keep. Every
-send is journaled with a hash and length. At most 20 drafts wait per task.
+cannot stop a local agent from trying, so this is a rule you must keep: the
+journal records that the form was used, not who answered it. Sends, discards and
+declined approvals are journaled with a hash and length. At most 20 drafts wait per task.

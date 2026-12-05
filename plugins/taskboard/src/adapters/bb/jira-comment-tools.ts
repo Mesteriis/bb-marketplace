@@ -7,6 +7,7 @@ import {
   approvalDecisionSchema,
   idSchema,
   postApprovedComment,
+  recordWriteEvent,
   prepareComment,
   type ApprovalPayload,
   type CommentDeps,
@@ -59,10 +60,19 @@ export function registerJiraCommentTools(bb: BbPluginApi, deps: CommentDeps): st
           timeoutMs: WRITE_APPROVAL_TIMEOUT_MS, payload,
           describeSubmission: () => ({ title: "Reviewed Jira comment" }),
         }, { signal: review });
-        if (result.outcome !== "submitted") return "The Jira comment request was cancelled. Nothing was sent.";
+        if (result.outcome !== "submitted") {
+          recordWriteEvent(draft, "declined", "form", null, deps);
+          return "The Jira comment request was cancelled. Nothing was sent.";
+        }
         const decision = approvalDecisionSchema.safeParse(result.value);
-        if (!decision.success || decision.data.draftId !== draft.id || decision.data.hash !== draft.hash) return "The approval did not match this comment. Nothing was sent.";
-        if (review.aborted) return "The approval expired or was revoked. Nothing was sent.";
+        if (!decision.success || decision.data.draftId !== draft.id || decision.data.hash !== draft.hash) {
+          recordWriteEvent(draft, "mismatch", "form", null, deps);
+          return "The approval did not match this comment. Nothing was sent.";
+        }
+        if (review.aborted) {
+          recordWriteEvent(draft, "declined", "form", null, deps);
+          return "The approval expired or was revoked. Nothing was sent.";
+        }
         try {
           await postApprovedComment(decision.data, deps);
           return "Jira confirmed the comment was posted.";

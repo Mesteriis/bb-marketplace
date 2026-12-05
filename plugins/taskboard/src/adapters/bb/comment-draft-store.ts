@@ -1,13 +1,14 @@
 // CommentDraftStore on the plugin's SQLite database.
 import type Database from "better-sqlite3";
 import { COMMENT_DRAFT_STATES, type CommentDraft } from "../../core/jira-comments.ts";
+import { commentContentHash } from "../../core/write-approval.ts";
 import type { CommentDraftStore } from "../../core/ports.ts";
 
 type DraftRow = { id: string; task_id: string; body: string; state: string; remote_id: string | null; created_at: string; submitted_at: string | null; hash: string; thread_id: string | null };
 
 function toDraft(row: DraftRow): CommentDraft {
   const state = COMMENT_DRAFT_STATES.find((candidate) => candidate === row.state) ?? "unknown";
-  return { id: row.id, taskId: row.task_id, body: row.body, state, remoteId: row.remote_id, createdAtIso: row.created_at, submittedAtIso: row.submitted_at, hash: row.hash, threadId: row.thread_id };
+  return { id: row.id, taskId: row.task_id, body: row.body, state, remoteId: row.remote_id, createdAtIso: row.created_at, submittedAtIso: row.submitted_at, hash: row.hash === "" ? commentContentHash(row.task_id, row.body) : row.hash, threadId: row.thread_id };
 }
 
 export function createCommentDraftStore(db: Database.Database): CommentDraftStore {

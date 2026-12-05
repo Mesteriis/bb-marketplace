@@ -52,6 +52,7 @@ it("sends nothing when the owner cancels, and the draft stays pending", async ()
   expect(await propose({ taskId: task.id, draftId: "d1", body: "x" })).toBe("The Jira comment request was cancelled. Nothing was sent.");
   expect(posts).toEqual([]);
   expect(deps.drafts.getDraft("d1")!.state).toBe("pending");
+  expect((deps.log as ReturnType<typeof createFakeWriteLog>).entries.map((entry) => [entry.outcome, entry.path, entry.draftId])).toEqual([["declined", "form", "d1"]]);
 });
 
 it.each([
@@ -60,9 +61,10 @@ it.each([
   ["extra fields", (request: Request) => ({ draftId: request.payload.draftId, hash: request.payload.hash, body: "changed" })],
   ["not an object", () => "approve"],
 ])("sends nothing for an answer with %s", async (_name, value) => {
-  const { posts, task, propose } = setup((request) => ({ outcome: "submitted", value: value(request) as never }));
+  const { deps, posts, task, propose } = setup((request) => ({ outcome: "submitted", value: value(request) as never }));
   expect(await propose({ taskId: task.id, draftId: "d1", body: "x" })).toBe("The approval did not match this comment. Nothing was sent.");
   expect(posts).toEqual([]);
+  expect((deps.log as ReturnType<typeof createFakeWriteLog>).entries.map((entry) => entry.outcome)).toEqual(["mismatch"]);
 });
 
 it("a new text needs a new draft id and a new approval", async () => {

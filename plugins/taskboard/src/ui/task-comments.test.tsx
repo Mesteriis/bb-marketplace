@@ -90,13 +90,13 @@ describe("Jira comments in task details", () => {
   it("shows the journal of what was sent without any comment text", async () => {
     const entries = [
       { id: "e1", atIso: "2026-12-01T09:00:00.000Z", taskId: "t", kind: "jira_comment" as const, draftId: "d1", contentHash: "b".repeat(64), length: 17, outcome: "submitted" as const, path: "form" as const, remoteId: "900" },
-      { id: "e2", atIso: "2026-12-02T09:00:00.000Z", taskId: "t", kind: "jira_comment" as const, draftId: "d2", contentHash: "c".repeat(64), length: 5, outcome: "marked_posted" as const, path: "owner_ui" as const, remoteId: null },
+      { id: "e2", atIso: "2026-12-02T09:00:00.000Z", taskId: "t", kind: "jira_comment" as const, draftId: "d2", contentHash: "c".repeat(64), length: 5, outcome: "marked_posted" as const, path: "panel_or_rpc" as const, remoteId: null },
     ];
     await open(fakeApi({ listJiraComments: async () => comments, listCommentDrafts: async () => [], listWriteLog: async () => entries }));
     const log = await screen.findByLabelText("Sent to Jira");
     expect(Array.from(log.querySelectorAll("p")).map((row) => row.textContent)).toEqual([
       "2026-12-01T09:00:00.000Z · Comment posted · 17 characters · approved in the BB form",
-      "2026-12-02T09:00:00.000Z · Marked as posted by you · 5 characters · recorded in Taskboard",
+      "2026-12-02T09:00:00.000Z · Marked as posted · 5 characters · recorded in Taskboard, not tied to the BB form",
     ]);
   });
 

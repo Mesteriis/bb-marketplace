@@ -7,9 +7,12 @@ const OUTCOME_TEXT: Record<WriteLogEntry["outcome"], string> = {
   submitted: "Comment posted",
   failed: "Jira rejected the comment",
   unknown: "Jira did not confirm the comment",
-  marked_posted: "Marked as posted by you",
+  marked_posted: "Marked as posted",
+  discarded: "Draft discarded",
+  declined: "Approval declined or expired",
+  mismatch: "Approval answer did not match",
 };
-const PATH_TEXT: Record<WriteLogEntry["path"], string> = { form: "approved in the BB form", owner_ui: "recorded in Taskboard" };
+const PATH_TEXT: Record<WriteLogEntry["path"], string> = { form: "approved in the BB form", panel_or_rpc: "recorded in Taskboard, not tied to the BB form" };
 
 /**
  * Jira comments of one task, read live when opened. Nothing here sends a
