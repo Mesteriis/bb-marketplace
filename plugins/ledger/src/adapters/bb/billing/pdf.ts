@@ -37,15 +37,27 @@ export function prepareInvoicePdf(value: Calculation, version: number): Buffer {
     `Services: ${currency} ${money(direct ? value.servicesMinor : value.servicesEurMinor, places)}`,
     `Compensations: ${currency} ${money(direct ? value.compensationMinor : value.compensationEurMinor, places)}`,
     `Total: ${currency} ${money(minor, places)}`,
-  ].flatMap(line => line.match(/.{1,76}/g) ?? [""]);
-  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+  ];
+  return textPdf(lines);
+}
+
+/**
+ * A plain text PDF on the standard Helvetica font: lines wrapped at 76 characters, 47 to a page. `latin1` writes the text
+ * in WinAnsi (Spanish letters); a character outside it prints as «?». Without it the bytes are as the draft always was.
+ */
+export function textPdf(source: readonly string[], latin1 = false): Buffer {
+  const lines = source.map(line => latin1 ? [...line].map(char => char.charCodeAt(0) <= 0xff ? char : "?").join("") : line)
+    .flatMap(line => line.match(/.{1,76}/g) ?? [""]);
+  const font = latin1 ? "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    : "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "", font];
   const pages: number[] = [];
   for (let start = 0; start < lines.length; start += 47) {
     const page = objects.length + 1;
     pages.push(page);
     const stream = `BT /F1 11 Tf 14 TL 44 788 Td\n${lines.slice(start, start + 47).map(line => `${literal(line)} Tj T*`).join("\n")}\nET\n`;
     objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${page + 1} 0 R >>`,
-      `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}endstream`);
+      `<< /Length ${Buffer.byteLength(stream, latin1 ? "latin1" : "utf8")} >>\nstream\n${stream}endstream`);
   }
   objects[1] = `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map(page => `${page} 0 R`).join(" ")}] >>`;
   const parts = ["%PDF-1.4\n"];
@@ -54,11 +66,11 @@ export function prepareInvoicePdf(value: Calculation, version: number): Buffer {
     const bytes = `${index + 1} 0 obj\n${object}\nendobj\n`;
     parts.push(bytes);
     const start = offset;
-    offset += Buffer.byteLength(bytes);
+    offset += Buffer.byteLength(bytes, latin1 ? "latin1" : "utf8");
     return start;
   });
   parts.push(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`,
     ...offsets.map(start => `${String(start).padStart(10, "0")} 00000 n \n`),
     `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`);
-  return Buffer.from(parts.join(""));
+  return Buffer.from(parts.join(""), latin1 ? "latin1" : "utf8");
 }

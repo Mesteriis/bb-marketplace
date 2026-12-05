@@ -193,6 +193,9 @@ export const settlementSchemas = {
   "invoices.draftFromMonth": {
     input: z.strictObject({ requestId, contractId: id, month: invoicePeriod, version: z.int().positive().optional() }), output: invoiceView,
   },
+  /** The printed PDF of an issued invoice, a rectifying invoice or a document at an invoice: the same file every time (K1c). */
+  "invoices.print": { input: z.strictObject({ id: z.string().min(1).max(600) }),
+    output: z.strictObject({ name: z.string(), sha256: z.hash("sha256"), contentBase64: z.base64() }) },
   /** A draft's calculation lines brought to the versions in force (K1c). */
   "invoices.refreshCalculation": { input: z.strictObject({ id: z.uuid() }), output: invoiceView },
   /** Documents at an invoice, numbered `<invoice>/<k>`; a receipt is written by itself when a payment is linked. */

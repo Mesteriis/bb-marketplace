@@ -15,6 +15,7 @@ import { postSettlements, openSettlementTables, storedMoves } from "../settlemen
 import { manualInvoiceClaim } from "./claims.ts";
 import { domesticClients, manualInvoiceId, readInvoiceCatalog } from "./catalog.ts";
 import { openInvoiceSeries } from "./series.ts";
+import { openInvoicePrints } from "./prints.ts";
 import { invoiceFilesTable, invoiceRectificationsTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
 import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
@@ -30,6 +31,7 @@ const maxFileBytes = 10 * 1024 * 1024;
 export function openInvoiceStore(db: ImportDatabase, now: () => string) {
   openSettlementTables(db);
   const series = openInvoiceSeries(db, now);
+  const prints = openInvoicePrints(db, now);
   const read = db.prepare(`SELECT body FROM ${invoicesTable} WHERE id=?`);
   const insert = db.prepare(`INSERT INTO ${invoicesTable} (id, state, body) VALUES (?, ?, ?)`);
   // Only drafts are rewritten: the WHERE keeps an issued invoice out of reach.
@@ -187,7 +189,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
   }
 
   return {
-    find, view, voidOf, series,
+    find, view, voidOf, series, prints,
     get(id: string) {
       const invoice = find(id);
       return invoice && view(invoice);
@@ -276,6 +278,8 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
           vat: lineVatOf(invoice, domesticClients(db)(invoice.fields.clientId)) });
         rewrite.run(issued.state, JSON.stringify(issued), id);
         postSettlements(db, now());
+        // K1c: the printed invoice is made now and kept with its checksum.
+        prints.keep(manualInvoiceId(id));
         return view(issued);
       });
     },
@@ -302,6 +306,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
             .reduce((sum, row) => sum + BigInt(row.amountMinor), 0n)).toString()}` } : {} });
         insertVoid.run(record.id, record.invoiceId, JSON.stringify(record));
         postSettlements(db, now());
+        if (record.number) prints.keep(record.id);
         return view(invoice);
       });
     },
@@ -328,6 +333,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
           amountMinor: plan.amountMinor, recordedAt: now(), recordedBy: actor.id });
         db.prepare(`INSERT INTO ${invoiceRectificationsTable} (id, invoice_id, body) VALUES (?, ?, ?)`).run(record.id, id, JSON.stringify(record));
         postSettlements(db, now());
+        prints.keep(record.id);
         return view(invoice);
       });
     },

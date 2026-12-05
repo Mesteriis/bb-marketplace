@@ -155,7 +155,7 @@ test("право archive: сеанс без него получает отказ
   const response = await harness.behavior.fetchHttp("POST", "/owner/unlock", { headers: { authorization: `Bearer ${credential}`,
     "content-type": "application/json" }, body: "{}" });
   const { token } = await response.json() as { token: string };
-  assert.deepEqual(methods.length, 38);
+  assert.deepEqual(methods.length, 39);
   for (const method of methods) {
     await assert.rejects(harness.behavior.callRpc(method, { token }), { code: "forbidden" }, method);
   }

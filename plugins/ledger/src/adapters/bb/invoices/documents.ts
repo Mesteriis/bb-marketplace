@@ -11,6 +11,7 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { paymentUnlinksTable, settlementPaymentsTable } from "../settlements/schema.ts";
 import { readInvoiceCatalog } from "./catalog.ts";
 import { invoiceDocumentsTable } from "./schema.ts";
+import { openInvoicePrints } from "./prints.ts";
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 export type ManualDocumentKind = "time_report" | "act" | "compensations";
@@ -19,6 +20,7 @@ const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
 
 export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
+  const prints = openInvoicePrints(db, now);
   function invoiceOf(invoiceId: string) {
     const invoice = readInvoiceCatalog(db).invoices.find(row => row.id === invoiceId);
     if (!invoice) throw new SettlementError("not_found", "Счёт не найден.");
@@ -57,6 +59,8 @@ export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
     const k = nextK(invoiceId);
     const record = invoiceDocument.parse({ id, invoiceId, k, kind, on, content, recordedAt: now(), recordedBy: actor.id });
     db.prepare(`INSERT INTO ${invoiceDocumentsTable} (id, invoice_id, k, body) VALUES (?, ?, ?, ?)`).run(record.id, invoiceId, k, JSON.stringify(record));
+    // K1c: its print is made now and kept with its checksum.
+    prints.keep(record.id);
     return record;
   }
 
