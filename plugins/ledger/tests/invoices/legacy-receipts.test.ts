@@ -7,6 +7,8 @@ import plugin from "../../server.ts";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { openInvoiceDocuments } from "../../src/adapters/bb/invoices/documents.ts";
 import { settlementStand } from "../settlements/fixture.ts";
+import { setup } from "../server/fixture.ts";
+import { capture, decode, restore } from "../../src/adapters/bb/backup/snapshot.ts";
 import { legacyArchive, seedLegacy } from "../settlements/legacy-seed.ts";
 
 test("прежние оплаты получают квитанции при первичном наполнении: по датам, один раз; акт, созданный раньше, номера не сдвигает", async t => {
@@ -60,4 +62,22 @@ test("аудит K1-13: квитанция — остаток на дату оп
     ["DEAL/2026/1/1", "2026-12-20", "4000", "6000", { nowMinor: "0", by: "DEAL/2026/1/2" }],
     ["DEAL/2026/1/2", "2026-12-10", "6000", "4000", null]]);
   assert.deepEqual(rows[0].content, before.content);
+});
+
+test("аудит тех-18: восстановленная копия с прежней связью и серией — квитанция есть сразу, без перезапуска", async t => {
+  const { call, bb, account } = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
+    importedArchive: legacyArchive });
+  const source = bb.storage.database() as unknown as ImportDatabase;
+  seedLegacy(source, "deal", account, "mactower");
+  // The series not started in the source: the receipts appear only once a series number exists — in the copy.
+  const series = { contractId: "deal", code: "DEAL", lastBefore: { year: 2026, n: 8 } };
+  await call("invoices.setSeries", { ...series, confirmation: (await call("invoices.previewSeries", series)).token });
+  source.exec("DELETE FROM ledger_invoice_documents");
+  const snapshot = decode(capture(source, "2026-12-21T12:00:00.000Z", 10_000_000));
+  const empty = await setup(t);
+  const target = empty.bb.storage.database() as unknown as ImportDatabase;
+  restore(target, snapshot);
+  const documents = openInvoiceDocuments(target, () => "2026-12-21T10:00:00.000Z");
+  assert.deepEqual(documents.list(`imported:${legacyArchive}:2026:1`).map(row => [row.number, row.kind]), [["DEAL/2026/1/1", "receipt"]]);
 });

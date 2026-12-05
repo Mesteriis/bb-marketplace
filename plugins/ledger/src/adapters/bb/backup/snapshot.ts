@@ -23,7 +23,9 @@ import { familyTables, verifyFamilyRows } from "../irpf/family.ts";
 import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows } from "../radar/schema.ts";
 import { invoiceNumberingTables, invoiceTables, verifyInvoiceRows } from "../invoices/schema.ts";
 import { settlementTables, verifySettlementRows } from "../settlements/schema.ts";
-import { postSettlements } from "../settlements/register.ts";
+import { storedMoves, postSettlements } from "../settlements/register.ts";
+import { randomUUID } from "node:crypto";
+import { openInvoiceDocuments } from "../invoices/documents.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
 import { verifyLedgerData } from "./verify.ts";
@@ -265,6 +267,9 @@ export function restore(db: ImportDatabase, snapshot: Snapshot) {
     // Copies up to 3e82031c carry no settlements register: posting the restored documents fills it; a newer copy
     // already holds every move, and posting adds none.
     postSettlements(db, new Date().toISOString());
+    // The same procedure as the plugin's start (tech audit 18): receipts of the earlier reconciliation's links at
+    // invoices with a series number, once each — the restored profile is ready when restore returns.
+    openInvoiceDocuments(db, () => new Date().toISOString()).legacyReceipts({ id: "ledger" }, () => storedMoves(db), randomUUID);
   });
 }
 
