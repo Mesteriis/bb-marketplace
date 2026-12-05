@@ -109,6 +109,8 @@ const next: Record<string, string> = {
   MAINLINE_FORBIDDEN: "Only a merge commit has a mainline; this commit has a single parent.",
   ALREADY_APPLIED: "This commit is already part of the current branch: there is nothing to cherry-pick.",
   EMPTY_RESULT: "This would change nothing: the current files already hold the result. Nothing was committed and nothing is left half done.",
+  NOTHING_TO_AMEND: "There is no commit to amend yet.",
+  LEASE_REJECTED: "The remote branch is no longer where it was when you confirmed: someone pushed to it. Fetch, look at what arrived, and push again.",
   SCAFFOLDS_CHANGED: "The templates repository has a new revision: look at the template again, then check it.",
 };
 /** An error with a code `failureFor` knows and a `detail` for the agent. */

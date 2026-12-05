@@ -209,7 +209,10 @@ async function lockedIndex<T>(git: GitRun, mutate: boolean, action: (index: stri
   }
 }
 
-async function commitIndex(git: GitRun, root: string, message: string, expected: string, selected?: {name:string;email:string}) {
+const authorOf = (name: string) => name.split("\u001f");
+
+/** Commits what is staged, or amends the last commit with it; the new commit is made without touching the real index. */
+async function commitIndex(git: GitRun, root: string, message: string | undefined, expected: string, selected?: {name:string;email:string}, amend = false) {
   return lockedIndex(git, false, async index => {
     const state = await status(git, root, index);
     if (state.snapshot !== expected) return gitError("STALE_INDEX");
@@ -217,25 +220,41 @@ async function commitIndex(git: GitRun, root: string, message: string, expected:
       const path = (await git(["rev-parse", "--path-format=absolute", "--git-path", marker])).text.replace(/\n$/, "");
       if (await lstat(path).then(() => true, error => missing(error) ? false : Promise.reject(error))) return gitError("GIT_SEQUENCE_ACTIVE");
     }
-    if (!state.files?.some(file => ![".", "?"].includes(file.index))) return gitError("NOTHING_STAGED");
+    if (!amend && message === undefined) return gitError("INVALID_INPUT");
+    if (amend && !state.head) return gitError("NOTHING_TO_AMEND");
+    if (!amend && !state.files?.some(file => ![".", "?"].includes(file.index))) return gitError("NOTHING_STAGED");
     const identity = selected ?? state.author;
     if (!identity) return gitError("AUTHOR_REQUIRED");
     const tree = (await git(["write-tree"],{index})).text.trim();
-    if (state.head && tree === (await git(["rev-parse","HEAD^{tree}"])).text.trim()) return gitError("NOTHING_STAGED");
+    const headTree = state.head ? (await git(["rev-parse","HEAD^{tree}"])).text.trim() : null;
+    let parents = state.head ? [state.head] : [];
+    let text = message ?? "";
+    let who: Parameters<GitRun>[1] = {index, author: identity};
+    if (amend) {
+      // The amended commit keeps its parents, its author and the author's date; the owner is its committer.
+      parents = (await git(["rev-list","--parents","-n","1","HEAD"])).text.trim().split(" ").slice(1);
+      const old = (await git(["log","-1","--format=%B","--no-show-signature","HEAD"])).text.replace(/\n+$/, "");
+      text = message ?? old;
+      if (tree === headTree && text.trim() === old.trim()) return gitError("NOTHING_STAGED");
+      const [name, email, date] = authorOf((await git(["log","-1","--format=%an%x1f%ae%x1f%aI","--no-show-signature","HEAD"])).text.trim());
+      who = {index, author: {name: name!, email: email!}, committer: identity, authorDate: date!};
+    } else if (state.head && tree === headTree) return gitError("NOTHING_STAGED");
     const symbolic = (await git(["symbolic-ref","--quiet","HEAD"],{codes:[0,1]})).text.trim();
     const ref = state.branch ? "refs/heads/" + state.branch : "HEAD";
     if (symbolic !== (state.branch ? ref : "")) return gitError("STALE_HEAD");
-    const revision = (await git(["commit-tree",tree,...(state.head ? ["-p",state.head] : []),"-F","-"],{input:message,index,author:identity})).text.trim();
+    // Published: the commit an amend replaces is already in the upstream, so a push of the new one needs a lease.
+    const published = amend && (await git(["merge-base","--is-ancestor","HEAD","@{upstream}"],{codes:[0,1,128]})).code === 0;
+    const revision = (await git(["commit-tree",tree,...parents.flatMap(parent => ["-p",parent]),"-F","-"],{input:text,...who})).text.trim();
     // Ordinary Git checkout/switch honors the real index lock held above; the
     // old-value check protects the branch against writers of shared refs.
     const old = state.head ?? "0".repeat(tree.length);
     try {
-      await git(["update-ref","--no-deref","-m","commit (BB Git Dashboard)",ref,revision,old]);
+      await git(["update-ref","--no-deref","-m",amend ? "commit (amend) (BB Git Dashboard)" : "commit (BB Git Dashboard)",ref,revision,old]);
     } catch (error) {
       if (error instanceof Error && error.message === "GIT_REJECTED") return gitError("STALE_HEAD");
       throw error;
     }
-    return revision;
+    return {revision, ...(amend ? {amended: {previous: state.head!, published}} : {})};
   });
 }
 
@@ -274,6 +293,20 @@ export async function cloneLocal(source: string, destination: string, signal?: A
   const target = await safeDestination(destination, origin);
   await gitRunner(dirname(target), signal)(["clone", "--no-local", "--no-recurse-submodules", "--", origin, target]);
   return validateWorktree(target, signal);
+}
+
+/**
+ * Pushes one commit to one branch. With a `lease` the remote branch is replaced only while it is still at that hash
+ * (`--force-with-lease=<ref>:<hash>`): a push of someone else in between wins and this one is refused.
+ */
+async function pushBranch(git: GitRun, origin: string, head: string, branch: string, lease?: string) {
+  const ref = "refs/heads/" + branch;
+  try {
+    await git(["push", "--no-follow-tags", "--recurse-submodules=no", ...(lease ? ["--force-with-lease=" + ref + ":" + lease] : []), "--", origin, head + ":" + ref]);
+  } catch (error) {
+    if (lease && error instanceof Error && error.message === "GIT_REJECTED") return gitError("LEASE_REJECTED");
+    throw error;
+  }
 }
 
 export async function localGit(path: string, action: GitAction, signal?: AbortSignal): Promise<GitResult> {
@@ -317,8 +350,8 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
       return status(git, root);
     }
     case "commit": {
-      const head = await commitIndex(git,root,action.message,action.expected,action.author);
-      return status(git,root).then(result => ({...result,head}), () => ({root,head}));
+      const {revision: head, amended} = await commitIndex(git,root,action.message,action.expected,action.author,action.amend === true);
+      return status(git,root).then(result => ({...result,head,...(amended ? {amended} : {})}), () => ({root,head,...(amended ? {amended} : {})}));
     }
     case "switch": {
       await assertBranch(git, action.branch);
@@ -358,7 +391,7 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
       await assertBranch(git, branch);
       const origin = await localOrigin(git);
       if (origin !== action.destination) return gitError("REMOTE_MISMATCH");
-      await git(["push", "--no-follow-tags", "--recurse-submodules=no", "--", origin, head + ":refs/heads/" + branch]);
+      await pushBranch(git, origin, head, branch, action.lease);
       return status(git, root);
     }
   }
@@ -386,7 +419,7 @@ export async function cloneHttps(clone: string, username: string, destination: s
 }
 
 export async function exchangeHttps(path: string, clone: string, username: string,
-  action: {kind: "fetch"} | {kind: "push"; expected: string; branch: string}, signal?: AbortSignal) {
+  action: {kind: "fetch"} | {kind: "push"; expected: string; branch: string; lease?: string | undefined}, signal?: AbortSignal) {
   const root = await validateWorktree(path, signal);
   if (root !== path) return gitError("INVALID_WORKTREE");
   const {url, config} = await httpsOrigin(clone, username);
@@ -399,7 +432,7 @@ export async function exchangeHttps(path: string, clone: string, username: strin
     await assertBranch(git, action.branch);
     const current = await status(git, root);
     if (current.head !== action.expected || current.branch !== action.branch) return gitError("STALE_HEAD");
-    await git(["push", "--no-follow-tags", "--recurse-submodules=no", "--", url, action.expected + ":refs/heads/" + action.branch]);
+    await pushBranch(git, url, action.expected, action.branch, action.lease);
   }
   return status(git, root);
 }

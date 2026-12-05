@@ -3,6 +3,7 @@ import type { GitAction, GitResult } from "../../core/git.ts";
 import type { Copy } from "../../core/workspace.ts";
 import { useT } from "../i18n/use-t.tsx";
 import { PushDialog } from "../project/project-head.tsx";
+import { leaseFor } from "../project/push-lease.ts";
 import { Icon } from "../system/icon.tsx";
 
 type RunGit = (action: GitAction) => Promise<GitResult>;
@@ -21,7 +22,7 @@ export function PanelHead({copy, state, forge, base, run, onChanged, note}: {cop
   const t = useT();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [push, setPush] = useState<{head: string; branch: string; origin: string} | null>(null);
+  const [push, setPush] = useState<{head: string; branch: string; origin: string; lease: string | null} | null>(null);
   const act = useCallback(async (action: GitAction, quiet = false) => {
     setPending(true); setError("");
     try { await run(action); onChanged(); }
@@ -32,9 +33,10 @@ export function PanelHead({copy, state, forge, base, run, onChanged, note}: {cop
     if (!state?.head || !state.branch) return;
     const {head, branch} = state;
     setError("");
+    const lease = await leaseFor(run, state);
     try {
       const origin = await run({kind: "localOrigin"});
-      if (origin.text) setPush({head, branch, origin: origin.text}); else setError("NO_ORIGIN");
+      if (origin.text) setPush({head, branch, origin: origin.text, lease}); else setError("NO_ORIGIN");
     } catch (cause) { setError(message(cause)); }
   };
   const name = copy.repositoryName ?? copy.root.split(/[\\/]/).pop() ?? copy.root;
@@ -62,7 +64,7 @@ export function PanelHead({copy, state, forge, base, run, onChanged, note}: {cop
       </> : <span className="g-muted" role="status">{t("pg.reading")}</span>}
     </div>
     {error && <p className="g-bad git-panel-error" role="alert">{error}</p>}
-    {push && <PushDialog {...push} ahead={ahead} onConfirm={() => act({kind: "push", expected: push.head, branch: push.branch, destination: push.origin}, true)}
+    {push && <PushDialog {...push} ahead={ahead} behind={behind} onConfirm={force => act({kind: "push", expected: push.head, branch: push.branch, destination: push.origin, ...(force ? {lease: force} : {})}, true)}
       onClose={() => setPush(null)}/>}
   </header>;
 }

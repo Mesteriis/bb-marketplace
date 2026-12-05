@@ -26,6 +26,11 @@ export function branchRows(text: string): BranchRow[] {
   });
 }
 
+/** The commit a remote-tracking branch (`origin/main`) points at, from the branches listing; null when it is not listed. */
+export function trackingTip(text: string, upstream: string | null | undefined): string | null {
+  return upstream ? branchRows(text).find(row => row.remote && row.name === upstream)?.target ?? null : null;
+}
+
 const commits = (count: number) => count + (count === 1 ? " commit" : " commits");
 
 /** What the confirmation says before a merge (`other` into `current`) or a rebase (`current` onto `other`). */

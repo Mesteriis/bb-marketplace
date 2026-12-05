@@ -10,6 +10,7 @@ import { Activity } from "./project/activity.tsx";
 import { Branches } from "./project/branches.tsx";
 import { Changes } from "./project/changes.tsx";
 import { PushDialog } from "./project/project-head.tsx";
+import { leaseFor } from "./project/push-lease.ts";
 import { Worktrees } from "./project/worktrees.tsx";
 import { Icon } from "./system/icon.tsx";
 
@@ -41,7 +42,7 @@ export function Worktree({copy, host, run, refresh, loadOperations, attach, pin,
   const [pending, setPending] = useState(false);
   const [revision, setRevision] = useState(0);
   const [creating, setCreating] = useState(false);
-  const [push, setPush] = useState<{head: string; branch: string; origin: string; ahead: number} | null>(null);
+  const [push, setPush] = useState<{head: string; branch: string; origin: string; ahead: number; behind: number; lease: string | null} | null>(null);
   // A merge, rebase, cherry-pick or revert left in progress, and the conflicted file open in the editor.
   const [sequence, setSequence] = useState<Sequence | null>(null);
   const [resolving, setResolving] = useState<string | null>(null);
@@ -96,7 +97,7 @@ export function Worktree({copy, host, run, refresh, loadOperations, attach, pin,
       const status = await run({kind: "status"});
       const origin = await run({kind: "localOrigin"});
       if (!status.head || !status.branch || !origin.text) { setError("NO_ORIGIN"); return; }
-      setPush({head: status.head, branch: status.branch, origin: origin.text, ahead: status.ahead ?? 0});
+      setPush({head: status.head, branch: status.branch, origin: origin.text, ahead: status.ahead ?? 0, behind: status.behind ?? 0, lease: await leaseFor(run, status)});
     } catch (cause) { report(cause); }
   };
 
@@ -146,8 +147,8 @@ export function Worktree({copy, host, run, refresh, loadOperations, attach, pin,
           : <p className="g-muted" role="status">{t("pg.reading")}</p>)
         : <Activity operations={activity} now={Date.now()}/>}
     </div>
-    {push && <PushDialog {...push} onConfirm={async () => {
-      await run({kind: "push", expected: push.head, branch: push.branch, destination: push.origin});
+    {push && <PushDialog {...push} onConfirm={async force => {
+      await run({kind: "push", expected: push.head, branch: push.branch, destination: push.origin, ...(force ? {lease: force} : {})});
       reread();
     }} onClose={() => setPush(null)}/>}
   </div>;

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { path } from "./git.ts";
+import { path, revision } from "./git.ts";
 import { id } from "./workspace.ts";
 import { account, branch, pullMutation, repo } from "./providers.ts";
 
@@ -7,7 +7,8 @@ export const remoteTarget = z.object({accountId:id, repoId:z.string().min(1).max
 export const remoteAction = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("clone"),hostId:id,destination:path}),
   z.object({kind:z.literal("fetch"),copyId:id}),
-  z.object({kind:z.literal("push"),copyId:id}),
+  /** `lease`: the hash the remote branch must still be at; the push then replaces it. */
+  z.object({kind:z.literal("push"),copyId:id,lease:revision.optional()}),
   z.object({kind:z.literal("pull"),action:pullMutation}),
   /** A rendered CI template: the file in a new branch from the default branch's head, then a pull request of it. */
   z.object({kind:z.literal("ciFile"),copyId:id,template:z.string().min(1).max(200),path:z.string().min(1).max(200),

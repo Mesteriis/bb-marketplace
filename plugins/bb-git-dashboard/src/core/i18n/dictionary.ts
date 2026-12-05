@@ -1475,6 +1475,15 @@ export const en = {
   "hs.pick-staged": "The change is staged in the working tree: commit it from Code.",
   "hs.pick-stopped": "Stopped on {n|conflict|conflicts}: resolve it in Code.",
   "hs.open-code": "Open Code",
+  "pg.amend": "Amend the last commit",
+  "pg.amend-message": "New message (leave empty to keep the last one)",
+  "pg.amend-title": "Amend a published commit?",
+  "pg.amend-published": "The last commit is already on {upstream}.",
+  "pg.amend-effect": "Amending replaces it with a new commit. Anyone who fetched the old one keeps it; pushing the new one needs a force push with a lease, which you confirm in the push dialog.",
+  "pg.push-force": "Force with lease: replace origin/{branch} (now at {tip})",
+  "pg.push-force-warn": "{n|commit|commits} on the server that you do not have will be replaced. If someone pushed since the last fetch, the push is refused.",
+  "pg.push-force-go": "Force push",
+  "pg.push-account": "through the account this copy is linked to",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -2953,4 +2962,13 @@ export const ru: Record<MessageKey, string> = {
   "hs.pick-staged": "Изменение в индексе рабочего дерева: закоммитьте его на вкладке Code.",
   "hs.pick-stopped": "Остановлено на {n|конфликте|конфликтах|конфликтах}: разрешите его на вкладке Code.",
   "hs.open-code": "Открыть Code",
+  "pg.amend": "Изменить последний коммит (amend)",
+  "pg.amend-message": "Новое сообщение (пусто — оставить прежнее)",
+  "pg.amend-title": "Изменить уже отправленный коммит?",
+  "pg.amend-published": "Последний коммит уже есть в {upstream}.",
+  "pg.amend-effect": "Amend заменит его новым коммитом. У тех, кто уже получил старый, он останется; отправить новый можно только принудительно с проверкой (force with lease), это подтверждается в диалоге отправки.",
+  "pg.push-force": "Принудительно с проверкой: заменить origin/{branch} (сейчас на {tip})",
+  "pg.push-force-warn": "{n|коммит|коммита|коммитов} на сервере, которых у вас нет, будут заменены. Если с последнего fetch кто-то отправил свои изменения, отправка будет отклонена.",
+  "pg.push-force-go": "Отправить принудительно",
+  "pg.push-account": "через учётную запись, к которой привязана копия",
 };

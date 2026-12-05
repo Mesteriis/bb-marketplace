@@ -229,6 +229,8 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
           if (!result.value.branch || !result.value.head) throw new Error("STALE_HEAD");
           snapshot = {branch:result.value.branch,head:result.value.head};
           lines.push(snapshot.head + " → refs/heads/" + snapshot.branch);
+          // A forced push says what it replaces: the confirmation is the owner's last look.
+          if (action.lease) lines.push("Force with lease: replaces refs/heads/" + snapshot.branch + " on the server only while it is still at " + action.lease + ".");
         }
       } else if (action.kind === "ciFile") {
         const copy = await loadCopy(action.copyId);
@@ -301,6 +303,7 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
             if (!copy) throw new Error("NOT_FOUND");
             const exchange = action.kind === "fetch" ? {kind:"fetch" as const} : {
               kind:"push" as const, expected:record.snapshot!.head, branch:record.snapshot!.branch,
+              ...(action.kind === "push" && action.lease ? {lease:action.lease} : {}),
             };
             const result = await host.call("exchangeHttps",{root:copy.root,identity:copy.identity,clone:repo.clone,username:latest.selected.username,action:exchange},{hostId:copy.hostId});
             if (!result.ok) throw new Error(result.code);

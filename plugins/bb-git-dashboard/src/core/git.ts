@@ -28,7 +28,9 @@ export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("diff"), path, staged: z.boolean()}),
   z.object({kind: z.literal("hunk"), path, staged: z.boolean(), token}),
   z.object({kind: z.literal("stage"), path, staged: z.boolean()}),
-  z.object({kind: z.literal("commit"), message: z.string().trim().min(1).max(8000), expected: token, author: author.optional()}),
+  /** `amend` replaces the last commit (keeping its author and date); then the message is optional and the last one is kept. */
+  z.object({kind: z.literal("commit"), message: z.string().trim().min(1).max(8000).optional(), amend: z.boolean().optional(), expected: token, author: author.optional()})
+    .refine(value => value.amend === true || value.message !== undefined, {message: "A commit needs a message unless it amends."}),
   z.object({kind: z.literal("compare"), base: revision, head: revision}),
   z.object({kind: z.literal("switch"), branch}),
   z.object({kind: z.literal("branch"), branch, base: revision}),
@@ -37,7 +39,8 @@ export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("fastForward")}),
   z.object({kind: z.literal("outgoing")}),
   z.object({kind: z.literal("localOrigin")}),
-  z.object({kind: z.literal("push"), expected: revision, branch, destination: path}),
+  /** `lease` is the hash the remote branch must still be at: the push then replaces it (`--force-with-lease=<ref>:<hash>`). Never without it. */
+  z.object({kind: z.literal("push"), expected: revision, branch, destination: path, lease: revision.optional()}),
   // Merge, rebase and their conflicts (0.10).
   z.object({kind: z.literal("sequence")}),
   z.object({kind: z.literal("mergePreview"), ref: mergeRef, target: revision}),
@@ -82,6 +85,8 @@ export const gitResult = z.object({
   raced: z.string().optional(),
   /** What a merge would bring: commits in and out, and the files it would leave in conflict. */
   preview: z.object({incoming: z.number().int(), outgoing: z.number().int(), conflicts: z.array(path), fastForward: z.boolean(), upToDate: z.boolean()}).optional(),
+  /** After an amend: the commit it replaced, and whether that commit had already reached the upstream. */
+  amended: z.object({previous: revision, published: z.boolean()}).optional(),
   /** The stash entries, newest first. */
   stashes: z.array(z.object({hash: revision, message: z.string(), date: z.string()})).optional(),
   /** What an apply or pop did: `applied` is a clean result, `kept` that the entry is still in the list (always after an apply, and after a pop that conflicted). */
