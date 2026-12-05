@@ -30,3 +30,9 @@ The operation reads the same diff as Review and never attaches a copy.
 - `commit` with `amend`: the answer's `amended` carries the replaced commit and whether it was in the upstream. `push` with `lease`: the hash the remote branch must be at; the account push (`remoteAction` push) carries it too.
 - `branchRename`, `branchDelete` (`force` is `-D`), `branchCleanup` (read), `branchCleanupDelete`: each branch with the tip seen. Remote branches are not touched.
 
+## Commit check (0.20)
+
+- `commitCheck` (read, `amend?`) answers `check: {findings, hash}`. A finding is `{kind: "secret", rule, path, line?}`, `{kind: "large-file", rule, path, size}` or `{kind: "protected-branch", rule, branch}`; it never holds a value. `hash` is the SHA-256 of the findings, the tree to be committed and the amend flag.
+- `commit` takes `acknowledged` (that hash). Without findings it is ignored; with findings a commit without the matching hash is refused with `COMMIT_CHECK` (the `detail` lists the findings without values), and a hash of an index that changed is refused the same way. The check runs inside `localGit` around `commit`.
+- `agentAllows` refuses a `commit` that carries `acknowledged`, like `author` and `amend`; `commitCheck` is a read.
+- `LARGE_FILE_BYTES` (`src/core/commit-check.ts`) is 5 MiB: a file added or changed above it is a finding. `protectedBranchNames` (`src/core/merge/branches.ts`) is `main`, `master`, `develop`, `trunk`, shared with the branch cleanup.

@@ -1,6 +1,6 @@
 ## Git in BB
 
-Git opens on an overview of what needs you, as a list or a board, by category. Projects is one table of the attached copies with views, fetch and pull. Attach copies from sources, environments or a trusted path. Stage files and hunks, commit or amend, stash, pick or revert, push after a dialog, tidy branches. Merge or rebase after a preview of the conflicts, then resolve them in an editor.
+Git opens on an overview of what needs you, as a list or a board, by category. Projects is one table of the attached copies with views, fetch and pull. Attach copies from sources, environments or a trusted path. Stage files, hunks, commit (checked for secrets) or amend, stash, pick or revert, push after a dialog, tidy branches. Merge or rebase after a conflict preview, resolve in an editor.
 
 ## Forge and account detection
 
