@@ -8,6 +8,7 @@ import { closeStepOf, expenseTotals, generalShare, overviewMonths, type Overview
 import type { PayrollPending } from "../../../core/payroll/overview.ts";
 import type { LedgerScope } from "../access/index.ts";
 import type { ImportDatabase } from "../import.ts";
+import { monthStates } from "../billing/month-state.ts";
 
 export interface OverviewDeps {
   db: ImportDatabase;
@@ -96,15 +97,13 @@ export function overviewOf(deps: OverviewDeps, input: { clientId: string; contra
   const over = input.month < civilDay(new Date(), deps.timeZone).slice(0, 7);
   const billing = part("close", "Не удалось прочитать закрытие месяца и счета.", () => {
     if (!autonomo || !deps.permitted("time")) return { close: null, invoicesToIssue: [] };
-    const versions = db.prepare(`SELECT v.month, MAX(v.version) AS version,
-        (SELECT COUNT(*) FROM ledger_billing_documents d WHERE d.contract_id=v.contract_id AND d.month=v.month
-          AND json_extract(d.body, '$.kind')='issued') AS issued
-      FROM ledger_billing_versions v WHERE v.contract_id=? AND v.month<=? GROUP BY v.month ORDER BY v.month`)
-      .all(input.contractId, input.month);
+    // One state of the month for every consumer: issued the earlier way or by a Ledger invoice's calculation line.
+    const versions = monthStates(db, input.contractId, input.month);
     const version = versions.find(row => row.month === input.month)?.version;
     const value = version === undefined ? null : Number(version);
     return {
-      invoicesToIssue: versions.filter(row => Number(row.issued) === 0).map(row => ({ month: String(row.month), version: Number(row.version) })),
+      invoicesToIssue: versions.filter(row => row.state !== "issued")
+        .map(row => ({ month: row.month, version: row.version, ...row.state === "draft" ? { draft: true as const } : {} })),
       close: over ? { version: value, step: closeStepOf(value, deps.monthChecks(input.month, input.contractId, binding)) } : null,
     } satisfies Pick<OverviewSummary, "close" | "invoicesToIssue">;
   }, { close: null, invoicesToIssue: [] } as Pick<OverviewSummary, "close" | "invoicesToIssue">);

@@ -107,7 +107,7 @@ export default function plugin(bb: BbPluginApi) {
       recordTwins: (account, twins, incoming) => zenmoney.ledger.recordTwins(account, twins as ReturnType<typeof zenmoney.ledger.twins>, incoming) });
   const expenses = openExpenseStore(storage);
   const archive = createTaxArchiveStore(db);
-  const billing = issuedBilling(openBillingStore(db), registry, actor, config);
+  const billing = issuedBilling(openBillingStore(db), registry, actor, config, db);
 
   const timeZone = ledgerTimeZone(registry, actor);
   const resolveTarget = registryAvailable ? resolveLedgerTarget(registry, actor) : () => [];

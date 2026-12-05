@@ -7,9 +7,12 @@ import type { openBillingStore } from "../billing/store.ts";
 import { QuarterExportError, type createQuarterExport } from "../export/service.ts";
 import type { createRegistryStore } from "../registry/store.ts";
 import type { ledgerConfig } from "./config.ts";
+import type { ImportDatabase } from "../import.ts";
+import { readInvoiceCatalog } from "../invoices/catalog.ts";
+import { invoiceOriginals } from "../invoices/originals.ts";
 
 export function issuedBilling(store: ReturnType<typeof openBillingStore>, registry: ReturnType<typeof createRegistryStore>,
-  owner: Actor, config: ReturnType<typeof ledgerConfig>): BillingExportPort {
+  owner: Actor, config: ReturnType<typeof ledgerConfig>, db?: ImportDatabase): BillingExportPort {
   const quarterContractId = config.contractId;
   return {
     readExpected({ projectId, from, until }) {
@@ -31,7 +34,10 @@ export function issuedBilling(store: ReturnType<typeof openBillingStore>, regist
         if (!invoice) throw new Error("Версия выпущенного счёта отсутствует.");
         invoice.originals.push({ id: `${key}:${revision}`, name, sha256, mediaType: "application/pdf", bytes });
       }
-      if (!invoices.size) return;
+      // K1c: Ledger invoices of the contract issued in the window (the month's calculation is one of their lines).
+      const ledger = db ? readInvoiceCatalog(db).invoices.filter(row => row.source === "manual" && row.state !== "draft"
+        && row.contractId === quarterContractId && row.issuedOn >= from && row.issuedOn < until) : [];
+      if (!invoices.size && !ledger.length) return;
       function nameFor(kind: "contract" | "client", key: string) {
         let after: number | undefined;
         do {
@@ -50,6 +56,12 @@ export function issuedBilling(store: ReturnType<typeof openBillingStore>, regist
         if (!issued) throw new Error("Расчёт выпущенного счёта отсутствует.");
         yield { id: key, projectId, number, client: client.name, documentOn: issuedOn, operationOn: issuedOn,
           ...calculationTotal(issued.calculation), taxableBaseMinor: null, vatMinor: null, tax: null, contractRate: null, originals };
+      }
+      for (const invoice of ledger) {
+        const originals = invoiceOriginals(db!, invoice.id).map(file => ({ ...file, mediaType: "application/pdf" }));
+        yield { id: invoice.id, projectId, number: invoice.reference ?? invoice.number, client: client.name, documentOn: invoice.issuedOn,
+          operationOn: invoice.issuedOn, currency: invoice.currency, minor: invoice.totalMinor, taxableBaseMinor: invoice.baseMinor ?? null,
+          vatMinor: invoice.baseMinor ? (BigInt(invoice.totalMinor) - BigInt(invoice.baseMinor)).toString() : null, tax: null, contractRate: null, originals };
       }
     },
   };

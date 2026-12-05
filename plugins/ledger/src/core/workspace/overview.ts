@@ -28,7 +28,9 @@ export const overviewSummary = z.strictObject({
    */
   general: z.strictObject({ minor, included: z.boolean(), among: z.literal("businesses").optional() }).nullable(),
   /** Closed months without an issued invoice, up to the chosen month. */
-  invoicesToIssue: z.array(z.strictObject({ month, version: z.int().positive() })),
+  invoicesToIssue: z.array(z.strictObject({ month, version: z.int().positive(),
+    /** A Ledger draft already holds the month's calculation (K1c): «черновик счёта есть». */
+    draft: z.literal(true).optional() })),
   /** The month's open checks other than time and meetings (those have their own rows), e.g. «Проверить чек». */
   checks: z.array(z.strictObject({ id: z.enum(["expenses", "bank"]), title: z.string() })),
   /**

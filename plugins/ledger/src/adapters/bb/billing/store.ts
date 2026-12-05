@@ -9,6 +9,7 @@ import { annualInvoiceNumberTaken } from "./number-series.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
+import { ledgerInvoicedMonths } from "./month-state.ts";
 
 type Version = z.infer<typeof saved>;
 type Document = z.infer<typeof document>;
@@ -92,7 +93,10 @@ export function openBillingStore(db: ImportDatabase) {
   return {
     current, version, documents, readFile,
     *readExpected(contractId: string, from: string, until: string) {
+      // A month a Ledger invoice holds by its calculation line is invoiced too (K1c, month-state.ts).
+      const ledger = ledgerInvoicedMonths(db, contractId);
       for (const row of pending.all(contractId, from.slice(0, 7), until.slice(0, 7))) {
+        if (ledger.get(String(row.month)) === "issued") continue;
         const close = readVersion(row, { contractId, month: String(row.month) }, Number(row.version));
         if (close && BigInt(calculationTotal(close.calculation).minor) > 0n) {
           yield { id: `${contractId}:${close.month}:${close.version}`, month: close.month };
@@ -139,7 +143,7 @@ export function openBillingStore(db: ImportDatabase) {
           throw new BillingError("conflict", "Счёт с таким номером за этот год уже зарегистрирован.");
         }
         // K1b: one invoice per month — a Ledger invoice in force with the month's calculation line bills it already.
-        if (!issued && value.kind === "issued" && monthInLedgerInvoice(db, value.contractId, value.month)) {
+        if (!issued && value.kind === "issued" && ledgerInvoicedMonths(db, value.contractId).get(value.month) === "issued") {
           throw new BillingError("conflict", "Расчёт этого месяца уже в счёте Ledger.");
         }
         const sha = sha256(bytes);
@@ -166,10 +170,3 @@ export function openBillingStore(db: ImportDatabase) {
   };
 }
 
-/** Whether an issued Ledger invoice not voided bills the contract's month by a calculation line (K1b). */
-function monthInLedgerInvoice(db: ImportDatabase, contractId: string, month: string) {
-  if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_invoices'").get()) return false;
-  return Boolean(db.prepare(`SELECT 1 FROM ledger_invoices i, json_each(i.body, '$.fields.lines') line
-    WHERE i.state='issued' AND json_extract(i.body, '$.fields.contractId')=? AND json_extract(line.value, '$.calculation.month')=?
-      AND NOT EXISTS (SELECT 1 FROM ledger_invoice_voids v WHERE v.invoice_id=i.id) LIMIT 1`).get(contractId, month));
-}
