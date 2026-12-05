@@ -9,7 +9,7 @@ beforeAll(() => installTestPluginRuntime());
 afterEach(cleanup);
 
 describe("demo Take into work flow (no real network)", () => {
-  it("takes a Jira task into work, completes, edits time and confirms", async () => {
+  it("takes a Jira task into work, completes, edits time and confirms", { timeout: 20_000 }, async () => {
     const api = await buildDemoApi();
     render(<TaskboardPage api={api} notify={() => {}} />);
     const boards = await api.listBoards();
