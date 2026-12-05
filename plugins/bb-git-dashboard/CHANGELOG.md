@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.24.0 — 2026-12-05
+
+Warnings about risks in a diff: hidden direction characters and weakened tests. Предупреждения о рисках в diff: скрытые символы направления и ослабленные тесты.
+
+- **Hidden direction characters (Trojan Source, CVE-2021-42574).** A file's path or any line its diff *adds* that holds a control of U+202A–U+202E or U+2066–U+2069 (the set GitHub warns of) or, as an extension, U+061C, U+200E or U+200F gets the label «hidden direction characters (N)»; its title names the first five places (path or line, column, `U+202E`). Removed and context lines are not looked at. One linear pass without a pattern: a line of 5 MiB costs milliseconds.
+- **Weakened tests.** In a file that looks like a test (`*.test.*`, `*.spec.*`, `__tests__/`, `tests/`, `test/`, `spec/`, `test_*.py`, `*_test.go`, `*_spec.rb`, `*Test.java`, `*Tests.swift` and the like) the label «tests weakened: −3 assertions · 1 skip» counts check lines removed net of those added (a check that moved counts nothing) and skips added net of those removed (`.skip`, `.only`, `xit`, `xdescribe`, `@Disabled`, `@Ignore`, `pytest.mark.skip`, `t.Skip(`, `#[ignore]`). Comment lines are not counted and text inside quotes is blanked first. Known limits are in CONTRACTS.md.
+- **Where the labels are.** Pull request Files list (every file); Review's file list; the file head of the opened file's diff in Changes (working copy) and in a commit. The Changes and commit file lists carry no patches, so their labels show for the file that is open.
+- **For agents.** A diff read through `git_workspace_local` (`diff`, `compare`) carries `risks` (`risks: hidden-bidi(2); tests-weakened(−3 assertions, 1 skip)`; for `compare`, one `path: risks: …` line per file); `git_dashboard_pull` returns `risks` lines for the pull request's files. A path in a line is cleaned like any untrusted text for an agent (no quote marks, back ticks or control characters). `git_workspace_context` has no patches and so no marks.
+- **Commit check.** A direction control in an *added line of the index* (with its path and line) or in a path is a new finding `hidden-bidi`, next to secrets and large files: in the confirmation hash, confirmed by the same `acknowledged`, refused for an agent, shown in the same dialog (cap of 200 as before). Found in lines of any length, also those over the secret scan limit. Weakened tests are a label only, not a finding.
+- **Ported** from `bb-plugin-code-review-workspace` (`lib/hidden-bidi.ts`, `lib/test-weakening.ts`, MIT, © 2026 Andrew Bird and Pritam Sharma); recorded in THIRD_PARTY_NOTICES.md.
+- Not checked: the labels were not looked at in a browser (no render test: the wording and counts are tested as text); the false-positive tests are fixtures, not a sample of real repositories.
+
 ## 0.23.0 — 2026-12-05
 
 Pull request watch for threads: an agent says "watch this PR" and ends its turn; Makosh Git wakes the thread when something happens. Наблюдение за PR для треда: агент говорит «наблюдай за этим PR» и завершает ход, Makosh Git будит тред, когда что-то случилось.
