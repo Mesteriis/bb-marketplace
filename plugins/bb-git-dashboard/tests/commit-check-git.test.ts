@@ -1,0 +1,142 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { gitAction } from "../src/core/git.ts";
+import { agentAllows } from "../src/core/agent-policy.ts";
+import { failureFor } from "../src/core/workspace.ts";
+
+// Fixture "secrets" are put together from parts: no literal in this file is a token of a real format.
+const aws = "AK" + "IA" + "ABCDEFGHIJKLMNOP";
+let parent: string, root: string;
+const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+const service = () => import("../src/adapters/bb/local-git.ts");
+const write = (name: string, text: string | Buffer) => { mkdirSync(join(root, name, ".."), { recursive: true }); writeFileSync(join(root, name), text); };
+const state = async () => (await service()).localGit(root, { kind: "status" });
+const check = async (amend?: boolean) => (await (await service()).localGit(root, { kind: "commitCheck", ...(amend ? { amend } : {}) })).check!;
+const commit = async (extra: object = {}) => (await service()).localGit(root, { kind: "commit", message: "m", expected: (await state()).snapshot!, ...extra } as never);
+
+beforeEach(() => {
+  parent = realpathSync(mkdtempSync(join(tmpdir(), "git-check-test-")));
+  root = join(parent, "work");
+  execFileSync("git", ["init", "-q", "-b", "main", root]);
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "fixture@example.invalid");
+  write("a.txt", "one\n");
+  git("add", "-A");
+  git("commit", "-qm", "Initial");
+  git("switch", "-qc", "feature/x");
+});
+afterEach(() => rmSync(parent, { recursive: true, force: true }));
+
+test("a clean staged change on a feature branch has no findings and commits without confirmation", async () => {
+  write("b.txt", "two\n");
+  git("add", "-A");
+  assert.deepEqual((await check()).findings, []);
+  assert.ok((await commit()).head);
+});
+
+test("secret files, secret lines and the position of the line are found in what is staged only", async () => {
+  write(".env", "A=1\n");
+  write("src/k.ts", "const a = 1;\nconst key = \"" + aws + "\";\n");
+  write("untracked-secret.txt", aws + "\n");
+  git("add", ".env", "src/k.ts");
+  const found = (await check()).findings;
+  assert.deepEqual(found, [{ kind: "secret", rule: "env-file", path: ".env" }, { kind: "secret", rule: "aws-access-key", path: "src/k.ts", line: 2 }]);
+  assert.equal(JSON.stringify(found).includes(aws), false);
+});
+
+test("a context line already in the file is not found, an added one is", async () => {
+  write("c.txt", aws + "\nfine\n");
+  git("add", "-A");
+  git("commit", "--no-verify", "-qm", "has it");
+  write("c.txt", aws + "\nfine\nmore\n");
+  git("add", "-A");
+  assert.deepEqual((await check()).findings, []);
+});
+
+test("a file over the limit is found by its size, from Git", async () => {
+  write("big.bin", Buffer.alloc(5 * 1024 * 1024 + 1, 1));
+  write("ok.bin", Buffer.alloc(5 * 1024 * 1024, 1));
+  git("add", "-A");
+  assert.deepEqual((await check()).findings, [{ kind: "large-file", rule: "large-file", path: "big.bin", size: 5 * 1024 * 1024 + 1 }]);
+});
+
+test("a text file that is not UTF-8 still gets its other lines scanned file by file", async () => {
+  write("latin.txt", Buffer.concat([Buffer.from([0xe9, 0x0a]), Buffer.from("x\n")]));
+  write("tok.txt", aws + "\n");
+  git("add", "-A");
+  assert.deepEqual((await check()).findings.map(f => f.kind === "secret" && f.path), ["tok.txt"]);
+});
+
+test("a commit with findings is refused without the hash, and goes with the hash of exactly them", async () => {
+  write(".env", "A=1\n");
+  git("add", "-A");
+  const before = git("rev-parse", "HEAD");
+  await assert.rejects(commit(), (error: Error) => error.message === "COMMIT_CHECK");
+  await assert.rejects(commit({ acknowledged: "0".repeat(64) }), (error: Error) => error.message === "COMMIT_CHECK");
+  assert.equal(git("rev-parse", "HEAD"), before);
+  const { hash } = await check();
+  assert.ok((await commit({ acknowledged: hash })).head);
+});
+
+test("the refusal names kind, path and line, never the value", async () => {
+  write("src/k.ts", "x\n" + aws + "\n");
+  git("add", "-A");
+  const error = await commit().catch((cause: Error) => cause);
+  const failure = failureFor(error, "GIT_REJECTED");
+  assert.equal(failure.code, "COMMIT_CHECK");
+  assert.match(failure.detail ?? "", /secret\/aws-access-key src\/k\.ts:2/);
+  assert.equal(JSON.stringify(failure).includes(aws), false);
+});
+
+test("a hash goes stale when the index changes", async () => {
+  write(".env", "A=1\n");
+  git("add", "-A");
+  const { hash } = await check();
+  write(".env", "A=2\n");
+  git("add", "-A");
+  await assert.rejects(commit({ acknowledged: hash }), (error: Error) => error.message === "COMMIT_CHECK");
+});
+
+test("a commit directly on a protected branch is a finding, with its own words for an agent", async () => {
+  git("switch", "-q", "main");
+  write("b.txt", "two\n");
+  git("add", "-A");
+  assert.deepEqual((await check()).findings, [{ kind: "protected-branch", rule: "protected-branch", branch: "main" }]);
+  const error = await commit().catch((cause: Error) => cause);
+  assert.match(failureFor(error, "GIT_REJECTED").detail ?? "", /commit on a branch, not on main/);
+});
+
+test("an amend is checked against the parent of the commit it replaces", async () => {
+  write(".env", "A=1\n");
+  git("add", "-A");
+  git("commit", "-qm", "with env");
+  // Amending the commit keeps .env in it: still found, though nothing is staged.
+  assert.deepEqual((await check(true)).findings, [{ kind: "secret", rule: "env-file", path: ".env" }]);
+  assert.deepEqual((await check()).findings, []);
+  await assert.rejects(commit({ amend: true }), (error: Error) => error.message === "COMMIT_CHECK");
+  // The root commit amends against the empty tree.
+  git("switch", "-q", "--orphan", "root");
+  write("r.txt", aws + "\n");
+  git("add", "-A");
+  git("commit", "--no-verify", "-qm", "r");
+  assert.equal((await check(true)).findings.some(f => f.kind === "secret"), true);
+});
+
+test("the first commit of a repository is checked against the empty tree", async () => {
+  git("switch", "-q", "--orphan", "fresh");
+  write("id_rsa", "x\n");
+  git("add", "-A");
+  assert.deepEqual((await check()).findings, [{ kind: "secret", rule: "ssh-key-file", path: "id_rsa" }]);
+});
+
+test("an agent may read the check but not carry a confirmation, and commit stays allowed without it", () => {
+  const token = "a".repeat(64);
+  assert.equal(agentAllows({ kind: "commitCheck" }, "read"), true);
+  assert.equal(agentAllows({ kind: "commit", expected: token, message: "x" }, "write"), true);
+  assert.equal(agentAllows({ kind: "commit", expected: token, message: "x", acknowledged: token }, "write"), false);
+  assert.equal(gitAction.safeParse({ kind: "commit", expected: token, message: "x", acknowledged: "nope" }).success, false);
+});

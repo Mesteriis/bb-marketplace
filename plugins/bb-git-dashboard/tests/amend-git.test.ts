@@ -10,6 +10,9 @@ import { agentAllows } from "../src/core/agent-policy.ts";
 let parent: string, root: string;
 const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
 const service = () => import("../src/adapters/bb/local-git.ts");
+// These fixtures commit on main: the commit check asks for its confirmation there, which these tests give.
+const ack = async (dir: string, action: Record<string, unknown>) => { const { localGit } = await service();
+  return localGit(dir, { ...action, acknowledged: (await localGit(dir, { kind: "commitCheck", ...(action.amend ? { amend: true } : {}) })).check!.hash } as never); };
 const write = (name: string, text: string) => writeFileSync(join(root, name), text);
 const snapshot = async () => (await (await service()).localGit(root, { kind: "status" })).snapshot!;
 
@@ -45,7 +48,7 @@ test("amending the message keeps the tree, the parents, and the author with thei
   git("add", "-A");
   git("commit", "-qm", "Second", "--author", "Original <original@example.invalid>", "--date", "2020-01-02T03:04:05+00:00");
   const before = git("rev-parse", "HEAD");
-  const result = await localGit(root, { kind: "commit", amend: true, message: "Second, reworded", expected: await snapshot() });
+  const result = await ack(root, { kind: "commit", amend: true, message: "Second, reworded", expected: await snapshot() });
   assert.notEqual(result.head, before);
   assert.equal(result.amended?.previous, before);
   assert.equal(result.amended?.published, false);
@@ -60,7 +63,7 @@ test("amending with staged changes and no message keeps the message and takes th
   const { localGit } = await service();
   write("b.txt", "two\n");
   git("add", "--", "b.txt");
-  const result = await localGit(root, { kind: "commit", amend: true, expected: await snapshot() });
+  const result = await ack(root, { kind: "commit", amend: true, expected: await snapshot() });
   assert.equal(git("log", "-1", "--format=%s"), "Initial");
   assert.equal(git("show", "--name-only", "--format=", "HEAD").split("\n").sort().join(","), "a.txt,b.txt");
   assert.equal(git("rev-list", "--count", "HEAD"), "1");
@@ -69,7 +72,7 @@ test("amending with staged changes and no message keeps the message and takes th
 
 test("amending a root commit works", async () => {
   const { localGit } = await service();
-  const result = await localGit(root, { kind: "commit", amend: true, message: "Renamed root", expected: await snapshot() });
+  const result = await ack(root, { kind: "commit", amend: true, message: "Renamed root", expected: await snapshot() });
   assert.equal(git("rev-list", "--count", "HEAD"), "1");
   assert.equal(git("log", "-1", "--format=%s"), "Renamed root");
   assert.ok(result.head);
@@ -80,7 +83,7 @@ test("says when the amended commit had been published", async () => {
   execFileSync("git", ["init", "-q", "--bare", join(parent, "origin.git")]);
   git("remote", "add", "origin", join(parent, "origin.git"));
   git("push", "-q", "-u", "origin", "main");
-  const result = await localGit(root, { kind: "commit", amend: true, message: "Initial again", expected: await snapshot() });
+  const result = await ack(root, { kind: "commit", amend: true, message: "Initial again", expected: await snapshot() });
   assert.equal(result.amended?.published, true);
   assert.equal(result.ahead, 1);
   assert.equal(result.behind, 1);

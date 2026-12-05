@@ -7,6 +7,8 @@ export type BranchRow = {ref: string; name: string; remote: boolean; target: str
   subject: string | null; author: string | null; date: string | null};
 /** The fields `branches` asks for-each-ref for, split by the unit separator (U+001F): one listing gives the whole table. */
 export const branchFormat = "%(refname)%1f%(objectname)%1f%(worktreepath)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(committerdate:iso-strict)%1f%(authorname)%1f%(subject)";
+/** Branches nobody commits to directly or deletes in a cleanup: the commit check and the branch cleanup share this one set. */
+export const protectedBranchNames: ReadonlySet<string> = new Set(["main", "master", "develop", "trunk"]);
 export type MergePreview = {incoming: number; outgoing: number; conflicts: string[]; fastForward: boolean; upToDate: boolean};
 
 /** `for-each-ref --format=<branchFormat>` (or the older `%(refname) %(objectname) %(worktreepath)`) as rows; `refs/remotes/<remote>/HEAD` aliases are left out. */

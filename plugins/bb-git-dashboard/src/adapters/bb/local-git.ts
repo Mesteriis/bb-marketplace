@@ -9,6 +9,9 @@ import { stashGit, type StashAction } from "./stash-git.ts";
 import { pickGit, type PickAction } from "./pick-git.ts";
 import { branchGit, type BranchAction } from "./branch-git.ts";
 import { branchFormat } from "../../core/merge/branches.ts";
+import { describeFindings } from "../../core/commit-check.ts";
+import { CodedError } from "../../core/workspace.ts";
+import { commitCheck, emptyTree } from "./commit-check-git.ts";
 
 const mergeKinds = new Set<GitAction["kind"]>(["sequence", "mergePreview", "conflict", "merge", "rebase", "abort", "continue", "skip", "resolve", "take", "undo"]);
 
@@ -215,7 +218,7 @@ async function lockedIndex<T>(git: GitRun, mutate: boolean, action: (index: stri
 const authorOf = (name: string) => name.split("\u001f");
 
 /** Commits what is staged, or amends the last commit with it; the new commit is made without touching the real index. */
-async function commitIndex(git: GitRun, root: string, message: string | undefined, expected: string, selected?: {name:string;email:string}, amend = false) {
+async function commitIndex(git: GitRun, root: string, message: string | undefined, expected: string, selected?: {name:string;email:string}, amend = false, acknowledged?: string) {
   return lockedIndex(git, false, async index => {
     const state = await status(git, root, index);
     if (state.snapshot !== expected) return gitError("STALE_INDEX");
@@ -242,6 +245,11 @@ async function commitIndex(git: GitRun, root: string, message: string | undefine
       const [name, email, date] = authorOf((await git(["log","-1","--format=%an%x1f%ae%x1f%aI","--no-show-signature","HEAD"])).text.trim());
       who = {index, author: {name: name!, email: email!}, committer: identity, authorDate: date!};
     } else if (state.head && tree === headTree) return gitError("NOTHING_STAGED");
+    // The check looks at what this commit adds: the tree against HEAD's, or against the parent's when amending.
+    const baseCommit = amend ? parents[0] : state.head;
+    const base = baseCommit ? (await git(["rev-parse", baseCommit + "^{tree}"])).text.trim() : await emptyTree(git);
+    const check = await commitCheck(git, {base, tree, branch: state.branch ?? null, amend});
+    if (check.findings.length && acknowledged !== check.hash) throw new CodedError("COMMIT_CHECK", describeFindings(check.findings));
     const symbolic = (await git(["symbolic-ref","--quiet","HEAD"],{codes:[0,1]})).text.trim();
     const ref = state.branch ? "refs/heads/" + state.branch : "HEAD";
     if (symbolic !== (state.branch ? ref : "")) return gitError("STALE_HEAD");
@@ -258,6 +266,18 @@ async function commitIndex(git: GitRun, root: string, message: string | undefine
       throw error;
     }
     return {revision, ...(amend ? {amended: {previous: state.head!, published}} : {})};
+  });
+}
+
+/** The commit check of what is staged now (or of an amend of it), read against a copy of the index. */
+async function checkOfIndex(git: GitRun, root: string, amend: boolean) {
+  return lockedIndex(git, false, async index => {
+    const state = await status(git, root, index);
+    const tree = (await git(["write-tree"], {index})).text.trim();
+    const parent = amend && state.head ? (await git(["rev-list", "--parents", "-n", "1", "HEAD"])).text.trim().split(" ")[1] : undefined;
+    const baseCommit = amend ? parent : state.head;
+    const base = baseCommit ? (await git(["rev-parse", baseCommit + "^{tree}"])).text.trim() : await emptyTree(git);
+    return commitCheck(git, {base, tree, branch: state.branch ?? null, amend});
   });
 }
 
@@ -354,8 +374,9 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
       });
       return status(git, root);
     }
+    case "commitCheck": return {root, check: await checkOfIndex(git, root, action.amend === true)};
     case "commit": {
-      const {revision: head, amended} = await commitIndex(git,root,action.message,action.expected,action.author,action.amend === true);
+      const {revision: head, amended} = await commitIndex(git,root,action.message,action.expected,action.author,action.amend === true,action.acknowledged);
       return status(git,root).then(result => ({...result,head,...(amended ? {amended} : {})}), () => ({root,head,...(amended ? {amended} : {})}));
     }
     case "switch": {

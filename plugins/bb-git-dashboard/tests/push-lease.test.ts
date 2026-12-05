@@ -10,6 +10,9 @@ import { remoteAction } from "../src/core/publication.ts";
 let parent: string, bare: string, clone: string, other: string;
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 const service = () => import("../src/adapters/bb/local-git.ts");
+// These fixtures commit on main: the commit check asks for its confirmation there, which these tests give.
+const ack = async (dir: string, action: Record<string, unknown>) => { const { localGit } = await service();
+  return localGit(dir, { ...action, acknowledged: (await localGit(dir, { kind: "commitCheck", ...(action.amend ? { amend: true } : {}) })).check!.hash } as never); };
 const remoteTip = () => run(bare, "rev-parse", "refs/heads/main");
 
 beforeEach(async () => {
@@ -38,7 +41,7 @@ const amend = async () => {
   const { localGit } = await service();
   const published = run(clone, "rev-parse", "HEAD");
   const status = await localGit(clone, { kind: "status" });
-  const result = await localGit(clone, { kind: "commit", amend: true, message: "Initial, reworded", expected: status.snapshot! });
+  const result = await ack(clone, { kind: "commit", amend: true, message: "Initial, reworded", expected: status.snapshot! });
   return { localGit, published, head: result.head! };
 };
 

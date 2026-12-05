@@ -20,6 +20,12 @@ export const sequence = z.object({
   step: z.object({done: z.number().int(), total: z.number().int()}).nullable(),
   conflicts: z.array(z.object({path, state: conflictState})),
 }).nullable();
+/** A finding of the commit check: what it is, where, never the value (see commit-check.ts). */
+export const finding = z.discriminatedUnion("kind", [
+  z.object({kind: z.literal("secret"), rule: z.string().max(60), path, line: z.number().int().positive().optional()}),
+  z.object({kind: z.literal("large-file"), rule: z.literal("large-file"), path, size: z.number().int().nonnegative()}),
+  z.object({kind: z.literal("protected-branch"), rule: z.literal("protected-branch"), branch: z.string().max(250)}),
+]);
 export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("status")}),
   z.object({kind: z.literal("history")}),
@@ -29,8 +35,11 @@ export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("hunk"), path, staged: z.boolean(), token}),
   z.object({kind: z.literal("stage"), path, staged: z.boolean()}),
   /** `amend` replaces the last commit (keeping its author and date); then the message is optional and the last one is kept. */
-  z.object({kind: z.literal("commit"), message: z.string().trim().min(1).max(8000).optional(), amend: z.boolean().optional(), expected: token, author: author.optional()})
+  /** `acknowledged` is the `check.hash` of the findings the owner confirmed; a commit with findings goes only with the hash of exactly those (0.20). */
+  z.object({kind: z.literal("commit"), message: z.string().trim().min(1).max(8000).optional(), amend: z.boolean().optional(), expected: token, author: author.optional(), acknowledged: token.optional()})
     .refine(value => value.amend === true || value.message !== undefined, {message: "A commit needs a message unless it amends."}),
+  /** What a commit of the index (or its amend) would add that should not go in unnoticed: secrets, large files, a protected branch. */
+  z.object({kind: z.literal("commitCheck"), amend: z.boolean().optional()}),
   z.object({kind: z.literal("compare"), base: revision, head: revision}),
   z.object({kind: z.literal("switch"), branch}),
   z.object({kind: z.literal("branch"), branch, base: revision}),
@@ -105,6 +114,8 @@ export const gitResult = z.object({
   /** What a cleanup deleted, and what it refused. */
   removed: z.object({deleted: z.array(z.string()),
     skipped: z.array(z.object({branch: z.string(), reason: z.enum(["current", "occupied", "default", "protected", "stale", "not-candidate"])}))}).optional(),
+  /** The commit check: the findings and the hash that confirms exactly them (of the findings, the tree to be committed and the amend flag). */
+  check: z.object({findings: z.array(finding), hash: token, truncated: z.boolean().optional()}).optional(),
   /** The stash entries, newest first. */
   stashes: z.array(z.object({hash: revision, message: z.string(), date: z.string()})).optional(),
   /** What an apply or pop did: `applied` is a clean result, `kept` that the entry is still in the list (always after an apply, and after a pop that conflicted). */
@@ -114,4 +125,4 @@ export const gitResult = z.object({
     binary: z.boolean(), current: z.string().nullable(), sha256: token.nullable()}).optional(),
 });
 export type GitResult = z.infer<typeof gitResult>;
-export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict", "stashList", "stashShow", "branchCleanup"]);
+export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict", "stashList", "stashShow", "branchCleanup", "commitCheck"]);

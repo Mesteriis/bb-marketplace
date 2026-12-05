@@ -11,7 +11,8 @@ export function agentAllows(action: GitAction, permission: "none" | "read" | "wr
   if (permission === "none") return false;
   if (reads.has(action.kind)) return true;
   if (permission !== "write" || !agentWrites.has(action.kind)) return false;
-  // The agent's commit is its own: no author of its choosing, and no rewriting of a commit that exists.
-  if (action.kind === "commit" && (action.author || action.amend)) return false;
+  // The agent's commit is its own: no author of its choosing, no rewriting of a commit that exists, and no confirming
+  // the findings of the commit check: that is the owner's to do.
+  if (action.kind === "commit" && (action.author || action.amend || action.acknowledged)) return false;
   return true;
 }

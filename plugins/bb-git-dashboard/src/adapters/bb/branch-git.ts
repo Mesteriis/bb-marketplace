@@ -1,5 +1,5 @@
 import type { GitAction, GitResult } from "../../core/git.ts";
-import { branchFormat, branchRows } from "../../core/merge/branches.ts";
+import { branchFormat, branchRows, protectedBranchNames } from "../../core/merge/branches.ts";
 import type { GitRun } from "./git-process.ts";
 
 export type BranchAction = Extract<GitAction, {kind: "branchRename" | "branchDelete" | "branchCleanup" | "branchCleanupDelete"}>;
@@ -11,7 +11,6 @@ type Removed = NonNullable<GitResult["removed"]>;
 
 const fail = (code: string): never => { throw new Error(code); };
 /** Never offered for cleanup, whatever their state. */
-const protectedNames = new Set(["main", "master", "develop", "trunk"]);
 const safeName = /^[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
 
 async function tipOf(git: GitRun, name: string) {
@@ -50,7 +49,7 @@ async function cleanup(context: Context, current: string | null): Promise<Cleanu
     const isMerged = merged.has(row.name);
     if (!isMerged && !row.gone) continue;
     const reason = row.name === current ? "current" : row.worktree && row.name !== current ? "occupied" : row.name === defaultName ? "default"
-      : protectedNames.has(row.name) ? "protected" : null;
+      : protectedBranchNames.has(row.name) ? "protected" : null;
     if (reason) skipped.push({branch: row.name, reason});
     else candidates.push({branch: row.name, tip: row.target, reason: isMerged ? "merged" : "gone", upstream: row.upstream, unmerged: !isMerged});
   }
