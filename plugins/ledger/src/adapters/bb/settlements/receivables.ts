@@ -3,6 +3,7 @@
 import type { ImportDatabase } from "../import.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { settlementMovesTable } from "./schema.ts";
+import { incomeShares } from "../../../core/settlements/income.ts";
 
 const registerExists = (db: ImportDatabase) =>
   Boolean(db.prepare(`SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='${settlementMovesTable}'`).get());
@@ -70,4 +71,42 @@ export function receivablesOf(db: ImportDatabase) {
   const names = new Map(db.prepare("SELECT id, json_extract(body, '$.name') AS name FROM ledger_registry_records WHERE kind='client'").all()
     .map(row => [String(row.id), String(row.name ?? row.id)]));
   return balances.map(row => ({ clientId: row.clientId, client: names.get(row.clientId) ?? row.clientId, currency: row.currency, minor: row.minor }));
+}
+
+/**
+ * Income without IVA (K1): for each receipt that pays an invoice holding Spanish IVA, the activity's income — the
+ * receipt less the IVA share of what it paid. Empty while no such invoice is issued.
+ */
+export function ivaIncome(db: ImportDatabase, receipts: readonly { account: string; id: string; minor: string }[]) {
+  const result = new Map<string, string>();
+  if (!registerExists(db)) return result;
+  const invoices = readInvoiceCatalog(db).invoices.filter(row => row.baseMinor !== undefined && row.state !== "draft")
+    .map(row => ({ invoiceId: row.id, totalMinor: row.totalMinor, baseMinor: row.baseMinor! }));
+  if (!invoices.length) return result;
+  const wanted = new Set(invoices.map(row => row.invoiceId));
+  const operationOf = new Map(db.prepare("SELECT id, account, operation_id FROM ledger_settlement_payments").all()
+    .map(row => [String(row.id), `${String(row.account)}\u0000${String(row.operation_id)}`]));
+  const moves = db.prepare(`SELECT id, kind, invoice_id, document, minor, reverses FROM ${settlementMovesTable}
+    WHERE kind IN ('payment', 'fee') ORDER BY date, rowid`).all();
+  const reversed = new Set(moves.flatMap(row => row.reverses === null ? [] : [String(row.reverses)]));
+  const byDocument = new Map<string, { operation: string; invoiceId: string; netMinor: bigint; feeMinor: bigint }>();
+  for (const row of moves) {
+    if (row.reverses !== null || reversed.has(String(row.id)) || !wanted.has(String(row.invoice_id))) continue;
+    const document = String(row.document);
+    const legacy = document.startsWith("[") ? JSON.parse(document) as string[] : null;
+    const operation = legacy?.[0] === "bank" ? `${legacy[1]}\u0000${legacy[2]}` : operationOf.get(document);
+    if (!operation) continue;
+    const key = JSON.stringify([document, row.invoice_id]);
+    const entry = byDocument.get(key) ?? { operation, invoiceId: String(row.invoice_id), netMinor: 0n, feeMinor: 0n };
+    if (row.kind === "payment") entry.netMinor -= BigInt(String(row.minor));
+    else entry.feeMinor -= BigInt(String(row.minor));
+    byDocument.set(key, entry);
+  }
+  const shares = incomeShares(invoices, [...byDocument.values()].map(row => ({ ...row, netMinor: row.netMinor.toString(),
+    feeMinor: row.feeMinor.toString() })));
+  for (const receipt of receipts) {
+    const share = shares.get(`${receipt.account}\u0000${receipt.id}`);
+    if (share !== undefined) result.set(`${receipt.account}\u0000${receipt.id}`, (BigInt(receipt.minor) + share).toString());
+  }
+  return result;
 }

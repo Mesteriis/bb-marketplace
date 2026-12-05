@@ -11,6 +11,7 @@ import { movesOf, type Move, type SettlementDocument } from "../../../core/settl
 import type { ImportDatabase } from "../import.ts";
 import { importedInvoiceId, issuedInvoiceId, readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
 import { invoiceTablesDdl } from "../invoices/schema.ts";
+import { fixBillingVat, withoutVat } from "../invoices/billing-vat.ts";
 import {
   advanceOffsetsTable, legacyTermsTable, legacyUnlinksTable, moveOf, paymentUnlinksTable, settlementMovesTable, settlementPaymentsTable, settlementRepairsTable, settlementTablesDdl,
 } from "./schema.ts";
@@ -120,6 +121,8 @@ function writer(db: ImportDatabase, postedAt: string) {
 export function postSettlements(db: ImportDatabase, postedAt: string) {
   openSettlementTables(db);
   const known = new Set(db.prepare(`SELECT DISTINCT base FROM ${settlementMovesTable}`).all().map(row => String(row.base)));
+  // An invoice of a month's calculation issued since the IVA rule gets its IVA fixed before it is posted.
+  fixBillingVat(db, readInvoiceCatalog(db), postedAt);
   const write = writer(db, postedAt);
   let written = 0;
   for (const move of expectedMoves(settlementDocuments(db).documents)) {
@@ -133,9 +136,9 @@ export function postSettlements(db: ImportDatabase, postedAt: string) {
 
 /** «Регистр = пересчёт из документов»: missing, extra, changed moves and invoices paid beyond their amount; repairs nothing. */
 export function checkSettlements(db: ImportDatabase) {
-  const { documents, unassigned } = settlementDocuments(db);
+  const { documents, unassigned, catalog } = settlementDocuments(db);
   const stored = insertionOrder(db);
-  return { ...checkRegister(stored, expectedMoves(documents)), unassigned, moves: stored.length };
+  return { ...checkRegister(stored, expectedMoves(documents)), unassigned, withoutVat: withoutVat(db, catalog), moves: stored.length };
 }
 
 /** The correction a discrepancy needs, as the owner sees it before confirming; the token covers exactly these moves. */

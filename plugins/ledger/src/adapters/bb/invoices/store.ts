@@ -2,7 +2,7 @@
 // document. Issuing and voiding post the settlements register in the same transaction.
 import { isDeepStrictEqual } from "node:util";
 import {
-  invoiceVoid, manualInvoice, manualInvoiceFields, manualView, type InvoiceView, type ManualInvoice, type ManualInvoiceFields,
+  invoiceVoid, lineVatOf, manualInvoice, manualInvoiceFields, manualView, type InvoiceView, type ManualInvoice, type ManualInvoiceFields,
 } from "../../../core/invoices/model.ts";
 import { reconciliationInvoiceNumber } from "../../../core/reconciliation/invoice.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
@@ -13,7 +13,7 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { postSettlements, openSettlementTables, storedMoves } from "../settlements/register.ts";
 import { manualInvoiceClaim } from "./claims.ts";
-import { manualInvoiceId } from "./catalog.ts";
+import { domesticClients, manualInvoiceId } from "./catalog.ts";
 import { invoiceFilesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
 
 type Actor = { id: string };
@@ -41,7 +41,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
     return row ? invoiceVoid.parse(JSON.parse(String(row.body))) : null;
   }
   function view(invoice: ManualInvoice): InvoiceView {
-    return manualView(invoice, voidOf(invoice.id), files.all(invoice.id).length);
+    return manualView(invoice, voidOf(invoice.id), files.all(invoice.id).length, domesticClients(db)(invoice.fields.clientId));
   }
   function required(id: string) {
     const invoice = find(id);
@@ -74,7 +74,9 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
     }
   }
 
-  const issueToken = (invoice: ManualInvoice) => sha256(JSON.stringify(["invoice-issue-v1", invoice.id, invoice.revision, invoice.fields]));
+  // The token covers what the preview showed, including the IVA the client's type gives.
+  const issueToken = (invoice: ManualInvoice) => sha256(JSON.stringify(["invoice-issue-v2", invoice.id, invoice.revision, invoice.fields,
+    lineVatOf(invoice, domesticClients(db)(invoice.fields.clientId))]));
   const voidToken = (invoice: ManualInvoice, on: string, reason: string) =>
     sha256(JSON.stringify(["invoice-void-v1", invoice.id, invoice.revision, on, reason.trim()]));
 
@@ -137,7 +139,9 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         if (issueToken(invoice) !== token) throw new SettlementError("conflict", "Предпросмотр выпуска устарел: посмотрите его снова.");
         if (invoice.state === "issued") return view(invoice);
         validate(invoice.fields, id);
-        const issued = manualInvoice.parse({ ...invoice, state: "issued", issuedAt: now(), issuedBy: actor.id });
+        // The IVA of each line is fixed now: a later change of the client's type does not touch an issued invoice.
+        const issued = manualInvoice.parse({ ...invoice, state: "issued", issuedAt: now(), issuedBy: actor.id,
+          vat: lineVatOf(invoice, domesticClients(db)(invoice.fields.clientId)) });
         rewrite.run(issued.state, JSON.stringify(issued), id);
         postSettlements(db, now());
         return view(issued);

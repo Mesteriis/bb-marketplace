@@ -78,7 +78,10 @@ export function verifyConfirmedPayments(db: ImportDatabase) {
       invoice.archive === row.archive && invoice.year === row.year && invoice.number === row.number &&
       payment.netMinor === row.net_minor && payment.netMinor === operation.minor && BigInt(payment.netMinor) > 0n &&
       payment.feeMinor === row.fee_minor && token === row.token &&
-      balance.currency === original.currency && balance.currency === operation.currency && balance.totalMinor === original.minor);
+      balance.currency === original.currency && balance.currency === operation.currency);
+    const split = terms.get(`${String(row.account)}\u0000${String(row.id)}`);
+    // After K1 the amount is the register's: the calculation's total and, for a Spanish client, its IVA.
+    requireIntegrity(split ? BigInt(balance.totalMinor) >= BigInt(original.minor) : balance.totalMinor === original.minor);
     if (issued) {
       requireIntegrity(selection && issued.contractId === selection.contractId &&
         hasAutonomo.get(selection.clientId, selection.contractId, operation.account, operation.currency));
@@ -87,7 +90,6 @@ export function verifyConfirmedPayments(db: ImportDatabase) {
       requireIntegrity(Boolean(hasSettlement.get(selection.clientId, selection.contractId, operation.account, operation.currency)));
     }
     const invoiceKey = JSON.stringify([invoice.archive, invoice.year, invoice.number]);
-    const split = terms.get(`${String(row.account)}\u0000${String(row.id)}`);
     if (split) {
       // Linked after K1: the rest came from the settlements register and the receipt above it became an advance.
       const covered = BigInt(payment.netMinor) + BigInt(payment.feeMinor);

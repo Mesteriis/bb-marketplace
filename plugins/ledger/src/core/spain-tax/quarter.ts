@@ -32,6 +32,8 @@ export type VatSale = {
   id: string; number: string; date: string; client: VatClient | null; currency: string; minor: string;
   /** A manual invoice's line regime when it is not «by the client»; absent — by the client's type in the registry. */
   treatment?: "domestic" | "eu_b2b" | "non_eu";
+  /** The IVA the invoice itself charges on this base (fixed at issue); absent — 21 % counted here. */
+  quotaMinor?: string;
 };
 /** The result of a filed 303 (casilla 71) and the earlier credit still pending after it (casilla 87). */
 export type FiledVat = { year: number; quarter: number; resultMinor: string; pendingMinor: string };
@@ -80,7 +82,7 @@ function saleRow(sale: VatSale): VatRow {
     : sale.client ? clientTreatment(sale.client) : { kind: "unknown" as const, warning: null };
   switch (treatment.kind) {
     case "domestic":
-      return { ...base, treatment: "domestic", outputMinor: quotaOf(BigInt(sale.minor)).toString(), boxes: ["07", "09"], note: treatment.warning };
+      return { ...base, treatment: "domestic", outputMinor: sale.quotaMinor ?? quotaOf(BigInt(sale.minor)).toString(), boxes: ["07", "09"], note: treatment.warning };
     case "eu_b2b":
       return { ...base, treatment: "eu_b2b", boxes: ["59"], country: sale.client?.country ?? countryOfVatNumber(sale.client?.taxId) };
     case "non_eu":

@@ -7,7 +7,8 @@ import type { MetricItem } from "../kit/metrics.tsx";
 export type SettlementMove = { id: string; date: string; kind: MoveKind; invoiceId: string | null; document: string; minor: string;
   currency: string; reverses: string | null };
 export type ClientBalance = { currency: string; minor: string; advanceMinor: string };
-export type RegisterCheck = { ok: boolean; missing: string[]; extra: string[]; changed: string[]; unassigned: string[]; moves: number };
+export type RegisterCheck = { ok: boolean; missing: string[]; extra: string[]; changed: string[]; negative?: string[]; unassigned: string[];
+  withoutVat?: string[]; moves: number };
 
 const sources: Record<InvoiceView["source"], string> = { issued: "Расчёт месяца", imported: "MacTower", manual: "Ручной" };
 const kinds: Record<MoveKind, string> = {

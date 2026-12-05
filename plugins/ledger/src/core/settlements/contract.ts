@@ -70,7 +70,9 @@ const check = z.strictObject({
   /** Invoices paid beyond their amount. */
   negative: z.array(z.string()),
   /** Invoices carried over whose archive no contract claims: not posted. */
-  unassigned: z.array(z.string()), moves: z.int().nonnegative(),
+  unassigned: z.array(z.string()),
+  /** Invoices to Spanish clients issued before IVA entered the total (never recalculated). */
+  withoutVat: z.array(z.string()), moves: z.int().nonnegative(),
 });
 const invoiceCard = z.strictObject({ invoice: invoiceView, restMinor: z.string().nullable(), moves: z.array(move) });
 const fileInput = z.strictObject({ name: z.string().trim().min(1).max(255).regex(/^[^/\\\x00-\x1f\x7f]+$/u), contentBase64: z.base64().min(4).max(14_000_000) });

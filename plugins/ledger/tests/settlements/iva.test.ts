@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { test, type TestContext } from "node:test";
+import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
+import { createTimeStore } from "../../src/adapters/bb/time/store.ts";
+import { settlementStand } from "./fixture.ts";
+import { legacyArchive, seedLegacy } from "./legacy-seed.ts";
+
+const spanish = { kind: "client", id: "client", businessId: "biz", name: "Cliente sintético", country: "ES", taxId: "B99999999", taxKind: "es_business" };
+
+async function spanishStand(t: TestContext, receipts: { id: string; date: string; amount: string }[]) {
+  const stand = await settlementStand(t, receipts, "2026-12-21T10:00:00Z");
+  await stand.call("registry.update", spanish);
+  return stand;
+}
+
+function incomeRows(view: unknown): { id: string; minor: string }[] {
+  const found: { id: string; minor: string }[][] = [];
+  (function walk(value: unknown) {
+    if (!value || typeof value !== "object") return;
+    const record = value as Record<string, any>;
+    if (record.sources?.income?.rows) found.push(record.sources.income.rows);
+    for (const child of Object.values(record)) walk(child);
+  })(view);
+  return found.flat().map(({ id, minor }) => ({ id, minor }));
+}
+
+test("счёт с IVA 21 %: строка — база 1 000,00, ставка и IVA 210,00; итог и долг 1 210,00; оплата 1 210,00 закрывает без аванса; 303 — база и квота; доход 130 — 1 000,00", async t => {
+  const { call, issue, pay, account } = await spanishStand(t, [{ id: "r1", date: "2026-12-10", amount: "1210.00" }]);
+  const invoice = await issue("301", "2026-12-04", [{ description: "Консультации", minor: "100000", vat: "domestic" }]);
+  assert.deepEqual([invoice.totalMinor, invoice.baseMinor, invoice.lines[0].rate, invoice.lines[0].vatMinor], ["121000", "100000", "21", "21000"]);
+  assert.deepEqual(await call("settlements.proposeAllocation", { operation: { account, id: "r1" }, clientId: "client", contractId: "deal", feeMinor: "0" }),
+    { allocations: [{ invoiceId: invoice.id, minor: "121000" }], advanceMinor: "0" });
+  await pay("r1", [{ invoiceId: invoice.id, minor: "121000" }]);
+  assert.deepEqual(await call("settlements.balances"), [{ clientId: "client", contractId: "deal", currency: "EUR", minor: "0", advanceMinor: "0" }]);
+  const quarter = await call("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(quarter.rows.filter((row: any) => row.kind === "sale").map((row: any) => [row.treatment, row.baseMinor, row.outputMinor, row.boxes]),
+    [["domestic", "100000", "21000", ["07", "09"]]]);
+  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", minor: "100000" }]);
+});
+
+test("частичные оплаты 605,00 + 605,00 счёта 1 210,00 — доход по 500,00; ставка 10 % — IVA 10 %; ставка фиксируется при выпуске", async t => {
+  const { call, issue, pay } = await spanishStand(t, [{ id: "r1", date: "2026-12-10", amount: "605.00" }, { id: "r2", date: "2026-12-12", amount: "605.00" }]);
+  const invoice = await issue("302", "2026-12-04", [{ description: "Работы", minor: "100000" }]);
+  // A «by the client» line of a Spanish client takes 21 % at issue.
+  assert.deepEqual([invoice.totalMinor, invoice.lines[0].rate], ["121000", "21"]);
+  await pay("r1", [{ invoiceId: invoice.id, minor: "60500" }]);
+  await pay("r2", [{ invoiceId: invoice.id, minor: "60500" }]);
+  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", minor: "50000" }, { id: "r2", minor: "50000" }]);
+  const reduced = await issue("303", "2026-12-05", [{ description: "Книги", minor: "10000", vat: "domestic", rate: "10" } as never]);
+  assert.deepEqual([reduced.totalMinor, reduced.lines[0].vatMinor], ["11000", "1000"]);
+  // The client's type changes later: the issued invoices keep their IVA.
+  await call("registry.update", { ...spanish, country: "DE", taxId: "DE999999999", taxKind: "eu_business" });
+  assert.equal((await call("invoices.get", { id: invoice.id })).invoice.totalMinor, "121000");
+});
+
+test("счёт из расчёта месяца, выпущенный после правила, — с IVA в итоге; прежние и перенесённые — без пересчёта, в диагностике", async t => {
+  const stand = await spanishStand(t, []);
+  const { call, bb, account } = stand;
+  await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
+    importedArchive: legacyArchive });
+  const db = bb.storage.database() as unknown as ImportDatabase;
+  seedLegacy(db, "deal", account, "mactower");
+  for (const row of [
+    { kind: "contractVersion", id: "deal-v1", contractId: "deal", version: 1, startsOn: "2026-11-01", source: "Синтетические условия" },
+    { kind: "project", id: "proj", clientId: "client", name: "Синтетический проект" },
+    { kind: "rate", id: "rate", contractId: "deal", projectId: "proj", minor: "4500", currency: "EUR", unit: "hour",
+      source: "Синтетическая ставка", startsOn: "2026-11-01", endsBefore: null },
+  ]) await call("registry.add", row);
+  createTimeStore(db).insert({ id: "w1", source: "manual", sourceId: null, state: "submitted", remoteId: null,
+    target: { projectId: "proj", contractId: "deal", taskId: "task", jira: null }, startedAt: "2026-11-12T08:00:00Z", seconds: 7200, comment: "" });
+  const preview = await call("billing.preview", { contractId: "deal", month: "2026-11", compensations: [] });
+  const saved = await call("billing.close", { contractId: "deal", month: "2026-11", compensations: [], expectedVersion: 0, expectedDigest: preview.digest });
+  await call("billing.attach", { contractId: "deal", month: "2026-11", version: saved.version, kind: "issued", name: "401.pdf", number: "401",
+    issuedOn: "2026-12-01", channel: "Makosh Ledger", reference: "REF-401", contentBase64: Buffer.from("%PDF-1.4\n%x\n").toString("base64") });
+  const fresh = (await call("invoices.get", { id: "ledger:deal:2026-11:1" })).invoice;
+  assert.deepEqual([fresh.totalMinor, fresh.baseMinor, fresh.lines[0].vatMinor], ["10890", "9000", "1890"]);
+  const check = await call("settlements.check");
+  assert.equal(check.ok, true);
+  assert.deepEqual(check.withoutVat, ["ledger:deal:2026-10:1", "ledger:deal:2026-09:1", "ledger:deal:2026-08:1", "ledger:deal:2026-07:1",
+    "ledger:deal:2026-06:1", `imported:${legacyArchive}:2026:3`, `imported:${legacyArchive}:2026:2`, `imported:${legacyArchive}:2026:1`]);
+  // 5 100,00 of the earlier invoices as they were, plus 108,90 of the new one.
+  assert.deepEqual((await call("settlements.balances")).map((row: any) => row.minor), ["520890"]);
+  void randomUUID;
+});
+
+test("пределы: строка и итог не больше 999 999 999,99; не больше 100 строк; максимум проходит через все ответы", async t => {
+  const { call, issue, pay } = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "999999999.99" }], "2026-12-21T10:00:00Z");
+  const fields = { clientId: "client", contractId: "deal", number: "501", issuedOn: "2026-12-01", period: null, currency: "EUR", note: "" };
+  const line = (minor: string, extra = {}) => ({ description: "Работы", minor, vat: "client", ...extra });
+  for (const lines of [[line("100000000000")], [line("99999999999"), line("1")], Array.from({ length: 101 }, () => line("1")),
+    [line("90000000000", { vat: "domestic" })]]) {
+    await assert.rejects(call("invoices.createDraft", { requestId: randomUUID(), fields: { ...fields, lines } }), { code: "invalid" });
+  }
+  const max = await issue("502", "2026-12-01", [line("99999999999")]);
+  await pay("r1", [{ invoiceId: max.id, minor: "99999999999" }]);
+  assert.equal((await call("invoices.get", { id: max.id })).restMinor, "0");
+  assert.equal((await call("settlements.moves", { clientId: "client" })).moves.length, 2);
+  assert.deepEqual((await call("settlements.balances")).map((row: any) => row.minor), ["0"]);
+  await call("forecast.view");
+  await call("cashflow.view");
+});

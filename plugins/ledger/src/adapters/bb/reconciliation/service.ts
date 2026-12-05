@@ -235,7 +235,8 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     const state = registered(invoice, invoiceKey);
     if (!state) return invoiceBalance(invoice, payments);
     const rest = state.restMinor > 0n ? state.restMinor : 0n;
-    return { currency: invoice.currency, totalMinor: invoice.minor, paidMinor: (BigInt(invoice.minor) - rest).toString(),
+    // The register's amount: with Spanish IVA it is the base and the IVA.
+    return { currency: invoice.currency, totalMinor: state.totalMinor.toString(), paidMinor: (state.totalMinor - rest).toString(),
       netMinor: state.netMinor.toString(), feeMinor: state.feeMinor.toString(), remainingMinor: state.restMinor.toString() };
   }
 
@@ -271,7 +272,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
       terms = legacySplit(state.invoiceId, state.restMinor, BigInt(operation.minor) + BigInt(feeMinor));
       if (BigInt(feeMinor) > BigInt(terms.allocatedMinor)) throw new ReconciliationError("Комиссия больше суммы, которую берёт счёт.");
       const remaining = state.restMinor - BigInt(terms.allocatedMinor);
-      balance = { currency: invoice.currency, totalMinor: invoice.minor, paidMinor: (BigInt(invoice.minor) - remaining).toString(),
+      balance = { currency: invoice.currency, totalMinor: state.totalMinor.toString(), paidMinor: (state.totalMinor - remaining).toString(),
         netMinor: (state.netMinor + BigInt(terms.allocatedMinor) - BigInt(feeMinor)).toString(),
         feeMinor: (state.feeMinor + BigInt(feeMinor)).toString(), remainingMinor: remaining.toString() };
     } else {

@@ -22,7 +22,7 @@ test("копия 3e82031c восстанавливается без регист
   assert.deepEqual(tables.map(table => preview(db, old)[table]), [0, 0, 0, 0, 0, 0, 0]);
   restore(db, old);
   assert.deepEqual(await call("settlements.balances"), [{ clientId: "client", contractId: "deal", currency: "EUR", minor: "510000", advanceMinor: "0" }]);
-  assert.deepEqual(await call("settlements.check"), { ok: true, missing: [], extra: [], changed: [], negative: [], unassigned: [], moves: 13 });
+  assert.deepEqual(await call("settlements.check"), { ok: true, missing: [], extra: [], changed: [], negative: [], unassigned: [], withoutVat: [], moves: 13 });
 });
 
 test("новая копия несёт ручные счета, платежи, отвязки, зачёты и регистр; восстановление не добавляет движений", async t => {

@@ -2,10 +2,13 @@
 // (`ledger_billing_documents`), carried over from MacTower (`imported_invoices`) and manual (`ledger_invoices`). Read
 // only; a missing table is no data.
 import { calculationTotal } from "../../../core/billing/calculation.ts";
-import { invoiceVoid, manualInvoice, manualView, periodEnd, type InvoiceView, type ManualInvoice } from "../../../core/invoices/model.ts";
+import {
+  billingVat, invoiceVoid, manualInvoice, manualView, periodEnd, type InvoiceView, type ManualInvoice,
+} from "../../../core/invoices/model.ts";
 import { openBillingStore } from "../billing/store.ts";
+import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
 import type { ImportDatabase } from "../import.ts";
-import { invoiceFilesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
+import { invoiceFilesTable, invoicesTable, invoiceVatTable, invoiceVoidsTable } from "./schema.ts";
 
 const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
@@ -14,6 +17,18 @@ const monthText = (month: string) => `${month.slice(5, 7)}.${month.slice(0, 4)}`
 export const issuedInvoiceId = (key: { contractId: string; month: string; version: number }) => `ledger:${key.contractId}:${key.month}:${key.version}`;
 export const importedInvoiceId = (key: { archive: string; year: number; number: number | string }) => `imported:${key.archive}:${key.year}:${key.number}`;
 export const manualInvoiceId = (id: string) => `manual:${id}`;
+
+/** Whether a client is Spanish for IVA (domestic treatment by its type in the registry). */
+export function domesticClients(db: ImportDatabase) {
+  if (!tableExists(db, "ledger_registry_records")) return () => false;
+  const clients = new Map(db.prepare("SELECT id, body FROM ledger_registry_records WHERE kind='client'").all().map(row => {
+    const body = JSON.parse(String(row.body)) as Record<string, unknown>;
+    const text = (value: unknown) => typeof value === "string" && value ? value : undefined;
+    return [String(row.id), clientTreatment({ id: String(row.id), name: "", country: text(body.country), taxId: text(body.taxId),
+      taxKind: text(body.taxKind) as VatClient["taxKind"] }).kind === "domestic"];
+  }));
+  return (clientId: string) => clients.get(clientId) ?? false;
+}
 
 /** Contracts of the registry: their client and the MacTower archive each claims. */
 function contracts(db: ImportDatabase) {
@@ -42,6 +57,8 @@ export type InvoiceCatalog = {
 export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
   const registry = contracts(db);
   const invoices: InvoiceView[] = [];
+  const vatRows = new Map(tableExists(db, invoiceVatTable) ? db.prepare(`SELECT invoice_id, body FROM ${invoiceVatTable}`).all()
+    .map(row => [String(row.invoice_id), billingVat.parse(JSON.parse(String(row.body)))]) : []);
   if (tableExists(db, "ledger_billing_documents")) {
     const billing = openBillingStore(db);
     const files = new Map<string, number>();
@@ -65,11 +82,15 @@ export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
       const replacement = next && next[1].contractId === contractId && next[1].month === month && typeof next[1].body.issuedOn === "string"
         ? { id: next[0], on: next[1].body.issuedOn < issuedOn ? issuedOn : next[1].body.issuedOn,
           reason: `Заменён счётом № ${String(next[1].body.number ?? "")} по версии ${next[1].version}` } : null;
+      const vat = vatRows.get(id);
       invoices.push({ id, source: "issued", clientId: registry.clientOf(contractId), contractId, number: String(body.number ?? ""),
-        year: Number(issuedOn.slice(0, 4)), issuedOn, dated: "issued", period: month, currency: total.currency, totalMinor: total.minor,
+        year: Number(issuedOn.slice(0, 4)), issuedOn, dated: "issued", period: month, currency: total.currency,
+        totalMinor: vat ? (BigInt(vat.baseMinor) + BigInt(vat.vatMinor)).toString() : total.minor,
         state: replacement ? "void" : "issued", voided: replacement,
-        lines: [{ description: `Расчёт за ${monthText(month)}`, minor: total.minor, vat: "client" }],
-        note: null, files: files.get(id) ?? 0, revision: version, ...replacement ? { replacedBy: replacement.id } : {} });
+        lines: [{ description: `Расчёт за ${monthText(month)}`, minor: total.minor, vat: vat ? "domestic" : "client",
+          ...vat ? { rate: vat.rate, vatMinor: vat.vatMinor } : {} }],
+        note: null, files: files.get(id) ?? 0, revision: version, ...replacement ? { replacedBy: replacement.id } : {},
+        ...vat ? { baseMinor: vat.baseMinor } : {} });
     }
   }
   if (tableExists(db, "imported_invoices")) {
@@ -84,6 +105,7 @@ export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
     }
   }
   const manual = new Map<string, ManualInvoice>();
+  const domestic = domesticClients(db);
   if (tableExists(db, invoicesTable)) {
     const voids = new Map(db.prepare(`SELECT invoice_id, body FROM ${invoiceVoidsTable}`).all()
       .map(row => [String(row.invoice_id), invoiceVoid.parse(JSON.parse(String(row.body)))]));
@@ -92,7 +114,7 @@ export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
     for (const row of db.prepare(`SELECT id, body FROM ${invoicesTable} ORDER BY id`).all()) {
       const invoice = manualInvoice.parse(JSON.parse(String(row.body)));
       manual.set(manualInvoiceId(invoice.id), invoice);
-      invoices.push(manualView(invoice, voids.get(invoice.id) ?? null, files.get(invoice.id) ?? 0));
+      invoices.push(manualView(invoice, voids.get(invoice.id) ?? null, files.get(invoice.id) ?? 0, domestic(invoice.fields.clientId)));
     }
   }
   invoices.sort((a, b) => b.issuedOn.localeCompare(a.issuedOn) || b.number.localeCompare(a.number, "ru", { numeric: true }) || a.id.localeCompare(b.id));
