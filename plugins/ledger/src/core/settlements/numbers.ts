@@ -5,6 +5,8 @@
 // chooses «Ledger», «imported» or «both» (two different invoices), and the choice stays until a new one.
 
 import { reconciliationInvoiceNumber } from "../reconciliation/invoice.ts";
+import { checkRegister, registerState, type StoredMove } from "./corrections.ts";
+import type { Move } from "./posting.ts";
 
 export type NumberChoice = "ledger" | "imported" | "both";
 export const numberChoices = ["ledger", "imported", "both"] as const;
@@ -64,4 +66,34 @@ export function numberIdentity(invoices: readonly NumberedInvoice[], decisions: 
     }
   }
   return { replaced, held, duplicates, conflicts };
+}
+
+/** The moves a word on a pair posts: the two invoices' own and every payment or offset that touches either of them. */
+export function decisionFilter(stored: readonly Move[], expected: readonly Move[], pair: ReadonlySet<string>) {
+  const invoiceLayer = (move: Move) => move.kind === "invoice" || move.kind === "void";
+  const ours = (move: Move) => move.invoiceId !== null && pair.has(move.invoiceId);
+  // Payments and offsets standing on either invoice; an invoice's void names its replacement, so it counts by its invoice.
+  const touching = new Set([...expected, ...stored].filter(move => ours(move) && !invoiceLayer(move)).map(move => move.document));
+  return (_base: string, move: Move) => ours(move) || (!invoiceLayer(move) && touching.has(move.document));
+}
+
+/**
+ * Discrepancies of the same client or contract that wait for the owner's correction outside the pair: while there are
+ * any, a word on the pair is refused (its moves would stand beside unposted ones and could leave a negative rest).
+ * `expected` — the moves as the documents give them now, before the word.
+ */
+export function waitingBesidePair(stored: readonly StoredMove[], expected: readonly Move[], pair: ReadonlySet<string>,
+  scope: { clientId: string | null; contractId: string }) {
+  const own = decisionFilter(stored, expected, pair);
+  const check = checkRegister(stored, expected);
+  const state = registerState(stored);
+  const want = new Map(expected.map(move => [move.id, move]));
+  const inScope = (move: Move) => move.contractId === scope.contractId || (scope.clientId !== null && move.clientId === scope.clientId);
+  const bases = [...check.missing, ...check.changed, ...check.extra].filter(base => {
+    const move = want.get(base) ?? state.get(base)?.current ?? null;
+    const current = state.get(base)?.current ?? null;
+    return [move, current].some(row => row !== null && inScope(row) && !own(base, row));
+  });
+  const negative = check.negative.filter(id => !pair.has(id) && stored.some(move => move.invoiceId === id && inScope(move)));
+  return [...bases, ...negative];
 }

@@ -8,6 +8,7 @@ import type { openExpenseStore } from "../expenses/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { createReconciliation } from "../reconciliation/service.ts";
 import type { createTaxArchiveStore } from "../tax-archive/store.ts";
+import { receiptJson, warnMalformedReceipts } from "../reconciliation/receipt-json.ts";
 
 export type QuarterSources = {
   expenses: Pick<ReturnType<typeof openExpenseStore>, "list" | "readOriginals">;
@@ -111,13 +112,14 @@ export function quarterSnapshot(db: ImportDatabase, sources: QuarterSources, act
   // counts for the package of the contract whose settlement account is in the request.
   const ownAccounts = db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_owner_accounts'").get()
     && db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_registry_records'").get();
+  if (ownAccounts) warnMalformedReceipts(db, "ledger_bank_payments");
   const elsewhere = ownAccounts ? db.prepare(`
     SELECT b.account, b.id, b.date, b.currency, b.description, p.net_minor, p.fee_minor, p.archive, p.year, p.number
     FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id)
     JOIN ledger_owner_accounts a ON a.id=b.account AND a.origin='owner'
     WHERE b.date>=? AND b.date<? AND ${legacyStandingSql(db, "p")} AND EXISTS (SELECT 1 FROM ledger_registry_records s WHERE s.kind='settlement'
-      AND json_extract(s.body, '$.clientId')=json_extract(p.receipt, '$.selection.clientId')
-      AND json_extract(s.body, '$.contractId')=json_extract(p.receipt, '$.selection.contractId')
+      AND json_extract(s.body, '$.clientId')=json_extract(${receiptJson("p")}, '$.selection.clientId')
+      AND json_extract(s.body, '$.contractId')=json_extract(${receiptJson("p")}, '$.selection.contractId')
       AND json_extract(s.body, '$.accountId')=?)
     ORDER BY b.date, b.account, b.id
   `) : null;

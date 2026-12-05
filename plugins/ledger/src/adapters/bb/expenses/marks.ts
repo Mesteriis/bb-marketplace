@@ -5,6 +5,7 @@ import {
 import type { ImportDatabase } from "../import.ts";
 import { manualClaims } from "./manual-claims.ts";
 import { legacyStandingSql } from "../settlements/legacy.ts";
+import { receiptJson, warnMalformedReceipts } from "../reconciliation/receipt-json.ts";
 
 /** The receipt confirmations of earlier versions. Kept verbatim: backups fingerprint this DDL. */
 export const legacyCompensationsTable = `CREATE TABLE IF NOT EXISTS ledger_confirmed_compensations (
@@ -85,11 +86,12 @@ export function openExpenseMarks(db: ImportDatabase) {
       }
     }
     if (tableExists(db, "ledger_bank_payments")) {
-      for (const row of db.prepare(`SELECT json_extract(p.receipt, '$.issued.contractId') AS contract,
-          json_extract(p.receipt, '$.issued.month') AS month, json_extract(p.receipt, '$.issued.version') AS version,
-          max(b.date) AS date, min(CAST(json_extract(p.receipt, '$.balance.remainingMinor') AS INTEGER)) AS remaining
+      warnMalformedReceipts(db, "ledger_bank_payments");
+      for (const row of db.prepare(`SELECT json_extract(${receiptJson("p")}, '$.issued.contractId') AS contract,
+          json_extract(${receiptJson("p")}, '$.issued.month') AS month, json_extract(${receiptJson("p")}, '$.issued.version') AS version,
+          max(b.date) AS date, min(CAST(json_extract(${receiptJson("p")}, '$.balance.remainingMinor') AS INTEGER)) AS remaining
         FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id)
-        WHERE json_type(p.receipt, '$.issued')='object' AND ${legacyStandingSql(db, "p")} GROUP BY contract, month, version`).all()) {
+        WHERE json_type(${receiptJson("p")}, '$.issued')='object' AND ${legacyStandingSql(db, "p")} GROUP BY contract, month, version`).all()) {
         const key = JSON.stringify([row.contract, row.month, Number(row.version)]);
         if (row.date !== null && Number(row.remaining) <= 0 && !paid.has(key)) paid.set(key, String(row.date));
       }

@@ -11,6 +11,7 @@ import { invoiceCounts } from "../settlements/receivables.ts";
 import type { LedgerScope } from "../access/index.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { createOwnerRpc } from "./owner-rpc.ts";
+import { receiptJson, warnMalformedReceipts } from "../reconciliation/receipt-json.ts";
 
 export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRpc>, db: ImportDatabase,
   accounting: AccountingContext, timeZone: string, permitted: (scope: LedgerScope) => boolean,
@@ -101,20 +102,22 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
   });
   function confirmedInsights(binding: Settlement, importedArchive: string | null, issuedArchive: string) {
     const { accountId, clientId, contractId, currency, contour } = binding;
+    warnMalformedReceipts(db, "ledger_bank_payments");
+    warnMalformedReceipts(db, "ledger_bank_non_invoice");
     const rows = db.prepare(`SELECT substr(b.date, 1, 7) AS period, b.minor
       FROM ledger_bank_operations b
       LEFT JOIN ledger_bank_payments p USING(account,id)
       LEFT JOIN ledger_bank_non_invoice n USING(account,id)
       LEFT JOIN ledger_tax_planning_bank_matches t ON t.account=b.account AND t.operation_id=b.id
       WHERE b.currency=? AND (
-        (((p.archive=? AND json_type(p.receipt, '$.issued') IS NULL)
-          OR (p.archive=? AND json_type(p.receipt, '$.issued')='object'))
-          AND json_extract(p.receipt, '$.selection.clientId')=? AND json_extract(p.receipt, '$.selection.contractId')=?
+        (((p.archive=? AND json_type(${receiptJson("p")}, '$.issued') IS NULL)
+          OR (p.archive=? AND json_type(${receiptJson("p")}, '$.issued')='object'))
+          AND json_extract(${receiptJson("p")}, '$.selection.clientId')=? AND json_extract(${receiptJson("p")}, '$.selection.contractId')=?
           AND ${legacyStandingSql(db, "p")})
         OR EXISTS (SELECT 1 FROM ledger_settlement_payments sp WHERE sp.account=b.account AND sp.operation_id=b.id
           AND json_extract(sp.body, '$.clientId')=? AND json_extract(sp.body, '$.contractId')=?
           AND NOT EXISTS (SELECT 1 FROM ledger_settlement_unlinks su WHERE su.payment_id=sp.id))
-        OR (b.account=? AND json_extract(n.receipt, '$.selection.clientId')=? AND json_extract(n.receipt, '$.selection.contractId')=?)
+        OR (b.account=? AND json_extract(${receiptJson("n")}, '$.selection.clientId')=? AND json_extract(${receiptJson("n")}, '$.selection.contractId')=?)
         OR (b.account=? AND ?='autonomo' AND t.account IS NOT NULL))
       ORDER BY period`).all(currency, importedArchive, contour === "autonomo" ? issuedArchive : null,
         clientId, contractId, clientId, contractId, accountId, clientId, contractId, accountId, contour);

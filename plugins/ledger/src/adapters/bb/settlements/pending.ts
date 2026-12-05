@@ -27,5 +27,13 @@ export function settlementWarning(db: ImportDatabase): string | null {
   }
 }
 
+/** «1 расхождение», «3 расхождения», «5 расхождений» (11–14 — «расхождений»). */
+export function discrepancies(count: number) {
+  const tens = count % 100;
+  const ones = count % 10;
+  const word = tens >= 11 && tens <= 14 ? "расхождений" : ones === 1 ? "расхождение" : ones >= 2 && ones <= 4 ? "расхождения" : "расхождений";
+  return `${count} ${word}`;
+}
+
 export const warningText = (pending: number) =>
-  `Взаиморасчёты не сверены: ${pending} расхождений — цифры могут быть неверны. Исправление — в «Счета» → «Документы и взаиморасчёты».`;
+  `Взаиморасчёты не сверены: ${discrepancies(pending)} — цифры могут быть неверны. Исправление — в «Счета» → «Документы и взаиморасчёты».`;

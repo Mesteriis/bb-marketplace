@@ -8,7 +8,7 @@ import {
 import { SettlementError } from "../../../core/settlements/payment.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { movesOf, retiredDocuments, type Move, type SettlementDocument } from "../../../core/settlements/posting.ts";
-import { numberIdentity, numberKey, type NumberChoice } from "../../../core/settlements/numbers.ts";
+import { decisionFilter, numberIdentity, numberKey, waitingBesidePair, type NumberChoice } from "../../../core/settlements/numbers.ts";
 import type { ImportDatabase } from "../import.ts";
 import { importedInvoiceId, issuedInvoiceId, readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
 import { invoiceTablesDdl } from "../invoices/schema.ts";
@@ -194,16 +194,21 @@ export function previewNumberDecision(db: ImportDatabase, input: { contractId: s
   const key = numberKey(input.contractId, input.year, input.number);
   const conflict = settlementDocuments(db).conflicts.find(row => numberKey(row.contractId, row.year, row.number) === key);
   if (!conflict) throw new SettlementError("not_found", "Конфликта номеров для этого счёта нет.");
+  const stored = insertionOrder(db);
+  // Every invoice of the number: the Ledger one and each carried over with it.
+  const pair = new Set(settlementDocuments(db).conflicts.filter(row => numberKey(row.contractId, row.year, row.number) === key)
+    .flatMap(row => [row.ledger.id, row.imported.id]));
+  // Another discrepancy of the client or contract waiting for the owner comes first, as for posting.
+  const now = settlementDocuments(db).documents;
+  const clientId = now.flatMap(row => row.kind === "invoice" && pair.has(row.id) && row.scope ? [row.scope.clientId] : [])[0] ?? null;
+  if (waitingBesidePair(stored, expectedMoves(now), pair, { clientId, contractId: conflict.contractId }).length) {
+    throw new SettlementError("conflict", "По этому клиенту ждёт исправления другое расхождение: сначала проведите исправление, потом решение по номеру.");
+  }
   const choices = new Map([...numberDecisions(db)].map(([saved, row]) => [saved, row.choice]));
   choices.set(key, input.choice);
   const { documents } = settlementDocuments(db, undefined, choices);
-  const stored = insertionOrder(db);
   const expected = expectedMoves(documents);
-  const pair = new Set([conflict.ledger.id, conflict.imported.id]);
-  // The two invoices' own moves and every payment or offset that touches either of them.
-  const touching = new Set([...expected, ...stored].filter(move => move.invoiceId !== null && pair.has(move.invoiceId)).map(move => move.document));
-  const { steps, moves } = correctionsOf(stored, expected, on, "number", retiredDocuments(documents),
-    (_base, move) => (move.invoiceId !== null && pair.has(move.invoiceId)) || touching.has(move.document));
+  const { steps, moves } = correctionsOf(stored, expected, on, "number", retiredDocuments(documents), decisionFilter(stored, expected, pair));
   return { conflict, key, steps, moves, token: sha256(JSON.stringify(["number-decision-v1", key, input.choice, on, moves])) };
 }
 

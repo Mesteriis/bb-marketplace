@@ -80,6 +80,30 @@ test("конфликт номеров: перенесённый № 6 (400,00) �
   await assert.rejects(call("settlements.previewNumber", { contractId: "deal", year: 2026, number: "950", choice: "both" }), { code: "not_found" });
 });
 
+test("решение по номеру ждёт, пока по тому же клиенту не исправлено другое расхождение: сначала исправление, потом решение — без отрицательных остатков", async t => {
+  const { call, bb, account, issue } = await settlementStand(t, [], "2026-12-05T10:00:00Z");
+  await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
+    importedArchive: legacyArchive });
+  const db = bb.storage.database() as unknown as ImportDatabase;
+  seedLegacy(db, "deal", account, "mactower");
+  assert.equal(postSettlements(db, "2026-12-05T10:00:00.000Z"), 13);
+  db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 6, '2026-04', 'EUR', '40000', X'7B7D', 'x', X'25', 'y')`);
+  await issue("950", "2026-12-01", [{ description: "Работа", minor: "100" }]);
+  // A damaged copy brought № 5 back with a wrong sum: a discrepancy of the same client waits for the owner.
+  db.exec(`UPDATE ledger_settlement_moves SET minor='100000' WHERE id='["invoice","ledger:deal:2026-07:1"]'`);
+  const word = { contractId: "deal", year: 2026, number: "6", choice: "both" };
+  await assert.rejects(call("settlements.previewNumber", word), { code: "conflict",
+    message: "По этому клиенту ждёт исправления другое расхождение: сначала проведите исправление, потом решение по номеру." });
+  const preview = await call("settlements.previewRepair", { on: "2026-12-05" });
+  await call("settlements.repair", { requestId: randomUUID(), on: "2026-12-05", confirmation: preview.token });
+  const decision = await call("settlements.previewNumber", word);
+  await call("settlements.decideNumber", { requestId: randomUUID(), ...word, confirmation: decision.token });
+  const check = await call("settlements.check");
+  assert.deepEqual([check.ok, check.negative], [true, []]);
+  // 5 100,00 + 1,00 + the carried-over № 6 400,00 (both stand).
+  assert.deepEqual((await call("settlements.balances")).map((row: any) => row.minor), ["550100"]);
+});
+
 test("копия с повреждённым регистром: битое движение не восстанавливается; неверная сумма — страж показывает, исправление по подтверждению", async t => {
   const source = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "300.00" }]);
   const invoice = await source.issue("61", "2026-12-04", [{ description: "Работы", minor: "100000" }]);

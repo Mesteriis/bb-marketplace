@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { balancesOf, invoiceRestOf } from "../../src/core/settlements/balance.ts";
 import { checkRegister, correctionsOf, postingOf, type StoredMove } from "../../src/core/settlements/corrections.ts";
-import { numberChoices, numberIdentity, numberKey, type NumberChoice } from "../../src/core/settlements/numbers.ts";
+import {
+  decisionFilter, numberChoices, numberIdentity, numberKey, waitingBesidePair, type NumberChoice,
+} from "../../src/core/settlements/numbers.ts";
 import { movesOf, retiredDocuments, type InvoiceDocument, type SettlementDocument, type SettlementScope } from "../../src/core/settlements/posting.ts";
 
 function random(seed: number) {
@@ -34,6 +36,7 @@ test("фаззинг: 300 последовательностей по 40 опе�
   let checked = 0;
   let conflicts = 0;
   let decided = 0;
+  let refused = 0;
   for (let seed = 1; seed <= 300; seed++) {
     const next = random(seed);
     const pick = <T>(items: readonly T[]) => items[Math.floor(next() * items.length)];
@@ -77,10 +80,26 @@ test("фаззинг: 300 последовательностей по 40 опе�
         invoices.set(id, { kind: "invoice", id, scope: twin ? own.scope : pick(scopes), date: date(), source: "imported",
           totalMinor: twin && next() < 0.5 ? own.totalMinor : amount(), number: twin ? own.number : String(1000 + invoices.size) });
       } else if (kind === "decide") {
-        const pairs = [...invoices.values()].filter(row => row.source === "imported" && row.scope);
-        const target = pick(pairs);
-        if (target) decisions.set(numberKey(target.scope!.contractId, 2026, target.number), pick(numberChoices));
-        decided++;
+        // The owner's word on a pair, as `settlements.decideNumber`: refused while another discrepancy of the client or
+        // contract waits; otherwise it posts the pair's moves only — and never leaves a negative rest.
+        const target = pick([...invoices.values()].filter(row => row.source === "imported" && row.scope));
+        const own = target && [...invoices.values()].find(row => row.source === "manual" && row.scope?.contractId === target.scope!.contractId
+          && row.number === target.number && row.totalMinor !== target.totalMinor);
+        if (target && own) {
+          const pair = new Set([own.id, ...[...invoices.values()].filter(row => row.source === "imported"
+            && row.scope?.contractId === target.scope!.contractId && row.number === target.number).map(row => row.id)]);
+          const scope = { clientId: target.scope!.clientId, contractId: target.scope!.contractId };
+          if (waitingBesidePair(stored, movesOf(docs()).moves, pair, scope).length) refused++;
+          else {
+            decisions.set(numberKey(scope.contractId, 2026, target.number), pick(numberChoices));
+            const after = docs();
+            const wanted = movesOf(after).moves;
+            stored = [...stored, ...correctionsOf(stored, wanted, date(), `d${step}`, retiredDocuments(after), decisionFilter(stored, wanted, pair)).moves];
+            const neg = checkRegister(stored, wanted).negative;
+            assert.deepEqual(neg, [], `seed ${seed} step ${step}: the word left a negative rest`);
+            decided++;
+          }
+        }
       } else if (kind === "payment") {
         const scope = pick(scopes);
         const targets = live.filter(row => row.scope!.contractId === scope.contractId).slice(0, 3);
@@ -128,5 +147,5 @@ test("фаззинг: 300 последовательностей по 40 опе�
     }
   }
   assert.ok(checked > 5000, `сверено состояний: ${checked}`);
-  assert.ok(conflicts > 100 && decided > 100, `конфликтов номеров: ${conflicts}, решений: ${decided}`);
+  assert.ok(conflicts > 100 && decided > 50 && refused >= 5, `конфликтов номеров: ${conflicts}, решений: ${decided}, отказов: ${refused}`);
 });
