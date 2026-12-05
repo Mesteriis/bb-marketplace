@@ -171,6 +171,8 @@ export const gitResult = z.object({
     hidden: pathList.optional(), kept: pathList.optional(),
     /** Hard and keep: the files Git will refuse the reset over (with keep a local change the target also changes; with hard an assume-unchanged file it changes). */
     blocked: pathList.optional(),
+    /** Hard: submodules (gitlinks) that differ between HEAD, the index and the target: a hard reset is refused over them. */
+    submodules: pathList.optional(),
     /** The working copy as it is: a hard or keep reset is confirmed with it. */
     state: token,
   }).optional(),

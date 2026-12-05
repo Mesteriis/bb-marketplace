@@ -49,40 +49,71 @@ async function digest(root: string, path: string): Promise<string> {
 
 const chunks = <T,>(items: T[], size: number) => Array.from({length: Math.ceil(items.length / size)}, (_, index) => items.slice(index * size, (index + 1) * size));
 
-/**
- * What the working copy holds that a plain `git diff HEAD` does not show: tracked files marked assume-unchanged whose content
- * differs from the index (a hard reset overwrites them), and those marked skip-worktree (Git leaves them as they are).
- */
-async function hiddenOf(git: GitRun, root: string, entries: string) {
-  const tags = (await git(["ls-files", "-v", "-z"], {limit: BIG})).text.split("\0").filter(Boolean);
+type Kind = "dir" | "link" | "file";
+const kindOf = (root: string) => async (path: string): Promise<Kind | null> => {
+  const entry = await lstat(join(root, path)).catch(() => null);
+  return entry ? entry.isSymbolicLink() ? "link" : entry.isDirectory() ? "dir" : "file" : null;
+};
+/** `lstat` of many paths, 200 at a time: what each is on disk (a path that is not there is left out). */
+async function kindsOf(root: string, paths: string[]) {
+  const kinds = new Map<string, Kind>();
+  for (const group of chunks(paths, 200)) (await Promise.all(group.map(kindOf(root)))).forEach((kind, index) => { if (kind) kinds.set(group[index]!, kind); });
+  return kinds;
+}
+
+/** The index as Git has it: every entry with its mode and object, the paths, and the files marked assume-unchanged or skip-worktree. */
+type IndexInfo = {entries: string; ids: Map<string, string>; paths: string[]; assumed: string[]; skipped: string[]};
+async function indexInfo(git: GitRun): Promise<IndexInfo> {
+  const entries = (await git(["ls-files", "-s", "-z"], {limit: BIG})).text;
+  const ids = new Map<string, string>(), all = new Set<string>();
+  for (const record of entries.split("\0")) {
+    const tab = record.indexOf("\t");
+    if (tab < 0) continue;
+    const [mode, oid, stage] = record.slice(0, tab).split(" ");
+    const path = record.slice(tab + 1);
+    all.add(path);
+    if (stage === "0") ids.set(path, mode + " " + oid);
+  }
   const assumed: string[] = [], skipped: string[] = [];
-  for (const record of tags) {
+  for (const record of (await git(["ls-files", "-v", "-z"], {limit: BIG})).text.split("\0").filter(Boolean)) {
     const tag = record[0]!, path = record.slice(2);
     if (tag === "S" || tag === "s") skipped.push(path);
     else if (tag >= "a" && tag <= "z") assumed.push(path);
   }
+  return {entries, ids, paths: [...all], assumed, skipped};
+}
+
+/**
+ * What the working copy holds that a plain `git diff HEAD` does not show, found by asking the disk about every file marked
+ * assume-unchanged or skip-worktree (Git does not look at those): an assume-unchanged file whose content, or whose kind (a link
+ * where a file is), differs from the index (a hard reset overwrites it), those marked skip-worktree (Git leaves them as they
+ * are), and flagged files that are a directory on disk (what is in it is unknown to Git's listing).
+ */
+async function hiddenOf(git: GitRun, root: string, info: IndexInfo) {
   const blobs = new Map<string, string>();
-  if (assumed.length) for (const line of entries.split("\0")) {
-    const tab = line.indexOf("\t");
-    const [, blob, stage] = line.slice(0, tab).split(" ");
-    if (tab > 0 && stage === "0") blobs.set(line.slice(tab + 1), blob!);
+  for (const [path, id] of info.ids) blobs.set(path, id);
+  const kinds = await kindsOf(root, [...info.assumed, ...info.skipped]);
+  const hidden: string[] = [], flaggedDirs = new Set<string>(), toHash: string[] = [];
+  for (const path of [...info.assumed, ...info.skipped]) {
+    const kind = kinds.get(path), id = blobs.get(path) ?? "";
+    if (!kind || id.startsWith("160000")) continue;
+    if (kind === "dir") flaggedDirs.add(path);
+    else if (!info.assumed.includes(path)) continue;
+    else if ((kind === "link") !== id.startsWith("120000")) hidden.push(path);
+    else if (kind === "file") toHash.push(path);
   }
-  const hidden: string[] = [];
-  for (const group of chunks(assumed, 100)) {
-    const files = (await Promise.all(group.map(async path => (await lstat(join(root, path)).catch(() => null))?.isFile() ? path : null))).filter((path): path is string => path !== null);
-    if (!files.length) continue;
-    const ids = (await git(["hash-object", "--", ...files])).text.split("\n");
-    files.forEach((path, index) => { if (ids[index] !== blobs.get(path)) hidden.push(path); });
+  for (const group of chunks(toHash, 100)) {
+    const ids = (await git(["hash-object", "--", ...group])).text.split("\n");
+    group.forEach((path, index) => { if (ids[index] !== blobs.get(path)?.split(" ")[1]) hidden.push(path); });
   }
-  return {hidden: hidden.sort(), skipped: skipped.sort()};
+  return {hidden: hidden.sort(), skipped: [...info.skipped].sort(), flaggedDirs};
 }
 
 /** Tracked files whose local changes a hard reset would throw away, with those a plain diff does not show, and the files it leaves. */
-async function localView(git: GitRun, root: string) {
-  const entries = (await git(["ls-files", "-s", "-z"], {limit: BIG})).text;
-  const {hidden, skipped} = await hiddenOf(git, root, entries);
+async function localView(git: GitRun, root: string, info: IndexInfo) {
+  const {hidden, skipped, flaggedDirs} = await hiddenOf(git, root, info);
   const shown = await names(git, ["HEAD"]);
-  return {entries, hidden, skipped, changed: [...new Set([...shown, ...hidden])].sort()};
+  return {entries: info.entries, hidden, skipped, flaggedDirs, changed: [...new Set([...shown, ...hidden])].sort()};
 }
 
 /**
@@ -93,40 +124,71 @@ async function localView(git: GitRun, root: string) {
 async function stateOf(git: GitRun, root: string, head: string, mode: ResetMode, view?: Awaited<ReturnType<typeof localView>>) {
   const status = (await git(["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=all"], {limit: 8 * 1024 * 1024})).text;
   if (mode === "soft" || mode === "mixed") return sha(JSON.stringify([head, status]));
-  const {entries, changed} = view ?? await localView(git, root);
+  const {entries, changed} = view ?? await localView(git, root, await indexInfo(git));
   const bytes = await Promise.all(changed.map(path => digest(root, path)));
   return sha(JSON.stringify([head, status, entries, changed, bytes]));
+}
+
+/** `ls-tree -r` of a commit: each path with its mode and object. */
+async function treeOf(git: GitRun, revision: string) {
+  const entries = new Map<string, string>();
+  for (const record of (await git(["ls-tree", "-r", "-z", revision], {limit: BIG})).text.split("\0")) {
+    const tab = record.indexOf("\t");
+    if (tab < 0) continue;
+    const [mode, , oid] = record.slice(0, tab).split(" ");
+    entries.set(record.slice(tab + 1), mode + " " + oid);
+  }
+  return entries;
+}
+
+/**
+ * Submodules (gitlinks, mode 160000) that a hard reset would change: one in HEAD, the index or the target that is not the
+ * same entry in all three (a pointer moved, a submodule added or removed, a file or directory in its place). Git's untracked
+ * listing does not go inside a gitlink, and a hard reset removes or writes over its directory, so it is refused by construction.
+ */
+export async function submodulesChanged(git: GitRun, info: IndexInfo, target: string) {
+  const [head, tree] = await Promise.all([treeOf(git, "HEAD"), treeOf(git, target)]);
+  const links = new Set<string>();
+  for (const entries of [head, tree, info.ids]) for (const [path, entry] of entries) if (entry.startsWith("160000")) links.add(path);
+  return [...links].filter(path => tree.get(path) !== info.ids.get(path) || tree.get(path) !== head.get(path)).sort();
 }
 
 /**
  * What a hard or keep reset could write over: untracked or ignored things of the working copy at any path the reset may
  * write. That is not only what differs between HEAD and the target: a hard reset also puts back what the index lost
  * (`git rm`) or the working copy lost, so the paths are every path of the target's tree and of the index. (`read-tree
- * --reset -u` has the same hole, and `reset --keep` is the one mode where Git itself refuses.) The whole list of untracked
- * entries is read, without a pathspec; `src/core/reset-conflicts.ts` compares, and the disk is probed where the list cannot
- * say: under a directory listed as one entry, and for parents that are symbolic links (a link that is itself tracked is
- * replaced by the reset like any tracked path, and is no obstacle).
+ * --reset -u` has the same hole, and `reset --keep` is the one mode where Git itself refuses.) The check does not model the
+ * file system: for every path the target adds that the index does not have, and for its parents, the exact name is asked of
+ * the disk (`lstat`), which knows its own name equivalence (case, Unicode forms) better than any table here; what exists and
+ * is not tracked is in the way. The list of untracked entries Git gives is compared as well (`src/core/reset-conflicts.ts`),
+ * and probed where it cannot say: under a directory listed as one entry, for parents that are symbolic links (a link that is
+ * itself tracked is replaced like any tracked path and is no obstacle), and for tracked or flagged files that are directories.
  */
-export async function inTheWayOf(git: GitRun, root: string, target: string) {
+export async function inTheWayOf(git: GitRun, root: string, target: string, known?: {info: IndexInfo; flaggedDirs: ReadonlySet<string>}) {
   const list = async (args: string[]) => (await git(args, {limit: BIG})).text.split("\0").filter(Boolean);
-  const [tree, indexed] = await Promise.all([list(["ls-tree", "-r", "-z", "--name-only", target]), list(["ls-files", "-z"])]);
+  const info = known?.info ?? await indexInfo(git);
+  const flaggedDirs = known?.flaggedDirs ?? (await hiddenOf(git, root, info)).flaggedDirs;
+  const tree = await list(["ls-tree", "-r", "-z", "--name-only", target]);
+  const indexed = info.paths;
   const paths = [...new Set([...tree, ...indexed])];
   if (!paths.length) return [];
   const tracked = new Set(indexed);
   // Without --exclude-standard nothing is left out: ignored files are listed with the untracked ones; a directory with none of
   // its files tracked comes as one entry with a trailing slash.
   const untracked = await list(["ls-files", "--others", "--directory", "-z"]);
-  const kindOf = async (path: string) => {
-    const entry = await lstat(join(root, path)).catch(() => null);
-    return entry ? entry.isSymbolicLink() ? "link" as const : entry.isDirectory() ? "dir" as const : "file" as const : null;
-  };
-  const seen = new Map<string, "dir" | "link" | "file">(), links = new Set<string>(), directories = new Set<string>();
+  const seen = await kindsOf(root, probesFor(paths, untracked));
+  const links = new Set<string>(), directories = new Set<string>(flaggedDirs);
   // A tracked file that is a directory now (listed as modified or deleted): Git's listing of untracked entries drops it (see DiskFacts).
   // Any such path counts, not only those of the target's tree: the target may write a file higher up and replace the directory.
-  for (const group of chunks([...new Set(await list(["ls-files", "-m", "-d", "-z"]))], 200)) (await Promise.all(group.map(kindOf))).forEach((kind, index) => { if (kind === "dir") directories.add(group[index]!); });
-  for (const group of chunks(probesFor(paths, untracked), 200)) (await Promise.all(group.map(kindOf))).forEach((kind, index) => { if (kind) seen.set(group[index]!, kind); });
-  for (const group of chunks(parentDirs(paths), 200)) (await Promise.all(group.map(kindOf))).forEach((kind, index) => { if (kind === "link" && !tracked.has(group[index]!)) links.add(group[index]!); });
-  return resetConflicts(paths, untracked, {seen, links, directories});
+  for (const [path, kind] of await kindsOf(root, [...new Set(await list(["ls-files", "-m", "-d", "-z"]))])) if (kind === "dir") directories.add(path);
+  for (const [path, kind] of await kindsOf(root, parentDirs(paths))) if (kind === "link" && !tracked.has(path)) links.add(path);
+  const found = new Set(resetConflicts(paths, untracked, {seen, links, directories}));
+  // Ask the disk by the exact name.
+  const trackedDirs = new Set(parentDirs(indexed));
+  const added = tree.filter(path => !tracked.has(path));
+  for (const [path, kind] of await kindsOf(root, added)) if (!(kind === "dir" && trackedDirs.has(path))) found.add(path);
+  for (const [path, kind] of await kindsOf(root, parentDirs(added))) if (kind !== "dir" && !tracked.has(path)) found.add(path);
+  return [...found].sort();
 }
 
 /** The refusals that apply to every reset: nothing in progress, a commit to move from. */
@@ -137,7 +199,7 @@ async function ready(context: ResetContext) {
   return state;
 }
 
-async function inspect(context: ResetContext, state: GitResult, target: string, mode: ResetMode): Promise<{preview: Preview; inWay: string[]}> {
+async function inspect(context: ResetContext, state: GitResult, target: string, mode: ResetMode): Promise<{preview: Preview; inWay: string[]; submodules: string[]}> {
   const {git, root} = context;
   const head = state.head!;
   const [subject, count, gained, rows] = await Promise.all([
@@ -153,7 +215,8 @@ async function inspect(context: ResetContext, state: GitResult, target: string, 
     if (unpublished.code === 0) published = count - Number(unpublished.text.trim());
   }
   const files = mode === "hard" || mode === "keep";
-  const view = files ? await localView(git, root) : undefined;
+  const info = files ? await indexInfo(git) : undefined;
+  const view = info ? await localView(git, root, info) : undefined;
   // Git refuses over a file that has a local change and differs between HEAD and the target: with keep any such file, and with
   // hard one marked assume-unchanged (its change is not in the index, so Git calls the entry "not uptodate").
   const between = files ? await names(git, ["HEAD", target]) : [];
@@ -163,8 +226,9 @@ async function inspect(context: ResetContext, state: GitResult, target: string, 
   const affected = mode === "hard" ? {kind: "lost" as const, all: view!.changed}
     : mode === "keep" ? {kind: "blocked" as const, all: changedHere}
     : {kind: "unstaged" as const, all: mode === "mixed" ? await names(git, ["--cached"]) : []};
-  const inWay = files ? await inTheWayOf(git, root, target) : [];
-  return {inWay, preview: {
+  const inWay = info && view ? await inTheWayOf(git, root, target, {info, flaggedDirs: view.flaggedDirs}) : [];
+  const submodules = info && mode === "hard" ? await submodulesChanged(git, info, target) : [];
+  return {inWay, submodules, preview: {
     mode, head, target, targetSubject: cut(visibleControls(subject), 200), upstream: state.upstream ?? null, branch: state.branch ?? null,
     protectedBranch: !!state.branch && protectedBranchNames.has(state.branch), unchanged: target === head,
     dropped: {count, commits: rows.map(row => {
@@ -172,7 +236,7 @@ async function inspect(context: ResetContext, state: GitResult, target: string, 
       return {hash: hash!, subject: cut(visibleControls(message.join("\u001f")), 200)};
     })},
     published, gained, affected: {kind: affected.kind, ...listed(affected.all)}, inTheWay: listed(inWay, SHOWN_IN_WAY),
-    ...(view ? {hidden: listed(view.hidden), kept: listed(view.skipped), blocked: listed(blocked)} : {}),
+    ...(view ? {hidden: listed(view.hidden), kept: listed(view.skipped), blocked: listed(blocked), submodules: listed(submodules)} : {}),
     state: await stateOf(git, root, head, mode, view),
   }};
 }
@@ -207,9 +271,10 @@ export async function resetGit(context: ResetContext, action: ResetAction): Prom
   // The target is a commit hash and nothing else: a tag object or an abbreviation is not accepted for a write.
   const target = await commitOf(git, action.target);
   if (target !== action.target) fail("UNKNOWN_REVISION");
-  const {preview: seen, inWay} = await inspect(context, state, target, action.mode);
+  const {preview: seen, inWay, submodules} = await inspect(context, state, target, action.mode);
   if ((action.mode === "hard" || action.mode === "keep") && action.state === undefined) fail("STALE_WORKTREE");
   if (action.state !== undefined && seen.state !== action.state) fail("STALE_WORKTREE");
+  if (submodules.length) throw new CodedError("RESET_BLOCKED", "Submodules are not supported by a hard reset: use keep, or do it in a terminal. Submodules: " + submodules.slice(0, 20).map(path => visibleControls(path)).join(", "));
   refuseInTheWay(inWay);
   await runReset(git, target, action.mode);
   return {...await context.status(), moved: {previous: action.expected, target, how: action.mode}};

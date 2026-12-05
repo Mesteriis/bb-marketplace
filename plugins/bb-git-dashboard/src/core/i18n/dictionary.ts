@@ -1634,6 +1634,7 @@ export const en = {
   "rs.hidden": "Marked assume-unchanged, so Git does not show their changes (they are thrown away too):",
   "rs.kept": "Marked skip-worktree: a reset leaves these files as they are:",
   "rl.truncated": "Only the newest entries were read: the log has older ones.",
+  "rs.submodules": "A hard reset does not handle submodules: use Keep, or do it in a terminal. Submodules it would change:",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -3271,4 +3272,5 @@ export const ru: Record<MessageKey, string> = {
   "rs.hidden": "Помечены assume-unchanged, поэтому Git не показывает их правки (они тоже пропадут):",
   "rs.kept": "Помечены skip-worktree: сброс оставит эти файлы как есть:",
   "rl.truncated": "Прочитаны только новейшие записи: в журнале есть более старые.",
+  "rs.submodules": "Hard-сброс не умеет работать с подмодулями: используйте Keep или сделайте это в терминале. Подмодули, которые он изменил бы:",
 };

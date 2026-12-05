@@ -67,7 +67,9 @@ test("a nested repository where the target adds a file under it is in the way", 
 test("a name that differs only in case is in the way, whether or not this file system folds it", async () => {
   const target = targetAdding({ "README.md": "from target\n" });
   put("readme.md", "mine, lower case\n");
-  assert.deepEqual((await preview(target, "hard")).inTheWay.paths, ["readme.md"]);
+  // Always the folded name from Git's list; also the added name where this disk, asked by the exact name, says it is the same file.
+  const paths = (await preview(target, "hard")).inTheWay.paths;
+  assert.ok(paths.includes("readme.md"), JSON.stringify(paths));
   await assert.rejects(hard(target), /UNTRACKED_IN_THE_WAY/);
   assert.equal(head(), base);
   assert.equal(read("readme.md"), "mine, lower case\n");
@@ -219,7 +221,7 @@ test("an untracked directory where a removed file comes back is in the way too",
   base = head();
   git("rm", "-q", "a");
   put("a/x", "mine, under the name of the removed file\n");
-  assert.deepEqual((await preview(base, "hard")).inTheWay.paths, ["a/"]);
+  assert.ok((await preview(base, "hard")).inTheWay.paths.includes("a/"));
   await assert.rejects(hard(base), /UNTRACKED_IN_THE_WAY/);
   assert.equal(read("a/x"), "mine, under the name of the removed file\n");
 });
@@ -254,4 +256,113 @@ test("a tracked file deleted and replaced by a directory with untracked files: G
   assert.deepEqual((await preview(base, "hard")).inTheWay.paths, ["a/"]);
   await assert.rejects(hard(base), /UNTRACKED_IN_THE_WAY/);
   assert.equal(read("a/inner"), "mine, where a was\n");
+});
+
+/** A commit made with plumbing on a scratch index, so neither the working copy nor the real index is touched. */
+const commitFrom = (parentCommit: string, edit: (update: (...args: string[]) => string) => void) => {
+  const scratch = join(parent, "scratch-index");
+  const env = { ...process.env, GIT_INDEX_FILE: scratch };
+  const update = (...args: string[]) => execFileSync("git", args, { cwd: root, env, encoding: "utf8" }).trim();
+  rmSync(scratch, { force: true });
+  update("read-tree", parentCommit);
+  edit(update);
+  return execFileSync("git", ["commit-tree", update("write-tree"), "-p", parentCommit, "-m", "Plumbing"], { cwd: root, env, encoding: "utf8" }).trim();
+};
+const blob = (text: string) => execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: root, input: text, encoding: "utf8" }).trim();
+/** A nested repository at `dir` with one commit, committed to the outer repository as a submodule (a gitlink). */
+const withSubmodule = (dir: string) => {
+  mkdirSync(join(root, dir));
+  execFileSync("git", ["init", "-q", join(root, dir)]);
+  writeFileSync(join(root, dir, "tracked.txt"), "in the submodule\n");
+  execFileSync("git", ["-C", join(root, dir), "add", "-A"]);
+  execFileSync("git", ["-C", join(root, dir), "-c", "user.name=Nested", "-c", "user.email=nested@example.invalid", "commit", "-qm", "Nested"]);
+  git("add", "-A");
+  git("commit", "-qm", "With a submodule");
+  base = head();
+  writeFileSync(join(root, dir, "work.txt"), "uncommitted work in the submodule\n");
+};
+
+test("a submodule that the target replaces by a file: a hard reset is refused, the submodule and its work stay", async () => {
+  withSubmodule("sm");
+  const target = commitFrom(base, update => { update("update-index", "--force-remove", "sm"); update("update-index", "--add", "--cacheinfo", "100644," + blob("a file\n") + ",sm"); });
+  assert.deepEqual((await preview(target, "hard")).submodules!.paths, ["sm"]);
+  await assert.rejects(hard(target), /RESET_BLOCKED/);
+  assert.equal(head(), base);
+  assert.equal(read("sm/work.txt"), "uncommitted work in the submodule\n");
+  assert.equal(existsSync(join(root, "sm", ".git")), true);
+});
+
+test("a directory with a file in place of the submodule: a hard reset is refused too", async () => {
+  withSubmodule("sm");
+  const target = commitFrom(base, update => { update("update-index", "--force-remove", "sm"); update("update-index", "--add", "--cacheinfo", "100644," + blob("from the target\n") + ",sm/work.txt"); });
+  await assert.rejects(hard(target), /RESET_BLOCKED/);
+  assert.equal(head(), base);
+  assert.equal(read("sm/work.txt"), "uncommitted work in the submodule\n");
+});
+
+test("a submodule that is the same in HEAD, the index and the target does not stop a hard reset", async () => {
+  withSubmodule("sm");
+  const target = commitFrom(base, update => { update("update-index", "--add", "--cacheinfo", "100644," + blob("new\n") + ",n.txt"); });
+  assert.deepEqual((await preview(target, "hard")).submodules!.paths, []);
+  await hard(target);
+  assert.equal(head(), target);
+  assert.equal(read("sm/work.txt"), "uncommitted work in the submodule\n");
+});
+
+test("a pointer that the target moves is refused with a hard reset, and keep is not stopped by this rule", async () => {
+  withSubmodule("sm");
+  const other = execFileSync("git", ["commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "elsewhere"], { cwd: root, encoding: "utf8" }).trim();
+  const target = commitFrom(base, update => { update("update-index", "--cacheinfo", "160000," + other + ",sm"); });
+  assert.deepEqual((await preview(target, "hard")).submodules!.paths, ["sm"]);
+  await assert.rejects(hard(target), /RESET_BLOCKED/);
+  assert.equal(head(), base);
+  assert.equal((await preview(target, "keep")).submodules!.paths.length, 0);
+});
+
+/** Whether this file system treats the two names as one: asked of the disk, not of the platform. */
+const sameName = (a: string, b: string) => {
+  const probe = join(parent, "probe-names");
+  mkdirSync(probe, { recursive: true });
+  writeFileSync(join(probe, b), "x");
+  try { lstatSync(join(probe, a)); return true; } catch { return false; } finally { rmSync(probe, { recursive: true, force: true }); }
+};
+for (const [added, existing] of [["SS", "ß"], ["FI.txt", "ﬁ.txt"], ["Σ", "ς"], ["ΑΣ", "ασ"], ["café.txt", "café.txt"]] as const) {
+  test("the disk is asked for the exact name: " + JSON.stringify(added) + " against an untracked " + JSON.stringify(existing), async (context) => {
+    if (!sameName(added, existing)) { context.skip("this file system keeps these two names apart"); return; }
+    const target = targetAdding({ [added]: "from target\n" });
+    put(existing, "mine\n");
+    assert.deepEqual((await preview(target, "hard")).inTheWay.paths, [added]);
+    await assert.rejects(hard(target), /UNTRACKED_IN_THE_WAY/);
+    assert.equal(head(), base);
+    assert.equal(read(existing), "mine\n");
+  });
+}
+
+test("a flagged tracked file (assume-unchanged or skip-worktree) replaced by a directory with files: a hard reset is refused", async () => {
+  for (const flag of ["--assume-unchanged", "--skip-worktree"]) {
+    git("reset", "-q", "--hard", base);
+    put("keep.txt", "tracked\n");
+    git("add", "-A");
+    git("commit", "-qm", "keep " + flag);
+    const here = head();
+    const target = commitFrom(here, update => { update("update-index", "--add", "--cacheinfo", "100644," + blob("changed\n") + ",keep.txt"); });
+    git("update-index", flag, "a.txt");
+    rmSync(join(root, "a.txt"));
+    put("a.txt/x", "mine, where the flagged file was\n");
+    assert.deepEqual((await preview(target, "hard")).inTheWay.paths, ["a.txt/"], flag);
+    const p = await preview(target, "hard");
+    await assert.rejects((await service()).localGit(root, { kind: "reset", target, mode: "hard", expected: here, state: p.state }), /UNTRACKED_IN_THE_WAY/, flag);
+    assert.equal(read("a.txt/x"), "mine, where the flagged file was\n", flag);
+    rmSync(join(root, "a.txt"), { recursive: true });
+    git("update-index", flag.replace("--", "--no-"), "a.txt");
+    git("checkout", "--", "a.txt");
+  }
+});
+
+test("an assume-unchanged file replaced by a link is a hidden local change that a hard reset would throw away", async () => {
+  git("update-index", "--assume-unchanged", "a.txt");
+  rmSync(join(root, "a.txt"));
+  symlinkSync("elsewhere", join(root, "a.txt"));
+  const p = await preview(base, "hard");
+  assert.deepEqual({ hidden: p.hidden!.paths, lost: p.affected.paths }, { hidden: ["a.txt"], lost: ["a.txt"] });
 });

@@ -68,6 +68,7 @@ export function ResetDialog({api, copyId, details, onDone, onClose}: {api: Histo
       {verdict.warnings.includes("blocked-files") && <><p className="g-bad" role="note">{t("rs.blocked")}</p><Paths list={preview.blocked ?? preview.affected} tone="g-bad"/></>}
       {verdict.warnings.includes("unstaged") && <><p role="note">{t("rs.unstaged")}</p><Paths list={preview.affected} tone=""/></>}
       {(preview.kept?.paths.length ?? 0) > 0 && <><p className="g-muted" role="note">{t("rs.kept")}</p><Paths list={preview.kept!} tone="g-muted"/></>}
+      {verdict.warnings.includes("submodules") && <><p className="g-bad" role="note">{t("rs.submodules")}</p><Paths list={preview.submodules!} tone="g-bad"/></>}
       {verdict.refusal === "in-the-way" && <><p className="g-bad" role="note">{t("rs.in-the-way")}</p><Paths list={preview.inTheWay} tone="g-bad"/></>}
       {verdict.needsAcknowledge && <label className="git-dialog-check"><input type="checkbox" checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)}/>{t("rs.ack")}</label>}
     </div>}

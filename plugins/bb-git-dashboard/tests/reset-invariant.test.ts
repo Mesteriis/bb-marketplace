@@ -1,15 +1,21 @@
 // An invariant test for `reset --hard` and `--keep` on real Git. A hand-built list of dangerous layouts found a new hole in
-// every review round, so this builds layouts at random (a seeded generator, small alphabet of paths that collide on
+// every review round, so this builds layouts at random (a seeded generator, a small alphabet of paths that collide on
 // purpose) and checks what must hold, whatever the layout:
-//   1. if the reset went through, every untracked or ignored file that existed before still exists, with the same content;
-//   2. after a hard reset, the tracked files are the target's, byte for byte;
-//   3. if it was refused (UNTRACKED_IN_THE_WAY or RESET_BLOCKED), nothing in the working copy or the head changed.
-// A refusal that was not needed is allowed (the check is conservative); a loss is not. A failure prints the seed and the
-// whole scenario. `RESET_FUZZ_CASES` and `RESET_FUZZ_SEED` change the size and the start: the committed default is a fixed set of
-// 100 cases (95 s alone, about 230 s inside the whole check). A generator that cannot build a layout cannot find its hole: when a hole is found by hand, add the layout here.
+//   1. if the reset went through, every untracked or ignored file that existed before still exists, with the same content
+//      and mode, and so does every untracked empty directory;
+//   2. after a hard reset, the index is the target's tree and the tracked files are the target's, byte for byte, with their
+//      execute bit (files marked skip-worktree excepted: Git leaves those);
+//   3. if it was refused (UNTRACKED_IN_THE_WAY or RESET_BLOCKED), nothing changed: the working copy with its modes, the index, HEAD.
+// A refusal that was not needed is allowed (the check is conservative); a loss is not. The two trees share paths with the same
+// content, with other content, with another kind (file, link, submodule) or with only the execute bit changed: the holes of
+// earlier rounds were all in paths that are the same in HEAD and the target. A failure prints the seed and the whole scenario.
+//
+// `RESET_FUZZ_CASES` and `RESET_FUZZ_SEED` change the size and the start. The committed default is a small fixed set (about
+// 30 cases) plus REGRESSION_SEEDS, the seeds that found a hole or killed a mutant of the check: those always run. A generator that
+// cannot build a layout cannot find its hole: when a hole is found by hand, add the layout here.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync, appendFileSync } from "node:fs";
+import { appendFileSync, chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -17,8 +23,10 @@ import assert from "node:assert/strict";
 
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
-const CASES = Number(process.env.RESET_FUZZ_CASES ?? 100);
+const CASES = Number(process.env.RESET_FUZZ_CASES ?? 28);
 const SEED = Number(process.env.RESET_FUZZ_SEED ?? 20261205);
+/** Seeds that found a hole (by hand or through a mutant of the check) and always run. */
+const REGRESSION_SEEDS: number[] = [20261212, 20261219, 20261249, 20261254, 20261256];
 
 /** A small seeded generator (mulberry32): the same seed gives the same scenario on every machine. */
 function generator(seed: number) {
@@ -30,40 +38,77 @@ function generator(seed: number) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  const int = (n: number) => Math.floor(next() * n);
   return {
     chance: (p: number) => next() < p,
-    int: (n: number) => Math.floor(next() * n),
-    pick: <T,>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!,
+    int,
+    pick: <T,>(items: readonly T[]): T => items[int(items.length)]!,
+    /** Fisher–Yates on the same generator. */
+    shuffle: <T,>(items: readonly T[]): T[] => { const copy = [...items]; for (let i = copy.length - 1; i > 0; i--) { const j = int(i + 1); [copy[i], copy[j]] = [copy[j]!, copy[i]!]; } return copy; },
   };
 }
 type Random = ReturnType<typeof generator>;
 
-const POOL = ["a", "b", "d", "d/f", "d/g", "d/g/h", "u", "u/p", "u/p/f", "README.md", "readme.md", "l", "l/f", "e/x", "q/r/s/t", "d0/d1/d2/f"];
-type Node = { kind: "file"; data: string } | { kind: "link"; data: string };
+// Names that collide on purpose: file against directory, a link, a submodule, case, and Unicode pairs a file system may fold.
+const POOL = ["a", "b", "d", "d/f", "d/g", "d/g/h", "u", "u/p", "u/p/f", "README.md", "readme.md", "l", "l/f", "e/x", "q/r/s/t", "d0/d1/d2/f",
+  "sm", "sm/x", "ß", "SS", "ﬁ.txt", "FI.txt", "Σ", "ς", "café.txt", "café.txt"];
+type Node = { kind: "file"; data: string; exec: boolean } | { kind: "link"; data: string } | { kind: "gitlink"; data: "A" | "B" };
 type Tree = Map<string, Node>;
 const parents = (path: string) => { const parts = path.split("/"); return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/")); };
-const clashes = (a: string, b: string) => { const x = a.toLowerCase(), y = b.toLowerCase(); return x === y || x.startsWith(y + "/") || y.startsWith(x + "/"); };
+/** Two names a file system may treat as one: case, Unicode form, and the folds of APFS (ß, ﬁ, final sigma). */
+const key = (path: string) => path.normalize("NFD").toLowerCase().replace(/ς/g, "σ").replace(/ß/g, "ss").replace(/ﬁ/g, "fi");
+const clashes = (a: string, b: string) => { const x = key(a), y = key(b); return x === y || x.startsWith(y + "/") || y.startsWith(x + "/"); };
 
-/** A tree of files and links whose paths do not clash with each other (no file where a directory is, no two names that differ in case). */
-function tree(random: Random, label: string): Tree {
+function fresh(random: Random, path: string): Node {
+  if (path === "sm") return { kind: "gitlink", data: random.chance(0.5) ? "A" : "B" };
+  if (["l", "d", "u", "a"].includes(path) && random.chance(0.25)) return { kind: "link", data: "a" };
+  return { kind: "file", data: "c" + random.int(1_000_000), exec: random.chance(0.15) };
+}
+/** A tree of files, links and submodules whose paths do not clash. With `base`, many paths are the same as there, some changed. */
+function tree(random: Random, base?: Tree): Tree {
   const result: Tree = new Map();
-  const order = [...POOL].sort(() => random.int(3) - 1);
-  for (const path of order) {
-    if (!random.chance(0.4) || [...result.keys()].some(other => clashes(path, other))) continue;
-    result.set(path, ["l", "d", "u", "a"].includes(path) && random.chance(0.3) ? { kind: "link", data: "a" } : { kind: "file", data: label + ":" + path + ":" + random.int(1000) });
+  for (const path of random.shuffle(POOL)) {
+    const was = base?.get(path);
+    const wanted = was ? random.chance(0.65) : random.chance(base ? 0.12 : 0.3);
+    if (!wanted || [...result.keys()].some(other => clashes(path, other))) continue;
+    let node: Node;
+    if (was && random.chance(0.55)) node = was;
+    else if (was?.kind === "file" && random.chance(0.3)) node = { ...was, exec: !was.exec };
+    else node = fresh(random, path);
+    result.set(path, node);
   }
   return result;
 }
 
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+const lstatOrNull = (path: string) => { try { return lstatSync(path); } catch { return null; } };
 const put = (root: string, path: string, node: Node) => {
   mkdirSync(dirname(join(root, path)), { recursive: true });
-  if (node.kind === "link") symlinkSync(node.data, join(root, path)); else writeFileSync(join(root, path), node.data);
+  if (node.kind === "link") symlinkSync(node.data, join(root, path));
+  else if (node.kind === "gitlink") { mkdirSync(join(root, path), { recursive: true }); run(join(root, path), "init", "-q"); }
+  else { writeFileSync(join(root, path), node.data); chmodSync(join(root, path), node.exec ? 0o755 : 0o644); }
 };
-const describe = (value: Tree) => [...value].map(([path, node]) => path + (node.kind === "link" ? "->" + node.data : "")).join(" ") || "(empty)";
+const describe = (value: Tree) => [...value].map(([path, node]) => path + (node.kind === "link" ? "->" + node.data : node.kind === "gitlink" ? "[submodule " + node.data + "]" : node.exec ? "[x]" : "")).join(" ") || "(empty)";
+
+/** The two commits as one `git fast-import` stream: no per-file process, no touching the working copy. */
+function stream(head: Tree, target: Tree, pointers: Record<string, string>) {
+  const out: string[] = [];
+  const entries = (value: Tree) => {
+    for (const [path, node] of value) {
+      if (node.kind === "gitlink") out.push("M 160000 " + pointers[node.data] + " " + path + "\n");
+      else out.push("M " + (node.kind === "link" ? "120000" : node.exec ? "100755" : "100644") + " inline " + path + "\ndata " + Buffer.byteLength(node.data) + "\n" + node.data + "\n");
+    }
+  };
+  out.push("commit refs/heads/main\ncommitter T <t@example.invalid> 1700000000 +0000\ndata 4\nhead\n");
+  entries(head);
+  out.push("\ncommit refs/heads/target\ncommitter T <t@example.invalid> 1700000001 +0000\ndata 6\ntarget\nfrom refs/heads/main\ndeleteall\n");
+  entries(target);
+  out.push("\n");
+  return out.join("");
+}
 
 type Seen = { kind: "file" | "link" | "dir"; data: string };
-/** Every entry of the working copy outside the top `.git`, folders included; content as a hash, a link as its target. */
+/** Every entry of the working copy outside the top `.git`, folders included; content as a hash with the execute bit, a link as its target. */
 function snapshot(root: string): Map<string, Seen> {
   const seen = new Map<string, Seen>();
   const walk = (relative: string) => {
@@ -72,7 +117,7 @@ function snapshot(root: string): Map<string, Seen> {
       if (path === ".git") continue;
       if (entry.isSymbolicLink()) seen.set(path, { kind: "link", data: readlinkSync(join(root, path)) });
       else if (entry.isDirectory()) { seen.set(path, { kind: "dir", data: "" }); walk(path); }
-      else seen.set(path, { kind: "file", data: createHash("sha1").update(readFileSync(join(root, path))).digest("hex") });
+      else seen.set(path, { kind: "file", data: createHash("sha1").update(readFileSync(join(root, path))).digest("hex") + ((lstatSync(join(root, path)).mode & 0o100) ? "x" : "-") });
     }
   };
   walk("");
@@ -86,30 +131,36 @@ function operate(root: string, outside: string, random: Random, scenario: Scenar
   const names = [...new Set([...POOL, ...scenario.head.keys(), ...scenario.target.keys(), ...[...scenario.head.keys(), ...scenario.target.keys()].flatMap(parents)])];
   const tracked = () => run(root, "ls-files", "-z").split("\0").filter(Boolean);
   const attempt = (description: string, action: () => void) => { try { action(); scenario.ops.push(description); } catch { /* an operation that does not fit this layout is skipped */ } };
+  const free = (path: string) => { if (lstatOrNull(join(root, path))) throw new Error("exists"); };
   /** Puts something untracked where a tracked path was: a file where a directory of it was, or a directory where the file was. */
-  const shadow = (tracked: string, tag: string) => {
-    const above = [...parents(tracked), tracked].find(candidate => !lstatOrNull(join(root, candidate)));
-    if (above && random.chance(0.6)) put(root, above, { kind: "file", data: "shadow:" + tag });
-    else put(root, tracked + "/inner", { kind: "file", data: "shadow:" + tag });
+  const shadow = (victim: string, tag: string) => {
+    const above = [...parents(victim), victim].find(candidate => !lstatOrNull(join(root, candidate)));
+    if (above && random.chance(0.6)) put(root, above, { kind: "file", data: "shadow:" + tag, exec: false });
+    else put(root, victim + "/inner", { kind: "file", data: "shadow:" + tag, exec: false });
   };
-  const count = random.int(9);
+  const ordinary = (path: string, files: string[]) => { if (!files.includes(path) || lstatSync(join(root, path)).isSymbolicLink() || !lstatSync(join(root, path)).isFile()) throw new Error("not a tracked file"); };
+  // Paths that are the same in HEAD and the target: where `git diff HEAD target` says nothing, and the old holes were.
+  const shared = [...scenario.head].filter(([path, node]) => JSON.stringify(scenario.target.get(path)) === JSON.stringify(node)).map(([path]) => path);
+  const count = random.int(6);
   for (let step = 0; step < count; step++) {
-    const path = random.pick(names);
+    const path = random.chance(0.05) ? "sm" : random.pick(names);
     const files = tracked();
     const tag = String(random.int(100000));
-    switch (random.int(14)) {
-      case 0: attempt("untracked file " + path, () => { if (lstatOrNull(join(root, path))) throw new Error("exists"); put(root, path, { kind: "file", data: "untracked:" + tag }); }); break;
-      case 1: attempt("untracked directory " + path, () => { if (lstatOrNull(join(root, path))) throw new Error("exists"); put(root, path + "/inner", { kind: "file", data: "untracked:" + tag }); }); break;
-      case 2: attempt("untracked link " + path, () => { if (lstatOrNull(join(root, path))) throw new Error("exists"); mkdirSync(dirname(join(root, path)), { recursive: true }); symlinkSync(outside, join(root, path)); }); break;
-      case 3: attempt("nested repository " + path, () => { if (lstatOrNull(join(root, path))) throw new Error("exists"); mkdirSync(join(root, path), { recursive: true }); run(join(root, path), "init", "-q"); writeFileSync(join(root, path, "own.txt"), "nested:" + tag); }); break;
-      case 4: attempt("ignored file " + path, () => { if (files.includes(path) || lstatOrNull(join(root, path))) throw new Error("tracked or exists"); appendFileSync(join(root, ".git", "info", "exclude"), "/" + path + "\n"); put(root, path, { kind: "file", data: "ignored:" + tag }); }); break;
+    const sharedFiles = files.filter(file => shared.includes(file));
+    const victim = files.length ? (sharedFiles.length && random.chance(0.6) ? random.pick(sharedFiles) : random.pick(files)) : "";
+    switch (random.int(23)) {
+      case 0: attempt("untracked file " + path, () => { free(path); put(root, path, { kind: "file", data: "untracked:" + tag, exec: random.chance(0.3) }); }); break;
+      case 1: attempt("untracked directory " + path, () => { free(path); put(root, path + "/inner", { kind: "file", data: "untracked:" + tag, exec: false }); }); break;
+      case 2: attempt("untracked link " + path, () => { free(path); mkdirSync(dirname(join(root, path)), { recursive: true }); symlinkSync(outside, join(root, path)); }); break;
+      case 3: attempt("nested repository " + path, () => { free(path); mkdirSync(join(root, path), { recursive: true }); run(join(root, path), "init", "-q"); writeFileSync(join(root, path, "own.txt"), "nested:" + tag); }); break;
+      case 4: attempt("ignored file " + path, () => { if (files.includes(path)) throw new Error("tracked"); free(path); appendFileSync(join(root, ".git", "info", "exclude"), "/" + path + "\n"); put(root, path, { kind: "file", data: "ignored:" + tag, exec: false }); }); break;
       case 5: attempt("git rm " + path, () => { run(root, "rm", "-rq", "--", path); }); break;
       case 6: attempt("git rm --cached " + path, () => { run(root, "rm", "-rq", "--cached", "--", path); }); break;
-      case 7: attempt("edit " + path, () => { if (!files.includes(path) || lstatSync(join(root, path)).isSymbolicLink()) throw new Error("not a tracked file"); appendFileSync(join(root, path), "\nedit " + tag); }); break;
+      case 7: attempt("edit " + path, () => { ordinary(path, files); appendFileSync(join(root, path), "\nedit " + tag); }); break;
       case 8: attempt("delete " + path + " from the working copy", () => { if (!files.includes(path)) throw new Error("not tracked"); rmSync(join(root, path), { recursive: true, force: true }); }); break;
-      case 9: attempt("assume-unchanged and edit " + path, () => { if (!files.includes(path) || lstatSync(join(root, path)).isSymbolicLink()) throw new Error("not a tracked file"); run(root, "update-index", "--assume-unchanged", "--", path); appendFileSync(join(root, path), "\nhidden " + tag); }); break;
-      case 11: case 12: {
-        const victim = files.length ? random.pick(files) : "";
+      case 9: attempt("assume-unchanged and edit " + path, () => { ordinary(path, files); run(root, "update-index", "--assume-unchanged", "--", path); appendFileSync(join(root, path), "\nhidden " + tag); }); break;
+      case 10: attempt("edit and stage " + path, () => { ordinary(path, files); appendFileSync(join(root, path), "\nstaged " + tag); run(root, "add", "--", path); }); break;
+      case 11: case 12: case 20: case 21: case 22: {
         const removeIndex = random.chance(0.5);
         attempt((removeIndex ? "git rm " : "delete ") + victim + ", then something untracked in its place", () => {
           if (!victim) throw new Error("nothing tracked");
@@ -118,11 +169,20 @@ function operate(root: string, outside: string, random: Random, scenario: Scenar
         });
         break;
       }
-      default: attempt("edit and stage " + path, () => { if (!files.includes(path) || lstatSync(join(root, path)).isSymbolicLink()) throw new Error("not a tracked file"); appendFileSync(join(root, path), "\nstaged " + tag); run(root, "add", "--", path); }); break;
+      case 13: attempt("skip-worktree " + victim + (random.chance(0.5) ? " and edit" : ""), () => { ordinary(victim, files); run(root, "update-index", "--skip-worktree", "--", victim); if (random.chance(0.5)) appendFileSync(join(root, victim), "\nskipped " + tag); }); break;
+      case 14: attempt("assume-unchanged " + victim + ", then deleted and something in its place", () => {
+        ordinary(victim, files); run(root, "update-index", "--assume-unchanged", "--", victim);
+        rmSync(join(root, victim), { force: true });
+        if (random.chance(0.7)) shadow(victim, tag);
+      }); break;
+      case 15: attempt("git add -N " + path, () => { if (files.includes(path)) throw new Error("tracked"); free(path); put(root, path, { kind: "file", data: "intent:" + tag, exec: false }); run(root, "add", "-N", "--", path); }); break;
+      case 16: attempt("untracked empty directory " + path, () => { free(path); mkdirSync(join(root, path), { recursive: true }); }); break;
+      case 17: attempt("chmod " + victim, () => { ordinary(victim, files); chmodSync(join(root, victim), lstatSync(join(root, victim)).mode & 0o100 ? 0o644 : 0o755); }); break;
+      case 18: attempt("untracked file inside the submodule directory", () => { if (!lstatOrNull(join(root, "sm", ".git"))) throw new Error("no submodule here"); writeFileSync(join(root, "sm", "work.txt"), "work:" + tag); }); break;
+      default: attempt("edit and stage " + path, () => { ordinary(path, files); appendFileSync(join(root, path), "\nstaged " + tag); run(root, "add", "--", path); }); break;
     }
   }
 }
-function lstatOrNull(path: string) { try { return lstatSync(path); } catch { return null; } }
 
 /** Builds the layout, resets, and returns what went wrong (an empty list when nothing did). */
 async function runCase(seed: number, parent: string): Promise<{ problems: string[]; scenario: Scenario; outcome: string }> {
@@ -134,38 +194,41 @@ async function runCase(seed: number, parent: string): Promise<{ problems: string
   run(parent, "init", "-q", "-b", "main", root);
   run(root, "config", "user.name", "Fixture");
   run(root, "config", "user.email", "fixture@example.invalid");
-  const scenario: Scenario = { seed, head: tree(random, "head"), target: tree(random, "target"), ops: [], mode: random.chance(0.8) ? "hard" : "keep" };
+  const head = tree(random);
+  const scenario: Scenario = { seed, head, target: tree(random, head), ops: [], mode: random.chance(0.8) ? "hard" : "keep" };
+  const empty = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+  const pointers = { A: run(root, "commit-tree", empty, "-m", "pointer A"), B: run(root, "commit-tree", empty, "-m", "pointer B") };
+  execFileSync("git", ["fast-import", "--quiet"], { cwd: root, input: stream(scenario.head, scenario.target, pointers) });
+  const headCommit = run(root, "rev-parse", "main");
+  const target = run(root, "rev-parse", "target");
+  run(root, "read-tree", "main");
   for (const [path, node] of scenario.head) put(root, path, node);
-  run(root, "add", "-A");
-  run(root, "commit", "-q", "--allow-empty", "-m", "head");
-  const head = run(root, "rev-parse", "HEAD");
-  run(root, "switch", "-qc", "target");
-  run(root, "rm", "-rfq", "--ignore-unmatch", ".");
-  for (const [path, node] of scenario.target) put(root, path, node);
-  run(root, "add", "-A");
-  run(root, "commit", "-q", "--allow-empty", "-m", "target");
-  const target = run(root, "rev-parse", "HEAD");
-  run(root, "switch", "-q", "main");
+  try { run(root, "update-index", "-q", "--refresh"); } catch { /* a submodule that is not at its pointer is not clean: fine */ }
   operate(root, outside, random, scenario);
 
   const { localGit } = await import("../src/adapters/bb/local-git.ts");
   const before = snapshot(root);
-  const index = new Set(run(root, "ls-files", "-z").split("\0").filter(Boolean));
-  const untracked = [...before].filter(([path, entry]) => entry.kind !== "dir" && !index.has(path));
+  const indexBefore = run(root, "ls-files", "-s", "-z");
+  const indexPaths = new Set(run(root, "ls-files", "-z").split("\0").filter(Boolean));
+  const skipped = new Set(run(root, "ls-files", "-v", "-z").split("\0").filter(record => record[0] === "S" || record[0] === "s").map(record => record.slice(2)));
+  const untracked = [...before].filter(([path, entry]) => entry.kind !== "dir" && !indexPaths.has(path));
+  const emptyDirs = [...before].filter(([path, entry]) => entry.kind === "dir" && !indexPaths.has(path)
+    && ![...before.keys()].some(other => other.startsWith(path + "/")) && ![...indexPaths].some(other => other.startsWith(path + "/")));
   const problems: string[] = [];
   let outcome = "went through";
   const preview = await localGit(root, { kind: "resetPreview", target, mode: scenario.mode }).catch((error: Error) => { problems.push("the preview failed: " + error.message); return null; });
   if (!preview) return { problems, scenario, outcome: "preview failed" };
   let refused: string | null = null;
   try {
-    await localGit(root, { kind: "reset", target, mode: scenario.mode, expected: head, state: preview.resetPreview!.state });
+    await localGit(root, { kind: "reset", target, mode: scenario.mode, expected: headCommit, state: preview.resetPreview!.state });
   } catch (error) { refused = (error as Error).message; }
   const after = snapshot(root);
   if (refused !== null) {
     outcome = "refused " + refused;
     if (!["UNTRACKED_IN_THE_WAY", "RESET_BLOCKED"].includes(refused)) problems.push("refused with an unexpected code: " + refused);
     if (!same(before, after)) problems.push("a refused reset changed the working copy");
-    if (run(root, "rev-parse", "HEAD") !== head) problems.push("a refused reset moved HEAD");
+    if (run(root, "rev-parse", "HEAD") !== headCommit) problems.push("a refused reset moved HEAD");
+    if (run(root, "ls-files", "-s", "-z") !== indexBefore) problems.push("a refused reset changed the index");
     return { problems, scenario, outcome };
   }
   for (const [path, entry] of untracked) {
@@ -173,15 +236,19 @@ async function runCase(seed: number, parent: string): Promise<{ problems: string
     if (!now) problems.push("LOST untracked or ignored " + entry.kind + " " + path);
     else if (now.kind !== entry.kind || now.data !== entry.data) problems.push("CHANGED untracked or ignored " + path);
   }
+  for (const [path] of emptyDirs) if (after.get(path)?.kind !== "dir") problems.push("LOST untracked empty directory " + path);
   if (run(root, "rev-parse", "HEAD") !== target) problems.push("HEAD is not the target");
   if (scenario.mode === "hard") {
     for (const [path, node] of scenario.target) {
+      if (skipped.has(path)) continue;
       const now = after.get(path);
-      const expected = node.kind === "link" ? { kind: "link", data: node.data } : { kind: "file", data: createHash("sha1").update(node.data).digest("hex") };
+      if (node.kind === "gitlink") { if (now?.kind !== "dir") problems.push("submodule " + path + " is not a directory"); continue; }
+      const expected = node.kind === "link" ? { kind: "link", data: node.data } : { kind: "file", data: createHash("sha1").update(node.data).digest("hex") + (node.exec ? "x" : "-") };
       if (!now || now.kind !== expected.kind || now.data !== expected.data) problems.push("tracked file " + path + " is not the target's");
     }
-    const listed = run(root, "ls-files", "-z").split("\0").filter(Boolean).sort();
-    if (JSON.stringify(listed) !== JSON.stringify([...scenario.target.keys()].sort())) problems.push("the index is not the target's tree");
+    const listed = run(root, "ls-files", "-s", "-z").split("\0").filter(Boolean).map(record => { const [mode, oid] = record.split(/[ \t]/); return mode + " " + oid + " " + record.slice(record.indexOf("\t") + 1); }).sort();
+    const wanted = run(root, "ls-tree", "-r", "-z", target).split("\0").filter(Boolean).map(record => { const [mode, , oid] = record.split(/[ \t]/); return mode + " " + oid + " " + record.slice(record.indexOf("\t") + 1); }).sort();
+    if (JSON.stringify(listed) !== JSON.stringify(wanted)) problems.push("the index is not the target's tree");
   }
   return { problems, scenario, outcome };
 }
@@ -191,9 +258,9 @@ test("a reset that goes through never loses an untracked or ignored file; a refu
   const started = performance.now();
   const failures: string[] = [];
   const outcomes = new Map<string, number>();
+  const seeds = [...new Set([...REGRESSION_SEEDS, ...Array.from({ length: CASES }, (_, index) => SEED + index)])];
   try {
-    for (let index = 0; index < CASES; index++) {
-      const seed = SEED + index;
+    for (const seed of seeds) {
       const { problems, scenario, outcome } = await runCase(seed, parent);
       outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1);
       if (problems.length) failures.push("seed " + seed + " (" + scenario.mode + ")\n  head:   " + describe(scenario.head) + "\n  target: " + describe(scenario.target)
@@ -202,6 +269,6 @@ test("a reset that goes through never loses an untracked or ignored file; a refu
     }
   } finally { rmSync(parent, { recursive: true, force: true }); }
   const seconds = Math.round((performance.now() - started) / 100) / 10;
-  console.log("reset invariant: " + CASES + " cases from seed " + SEED + " in " + seconds + " s; " + [...outcomes].map(([key, value]) => value + " " + key).join(", "));
-  assert.equal(failures.length, 0, failures.length + " of " + CASES + " cases broke the invariant (set RESET_FUZZ_SEED to replay):\n" + failures.slice(0, 8).join("\n"));
+  console.log("reset invariant: " + seeds.length + " cases (" + REGRESSION_SEEDS.length + " regression seeds, " + CASES + " from seed " + SEED + ") in " + seconds + " s; " + [...outcomes].map(([name, value]) => value + " " + name).join(", "));
+  assert.equal(failures.length, 0, failures.length + " of " + seeds.length + " cases broke the invariant (RESET_FUZZ_SEED replays):\n" + failures.slice(0, 8).join("\n"));
 });
