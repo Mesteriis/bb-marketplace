@@ -140,3 +140,13 @@ test("аудит K1-2: счёт 100 € выпущен, расчёты дого�
   assert.equal((await call("invoices.get", { id: invoice.id })).restMinor, "10000");
   assert.deepEqual((await call("settlements.balances")).map((row: any) => [row.currency, row.minor]), [["EUR", "10000"]]);
 });
+
+test("аудит K1-9: аннулирование и исправление датой позже сегодняшней (01.06.2027 при 21.12.2026) — отказ, долг 100 € остаётся", async t => {
+  const { call, issue } = await settlementStand(t, []);
+  const invoice = await issue("2026-12-01", [{ description: "Услуги", minor: "10000" }]);
+  const data = { id: invoice.id.slice(7), on: "2027-06-01", reason: "Ошибка даты" };
+  await assert.rejects(call("invoices.previewVoid", data), { code: "invalid", message: "Дата аннулирования позже сегодняшней (21.12.2026)." });
+  await assert.rejects(call("invoices.previewRectify", { ...data, lines: [{ index: 0, minor: "-100" }] }),
+    { code: "invalid", message: "Дата аннулирования позже сегодняшней (21.12.2026)." });
+  assert.equal((await call("invoices.get", { id: invoice.id })).restMinor, "10000");
+});

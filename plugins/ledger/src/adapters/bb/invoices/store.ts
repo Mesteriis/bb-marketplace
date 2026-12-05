@@ -196,6 +196,8 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
   function requireVoidDay(issuedOn: string, on: string) {
     const today = now().slice(0, 10);
     if (on < today) throw new SettlementError("invalid", `Дата аннулирования раньше сегодняшнего дня (${dayText(today)}): прошедший период задним числом не меняется.`);
+    // A correction counts from its own date: one dated later would take the debt off before it (K1 audit).
+    if (on > today) throw new SettlementError("invalid", `Дата аннулирования позже сегодняшней (${dayText(today)}).`);
     const filed = archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.quarter !== null)
       .map(row => ({ ...row, end: quarterEnd(row.year, row.quarter!) })).filter(row => row.end >= issuedOn)
       .sort((a, b) => a.end.localeCompare(b.end) || a.model.localeCompare(b.model));
