@@ -54,7 +54,10 @@ export const upload = versionKey.extend({
 });
 export const documentKey = versionKey.extend({ revision: z.int().positive() });
 export const document = upload.omit({ contentBase64: true }).extend({
-  number: description, revision: z.int().positive(), sha256: z.hash("sha256"), bytes: z.int().positive(),
+  number: description,
+  /** The number was given by the contract's series (K1c); absent — typed by hand. */
+  numbered: z.literal("series").optional(),
+  revision: z.int().positive(), sha256: z.hash("sha256"), bytes: z.int().positive(),
   recordedBy: id, recordedAt: z.iso.datetime(),
 });
 

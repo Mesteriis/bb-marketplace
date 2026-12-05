@@ -32,9 +32,15 @@ test("серия ACME, последний до Ledger за 2026 — 6: ACME/2026
   assert.equal((await issue("2026-12-02", lines())).reference, "ACME/2026/8");
   const both = await Promise.all([issue("2026-12-03", lines()), issue("2026-12-03", lines())]);
   assert.deepEqual(both.map(row => row.reference).sort(), ["ACME/2026/10", "ACME/2026/9"]);
+  // A new year without earlier documents starts from 1; a 2026 invoice dated after the last of 2026 still goes in 2026.
+  await stand.travel("2027-01-05");
   assert.equal((await issue("2027-01-04", lines())).reference, "ACME/2027/1");
+  assert.equal((await issue("2026-12-30", lines())).reference, "ACME/2026/11");
+  await assert.rejects(issue("2026-12-02", lines()),
+    { code: "invalid", message: "Дата выпуска раньше последнего счёта серии за этот год (30.12.2026): номера и даты идут в одном порядке." });
+  await assert.rejects(issue("2027-02-01", lines()), { code: "invalid", message: "Дата выпуска позже сегодняшней (05.01.2027)." });
   assert.deepEqual(await call("invoices.series", { contractId: "deal" }), { contractId: "deal", code: "ACME", lastBefore: { 2026: 6 },
-    fixed: true, next: { code: "ACME", year: 2026, n: 11 } });
+    fixed: true, next: { code: "ACME", year: 2027, n: 2 }, start: null });
 });
 
 test("смена кода после первого выпуска — отказ; «последний до Ledger» назад — отказ; дата выпуска раньше последнего счёта серии — отказ", async t => {
@@ -45,25 +51,35 @@ test("смена кода после первого выпуска — отка�
   await assert.rejects(setSeries(stand, { contractId: "deal", code: "ACMX" }),
     { code: "conflict", message: "Код серии не меняется после первого выпущенного счёта." });
   await assert.rejects(stand.issue("2026-12-09", lines()),
-    { code: "invalid", message: "Дата выпуска раньше последнего счёта серии (10.12.2026): номера и даты идут в одном порядке." });
+    { code: "invalid", message: "Дата выпуска раньше последнего счёта серии за этот год (10.12.2026): номера и даты идут в одном порядке." });
   await assert.rejects(setSeries(stand, { contractId: "deal", code: "acme" }), { code: "invalid" });
 });
 
-test("перенесённый № 3 за 2026 показывается как ACME/2026/3 и сверяется как раньше; «последний до Ledger» не меньше перенесённых", async t => {
+test("перенесённые №№ 1–5: без подтверждённого «последнего номера» выпуск отклонён; подтверждено 5 → DEAL/2026/6; архив перенесён на другой договор → DEAL/2026/7", async t => {
   const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
   const { call, bb, account } = stand;
   await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
     importedArchive: legacyArchive });
-  seedInvoices(bb.storage.database() as unknown as ImportDatabase, "deal", account, "mactower",
-    { issued: [], imported: [{ number: 3, period: "2026-03", minor: "70000" }], payments: [] });
-  await assert.rejects(setSeries(stand, { contractId: "deal", code: "ACME", lastBefore: { year: 2026, n: 2 } }),
-    { code: "invalid", message: "Последний номер до Ledger меньше уже использованного № 3 за 2026 год." });
-  await setSeries(stand, { contractId: "deal", code: "ACME" });
-  const imported = (await call("invoices.list", { contractId: "deal" })).find((row: any) => row.source === "imported");
-  assert.deepEqual([imported.id, imported.number, imported.reference], [`imported:${legacyArchive}:2026:3`, "3", "ACME/2026/3"]);
-  // Without a last number before Ledger the series goes on after the carried-over № 3.
-  assert.equal((await stand.issue("2026-12-01", lines())).reference, "ACME/2026/4");
-  assert.equal((await call("bank.balance", { clientId: "client", contractId: "deal", archive: legacyArchive, year: 2026, number: 3 })).remainingMinor, "70000");
+  seedInvoices(bb.storage.database() as unknown as ImportDatabase, "deal", account, "mactower", { issued: [],
+    imported: [1, 2, 3, 4, 5].map(number => ({ number, period: `2026-0${number}`, minor: "10000" })), payments: [] });
+  await assert.rejects(stand.issue("2026-12-01", lines()), { code: "conflict", message: "Серия DEAL за 2026 год не начата: в карточке договора "
+    + "подтвердите последний номер до Ledger (предложено 5; заняты №№ 1, 2, 3, 4, 5)." });
+  assert.deepEqual((await call("invoices.series", { contractId: "deal" })).start, { year: 2026, suggested: 5, taken: [1, 2, 3, 4, 5] });
+  await assert.rejects(setSeries(stand, { contractId: "deal", code: "DEAL", lastBefore: { year: 2026, n: 4 } }),
+    { code: "invalid", message: "Последний номер до Ledger меньше уже использованного № 5 за 2026 год." });
+  const preview = await call("invoices.previewSeries", { contractId: "deal", code: "DEAL", lastBefore: { year: 2026, n: 5 } });
+  assert.deepEqual(preview.taken, [1, 2, 3, 4, 5]);
+  await call("invoices.setSeries", { contractId: "deal", code: "DEAL", lastBefore: { year: 2026, n: 5 }, confirmation: preview.token });
+  assert.equal((await stand.issue("2026-12-01", lines())).reference, "DEAL/2026/6");
+  const imported = (await call("invoices.list", { contractId: "deal" })).find((row: any) => row.number === "3");
+  assert.deepEqual([imported.id, imported.reference], [`imported:${legacyArchive}:2026:3`, "DEAL/2026/3"]);
+  assert.equal((await call("bank.balance", { clientId: "client", contractId: "deal", archive: legacyArchive, year: 2026, number: 3 })).remainingMinor, "10000");
+  // The archive moves to another contract: the counter does not read it.
+  await call("registry.add", { kind: "contract", id: "deal2", clientId: "client", reference: "Договор 2", conversion: { kind: "none" } });
+  await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" } });
+  await call("registry.update", { kind: "contract", id: "deal2", clientId: "client", reference: "Договор 2", conversion: { kind: "none" },
+    importedArchive: legacyArchive });
+  assert.equal((await stand.issue("2026-12-02", lines())).reference, "DEAL/2026/7");
 });
 
 test("счёт из строк: расчёт месяца 5 854,68 + надбавка 2 001,32 = 7 856,00; вторая строка расчёта того же месяца — отказ", async t => {
@@ -154,5 +170,25 @@ test("прежний путь без кода: ручной номер прин�
     issuedOn: "2026-12-05", channel: "Makosh Ledger", reference: "REF", contentBase64: Buffer.from("%PDF-1.4\n%x\n").toString("base64") });
   assert.equal(recorded.number, "12");
   await setSeries(stand, { contractId: "deal", code: "ACME" });
+  // The year has an earlier document: the owner confirms its number before the series gives one.
+  assert.deepEqual((await stand.call("invoices.series", { contractId: "deal" })).start, { year: 2026, suggested: 12, taken: [12] });
+  await stand.startSeries();
   assert.equal((await stand.issue("2026-12-06", lines())).reference, "ACME/2026/13");
+  // Issued the earlier way with a typed number: not shown in the series' format.
+  const earlier = (await stand.call("invoices.list", { contractId: "deal" })).find((row: any) => row.source === "issued");
+  assert.deepEqual([earlier.number, earlier.reference], ["12", undefined]);
+});
+
+test("номер в формате серии вручную — отказ всегда; с кодом серии «9» при следующем 2 — отказ", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  (stand.bb.storage.database() as unknown as ImportDatabase).exec("DELETE FROM ledger_invoice_series");
+  await closedMonth(stand);
+  const attach = (extra: object) => stand.call("billing.attach", { contractId: "deal", month: "2026-11", version: 1, kind: "issued", name: "x.pdf",
+    issuedOn: "2026-12-05", channel: "Makosh Ledger", reference: "REF", contentBase64: Buffer.from("%PDF-1.4\n%x\n").toString("base64"), ...extra });
+  await assert.rejects(attach({ number: "DEAL/2026/11" }), { code: "invalid", message: "Номер в формате серии вручную не вводится: его выдаёт Ledger." });
+  await setSeries(stand, { contractId: "deal", code: "DEAL" });
+  await stand.issue("2026-12-01", lines());
+  assert.equal((await stand.call("invoices.series", { contractId: "deal" })).next.n, 2);
+  await assert.rejects(attach({ number: "9" }),
+    { code: "invalid", message: "У договора задан код серии DEAL: номер счёта выдаёт Ledger, ручной номер не принимается." });
 });

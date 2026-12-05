@@ -119,8 +119,11 @@ export const invoiceRectification = z.strictObject({
 export type InvoiceRectification = z.output<typeof invoiceRectification>;
 
 /** A contract's series (K1b): the code (fixed once an invoice is issued) and the last number used before Ledger by year. */
+const byYear = z.record(z.string().regex(/^[0-9]{4}$/), z.int().min(0).max(999_999));
 export const invoiceSeries = z.strictObject({
-  contractId: id, code: seriesCode, lastBefore: z.record(z.string().regex(/^[0-9]{4}$/), z.int().min(0).max(999_999)),
+  contractId: id, code: seriesCode, lastBefore: byYear,
+  /** The series' own counters (K1c): the last invoice number and the last rectifying number given, by year. */
+  issued: byYear.optional(), rectified: byYear.optional(),
   token: z.hash("sha256"), recordedAt: z.iso.datetime(), recordedBy: id,
 });
 export type InvoiceSeries = z.output<typeof invoiceSeries>;
@@ -191,10 +194,9 @@ export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, f
   code: string | null = null, rectifications: readonly InvoiceRectification[] = []): InvoiceView {
   const { fields } = invoice;
   const number = invoice.number ? String(invoice.number.n) : fields.number ?? "";
-  // A number of K1 typed by the owner reads in the series when it is a whole number (as a carried-over one).
-  const reference = invoice.number ? formatInvoiceNumber(invoice.number)
-    : code && invoice.state === "issued" && /^[1-9][0-9]{0,5}$/u.test(number)
-      ? formatInvoiceNumber({ code, year: Number(fields.issuedOn.slice(0, 4)), n: Number(number) }) : undefined;
+  // Only a number the series gave reads in its format; a number of K1 typed by the owner stays as typed (K1c).
+  void code;
+  const reference = invoice.number ? formatInvoiceNumber(invoice.number) : undefined;
   const vat = lineVatOf(invoice, domesticClient);
   const base = BigInt(invoiceTotal(fields.lines));
   const iva = vat.reduce((sum, line) => sum + BigInt(line.vatMinor), 0n);

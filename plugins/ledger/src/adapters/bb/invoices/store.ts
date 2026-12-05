@@ -58,6 +58,19 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
       series.read(invoice.fields.contractId)?.code ?? null, rectificationsOf(invoice.id));
   }
 
+  /**
+   * The issue's date: not in the future, and not before the last invoice the series numbered in the same year (the
+   * numbers and the dates of a year run in one order).
+   */
+  function requireIssueDay(contractId: string, issuedOn: string) {
+    const today = now().slice(0, 10);
+    if (issuedOn > today) throw new SettlementError("invalid", `Дата выпуска позже сегодняшней (${dayText(today)}).`);
+    const last = series.lastIssuedOn(contractId, Number(issuedOn.slice(0, 4)));
+    if (last && issuedOn < last) {
+      throw new SettlementError("invalid", `Дата выпуска раньше последнего счёта серии за этот год (${dayText(last)}): номера и даты идут в одном порядке.`);
+    }
+  }
+
   /** A rectification on a part: issued, not voided, lines kept ≥ 0, dated as a void (never behind a filed period). */
   function planRectification(invoice: ManualInvoice, on: string, reason: string, lines: { index: number; minor: string }[]) {
     if (invoice.state !== "issued") throw new SettlementError("conflict", "Исправить можно только выпущенный счёт.");
@@ -68,7 +81,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
     const earlier = rectificationsOf(invoice.id).flatMap(row => row.lines);
     const amount = rectificationAmount(invoice, earlier, lines, domesticClients(db)(invoice.fields.clientId));
     if (amount === null) throw new SettlementError("invalid", "Исправление больше того, что осталось в строке счёта.");
-    const number = series.nextRectification(invoice.fields.contractId, Number(on.slice(0, 4)));
+    const number = series.peekRectification(invoice.fields.contractId, Number(on.slice(0, 4)));
     const token = sha256(JSON.stringify(["invoice-rectification-v1", invoice.id, rectificationsOf(invoice.id).length, on, reason.trim(), lines, number]));
     const totalAfter = (BigInt(view(invoice).totalMinor) + BigInt(amount) + rectificationsOf(invoice.id)
       .reduce((sum, row) => sum + BigInt(row.amountMinor), 0n)).toString();
@@ -226,12 +239,10 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         if (issueToken(invoice) !== token) throw new SettlementError("conflict", "Предпросмотр выпуска устарел: посмотрите его снова.");
         if (invoice.state === "issued") return view(invoice);
         validate(invoice.fields, id);
-        // The number is given here, in the issue's transaction: a draft takes none, two issues never share one.
-        const last = series.lastIssuedOn(invoice.fields.contractId);
-        if (last && invoice.fields.issuedOn < last) {
-          throw new SettlementError("invalid", `Дата выпуска раньше последнего счёта серии (${dayText(last)}): номера и даты идут в одном порядке.`);
-        }
-        const number = series.next(invoice.fields.contractId, Number(invoice.fields.issuedOn.slice(0, 4)));
+        // The number is given here, in the issue's transaction, from the series' counter: a draft takes none.
+        const year = Number(invoice.fields.issuedOn.slice(0, 4));
+        requireIssueDay(invoice.fields.contractId, invoice.fields.issuedOn);
+        const number = series.take(invoice.fields.contractId, year);
         // The IVA of each line is fixed now: a later change of the client's type does not touch an issued invoice.
         const issued = manualInvoice.parse({ ...invoice, state: "issued", issuedAt: now(), issuedBy: actor.id, number,
           vat: lineVatOf(invoice, domesticClients(db)(invoice.fields.clientId)) });
@@ -257,7 +268,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         if (voidToken(invoice, on, reason) !== token) throw new SettlementError("conflict", "Предпросмотр аннулирования устарел.");
         planVoid(invoice, on);
         // The void is a rectifying invoice of the contract's R series: the whole total back, pointing at the invoice.
-        const number = series.read(invoice.fields.contractId) ? series.nextRectification(invoice.fields.contractId, Number(on.slice(0, 4))) : undefined;
+        const number = series.read(invoice.fields.contractId) ? series.takeRectification(invoice.fields.contractId, Number(on.slice(0, 4))) : undefined;
         const record = invoiceVoid.parse({ id: requestId, invoiceId: id, on, reason: reason.trim(), recordedAt: now(), recordedBy: actor.id,
           ...number ? { number, amountMinor: `-${(BigInt(view(invoice).totalMinor) + rectificationsOf(invoice.id)
             .reduce((sum, row) => sum + BigInt(row.amountMinor), 0n)).toString()}` } : {} });
@@ -284,7 +295,8 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         const invoice = required(id);
         const plan = planRectification(invoice, on, reason, lines);
         if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр исправления устарел: посмотрите его снова.");
-        const record = invoiceRectification.parse({ id: requestId, invoiceId: id, on, reason: reason.trim(), number: plan.number, lines,
+        const number = series.takeRectification(invoice.fields.contractId, Number(on.slice(0, 4)));
+        const record = invoiceRectification.parse({ id: requestId, invoiceId: id, on, reason: reason.trim(), number, lines,
           amountMinor: plan.amountMinor, recordedAt: now(), recordedBy: actor.id });
         db.prepare(`INSERT INTO ${invoiceRectificationsTable} (id, invoice_id, body) VALUES (?, ?, ?)`).run(record.id, id, JSON.stringify(record));
         postSettlements(db, now());

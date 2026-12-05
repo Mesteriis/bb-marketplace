@@ -49,13 +49,14 @@ test("перезапуск на файле базы: сбой после зап�
 });
 
 test("конфликт номеров: перенесённый № 6 (400,00) и выпущенный № 6 (1 200,00) одного года — до решения долг прежний и страж не сверен; три решения владельца", async t => {
-  const { call, bb, account, issue } = await settlementStand(t, [], "2026-12-05T10:00:00Z");
+  const { call, bb, account, issue, startSeries } = await settlementStand(t, [], "2026-12-05T10:00:00Z");
   await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
     importedArchive: legacyArchive });
   const db = bb.storage.database() as unknown as ImportDatabase;
   seedLegacy(db, "deal", account, "mactower");
   assert.equal(postSettlements(db, "2026-12-05T10:00:00.000Z"), 13);
   db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 6, '2026-04', 'EUR', '40000', X'7B7D', 'x', X'25', 'y')`);
+  await startSeries();
   await issue("2026-12-01", [{ description: "Работа", minor: "100" }]);
   const imported = `imported:${legacyArchive}:2026:6`;
   const balance = async () => (await call("settlements.balances")).map((row: any) => row.minor);
@@ -81,13 +82,14 @@ test("конфликт номеров: перенесённый № 6 (400,00) �
 });
 
 test("решение по номеру ждёт, пока по тому же клиенту не исправлено другое расхождение: сначала исправление, потом решение — без отрицательных остатков", async t => {
-  const { call, bb, account, issue } = await settlementStand(t, [], "2026-12-05T10:00:00Z");
+  const { call, bb, account, issue, startSeries } = await settlementStand(t, [], "2026-12-05T10:00:00Z");
   await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
     importedArchive: legacyArchive });
   const db = bb.storage.database() as unknown as ImportDatabase;
   seedLegacy(db, "deal", account, "mactower");
   assert.equal(postSettlements(db, "2026-12-05T10:00:00.000Z"), 13);
   db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 6, '2026-04', 'EUR', '40000', X'7B7D', 'x', X'25', 'y')`);
+  await startSeries();
   await issue("2026-12-01", [{ description: "Работа", minor: "100" }]);
   // A damaged copy brought № 5 back with a wrong sum: a discrepancy of the same client waits for the owner.
   db.exec(`UPDATE ledger_settlement_moves SET minor='100000' WHERE id='["invoice","ledger:deal:2026-07:1"]'`);

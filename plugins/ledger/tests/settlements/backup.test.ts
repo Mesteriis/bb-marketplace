@@ -64,7 +64,7 @@ test("копия вершины K1 восстанавливается: счёт 
   assert.deepEqual([invoice.number, invoice.reference, invoice.state, invoice.totalMinor], ["61", undefined, "issued", "100000"]);
   assert.deepEqual(await call("settlements.balances"), [{ clientId: "client", contractId: "deal", currency: "EUR", minor: "-20000", advanceMinor: "20000" }]);
   assert.equal((await call("settlements.check")).ok, true);
-  assert.deepEqual(await call("invoices.series", { contractId: "deal" }), { contractId: "deal", code: null, lastBefore: {}, fixed: false, next: null });
+  assert.deepEqual(await call("invoices.series", { contractId: "deal" }), { contractId: "deal", code: null, lastBefore: {}, fixed: false, next: null, start: null });
 });
 
 test("копия K1b несёт серию договора и документы при счёте; восстановление их сохраняет", async t => {

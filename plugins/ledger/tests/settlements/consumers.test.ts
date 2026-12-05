@@ -6,10 +6,11 @@ import { settlementStand } from "./fixture.ts";
 import { legacyArchive, seedLegacy } from "./legacy-seed.ts";
 
 test("все потребители — прогноз, активность, обзор, кешфлоу, реестр — показывают один остаток клиента 5 900,00 €", async t => {
-  const { call, issue, pay, bb, account } = await settlementStand(t, [{ id: "r-manual", date: "2026-12-03", amount: "200.00" }], "2026-12-05T10:00:00Z");
+  const { call, issue, pay, bb, account, startSeries } = await settlementStand(t, [{ id: "r-manual", date: "2026-12-03", amount: "200.00" }], "2026-12-05T10:00:00Z");
   await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
     importedArchive: legacyArchive });
   seedLegacy(bb.storage.database() as unknown as ImportDatabase, "deal", account, "mactower");
+  await startSeries();
   // Earlier data as 3e82031c left it: 5 100,00 € owed. A manual invoice of 1 000,00 €, 200,00 € of it paid: 5 900,00 €.
   const manual = await issue("2026-12-01", [{ description: "Работы", minor: "100000" }]);
   await pay("r-manual", [{ invoiceId: manual.id, minor: "20000" }]);

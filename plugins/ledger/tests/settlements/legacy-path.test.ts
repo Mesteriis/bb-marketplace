@@ -15,6 +15,7 @@ async function stand(t: TestContext, receipts = [{ id: "r1", date: "2026-11-10",
   (s.bb.storage.database() as unknown as ImportDatabase).exec(`INSERT INTO imported_invoices VALUES
     ('test-archive', 2026, 3, '2026-10', 'EUR', '70000', X'7B7D', '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', X'25504446', 'x')`);
   // A write of K1 posts what is there: the carried-over invoice.
+  await s.startSeries();
   await s.issue("2026-12-01", [{ description: "Отдельная работа", minor: "100" }]);
   const scope = { clientId: "client", contractId: "deal" };
   const legacy = async (id: string, feeMinor = "0") => {

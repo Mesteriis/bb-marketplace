@@ -90,7 +90,8 @@ export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
           reason: `Заменён счётом № ${String(next[1].body.number ?? "")} по версии ${next[1].version}` } : null;
       // The invoice of a month's calculation is its calculation's total, as its PDF says (no IVA added in K1).
       invoices.push({ id, source: "issued", clientId: registry.clientOf(contractId), contractId, number: String(body.number ?? ""),
-        ...referenceOf(contractId, Number(issuedOn.slice(0, 4)), String(body.number ?? "")),
+        // The earlier way reads in the series' format only when the series gave the number (K1c).
+        ...body.numbered === "series" ? referenceOf(contractId, Number(issuedOn.slice(0, 4)), String(body.number ?? "")) : {},
         year: Number(issuedOn.slice(0, 4)), issuedOn, dated: "issued", period: month, currency: total.currency, totalMinor: total.minor,
         state: replacement ? "void" : "issued", voided: replacement,
         // K1b: the earlier way gives the same document — an invoice of one line, the month's calculation.

@@ -78,8 +78,12 @@ const paymentPreview = z.strictObject({
 const seriesChange = z.strictObject({ contractId: id, code: seriesCode,
   lastBefore: z.strictObject({ year: z.int().min(1000).max(9999), n: z.int().min(0).max(999_999) }).optional() });
 const seriesView = z.strictObject({ contractId: z.string(), code: seriesCode.nullable(), lastBefore: z.record(z.string(), z.int()), fixed: z.boolean(),
-  next: seriesNumber.nullable() });
-const seriesPreview = z.strictObject({ contractId: z.string(), code: seriesCode, lastBefore: z.record(z.string(), z.int()), token: confirmation });
+  next: seriesNumber.nullable(),
+  /** The year not started yet (K1c): the suggested last number before Ledger and the numbers of earlier documents. */
+  start: z.strictObject({ year: z.int(), suggested: z.int(), taken: z.array(z.int()) }).nullable() });
+const seriesPreview = z.strictObject({ contractId: z.string(), code: seriesCode, lastBefore: z.record(z.string(), z.int()),
+  /** Numbers of the contract's earlier documents of the year being started: they count as taken. */
+  taken: z.array(z.int()), token: confirmation });
 const rectifyInput = z.strictObject({ id: z.uuid(), on: z.iso.date(), reason,
   lines: z.array(z.strictObject({ index: z.int().min(0).max(99), minor: z.string().regex(/^-[1-9][0-9]{0,10}$/) })).min(1).max(100) });
 const documentInput = z.strictObject({ invoiceId, kind: z.enum(["time_report", "act", "compensations"]), on: z.iso.date() });

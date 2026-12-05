@@ -138,12 +138,21 @@ export function openBillingStore(db: ImportDatabase) {
         // K1c: with a series code Ledger gives the number (the next of the series and year); a typed one is refused.
         const series = openInvoiceSeries(db, () => recordedAt);
         const code = series.read(value.contractId)?.code;
+        if (value.number !== undefined && value.number !== issued?.number && series.isSeriesFormat(value.number)) {
+          throw new BillingError("invalid", "Номер в формате серии вручную не вводится: его выдаёт Ledger.");
+        }
         if (code && value.number !== undefined && value.number !== issued?.number) {
           throw new BillingError("invalid", `У договора задан код серии ${code}: номер счёта выдаёт Ledger, ручной номер не принимается.`);
         }
         if (!code && value.number === undefined && !issued) throw new BillingError("invalid", "Укажите номер счёта.");
-        const number = value.number ?? issued?.number ?? String(series.next(value.contractId, Number(value.issuedOn.slice(0, 4))).n);
-        value = { ...value, number };
+        // With a code: the series' counter, in this transaction; the document says the series gave it.
+        let fromSeries = issued?.numbered === "series";
+        let number = value.number ?? issued?.number;
+        if (number === undefined) {
+          number = String(series.take(value.contractId, Number(value.issuedOn.slice(0, 4))).n);
+          fromSeries = true;
+        }
+        value = { ...value, number, ...fromSeries ? { numbered: "series" as const } : {} };
         if ((!issued && value.kind === "signed") || (issued && (
           issued.number !== value.number || issued.issuedOn !== value.issuedOn || issued.reference !== value.reference))) {
           throw new BillingError("conflict", "Сведения о выпуске должны совпадать с зарегистрированным счётом.");

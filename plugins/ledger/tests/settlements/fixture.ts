@@ -51,5 +51,12 @@ export async function settlementStand(t: TestContext, receipts: { id: string; da
     const { token: confirmation } = await call("settlements.previewPayment", input);
     return { input: { requestId, ...input, confirmation }, payment: await call("settlements.applyPayment", { requestId, ...input, confirmation }) };
   }
-  return { ...host, call, token, account, scope, issue, pay, travel };
+  /** The owner starts the series' year with the suggested last number before Ledger (K1c), as the card's dialog does. */
+  async function startSeries(contractId = "deal") {
+    const view = await call<{ code: string; start: { year: number; suggested: number } | null }>("invoices.series", { contractId });
+    if (!view.start) return;
+    const change = { contractId, code: view.code, lastBefore: { year: view.start.year, n: view.start.suggested } };
+    await call("invoices.setSeries", { ...change, confirmation: (await call<{ token: string }>("invoices.previewSeries", change)).token });
+  }
+  return { ...host, call, token, account, scope, issue, pay, travel, startSeries };
 }
