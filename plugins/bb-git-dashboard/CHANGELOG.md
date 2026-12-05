@@ -1,8 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.25.0 — 2026-12-05
 
-Slices 3 to 5 run against a live Gitea 1.22.6; two fixes. Срезы 3–5 прогнаны на живом Gitea 1.22.6; две правки.
+Reset to a commit and an undo of the last change, from the reflog. Сброс ветки на коммит и отмена последнего действия по reflog.
+
+- **Reset branch to here.** A commit's page has «Reset branch to here…». The dialog takes the mode (soft, mixed, hard, keep), says what it does in words and reads what it would do before anything is written: the commits that leave the branch (50 listed, the rest counted), how many of them the upstream already has (a push then needs a force), the files whose local changes a hard reset throws away (it asks you to confirm that), the files Git will refuse a keep reset over, the untracked files in the way. A hard or keep reset goes with the head and the working copy as previewed; if either changed it is refused. Confirm moves the branch; the old head stays in the reflog.
+- **Reflog and Undo.** «Reflog» under Stash in Changes lists HEAD's log, 100 at a time: what each entry was (commit, amend, reset, switch, merge, rebase, pull, cherry-pick, revert, clone…), when, and where HEAD went. The latest change that can be undone has «Undo», confirmed first; the other rows say why they cannot (a later change came after, a clone, a rebase step…). Undo of a commit or amend is a soft reset (changes stay staged); of a reset, merge, pull or whole rebase a keep reset to where HEAD was (Git refuses over a local edit); of a switch, a switch back (clean copy only). An undo is a new reflog entry and can be undone.
+- **For agents.** `reflog` and `resetPreview` are reads of `git_workspace_local`. `reset` (every mode) and the undo are the owner's, like an amend: they are refused with `ACCESS_DENIED`.
+- The older `undo` (after a raced merge) is unchanged; the general one is the new action `reflogUndo`.
+- **Hard by hand.** A hard or keep reset is refused over an untracked or ignored file where it would write (Git would overwrite it); a reflog message is shown with control and direction characters as code points.
+- Not checked: the dialog and the Reflog section in a browser; sparse checkouts and submodules.
+
+Also in this release (fixes from the live run on Gitea 1.22.6): slices 3 to 5 run against a live Gitea 1.22.6; two fixes. Срезы 3–5 прогнаны на живом Gitea 1.22.6; две правки.
 
 - **A clean pull request no longer reads as conflicting on Gitea.** Gitea answers `mergeable: false` for about a second while it re-checks a branch (after the base moved), as it does for a conflict. The detail re-reads up to three times and only a `false` that stays is a conflict; before, the page showed a conflict and the watch told the thread "The branch conflicts" wrongly.
 - **Update branch on a Gitea branch that is already current.** Gitea answers 500 `HeadBranch of PR n is up to date`, which was an unknown outcome. The pull request's `merge_base` is read first; equal to the base's head means nothing is sent and the answer is completed with a note.
