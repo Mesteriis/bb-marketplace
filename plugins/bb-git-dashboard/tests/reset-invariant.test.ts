@@ -26,7 +26,7 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 const CASES = Number(process.env.RESET_FUZZ_CASES ?? 28);
 const SEED = Number(process.env.RESET_FUZZ_SEED ?? 20261205);
 /** Seeds that found a hole (by hand or through a mutant of the check) and always run. */
-const REGRESSION_SEEDS: number[] = [20261212, 20261219, 20261249, 20261254, 20261256];
+const REGRESSION_SEEDS: number[] = [20261216, 20261220, 20261230, 20261247, 20261254, 20261257, 20261260];
 
 /** A small seeded generator (mulberry32): the same seed gives the same scenario on every machine. */
 function generator(seed: number) {
@@ -60,7 +60,7 @@ const key = (path: string) => path.normalize("NFD").toLowerCase().replace(/ς/g,
 const clashes = (a: string, b: string) => { const x = key(a), y = key(b); return x === y || x.startsWith(y + "/") || y.startsWith(x + "/"); };
 
 function fresh(random: Random, path: string): Node {
-  if (path === "sm") return { kind: "gitlink", data: random.chance(0.5) ? "A" : "B" };
+  if (path === "sm" && random.chance(0.75)) return { kind: "gitlink", data: random.chance(0.5) ? "A" : "B" };
   if (["l", "d", "u", "a"].includes(path) && random.chance(0.25)) return { kind: "link", data: "a" };
   return { kind: "file", data: "c" + random.int(1_000_000), exec: random.chance(0.15) };
 }
@@ -69,7 +69,8 @@ function tree(random: Random, base?: Tree): Tree {
   const result: Tree = new Map();
   for (const path of random.shuffle(POOL)) {
     const was = base?.get(path);
-    const wanted = was ? random.chance(0.65) : random.chance(base ? 0.12 : 0.3);
+    const boost = path === "sm" ? 0.3 : 0;
+    const wanted = was ? random.chance(0.65 + boost) : random.chance((base ? 0.12 : 0.3) + boost);
     if (!wanted || [...result.keys()].some(other => clashes(path, other))) continue;
     let node: Node;
     if (was && random.chance(0.55)) node = was;
@@ -80,12 +81,29 @@ function tree(random: Random, base?: Tree): Tree {
   return result;
 }
 
+/** Names the disk may call the same: the other member of each pair. */
+const TWIN: Record<string, string> = { SS: "\u00df", "\u00df": "SS", "FI.txt": "\ufb01.txt", "\ufb01.txt": "FI.txt", "\u03a3": "\u03c2", "\u03c2": "\u03a3",
+  "caf\u00e9.txt": "cafe\u0301.txt", "cafe\u0301.txt": "caf\u00e9.txt", "README.md": "readme.md", "readme.md": "README.md" };
 const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+/** A repository whose two commits are the pointers of the submodules (A, then B): a submodule is a clone checked out at one of them. */
+let pointers: { repo: string; A: string; B: string };
+function makePointers(parent: string) {
+  const repo = join(parent, "pointer-repo");
+  run(parent, "init", "-q", "-b", "main", repo);
+  const commit = (text: string) => { writeFileSync(join(repo, "f.txt"), text); run(repo, "add", "-A"); run(repo, "-c", "user.name=P", "-c", "user.email=p@example.invalid", "commit", "-qm", text); return run(repo, "rev-parse", "HEAD"); };
+  const A = commit("pointer A\n");
+  const B = commit("pointer B\n");
+  pointers = { repo, A, B };
+}
 const lstatOrNull = (path: string) => { try { return lstatSync(path); } catch { return null; } };
 const put = (root: string, path: string, node: Node) => {
   mkdirSync(dirname(join(root, path)), { recursive: true });
   if (node.kind === "link") symlinkSync(node.data, join(root, path));
-  else if (node.kind === "gitlink") { mkdirSync(join(root, path), { recursive: true }); run(join(root, path), "init", "-q"); }
+  else if (node.kind === "gitlink") {
+    // A submodule at its pointer: clean, with the file the pointer's commit has.
+    execFileSync("git", ["clone", "-q", "--no-checkout", pointers.repo, join(root, path)], { stdio: "ignore" });
+    run(join(root, path), "checkout", "-q", "--detach", node.data === "A" ? pointers.A : pointers.B);
+  }
   else { writeFileSync(join(root, path), node.data); chmodSync(join(root, path), node.exec ? 0o755 : 0o644); }
 };
 const describe = (value: Tree) => [...value].map(([path, node]) => path + (node.kind === "link" ? "->" + node.data : node.kind === "gitlink" ? "[submodule " + node.data + "]" : node.exec ? "[x]" : "")).join(" ") || "(empty)";
@@ -148,7 +166,7 @@ function operate(root: string, outside: string, random: Random, scenario: Scenar
     const tag = String(random.int(100000));
     const sharedFiles = files.filter(file => shared.includes(file));
     const victim = files.length ? (sharedFiles.length && random.chance(0.6) ? random.pick(sharedFiles) : random.pick(files)) : "";
-    switch (random.int(23)) {
+    switch (random.int(27)) {
       case 0: attempt("untracked file " + path, () => { free(path); put(root, path, { kind: "file", data: "untracked:" + tag, exec: random.chance(0.3) }); }); break;
       case 1: attempt("untracked directory " + path, () => { free(path); put(root, path + "/inner", { kind: "file", data: "untracked:" + tag, exec: false }); }); break;
       case 2: attempt("untracked link " + path, () => { free(path); mkdirSync(dirname(join(root, path)), { recursive: true }); symlinkSync(outside, join(root, path)); }); break;
@@ -179,6 +197,21 @@ function operate(root: string, outside: string, random: Random, scenario: Scenar
       case 16: attempt("untracked empty directory " + path, () => { free(path); mkdirSync(join(root, path), { recursive: true }); }); break;
       case 17: attempt("chmod " + victim, () => { ordinary(victim, files); chmodSync(join(root, victim), lstatSync(join(root, victim)).mode & 0o100 ? 0o644 : 0o755); }); break;
       case 18: attempt("untracked file inside the submodule directory", () => { if (!lstatOrNull(join(root, "sm", ".git"))) throw new Error("no submodule here"); writeFileSync(join(root, "sm", "work.txt"), "work:" + tag); }); break;
+      case 23: attempt("edit the tracked file inside the submodule", () => { if (!lstatOrNull(join(root, "sm", "f.txt"))) throw new Error("no submodule here"); appendFileSync(join(root, "sm", "f.txt"), "\nedit " + tag); }); break;
+      case 24: attempt("move the submodule to the other pointer", () => {
+        if (!lstatOrNull(join(root, "sm", ".git"))) throw new Error("no submodule here");
+        run(join(root, "sm"), "checkout", "-q", "--detach", run(join(root, "sm"), "rev-parse", "HEAD") === pointers.A ? pointers.B : pointers.A);
+      }); break;
+      case 25: case 26: {
+        const twinned = files.filter(file => TWIN[file] !== undefined);
+        const gone = twinned.length ? random.pick(twinned) : "";
+        attempt("delete " + gone + " from the working copy and put an untracked " + (TWIN[gone] ?? "") + " (the same name to the disk) in its place", () => {
+          if (!gone) throw new Error("no tracked name with a twin");
+          rmSync(join(root, gone), { recursive: true, force: true });
+          put(root, TWIN[gone]!, { kind: "file", data: "twin:" + tag, exec: false });
+        });
+        break;
+      }
       default: attempt("edit and stage " + path, () => { ordinary(path, files); appendFileSync(join(root, path), "\nstaged " + tag); run(root, "add", "--", path); }); break;
     }
   }
@@ -196,9 +229,7 @@ async function runCase(seed: number, parent: string): Promise<{ problems: string
   run(root, "config", "user.email", "fixture@example.invalid");
   const head = tree(random);
   const scenario: Scenario = { seed, head, target: tree(random, head), ops: [], mode: random.chance(0.8) ? "hard" : "keep" };
-  const empty = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-  const pointers = { A: run(root, "commit-tree", empty, "-m", "pointer A"), B: run(root, "commit-tree", empty, "-m", "pointer B") };
-  execFileSync("git", ["fast-import", "--quiet"], { cwd: root, input: stream(scenario.head, scenario.target, pointers) });
+  execFileSync("git", ["fast-import", "--quiet"], { cwd: root, input: stream(scenario.head, scenario.target, { A: pointers.A, B: pointers.B }) });
   const headCommit = run(root, "rev-parse", "main");
   const target = run(root, "rev-parse", "target");
   run(root, "read-tree", "main");
@@ -255,6 +286,7 @@ async function runCase(seed: number, parent: string): Promise<{ problems: string
 
 test("a reset that goes through never loses an untracked or ignored file; a refused one changes nothing", async () => {
   const parent = realpathSync(mkdtempSync(join(tmpdir(), "git-reset-invariant-")));
+  makePointers(parent);
   const started = performance.now();
   const failures: string[] = [];
   const outcomes = new Map<string, number>();

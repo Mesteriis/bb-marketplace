@@ -5,7 +5,7 @@ import { visibleControls } from "../../core/bidi.ts";
 import { CodedError } from "../../core/workspace.ts";
 import type { GitRun } from "./git-process.ts";
 import { sequenceActive } from "./merge-git.ts";
-import { assertNothingInTheWay, commitOf, runReset } from "./reset-git.ts";
+import { assertNoSubmodules, assertNothingInTheWay, commitOf, runReset } from "./reset-git.ts";
 
 export type ReflogAction = Extract<GitAction, {kind: "reflog" | "reflogUndo"}>;
 type Worktree = {path: string; branch?: string | undefined};
@@ -104,7 +104,7 @@ export async function reflogGit(context: Context, action: ReflogAction): Promise
   if (!plan.undoable) throw new CodedError("UNDO_REFUSED", undoReasonText[plan.reason]);
   if (plan.how === "switch") return switchBack(context, plan.switchTo!, state.head);
   const target = await commitOf(git, plan.target!);
-  if (plan.how === "keep") await assertNothingInTheWay(git, root, target);
+  if (plan.how === "keep") { await assertNoSubmodules(git, target); await assertNothingInTheWay(git, root, target); }
   await runReset(git, target, plan.how);
   return {...await context.status(), moved: {previous: state.head, target, how: plan.how}};
 }

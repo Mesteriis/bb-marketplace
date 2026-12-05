@@ -388,3 +388,35 @@ test("a branch with a letter, a plus or an at sign in its name is switched back 
     git("switch", "-q", "main");
   }
 });
+
+for (const variant of ["an untracked file", "an edit of a tracked file"] as const) {
+  test("an undo that goes back with --keep over a merge that turned a file into a submodule is refused, with " + variant + " in it", async () => {
+    const { localGit } = await service();
+    commitOn("sm", "a file\n", "A file named sm");
+    const before = head();
+    const pointer = run(root, "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "pointer");
+    git("switch", "-qc", "topic");
+    git("rm", "-q", "sm");
+    git("update-index", "--add", "--cacheinfo", "160000," + pointer + ",sm");
+    git("commit", "-qm", "sm becomes a submodule");
+    git("switch", "-q", "main");
+    git("merge", "-q", "--ff-only", "topic");
+    const merged = head();
+    // The merge made `sm` an empty directory: the owner's own repository goes there.
+    execFileSync("git", ["init", "-q", join(root, "sm")]);
+    writeFileSync(join(root, "sm", "tracked.txt"), "in the submodule\n");
+    if (variant === "an edit of a tracked file") {
+      execFileSync("git", ["-C", join(root, "sm"), "add", "-A"]);
+      execFileSync("git", ["-C", join(root, "sm"), "-c", "user.name=N", "-c", "user.email=n@example.invalid", "commit", "-qm", "Nested"]);
+      writeFileSync(join(root, "sm", "tracked.txt"), "edited in the submodule\n");
+    }
+    writeFileSync(join(root, "sm", "work.txt"), "work\n");
+    const top = (await reflog()).entries[0]!;
+    assert.deepEqual({ kind: top.kind, undoable: top.undoable, how: top.how, target: top.target }, { kind: "merge", undoable: true, how: "keep", target: before });
+    await assert.rejects(localGit(root, { kind: "reflogUndo", entry: top.id, expected: merged }), /RESET_BLOCKED/);
+    assert.equal(head(), merged);
+    assert.equal(read("sm/work.txt"), "work\n");
+    assert.equal(read("sm/tracked.txt"), variant === "an edit of a tracked file" ? "edited in the submodule\n" : "in the submodule\n");
+    assert.equal(existsSync(join(root, "sm", ".git")), true);
+  });
+}

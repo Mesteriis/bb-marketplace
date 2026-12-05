@@ -309,14 +309,15 @@ test("a submodule that is the same in HEAD, the index and the target does not st
   assert.equal(read("sm/work.txt"), "uncommitted work in the submodule\n");
 });
 
-test("a pointer that the target moves is refused with a hard reset, and keep is not stopped by this rule", async () => {
+test("a pointer that the target moves is refused with a hard reset, and with keep", async () => {
   withSubmodule("sm");
   const other = execFileSync("git", ["commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "elsewhere"], { cwd: root, encoding: "utf8" }).trim();
   const target = commitFrom(base, update => { update("update-index", "--cacheinfo", "160000," + other + ",sm"); });
   assert.deepEqual((await preview(target, "hard")).submodules!.paths, ["sm"]);
   await assert.rejects(hard(target), /RESET_BLOCKED/);
   assert.equal(head(), base);
-  assert.equal((await preview(target, "keep")).submodules!.paths.length, 0);
+  assert.deepEqual((await preview(target, "keep")).submodules!.paths, ["sm"]);
+  await assert.rejects(keep(target), /RESET_BLOCKED/);
 });
 
 /** Whether this file system treats the two names as one: asked of the disk, not of the platform. */
@@ -365,4 +366,90 @@ test("an assume-unchanged file replaced by a link is a hidden local change that 
   symlinkSync("elsewhere", join(root, "a.txt"));
   const p = await preview(base, "hard");
   assert.deepEqual({ hidden: p.hidden!.paths, lost: p.affected.paths }, { hidden: ["a.txt"], lost: ["a.txt"] });
+});
+
+const keep = async (target: string, expected = base) => {
+  const p = await preview(target, "keep");
+  return (await service()).localGit(root, { kind: "reset", target, mode: "keep", expected, state: p.state });
+};
+
+for (const variant of ["an untracked file", "an edit of a tracked file"] as const) {
+  test("a keep reset over a submodule that the target replaces is refused too, with " + variant + " inside it", async () => {
+    withSubmodule("sm");
+    if (variant === "an edit of a tracked file") writeFileSync(join(root, "sm", "tracked.txt"), "edited in the submodule\n");
+    const target = commitFrom(base, update => { update("update-index", "--force-remove", "sm"); update("update-index", "--add", "--cacheinfo", "100644," + blob("a file\n") + ",sm"); });
+    const p = await preview(target, "keep");
+    assert.deepEqual(p.submodules!.paths, ["sm"]);
+    assert.ok(p.blocked!.paths.includes("sm"));
+    await assert.rejects(keep(target), /RESET_BLOCKED/);
+    assert.equal(head(), base);
+    assert.equal(read("sm/work.txt"), "uncommitted work in the submodule\n");
+    assert.equal(read("sm/tracked.txt"), variant === "an edit of a tracked file" ? "edited in the submodule\n" : "in the submodule\n");
+    assert.equal(existsSync(join(root, "sm", ".git")), true);
+  });
+}
+
+test("a keep reset that leaves the submodule as it is goes through", async () => {
+  withSubmodule("sm");
+  const target = commitFrom(base, update => { update("update-index", "--add", "--cacheinfo", "100644," + blob("new\n") + ",n.txt"); });
+  assert.deepEqual((await preview(target, "keep")).submodules!.paths, []);
+  await keep(target);
+  assert.equal(head(), target);
+  assert.equal(read("n.txt"), "new\n");
+  assert.equal(read("sm/work.txt"), "uncommitted work in the submodule\n");
+});
+
+for (const mode of ["soft", "mixed"] as const) {
+  test("a " + mode + " reset touches no file and is not stopped by a submodule that the target changes", async () => {
+    withSubmodule("sm");
+    const target = commitFrom(base, update => { update("update-index", "--force-remove", "sm"); update("update-index", "--add", "--cacheinfo", "100644," + blob("a file\n") + ",sm"); });
+    await (await service()).localGit(root, { kind: "reset", target, mode, expected: base });
+    assert.equal(head(), target);
+    assert.equal(read("sm/work.txt"), "uncommitted work in the submodule\n");
+    assert.equal(existsSync(join(root, "sm", ".git")), true);
+  });
+}
+
+test("a sparse checkout is refused as an unsupported repository configuration", async () => {
+  git("config", "core.sparseCheckout", "true");
+  await assert.rejects((await service()).localGit(root, { kind: "status" }), /UNSUPPORTED_REPOSITORY_CONFIG/);
+});
+
+for (const [tracked, double] of [["SS", "ß"], ["FI.txt", "ﬁ.txt"], ["Σ", "ς"], ["README", "readme"], ["café.txt", "café.txt"]] as const) {
+  test("a tracked " + JSON.stringify(tracked) + " that is gone and an untracked " + JSON.stringify(double) + " that the disk calls by the same name: a hard reset is refused", async (context) => {
+    if (!sameName(tracked, double)) { context.skip("this file system keeps these two names apart"); return; }
+    put(tracked, "tracked\n");
+    git("add", "-A");
+    git("commit", "-qm", "Tracked " + tracked);
+    base = head();
+    rmSync(join(root, tracked));
+    put(double, "mine, the double\n");
+    // Git sees the double as the tracked file, modified; the answer must name the tracked path, since that is what the disk is not.
+    const p = await preview(base, "hard");
+    assert.ok(p.inTheWay.paths.includes(tracked), JSON.stringify(p.inTheWay.paths));
+    await assert.rejects(hard(base), /UNTRACKED_IN_THE_WAY/);
+    assert.equal(head(), base);
+    assert.equal(read(double), "mine, the double\n");
+    // Without the double the reset restores the tracked file and goes through.
+    rmSync(join(root, double));
+    assert.deepEqual((await preview(base, "hard")).inTheWay.paths, []);
+    await hard(base);
+    assert.equal(read(tracked), "tracked\n");
+  });
+}
+
+// The plugin reads `status` with a 512 KiB cap (GIT_OUTPUT_LIMIT, about 3,500 changed files), so 3,000 are changed among 10,000 tracked.
+test("three thousand modified files among ten thousand tracked are checked by name in a few seconds", async () => {
+  for (let dir = 0; dir < 100; dir++) for (let n = 0; n < 100; n++) put("m" + dir + "/f" + n + ".txt", "tracked\n");
+  git("add", "-A");
+  git("commit", "-qm", "Ten thousand tracked files");
+  base = head();
+  for (let dir = 0; dir < 100; dir++) for (let n = 0; n < 30; n++) put("m" + dir + "/f" + n + ".txt", "edited\n");
+  const started = performance.now();
+  const p = await preview(base, "hard");
+  const elapsed = performance.now() - started;
+  console.log("three thousand modified among ten thousand tracked: " + Math.round(elapsed) + " ms");
+  assert.deepEqual(p.inTheWay.paths, []);
+  assert.equal(p.affected.omitted + p.affected.paths.length, 3000);
+  assert.ok(elapsed < 60_000, "took " + elapsed + " ms");
 });

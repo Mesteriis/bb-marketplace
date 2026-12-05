@@ -1,6 +1,6 @@
 import { createReadStream } from "node:fs";
 import { createHash } from "node:crypto";
-import { lstat, readlink } from "node:fs/promises";
+import { lstat, readdir, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { visibleControls } from "../../core/bidi.ts";
 import { parentDirs, probesFor, resetConflicts } from "../../core/reset-conflicts.ts";
@@ -177,12 +177,26 @@ export async function inTheWayOf(git: GitRun, root: string, target: string, know
   // its files tracked comes as one entry with a trailing slash.
   const untracked = await list(["ls-files", "--others", "--directory", "-z"]);
   const seen = await kindsOf(root, probesFor(paths, untracked));
-  const links = new Set<string>(), directories = new Set<string>(flaggedDirs);
+  const links = new Set<string>(), directories = new Set<string>(flaggedDirs), twins = new Set<string>();
   // A tracked file that is a directory now (listed as modified or deleted): Git's listing of untracked entries drops it (see DiskFacts).
   // Any such path counts, not only those of the target's tree: the target may write a file higher up and replace the directory.
-  for (const [path, kind] of await kindsOf(root, [...new Set(await list(["ls-files", "-m", "-d", "-z"]))])) if (kind === "dir") directories.add(path);
+  const touched = [...new Set(await list(["ls-files", "-m", "-d", "-z"]))];
+  const touchedKinds = await kindsOf(root, [...touched, ...info.assumed, ...info.skipped]);
+  for (const path of touched) if (touchedKinds.get(path) === "dir") directories.add(path);
+  // What a hard reset overwrites or restores must be what the index names, not something the disk merely calls by the same name
+  // (`ß` for `SS`): `lstat` finds both, the directory's own listing has only the real name.
+  const listings = new Map<string, Set<string>>();
+  // The directories above them too: a directory the disk calls by the index's name is as much another thing.
+  const above = await kindsOf(root, parentDirs([...touchedKinds.keys()]));
+  for (const path of [...touchedKinds.keys(), ...above.keys()]) {
+    const slash = path.lastIndexOf("/");
+    const dir = slash < 0 ? "" : path.slice(0, slash);
+    let entries = listings.get(dir);
+    if (!entries) { entries = new Set(await readdir(join(root, dir || ".")).catch(() => [] as string[])); listings.set(dir, entries); }
+    if (!entries.has(path.slice(slash + 1))) twins.add(path);
+  }
   for (const [path, kind] of await kindsOf(root, parentDirs(paths))) if (kind === "link" && !tracked.has(path)) links.add(path);
-  const found = new Set(resetConflicts(paths, untracked, {seen, links, directories}));
+  const found = new Set([...resetConflicts(paths, untracked, {seen, links, directories}), ...twins]);
   // Ask the disk by the exact name.
   const trackedDirs = new Set(parentDirs(indexed));
   const added = tree.filter(path => !tracked.has(path));
@@ -217,17 +231,17 @@ async function inspect(context: ResetContext, state: GitResult, target: string, 
   const files = mode === "hard" || mode === "keep";
   const info = files ? await indexInfo(git) : undefined;
   const view = info ? await localView(git, root, info) : undefined;
+  const submodules = info ? await submodulesChanged(git, info, target) : [];
   // Git refuses over a file that has a local change and differs between HEAD and the target: with keep any such file, and with
   // hard one marked assume-unchanged (its change is not in the index, so Git calls the entry "not uptodate").
   const between = files ? await names(git, ["HEAD", target]) : [];
   const local = new Set(view?.changed), hidden = new Set(view?.hidden);
   const changedHere = between.filter(path => local.has(path));
-  const blocked = mode === "keep" ? changedHere : mode === "hard" ? between.filter(path => hidden.has(path)) : [];
+  const blocked = mode === "keep" ? [...new Set([...changedHere, ...submodules])].sort() : mode === "hard" ? between.filter(path => hidden.has(path)) : [];
   const affected = mode === "hard" ? {kind: "lost" as const, all: view!.changed}
     : mode === "keep" ? {kind: "blocked" as const, all: changedHere}
     : {kind: "unstaged" as const, all: mode === "mixed" ? await names(git, ["--cached"]) : []};
   const inWay = info && view ? await inTheWayOf(git, root, target, {info, flaggedDirs: view.flaggedDirs}) : [];
-  const submodules = info && mode === "hard" ? await submodulesChanged(git, info, target) : [];
   return {inWay, submodules, preview: {
     mode, head, target, targetSubject: cut(visibleControls(subject), 200), upstream: state.upstream ?? null, branch: state.branch ?? null,
     protectedBranch: !!state.branch && protectedBranchNames.has(state.branch), unchanged: target === head,
@@ -248,6 +262,19 @@ export async function runReset(git: GitRun, target: string, mode: ResetMode) {
     if ((mode === "keep" || mode === "hard") && error instanceof Error && error.message === "GIT_REJECTED") return fail("RESET_BLOCKED");
     throw error;
   }
+}
+
+/**
+ * Refuses a reset that would change a submodule: Git's `reset --hard` and `--keep` both remove or write over the directory of one
+ * (with its `.git` and the work in it) when the target puts something else where it was. Soft and mixed touch no file and need no refusal.
+ */
+export function refuseSubmodules(paths: string[]) {
+  if (paths.length) throw new CodedError("RESET_BLOCKED", "This reset does not handle submodules: make the change in a terminal. Submodules: " + paths.slice(0, 20).map(path => visibleControls(path)).join(", "));
+}
+
+/** The same refusal for a reset that is not asked for as one (an undo that goes back with --keep). */
+export async function assertNoSubmodules(git: GitRun, target: string) {
+  refuseSubmodules(await submodulesChanged(git, await indexInfo(git), target));
 }
 
 /** Refuses, naming what is in the way, when there is anything. */
@@ -274,7 +301,7 @@ export async function resetGit(context: ResetContext, action: ResetAction): Prom
   const {preview: seen, inWay, submodules} = await inspect(context, state, target, action.mode);
   if ((action.mode === "hard" || action.mode === "keep") && action.state === undefined) fail("STALE_WORKTREE");
   if (action.state !== undefined && seen.state !== action.state) fail("STALE_WORKTREE");
-  if (submodules.length) throw new CodedError("RESET_BLOCKED", "Submodules are not supported by a hard reset: use keep, or do it in a terminal. Submodules: " + submodules.slice(0, 20).map(path => visibleControls(path)).join(", "));
+  if (action.mode === "hard" || action.mode === "keep") refuseSubmodules(submodules);
   refuseInTheWay(inWay);
   await runReset(git, target, action.mode);
   return {...await context.status(), moved: {previous: action.expected, target, how: action.mode}};
