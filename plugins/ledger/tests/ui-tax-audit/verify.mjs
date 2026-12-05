@@ -1,4 +1,5 @@
-// The UI of the second queue (tax audit) in Chromium against the real server: the year's criterion of imputation.
+// The UI of the second queue (tax audit) in Chromium against the real server: the year's criterion of imputation, model 130
+// casillas 06 and 13.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
@@ -30,5 +31,25 @@ test("IRPF → «Решения года»: критерий признания 
   await form.getByText("Сохранено.").waitFor();
   const token = await host.unlock();
   assert.equal((await host.rpc("irpf.settings", { token, year: 2026 })).incomeCriterion, "accrual");
+  assert.deepEqual(errors, []);
+});
+
+test("IRPF → «Решения года»: удержания II квартала 150 € и «деятельности не было» сохраняются и читаются обратно", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-07-05T10:00:00Z") });
+  const host = await setup(t);
+  const { page, body, go, errors } = await enter(t, host, "2026-07-05T10:00:00Z");
+  await go("IRPF");
+  const screen = body.getByRole("region", { name: "IRPF", exact: true });
+  await screen.getByRole("tab", { name: "Решения года" }).click();
+  const form = screen.getByRole("form", { name: "Решения 2026 года" });
+  await form.getByRole("textbox", { name: "Удержания II квартала, €" }).fill("150");
+  await form.getByRole("combobox", { name: "Доход деятельности 2025 года" }).selectOption("none");
+  await form.getByRole("button", { name: "Сохранить решения" }).click();
+  await form.getByText("Сохранено.").waitFor();
+  if (process.env.LEDGER_SHOTS) await form.screenshot({ path: `${process.env.LEDGER_SHOTS}/decisions-130.png` });
+  const token = await host.unlock();
+  const saved = await host.rpc("irpf.settings", { token, year: 2026 });
+  assert.deepEqual([saved.withholdingQuartersMinor, saved.previousNet], [["0", "15000", "0", "0"], { kind: "none" }]);
+  assert.equal(await page.getByRole("combobox", { name: "Доход деятельности 2025 года" }).inputValue(), "none");
   assert.deepEqual(errors, []);
 });

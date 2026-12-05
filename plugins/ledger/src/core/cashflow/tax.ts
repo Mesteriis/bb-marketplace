@@ -51,8 +51,8 @@ export function assumptionsFor(regime: TaxRegime, year: number, deductions = fal
     ...regime.method === "simplified" ? [
       "Gastos de difícil justificación (estimación directa simplificada): 5 % чистого дохода до 2 000 € в год (ст. 30.2.4 RIRPF); на 2026 год +5 п. п. до 3 000 € (DA 67 LIRPF, RDL 43/2026), в авансе IV квартала 2026.",
     ] : [],
-    "Клиенты не удерживают IRPF: удержания 0.",
-    "Уменьшение по ст. 110.3(c) не применяется: доход прошлого года считается выше 12 000 €.",
+    "Удержания клиентов (графа 06) — внесённые владельцем по кварталам в «Решениях года»; не внесены — 0.",
+    "Уменьшение по ст. 110.3.c RIRPF (графа 13) — по чистому доходу прошлого года из «Решений года»; не внесён — не применяется.",
     deductions
       ? "Вычеты — модель вычетов IRPF («IRPF»): расходы без IVA, вычтенного в 303, по дате счёта; RETA и комиссии банка; амортизация основных средств по дням; возмещаемые клиентом — брутто."
       : "Вычеты — расходы Ledger, подписки autónomo и операции, размеченные владельцем как autónomo; амортизация, Amazon Business и IVA поставщиков — в части «Налоги Испании».",
@@ -114,7 +114,26 @@ type TargetInput = {
   /** What paid the taxes: the one distribution over every obligation (`settleTaxObligations`); absent — over model 130 alone. */
   settlement?: TaxSettlement;
   incomeRecognition?: IncomeRecognition;
+  /** The owner's facts of model 130 per year (casillas 06 and 13); absent — none entered (0 and no reduction, as before). */
+  advanceFacts?: ReadonlyMap<number, AdvanceFacts>;
 };
+/**
+ * Model 130 facts of a year the owner enters from documents (AEAT instructions of model 130, casillas 06 and 13):
+ * `withholdingQuartersMinor` — the clients' IRPF withholdings of each quarter (casilla 06 sums them from 1 January);
+ * `previousNet` — the activity's net income of the year before (art. 110.3.c RIRPF; no activity — counted as zero).
+ */
+export type AdvanceFacts = {
+  withholdingQuartersMinor?: readonly [string, string, string, string] | readonly string[];
+  previousNet?: { kind: "none" } | { kind: "amount"; minor: string };
+};
+
+/** Casilla 13 (art. 110.3.c RIRPF): EUR 100/75/50/25 a quarter by last year's net income up to 9/10/11/12 thousand. */
+export function smallIncomeReduction(previous: AdvanceFacts["previousNet"]): bigint {
+  if (!previous) return 0n;
+  const net = previous.kind === "none" ? 0n : BigInt(previous.minor);
+  return net <= 900_000n ? 10_000n : net <= 1_000_000n ? 7_500n : net <= 1_100_000n ? 5_000n : net <= 1_200_000n ? 2_500n : 0n;
+}
+
 /**
  * The year's criterion of imputation (the owner's word, waiting for the accountant): devengo — income by the invoice's
  * date (art. 14.1.b LIRPF); cobros y pagos — by payment (art. 7.2 RIRPF: an option of the return, three years at least,
@@ -263,10 +282,18 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   }
   for (const quarter of filed.keys()) unpaidDeclarations.delete(quarter);
 
-  // Cumulative 20 % to the end of each quarter (or today), less the earlier quarters' own advances.
+  // The casillas of model 130 (AEAT instructions), all from 1 January: 04 — 20 % of the net to the quarter's end (or
+  // today); 05 — the positive 07 of the earlier quarters (a filed one: its result plus the 13 and 15 it took, art. 110.1.a:
+  // the earlier payments as if 110.3.c had not applied); 06 — the withholdings; 07 = 04 − 05 − 06; 12 = 07 or 0;
+  // 14 = 12 − 13; 15 — the earlier negative 19 not yet deducted (up to 14); 19 = 14 − 15, negative — to deduct later.
   const currentQuarter = today <= yearEnd ? Math.ceil(Number(today.slice(5, 7)) / 3) : 4;
   const issues = new Set<string>();
+  const facts = input.advanceFacts?.get(year);
+  const reduction = smallIncomeReduction(facts?.previousNet);
+  const withheldThrough = (quarter: number) => (facts?.withholdingQuartersMinor ?? []).slice(0, quarter)
+    .reduce((sum, minor) => sum + BigInt(minor), 0n);
   let accruedBefore = 0n;
+  let negativeLeft = 0n;
   let cumulative: bigint | null = 0n;
   const accrued: (bigint | null)[] = [];
   const estimates: (bigint | null)[] = [];
@@ -287,17 +314,28 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
       priorAdvanceBeforeReductionMinor: "0", previousNetIncomeMinor: previousAboveReduction,
     });
     let estimate: bigint | null = null;
+    let box07: bigint | null = null;
+    let taken = 0n;
     if (!result.estimate || cumulative === null) {
       for (const issue of result.issues) issues.add(issue);
       cumulative = null;
     } else {
       cumulative = BigInt(result.estimate.amountMinor);
-      estimate = positive(cumulative - accruedBefore);
+      box07 = cumulative - accruedBefore - withheldThrough(quarter);
+      const box14 = positive(box07) - reduction;
+      taken = box14 > 0n ? (negativeLeft < box14 ? negativeLeft : box14) : 0n;
+      const box19 = box14 - taken;
+      estimate = positive(box19);
+      // A negative 19 of the fourth quarter is «negativa»: nothing carries into the next year.
+      negativeLeft = negativeLeft - taken + (box19 < 0n && quarter < 4 ? -box19 : 0n);
     }
     estimates.push(estimate);
-    const own = filed.get(quarter) ?? estimate;
+    const filedSum = filed.get(quarter);
+    const own = filedSum ?? estimate;
     accrued.push(own);
-    if (own !== null) accruedBefore += own;
+    // Casilla 05 of the later quarters: this quarter's positive 07. A filed sum stands for it with what 13 and 15 took.
+    if (filedSum !== undefined) accruedBefore += filedSum > 0n ? filedSum + reduction + taken : 0n;
+    else if (box07 !== null) accruedBefore += positive(box07);
   }
 
   // Payments: one distribution of every tax payment over every obligation (`settleTaxObligations`) says what paid each
@@ -391,6 +429,9 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     : criterion === "cash"
       ? `Критерий ${year}: кассовый (cobros y pagos, ст. 7.2 RIRPF) — выбор в декларации, для доходов и расходов, не меньше трёх лет; расходы в Ledger пока по дате счёта — сверьте с датой оплаты, ждёт бухгалтера.`
       : `Критерий признания доходов ${year} не задан: доход 130 и 100 — по дате оплаты. При начислении (devengo, ст. 14.1.b LIRPF) счёт декабря, оплаченный в январе, — доход декабря; кассовый критерий — выбор в декларации на три года (ст. 7.2 RIRPF). Укажите в «IRPF» → «Решения года» — ждёт бухгалтера.`);
+  if (!facts?.previousNet) {
+    notes.push(`Уменьшение аванса (графа 13, ст. 110.3.c RIRPF) не применяется: чистый доход деятельности ${year - 1} не внесён. При доходе до 12 000 € — от 25 до 100 € в квартал; если деятельности в ${year - 1} не было, доход считается 0 — 100 €. Внесите в «IRPF» → «Решения года» — ждёт бухгалтера.`);
+  } else if (reduction > 0n) notes.push(`Графа 13: уменьшение ${reduction / 100n} € в квартал (ст. 110.3.c RIRPF) по доходу ${year - 1} из «Решений года».`);
   notes.push(`Годовая декларация ${year}: возможен учёт дохода из России — уточняется с PBA.`);
 
   // The quarter to pay next: one due now in its window (or overdue), otherwise the current one.

@@ -26,7 +26,8 @@ function filedOf(model: "303" | "130", quarter: number, filed: Input["filed"]): 
   if (!own.length) return { minor: null, source: notFiled, id: null };
   const id = own[0].declarationId ?? null;
   const entered = own.find(row => row.result);
-  if (entered?.result) return { minor: entered.result.resultMinor, source: "Результат поданной декларации (casilla 71), внесён владельцем", id };
+  if (entered?.result) return { minor: entered.result.resultMinor, source: model === "303" ? "Результат поданной декларации (casilla 71), внесён владельцем"
+    : "Результат поданной 130 (графа 19), внесён владельцем", id };
   const payments = own.flatMap(row => row.payments);
   const total = payments.reduce((sum, minor) => sum + BigInt(minor), 0n);
   // A 130 negativa is paid with 0; a 303 a compensar has no payment at all, so its 0 says nothing of the result.

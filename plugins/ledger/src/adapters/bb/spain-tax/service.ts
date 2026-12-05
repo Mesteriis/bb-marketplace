@@ -336,7 +336,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const today = cash.today;
       const target = yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
         archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime,
-        deductions: cash.deductions, advanceRates: cash.advanceRates, ...cash.incomeRecognition ? { incomeRecognition: cash.incomeRecognition } : {} });
+        deductions: cash.deductions, advanceRates: cash.advanceRates, ...cash.incomeRecognition ? { incomeRecognition: cash.incomeRecognition } : {},
+        ...cash.advanceFacts ? { advanceFacts: cash.advanceFacts } : {} });
       const quarters = [1, 2, 3, 4].filter(quarter => periodFor(year, quarter * 3, "quarterly").from <= today);
       const ctx = fresh(today) ?? remember(today, context(cash));
       const view = reconcileYear({ year, quarters, today, activityFrom: cash.regime.startsOn, vat: quarters.map(quarter => quarterFrom(ctx, year, quarter)),

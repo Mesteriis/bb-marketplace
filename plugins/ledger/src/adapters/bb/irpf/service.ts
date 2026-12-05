@@ -2,7 +2,7 @@
 // the annual estimate of model 100 and the owner's word on the year and on tax residence. The owner's word is written
 // idempotently and journalled; nothing turns an expense into an asset but the owner's call.
 import { dataVersion } from "../data-version.ts";
-import { yearTaxTarget, type IncomeRecognition, type TaxDeductions } from "../../../core/cashflow/tax.ts";
+import { yearTaxTarget, type AdvanceFacts, type IncomeRecognition, type TaxDeductions } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
 import { annualEstimate } from "../../../core/irpf/annual.ts";
 import { depreciationOf, fixedAsset, type FixedAsset } from "../../../core/irpf/assets.ts";
@@ -152,7 +152,8 @@ export function createIrpf(deps: IrpfDeps) {
     return { view, titles: purchases.accountTitles, activityFrom: purchases.activityFrom };
   }
 
-  type Extras = { deductions: TaxDeductions; advanceRates: ReadonlyMap<number, 19 | 20>; incomeRecognition: IncomeRecognition };
+  type Extras = { deductions: TaxDeductions; advanceRates: ReadonlyMap<number, 19 | 20>; incomeRecognition: IncomeRecognition;
+    advanceFacts: ReadonlyMap<number, AdvanceFacts> };
   // Counted again only when the data changed (any write on the plugin's database) or the day turned, as the context of
   // «Налоги Испании»: «Обзор» opened again reuses it.
   const version = () => dataVersion(db);
@@ -182,7 +183,11 @@ export function createIrpf(deps: IrpfDeps) {
     const rates = new Map(store.years.all().flatMap(row => row.advanceRatePercent ? [[row.year, row.advanceRatePercent] as const] : []));
     return { deductions: taxDeductions(views.map(item => item.view), assetsForReading(), account => account ? titles.get(account) ?? account : "Счёт поставщика",
       views[1].activityFrom, rules()),
-      advanceRates: rates, incomeRecognition: await recognitionOf(cash) };
+      advanceRates: rates, incomeRecognition: await recognitionOf(cash),
+      // Model 130 casillas 06 and 13 as the owner entered them.
+      advanceFacts: new Map(store.years.all().map(row => [row.year, {
+        ...row.withholdingQuartersMinor ? { withholdingQuartersMinor: row.withholdingQuartersMinor } : {},
+        ...row.previousNet ? { previousNet: row.previousNet } : {} }] as const)) };
   }
 
   /** The asset an input describes: from a Ledger expense its cost is the expense's IRPF amount. */
@@ -306,7 +311,8 @@ export function createIrpf(deps: IrpfDeps) {
     const residence = residenceFor(fixed ? (fixed.inputs.residence ? [fixed.inputs.residence] : []) : deps.residence.all(), year);
     const view = annualEstimate({ year, residence, settings,
       method: cash.regime.method, incomeMinor: own ? target.incomeMinor : "0", expensesMinor: own ? target.expensesMinor : "0",
-      quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state })) : [],
+      quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state,
+        unpaidMinor: row.unpaidMinor })) : [],
       issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork: await deps.foreignWork?.(actor, year) ?? null,
       ...deps.family ? { filing: { family: fixed ? fixed.inputs.family : deps.family.familyStatus(), selected: settings.filing ?? null } } : {} });
     const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];

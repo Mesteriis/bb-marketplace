@@ -11,7 +11,9 @@ import { cuotaIntegra, cuotaOf, scalesFor, type Scale } from "./scales.ts";
 import { filingFor, jointReduction, type FamilyStatus, type FilingKind } from "./family.ts";
 import type { IrpfYearSettings } from "./settings.ts";
 
-export type AnnualQuarter = { quarter: number; filedMinor: string | null; estimateMinor: string | null; state: string };
+export type AnnualQuarter = { quarter: number; filedMinor: string | null; estimateMinor: string | null; state: string;
+  /** What is left to pay of the quarter (filed or estimated); absent in older callers. Filed, paid and owed are three facts. */
+  unpaidMinor?: string | null };
 export type AnnualInput = {
   year: number; residence: ReturnType<typeof residenceFor>; settings: IrpfYearSettings; method: "normal" | "simplified";
   /** Paid invoices to clients in EUR of the year (as the tax target counts them). */
@@ -66,7 +68,10 @@ export function annualEstimate(input: AnnualInput): AnnualView {
 
   const advances = input.quarters.map(row => ({
     quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor,
-    note: row.filedMinor !== null ? null
+    note: row.filedMinor !== null
+      ? row.unpaidMinor && row.unpaidMinor !== "0"
+        ? `Подан ${euro(row.filedMinor)}, не оплачено ${euro(row.unpaidMinor)} — можно ли вычесть неоплаченный аванс в 100, сверьте с бухгалтером.`
+        : null
       : row.state === "before_start" ? "До начала деятельности."
       : row.estimateMinor !== null && row.estimateMinor !== "0" ? `Ещё не подан: оценка ${euro(row.estimateMinor)} — не вычтена.`
       : "Ещё не подан.",
@@ -114,6 +119,10 @@ export function annualEstimate(input: AnnualInput): AnnualView {
   const pending = advances.filter(row => row.filedMinor === null && row.estimateMinor !== null && row.estimateMinor !== "0");
   if (pending.length) notes.push(`Не поданы 130 за ${pending.map(row => romanQuarter[row.quarter - 1]).join(", ")} квартал: их авансы не вычтены.`);
   if (!residence.stored) notes.push(residence.source);
+  const quarterly = settings.withholdingQuartersMinor?.reduce((sum, minor) => sum + BigInt(minor), 0n);
+  if (quarterly !== undefined && quarterly !== withholding) {
+    notes.push(`Удержания по кварталам (графа 06 модели 130) — ${euro(quarterly.toString())}, удержания года — ${euro(withholding.toString())}: модель 100 считает удержания года; сверьте в «Решениях года».`);
+  }
   if (option.selected === "joint") notes.push("Общая подача: оценка, ждёт PBA.");
   if (option.selected === "joint" && filing.children) notes.push("Минимум по детям (ст. 58 LIRPF) не применяется — ждёт PBA.");
   if (option.selected === "joint" && jointView && jointView.unusedMinor !== "0") notes.push("Уменьшение 3 400 € больше общей базы: остаток не использован (база сбережений в оценке 0).");

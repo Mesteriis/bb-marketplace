@@ -32,6 +32,14 @@ export const irpfYearSettings = z.strictObject({
    * return for three years at least); absent — not set (income by payment, as before, with a warning).
    */
   incomeCriterion: z.enum(["accrual", "cash"]).optional(),
+  /** Model 130, casilla 06: the clients' IRPF withholdings of each quarter, cents; absent — not entered (0, as before). */
+  withholdingQuartersMinor: z.tuple([unsignedMinor, unsignedMinor, unsignedMinor, unsignedMinor]).optional(),
+  /**
+   * Model 130, casilla 13 (art. 110.3.c RIRPF): the activity's net income of the year before — `none`: there was no
+   * activity (counted as zero); absent — not entered (no reduction, as before, with a warning).
+   */
+  previousNet: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("none") }),
+    z.strictObject({ kind: z.literal("amount"), minor: unsignedMinor })]).optional(),
 });
 export type IrpfYearSettings = z.output<typeof irpfYearSettings>;
 

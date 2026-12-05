@@ -9,7 +9,7 @@ import {
 } from "./envelopes.ts";
 import {
   quarterVat, yearTaxTarget, type ArchiveDeclaration, type ArchivePayment, type CashOperation, type SubscriptionFact, type TaxDeductions,
-  type TaxRegime, type IncomeRecognition,
+  type TaxRegime, type IncomeRecognition, type AdvanceFacts,
 } from "./tax.ts";
 import type { TaxSettlement } from "../taxes/settlement.ts";
 
@@ -35,6 +35,7 @@ export type CashflowInput = {
   /** What paid the taxes: the one distribution over every obligation; absent — over model 130 alone. */
   taxSettlement?: TaxSettlement;
   incomeRecognition?: IncomeRecognition;
+  advanceFacts?: ReadonlyMap<number, AdvanceFacts>;
 };
 
 export function cashflowView(input: CashflowInput): CashflowView {
@@ -44,7 +45,8 @@ export function cashflowView(input: CashflowInput): CashflowView {
   const taxTarget = yearTaxTarget({ today, operations: input.operations, subscriptions: facts, archivePayments: input.archivePayments,
     archiveDeclarations: input.archiveDeclarations, regime: input.regime, deductions: input.deductions, advanceRates: input.advanceRates,
     ...input.taxSettlement ? { settlement: input.taxSettlement } : {},
-    ...input.incomeRecognition ? { incomeRecognition: input.incomeRecognition } : {} });
+    ...input.incomeRecognition ? { incomeRecognition: input.incomeRecognition } : {},
+    ...input.advanceFacts ? { advanceFacts: input.advanceFacts } : {} });
 
   const esAccounts = accountsEnvelope("ES", money.ES);
   const taxes = taxesEnvelope(taxTarget, input.vat ? quarterVat(today, input.vat) : input.vatLine ?? null);

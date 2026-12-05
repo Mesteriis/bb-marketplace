@@ -133,6 +133,21 @@ function SettingsForm({ settings, save }: { settings: IrpfYearSettings & { store
         </select>}</Field>
       <Field label="Удержания IRPF за год, €" hint="Retenciones клиентов; обычно 0">{control => <input {...control} value={draft.withholding}
         inputMode="decimal" onChange={set("withholding")} />}</Field>
+      {(["I", "II", "III", "IV"] as const).map((name, index) => <Field key={name} label={`Удержания ${name} квартала, €`}
+        hint={index === 0 ? "Графа 06 модели 130: удержания IRPF клиентов за квартал; пусто — не внесено (0)" : undefined}>
+        {control => <input {...control} value={draft.quarters[index]} inputMode="decimal" onChange={event => {
+          const value = event.target.value;
+          setDraft(current => ({ ...current, quarters: current.quarters.map((item, at) => at === index ? value : item) as typeof current.quarters }));
+        }} />}</Field>)}
+      <Field label={`Доход деятельности ${settings.year - 1} года`} wide hint={`Графа 13 модели 130 (ст. 110.3.c RIRPF): при чистом доходе
+        ${settings.year - 1} года до 12 000 € аванс уменьшается на 25–100 € в квартал; без деятельности доход считается 0. Пока не внесено,
+        уменьшение не применяется — ждёт бухгалтера.`}>
+        {control => <select {...control} value={draft.previous} onChange={set("previous")}>
+          <option value="">Не внесён — ждёт бухгалтера</option><option value="none">Деятельности не было (0 €)</option>
+          <option value="amount">Сумма из декларации</option>
+        </select>}</Field>
+      {draft.previous === "amount" ? <Field label={`Чистый доход ${settings.year - 1}, €`} hint="Rendimiento neto de la actividad, из декларации 100">
+        {control => <input {...control} value={draft.previousAmount} inputMode="decimal" onChange={set("previousAmount")} />}</Field> : null}
       <Field label="Доход из России за год, €" hint="Если листков нет; в итог входит, только когда включено «Учитывать в расчётах»">{control =>
         <input {...control} value={draft.income} inputMode="decimal" onChange={set("income")} />}</Field>
       <Field label="Налог, уплаченный в России, €">{control => <input {...control} value={draft.tax} inputMode="decimal" onChange={set("tax")} />}</Field>
