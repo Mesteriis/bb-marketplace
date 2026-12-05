@@ -9,6 +9,7 @@ export * from "./sha256.ts";
 export * from "./board.ts";
 export * from "./agent-tasks.ts";
 export * from "./mention.ts";
+export * from "./thread-task.ts";
 export * from "./connections.ts";
 export * from "./sync.ts";
 export * from "./lifecycle.ts";

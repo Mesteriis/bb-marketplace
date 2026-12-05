@@ -1,5 +1,7 @@
 import { registerWorklogTools } from "./src/adapters/bb/worklog-tools.ts";
 import { registerWorklogApprovalTool, runWorklogApproval } from "./src/adapters/bb/worklog-approval-flow.ts";
+import { agentConfiguration } from "./src/adapters/bb/agent-config.ts";
+import { createThreadBinder, registerThreadBindingTools } from "./src/adapters/bb/thread-binding.ts";
 import { createThreadLease } from "./src/adapters/bb/approval-form.ts";
 import { registerTaskMentionProvider } from "./src/adapters/bb/mention-provider.ts";
 import { registerTaskTools } from "./src/adapters/bb/task-tools.ts";
@@ -62,6 +64,7 @@ import {
   listWorklogsForTask,
   submitManualTimeEntry,
   approvalThreadFor,
+  type ThreadTaskDeps,
   type WorklogDeps,
   takeIntoWork,
   recoverLifecycle,
@@ -124,6 +127,7 @@ export default async function plugin(bb: BbPluginApi) {
     idgen,
   };
   const worklogDeps: WorklogDeps = { ...lifecycleDeps, log: writeLog };
+  const threadTaskDeps: ThreadTaskDeps = { store, lifecycle: lifecycleDeps.lifecycle, idgen, clock, binder: createThreadBinder(bb) };
   const recoveredDrafts = commentDeps.drafts.recoverSubmittingDrafts();
   if (recoveredDrafts > 0) bb.log.info("marked " + recoveredDrafts + " in-flight comment drafts as unknown");
   const recovered = recoverLifecycle(lifecycleDeps);
@@ -235,10 +239,7 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   registerTaskMentionProvider(bb, boardDeps);
-  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerWorklogApprovalTool(bb, worklogDeps, approvalLease), ...registerJiraReadTools(bb, syncDeps), ...registerJiraCommentTools(bb, commentDeps, approvalLease), ...registerTaskTools(bb, boardDeps)];
+  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerWorklogApprovalTool(bb, worklogDeps, approvalLease), ...registerJiraReadTools(bb, syncDeps), ...registerJiraCommentTools(bb, commentDeps, approvalLease), ...registerTaskTools(bb, boardDeps), ...registerThreadBindingTools(bb, threadTaskDeps)];
 
-  bb.agents.configure((context) => {
-    const hasRun = typeof context.pluginMetadata.runId === "string";
-    return { tools: hasRun ? [...worklogTools, "finish_work"] : worklogTools, instructions: 'When the user asks «покажи задачи» or asks to show a Taskboard kanban, call boards_list. For the requested board (or the only board), render ::taskboard{board="ID"} on its own line using its actual ID. If several boards match, ask which board. If there are none, say so.', skills: [] };
-  });
+  bb.agents.configure((context) => agentConfiguration(context, worklogTools, threadTaskDeps));
 }

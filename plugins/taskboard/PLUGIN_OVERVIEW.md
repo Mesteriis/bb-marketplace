@@ -3,9 +3,9 @@ issues, development threads and time tracking.
 
 ## Assigned-task List
 
-List is the default and the only general view across Jira projects. Fetch loads
+List is the default view across Jira projects. Fetch loads
 all issues assigned to the authenticated user, paging through the full result.
-No project or JQL is required at connection time; older scopes are ignored.
+No project or JQL is needed at connection time.
 Search and filters cover project, origin, status and labels. Reassigned issues
 are hidden after refresh; cached records, development runs and time history
 remain intact. Jira descriptions and titles are read-only. Fetch also reads
@@ -16,10 +16,9 @@ parent field: on Server/Data Center it covers subtasks, not Epic Link.
 ## Jira project Kanban
 
 Board offers only projects with tasks assigned to you after the latest Fetch.
-Select a project and a real Kanban board when several
-exist. Names, order, status-ID mappings and WIP limits come from the board's
-actual Jira configuration. Several statuses may share one column; Taskboard
-never adds synthetic or other-project columns to this view.
+Select a project and a real Kanban board when several exist. Names, order,
+status-ID mappings and WIP limits come from the board's Jira configuration.
+Several statuses may share a column; no synthetic columns are added.
 
 Issues come from the selected board and project, teammates' tasks included, and
 stay out of the assigned-task List. Unmapped/backlog statuses add no columns.
@@ -28,8 +27,8 @@ Drag a card or pick a column, then choose an available Jira transition.
 ## Local tasks and connections
 
 Local tasks support create, edit, move and confirmed delete. Local boards keep
-editable columns and List/Kanban. Narrow panels show task details as
-a full-width overlay; cards support keyboard access.
+editable columns and List/Kanban. Narrow panels show details as an overlay;
+cards support keyboard access.
 
 Cloud connects with email and API token; Server/Data Center with a personal
 access token and an HTTPS URL, context path included. Connections support add,
@@ -70,7 +69,8 @@ and 20 newest comments; read-only, marked untrusted.
 such as a found bug on a local board. Jira boards and tasks are refused.
 
 Type `@` in the composer to mention a task by title or Jira key; the agent gets
-its key, status, board, labels and description, marked untrusted.
+its key, status, board, labels and description, marked untrusted. A thread knows
+its task on every start; `task_bind` and `task_unbind` bind an existing thread.
 
 Task details read Jira comments when opened. An agent proposes one with
 `jira_comment_propose`; a BB form shows the exact text and only your approval
