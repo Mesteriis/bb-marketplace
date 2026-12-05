@@ -115,11 +115,11 @@ test("pages by offset and limit and says whether more follow", () => {
 });
 
 test("the message is untrusted: control and direction characters show as code points, and it is cut", () => {
-  const rows = reflogRows([entry(1, 9, "commit: a‮b\u0007c`d\"e" + "x".repeat(400))], ctx(), 0, 10).rows;
+  const rows = reflogRows([entry(1, 9, "commit: a\u202eb\u0007c`d\"e" + "x".repeat(400))], ctx(), 0, 10).rows;
   assert.ok(rows[0]!.subject.startsWith("commit: aU+202EbU+0007cde"));
   assert.ok([...rows[0]!.subject].length <= 200);
   assert.ok(rows[0]!.subject.endsWith("…"));
-  assert.equal(/[‮\u0007`"]/.test(rows[0]!.subject), false);
+  assert.equal(/[\u202e\u0007`"]/.test(rows[0]!.subject), false);
 });
 
 test("an entry has an id that names it, and the time as ISO", () => {

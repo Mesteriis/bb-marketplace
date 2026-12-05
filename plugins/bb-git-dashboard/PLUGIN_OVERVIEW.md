@@ -1,10 +1,10 @@
 ## Git in BB
 
-Git opens on an overview of what needs you, as a list or board, by category. Projects is one table of attached copies with views, fetch and pull. Attach copies from sources, environments or a trusted path. Stage files or hunks, commit (checked for secrets and hidden text direction) or amend, stash, pick, revert, reset, undo from the reflog, push after a dialog, tidy branches. Merge or rebase after a conflict preview; resolve in an editor.
+Git opens on an overview of what needs you, as a list or board, by category. Projects is one table of attached copies with views, fetch and pull. Attach copies from sources or a trusted path. Stage files or hunks, commit (checked for secrets and hidden text direction) or amend, stash, pick, revert, reset, undo from the reflog, push after a dialog, tidy branches. Merge or rebase after a conflict preview; resolve in an editor.
 
 ## Forge and account detection
 
-Each copy is matched to its forge from its `origin` remote (SSH aliases through `ssh -G`). Other servers are recognised by their public version endpoint, asked anonymously from the copy's host. The account is chosen by owner, organization or server; when two fit equally, it asks.
+Each copy is matched to its forge from its `origin` remote (SSH aliases through `ssh -G`). Other servers are recognised by their public version endpoint, asked anonymously. The account is chosen by owner, organization or server; when two fit equally, it asks.
 
 ## Projects folder and catalog
 
@@ -20,7 +20,7 @@ A working copy's History tab, also in a thread's **Git** tab, draws the commit g
 
 ## My PRs
 
-**My PRs** lists the pull requests of every connected GitHub, GitLab, Gitea and Azure DevOps account by tab and repository, with states in words and chips that count and filter what blocks them. Alerts on failing CI and new comments.
+**My PRs** lists the pull requests of every connected GitHub, GitLab, Gitea and Azure DevOps account by tab and repository, with states and chips that count and filter what blocks them. Search, fold or hide repositories. Alerts on failing CI and new comments.
 
 ## Pull requests and issues
 
