@@ -2,6 +2,7 @@
 // receipts. Every write goes through its preview's token; request ids are made here once per action.
 import { createElement as h } from "react";
 import { z } from "zod";
+import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { settlementSchemas as schemas } from "../../../core/settlements/contract.ts";
 import { SettlementsScreen, type SettlementsData } from "../../../ui/settlements/index.tsx";
 import { bankRpcContract } from "../composition/bank-contract.ts";
@@ -47,7 +48,14 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
       if (invoice.state === "draft") rests[invoice.id] = null;
       else rests[invoice.id] = moves.filter(move => move.invoiceId === invoice.id).reduce((sum, move) => sum + BigInt(move.minor), 0n).toString();
     }
-    return { invoices, rests, moves, check, open, currency,
+    const saved = await rpc("invoices.series", { contractId: contract.id }, schemas["invoices.series"].output);
+    // The number the next issue takes, made by the one function of the core.
+    const series = { code: saved.code, lastBefore: saved.lastBefore, fixed: saved.fixed, nextReference: saved.next ? formatInvoiceNumber(saved.next) : null };
+    const documents: Record<string, SettlementsData["documents"][string]> = {};
+    for (const invoice of invoices.filter(row => row.state !== "draft" && row.reference)) {
+      documents[invoice.id] = await rpc("invoices.documents", { invoiceId: invoice.id }, schemas["invoices.documents"].output);
+    }
+    return { invoices, rests, moves, check, open, currency, series, documents,
       balances: balances.filter(row => row.contractId === contract.id), receipts };
   });
   return h(SettlementsScreen, {
@@ -102,6 +110,19 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
       await rpc("settlements.decideNumber", { requestId: uuid(), contractId: conflict.contractId, year: conflict.year, number: conflict.number,
         choice, confirmation }, schemas["settlements.decideNumber"].output);
       await refresh();
+    },
+    async onSetSeries(code, lastBefore) {
+      const change = { contractId: contract.id, code, ...lastBefore ? { lastBefore } : {} };
+      const { token } = await rpc("invoices.previewSeries", change, schemas["invoices.previewSeries"].output);
+      await rpc("invoices.setSeries", { ...change, confirmation: token }, schemas["invoices.setSeries"].output);
+      await refresh();
+    },
+    async onCreateDocument(invoiceId, kind) {
+      const on = new Date().toISOString().slice(0, 10);
+      const preview = await rpc("invoices.previewDocument", { invoiceId, kind, on }, schemas["invoices.previewDocument"].output);
+      await rpc("invoices.createDocument", { requestId: uuid(), invoiceId, kind, on, confirmation: preview.token }, schemas["invoices.createDocument"].output);
+      await refresh();
+      return preview.number;
     },
     async onOffset(invoiceId, minor, on, confirmation) {
       await rpc("settlements.offset", { requestId: uuid(), ...scope, invoiceId, minor, on, confirmation }, z.unknown());

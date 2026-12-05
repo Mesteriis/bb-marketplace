@@ -29,7 +29,16 @@ export interface SettlementsData {
   receipts: readonly Receipt[];
   open: readonly OpenInvoice[];
   currency: string;
+  /** K1b: the contract's invoice series; `nextReference` — the number the next issue takes (made by the server). */
+  series: { code: string | null; lastBefore: Readonly<Record<string, number>>; fixed: boolean; nextReference: string | null };
+  /** Documents at each issued invoice with a series number, by invoice id. */
+  documents: Readonly<Record<string, readonly InvoiceDocumentRow[]>>;
 }
+export type InvoiceDocumentRow = { id: string; number: string; kind: "time_report" | "act" | "compensations" | "receipt"; on: string;
+  unlinked?: { on: string } };
+const documentText: Record<InvoiceDocumentRow["kind"], string> = {
+  time_report: "Отчёт о времени", act: "Акт выполненных работ", compensations: "Приложение по компенсациям", receipt: "Квитанция об оплате",
+};
 
 export interface SettlementsProps {
   access: Access;
@@ -51,6 +60,9 @@ export interface SettlementsProps {
   /** The owner's word on two different invoices with one number: its preview (dated today) and the decision. */
   onPreviewNumber(conflict: NumberConflict, choice: NumberChoice): Promise<RepairPreview & { on: string }>;
   onDecideNumber(conflict: NumberConflict, choice: NumberChoice, token: string): Promise<void>;
+  /** K1b: the series code and the last number before Ledger, through a preview; a document at an invoice. */
+  onSetSeries(code: string, lastBefore: { year: number; n: number } | null): Promise<void>;
+  onCreateDocument(invoiceId: string, kind: "time_report" | "act" | "compensations"): Promise<string>;
 }
 export type NumberChoice = "ledger" | "imported" | "both";
 const choiceText: Record<NumberChoice, string> = {
@@ -113,7 +125,15 @@ export function SettlementsScreen(props: SettlementsProps) {
       {moves.length ? <ul className="ledger-settlement-list" aria-label="Движения счёта">{moves.map(move =>
         <li key={move.id}><span>{formatDay(move.date)} · {moveLabel(move)}</span><span>{money(move.minor, move.currency)}</span></li>)}</ul>
         : <p className="ledger-settlement-muted">{invoice.state === "draft" ? "Черновик не проведён: движений нет." : "Движений нет."}</p>}
+      {(value.documents[invoice.id] ?? []).length > 0 && <ul className="ledger-settlement-list" aria-label="Документы при счёте">
+        {value.documents[invoice.id].map(row => <li key={row.id}><span>{row.number} · {documentText[row.kind]}</span>
+          <span>{formatDay(row.on)}{row.unlinked ? ` · оплата отвязана ${formatDay(row.unlinked.on)}` : ""}</span></li>)}</ul>}
       <div className="ledger-settlement-actions">
+        {invoice.state === "issued" && invoice.reference && (["time_report", "act", "compensations"] as const)
+          .filter(kind => kind !== "time_report" || invoice.lines.some(line => line.kind === "calculation"))
+          .filter(kind => kind !== "compensations" || invoice.lines.some(line => line.kind === "compensation"))
+          .map(kind => <Button key={kind} rank="quiet" disabled={action.busy} onClick={() => void action.run(async () =>
+            `${documentText[kind]} ${await props.onCreateDocument(invoice.id, kind)} создан.`)}>{documentText[kind]}</Button>)}
         {invoice.state === "draft" && <Button rank="primary" disabled={action.busy} onClick={() => void action.run(async () => {
           setDialog({ kind: "issue", invoice, token: await props.onPreviewIssue(invoice.id) });
         })}>Выпустить счёт</Button>}
@@ -156,6 +176,10 @@ export function SettlementsScreen(props: SettlementsProps) {
         <Button rank="secondary" aria-expanded={form === "payment"} onClick={() => setForm(current => current === "payment" ? undefined : "payment")}>Привязать поступление</Button>
       </div>
     </div>
+    <SeriesPanel series={value.series} busy={action.busy} onSet={(code, lastBefore) => void action.run(async () => {
+      await props.onSetSeries(code, lastBefore);
+      return `Серия счетов договора: ${code}.`;
+    })} />
     {check.ok ? <p className="ledger-settlement-check" data-tone="success" role="status">{check.text}</p>
       : <Notice tone="warning" label="Расхождение регистра"><p>{check.text}</p>
         <div className="ledger-settlement-actions"><Button rank="secondary" disabled={action.busy} onClick={() => void action.run(async () => {
@@ -271,4 +295,35 @@ function RepairDialog({ dialog, busy, props, close, run }: {
       <li key={step.base}><span>{actionText[step.action]}: {moveLabel(step.after ?? step.before!)}</span>
         <span>{side(step.before)} → {side(step.after)}</span></li>)}</ul>
   </ConfirmDialog>;
+}
+
+/** K1b: the contract's invoice series — the code, the last numbers before Ledger, the next number; set once. */
+function SeriesPanel({ series, busy, onSet }: { series: SettlementsData["series"]; busy: boolean;
+  onSet(code: string, lastBefore: { year: number; n: number } | null): void }) {
+  const [code, setCode] = useState(series.code ?? "");
+  const [year, setYear] = useState(String(new Date().getUTCFullYear()));
+  const [last, setLast] = useState("");
+  const before = Object.entries(series.lastBefore).map(([key, n]) => `${key} — № ${n}`).join(", ");
+  if (series.code && series.fixed) {
+    return <p className="ledger-settlement-muted" aria-label="Серия счетов договора">Серия счетов: {series.code}
+      {series.nextReference ? ` · следующий номер ${series.nextReference}` : ""}{before ? ` · последний до Ledger: ${before}` : ""}</p>;
+  }
+  const lastBefore = /^[0-9]{1,6}$/u.test(last) && /^[0-9]{4}$/u.test(year) ? { year: Number(year), n: Number(last) } : null;
+  return <form className="ledger-settlement-form" aria-label="Серия счетов договора" onSubmit={event => {
+    event.preventDefault();
+    onSet(code.trim(), lastBefore);
+  }}>
+    <fieldset disabled={busy}>
+      <FieldGrid>
+        <Field label="Код серии" hint="Заглавная латиница, цифры, дефис; 2–12 знаков; после первого счёта не меняется">
+          {control => <input {...control} value={code} required maxLength={12} onChange={event => setCode(event.target.value.toUpperCase())} />}</Field>
+        <Field label="Год">{control => <input {...control} value={year} inputMode="numeric" maxLength={4} onChange={event => setYear(event.target.value)} />}</Field>
+        <Field label="Последний номер до Ledger" hint="Необязателен; только вперёд">
+          {control => <input {...control} value={last} inputMode="numeric" maxLength={6} onChange={event => setLast(event.target.value)} />}</Field>
+      </FieldGrid>
+      {series.code && <p className="ledger-settlement-muted">Сейчас: {series.code}{series.nextReference ? ` · следующий номер ${series.nextReference}` : ""}
+        {before ? ` · последний до Ledger: ${before}` : ""}</p>}
+      <div className="ledger-settlement-actions"><Button rank="secondary" type="submit">Задать серию</Button></div>
+    </fieldset>
+  </form>;
 }

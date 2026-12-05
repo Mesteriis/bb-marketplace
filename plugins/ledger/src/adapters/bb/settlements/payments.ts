@@ -40,7 +40,8 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
   function openInvoices(scope: Scope): (OpenInvoice & { totalMinor: string })[] {
     const moves = storedMoves(db, scope);
     return readInvoiceCatalog(db).invoices.filter(row => row.clientId === scope.clientId && row.contractId === scope.contractId && row.state === "issued")
-      .map(row => ({ invoiceId: row.id, number: row.number, date: row.issuedOn, totalMinor: row.totalMinor,
+      // The number as the owner reads it: the series number when the contract has one (K1b).
+      .map(row => ({ invoiceId: row.id, number: row.reference ?? row.number, date: row.issuedOn, totalMinor: row.totalMinor,
         restMinor: invoiceRestOf(moves, row.id).toString() }))
       .filter(row => BigInt(row.restMinor) > 0n)
       .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number, "ru", { numeric: true }));

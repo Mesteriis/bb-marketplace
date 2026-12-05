@@ -45,7 +45,7 @@ try {
 
   // A manual invoice on any amount: two lines, saved as a draft, issued through the preview.
   await button("Новый счёт").click();
-  await label("Номер счёта").fill("101");
+  await page.getByText("будет присвоен при выпуске", { exact: true }).waitFor();
   await label("Дата выпуска").fill("04.12.2026");
   await label("Описание строки 1").fill("Консультации, декабрь");
   await label("Сумма").fill("2 000,00");
@@ -56,22 +56,24 @@ try {
   await page.getByText("Черновик счёта сохранён: проверьте его и выпустите.", { exact: true }).waitFor();
   const table = page.getByRole("table", { name: "Счета договора" });
   await table.getByRole("row").filter({ hasText: "Черновик" }).waitFor();
-  await button("Карточка счёта № 101").click();
+  await button("Карточка черновика от 04.12.2026").click();
   await page.getByText("Черновик не проведён: движений нет.", { exact: true }).waitFor();
   await button("Выпустить счёт").click();
-  const issue = page.getByRole("dialog", { name: "Выпустить счёт № 101?" });
+  const issue = page.getByRole("dialog", { name: "Выпустить счёт?" });
   await issue.getByText(/04\.12\.2026 · 2 500,00 €/u).waitFor();
   await issue.getByRole("button", { name: "Выпустить", exact: true }).click();
-  await page.getByText("Счёт № 101 выпущен и проведён.", { exact: true }).waitFor();
+  await page.getByText("Счёт выпущен с номером серии договора и проведён.", { exact: true }).waitFor();
+  // K1b: Ledger gave the next number of the contract's series.
+  await page.getByText("Серия счетов: DEAL · следующий номер DEAL/2026/3", { exact: true }).waitFor();
   await page.getByRole("definition").getByText("3 500,00 €", { exact: true }).waitFor();
 
   // One receipt of 3 000,00 € over both invoices, oldest first; the edited second share leaves an advance.
   await button("Привязать поступление").click();
   await button("Предложить по старшим счетам").click();
-  const share = page.getByLabel(/^Счёт № 101 от 04\.12\.2026/u);
+  const share = page.getByLabel(/^Счёт № DEAL\/2026\/2 от 04\.12\.2026/u);
   for (let attempt = 0; attempt < 50 && await share.inputValue() !== "2000,00"; attempt++) await page.waitForTimeout(100);
   assert.equal(await share.inputValue(), "2000,00");
-  assert.equal(await page.getByLabel(/^Счёт № 100 от 30\.11\.2026/u).inputValue(), "1000,00");
+  assert.equal(await page.getByLabel(/^Счёт № DEAL\/2026\/1 от 30\.11\.2026/u).inputValue(), "1000,00");
   await share.fill("1500");
   await button("Показать распределение").click();
   const preview = page.getByRole("status", { name: "Предпросмотр распределения" });
@@ -83,22 +85,28 @@ try {
   await page.getByText("учтён аванс 500,00\u00a0€, ещё не зачтённый в счёт", { exact: true }).waitFor();
   const moves = page.getByRole("table", { name: "Движения взаиморасчётов" });
   assert.deepEqual(await moves.locator("tbody tr").evaluateAll(rows => rows.map(row => [...row.cells].slice(0, 4).map(cell => cell.textContent))), [
-    ["30.11.2026", "Счёт выпущен", "Счёт № 100", "1 000,00 €"],
-    ["04.12.2026", "Счёт выпущен", "Счёт № 101", "2 500,00 €"],
-    ["10.12.2026", "Оплата", "Счёт № 100", "−1 000,00 €"],
-    ["10.12.2026", "Оплата", "Счёт № 101", "−1 500,00 €"],
+    ["30.11.2026", "Счёт выпущен", "Счёт № DEAL/2026/1", "1 000,00 €"],
+    ["04.12.2026", "Счёт выпущен", "Счёт № DEAL/2026/2", "2 500,00 €"],
+    ["10.12.2026", "Оплата", "Счёт № DEAL/2026/1", "−1 000,00 €"],
+    ["10.12.2026", "Оплата", "Счёт № DEAL/2026/2", "−1 500,00 €"],
     ["10.12.2026", "Аванс", "Аванс", "−500,00 €"],
   ]);
   // The period filter and the way to the document.
   await label("С").fill("01.12.2026");
   assert.equal(await moves.locator("tbody tr").count(), 4);
-  await moves.getByRole("button", { name: "К документу: Счёт № 101" }).first().click();
+  await moves.getByRole("button", { name: "К документу: Счёт № DEAL/2026/2" }).first().click();
   await table.getByText("Консультации, декабрь", { exact: true }).waitFor();
+  // Documents at the invoice: the payment's receipt written by itself, an act made from the card.
+  const documents = table.getByRole("list", { name: "Документы при счёте" });
+  await documents.getByText("DEAL/2026/2/1 · Квитанция об оплате", { exact: true }).waitFor();
+  await table.getByRole("button", { name: "Акт выполненных работ", exact: true }).click();
+  await page.getByText("Акт выполненных работ DEAL/2026/2/2 создан.", { exact: true }).waitFor();
+  await table.getByRole("list", { name: "Документы при счёте" }).getByText("DEAL/2026/2/2 · Акт выполненных работ", { exact: true }).waitFor();
   await table.getByText("Зачесть аванс", { exact: true }).waitFor();
 
   // A paid invoice is not voided while its payment stands.
   await button("Аннулировать").click();
-  const voiding = page.getByRole("dialog", { name: "Аннулировать счёт № 101?" });
+  const voiding = page.getByRole("dialog", { name: "Аннулировать счёт № DEAL/2026/2?" });
   await voiding.getByLabel("Причина", { exact: true }).fill("Ошибка в реквизитах");
   await voiding.getByRole("button", { name: "Аннулировать", exact: true }).click();
   await page.getByText("Счёт оплачен: сначала отвяжите оплату.", { exact: true }).waitFor();
