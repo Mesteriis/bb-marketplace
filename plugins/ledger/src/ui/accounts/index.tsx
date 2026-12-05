@@ -31,7 +31,7 @@ export type AccountCard = {
 };
 export type AccountStatement = { format: StatementFormat; content: string };
 export type ImportPreview = { counts: { insert: number; same: number; conflict: number; pending?: number }; conflicts: readonly string[];
-  token: string; operations: number; skipped: Readonly<Record<string, number>> };
+  token: string; format: StatementFormat; operations: number; skipped: Readonly<Record<string, number>> };
 
 export interface AccountsScreenProps {
   list: Data<AccountList>;
@@ -272,7 +272,7 @@ function StatementImport({ account, readStatement, previewImport, applyImport, d
   }}>
     <fieldset disabled={action.busy}>
       <FieldGrid>
-        <Field label="Выписка: BBVA XLSX, Revolut CSV, Т-Банк PDF или CSV" wide>{control => <FileField {...control} required
+        <Field label="Выписка: BBVA или Santander XLSX, Revolut CSV, Т-Банк PDF или CSV" wide>{control => <FileField {...control} required
           accept=".xlsx,.csv,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           onChange={event => { setFile(event.currentTarget.files?.[0]); setPreview(undefined); action.clear(); }} />}</Field>
       </FieldGrid>
@@ -282,7 +282,7 @@ function StatementImport({ account, readStatement, previewImport, applyImport, d
       </div>
     </fieldset>
     {preview && <div className="ledger-bank-preview">
-      <p role="status">{formatLabels[preview.statement.format]} · Операций: {preview.result.operations} · Новые: {preview.result.counts.insert}
+      <p role="status">{formatLabels[preview.result.format]} · Операций: {preview.result.operations} · Новые: {preview.result.counts.insert}
         {" "}· Повторы: {preview.result.counts.same}
         {preview.result.counts.pending ? ` · Ждут решения в «ZenMoney»: ${preview.result.counts.pending}` : ""}</p>
       {skipped.length > 0 && <p className="ledger-account-muted">Пропущены: {skipped.map(([state, count]) => `${state} — ${count}`).join(", ")}</p>}

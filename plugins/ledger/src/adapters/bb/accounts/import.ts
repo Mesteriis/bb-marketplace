@@ -10,8 +10,8 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { pdfLines } from "../payroll/pdf-text.ts";
 import type { AccountingContext } from "../reconciliation/accounting.ts";
 import type { createReconciliation } from "../reconciliation/service.ts";
-import { parseBbvaWorkbook } from "./bbva-xlsx.ts";
 import type { AccountStore } from "./store.ts";
+import { readBankWorkbook } from "./xlsx-statement.ts";
 
 type Input = { id: string; format: StatementFormat; content: string };
 
@@ -30,10 +30,14 @@ export function createAccountImport(deps: {
     if (!stored) throw new AccountError("not_found", "Счёт владельца не найден.");
     if (stored.account.kind === "cash") throw new AccountError("invalid", "Кошелёк наличных ведётся сверкой остатка: выписка в него не загружается.");
     let statement: AccountStatement;
+    let readAs: StatementFormat = format;
     if (format === "csv") statement = { operations: parseStatement(id, content), balances: [] };
     else if (format === "revolut-csv") statement = parseRevolut(id, content);
-    else if (format === "bbva-xlsx") statement = parseBbvaWorkbook(id, bytesOf(content));
-    else statement = tbankStatementFor(stored.account, await pdfLines(bytesOf(content)));
+    else if (format === "xlsx" || format === "bbva-xlsx" || format === "santander-xlsx") {
+      // A file of another account is refused by its IBAN where the bank prints it (Santander).
+      const own = stored.account.requisites;
+      ({ format: readAs, statement } = readBankWorkbook(id, bytesOf(content), format, own?.scheme === "sepa" ? { iban: own.iban } : {}));
+    } else statement = tbankStatementFor(stored.account, await pdfLines(bytesOf(content)));
     const foreign = [...new Set(statement.operations.map(row => row.currency))]
       .filter(currency => !stored.account.currencies.includes(currency));
     if (foreign.length) {
@@ -45,13 +49,13 @@ export function createAccountImport(deps: {
     }
     const settlement = accounting.byAccount(id);
     const scope = settlement ? { clientId: settlement.clientId, contractId: settlement.contractId } : undefined;
-    return { statement, scope };
+    return { statement, scope, format: readAs };
   }
 
-  function preview(id: string, { statement, scope }: Awaited<ReturnType<typeof read>>) {
+  function preview(id: string, { statement, scope, format }: Awaited<ReturnType<typeof read>>) {
     const planned = bank.previewOperations(id, statement.operations, scope);
     const token = sha256(JSON.stringify(["ledger-account-import-v1", planned.token, statement.balances]));
-    return { planned, result: { ...planned, token, operations: statement.operations.length, balances: statement.balances,
+    return { planned, result: { ...planned, token, format, operations: statement.operations.length, balances: statement.balances,
       skipped: statement.skipped ?? {} } };
   }
 

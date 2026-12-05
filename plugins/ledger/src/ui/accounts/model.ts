@@ -32,17 +32,17 @@ export function balanceText(row: BalanceRow, limitMinor?: string | null) {
   return `${product}${amount(row.minor, row.currency)} · ${on}`;
 }
 
-/** The statement format from the file: BBVA XLSX, Т-Банк PDF, Revolut or the plain CSV by its header. */
+/** The statement format from the file: XLSX (the server tells BBVA from Santander), Т-Банк PDF, Revolut or plain CSV. */
 export function statementFormatOf(name: string, firstLine: string): StatementFormat | null {
   const lower = name.toLowerCase();
-  if (lower.endsWith(".xlsx")) return "bbva-xlsx";
+  if (lower.endsWith(".xlsx")) return "xlsx";
   if (lower.endsWith(".pdf")) return "tbank-pdf";
   if (!lower.endsWith(".csv")) return null;
   return firstLine.replace(/^﻿/, "").startsWith("Тип,Продукт,") ? "revolut-csv" : "csv";
 }
 
 export const formatLabels: Record<StatementFormat, string> = {
-  "bbva-xlsx": "BBVA XLSX", "tbank-pdf": "Т-Банк PDF", "revolut-csv": "Revolut CSV", csv: "CSV",
+  xlsx: "XLSX", "bbva-xlsx": "BBVA XLSX", "santander-xlsx": "Santander XLSX", "tbank-pdf": "Т-Банк PDF", "revolut-csv": "Revolut CSV", csv: "CSV",
 };
 
 /** Comma- or space-separated currency codes, upper-cased and unique. */
