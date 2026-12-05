@@ -4,7 +4,8 @@ import type { Category } from "../personal/categories.ts";
 import type { Region } from "../personal/summary.ts";
 import { budgetCurrency, daysIn, flowOf, shiftMonth, type BudgetOperation } from "./flows.ts";
 import { limitsIn, type LimitVersion } from "./limits.ts";
-import type { MandatoryMonth, MandatoryRegion } from "./mandatory.ts";
+import { sumInCurrency } from "../money.ts";
+import { inRegionCurrency, type MandatoryMonth, type MandatoryRegion } from "./mandatory.ts";
 
 export type { BudgetOperation };
 
@@ -109,8 +110,9 @@ export function budgetMonth(input: {
     const expectedIncome = own.earlierIncome / 3n;
     const mandatory = input.mandatory[name];
     const reserve = input.taxReserve?.[name];
-    const mandatoryTerm = mandatory.rows.reduce((sum, row) => row.minor === null || (reserve !== undefined && row.kind === "tax") ? sum
-      : sum + BigInt(row.minor), 0n);
+    // Only the rows in the region's currency: a mandatory payment in another currency is shown apart, never subtracted here.
+    const mandatoryTerm = sumInCurrency(mandatory.rows.filter(inRegionCurrency(name))
+      .filter(row => !(reserve !== undefined && row.kind === "tax")), budgetCurrency[name]);
     const income = max(expectedIncome, own.income);
     const freeLines: RegionBudget["freeLines"] = [
       { key: "income", label: "Поступления", minor: income.toString() },

@@ -1,5 +1,6 @@
 // Mandatory payments of a month: recurring payments the owner must make (rent, utilities, phone, social security),
 // the tax deadlines of the month and the credit card. Spain and Russia apart; nothing is converted.
+import { sumInCurrency } from "../money.ts";
 import type { Category } from "../personal/categories.ts";
 import type { Region } from "../personal/summary.ts";
 import { addPeriods, daysBetween, periods } from "../subscriptions/dates.ts";
@@ -38,8 +39,18 @@ export type MandatoryRow = {
   source: "owner" | "category" | null; subscriptionId: string | null; category: string | null;
   review: "needs_review" | null; note: string | null;
 };
-export type MandatoryRegion = { rows: MandatoryRow[]; totalMinor: string; paidMinor: string; leftMinor: string };
+/** Totals of one currency. */
+export type MandatoryTotals = { totalMinor: string; paidMinor: string; leftMinor: string };
+/**
+ * The region's rows (each in its own currency); the totals count only the rows in the region's currency (EUR in Spain,
+ * RUB in Russia). A row in another currency stays a row of its own and is totalled apart in `foreign`, never added in.
+ */
+export type MandatoryRegion = { rows: MandatoryRow[]; foreign: ({ currency: string } & MandatoryTotals)[] } & MandatoryTotals;
 export type MandatoryMonth = Record<Region, MandatoryRegion>;
+/** The currency every total of a region is in: nothing is converted. */
+export const regionCurrency: Record<Region, string> = { ES: "EUR", RU: "RUB" };
+/** Rows that count in the region's totals: those in the region's own currency. */
+export const inRegionCurrency = (region: Region) => (row: { currency: string }) => row.currency === regionCurrency[region];
 
 const romans = ["I", "II", "III", "IV"];
 const lastDayOf = (month: string) => {
@@ -204,19 +215,20 @@ export function mandatoryMonth(input: {
       minMinor: null, maxMinor: null, currency: credit.currency, status: "decision", source: null, subscriptionId: null, category: null,
       review: null, note: "Погашение по решению владельца: минимальный платёж неизвестен." });
   }
-  const region = (list: MandatoryRow[]): MandatoryRegion => {
+  const totals = (list: readonly MandatoryRow[], currency: string): MandatoryTotals => {
+    const paid = sumInCurrency(list.filter(row => row.status === "paid"), currency);
+    const left = sumInCurrency(list.filter(row => row.status !== "paid"), currency);
+    return { totalMinor: (paid + left).toString(), paidMinor: paid.toString(), leftMinor: left.toString() };
+  };
+  const region = (name: Region, list: MandatoryRow[]): MandatoryRegion => {
     list.sort((a, b) => (a.date === null ? 1 : 0) - (b.date === null ? 1 : 0) || String(a.date).localeCompare(String(b.date))
       || a.title.localeCompare(b.title, "ru") || a.key.localeCompare(b.key));
-    let paid = 0n;
-    let left = 0n;
-    for (const row of list) {
-      if (row.minor === null) continue;
-      if (row.status === "paid") paid += BigInt(row.minor);
-      else left += BigInt(row.minor);
-    }
-    return { rows: list, totalMinor: (paid + left).toString(), paidMinor: paid.toString(), leftMinor: left.toString() };
+    const own = regionCurrency[name];
+    const others = [...new Set(list.map(row => row.currency).filter(currency => currency !== own))].sort();
+    return { rows: list, ...totals(list.filter(inRegionCurrency(name)), own),
+      foreign: others.map(currency => ({ currency, ...totals(list.filter(row => row.currency === currency), currency) })) };
   };
-  return { ES: region(rows.ES), RU: region(rows.RU) };
+  return { ES: region("ES", rows.ES), RU: region("RU", rows.RU) };
 }
 
 /** Operations of mandatory payments: they stand in the mandatory block, not in the categories of the budget. */

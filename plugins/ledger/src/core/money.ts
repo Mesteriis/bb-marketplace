@@ -1,3 +1,19 @@
 export function currencyPlaces(currency: string) {
   return new Intl.NumberFormat("ru-RU", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
 }
+
+/** A term of a money sum: minor units as a string (`null` — unknown, skipped) and its currency. */
+export type MoneyTerm = { minor: string | null; currency: string };
+
+/**
+ * Σ of terms that must all be in `currency`. A term in another currency is a programming error — EUR and RUB are never
+ * added together — so it throws instead of mixing; callers filter foreign terms out (and show them apart) first.
+ */
+export function sumInCurrency(terms: readonly MoneyTerm[], currency: string): bigint {
+  let total = 0n;
+  for (const term of terms) {
+    if (term.currency !== currency) throw new Error(`Сумма в ${currency} получила слагаемое в ${term.currency}: валюты не складываются.`);
+    if (term.minor !== null) total += BigInt(term.minor);
+  }
+  return total;
+}

@@ -63,6 +63,9 @@ export function RegionBudget({ view, region, notes, onPropose, onLimit, onCount,
     </ul> : <EmptyState>Обязательных платежей в этом месяце нет.</EmptyState>}
     <p className="ledger-overview-muted">Оплачено {amount(mandatory.paidMinor, currency)} · осталось {amount(mandatory.leftMinor, currency)}.
       Обязательные по умолчанию — аренда, жильё, связь, соцстрах и налоги.</p>
+    {mandatory.foreign.map(other => <p key={other.currency} className="ledger-overview-muted" data-foreign-currency={other.currency}>
+      Обязательные в {other.currency} — отдельно, в итог {currency} не входят: {amount(other.totalMinor, other.currency)},
+      осталось {amount(other.leftMinor, other.currency)}.</p>)}
     {own.regular.length > 0 && <Disclosure label={`Другие регулярные платежи · ${own.regular.length}`}>
       <ul className="ledger-budget-rows" aria-label={`Другие регулярные платежи · ${title}`}>
         {own.regular.map(row => <li key={row.subscriptionId} className="ledger-budget-row">

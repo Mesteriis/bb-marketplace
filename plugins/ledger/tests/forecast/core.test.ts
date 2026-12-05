@@ -69,7 +69,7 @@ test("нет данных о поступлениях — «нет данных�
 });
 
 const categories = categoryList([]);
-const mandatoryOf = (rows: MandatoryRegion["rows"]): MandatoryRegion => ({ rows, totalMinor: "0", paidMinor: "0", leftMinor: "0" });
+const mandatoryOf = (rows: MandatoryRegion["rows"]): MandatoryRegion => ({ rows, totalMinor: "0", paidMinor: "0", leftMinor: "0", foreign: [] });
 const row = (date: string, minor: string, fields: Partial<{ region: "ES" | "RU"; currency: string; category: string | null; sphere: string }> = {}) => ({
   account: fields.region === "RU" ? "tb" : "bbva", id: `${date}:${minor}`, date, minor, currency: fields.currency ?? (fields.region === "RU" ? "RUB" : "EUR"),
   region: fields.region ?? "ES", sphere: fields.sphere ?? "personal", category: fields.category ?? null,

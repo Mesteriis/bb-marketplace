@@ -17,6 +17,8 @@ export const mandatoryRow = z.strictObject({
 });
 export const mandatoryRegion = z.strictObject({
   rows: mandatoryRow.array(), totalMinor: unsignedMinor, paidMinor: unsignedMinor, leftMinor: unsignedMinor,
+  /** Rows in another currency than the region's: totalled apart in their own currency, never in the region's totals. */
+  foreign: z.strictObject({ currency: z.string(), totalMinor: unsignedMinor, paidMinor: unsignedMinor, leftMinor: unsignedMinor }).array(),
 });
 export const categoryBudget = z.strictObject({
   category: z.string(), limitMinor: unsignedMinor, limitFrom: budgetMonthId, factMinor: signedMinor, leftMinor: signedMinor,
