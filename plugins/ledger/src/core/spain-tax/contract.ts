@@ -32,6 +32,8 @@ export const vatRow = z.strictObject({
   /** Negative for a supplier's refund: it lowers the base and the deduction of its quarter. */
   baseMinor: signedMinor, outputMinor: signedMinor, deductibleMinor: signedMinor,
   boxes: z.string().array(), country: z.string().nullable(), vatNumber: z.string().nullable(), note: z.string().nullable(),
+  /** A voided sale of a filed earlier quarter: 303 lowers this quarter, 349 rectifies that one (base declared there). */
+  rectifies: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4), declaredMinor: unsignedMinor }).optional(),
 });
 export type VatRow = z.output<typeof vatRow>;
 
@@ -41,7 +43,13 @@ export type VatBox = z.output<typeof vatBox>;
 export const form349Row = z.strictObject({
   key: z.enum(["S", "I"]), country: z.string(), vatNumber: z.string().nullable(), name: z.string(), baseMinor: unsignedMinor,
 });
-export const form349 = z.strictObject({ needed: z.boolean(), rows: form349Row.array(), notes: z.string().array() });
+/** «Rectificaciones»: the period of the declaration corrected, the base declared there and the base as it is now. */
+export const form349Rectification = z.strictObject({
+  key: z.enum(["S", "I"]), country: z.string(), vatNumber: z.string().nullable(), name: z.string(), year: z.int(), period: z.string(),
+  declaredMinor: unsignedMinor, correctedMinor: unsignedMinor,
+});
+export const form349 = z.strictObject({ needed: z.boolean(), rows: form349Row.array(), rectifications: form349Rectification.array().optional(),
+  notes: z.string().array() });
 export type Form349 = z.output<typeof form349>;
 
 export const vatQuarterView = z.strictObject({

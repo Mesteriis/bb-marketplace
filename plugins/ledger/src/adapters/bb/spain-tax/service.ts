@@ -22,7 +22,7 @@ import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourc
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTaxStore } from "./store.ts";
-import { manualSales } from "./manual-sales.ts";
+import { manualSales, withDeclaredBases } from "./manual-sales.ts";
 
 export class SpainTaxError extends Error {
   readonly code: "not_found" | "invalid";
@@ -107,9 +107,11 @@ export function createSpainTax(deps: SpainTaxDeps) {
         }
       }
     }
-    // Manual invoices (K1): by their date and each line's regime; a voided one gives a negative sale on the void date.
-    result.push(...manualSales(db, clientOf));
-    return { sales: result, problems };
+    // Manual invoices (K1): by their date and each line's regime; a voided one by the rules of manual-sales.ts.
+    const filedQuarters = new Set(archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.quarter !== null)
+      .map(row => `${row.year}:${row.quarter}`));
+    result.push(...manualSales(db, clientOf, (year, quarter) => filedQuarters.has(`${year}:${quarter}`)));
+    return { sales: withDeclaredBases(result), problems };
   }
 
   /**

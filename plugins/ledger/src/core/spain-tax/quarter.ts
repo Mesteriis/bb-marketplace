@@ -34,6 +34,8 @@ export type VatSale = {
   treatment?: "domestic" | "eu_b2b" | "non_eu";
   /** The IVA the invoice itself charges on this base (fixed at issue); absent — 21 % counted here. */
   quotaMinor?: string;
+  /** A voided sale of a filed earlier quarter: the quarter it corrects and the base declared there. */
+  rectifies?: { year: number; quarter: number; declaredMinor: string };
 };
 /** The result of a filed 303 (casilla 71) and the earlier credit still pending after it (casilla 87). */
 export type FiledVat = { year: number; quarter: number; resultMinor: string; pendingMinor: string };
@@ -76,7 +78,8 @@ export const vatAssumptions = [
 function saleRow(sale: VatSale): VatRow {
   const base = { kind: "sale" as const, id: sale.id, account: null, date: sale.date, title: sale.client?.name ?? `Счёт № ${sale.number}`,
     key: sale.client?.id ?? null, basis: "none" as const, expense: null, reference: sale.number, baseMinor: sale.minor, outputMinor: "0", deductibleMinor: "0", boxes: [] as string[],
-    country: sale.client?.country ?? null, vatNumber: sale.client?.taxId ?? null, note: null as string | null };
+    country: sale.client?.country ?? null, vatNumber: sale.client?.taxId ?? null, note: null as string | null,
+    ...sale.rectifies ? { rectifies: sale.rectifies } : {} };
   if (sale.currency !== "EUR") return { ...base, treatment: "foreign_currency", note: `Счёт в ${sale.currency}: нужна сумма в EUR.` };
   const treatment = sale.treatment ? { kind: sale.treatment, warning: null }
     : sale.client ? clientTreatment(sale.client) : { kind: "unknown" as const, warning: null };
