@@ -3,6 +3,7 @@ import type { GitAction, GitResult } from "../../core/git.ts";
 import { patchHunks } from "../../core/patch.ts";
 import { useT } from "../i18n/use-t.tsx";
 import { Icon } from "../system/icon.tsx";
+import { RiskChips } from "../diff-risks.tsx";
 import type { Sequence } from "../merge/merge-actions.tsx";
 import { ConfirmDialog } from "../ci/confirm-dialog.tsx";
 import { Stash } from "./stash.tsx";
@@ -155,7 +156,8 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
     </div>
     {selected ? <section className="git-changes-diff" aria-label={t("pg.diff")}>
       <header><Icon name="FileDiff" small/><strong className="g-mono">{selected.path}</strong>
-        <span className="g-muted">{selected.staged ? t("pg.staged") : t("pg.unstaged")}</span></header>
+        <span className="g-muted">{selected.staged ? t("pg.staged") : t("pg.unstaged")}</span>
+        <RiskChips path={selected.path} patch={diff?.text}/></header>
       {!diff ? <p className="g-muted" role="status">{t("pg.reading-diff")}</p> : diff.hunks?.length ? <>
         {diff.hunks.map(hunk => <article className="git-changes-hunk" key={hunk.token}>
           <HunkLines patch={hunk.text}/>

@@ -22,6 +22,7 @@ import { FileDiff } from "./file-diff.tsx";
 import { message, type CodeReviewApi, type NewThread, type ReviewView } from "./review-api.ts";
 import { SendForm } from "./send-form.tsx";
 import { Composer, ThreadCard } from "./thread-card.tsx";
+import { RiskChips } from "../diff-risks.tsx";
 import "./code-review.css";
 
 type Kind = TargetRequest["kind"];
@@ -382,6 +383,7 @@ export function ReviewPanel({api, copyId, currentThreadId, revision, initialFile
               onChange={event => void markViewed(file.path, changeRevision(file), event.target.checked)}/>}
             <button type="button" title={file.path} onClick={() => goToFile(file.path)}>
               <span className="git-cr-path"><span className="g-muted">{file.path.slice(0, slash + 1)}</span>{file.path.slice(slash + 1)}</span>
+              {!file.whole && <RiskChips path={file.path} patch={file.patch}/>}
               {count > 0 && <span className="g-chip warn" aria-label={t("pr.open-threads", {n: count})}>{count}</span>}
               {file.binary ? <span className="g-muted">{t("hs.binary")}</span> : <span className="g-num">
                 {file.additions > 0 && <span className="g-good">+{file.additions}</span>} {file.deletions > 0 && <span className="g-bad">−{file.deletions}</span>}</span>}

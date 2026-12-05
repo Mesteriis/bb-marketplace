@@ -3,6 +3,7 @@ import type { CommitDetails, FileChange } from "../../core/history/model.ts";
 import { ago } from "../../core/i18n/time.ts";
 import { useLanguage, useT } from "../i18n/use-t.tsx";
 import { Icon } from "../system/icon.tsx";
+import { RiskChips } from "../diff-risks.tsx";
 import { message, type HistoryApi } from "./history-api.ts";
 import { PatchView } from "./patch-view.tsx";
 import { pickAvailability } from "../../core/pick-availability.ts";
@@ -105,6 +106,7 @@ export function ChangeView({api, copyId, hash, uncommitted, onOpenCode, onChange
     {error && <div className="g-banner bad" role="alert">{error}</div>}
     {path && <div className="git-history-file">
       <div className="git-history-file-head"><Icon name="FileDiff" small/><strong title={path}>{name(path)}</strong>
+        <RiskChips path={path} patch={patch?.text}/>
         <button type="button" className="g-btn ghost sm" aria-pressed={wrap} onClick={() => setWrap(value => !value)}><Icon name="TextWrap" small/>{t("pr.wrap")}</button></div>
       {patch === undefined ? !error && <p className="g-state-page" role="status">{t("hs.loading-patch")}</p>
         : <PatchView text={patch.text} path={path} wrap={wrap} truncated={patch.truncated} label={t("hs.patch-of", {path})}/>}
