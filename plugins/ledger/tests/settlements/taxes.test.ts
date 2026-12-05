@@ -279,3 +279,14 @@ test("налоговый аудит 15: выпущенный счёт и его 
   assert.deepEqual(third.form349.rows.map((row: any) => row.baseMinor), ["10000"]);
   assert.deepEqual(sales(third), [["2026-09-10", "eu_b2b", "10000", "0", null]]);
 });
+
+test("налоговый аудит 22: одна услуга ЕС 50 000,01 € в июле — 349 III квартала с предупреждением о помесячной подаче; IV квартал тоже (предшествующий квартал превысил)", async t => {
+  const { call, issue } = await settlementStand(t, []);
+  await issue("2026-07-15", [{ description: "Servicios", minor: "5000001" }]);
+  const warning = (quarter: any) => quarter.issues.filter((issue: string) => issue.startsWith("349 подаётся помесячно"));
+  assert.deepEqual(warning(await call("spainTax.quarter", { year: 2026, quarter: 3 })),
+    ["349 подаётся помесячно: операции ЕС в III квартале 2026 — 50\u00a0000,01\u00a0€ без IVA, больше 50 000 € (ст. 81 RIVA). Ledger показывает квартал: "
+      + "периоды и сроки помесячной подачи сверьте с gestoría."]);
+  assert.equal(warning(await call("spainTax.quarter", { year: 2026, quarter: 4 })).length, 1);
+  assert.deepEqual(warning(await call("spainTax.quarter", { year: 2026, quarter: 2 })), []);
+});

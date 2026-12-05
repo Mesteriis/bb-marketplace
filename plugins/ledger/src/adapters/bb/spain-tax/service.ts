@@ -192,7 +192,30 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const months = [quarter * 3 - 2, quarter * 3].map(month => String(month).padStart(2, "0"));
     const advances = advancesWithVatIn(db, `${year}-${months[0]}-01`, lastDay(`${year}-${months[1]}`));
     const problems = [...ctx.problems, ...advances];
-    return problems.length ? { ...view, complete: false, issues: [...view.issues, ...problems] } : view;
+    const monthly = monthly349(ctx, year, quarter);
+    const withProblems = problems.length ? { ...view, complete: false, issues: [...view.issues, ...problems] } : view;
+    return monthly ? { ...withProblems, issues: [...withProblems.issues, monthly] } : withProblems;
+  }
+
+  /**
+   * 349 is monthly once the EU operations of the quarter or of any of the four before it exceed 50 000 € without IVA
+   * (RIVA art. 81, tax audit 22): a warning only — Ledger keeps showing the quarter, the owner's gestoría decides.
+   */
+  function monthly349(ctx: Context, year: number, quarter: number) {
+    for (let back = 0; back <= 4; back++) {
+      const index = year * 4 + quarter - 1 - back;
+      const at = { year: Math.floor(index / 4), quarter: index % 4 + 1 };
+      const rows = vatQuarter({ year: at.year, quarter: at.quarter, sales: ctx.sales, expenses: ctx.expenses, debits: ctx.debits, decisions: ctx.decisions,
+        invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom }).form349.rows;
+      const total = rows.reduce((sum, row) => sum + BigInt(row.baseMinor), 0n);
+      if (total > 5_000_000n) {
+        const digits = total.toString();
+        const euros = digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/gu, "\u00a0");
+        return `349 подаётся помесячно: операции ЕС в ${["I", "II", "III", "IV"][at.quarter - 1]} квартале ${at.year} — ${euros},${digits.slice(-2)}\u00a0€ `
+          + "без IVA, больше 50 000 € (ст. 81 RIVA). Ledger показывает квартал: периоды и сроки помесячной подачи сверьте с gestoría.";
+      }
+    }
+    return null;
   }
 
   /** The supplier hint: from an invoice of the same supplier the owner decided, otherwise from its description. */
