@@ -60,10 +60,12 @@ export function budgetMonth(input: {
   const { month } = input;
   const types = new Map(input.categories.map(row => [row.id, row.type]));
   const earlier = new Set([shiftMonth(month, -1), shiftMonth(month, -2), shiftMonth(month, -3)]);
-  type Acc = { spend: Map<string | null, bigint>; loose: number; autonomo: bigint; autonomoCount: number; income: bigint; earlierIncome: bigint };
+  // `autonomoMandatory` — the autónomo's charges of mandatory payments: shown as the autónomo's, already in the mandatory block.
+  type Acc = { spend: Map<string | null, bigint>; loose: number; autonomo: bigint; autonomoCount: number; autonomoMandatory: bigint; income: bigint;
+    earlierIncome: bigint };
   const acc: Record<Region, Acc> = {
-    ES: { spend: new Map(), loose: 0, autonomo: 0n, autonomoCount: 0, income: 0n, earlierIncome: 0n },
-    RU: { spend: new Map(), loose: 0, autonomo: 0n, autonomoCount: 0, income: 0n, earlierIncome: 0n },
+    ES: { spend: new Map(), loose: 0, autonomo: 0n, autonomoCount: 0, autonomoMandatory: 0n, income: 0n, earlierIncome: 0n },
+    RU: { spend: new Map(), loose: 0, autonomo: 0n, autonomoCount: 0, autonomoMandatory: 0n, income: 0n, earlierIncome: 0n },
   };
   for (const row of input.operations) {
     const period = row.date.slice(0, 7);
@@ -81,6 +83,7 @@ export function budgetMonth(input: {
     if (flow.side === "autonomo") {
       own.autonomo += flow.minor;
       own.autonomoCount++;
+      if (input.mandatoryRefs.has(JSON.stringify([row.account, row.id]))) own.autonomoMandatory += flow.minor;
       continue;
     }
     own.spend.set(flow.category, (own.spend.get(flow.category) ?? 0n) + flow.minor);
@@ -119,7 +122,9 @@ export function budgetMonth(input: {
       { key: "mandatory", label: reserve !== undefined ? "Обязательные без налогов" : "Обязательные", minor: (-mandatoryTerm).toString() },
       { key: "budget", label: "Бюджет по лимитам", minor: (-planned).toString() },
       { key: "outside", label: "Вне плана", minor: (-outsideMinor).toString() },
-      { key: "autonomo", label: "Расходы autónomo", minor: (-own.autonomo).toString() },
+      // One bank charge counts once: a mandatory payment of the autónomo is already in «Обязательные».
+      { key: "autonomo", label: own.autonomoMandatory ? "Расходы autónomo без обязательных" : "Расходы autónomo",
+        minor: (-(own.autonomo - own.autonomoMandatory)).toString() },
       ...reserve !== undefined ? [{ key: "taxes" as const, label: "Отложить на налоги", minor: (-BigInt(reserve)).toString() }] : [],
     ];
     const free = freeLines.reduce((sum, line) => sum + BigInt(line.minor), 0n);
