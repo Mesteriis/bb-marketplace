@@ -131,7 +131,14 @@ export function azureReview(account: Account, token: string, path: string, send:
             ...(action.event !== "COMMENT" ? [() => vote(action.event === "APPROVE" ? 10 : -10)] : []),
           ]);
           break;
-        case "requestReviewer": await write("PUT", pr + "/reviewers/" + segment(action.reviewer), {id: action.reviewer, vote: 0}); break;
+        case "requestReviewer": {
+          // A request is a vote of 0, and Azure's documentation does not say what that does to someone who already voted:
+          // a reviewer already on the pull request is left as they are. A list that cannot be read stops the request.
+          const listed = array((await get(pr + "/reviewers")).value).some(row => text(object(row).id).toLowerCase() === action.reviewer.toLowerCase());
+          if (listed) return {outcome: "completed", note: "Already a reviewer: the vote was left as it is."};
+          await write("PUT", pr + "/reviewers/" + segment(action.reviewer), {id: action.reviewer, vote: 0});
+          break;
+        }
         case "editTitle": await write("PATCH", pr, {title: action.title}); break;
         case "editBody":
           // Azure keeps at most 4000 characters of a description; a longer one is refused rather than cut.

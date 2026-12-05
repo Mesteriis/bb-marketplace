@@ -56,7 +56,7 @@ export interface Provider {
   pull(repo: Repo, number: number): Promise<Pull>;
   details(repo: Repo, number: number): Promise<PullDetails>;
   branch(repo: Repo, branch: string): Promise<string>;
-  mutate(repo: Repo, action: PullMutation): Promise<{number: number; outcome: "accepted" | "completed"}>;
+  mutate(repo: Repo, action: PullMutation): Promise<{number: number; outcome: "accepted" | "completed"; note?: string}>;
   /** Creates one new file in a new branch started at the `base` commit of `baseBranch`; returns the new commit. */
   createFile(repo: Repo, change: NewFile): Promise<string>;
   /**

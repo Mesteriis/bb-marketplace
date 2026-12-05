@@ -312,7 +312,7 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
         try {
           if (action.kind === "pull") {
             const result = await latest.api.mutate(repo,action.action);
-            outcome = {...pending,status:result.outcome,pullNumber:result.number};
+            outcome = {...pending,status:result.outcome,pullNumber:result.number,...(result.note ? {summary:[...pending.summary,result.note]} : {})};
             const command = action.action;
             if (command.kind === "create" && result.outcome === "completed" && reviewerNames(command.reviewers).length) {
               // The pull request exists from here on: a reviewer that cannot be requested is reported, it never undoes it.

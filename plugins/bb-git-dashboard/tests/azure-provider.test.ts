@@ -74,3 +74,25 @@ test("does not report completion while Azure still reports the pull request acti
     : reply(apiPull));
   assert.deepEqual(await service.mutate(repo,{kind:"merge",number:8,expected:head}),{number:8,outcome:"accepted"});
 });
+
+test("a review request for someone who is already a reviewer sends nothing and keeps their vote", async () => {
+  const {azureProvider} = await implementation();
+  const guid = "11111111-1111-1111-1111-111111111111";
+  const seen: Array<{path:string; options:Parameters<Http>[1]}> = [];
+  const service = azureProvider(account, async (path, options) => {
+    seen.push({path,options});
+    if (path.includes("/refs?")) return reply({value:[{name:"refs/heads/topic", objectId:head}]});
+    if (path.includes("/reviewers?")) return reply({value:[{id:guid.toUpperCase(), vote:10}]});
+    return reply(apiPull);
+  });
+  assert.deepEqual(await service.mutate(repo,{kind:"review",number:8,expected:head,reviewer:guid}),{number:8,outcome:"completed",note:"Already a reviewer: the vote was left as it is."});
+  assert.equal(seen.filter(row => row.options?.method === "PUT").length,0);
+  const fresh = azureProvider(account, async (path, options) => {
+    seen.push({path,options});
+    if (path.includes("/refs?")) return reply({value:[{name:"refs/heads/topic", objectId:head}]});
+    if (path.includes("/reviewers?")) return reply({value:[]});
+    return reply(apiPull);
+  });
+  assert.deepEqual(await fresh.mutate(repo,{kind:"review",number:8,expected:head,reviewer:guid}),{number:8,outcome:"completed"});
+  assert.deepEqual(seen.filter(row => row.options?.method === "PUT").map(row => row.options?.body),[{id:guid,vote:0}]);
+});

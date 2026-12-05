@@ -65,6 +65,7 @@ test("writes are threads, votes and pull request updates; completing is accepted
   const ok = () => Response.json({id: 1});
   const {send, calls} = azure({["POST " + pr + "/threads"]: ok, ["POST " + pr + "/threads/1/comments"]: ok, ["PATCH " + pr + "/threads/1"]: ok,
     ["PUT " + pr + "/reviewers/" + me]: ok, ["PUT " + pr + "/reviewers/r9"]: ok, ["PATCH " + pr]: ok,
+    ["GET " + pr + "/reviewers"]: () => Response.json({value: [{id: "r1", vote: 5}]}),
     ["GET /contoso/_apis/connectionData"]: () => Response.json({authenticatedUser: {id: me}})});
   const api = azureReview(account, token, "Web/app", send);
   await api.act(7, {kind: "comment", body: "Thanks"}, current);
@@ -119,4 +120,18 @@ test("a deleted comment names its thread; a discussion comment carries it in its
   await api.act(7, {kind: "deleteComment", commentId: "9/1", threadId: null, body: "x"}, current);
   await assert.rejects(api.act(7, {kind: "deleteComment", commentId: "1", threadId: null, body: "x"}, current), {message: "INVALID_INPUT"});
   assert.deepEqual(calls.map(call => [call.method, call.path.replace(pr, "PR")]), [["DELETE", "PR/threads/4/comments/2"], ["DELETE", "PR/threads/9/comments/1"]]);
+});
+
+test("requesting a reviewer who is already one leaves their vote alone and says so", async () => {
+  const {send, calls} = azure({["GET " + pr + "/reviewers"]: () => Response.json({value: [{id: "R9-ABC", vote: 10, displayName: "Ann"}, {id: "r2", vote: 0}]}),
+    ["PUT " + pr + "/reviewers/r9-abc"]: () => Response.json({})});
+  const answer = await azureReview(account, token, "Web/app", send).act(7, {kind: "requestReviewer", reviewer: "r9-abc"}, current);
+  assert.deepEqual(answer, {outcome: "completed", note: "Already a reviewer: the vote was left as it is."});
+  assert.deepEqual(calls.filter(call => call.method !== "GET"), []);
+});
+
+test("a reviewer list that cannot be read stops the request: a vote is never reset blind", async () => {
+  const {send, calls} = azure({["GET " + pr + "/reviewers"]: () => new Response("", {status: 503})});
+  await assert.rejects(azureReview(account, token, "Web/app", send).act(7, {kind: "requestReviewer", reviewer: "r9"}, current), {message: "PROVIDER_UNAVAILABLE"});
+  assert.deepEqual(calls.filter(call => call.method !== "GET"), []);
 });
