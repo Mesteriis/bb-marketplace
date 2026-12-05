@@ -9,6 +9,7 @@ import { decodeOriginal } from "./original-format.ts";
 import { openExpenseStore } from "./store.ts";
 import { missingPlaceMessage } from "./place.ts";
 import { createTelegramSource, type AuthorizeTelegramThread } from "./telegram-source.ts";
+import type { AgentToolSelection } from "../composition/agent-tools.ts";
 
 export const expenseRoutes = defineRpcContract(expenseRouteSchemas);
 const originalSelection = z.strictObject({ projectId: original.shape.projectId, expenseId: original.shape.expenseId });
@@ -33,6 +34,8 @@ function refuse(code: "forbidden" | "invalid" | "not_found" | "conflict", messag
 
 export function registerExpenseRoutes(bb: BbPluginApi, authorize: Authorize, options?: {
   authorizeTelegramThread?: AuthorizeTelegramThread;
+  /** The plugin's shared agent tool selection. */
+  agentTools?: AgentToolSelection;
   telegramSession?: (context: ExperimentalPluginRpcHandlerContext) => string | undefined;
   beforeOriginalWrite?: () => void;
   /** The general ledger or a registry project: the same check as `expenses.create` (see `place.ts`). */
@@ -42,7 +45,7 @@ export function registerExpenseRoutes(bb: BbPluginApi, authorize: Authorize, opt
 }) {
   const store = openExpenseStore(bb.storage.database());
   const mail = createMailSource(bb.sdk.plugins);
-  const telegram = createTelegramSource(bb, options?.authorizeTelegramThread);
+  const telegram = createTelegramSource(bb, options?.authorizeTelegramThread, options?.agentTools);
 
   function telegramSession(context: ExperimentalPluginRpcHandlerContext) {
     return options?.telegramSession?.(context) ?? refuse("forbidden", "Требуется действующая сессия Telegram.");

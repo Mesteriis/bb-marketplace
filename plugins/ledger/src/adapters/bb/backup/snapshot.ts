@@ -20,6 +20,7 @@ import { budgetTables, verifyBudgetRows } from "../budget/schema.ts";
 import { exchangeTables, verifyExchangeRows } from "../personal/exchange.ts";
 import { goalTables, verifyGoalRows } from "../goals/schema.ts";
 import { familyTables, verifyFamilyRows } from "../irpf/family.ts";
+import { radarTables, verifyRadarRows } from "../radar/schema.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
 import { verifyLedgerData } from "./verify.ts";
@@ -62,7 +63,9 @@ const beforeBudget = [...beforeLowValueRules, irpfRulesTable] as const;
 // Cash wallets' counts and the family budget came after e41d610a.
 const beforeGoals = [...beforeBudget, ...cashTables, ...budgetTables, ...exchangeTables] as const;
 // Savings goals and the family questionnaire came after 8efa84d1.
-const tables = [...beforeGoals, ...goalTables, ...familyTables] as const;
+const beforeRadar = [...beforeGoals, ...goalTables, ...familyTables] as const;
+// «Фискальный радар» (findings, proposals with verdicts, runs, journal) came after dc216800; its settings stay out.
+const tables = [...beforeRadar, ...radarTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -106,7 +109,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
@@ -187,6 +190,7 @@ function verify(db: ImportDatabase) {
   verifyExchangeRows(db);
   verifyGoalRows(db);
   verifyFamilyRows(db);
+  verifyRadarRows(db);
   verifyAccountRows(db, row => {
     try {
       const secret = row.requisites === null ? {} : JSON.parse(String(row.requisites));
@@ -276,6 +280,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           irpfTables.some(table => table === row.tbl_name) || cashTables.some(table => table === row.tbl_name) ||
           budgetTables.some(table => table === row.tbl_name) || exchangeTables.some(table => table === row.tbl_name) ||
           goalTables.some(table => table === row.tbl_name) || familyTables.some(table => table === row.tbl_name) ||
+          radarTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

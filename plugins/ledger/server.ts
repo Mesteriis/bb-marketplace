@@ -36,6 +36,8 @@ import { openIrpfRpc } from "./src/adapters/bb/composition/irpf.ts";
 import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composition/zenmoney.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.ts";
+import { agentToolSelection } from "./src/adapters/bb/composition/agent-tools.ts";
+import { openRadar } from "./src/adapters/bb/composition/radar.ts";
 
 import { ledgerConfig } from "./src/adapters/bb/composition/config.ts";
 import { guardJira, ledgerTimeZone, resolveLedgerTarget } from "./src/adapters/bb/composition/time.ts";
@@ -67,6 +69,8 @@ export default function plugin(bb: BbPluginApi) {
     sha256, scopes: ["registry", "expenses", "time", "archive", "telegram", "git-backup"],
   }, process.env.LEDGER_TRUST_LOCAL_BB === "1");
   const owner = createOwnerRpc(bb, access);
+  // The plugin's one agent configuration: the Telegram result tool and the radar's tools for their own threads.
+  const agentTools = agentToolSelection(bb);
   const actor = { id: "ledger-owner", role: "owner" as const };
   function resolveOwner(scope: LedgerScope) {
     return () => {
@@ -269,6 +273,7 @@ export default function plugin(bb: BbPluginApi) {
     placeExists: projectId => expensePlaceExists(db, projectId),
     telegramSession: owner.token,
     authorizeTelegramThread: (scope, token) => access.allowsTelegramThread(token, scope),
+    agentTools,
   });
   // «IRPF» opens below: a filed 130 or 100 closes its period and freezes the write-off decisions of its assets.
   let archiveAdded: ((record: { kind: string; model?: string }, actorId: string) => void) | undefined;
@@ -308,6 +313,10 @@ export default function plugin(bb: BbPluginApi) {
     subscriptions, tax: config.tax, expenses, billing: openBillingStore(db) }, requireArchive);
   const irpf = openIrpfRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, spainTax, payroll }, requireArchive);
+  // «Фискальный радар»: agents find and verify changes of the law; a rule version only through the thresholds' preview.
+  openRadar(bb, owner.scoped("archive"), { db, agentTools, resolveActor: requireArchive, thresholds: {
+    previewRule: rule => irpf.previewRule(rule), saveRule: (who, rule) => irpf.saveRule(who, rule),
+    versions: () => irpf.rules().rows.map(({ effectiveFrom: _from, ...rule }) => rule) } });
   archiveAdded = (record, actorId) => {
     if (record.kind === "declaration" && (record.model === "130" || record.model === "100")) irpf.freezeClosedPeriods(actorId);
   };

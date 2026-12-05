@@ -19,7 +19,7 @@ export function applyVerdict(current: Finding | null, proposal: Proposal, ruling
   const entry = { ...legal, since: submitted.legal.since, source: submitted.sources[0].url, at: now };
   const verified = { ...proposal, state: "verified" as const, verdict: ruling, reason: null };
   if (!current) {
-    return { proposal: verified, finding: {
+    return { proposal: { ...verified, findingId: newId }, finding: {
       id: newId, kind: "law_change", topic: submitted.topic, title: submitted.title, summary: submitted.summary, sources: submitted.sources,
       effect: submitted.effect, impact: submitted.impact, fingerprints: proposal.fingerprints,
       legal: { ...legal, since: entry.since, source: entry.source, history: [entry] },
