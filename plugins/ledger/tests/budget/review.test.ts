@@ -37,7 +37,8 @@ test("ревью С2: 100 оплачена по платежу архива AEAT
   });
   assert.deepEqual(settled.map(row => [row.key, row.status, row.note]), [
     ["100:2026:1", "paid", "Оплачено по архиву AEAT."], ["100:2026:2", "expected", null],
-    ["303:2027-04-20", "paid", "Списание «Pago de impuestos» 18.04.2027 — подтвердите в архиве AEAT."]]);
+    // One rule for every reader (review 1): the bank payment of 215 € is above the 210 € estimate — it closes it and says so.
+    ["303:2027-04-20", "paid", "Оплачено списание «Pago de impuestos» 18.04.2027 — подтвердите в архиве AEAT. Списано на 5,00 € больше оценки — внесите результат подачи."]]);
 });
 
 const op = (date: string, minor: string, category: string | null, sphere = "personal"): BudgetOperation =>

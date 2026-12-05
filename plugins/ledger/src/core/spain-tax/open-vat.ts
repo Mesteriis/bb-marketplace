@@ -19,8 +19,6 @@ export type OpenVat = {
   year: number; quarter: number; dueOn: string; current: boolean;
   /** The obligation; `null` — unknown (the estimate cannot be counted). */
   minor: string | null;
-  /** What the AEAT archive paid of a filed result already. */
-  paidMinor?: string;
   label: string; filed: boolean;
 };
 
@@ -39,11 +37,10 @@ export function quartersUpTo(today: string, count = openVatLookback) {
 export const vatDueOn = (year: number, quarter: number) => filingDeadline(periodFor(year, quarter * 3, "quarterly"), "quarterly").dueOn;
 
 /**
- * Today's quarter as Ledger estimates it, and every earlier quarter with something to pay that the archive has no payment
- * for. A payment of the archive for the quarter closes it here (how much it covers is the settling's business).
+ * Today's quarter as Ledger estimates it, and every earlier quarter with something to pay: its filed result when entered,
+ * else Ledger's estimate. What paid them is not decided here: `settleTaxes` does it for every reader by one rule.
  */
-export function openVat(input: { today: string; quarters: readonly VatQuarterFigure[];
-  paid: readonly { model: string; year: number; quarter: number | null; minor: string }[] }): OpenVat[] {
+export function openVat(input: { today: string; quarters: readonly VatQuarterFigure[] }): OpenVat[] {
   const now = quartersUpTo(input.today, 0)[0];
   const result: OpenVat[] = [];
   for (const row of input.quarters) {
@@ -53,31 +50,31 @@ export function openVat(input: { today: string; quarters: readonly VatQuarterFig
       if (row.estimate) result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.estimate.minor, label: row.estimate.label, filed: false });
       continue;
     }
-    const payments = input.paid.filter(item => item.model === "303" && item.year === row.year && item.quarter === row.quarter);
-    const paidMinor = payments.reduce((sum, item) => sum + BigInt(item.minor), 0n);
     const name = `IVA 303 · ${romanQuarter[row.quarter - 1]} квартал ${row.year}`;
-    // The filed result is the obligation: the archive's payments close only what they carry.
     if (row.filedMinor !== null) {
-      if (BigInt(row.filedMinor) <= paidMinor) continue;
-      result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.filedMinor, paidMinor: paidMinor.toString(), filed: true,
-        label: `${name} · подано ${euro(row.filedMinor)}${paidMinor ? `, оплачено ${euro(paidMinor.toString())}` : ""}, срок ${dayText(dueOn)}` });
+      if (BigInt(row.filedMinor) <= 0n) continue;
+      result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.filedMinor, filed: true,
+        label: `${name} · подано ${euro(row.filedMinor)}, срок ${dayText(dueOn)}` });
       continue;
     }
-    // Without the filed result a payment of the archive is all that is known: the quarter is closed.
-    if (payments.length) continue;
     if (!row.estimate || row.estimate.minor === "0") continue;
     result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.estimate.minor, filed: false,
-      label: `${name} · ${row.estimate.minor === null ? row.estimate.label : "не оплачено"}, срок ${dayText(dueOn)}` });
+      label: `${name} · ${row.estimate.minor === null ? row.estimate.label : "оценка"}, срок ${dayText(dueOn)}` });
   }
   return result;
 }
 
-/** One line of «Налоги» for all of them: today's quarter alone is exactly its own line, as before. */
-export function openVatLine(open: readonly OpenVat[]): { minor: string | null; label: string } | null {
-  if (!open.length) return null;
-  if (open.length === 1 && open[0].current) return { minor: open[0].minor, label: open[0].label };
+/**
+ * One line of «Налоги» from the quarters as settled: what is left of each one not paid. Today's quarter alone is exactly its
+ * own line, as before.
+ */
+export function openVatLine(open: readonly (OpenVat & { status?: string })[]): { minor: string | null; label: string } | null {
+  const left = open.filter(row => row.status !== "paid");
+  if (!left.length) return null;
+  if (left.length === 1 && left[0].current) return { minor: left[0].minor, label: left[0].label };
   // A quarter that cannot be counted does not hide the known debts beside it: they are summed, the label says what is not.
-  const known = open.filter(row => row.minor !== null);
-  const total = known.reduce((sum, row) => sum + BigInt(row.minor!) - BigInt(row.paidMinor ?? "0"), 0n);
-  return { minor: known.length ? total.toString() : null, label: open.map(row => row.label).join(" + ") };
+  const known = left.filter(row => row.minor !== null);
+  const total = known.reduce((sum, row) => sum + BigInt(row.minor!), 0n);
+  const label = (row: (typeof left)[number]) => row.status === "review" ? `${row.label} — требует сверки` : row.label;
+  return { minor: known.length ? total.toString() : null, label: left.map(label).join(" + ") };
 }

@@ -4,6 +4,8 @@
 import { dataVersion } from "../data-version.ts";
 import { calculationTotal } from "../../../core/billing/calculation.ts";
 import { yearTaxTarget } from "../../../core/cashflow/tax.ts";
+import { settleTaxes, type TaxDue } from "../../../core/budget/mandatory.ts";
+import { taxPayments } from "../budget/tax-payments.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
 import type { Expense } from "../../../core/expenses/contracts.ts";
 import type { Actor } from "../../../core/registry/model.ts";
@@ -209,7 +211,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
         const view = quarterFrom(ctx, year, quarter);
         return { year, quarter, estimate: view.rows.length ? envelopeVat(view) : null, filedMinor: filed.get(`${year}-${quarter}`) ?? null };
       });
-    return openVat({ today, quarters, paid: cash.archivePayments });
+    return openVat({ today, quarters });
   }
 
   const input = () => cashflowInput(deps.cashflow);
@@ -241,8 +243,19 @@ export function createSpainTax(deps: SpainTaxDeps) {
       return quarterFrom(await current(), year, quarter);
     },
     /** The IVA line of «Налоги» on «Обзор» for today's quarter; `null` when the quarter has nothing of the autónomo. */
+    /** The IVA line of «Налоги» on «Обзор»: today's quarter and the earlier ones, settled by the budget's own rule. */
     envelopeLine(cash: CashflowInput) {
-      return openVatLine(openQuarters(cash));
+      const open = openQuarters(cash);
+      if (!open.length) return null;
+      const target = yearTaxTarget({ today: cash.today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
+        archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, deductions: cash.deductions,
+        advanceRates: cash.advanceRates });
+      const rows: TaxDue[] = open.map(row => ({ key: `303:${row.dueOn}`, label: row.label, dueOn: row.dueOn, minor: row.minor ?? "0", status: "expected",
+        note: null, model: "303", year: row.year, quarter: row.quarter, ...row.filed ? { filed: true } : {} }));
+      // Today's quarter is not settled: its estimate stands as before; the earlier ones keep only what is left.
+      const settled = settleTaxes(rows.filter((_, index) => !open[index].current), taxPayments(cash, target));
+      return openVatLine(open.flatMap(row => row.current ? [row] : settled.filter(item => item.year === row.year && item.quarter === row.quarter
+        && !item.key.endsWith(":paid")).map(item => ({ ...row, minor: row.minor === null ? null : item.minor, status: item.status }))));
     },
     /** Today's 303 and the earlier ones not paid yet (across the turn of the quarter and the year). */
     openQuarters,

@@ -12,7 +12,7 @@ export const budgetRegion = z.enum(["ES", "RU"]);
 export const mandatoryRow = z.strictObject({
   key: z.string(), kind: z.enum(["recurring", "tax", "credit"]), title: z.string(), date: z.iso.date().nullable(),
   minor: unsignedMinor.nullable(), minMinor: unsignedMinor.nullable(), maxMinor: unsignedMinor.nullable(), currency: z.string(),
-  status: z.enum(["paid", "expected", "overdue", "decision"]), source: z.enum(["owner", "category"]).nullable(),
+  status: z.enum(["paid", "expected", "overdue", "decision", "review"]), source: z.enum(["owner", "category"]).nullable(),
   subscriptionId: z.string().nullable(), category: z.string().nullable(), review: z.literal("needs_review").nullable(), note: z.string().nullable(),
 });
 export const mandatoryRegion = z.strictObject({

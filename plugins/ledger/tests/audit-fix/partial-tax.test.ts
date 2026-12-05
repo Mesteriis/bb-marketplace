@@ -21,16 +21,17 @@ test("303 на 210 €, квитанция архива 1 € — оплачен
     { model: "303", year: 2026, quarter: 3, paidOn: "2026-10-20", minor: "20900" }], bank: [] })), [["303:2026-10-20", "21000", "paid"]]);
 });
 
-test("303 по оценке Ledger без внесённого результата: платёж архива закрывает её, как раньше", () => {
+// Review 1, finding 4: the earlier «closes it as before» was the defect itself — a 1 € receipt never closes 210 €.
+test("303 по оценке Ledger без внесённого результата: квитанция 1 € — оплачено 1 €, остаток 209 € требует сверки", () => {
   const { filed: _, ...estimate } = vat;
   assert.deepEqual(view(settleTaxes([estimate], { archive: [{ model: "303", year: 2026, quarter: 3, paidOn: "2026-10-19", minor: "100" }], bank: [] })),
-    [["303:2026-10-20", "21000", "paid"]]);
+    [["303:2026-10-20:paid", "100", "paid"], ["303:2026-10-20", "20900", "review"]]);
 });
 
 test("303 на 1 000 €, «Pago de impuestos» на 1 цент в окне — не закрывает тысячу", () => {
   const big = { ...vat, minor: "100000" };
   assert.deepEqual(view(settleTaxes([big], { archive: [], bank: [{ date: "2026-10-18", minor: "1" }] })),
-    [["303:2026-10-20:paid", "1", "paid"], ["303:2026-10-20", "99999", "expected"]]);
+    [["303:2026-10-20:paid", "1", "paid"], ["303:2026-10-20", "99999", "review"]]);
 });
 
 test("модель 100 рассрочкой двумя платежами: архив 600 € и 100 € закрывает первый и часть второго", () => {
@@ -41,7 +42,8 @@ test("модель 100 рассрочкой двумя платежами: ар�
   const archive = [{ model: "100", year: 2026, quarter: null, paidOn: "2027-06-29", minor: "60000" },
     { model: "100", year: 2026, quarter: null, paidOn: "2027-11-01", minor: "10000" }];
   assert.deepEqual(view(settleTaxes(rows, { archive, bank: [] })),
-    [["100:2026:1", "60000", "paid"], ["100:2026:2:paid", "10000", "paid"], ["100:2026:2", "30000", "expected"]]);
+    // Model 100 has no filed result in Ledger: the rest of the instalment «требует сверки».
+    [["100:2026:1", "60000", "paid"], ["100:2026:2:paid", "10000", "paid"], ["100:2026:2", "30000", "review"]]);
 });
 
 test("130 из налоговой цели: подано 1 000 €, уплачено 1 € — в бюджете 1 € оплачено и 999 € к уплате", () => {

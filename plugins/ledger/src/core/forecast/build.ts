@@ -133,7 +133,7 @@ export function forecastMonths(input: {
     }
     const rows = input.mandatory.get(month)?.rows ?? [];
     // The region's currency only: a mandatory payment in another currency never enters this region's balance.
-    const due = rows.filter(inRegionCurrency(region)).filter(row => row.minor !== null && (row.status === "expected" || row.status === "overdue"));
+    const due = rows.filter(inRegionCurrency(region)).filter(row => row.minor !== null && (row.status === "expected" || row.status === "overdue" || row.status === "review"));
     const line = (row: (typeof rows)[number]) => ({ label: row.date ? `${row.title} · ${row.date.split("-").reverse().join(".")}` : row.title, minor: row.minor! });
     const mandatory = termOf(due.filter(row => row.kind === "recurring").map(line));
     const taxRows = due.filter(row => row.kind === "tax");

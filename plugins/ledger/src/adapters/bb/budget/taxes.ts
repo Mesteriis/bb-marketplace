@@ -6,7 +6,7 @@ import { dataVersion } from "../data-version.ts";
 import { annualTaxRows, carryoverTaxRows, quarterTaxRows, settleTaxes, type TaxDue } from "../../../core/budget/mandatory.ts";
 import type { OpenVat } from "../../../core/spain-tax/open-vat.ts";
 import { cashflowView, type CashflowInput } from "../../../core/cashflow/view.ts";
-import { isAeatTaxPayment } from "../../../core/personal/tax-payment.ts";
+import { taxPayments } from "./tax-payments.ts";
 import { filingDeadline, periodFor } from "../../../core/tax-forecast/calendar.ts";
 import { cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { CashflowState } from "../cashflow/rpc.ts";
@@ -109,12 +109,8 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
       rows.push({ key: `303:${due}`, label: `Модель 303 · ${["I", "II", "III", "IV"][quarter - 1]} квартал`, dueOn: due, minor: vat.minor,
         status: "expected", note: vat.label, model: "303", year: Number(period.through.slice(0, 4)), quarter });
     }
-    // Bank tax payments the 130 of the target already took are not offered to 303 and 100.
-    const taken = new Set(target.sources.payments.rows.filter(row => row.kind !== "other").map(row => row.id));
-    const bank = input.operations.filter(row => row.region === "ES" && row.currency === "EUR" && row.minor.startsWith("-")
-      && row.sphere !== "excluded" && row.sphere !== "exchange" && isAeatTaxPayment(row.description) && !taken.has(row.id))
-      .map(row => ({ date: row.date, minor: row.minor.slice(1) })).sort((a, b) => a.date.localeCompare(b.date));
-    const archive = input.archivePayments.map(row => ({ model: row.model, year: row.year, quarter: row.quarter, paidOn: row.paidOn, minor: row.minor }));
+    // What may have paid them: read the same way as «Обзор» (the archive, the bank's tax payments 130 did not take).
+    const { bank, archive } = taxPayments(input, target);
     // «Отложить на налоги»: what is overdue and this month's share now, the monthly share up to the deadline's month.
     const aside = view.setAside;
     const month = input.today.slice(0, 7);

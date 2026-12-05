@@ -199,6 +199,8 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   // (a payment of 0 marks a negativa).
   const filed = new Map<number, bigint>();
   const unpaidDeclarations = new Set<number>();
+  /** Quarters whose filed sum is only what their payments carry: the result of the form is not entered. */
+  const byPayments = new Set<number>();
   for (const declaration of input.archiveDeclarations ?? []) {
     if (declaration.model !== "130" || declaration.year !== year || !declaration.quarter) continue;
     // The entered result is the filed sum; the payments then only pay it (a part payment leaves the rest to pay).
@@ -213,6 +215,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
       continue;
     }
     filed.set(declaration.quarter, (filed.get(declaration.quarter) ?? 0n) + own.reduce((sum, row) => sum + BigInt(row.minor), 0n));
+    byPayments.add(declaration.quarter);
   }
   for (const quarter of filed.keys()) unpaidDeclarations.delete(quarter);
 
@@ -369,6 +372,9 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     notes.push(late.includes(index) ? `Вероятно, просроченный аванс 130 за ${name} квартал — подтвердите: внесите декларацию в архив AEAT.`
       : crowded.includes(index) ? `Несколько налоговых платежей в окне срока ${name} квартала — вероятно уплачено, подтвердите: внесите декларацию в архив AEAT.`
       : `Вероятно, аванс 130 за ${name} квартал — подтвердите: внесите декларацию в архив AEAT.`);
+  }
+  for (const index of byPayments) {
+    notes.push(`130 за ${romanQuarter[index - 1]} квартал: подано = сумма платежей архива, результат подачи не внесён — при частичной оплате остаток не виден; внесите результат (casilla 19) в «Налогах Испании».`);
   }
   for (const index of unpaidDeclarations) {
     notes.push(`Декларация 130 за ${romanQuarter[index - 1]} квартал в архиве, платёж не внесён — добавьте платёж (для negativa — платёж 0,00 €).`);
