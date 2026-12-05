@@ -38,3 +38,17 @@ test("an agent may ask to open a pull request as a draft, never with reviewers",
   assert.equal(agentPullAllows({ ...create, reviewers: ["ann"] }), false);
   assert.equal(agentPullAllows({ ...create, draft: true, reviewers: ["ann"] }), false);
 });
+
+test("an agent may use every watch action with read or write permission and none without it", async () => {
+  const { agentWatchAllows } = await import("../src/core/agent-policy.ts");
+  const { watchRequestSchema } = await import("../src/core/pr-watch.ts");
+  // Every action the tool accepts, written out: a new one is refused until someone adds it here on purpose.
+  const accepted = ["start", "stop", "list"];
+  assert.deepEqual([...watchRequestSchema.shape.action.options], accepted);
+  for (const action of accepted as ("start" | "stop" | "list")[]) {
+    assert.equal(agentWatchAllows(action, "none"), false, action);
+    assert.equal(agentWatchAllows(action, "read"), true, action);
+    assert.equal(agentWatchAllows(action, "write"), true, action);
+  }
+  assert.equal(agentWatchAllows("merge" as never, "write"), false);
+});

@@ -45,6 +45,7 @@ const next: Record<string, string> = {
   ACCOUNT_TRANSPORT_REQUIRED: "Choose a provider account for this HTTPS remote.",
   HOST_UNAVAILABLE: "Reconnect the selected BB host and refresh.",
   ACCESS_DENIED: "Grant access in Git Workspace for this thread and worktree.",
+  WATCH_REFUSED: "The watch was refused; the detail says why. Fix that and ask again.",
   BRANCH_OCCUPIED: "Open the worktree already using this branch.",
   GIT_OUTPUT_LIMIT: "Select a smaller diff or history range.",
   GIT_RESULT_UNKNOWN: "Inspect the repository and remote before retrying.",

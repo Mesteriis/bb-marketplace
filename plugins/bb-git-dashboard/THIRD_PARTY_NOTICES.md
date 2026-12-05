@@ -210,3 +210,33 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## source-control (pull request watch)
+
+- Source: https://github.com/smsunarto/bb-plugins, upstream revision fc12842e87495f2a6370dbc0d21893e49b27a258, `plugins/source-control` (vendored in this repository as `plugins/source-control`), by Scott Sunarto.
+- Used in: `src/core/pr-watch.ts` (from `src/server/pr-watch.ts` and `src/core/watch.ts`: `baseline`, `observe`, `failed`, `checkNews`, `wakeMessage`, `nextPoll`, `createLocks`, the watch read and its constants; changed to key a watch by forge, account and repository path, to read through each forge's own pull request detail instead of `gh`, to quote and clip every word from people and forges, and to take the time and the watch id as arguments), `src/adapters/bb/pr-watch-service.ts` (from `createPrWatcher`: the poll, the flush to an idle thread, the single owner of a pull request, the ceiling of five per thread and four reads at once; changed to keep watches in the plugin's key-value store and to take the store, the thread and the forge read as ports) and `tests/pr-watch.test.ts` and `tests/pr-watch-service.test.ts` (their cases).
+- License: MIT
+
+```
+MIT License
+
+Copyright (c) 2026 Scott Sunarto
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
