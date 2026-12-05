@@ -6,28 +6,40 @@ import { Notice } from "../kit/notice.tsx";
 import { Tabs } from "../kit/tabs.tsx";
 import { FindingCard, type FindingActions } from "./finding.tsx";
 import { RunsBlock } from "./runs.tsx";
+import type { OpportunityLists, QuestionnaireView } from "../../core/radar/opportunity-contract.ts";
+import type { Questionnaire } from "../../core/radar/questionnaire.ts";
+import { OpportunitiesTab, type OpportunityActions } from "./opportunity.tsx";
+import { ProfileTab } from "./profile.tsx";
 import "./radar.css";
 
 export type Data<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
 export type RunsData = RadarRunsView;
 
-export interface RadarScreenProps extends FindingActions {
+export interface RadarScreenProps extends FindingActions, OpportunityActions {
   findings: Data<{ queue: readonly FindingView[]; decided: readonly FindingView[] }>;
   runs: Data<RunsData>;
   runNow(): Promise<void>;
   saveSettings(settings: RadarSettings): Promise<void>;
+  opportunities: Data<OpportunityLists>;
+  questionnaire: Data<QuestionnaireView>;
+  runOpportunities(): Promise<void>;
+  saveQuestionnaire(form: Questionnaire): Promise<void>;
 }
 
-const tabs = [{ id: "laws", label: "Изменения законов" }, { id: "runs", label: "Запуски и источники" }] as const;
+const tabs = [{ id: "laws", label: "Изменения законов" }, { id: "opportunities", label: "Возможности" }, { id: "profile", label: "Профиль" },
+  { id: "runs", label: "Запуски и источники" }] as const;
 
-/** «Фискальный радар»: verified changes of the law in the owner's queue, the runs of the agents and their sources. */
+/** «Фискальный радар»: verified changes of the law and opportunities in the owner's queues, the owner's questionnaire,
+ * the runs of the agents and their sources. */
 export function RadarScreen(props: RadarScreenProps) {
   const [tab, setTab] = useState<string>("laws");
   const queued = props.findings.status === "ready" ? props.findings.value.queue.length : 0;
+  const offered = props.opportunities.status === "ready" ? props.opportunities.value.queue.length : 0;
   const catalog = useMemo(() => new Map(props.runs.status === "ready" ? props.runs.value.catalog.map(row => [row.id, row.quantity]) : []),
     [props.runs]);
   return <section className="ledger-radar" aria-label="Фискальный радар">
-    <Tabs label="Фискальный радар" tabs={tabs.map(item => item.id === "laws" ? { ...item, count: queued } : item)} active={tab} onChange={setTab}>
+    <Tabs label="Фискальный радар" tabs={tabs.map(item => item.id === "laws" ? { ...item, count: queued }
+      : item.id === "opportunities" ? { ...item, count: offered } : item)} active={tab} onChange={setTab}>
       {tab === "laws" && <>
         {props.findings.status === "loading" && <p role="status">Загрузка находок…</p>}
         {props.findings.status === "error" && <Notice tone="error">{props.findings.message}</Notice>}
@@ -45,6 +57,10 @@ export function RadarScreen(props: RadarScreenProps) {
           </Disclosure>}
         </>}
       </>}
+      {tab === "opportunities" && <OpportunitiesTab lists={props.opportunities} actions={props} run={props.runOpportunities}
+        active={props.runs.status === "ready" && props.runs.value.opportunityActive}
+        configured={props.runs.status !== "ready" || props.runs.value.settings.projectId !== null} />}
+      {tab === "profile" && <ProfileTab data={props.questionnaire} save={props.saveQuestionnaire} />}
       {tab === "runs" && <>
         {props.runs.status === "loading" && <p role="status">Загрузка запусков…</p>}
         {props.runs.status === "error" && <Notice tone="error">{props.runs.message}</Notice>}

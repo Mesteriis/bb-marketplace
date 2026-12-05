@@ -101,3 +101,4 @@ export const opportunityRpcSchemas = {
   /** Start the search of opportunities now; refused while one runs. */
   "radar.runOpportunities": { input: z.strictObject({}), output: radarRun },
 } as const;
+export type AgentProfileView = z.output<typeof agentProfileView>;
