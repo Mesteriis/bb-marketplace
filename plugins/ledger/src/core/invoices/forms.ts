@@ -14,7 +14,9 @@ export type Party = { name: string; taxId: string | null; address: string | null
  * `treatment` — what a line «по клиенту» resolves to for this recipient (core/spain-tax/clients.ts); `unknown` is
  * never printed: the issue is refused before (invoices/prints.ts).
  */
-export type FormParties = { issuer: Party; recipient: Party; treatment: "domestic" | "eu_b2b" | "non_eu" | "unknown" };
+export type FormParties = { issuer: Party; recipient: Party; treatment: "domestic" | "eu_b2b" | "non_eu" | "unknown";
+  /** The payment block of an invoice to the client: IBAN, BIC, due date (absent on an invoice issued before). */
+  payment?: { iban?: string; bic?: string; dueOn?: string } };
 
 const places = (currency: string) => currency === "JPY" ? 0 : 2;
 export function money(minor: string, currency: string) {
@@ -77,6 +79,9 @@ export function invoiceForm(invoice: InvoiceView, parties: FormParties) {
     `Cuota de IVA: ${money((BigInt(invoice.totalMinor) - BigInt(base)).toString(), invoice.currency)}`,
     `Total factura: ${money(invoice.totalMinor, invoice.currency)}`,
     ...invoice.note ? ["", `Nota: ${invoice.note}`] : [],
+    ...parties.payment && (parties.payment.iban || parties.payment.dueOn) ? ["", "Forma de pago: transferencia bancaria",
+      ...parties.payment.iban ? [`IBAN: ${parties.payment.iban}`] : [], ...parties.payment.bic ? [`BIC: ${parties.payment.bic}`] : [],
+      ...parties.payment.dueOn ? [`Vencimiento: ${day(parties.payment.dueOn)}`] : []] : [],
   ];
 }
 

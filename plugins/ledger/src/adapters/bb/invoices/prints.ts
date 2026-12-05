@@ -29,14 +29,27 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     const party = (body: Record<string, unknown> | null): Party => ({ name: text(body?.legalName) ?? text(body?.name) ?? "—",
       taxId: text(body?.taxId), address: text(body?.address), country: text(body?.country) });
     const optional = (value: unknown) => text(value) ?? undefined;
-    return { issuer: party(business), recipient: party(client), client: { id: invoice.clientId ?? "", name: text(client?.legalName) ?? text(client?.name) ?? "",
+    // The settlement account's requisites and the contract's term: printed on the invoice to the client only.
+    const settlement = invoice.contractId ? db.prepare(`SELECT json_extract(body, '$.accountId') AS account FROM ledger_registry_records
+      WHERE kind='settlement' AND json_extract(body, '$.contractId')=? AND json_extract(body, '$.clientId')=?`).get(invoice.contractId, invoice.clientId ?? "") : undefined;
+    const requisites = typeof settlement?.account === "string" && db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_owner_accounts'").get()
+      ? db.prepare("SELECT requisites FROM ledger_owner_accounts WHERE id=?").get(settlement.account)?.requisites : undefined;
+    const stored = typeof requisites === "string" ? JSON.parse(requisites) as { requisites?: { iban?: unknown; bic?: unknown } } : {};
+    const bank = stored.requisites ?? {};
+    const term = invoice.contractId ? db.prepare(`SELECT json_extract(body, '$.paymentTermDays') AS days FROM ledger_registry_records
+      WHERE kind='contract' AND id=?`).get(invoice.contractId)?.days : undefined;
+    const dueOn = typeof term === "number" ? new Date(Date.parse(`${invoice.issuedOn}T00:00:00Z`) + term * 86_400_000).toISOString().slice(0, 10) : undefined;
+    const payment = { ...optional(bank.iban) ? { iban: optional(bank.iban) } : {}, ...optional(bank.bic) ? { bic: optional(bank.bic) } : {},
+      ...dueOn ? { dueOn } : {} };
+    return { issuer: party(business), recipient: party(client), ...Object.keys(payment).length ? { payment } : {}, client: { id: invoice.clientId ?? "", name: text(client?.legalName) ?? text(client?.name) ?? "",
       ...optional(client?.country) ? { country: optional(client?.country) } : {}, ...optional(client?.taxId) ? { taxId: optional(client?.taxId) } : {},
       ...optional(client?.taxKind) ? { taxKind: optional(client?.taxKind) as VatClient["taxKind"] } : {} } };
   }
   /** The parties of a form: the invoice's snapshot when it has one, the registry otherwise (an invoice issued before). */
   function parties(invoice: InvoiceView): FormParties {
     const fixed = invoice.source === "manual" ? readInvoiceCatalog(db).manual.get(invoice.id)?.parties : undefined;
-    if (fixed) return { issuer: fixed.issuer, recipient: fixed.recipient, treatment: clientTreatment(fixed.client).kind };
+    if (fixed) return { issuer: fixed.issuer, recipient: fixed.recipient, treatment: clientTreatment(fixed.client).kind,
+      ...fixed.payment ? { payment: fixed.payment } : {} };
     const client = record("client", invoice.clientId);
     const business = record("business", text(client?.businessId));
     const party = (body: Record<string, unknown> | null, fallback: string): Party => ({ name: text(body?.legalName) ?? text(body?.name) ?? fallback,

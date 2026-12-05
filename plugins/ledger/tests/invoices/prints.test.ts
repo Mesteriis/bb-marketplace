@@ -156,3 +156,12 @@ test("ревью 34: клиент-компания из ЕС без NIF-IVA — 
   const issued = await call("invoices.issue", { id, confirmation: preview.token, acceptSpanishVat: true });
   assert.equal(issued.totalMinor, "12100");
 });
+
+test("аудит K1-13: на счёте клиенту — блок оплаты: IBAN и BIC счёта расчётов, срок оплаты по договору", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  await stand.call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, paymentTermDays: 15 });
+  const invoice = await stand.issue("2026-12-01", [{ description: "Consultoría", minor: "10000" }]);
+  const lines = await pdfOf(stand.call, invoice.id);
+  assert.deepEqual(lines.slice(lines.indexOf("Forma de pago: transferencia bancaria")),
+    ["Forma de pago: transferencia bancaria", "IBAN: ES7921000813610123456789", "BIC: BBVAESMMXXX", "Vencimiento: 16/12/2026"]);
+});
