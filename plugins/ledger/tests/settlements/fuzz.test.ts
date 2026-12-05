@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { balancesOf, invoiceRestOf } from "../../src/core/settlements/balance.ts";
 import { checkRegister, correctionsOf, postingOf, type StoredMove } from "../../src/core/settlements/corrections.ts";
+import { numberChoices, numberIdentity, numberKey, type NumberChoice } from "../../src/core/settlements/numbers.ts";
 import { movesOf, retiredDocuments, type InvoiceDocument, type SettlementDocument, type SettlementScope } from "../../src/core/settlements/posting.ts";
 
 function random(seed: number) {
@@ -20,31 +21,66 @@ const scopes: SettlementScope[] = [
   { clientId: "c1", contractId: "d3", currency: "EUR" },
 ];
 
+type Numbered = InvoiceDocument & { number: string; source: "manual" | "imported" };
+
 /**
  * Seeded operations on documents — invoices, a newer version replacing an invoice, voids, an archive moved to another
- * client's contract or unbound, payments over invoices, unlinks, offsets — each followed by the automatic posting and,
- * now and then, the owner's correction. The guard: after the correction there is no discrepancy and no invoice is paid
- * beyond its amount; posting never rewrites a row.
+ * client's contract or unbound, carried-over invoices with the number of one issued in Ledger (the same total or a
+ * different one) and the owner's word on such conflicts, payments over invoices, unlinks, offsets — each followed by the
+ * automatic posting and, now and then, the owner's correction. The guard: after the correction there is no discrepancy
+ * and no invoice is paid beyond its amount; posting never rewrites a row.
  */
-test("фаззинг: после любой операции и исправления — ни расхождений, ни отрицательных остатков; строки регистра не меняются", () => {
+test("фаззинг: 300 последовательностей по 40 операций, с импортом и конфликтами номеров — после исправления ни расхождений, ни отрицательных остатков", () => {
   let checked = 0;
-  for (let seed = 1; seed <= 60; seed++) {
+  let conflicts = 0;
+  let decided = 0;
+  for (let seed = 1; seed <= 300; seed++) {
     const next = random(seed);
     const pick = <T>(items: readonly T[]) => items[Math.floor(next() * items.length)];
     const amount = () => String((1 + Math.floor(next() * 40)) * 2500);
-    const invoices = new Map<string, InvoiceDocument>();
+    const invoices = new Map<string, Numbered>();
     const others: SettlementDocument[] = [];
+    const decisions = new Map<string, NumberChoice>();
     let stored: StoredMove[] = [];
     let day = 1;
     const date = () => `2026-${String(1 + Math.floor(day / 28)).padStart(2, "0")}-${String(1 + day % 28).padStart(2, "0")}`;
-    const docs = () => [...invoices.values(), ...others];
+    // The documents as the adapter reads them: one number, two invoices — replaced, waiting or both (numbers.ts).
+    const docs = (): SettlementDocument[] => {
+      const positions = new Map<string, number>();
+      stored.forEach((move, index) => { if (move.kind === "invoice" && !positions.has(move.base)) positions.set(move.base, index); });
+      const numbers = numberIdentity([...invoices.values()].filter(row => !row.voided || row.replacedBy).map(row => ({ id: row.id, source: row.source,
+        contractId: row.scope?.contractId ?? null, year: 2026, number: row.number, currency: "EUR", totalMinor: row.totalMinor, issuedOn: row.date })),
+      decisions, id => positions.get(JSON.stringify(["invoice", id])) ?? null);
+      conflicts += numbers.conflicts.filter(row => row.choice === null).length;
+      const invoiceDocs = [...invoices.values()].map(({ number: _number, source: _source, ...row }): InvoiceDocument => {
+        const replaced = numbers.replaced.get(row.id);
+        const held = numbers.held.get(row.id);
+        return { ...row, ...replaced ? { voided: { id: replaced.by, on: replaced.on }, replacedBy: replaced.by } : {},
+          ...held ? { replacedBy: held, held: true as const } : {} };
+      });
+      return [...invoiceDocs, ...others];
+    };
+    let serial = 0;
     for (let step = 0; step < 40; step++) {
       day++;
       const live = [...invoices.values()].filter(row => !row.voided && row.scope);
-      const kind = pick(["invoice", "invoice", "payment", "payment", "payment", "replace", "move", "unbind", "void", "unlink", "offset"]);
+      const kind = pick(["invoice", "invoice", "payment", "payment", "payment", "replace", "move", "unbind", "void", "unlink", "offset",
+        "import", "import", "decide"]);
       if (kind === "invoice" || !live.length) {
         const id = `i${invoices.size}`;
-        invoices.set(id, { kind: "invoice", id, scope: pick(scopes), date: date(), totalMinor: amount() });
+        invoices.set(id, { kind: "invoice", id, scope: pick(scopes), date: date(), totalMinor: amount(), number: String(++serial), source: "manual" });
+      } else if (kind === "import") {
+        // A carried-over invoice: half the time with the number of a Ledger invoice of the contract, the same total or not.
+        const own = pick(live.filter(row => row.source === "manual"));
+        const id = `m${invoices.size}`;
+        const twin = own && next() < 0.6;
+        invoices.set(id, { kind: "invoice", id, scope: twin ? own.scope : pick(scopes), date: date(), source: "imported",
+          totalMinor: twin && next() < 0.5 ? own.totalMinor : amount(), number: twin ? own.number : String(1000 + invoices.size) });
+      } else if (kind === "decide") {
+        const pairs = [...invoices.values()].filter(row => row.source === "imported" && row.scope);
+        const target = pick(pairs);
+        if (target) decisions.set(numberKey(target.scope!.contractId, 2026, target.number), pick(numberChoices));
+        decided++;
       } else if (kind === "payment") {
         const scope = pick(scopes);
         const targets = live.filter(row => row.scope!.contractId === scope.contractId).slice(0, 3);
@@ -54,7 +90,7 @@ test("фаззинг: после любой операции и исправле
       } else if (kind === "replace") {
         const old = pick(live);
         const id = `i${invoices.size}`;
-        invoices.set(id, { kind: "invoice", id, scope: old.scope, date: date(), totalMinor: amount() });
+        invoices.set(id, { kind: "invoice", id, scope: old.scope, date: date(), totalMinor: amount(), number: String(++serial), source: "manual" });
         invoices.set(old.id, { ...old, voided: { id, on: date() }, replacedBy: id });
       } else if (kind === "move" || kind === "unbind") {
         const target = pick([...invoices.values()].filter(row => !row.replacedBy));
@@ -70,9 +106,10 @@ test("фаззинг: после любой операции и исправле
         others.push({ kind: "offset", id: `z${step}`, ...target.scope!, date: date(), invoiceId: target.id, minor: amount() });
       }
       const documents = docs();
-      const expected = movesOf(documents).moves;
+      const distribution = movesOf(documents);
+      const expected = distribution.moves;
       const before = JSON.stringify(stored);
-      stored = [...stored, ...postingOf(stored, expected, date(), retiredDocuments(documents)).moves];
+      stored = [...stored, ...postingOf(stored, expected, date(), retiredDocuments(documents), new Set(distribution.overbooked)).moves];
       if (next() < 0.5 || step === 39) stored = [...stored, ...correctionsOf(stored, expected, date(), `r${step}`, retiredDocuments(documents)).moves];
       assert.equal(JSON.stringify(stored).startsWith(before.slice(0, -1)), true, `seed ${seed} step ${step}: rows rewritten`);
       // Expected moves never pay an invoice beyond its amount.
@@ -83,12 +120,13 @@ test("фаззинг: после любой операции и исправле
         const nonzero = (moves: typeof expected) => balancesOf(moves).filter(row => row.minor !== "0");
         assert.deepEqual(nonzero(stored), nonzero(expected));
       } else {
-        // Only a changed invoice (moved or unbound) may wait for the owner — never a negative rest.
+        // What waits for the owner (a changed invoice, a conflict of explicit words) never leaves a negative rest.
         assert.deepEqual(check.negative, [], `seed ${seed} step ${step}: negative ${check.negative}`);
       }
       const fixed = [...stored, ...correctionsOf(stored, expected, date(), "probe", retiredDocuments(documents)).moves];
       assert.deepEqual(checkRegister(fixed, expected), { ok: true, missing: [], extra: [], changed: [], negative: [] }, `seed ${seed} step ${step}`);
     }
   }
-  assert.ok(checked > 1000, `сверено состояний: ${checked}`);
+  assert.ok(checked > 5000, `сверено состояний: ${checked}`);
+  assert.ok(conflicts > 100 && decided > 100, `конфликтов номеров: ${conflicts}, решений: ${decided}`);
 });

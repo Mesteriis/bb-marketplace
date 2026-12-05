@@ -121,9 +121,26 @@ export function postingOf(stored: readonly StoredMove[], expected: readonly Move
     if (entry.current && invoiceLayer(entry.current) && !(target && same(entry.current, target))) dirty.add(entry.current.invoiceId!);
     if (target && invoiceLayer(target) && entry.current === null) dirty.add(target.invoiceId!);
   }
+  const touching = [...expected, ...[...state.values()].flatMap(entry => entry.current ? [entry.current] : [])];
   const blocked = new Set<string>();
-  for (const move of [...expected, ...[...state.values()].flatMap(entry => entry.current ? [entry.current] : [])]) {
-    if (move.invoiceId !== null && dirty.has(move.invoiceId)) blocked.add(move.document);
+  for (const move of touching) if (move.invoiceId !== null && dirty.has(move.invoiceId)) blocked.add(move.document);
+  // An invoice a waiting payment stands on (now or after the correction) waits with it: no other payment or offset is
+  // moved onto it and its void is not posted — the distribution counted on the waiting share, so posting the rest alone
+  // could pay the invoice beyond its amount. Until nothing more joins.
+  const standing = new Set<string>(dirty);
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const move of touching) {
+      if (move.invoiceId === null || invoiceLayer(move)) continue;
+      if (blocked.has(move.document) && !standing.has(move.invoiceId)) {
+        standing.add(move.invoiceId);
+        grown = true;
+      }
+      if (standing.has(move.invoiceId) && !blocked.has(move.document)) {
+        blocked.add(move.document);
+        grown = true;
+      }
+    }
   }
   // A payment handed over to another invoice is reversed where it was on the date it moved (its new moves' date).
   const dates = new Map<string, string>();
@@ -136,7 +153,9 @@ export function postingOf(stored: readonly StoredMove[], expected: readonly Move
     const current = state.get(base)?.current;
     if (current && retired.has(current.document) && !want.has(base)) return true;
     // A new invoice move posts unless its invoice waits; an invoice's changed move always waits for the owner.
-    if (invoiceLayer(move) || (current && invoiceLayer(current))) return !current && !dirty.has(move.invoiceId!);
+    if (invoiceLayer(move) || (current && invoiceLayer(current))) {
+      return !current && !dirty.has(move.invoiceId!) && !(move.kind === "void" && standing.has(move.invoiceId!));
+    }
     return !blocked.has(move.document) && !(current && blocked.has(current.document));
   }, dates);
 }
