@@ -124,3 +124,19 @@ test("чтения не пишут: регистр и таблицы не мен
   assert.equal((await call("invoices.list")).length, 1);
   assert.equal(changes().n, written);
 });
+
+test("аудит K1-2: счёт 100 € выпущен, расчёты договора переведены на рублёвый счёт; 100 ₽ на старый счёт — отказ, долг 100 € остаётся", async t => {
+  const stand = await settlementStand(t, []);
+  const { call, issue } = stand;
+  const invoice = await issue("2026-12-01", [{ description: "Работы", minor: "10000" }]);
+  const { id: rub } = await call("accounts.create", { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "business", kind: "current",
+    currencies: ["RUB"], requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" } });
+  await call("registry.setSettlement", { clientId: "client", contractId: "deal", contour: "autonomo", currency: "RUB", accountId: rub });
+  const content = "id,date,amount,currency,description\nr-rub,2026-12-10,100.00,RUB,Synthetic client payment\n";
+  await call("accounts.applyImport", { id: rub, format: "csv", content, confirmation: (await call("accounts.previewImport", { id: rub, format: "csv", content })).token });
+  const input = { operation: { account: rub, id: "r-rub" }, clientId: "client", contractId: "deal", feeMinor: "0", allocations: [{ invoiceId: invoice.id, minor: "10000" }] };
+  await assert.rejects(call("settlements.previewPayment", input), { code: "invalid" });
+  assert.deepEqual((await call("settlements.proposeAllocation", { operation: input.operation, clientId: "client", contractId: "deal", feeMinor: "0" })).allocations, []);
+  assert.equal((await call("invoices.get", { id: invoice.id })).restMinor, "10000");
+  assert.deepEqual((await call("settlements.balances")).map((row: any) => [row.currency, row.minor]), [["EUR", "10000"]]);
+});

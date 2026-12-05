@@ -199,6 +199,12 @@ export function movesOf(documents: readonly SettlementDocument[]) {
       const date = later(replaced, receipt.date);
       const isExplicit = invoice?.id === share.invoiceId;
       if (isExplicit) release(invoice.id, share.minor);
+      // A payment never pays an invoice in another currency: such a share stays the receipt's advance.
+      const foreign = !!invoice?.scope && !!receipt.own && invoice.scope.currency !== receipt.own.currency;
+      if (foreign) {
+        toAdvance(receipt.own!, share.minor, receipt.date);
+        return;
+      }
       const available = invoice?.scope ? room(invoice.id, isExplicit) : 0n;
       const given = share.minor < available ? share.minor : available;
       if (invoice && given > 0n) {

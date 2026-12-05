@@ -36,10 +36,14 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
     return settlement;
   }
 
-  /** The contract's issued invoices with a rest in the register. */
-  function openInvoices(scope: Scope): (OpenInvoice & { totalMinor: string })[] {
+  /**
+   * The contract's issued invoices with a rest in the register; `currency` — only those in it (an invoice keeps the
+   * currency it was issued in when the contract's settlement moves to another one: a payment never crosses it).
+   */
+  function openInvoices(scope: Scope, currency?: string): (OpenInvoice & { totalMinor: string })[] {
     const moves = storedMoves(db, scope);
-    return readInvoiceCatalog(db).invoices.filter(row => row.clientId === scope.clientId && row.contractId === scope.contractId && row.state === "issued")
+    return readInvoiceCatalog(db).invoices.filter(row => row.clientId === scope.clientId && row.contractId === scope.contractId && row.state === "issued"
+      && (currency === undefined || row.currency === currency))
       // The number as the owner reads it: the series number when the contract has one (K1b).
       .map(row => ({ invoiceId: row.id, number: row.reference ?? row.number, date: row.issuedOn, totalMinor: row.totalMinor,
         restMinor: invoiceRestOf(moves, row.id).toString() }))
@@ -77,7 +81,10 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
   function planOf(key: OperationKey, scope: Scope, feeMinor: string, allocations: readonly Allocation[]) {
     const { operation, settlement } = receipt(key, scope);
     if (activePayment.get(key.account, key.id)) throw new SettlementError("conflict", "Поступление уже связано со счетами.");
-    const open = openInvoices(scope);
+    const open = openInvoices(scope, operation.currency);
+    const foreign = allocations.find(row => !open.some(item => item.invoiceId === row.invoiceId)
+      && readInvoiceCatalog(db).invoices.some(item => item.id === row.invoiceId && item.currency !== operation.currency));
+    if (foreign) throw new SettlementError("invalid", "Счёт в другой валюте: поступление в одной валюте не оплачивает счёт в другой.");
     const plan = planPayment({ netMinor: operation.minor, feeMinor, open, allocations });
     const rests = new Map(open.map(row => [row.invoiceId, BigInt(row.restMinor)]));
     const token = sha256(JSON.stringify(["settlement-payment-v1", operation, scope, settlement.currency, feeMinor, plan,
@@ -111,8 +118,8 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
 
   function planOffset(scope: Scope, invoiceId: string, minor: string, on: string) {
     const settlement = settlementOf(scope);
-    const invoice = openInvoices(scope).find(row => row.invoiceId === invoiceId);
-    if (!invoice) throw new SettlementError("invalid", "Счёт не открыт у этого договора.");
+    const invoice = openInvoices(scope, settlement.currency).find(row => row.invoiceId === invoiceId);
+    if (!invoice) throw new SettlementError("invalid", "Счёт не открыт у этого договора в валюте его аванса.");
     if (on < invoice.date) throw new SettlementError("invalid", "Дата зачёта раньше даты счёта.");
     const register = { ...scope, currency: settlement.currency };
     const advance = advanceOf(storedMoves(db, register), register);
@@ -163,7 +170,7 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
     },
     proposeAllocation(key: OperationKey, scope: Scope, feeMinor: string) {
       const { operation } = receipt(key, scope);
-      return proposeAllocation(openInvoices(scope), BigInt(operation.minor) + BigInt(feeMinor));
+      return proposeAllocation(openInvoices(scope, operation.currency), BigInt(operation.minor) + BigInt(feeMinor));
     },
     previewPayment: (key: OperationKey, scope: Scope, feeMinor: string, allocations: readonly Allocation[]) =>
       planOf(key, scope, feeMinor, allocations),
