@@ -196,3 +196,33 @@ test("исправление на часть, исходный квартал п
   assert.deepEqual(fourth.form349.rectifications, [{ key: "S", country: "DE", vatNumber: "DE999999999", name: "Синтетический клиент",
     year: 2026, period: "3T", declaredMinor: "30000", correctedMinor: "25000" }]);
 });
+
+test("аудит K1-1: два договора клиента — 100 € и 5 000 ₽; исправление −50 € в поданном квартале — 349 «100 → 50 €», рубли ни с чем не складываются", async t => {
+  const stand = await settlementStand(t, []);
+  const { call, issue, travel } = stand;
+  const { id: rubAccount } = await call("accounts.create", { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "business", kind: "current",
+    currencies: ["RUB"], requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" } });
+  await call("registry.add", { kind: "contract", id: "rub", clientId: "client", reference: "Договор в рублях", conversion: { kind: "none" } });
+  await call("registry.setSettlement", { clientId: "client", contractId: "rub", contour: "autonomo", currency: "RUB", accountId: rubAccount });
+  const series = { contractId: "rub", code: "RUBS", lastBefore: { year: 2026, n: 0 } };
+  await call("invoices.setSeries", { ...series, confirmation: (await call("invoices.previewSeries", series)).token });
+  const eur = await issue("2026-09-10", [{ description: "Услуги", minor: "10000" }]);
+  await issue("2026-09-11", [{ description: "Услуги", minor: "500000" }], { clientId: "client", contractId: "rub", currency: "RUB" });
+  await file(call, 2026, 3, ["303", "349"]);
+  await travel("2026-12-21");
+  const input = { id: eur.id.slice("manual:".length), on: "2026-12-21", reason: "Скидка", lines: [{ index: 0, minor: "-5000" }] };
+  await call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await call("invoices.previewRectify", input)).token });
+  const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(fourth.form349.rectifications, [{ key: "S", country: "DE", vatNumber: "DE999999999", name: "Синтетический клиент",
+    year: 2026, period: "3T", declaredMinor: "10000", correctedMinor: "5000" }]);
+  // The guard of currencies: no sum of K1 adds euros and roubles — the balances, 349, 303, the forecast.
+  assert.deepEqual((await call("settlements.balances")).map((row: any) => [row.contractId, row.currency, row.minor]).sort(),
+    [["deal", "EUR", "5000"], ["rub", "RUB", "500000"]]);
+  const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
+  assert.deepEqual(third.form349.rows.map((row: any) => row.baseMinor), ["10000"]);
+  assert.deepEqual(third.rows.filter((row: any) => row.kind === "sale").map((row: any) => [row.reference, row.treatment, row.baseMinor]).sort(),
+    [["DEAL/2026/1", "eu_b2b", "10000"], ["RUBS/2026/1", "foreign_currency", "500000"]]);
+  const forecast = await call("forecast.view", {});
+  const income = forecast.ES.base.rows.flatMap((row: any) => row.sources.income.map((source: any) => [row.month, source.minor]));
+  assert.ok(income.every(([, minor]: string[]) => minor !== "500000" && minor !== "505000"), JSON.stringify(income));
+});

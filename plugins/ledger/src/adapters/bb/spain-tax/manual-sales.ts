@@ -65,7 +65,8 @@ export function manualSales(db: ImportDatabase, clientOf: (contractId: string) =
 
 /**
  * The base each rectification corrects: the last one declared for that client and quarter — the quarter's intra-EU
- * sales in 349 plus the rectifications of it filed in earlier quarters (those of the same quarter share one line).
+ * sales in 349 in the rectification's currency plus the rectifications of it filed in earlier quarters (those of the
+ * same quarter share one line).
  */
 export function withDeclaredBases(sales: readonly VatSale[]): VatSale[] {
   const euB2b = (sale: VatSale) => sale.form !== "303"
@@ -75,7 +76,8 @@ export function withDeclaredBases(sales: readonly VatSale[]): VatSale[] {
     if (!sale.rectifies) return sale;
     const { year, quarter } = sale.rectifies;
     const target = year * 4 + quarter;
-    const declared = sales.filter(other => other.client?.id === sale.client?.id && euB2b(other) && (other.rectifies
+    // One currency: 349 is in euros; a sale in another currency never adds to a euro base (nor the reverse).
+    const declared = sales.filter(other => other.client?.id === sale.client?.id && other.currency === sale.currency && euB2b(other) && (other.rectifies
       ? other.rectifies.year * 4 + other.rectifies.quarter === target && index(other.date) < index(sale.date)
       : index(other.date) === target))
       .reduce((sum, other) => sum + BigInt(other.minor), 0n);
