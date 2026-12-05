@@ -50,6 +50,13 @@ describe("an oversized Jira page degrades instead of failing the sync", () => {
     expect(tasks()[0]!.jiraFields).toMatchObject({ subtaskCount: null, linkCount: null, priority: null });
   });
 
+  it("also steps the lean request down when full-size lean pages are still too large", async () => {
+    const { deps, connection, bodies, tasks } = setup((body) => body.fields.includes("subtasks") || body.maxResults > 10);
+    expect((await fetchIssues(connection.id, deps)).imported).toBe(2);
+    expect(bodies.map((body) => [body.maxResults, body.fields.includes("subtasks")])).toEqual([[50, true], [25, true], [10, true], [50, false], [25, false], [10, false]]);
+    expect(tasks()).toHaveLength(2);
+  });
+
   it("still fails with a clear refusal when even the lean request is too large", async () => {
     const { deps, connection, tasks } = setup(() => true);
     await expect(fetchIssues(connection.id, deps)).rejects.toMatchObject({ kind: "too_large" });

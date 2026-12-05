@@ -48,3 +48,15 @@ it("degrades an oversized board page: smaller pages, then without subtasks and i
   expect(urls.map((url) => /maxResults=(\d+)/.exec(url)![1])).toEqual(["50", "25", "10", "50"]);
   expect(urls[3]).not.toContain("subtasks");
 });
+
+it("steps the lean board request down too when full-size lean pages are still too large", async () => {
+  const urls: string[] = [];
+  const client = createJiraKanbanClient({ edition: "server", baseUrl: "https://jira.example.com", authHeader: "Bearer synthetic" }, async (url) => {
+    urls.push(url);
+    const size = Number(/maxResults=(\d+)/.exec(url)![1]);
+    if (url.includes("subtasks") || size > 10) return new Response("{}", { headers: { "Content-Length": String(9 * 1024 * 1024) } });
+    return new Response(JSON.stringify({ issues: [{ key: "W-1", fields: { summary: "One" } }], total: 1 }));
+  });
+  expect((await client.issues(7, "W")).map((issue) => issue.key)).toEqual(["W-1"]);
+  expect(urls.map((url) => [/maxResults=(\d+)/.exec(url)![1], url.includes("subtasks")])).toEqual([["50", true], ["25", true], ["10", true], ["50", false], ["25", false], ["10", false]]);
+});

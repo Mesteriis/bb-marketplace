@@ -51,7 +51,7 @@ export function createJiraKanbanClient(auth: JiraAuth, fetchFn: FetchLike = fetc
           // Same degradation as the assigned-task search: smaller pages, then no list fields.
           if (!(error instanceof DomainError) || error.kind !== "too_large") throw error;
           if (sizeStep < PAGE_SIZE_STEPS.length - 1) { sizeStep += 1; pageSize = PAGE_SIZE_STEPS[sizeStep]!; }
-          else if (!lean) { lean = true; pageSize = PAGE_SIZE_STEPS[0]!; }
+          else if (!lean) { lean = true; sizeStep = 0; pageSize = PAGE_SIZE_STEPS[0]!; }
           else throw error;
           continue;
         }

@@ -526,6 +526,7 @@ export function createJiraClient(auth: JiraAuth, fetchFn: FetchLike = fetch): Ji
             pageSize = Math.min(sizeLimit, PAGE_SIZE_STEPS[sizeStep]!);
           } else if (!lean) {
             lean = true;
+            sizeStep = 0;
             pageSize = sizeLimit;
           } else {
             throw error;
