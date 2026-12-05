@@ -71,3 +71,20 @@ test("аудит тех-9: счёт 0,07 € (IVA 0,01 €), два исправ
   assert.equal(invoice.totalMinor, "8");
   assert.deepEqual([amounts, rest, vat], [["-3", "-4"], "1", "0"]);
 });
+
+test("налоговый аудит, R-серия: R/1 датой 31.12, затем R/2 датой 21.12 невозможны — исправление и аннулирование датируются только сегодняшним днём", async t => {
+  const s = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const first = await s.issue("2026-12-01", [{ description: "Работы", minor: "100000", vat: "eu_b2b" }]);
+  const second = await s.issue("2026-12-02", [{ description: "Работы", minor: "100000", vat: "eu_b2b" }]);
+  const rectify = async (invoice: any, on: string) => {
+    const input = { id: invoice.id.slice("manual:".length), on, reason: "Скидка", lines: [{ index: 0, minor: "-1000" }] };
+    return s.call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await s.call("invoices.previewRectify", input)).token });
+  };
+  await assert.rejects(rectify(first, "2026-12-31"), { code: "invalid" });
+  const card = await rectify(first, "2026-12-21");
+  assert.equal(card.rectifications[0].reference, "DEAL/2026/R/1");
+  // R numbers and dates in one order: nothing is dated before today, so nothing goes before R/1.
+  await assert.rejects(rectify(second, "2026-12-20"), { code: "invalid",
+    message: "Дата аннулирования раньше сегодняшнего дня (21.12.2026): прошедший период задним числом не меняется." });
+  await assert.rejects(s.call("invoices.previewVoid", { id: second.id.slice("manual:".length), on: "2026-12-20", reason: "Ошибка" }), { code: "invalid" });
+});
