@@ -52,6 +52,12 @@ export const deductionsView = z.strictObject({
   rows: deductionRow.array(), depreciation: depreciationRow.array(),
   expensesMinor: signedMinor, depreciationMinor: unsignedMinor, totalMinor: signedMinor,
   issues: z.string().array(), assumptions: z.string().array(),
+  /**
+   * Quarters whose 130 is filed keep the rows they were filed with; what appeared or changed later for them is listed here,
+   * never applied (a correction in a later period or a complementaria is the owner's decision). Absent — no filed quarter.
+   */
+  afterFiling: z.strictObject({ quarter, id: z.string(), date: day, title: z.string(), filedMinor: signedMinor.nullable(),
+    nowMinor: signedMinor.nullable(), differenceMinor: signedMinor }).array().optional(),
 });
 export type DeductionsView = z.output<typeof deductionsView>;
 

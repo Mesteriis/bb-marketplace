@@ -28,6 +28,13 @@ export function DeductionsBlock({ deductions }: IrpfScreenProps) {
     {view.issues.length > 0 && <Notice tone="warning" label="Что проверить">
       <ul className="ledger-irpf-list">{view.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>
     </Notice>}
+    {view.afterFiling && view.afterFiling.length > 0 && <Notice tone="warning" label="После подачи 130: не вошло в декларацию">
+      <ul className="ledger-irpf-list" aria-label="После подачи 130">
+        {view.afterFiling.map(row => <li key={`${row.quarter}:${row.id}`}>{row.quarter} квартал · {formatDay(row.date)} · {row.title}: было
+          {" "}{row.filedMinor === null ? "—" : amount(row.filedMinor, "EUR")}, сейчас {row.nowMinor === null ? "—" : amount(row.nowMinor, "EUR")}
+          {" "}(разница {amount(row.differenceMinor, "EUR")})</li>)}
+      </ul>
+    </Notice>}
     <section className="ledger-irpf-block" aria-label="Вычеты по кварталам">
       <h2>Вычеты по кварталам</h2>
       {groups.length ? <DataTable label="Вычеты по кварталам" columns={[

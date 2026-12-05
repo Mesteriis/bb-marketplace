@@ -23,6 +23,8 @@ import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourc
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTaxStore } from "./store.ts";
+import { openFiledPeriods } from "./filed-periods.ts";
+import { applyFiledVat } from "../../../core/spain-tax/filed-period.ts";
 
 export class SpainTaxError extends Error {
   readonly code: "not_found" | "invalid";
@@ -166,7 +168,15 @@ export function createSpainTax(deps: SpainTaxDeps) {
     });
   }
 
+  const filedPeriods = openFiledPeriods(db);
+  /** A filed 303: its quarter as filed, what changed since listed apart. */
   function quarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
+    const live = liveQuarterFrom(ctx, year, quarter);
+    const filed = filedPeriods.get("303", year, quarter);
+    return filed ? applyFiledVat(live, { at: filed.at, view: filed.value as VatQuarterView }) : live;
+  }
+
+  function liveQuarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
     const view = vatQuarter({ year, quarter, sales: ctx.sales, expenses: ctx.expenses, debits: ctx.debits, decisions: ctx.decisions,
       invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom });
     return ctx.problems.length ? { ...view, complete: false, issues: [...view.issues, ...ctx.problems] } : view;
@@ -236,6 +246,19 @@ export function createSpainTax(deps: SpainTaxDeps) {
     },
     /** Today's 303 and the earlier ones not paid yet (across the turn of the quarter and the year). */
     openQuarters,
+    /**
+     * Every 303 of the AEAT archive not fixed yet gets its quarter as Ledger counts it now (a closing event: the declaration
+     * added, its result entered, or the first start with this version).
+     */
+    async freezeFiled(reason: "declaration" | "result" | "migration") {
+      const filed = archiveDeclarations(db).filter(row => row.model === "303" && row.quarter !== null && !filedPeriods.get("303", row.year, row.quarter));
+      if (!filed.length) return 0;
+      const ctx = await current();
+      const at = new Date().toISOString();
+      const views = filed.map(row => ({ row, view: liveQuarterFrom(ctx, row.year, row.quarter!) }));
+      return registryTransaction(db, () => views.filter(({ row, view }) =>
+        filedPeriods.add({ model: "303", year: row.year, quarter: row.quarter!, at, reason, value: view })).length);
+    },
     /** Suppliers the invoice does not decide: debits without a Ledger expense, expenses of unknown regime. */
     async suppliers(year: number): Promise<SupplierView[]> {
       const ctx = await current();

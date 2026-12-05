@@ -63,6 +63,13 @@ function QuarterBlock({ view }: { view: VatQuarterView }) {
     {view.issues.length > 0 && <Notice tone="warning" label="Что мешает точной оценке">
       <ul className="ledger-spain-tax-list">{view.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>
     </Notice>}
+    {view.afterFiling && <Notice tone={view.afterFiling.rows.length ? "warning" : "info"} label="После подачи: не вошло в декларацию">
+      <p>{view.afterFiling.note}</p>
+      {view.afterFiling.rows.length > 0 && <ul className="ledger-spain-tax-list" aria-label="После подачи 303">
+        {view.afterFiling.rows.map(row => <li key={`${row.kind}:${row.id}`}>{formatDay(row.date)} · {row.title}: база {amount(row.baseMinor, "EUR")},
+          IVA {amount(row.vatMinor, "EUR")}</li>)}
+      </ul>}
+    </Notice>}
     <section className="ledger-spain-tax-block" aria-label="Модель 303">
       <h2>Модель 303</h2>
       <p className="ledger-spain-tax-muted">{view.carry.note} Резидентство: {view.residence.source}</p>

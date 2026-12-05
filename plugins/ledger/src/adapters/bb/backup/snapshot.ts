@@ -21,6 +21,7 @@ import { exchangeTables, verifyExchangeRows } from "../personal/exchange.ts";
 import { goalTables, verifyGoalRows } from "../goals/schema.ts";
 import { familyTables, verifyFamilyRows } from "../irpf/family.ts";
 import { closedYearsTables, verifyClosedYearRows } from "../irpf/closed-years.ts";
+import { filedPeriodsTables, verifyFiledPeriodRows } from "../spain-tax/filed-periods.ts";
 import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows } from "../radar/schema.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
@@ -69,8 +70,8 @@ const beforeRadar = [...beforeGoals, ...goalTables, ...familyTables] as const;
 const beforeOpportunities = [...beforeRadar, ...radarWatchTables] as const;
 // Its opportunities, their proposals and the owner's questionnaire came after ec626479.
 const beforeClosedYears = [...beforeOpportunities, ...radarOpportunityTables] as const;
-// What closed IRPF years were counted from came after a16f58ec.
-const tables = [...beforeClosedYears, ...closedYearsTables] as const;
+// What closed IRPF years were counted from and what filed quarters were filed with came after a16f58ec.
+const tables = [...beforeClosedYears, ...closedYearsTables, ...filedPeriodsTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -196,6 +197,7 @@ function verify(db: ImportDatabase) {
   verifyGoalRows(db);
   verifyFamilyRows(db);
   verifyClosedYearRows(db);
+  verifyFiledPeriodRows(db);
   verifyRadarRows(db);
   verifyAccountRows(db, row => {
     try {
@@ -287,6 +289,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           budgetTables.some(table => table === row.tbl_name) || exchangeTables.some(table => table === row.tbl_name) ||
           goalTables.some(table => table === row.tbl_name) || familyTables.some(table => table === row.tbl_name) ||
           radarTables.some(table => table === row.tbl_name) || closedYearsTables.some(table => table === row.tbl_name) ||
+          filedPeriodsTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

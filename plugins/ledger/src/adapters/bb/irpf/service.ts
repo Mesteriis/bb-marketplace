@@ -26,6 +26,8 @@ import type { SpainTaxStore } from "../spain-tax/store.ts";
 import type { IrpfStore } from "./store.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import type { ClosedYear, ClosedYears } from "./closed-years.ts";
+import { openFiledPeriods } from "../spain-tax/filed-periods.ts";
+import { applyFiledDeductions } from "../../../core/irpf/filed-period.ts";
 import { filingFor, type FamilyStatus, type FamilyStatusReader, type FilingKind } from "../../../core/irpf/family.ts";
 
 /** The note of a year the tax target does not cover: its figures are empty, not counted (the radar reads it so). */
@@ -121,7 +123,17 @@ export function createIrpf(deps: IrpfDeps) {
     }));
   }
 
+  const filedPeriods = openFiledPeriods(db);
+  /** The year's deductions; the quarters whose 130 is filed keep the rows they were filed with (what changed is listed apart). */
   async function deductionsOf(year: number, cash?: CashflowInput):
+    Promise<{ view: DeductionsView; titles: ReadonlyMap<string, string>; activityFrom: string | null }> {
+    const live = await liveDeductionsOf(year, cash);
+    const filed = filedPeriods.all("130").filter(row => row.year === year)
+      .map(row => ({ quarter: row.quarter, rows: row.value as DeductionsView["rows"] }));
+    return { ...live, view: applyFiledDeductions(live.view, filed) };
+  }
+
+  async function liveDeductionsOf(year: number, cash?: CashflowInput):
     Promise<{ view: DeductionsView; titles: ReadonlyMap<string, string>; activityFrom: string | null }> {
     const purchases = await deps.spainTax.purchases(cash);
     const view = irpfDeductions({ year, expenses: purchases.expenses, debits: purchases.debits, outside: purchases.outside,
@@ -476,6 +488,19 @@ export function createIrpf(deps: IrpfDeps) {
       // A model 100 filed: what its year is counted from is fixed with it.
       for (const row of archiveDeclarations(db)) if (row.model === "100") fixInputs(row.year, "filed_100");
       return freezeNow(actor);
+    },
+    /**
+     * Every 130 of the AEAT archive not fixed yet gets its quarter's deduction rows as Ledger counts them now (a closing
+     * event: the declaration added, or the first start with this version). Extends `freezeClosedPeriods` to the rows.
+     */
+    async freezeFiled(reason: "declaration" | "migration") {
+      const filed = archiveDeclarations(db).filter(row => row.model === "130" && row.quarter !== null && !filedPeriods.get("130", row.year, row.quarter));
+      if (!filed.length) return 0;
+      const at = new Date().toISOString();
+      const views = new Map<number, DeductionsView>();
+      for (const year of new Set(filed.map(row => row.year))) views.set(year, (await liveDeductionsOf(year)).view);
+      return registryTransaction(db, () => filed.filter(row => filedPeriods.add({ model: "130", year: row.year, quarter: row.quarter!, at, reason,
+        value: views.get(row.year)!.rows.filter(item => item.quarter === row.quarter) })).length);
     },
     /** Migration: every closed year without a record gets its inputs fixed (no estimate: it is counted from them). */
     fixClosedInputs() {

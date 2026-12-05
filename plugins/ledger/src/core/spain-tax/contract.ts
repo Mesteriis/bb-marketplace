@@ -55,6 +55,16 @@ export const vatQuarterView = z.strictObject({
   issues: z.string().array(), assumptions: z.string().array(), review: needsReview,
   /** The tax residence the quarter is counted under (slice C sets it). */
   residence: z.strictObject({ country: z.enum(["ES", "RU"]), source: z.string() }),
+  /**
+   * A filed 303 keeps the figures it was filed with; what appeared or changed later for its quarter is listed here, never
+   * applied (a correction in a later period or a complementaria is the owner's decision). Absent — the quarter is not filed.
+   */
+  afterFiling: z.strictObject({
+    filedAt: z.iso.datetime(),
+    rows: z.strictObject({ kind: z.enum(["sale", "purchase"]), id: z.string(), date: day, title: z.string(), baseMinor: signedMinor,
+      vatMinor: signedMinor }).array(),
+    baseMinor: signedMinor, vatMinor: signedMinor, note: z.string(),
+  }).optional(),
 });
 export type VatQuarterView = z.output<typeof vatQuarterView>;
 

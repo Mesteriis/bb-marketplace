@@ -279,7 +279,9 @@ export default function plugin(bb: BbPluginApi) {
   });
   // «IRPF» opens below: a filed 130 or 100 closes its period and freezes the write-off decisions of its assets.
   let archiveAdded: ((record: { kind: string; model?: string }, actorId: string) => void) | undefined;
-  registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive, (record, actor) => archiveAdded?.(record, actor?.id ?? "owner"));
+  let archiveSettled: ((record: { kind: string; model?: string }) => Promise<void>) | undefined;
+  registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive, (record, actor) => archiveAdded?.(record, actor?.id ?? "owner"),
+    async record => archiveSettled?.(record));
   registerDocumentRoutes(owner.scoped("archive"), db, requireArchive);
   registerBank(owner.scoped("archive"), bank, requireArchive);
   const payroll = createPayroll({ db, registry, accounting, bank, today: () => civilDay(new Date(), timeZone) });
@@ -329,8 +331,20 @@ export default function plugin(bb: BbPluginApi) {
   });
   archiveAdded = (record, actorId) => {
     if (record.kind === "declaration" && (record.model === "130" || record.model === "100")) irpf.freezeClosedPeriods(actorId);
-    // After the archive's transaction: the estimate of a year whose model 100 was just filed is fixed beside its inputs.
-    if (record.kind === "declaration" && record.model === "100") queueMicrotask(() => void irpf.fixClosedViews(actor).catch(() => undefined));
+  };
+  // After the archive's transaction, before the answer: a filed 130 or 303 keeps its quarter as counted now; a filed 100
+  // keeps its year's estimate beside the inputs fixed in the transaction.
+  // Quarters and years filed before this version: fixed with what the data says at this start, before any new filing.
+  const filedMigration = (async () => {
+    await irpf.freezeFiled("migration");
+    await spainTax.freezeFiled("migration");
+  })().catch(error => bb.log.warn(`Поданные кварталы не зафиксированы при запуске: ${error instanceof Error ? error.name : "ошибка"}.`));
+  archiveSettled = async record => {
+    await filedMigration;
+    if (record.kind !== "declaration") return;
+    if (record.model === "130") await irpf.freezeFiled("declaration");
+    if (record.model === "303") await spainTax.freezeFiled("declaration");
+    if (record.model === "100") await irpf.fixClosedViews(actor);
   };
   const cashflow = registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, due: clientId => permitted("expenses") ? expenseMarks.due(clientId) : { client: clientId, due: [] },
