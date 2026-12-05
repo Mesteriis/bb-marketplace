@@ -47,7 +47,7 @@ test("перезапуск на файле базы: сбой после зап�
   assert.equal((again.prepare("SELECT count(DISTINCT id) AS ids FROM ledger_settlement_moves").get() as Record<string, number>).ids, 13);
 });
 
-test("конфликтные номера при первичном наполнении: выпущенный № 6 и перенесённый № 6 одного года — оба проведены, регистр сверен", async t => {
+test("конфликтные номера при первичном наполнении: перенесённый № 6 того же года и договора — тот же счёт, что выпущенный № 6: долг один раз, конфликт виден", async t => {
   const { call, bb, account, issue } = await settlementStand(t, [], "2026-12-05T10:00:00Z");
   await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
     importedArchive: legacyArchive });
@@ -57,8 +57,10 @@ test("конфликтные номера при первичном наполн
   await issue("950", "2026-12-01", [{ description: "Работа", minor: "100" }]);
   const ids = (await call("invoices.list", { contractId: "deal" })).filter((row: any) => row.number === "6").map((row: any) => row.id);
   assert.deepEqual(ids, ["ledger:deal:2026-08:1", `imported:${legacyArchive}:2026:6`]);
-  assert.deepEqual((await call("settlements.balances")).map((row: any) => row.minor), ["550100"]);
-  assert.equal((await call("settlements.check")).ok, true);
+  // 5 100,00 of the seeded register + 1,00 of № 950; the carried-over № 6 (400,00) is replaced by the issued one.
+  assert.deepEqual((await call("settlements.balances")).map((row: any) => row.minor), ["510100"]);
+  const check = await call("settlements.check");
+  assert.deepEqual([check.ok, check.duplicates], [true, [`imported:${legacyArchive}:2026:6`]]);
 });
 
 test("копия с повреждённым регистром: битое движение не восстанавливается; неверная сумма — страж показывает, исправление по подтверждению", async t => {

@@ -2,13 +2,11 @@
 // (`ledger_billing_documents`), carried over from MacTower (`imported_invoices`) and manual (`ledger_invoices`). Read
 // only; a missing table is no data.
 import { calculationTotal } from "../../../core/billing/calculation.ts";
-import {
-  billingVat, invoiceVoid, manualInvoice, manualView, periodEnd, type InvoiceView, type ManualInvoice,
-} from "../../../core/invoices/model.ts";
+import { invoiceVoid, manualInvoice, manualView, periodEnd, type InvoiceView, type ManualInvoice } from "../../../core/invoices/model.ts";
 import { openBillingStore } from "../billing/store.ts";
 import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
 import type { ImportDatabase } from "../import.ts";
-import { invoiceFilesTable, invoicesTable, invoiceVatTable, invoiceVoidsTable } from "./schema.ts";
+import { invoiceFilesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
 
 const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
@@ -57,8 +55,6 @@ export type InvoiceCatalog = {
 export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
   const registry = contracts(db);
   const invoices: InvoiceView[] = [];
-  const vatRows = new Map(tableExists(db, invoiceVatTable) ? db.prepare(`SELECT invoice_id, body FROM ${invoiceVatTable}`).all()
-    .map(row => [String(row.invoice_id), billingVat.parse(JSON.parse(String(row.body)))]) : []);
   if (tableExists(db, "ledger_billing_documents")) {
     const billing = openBillingStore(db);
     const files = new Map<string, number>();
@@ -82,15 +78,12 @@ export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
       const replacement = next && next[1].contractId === contractId && next[1].month === month && typeof next[1].body.issuedOn === "string"
         ? { id: next[0], on: next[1].body.issuedOn < issuedOn ? issuedOn : next[1].body.issuedOn,
           reason: `Заменён счётом № ${String(next[1].body.number ?? "")} по версии ${next[1].version}` } : null;
-      const vat = vatRows.get(id);
+      // The invoice of a month's calculation is its calculation's total, as its PDF says (no IVA added in K1).
       invoices.push({ id, source: "issued", clientId: registry.clientOf(contractId), contractId, number: String(body.number ?? ""),
-        year: Number(issuedOn.slice(0, 4)), issuedOn, dated: "issued", period: month, currency: total.currency,
-        totalMinor: vat ? (BigInt(vat.baseMinor) + BigInt(vat.vatMinor)).toString() : total.minor,
+        year: Number(issuedOn.slice(0, 4)), issuedOn, dated: "issued", period: month, currency: total.currency, totalMinor: total.minor,
         state: replacement ? "void" : "issued", voided: replacement,
-        lines: [{ description: `Расчёт за ${monthText(month)}`, minor: total.minor, vat: vat ? "domestic" : "client",
-          ...vat ? { rate: vat.rate, vatMinor: vat.vatMinor } : {} }],
-        note: null, files: files.get(id) ?? 0, revision: version, ...replacement ? { replacedBy: replacement.id } : {},
-        ...vat ? { baseMinor: vat.baseMinor } : {} });
+        lines: [{ description: `Расчёт за ${monthText(month)}`, minor: total.minor, vat: "client" }],
+        note: null, files: files.get(id) ?? 0, revision: version, ...replacement ? { replacedBy: replacement.id } : {} });
     }
   }
   if (tableExists(db, "imported_invoices")) {

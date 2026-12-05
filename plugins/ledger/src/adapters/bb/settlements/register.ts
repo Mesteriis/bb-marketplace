@@ -1,17 +1,18 @@
 // The settlements register over the plugin's tables: the documents read as `SettlementDocument`s, posting (only the
 // missing moves are written, never updated or deleted), the integrity check and the reads. Posting the whole set is the
 // initial fill too: on an empty or a filled profile, as often as needed.
-import { checkRegister, correctionsOf, type StoredMove } from "../../../core/settlements/corrections.ts";
+import { checkRegister, correctionsOf, postingOf, type StoredMove } from "../../../core/settlements/corrections.ts";
 import {
   advanceOffset, legacyTerms, legacyUnlink, paymentUnlink, settlementPayment, settlementRepair,
 } from "../../../core/settlements/contract.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
 import { sha256 } from "../mactower-snapshot.ts";
-import { movesOf, type Move, type SettlementDocument } from "../../../core/settlements/posting.ts";
+import { movesOf, retiredDocuments, type Move, type SettlementDocument } from "../../../core/settlements/posting.ts";
+import { reconciliationInvoiceNumber } from "../../../core/reconciliation/invoice.ts";
 import type { ImportDatabase } from "../import.ts";
 import { importedInvoiceId, issuedInvoiceId, readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
 import { invoiceTablesDdl } from "../invoices/schema.ts";
-import { fixBillingVat, withoutVat } from "../invoices/billing-vat.ts";
+import { advanceWithVat, withoutVat } from "../invoices/billing-vat.ts";
 import {
   advanceOffsetsTable, legacyTermsTable, legacyUnlinksTable, moveOf, paymentUnlinksTable, settlementMovesTable, settlementPaymentsTable, settlementRepairsTable, settlementTablesDdl,
 } from "./schema.ts";
@@ -35,15 +36,22 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
   const documents: SettlementDocument[] = [];
   const byId = new Map(catalog.invoices.map(row => [row.id, row]));
   const unassigned: string[] = [];
+  const duplicates: string[] = [];
+  // A carried-over invoice with the number and year of one issued in Ledger for the same contract is that invoice:
+  // it is replaced by it (payments to it go there), so the debt never counts twice.
+  const issuedNumbers = new Map(catalog.invoices.filter(row => row.source !== "imported" && row.state !== "draft" && row.contractId)
+    .map(row => [JSON.stringify([row.contractId, row.year, String(reconciliationInvoiceNumber(row.number))]), row]));
   for (const invoice of catalog.invoices) {
     if (invoice.state === "draft") continue;
-    if (!invoice.clientId || !invoice.contractId) {
-      unassigned.push(invoice.id);
-      continue;
-    }
-    documents.push({ kind: "invoice", id: invoice.id, clientId: invoice.clientId, contractId: invoice.contractId, currency: invoice.currency,
-      date: invoice.issuedOn, totalMinor: invoice.totalMinor, ...invoice.voided ? { voided: { id: invoice.voided.id, on: invoice.voided.on } } : {},
-      ...invoice.replacedBy ? { replacedBy: invoice.replacedBy } : {} });
+    const scope = invoice.clientId && invoice.contractId ? { clientId: invoice.clientId, contractId: invoice.contractId, currency: invoice.currency } : null;
+    if (!scope) unassigned.push(invoice.id);
+    const twin = invoice.source === "imported" && scope
+      ? issuedNumbers.get(JSON.stringify([invoice.contractId, invoice.year, String(reconciliationInvoiceNumber(invoice.number))])) : undefined;
+    if (twin) duplicates.push(invoice.id);
+    const voided = twin ? { id: twin.id, on: invoice.issuedOn > twin.issuedOn ? invoice.issuedOn : twin.issuedOn }
+      : invoice.voided ? { id: invoice.voided.id, on: invoice.voided.on } : undefined;
+    documents.push({ kind: "invoice", id: invoice.id, scope, date: invoice.issuedOn, totalMinor: invoice.totalMinor,
+      ...voided ? { voided } : {}, ...twin ? { replacedBy: twin.id } : invoice.replacedBy ? { replacedBy: invoice.replacedBy } : {} });
   }
   if (tableExists(db, "ledger_bank_payments") && tableExists(db, "ledger_bank_operations")) {
     const terms = new Map(tableExists(db, legacyTermsTable) ? db.prepare(`SELECT account, id, body FROM ${legacyTermsTable}`).all()
@@ -55,13 +63,11 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
       const issued = (JSON.parse(String(row.receipt)) as { issued?: { contractId: string; month: string; version: number } }).issued;
       const invoiceId = issued ? issuedInvoiceId(issued)
         : importedInvoiceId({ archive: String(row.archive), year: Number(row.year), number: receiptNumber(row.number) });
-      const invoice = byId.get(invoiceId);
-      if (!invoice?.clientId || !invoice.contractId) continue;
+      if (!byId.has(invoiceId)) continue;
       const opKey = `${String(row.account)}\u0000${String(row.id)}`;
       const split = terms.get(opKey);
       const unlink = unlinks.get(opKey);
-      documents.push({ kind: "legacy_payment", clientId: invoice.clientId, contractId: invoice.contractId, currency: invoice.currency,
-        account: String(row.account), operationId: String(row.id), invoiceId: split?.invoiceId ?? invoiceId, date: String(row.date),
+      documents.push({ kind: "legacy_payment", account: String(row.account), operationId: String(row.id), invoiceId: split?.invoiceId ?? invoiceId, date: String(row.date),
         netMinor: String(row.net_minor), feeMinor: String(row.fee_minor),
         ...split ? { terms: { allocatedMinor: split.allocatedMinor, advanceMinor: split.advanceMinor } } : {},
         ...unlink ? { unlinked: { id: unlink.id, on: unlink.on } } : {} });
@@ -83,11 +89,11 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
         date: offset.on, invoiceId: offset.invoiceId, minor: offset.minor });
     }
   }
-  return { documents, unassigned, catalog };
+  return { documents, unassigned, duplicates, catalog };
 }
 
 export function expectedMoves(documents: readonly SettlementDocument[]): Move[] {
-  return movesOf(documents);
+  return movesOf(documents).moves;
 }
 
 /** The stored register in insertion order within a day; empty before the tables exist. */
@@ -120,31 +126,26 @@ function writer(db: ImportDatabase, postedAt: string) {
  */
 export function postSettlements(db: ImportDatabase, postedAt: string) {
   openSettlementTables(db);
-  const known = new Set(db.prepare(`SELECT DISTINCT base FROM ${settlementMovesTable}`).all().map(row => String(row.base)));
-  // An invoice of a month's calculation issued since the IVA rule gets its IVA fixed before it is posted.
-  fixBillingVat(db, readInvoiceCatalog(db), postedAt);
+  const { documents } = settlementDocuments(db);
+  const { moves } = postingOf(insertionOrder(db), expectedMoves(documents), postedAt.slice(0, 10), retiredDocuments(documents));
   const write = writer(db, postedAt);
-  let written = 0;
-  for (const move of expectedMoves(settlementDocuments(db).documents)) {
-    if (known.has(move.id)) continue;
-    write({ ...move, base: move.id });
-    known.add(move.id);
-    written++;
-  }
-  return written;
+  for (const move of moves) write(move);
+  return moves.length;
 }
 
 /** «Регистр = пересчёт из документов»: missing, extra, changed moves and invoices paid beyond their amount; repairs nothing. */
 export function checkSettlements(db: ImportDatabase) {
-  const { documents, unassigned, catalog } = settlementDocuments(db);
+  const { documents, unassigned, duplicates, catalog } = settlementDocuments(db);
   const stored = insertionOrder(db);
-  return { ...checkRegister(stored, expectedMoves(documents)), unassigned, withoutVat: withoutVat(db, catalog), moves: stored.length };
+  const { moves, unassigned: payments } = movesOf(documents);
+  return { ...checkRegister(stored, moves), unassigned, unassignedPayments: payments, withoutVat: withoutVat(db, catalog),
+    advanceWithVat: advanceWithVat(db, stored), duplicates, moves: stored.length };
 }
 
 /** The correction a discrepancy needs, as the owner sees it before confirming; the token covers exactly these moves. */
 export function previewRepair(db: ImportDatabase, on: string) {
   const { documents } = settlementDocuments(db);
-  const { steps, moves } = correctionsOf(insertionOrder(db), expectedMoves(documents), on, "repair");
+  const { steps, moves } = correctionsOf(insertionOrder(db), expectedMoves(documents), on, "repair", retiredDocuments(documents));
   return { steps, moves: moves.length, token: sha256(JSON.stringify(["settlement-repair-v1", on, moves])) };
 }
 
@@ -158,7 +159,7 @@ export function applyRepair(db: ImportDatabase, input: { requestId: string; on: 
   }
   if (previewRepair(db, input.on).token !== input.token) throw new SettlementError("conflict", "Предпросмотр исправления устарел: посмотрите его снова.");
   const { documents } = settlementDocuments(db);
-  const { steps, moves } = correctionsOf(insertionOrder(db), expectedMoves(documents), input.on, input.requestId);
+  const { steps, moves } = correctionsOf(insertionOrder(db), expectedMoves(documents), input.on, input.requestId, retiredDocuments(documents));
   const write = writer(db, input.at);
   for (const move of moves) write(move);
   const record = settlementRepair.parse({ id: input.requestId, on: input.on, token: input.token, steps: steps.length,

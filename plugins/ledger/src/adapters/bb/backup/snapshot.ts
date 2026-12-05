@@ -21,7 +21,7 @@ import { exchangeTables, verifyExchangeRows } from "../personal/exchange.ts";
 import { goalTables, verifyGoalRows } from "../goals/schema.ts";
 import { familyTables, verifyFamilyRows } from "../irpf/family.ts";
 import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows } from "../radar/schema.ts";
-import { invoiceTables, settlementMetaTable, verifyInvoiceRows } from "../invoices/schema.ts";
+import { invoiceTables, verifyInvoiceRows } from "../invoices/schema.ts";
 import { settlementTables, verifySettlementRows } from "../settlements/schema.ts";
 import { postSettlements } from "../settlements/register.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
@@ -252,11 +252,9 @@ export function restore(db: ImportDatabase, snapshot: Snapshot) {
   registryTransaction(db, () => {
     const layout = schema(db);
     const columns = checkLayout(layout, snapshot);
-    // The register's own bookkeeping (since when IVA enters totals) is no owner data: a fresh profile writes it on start.
-    if (tables.some(table => table !== settlementMetaTable && db.prepare(`SELECT 1 FROM main.${table} LIMIT 1`).get())) {
+    if (tables.some(table => db.prepare(`SELECT 1 FROM main.${table} LIMIT 1`).get())) {
       throw new Error("Для восстановления нужен пустой профиль Ledger.");
     }
-    db.exec(`DELETE FROM main.${settlementMetaTable}`);
     insert(db, columns, snapshot);
     // Copies up to af0c7694 name regime 4 `non_eu_reverse`.
     migrateInvoiceRegimes(db);
@@ -301,6 +299,6 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
     }
     const restoredLayout = schema(target);
     if (restoredLayout.digest !== layout.digest) throw new Error("Схема отдельного профиля несовместима.");
-    return tables.some(table => table !== settlementMetaTable && target.prepare(`SELECT 1 FROM main.${table} LIMIT 1`).get());
+    return tables.some(table => target.prepare(`SELECT 1 FROM main.${table} LIMIT 1`).get());
   });
 }

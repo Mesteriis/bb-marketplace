@@ -13,7 +13,6 @@ export type RegisterCheck = { ok: boolean; missing: string[]; extra: string[]; c
 const sources: Record<InvoiceView["source"], string> = { issued: "Расчёт месяца", imported: "MacTower", manual: "Ручной" };
 const kinds: Record<MoveKind, string> = {
   invoice: "Счёт выпущен", void: "Аннулирование", payment: "Оплата", fee: "Комиссия банка", advance: "Аванс", offset: "Зачёт аванса",
-  transfer: "Перенос на действующий счёт",
 };
 
 export const sourceLabel = (invoice: InvoiceView) => sources[invoice.source];

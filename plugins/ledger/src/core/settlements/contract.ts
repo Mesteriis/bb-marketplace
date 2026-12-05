@@ -72,7 +72,13 @@ const check = z.strictObject({
   /** Invoices carried over whose archive no contract claims: not posted. */
   unassigned: z.array(z.string()),
   /** Invoices to Spanish clients issued before IVA entered the total (never recalculated). */
-  withoutVat: z.array(z.string()), moves: z.int().nonnegative(),
+  withoutVat: z.array(z.string()),
+  /** Receipts a share of which went to an invoice no contract claims: in no client's balance. */
+  unassignedPayments: z.array(z.string()),
+  /** Contracts of Spanish clients holding an advance: its IVA counts as income for model 130 (no refund in K1). */
+  advanceWithVat: z.array(z.string()),
+  /** Carried-over invoices with the number and year of one issued in Ledger for the same contract: replaced by it. */
+  duplicates: z.array(z.string()), moves: z.int().nonnegative(),
 });
 const invoiceCard = z.strictObject({ invoice: invoiceView, restMinor: z.string().nullable(), moves: z.array(move) });
 const fileInput = z.strictObject({ name: z.string().trim().min(1).max(255).regex(/^[^/\\\x00-\x1f\x7f]+$/u), contentBase64: z.base64().min(4).max(14_000_000) });

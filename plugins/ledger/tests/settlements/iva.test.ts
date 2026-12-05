@@ -54,7 +54,7 @@ test("частичные оплаты 605,00 + 605,00 счёта 1 210,00 — д
   assert.equal((await call("invoices.get", { id: invoice.id })).invoice.totalMinor, "121000");
 });
 
-test("счёт из расчёта месяца, выпущенный после правила, — с IVA в итоге; прежние и перенесённые — без пересчёта, в диагностике", async t => {
+test("счёт из расчёта месяца испанскому клиенту — итог = расчёт, как в PDF (IVA в K1 не добавляется); в диагностике «выпущен без IVA в итоге»", async t => {
   const stand = await spanishStand(t, []);
   const { call, bb, account } = stand;
   await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
@@ -74,13 +74,13 @@ test("счёт из расчёта месяца, выпущенный после
   await call("billing.attach", { contractId: "deal", month: "2026-11", version: saved.version, kind: "issued", name: "401.pdf", number: "401",
     issuedOn: "2026-12-01", channel: "Makosh Ledger", reference: "REF-401", contentBase64: Buffer.from("%PDF-1.4\n%x\n").toString("base64") });
   const fresh = (await call("invoices.get", { id: "ledger:deal:2026-11:1" })).invoice;
-  assert.deepEqual([fresh.totalMinor, fresh.baseMinor, fresh.lines[0].vatMinor], ["10890", "9000", "1890"]);
+  assert.deepEqual([fresh.totalMinor, fresh.baseMinor, fresh.lines[0].vatMinor], ["9000", undefined, undefined]);
   const check = await call("settlements.check");
   assert.equal(check.ok, true);
-  assert.deepEqual(check.withoutVat, ["ledger:deal:2026-10:1", "ledger:deal:2026-09:1", "ledger:deal:2026-08:1", "ledger:deal:2026-07:1",
+  assert.deepEqual(check.withoutVat, ["ledger:deal:2026-11:1", "ledger:deal:2026-10:1", "ledger:deal:2026-09:1", "ledger:deal:2026-08:1", "ledger:deal:2026-07:1",
     "ledger:deal:2026-06:1", `imported:${legacyArchive}:2026:3`, `imported:${legacyArchive}:2026:2`, `imported:${legacyArchive}:2026:1`]);
-  // 5 100,00 of the earlier invoices as they were, plus 108,90 of the new one.
-  assert.deepEqual((await call("settlements.balances")).map((row: any) => row.minor), ["520890"]);
+  // 5 100,00 of the earlier invoices plus 90,00 of the new one, as its PDF says.
+  assert.deepEqual((await call("settlements.balances")).map((row: any) => row.minor), ["519000"]);
   void randomUUID;
 });
 

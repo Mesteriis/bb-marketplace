@@ -51,8 +51,9 @@ test("новая версия расчёта месяца и повторный 
     ["2026-12-02", "payment", "ledger:deal:2026-11:1", "-5000"],
     ["2026-12-03", "invoice", "ledger:deal:2026-11:2", "13500"],
     ["2026-12-03", "void", "ledger:deal:2026-11:1", "-9000"],
-    ["2026-12-03", "transfer", "ledger:deal:2026-11:1", "5000"],
-    ["2026-12-03", "transfer", "ledger:deal:2026-11:2", "-5000"],
+    // The payment is handed over to the invoice in force: the share on version 2, the storno of the share on version 1.
+    ["2026-12-03", "payment", "ledger:deal:2026-11:2", "-5000"],
+    ["2026-12-03", "payment", "ledger:deal:2026-11:1", "5000"],
   ]);
   assert.equal((await call("settlements.check")).ok, true);
   // The replaced invoice takes no payment any more; the one in force does.

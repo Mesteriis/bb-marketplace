@@ -1,7 +1,11 @@
-// Posting: a document gives its register moves by a pure function. A move's id comes from its document, so posting
-// again adds nothing; a cancellation is a reversing move with its own id and date, the original stays.
+// Posting: documents give the register's moves by a pure function. Invoices post on their own; payments and advance
+// offsets are distributed in one pass (`movesOf`), in date order: each share goes to the invoice in force for the one the
+// owner named (a replaced invoice hands over to its replacement), never above that invoice's rest; what an invoice does
+// not take is the advance of the contract the share now belongs to. A payment follows its invoice: when the invoice
+// moves to another contract or client, so does the payment's share. A move's id comes from its document and target, so
+// posting again adds nothing; how the register catches up with a changed distribution is `corrections.ts`.
 
-export const moveKinds = ["invoice", "void", "payment", "fee", "advance", "offset", "transfer"] as const;
+export const moveKinds = ["invoice", "void", "payment", "fee", "advance", "offset"] as const;
 export type MoveKind = typeof moveKinds[number];
 
 /** The client's settlement dimensions: amounts of different currencies never add up. */
@@ -12,23 +16,23 @@ export type Move = SettlementScope & {
   id: string; date: string; kind: MoveKind; invoiceId: string | null; document: string; minor: string; reverses: string | null;
 };
 
-/** An issued invoice of any source; `voided` — its voiding document (manual invoices only). */
-export type InvoiceDocument = SettlementScope & {
-  kind: "invoice"; id: string; date: string; totalMinor: string; voided?: { id: string; on: string };
-  /** Replaced by the invoice of a newer version of the same month: `voided` dates the replacement. */
+/**
+ * An issued invoice of any source. `scope: null` — no contract claims it (carried over from an unclaimed archive): it
+ * posts nothing and payments to it are «без договора». `voided` — its voiding document, or the replacement's issue.
+ */
+export type InvoiceDocument = {
+  kind: "invoice"; id: string; scope: SettlementScope | null; date: string; totalMinor: string; voided?: { id: string; on: string };
+  /** Replaced by the invoice of a newer version of the same month (or by the Ledger invoice it duplicates). */
   replacedBy?: string;
 };
-/** A receipt matched to one invoice by the bank reconciliation of earlier versions (`ledger_bank_payments`). */
-export type LegacyPaymentDocument = SettlementScope & {
+/** A receipt matched to one invoice by the earlier bank reconciliation (`ledger_bank_payments`). */
+export type LegacyPaymentDocument = {
   kind: "legacy_payment"; account: string; operationId: string; invoiceId: string; date: string; netMinor: string; feeMinor: string;
   /** Linked after K1: the invoice took `allocatedMinor` (fee included), the rest became the client's advance. */
   terms?: { allocatedMinor: string; advanceMinor: string };
   unlinked?: { id: string; on: string };
 };
-/**
- * A receipt spread over invoices by the owner; what is left is the client's advance. The bank fee is part of what the
- * client paid and is taken from the first allocation (or the advance).
- */
+/** A receipt spread over invoices by the owner (the fee inside the first share); what is left is the advance. */
 export type PaymentDocument = SettlementScope & {
   kind: "payment"; id: string; account: string; operationId: string; date: string; feeMinor: string;
   allocations: { invoiceId: string; minor: string }[]; advanceMinor: string; unlinked?: { id: string; on: string };
@@ -39,102 +43,151 @@ export type SettlementDocument = InvoiceDocument | LegacyPaymentDocument | Payme
 
 const key = (...parts: (string | number)[]) => JSON.stringify(parts);
 const negate = (minor: string) => (-BigInt(minor)).toString();
+const scopeKey = (scope: SettlementScope) => JSON.stringify([scope.clientId, scope.contractId, scope.currency]);
+const sameScope = (a: SettlementScope, b: SettlementScope) => scopeKey(a) === scopeKey(b);
+const later = (a: string, b: string) => a > b ? a : b;
 
-function scopeOf(document: SettlementScope): SettlementScope {
-  return { clientId: document.clientId, contractId: document.contractId, currency: document.currency };
+/** The moves of an invoice: its amount on its date and, voided or replaced, the reversal on that date. */
+export function invoiceMoves(document: InvoiceDocument): Move[] {
+  if (!document.scope) return [];
+  const issued: Move = { id: key("invoice", document.id), ...document.scope, date: document.date, kind: "invoice", invoiceId: document.id,
+    document: document.id, minor: document.totalMinor, reverses: null };
+  if (!document.voided) return [issued];
+  return [issued, { ...issued, id: key("void", document.id), date: document.voided.on, kind: "void", document: document.voided.id,
+    minor: negate(document.totalMinor), reverses: issued.id }];
 }
 
-function paymentMoves(document: PaymentDocument): Move[] {
-  const scope = scopeOf(document);
-  const base = { ...scope, date: document.date, document: document.id, reverses: null };
-  const fee = BigInt(document.feeMinor);
-  const result: Move[] = [];
-  document.allocations.forEach((allocation, index) => {
-    const minor = BigInt(allocation.minor) - (index === 0 ? fee : 0n);
-    if (minor !== 0n) result.push({ ...base, id: key("payment", document.id, index), kind: "payment", invoiceId: allocation.invoiceId, minor: (-minor).toString() });
-  });
-  if (fee !== 0n) result.push({ ...base, id: key("fee", document.id), kind: "fee", invoiceId: document.allocations[0]?.invoiceId ?? null, minor: (-fee).toString() });
-  const advance = BigInt(document.advanceMinor) - (document.allocations.length ? 0n : fee);
-  if (advance !== 0n) result.push({ ...base, id: key("advance", document.id), kind: "advance", invoiceId: null, minor: (-advance).toString() });
-  return withUnlink(result, document.unlinked);
-}
+/** A receipt as the distribution sees it: shares to named invoices, the advance asked for, the fee. */
+type Receipt = {
+  document: string; date: string; own: SettlementScope | null; shares: { invoiceId: string; minor: bigint }[]; advance: bigint; fee: bigint;
+  /** The id of a move: role, share index, the invoice in force when it is not the one named, the contract of an advance elsewhere. */
+  id(role: "payment" | "fee" | "advance", share: number | null, target: string | null, contract: string | null): string;
+};
 
-/** An unlinked payment: every move of it reversed on the unlink's date, the originals stay. */
-function withUnlink(moves: Move[], unlinked: { id: string; on: string } | undefined): Move[] {
-  if (!unlinked) return moves;
-  const { id, on } = unlinked;
-  return [...moves, ...moves.map(move => ({ ...move, id: key(...JSON.parse(move.id) as (string | number)[], "storno"), date: on,
-    document: id, minor: negate(move.minor), reverses: move.id }))];
-}
-
-/** The moves of a document, in a fixed order. Zero amounts give no move. */
-export function postingsOf(document: SettlementDocument): Move[] {
-  const scope = scopeOf(document);
-  switch (document.kind) {
-    case "invoice": {
-      const issued: Move = { id: key("invoice", document.id), ...scope, date: document.date, kind: "invoice", invoiceId: document.id,
-        document: document.id, minor: document.totalMinor, reverses: null };
-      if (!document.voided) return [issued];
-      return [issued, { ...issued, id: key("void", document.id), date: document.voided.on, kind: "void", document: document.voided.id,
-        minor: negate(document.totalMinor), reverses: issued.id }];
-    }
-    case "legacy_payment": {
-      const base = { ...scope, date: document.date, invoiceId: document.invoiceId, document: key("bank", document.account, document.operationId),
-        reverses: null };
-      const fee = BigInt(document.feeMinor);
-      const toInvoice = document.terms ? BigInt(document.terms.allocatedMinor) - fee : BigInt(document.netMinor);
-      const advance = document.terms ? BigInt(document.terms.advanceMinor) : 0n;
-      return withUnlink([
-        ...toInvoice ? [{ ...base, id: key("payment", document.account, document.operationId), kind: "payment" as const,
-          minor: (-toInvoice).toString() }] : [],
-        ...fee ? [{ ...base, id: key("fee", document.account, document.operationId), kind: "fee" as const, minor: (-fee).toString() }] : [],
-        ...advance ? [{ ...base, id: key("advance", document.account, document.operationId), kind: "advance" as const, invoiceId: null,
-          minor: (-advance).toString() }] : [],
-      ], document.unlinked);
-    }
-    case "payment":
-      return paymentMoves(document);
-    case "offset": {
-      const base = { ...scope, date: document.date, kind: "offset" as const, document: document.id, reverses: null };
-      return [
-        { ...base, id: key("offset", document.id, "advance"), invoiceId: null, minor: document.minor },
-        { ...base, id: key("offset", document.id, "invoice"), invoiceId: document.invoiceId, minor: negate(document.minor) },
-      ];
-    }
+function receiptOf(document: SettlementDocument): Receipt | null {
+  if (document.kind === "payment" && !document.unlinked) {
+    const shares = document.allocations.map(row => ({ invoiceId: row.invoiceId, minor: BigInt(row.minor) }));
+    return { document: document.id, date: document.date, own: { clientId: document.clientId, contractId: document.contractId, currency: document.currency },
+      shares, advance: BigInt(document.advanceMinor), fee: BigInt(document.feeMinor),
+      id: (role, share, target, contract) => key(role, document.id, ...role === "payment" ? [share ?? 0] : role === "fee" && share !== null && share > 0 ? [share] : [],
+        ...target ? ["to", target] : [], ...contract ? ["to", contract] : []) };
   }
+  if (document.kind === "legacy_payment" && !document.unlinked) {
+    const covered = BigInt(document.netMinor) + BigInt(document.feeMinor);
+    const share = document.terms ? BigInt(document.terms.allocatedMinor) : covered;
+    return { document: key("bank", document.account, document.operationId), date: document.date, own: null,
+      shares: [{ invoiceId: document.invoiceId, minor: share }], advance: covered - share, fee: BigInt(document.feeMinor),
+      id: (role, _share, target, contract) => key(role, document.account, document.operationId, ...target ? ["to", target] : [],
+        ...contract ? ["to", contract] : []) };
+  }
+  return null;
 }
 
 /**
- * The register's moves of all documents. What was paid, charged as a fee or set off on an invoice replaced by a newer
- * one moves to the invoice in force: a pair of `transfer` moves, dated the later of the move and the replacement.
+ * Every move of the register as the documents give them now, and the receipts («без договора») a share of which went to
+ * an invoice no contract claims. No invoice's rest goes below zero: a share above the rest is the advance.
  */
-export function movesOf(documents: readonly SettlementDocument[]): Move[] {
-  const moves = documents.flatMap(postingsOf);
-  const replaced = new Map<string, { by: string; on: string }>();
-  for (const document of documents) {
-    if (document.kind === "invoice" && document.replacedBy && document.voided) replaced.set(document.id, { by: document.replacedBy, on: document.voided.on });
-  }
-  if (!replaced.size) return moves;
-  const actingOf = (id: string) => {
-    let current = id;
-    let on = "";
-    for (let step = 0; replaced.has(current) && step < 100; step++) {
-      const next = replaced.get(current)!;
-      on = next.on > on ? next.on : on;
-      current = next.by;
+export function movesOf(documents: readonly SettlementDocument[]) {
+  const invoices = new Map(documents.filter((row): row is InvoiceDocument => row.kind === "invoice").map(row => [row.id, row]));
+  const moves: Move[] = [...invoices.values()].flatMap(invoiceMoves);
+  const rest = new Map([...invoices.values()].map(row => [row.id, row.scope && !row.voided ? BigInt(row.totalMinor) : 0n]));
+  const pools = new Map<string, bigint>();
+  const unassigned: string[] = [];
+  /** The invoice in force for one the owner named and when it took over; `invoice: null` — voided without a replacement. */
+  function acting(id: string) {
+    let current = invoices.get(id);
+    let date = "";
+    for (let step = 0; current?.replacedBy && step < 100; step++) {
+      date = later(current.voided?.on ?? "", date);
+      current = invoices.get(current.replacedBy);
     }
-    return { id: current, on };
-  };
-  const transfers: Move[] = [];
-  for (const move of moves) {
-    if (move.invoiceId === null || !replaced.has(move.invoiceId) || move.kind === "invoice" || move.kind === "void") continue;
-    const acting = actingOf(move.invoiceId);
-    const date = acting.on > move.date ? acting.on : move.date;
-    const base = JSON.parse(move.id) as (string | number)[];
-    transfers.push(
-      { ...move, id: key(...base, "transfer", "from"), date, kind: "transfer", minor: negate(move.minor), reverses: null },
-      { ...move, id: key(...base, "transfer", "to"), date, kind: "transfer", invoiceId: acting.id, minor: move.minor, reverses: null },
-    );
+    return { invoice: current && !(current.voided && !current.replacedBy) ? current : null, named: invoices.get(id), date };
   }
-  return [...moves, ...transfers];
+
+  type Event = { rank: number; date: string; document: string; receipt: Receipt | null; offset: OffsetDocument | null };
+  const events = documents.flatMap((document): Event[] => {
+    const receipt = receiptOf(document);
+    if (receipt) return [{ rank: 0, date: receipt.date, document: receipt.document, receipt, offset: null }];
+    if (document.kind === "offset") return [{ rank: 1, date: document.date, document: document.id, receipt: null, offset: document }];
+    return [];
+  }).sort((a, b) => a.date.localeCompare(b.date) || a.rank - b.rank || a.document.localeCompare(b.document));
+
+  for (const event of events) {
+    if (event.offset) {
+      const offset = event.offset;
+      const { invoice } = acting(offset.invoiceId);
+      if (!invoice?.scope || !sameScope(invoice.scope, offset)) continue;
+      const pool = pools.get(scopeKey(offset)) ?? 0n;
+      const available = rest.get(invoice.id) ?? 0n;
+      const given = [BigInt(offset.minor), available, pool].reduce((low, value) => value < low ? value : low);
+      if (given <= 0n) continue;
+      rest.set(invoice.id, available - given);
+      pools.set(scopeKey(offset), pool - given);
+      const target = invoice.id === offset.invoiceId ? [] : ["to", invoice.id];
+      const base = { ...invoice.scope, date: offset.date, kind: "offset" as const, document: offset.id, reverses: null };
+      moves.push({ ...base, id: key("offset", offset.id, "advance", ...target), invoiceId: null, minor: given.toString() },
+        { ...base, id: key("offset", offset.id, "invoice", ...target), invoiceId: invoice.id, minor: (-given).toString() });
+      continue;
+    }
+    const receipt = event.receipt!;
+    const advances = new Map<string, { scope: SettlementScope; minor: bigint; date: string }>();
+    const toAdvance = (scope: SettlementScope, minor: bigint, date: string) => {
+      if (minor <= 0n) return;
+      const entry = advances.get(scopeKey(scope)) ?? { scope, minor: 0n, date };
+      entry.minor += minor;
+      entry.date = later(date, entry.date);
+      advances.set(scopeKey(scope), entry);
+    };
+    let fee = receipt.fee;
+    let lost = false;
+    // A receipt without its own contract (the earlier reconciliation) keeps its advance where its invoice is now.
+    let home = receipt.own;
+    receipt.shares.forEach((share, index) => {
+      const { invoice, named, date: replaced } = acting(share.invoiceId);
+      // An invoice no contract claims takes its payments out of every balance: «без договора».
+      const scope = invoice ? invoice.scope : named ? named.scope : receipt.own;
+      if (!scope) {
+        lost = true;
+        return;
+      }
+      home ??= scope;
+      const date = later(replaced, receipt.date);
+      const available = invoice?.scope ? rest.get(invoice.id) ?? 0n : 0n;
+      const given = share.minor < available ? share.minor : available;
+      if (invoice && given > 0n) {
+        rest.set(invoice.id, available - given);
+        const target = invoice.id === share.invoiceId ? null : invoice.id;
+        const feeHere = fee <= given ? fee : 0n;
+        fee -= feeHere;
+        const base = { ...invoice.scope!, date, invoiceId: invoice.id, document: receipt.document, reverses: null };
+        if (given > feeHere) moves.push({ ...base, id: receipt.id("payment", index, target, null), kind: "payment", minor: (feeHere - given).toString() });
+        if (feeHere > 0n) moves.push({ ...base, id: receipt.id("fee", index, target, null), kind: "fee", minor: (-feeHere).toString() });
+      }
+      toAdvance(scope, share.minor - given, date);
+    });
+    if (home) toAdvance(home, receipt.advance, receipt.date);
+    else if (receipt.advance > 0n) lost = true;
+    if (lost) unassigned.push(receipt.document);
+    for (const { scope, minor, date } of advances.values()) {
+      // The fee no share could carry rides with the first advance.
+      const feeHere = fee <= minor ? fee : 0n;
+      fee -= feeHere;
+      const elsewhere = home && !sameScope(scope, home) ? scope.contractId : null;
+      const base = { ...scope, date, invoiceId: null, document: receipt.document, reverses: null };
+      if (minor > feeHere) moves.push({ ...base, id: receipt.id("advance", null, null, elsewhere), kind: "advance", minor: (feeHere - minor).toString() });
+      if (feeHere > 0n) moves.push({ ...base, id: receipt.id("fee", null, null, elsewhere), kind: "fee", minor: (-feeHere).toString() });
+      pools.set(scopeKey(scope), (pools.get(scopeKey(scope)) ?? 0n) + minor - feeHere);
+    }
+  }
+  return { moves, unassigned };
+}
+
+/** Unlinked payments: their moves are reversed on the unlink's date by the unlink document; the originals stay. */
+export function retiredDocuments(documents: readonly SettlementDocument[]) {
+  const retired = new Map<string, { id: string; on: string }>();
+  for (const document of documents) {
+    if (document.kind === "payment" && document.unlinked) retired.set(document.id, document.unlinked);
+    if (document.kind === "legacy_payment" && document.unlinked) retired.set(key("bank", document.account, document.operationId), document.unlinked);
+  }
+  return retired;
 }

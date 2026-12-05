@@ -7,7 +7,6 @@ import {
   advanceOffset, legacyUnlink, paymentUnlink, settlementPayment, type AdvanceOffset, type LegacyUnlink, type PaymentUnlink, type SettlementPayment,
 } from "../../../core/settlements/contract.ts";
 import { planPayment, proposeAllocation, SettlementError, type Allocation, type OpenInvoice } from "../../../core/settlements/payment.ts";
-import { postingsOf } from "../../../core/settlements/posting.ts";
 import type { ImportDatabase } from "../import.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { sha256 } from "../mactower-snapshot.ts";
@@ -102,7 +101,7 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
     if (advanceOf(storedMoves(db, scope), scope) < BigInt(saved.advanceMinor)) {
       throw new SettlementError("conflict", "Аванс этого платежа уже зачтён в счёт.");
     }
-    const moves = postingsOf({ kind: "payment", ...saved, unlinked: { id: "preview", on } }).filter(move => move.reverses === null);
+    const moves = storedMoves(db).filter(move => move.document === saved.id && move.reverses === null).map(({ base: _base, ...move }) => move);
     return { payment: saved, moves, token: sha256(JSON.stringify(["settlement-unlink-v1", saved.id, on, reason.trim()])) };
   }
 

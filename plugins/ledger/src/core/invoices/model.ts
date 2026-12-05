@@ -66,13 +66,6 @@ export const manualInvoice = z.strictObject({
 }).refine(value => value.state === "draft" || value.vat?.length === value.fields.lines.length, { message: "У выпущенного счёта нет IVA строк." });
 export type ManualInvoice = z.output<typeof manualInvoice>;
 
-/** IVA fixed on an invoice of a month's calculation at its issue: the calculation's total is the base. */
-export const billingVat = z.strictObject({
-  invoiceId: z.string().min(1).max(600), rate: vatRate, baseMinor: z.string().regex(/^[1-9][0-9]{0,17}$/),
-  vatMinor: z.string().regex(/^(0|[1-9][0-9]{0,17})$/), recordedAt: z.iso.datetime(),
-});
-export type BillingVat = z.output<typeof billingVat>;
-
 /** The voiding document: a separate record pointing at the invoice; the invoice itself stays as issued. */
 export const invoiceVoid = z.strictObject({
   id: z.uuid(), invoiceId: z.uuid(), on: z.iso.date(), reason: text, recordedAt: z.iso.datetime(), recordedBy: id,
