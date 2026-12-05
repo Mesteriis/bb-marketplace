@@ -2,6 +2,7 @@
 // MacTower and manual (external) invoices on any amount. A manual invoice is a draft until issued; an issued one never
 // changes, a mistake is undone by a separate voiding document.
 import { z } from "zod";
+import { expense } from "../expenses/contracts.ts";
 import { id } from "../registry/model.ts";
 
 export const invoiceCurrencies = ["EUR", "RUB", "USD", "GBP", "CHF"] as const;
@@ -20,7 +21,7 @@ export const invoicePeriod = z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/);
 export const invoiceLine = z.strictObject({
   description: text, minor: positive, vat: invoiceVat,
   /** An expense «к компенсации» this line bills: it counts as billed and closes when the invoice is paid in full. */
-  compensation: z.strictObject({ projectId: id, expenseId: id }).optional(),
+  compensation: z.strictObject({ projectId: expense.shape.projectId, expenseId: expense.shape.id }).optional(),
 });
 export type InvoiceLine = z.output<typeof invoiceLine>;
 

@@ -29,7 +29,8 @@ export async function settlementStand(t: TestContext, receipts: { id: string; da
   const scope = { clientId: "client", contractId: "deal" };
 
   /** A manual invoice issued through its preview. */
-  async function issue(number: string, issuedOn: string, lines: { description: string; minor: string; vat?: string }[], extra: object = {}) {
+  async function issue(number: string, issuedOn: string, lines: { description: string; minor: string; vat?: string; compensation?: object }[],
+    extra: object = {}) {
     const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields: { ...scope, number, issuedOn, period: null,
       currency: "EUR", note: "", lines: lines.map(line => ({ vat: "client", ...line })), ...extra } });
     const id = draft.id.slice("manual:".length);

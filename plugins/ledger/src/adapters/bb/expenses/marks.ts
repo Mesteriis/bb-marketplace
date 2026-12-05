@@ -3,6 +3,7 @@ import {
   bankLink, effectiveCompensation, storedCompensation, type CompensationClaim, type CompensationMark, type StoredCompensation,
 } from "../../../core/expenses/compensation.ts";
 import type { ImportDatabase } from "../import.ts";
+import { manualClaims } from "./manual-claims.ts";
 
 /** The receipt confirmations of earlier versions. Kept verbatim: backups fingerprint this DDL. */
 export const legacyCompensationsTable = `CREATE TABLE IF NOT EXISTS ledger_confirmed_compensations (
@@ -80,6 +81,8 @@ export function openExpenseMarks(db: ImportDatabase) {
       }
     }
 
+    const manual = manualClaims(db, keyOf);
+
     /** The owner's marks; an earlier confirmed receipt reads as «к компенсации» of the project's client. */
     function stored({ projectId, expenseId }: Key): StoredMarks {
       const key = keyOf(projectId, expenseId);
@@ -97,7 +100,7 @@ export function openExpenseMarks(db: ImportDatabase) {
       const rows = versions.get(keyOf(projectId, expenseId)) ?? [];
       const [owner] = rows.filter(row => row.latest || row.issued)
         .sort((a, b) => Number(b.issued) - Number(a.issued) || b.version - a.version);
-      if (!owner) return null;
+      if (!owner) return manual.get(keyOf(projectId, expenseId)) ?? null;
       const { contractId, month } = owner;
       const paidOn = rows.filter(row => row.issued && row.contractId === contractId && row.month === month)
         .map(row => paid.get(JSON.stringify([contractId, month, row.version]))).filter((day): day is string => !!day).sort().at(-1) ?? null;
