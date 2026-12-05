@@ -14,7 +14,14 @@ type DocumentKey = z.infer<(typeof billingSchemas)["billing.file"]["input"]>;
 export type Balance = { paidMinor: string; remainingMinor: string };
 export type Outgoing = { close: Saved; documents: Resource<readonly Document[]> };
 
-export type InvoiceOpen = { kind: "original"; key: DocumentKey } | { kind: "draft"; key: VersionKey } | { kind: "imported"; invoice: ImportedInvoice };
+export type InvoiceOpen = { kind: "original"; key: DocumentKey } | { kind: "draft"; key: VersionKey } | { kind: "imported"; invoice: ImportedInvoice }
+  | { kind: "ledger"; id: string };
+/**
+ * An invoice issued in Ledger (K1 audit), as «Документы и взаиморасчёты» shows it: its series number, its total after
+ * the rectifying invoices, the months whose calculation it bills and its payment state.
+ */
+export type LedgerInvoice = { id: string; reference: string; issuedOn: string; period: string | null; months: readonly string[];
+  totalMinor: string; currency: string; state: string };
 
 export interface InvoiceRow {
   id: string;
@@ -52,13 +59,16 @@ function paymentState(balance: Balance | undefined, fallback: string) {
  * versions with an issued original) and the MacTower archive, newest month first. Payment states come from the
  * bank reconciliation when the invoice is linked to it.
  */
-export function invoiceRows({ year, outgoing, imported, balances, issuedArchive }: {
+export function invoiceRows({ year, outgoing, imported, balances, issuedArchive, ledger = [] }: {
   year: number;
   outgoing: readonly Outgoing[];
   imported: readonly ImportedInvoice[];
   balances: ReadonlyMap<string, Balance>;
   issuedArchive: string;
+  ledger?: readonly LedgerInvoice[];
 }): InvoiceRow[] {
+  // A month a Ledger invoice bills is not «Не выставлен».
+  const billed = new Set(ledger.flatMap(invoice => invoice.months));
   const latest = new Map<string, number>();
   for (const { close } of outgoing) latest.set(close.month, Math.max(latest.get(close.month) ?? 0, close.version));
   const rows: InvoiceRow[] = [];
@@ -70,6 +80,7 @@ export function invoiceRows({ year, outgoing, imported, balances, issuedArchive 
     const signed = docs.find(item => item.kind === "signed");
     const newest = latest.get(close.month) === close.version;
     if (!newest && !issued) continue;
+    if (!issued && billed.has(close.month)) continue;
     const { contractId, month, version } = close;
     const { minor, currency } = calculationTotal(close.calculation);
     const original = signed ?? issued;
@@ -85,6 +96,13 @@ export function invoiceRows({ year, outgoing, imported, balances, issuedArchive 
       ...issued ? { attach: "sign" as const } : {},
       outgoing: entry,
     });
+  }
+  for (const invoice of ledger) {
+    const month = invoice.period ?? invoice.issuedOn.slice(0, 7);
+    if (!invoice.issuedOn.startsWith(`${year}-`)) continue;
+    rows.push({ id: invoice.id, source: "Ledger", month, period: monthTitle(month), number: invoice.reference, date: formatDay(invoice.issuedOn),
+      minor: invoice.totalMinor, currency: invoice.currency, amount: amount(invoice.totalMinor, invoice.currency, currencyPlaces(invoice.currency)),
+      state: invoice.state, invoice: invoice.state !== "Аннулирован", open: { kind: "ledger", id: invoice.id } });
   }
   for (const invoice of imported) {
     if (!invoice.period.startsWith(`${year}-`)) continue;

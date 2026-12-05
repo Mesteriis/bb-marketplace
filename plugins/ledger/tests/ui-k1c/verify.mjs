@@ -203,6 +203,13 @@ test("K1c на стенде: конфликт и «не сверены», сер
   await press(page.getByRole("dialog", { name: "Выпустить счёт?" }).getByRole("button", { name: "Выпустить", exact: true }));
   await settlements.getByText("Счёт выпущен с номером серии договора и проведён.", { exact: true }).waitFor();
   await table.getByText(`DEAL/${year}/4`, { exact: true }).waitFor();
+  // «Счета за год» reads the same catalog: the invoices issued in Ledger are there, October is no longer «Не выставлен»
+  // (the block reads on opening the section).
+  await open("Обзор");
+  await open("Счета");
+  const yearBlock = body.getByRole("region", { name: "Счета за год" });
+  await yearBlock.getByText(`DEAL/${year}/4`, { exact: true }).waitFor();
+  assert.equal(await yearBlock.getByText("Не выставлен", { exact: true }).count(), 0);
 
   // The export brings a № 3 of the archive after the series gave № 3: it stays the contract's invoice, «вне серии».
   const third = Buffer.from("%PDF-1.4\n% archived 3\n");

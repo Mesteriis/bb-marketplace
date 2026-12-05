@@ -13,7 +13,7 @@ import { FileField } from "../kit/file-field.tsx";
 import { Notice } from "../kit/notice.tsx";
 import { YearSwitcher } from "../kit/year-switcher.tsx";
 import { accessStatus, readBase64, useScreenAction, type Access, type Resource } from "./controls.ts";
-import { invoiceRows, yearTotals, type Balance, type InvoiceRow, type Outgoing } from "./invoice-year.ts";
+import { invoiceRows, yearTotals, type Balance, type InvoiceRow, type LedgerInvoice, type Outgoing } from "./invoice-year.ts";
 import "./invoices.css";
 
 type Document = z.infer<(typeof billingSchemas)["billing.documents"]["output"]>[number];
@@ -26,6 +26,8 @@ export interface InvoiceYearData {
   imported: readonly ImportedInvoice[];
   balances: ReadonlyMap<string, Balance>;
   issuedArchive: string;
+  /** Invoices issued in Ledger (K1 audit). */
+  ledger?: readonly LedgerInvoice[];
   /** Why a part of the year could not be read, e.g. the MacTower archive. */
   problems?: readonly string[];
 }
@@ -41,6 +43,8 @@ export interface InvoiceYearProps {
   onOpenDraft: (input: VersionKey) => Promise<void>;
   onOpenOriginal: (input: DocumentKey) => Promise<void>;
   onOpenImported: (invoice: ImportedInvoice) => Promise<void>;
+  /** The printed PDF of an invoice issued in Ledger. */
+  onOpenLedger?: (id: string) => Promise<void>;
 }
 
 const columns = [
@@ -60,8 +64,9 @@ export function InvoiceYear({ access, year, onYear, data, outgoingNote, ...actio
 
   function openRow(row: InvoiceRow) {
     const target = row.open;
-    void action.run(() => target.kind === "original" ? actions.onOpenOriginal(target.key)
-      : target.kind === "draft" ? actions.onOpenDraft(target.key) : actions.onOpenImported(target.invoice));
+    void action.run(async () => target.kind === "original" ? actions.onOpenOriginal(target.key)
+      : target.kind === "draft" ? actions.onOpenDraft(target.key) : target.kind === "ledger" ? actions.onOpenLedger?.(target.id)
+        : actions.onOpenImported(target.invoice));
   }
 
   function detail(row: InvoiceRow) {
